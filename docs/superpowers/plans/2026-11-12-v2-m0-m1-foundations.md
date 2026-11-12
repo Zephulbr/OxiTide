@@ -1,8 +1,12 @@
 # V2 M0 + M1 foundations (plan)
 
 - **Date:** 2026-11-12
-- **Status:** In progress. Landed: T1 (`27e400e`), T3 (`79763d1`), T5 (`0280a24`). Running: T2,
-  T4, T6, T7.
+- **Status:** In progress. Landed: T1 (`27e400e`), T2 (`79443c1`), T3 (`79763d1`), T4
+  (`d5842a6`), T5 (`0280a24`), T6 (`3d2e999`), T7 (`ede55b2`). Running: T8, T9a, T10.
+- **Owner checks open:** the preview has never been launched (first start, the 1.x import and
+  its `import.json`, paste-back sign-in); T4's Linux code has only been compiled.
+- **Do not use on `main` until updated:** `scripts/perf/*.ps1` and `scripts/smoke/*.ps1` still
+  point at `%APPDATA%\OxiTide` (the 1.x folder).
 - **V2-D32 gate:** met by T3. A `lofty` tag-only rewrite leaves the audio key unchanged for FLAC
   (with and without STREAMINFO MD5), MP3, M4A (AAC, ALAC), WAV, AIFF and Ogg Vorbis, including
   trailing ID3v1 / APE tags on MP3; the demuxer never hands out the Xing/LAME frame or the Ogg
@@ -55,15 +59,28 @@ either sends it back with findings or lands it on `main`. Nothing reaches `main`
 | 1 | T5 UI ref helpers | `ui/src/lib/refs.ts`, `ui/src/lib/artwork.ts` + tests | — |
 | 2 | T6 engine off `oxitide-tidal` | `oxitide-audio` uses core's `Quality` / `ReplayGain` / `StreamPlan` / `SourceError`; manifest parsing moves to `oxitide-tidal::source` | T1 |
 | 2 | T7 tag reading + grouping keys | `crates/oxitide-local/src/tags/` | T1, T3 |
-| 2 | T8 `local.db` schema + writer actor | `crates/oxitide-local/src/index/` | T1, T3, T4 |
-| 3 | T9 refs through engine, queue and app (Rust) | `QueueItem` ids become refs; IPC carries strings | T6 |
-| 3 | T10 refs through the UI | `api.ts` and every consumer | T5, the T9 wire contract |
-| 4 | T11 saved data: legacy read table | one fixture per V2-D34 row | T9 |
+| 2 | T8 `local.db`: SQLite helpers, schema, write path | `crates/oxitide-local/src/db/`, `src/index/` | T1, T3, T4, T7 |
+| 3 | T9a refs through the engine and the app boundary | `QueueItem` ids become refs; `stored_ref` replaced by core's serde | T6 |
+| 3 | T9b refs through the app's shared surfaces and saved files | history, flags, lyrics, remote, media controls | T9a |
+| 3 | T10 refs through the UI | `api.ts` and every consumer | T5, the contract in "T9a / T9b / T10" |
+| 4 | T11 saved data: legacy read table | one fixture per V2-D34 row | T9b |
 
-Waves 2–4 are an outline; each task's section is written when its wave starts.
+Waves 2–4 are an outline; each task's section is written when its wave starts. T9a, T9b and T10
+land on `main` together (the UI is broken at runtime in between).
+
+Tests seen failing once under load while other worktrees were compiling, in code no task had
+touched (the wall-clock class of `plans/notes/2026-11-11-v1-retro.md`): engine
+`skip_on_the_open_device_fades_out_the_old_track`,
+`he_aac_cache_hit_and_offline_sidecar_replay_without_fetching`,
+`he_aac_seek_uses_output_frames_for_network_and_cached_sources`; app
+`perf::tests::cycle_time_converts_to_real_milliseconds` (its lower bound assumes the thread is
+not preempted). They belong to the test-clock item below.
 
 Not scheduled here, to place later: the engine test clock (`plans/notes/2026-11-11-v1-retro.md`,
-"Open"), the V2 release gate note, the V2-D42 perf fixture library, and a
+"Open"), the V2 release gate note, the V2-D42 perf fixture library, the perf and smoke scripts'
+data root (they must follow the build's identity), the preview's name in the UI's own strings
+(`ui/src/lib/titles.ts` and others still say "OxiTide"), the scanner and the library queries on
+top of T8, and a
 `THIRD_PARTY_NOTICES.md` refresh before the first preview build (T3 added `xxhash-rust`,
 BSL-1.0, and the symphonia MP3 / ALAC crates, MPL-2.0; `lofty`, MIT OR Apache-2.0, ships from T7).
 
@@ -516,3 +533,192 @@ fix would need.
 
 `cargo fmt --all -- --check`; `cargo test -p oxitide-local`;
 `cargo clippy -p oxitide-local --all-targets -- -D warnings`.
+
+---
+
+## T8 — `local.db`: SQLite helpers, schema and the write path
+
+**Scope:** `crates/oxitide-local/src/db/` (file-level SQLite helpers), `src/index/` (the Local
+index), `pub mod` lines in `lib.rs`, `crates/oxitide-local/tests/index.rs`,
+`crates/oxitide-local/Cargo.toml`. Spec: V2-D6, V2-D7, V2-D8, V2-D23, V2-D29, V2-D31 (the
+`local.db` column of the unreadable-file table), §7 (identity tests).
+
+**Dependency allowed:** `rusqlite` with `bundled` (report the version, its licence and
+SQLite's, and whether FTS5 is compiled in: prove it with a test that creates an FTS5 table).
+
+### What to build
+
+- **`db`** — what both databases need (`library.db` in `oxitide-app` reuses it later):
+  - open with WAL and a caller-chosen `synchronous` level; `PRAGMA quick_check` on open;
+  - schema versions through `PRAGMA user_version` and an ordered list of migrations, each in one
+    transaction;
+  - the open outcome as data: `Ready`, `Newer { found, supported }`, `Corrupt { reason }`
+    (open fails, not a database, or `quick_check` fails), plus helpers that rename the file aside
+    as `<file>.newer-v<N>` / `<file>.corrupt-<UTC timestamp>` together with its `-wal` / `-shm`
+    files. The policy (rebuild or restore) is the caller's;
+  - **one writer thread per file** (V2-D23): a small actor that owns the write connection and
+    takes closures or commands over a channel, with a way to wait for a result and a clean
+    shutdown on drop (joinable; it must be droppable from inside an async context, like
+    everything an engine owns: see `AGENTS.md`, "Player teardown"). Reads use their own
+    connections. No `rusqlite` call may run on an async runtime thread.
+- **`index`** — `local.db` as V2-D29 describes it, `synchronous=NORMAL`:
+  - tables `tracks` (id = the audio key id; format; primary location), `locations` (one row per
+    file: track, root, relative path, size, mtime, available, and that file's indexed tags),
+    `albums`, `artists`, `track_artists` (role, position), `art` (content hash, origin, size),
+    `analysis` (version, audio key, features JSON; the table only, nothing writes it yet), and
+    an FTS5 table over title / artists / album, one row per location;
+  - a location is listed as soon as its tags are read and stays **indexing** (no track) until
+    its audio key is known (V2-D8);
+  - the write path the scanner needs: add or update a location from `tags::FileTags`
+    (+ root, relative path, size, mtime, folder key, art ref), attach its audio key (creating
+    the track or joining an existing one: same key in several files = one track with several
+    locations), remove a location, mark every location of a root available / unavailable,
+    "forget missing", and the unchanged-file check by size + mtime;
+  - the reads needed to test it: a track by ref with its locations (primary first, then
+    available ones), the locations of an album, counts per table.
+  - Opening `local.db` applies the V2-D31 policy for a rebuildable cache: a newer or corrupt
+    file is renamed aside and an empty database is created, and the outcome says so.
+
+Library browsing queries, search and the scanner itself are later tasks; do not build them.
+
+### Tests (§7, "identity")
+
+With temp directories and synthetic `FileTags` (no audio decoding needed): move, rename, tag
+edit, and move + tag edit keep the track id; the same audio key in two files is one track with
+two locations, each with its own tags; the same audio on an album and on a compilation is
+listed under both albums; **deleting `local.db` and replaying the same inputs reproduces the
+same track, album and artist ids**; a root going unavailable hides nothing and deletes
+nothing, and comes back; "forget missing" removes only unavailable locations and the tracks
+left without any; indexing rows have no track and no ref. `db`: each migration runs once and
+in order; a newer `user_version`, a truncated file and garbage bytes each give the right
+outcome and the right renamed file; the writer actor serialises concurrent writes, reports a
+failed write to its caller, and shuts down cleanly when dropped inside a Tokio runtime.
+
+### Gates
+
+`cargo fmt --all -- --check`; `cargo test -p oxitide-local`;
+`cargo clippy -p oxitide-local --all-targets -- -D warnings`;
+`cargo check -p oxitide-local --target x86_64-unknown-linux-gnu` will fail on the bundled C
+build when no Linux C toolchain is installed: try it, and report what happened.
+
+---
+
+## T9a / T9b / T10 — refs through the engine, the app and the UI
+
+**Inventory:** `plans/notes/2026-11-12-v2-ref-boundary-inventory.md` lists every type, command,
+event, file and UI consumer that carries an id, with `file:line`. It is the map for these three
+tasks; this section is the contract. Where the two differ, this section wins.
+
+**Landing:** the IPC payload changes shape at runtime as soon as `QueueItem` holds refs, while
+the UI's hand-written types keep compiling. So the three tasks are reviewed on their branches
+and land on `main` together: T9b builds on T9a's branch, T10 runs beside them against the
+contract below.
+
+### The contract (the state after all three)
+
+**Rule (V2-D20):** shared surfaces carry refs; TIDAL-only commands and DTOs keep TIDAL's numeric
+ids and build refs where they hand something to a shared surface. Every ref input is read with
+core's tolerant deserializer (a number or a 1.x shape still works); every output is the
+canonical string.
+
+| Surface | Wire shape |
+|---|---|
+| `QueueItem` (commands, `state` / `now_playing` events, session, remote queue page) | `track_id: TrackRef`, `album_id?: AlbumRef \| null`, `artist_refs?: { ref: ArtistRef, name }[]` (core's `ArtistLink`), `cover?: ArtRef \| null`; other fields unchanged |
+| `beat` event, `scrobble://scrobbled` | `track_id` / the payload is a `TrackRef` |
+| `favorite_changed`, phone SSE `favorite` | `{ kind, id, favorite }` with `id` the ref of that kind (`tidal:<n>`) |
+| `get_history_page`, `get_stats` | ids are refs (`track_id`, `album_id`, `artist_refs`, `cover`) |
+| `get_play_counts` | takes `Vec<TrackRef>`, returns `track_id: TrackRef` (history is keyed by ref) |
+| `get_lyrics` | takes a `TrackRef`; `LyricsDto.track_id: TrackRef`; a non-`tidal` ref has no lyrics until M5 |
+| `analyze_cover` | takes an `ArtRef`; `tidal:<uuid>` and `url:` on TIDAL's image host are analysed, anything else is "no palette" |
+| `get_restored_session`, `set_play_source` | `play_source: PlaylistRef \| null`, `play_from.track_ids: TrackRef[]` |
+| Phone wire (`RemoteTrack`, `QueuePage`, shared RPC methods) | `trackId: TrackRef`, `cover: ArtRef`; the TIDAL-host rule stays: a phone-supplied cover is kept only as `tidal:<uuid>` or `url:` on `resources.tidal.com` / `images.tidal.com` |
+| Stay numeric (TIDAL-only) | every catalog / page / search / favorites-list / playlist / folder / profile / radio / mix command and DTO (`Track.id`, `Album.id`, TIDAL `ArtistRef { id, name }`, `PageItem`), `play_track_ids`, `play_page_items` (inputs), `set_favorite_*`, `get_favorite_ids`, `get_track_flags`, `get_album_release_dates`, `add_playlist_tracks` |
+
+**Files on disk** (reads follow V2-D34; writes are canonical):
+
+| File | Written as |
+|---|---|
+| `session.json`, `history.jsonl` | `track_id`, `album_id`, `artist_refs` as today's ref strings; `cover` as an `ArtRef`; `play_source` as a `PlaylistRef`; `play_from.track_ids` as `TrackRef`s |
+| `cache/track_flags.json`, `cache/lyrics.json` | map keys `tidal:<n>` |
+| `cache/palettes.json` | keys `<room>\|<ArtRef>` (the room prefix exists since cache version 6; V2-D34's row predates it) |
+| `cache/album_dates.json` | unchanged, numeric keys: the store is TIDAL-only (not in V2-D34; recorded here) |
+| audio cache | `tidal:<n>` keeps the 1.x names `<n>-<quality>-<hash>.fmp4`; any other source encodes as `<source>=<id with every byte outside [A-Za-z0-9._-] percent-encoded>-<quality>-<hash>.fmp4` (never starts with a digit, so the two forms cannot collide; `find_offline` handles both) |
+| perf JSONL | `track_id` is the ref string |
+
+**Outside the app:** Discord's "open in TIDAL" button and URL exist only for `tidal` refs; the
+MPRIS track object path is built from the ref with every character outside `[A-Za-z0-9_]`
+encoded; SMTC / MPRIS / Discord artwork URLs are built only from `tidal:` and trusted `url:` art
+refs.
+
+### T9a — the engine and the boundary
+
+**Scope:** `crates/oxitide-audio/` (all), `crates/oxitide-app/src/` (`player.rs`,
+`stored_ref.rs` removed, and the edits the compiler forces elsewhere), `scripts/perf/` (only
+what reads `track_id`), `AGENTS.md` ("New `QueueItem` literals…" rule), `docs/agents/audio.md`.
+Inventory sections A.1, G, H1, H2, H8, H10 and "T9a" in I.
+
+- `QueueItem` takes the contract's types; the engine's own `ArtistRef { id, name }` is deleted
+  in favour of core's `ArtistLink`.
+- `StreamResolver::resolve(&self, track: &TrackRef, quality)`. `TidalResolver` resolves `tidal`
+  refs and returns `SourceError::Unsupported` for any other source (the router is M2).
+- `CacheKey` holds a `TrackRef`; file names per the table above; `find_offline(&TrackRef, …)`.
+  A test pins that `tidal:77646170` still produces `77646170-lossless-<hash>.fmp4` and that a
+  1.x cache directory is found offline.
+- `position_track` stops being an `AtomicU64` with `0` as "none"; every engine-side id (pending
+  seek and plan, session outcome, beat clock and cache, perf events) is a `TrackRef`. No ref is
+  hashed or cloned per audio buffer: keep what the hot path touches as cheap as it is today.
+- `stored_ref.rs` is replaced by core's serde (`Ref`, `ArtistLink`, `refs::lenient`): once the
+  queue holds refs, the saved session and history must write any source, not only `tidal:`.
+  Its tests move to assertions on the real `SessionItem` / history record types.
+- The app compiles: every `QueueItem` it builds from a TIDAL DTO uses `TrackRef::tidal(id)` and
+  friends; every place that needs TIDAL's number uses `tidal_id()` and handles `None` (skip,
+  disable, or a clear error; never `unwrap`, never `0`).
+
+Engine tests change mechanically only. No pacing or timeout changes.
+
+**Gates:** as T6, plus `node --test scripts/perf/check.test.mjs`.
+
+### T9b — the app's shared surfaces and saved files
+
+**Scope:** `crates/oxitide-app/src/` (history, session, track flags, lyrics, artwork, autoplay,
+scrobble, media controls, discord, remote, commands, state), `docs/agents/app-shell.md`.
+Builds on T9a's branch. Inventory sections A.2, B (MIXED and SHARED rows), C, D, E, H3–H9, H11.
+
+- Every shared command, event and wire type reaches the contract's shape; the TIDAL-only rows
+  stay as they are.
+- In-memory stores keyed by a shared id (history and its stats, play counts, flags, lyrics,
+  autoplay's seen set, content filters, scrobble tracker) are keyed by ref.
+- Files are written in the table's forms and read in every 1.x form (V2-D34). Each reader gets a
+  test with a literal 1.x sample taken from the current writer's output (T11 adds fixtures from
+  real files later).
+- The three cover producers (`media_controls::cover_url`, `ArtworkService::url`, the RPC's
+  `trusted_cover`) take an `ArtRef` and share one function that decides what may be fetched.
+- Discord, MPRIS and SMTC follow "Outside the app" above.
+- `remote/rpc.rs`: the `ALLOWLIST` / `NOT_EXPOSED` test still passes; shared methods take refs.
+
+**Gates:** as T6, in both identities (`--features oxitide-app/release-identity`).
+
+### T10 — the UI
+
+**Scope:** `ui/src/` (all), `ui/design/` only if something visible changes (nothing should),
+`scripts/perf/drive.mjs`. Inventory sections F, G (UI), H9, H11–H14.
+
+- `lib/api.ts` matches the contract. The single `ArtistRef` interface splits in two: TIDAL's
+  `{ id: number, name }` (catalog DTOs) and the queue's `ArtistLink { ref, name }`.
+- Boundaries build refs: `trackToQueueItem`, `historyToQueueItem`, page-item and remote
+  conversions use `lib/refs.ts`. Shared code compares refs; code that calls a TIDAL-only command
+  from a shared surface (queue rail info, player bar playlist picker, history flags, name links)
+  goes through `tidalId(ref)` and hides or disables the action when it is `null`.
+- Stores keyed by a shared id are keyed by ref (`playSource`, `trackFlags`, `scrobbled`,
+  `favorites`, lyrics, play counts); `favorites` converts at the three numeric TIDAL calls.
+- Album and artist routes carry a ref (V2-D20); TIDAL views take `tidalId(ref)`. Persisted
+  route history (`oxitide.nav`) with numeric ids still loads. Sort-memory keys keep their
+  current text for TIDAL pages so saved sorts survive.
+- `coverUrl` callers pass the `ArtRef` through unchanged. `src/lib/refs.ts` joins the phone
+  remote's import allowlist (`src/remote/imports.test.ts`), and `artwork.ts` may then use it.
+- No `Number(ref)`, no `as number` on an id, no `any`: drag payloads, menu ids and `data-*`
+  attributes carry refs as strings (inventory H14 lists the easy-to-miss ones).
+- Nothing visible changes. Tests: every changed store and boundary function; the existing
+  suites updated mechanically.
+
+**Gates:** `npm --prefix ui ci`; `npm --prefix ui run check`; `npm --prefix ui test`.
