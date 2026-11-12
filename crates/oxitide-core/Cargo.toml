@@ -5,8 +5,10 @@ edition.workspace = true
 license.workspace = true
 
 # Pure types and traits shared by the engine and every source (V2-D24).
-# No I/O, no async runtime, no logging: serde + thiserror only.
+# No I/O, no async runtime, no logging: serde + thiserror, plus async-trait's
+# proc macro (V2-D27, no runtime) for the capability traits.
 [dependencies]
+async-trait = "0.1"
 serde.workspace = true
 thiserror.workspace = true
 
