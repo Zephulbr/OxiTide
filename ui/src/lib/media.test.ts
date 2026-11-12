@@ -5,6 +5,7 @@ import {
   isFullAlbum,
   isPlayableTrack,
   pageTrackInput,
+  pageTrackRef,
   playableTrackIds,
   shapeForItemType,
   shortcutEntries,
@@ -119,8 +120,20 @@ describe("track playback predicates", () => {
   });
 });
 
-describe("pageTrackInput", () => {
-  it("maps complete enriched items for instant play", () => {
+describe("pageTrackRef", () => {
+  it("builds the ref the backend will build for a playable page item", () => {
+    expect(pageTrackRef(item("TRACK", "55"))).toBe("tidal:55");
+    expect(pageTrackRef(item("TRACK_LIST", "007"))).toBe("tidal:7");
+  });
+
+  it("has no ref for anything else", () => {
+    expect(pageTrackRef(item("TRACK", "abc"))).toBeNull();
+    expect(pageTrackRef(item("VIDEO", "55"))).toBeNull();
+    expect(pageTrackRef(item("ALBUM", "55"))).toBeNull();
+  });
+});
+
+describe("pageTrackInput", () => {  it("maps complete enriched items for instant play", () => {
     const input = pageTrackInput({
       id: "5", title: "Song", subtitle: "Band", item_type: "TRACK",
       artwork: "c-1", duration: 213, explicit: true, audio_quality: "LOSSLESS",

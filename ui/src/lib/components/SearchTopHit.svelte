@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, trackToQueueItem, type ArtistRef, type TopHit, type Track } from "../api";
+  import { api, trackToQueueItem, type ArtistLink, type TopHit, type Track } from "../api";
   import { appearance } from "../appearance.svelte";
   import { getCardActions } from "../cardActions";
   import { coverTint } from "../coverTint";
@@ -7,6 +7,7 @@
   import { isAlbumRelease } from "../media";
   import type { Nav, Route } from "../nav.svelte";
   import { playSource, type PlayFrom } from "../playSource.svelte";
+  import { artRefFromLegacy, tidalArtistLinks, tidalDtoRef } from "../refs";
   import type { Toasts } from "../toasts.svelte";
   import { trackFlags } from "../trackFlags.svelte";
   import ArtistLinks from "./ArtistLinks.svelte";
@@ -25,9 +26,9 @@
         return {
           title: hit.item.name,
           label: "Artist",
-          artists: [] as ArtistRef[],
+          artists: [] as ArtistLink[],
           detail: "",
-          route: { name: "artist", id: hit.item.id } as Route,
+          route: { name: "artist", id: tidalDtoRef(hit.item.id) } as Route,
         };
       case "album": {
         const year = hit.item.releaseDate?.slice(0, 4) ?? "";
@@ -35,24 +36,24 @@
         return {
           title: hit.item.title,
           label: type === "EP" ? "EP" : type === "SINGLE" ? "Single" : "Album",
-          artists: hit.item.artists,
+          artists: tidalArtistLinks(hit.item.artists),
           detail: /^\d{4}$/.test(year) ? year : "",
-          route: { name: "album", id: hit.item.id } as Route,
+          route: { name: "album", id: tidalDtoRef(hit.item.id) } as Route,
         };
       }
       case "track":
         return {
           title: hit.item.title,
           label: "Track",
-          artists: hit.item.artists,
+          artists: tidalArtistLinks(hit.item.artists),
           detail: hit.item.album?.title ?? "",
-          route: hit.item.album ? ({ name: "album", id: hit.item.album.id } as Route) : null,
+          route: hit.item.album ? ({ name: "album", id: tidalDtoRef(hit.item.album.id) } as Route) : null,
         };
       case "playlist":
         return {
           title: hit.item.title,
           label: "Playlist",
-          artists: [] as ArtistRef[],
+          artists: [] as ArtistLink[],
           detail: `${hit.item.numberOfTracks} ${hit.item.numberOfTracks === 1 ? "track" : "tracks"}`,
           route: { name: "playlist", id: hit.item.uuid } as Route,
         };
@@ -65,7 +66,7 @@
       toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
       return;
     }
-    playSource.set(from, prepared.items.map((t) => t.id));
+    playSource.set(from, prepared.items.map((t) => tidalDtoRef(t.id)));
     await api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
   }
 
@@ -78,11 +79,11 @@
         await playTracks(await api.getArtistTopTracks(id, 50), {
           kind: "artist",
           name,
-          route: { name: "artist", id },
+          route: { name: "artist", id: tidalDtoRef(id) },
         });
       } else if (hit.kind === "track") await playTracks([hit.item], null);
       else if (hit.kind === "album")
-        await cardActions?.play({ kind: "album", id: hit.item.id, title: hit.item.title });
+        await cardActions?.play({ kind: "album", id: tidalDtoRef(hit.item.id), title: hit.item.title });
       else await cardActions?.play({ kind: "playlist", id: hit.item.uuid, title: hit.item.title });
     } catch (e) {
       toasts.show(errorMessage(e), { severity: "error" });
@@ -98,13 +99,13 @@
   const tintSource = $derived.by(() => {
     switch (hit.kind) {
       case "artist":
-        return hit.item.picture ?? hit.item.cover_fallback ?? null;
+        return artRefFromLegacy(hit.item.picture ?? hit.item.cover_fallback ?? null);
       case "album":
-        return hit.item.cover ?? null;
+        return artRefFromLegacy(hit.item.cover ?? null);
       case "track":
-        return hit.item.album?.cover ?? null;
+        return artRefFromLegacy(hit.item.album?.cover ?? null);
       case "playlist":
-        return hit.item.squareImage ?? hit.item.image ?? null;
+        return artRefFromLegacy(hit.item.squareImage ?? hit.item.image ?? null);
     }
   });
   let tint = $state<string | null>(null);
@@ -146,7 +147,7 @@
   <span class="meta">
     <span class="label">{view.label}</span>
     {#if view.artists.length > 0}
-      <span class="artists"><ArtistLinks artists={view.artists} onOpen={(id) => nav.goto({ name: "artist", id })} /></span>
+      <span class="artists"><ArtistLinks artists={view.artists} onOpen={(ref) => nav.goto({ name: "artist", id: ref })} /></span>
     {/if}
     {#if view.detail}<span class="detail">{view.detail}</span>{/if}
   </span>

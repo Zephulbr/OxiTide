@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PageItem, RemoteState } from "../lib/api";
-import { fromPageItem, fromTrack, toPageInput, toQueueItem } from "./convert";
+import { fromHistory, fromPageItem, fromTrack, toPageInput, toQueueItem } from "./convert";
 import { clock, nextRepeat, qualityBadges, stepVolume, volumeFromDrag } from "./nowPlaying";
-import { isCoverId } from "./motion";
 import { QUEUE_PAGE, QueueCache } from "./queueCache";
 import { dropIndex, visibleRange } from "./queueDrag";
 import { hrefFor, parseHash, routeForItem, tabFor, type RemoteRoute } from "./routes";
@@ -12,8 +11,8 @@ describe("queue cache", () => {
     const cache = new QueueCache();
     expect(cache.sync(0, 250)).toBe(true);
     expect(cache.missing(0, 250)).toEqual([0, 1, 2]);
-    cache.set(1, [{ track_id: 9, title: "x", artist: "", album: "", duration_secs: 1 }], 0);
-    expect(cache.get(QUEUE_PAGE)?.track_id).toBe(9);
+    cache.set(1, [{ track_id: "tidal:9", title: "x", artist: "", album: "", duration_secs: 1 }], 0);
+    expect(cache.get(QUEUE_PAGE)?.track_id).toBe("tidal:9");
     expect(cache.missing(90, 210)).toEqual([0, 2]);
     expect(cache.sync(0, 250)).toBe(false);
     expect(cache.sync(1, 250)).toBe(true);
@@ -77,40 +76,56 @@ describe("routes", () => {
 });
 
 describe("conversions", () => {
+  const COVER = "0f8fad5b-d9cb-469f-a165-70867728950e";
+
   it("keeps complete metadata for instant playback", () => {
     const row = fromTrack({
       id: 1,
       title: "T",
       duration: 200,
       artists: [{ id: 5, name: "A" }],
-      album: { id: 9, title: "B", cover: "c" },
+      album: { id: 9, title: "B", cover: COVER },
       trackNumber: 1,
       volumeNumber: 1,
       explicit: true,
     });
-    expect(row).toMatchObject({ artistId: 5, albumId: 9, cover: "c" });
+    expect(row).toMatchObject({ artistId: 5, albumId: 9, cover: `tidal:${COVER}` });
     expect(toPageInput(row)).toEqual({
       id: 1,
       title: "T",
       artists: ["A"],
       album: "B",
       duration: 200,
-      cover: "c",
+      cover: `tidal:${COVER}`,
       explicit: true,
     });
     expect(toQueueItem(row)).toEqual({
-      track_id: 1,
+      track_id: "tidal:1",
       title: "T",
       artist: "A",
       album: "B",
       duration_secs: 200,
-      cover: "c",
+      cover: `tidal:${COVER}`,
     });
   });
 
   it("plays feed tracks through their own payload", () => {
     const row = fromPageItem({ id: "7", title: "T", item_type: "TRACK", artists: ["X"], duration: 90 });
     expect(toPageInput(row)).toMatchObject({ id: 7, artists: ["X"], duration: 90 });
+  });
+
+  it("leaves a row from another source without a TIDAL payload", () => {
+    const row = fromHistory({
+      track_id: "local:f3k9a",
+      title: "T",
+      artist: "A",
+      album: "",
+      duration_secs: 90,
+      started_at: 0,
+      listened_ms: 0,
+      completed: true,
+    });
+    expect(toPageInput(row)).toBeNull();
   });
 });
 
@@ -132,12 +147,6 @@ describe("now playing helpers", () => {
     expect(volumeFromDrag(0.5, 50, 0)).toBe(0.5);
     expect(stepVolume(0.98, 1)).toBe(1);
     expect(stepVolume(0.5, -1)).toBe(0.45);
-  });
-
-  it("only sends TIDAL image ids for palette analysis", () => {
-    expect(isCoverId("660f113b-e63f-4c2b-a021-33350ca6948b")).toBe(true);
-    expect(isCoverId("https://resources.tidal.com/x.jpg")).toBe(false);
-    expect(isCoverId(null)).toBe(false);
   });
 
   it("cycles repeat and formats time", () => {

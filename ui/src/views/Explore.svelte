@@ -6,6 +6,7 @@
   import SearchResultsView from "../lib/components/SearchResultsView.svelte";
   import { buildNewToYou, topArtistNames, type NewArtist } from "../lib/exploreSuggest";
   import { routeForPageItem } from "../lib/nav.svelte";
+  import { tidalDtoRef } from "../lib/refs";
   import { splitQuickLinks, withoutVideoLinks } from "../lib/pageLinks";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
@@ -146,7 +147,7 @@
     key: "explore:personal",
     fetch: async () => {
       const listened = (await api.getHistoryPage(0, 200)).items;
-      const fresh = await buildNewToYou(listened, api, (id) => favorites.hasArtist(id)).catch(() => []);
+      const fresh = await buildNewToYou(listened, api, (id) => favorites.hasArtist(tidalDtoRef(id))).catch(() => []);
       return { listened, newToYou: fresh };
     },
     freshMs: 0,

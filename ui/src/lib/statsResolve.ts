@@ -1,5 +1,6 @@
 import type { Artist, StatsTopEntry, Track } from "./api";
 import { resolveTrack } from "./homeSuggest";
+import { tidalId } from "./refs";
 
 /// History's top lists carry names only; each entry's newest play resolves it
 /// to real ids (and the artist picture) so the Stats rows can open pages.
@@ -33,12 +34,15 @@ function cachedArtist(id: number, getArtist: StatsResolveApi["getArtist"]): Prom
 
 /// The artist behind a top-artist entry. History joins a track's artists into
 /// one string, so the credit whose name matches wins, else the primary one. A
-/// failed picture lookup keeps the id.
+/// failed picture lookup keeps the id. A record from another source resolves
+/// through no TIDAL catalogue, so it has no target.
 export async function resolveArtist(
   entry: StatsTopEntry,
   api: StatsResolveApi,
 ): Promise<ArtistTarget | null> {
-  const track = await resolveTrack(entry.track_id, api.getTrack);
+  const id = tidalId(entry.track_id);
+  if (id === null) return null;
+  const track = await resolveTrack(id, api.getTrack);
   const ref = track.artists.find((artist) => artist.name === entry.name) ?? track.artists[0];
   if (!ref) return null;
   try {
@@ -51,6 +55,8 @@ export async function resolveArtist(
 
 /// The album id behind a top-album entry, if its newest play still resolves.
 export async function resolveAlbum(entry: StatsTopEntry, api: StatsResolveApi): Promise<number | null> {
-  const track = await resolveTrack(entry.track_id, api.getTrack);
+  const id = tidalId(entry.track_id);
+  if (id === null) return null;
+  const track = await resolveTrack(id, api.getTrack);
   return track.album?.id ?? null;
 }

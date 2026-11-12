@@ -6,7 +6,7 @@
   import { copyText } from "../clipboard";
   import { menuFor } from "../menu.svelte";
   import { queueMenuItems } from "../menus";
-  import { albumRoute, goToTargets } from "../queueLinks";
+  import { albumLinkable, albumRoute, goToTargets } from "../queueLinks";
   import NameLink from "./NameLink.svelte";
   import QueueArtistLinks from "./QueueArtistLinks.svelte";
   import Cover from "./Cover.svelte";
@@ -94,7 +94,7 @@
       <p class="line">
         {#if go}
           {@const open = go}
-          <span class="title"><NameLink label={current.title} onOpen={() => void openAlbum(current, open)} /></span>
+          <span class="title"><NameLink label={current.title} onOpen={albumLinkable(current) ? () => void openAlbum(current, open) : undefined} /></span>
           <span class="by muted"><QueueArtistLinks item={current} go={open} /></span>
         {:else}
           <span class="title">{current.title}</span>

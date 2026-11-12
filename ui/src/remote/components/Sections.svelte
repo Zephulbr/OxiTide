@@ -22,11 +22,11 @@
     {#if classifySection(section.kind, section.items) === "list"}
       {@const rows = section.items.filter(isPlayableTrack).slice(0, LIST_CAP).map(fromPageItem)}
       <h2 class="section-title">{section.title}</h2>
-      {#each rows as row, i (`${row.id}-${i}`)}
+      {#each rows as row, i (`${row.trackId}-${i}`)}
         <TrackRow
           track={row}
           index={i}
-          active={row.id === playingId}
+          active={row.trackId === playingId}
           onplay={() => actions.play(rows, i)}
           onmenu={() => actions.openTrack(row)}
         />

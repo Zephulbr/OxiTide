@@ -4,6 +4,7 @@
   import type { Player } from "../player.svelte";
   import { seekByKey, seekRatio } from "../seek";
   import { waveFillPath, wavePath, type WaveTaper } from "../wave";
+  import { refSeed } from "../refs";
 
   let {
     player,
@@ -104,12 +105,12 @@
     {/if}
     {#if appearance.waveSeek}
       {@const pct = (position / Math.max(duration, 1)) * 100}
-      {@const d = wavePath(current.track_id, 800, 14, waveCount, waveTaper)}
+      {@const d = wavePath(refSeed(current.track_id), 800, 14, waveCount, waveTaper)}
       {#if variant === "edge"}
         <svg width="0" height="0" aria-hidden="true">
           <defs>
             <clipPath id="seek-cap-clip" clipPathUnits="objectBoundingBox">
-              <path d={waveFillPath(current.track_id, waveCount, waveTaper)} />
+              <path d={waveFillPath(refSeed(current.track_id), waveCount, waveTaper)} />
             </clipPath>
           </defs>
         </svg>

@@ -31,7 +31,7 @@ describe("player reducer", () => {
 
   it("applies a position event without clobbering the queue", () => {
     const start: PlayerState = { ...emptyState(), queue: [
-      { track_id: 1, title: "T", artist: "A", album: "", duration_secs: 10, cover: null },
+      { track_id: "tidal:1", title: "T", artist: "A", album: "", duration_secs: 10, cover: null },
     ] };
     const next = reduce(start, { type: "position", position_ms: 1000, duration_ms: 10000, lead_ms: 0 });
     expect(next.position_ms).toBe(1000);
@@ -112,7 +112,7 @@ describe("seek reconciliation", () => {
 
 describe("player event application", () => {
   const positioned: PlayerState = { ...emptyState(), queue: [
-    { track_id: 1, title: "T", artist: "A", album: "", duration_secs: 10, cover: null },
+    { track_id: "tidal:1", title: "T", artist: "A", album: "", duration_secs: 10, cover: null },
   ] };
 
   it("mutates the existing state for a position event", () => {
@@ -184,7 +184,7 @@ describe("player event application", () => {
       repeat: "off", preferred_quality: "lossless",
       output_mode: "shared", bit_perfect: false, bit_perfect_notice: null,
       dsp_active: false, dsp_stages: [], crossfade_ms: 0,
-      queue_rev: 0, queue: [{ track_id: 1, title: "T", artist: "A", album: "", duration_secs: 10, cover: null }],
+      queue_rev: 0, queue: [{ track_id: "tidal:1", title: "T", artist: "A", album: "", duration_secs: 10, cover: null }],
       stream: null,
     });
     applyEvent(state, { type: "position", position_ms: 2000, duration_ms: 10000, lead_ms: 0 });

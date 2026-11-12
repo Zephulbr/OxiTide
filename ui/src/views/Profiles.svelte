@@ -12,6 +12,7 @@
   import Loading from "../lib/components/Loading.svelte";
   import SortSelect from "../lib/components/SortSelect.svelte";
   import type { Nav } from "../lib/nav.svelte";
+  import { tidalDtoRef } from "../lib/refs";
   import { appearance } from "../lib/appearance.svelte";
 
   let { nav }: { nav: Nav } = $props();
@@ -93,7 +94,7 @@
     <button
       class="card"
       class:vinyl={appearance.vinylRecords}
-      onclick={() => nav.goto({ name: "artist", id: artist.id })}
+      onclick={() => nav.goto({ name: "artist", id: tidalDtoRef(artist.id) })}
     >
       {@render face(artist.picture ?? artist.cover_fallback)}
       <span class="title">{artist.name}</span>
@@ -109,7 +110,7 @@
     <button
       class="card own"
       class:vinyl={appearance.vinylRecords}
-      onclick={() => nav.goto({ name: "artist", id: artistId })}
+      onclick={() => nav.goto({ name: "artist", id: tidalDtoRef(artistId) })}
     >
       {@render face(card.picture)}
       <span class="caption">

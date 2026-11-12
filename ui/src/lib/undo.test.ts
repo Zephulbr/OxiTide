@@ -16,10 +16,11 @@ vi.mock("./api", () => ({ api: mocks }));
 import { createFavorites } from "./favorites.svelte";
 import { createPlayer, emptyState } from "./player.svelte";
 import { createToasts } from "./toasts.svelte";
+import type { QueueItem } from "./api";
 
-const queue = [
-  { track_id: 1, title: "A", artist: "X", album: "", duration_secs: 10, cover: null },
-  { track_id: 2, title: "B", artist: "Y", album: "", duration_secs: 10, cover: null },
+const queue: QueueItem[] = [
+  { track_id: "tidal:1", title: "A", artist: "X", album: "", duration_secs: 10, cover: null },
+  { track_id: "tidal:2", title: "B", artist: "Y", album: "", duration_secs: 10, cover: null },
 ];
 
 beforeEach(() => {
@@ -44,19 +45,19 @@ describe("undo toasts", () => {
   it("an unfavorite can be undone, but not twice over a re-favorite", async () => {
     const toasts = createToasts();
     const favorites = createFavorites(toasts);
-    await favorites.toggleTrack(7);
-    await favorites.toggleTrack(7);
-    expect(favorites.hasTrack(7)).toBe(false);
+    await favorites.toggleTrack("tidal:7");
+    await favorites.toggleTrack("tidal:7");
+    expect(favorites.hasTrack("tidal:7")).toBe(false);
 
     const toast = toasts.toasts[toasts.toasts.length - 1];
     expect(toast.message).toBe("Removed from Favorites");
     toast.action!.run();
-    await vi.waitFor(() => expect(favorites.hasTrack(7)).toBe(true));
+    await vi.waitFor(() => expect(favorites.hasTrack("tidal:7")).toBe(true));
     expect(mocks.setFavoriteTrack).toHaveBeenLastCalledWith(7, true);
 
     // Already favorite again: a second Undo must not unfavorite it.
     toast.action!.run();
-    expect(favorites.hasTrack(7)).toBe(true);
+    expect(favorites.hasTrack("tidal:7")).toBe(true);
     expect(mocks.setFavoriteTrack).toHaveBeenCalledTimes(3);
   });
 });

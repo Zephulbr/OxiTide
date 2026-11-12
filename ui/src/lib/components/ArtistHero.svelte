@@ -4,6 +4,7 @@
   import { appearance } from "../appearance.svelte";
   import { isHttpUrl, isTidalLink, linkBrand, linkLabel } from "../artistLinks";
   import { artistArt, coverUrl } from "../artwork";
+  import { artRefFromLegacy } from "../refs";
   import { formatCount } from "../format";
   import { heroScrim } from "../heroScrim";
   import BioText from "./BioText.svelte";
@@ -75,14 +76,15 @@
   // Local palette only: the hero must not repaint the app-wide --dyn-* mood.
   $effect(() => {
     const uuid = art.uuid;
+    const artRef = artRefFromLegacy(uuid);
     const theme = appearance.resolvedTheme;
-    if (!uuid) {
+    if (!artRef) {
       tint = null;
       return;
     }
     let current = true;
     void api
-      .analyzeCover(uuid, theme)
+      .analyzeCover(artRef, theme)
       .then((palette) => {
         if (current) {
           tint = {

@@ -1,5 +1,6 @@
 import { SvelteMap } from "svelte/reactivity";
 import { api, type Track } from "./api";
+import { tidalDtoRef } from "./refs";
 import type { SortContext, SortKey } from "./trackSort";
 
 /// Values the `plays` and `released` sort keys need beyond the Track DTO
@@ -17,7 +18,7 @@ export interface SortData {
 type DataApi = Pick<typeof api, "getPlayCounts" | "getAlbumReleaseDates">;
 
 export function createSortData(source: DataApi = api): SortData {
-  const plays = new SvelteMap<number, number>();
+  const plays = new SvelteMap<string, number>();
   const releaseDates = new SvelteMap<number, string | null>();
   /// Albums asked for this session without an answer (failed or offline);
   /// visible-row ensures skip them, a fresh ensure retries them.
@@ -26,7 +27,7 @@ export function createSortData(source: DataApi = api): SortData {
   const context: SortContext = { plays, releaseDates };
 
   async function ensurePlays(tracks: readonly Track[], fresh: boolean) {
-    const ids = [...new Set(tracks.map((track) => track.id))].filter(
+    const ids = [...new Set(tracks.map((track) => tidalDtoRef(track.id)))].filter(
       (id) => fresh || !plays.has(id),
     );
     if (ids.length === 0) return;

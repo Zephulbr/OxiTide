@@ -1,4 +1,5 @@
 import { api, type LyricsDto, type QueueItem } from "./api";
+import type { TrackRef } from "./refs";
 
 export interface LyricsStore {
   readonly loading: boolean;
@@ -8,7 +9,7 @@ export interface LyricsStore {
   /// as a fetch starts and kept after a settled miss, so the view can tell a
   /// pending fetch (or a track change the store has not seen yet) apart from
   /// a confirmed "no lyrics".
-  readonly trackId: number | null;
+  readonly trackId: TrackRef | null;
   open(track: QueueItem | null): Promise<void>;
   setTab(tab: "lyrics" | "next"): void;
 }
@@ -17,8 +18,8 @@ export function createLyrics(): LyricsStore {
   let loading = $state(false);
   let lyrics = $state<LyricsDto | null>(null);
   let tab = $state<"lyrics" | "next">("lyrics");
-  let trackId = $state<number | null>(null);
-  let currentId: number | null = null;
+  let trackId = $state<TrackRef | null>(null);
+  let currentId: TrackRef | null = null;
 
   async function open(track: QueueItem | null) {
     if (!track) {

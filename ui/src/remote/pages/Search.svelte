@@ -76,11 +76,11 @@
   {:else if results}
     {#if tracks.length > 0}
       <h2 class="section-title">Tracks</h2>
-      {#each tracks as row, i (row.id)}
+      {#each tracks as row, i (row.trackId)}
         <TrackRow
           track={row}
           index={i}
-          active={row.id === playingId}
+          active={row.trackId === playingId}
           onplay={() => actions.play(tracks, i)}
           onmenu={() => actions.openTrack(row)}
         />

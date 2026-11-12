@@ -120,7 +120,7 @@ describe("QueueRail drops", () => {
     pointer("pointermove", window, 0, 30);
     expect(dragDrop.active).toBeNull();
     pointer("pointermove", window, -40, 30);
-    expect(dragDrop.active).toEqual({ kind: "track-id", id: 2, title: "Track 2", cover: null, queueIndex: 1 });
+    expect(dragDrop.active).toEqual({ kind: "track-id", id: "tidal:2", title: "Track 2", cover: null, queueIndex: 1 });
     expect(document.querySelector(".q-ghost")).toBeNull();
 
     pointer("pointermove", window, 0, rowH * 3);

@@ -82,12 +82,12 @@
   </div>
 {/if}
 
-{#each tracks as row, i (`${row.id}-${i}`)}
+{#each tracks as row, i (`${row.trackId}-${i}`)}
   <TrackRow
     track={row}
     index={i}
     number={numbered ? i + 1 : null}
-    active={row.id === playingId}
+    active={row.trackId === playingId}
     onplay={() => actions.play(tracks, i)}
     onmenu={() => actions.openTrack(row)}
   />

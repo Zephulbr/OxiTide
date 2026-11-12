@@ -8,11 +8,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./api", () => ({ api: mocks }));
 
 import { createPlayer, emptyState } from "./player.svelte";
-import type { StreamMeta } from "./api";
+import type { QueueItem, StreamMeta } from "./api";
 
-const queue = [
-  { track_id: 1, title: "A", artist: "X", album: "", duration_secs: 10, cover: null },
-  { track_id: 2, title: "B", artist: "Y", album: "", duration_secs: 10, cover: null },
+const queue: QueueItem[] = [
+  { track_id: "tidal:1", title: "A", artist: "X", album: "", duration_secs: 10, cover: null },
+  { track_id: "tidal:2", title: "B", artist: "Y", album: "", duration_secs: 10, cover: null },
 ];
 
 beforeEach(() => {

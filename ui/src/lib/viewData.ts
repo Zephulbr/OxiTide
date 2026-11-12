@@ -1,5 +1,6 @@
 import { api, type ArtistDiscography } from "./api";
 import type { Route } from "./nav.svelte";
+import { tidalId } from "./refs";
 import { prefetch } from "./viewCache";
 
 /// Page data sources, shared by the pages that read them and the hover
@@ -107,19 +108,27 @@ export const collectionSource = (folderId: string, order: "NAME" | undefined) =>
 export function prefetchRoute(route: Route | null | undefined) {
   if (!route) return;
   switch (route.name) {
-    case "album":
-      prefetch(albumSource(route.id));
+    case "album": {
+      const id = tidalId(route.id);
+      if (id !== null) prefetch(albumSource(id));
       break;
-    case "artist":
-      prefetch(artistSource(route.id));
-      prefetch(artistTopTracksSource(route.id));
+    }
+    case "artist": {
+      const id = tidalId(route.id);
+      if (id !== null) {
+        prefetch(artistSource(id));
+        prefetch(artistTopTracksSource(id));
+      }
       break;
+    }
     case "mix":
       prefetch(mixSource(route.id));
       break;
-    case "radio":
-      prefetch(radioSource(route.id));
+    case "radio": {
+      const id = tidalId(route.id);
+      if (id !== null) prefetch(radioSource(id));
       break;
+    }
     case "playlist":
       prefetch(playlistSource(route.id));
       break;

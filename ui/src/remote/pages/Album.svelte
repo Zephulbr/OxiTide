@@ -5,6 +5,7 @@
   import TrackList from "../components/TrackList.svelte";
   import { useRemote } from "../context";
   import { art, fromTrack } from "../convert";
+  import { tidalDtoRef } from "../../lib/refs";
   import { hrefFor } from "../routes";
 
   let { id }: { id: number } = $props();
@@ -31,8 +32,8 @@
         ]
           .filter(Boolean)
           .join(" · ")}
-        favorite={actions.favAlbums.has(album.id)}
-        ontogglefavorite={() => actions.toggleAlbum(album.id)}
+        favorite={actions.favAlbums.has(tidalDtoRef(album.id))}
+        ontogglefavorite={() => actions.toggleAlbum(tidalDtoRef(album.id))}
       />
       <p class="artists">
         {#each album.artists as artist, i (artist.id)}

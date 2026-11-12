@@ -5,6 +5,7 @@
   import Icon from "../components/Icon.svelte";
   import type { Favorites } from "../favorites.svelte";
   import type { Player } from "../player.svelte";
+  import { tidalId } from "../refs";
 
   /// The deck's two key trays (DESIGN §5.1): transport (46×34) and play mode
   /// (38×34: shuffle, repeat, favourite, queue). Fixed-size keys; a key is a
@@ -27,6 +28,8 @@
   const ps = $derived(player.state);
   const current = $derived(ps.current);
   const fav = $derived(current ? favorites.hasTrack(current.track_id) : false);
+  /// Only TIDAL's favorites list exists in this build.
+  const favoritable = $derived(current ? tidalId(current.track_id) !== null : false);
   /// The favourite key's last toggle (FavoriteHeart pops or breaks it).
   let heartFx = $state<HeartFx | null>(null);
 
@@ -56,7 +59,7 @@
   <button
     class="rk-key"
     aria-pressed={fav}
-    disabled={!current}
+    disabled={!current || !favoritable}
     onclick={() => {
       if (!current) return;
       heartFx = toggledFx(heartFx, fav);

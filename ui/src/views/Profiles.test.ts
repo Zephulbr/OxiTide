@@ -45,7 +45,7 @@ describe("Profiles: the own profile", () => {
     expect(screen.getAllByText("Own Artist")).toHaveLength(1);
     expect(screen.getByText("1 artist")).toBeTruthy();
     await fireEvent.click(card);
-    expect(n.goto).toHaveBeenCalledWith({ name: "artist", id: 7 });
+    expect(n.goto).toHaveBeenCalledWith({ name: "artist", id: "tidal:7" });
   });
 
   it("without an artist, shows the profile but links nowhere", async () => {

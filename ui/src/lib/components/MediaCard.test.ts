@@ -53,7 +53,7 @@ describe("MediaCard drag", () => {
     pointer("pointermove", window, 40, 40);
     expect(dragDrop.active).toEqual({
       kind: "collection",
-      target: { kind: "album", id: 7, title: "Evangelion Finally" },
+      target: { kind: "album", id: "tidal:7", title: "Evangelion Finally" },
       cover: null,
     });
     pointer("pointerup", window, 40, 40);
@@ -94,10 +94,10 @@ describe("MediaCard collection cards", () => {
     expect(open).toHaveBeenCalledTimes(2);
 
     await fireEvent.click(screen.getByRole("link", { name: "Arianne" }));
-    expect(a.openArtist).toHaveBeenCalledWith(3);
+    expect(a.openArtist).toHaveBeenCalledWith("tidal:3");
 
     await fireEvent.click(screen.getByRole("button", { name: "Play Evangelion Finally" }));
-    expect(a.play).toHaveBeenCalledWith({ kind: "album", id: 7, title: "Evangelion Finally" });
+    expect(a.play).toHaveBeenCalledWith({ kind: "album", id: "tidal:7", title: "Evangelion Finally" });
     expect(open).toHaveBeenCalledTimes(2);
   });
 
@@ -106,7 +106,7 @@ describe("MediaCard collection cards", () => {
     fake.actions = a;
     render(MediaCard, { item: album, variant: "tile", onclick: vi.fn() });
     await fireEvent.contextMenu(screen.getByRole("group", { name: "Evangelion Finally" }));
-    expect(a.menu).toHaveBeenCalledWith(album, { kind: "album", id: 7, title: "Evangelion Finally" });
+    expect(a.menu).toHaveBeenCalledWith(album, { kind: "album", id: "tidal:7", title: "Evangelion Finally" });
   });
 
   it("stays a single button without a provider, for tracks, and for action cards", () => {

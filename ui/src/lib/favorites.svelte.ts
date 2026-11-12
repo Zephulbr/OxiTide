@@ -2,23 +2,28 @@ import { SvelteSet } from "svelte/reactivity";
 import { api } from "./api";
 import { errorMessage } from "./errors";
 import { invalidatePager, removePagerItem } from "./pager.svelte";
+import { tidalDtoRef, tidalId, type ArtistRef, type Ref, type TrackRef } from "./refs";
 import type { Toasts } from "./toasts.svelte";
 
+/// Favorite state for the signed-in account (V2-D20: keyed by ref). The three
+/// TIDAL-only writes take `tidalId(ref)`; a ref from another source has no
+/// write path until the generic `set_favorite` arrives (V2-D26).
 export interface Favorites {
   readonly hydrated: boolean;
   readonly trackRevision: number;
   hydrate(): Promise<void>;
-  hasTrack(id: number): boolean;
-  hasAlbum(id: number): boolean;
-  hasArtist(id: number): boolean;
-  /// Ids a mounted favorites list should still drop: unfavorited this session,
-  /// not re-favorited since, and currently loaded.
+  hasTrack(ref: TrackRef): boolean;
+  hasAlbum(ref: Ref): boolean;
+  hasArtist(ref: ArtistRef): boolean;
+  /// Track ids a mounted favorites list should still drop: unfavorited this
+  /// session, not re-favorited since, and currently loaded. The list is TIDAL
+  /// rows, so the answer is TIDAL's numeric ids.
   pendingRemovalsToDrop(loaded: ReadonlySet<number>): number[];
-  toggleTrack(id: number): Promise<boolean | null>;
-  toggleAlbum(id: number): Promise<boolean | null>;
-  toggleArtist(id: number): Promise<boolean | null>;
+  toggleTrack(ref: TrackRef): Promise<boolean | null>;
+  toggleAlbum(ref: Ref): Promise<boolean | null>;
+  toggleArtist(ref: ArtistRef): Promise<boolean | null>;
   /// A change made elsewhere (a paired phone, or echoed back from this window).
-  applyExternal(kind: Kind, id: number, favorite: boolean): void;
+  applyExternal(kind: Kind, ref: Ref, favorite: boolean): void;
   reset(): void;
 }
 
@@ -28,21 +33,21 @@ export type Kind = "track" | "album" | "artist";
 /// `get_favorite_ids`; toggles are optimistic and revert on failure. Failures
 /// surface as persistent error toasts.
 export function createFavorites(toasts: Toasts): Favorites {
-  const tracks = new SvelteSet<number>();
-  const albums = new SvelteSet<number>();
-  const artists = new SvelteSet<number>();
+  const tracks = new SvelteSet<TrackRef>();
+  const albums = new SvelteSet<Ref>();
+  const artists = new SvelteSet<Ref>();
   const pending = new Set<string>();
   /// Ids the user toggled this session; a hydration snapshot taken before the
   /// toggle must not override them.
   const touched = new Set<string>();
-  /// Track ids unfavorited this session that a mounted list may still hold.
-  const pendingRemovals = new Set<number>();
+  /// Track refs unfavorited this session that a mounted list may still hold.
+  const pendingRemovals = new Set<TrackRef>();
   let hydrated = $state(false);
   let trackRevision = $state(0);
   let hydratePromise: Promise<void> | null = null;
   let generation = 0;
 
-  function setOf(kind: Kind): SvelteSet<number> {
+  function setOf(kind: Kind): SvelteSet<Ref> {
     if (kind === "album") return albums;
     if (kind === "artist") return artists;
     return tracks;
@@ -63,13 +68,16 @@ export function createFavorites(toasts: Toasts): Favorites {
         const ids = await api.getFavoriteIds();
         if (gen !== generation) return;
         for (const id of ids.tracks) {
-          if (!touched.has(`track:${id}`)) tracks.add(id);
+          const ref = tidalDtoRef(id);
+          if (!touched.has(`track:${ref}`)) tracks.add(ref);
         }
         for (const id of ids.albums) {
-          if (!touched.has(`album:${id}`)) albums.add(id);
+          const ref = tidalDtoRef(id);
+          if (!touched.has(`album:${ref}`)) albums.add(ref);
         }
         for (const id of ids.artists) {
-          if (!touched.has(`artist:${id}`)) artists.add(id);
+          const ref = tidalDtoRef(id);
+          if (!touched.has(`artist:${ref}`)) artists.add(ref);
         }
         hydrated = true;
       } catch (e) {
@@ -82,14 +90,16 @@ export function createFavorites(toasts: Toasts): Favorites {
     return hydratePromise;
   }
 
-  async function toggle(kind: Kind, id: number): Promise<boolean | null> {
+  async function toggle(kind: Kind, ref: Ref): Promise<boolean | null> {
+    const id = tidalId(ref);
+    if (id === null) return null;
     const set = setOf(kind);
-    const key = `${kind}:${id}`;
-    if (pending.has(key)) return set.has(id);
-    const was = set.has(id);
+    const key = `${kind}:${ref}`;
+    if (pending.has(key)) return set.has(ref);
+    const was = set.has(ref);
     const next = !was;
-    if (next) set.add(id);
-    else set.delete(id);
+    if (next) set.add(ref);
+    else set.delete(ref);
     pending.add(key);
     try {
       await callToggle(kind, id, next);
@@ -99,7 +109,7 @@ export function createFavorites(toasts: Toasts): Favorites {
           invalidatePager("favorites");
         } else {
           removePagerItem("favorites", id);
-          pendingRemovals.add(id);
+          pendingRemovals.add(ref);
           trackRevision += 1;
         }
       }
@@ -111,15 +121,15 @@ export function createFavorites(toasts: Toasts): Favorites {
           action: {
             label: "Undo",
             run: () => {
-              if (!set.has(id)) void toggle(kind, id);
+              if (!set.has(ref)) void toggle(kind, ref);
             },
           },
         });
       }
       return next;
     } catch (e) {
-      if (was) set.add(id);
-      else set.delete(id);
+      if (was) set.add(ref);
+      else set.delete(ref);
       toasts.show(errorMessage(e), { severity: "error" });
       return null;
     } finally {
@@ -129,23 +139,24 @@ export function createFavorites(toasts: Toasts): Favorites {
 
   /// An in-flight local toggle owns its key; otherwise the remote value wins
   /// and is remembered so a stale hydration cannot undo it.
-  function applyExternal(kind: Kind, id: number, favorite: boolean) {
-    const key = `${kind}:${id}`;
+  function applyExternal(kind: Kind, ref: Ref, favorite: boolean) {
+    const key = `${kind}:${ref}`;
     if (pending.has(key)) return;
     const set = setOf(kind);
-    if (set.has(id) === favorite) {
+    if (set.has(ref) === favorite) {
       touched.add(key);
       return;
     }
-    if (favorite) set.add(id);
-    else set.delete(id);
+    if (favorite) set.add(ref);
+    else set.delete(ref);
     touched.add(key);
     if (kind === "track") {
       if (favorite) {
         invalidatePager("favorites");
       } else {
-        removePagerItem("favorites", id);
-        pendingRemovals.add(id);
+        const id = tidalId(ref);
+        if (id !== null) removePagerItem("favorites", id);
+        pendingRemovals.add(ref);
         trackRevision += 1;
       }
     }
@@ -155,19 +166,20 @@ export function createFavorites(toasts: Toasts): Favorites {
     get hydrated() { return hydrated; },
     get trackRevision() { return trackRevision; },
     hydrate,
-    hasTrack: (id) => tracks.has(id),
-    hasAlbum: (id) => albums.has(id),
-    hasArtist: (id) => artists.has(id),
+    hasTrack: (ref) => tracks.has(ref),
+    hasAlbum: (ref) => albums.has(ref),
+    hasArtist: (ref) => artists.has(ref),
     pendingRemovalsToDrop: (loaded) => {
       const out: number[] = [];
-      for (const id of pendingRemovals) {
-        if (!tracks.has(id) && loaded.has(id)) out.push(id);
+      for (const ref of pendingRemovals) {
+        const id = tidalId(ref);
+        if (id !== null && !tracks.has(ref) && loaded.has(id)) out.push(id);
       }
       return out;
     },
-    toggleTrack: (id) => toggle("track", id),
-    toggleAlbum: (id) => toggle("album", id),
-    toggleArtist: (id) => toggle("artist", id),
+    toggleTrack: (ref) => toggle("track", ref),
+    toggleAlbum: (ref) => toggle("album", ref),
+    toggleArtist: (ref) => toggle("artist", ref),
     applyExternal,
     reset: () => {
       generation += 1;

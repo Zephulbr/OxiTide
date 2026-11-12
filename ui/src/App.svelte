@@ -76,6 +76,7 @@
   import { clearViewCache } from "./lib/viewCache";
   import { clearPlaylistCovers } from "./lib/playlistArt.svelte";
   import { legacyPlaylistSource, parseSavedPlayFrom, playSource, type SavedPlayFrom } from "./lib/playSource.svelte";
+  import { tidalDtoRef, type TrackRef } from "./lib/refs";
   import { scrobbled } from "./lib/scrobbled.svelte";
   import { trackFlags } from "./lib/trackFlags.svelte";
   import { api, FAVORITE_CHANGED_EVENT, SCROBBLE_AUTH_ERROR_EVENT, SCROBBLE_SCROBBLED_EVENT, UPDATE_AVAILABLE_EVENT, trackToQueueItem, type FavoriteChange, type QueueItem, type RepeatMode, type StreamMeta, type UpdateInfo } from "./lib/api";
@@ -359,7 +360,7 @@
   });
 
   $effect(() => {
-    const unlisten = listen<number>(SCROBBLE_SCROBBLED_EVENT, (event) => {
+    const unlisten = listen<TrackRef>(SCROBBLE_SCROBBLED_EVENT, (event) => {
       scrobbled.mark(event.payload);
     });
     return () => {
@@ -482,7 +483,7 @@
         return true;
       },
       gotoAlbum: (id: number) => {
-        nav.goto({ name: "album", id });
+        nav.goto({ name: "album", id: tidalDtoRef(id) });
         return true;
       },
       albumHookReady: () => typeof perfHooks.measureAlbumOpen === "function",

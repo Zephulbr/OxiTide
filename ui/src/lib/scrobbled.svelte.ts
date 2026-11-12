@@ -1,11 +1,13 @@
+import type { TrackRef } from "./refs";
+
 export interface ScrobbledBadge {
-  readonly trackId: number | null;
-  mark(trackId: number): void;
+  readonly trackId: TrackRef | null;
+  mark(trackId: TrackRef): void;
   clear(): void;
 }
 
 export function createScrobbled(): ScrobbledBadge {
-  let trackId = $state<number | null>(null);
+  let trackId = $state<TrackRef | null>(null);
   return {
     get trackId() {
       return trackId;

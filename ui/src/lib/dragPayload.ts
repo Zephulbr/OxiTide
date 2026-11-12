@@ -1,6 +1,7 @@
 import { api, type Track } from "./api";
 import type { CardTarget } from "./cardActions";
 import { loadTracks } from "./collectionTracks";
+import { tidalId, type TrackRef } from "./refs";
 
 /// Where a drag started, for the refusal rules: a table only reorders its own
 /// rows, and nothing is added back to the playlist it came from.
@@ -15,7 +16,7 @@ export type DragPayload =
   | { kind: "tracks"; tracks: Track[]; source?: DragSourceRef }
   /// `queueIndex`: a queue row dragged out of the rail, so dropping it back
   /// on the rail moves that row instead of queueing a copy.
-  | { kind: "track-id"; id: number; title: string; cover?: string | null; queueIndex?: number }
+  | { kind: "track-id"; id: TrackRef; title: string; cover?: string | null; queueIndex?: number }
   | { kind: "collection"; target: CardTarget; cover?: string | null };
 
 const COLLECTION_NOUN: Record<CardTarget["kind"], string> = {
@@ -68,13 +69,19 @@ export function payloadSourceTable(payload: DragPayload): string | null {
   return payload.kind === "tracks" ? (payload.source?.tableId ?? null) : null;
 }
 
-/// The payload's tracks, fetched now for collections and lone track ids.
+/// The payload's tracks, fetched now for collections and lone track ids. A
+/// lone ref that TIDAL cannot resolve (another source) is refused with a
+/// message the caller shows, since only TIDAL tracks can join a TIDAL playlist
+/// or be expanded into a full `Track` here.
 export async function resolveTracks(payload: DragPayload): Promise<Track[]> {
   switch (payload.kind) {
     case "tracks":
       return payload.tracks;
-    case "track-id":
-      return [await api.getTrack(payload.id)];
+    case "track-id": {
+      const id = tidalId(payload.id);
+      if (id === null) throw new Error("This track can't be added to a TIDAL playlist");
+      return [await api.getTrack(id)];
+    }
     case "collection":
       return loadTracks(payload.target);
   }

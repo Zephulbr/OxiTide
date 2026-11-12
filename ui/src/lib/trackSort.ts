@@ -1,5 +1,6 @@
 import type { Track } from "./api";
 import { parseTidalTime } from "./playlistSort";
+import { tidalDtoRef } from "./refs";
 
 /// Multi-level track sorting (spec 2026-10-19-oxitide-multi-sort-design.md).
 export type SortKey =
@@ -131,8 +132,10 @@ function flip(dir: SortDirection): SortDirection {
 }
 
 /// Data fetched for the `plays` / `released` keys (lib/sortData.svelte.ts).
+/// Play counts are keyed by track ref (V2-D20); album release dates stay
+/// TIDAL's numeric album ids (`get_album_release_dates` is TIDAL-only).
 export interface SortContext {
-  readonly plays: ReadonlyMap<number, number>;
+  readonly plays: ReadonlyMap<string, number>;
   /// Album id → `YYYY-MM-DD`; `null` when TIDAL has no date.
   readonly releaseDates: ReadonlyMap<number, string | null>;
 }
@@ -182,7 +185,7 @@ export function sortValue(track: Track, key: SortKey, context: SortContext): Val
     case "popularity":
       return track.popularity ?? undefined;
     case "plays":
-      return context.plays.get(track.id);
+      return context.plays.get(tidalDtoRef(track.id));
   }
 }
 

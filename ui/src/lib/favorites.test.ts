@@ -26,6 +26,9 @@ function track(id: number): Track {
   };
 }
 
+/// The store is keyed by ref; TIDAL's ids come back as `tidal:<n>`.
+const ref = (id: number) => `tidal:${id}` as const;
+
 interface FakeToasts extends Toasts {
   readonly calls: { message: string; severity: ToastSeverity }[];
 }
@@ -62,30 +65,41 @@ describe("favorites store", () => {
     vi.mocked(api.getFavoriteIds).mockReturnValue(new Promise((r) => (resolve = r)));
     const favorites = createFavorites(fakeToasts());
     const hydrating = favorites.hydrate();
-    favorites.applyExternal("track", 5, true);
-    favorites.applyExternal("album", 9, true);
-    expect(favorites.hasTrack(5)).toBe(true);
+    favorites.applyExternal("track", ref(5), true);
+    favorites.applyExternal("album", ref(9), true);
+    expect(favorites.hasTrack(ref(5))).toBe(true);
     resolve({ tracks: [], albums: [9], artists: [] });
     await hydrating;
-    expect(favorites.hasTrack(5)).toBe(true);
-    favorites.applyExternal("album", 9, false);
-    expect(favorites.hasAlbum(9)).toBe(false);
+    expect(favorites.hasTrack(ref(5))).toBe(true);
+    favorites.applyExternal("album", ref(9), false);
+    expect(favorites.hasAlbum(ref(9))).toBe(false);
     const before = favorites.trackRevision;
-    favorites.applyExternal("track", 5, false);
-    expect(favorites.hasTrack(5)).toBe(false);
+    favorites.applyExternal("track", ref(5), false);
+    expect(favorites.hasTrack(ref(5))).toBe(false);
     expect(favorites.trackRevision).toBe(before + 1);
+  });
+
+  it("applies a favorite_changed payload whose id is a ref", () => {
+    const favorites = createFavorites(fakeToasts());
+    favorites.applyExternal("track", "tidal:42", true);
+    expect(favorites.hasTrack("tidal:42")).toBe(true);
+    favorites.applyExternal("track", "tidal:42", false);
+    expect(favorites.hasTrack("tidal:42")).toBe(false);
+    // Another source's heart is keyed the same way and needs no TIDAL number.
+    favorites.applyExternal("track", "local:f3k9a", true);
+    expect(favorites.hasTrack("local:f3k9a")).toBe(true);
   });
 
   it("ignores the echo of an in-flight local toggle", async () => {
     let finish!: () => void;
     vi.mocked(api.setFavoriteTrack).mockReturnValue(new Promise((r) => (finish = () => r(undefined))));
     const favorites = createFavorites(fakeToasts());
-    const toggling = favorites.toggleTrack(3);
-    favorites.applyExternal("track", 3, false);
-    expect(favorites.hasTrack(3)).toBe(true);
+    const toggling = favorites.toggleTrack(ref(3));
+    favorites.applyExternal("track", ref(3), false);
+    expect(favorites.hasTrack(ref(3))).toBe(true);
     finish();
     await toggling;
-    expect(favorites.hasTrack(3)).toBe(true);
+    expect(favorites.hasTrack(ref(3))).toBe(true);
   });
 
   it("hydrates the three sets from one call", async () => {
@@ -95,10 +109,10 @@ describe("favorites store", () => {
     await favorites.hydrate();
 
     expect(favorites.hydrated).toBe(true);
-    expect(favorites.hasTrack(1)).toBe(true);
-    expect(favorites.hasTrack(9)).toBe(false);
-    expect(favorites.hasAlbum(3)).toBe(true);
-    expect(favorites.hasArtist(4)).toBe(true);
+    expect(favorites.hasTrack(ref(1))).toBe(true);
+    expect(favorites.hasTrack(ref(9))).toBe(false);
+    expect(favorites.hasAlbum(ref(3))).toBe(true);
+    expect(favorites.hasArtist(ref(4))).toBe(true);
     expect(api.getFavoriteIds).toHaveBeenCalledTimes(1);
   });
 
@@ -122,25 +136,33 @@ describe("favorites store", () => {
     vi.mocked(api.getFavoriteIds).mockResolvedValueOnce({ tracks: [1], albums: [], artists: [] });
     await favorites.hydrate();
     expect(favorites.hydrated).toBe(true);
-    expect(favorites.hasTrack(1)).toBe(true);
+    expect(favorites.hasTrack(ref(1))).toBe(true);
     expect(api.getFavoriteIds).toHaveBeenCalledTimes(2);
   });
 
   it("toggles optimistically and calls the matching command", async () => {
     const favorites = createFavorites(fakeToasts());
 
-    expect(await favorites.toggleTrack(5)).toBe(true);
+    expect(await favorites.toggleTrack(ref(5))).toBe(true);
     expect(api.setFavoriteTrack).toHaveBeenCalledWith(5, true);
-    expect(favorites.hasTrack(5)).toBe(true);
+    expect(favorites.hasTrack(ref(5))).toBe(true);
 
-    expect(await favorites.toggleTrack(5)).toBe(false);
+    expect(await favorites.toggleTrack(ref(5))).toBe(false);
     expect(api.setFavoriteTrack).toHaveBeenLastCalledWith(5, false);
-    expect(favorites.hasTrack(5)).toBe(false);
+    expect(favorites.hasTrack(ref(5))).toBe(false);
 
-    expect(await favorites.toggleAlbum(6)).toBe(true);
+    expect(await favorites.toggleAlbum(ref(6))).toBe(true);
     expect(api.setFavoriteAlbum).toHaveBeenCalledWith(6, true);
-    expect(await favorites.toggleArtist(7)).toBe(true);
+    expect(await favorites.toggleArtist(ref(7))).toBe(true);
     expect(api.setFavoriteArtist).toHaveBeenCalledWith(7, true);
+  });
+
+  it("has no write path for a ref from another source", async () => {
+    const favorites = createFavorites(fakeToasts());
+
+    expect(await favorites.toggleTrack("local:f3k9a")).toBeNull();
+    expect(api.setFavoriteTrack).not.toHaveBeenCalled();
+    expect(favorites.hasTrack("local:f3k9a")).toBe(false);
   });
 
   it("reverts a failed toggle and reports a mapped error toast", async () => {
@@ -148,8 +170,8 @@ describe("favorites store", () => {
     const toasts = fakeToasts();
     const favorites = createFavorites(toasts);
 
-    expect(await favorites.toggleTrack(5)).toBeNull();
-    expect(favorites.hasTrack(5)).toBe(false);
+    expect(await favorites.toggleTrack(ref(5))).toBeNull();
+    expect(favorites.hasTrack(ref(5))).toBe(false);
     expect(toasts.calls).toEqual([
       {
         message: "TIDAL is rate-limiting requests — try again in a moment",
@@ -161,8 +183,8 @@ describe("favorites store", () => {
     await favorites.hydrate();
     vi.mocked(api.setFavoriteTrack).mockRejectedValueOnce(new Error("boom"));
 
-    expect(await favorites.toggleTrack(5)).toBeNull();
-    expect(favorites.hasTrack(5)).toBe(true);
+    expect(await favorites.toggleTrack(ref(5))).toBeNull();
+    expect(favorites.hasTrack(ref(5))).toBe(true);
   });
 
   it("ignores a repeat click while a toggle is pending", async () => {
@@ -175,13 +197,13 @@ describe("favorites store", () => {
     );
     const favorites = createFavorites(fakeToasts());
 
-    const first = favorites.toggleTrack(5);
-    expect(await favorites.toggleTrack(5)).toBe(true);
+    const first = favorites.toggleTrack(ref(5));
+    expect(await favorites.toggleTrack(ref(5))).toBe(true);
     expect(api.setFavoriteTrack).toHaveBeenCalledTimes(1);
 
     release!();
     await first;
-    expect(favorites.hasTrack(5)).toBe(true);
+    expect(favorites.hasTrack(ref(5))).toBe(true);
   });
 
   it("drops an unfavorited track from the cached favorites list and bumps the revision", async () => {
@@ -199,7 +221,7 @@ describe("favorites store", () => {
 
     const favorites = createFavorites(fakeToasts());
     await favorites.hydrate();
-    expect(await favorites.toggleTrack(1)).toBe(false);
+    expect(await favorites.toggleTrack(ref(1))).toBe(false);
 
     expect(favorites.trackRevision).toBe(1);
     expect(favorites.pendingRemovalsToDrop(new Set([1, 2]))).toEqual([1]);
@@ -224,7 +246,7 @@ describe("favorites store", () => {
     await hydrating;
 
     expect(favorites.hydrated).toBe(false);
-    expect(favorites.hasTrack(1)).toBe(false);
+    expect(favorites.hasTrack(ref(1))).toBe(false);
   });
 
   it("clears everything on reset", async () => {
@@ -232,14 +254,14 @@ describe("favorites store", () => {
     const favorites = createFavorites(fakeToasts());
     await favorites.hydrate();
     vi.mocked(api.setFavoriteTrack).mockRejectedValueOnce(new Error("boom"));
-    await favorites.toggleTrack(9);
+    await favorites.toggleTrack(ref(9));
 
     favorites.reset();
 
     expect(favorites.hydrated).toBe(false);
-    expect(favorites.hasTrack(1)).toBe(false);
-    expect(favorites.hasAlbum(2)).toBe(false);
-    expect(favorites.hasArtist(3)).toBe(false);
+    expect(favorites.hasTrack(ref(1))).toBe(false);
+    expect(favorites.hasAlbum(ref(2))).toBe(false);
+    expect(favorites.hasArtist(ref(3))).toBe(false);
     expect(favorites.trackRevision).toBe(0);
     expect(favorites.pendingRemovalsToDrop(new Set([1, 2, 3]))).toEqual([]);
   });
@@ -249,10 +271,10 @@ describe("favorites store", () => {
     const favorites = createFavorites(fakeToasts());
     await favorites.hydrate();
 
-    expect(await favorites.toggleTrack(1)).toBe(false);
+    expect(await favorites.toggleTrack(ref(1))).toBe(false);
     expect(favorites.pendingRemovalsToDrop(new Set([1, 2]))).toEqual([1]);
 
-    expect(await favorites.toggleTrack(1)).toBe(true);
+    expect(await favorites.toggleTrack(ref(1))).toBe(true);
     expect(favorites.pendingRemovalsToDrop(new Set([1, 2]))).toEqual([]);
   });
 
@@ -260,7 +282,7 @@ describe("favorites store", () => {
     vi.mocked(api.getFavoriteIds).mockRejectedValueOnce(new Error("offline"));
     const favorites = createFavorites(fakeToasts());
     await favorites.hydrate();
-    expect(await favorites.toggleTrack(7)).toBe(true);
+    expect(await favorites.toggleTrack(ref(7))).toBe(true);
 
     let resolveIds: ((ids: FavoriteIds) => void) | null = null;
     vi.mocked(api.getFavoriteIds).mockImplementation(
@@ -270,11 +292,11 @@ describe("favorites store", () => {
         }),
     );
     const hydrating = favorites.hydrate();
-    expect(await favorites.toggleTrack(7)).toBe(false);
+    expect(await favorites.toggleTrack(ref(7))).toBe(false);
     resolveIds!({ tracks: [7], albums: [], artists: [] });
     await hydrating;
 
-    expect(favorites.hasTrack(7)).toBe(false);
+    expect(favorites.hasTrack(ref(7))).toBe(false);
   });
 
   it("hydrates to empty sets without error", async () => {
@@ -283,8 +305,8 @@ describe("favorites store", () => {
     await favorites.hydrate();
 
     expect(favorites.hydrated).toBe(true);
-    expect(favorites.hasTrack(1)).toBe(false);
-    expect(favorites.hasAlbum(1)).toBe(false);
-    expect(favorites.hasArtist(1)).toBe(false);
+    expect(favorites.hasTrack(ref(1))).toBe(false);
+    expect(favorites.hasAlbum(ref(1))).toBe(false);
+    expect(favorites.hasArtist(ref(1))).toBe(false);
   });
 });

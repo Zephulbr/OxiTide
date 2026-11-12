@@ -20,7 +20,7 @@ describe("createLampResolver", () => {
     const apply = vi.fn();
     const fetcher = vi.fn();
     const r = createLampResolver(apply, fetcher);
-    await r.update("green", "cover-1");
+    await r.update("green", "tidal:cover-1");
     expect(apply).toHaveBeenCalledWith(LAMP_PRESETS.green);
     expect(fetcher).not.toHaveBeenCalled();
   });
@@ -33,8 +33,8 @@ describe("createLampResolver", () => {
       .mockImplementationOnce(() => new Promise<CoverPalette>((res) => (resolveFirst = res)))
       .mockResolvedValueOnce(blue);
     const r = createLampResolver(apply, fetcher);
-    const first = r.update("cover", "a");
-    await r.update("cover", "b");
+    const first = r.update("cover", "tidal:a");
+    await r.update("cover", "tidal:b");
     resolveFirst({ ...blue, primary: "#ff0000" });
     await first;
     expect(apply).toHaveBeenCalledTimes(1);
@@ -46,7 +46,7 @@ describe("createLampResolver", () => {
     const r = createLampResolver(apply, vi.fn().mockRejectedValue(new Error("x")));
     await r.update("cover", null);
     expect(apply).not.toHaveBeenCalled();
-    await r.update("cover", "c");
+    await r.update("cover", "tidal:c");
     expect(apply).toHaveBeenCalledWith(LAMP_PRESETS.amber);
   });
 });

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { fakePlayer, queueItem } from "../test/fakes";
 import QueueRail from "./QueueRail.svelte";
 import { api } from "../api";
+import { menu } from "../menu.svelte";
 
 vi.mock("../api", () => ({
   api: { playTracks: vi.fn(async () => {}) },
@@ -57,6 +58,38 @@ describe("QueueRail", () => {
     expect(rows[2].classList.contains("played")).toBe(false);
   });
 
+  it("renders a row from another source and leaves out its TIDAL-only actions", async () => {
+    const local = {
+      ...queueItem("local:f3k9a"),
+      title: "Local Song",
+      artist: "Me",
+      artist_refs: undefined,
+      album_id: null,
+    };
+    render(QueueRail, {
+      player: fakePlayer({ queue: [local] }),
+      favorites: { hasTrack: () => false, toggleTrack: vi.fn() } as never,
+      playlistActions: { openPicker: vi.fn() } as never,
+      go: vi.fn(),
+    });
+
+    expect(screen.getByText("Local Song")).toBeTruthy();
+    expect(screen.getByText("Me")).toBeTruthy();
+    // No album or artist refs to open: the names are plain text, not links.
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
+
+    await fireEvent.contextMenu(screen.getByRole("button", { name: "Local Song — Me" }));
+    const labels = menu.open?.items.map((item) => item.label) ?? [];
+    expect(labels).toContain("Play now");
+    expect(labels).toContain("Copy title");
+    expect(labels).not.toContain("Track Radio");
+    expect(labels).not.toContain("Add to playlist");
+    expect(labels).not.toContain("Favorite");
+    expect(labels).not.toContain("Save for later");
+    expect(labels).not.toContain("Go to album");
+    menu.close(false);
+  });
+
   it("summarizes what is left to play", () => {
     const queue = [queueItem(1), queueItem(2), queueItem(3)];
     // 2 upcoming × 200 s + 30 s left of the current track = 430 s.
@@ -66,14 +99,18 @@ describe("QueueRail", () => {
   });
 
   it("opens a row's artist and album from its names without playing it", async () => {
-    const item = { ...queueItem(2), artist_refs: [{ id: 7, name: "Artist" }], album_id: 9 };
+    const item = {
+      ...queueItem(2),
+      artist_refs: [{ ref: "tidal:7" as const, name: "Artist" }],
+      album_id: "tidal:9" as const,
+    };
     const go = vi.fn();
     render(QueueRail, { player: fakePlayer({ queue: [queueItem(1), item] }), go });
 
     await fireEvent.click(screen.getAllByText("Artist")[1]);
-    expect(go).toHaveBeenCalledWith({ name: "artist", id: 7 });
+    expect(go).toHaveBeenCalledWith({ name: "artist", id: "tidal:7" });
     await fireEvent.click(screen.getByText("Track 2"));
-    await vi.waitFor(() => expect(go).toHaveBeenLastCalledWith({ name: "album", id: 9 }));
+    await vi.waitFor(() => expect(go).toHaveBeenLastCalledWith({ name: "album", id: "tidal:9" }));
     expect(api.playTracks).not.toHaveBeenCalled();
     // Nested in the play button: pointer-only spans, never a link role.
     expect(screen.queryAllByRole("link")).toHaveLength(0);

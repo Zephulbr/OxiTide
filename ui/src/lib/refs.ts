@@ -38,6 +38,21 @@ export function tidalRef(id: number | string): Ref | null {
   return DIGITS.test(id) ? `tidal:${id}` : null;
 }
 
+/// A TIDAL DTO's own id as a ref. `tidalRef` validates ids that come from
+/// outside; a field typed `number` by a TIDAL model is the source's own id and
+/// the boundary trusts it, so this never fails.
+export function tidalDtoRef(id: number): Ref {
+  return `tidal:${id}`;
+}
+
+/// A TIDAL catalogue artist list as shared-surface artist links (core's
+/// `ArtistLink` shape). TIDAL's DTOs keep `{ id, name }` (V2-D20).
+export function tidalArtistLinks(
+  artists: readonly { id: number; name: string }[],
+): { ref: Ref; name: string }[] {
+  return artists.map((artist) => ({ ref: tidalDtoRef(artist.id), name: artist.name }));
+}
+
 /// Splits a ref at its first colon; the id may contain colons of its own.
 /// Returns null for anything that is not a canonical ref.
 export function parseRef(value: string): { source: string; id: string } | null {
@@ -100,4 +115,18 @@ export function artRefFromLegacy(value: string | null | undefined): ArtRef | nul
 export function playlistRefFromLegacy(value: string): PlaylistRef | null {
   if (isRef(value)) return value;
   return UUID.test(value) ? `tidal:${value}` : null;
+}
+
+/// A stable numeric seed for visuals derived from a ref. A TIDAL ref keeps its
+/// own id, so the wave drawn for a TIDAL track does not change; any other
+/// source is hashed from its text (FNV-1a, a positive 32-bit result).
+export function refSeed(ref: Ref): number {
+  const id = tidalId(ref);
+  if (id !== null) return id;
+  let hash = 2166136261;
+  for (let i = 0; i < ref.length; i++) {
+    hash ^= ref.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
 }

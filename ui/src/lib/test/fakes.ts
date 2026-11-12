@@ -1,10 +1,12 @@
 import { vi } from "vitest";
 import type { PlaybackState, QueueItem } from "../api";
 import type { Player } from "../player.svelte";
+import type { TrackRef } from "../refs";
 
-export function queueItem(id = 1): QueueItem {
+export function queueItem(id: number | TrackRef = 1): QueueItem {
+  const ref: TrackRef = typeof id === "number" ? `tidal:${id}` : id;
   return {
-    track_id: id,
+    track_id: ref,
     title: `Track ${id}`,
     artist: "Artist",
     album: "Album",

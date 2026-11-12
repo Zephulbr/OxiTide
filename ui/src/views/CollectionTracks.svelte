@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api, trackToQueueItem, type Track } from "../lib/api";
+  import { tidalDtoRef } from "../lib/refs";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Icon from "../lib/components/Icon.svelte";
   import TrackTable from "../lib/components/TrackTable.svelte";
@@ -107,7 +108,7 @@
       toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
       return;
     }
-    playSource.set(FAVORITES, prepared.items.map((t) => t.id));
+    playSource.set(FAVORITES, prepared.items.map((t) => tidalDtoRef(t.id)));
     void api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
   }
 
@@ -119,7 +120,7 @@
       toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
       return;
     }
-    playSource.set(FAVORITES, prepared.items.map((t) => t.id));
+    playSource.set(FAVORITES, prepared.items.map((t) => tidalDtoRef(t.id)));
     void api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
   }
 
@@ -131,7 +132,7 @@
       toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
       return;
     }
-    playSource.set(FAVORITES, prepared.items.map((t) => t.id));
+    playSource.set(FAVORITES, prepared.items.map((t) => tidalDtoRef(t.id)));
     void api.playTracks(prepared.items.map(trackToQueueItem), 0, true);
   }
 </script>

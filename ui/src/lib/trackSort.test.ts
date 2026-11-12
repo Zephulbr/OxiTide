@@ -123,8 +123,8 @@ describe("sortTracks", () => {
     ];
     const context = {
       plays: new Map([
-        [1, 0],
-        [2, 5],
+        ["tidal:1", 0],
+        ["tidal:2", 5],
       ]),
       releaseDates: new Map<number, string | null>([
         [10, "2001-01-01"],

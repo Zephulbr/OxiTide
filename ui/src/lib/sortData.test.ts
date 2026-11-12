@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Track } from "./api";
+import type { TrackRef } from "./refs";
 import { createSortData } from "./sortData.svelte";
 
 function track(id: number, albumId: number, releaseDate?: string): Track {
@@ -46,16 +47,16 @@ describe("sortData", () => {
 
   it("loads play counts, and re-reads them when fresh", async () => {
     let plays = 1;
-    const getPlayCounts = vi.fn(async (ids: number[]) =>
+    const getPlayCounts = vi.fn(async (ids: TrackRef[]) =>
       ids.map((id) => ({ track_id: id, plays })),
     );
     const data = createSortData({ getPlayCounts, getAlbumReleaseDates: vi.fn() });
     await data.ensure(["plays"], [track(1, 1), track(1, 1)]);
-    expect(getPlayCounts).toHaveBeenCalledWith([1]);
+    expect(getPlayCounts).toHaveBeenCalledWith(["tidal:1"]);
     plays = 4;
     await data.ensure(["plays"], [track(1, 1)]);
-    expect(data.context.plays.get(1)).toBe(1);
+    expect(data.context.plays.get("tidal:1")).toBe(1);
     await data.ensure(["plays"], [track(1, 1)], true);
-    expect(data.context.plays.get(1)).toBe(4);
+    expect(data.context.plays.get("tidal:1")).toBe(4);
   });
 });

@@ -6,7 +6,7 @@
   import type { HistoryTab, Nav, Route } from "../lib/nav.svelte";
   import { menuFor } from "../lib/menu.svelte";
   import { historyMenuItems } from "../lib/menus";
-  import { albumRoute, goToTargets } from "../lib/queueLinks";
+  import { albumLinkable, albumRoute, goToTargets } from "../lib/queueLinks";
   import NameLink from "../lib/components/NameLink.svelte";
   import QueueArtistLinks from "../lib/components/QueueArtistLinks.svelte";
   import type { Player } from "../lib/player.svelte";
@@ -83,8 +83,9 @@
   async function playEntry(entry: HistoryEntry) {
     const index = entries.indexOf(entry);
     if (index < 0) return;
-    // History records carry no flags: explicit fails open, AI is enriched by id.
-    const items = entries.map((e) => ({ entry: e, id: e.track_id, explicit: undefined }));
+    // History records carry no flags: explicit fails open, AI is enriched by
+    // ref (only TIDAL refs have flags; the rest stay unknown and fail open).
+    const items = entries.map((e) => ({ entry: e, track_id: e.track_id, explicit: undefined }));
     const prepared = await trackFlags.filterPlayable(items, index);
     if (!prepared) {
       toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
@@ -92,7 +93,7 @@
     }
     playSource.set(
       { kind: "history", name: "Listening history", route: { name: "history", tab: "recent" } },
-      prepared.items.map((item) => item.id),
+      prepared.items.map((item) => item.entry.track_id),
     );
     void api
       .playTracks(prepared.items.map((item) => historyToQueueItem(item.entry)), prepared.start)
@@ -165,10 +166,10 @@
                   <span class="thumb"><Cover uuid={entry.cover} size={160} radius={6} alt="" /></span>
                   <!-- Nested links: the row is the play button (name-links spec NL-D10). -->
                   <span class="meta">
-                    <strong><NameLink label={entry.title} onOpen={() => void openAlbum(entry)} nested /></strong>
+                    <strong><NameLink label={entry.title} onOpen={albumLinkable(entry) ? () => void openAlbum(entry) : undefined} nested /></strong>
                     <span class="muted"><QueueArtistLinks item={entry} {go} nested /></span>
                   </span>
-                  <span class="muted album">{#if entry.album}<NameLink label={entry.album} onOpen={() => void openAlbum(entry)} nested />{/if}</span>
+                  <span class="muted album">{#if entry.album}<NameLink label={entry.album} onOpen={albumLinkable(entry) ? () => void openAlbum(entry) : undefined} nested />{/if}</span>
                   <span class="muted tnum len">{formatDuration(entry.duration_secs)}</span>
                 </button>
               {/each}

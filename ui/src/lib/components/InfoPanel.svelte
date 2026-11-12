@@ -4,6 +4,7 @@
   import type { Route } from "../nav.svelte";
   import type { Nav } from "../nav.svelte";
   import { trackQualityLabel } from "../quality";
+  import { tidalDtoRef } from "../refs";
   import ErrorState from "./ErrorState.svelte";
   import NameLink from "./NameLink.svelte";
 
@@ -42,7 +43,7 @@
         <dd>
           {#if track.album}
             {@const album = track.album}
-            <NameLink label={album.title} onOpen={() => go({ name: "album", id: album.id })} />
+            <NameLink label={album.title} onOpen={() => go({ name: "album", id: tidalDtoRef(album.id) })} />
           {:else}
             <span class="muted">—</span>
           {/if}
@@ -52,7 +53,7 @@
         <dt>Artists</dt>
         <dd>
           {#each track.artists as artist, i (artist.id)}
-            {#if i > 0}<span class="sep">·</span>{/if}<NameLink label={artist.name} onOpen={() => go({ name: "artist", id: artist.id })} />
+            {#if i > 0}<span class="sep">·</span>{/if}<NameLink label={artist.name} onOpen={() => go({ name: "artist", id: tidalDtoRef(artist.id) })} />
           {/each}
         </dd>
       </div>
@@ -78,7 +79,7 @@
             <h3>{role.role}</h3>
             <p>
               {#each role.contributors as contributor, i (contributor.name + i)}
-                {#if i > 0}<span class="sep">·</span>{/if}{#if contributor.artistId !== null && contributor.artistId !== undefined}{@const artistId = contributor.artistId}<NameLink label={contributor.name} onOpen={() => go({ name: "artist", id: artistId })} />{:else}<span>{contributor.name}</span>{/if}
+                {#if i > 0}<span class="sep">·</span>{/if}{#if contributor.artistId !== null && contributor.artistId !== undefined}{@const artistId = contributor.artistId}<NameLink label={contributor.name} onOpen={() => go({ name: "artist", id: tidalDtoRef(artistId) })} />{:else}<span>{contributor.name}</span>{/if}
               {/each}
             </p>
           </div>

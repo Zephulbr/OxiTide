@@ -9,8 +9,8 @@ import {
 } from "./homeSuggest";
 
 const entry = (track_id: number, album: string, artist: string): HistoryEntry => ({
-  track_id, title: `t${track_id}`, artist, album,
-  duration_secs: 100, cover: `c-${album}`, started_at: 0, listened_ms: 0, completed: true,
+  track_id: `tidal:${track_id}`, title: `t${track_id}`, artist, album,
+  duration_secs: 100, cover: `url:https://images.tidal.com/c/${album}.jpg`, started_at: 0, listened_ms: 0, completed: true,
 });
 
 const track = (id: number, albumId: number, artistId: number, artistName: string): Track => ({
@@ -37,7 +37,7 @@ describe("groupRecentAlbums", () => {
       ["B", "y", 1],
       ["A", "other", 1],
     ]);
-    expect(groups[0].sample.track_id).toBe(1);
+    expect(groups[0].sample.track_id).toBe("tidal:1");
   });
 
   it("honours the cap", () => {
@@ -92,7 +92,7 @@ describe("buildSuggestions", () => {
     const out = await buildSuggestions(history, api);
 
     expect(out.albums.map((a) => a.albumId)).toEqual([10, 20, 30]);
-    expect(out.radios.map((r) => r.key)).toEqual(["artist-1", "artist-2", "track-1"]);
+    expect(out.radios.map((r) => r.key)).toEqual(["artist-1", "artist-2", "track-tidal:1"]);
     expect(getSimilarArtists).toHaveBeenCalledWith(1);
     expect(out.similarTo).toEqual({ id: 1, name: "X" });
     // The seed artist itself is filtered out of its own suggestions.

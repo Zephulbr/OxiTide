@@ -1,5 +1,6 @@
 import type { Artist, HistoryEntry } from "./api";
 import { groupRecentAlbums, resolveGroups, topArtists, type SuggestApi } from "./homeSuggest";
+import { tidalId } from "./refs";
 
 /// Explore's discovery suggestions (spec 2026-10-16 Explore redesign). Home's
 /// shelves revisit what you play; these point away from it: artists close to
@@ -53,7 +54,8 @@ export async function buildNewToYou(
   for (const entry of history) {
     heardNames.add(lower(entry.artist));
     for (const ref of entry.artist_refs ?? []) {
-      heardIds.add(ref.id);
+      const id = tidalId(ref.ref);
+      if (id !== null) heardIds.add(id);
       heardNames.add(lower(ref.name));
     }
   }

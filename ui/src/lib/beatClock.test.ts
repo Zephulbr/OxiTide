@@ -11,7 +11,7 @@ import {
 } from "./beatClock";
 
 const clock = (anchor_ms: number, period_ms = 500): BeatClock => ({
-  track_id: 1,
+  track_id: "tidal:1",
   bpm: 60_000 / period_ms,
   period_ms,
   anchor_ms,

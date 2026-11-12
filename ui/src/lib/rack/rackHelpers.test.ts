@@ -37,7 +37,7 @@ import { segGhost, segLit } from "./segment";
 import { libraryKeyOf, orderedLibraryKeys, sourceOf } from "./sources";
 
 const item = (id: number, secs = 100): QueueItem => ({
-  track_id: id,
+  track_id: `tidal:${id}`,
   title: `T${id}`,
   artist: "A",
   album: "B",
@@ -50,7 +50,7 @@ describe("sourceOf", () => {
     expect(sourceOf({ name: "section", source: "explore", title: "x" })).toBe("explore");
     expect(sourceOf({ name: "playlist", id: "p" })).toBe("library");
     expect(sourceOf({ name: "folder", id: "f" })).toBe("library");
-    expect(sourceOf({ name: "album", id: 1 })).toBe("library");
+    expect(sourceOf({ name: "album", id: "tidal:1" })).toBe("library");
     expect(sourceOf({ name: "feed" })).toBe("feed");
     expect(sourceOf({ name: "history", tab: "stats" })).toBe("history");
     expect(sourceOf({ name: "settings" })).toBe("settings");
@@ -58,7 +58,7 @@ describe("sourceOf", () => {
   it("shows the library tray only on collection routes", () => {
     expect(libraryKeyOf({ name: "profiles" })).toBe("Profiles");
     expect(libraryKeyOf({ name: "folder", id: "f" })).toBe("Playlists");
-    expect(libraryKeyOf({ name: "album", id: 1 })).toBeNull();
+    expect(libraryKeyOf({ name: "album", id: "tidal:1" })).toBeNull();
     expect(libraryKeyOf({ name: "playlist", id: "p" })).toBeNull();
   });
   it("orders the library tray like the sidebar, keeping every key", () => {
@@ -78,7 +78,7 @@ describe("deck helpers", () => {
     duration_ms: 100_000,
   };
   it("up next follows the current track without wrapping", () => {
-    expect(upNext(state).map((i) => i.track_id)).toEqual([3, 4, 5]);
+    expect(upNext(state).map((i) => i.track_id)).toEqual(["tidal:3", "tidal:4", "tidal:5"]);
     expect(upNext({ ...state, current: item(5) }).length).toBe(0);
   });
   it("remaining counts the rest of this track plus the queue after it", () => {

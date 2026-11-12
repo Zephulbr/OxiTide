@@ -5,6 +5,7 @@
   import { beatIndex, beatPhase, createPositionClock } from "../beatClock";
   import { CATJAM_SIZE, FRAMES, IDLE_INDEX, bobFrame, renderSheet, swayFrame } from "../catjamSprite";
   import type { Player } from "../player.svelte";
+  import type { TrackRef } from "../refs";
 
   /// CatJam (spec 2026-10-21-oxitide-catjam-kuroneko-design.md §5.6): a cat in
   /// the player bar, beside the track title, that bobs to the beat. Beats come from the engine's
@@ -24,7 +25,7 @@
   let raf = 0;
   let shown = -1;
 
-  function currentTrack(): number | null {
+  function currentTrack(): TrackRef | null {
     return player.state.current?.track_id ?? null;
   }
 

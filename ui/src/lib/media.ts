@@ -1,4 +1,5 @@
 import type { Mix, PageItem, PageTrackInput, Playlist } from "./api";
+import { tidalDtoRef, type TrackRef } from "./refs";
 
 export type CardShape = "artist" | "album" | "playlist" | "mix" | "plain";
 export type SectionTreatment = "tiles" | "carousel" | "list" | "links";
@@ -73,8 +74,17 @@ export function playableTrackIds(items: PageItem[]): number[] {
   return items.filter(isPlayableTrack).map((item) => Number(item.id));
 }
 
+/// A playable page item's queue ref, matching the `tidal:<n>` the backend
+/// builds for `play_page_items` (its id is TIDAL's own decimal number, so
+/// leading zeros normalise the same way). Null when the item is not a TIDAL
+/// track.
+export function pageTrackRef(item: PageItem): TrackRef | null {
+  return isPlayableTrack(item) ? tidalDtoRef(Number(item.id)) : null;
+}
+
 /// Playable page item → the payload for `playPageItems`. Per-field nulls mark
-/// metadata the payload did not carry; the backend resolves those ids.
+/// metadata the payload did not carry; the backend resolves those ids. This is
+/// TIDAL's own input type (`PageTrackInput.id`), so the id stays numeric.
 export function pageTrackInput(item: PageItem): PageTrackInput {
   return {
     id: Number(item.id),

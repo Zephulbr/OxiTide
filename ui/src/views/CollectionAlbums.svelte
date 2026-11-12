@@ -11,6 +11,7 @@
   import Loading from "../lib/components/Loading.svelte";
   import SortSelect from "../lib/components/SortSelect.svelte";
   import type { Nav } from "../lib/nav.svelte";
+  import { tidalDtoRef } from "../lib/refs";
   import { load as loadCached, peek } from "../lib/viewCache";
   import { favoriteAlbumsSource } from "../lib/viewData";
 
@@ -90,7 +91,7 @@
         role="listitem"
         animate:flip={{ duration: appearance.reducedMotion ? 0 : 320, easing: cubicOut }}
       >
-        <MediaCard {item} variant="tile" onclick={() => nav.goto({ name: "album", id: album.id })} />
+        <MediaCard {item} variant="tile" onclick={() => nav.goto({ name: "album", id: tidalDtoRef(album.id) })} />
       </div>
     {/each}
   </div>

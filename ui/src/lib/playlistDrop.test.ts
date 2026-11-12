@@ -38,7 +38,7 @@ describe("playlistDropZone", () => {
     const act = actions();
     const open = vi.fn();
     const zone = playlistDropZone({ uuid: "p", title: "P", owned: true }, act, open);
-    await zone.drop?.({ kind: "collection", target: { kind: "album", id: 3, title: "Blue" } }, { x: 0, y: 0 });
+    await zone.drop?.({ kind: "collection", target: { kind: "album", id: "tidal:3", title: "Blue" } }, { x: 0, y: 0 });
     expect(act.addTracks).toHaveBeenCalledTimes(1);
     const [target, load, options] = act.addTracks.mock.calls[0];
     expect(target).toMatchObject({ uuid: "p" });

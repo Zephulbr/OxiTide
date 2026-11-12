@@ -11,6 +11,7 @@
   import QueueRail from "../lib/components/QueueRail.svelte";
   import SeekBar from "../lib/components/SeekBar.svelte";
   import VolumeSlider from "../lib/components/VolumeSlider.svelte";
+  import { tidalId } from "../lib/refs";
 
   let {
     player,
@@ -32,6 +33,7 @@
   {#if player.state.current}
     {@const current = player.state.current}
     {@const fav = favorites.hasTrack(current.track_id)}
+    {@const favoritable = tidalId(current.track_id) !== null}
     <div class="art">
       <Cover uuid={current.cover} size={320} radius={10} alt={`${current.title} artwork`} />
     </div>
@@ -52,16 +54,18 @@
       </button>
     </div>
     <div class="secondary">
-      <button
-        class="ibtn icon-heart"
-        class:on={fav}
-        onclick={() => {
-          heartFx = toggledFx(heartFx, fav);
-          void favorites.toggleTrack(current.track_id);
-        }}
-        aria-label={fav ? "Unfavorite" : "Favorite"}
-        title={fav ? "Unfavorite" : "Favorite"}
-      ><FavoriteHeart fx={heartFx} /></button>
+      {#if favoritable}
+        <button
+          class="ibtn icon-heart"
+          class:on={fav}
+          onclick={() => {
+            heartFx = toggledFx(heartFx, fav);
+            void favorites.toggleTrack(current.track_id);
+          }}
+          aria-label={fav ? "Unfavorite" : "Favorite"}
+          title={fav ? "Unfavorite" : "Favorite"}
+        ><FavoriteHeart fx={heartFx} /></button>
+      {/if}
       <button
         class="ibtn"
         class:active={player.state.shuffle}

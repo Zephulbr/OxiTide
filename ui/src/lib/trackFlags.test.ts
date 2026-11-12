@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
-import { createTrackFlags, remapStart, type TrackLike } from "./trackFlags.svelte";
+import type { TrackRef } from "./refs";
+import { createTrackFlags, remapStart } from "./trackFlags.svelte";
 
 vi.mock("./api", () => ({
   api: {
@@ -9,8 +10,10 @@ vi.mock("./api", () => ({
   },
 }));
 
-function track(id: number, explicit = false): TrackLike {
-  return { id, explicit };
+/// The store is keyed by ref; a TIDAL catalogue row still walks in with its
+/// numeric id and is converted at the boundary.
+function track(id: number, explicit = false): { track_id: TrackRef; explicit: boolean } {
+  return { track_id: `tidal:${id}`, explicit };
 }
 
 beforeEach(() => {
@@ -34,7 +37,7 @@ describe("filterPlayable", () => {
   it("keeps everything and skips the network when filters are off", async () => {
     const store = createTrackFlags();
     const result = await store.filterPlayable([track(1, true), track(2)], 1);
-    expect(result?.items.map((t) => t.id)).toEqual([1, 2]);
+    expect(result?.items.map((t) => t.track_id)).toEqual(["tidal:1", "tidal:2"]);
     expect(result?.start).toBe(1);
     expect(api.getTrackFlags).not.toHaveBeenCalled();
   });
@@ -43,7 +46,7 @@ describe("filterPlayable", () => {
     const store = createTrackFlags();
     store.setContentFlags(true, false);
     const result = await store.filterPlayable([track(1, true), track(2)], 1);
-    expect(result?.items.map((t) => t.id)).toEqual([2]);
+    expect(result?.items.map((t) => t.track_id)).toEqual(["tidal:2"]);
     expect(result?.start).toBe(0);
     expect(api.getTrackFlags).not.toHaveBeenCalled();
   });
@@ -58,7 +61,21 @@ describe("filterPlayable", () => {
     const result = await store.filterPlayable([track(1), track(2)], 0);
     expect(api.getTrackFlags).toHaveBeenCalledTimes(1);
     expect(vi.mocked(api.getTrackFlags).mock.calls[0][0].sort()).toEqual([1, 2]);
-    expect(result?.items.map((t) => t.id)).toEqual([2]);
+    expect(result?.items.map((t) => t.track_id)).toEqual(["tidal:2"]);
+  });
+
+  /// A ref from another source has no TIDAL flags; it stays unknown and the
+  /// filters fail open.
+  it("fails open for another source and never asks TIDAL about it", async () => {
+    vi.mocked(api.getTrackFlags).mockResolvedValue([]);
+    const store = createTrackFlags();
+    store.setContentFlags(true, true);
+    const result = await store.filterPlayable(
+      [{ track_id: "local:f3k9a", explicit: undefined }, track(2)],
+      0,
+    );
+    expect(result?.items.map((t) => t.track_id)).toEqual(["local:f3k9a", "tidal:2"]);
+    expect(api.getTrackFlags).toHaveBeenCalledWith([2]);
   });
 
   it("returns null when everything is filtered", async () => {
@@ -72,7 +89,7 @@ describe("filterPlayable", () => {
     const store = createTrackFlags();
     store.setContentFlags(false, true);
     const result = await store.filterPlayable([track(1), track(2)], 0);
-    expect(result?.items.map((t) => t.id)).toEqual([1, 2]);
+    expect(result?.items.map((t) => t.track_id)).toEqual(["tidal:1", "tidal:2"]);
   });
 });
 
@@ -84,7 +101,7 @@ describe("ensure", () => {
     ]);
     const store = createTrackFlags();
     store.setContentFlags(false, true);
-    await Promise.all([store.ensure([1]), store.ensure([2])]);
+    await Promise.all([store.ensure(["tidal:1"]), store.ensure(["tidal:2"])]);
     expect(api.getTrackFlags).toHaveBeenCalledTimes(1);
     const batch = vi.mocked(api.getTrackFlags).mock.calls[0][0].sort();
     expect(batch).toEqual([1, 2]);
@@ -93,7 +110,7 @@ describe("ensure", () => {
   it("does nothing when the AI filter and labels are off", async () => {
     const store = createTrackFlags();
     store.setShowLabels(false);
-    await store.ensure([1, 2]);
+    await store.ensure(["tidal:1", "tidal:2"]);
     expect(api.getTrackFlags).not.toHaveBeenCalled();
   });
 
@@ -101,8 +118,8 @@ describe("ensure", () => {
     vi.mocked(api.getTrackFlags).mockResolvedValue([{ track_id: 1, explicit: null, ai: null }]);
     const store = createTrackFlags();
     store.setContentFlags(false, true);
-    await store.ensure([1]);
-    await store.ensure([1]);
+    await store.ensure(["tidal:1"]);
+    await store.ensure(["tidal:1"]);
     expect(api.getTrackFlags).toHaveBeenCalledTimes(1);
   });
 
@@ -111,7 +128,7 @@ describe("ensure", () => {
     const store = createTrackFlags();
     store.setContentFlags(false, true);
     store.recordTracks([track(1, true)]);
-    await store.ensure([1]);
+    await store.ensure(["tidal:1"]);
     expect(api.getTrackFlags).toHaveBeenCalledTimes(1);
     expect(store.isBlocked(track(1, true))).toBe(false);
   });
@@ -123,7 +140,7 @@ describe("labels", () => {
       { track_id: 1, explicit: true, ai: true },
     ]);
     const store = createTrackFlags();
-    await store.ensure([1]);
+    await store.ensure(["tidal:1"]);
     expect(api.getTrackFlags).toHaveBeenCalledTimes(1);
     expect(store.labels(track(1))).toEqual(["explicit", "ai"]);
     expect(store.isBlocked(track(1))).toBe(false);
@@ -135,7 +152,7 @@ describe("labels", () => {
     ]);
     const store = createTrackFlags();
     store.setShowLabels(false);
-    await store.ensure([1]);
+    await store.ensure(["tidal:1"]);
     expect(api.getTrackFlags).not.toHaveBeenCalled();
     expect(store.labels(track(1))).toEqual([]);
   });
@@ -161,6 +178,6 @@ describe("init and reset", () => {
     expect(store.blockExplicit).toBe(true);
     expect(store.blockAi).toBe(true);
     expect(store.showLabels).toBe(false);
-    expect(store.isBlocked({ id: 1, explicit: true })).toBe(false);
+    expect(store.isBlocked({ track_id: "tidal:1", explicit: true })).toBe(false);
   });
 });

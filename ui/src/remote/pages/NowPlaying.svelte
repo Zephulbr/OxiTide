@@ -3,6 +3,7 @@
   import Icon from "../../lib/components/Icon.svelte";
   import type { Track } from "../../lib/api";
   import { FIXED_VOLUME_HINT } from "../../lib/volume";
+  import { tidalId } from "../../lib/refs";
   import { fade } from "svelte/transition";
   import CoverStage from "../components/CoverStage.svelte";
   import Lyrics from "../components/Lyrics.svelte";
@@ -38,8 +39,10 @@
     const id = current?.trackId;
     details = null;
     if (id === undefined) return;
+    const tidal = tidalId(id);
+    if (tidal === null) return;
     void api
-      .getTrack(id)
+      .getTrack(tidal)
       .then((track) => {
         if (store.state?.current?.trackId === id) details = track;
       })
@@ -270,7 +273,7 @@
         aria-label="More"
         onclick={() =>
           actions.openTrack({
-            id: current.trackId,
+            trackId: current.trackId,
             title: current.title,
             artist: current.artist,
             album: current.album,

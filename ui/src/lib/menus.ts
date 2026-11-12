@@ -1,6 +1,7 @@
 import type { CollectionFolder, Playlist, Track } from "./api";
 import type { Favorites } from "./favorites.svelte";
 import type { MenuItem } from "./menu.svelte";
+import { tidalDtoRef } from "./refs";
 
 export interface TrackMenuContext {
   track: Track;
@@ -37,7 +38,8 @@ export interface TrackMenuContext {
 /// (reordering is drag-and-drop only).
 export function trackMenuItems(ctx: TrackMenuContext): MenuItem[] {
   const playbackBlocked = ctx.blocked === true;
-  const favorited = ctx.favorites.hasTrack(ctx.track.id);
+  const trackRef = tidalDtoRef(ctx.track.id);
+  const favorited = ctx.favorites.hasTrack(trackRef);
   const items: MenuItem[] = [
     {
       id: "play",
@@ -78,7 +80,7 @@ export function trackMenuItems(ctx: TrackMenuContext): MenuItem[] {
       id: "favorite",
       label: favorited ? "Unfavorite" : "Favorite",
       icon: favorited ? "heart-crack" : "heart",
-      run: () => void ctx.favorites.toggleTrack(ctx.track.id),
+      run: () => void ctx.favorites.toggleTrack(trackRef),
     },
     ...laterItems(ctx.later),
     ...goToItems(ctx),
@@ -192,14 +194,17 @@ function goToItems(ctx: GoToTargets): MenuItem[] {
 /// line): what a track row offers, minus playing it again or queueing it.
 export function nowPlayingMenuItems(ctx: GoToTargets & {
   favorited: boolean;
-  toggleFavorite(): void;
+  /// Absent when only TIDAL's favorites list exists and the track is not TIDAL.
+  toggleFavorite?: () => void;
   /// Opens the track's radio page.
   startRadio?: () => void;
   /// Absent where the bar has no playlist picker.
   addToPlaylist?: () => void;
   later?: LaterToggle;
   copyTitle(): void;
-  trackInfo(): void;
+  /// Absent when only a TIDAL catalogue can answer it and the track is not
+  /// TIDAL.
+  trackInfo?: () => void;
 }): MenuItem[] {
   const items: MenuItem[] = [];
   const startRadio = ctx.startRadio;
@@ -208,19 +213,25 @@ export function nowPlayingMenuItems(ctx: GoToTargets & {
   if (addToPlaylist) {
     items.push({ id: "add-playlist", label: "Add to playlist", icon: "list-plus", run: () => addToPlaylist() });
   }
-  items.push({
-    id: "favorite",
-    label: ctx.favorited ? "Unfavorite" : "Favorite",
-    icon: ctx.favorited ? "heart-crack" : "heart",
-    divider: items.length > 0,
-    run: () => ctx.toggleFavorite(),
+  const toggleFavorite = ctx.toggleFavorite;
+  if (toggleFavorite) {
+    items.push({
+      id: "favorite",
+      label: ctx.favorited ? "Unfavorite" : "Favorite",
+      icon: ctx.favorited ? "heart-crack" : "heart",
+      divider: items.length > 0,
+      run: () => toggleFavorite(),
+    });
+  }
+  items.push(...laterItems(ctx.later), ...goToItems(ctx), {
+    id: "copy-title",
+    label: "Copy title",
+    icon: "copy",
+    divider: true,
+    run: () => ctx.copyTitle(),
   });
-  items.push(
-    ...laterItems(ctx.later),
-    ...goToItems(ctx),
-    { id: "copy-title", label: "Copy title", icon: "copy", divider: true, run: () => ctx.copyTitle() },
-    { id: "track-info", label: "Track info", icon: "info", run: () => ctx.trackInfo() },
-  );
+  const trackInfo = ctx.trackInfo;
+  if (trackInfo) items.push({ id: "track-info", label: "Track info", icon: "info", run: () => trackInfo() });
   return items;
 }
 
@@ -284,24 +295,30 @@ export function collectionCardMenuItems(ctx: GoToTargets & {
   shuffle(): void;
   playNext(): void;
   addToQueue(): void;
-  addToPlaylist(): void;
+  /// Absent when the collection has no catalogue this build can read (another
+  /// source's album until M2).
+  addToPlaylist?: () => void;
   favorite?: { active: boolean; toggle(): void };
   later?: LaterToggle;
-  copyLink(): void;
+  /// Absent when the collection has no TIDAL web link (another source's album).
+  copyLink?: () => void;
 }): MenuItem[] {
   const items: MenuItem[] = [
     { id: "play", label: "Play", icon: "play", run: () => ctx.play() },
     { id: "shuffle", label: "Shuffle", icon: "shuffle", run: () => ctx.shuffle() },
     { id: "play-next", label: "Play next", icon: "skip-forward", run: () => ctx.playNext() },
     { id: "add-queue", label: "Add to queue", icon: "plus", run: () => ctx.addToQueue() },
-    {
+  ];
+  const addToPlaylist = ctx.addToPlaylist;
+  if (addToPlaylist) {
+    items.push({
       id: "add-playlist",
       label: "Add to playlist",
       icon: "list-plus",
       divider: true,
-      run: () => ctx.addToPlaylist(),
-    },
-  ];
+      run: () => addToPlaylist(),
+    });
+  }
   const favorite = ctx.favorite;
   if (favorite) {
     items.push({
@@ -311,18 +328,23 @@ export function collectionCardMenuItems(ctx: GoToTargets & {
       run: () => favorite.toggle(),
     });
   }
-  items.push(
-    ...laterItems(ctx.later),
-    ...goToItems(ctx),
-    { id: "copy-link", label: "Copy link", icon: "link", divider: true, run: () => ctx.copyLink() },
-  );
+  items.push(...laterItems(ctx.later), ...goToItems(ctx));
+  const copyLink = ctx.copyLink;
+  if (copyLink) {
+    items.push({ id: "copy-link", label: "Copy link", icon: "link", divider: true, run: () => copyLink() });
+  }
   return items;
 }
 
 /// History rows: play plus the "Go to" group, the keyboard path to the row's
-/// nested name links (name-links spec NL-D10).
-export function historyMenuItems(ctx: GoToTargets & { play(): void }): MenuItem[] {
-  return [{ id: "play", label: "Play", icon: "play", run: () => ctx.play() }, ...goToItems(ctx)];
+/// nested name links (name-links spec NL-D10). `play` is absent where the row
+/// cannot be played yet (a stats row from another source has no duration).
+export function historyMenuItems(ctx: GoToTargets & { play?: () => void }): MenuItem[] {
+  const play = ctx.play;
+  const items: MenuItem[] = play
+    ? [{ id: "play", label: "Play", icon: "play", run: () => play() }]
+    : [];
+  return [...items, ...goToItems(ctx)];
 }
 
 export function libraryPlaylistMenuItems(ctx: {

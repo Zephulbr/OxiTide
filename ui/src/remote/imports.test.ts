@@ -14,6 +14,7 @@ const SOURCES: Record<string, string> = Object.fromEntries(
 /// Pure shared modules the remote may run.
 const SHARED = new Set([
   "src/lib/artwork.ts",
+  "src/lib/refs.ts",
   "src/lib/coverPalette.ts",
   "src/lib/format.ts",
   "src/lib/lyrics.ts",

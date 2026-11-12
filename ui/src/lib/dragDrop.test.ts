@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dragDrop, dragSource, dropZone, type DropZone } from "./dragDrop.svelte";
 import type { DragPayload } from "./dragPayload";
 
-const PAYLOAD: DragPayload = { kind: "track-id", id: 1, title: "Song" };
+const PAYLOAD: DragPayload = { kind: "track-id", id: "tidal:1", title: "Song" };
 
 function pointer(type: string, x: number, y: number, init: PointerEventInit = {}): PointerEvent {
   // jsdom has no PointerEvent constructor; a MouseEvent with the pointer

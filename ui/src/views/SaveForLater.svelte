@@ -14,6 +14,7 @@
   import { trackFlags } from "../lib/trackFlags.svelte";
   import { createTrackView, visibleIndexOf } from "../lib/trackView.svelte";
   import type { Favorites } from "../lib/favorites.svelte";
+  import { tidalDtoRef } from "../lib/refs";
   import type { Nav } from "../lib/nav.svelte";
   import type { Player } from "../lib/player.svelte";
   import type { PlaylistActions } from "../lib/playlists.svelte";
@@ -114,7 +115,7 @@
       toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
       return;
     }
-    playSource.set(FROM, prepared.items.map((t) => t.id));
+    playSource.set(FROM, prepared.items.map((t) => tidalDtoRef(t.id)));
     void api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
   }
 
@@ -132,8 +133,8 @@
 
   function open(entry: LaterEntry) {
     if (entry.kind === "track") playTrack(entry.item);
-    else if (entry.kind === "album") nav.goto({ name: "album", id: entry.item.id });
-    else if (entry.kind === "artist") nav.goto({ name: "artist", id: entry.item.id });
+    else if (entry.kind === "album") nav.goto({ name: "album", id: tidalDtoRef(entry.item.id) });
+    else if (entry.kind === "artist") nav.goto({ name: "artist", id: tidalDtoRef(entry.item.id) });
     else if (entry.kind === "mix") nav.goto({ name: "mix", id: entry.item.id });
     else nav.goto({ name: "playlist", id: entry.item.uuid });
   }
@@ -161,7 +162,7 @@
       ];
       if (track.album) {
         const albumId = track.album.id;
-        items.push({ id: "go-album", label: "Go to album", icon: "disc-3", divider: true, run: () => nav.goto({ name: "album", id: albumId }) });
+        items.push({ id: "go-album", label: "Go to album", icon: "disc-3", divider: true, run: () => nav.goto({ name: "album", id: tidalDtoRef(albumId) }) });
       }
       for (const [i, artist] of track.artists.entries()) {
         items.push({
@@ -169,14 +170,14 @@
           label: track.artists.length === 1 ? "Go to artist" : `Go to ${artist.name}`,
           icon: "user",
           divider: i === 0 && !track.album,
-          run: () => nav.goto({ name: "artist", id: artist.id }),
+          run: () => nav.goto({ name: "artist", id: tidalDtoRef(artist.id) }),
         });
       }
       return [...items, remove];
     }
-    const artistId = entry.kind === "artist" ? entry.item.id : 0;
+    const artistId = entry.kind === "artist" ? tidalDtoRef(entry.item.id) : null;
     return [
-      { id: "open", label: "Open", icon: "external-link", run: () => nav.goto({ name: "artist", id: artistId }) },
+      { id: "open", label: "Open", icon: "external-link", run: () => { if (artistId !== null) nav.goto({ name: "artist", id: artistId }); } },
       remove,
     ];
   }
@@ -232,7 +233,7 @@
             <MediaCard
               {item}
               variant="tile"
-              playing={entry.kind === "track" && player.state.current?.track_id === entry.item.id}
+              playing={entry.kind === "track" && player.state.current?.track_id === tidalDtoRef(entry.item.id)}
               onclick={() => open(entry)}
             />
           </div>

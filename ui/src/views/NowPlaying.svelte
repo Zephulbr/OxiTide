@@ -6,7 +6,7 @@
   import { api, type QueueItem } from "../lib/api";
   import NameLink from "../lib/components/NameLink.svelte";
   import QueueArtistLinks from "../lib/components/QueueArtistLinks.svelte";
-  import { albumRoute } from "../lib/queueLinks";
+  import { albumLinkable, albumRoute } from "../lib/queueLinks";
   import { appearance } from "../lib/appearance.svelte";
   import Cover from "../lib/components/Cover.svelte";
   import DiscArt from "../lib/components/DiscArt.svelte";
@@ -296,7 +296,7 @@
 {#snippet details(t: QueueItem)}
   <span class="eyebrow">Now playing</span>
   <h2 class="title" title={t.title}>{t.title}</h2>
-  <p class="byline"><QueueArtistLinks item={t} {go} />{#if t.album}{" — "}<NameLink label={t.album} onOpen={() => void openAlbum(t)} />{/if}</p>
+  <p class="byline"><QueueArtistLinks item={t} {go} />{#if t.album}{" — "}<NameLink label={t.album} onOpen={albumLinkable(t) ? () => void openAlbum(t) : undefined} />{/if}</p>
   <div class="badges">
     {#if quality}<span class="badge" class:max={quality === "MAX"}>{quality}</span>{/if}
     {#if player.state.bit_perfect}<span class="badge">Bit-perfect</span>{:else if player.state.dsp_active}<span class="badge" title={dspBadgeTitle(player.state.dsp_stages)}>DSP</span>{/if}
@@ -477,7 +477,7 @@
                     animate:flip={{ duration: dur(240), easing: cubicOut }}
                   >
                     <span class="thumb"><Cover uuid={item.cover} size={80} radius={6} alt="" /></span>
-                    <span class="next-title"><NameLink label={item.title} onOpen={() => void openAlbum(item)} /></span>
+                    <span class="next-title"><NameLink label={item.title} onOpen={albumLinkable(item) ? () => void openAlbum(item) : undefined} /></span>
                     <span class="muted next-artist"><QueueArtistLinks {item} {go} /></span>
                     <span class="muted tnum">{formatDuration(item.duration_secs)}</span>
                   </li>

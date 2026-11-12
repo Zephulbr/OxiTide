@@ -1,6 +1,7 @@
 import { api, trackToQueueItem, type Track } from "./api";
 import { errorMessage } from "./errors";
 import { playSource, type PlayFrom } from "./playSource.svelte";
+import { tidalDtoRef } from "./refs";
 import { trackFlags } from "./trackFlags.svelte";
 import type { Toasts } from "./toasts.svelte";
 
@@ -21,7 +22,7 @@ async function playRadio(
       toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
       return;
     }
-    playSource.set(from, prepared.items.map((t) => t.id));
+    playSource.set(from, prepared.items.map((t) => tidalDtoRef(t.id)));
     await api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
   } catch (e) {
     // No station is not a failure: an artist with nothing playable (a new
@@ -51,7 +52,7 @@ export function trackRadioName(title?: string): string {
 
 /// What a track radio's plays come from: its page, so "From … radio" opens it.
 export function trackRadioOrigin(trackId: number, title?: string): PlayFrom {
-  return { kind: "radio", name: trackRadioName(title), route: { name: "radio", id: trackId } };
+  return { kind: "radio", name: trackRadioName(title), route: { name: "radio", id: tidalDtoRef(trackId) } };
 }
 
 /// Plays a track radio at once (Home's radio cards). Menus open the radio's
@@ -72,7 +73,7 @@ export function playArtistRadio(artistId: number, toasts: Toasts, name?: string)
   return playRadio(
     () => api.getArtistRadio(artistId),
     toasts,
-    { kind: "radio", name: name ? `${name} radio` : "Artist radio", route: { name: "artist", id: artistId } },
+    { kind: "radio", name: name ? `${name} radio` : "Artist radio", route: { name: "artist", id: tidalDtoRef(artistId) } },
     "artist",
   );
 }

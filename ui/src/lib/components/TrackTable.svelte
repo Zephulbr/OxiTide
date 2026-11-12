@@ -19,6 +19,7 @@
   import type { DragPayload } from "../dragPayload";
   import { trackQualityLabel } from "../quality";
   import { playTrackRadio } from "../radio";
+  import { tidalArtistLinks, tidalDtoRef, type TrackRef } from "../refs";
   import type { Toasts } from "../toasts.svelte";
   import { windowRange } from "../virtual";
   import { edgeFade } from "../edgeFade";
@@ -34,6 +35,7 @@
   import { dropTarget, normalizeDrop } from "../drag";
   import { hereTargets, menuArtists } from "../nameLinks";
   import type { Nav } from "../nav.svelte";
+  import type { ArtistRef } from "../refs";
   import ArtistLinks from "./ArtistLinks.svelte";
   import NameLink from "./NameLink.svelte";
   import Icon from "./Icon.svelte";
@@ -106,7 +108,7 @@
     compact?: boolean;
     sections?: VolumeSection[];
     /// Highlights the playing row (accent tint + title, ringed thumb).
-    playingTrackId?: number | null;
+    playingTrackId?: TrackRef | null;
     /// Playback is running: the playing row's mark spins (still when paused).
     playbackRunning?: boolean;
     /// Makes titles, artists and albums links (name-links spec); without it
@@ -156,7 +158,7 @@
       case "popularity":
         return t.popularity === undefined ? "" : String(t.popularity);
       case "plays":
-        return String(sortData.context.plays.get(t.id) ?? "");
+        return String(sortData.context.plays.get(tidalDtoRef(t.id)) ?? "");
     }
   }
 
@@ -176,12 +178,12 @@
 
   function albumOpener(t: Track): (() => void) | undefined {
     const album = t.album;
-    if (!nav || !album || album.id === here?.albumId) return undefined;
-    return () => nav.goto({ name: "album", id: album.id });
+    if (!nav || !album || tidalDtoRef(album.id) === here?.albumRef) return undefined;
+    return () => nav.goto({ name: "album", id: tidalDtoRef(album.id) });
   }
 
-  function openArtist(id: number) {
-    nav?.goto({ name: "artist", id });
+  function openArtist(ref: ArtistRef) {
+    nav?.goto({ name: "artist", id: ref });
   }
 
   /// Row height follows the density setting (spec §7.4): 46 / 38 px,
@@ -250,7 +252,7 @@
   // content labels are on (the store's `ensure` is a no-op when both are off).
   $effect(() => {
     trackFlags.recordTracks(slice);
-    void trackFlags.ensure(slice.map((t) => t.id));
+    void trackFlags.ensure(slice.map((t) => tidalDtoRef(t.id)));
   });
 
   // Plays / release-date columns fill in for the rendered rows; `ensure`
@@ -465,11 +467,11 @@
   /// The last heart toggled here, so only that row's heart pops or breaks
   /// (FavoriteHeart, as in the player bar); a row scrolled back into view
   /// does not replay it.
-  let heartFx = $state<(HeartFx & { id: number }) | null>(null);
+  let heartFx = $state<(HeartFx & { id: TrackRef }) | null>(null);
 
-  function toggleHeart(id: number) {
-    heartFx = { id, ...toggledFx(heartFx, favorites.hasTrack(id)) };
-    void favorites.toggleTrack(id);
+  function toggleHeart(ref: TrackRef) {
+    heartFx = { id: ref, ...toggledFx(heartFx, favorites.hasTrack(ref)) };
+    void favorites.toggleTrack(ref);
   }
 
   function onScroll(event: Event) {
@@ -512,7 +514,7 @@
   /// The playing track's position in the visible rows; -1 when it isn't
   /// among them (not playing, filtered out, or on a page not loaded yet).
   const playingIndex = $derived(
-    playingTrackId === null ? -1 : rows.findIndex((t) => t.id === playingTrackId),
+    playingTrackId === null ? -1 : rows.findIndex((t) => tidalDtoRef(t.id) === playingTrackId),
   );
 
   /// Scroll the playing row to the middle of the visible rows (between the
@@ -751,6 +753,7 @@
         {:else if row.track !== undefined}
           {@const t = row.track}
           {@const index = row.index ?? 0}
+          {@const ref = tidalDtoRef(t.id)}
           {@const quality = trackQualityLabel(t.audioQuality)}
           {@const reasons = trackFlags.blockReasons(t)}
           {@const tags = trackFlags.showLabels
@@ -763,7 +766,7 @@
             class:blocked={reasons.length > 0}
             class:dragging={draggedRows?.has(t) ?? false}
             class:selected={selection.has(t)}
-            class:playing={playingTrackId !== null && t.id === playingTrackId}
+            class:playing={playingTrackId !== null && ref === playingTrackId}
             data-row-index={index}
             tabindex={tabbableIndex === index ? 0 : -1}
             aria-rowindex={grouping ? undefined : index + 2}
@@ -780,7 +783,7 @@
                 play: () => play(index),
                 // Opens the radio's page; a table without navigation plays it.
                 startRadio: () =>
-                  nav ? nav.goto({ name: "radio", id: t.id }) : void playTrackRadio(t.id, toasts, t.title),
+                  nav ? nav.goto({ name: "radio", id: ref }) : void playTrackRadio(t.id, toasts, t.title),
                 playNext: () => queueOne(t, true),
                 addToQueue: () => queueOne(t),
                 addToPlaylist: () => onAddToPlaylist?.(t),
@@ -788,7 +791,7 @@
                 trackInfo: () => trackInfo.open(t),
                 goToAlbum: openAlbum,
                 goToArtists: nav
-                  ? menuArtists(t.artists, here).map((a) => ({ name: a.name, open: () => openArtist(a.id) }))
+                  ? menuArtists(tidalArtistLinks(t.artists), here).map((a) => ({ name: a.name, open: () => openArtist(a.ref) }))
                   : undefined,
                 playlist: playlistActions,
                 later: { active: later.has("track", t.id), toggle: () => void later.toggle("track", t.id) },
@@ -796,7 +799,7 @@
           >
             {#if !compact}
               <td class="muted tnum num-cell" role={roleOf("cell")}>
-                {#if playingTrackId !== null && t.id === playingTrackId}
+                {#if playingTrackId !== null && ref === playingTrackId}
                   <span class="num-mark"><NowPlayingMark playing={playbackRunning} size={20} label={playbackRunning ? "Now playing" : "Paused"} /></span>
                 {:else}
                   {row.number ?? index + 1}
@@ -825,9 +828,9 @@
             {#if compact}
               <div class="cell-text sub-text muted">
                 <ArtistLinks
-                  artists={t.artists}
+                  artists={tidalArtistLinks(t.artists)}
                   onOpen={nav ? openArtist : undefined}
-                  current={here?.artistId}
+                  current={here?.artistRef}
                   focusable={false}
                 />
               </div>
@@ -836,9 +839,9 @@
             {#if !compact}
             <td class="text-cell muted" role={roleOf("cell")}><div class="cell-text">
               <ArtistLinks
-                artists={t.artists}
+                artists={tidalArtistLinks(t.artists)}
                 onOpen={nav ? openArtist : undefined}
-                current={here?.artistId}
+                current={here?.artistRef}
                 focusable={false}
               />
             </div></td>
@@ -879,12 +882,12 @@
               {/if}
               <button
                 class="act act-fav"
-                class:on={favorites.hasTrack(t.id)}
-                class:reveal={kind === "favorites" && favorites.hasTrack(t.id)}
-                onclick={() => toggleHeart(t.id)}
-                aria-label={favorites.hasTrack(t.id) ? "Unfavorite" : "Favorite"}
-                title={favorites.hasTrack(t.id) ? "Unfavorite" : "Favorite"}
-              ><FavoriteHeart fx={heartFx?.id === t.id ? heartFx : null} /></button>
+                class:on={favorites.hasTrack(ref)}
+                class:reveal={kind === "favorites" && favorites.hasTrack(ref)}
+                onclick={() => toggleHeart(ref)}
+                aria-label={favorites.hasTrack(ref) ? "Unfavorite" : "Favorite"}
+                title={favorites.hasTrack(ref) ? "Unfavorite" : "Favorite"}
+              ><FavoriteHeart fx={heartFx?.id === ref ? heartFx : null} /></button>
             </td>
           </tr>
         {/if}

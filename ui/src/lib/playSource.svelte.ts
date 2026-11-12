@@ -1,6 +1,7 @@
 import { api } from "./api";
 import { parseRoute, type Route } from "./nav.svelte";
 import { playlistRecency } from "./playlistRecency.svelte";
+import { playlistRefFromLegacy, refId, refSource, trackRefFromLegacy, type PlaylistRef, type TrackRef } from "./refs";
 
 export type PlaylistRowState = "source" | "active" | "source-active" | "idle";
 
@@ -33,11 +34,11 @@ export interface PlayFrom {
   route: Route | null;
 }
 
-/// The persisted form: the source plus the track ids it queued, so tracks
+/// The persisted form: the source plus the track refs it queued, so tracks
 /// added later (Add to queue, Play next, the phone remote) are not credited
-/// to it.
+/// to it. `play_from.track_ids` are `TrackRef`s on the wire (V2-D20).
 export interface SavedPlayFrom extends PlayFrom {
-  track_ids: number[];
+  track_ids: TrackRef[];
 }
 
 const KINDS: readonly PlayFromKind[] = [
@@ -69,15 +70,21 @@ export function playFromLabel(kind: PlayFromKind): string {
   return KIND_LABELS[kind];
 }
 
-/// A saved source read back from the session, checked field by field.
+/// A saved source read back from the session, checked field by field. A 1.x
+/// `track_ids` array holds bare numbers; those read as `tidal:<n>` (V2-D34).
 export function parseSavedPlayFrom(value: unknown): SavedPlayFrom | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
   if (!KINDS.includes(record.kind as PlayFromKind)) return null;
   if (typeof record.name !== "string") return null;
-  const ids = Array.isArray(record.track_ids)
-    ? record.track_ids.filter((id): id is number => typeof id === "number")
-    : [];
+  const ids: TrackRef[] = [];
+  if (Array.isArray(record.track_ids)) {
+    for (const id of record.track_ids) {
+      if (typeof id !== "number" && typeof id !== "string") continue;
+      const ref = trackRefFromLegacy(id);
+      if (ref !== null) ids.push(ref);
+    }
+  }
   return {
     kind: record.kind as PlayFromKind,
     name: record.name,
@@ -86,12 +93,12 @@ export function parseSavedPlayFrom(value: unknown): SavedPlayFrom | null {
   };
 }
 
-/// Sessions saved before the "From …" line carried only a playlist id: it
-/// still marks the sidebar row, but credits no tracks.
-export function legacyPlaylistSource(id: string | null): SavedPlayFrom | null {
-  return id === null
-    ? null
-    : { kind: "playlist", name: "", route: { name: "playlist", id }, track_ids: [] };
+/// Sessions saved before the "From …" line carried only a playlist ref: it
+/// still marks the sidebar row, but credits no tracks. The playlist route
+/// keeps TIDAL's UUID as its id.
+export function legacyPlaylistSource(ref: PlaylistRef | null): SavedPlayFrom | null {
+  if (ref === null || refSource(ref) !== "tidal") return null;
+  return { kind: "playlist", name: "", route: { name: "playlist", id: refId(ref) }, track_ids: [] };
 }
 
 /// What started the current queue. Every play path that replaces the queue
@@ -102,20 +109,25 @@ export function legacyPlaylistSource(id: string | null): SavedPlayFrom | null {
 /// every listened-to playlist.
 export function createPlaySource(
   onPlay?: (uuid: string) => void,
-  persist?: (playlistId: string | null, from: SavedPlayFrom | null) => void,
+  persist?: (source: PlaylistRef | null, from: SavedPlayFrom | null) => void,
 ) {
   let from = $state<PlayFrom | null>(null);
-  let trackIds = $state.raw<ReadonlySet<number>>(new Set());
+  let trackIds = $state.raw<ReadonlySet<TrackRef>>(new Set());
 
   const playlistId = $derived(
     from?.kind === "playlist" && from.route?.name === "playlist" ? from.route.id : null,
+  );
+  /// The persisted form of the source playlist: TIDAL's UUID becomes
+  /// `tidal:<uuid>`; an OxiTide playlist id (`oxitide:<uuid>`) passes through.
+  const playlistRef = $derived(
+    playlistId === null ? null : playlistRefFromLegacy(playlistId),
   );
 
   function snapshot(): SavedPlayFrom | null {
     return from === null ? null : { ...from, track_ids: [...trackIds] };
   }
 
-  function apply(next: PlayFrom | null, ids: Iterable<number>) {
+  function apply(next: PlayFrom | null, ids: Iterable<TrackRef>) {
     from = next;
     trackIds = new Set(next === null ? [] : ids);
   }
@@ -125,12 +137,12 @@ export function createPlaySource(
     get from() { return from; },
     /// The source to credit for `trackId`: null when the track was not part
     /// of what the source queued.
-    fromFor(trackId: number): PlayFrom | null {
+    fromFor(trackId: TrackRef): PlayFrom | null {
       return from !== null && trackIds.has(trackId) ? from : null;
     },
-    set(next: PlayFrom | null, ids: Iterable<number> = []) {
+    set(next: PlayFrom | null, ids: Iterable<TrackRef> = []) {
       apply(next, ids);
-      persist?.(playlistId, snapshot());
+      persist?.(playlistRef, snapshot());
       if (playlistId !== null) onPlay?.(playlistId);
     },
     snapshot,
@@ -138,7 +150,7 @@ export function createPlaySource(
     /// and persist it so the saver cannot clobber the marker on its next write.
     restore(saved: SavedPlayFrom | null) {
       apply(saved === null ? null : { kind: saved.kind, name: saved.name, route: saved.route }, saved?.track_ids ?? []);
-      persist?.(playlistId, snapshot());
+      persist?.(playlistRef, snapshot());
     },
   };
 }

@@ -1,4 +1,5 @@
 import type { Artist, HistoryEntry, Track } from "./api";
+import { tidalId } from "./refs";
 
 /// Home's history-driven shelves. History records carry names only, so one
 /// representative track per distinct album is resolved to real album/artist ids
@@ -110,8 +111,14 @@ export async function resolveGroups(
   groups: RecentGroup[],
   getTrack: SuggestApi["getTrack"],
 ): Promise<ResolvedGroup[]> {
+  // Only a TIDAL ref resolves through TIDAL's catalogue; a record from
+  // another source has no album page yet, so its shelf is skipped.
+  const wanted = groups.flatMap((group) => {
+    const id = tidalId(group.sample.track_id);
+    return id === null ? [] : [{ group, id }];
+  });
   const settled = await Promise.allSettled(
-    groups.map((group) => resolveTrack(group.sample.track_id, getTrack)),
+    wanted.map(({ id }) => resolveTrack(id, getTrack)),
   );
   const out: ResolvedGroup[] = [];
   const byAlbum = new Map<number, ResolvedGroup>();
@@ -121,13 +128,13 @@ export async function resolveGroups(
     if (!album || artists.length === 0) return;
     const existing = byAlbum.get(album.id);
     if (existing) {
-      existing.plays += groups[i].plays;
+      existing.plays += wanted[i].group.plays;
       return;
     }
     const resolved: ResolvedGroup = {
-      ...groups[i],
+      ...wanted[i].group,
       albumId: album.id,
-      cover: album.cover ?? groups[i].cover,
+      cover: album.cover ?? wanted[i].group.cover,
       artistId: artists[0].id,
       artistName: artists[0].name,
     };
@@ -158,11 +165,12 @@ export async function buildSuggestions(
     cover: artist.cover,
   }));
   const latest = history[0];
-  if (latest) {
+  const latestId = latest ? tidalId(latest.track_id) : null;
+  if (latest && latestId !== null) {
     radios.push({
       key: `track-${latest.track_id}`,
       kind: "track",
-      id: latest.track_id,
+      id: latestId,
       title: `${latest.title} Radio`,
       subtitle: "Track radio",
       cover: latest.cover ?? null,

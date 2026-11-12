@@ -1,3 +1,5 @@
+import { parseRef } from "./refs";
+
 export type CoverSize = 80 | 160 | 320 | 480 | 640 | 1280;
 
 /// Artist pictures 403 at 640 on the CDN; the profileArt pipeline serves
@@ -24,13 +26,11 @@ export function artistArt(artist: {
 /// checklist (plan10-smoke.md).
 export function coverUrl(art: string, size: CoverSize): string {
   if (!art) return "";
-  if (art.startsWith("tidal:")) {
-    const uuid = art.slice("tidal:".length);
-    return uuid === "" ? "" : cdnUrl(uuid, size);
-  }
-  if (art.startsWith("url:")) {
-    const url = art.slice("url:".length);
-    return isHttpUrl(url) ? url : "";
+  const ref = parseRef(art);
+  if (ref) {
+    if (ref.source === "tidal") return ref.id === "" ? "" : cdnUrl(ref.id, size);
+    if (ref.source === "url") return isHttpUrl(ref.id) ? ref.id : "";
+    return "";
   }
   if (isHttpUrl(art)) return art;
   // Every other source is unserved for now, and a ref always has a colon;

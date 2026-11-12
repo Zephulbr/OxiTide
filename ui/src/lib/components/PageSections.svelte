@@ -2,11 +2,12 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { api, type PageItem, type PageSection } from "../api";
   import { errorMessage } from "../errors";
-  import { classifySection, isPlayableTrack, pageTrackInput } from "../media";
+  import { classifySection, isPlayableTrack, pageTrackInput, pageTrackRef } from "../media";
   import { routeForPageItem, type Nav, type SectionSource } from "../nav.svelte";
   import { playSource } from "../playSource.svelte";
   import type { Player } from "../player.svelte";
-  import { trackFlags } from "../trackFlags.svelte";
+  import type { TrackRef } from "../refs";
+  import { trackFlags, type TrackLike } from "../trackFlags.svelte";
   import type { Toasts } from "../toasts.svelte";
   import Carousel from "./Carousel.svelte";
   import Icon from "./Icon.svelte";
@@ -38,16 +39,18 @@
 
   const playingId = $derived(player?.state.current?.track_id ?? null);
 
-  function asTrackLike(item: PageItem) {
-    return { id: Number(item.id), explicit: item.explicit ?? undefined };
+  function asTrackLike(item: PageItem): TrackLike | null {
+    const ref = pageTrackRef(item);
+    return ref === null ? null : { track_id: ref, explicit: item.explicit ?? undefined };
   }
 
   function isPlaying(item: PageItem): boolean {
-    return isPlayableTrack(item) && Number(item.id) === playingId;
+    return pageTrackRef(item) === playingId;
   }
 
   function isBlocked(item: PageItem): boolean {
-    return isPlayableTrack(item) && trackFlags.blockReasons(asTrackLike(item)).length > 0;
+    const like = asTrackLike(item);
+    return like !== null && trackFlags.blockReasons(like).length > 0;
   }
 
   function feedTracks(items: PageItem[]): PageItem[] {
@@ -57,11 +60,16 @@
   /// `title` names the section a "Play all" started (the player bar's "From"
   /// line); a single track has no source.
   function play(items: PageItem[], start: number, title = "") {
+    const refs: TrackRef[] = [];
+    for (const item of items) {
+      const ref = pageTrackRef(item);
+      if (ref !== null) refs.push(ref);
+    }
     playSource.set(
       title.trim()
         ? { kind: "section", name: title, route: { name: "section", source, title } }
         : null,
-      items.map((item) => Number(item.id)),
+      refs,
     );
     return api.playPageItems(items.map(pageTrackInput), start);
   }
@@ -116,8 +124,16 @@
   });
 
   $effect(() => {
-    trackFlags.recordTracks(visibleTracks.map(asTrackLike));
-    void trackFlags.ensure(visibleTracks.map((item) => Number(item.id)));
+    const likes: TrackLike[] = [];
+    const refs: TrackRef[] = [];
+    for (const item of visibleTracks) {
+      const like = asTrackLike(item);
+      if (like !== null) likes.push(like);
+      const ref = pageTrackRef(item);
+      if (ref !== null) refs.push(ref);
+    }
+    trackFlags.recordTracks(likes);
+    void trackFlags.ensure(refs);
   });
 </script>
 

@@ -1,18 +1,31 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { HotkeyAction } from "./hotkeys";
+import {
+  artRefFromLegacy,
+  tidalDtoRef,
+  type AlbumRef,
+  type ArtRef,
+  type ArtistRef,
+  type PlaylistRef,
+  type Ref,
+  type TrackRef,
+} from "./refs";
+export type { AlbumRef, ArtRef, ArtistRef, PlaylistRef, TrackRef } from "./refs";
 
 /// The maximize button's box in CSS px; `right` is measured from the window's
 /// right edge to the button's left edge (mirrors `titlebar::SnapTarget`).
 export interface SnapTarget { right: number; top: number; width: number; height: number }
-export interface ArtistRef { id: number; name: string }
-export interface AlbumRef {
+/// A TIDAL catalogue artist as TIDAL's own DTOs carry it (V2-D20: TIDAL-only
+/// pages keep numeric ids). Shared surfaces use `ArtistLink` instead.
+export interface TidalArtistRef { id: number; name: string }
+export interface TidalAlbumRef {
   id: number; title: string; cover?: string | null;
   /// `YYYY-MM-DD`; embedded only in playlist track payloads.
   releaseDate?: string;
 }
 export interface Track {
   id: number; title: string; duration: number;
-  artists: ArtistRef[]; album?: AlbumRef | null;
+  artists: TidalArtistRef[]; album?: TidalAlbumRef | null;
   audioQuality?: string | null; trackNumber: number; volumeNumber: number;
   explicit: boolean;
   mediaMetadata?: { tags: string[] } | null;
@@ -21,7 +34,8 @@ export interface Track {
   /// TIDAL's global popularity, 0–100.
   popularity?: number;
 }
-export interface PlayCount { track_id: number; plays: number }
+/// `get_play_counts` answers in refs (V2-D20): history is keyed by ref.
+export interface PlayCount { track_id: TrackRef; plays: number }
 export interface AlbumDate { album_id: number; release_date: string | null }
 export interface TrackFlag {
   track_id: number;
@@ -29,7 +43,7 @@ export interface TrackFlag {
   ai: boolean | null;
 }
 export interface Album {
-  id: number; title: string; artists: ArtistRef[]; cover?: string | null;
+  id: number; title: string; artists: TidalArtistRef[]; cover?: string | null;
   numberOfTracks: number; duration: number; releaseDate?: string | null;
   audioQuality?: string | null;
   /// Release type: `ALBUM` / `EP` / `SINGLE`.
@@ -62,11 +76,15 @@ export interface ArtistMixes {
   ARTIST_MIX?: string | null;
   MASTER_ARTIST_MIX?: string | null;
 }
-export interface ArtistLink { site: string; url: string }
+/// A TIDAL artist's external profile link (`models::ArtistLink`).
+export interface ArtistExternalLink { site: string; url: string }
+/// An artist credited on a shared-surface item (core's `ArtistLink`): the
+/// artist's ref, not the TIDAL DTO's numeric id.
+export interface ArtistLink { ref: ArtistRef; name: string }
 export interface BioSegment { text: string; artistId?: number | null }
 export interface ArtistProfile {
   numberOfFollowers?: number | null;
-  externalLinks: ArtistLink[];
+  externalLinks: ArtistExternalLink[];
   bio?: string | null;
   bioSegments?: BioSegment[] | null;
 }
@@ -131,7 +149,7 @@ export interface PageItem {
   /// Page links: the TIDAL page they open (`pages/…`), validated in Rust.
   api_path?: string | null;
   /// Artists with ids, so cards can link them; absent when none carry an id.
-  artist_refs?: ArtistRef[] | null;
+  artist_refs?: TidalArtistRef[] | null;
   /// Featured promotions linking out (`EXTURL`): a `https://tidal.com/…`
   /// page to open in the browser, validated in Rust.
   url?: string | null;
@@ -150,7 +168,7 @@ export interface FeedActivity {
   /// `ALBUM` / `EP` / `SINGLE`; empty when TIDAL omits it.
   releaseType: string;
   /// Credited artists with ids (main artists when present).
-  artists: ArtistRef[];
+  artists: TidalArtistRef[];
 }
 export interface SearchGroup<T> {
   items: T[];
@@ -171,20 +189,20 @@ export interface SearchResults {
 export type SearchKind = "tracks" | "albums" | "artists" | "playlists";
 export interface TrackPage { items: Track[]; total: number; offset: number; limit: number }
 export interface HistoryEntry {
-  track_id: number; title: string; artist: string; album: string;
-  duration_secs: number; cover?: string | null;
+  track_id: TrackRef; title: string; artist: string; album: string;
+  duration_secs: number; cover?: ArtRef | null;
   started_at: number; listened_ms: number; completed: boolean;
   /// Name-link ids; absent on plays recorded before them.
-  artist_refs?: ArtistRef[];
-  album_id?: number | null;
+  artist_refs?: ArtistLink[];
+  album_id?: AlbumRef | null;
 }
 export interface HistoryPage { items: HistoryEntry[]; total: number; offset: number; limit: number }
 /// `track_id`/`cover` come from the entry's newest play (ids resolve through it).
 export interface StatsTopEntry {
-  name: string; plays: number; listened_ms: number; track_id: number; cover?: string | null;
+  name: string; plays: number; listened_ms: number; track_id: TrackRef; cover?: ArtRef | null;
 }
 export interface StatsTopTrack {
-  track_id: number; title: string; artist: string; album: string; cover?: string | null;
+  track_id: TrackRef; title: string; artist: string; album: string; cover?: ArtRef | null;
   plays: number; listened_ms: number;
 }
 export interface StatsDaily { date: string; plays: number; listened_ms: number }
@@ -232,7 +250,7 @@ export interface MixDetail { id: string; title: string; artwork?: string | null;
 export interface LyricWord { time_ms: number; text: string }
 export interface LyricLine { time_ms: number | null; text: string; words?: LyricWord[] }
 export interface LyricsDto {
-  track_id: number;
+  track_id: TrackRef;
   source: "tidal" | "lrclib";
   synced: boolean;
   rtl: boolean;
@@ -274,12 +292,12 @@ export interface CoverPalette {
 }
 
 export interface QueueItem {
-  track_id: number; title: string; artist: string; album: string;
-  duration_secs: number; cover?: string | null;
-  /// Name-link ids; absent when the source carried names only (page-feed
+  track_id: TrackRef; title: string; artist: string; album: string;
+  duration_secs: number; cover?: ArtRef | null;
+  /// Name-link refs; absent when the source carried names only (page-feed
   /// tracks, sessions saved before them). `artist` stays the display string.
-  artist_refs?: ArtistRef[];
-  album_id?: number | null;
+  artist_refs?: ArtistLink[];
+  album_id?: AlbumRef | null;
   /** Appended by Autoplay when the queue ran out; absent on queued items. */
   autoplay?: boolean;
 }
@@ -345,7 +363,7 @@ export interface RestoredSession {
   position_ms: number;
   shuffle: boolean;
   repeat: RepeatMode;
-  play_source: string | null;
+  play_source: PlaylistRef | null;
   /** What started the queue (the player bar's "From …" line); absent in
    *  sessions saved before it. The UI validates it (`parseSavedPlayFrom`). */
   play_from?: PlayFromDto | null;
@@ -356,7 +374,7 @@ export interface PlayFromDto {
   kind: string;
   name: string;
   route: unknown;
-  track_ids: number[];
+  track_ids: TrackRef[];
 }
 /** Output picker (Rust `player::OutputDeviceListDto`, spec 2026-11-05). */
 export type OutputMode = "shared" | "exclusive";
@@ -641,18 +659,19 @@ export interface RemoteDevice {
 }
 export const REMOTE_STATUS_EVENT = "remote_status";
 export const REMOTE_PAIR_REQUEST_EVENT = "remote_pair_request";
-/** A favorite changed anywhere (desktop or a paired phone). */
-export interface FavoriteChange { kind: "track" | "album" | "artist"; id: number; favorite: boolean }
+/** A favorite changed anywhere (desktop or a paired phone). `id` is the ref
+ *  of the named kind (V2-D20). */
+export interface FavoriteChange { kind: "track" | "album" | "artist"; id: Ref; favorite: boolean }
 export const FAVORITE_CHANGED_EVENT = "favorite_changed";
 
 /* Phone-remote wire types (camelCase; `remote/events.rs`). The phone page
    imports these type-only. */
 export interface RemoteTrack {
-  trackId: number;
+  trackId: TrackRef;
   title: string;
   artist: string;
   album: string;
-  cover?: string | null;
+  cover?: ArtRef | null;
   durationSecs: number;
   explicit?: boolean | null;
   audioQuality?: Quality | null;
@@ -716,7 +735,7 @@ export const LEVEL_FRAME_EVENT = "level_frame";
 /// Tempo and phase of the playing track from local analysis (CatJam). Times
 /// are track positions; `bpm` is null when the beat is not clear enough.
 export interface BeatClock {
-  track_id: number;
+  track_id: TrackRef;
   bpm: number | null;
   period_ms: number;
   anchor_ms: number;
@@ -738,14 +757,14 @@ export const SCROBBLE_SCROBBLED_EVENT = "scrobble://scrobbled";
 
 export function trackToQueueItem(t: Track): QueueItem {
   return {
-    track_id: t.id,
+    track_id: tidalDtoRef(t.id),
     title: t.title,
     artist: t.artists.map((a) => a.name).join(", "),
     album: t.album?.title ?? "",
     duration_secs: t.duration,
-    cover: t.album?.cover ?? null,
-    artist_refs: t.artists.map((a) => ({ id: a.id, name: a.name })),
-    album_id: t.album?.id ?? null,
+    cover: artRefFromLegacy(t.album?.cover),
+    artist_refs: t.artists.map((a) => ({ ref: tidalDtoRef(a.id), name: a.name })),
+    album_id: t.album ? tidalDtoRef(t.album.id) : null,
   };
 }
 
@@ -804,7 +823,7 @@ export const api = {
     invoke<Album[]>("get_artist_albums_all", { artistId, filter }),
   getArtistPage: (artistId: number) => invoke<PageSection[]>("get_artist_page", { artistId }),
   openExternal: (url: string) => invoke<void>("open_external", { url }),
-  getLyrics: (trackId: number, title: string, artist: string, album: string, durationSecs: number) =>
+  getLyrics: (trackId: TrackRef, title: string, artist: string, album: string, durationSecs: number) =>
     invoke<LyricsDto | null>("get_lyrics", { trackId, title, artist, album, durationSecs }),
   getScrobbleStatus: () => invoke<ScrobbleStatusDto>("get_scrobble_status"),
   lastfmBeginAuth: () => invoke<string>("lastfm_begin_auth"),
@@ -917,7 +936,7 @@ export const api = {
     shuffle: boolean,
     repeat: RepeatMode,
   ) => invoke<void>("restore_session", { items, start, positionMs, shuffle, repeat }),
-  setPlaySource: (id: string | null, from: PlayFromDto | null) =>
+  setPlaySource: (id: PlaylistRef | null, from: PlayFromDto | null) =>
     invoke<void>("set_play_source", { id, from }),
   getHistoryPage: (offset: number, limit: number) =>
     invoke<HistoryPage>("get_history_page", { offset, limit }),
@@ -927,7 +946,7 @@ export const api = {
   setHistoryMaxEntries: (maxEntries: number) =>
     invoke<void>("set_history_max_entries", { maxEntries }),
   getTrackFlags: (ids: number[]) => invoke<TrackFlag[]>("get_track_flags", { ids }),
-  getPlayCounts: (ids: number[]) => invoke<PlayCount[]>("get_play_counts", { ids }),
+  getPlayCounts: (ids: TrackRef[]) => invoke<PlayCount[]>("get_play_counts", { ids }),
   getAlbumReleaseDates: (ids: number[]) =>
     invoke<AlbumDate[]>("get_album_release_dates", { ids }),
   setBlockExplicit: (enabled: boolean) => invoke<void>("set_block_explicit", { enabled }),
@@ -1005,8 +1024,8 @@ export const api = {
   openLogsFolder: () => invoke<void>("open_logs_folder"),
   /// A redacted plain-text report for bug reports (Settings → Troubleshooting).
   getDiagnostics: () => invoke<string>("get_diagnostics"),
-  analyzeCover: (uuid: string, theme: "dark" | "light") =>
-    invoke<CoverPalette>("analyze_cover", { uuid, theme }),
+  analyzeCover: (art: ArtRef, theme: "dark" | "light") =>
+    invoke<CoverPalette>("analyze_cover", { uuid: art, theme }),
   getUpdateSupport: () => invoke<UpdateSupport>("get_update_support"),
   checkForUpdate: () => invoke<UpdateInfo | null>("check_for_update"),
   installUpdate: () => invoke<void>("install_update"),

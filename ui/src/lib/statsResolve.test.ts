@@ -7,8 +7,8 @@ const entry = (name: string, track_id = 7): StatsTopEntry => ({
   name,
   plays: 3,
   listened_ms: 0,
-  track_id,
-  cover: "c",
+  track_id: `tidal:${track_id}`,
+  cover: "tidal:0f8fad5b-d9cb-469f-a165-70867728950e",
 });
 
 const track = {

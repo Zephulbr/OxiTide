@@ -21,7 +21,8 @@
   import type { Favorites } from "../favorites.svelte";
   import type { Player } from "../player.svelte";
   import { sameRoute, type Nav, type Route } from "../nav.svelte";
-  import { albumRoute } from "../queueLinks";
+  import { albumLinkable, albumRoute } from "../queueLinks";
+  import { tidalId, type TrackRef } from "../refs";
   import { locatePlaying } from "../locatePlaying.svelte";
   import { marquee } from "../marquee";
   import NameLink from "./NameLink.svelte";
@@ -112,7 +113,7 @@
       };
     }
     if (!current.album) return null;
-    return { label: playFromLabel("album"), name: current.album, open: () => void openAlbumOrLocate(current) };
+    return { label: playFromLabel("album"), name: current.album, open: albumLinkable(current) ? () => void openAlbumOrLocate(current) : undefined };
   });
 
   // Click motion for the transport toggles and skips (AR-2): each press
@@ -126,16 +127,19 @@
   /// (FavoriteHeart). A track change is not a toggle and does not animate.
   let heartFx = $state<HeartFx | null>(null);
 
-  function toggleFavorite(trackId: number, wasFavorite: boolean) {
+  function toggleFavorite(ref: TrackRef, wasFavorite: boolean) {
     heartFx = toggledFx(heartFx, wasFavorite);
-    void favorites.toggleTrack(trackId);
+    void favorites.toggleTrack(ref);
   }
 
   /// The playing track as a full `Track` (playlist picker, info modal); a
-  /// queue item carries only its display fields.
+  /// queue item carries only its display fields. Both are TIDAL-only surfaces,
+  /// so a ref from another source has nothing to open.
   async function withTrack(item: QueueItem, use: (track: Track) => void) {
+    const id = tidalId(item.track_id);
+    if (id === null) return;
     try {
-      use(await api.getTrack(item.track_id));
+      use(await api.getTrack(id));
     } catch (e) {
       toasts?.show(errorMessage(e), { severity: "error" });
     }
@@ -148,14 +152,19 @@
     if (!item) return [];
     const favorited = favorites.hasTrack(item.track_id);
     const picker = playlistActions;
+    const tidal = tidalId(item.track_id);
     return nowPlayingMenuItems({
       favorited,
-      toggleFavorite: () => toggleFavorite(item.track_id, favorited),
-      startRadio: () => go({ name: "radio", id: item.track_id }),
-      addToPlaylist: picker ? () => void withTrack(item, (track) => picker.openPicker([track])) : undefined,
-      later: { active: later.has("track", item.track_id), toggle: () => void later.toggle("track", item.track_id) },
+      toggleFavorite: tidal === null ? undefined : () => toggleFavorite(item.track_id, favorited),
+      startRadio: tidal === null ? undefined : () => go({ name: "radio", id: item.track_id }),
+      addToPlaylist:
+        picker && tidal !== null ? () => void withTrack(item, (track) => picker.openPicker([track])) : undefined,
+      later:
+        tidal === null
+          ? undefined
+          : { active: later.has("track", tidal), toggle: () => void later.toggle("track", tidal) },
       copyTitle: () => void copyText(item.title),
-      trackInfo: () => void withTrack(item, (track) => trackInfo.open(track)),
+      trackInfo: tidal === null ? undefined : () => void withTrack(item, (track) => trackInfo.open(track)),
       ...goToTargets(item, go, api.getTrack),
     });
   }
@@ -371,6 +380,7 @@
   {#if player.state.current}
     {@const current = player.state.current}
     {@const fav = favorites.hasTrack(current.track_id)}
+    {@const favoritable = tidalId(current.track_id) !== null}
     <span class="floor" bind:this={floor} aria-hidden="true"></span>
     <SeekBar {player} taper={floating} />
 
@@ -394,7 +404,7 @@
             <!-- Lines too long for the column scroll slowly while hovered
                  (lib/marquee.ts); each line's first child is what moves. -->
             <div class="now" use:marquee use:menuFor={nowMenuItems} use:dragSource={dragCurrent}>
-              <strong class="title" data-marquee><span><NameLink label={current.title} onOpen={() => void openAlbum(current)} /></span></strong>
+              <strong class="title" data-marquee><span><NameLink label={current.title} onOpen={albumLinkable(current) ? () => void openAlbum(current) : undefined} /></span></strong>
               <span class="muted artist" data-marquee><span><QueueArtistLinks item={current} {go} /></span></span>
               {#if from}
                 <span class="from" data-marquee><span><span class="from-label">{from.label}</span> <NameLink label={from.name} onOpen={from.open} /></span></span>
@@ -407,16 +417,18 @@
           {/if}
         </div>
 
-        <button
-          class="ibtn icon-heart"
-          data-floor
-          class:on={fav}
-          onclick={() => toggleFavorite(current.track_id, fav)}
-          aria-label={fav ? "Unfavorite" : "Favorite"}
-          title={fav ? "Unfavorite" : "Favorite"}
-        >
-          <FavoriteHeart fx={heartFx} />
-        </button>
+        {#if favoritable}
+          <button
+            class="ibtn icon-heart"
+            data-floor
+            class:on={fav}
+            onclick={() => toggleFavorite(current.track_id, fav)}
+            aria-label={fav ? "Unfavorite" : "Favorite"}
+            title={fav ? "Unfavorite" : "Favorite"}
+          >
+            <FavoriteHeart fx={heartFx} />
+          </button>
+        {/if}
 
         <span class="muted tnum time">{formatDuration(position / 1000)} / {formatDuration(duration / 1000)}</span>
         {#if player.state.buffering}<span class="muted buffering" role="status">waiting for network…</span>{/if}

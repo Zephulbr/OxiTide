@@ -117,13 +117,24 @@ const invoke = (cmd, args) =>
       : `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)})`,
   );
 
+const tid = (id) => `tidal:${id}`;
+const artRef = (value) => {
+  if (!value) return null;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
+    return `tidal:${value}`;
+  }
+  return /^https?:\/\//.test(value) ? `url:${value}` : null;
+};
+
 const trackToQueueItem = (t) => ({
-  track_id: t.id,
+  track_id: tid(t.id),
   title: t.title,
   artist: (t.artists ?? []).map((a) => a.name).join(", "),
   album: t.album?.title ?? "",
   duration_secs: t.duration,
-  cover: t.album?.cover ?? null,
+  cover: artRef(t.album?.cover),
+  artist_refs: (t.artists ?? []).map((a) => ({ ref: tid(a.id), name: a.name })),
+  album_id: t.album ? tid(t.album.id) : null,
 });
 
 const getFavoriteTracks = () => invoke("get_favorite_tracks");

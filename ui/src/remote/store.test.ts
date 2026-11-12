@@ -9,7 +9,7 @@ function remoteState(patch: Partial<RemoteState> = {}): RemoteState {
     playing: true,
     buffering: false,
     current: {
-      trackId: 1,
+      trackId: "tidal:1",
       title: "One",
       artist: "A",
       album: "B",
@@ -35,7 +35,7 @@ function remoteState(patch: Partial<RemoteState> = {}): RemoteState {
 }
 
 function item(id: number): QueueItem {
-  return { track_id: id, title: `T${id}`, artist: "A", album: "B", duration_secs: 100 };
+  return { track_id: `tidal:${id}`, title: `T${id}`, artist: "A", album: "B", duration_secs: 100 };
 }
 
 class FakeSource {
@@ -178,19 +178,19 @@ describe("remote store", () => {
     const { store } = setup(call);
     store.applyState(remoteState(), true);
     await store.ensureQueue(0, 3);
-    expect(store.queueItem(2)?.track_id).toBe(3);
+    expect(store.queueItem(2)?.track_id).toBe("tidal:3");
     await store.ensureQueue(0, 3);
     expect(pages).toHaveLength(1);
 
     store.applyState(remoteState({ queueRev: 0 }), false);
-    expect(store.queueItem(0)?.track_id).toBe(1);
+    expect(store.queueItem(0)?.track_id).toBe("tidal:1");
 
     rev = 1;
     store.applyState(remoteState({ queueRev: 1 }), false);
     expect(store.queueItem(0)).toBeUndefined();
     await store.ensureQueue(0, 3);
     expect(pages).toHaveLength(2);
-    expect(store.queueItem(0)?.track_id).toBe(1);
+    expect(store.queueItem(0)?.track_id).toBe("tidal:1");
   });
 
   it("forwards favorite events and shows a new volume at once", async () => {

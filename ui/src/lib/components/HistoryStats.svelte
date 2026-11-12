@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, type Stats, type StatsTopTrack } from "../api";
+  import { api, type PageTrackInput, type Stats, type StatsTopTrack } from "../api";
   import { ARTIST_PICTURE_SIZE } from "../artwork";
   import { errorMessage } from "../errors";
   import { formatCount, formatListenTime } from "../format";
@@ -20,6 +20,7 @@
   import { goToTargets } from "../queueLinks";
   import { playArtistRadio } from "../radio";
   import { resolveAlbum, resolveArtist, type ArtistTarget } from "../statsResolve";
+  import { tidalDtoRef, tidalId } from "../refs";
   import type { Toasts } from "../toasts.svelte";
   import { trackFlags } from "../trackFlags.svelte";
   import Cover from "./Cover.svelte";
@@ -136,32 +137,45 @@
   function artistMenu(name: string, target: ArtistTarget | null | undefined): MenuItem[] {
     if (!target) return pendingItem(`Go to ${name}`);
     return [
-      { id: "go-artist", label: "Go to artist", icon: "user", run: () => go({ name: "artist", id: target.id }) },
+      { id: "go-artist", label: "Go to artist", icon: "user", run: () => go({ name: "artist", id: tidalDtoRef(target.id) }) },
       { id: "radio", label: "Artist radio", icon: "radio", run: () => void playArtistRadio(target.id, toasts, name) },
     ];
   }
 
   function trackMenu(track: StatsTopTrack, i: number): MenuItem[] {
-    const [play, ...rest] = historyMenuItems({ play: () => void playTop(i), ...goToTargets(track, go, api.getTrack) });
-    return [
-      play,
-      { id: "radio", label: "Track radio", icon: "radio", run: () => go({ name: "radio", id: track.track_id }) },
-      ...rest,
-    ];
+    const playable = tidalId(track.track_id) !== null;
+    const items = historyMenuItems({
+      ...(playable ? { play: () => void playTop(i) } : {}),
+      ...goToTargets(track, go, api.getTrack),
+    });
+    if (playable) {
+      items.splice(1, 0, { id: "radio", label: "Track radio", icon: "radio", run: () => go({ name: "radio", id: track.track_id }) });
+    }
+    return items;
   }
 
   /// Albums get the same menu as album cards (play, queue, favorite, link).
   function albumMenu(name: string, cover: string | null, id: number | null | undefined): MenuItem[] {
     if (!id || !cardActions) return pendingItem(`Go to ${name}`);
     const item = { id: String(id), title: name, item_type: "ALBUM", artwork: cover };
-    return cardActions.menu(item, { kind: "album", id, title: name });
+    return cardActions.menu(item, { kind: "album", id: tidalDtoRef(id), title: name });
   }
 
   async function playTop(start: number) {
-    const tracks = stats.top_tracks;
+    // `play_page_items` resolves TIDAL's own ids; a top track from another
+    // source has no duration here, so this list cannot play it yet.
+    const wanted = stats.top_tracks.flatMap((track, index) => {
+      const id = tidalId(track.track_id);
+      return id === null ? [] : [{ track, index, id }];
+    });
+    const at = wanted.findIndex((row) => row.index === start);
+    if (at < 0) {
+      toasts.show("This track can't be played from history yet.", { severity: "info" });
+      return;
+    }
     const prepared = await trackFlags.filterPlayable(
-      tracks.map((track) => ({ track, id: track.track_id, explicit: undefined })),
-      start,
+      wanted.map((row) => ({ track: row.track, track_id: row.track.track_id, explicit: undefined })),
+      at,
     );
     if (!prepared) {
       toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
@@ -169,15 +183,20 @@
     }
     playSource.set(
       { kind: "history", name: "Your top tracks", route: { name: "history", tab: "stats" } },
-      prepared.items.map((item) => item.id),
+      prepared.items.map((item) => item.track.track_id),
     );
-    const items = prepared.items.map(({ track }: { track: StatsTopTrack }) => ({
-      id: track.track_id,
-      title: track.title,
-      artists: [track.artist],
-      album: track.album,
-      cover: track.cover ?? null,
-    }));
+    const items: PageTrackInput[] = [];
+    for (const item of prepared.items) {
+      const id = tidalId(item.track.track_id);
+      if (id === null) continue;
+      items.push({
+        id,
+        title: item.track.title,
+        artists: [item.track.artist],
+        album: item.track.album,
+        cover: item.track.cover ?? null,
+      });
+    }
     void api.playPageItems(items, prepared.start).catch((e) => {
       toasts.show(errorMessage(e), { severity: "error" });
     });
@@ -200,7 +219,7 @@
           round: true,
           sleeve: false,
           picture: !!target?.picture,
-          open: target ? () => nav.goto({ name: "artist", id: target.id }) : null,
+          open: target ? () => nav.goto({ name: "artist", id: tidalDtoRef(target.id) }) : null,
           label: `Open ${entry.name}`,
           menu: () => artistMenu(entry.name, artistTargets[entry.name]),
         };
@@ -221,7 +240,7 @@
           round: false,
           sleeve: false,
           picture: false,
-          open: () => void playTop(i),
+          open: tidalId(track.track_id) === null ? null : () => void playTop(i),
           label: `Play ${track.title}`,
           menu: () => trackMenu(track, i),
         }),
@@ -243,7 +262,7 @@
           round: false,
           sleeve: true,
           picture: false,
-          open: id ? () => nav.goto({ name: "album", id }) : null,
+          open: id ? () => nav.goto({ name: "album", id: tidalDtoRef(id) }) : null,
           label: `Open ${entry.name}`,
           menu: () => albumMenu(entry.name, entry.cover ?? null, albumIds[entry.name]),
         };

@@ -19,7 +19,7 @@
   import { queueMenuItems } from "../menus";
   import type { Player } from "../player.svelte";
   import type { Route } from "../nav.svelte";
-  import { albumRoute, goToTargets } from "../queueLinks";
+  import { albumLinkable, albumRoute, goToTargets } from "../queueLinks";
   import { dragDrop, dropZone, type DropZone } from "../dragDrop.svelte";
   import { resolveTracks, type DragPayload } from "../dragPayload";
   import { errorMessage } from "../errors";
@@ -27,6 +27,7 @@
   import { later } from "../later.svelte";
   import type { PlaylistActions } from "../playlists.svelte";
   import { glideActive } from "../queueTransition";
+  import { tidalId, type TrackRef } from "../refs";
   import type { Toasts } from "../toasts.svelte";
   import { trackFlags } from "../trackFlags.svelte";
   import NameLink from "./NameLink.svelte";
@@ -62,14 +63,18 @@
     const picker = playlistActions;
     const favs = favorites;
     const id = item.track_id;
+    const tidal = tidalId(id);
     return queueMenuItems({
       index,
       playNow: () => jump(index),
-      startRadio: open ? () => open({ name: "radio", id }) : undefined,
+      startRadio: open && tidal !== null ? () => open({ name: "radio", id }) : undefined,
       playNext: to === null ? undefined : () => reorder(index, to),
-      addToPlaylist: picker ? () => void addToPlaylist(item, picker) : undefined,
-      favorite: favs ? { active: favs.hasTrack(id), toggle: () => void favs.toggleTrack(id) } : undefined,
-      later: { active: later.has("track", id), toggle: () => void later.toggle("track", id) },
+      addToPlaylist: picker && tidal !== null ? () => void addToPlaylist(item, picker) : undefined,
+      favorite: favs && tidal !== null ? { active: favs.hasTrack(id), toggle: () => void favs.toggleTrack(id) } : undefined,
+      later:
+        tidal === null
+          ? undefined
+          : { active: later.has("track", tidal), toggle: () => void later.toggle("track", tidal) },
       copyTitle: () => void copyText(item.title),
       remove: () => player.remove(index),
       ...(go ? goToTargets(item, go, api.getTrack) : {}),
@@ -77,10 +82,12 @@
   }
 
   /// The picker takes full `Track`s; a queue item carries only its display
-  /// fields.
+  /// fields, and only TIDAL's catalogue can supply them.
   async function addToPlaylist(item: QueueItem, picker: PlaylistActions) {
+    const id = tidalId(item.track_id);
+    if (id === null) return;
     try {
-      picker.openPicker([await api.getTrack(item.track_id)]);
+      picker.openPicker([await api.getTrack(id)]);
     } catch (e) {
       toasts?.show(errorMessage(e), { severity: "error" });
     }
@@ -225,7 +232,7 @@
   // old current row was in view (the user was watching it, not browsing).
   // A fresh scroller (first open, or the list remounting after an empty
   // queue) counts as opening.
-  let followed: { el: HTMLElement; id: number | null; index: number } | null = null;
+  let followed: { el: HTMLElement; id: TrackRef | null; index: number } | null = null;
   $effect(() => {
     const el = scroller;
     const index = currentIndex;
@@ -555,7 +562,7 @@
   <span class="text">
     {#if links && go}
       <!-- Nested links: the row is the play button (name-links spec NL-D10). -->
-      <span class="title"><NameLink label={item.title} onOpen={() => void openAlbum(item)} nested /></span>
+      <span class="title"><NameLink label={item.title} onOpen={albumLinkable(item) ? () => void openAlbum(item) : undefined} nested /></span>
       <span class="artist"><QueueArtistLinks {item} go={openFromRow} nested /></span>
     {:else}
       <span class="title">{item.title}</span>

@@ -28,14 +28,14 @@ import CatJam from "./CatJam.svelte";
 
 function fakePlayer(playing: boolean, trackId = 1): Player {
   return {
-    state: { playing, position_ms: 0, current: { track_id: trackId } },
+    state: { playing, position_ms: 0, current: { track_id: `tidal:${trackId}` } },
   } as unknown as Player;
 }
 
 const send = (payload: EngineEvent) => mocks.handlers.forEach((h) => h({ payload }));
 const beat = (track_id: number): EngineEvent => ({
   type: "beat",
-  track_id,
+  track_id: `tidal:${track_id}`,
   bpm: 120,
   period_ms: 500,
   anchor_ms: 0,

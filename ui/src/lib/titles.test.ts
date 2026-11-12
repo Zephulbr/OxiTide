@@ -23,8 +23,8 @@ describe("routeTitle", () => {
   });
 
   it("covers the detail routes", () => {
-    expect(routeTitle({ name: "artist-all", id: 1, tab: "tracks" })).toBe("Artist · OxiTide");
-    expect(routeTitle({ name: "album", id: 1 })).toBe("Album · OxiTide");
+    expect(routeTitle({ name: "artist-all", id: "tidal:1", tab: "tracks" })).toBe("Artist · OxiTide");
+    expect(routeTitle({ name: "album", id: "tidal:1" })).toBe("Album · OxiTide");
     expect(routeTitle({ name: "explore" })).toBe("Explore · OxiTide");
   });
 });

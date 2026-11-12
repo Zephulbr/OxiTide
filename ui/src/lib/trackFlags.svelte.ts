@@ -1,18 +1,28 @@
 import { SvelteMap } from "svelte/reactivity";
 import { api } from "./api";
+import { tidalDtoRef, tidalId, tidalRef, type TrackRef } from "./refs";
 
 export interface TrackFlagInfo {
   explicit: boolean | null;
   ai: boolean | null;
-  /// True once a lookup for this id has completed, even if the API returned
-  /// no attributes; prevents re-requesting permanently unknown ids.
+  /// True once a lookup for this ref has completed, even if the API returned
+  /// no attributes; prevents re-requesting permanently unknown refs.
   fetched: boolean;
 }
 
-/// Anything with an id and, when known from the Track DTO, an explicit flag.
-export interface TrackLike {
-  id: number;
-  explicit?: boolean;
+/// Anything the flags store can key: a shared-surface item carries its ref,
+/// a TIDAL catalogue row its numeric id. `get_track_flags` is TIDAL-only, so
+/// only the TIDAL half is ever looked up; a ref from another source stays
+/// unknown (fail open).
+export type TrackLike =
+  | { track_id: TrackRef; explicit?: boolean }
+  | { id: number; explicit?: boolean };
+
+/// The ref a track-like carries, or null for a TIDAL row whose id cannot be
+/// one (never in practice; kept total for the compiler).
+export function trackRefOf(track: TrackLike): TrackRef | null {
+  if ("track_id" in track) return track.track_id;
+  return tidalRef(track.id);
 }
 
 export interface Playable<T> {
@@ -28,7 +38,7 @@ export interface TrackFlagsStore {
   setContentFlags(blockExplicit: boolean, blockAi: boolean): void;
   setShowLabels(show: boolean): void;
   recordTracks(tracks: readonly TrackLike[]): void;
-  ensure(ids: readonly number[]): Promise<void>;
+  ensure(refs: readonly TrackRef[]): Promise<void>;
   isBlocked(track: TrackLike): boolean;
   blockReasons(track: TrackLike): ("explicit" | "ai")[];
   labels(track: TrackLike): ("explicit" | "ai")[];
@@ -49,16 +59,26 @@ export function remapStart(ids: readonly number[], kept: readonly number[], star
   return Math.min(before, kept.length - 1);
 }
 
+/// `remapStart` over ref identities: a mixed queue cannot use numeric ids.
+function remapRefStart(ids: readonly (TrackRef | null)[], kept: readonly (TrackRef | null)[], start: number): number {
+  if (kept.length === 0 || start >= ids.length) return 0;
+  const target = ids[start];
+  const exact = target === null ? -1 : kept.indexOf(target);
+  if (exact >= 0) return exact;
+  const before = ids.slice(0, start).filter((id) => id !== null && kept.includes(id)).length;
+  return Math.min(before, kept.length - 1);
+}
+
 export function createTrackFlags(): TrackFlagsStore {
   let blockExplicit = $state(false);
   let blockAi = $state(false);
   let showLabels = $state(true);
-  const flags = new SvelteMap<number, TrackFlagInfo>();
-  const pending = new Set<number>();
+  const flags = new SvelteMap<TrackRef, TrackFlagInfo>();
+  const pending = new Set<TrackRef>();
   let flushing: Promise<void> | null = null;
 
-  function known(id: number): boolean {
-    return flags.get(id)?.fetched === true;
+  function known(ref: TrackRef): boolean {
+    return flags.get(ref)?.fetched === true;
   }
 
   async function init(): Promise<void> {
@@ -84,9 +104,11 @@ export function createTrackFlags(): TrackFlagsStore {
   function recordTracks(tracks: readonly TrackLike[]) {
     for (const track of tracks) {
       if (track.explicit === undefined) continue;
-      const entry = flags.get(track.id);
+      const ref = trackRefOf(track);
+      if (ref === null) continue;
+      const entry = flags.get(ref);
       if (entry?.explicit === track.explicit) continue;
-      flags.set(track.id, {
+      flags.set(ref, {
         explicit: track.explicit,
         ai: entry?.ai ?? null,
         fetched: entry?.fetched ?? false,
@@ -94,10 +116,10 @@ export function createTrackFlags(): TrackFlagsStore {
     }
   }
 
-  async function ensure(ids: readonly number[]): Promise<void> {
+  async function ensure(refs: readonly TrackRef[]): Promise<void> {
     // Enrich for blocking or for tagging; labels-off and no filter is a no-op.
     if (!blockAi && !showLabels) return;
-    for (const id of ids) if (!known(id)) pending.add(id);
+    for (const ref of refs) if (!known(ref)) pending.add(ref);
     if (pending.size === 0) {
       await flushing;
       return;
@@ -109,14 +131,22 @@ export function createTrackFlags(): TrackFlagsStore {
         const batch = [...pending];
         pending.clear();
         try {
-          const rows = await api.getTrackFlags(batch);
-          for (const row of rows) {
-            const entry = flags.get(row.track_id);
-            flags.set(row.track_id, {
-              explicit: row.explicit ?? entry?.explicit ?? null,
-              ai: row.ai ?? entry?.ai ?? null,
-              fetched: true,
-            });
+          const ids: number[] = [];
+          for (const ref of batch) {
+            const id = tidalId(ref);
+            if (id !== null) ids.push(id);
+          }
+          if (ids.length > 0) {
+            const rows = await api.getTrackFlags(ids);
+            for (const row of rows) {
+              const ref = tidalDtoRef(row.track_id);
+              const entry = flags.get(ref);
+              flags.set(ref, {
+                explicit: row.explicit ?? entry?.explicit ?? null,
+                ai: row.ai ?? entry?.ai ?? null,
+                fetched: true,
+              });
+            }
           }
         } catch {
           // Fail open: unknown flags never block playback.
@@ -130,7 +160,8 @@ export function createTrackFlags(): TrackFlagsStore {
   }
 
   function blockReasons(track: TrackLike): ("explicit" | "ai")[] {
-    const entry = flags.get(track.id);
+    const ref = trackRefOf(track);
+    const entry = ref === null ? undefined : flags.get(ref);
     const reasons: ("explicit" | "ai")[] = [];
     if (blockExplicit && entry?.explicit === true) reasons.push("explicit");
     if (blockAi && entry?.ai === true) reasons.push("ai");
@@ -144,7 +175,8 @@ export function createTrackFlags(): TrackFlagsStore {
   /// Known flags for tagging, independent of the active filters. The DTO's
   /// explicit value covers rows before enrichment lands.
   function labels(track: TrackLike): ("explicit" | "ai")[] {
-    const entry = flags.get(track.id);
+    const ref = trackRefOf(track);
+    const entry = ref === null ? undefined : flags.get(ref);
     const explicit = entry?.explicit ?? track.explicit ?? null;
     const reasons: ("explicit" | "ai")[] = [];
     if (explicit === true) reasons.push("explicit");
@@ -157,11 +189,18 @@ export function createTrackFlags(): TrackFlagsStore {
     start: number,
   ): Promise<Playable<T> | null> {
     recordTracks(tracks);
-    if (blockAi) await ensure(tracks.map((track) => track.id));
+    if (blockAi) {
+      const refs: TrackRef[] = [];
+      for (const track of tracks) {
+        const ref = trackRefOf(track);
+        if (ref !== null) refs.push(ref);
+      }
+      await ensure(refs);
+    }
     const items = tracks.filter((track) => !isBlocked(track));
     if (items.length === 0) return null;
-    const kept = items.map((track) => track.id);
-    return { items, start: remapStart(tracks.map((track) => track.id), kept, start) };
+    const kept = items.map((track) => trackRefOf(track));
+    return { items, start: remapRefStart(tracks.map((track) => trackRefOf(track)), kept, start) };
   }
 
   // The toggles mirror global config, not account state, so they survive a

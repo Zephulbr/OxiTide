@@ -77,7 +77,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const props = () => ({
-  id: 1,
+  id: "tidal:1" as const,
   nav: { goto: vi.fn() } as unknown as Nav,
   player: fakePlayer(),
   favorites: { hasArtist: () => false, toggleArtist: vi.fn(), hasTrack: () => false } as never,

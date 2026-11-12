@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { ArtistRef } from "../api";
+  import type { ArtistLink } from "../api";
+  import type { ArtistRef } from "../refs";
   import NameLink from "./NameLink.svelte";
 
   /// "A, B, C" with each artist its own link (name-links spec NL-D2). The
@@ -13,17 +14,17 @@
     focusable = true,
     nested = false,
   }: {
-    artists: ArtistRef[];
-    onOpen?: (id: number) => void;
-    current?: number | null;
+    artists: ArtistLink[];
+    onOpen?: (ref: ArtistRef) => void;
+    current?: ArtistRef | null;
     focusable?: boolean;
     nested?: boolean;
   } = $props();
 </script>
 
-{#each artists as artist, i (`${artist.id}-${i}`)}{#if i > 0}{", "}{/if}<NameLink
+{#each artists as artist, i (`${artist.ref}-${i}`)}{#if i > 0}{", "}{/if}<NameLink
     label={artist.name}
-    onOpen={onOpen && artist.id !== current ? () => onOpen(artist.id) : undefined}
+    onOpen={onOpen && artist.ref !== current ? () => onOpen(artist.ref) : undefined}
     {focusable}
     {nested}
   />{/each}

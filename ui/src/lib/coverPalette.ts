@@ -1,4 +1,5 @@
 import type { CoverPalette } from "./api";
+import type { ArtRef } from "./refs";
 
 /// Pure cover-palette helpers shared by the desktop shell and the phone remote
 /// (no Tauri imports, so `ui/src/remote` may run them).
@@ -25,7 +26,7 @@ export function paletteTokens(p: CoverPalette, mode: "full" | "accent" | "off"):
 /// skip-storms never apply a stale palette (spec §5.2 interrupt-and-restart).
 export function createPaletteApplier(
   apply: (tokens: DynamicColorApply) => void,
-  fetcher: (uuid: string, theme: "dark" | "light") => Promise<CoverPalette>,
+  fetcher: (art: ArtRef, theme: "dark" | "light") => Promise<CoverPalette>,
 ) {
   let request = 0;
   let lastKey: string | undefined;
@@ -40,7 +41,7 @@ export function createPaletteApplier(
     }
   };
   return {
-    async onTrack(cover: string | null, mode: "full" | "accent" | "off", theme: "dark" | "light") {
+    async onTrack(cover: ArtRef | null, mode: "full" | "accent" | "off", theme: "dark" | "light") {
       const key = `${mode}|${theme}|${cover ?? ""}`;
       if (key === lastKey) return;
       lastKey = key;

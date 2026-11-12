@@ -20,6 +20,7 @@ import type {
   Track,
   TrackPage,
 } from "../lib/api";
+import type { ArtRef, TrackRef } from "../lib/refs";
 import type { Call } from "./rpc";
 
 /// Typed wrappers over the remote allowlist (`remote/rpc.rs`). Params are
@@ -67,10 +68,10 @@ export function remoteApi(call: Call) {
     getArtistAlbumsAll: (artistId: number, filter: ArtistDiscography) =>
       call<Album[]>("get_artist_albums_all", { artistId, filter }),
     getTrack: (id: number) => call<Track>("get_track", { id }),
-    getLyrics: (trackId: number, title: string, artist: string, album: string, durationSecs: number) =>
+    getLyrics: (trackId: TrackRef, title: string, artist: string, album: string, durationSecs: number) =>
       call<LyricsDto | null>("get_lyrics", { trackId, title, artist, album, durationSecs }),
-    analyzeCover: (uuid: string, theme: "dark" | "light") =>
-      call<CoverPalette>("analyze_cover", { uuid, theme }),
+    analyzeCover: (art: ArtRef, theme: "dark" | "light") =>
+      call<CoverPalette>("analyze_cover", { uuid: art, theme }),
     getFavoriteTracksPage: (offset: number, limit: number) =>
       call<TrackPage>("get_favorite_tracks_page", { offset, limit }),
     getFavoriteAlbums: () => call<Album[]>("get_favorite_albums"),

@@ -6,6 +6,7 @@
   import TrackRow from "../components/TrackRow.svelte";
   import { useRemote } from "../context";
   import { albumTile, artistImage, artistTile, fromTrack } from "../convert";
+  import { tidalDtoRef } from "../../lib/refs";
 
   let { id }: { id: number } = $props();
   const { api, actions, store } = useRemote();
@@ -41,8 +42,8 @@
         title={artist.name}
         kind="Artist"
         round
-        favorite={actions.favArtists.has(artist.id)}
-        ontogglefavorite={() => actions.toggleArtist(artist.id)}
+        favorite={actions.favArtists.has(tidalDtoRef(artist.id))}
+        ontogglefavorite={() => actions.toggleArtist(tidalDtoRef(artist.id))}
       >
         <button class="pill primary" disabled={top.length === 0} onclick={() => actions.play(top, 0)}>
           <Icon name="play" size={18} /> Play
@@ -51,11 +52,11 @@
       </DetailHead>
       {#if top.length > 0}
         <h2 class="section-title">Top tracks</h2>
-        {#each top as row, i (row.id)}
+        {#each top as row, i (row.trackId)}
           <TrackRow
             track={row}
             index={i}
-            active={row.id === playingId}
+            active={row.trackId === playingId}
             onplay={() => actions.play(top, i)}
             onmenu={() => actions.openTrack(row)}
           />

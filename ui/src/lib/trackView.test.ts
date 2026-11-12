@@ -107,9 +107,9 @@ describe("track view sort data and memory", () => {
     let release: () => void = () => {};
     const ensure = vi.fn(() => new Promise<void>((resolve) => (release = resolve)));
     const plays = new Map([
-      [1, 9],
-      [2, 1],
-      [3, 4],
+      ["tidal:1", 9],
+      ["tidal:2", 1],
+      ["tidal:3", 4],
     ]);
     const data = { context: { plays, releaseDates: new Map() }, ensure };
     const view = createTrackView(() => SOURCE, undefined, { data });

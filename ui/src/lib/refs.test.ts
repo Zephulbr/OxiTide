@@ -6,7 +6,10 @@ import {
   parseRef,
   playlistRefFromLegacy,
   refId,
+  refSeed,
   refSource,
+  tidalArtistLinks,
+  tidalDtoRef,
   tidalId,
   tidalRef,
   trackRefFromLegacy,
@@ -240,8 +243,34 @@ describe("artRefFromLegacy", () => {
   });
 });
 
-describe("playlistRefFromLegacy", () => {
-  it("turns a TIDAL playlist UUID into a tidal ref", () => {
+describe("tidalDtoRef", () => {
+  it("prefixes a DTO's own id without validating it", () => {
+    expect(tidalDtoRef(77646170)).toBe("tidal:77646170");
+    expect(tidalDtoRef(0)).toBe("tidal:0");
+  });
+});
+
+describe("tidalArtistLinks", () => {
+  it("maps TIDAL DTO artists to ArtistLink refs", () => {
+    expect(tidalArtistLinks([{ id: 56, name: "A" }])).toEqual([{ ref: "tidal:56", name: "A" }]);
+  });
+});
+
+describe("refSeed", () => {
+  /// The seek bar's wave is derived from the seed; a TIDAL track must draw
+  /// exactly the shape it drew from its bare numeric id.
+  it("keeps a TIDAL ref's numeric id as the seed", () => {
+    expect(refSeed("tidal:77646170")).toBe(77646170);
+  });
+
+  it("hashes another source into a stable positive number", () => {
+    expect(refSeed("local:f3k9a")).toBe(refSeed("local:f3k9a"));
+    expect(refSeed("local:f3k9a")).toBeGreaterThanOrEqual(0);
+    expect(refSeed("local:f3k9a")).not.toBe(refSeed("local:other"));
+  });
+});
+
+describe("playlistRefFromLegacy", () => {  it("turns a TIDAL playlist UUID into a tidal ref", () => {
     expect(playlistRefFromLegacy(UUID)).toBe(`tidal:${UUID}`);
   });
 

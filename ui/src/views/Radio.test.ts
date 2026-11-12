@@ -44,9 +44,9 @@ afterEach(() => {
 });
 
 function setup() {
-  const nav = { goto: vi.fn(), route: { name: "radio", id: 7 } } as unknown as Nav;
+  const nav = { goto: vi.fn(), route: { name: "radio", id: "tidal:7" } } as unknown as Nav;
   render(Radio, {
-    id: 7,
+    id: "tidal:7",
     nav,
     player: fakePlayer({ current: null, current_index: null }),
     favorites: { hasTrack: () => false, toggleTrack: vi.fn() } as unknown as Favorites,
@@ -70,10 +70,10 @@ describe("Radio page", () => {
     await screen.findByText("Next One");
     await fireEvent.click(document.querySelector<HTMLButtonElement>(".btn-play")!);
     await waitFor(() => expect(api.playTracks).toHaveBeenCalled());
-    expect(playSource.fromFor(8)).toMatchObject({
+    expect(playSource.fromFor("tidal:8")).toMatchObject({
       kind: "radio",
       name: "Holy, Holy radio",
-      route: { name: "radio", id: 7 },
+      route: { name: "radio", id: "tidal:7" },
     });
   });
 });

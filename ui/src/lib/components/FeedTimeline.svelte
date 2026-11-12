@@ -2,6 +2,7 @@
   import type { FeedActivity } from "../api";
   import { groupActivities } from "../feed";
   import type { Nav } from "../nav.svelte";
+  import { tidalDtoRef } from "../refs";
   import Cover from "./Cover.svelte";
 
   /// Feed-only renderer: release activities grouped into date buckets, hanging
@@ -24,7 +25,7 @@
       <ul class="cards pane">
         {#each group.activities as activity, i (`${activity.id}-${i}`)}
           <li>
-            <button class="card" onclick={() => nav.goto({ name: "album", id: activity.id })}>
+            <button class="card" onclick={() => nav.goto({ name: "album", id: tidalDtoRef(activity.id) })}>
               <span class="art">
                 <Cover uuid={activity.artwork} size={320} radius={0} alt="" />
                 {#if !activity.seen && group.label === "New updates"}<span class="new">New</span>{/if}

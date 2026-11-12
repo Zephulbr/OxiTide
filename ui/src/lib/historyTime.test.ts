@@ -50,17 +50,17 @@ describe("groupByDay", () => {
 describe("mergeHistoryEntries", () => {
   it("appends new entries and drops rows already shown", () => {
     const first = [
-      { started_at: 100, track_id: 1 },
-      { started_at: 90, track_id: 2 },
+      { started_at: 100, track_id: "tidal:1" },
+      { started_at: 90, track_id: "tidal:2" },
     ];
     const second = [
-      { started_at: 90, track_id: 2 },
-      { started_at: 80, track_id: 3 },
+      { started_at: 90, track_id: "tidal:2" },
+      { started_at: 80, track_id: "tidal:3" },
     ];
     expect(mergeHistoryEntries(first, second)).toEqual([
-      { started_at: 100, track_id: 1 },
-      { started_at: 90, track_id: 2 },
-      { started_at: 80, track_id: 3 },
+      { started_at: 100, track_id: "tidal:1" },
+      { started_at: 90, track_id: "tidal:2" },
+      { started_at: 80, track_id: "tidal:3" },
     ]);
   });
 });

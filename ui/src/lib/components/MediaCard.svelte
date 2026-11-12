@@ -5,9 +5,10 @@
   import { dragSource } from "../dragDrop.svelte";
   import type { DragPayload } from "../dragPayload";
   import { coverTint } from "../coverTint";
-  import { isFullAlbum, isPlayableTrack, shapeForItemType } from "../media";
+  import { isFullAlbum, isPlayableTrack, pageTrackRef, shapeForItemType } from "../media";
   import { menuFor } from "../menu.svelte";
   import { routeForPageItem } from "../nav.svelte";
+  import { artRefFromLegacy, tidalArtistLinks } from "../refs";
   import { PREFETCH_DWELL_MS, prefetchRoute } from "../viewData";
   import { playlistCovers } from "../playlistArt.svelte";
   import ArtistLinks from "./ArtistLinks.svelte";
@@ -56,7 +57,7 @@
   /// (or for action cards like Home's radios) the card stays one button.
   const actions = getCardActions();
   const target = $derived(actions && onclick && !playButton ? cardTarget(item) : null);
-  const artists = $derived(item.artist_refs ?? []);
+  const artists = $derived(tidalArtistLinks(item.artist_refs ?? []));
 
   /// The card's own cover colour. Until it arrives (or when the cover cannot be
   /// analysed) the hover tint is the accent. It is prefetched when the card
@@ -68,13 +69,15 @@
 
   /// What the tint is read from. Collage playlists carry no artwork of their
   /// own: they use the collage's first cover, once the collage store has it.
-  const tintSource = $derived(
-    collage ? (playlistCovers(item.id)?.[0] ?? item.artwork ?? null) : (item.artwork ?? null),
+  const tintArt = $derived(
+    artRefFromLegacy(
+      collage ? (playlistCovers(item.id)?.[0] ?? item.artwork ?? null) : (item.artwork ?? null),
+    ),
   );
 
   function warm(urgent: boolean) {
-    if (tint !== null || !tintSource) return;
-    void coverTint(tintSource, appearance.resolvedTheme, { urgent }).then((color) => {
+    if (tint !== null || !tintArt) return;
+    void coverTint(tintArt, appearance.resolvedTheme, { urgent }).then((color) => {
       if (color) tint = color;
     });
   }
@@ -119,8 +122,12 @@
   /// carry nothing. Tracks are fetched only on drop.
   function dragPayload(): DragPayload | null {
     const collection = cardTarget(item);
-    if (collection) return { kind: "collection", target: collection, cover: tintSource };
-    if (playable) return { kind: "track-id", id: Number(item.id), title: item.title, cover: item.artwork };
+    if (collection) return { kind: "collection", target: collection, cover: tintArt };
+    if (playable) {
+      const ref = pageTrackRef(item);
+      if (ref === null) return null;
+      return { kind: "track-id", id: ref, title: item.title, cover: artRefFromLegacy(item.artwork) };
+    }
     return null;
   }
   $effect(() => () => clearTimeout(dwell));

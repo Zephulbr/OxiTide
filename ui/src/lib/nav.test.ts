@@ -33,9 +33,9 @@ describe("nav history", () => {
 
   it("ignores a goto to the same album id", () => {
     const nav = createNav();
-    nav.goto({ name: "album", id: 1 });
+    nav.goto({ name: "album", id: "tidal:1" });
 
-    nav.goto({ name: "album", id: 1 });
+    nav.goto({ name: "album", id: "tidal:1" });
 
     expect(nav.canBack).toBe(true);
     nav.back();
@@ -44,12 +44,12 @@ describe("nav history", () => {
 
   it("treats the same name with a different id as a new entry", () => {
     const nav = createNav();
-    nav.goto({ name: "album", id: 1 });
-    nav.goto({ name: "album", id: 2 });
+    nav.goto({ name: "album", id: "tidal:1" });
+    nav.goto({ name: "album", id: "tidal:2" });
 
     nav.back();
 
-    expect(nav.route).toEqual({ name: "album", id: 1 });
+    expect(nav.route).toEqual({ name: "album", id: "tidal:1" });
   });
 
   it("truncates forward entries on a new navigation", () => {
@@ -86,9 +86,9 @@ describe("nav history", () => {
 
   it("keeps the entry identity across replace", () => {
     const nav = createNav();
-    nav.goto({ name: "artist-all", id: 1, tab: "albums" });
+    nav.goto({ name: "artist-all", id: "tidal:1", tab: "albums" });
     const entry = nav.entry;
-    nav.replace({ name: "artist-all", id: 1, tab: "eps" });
+    nav.replace({ name: "artist-all", id: "tidal:1", tab: "eps" });
     expect(nav.entry).toBe(entry);
   });
 
@@ -97,7 +97,7 @@ describe("nav history", () => {
     const nav = createNav(storage);
     nav.goto({ name: "explore" });
     nav.replace({ name: "explore", q: "ado", kind: "artists" });
-    nav.goto({ name: "artist", id: 7 });
+    nav.goto({ name: "artist", id: "tidal:7" });
 
     nav.back();
     expect(nav.route).toEqual({ name: "explore", q: "ado", kind: "artists" });
@@ -184,13 +184,13 @@ describe("nav persistence", () => {
   it("persists back and forward", () => {
     const storage = fakeStorage();
     const nav = createNav(storage);
-    nav.goto({ name: "album", id: 7 });
+    nav.goto({ name: "album", id: "tidal:7" });
     nav.goto({ name: "playlist", id: "p1" });
     nav.back();
 
     const restored = createNav(storage);
 
-    expect(restored.route).toEqual({ name: "album", id: 7 });
+    expect(restored.route).toEqual({ name: "album", id: "tidal:7" });
     expect(restored.canForward).toBe(true);
   });
 
@@ -219,6 +219,26 @@ describe("nav persistence", () => {
     for (const raw of cases) {
       expect(createNav(fakeStorage(raw)).route, raw).toEqual({ name: "home" });
     }
+  });
+
+  it("reads a 1.x numeric route id as a ref", () => {
+    const raw = JSON.stringify({
+      history: [
+        { name: "album", id: 77646170 },
+        { name: "artist", id: 56 },
+        { name: "artist-all", id: 57, tab: "tracks" },
+        { name: "radio", id: 9 },
+      ],
+      index: 3,
+    });
+    const restored = createNav(fakeStorage(raw));
+    expect(restored.route).toEqual({ name: "radio", id: "tidal:9" });
+    restored.back();
+    expect(restored.route).toEqual({ name: "artist-all", id: "tidal:57", tab: "tracks" });
+    restored.back();
+    expect(restored.route).toEqual({ name: "artist", id: "tidal:56" });
+    restored.back();
+    expect(restored.route).toEqual({ name: "album", id: "tidal:77646170" });
   });
 
   it("reset clears the stored route", () => {
@@ -293,7 +313,7 @@ describe("routeForPageItem", () => {
   it("routes album items with a numeric id", () => {
     expect(routeForPageItem(pageItem("ALBUM", "12345"))).toEqual({
       name: "album",
-      id: 12345,
+      id: "tidal:12345",
     });
   });
 
@@ -398,8 +418,8 @@ describe("page routes", () => {
 
 describe("routeForPageItem artists", () => {
   it("routes artist items with a numeric id", () => {
-    expect(routeForPageItem(pageItem("ARTIST", "42"))).toEqual({ name: "artist", id: 42 });
-    expect(routeForPageItem(pageItem("ARTIST_LIST", "42"))).toEqual({ name: "artist", id: 42 });
+    expect(routeForPageItem(pageItem("ARTIST", "42"))).toEqual({ name: "artist", id: "tidal:42" });
+    expect(routeForPageItem(pageItem("ARTIST_LIST", "42"))).toEqual({ name: "artist", id: "tidal:42" });
     expect(routeForPageItem(pageItem("ARTIST", "nope"))).toBeNull();
   });
 });
@@ -408,27 +428,27 @@ describe("artist catalog routes", () => {
   it("round-trips an artist-all route through storage", () => {
     const storage = fakeStorage();
     const nav = createNav(storage);
-    nav.goto({ name: "artist-all", id: 945, tab: "playlists" });
+    nav.goto({ name: "artist-all", id: "tidal:945", tab: "playlists" });
 
     const restored = createNav(storage);
 
-    expect(restored.route).toEqual({ name: "artist-all", id: 945, tab: "playlists" });
+    expect(restored.route).toEqual({ name: "artist-all", id: "tidal:945", tab: "playlists" });
   });
 
   it("treats different tabs of the same artist as distinct entries", () => {
     const nav = createNav();
-    nav.goto({ name: "artist-all", id: 945, tab: "albums" });
-    nav.goto({ name: "artist-all", id: 945, tab: "eps" });
+    nav.goto({ name: "artist-all", id: "tidal:945", tab: "albums" });
+    nav.goto({ name: "artist-all", id: "tidal:945", tab: "eps" });
 
     expect(nav.canBack).toBe(true);
     nav.back();
-    expect(nav.route).toEqual({ name: "artist-all", id: 945, tab: "albums" });
+    expect(nav.route).toEqual({ name: "artist-all", id: "tidal:945", tab: "albums" });
   });
 
   it("ignores a goto to the same artist and tab", () => {
     const nav = createNav();
-    nav.goto({ name: "artist-all", id: 945, tab: "tracks" });
-    nav.goto({ name: "artist-all", id: 945, tab: "tracks" });
+    nav.goto({ name: "artist-all", id: "tidal:945", tab: "tracks" });
+    nav.goto({ name: "artist-all", id: "tidal:945", tab: "tracks" });
 
     nav.back();
     expect(nav.route).toEqual({ name: "home" });
@@ -442,14 +462,14 @@ describe("artist catalog routes", () => {
   it("replace swaps the current entry without growing history", () => {
     const storage = fakeStorage();
     const nav = createNav(storage);
-    nav.goto({ name: "artist-all", id: 945, tab: "albums" });
+    nav.goto({ name: "artist-all", id: "tidal:945", tab: "albums" });
 
-    nav.replace({ name: "artist-all", id: 945, tab: "eps" });
+    nav.replace({ name: "artist-all", id: "tidal:945", tab: "eps" });
 
-    expect(nav.route).toEqual({ name: "artist-all", id: 945, tab: "eps" });
+    expect(nav.route).toEqual({ name: "artist-all", id: "tidal:945", tab: "eps" });
 
     const restored = createNav(storage);
-    expect(restored.route).toEqual({ name: "artist-all", id: 945, tab: "eps" });
+    expect(restored.route).toEqual({ name: "artist-all", id: "tidal:945", tab: "eps" });
 
     expect(nav.canBack).toBe(true);
     nav.back();

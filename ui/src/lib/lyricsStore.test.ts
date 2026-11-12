@@ -5,11 +5,11 @@ import { createLyrics } from "./lyrics.svelte";
 vi.mock("./api", () => ({ api: { getLyrics: vi.fn() } }));
 
 const track = (id: number): QueueItem => ({
-  track_id: id, title: `T${id}`, artist: "A", album: "B", duration_secs: 200, cover: null,
+  track_id: `tidal:${id}`, title: `T${id}`, artist: "A", album: "B", duration_secs: 200, cover: null,
 });
 
 const dto = (id: number): LyricsDto => ({
-  track_id: id, source: "tidal", synced: true, rtl: false,
+  track_id: `tidal:${id}`, source: "tidal", synced: true, rtl: false,
   lines: [{ time_ms: 0, text: "hi" }],
 });
 
@@ -22,8 +22,8 @@ describe("lyrics store", () => {
     vi.mocked(api.getLyrics).mockResolvedValue(dto(1));
     const model = createLyrics();
     await model.open(track(1));
-    expect(api.getLyrics).toHaveBeenCalledWith(1, "T1", "A", "B", 200);
-    expect(model.lyrics?.track_id).toBe(1);
+    expect(api.getLyrics).toHaveBeenCalledWith("tidal:1", "T1", "A", "B", 200);
+    expect(model.lyrics?.track_id).toBe("tidal:1");
     expect(model.loading).toBe(false);
   });
 
@@ -47,7 +47,7 @@ describe("lyrics store", () => {
     await model.open(track(2));
     resolveFirst(dto(1));
     await first;
-    expect(model.lyrics?.track_id).toBe(2);
+    expect(model.lyrics?.track_id).toBe("tidal:2");
     expect(model.loading).toBe(false);
   });
 
@@ -100,11 +100,11 @@ describe("lyrics store", () => {
     );
     const model = createLyrics();
     const pending = model.open(track(7));
-    expect(model.trackId).toBe(7);
+    expect(model.trackId).toBe("tidal:7");
     expect(model.loading).toBe(true);
     resolveFetch(dto(7));
     await pending;
-    expect(model.trackId).toBe(7);
+    expect(model.trackId).toBe("tidal:7");
     expect(model.loading).toBe(false);
   });
 
@@ -114,7 +114,7 @@ describe("lyrics store", () => {
     await model.open(track(5));
     expect(model.lyrics).toBeNull();
     expect(model.loading).toBe(false);
-    expect(model.trackId).toBe(5);
+    expect(model.trackId).toBe("tidal:5");
   });
 
   it("retries a track after a failed fetch", async () => {
@@ -125,7 +125,7 @@ describe("lyrics store", () => {
     expect(model.lyrics).toBeNull();
     await model.open(track(4));
     expect(api.getLyrics).toHaveBeenCalledTimes(2);
-    expect(model.lyrics?.track_id).toBe(4);
+    expect(model.lyrics?.track_id).toBe("tidal:4");
   });
 
   it("re-queries a track that had no lyrics", async () => {

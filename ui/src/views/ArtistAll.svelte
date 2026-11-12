@@ -19,6 +19,7 @@
   import { routeForPageItem, type ArtistTab, type Nav } from "../lib/nav.svelte";
   import { createTrackPager } from "../lib/pager.svelte";
   import { playSource, type PlayFrom } from "../lib/playSource.svelte";
+  import { tidalDtoRef, tidalId, type ArtistRef } from "../lib/refs";
   import { trackFlags } from "../lib/trackFlags.svelte";
   import { playArtistRadio } from "../lib/radio";
   import { createTrackView, visibleIndexOf } from "../lib/trackView.svelte";
@@ -36,7 +37,7 @@
     playlistActions,
     toasts,
   }: {
-    id: number;
+    id: ArtistRef;
     tab: ArtistTab;
     nav: Nav;
     player: Player;
@@ -44,6 +45,11 @@
     playlistActions: PlaylistActions;
     toasts: Toasts;
   } = $props();
+
+  /// TIDAL's numeric id behind the route's ref; another source has no TIDAL
+  /// catalogue entry, so its tabs stay empty.
+  const artistId = untrack(() => tidalId(id));
+  const numericId = artistId ?? 0;
 
   const TABS: { id: ArtistTab; label: string }[] = [
     { id: "tracks", label: "Tracks" },
@@ -79,8 +85,8 @@
   // `{#key id}` in App resets this store when the artist changes, so the
   // initial id is captured once on purpose.
   const pager = untrack(() =>
-    createTrackPager(`artist:${id}:tracks`, (offset, limit) =>
-      api.getArtistTopTracksPage(id, offset, limit),
+    createTrackPager(`artist:${artistId ?? id}:tracks`, (offset, limit) =>
+      api.getArtistTopTracksPage(numericId, offset, limit),
     ),
   );
   const view = untrack(() =>
@@ -90,7 +96,7 @@
         await pager.ensureAll();
         if (pager.error) throw pager.error;
       },
-      { memoryKey: `artist-all:${id}` },
+      { memoryKey: `artist-all:${artistId ?? id}` },
     ),
   );
 
@@ -117,18 +123,19 @@
   });
 
   async function loadArtist() {
+    if (artistId === null) return;
     artistError = "";
     try {
-      artist = await api.getArtist(id);
+      artist = await api.getArtist(numericId);
     } catch (e) {
       artistError = String(e);
     }
   }
 
   async function loadAlbums(kind: AlbumTab) {
-    if (albumLists[kind] !== null || albumErrors[kind] !== "") return;
+    if (artistId === null || albumLists[kind] !== null || albumErrors[kind] !== "") return;
     try {
-      const list = await api.getArtistAlbumsAll(id, FILTERS[kind]);
+      const list = await api.getArtistAlbumsAll(numericId, FILTERS[kind]);
       albumLists = { ...albumLists, [kind]: list };
     } catch (e) {
       albumErrors = { ...albumErrors, [kind]: String(e) };
@@ -141,9 +148,9 @@
   }
 
   async function loadPlaylists() {
-    if (playlists !== null || playlistsError !== "") return;
+    if (artistId === null || playlists !== null || playlistsError !== "") return;
     try {
-      playlists = playlistsFromSections(await api.getArtistPage(id));
+      playlists = playlistsFromSections(await api.getArtistPage(numericId));
     } catch (e) {
       playlistsError = String(e);
     }
@@ -184,7 +191,7 @@
       toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => t.id));
+    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
     void api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
   }
 
@@ -196,7 +203,7 @@
       toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => t.id));
+    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
     void api.playTracks(prepared.items.map(trackToQueueItem), 0, shuffle);
   }
 </script>
@@ -284,7 +291,7 @@
           <MediaCard
             variant="tile"
             item={albumCard(release)}
-            onclick={() => nav.goto({ name: "album", id: release.id })}
+            onclick={() => nav.goto({ name: "album", id: tidalDtoRef(release.id) })}
           />
         {/each}
       </div>
@@ -334,7 +341,7 @@
             onclick={() => nav.goto({ name: "mix", id: mixId })}
           />
         {/if}
-        <button class="radio-tile" onclick={() => void playArtistRadio(id, toasts, artist?.name)}>
+        <button class="radio-tile" onclick={() => void playArtistRadio(numericId, toasts, artist?.name)}>
           <span class="radio-icon" aria-hidden="true"><Icon name="radio" size={30} /></span>
           <span class="radio-title">Artist Radio</span>
           <span class="radio-sub muted">Endless station seeded on {artist.name}</span>

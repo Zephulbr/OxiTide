@@ -88,7 +88,7 @@ beforeEach(() => vi.clearAllMocks());
 
 describe("PlayerBar: From line", () => {
   it("names the source that queued the track and opens it", async () => {
-    playSource.set({ kind: "playlist", name: "Road trip", route: { name: "playlist", id: "p1" } }, [1]);
+    playSource.set({ kind: "playlist", name: "Road trip", route: { name: "playlist", id: "p1" } }, ["tidal:1"]);
     const { nav } = setup();
 
     expect(screen.getByText("From playlist")).toBeTruthy();
@@ -97,7 +97,7 @@ describe("PlayerBar: From line", () => {
   });
 
   it("shows the playing track instead when the source's page is already open", async () => {
-    playSource.set({ kind: "playlist", name: "Road trip", route: { name: "playlist", id: "p1" } }, [1]);
+    playSource.set({ kind: "playlist", name: "Road trip", route: { name: "playlist", id: "p1" } }, ["tidal:1"]);
     const { nav } = setup({}, "detailed", { name: "playlist", id: "p1" });
     const before = locatePlaying.requests;
 
@@ -109,7 +109,7 @@ describe("PlayerBar: From line", () => {
   });
 
   it("credits an Autoplay suggestion to Autoplay, not its album", () => {
-    playSource.set({ kind: "playlist", name: "Road trip", route: { name: "playlist", id: "p1" } }, [1]);
+    playSource.set({ kind: "playlist", name: "Road trip", route: { name: "playlist", id: "p1" } }, ["tidal:1"]);
     setup({ current: { ...queueItem(1), autoplay: true } });
 
     expect(screen.getByText("Autoplay")).toBeTruthy();
@@ -118,7 +118,7 @@ describe("PlayerBar: From line", () => {
   });
 
   it("falls back to the track's album when the source did not queue it", () => {
-    playSource.set({ kind: "playlist", name: "Road trip", route: { name: "playlist", id: "p1" } }, [9]);
+    playSource.set({ kind: "playlist", name: "Road trip", route: { name: "playlist", id: "p1" } }, ["tidal:9"]);
     setup();
 
     expect(screen.getByText("From album")).toBeTruthy();
@@ -146,14 +146,14 @@ describe("PlayerBar: track menu", () => {
     await fireEvent.contextMenu(screen.getByText("Track 1"));
     menu.open?.items.find((item) => item.label === "Track Radio")?.run();
     expect(nav.closeNowPlaying).toHaveBeenCalled();
-    expect(nav.goto).toHaveBeenCalledWith({ name: "radio", id: 1 });
+    expect(nav.goto).toHaveBeenCalledWith({ name: "radio", id: "tidal:1" });
   });
 
   it("links a radio's From line to its page", async () => {
-    playSource.set({ kind: "radio", name: "Track 1 radio", route: { name: "radio", id: 1 } }, [1]);
+    playSource.set({ kind: "radio", name: "Track 1 radio", route: { name: "radio", id: "tidal:1" } }, ["tidal:1"]);
     const { nav } = setup();
     await fireEvent.click(screen.getByText("Track 1 radio"));
-    expect(nav.goto).toHaveBeenCalledWith({ name: "radio", id: 1 });
+    expect(nav.goto).toHaveBeenCalledWith({ name: "radio", id: "tidal:1" });
   });
 });
 
@@ -176,7 +176,7 @@ describe("PlayerBar: drag", () => {
     for (const from of [screen.getByRole("button", { name: "Open now playing" }), screen.getByText("Track 1")]) {
       pointer("pointerdown", from, 0, 0);
       pointer("pointermove", window, 30, 30);
-      expect(dragDrop.active).toMatchObject({ kind: "track-id", id: 1, title: "Track 1" });
+      expect(dragDrop.active).toMatchObject({ kind: "track-id", id: "tidal:1", title: "Track 1" });
       pointer("pointerup", window, 30, 30);
       expect(dragDrop.active).toBeNull();
     }

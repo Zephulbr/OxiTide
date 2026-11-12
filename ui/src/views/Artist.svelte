@@ -1,14 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import {
-    api,
-    trackToQueueItem,
-    type Album as AlbumT,
-    type Artist as ArtistT,
-    type Playlist as PlaylistT,
-    type ArtistProfile,
-    type Track,
-  } from "../lib/api";
+  import { api, trackToQueueItem, type Album as AlbumT, type Artist as ArtistT, type Playlist as PlaylistT, type ArtistProfile, type Track } from "../lib/api";
   import { albumCard, artistCard } from "../lib/artistPage";
   import { copyText } from "../lib/clipboard";
   import { errorMessage } from "../lib/errors";
@@ -40,6 +32,7 @@
   import ProfileEditor from "../lib/components/ProfileEditor.svelte";
   import { profilePicture } from "../lib/profilePicture.svelte";
   import { fetchShared } from "../lib/viewCache";
+  import { tidalDtoRef, tidalId, type ArtistRef } from "../lib/refs";
   import type { Favorites } from "../lib/favorites.svelte";
   import type { Nav } from "../lib/nav.svelte";
   import type { PlaylistActions } from "../lib/playlists.svelte";
@@ -54,7 +47,7 @@
     playlistActions,
     toasts,
   }: {
-    id: number;
+    id: ArtistRef;
     nav: Nav;
     player: Player;
     favorites: Favorites;
@@ -62,22 +55,28 @@
     toasts: Toasts;
   } = $props();
 
+  /// TIDAL's numeric id behind the route's ref; a ref from another source has
+  /// no TIDAL catalogue entry, so the page keeps its "not found" state and
+  /// never loads (the sources are keyed but never fetched).
+  const artistId = untrack(() => tidalId(id));
+  const numericId = artistId ?? 0;
+
   type SectionKey = "tracks" | "albums" | "eps" | "comps" | "playlists" | "similar";
   type FixedKey = Exclude<SectionKey, "playlists">;
 
   // Every part reads through the page cache (lib/viewCache.ts): a cached
   // visit renders hero and shelves on the first frame.
   // svelte-ignore state_referenced_locally
-  const heroSource = artistSource(id);
+  const heroSource = artistSource(numericId);
   // svelte-ignore state_referenced_locally
   const sources = {
-    tracks: artistTopTracksSource(id),
-    albums: artistAlbumsSource(id, "albums"),
-    eps: artistAlbumsSource(id, "eps_and_singles"),
-    comps: artistAlbumsSource(id, "compilations"),
-    similar: similarArtistsSource(id),
+    tracks: artistTopTracksSource(numericId),
+    albums: artistAlbumsSource(numericId, "albums"),
+    eps: artistAlbumsSource(numericId, "eps_and_singles"),
+    comps: artistAlbumsSource(numericId, "compilations"),
+    similar: similarArtistsSource(numericId),
   };
-  const cachedHero = peek(heroSource);
+  const cachedHero = artistId === null ? undefined : peek(heroSource);
 
   /// The account's own profile is an artist page (TIDAL keeps no user page):
   /// there Edit replaces Favorite, and an empty page says so.
@@ -186,7 +185,7 @@
     loadSection(key);
   }
 
-  const mine = $derived(isOwnArtist(me, id));
+  const mine = $derived(isOwnArtist(me, numericId));
   const empty = $derived(
     SECTION_ORDER.every((key) => settled[key] && sectionErrors[key] === undefined) &&
       topTracks.length + albums.length + eps.length + comps.length + publicPlaylists.length === 0,
@@ -223,14 +222,18 @@
   }
 
   // svelte-ignore state_referenced_locally
-  const view = createTrackView(() => topTracks, undefined, { memoryKey: `artist:${id}` });
+  const view = createTrackView(() => topTracks, undefined, { memoryKey: `artist:${artistId ?? id}` });
 
   /// The player bar's "From artist" line for plays started here.
   const origin = $derived<PlayFrom | null>(
-    artist ? { kind: "artist", name: artist.name, route: { name: "artist", id: artist.id } } : null,
+    artist ? { kind: "artist", name: artist.name, route: { name: "artist", id } } : null,
   );
 
   async function load() {
+    if (artistId === null) {
+      loading = false;
+      return;
+    }
     const token = ++loadToken;
     if (peek(heroSource) === undefined) loading = true;
     error = "";
@@ -263,7 +266,7 @@
       toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => t.id));
+    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
     await api.playTracks(prepared.items.map(trackToQueueItem), prepared.start, shuffle);
   }
 
@@ -276,7 +279,8 @@
   }
 
   async function share() {
-    const copied = await copyText(shareUrl("artist", id));
+    if (artistId === null) return;
+    const copied = await copyText(shareUrl("artist", artistId));
     toasts.show(copied ? "Link copied" : "Couldn't copy link", {
       severity: copied ? "success" : "error",
     });
@@ -306,7 +310,7 @@
 {:else if error}
   <ErrorState message={error} onRetry={load} />
 {:else if artist}
-  {@const artistId = artist.id}
+  {@const artistRef = tidalDtoRef(artist.id)}
   {@const mixId = artist.mixes?.ARTIST_MIX ?? null}
   <!-- A picture just changed here shows before TIDAL's record catches up. -->
   <ArtistHero
@@ -317,13 +321,13 @@
     favorite={mine
       ? undefined
       : {
-          active: favorites.hasArtist(artistId),
-          onToggle: () => favorites.toggleArtist(artistId),
+          active: favorites.hasArtist(artistRef),
+          onToggle: () => favorites.toggleArtist(artistRef),
         }}
     onPlay={() => queueTop(0)}
     onShuffle={() => queueTop(0, true)}
     onOpenLink={openLink}
-    onOpenArtist={(artistId) => nav.goto({ name: "artist", id: artistId })}
+    onOpenArtist={(id) => nav.goto({ name: "artist", id: tidalDtoRef(id) })}
   >
     {#snippet actions()}
       {#if mine}
@@ -338,14 +342,14 @@
         icon="radio"
         label="Radio"
         title="Start artist radio"
-        onclick={() => void playArtistRadio(artistId, toasts, artist?.name)}
+        onclick={() => void playArtistRadio(numericId, toasts, artist?.name)}
       />
       <DetailAction
-        icon={later.has("artist", artistId) ? "bookmark-minus" : "bookmark"}
-        label={later.has("artist", artistId) ? "Saved" : "Save"}
-        active={later.has("artist", artistId)}
-        title={later.has("artist", artistId) ? "Remove from Save for later" : "Save for later"}
-        onclick={() => void later.toggle("artist", artistId)}
+        icon={later.has("artist", numericId) ? "bookmark-minus" : "bookmark"}
+        label={later.has("artist", numericId) ? "Saved" : "Save"}
+        active={later.has("artist", numericId)}
+        title={later.has("artist", numericId) ? "Remove from Save for later" : "Save for later"}
+        onclick={() => void later.toggle("artist", numericId)}
       />
       <DetailAction icon="share-2" label="Share" title="Copy artist link" onclick={() => void share()} />
       {#if mixId}
@@ -416,7 +420,7 @@
           <MediaCard
             variant="carousel"
             item={albumCard(album)}
-            onclick={() => nav.goto({ name: "album", id: album.id })}
+            onclick={() => nav.goto({ name: "album", id: tidalDtoRef(album.id) })}
           />
         {/each}
       </Carousel>
@@ -440,7 +444,7 @@
           <MediaCard
             variant="carousel"
             item={albumCard(album)}
-            onclick={() => nav.goto({ name: "album", id: album.id })}
+            onclick={() => nav.goto({ name: "album", id: tidalDtoRef(album.id) })}
           />
         {/each}
       </Carousel>
@@ -464,7 +468,7 @@
           <MediaCard
             variant="carousel"
             item={albumCard(album)}
-            onclick={() => nav.goto({ name: "album", id: album.id })}
+            onclick={() => nav.goto({ name: "album", id: tidalDtoRef(album.id) })}
           />
         {/each}
       </Carousel>
@@ -502,7 +506,7 @@
           <MediaCard
             variant="carousel"
             item={artistCard(s)}
-            onclick={() => nav.goto({ name: "artist", id: s.id })}
+            onclick={() => nav.goto({ name: "artist", id: tidalDtoRef(s.id) })}
           />
         {/each}
       </Carousel>

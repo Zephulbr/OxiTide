@@ -9,9 +9,9 @@ const entry = (
   artist: string,
   refs?: { id: number; name: string }[],
 ): HistoryEntry => ({
-  track_id, title: `t${track_id}`, artist, album,
+  track_id: `tidal:${track_id}`, title: `t${track_id}`, artist, album,
   duration_secs: 100, cover: null, started_at: 0, listened_ms: 0, completed: true,
-  ...(refs ? { artist_refs: refs } : {}),
+  ...(refs ? { artist_refs: refs.map((r) => ({ ref: `tidal:${r.id}` as const, name: r.name })) } : {}),
 });
 
 const track = (id: number, albumId: number, artistId: number, artistName: string): Track => ({

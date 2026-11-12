@@ -1,6 +1,7 @@
 import { api, type CoverPalette, type LampColor } from "../api";
 import { appearance } from "../appearance.svelte";
 import type { Player } from "../player.svelte";
+import type { ArtRef } from "../refs";
 import { lampFor, type Lamp } from "./lamp";
 
 const PROPS = ["--lamp-h", "--lamp-c", "--lamp-dim"] as const;
@@ -9,12 +10,12 @@ const PROPS = ["--lamp-h", "--lamp-c", "--lamp-dim"] as const;
 /// and the palette is only fetched while the lamp follows the cover (RK-D9).
 export function createLampResolver(
   apply: (lamp: Lamp) => void,
-  fetcher: (uuid: string) => Promise<CoverPalette>,
+  fetcher: (art: ArtRef) => Promise<CoverPalette>,
 ) {
   let request = 0;
   let lastKey: string | undefined;
   return {
-    async update(setting: LampColor, cover: string | null) {
+    async update(setting: LampColor, cover: ArtRef | null) {
       const key = setting === "cover" ? `cover|${cover ?? ""}` : setting;
       if (key === lastKey) return;
       lastKey = key;

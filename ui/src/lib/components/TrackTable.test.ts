@@ -129,7 +129,7 @@ describe("TrackTable semantics", () => {
     } as unknown as TrackView;
     const favorites = { hasTrack: () => false, toggleTrack: vi.fn() } as unknown as Favorites;
     const toasts = { show: vi.fn() } as unknown as Toasts;
-    render(TrackTable, { view, favorites, toasts, onPlay: vi.fn(), playingTrackId: 2, playbackRunning: true });
+    render(TrackTable, { view, favorites, toasts, onPlay: vi.fn(), playingTrackId: "tidal:2", playbackRunning: true });
 
     const cells = document.querySelectorAll("tbody tr.row td.num-cell");
     expect(cells[0].textContent?.trim()).toBe("1");
@@ -148,10 +148,10 @@ describe("TrackTable semantics", () => {
     const original = HTMLElement.prototype.scrollTo;
     HTMLElement.prototype.scrollTo = scrollTo;
     try {
-      const { rerender } = render(TrackTable, { view, favorites, toasts, playingTrackId: 9 });
+      const { rerender } = render(TrackTable, { view, favorites, toasts, playingTrackId: "tidal:9" });
       expect(document.querySelector("button.locate")).toBeNull();
 
-      await rerender({ view, favorites, toasts, playingTrackId: 3 });
+      await rerender({ view, favorites, toasts, playingTrackId: "tidal:3" });
       await fireEvent.click(document.querySelector<HTMLButtonElement>("button.locate")!);
       expect(scrollTo).toHaveBeenCalledTimes(1);
       expect(scrollTo.mock.calls[0][0].top).toBeGreaterThan(0);
@@ -172,9 +172,9 @@ describe("TrackTable semantics", () => {
     const original = HTMLElement.prototype.scrollTo;
     HTMLElement.prototype.scrollTo = scrollTo;
     try {
-      const { rerender } = render(TrackTable, { view, favorites, toasts, playingTrackId: 2 });
+      const { rerender } = render(TrackTable, { view, favorites, toasts, playingTrackId: "tidal:2" });
       // Without following, a track change does not scroll.
-      await rerender({ view, favorites, toasts, playingTrackId: 3 });
+      await rerender({ view, favorites, toasts, playingTrackId: "tidal:3" });
       expect(scrollTo).not.toHaveBeenCalled();
 
       const button = document.querySelector<HTMLButtonElement>("button.locate")!;
@@ -183,13 +183,13 @@ describe("TrackTable semantics", () => {
       expect(button.textContent).toContain("Following");
       scrollTo.mockClear();
 
-      await rerender({ view, favorites, toasts, playingTrackId: 2 });
+      await rerender({ view, favorites, toasts, playingTrackId: "tidal:2" });
       expect(scrollTo).toHaveBeenCalledTimes(1);
 
       await fireEvent.dblClick(button);
       expect(button.getAttribute("aria-pressed")).toBe("false");
       scrollTo.mockClear();
-      await rerender({ view, favorites, toasts, playingTrackId: 3 });
+      await rerender({ view, favorites, toasts, playingTrackId: "tidal:3" });
       expect(scrollTo).not.toHaveBeenCalled();
     } finally {
       HTMLElement.prototype.scrollTo = original;
@@ -258,15 +258,15 @@ describe("TrackTable name links", () => {
     expect(links.every((l) => l.tabIndex === -1)).toBe(true);
 
     await fireEvent.click(links[1]);
-    expect(nav.goto).toHaveBeenCalledWith({ name: "artist", id: 10 });
+    expect(nav.goto).toHaveBeenCalledWith({ name: "artist", id: "tidal:10" });
     await fireEvent.click(links[0]);
-    expect(nav.goto).toHaveBeenLastCalledWith({ name: "album", id: 20 });
+    expect(nav.goto).toHaveBeenLastCalledWith({ name: "album", id: "tidal:20" });
   });
 
   it("does not link the page's own album or artist", () => {
-    expect(renderWithNav({ name: "album", id: 20 }).links.map((l) => l.textContent)).toEqual(["Artist"]);
+    expect(renderWithNav({ name: "album", id: "tidal:20" }).links.map((l) => l.textContent)).toEqual(["Artist"]);
     cleanup();
-    expect(renderWithNav({ name: "artist", id: 10 }).links.map((l) => l.textContent)).toEqual(["Track 1", "Album"]);
+    expect(renderWithNav({ name: "artist", id: "tidal:10" }).links.map((l) => l.textContent)).toEqual(["Track 1", "Album"]);
   });
 
   it("does not play the row when a name is double-clicked", async () => {
@@ -366,7 +366,7 @@ describe("TrackTable: row heart", () => {
       sourceIndex: (index: number) => index,
     } as unknown as TrackView;
     const toggleTrack = vi.fn();
-    const favorites = { hasTrack: (id: number) => id === 1, toggleTrack } as unknown as Favorites;
+    const favorites = { hasTrack: (ref: string) => ref === "tidal:1", toggleTrack } as unknown as Favorites;
     render(TrackTable, { view, favorites, toasts: { show: vi.fn() } as unknown as Toasts });
 
     // Mounting never animates.
@@ -374,7 +374,7 @@ describe("TrackTable: row heart", () => {
 
     const hearts = document.querySelectorAll<HTMLButtonElement>("button.act-fav");
     await fireEvent.click(hearts[0]);
-    expect(toggleTrack).toHaveBeenCalledWith(1);
+    expect(toggleTrack).toHaveBeenCalledWith("tidal:1");
     expect(hearts[0].querySelectorAll(".heart-break .half")).toHaveLength(2);
     expect(hearts[1].querySelector(".heart-break, .pop")).toBeNull();
 

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, trackToQueueItem, type PageItem, type SearchKind, type SearchResults, type Track } from "../api";
+  import { tidalDtoRef } from "../refs";
   import type { Favorites } from "../favorites.svelte";
   import { routeForPageItem, type Nav } from "../nav.svelte";
   import type { PlaylistActions } from "../playlists.svelte";
@@ -80,7 +81,7 @@
     }
     playSource.set(
       { kind: "search", name: query, route: { name: "explore", q: query } },
-      prepared.items.map((t) => t.id),
+      prepared.items.map((t) => tidalDtoRef(t.id)),
     );
     void api.playTracks(prepared.items.map(trackToQueueItem), shuffle ? 0 : prepared.start, shuffle);
   }

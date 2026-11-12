@@ -96,7 +96,11 @@ describe("NowPlaying tabs", () => {
   });
 
   it("byline links close Now Playing and open the artist and album", async () => {
-    const current = { ...fakePlayer().state.current!, artist_refs: [{ id: 7, name: "Artist" }], album_id: 9 };
+    const current = {
+      ...fakePlayer().state.current!,
+      artist_refs: [{ ref: "tidal:7" as const, name: "Artist" }],
+      album_id: "tidal:9" as const,
+    };
     const navigation = nav();
     render(NowPlaying, { player: fakePlayer({ current }), nav: navigation, qualityDisplay: "compact" });
 
@@ -106,9 +110,9 @@ describe("NowPlaying tabs", () => {
 
     await fireEvent.click(artist);
     expect(navigation.closeNowPlaying).toHaveBeenCalled();
-    expect(navigation.goto).toHaveBeenCalledWith({ name: "artist", id: 7 });
+    expect(navigation.goto).toHaveBeenCalledWith({ name: "artist", id: "tidal:7" });
     await fireEvent.keyDown(album, { key: "Enter" });
-    await waitFor(() => expect(navigation.goto).toHaveBeenLastCalledWith({ name: "album", id: 9 }));
+    await waitFor(() => expect(navigation.goto).toHaveBeenLastCalledWith({ name: "album", id: "tidal:9" }));
   });
 
   it("keeps the Next up fallback through a skip while the next lyrics load", async () => {
@@ -139,7 +143,7 @@ describe("NowPlaying tabs", () => {
     expect(document.getElementById("np-tab-next")?.getAttribute("aria-selected")).toBe("true");
 
     // Lyrics arrive: the saved Lyrics choice takes over again.
-    settle({ track_id: 42, source: "tidal", synced: false, rtl: false, lines: [] });
+    settle({ track_id: "tidal:42", source: "tidal", synced: false, rtl: false, lines: [] });
     await waitFor(() =>
       expect(document.getElementById("np-tab-lyrics")?.getAttribute("aria-selected")).toBe("true"),
     );

@@ -1,5 +1,6 @@
 import { SvelteSet } from "svelte/reactivity";
 import type { FavoriteChange, Playlist } from "../lib/api";
+import { tidalDtoRef, tidalId, type Ref, type TrackRef } from "../lib/refs";
 import type { RemoteApi } from "./api";
 import { fromTrack, toPageInput, toQueueItem, type RowTrack } from "./convert";
 import { hrefFor } from "./routes";
@@ -19,13 +20,14 @@ export interface Sheet {
 const MAX_TRACKS = 5000;
 
 /// Shared row actions for every page: play, queue, favorites, playlists,
-/// the per-row sheet, and the toast line.
+/// the per-row sheet, and the toast line. Favorites are keyed by ref; the
+/// TIDAL-only writes convert with `tidalId`.
 export class RemoteActions {
   toast = $state("");
   sheet = $state<Sheet | null>(null);
-  readonly favTracks = new SvelteSet<number>();
-  readonly favAlbums = new SvelteSet<number>();
-  readonly favArtists = new SvelteSet<number>();
+  readonly favTracks = new SvelteSet<Ref>();
+  readonly favAlbums = new SvelteSet<Ref>();
+  readonly favArtists = new SvelteSet<Ref>();
   private favoritesLoaded = false;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private playlists: Playlist[] | null = null;
@@ -47,24 +49,33 @@ export class RemoteActions {
     this.favoritesLoaded = true;
     try {
       const ids = await this.api.getFavoriteIds();
-      ids.tracks.forEach((id) => this.favTracks.add(id));
-      ids.albums.forEach((id) => this.favAlbums.add(id));
-      ids.artists.forEach((id) => this.favArtists.add(id));
+      ids.tracks.forEach((id) => this.favTracks.add(tidalDtoRef(id)));
+      ids.albums.forEach((id) => this.favAlbums.add(tidalDtoRef(id)));
+      ids.artists.forEach((id) => this.favArtists.add(tidalDtoRef(id)));
     } catch {
       this.favoritesLoaded = false;
     }
   }
 
-  private async toggle(set: SvelteSet<number>, id: number, write: (fav: boolean) => Promise<void>) {
-    const favorite = !set.has(id);
-    if (favorite) set.add(id);
-    else set.delete(id);
+  private async toggle(
+    set: SvelteSet<Ref>,
+    ref: Ref,
+    write: (id: number, fav: boolean) => Promise<void>,
+  ) {
+    const id = tidalId(ref);
+    if (id === null) {
+      this.notify("This source can't be favorited from the remote yet");
+      return;
+    }
+    const favorite = !set.has(ref);
+    if (favorite) set.add(ref);
+    else set.delete(ref);
     try {
-      await write(favorite);
+      await write(id, favorite);
       this.notify(favorite ? "Added to your collection" : "Removed from your collection");
     } catch (e) {
-      if (favorite) set.delete(id);
-      else set.add(id);
+      if (favorite) set.delete(ref);
+      else set.add(ref);
       this.fail(e);
     }
   }
@@ -76,23 +87,37 @@ export class RemoteActions {
     else set.delete(id);
   }
 
-  toggleTrack(id: number) {
-    return this.toggle(this.favTracks, id, (f) => this.api.setFavoriteTrack(id, f));
+  toggleTrack(ref: TrackRef) {
+    return this.toggle(this.favTracks, ref, (id, f) => this.api.setFavoriteTrack(id, f));
   }
 
-  toggleAlbum(id: number) {
-    return this.toggle(this.favAlbums, id, (f) => this.api.setFavoriteAlbum(id, f));
+  toggleAlbum(ref: Ref) {
+    return this.toggle(this.favAlbums, ref, (id, f) => this.api.setFavoriteAlbum(id, f));
   }
 
-  toggleArtist(id: number) {
-    return this.toggle(this.favArtists, id, (f) => this.api.setFavoriteArtist(id, f));
+  toggleArtist(ref: Ref) {
+    return this.toggle(this.favArtists, ref, (id, f) => this.api.setFavoriteArtist(id, f));
   }
 
   async play(rows: RowTrack[], start = 0, shuffle = false) {
     if (rows.length === 0) return;
     const window = rows.slice(0, MAX_TRACKS);
+    // `play_page_items` is TIDAL's route; another source's row has no payload.
+    const playable = window.flatMap((row, index) => {
+      const input = toPageInput(row);
+      return input === null ? [] : [{ input, index }];
+    });
+    if (playable.length === 0) {
+      this.notify("This list can't be played from the remote yet");
+      return;
+    }
+    const at = playable.findIndex((row) => row.index === Math.min(start, window.length - 1));
     try {
-      await this.api.playPageItems(window.map(toPageInput), Math.min(start, window.length - 1), shuffle);
+      await this.api.playPageItems(
+        playable.map((row) => row.input),
+        at < 0 ? 0 : at,
+        shuffle,
+      );
     } catch (e) {
       this.fail(e);
     }
@@ -108,27 +133,35 @@ export class RemoteActions {
   }
 
   async radio(row: RowTrack) {
+    const id = tidalId(row.trackId);
+    if (id === null) return;
     try {
-      const tracks = await this.api.getTrackRadio(row.id);
+      const tracks = await this.api.getTrackRadio(id);
       await this.play(tracks.map(fromTrack));
     } catch (e) {
       this.fail(e);
     }
   }
 
-  /// The per-row menu (spec §6.5): queue, playlist, favorite, go to.
+  /// The per-row menu (spec §6.5): queue, playlist, favorite, go to. The
+  /// TIDAL-only entries are left out for another source's row.
   openTrack(row: RowTrack) {
     void this.ensureFavorites();
+    const tidal = tidalId(row.trackId);
     const items: SheetItem[] = [
       { label: "Add to queue", icon: "list-plus", run: () => this.enqueue([row]) },
-      { label: "Add to playlist…", icon: "plus", run: () => this.pickPlaylist([row]) },
-      {
-        label: this.favTracks.has(row.id) ? "Remove from favorites" : "Add to favorites",
-        icon: "heart",
-        run: () => this.toggleTrack(row.id),
-      },
-      { label: "Track radio", icon: "radio", run: () => this.radio(row) },
     ];
+    if (tidal !== null) {
+      items.push(
+        { label: "Add to playlist…", icon: "plus", run: () => this.pickPlaylist([row]) },
+        {
+          label: this.favTracks.has(row.trackId) ? "Remove from favorites" : "Add to favorites",
+          icon: "heart",
+          run: () => this.toggleTrack(row.trackId),
+        },
+        { label: "Track radio", icon: "radio", run: () => this.radio(row) },
+      );
+    }
     if (row.albumId !== null) {
       const albumId = row.albumId;
       items.push({ label: "Go to album", icon: "disc-3", run: () => go(hrefFor({ name: "album", id: albumId })) });
@@ -142,6 +175,15 @@ export class RemoteActions {
 
   /// Owned playlists, then "add" (duplicates skipped by the PC).
   async pickPlaylist(rows: RowTrack[]) {
+    const trackIds: number[] = [];
+    for (const row of rows) {
+      const id = tidalId(row.trackId);
+      if (id !== null) trackIds.push(id);
+    }
+    if (trackIds.length === 0) {
+      this.notify("Only TIDAL tracks can be added to a TIDAL playlist");
+      return;
+    }
     try {
       this.playlists ??= (await this.api.getUserPlaylists()).filter((p) => p.owned);
     } catch (e) {
@@ -160,7 +202,7 @@ export class RemoteActions {
         icon: "plus",
         run: async () => {
           try {
-            await this.api.addPlaylistTracks(playlist.uuid, rows.map((r) => r.id));
+            await this.api.addPlaylistTracks(playlist.uuid, trackIds);
             this.notify(`Added to ${playlist.title}`);
           } catch (e) {
             this.fail(e);

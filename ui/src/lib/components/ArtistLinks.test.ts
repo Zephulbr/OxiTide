@@ -11,9 +11,9 @@ describe("ArtistLinks", () => {
   it("separates artists with a comma and a space", () => {
     const { container } = render(ArtistLinks, {
       artists: [
-        { id: 1, name: "Ado" },
-        { id: 2, name: "KUROMI" },
-        { id: 3, name: "Giga" },
+        { ref: "tidal:1", name: "Ado" },
+        { ref: "tidal:2", name: "KUROMI" },
+        { ref: "tidal:3", name: "Giga" },
       ],
     });
     expect(container.textContent).toBe("Ado, KUROMI, Giga");

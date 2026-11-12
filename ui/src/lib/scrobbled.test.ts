@@ -5,8 +5,8 @@ describe("scrobbled badge", () => {
   it("marks a track and clears", () => {
     const badge = createScrobbled();
     expect(badge.trackId).toBeNull();
-    badge.mark(7);
-    expect(badge.trackId).toBe(7);
+    badge.mark("tidal:7");
+    expect(badge.trackId).toBe("tidal:7");
     badge.clear();
     expect(badge.trackId).toBeNull();
   });

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api, trackToQueueItem, type Album as AlbumT, type Track } from "../lib/api";
+  import { artRefFromLegacy, tidalArtistLinks, tidalDtoRef, tidalId, type AlbumRef } from "../lib/refs";
   import ArtistLinks from "../lib/components/ArtistLinks.svelte";
   import Cover from "../lib/components/Cover.svelte";
   import DetailAction from "../lib/components/DetailAction.svelte";
@@ -36,25 +37,29 @@
     favorites,
     playlistActions,
     toasts,
-  }: { id: number; nav: Nav; player: Player; favorites: Favorites; playlistActions: PlaylistActions; toasts: Toasts } = $props();
+  }: { id: AlbumRef; nav: Nav; player: Player; favorites: Favorites; playlistActions: PlaylistActions; toasts: Toasts } = $props();
+
+  /// TIDAL's numeric id behind the route's ref; a ref from another source has
+  /// no TIDAL catalogue entry, so the page keeps its "not found" state.
+  const albumId = untrack(() => tidalId(id));
 
   /// The Favorite action's last toggle (FavoriteHeart pops or breaks it).
   let heartFx = $state<HeartFx | null>(null);
   // A cached visit renders on the first frame (lib/viewCache.ts).
   // svelte-ignore state_referenced_locally
-  const source = albumSource(id);
-  const cached = peek(source);
+  const source = albumId === null ? null : albumSource(albumId);
+  const cached = source === null ? undefined : peek(source);
   let album = $state<AlbumT | null>(cached?.[0] ?? null);
   let tracks = $state<Track[]>(cached?.[1] ?? []);
-  let loading = $state(cached === undefined);
+  let loading = $state(source !== null && cached === undefined);
   let error = $state("");
 
   // svelte-ignore state_referenced_locally
-  const view = createTrackView(() => tracks, undefined, { memoryKey: `album:${id}` });
+  const view = createTrackView(() => tracks, undefined, { memoryKey: `album:${albumId ?? id}` });
 
   /// The player bar's "From album" line for plays started here.
   const origin = $derived<PlayFrom | null>(
-    album ? { kind: "album", name: album.title, route: { name: "album", id: album.id } } : null,
+    album ? { kind: "album", name: album.title, route: { name: "album", id } } : null,
   );
 
   // "FEB 11, 2014 · 12 TRACKS (43:21)" — release date (when known), then album
@@ -72,6 +77,10 @@
   const volumes = $derived(volumeSections(tracks));
 
   async function load() {
+    if (source === null) {
+      loading = false;
+      return;
+    }
     if (peek(source) === undefined) loading = true;
     error = "";
     try {
@@ -116,7 +125,7 @@
       toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => t.id));
+    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
     void api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
   }
 
@@ -127,7 +136,7 @@
       toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => t.id));
+    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
     void api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
   }
 
@@ -138,12 +147,13 @@
       toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => t.id));
+    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
     void api.playTracks(prepared.items.map(trackToQueueItem), 0, true);
   }
 
   async function share() {
-    const copied = await copyText(shareUrl("album", id));
+    if (albumId === null) return;
+    const copied = await copyText(shareUrl("album", albumId));
     toasts.show(copied ? "Link copied" : "Couldn't copy link", {
       severity: copied ? "success" : "error",
     });
@@ -155,7 +165,7 @@
 {:else if error}
   <ErrorState message={error} onRetry={load} />
 {:else if album}
-  {@const albumId = album.id}
+  {@const albumRef = tidalDtoRef(album.id)}
   {@const data = album}
   <div class="view-fill">
     <DetailHeader
@@ -165,10 +175,10 @@
       onPlay={playAll}
       onShuffle={shuffleAll}
       disabled={view.items.length === 0}
-      drag={() => ({ kind: "collection", target: { kind: "album", id: albumId, title: data.title }, cover: data.cover })}
+      drag={() => ({ kind: "collection", target: { kind: "album", id: albumRef, title: data.title }, cover: artRefFromLegacy(data.cover) })}
     >
       {#snippet byline()}
-        <ArtistLinks artists={data.artists} onOpen={(artistId) => nav.goto({ name: "artist", id: artistId })} />
+        <ArtistLinks artists={tidalArtistLinks(data.artists)} onOpen={(ref) => nav.goto({ name: "artist", id: ref })} />
       {/snippet}
       {#snippet cover()}
         <Cover
@@ -181,21 +191,21 @@
       {#snippet actions()}
         <DetailAction
           icon="heart"
-          label={favorites.hasAlbum(albumId) ? "Favorited" : "Favorite"}
-          active={favorites.hasAlbum(albumId)}
-          title={favorites.hasAlbum(albumId) ? "Unfavorite album" : "Favorite album"}
+          label={favorites.hasAlbum(albumRef) ? "Favorited" : "Favorite"}
+          active={favorites.hasAlbum(albumRef)}
+          title={favorites.hasAlbum(albumRef) ? "Unfavorite album" : "Favorite album"}
           {heartFx}
           onclick={() => {
-            heartFx = toggledFx(heartFx, favorites.hasAlbum(albumId));
-            void favorites.toggleAlbum(albumId);
+            heartFx = toggledFx(heartFx, favorites.hasAlbum(albumRef));
+            void favorites.toggleAlbum(albumRef);
           }}
         />
         <DetailAction
-          icon={later.has("album", albumId) ? "bookmark-minus" : "bookmark"}
-          label={later.has("album", albumId) ? "Saved" : "Save"}
-          active={later.has("album", albumId)}
-          title={later.has("album", albumId) ? "Remove from Save for later" : "Save for later"}
-          onclick={() => void later.toggle("album", albumId)}
+          icon={later.has("album", data.id) ? "bookmark-minus" : "bookmark"}
+          label={later.has("album", data.id) ? "Saved" : "Save"}
+          active={later.has("album", data.id)}
+          title={later.has("album", data.id) ? "Remove from Save for later" : "Save for later"}
+          onclick={() => void later.toggle("album", data.id)}
         />
         <DetailAction
           icon="list-plus"

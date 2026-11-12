@@ -1,4 +1,5 @@
 import type { LaterKind, PageItem } from "./api";
+import { isRef, tidalDtoRef, type AlbumRef, type ArtistRef, type Ref, type TrackRef } from "./refs";
 
 export const NAV_KEY = "oxitide.nav";
 
@@ -55,13 +56,13 @@ export type Route =
   | { name: "mixes" }
   | { name: "profiles" }
   | { name: "purchases" }
-  | { name: "album"; id: number }
+  | { name: "album"; id: AlbumRef }
   | { name: "playlist"; id: string }
-  | { name: "artist"; id: number }
-  | { name: "artist-all"; id: number; tab: ArtistTab }
+  | { name: "artist"; id: ArtistRef }
+  | { name: "artist-all"; id: ArtistRef; tab: ArtistTab }
   | { name: "mix"; id: string }
   /// A track radio (TIDAL's station seeded on track `id`), shown like a mix.
-  | { name: "radio"; id: number }
+  | { name: "radio"; id: TrackRef }
   | { name: "section"; source: SectionSource; title: string }
   | { name: "page"; path: PagePath; title: string }
   | { name: "settings" };
@@ -123,14 +124,25 @@ export function routeForPageItem(item: PageItem): Route | null {
     return { name: "mix", id: item.id };
   }
   if (type.includes("ARTIST") && NUMERIC_ID.test(item.id)) {
-    return { name: "artist", id: Number(item.id) };
+    return { name: "artist", id: tidalDtoRef(Number(item.id)) };
   }
   if ((type.includes("PLAYLIST") || type.includes("EDITORIAL")) && !NUMERIC_ID.test(item.id)) {
     return { name: "playlist", id: item.id };
   }
   if (type.includes("ALBUM") && NUMERIC_ID.test(item.id)) {
-    return { name: "album", id: Number(item.id) };
+    return { name: "album", id: tidalDtoRef(Number(item.id)) };
   }
+  return null;
+}
+
+/// A persisted route id: the ref form, or a 1.x positive integer id
+/// (`oxitide.nav` data saved before refs). The id kind is checked by the
+/// route it belongs to.
+function persistedRef(value: unknown): Ref | null {
+  if (typeof value === "number") {
+    return Number.isInteger(value) && value > 0 ? tidalDtoRef(value) : null;
+  }
+  if (typeof value === "string") return isRef(value) ? value : null;
   return null;
 }
 
@@ -205,28 +217,27 @@ export function parseRoute(value: unknown): Route | null {
       return isPagePath(record.path) && typeof record.title === "string" && record.title.length > 0
         ? { name: "page", path: record.path, title: record.title }
         : null;
-    case "album":
-      return typeof record.id === "number" && Number.isInteger(record.id) && record.id > 0
-        ? { name: "album", id: record.id }
-        : null;
-    case "artist":
-      return typeof record.id === "number" && Number.isInteger(record.id) && record.id > 0
-        ? { name: "artist", id: record.id }
-        : null;
-    case "radio":
-      return typeof record.id === "number" && Number.isInteger(record.id) && record.id > 0
-        ? { name: "radio", id: record.id }
-        : null;
+    case "album": {
+      const id = persistedRef(record.id);
+      return id !== null ? { name: "album", id } : null;
+    }
+    case "artist": {
+      const id = persistedRef(record.id);
+      return id !== null ? { name: "artist", id } : null;
+    }
+    case "radio": {
+      const id = persistedRef(record.id);
+      return id !== null ? { name: "radio", id } : null;
+    }
     case "artist-all": {
+      const id = persistedRef(record.id);
       const tab = record.tab;
       if (
-        typeof record.id === "number" &&
-        Number.isInteger(record.id) &&
-        record.id > 0 &&
+        id !== null &&
         typeof tab === "string" &&
         ARTIST_TABS.includes(tab as ArtistTab)
       ) {
-        return { name: "artist-all", id: record.id, tab: tab as ArtistTab };
+        return { name: "artist-all", id, tab: tab as ArtistTab };
       }
       return null;
     }

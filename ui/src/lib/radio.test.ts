@@ -48,7 +48,7 @@ describe("playTrackRadio", () => {
     expect(trackRadioOrigin(7, "Holy, Holy")).toEqual({
       kind: "radio",
       name: "Holy, Holy radio",
-      route: { name: "radio", id: 7 },
+      route: { name: "radio", id: "tidal:7" },
     });
   });
 

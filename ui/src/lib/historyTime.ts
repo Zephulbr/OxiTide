@@ -45,7 +45,7 @@ export interface HistoryGroup<T> {
 
 /// Merge a later page into the loaded list, dropping rows already shown: the
 /// server's in-flight prepend can shift the page boundary between fetches.
-export function mergeHistoryEntries<T extends { started_at: number; track_id: number }>(
+export function mergeHistoryEntries<T extends { started_at: number; track_id: string }>(
   existing: T[],
   incoming: T[],
 ): T[] {

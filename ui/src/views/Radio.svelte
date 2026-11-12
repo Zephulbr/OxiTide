@@ -12,6 +12,7 @@
   import { formatTotalDuration } from "../lib/format";
   import { playSource } from "../lib/playSource.svelte";
   import { radioErrorMessage, trackRadioName, trackRadioOrigin } from "../lib/radio";
+  import { tidalArtistLinks, tidalDtoRef, tidalId, type TrackRef } from "../lib/refs";
   import { trackFlags } from "../lib/trackFlags.svelte";
   import { createTrackView } from "../lib/trackView.svelte";
   import { load as loadCached, peek } from "../lib/viewCache";
@@ -31,20 +32,24 @@
     favorites,
     playlistActions,
     toasts,
-  }: { id: number; nav: Nav; player: Player; favorites: Favorites; playlistActions: PlaylistActions; toasts: Toasts } = $props();
+  }: { id: TrackRef; nav: Nav; player: Player; favorites: Favorites; playlistActions: PlaylistActions; toasts: Toasts } = $props();
+
+  /// TIDAL builds a station for its own tracks; a ref from another source has
+  /// no station yet, so the page keeps its "not found" state.
+  const trackId = untrack(() => tidalId(id));
 
   // A cached visit renders on the first frame (lib/viewCache.ts).
   // svelte-ignore state_referenced_locally
-  const source = radioSource(id);
-  const cached = peek(source);
+  const source = trackId === null ? null : radioSource(trackId);
+  const cached = source === null ? undefined : peek(source);
   let data = $state<[Track, Track[]] | null>(cached ?? null);
-  let loading = $state(cached === undefined);
+  let loading = $state(source !== null && cached === undefined);
   let error = $state("");
 
   const seed = $derived(data?.[0] ?? null);
   // svelte-ignore state_referenced_locally
-  const view = createTrackView(() => data?.[1] ?? [], undefined, { memoryKey: `radio:${id}` });
-  const origin = $derived(trackRadioOrigin(id, seed?.title));
+  const view = createTrackView(() => data?.[1] ?? [], undefined, { memoryKey: `radio:${trackId ?? id}` });
+  const origin = $derived(trackId === null ? null : trackRadioOrigin(trackId, seed?.title));
 
   // "50 TRACKS (3:12:44)", summed like a mix.
   const stats = $derived.by(() => {
@@ -55,6 +60,10 @@
   });
 
   async function load() {
+    if (source === null) {
+      loading = false;
+      return;
+    }
     if (peek(source) === undefined) loading = true;
     error = "";
     try {
@@ -77,7 +86,7 @@
       toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => t.id));
+    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
     void api.playTracks(prepared.items.map(trackToQueueItem), shuffle ? 0 : prepared.start, shuffle || undefined);
   }
 </script>
@@ -99,7 +108,7 @@
       drag={() => (view.items.length > 0 ? { kind: "tracks", tracks: view.items.slice() } : null)}
     >
       {#snippet byline()}
-        <ArtistLinks artists={track.artists} onOpen={(artistId) => nav.goto({ name: "artist", id: artistId })} />
+        <ArtistLinks artists={tidalArtistLinks(track.artists)} onOpen={(ref) => nav.goto({ name: "artist", id: ref })} />
       {/snippet}
       {#snippet cover()}
         <Cover uuid={track.album?.cover} size={640} radius={12} alt={`${track.title} cover`} />
