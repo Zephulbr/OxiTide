@@ -2,7 +2,8 @@
 
 - **Date:** 2026-11-12
 - **Status:** In progress. Landed: T1 (`27e400e`), T2 (`79443c1`), T3 (`79763d1`), T4
-  (`d5842a6`), T5 (`0280a24`), T6 (`3d2e999`), T7 (`ede55b2`). Running: T8, T9a, T10.
+  (`d5842a6`), T5 (`0280a24`), T6 (`3d2e999`), T7 (`ede55b2`), T8 (`3dab89e`). Reviewed, held
+  on its branch until T9b and T10 are ready: T9a (`t3/8f40cf43`). Running: T9b, T10, T12.
 - **Owner checks open:** the preview has never been launched (first start, the 1.x import and
   its `import.json`, paste-back sign-in); T4's Linux code has only been compiled.
 - **Do not use on `main` until updated:** `scripts/perf/*.ps1` and `scripts/smoke/*.ps1` still
@@ -60,6 +61,7 @@ either sends it back with findings or lands it on `main`. Nothing reaches `main`
 | 2 | T6 engine off `oxitide-tidal` | `oxitide-audio` uses core's `Quality` / `ReplayGain` / `StreamPlan` / `SourceError`; manifest parsing moves to `oxitide-tidal::source` | T1 |
 | 2 | T7 tag reading + grouping keys | `crates/oxitide-local/src/tags/` | T1, T3 |
 | 2 | T8 `local.db`: SQLite helpers, schema, write path | `crates/oxitide-local/src/db/`, `src/index/` | T1, T3, T4, T7 |
+| 3 | T12 the scanner | `crates/oxitide-local/src/scan/` | T3, T4, T7, T8 |
 | 3 | T9a refs through the engine and the app boundary | `QueueItem` ids become refs; `stored_ref` replaced by core's serde | T6 |
 | 3 | T9b refs through the app's shared surfaces and saved files | history, flags, lyrics, remote, media controls | T9a |
 | 3 | T10 refs through the UI | `api.ts` and every consumer | T5, the contract in "T9a / T9b / T10" |
@@ -79,10 +81,12 @@ not preempted). They belong to the test-clock item below.
 Not scheduled here, to place later: the engine test clock (`plans/notes/2026-11-11-v1-retro.md`,
 "Open"), the V2 release gate note, the V2-D42 perf fixture library, the perf and smoke scripts'
 data root (they must follow the build's identity), the preview's name in the UI's own strings
-(`ui/src/lib/titles.ts` and others still say "OxiTide"), the scanner and the library queries on
-top of T8, and a
+(`ui/src/lib/titles.ts` and others still say "OxiTide"), the library queries on top of T8 (they
+wait for M2's summary types), a user-picked primary location (T8 picks the lowest path), and a
 `THIRD_PARTY_NOTICES.md` refresh before the first preview build (T3 added `xxhash-rust`,
-BSL-1.0, and the symphonia MP3 / ALAC crates, MPL-2.0; `lofty`, MIT OR Apache-2.0, ships from T7).
+BSL-1.0, and the symphonia MP3 / ALAC crates, MPL-2.0; T7 `lofty`, MIT OR Apache-2.0, and
+`unicode-normalization`, (MIT OR Apache-2.0) AND Unicode-3.0; T8 `rusqlite` / `libsqlite3-sys`,
+MIT, with bundled SQLite, public domain).
 
 ---
 
@@ -600,6 +604,76 @@ failed write to its caller, and shuts down cleanly when dropped inside a Tokio r
 `cargo clippy -p oxitide-local --all-targets -- -D warnings`;
 `cargo check -p oxitide-local --target x86_64-unknown-linux-gnu` will fail on the bundled C
 build when no Linux C toolchain is installed: try it, and report what happened.
+
+**Landed (`3dab89e`) with two differences from V2-D29**, both decided in review: artist credits
+are per location (`location_artists`, roles `artist` and `album_artist`) because V2-D6 gives
+tags to locations; and the index derives the folder key itself (the root-relative directory),
+so a folder-keyed album keeps its id when the library moves to another drive. Its rule for
+every later writer: **the incremental state equals a rebuild's state**
+(`tests/index.rs::the_incremental_state_equals_a_rebuild`).
+
+---
+
+## T12 — the scanner
+
+**Scope:** `crates/oxitide-local/src/scan/` (+ `pub mod scan;`), `crates/oxitide-local/tests/scan.rs`,
+`crates/oxitide-local/Cargo.toml` only if needed. Spec: V2-D7, V2-D8, V2-D9, V2-D30 (artwork
+choice), V2-D32 ("partly unreadable audio"), V2-D33 (leftover temp files), §7.
+
+**No new dependencies.**
+
+### What to build
+
+One blocking function that brings the index in step with the folders, and nothing else (no
+thread of its own, no watching, no OS priority: the app task that hosts it decides those):
+
+- `scan(index, roots, lookup, options, observer) -> ScanReport`, where `lookup` is a
+  `&dyn VolumeLookup`, `observer` receives progress (`phase`, `done`, `total`) and can cancel, and
+  `options` carries *prefer folder image over embedded art* (V2-D30).
+- **Per root:** resolve it through `lookup`. An absent volume marks the root's locations
+  unavailable and is otherwise left alone: a scan never removes entries of an absent volume. A
+  present root is walked (directory symlinks and junctions are not followed; hidden and system
+  entries are skipped) for the 2.0 formats by extension (`flac`, `mp3`, `m4a`, `wav`, `aiff` /
+  `aif`, `ogg` / `oga`).
+- **Incremental:** a file whose size and mtime match its location is not opened at all. A new
+  or changed file gets its tags and cover in one parse (`tags::read_tags_and_cover`), then its
+  audio key. A location under a present root whose file is gone is removed.
+- **Two passes, so the library appears at once (V2-D8, S11 "first tracks listed"):** pass 1
+  reads tags for every new or changed file and writes locations in bursts; a FLAC whose
+  STREAMINFO MD5 gives the key for free is attached in the same pass. Pass 2 computes the
+  remaining keys (a full read each) and attaches them. Progress reports both passes.
+- **Artwork (V2-D30):** embedded front cover first, else the folder image; the option flips the
+  order. The art ref is the content hash of the chosen image's bytes; a folder image is read and
+  hashed once per directory per scan.
+- **Damaged files:** a file whose tags cannot be read is reported and skipped, never fatal. A
+  file whose audio cannot be read to the end gets a `Meta` key from its duration, title, artist
+  and album (V2-D32), and the report lists it as "cannot be identified reliably".
+- **Leftovers:** a `.<name>.oxitide-tmp` file (a crashed tag write, V2-D33) found in a scanned
+  folder is deleted; nothing else is ever deleted or written in a library folder.
+- **Cancel:** checked between files; what was written stays consistent (bursts are
+  transactions) and the next scan continues from there.
+- `ScanReport`: counts (seen, unchanged, added, updated, removed, keyed, failed), the per-file
+  failures with reasons, the roots found unavailable, and durations per pass.
+
+### Tests
+
+On temp directories holding copies of the committed fixtures (`tests/fixtures/`), with a fake
+`VolumeLookup` where a volume must disappear: a first scan lists every file and keys it; a
+second scan opens **no** file (prove it by counting opens through a seam in the scanner, not by
+timing); a moved or renamed file keeps its track id; a retag (with `lofty`) keeps the id and
+updates the tags; a deleted file's location goes; the same audio in two folders is one track
+with two locations; an absent volume marks its root unavailable and removes nothing, and its
+return makes it available again without re-reading unchanged files; the truncated fixture gets
+a `Meta` key and is in the report; a non-audio file and an unsupported extension are ignored; a
+leftover `.x.flac.oxitide-tmp` is removed and a file merely *named* like one of the user's is
+not; folder image versus embedded cover, both orders; cancel mid-scan, then a second scan
+finishes the work; and **deleting `local.db` and scanning again reproduces every track, album
+and artist id**.
+
+### Gates
+
+`cargo fmt --all -- --check`; `cargo test -p oxitide-local`;
+`cargo clippy -p oxitide-local --all-targets -- -D warnings`.
 
 ---
 
