@@ -30,13 +30,13 @@ pub const DEFAULT_MAX_ENTRIES: usize = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HistoryRecord {
-    pub track_id: u64,
+    pub track_id: TrackRef,
     pub title: String,
     pub artist: String,
     pub album: String,
     pub duration_secs: u32,
     #[serde(default)]
-    pub cover: Option<String>,
+    pub cover: Option<ArtRef>,
     /// Unix seconds (UTC) when playback actually started.
     pub started_at: i64,
     pub listened_ms: u64,
@@ -46,7 +46,7 @@ pub struct HistoryRecord {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artist_refs: Vec<ArtistLink>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub album_id: Option<u64>,
+    pub album_id: Option<AlbumRef>,
 }
 
 /// The `history.jsonl` line format. 1: ids are `<source>:<id>` refs. Lines
@@ -54,8 +54,7 @@ pub struct HistoryRecord {
 const HISTORY_VERSION: u32 = 1;
 
 /// One `history.jsonl` line: a `HistoryRecord` with its ids in the ref form
-/// and a version. File-only: the History page receives `HistoryRecord`, whose
-/// ids stay numeric until the app's shared surfaces take refs.
+/// and a version. File-only: the History page receives `HistoryRecord`.
 #[derive(Debug, Serialize, Deserialize)]
 struct StoredRecord {
     #[serde(default)]
@@ -80,46 +79,36 @@ impl From<&HistoryRecord> for StoredRecord {
     fn from(record: &HistoryRecord) -> Self {
         Self {
             version: HISTORY_VERSION,
-            track_id: TrackRef::tidal(record.track_id),
+            track_id: record.track_id.clone(),
             title: record.title.clone(),
             artist: record.artist.clone(),
             album: record.album.clone(),
             duration_secs: record.duration_secs,
-            cover: record.cover.as_deref().and_then(ArtRef::from_legacy_str),
+            cover: record.cover.clone(),
             started_at: record.started_at,
             listened_ms: record.listened_ms,
             completed: record.completed,
             artist_refs: record.artist_refs.clone(),
-            album_id: record.album_id.map(AlbumRef::tidal),
+            album_id: record.album_id.clone(),
         }
     }
 }
 
-impl TryFrom<StoredRecord> for HistoryRecord {
-    type Error = String;
-
-    /// The IPC record keeps TIDAL's number for now, so a line from another
-    /// source cannot be represented; it is skipped, not guessed at.
-    fn try_from(stored: StoredRecord) -> Result<Self, Self::Error> {
-        let Some(track_id) = stored.track_id.tidal_id() else {
-            return Err(format!(
-                "history line for {} is not a TIDAL track",
-                stored.track_id
-            ));
-        };
-        Ok(Self {
-            track_id,
+impl From<StoredRecord> for HistoryRecord {
+    fn from(stored: StoredRecord) -> Self {
+        Self {
+            track_id: stored.track_id,
             title: stored.title,
             artist: stored.artist,
             album: stored.album,
             duration_secs: stored.duration_secs,
-            cover: stored.cover.map(|cover| cover.as_str().to_string()),
+            cover: stored.cover,
             started_at: stored.started_at,
             listened_ms: stored.listened_ms,
             completed: stored.completed,
             artist_refs: stored.artist_refs,
-            album_id: stored.album_id.and_then(|album| album.tidal_id()),
-        })
+            album_id: stored.album_id,
+        }
     }
 }
 
@@ -129,7 +118,7 @@ fn to_line(record: &HistoryRecord) -> serde_json::Result<String> {
 
 fn from_line(line: &str) -> Result<HistoryRecord, String> {
     let stored: StoredRecord = serde_json::from_str(line).map_err(|error| error.to_string())?;
-    HistoryRecord::try_from(stored)
+    Ok(HistoryRecord::from(stored))
 }
 
 /// The play currently accumulating, if playback has started.
@@ -206,7 +195,12 @@ impl HistoryTracker {
     /// The current play as a record for the first history page.
     pub fn in_flight(&self) -> Option<HistoryRecord> {
         let play = self.current.as_ref()?;
-        record_from(&play.item, play.started_at, play.listened_ms, false)
+        Some(record_from(
+            &play.item,
+            play.started_at,
+            play.listened_ms,
+            false,
+        ))
     }
 
     /// Finalize the current play (exit / logout). No-op without one.
@@ -247,7 +241,12 @@ impl HistoryTracker {
             play.last_pos_ms,
             self.crossfade_ms,
         );
-        record_from(&play.item, play.started_at, play.listened_ms, completed)
+        Some(record_from(
+            &play.item,
+            play.started_at,
+            play.listened_ms,
+            completed,
+        ))
     }
 }
 
@@ -274,23 +273,20 @@ fn record_from(
     started_at: i64,
     listened_ms: u64,
     completed: bool,
-) -> Option<HistoryRecord> {
-    // The IPC record still holds TIDAL's number (V2-D20: the History page
-    // takes refs when the app's shared surfaces do), so a play from another
-    // source is not recorded yet.
-    Some(HistoryRecord {
-        track_id: item.track_id.tidal_id()?,
+) -> HistoryRecord {
+    HistoryRecord {
+        track_id: item.track_id.clone(),
         title: item.title.clone(),
         artist: item.artist.clone(),
         album: item.album.clone(),
         duration_secs: item.duration_secs,
-        cover: item.cover.as_ref().map(|cover| cover.as_str().to_string()),
+        cover: item.cover.clone(),
         started_at,
         listened_ms,
         completed,
         artist_refs: item.artist_refs.clone(),
-        album_id: item.album_id.as_ref().and_then(|album| album.tidal_id()),
-    })
+        album_id: item.album_id.clone(),
+    }
 }
 
 /// Unix seconds (UTC).
@@ -420,9 +416,9 @@ impl HistoryStore {
         compute_stats(&records, now_epoch(), offset_minutes)
     }
 
-    /// Recorded plays per requested track id (the in-flight play excluded, as
-    /// for stats). Every requested id is present; unplayed ids count 0.
-    pub fn play_counts(&self, ids: &[u64]) -> HashMap<u64, u32> {
+    /// Recorded plays per requested track ref (the in-flight play excluded, as
+    /// for stats). Every requested ref is present; unplayed refs count 0.
+    pub fn play_counts(&self, ids: &[TrackRef]) -> HashMap<TrackRef, u32> {
         self.flush();
         let records = self.records.lock().unwrap();
         count_plays(&records, ids)
@@ -437,8 +433,8 @@ impl HistoryStore {
     }
 }
 
-fn count_plays(records: &VecDeque<HistoryRecord>, ids: &[u64]) -> HashMap<u64, u32> {
-    let mut counts: HashMap<u64, u32> = ids.iter().map(|id| (*id, 0)).collect();
+fn count_plays(records: &VecDeque<HistoryRecord>, ids: &[TrackRef]) -> HashMap<TrackRef, u32> {
+    let mut counts: HashMap<TrackRef, u32> = ids.iter().map(|id| (id.clone(), 0)).collect();
     for record in records {
         if let Some(count) = counts.get_mut(&record.track_id) {
             *count += 1;
@@ -586,24 +582,24 @@ pub struct Stats {
     pub longest_streak_days: u32,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TopEntry {
     pub name: String,
     pub plays: u64,
     pub listened_ms: u64,
     /// The newest play's track and cover: history keeps names only, so the
     /// UI resolves album/artist ids (and the artist picture) through it.
-    pub track_id: u64,
-    pub cover: Option<String>,
+    pub track_id: TrackRef,
+    pub cover: Option<ArtRef>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TopTrack {
-    pub track_id: u64,
+    pub track_id: TrackRef,
     pub title: String,
     pub artist: String,
     pub album: String,
-    pub cover: Option<String>,
+    pub cover: Option<ArtRef>,
     pub plays: u64,
     pub listened_ms: u64,
 }
@@ -630,7 +626,7 @@ pub fn compute_stats(records: &VecDeque<HistoryRecord>, now: i64, offset_minutes
 
     let mut artists: HashMap<String, Tally> = HashMap::new();
     let mut albums: HashMap<String, Tally> = HashMap::new();
-    let mut tracks: HashMap<u64, (TopTrack, i64)> = HashMap::new();
+    let mut tracks: HashMap<TrackRef, (TopTrack, i64)> = HashMap::new();
     let mut active_days: HashSet<i64> = HashSet::new();
     stats.hourly = vec![0; 24];
     stats.weekdays = vec![0; 7];
@@ -658,16 +654,24 @@ pub fn compute_stats(records: &VecDeque<HistoryRecord>, now: i64, offset_minutes
         if !record.artist.is_empty() {
             artists
                 .entry(record.artist.clone())
-                .or_default()
+                .or_insert_with(|| Tally::new(record))
                 .add(record);
         }
         if !record.album.is_empty() {
-            albums.entry(record.album.clone()).or_default().add(record);
+            albums
+                .entry(record.album.clone())
+                .or_insert_with(|| Tally::new(record))
+                .add(record);
         }
-        let (track, newest) = tracks.entry(record.track_id).or_insert_with(|| {
+        let (track, newest) = tracks.entry(record.track_id.clone()).or_insert_with(|| {
             let track = TopTrack {
-                track_id: record.track_id,
-                ..TopTrack::default()
+                track_id: record.track_id.clone(),
+                title: String::new(),
+                artist: String::new(),
+                album: String::new(),
+                cover: None,
+                plays: 0,
+                listened_ms: 0,
             };
             (track, i64::MIN)
         });
@@ -716,23 +720,31 @@ pub fn compute_stats(records: &VecDeque<HistoryRecord>, now: i64, offset_minutes
     stats
 }
 
-/// Per-name accumulator for the artist/album top lists.
+/// Per-name accumulator for the artist/album top lists. A tally is created
+/// from its first record, so the track shown for it always exists.
 #[derive(Default)]
 struct Tally {
     plays: u64,
     listened_ms: u64,
     newest: Option<i64>,
-    track_id: u64,
-    cover: Option<String>,
+    track_id: Option<TrackRef>,
+    cover: Option<ArtRef>,
 }
 
 impl Tally {
+    fn new(record: &HistoryRecord) -> Self {
+        Self {
+            track_id: Some(record.track_id.clone()),
+            ..Self::default()
+        }
+    }
+
     fn add(&mut self, record: &HistoryRecord) {
         self.plays += 1;
         self.listened_ms += record.listened_ms;
         if self.newest.is_none_or(|newest| record.started_at >= newest) {
             self.newest = Some(record.started_at);
-            self.track_id = record.track_id;
+            self.track_id = Some(record.track_id.clone());
             if record.cover.is_some() {
                 self.cover = record.cover.clone();
             }
@@ -767,14 +779,18 @@ fn streaks(days: &HashSet<i64>, today: i64) -> (u32, u32) {
 }
 
 fn top_entries(map: HashMap<String, Tally>) -> Vec<TopEntry> {
+    // Every tally starts from a record (`Tally::new`), so it names a track.
     let mut entries: Vec<TopEntry> = map
         .into_iter()
-        .map(|(name, tally)| TopEntry {
-            name,
-            plays: tally.plays,
-            listened_ms: tally.listened_ms,
-            track_id: tally.track_id,
-            cover: tally.cover,
+        .filter_map(|(name, tally)| {
+            let track_id = tally.track_id?;
+            Some(TopEntry {
+                name,
+                plays: tally.plays,
+                listened_ms: tally.listened_ms,
+                track_id,
+                cover: tally.cover,
+            })
         })
         .collect();
     entries.sort_by(|a, b| {
@@ -901,7 +917,7 @@ mod tests {
         let record = tracker
             .on_event(&now_playing(&item(2, 200)), 200)
             .expect("recorded");
-        assert_eq!(record.track_id, 1);
+        assert_eq!(record.track_id, TrackRef::tidal(1));
         assert_eq!(record.listened_ms, 40_000);
         assert!(!record.completed);
         assert_eq!(record.started_at, 100);
@@ -928,7 +944,7 @@ mod tests {
         let record = tracker
             .on_event(&EngineEvent::NowPlaying(None), 200)
             .expect("recorded");
-        assert_eq!(record.track_id, 1);
+        assert_eq!(record.track_id, TrackRef::tidal(1));
     }
 
     #[test]
@@ -1027,8 +1043,8 @@ mod tests {
         let second = tracker
             .on_event(&EngineEvent::NowPlaying(None), 400)
             .expect("second");
-        assert_eq!(first.track_id, 1);
-        assert_eq!(second.track_id, 1);
+        assert_eq!(first.track_id, TrackRef::tidal(1));
+        assert_eq!(second.track_id, TrackRef::tidal(1));
     }
 
     /// Review Focus: replaying after the queue ends must be recorded. The
@@ -1047,7 +1063,7 @@ mod tests {
         let record = tracker
             .on_event(&now_playing(&item(2, 200)), 400)
             .expect("recorded");
-        assert_eq!(record.track_id, 1);
+        assert_eq!(record.track_id, TrackRef::tidal(1));
         assert_eq!(record.listened_ms, 40_000);
         assert_eq!(record.started_at, 300);
     }
@@ -1066,7 +1082,7 @@ mod tests {
         let mut tracker = HistoryTracker::default();
         play_seconds(&mut tracker, &item(1, 200), 20);
         let record = tracker.in_flight().expect("in flight");
-        assert_eq!(record.track_id, 1);
+        assert_eq!(record.track_id, TrackRef::tidal(1));
         assert_eq!(record.listened_ms, 20_000);
         assert!(!record.completed);
     }
@@ -1121,8 +1137,8 @@ mod tests {
         let (items, total) = store.page(0, 10);
         assert_eq!(total, 2);
         assert_eq!(
-            items.iter().map(|r| r.track_id).collect::<Vec<_>>(),
-            vec![2, 1]
+            items.iter().map(|r| r.track_id.clone()).collect::<Vec<_>>(),
+            vec![TrackRef::tidal(2), TrackRef::tidal(1)]
         );
         assert_eq!(items[0].listened_ms, 40_000);
         let lines = fs::read_to_string(dir.join("history.jsonl")).unwrap();
@@ -1144,7 +1160,7 @@ mod tests {
 
         let (items, total) = store.page(0, 10);
         assert_eq!(total, 1);
-        assert_eq!(items[0].track_id, 1);
+        assert_eq!(items[0].track_id, TrackRef::tidal(1));
         assert_eq!(items[0].listened_ms, 40_000);
         let _ = fs::remove_dir_all(dir);
     }
@@ -1161,13 +1177,29 @@ mod tests {
         let store = store(&dir, 100, true);
         let (items, total) = store.page(0, 10);
         assert_eq!(total, 1);
-        assert_eq!(items[0].track_id, 1);
+        assert_eq!(items[0].track_id, TrackRef::tidal(1));
         let _ = fs::remove_dir_all(dir);
     }
 
+    /// The exact shape `history.jsonl` had after 1.0's versioning step:
+    /// `version: 1`, ref ids and `{ ref, name }` links, a bare cover UUID.
+    #[test]
+    fn the_1x_writer_line_loads() {
+        let line = r#"{"version":1,"track_id":"tidal:12","title":"T12","artist":"A","album":"B","duration_secs":200,"cover":"0f8fad5b-d9cb-469f-a165-70867728950e","started_at":1,"listened_ms":40000,"completed":true,"artist_refs":[{"ref":"tidal:56","name":"A"}],"album_id":"tidal:34"}"#;
+        let record = from_line(line).expect("1.x line");
+        assert_eq!(record.track_id, TrackRef::tidal(12));
+        assert_eq!(
+            record.cover,
+            Some(art("0f8fad5b-d9cb-469f-a165-70867728950e"))
+        );
+        assert_eq!(record.album_id, Some(AlbumRef::tidal(34)));
+        assert_eq!(record.artist_refs[0].artist, ArtistRef::tidal(56));
+        assert_eq!(record.listened_ms, 40_000);
+    }
+
     /// A line as 0.4 wrote it (bare numbers, `{ id, name }` links) loads; new
-    /// lines carry a version and `tidal:` refs; the History page's records keep
-    /// numbers (IPC is unchanged).
+    /// lines carry a version and `tidal:` refs; the History page's records
+    /// carry the same refs.
     #[test]
     fn lines_are_written_as_refs_and_older_lines_still_load() {
         let dir = temp_dir();
@@ -1186,7 +1218,7 @@ mod tests {
                 name: "A".into()
             }]
         );
-        assert_eq!(items[0].album_id, Some(8));
+        assert_eq!(items[0].album_id, Some(AlbumRef::tidal(8)));
 
         record_play(&store, 2, 40);
         store.record(&EngineEvent::NowPlaying(None));
@@ -1197,8 +1229,8 @@ mod tests {
         assert_eq!(newest["track_id"], "tidal:2");
 
         let wire = serde_json::to_value(&items[0]).unwrap();
-        assert_eq!(wire["track_id"], 1);
-        assert_eq!(wire["album_id"], 8);
+        assert_eq!(wire["track_id"], "tidal:1");
+        assert_eq!(wire["album_id"], "tidal:8");
         assert_eq!(wire["artist_refs"][0]["ref"], "tidal:7");
         assert!(wire.get("version").is_none());
 
@@ -1213,14 +1245,14 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 
-    /// Ported from `stored_ref`: the file line for a TIDAL play holds exactly
-    /// what 1.0 writes, with the cover now a ref; every 1.x shape still reads.
+    /// The file line for a TIDAL play holds exactly what 1.0 writes, with the
+    /// cover now a ref; every 1.x shape still reads.
     #[test]
     fn file_lines_keep_the_1x_id_shapes_and_take_the_cover_ref() {
         let uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
         let mut played = record(12, "A", "B", 1, 1_000);
-        played.cover = Some(uuid.into());
-        played.album_id = Some(34);
+        played.cover = Some(art(uuid));
+        played.album_id = Some(AlbumRef::tidal(34));
         played.artist_refs = vec![ArtistLink {
             artist: ArtistRef::tidal(56),
             name: "A".into(),
@@ -1234,26 +1266,55 @@ mod tests {
             serde_json::json!([{ "ref": "tidal:56", "name": "A" }])
         );
         assert_eq!(value["cover"], format!("tidal:{uuid}"));
-        assert_eq!(from_line(&line).unwrap().track_id, 12);
+        assert_eq!(from_line(&line).unwrap(), played);
 
         let legacy = r#"{"track_id":12,"title":"T12","artist":"A","album":"B","duration_secs":200,"cover":"https://images.tidal.com/x/y.jpg","started_at":1,"listened_ms":1000,"completed":true,"artist_refs":[{"id":56,"name":"A"}],"album_id":34}"#;
         let read = from_line(legacy).unwrap();
-        assert_eq!(
-            read.cover.as_deref(),
-            Some("url:https://images.tidal.com/x/y.jpg")
-        );
+        assert_eq!(read.cover, Some(art("https://images.tidal.com/x/y.jpg")));
         assert_eq!(read.artist_refs[0].artist, ArtistRef::tidal(56));
-        assert_eq!(read.album_id, Some(34));
+        assert_eq!(read.album_id, Some(AlbumRef::tidal(34)));
 
         // A cover 1.x could not offer (a number) is dropped, not fatal.
         let broken_cover = r#"{"track_id":12,"title":"T","artist":"A","album":"B","duration_secs":1,"cover":42,"started_at":1,"listened_ms":1,"completed":true}"#;
         assert_eq!(from_line(broken_cover).unwrap().cover, None);
 
-        // Another source's line cannot be represented on the numeric IPC type
-        // yet; it is skipped with a reason rather than given a made-up id.
+        // A line from another source is kept as it was written.
         let local = r#"{"track_id":"local:abc","title":"T","artist":"A","album":"B","duration_secs":1,"started_at":1,"listened_ms":1,"completed":true}"#;
-        assert!(from_line(local).is_err());
+        assert_eq!(from_line(local).unwrap().track_id.source(), "local");
         assert!(from_line(r#"{"track_id":"not a ref","title":"T"}"#).is_err());
+    }
+
+    /// A play from any source reaches the history page and the file, and a
+    /// dedicated line keeps its ref.
+    #[test]
+    fn a_non_tidal_play_is_recorded_and_reloaded() {
+        let dir = temp_dir();
+        let store = store(&dir, 100, true);
+        let local = QueueItem {
+            track_id: TrackRef::new("local", "f3k9a").unwrap(),
+            title: "Local".into(),
+            artist: "A".into(),
+            album: "B".into(),
+            duration_secs: 200,
+            cover: ArtRef::parse("local:cover1").ok(),
+            artist_refs: Vec::new(),
+            album_id: None,
+            autoplay: false,
+        };
+        store.record(&now_playing(&local));
+        store.record(&state(true));
+        for step in 1..=40 {
+            store.record(&position(step * 1000, 200_000));
+        }
+        store.record(&EngineEvent::NowPlaying(None));
+
+        let (items, total) = store.page(0, 10);
+        assert_eq!(total, 1);
+        assert_eq!(items[0].track_id, local.track_id);
+        assert_eq!(items[0].cover, local.cover);
+        let text = fs::read_to_string(dir.join("history.jsonl")).unwrap();
+        assert!(text.contains(r#""track_id":"local:f3k9a""#), "{text}");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1268,8 +1329,8 @@ mod tests {
         let (items, total) = store.page(0, 10);
         assert_eq!(total, 2);
         assert_eq!(
-            items.iter().map(|r| r.track_id).collect::<Vec<_>>(),
-            vec![3, 2]
+            items.iter().map(|r| r.track_id.clone()).collect::<Vec<_>>(),
+            vec![TrackRef::tidal(3), TrackRef::tidal(2)]
         );
         let lines = fs::read_to_string(dir.join("history.jsonl")).unwrap();
         assert_eq!(lines.lines().count(), 2, "the file must be pruned too");
@@ -1364,7 +1425,7 @@ mod tests {
         }
         let (items, total) = store.page(0, 10);
         assert_eq!(total, 1, "tracking resumes after re-enabling");
-        assert_eq!(items[0].track_id, 1);
+        assert_eq!(items[0].track_id, TrackRef::tidal(1));
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -1384,7 +1445,7 @@ mod tests {
 
         let (items, total) = store.page(0, 10);
         assert_eq!(total, 1);
-        assert_eq!(items[0].track_id, 1);
+        assert_eq!(items[0].track_id, TrackRef::tidal(1));
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -1400,8 +1461,8 @@ mod tests {
         let (items, total) = store.page(1, 1);
         assert_eq!(total, 3);
         assert_eq!(
-            items.iter().map(|r| r.track_id).collect::<Vec<_>>(),
-            vec![2]
+            items.iter().map(|r| r.track_id.clone()).collect::<Vec<_>>(),
+            vec![TrackRef::tidal(2)]
         );
         let _ = fs::remove_dir_all(dir);
     }
@@ -1440,7 +1501,7 @@ mod tests {
         listened_ms: u64,
     ) -> HistoryRecord {
         HistoryRecord {
-            track_id: id,
+            track_id: TrackRef::tidal(id),
             title: format!("T{id}"),
             artist: artist.into(),
             album: album.into(),
@@ -1454,6 +1515,10 @@ mod tests {
         }
     }
 
+    fn art(text: &str) -> ArtRef {
+        ArtRef::from_legacy_str(text).expect("test art ref")
+    }
+
     fn stats_of(records: Vec<HistoryRecord>, now: i64, offset_minutes: i32) -> Stats {
         compute_stats(&VecDeque::from(records), now, offset_minutes)
     }
@@ -1465,10 +1530,10 @@ mod tests {
             record(2, "A", "X", 20, 60_000),
             record(1, "A", "X", 30, 60_000),
         ]);
-        let counts = count_plays(&records, &[1, 3]);
+        let counts = count_plays(&records, &[TrackRef::tidal(1), TrackRef::tidal(3)]);
         assert_eq!(counts.len(), 2);
-        assert_eq!(counts[&1], 2);
-        assert_eq!(counts[&3], 0, "an unplayed id counts zero");
+        assert_eq!(counts[&TrackRef::tidal(1)], 2);
+        assert_eq!(counts[&TrackRef::tidal(3)], 0, "an unplayed id counts zero");
     }
 
     #[test]
@@ -1510,7 +1575,7 @@ mod tests {
         assert_eq!(artists, vec!["A", "C", "B"]);
         let albums: Vec<_> = stats.top_albums.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(albums, vec!["Y", "Z", "X"]);
-        assert_eq!(stats.top_tracks[0].track_id, 1);
+        assert_eq!(stats.top_tracks[0].track_id, TrackRef::tidal(1));
     }
 
     #[test]
@@ -1565,18 +1630,22 @@ mod tests {
     #[test]
     fn top_entries_carry_the_newest_play() {
         let now = 2_000_000_000;
+        let old_cover = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        let new_cover = "1f8fad5b-d9cb-469f-a165-70867728950e";
         let mut old = record(1, "A", "X", now - 100, 10_000);
-        old.cover = Some("old".into());
+        old.cover = Some(art(old_cover));
         let mut new = record(2, "A", "X", now, 10_000);
-        new.cover = Some("new".into());
+        new.cover = Some(art(new_cover));
         let stats = stats_of(vec![new, old], now, 0);
-        assert_eq!(stats.top_artists[0].track_id, 2);
-        assert_eq!(stats.top_albums[0].cover.as_deref(), Some("new"));
-        let track = stats.top_tracks.iter().find(|t| t.track_id == 1).unwrap();
-        assert_eq!(
-            (track.album.as_str(), track.cover.as_deref()),
-            ("X", Some("old"))
-        );
+        assert_eq!(stats.top_artists[0].track_id, TrackRef::tidal(2));
+        assert_eq!(stats.top_albums[0].cover, Some(art(new_cover)));
+        let track = stats
+            .top_tracks
+            .iter()
+            .find(|t| t.track_id == TrackRef::tidal(1))
+            .unwrap();
+        assert_eq!(track.album, "X");
+        assert_eq!(track.cover, Some(art(old_cover)));
     }
 
     #[test]

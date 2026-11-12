@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use oxitide_core::TrackRef;
 use oxitide_tidal::client::TidalClient;
 use oxitide_tidal::lyrics::TidalLyrics;
 
@@ -19,7 +20,7 @@ const DURATION_TOLERANCE_SECS: f64 = 2.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LyricsDto {
-    pub track_id: u64,
+    pub track_id: TrackRef,
     pub source: String, // "tidal" | "lrclib"
     pub synced: bool,
     pub rtl: bool,
@@ -28,7 +29,7 @@ pub struct LyricsDto {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct LyricsRequest {
-    pub track_id: u64,
+    pub track_id: TrackRef,
     pub title: String,
     pub artist: String,
     pub album: Option<String>,
@@ -43,7 +44,7 @@ struct CacheEntry {
 
 #[derive(Default, Serialize, Deserialize)]
 struct DiskCache {
-    tracks: HashMap<u64, CacheEntry>,
+    tracks: HashMap<TrackRef, CacheEntry>,
 }
 
 /// The lrclib record fields this feature reads.
@@ -68,7 +69,7 @@ enum LyricsOutcome {
 pub struct LyricsService {
     http: reqwest::Client,
     base_url: String,
-    memory: OnceLock<Mutex<HashMap<u64, CacheEntry>>>,
+    memory: OnceLock<Mutex<HashMap<TrackRef, CacheEntry>>>,
     disk_path: PathBuf,
 }
 
@@ -86,7 +87,7 @@ impl LyricsService {
     }
 
     /// The entry map, read from disk on first use so startup never parses it.
-    fn memory(&self) -> &Mutex<HashMap<u64, CacheEntry>> {
+    fn memory(&self) -> &Mutex<HashMap<TrackRef, CacheEntry>> {
         self.memory.get_or_init(|| {
             let memory = std::fs::read_to_string(&self.disk_path)
                 .ok()
@@ -98,16 +99,22 @@ impl LyricsService {
     }
 
     pub async fn get(&self, client: &TidalClient, req: &LyricsRequest) -> Option<LyricsDto> {
+        // Lyrics are TIDAL's lookup plus lrclib, matched by metadata, until
+        // sources get a lyrics capability (V2-D25/M5). Another source's ref
+        // has no lyrics, not an error.
+        if !req.track_id.is_source("tidal") {
+            return None;
+        }
         if let Some(entry) = self.memory().lock().unwrap().get(&req.track_id) {
             return entry.lyrics.clone();
         }
         match self.fetch(client, req).await {
             LyricsOutcome::Found(dto) => {
-                self.store(req.track_id, Some(dto.clone()));
+                self.store(req.track_id.clone(), Some(dto.clone()));
                 Some(dto)
             }
             LyricsOutcome::Missing => {
-                self.store(req.track_id, None);
+                self.store(req.track_id.clone(), None);
                 None
             }
             LyricsOutcome::Failed => None, // transient: retry on a later attempt
@@ -115,9 +122,12 @@ impl LyricsService {
     }
 
     async fn fetch(&self, client: &TidalClient, req: &LyricsRequest) -> LyricsOutcome {
-        match client.track_lyrics(req.track_id).await {
+        let Some(tidal_id) = req.track_id.tidal_id() else {
+            return LyricsOutcome::Missing;
+        };
+        match client.track_lyrics(tidal_id).await {
             Ok(Some(raw)) => {
-                if let Some(dto) = dto_from_tidal(req.track_id, raw) {
+                if let Some(dto) = dto_from_tidal(req.track_id.clone(), raw) {
                     return LyricsOutcome::Found(dto);
                 }
             }
@@ -137,7 +147,7 @@ impl LyricsService {
             params.push(("album_name", album.to_string()));
         }
         match self.get_json::<LrclibRecord>("api/get", &params).await {
-            Ok(Some(record)) => match dto_from_lrclib(req.track_id, record) {
+            Ok(Some(record)) => match dto_from_lrclib(req.track_id.clone(), record) {
                 Some(dto) => LyricsOutcome::Found(dto),
                 None => LyricsOutcome::Missing,
             },
@@ -164,7 +174,7 @@ impl LyricsService {
                             .map(|duration| (duration - want).abs() <= DURATION_TOLERANCE_SECS)
                             .unwrap_or(false)
                 });
-                match found.and_then(|record| dto_from_lrclib(req.track_id, record)) {
+                match found.and_then(|record| dto_from_lrclib(req.track_id.clone(), record)) {
                     Some(dto) => LyricsOutcome::Found(dto),
                     None => LyricsOutcome::Missing,
                 }
@@ -218,7 +228,7 @@ impl LyricsService {
         Err(())
     }
 
-    fn store(&self, track_id: u64, lyrics: Option<LyricsDto>) {
+    fn store(&self, track_id: TrackRef, lyrics: Option<LyricsDto>) {
         let fetched_at = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|duration| duration.as_secs())
@@ -234,7 +244,7 @@ impl LyricsService {
         let cache = {
             let mut memory = self.memory().lock().unwrap();
             if memory.len() > CACHE_MAX_ENTRIES {
-                let mut entries: Vec<(u64, CacheEntry)> = memory.drain().collect();
+                let mut entries: Vec<(TrackRef, CacheEntry)> = memory.drain().collect();
                 entries.sort_by_key(|entry| std::cmp::Reverse(entry.1.fetched_at));
                 entries.truncate(CACHE_MAX_ENTRIES);
                 memory.extend(entries);
@@ -259,7 +269,7 @@ fn has_text(lines: &[LyricLine]) -> bool {
     lines.iter().any(|line| !line.text.trim().is_empty())
 }
 
-fn dto_from_tidal(track_id: u64, raw: TidalLyrics) -> Option<LyricsDto> {
+fn dto_from_tidal(track_id: TrackRef, raw: TidalLyrics) -> Option<LyricsDto> {
     let rtl = raw.right_to_left;
     if !raw.subtitles.trim().is_empty() {
         let lines = parse_lrc(&raw.subtitles);
@@ -288,7 +298,7 @@ fn dto_from_tidal(track_id: u64, raw: TidalLyrics) -> Option<LyricsDto> {
     None
 }
 
-fn dto_from_lrclib(track_id: u64, record: LrclibRecord) -> Option<LyricsDto> {
+fn dto_from_lrclib(track_id: TrackRef, record: LrclibRecord) -> Option<LyricsDto> {
     if record.instrumental {
         return None;
     }
@@ -362,7 +372,7 @@ mod tests {
 
     fn request(track_id: u64) -> LyricsRequest {
         LyricsRequest {
-            track_id,
+            track_id: TrackRef::tidal(track_id),
             title: "The Chain".into(),
             artist: "Fleetwood Mac".into(),
             album: Some("Rumours".into()),
@@ -434,7 +444,97 @@ mod tests {
             .get(&tidal_client(&tidal), &request(7))
             .await
             .unwrap();
+        assert_eq!(got.track_id, TrackRef::tidal(7));
         assert_eq!(got.lines[0].text, "new");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// 1.x keyed the map and the DTO by the bare number; 2.0 writes `tidal:<n>`
+    /// and still reads the old form (V2-D34).
+    #[tokio::test]
+    async fn lyrics_are_written_with_ref_keys_and_read_from_the_1x_numbers() {
+        let tidal = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/tracks/7/lyrics"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "trackId": 7, "lyrics": "plain", "subtitles": ""
+            })))
+            .mount(&tidal)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/tracks/8/lyrics"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "trackId": 8, "lyrics": "eight", "subtitles": ""
+            })))
+            .mount(&tidal)
+            .await;
+        let lrclib = MockServer::start().await;
+        let dir = temp_dir();
+        let path = dir.join("lyrics.json");
+        write_lyrics(&path, 7, "old");
+        let service = LyricsService::new(reqwest::Client::new(), lrclib.uri(), path.clone());
+        let cached = service
+            .get(&tidal_client(&tidal), &request(7))
+            .await
+            .expect("1.x entry");
+        assert_eq!(cached.track_id, TrackRef::tidal(7));
+        assert_eq!(cached.lines[0].text, "old");
+
+        // A fresh track fetches and persists the 2.0 form.
+        service
+            .get(&tidal_client(&tidal), &request(8))
+            .await
+            .expect("tidal hit");
+        let written: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            written["tracks"]["tidal:7"]["lyrics"]["track_id"],
+            "tidal:7"
+        );
+        assert_eq!(
+            written["tracks"]["tidal:8"]["lyrics"]["track_id"],
+            "tidal:8"
+        );
+        assert!(written["tracks"].get("7").is_none());
+
+        // The written file is what a fresh service reads back (no HTTP).
+        let restarted =
+            LyricsService::new(reqwest::Client::new(), "http://127.0.0.1:1", path.clone());
+        let reloaded = restarted
+            .get(&tidal_client(&tidal), &request(8))
+            .await
+            .expect("cached after restart");
+        assert_eq!(reloaded.track_id, TrackRef::tidal(8));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Lyrics are TIDAL's and lrclib's until M5: another source has none and
+    /// the request never leaves the machine.
+    #[tokio::test]
+    async fn a_non_tidal_ref_has_no_lyrics_and_makes_no_request() {
+        let tidal = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&tidal)
+            .await;
+        let lrclib = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&lrclib)
+            .await;
+        let dir = temp_dir();
+        let service = LyricsService::new(
+            reqwest::Client::new(),
+            lrclib.uri(),
+            dir.join("lyrics.json"),
+        );
+        let local = LyricsRequest {
+            track_id: TrackRef::new("local", "f3k9a").unwrap(),
+            ..request(7)
+        };
+        assert_eq!(service.get(&tidal_client(&tidal), &local).await, None);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -891,7 +991,7 @@ mod tests {
             let mut memory = service.memory().lock().unwrap();
             for id in 0..=2_000u64 {
                 memory.insert(
-                    id,
+                    TrackRef::tidal(id),
                     CacheEntry {
                         fetched_at: id,
                         lyrics: None,
@@ -907,8 +1007,8 @@ mod tests {
         );
         let memory = reloaded.memory().lock().unwrap();
         assert_eq!(memory.len(), 2_000);
-        assert!(!memory.contains_key(&0));
-        assert!(memory.contains_key(&2_000));
+        assert!(!memory.contains_key(&TrackRef::tidal(0)));
+        assert!(memory.contains_key(&TrackRef::tidal(2_000)));
         drop(memory);
         let _ = std::fs::remove_dir_all(dir);
     }

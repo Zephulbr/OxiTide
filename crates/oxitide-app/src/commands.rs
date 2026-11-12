@@ -7,7 +7,7 @@ use oxitide_audio::engine::{Engine, EngineCmd, EngineEvent};
 use oxitide_audio::fetch::HttpFetcher;
 use oxitide_audio::output::{ExclusiveFallback, OutputDevice, OutputMode};
 use oxitide_audio::queue::{QueueItem, RepeatMode};
-use oxitide_core::{AlbumRef, ArtRef, ArtistLink, ArtistRef, TrackRef};
+use oxitide_core::{AlbumRef, ArtRef, ArtistLink, ArtistRef, PlaylistRef, TrackRef};
 use oxitide_tidal::auth::{self, SessionInfo};
 use oxitide_tidal::client::TidalClient;
 use oxitide_tidal::later::{LaterEntry, LaterIds, LaterKind};
@@ -557,7 +557,7 @@ fn build_player(
         }
         if smtc_sender.is_some() || discord_sender.is_some() {
             let mut last = last_track.lock().unwrap();
-            let (updates, next) = crate::media_controls::plan(&event, *last);
+            let (updates, next) = crate::media_controls::plan(&event, last.clone());
             *last = next;
             for update in updates {
                 if let Some(sender) = &smtc_sender {
@@ -682,7 +682,7 @@ pub async fn get_feed(state: State<'_, AppState>) -> Result<Vec<FeedActivity>, S
 #[tauri::command]
 pub async fn get_lyrics(
     state: State<'_, AppState>,
-    track_id: u64,
+    track_id: TrackRef,
     title: String,
     artist: String,
     album: Option<String>,
@@ -1277,7 +1277,9 @@ pub async fn set_favorite_track(
         .set_favorite_track(track_id, favorite)
         .await
         .map_err(|e| state.fail_tidal(e))?;
-    state.favorite_changed("track", track_id, favorite);
+    state.favorite_changed(crate::remote::events::FavoriteChange::track(
+        track_id, favorite,
+    ));
     Ok(())
 }
 
@@ -1291,7 +1293,9 @@ pub async fn set_favorite_album(
         .set_favorite_album(album_id, favorite)
         .await
         .map_err(|e| state.fail_tidal(e))?;
-    state.favorite_changed("album", album_id, favorite);
+    state.favorite_changed(crate::remote::events::FavoriteChange::album(
+        album_id, favorite,
+    ));
     Ok(())
 }
 
@@ -1305,7 +1309,9 @@ pub async fn set_favorite_artist(
         .set_favorite_artist(artist_id, favorite)
         .await
         .map_err(|e| state.fail_tidal(e))?;
-    state.favorite_changed("artist", artist_id, favorite);
+    state.favorite_changed(crate::remote::events::FavoriteChange::artist(
+        artist_id, favorite,
+    ));
     Ok(())
 }
 
@@ -1640,7 +1646,7 @@ async fn queue_items_from_ids(
         let (index, result) = joined.map_err(|e| Error::Task(e.to_string()))?;
         let track = result?;
         if let Some(store) = flags {
-            store.record_explicit(track.id, track.explicit);
+            store.record_explicit(TrackRef::tidal(track.id), track.explicit);
         }
         results[index] = Some(queue_item_from_track(&track));
         if let Some((next_index, next_id)) = pending.next() {
@@ -1714,7 +1720,7 @@ async fn queue_items_from_page_items(
     for item in items {
         if let Some(entry) = item.embedded() {
             if let (Some(store), Some(explicit)) = (flags, item.explicit) {
-                store.record_explicit(item.id, explicit);
+                store.record_explicit(TrackRef::tidal(item.id), explicit);
             }
             out.push(entry);
         } else if let Some(entry) = resolved.get(&item.id).cloned() {
@@ -1738,7 +1744,7 @@ async fn resolve_playable_items(
 }
 
 /// Apply the active content filters to already-resolved queue items. Unknown
-/// flags never block; AI enrichment uses `ids` to batch-fetch flags.
+/// flags never block; AI enrichment uses `ids` to batch-fetch TIDAL flags.
 pub(crate) async fn filter_playable_items(
     client: &TidalClient,
     ids: &[u64],
@@ -1753,19 +1759,22 @@ pub(crate) async fn filter_playable_items(
             .collect();
         return Ok((items, kept_ids));
     }
-    let known: std::collections::HashMap<u64, crate::track_flags::TrackFlagEntry> = match flags {
+    let refs: Vec<TrackRef> = ids.iter().map(|id| TrackRef::tidal(*id)).collect();
+    let known: std::collections::HashMap<TrackRef, crate::track_flags::TrackFlagEntry> = match flags
+    {
         Some(store) => {
             if content.block_ai {
-                store.enrich(client, ids).await?;
+                store.enrich(client, &refs).await?;
             }
-            store.known(ids).into_iter().collect()
+            store.known(&refs).into_iter().collect()
         }
         None => std::collections::HashMap::new(),
     };
     let mut kept_items = Vec::new();
     let mut kept_ids = Vec::new();
     for item in items {
-        let entry = item.track_id.tidal_id().and_then(|id| known.get(&id));
+        // TIDAL's flags only; another source's ref is not blocked by them.
+        let entry = known.get(&item.track_id);
         let blocked = crate::track_flags::is_blocked(
             entry.and_then(|entry| entry.explicit),
             entry.and_then(|entry| entry.ai),
@@ -2014,12 +2023,12 @@ pub fn set_history_max_entries(
     Ok(())
 }
 
-/// Local play counts for track sorting; every requested id is answered (0
+/// Local play counts for track sorting; every requested ref is answered (0
 /// when unplayed or when history is unavailable).
 #[tauri::command(async)]
 pub fn get_play_counts(
     state: State<'_, AppState>,
-    ids: Vec<u64>,
+    ids: Vec<TrackRef>,
 ) -> Result<Vec<PlayCountDto>, String> {
     let counts = state
         .history()
@@ -2027,9 +2036,9 @@ pub fn get_play_counts(
         .unwrap_or_default();
     Ok(ids
         .into_iter()
-        .map(|track_id| PlayCountDto {
-            track_id,
-            plays: counts.get(&track_id).copied().unwrap_or(0),
+        .map(|track_id| {
+            let plays = counts.get(&track_id).copied().unwrap_or(0);
+            PlayCountDto { track_id, plays }
         })
         .collect())
 }
@@ -2066,20 +2075,23 @@ pub async fn get_track_flags(
     let Some(store) = state.track_flags() else {
         return Ok(Vec::new());
     };
+    let refs: Vec<TrackRef> = ids.iter().map(|id| TrackRef::tidal(*id)).collect();
     let entries = match require_client(&state) {
         Ok(client) => store
-            .enrich(&client, &ids)
+            .enrich(&client, &refs)
             .await
             .map_err(|e| state.fail_tidal(e))?,
         // Not logged in: cached flags only; unknown stays unknown.
-        Err(_) => store.known(&ids),
+        Err(_) => store.known(&refs),
     };
     Ok(entries
         .into_iter()
-        .map(|(track_id, entry)| TrackFlagDto {
-            track_id,
-            explicit: entry.explicit,
-            ai: entry.ai,
+        .filter_map(|(track_id, entry)| {
+            Some(TrackFlagDto {
+                track_id: track_id.tidal_id()?,
+                explicit: entry.explicit,
+                ai: entry.ai,
+            })
         })
         .collect())
 }
@@ -2209,28 +2221,28 @@ pub async fn apply_content_filters(
     if snapshot.queue.is_empty() {
         return Ok(());
     }
-    let ids: Vec<u64> = snapshot
+    let refs: Vec<TrackRef> = snapshot
         .queue
         .iter()
-        .filter_map(|item| item.track_id.tidal_id())
+        .map(|item| item.track_id.clone())
         .collect();
     let entries = match state.track_flags() {
         Some(store) => match require_client(&state) {
             Ok(client) => store
-                .enrich(&client, &ids)
+                .enrich(&client, &refs)
                 .await
                 .map_err(|e| state.fail_tidal(e))?,
-            Err(_) => store.known(&ids),
+            Err(_) => store.known(&refs),
         },
         None => Vec::new(),
     };
-    let known: std::collections::HashMap<u64, crate::track_flags::TrackFlagEntry> =
+    let known: std::collections::HashMap<TrackRef, crate::track_flags::TrackFlagEntry> =
         entries.into_iter().collect();
     let blocked: Vec<bool> = snapshot
         .queue
         .iter()
         .map(|item| {
-            let entry = item.track_id.tidal_id().and_then(|id| known.get(&id));
+            let entry = known.get(&item.track_id);
             crate::track_flags::is_blocked(
                 entry.and_then(|entry| entry.explicit),
                 entry.and_then(|entry| entry.ai),
@@ -2337,7 +2349,7 @@ pub struct TrackFlagDto {
 /// Local play count for one track (track sorting, multi-sort spec §4).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PlayCountDto {
-    pub track_id: u64,
+    pub track_id: TrackRef,
     pub plays: u32,
 }
 
@@ -2357,7 +2369,7 @@ pub struct RestoredSessionDto {
     pub position_ms: u64,
     pub shuffle: bool,
     pub repeat: RepeatMode,
-    pub play_source: Option<String>,
+    pub play_source: Option<PlaylistRef>,
     /// What started the queue (the player bar's "From …" line).
     pub play_from: Option<crate::session::PlayFrom>,
     /// Last known stream for the restored current track (detailed quality
@@ -2419,7 +2431,7 @@ pub fn restore_session(
 #[tauri::command]
 pub fn set_play_source(
     state: State<'_, AppState>,
-    id: Option<String>,
+    id: Option<PlaylistRef>,
     from: Option<crate::session::PlayFrom>,
 ) -> Result<(), String> {
     if let Some(saver) = state.session_saver() {
@@ -3394,7 +3406,7 @@ pub fn resolve_remote_pair_request(
 #[tauri::command]
 pub async fn analyze_cover(
     state: State<'_, AppState>,
-    uuid: String,
+    uuid: ArtRef,
     theme: crate::palette::Room,
 ) -> Result<PaletteDto, String> {
     let Some(service) = state.artwork() else {
@@ -4439,7 +4451,10 @@ mod tests {
         assert_eq!(kept, vec![2]);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].track_id, TrackRef::tidal(2));
-        assert_eq!(store.get(2).unwrap().explicit, Some(false));
+        assert_eq!(
+            store.get(&TrackRef::tidal(2)).unwrap().explicit,
+            Some(false)
+        );
     }
 
     #[tokio::test]
@@ -4643,7 +4658,7 @@ mod tests {
         queue_items_from_page_items(&tidal_client(&server), &[track], Some(&store))
             .await
             .unwrap();
-        let known = store.known(&[1]);
+        let known = store.known(&[TrackRef::tidal(1)]);
         assert_eq!(known[0].1.explicit, Some(true));
     }
 
@@ -4651,7 +4666,7 @@ mod tests {
     async fn filter_playable_items_blocks_and_reports_kept_ids() {
         let server = MockServer::start().await;
         let store = crate::track_flags::TrackFlagsStore::start(None);
-        store.record_explicit(2, true);
+        store.record_explicit(TrackRef::tidal(2), true);
         let (kept, ids) = filter_playable_items(
             &tidal_client(&server),
             &[1, 2],

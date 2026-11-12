@@ -2,6 +2,7 @@ use std::sync::mpsc::SyncSender;
 
 use oxitide_audio::engine::{EngineCmd, EngineEvent};
 use oxitide_audio::queue::QueueItem;
+use oxitide_core::{ArtRef, TrackRef};
 
 #[cfg(windows)]
 #[path = "media_controls_win.rs"]
@@ -30,12 +31,12 @@ pub enum PlayState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrackMeta {
-    pub track_id: u64,
+    pub track_id: TrackRef,
     pub title: String,
     pub artist: String,
     pub album: String,
     pub duration_ms: u64,
-    pub cover: Option<String>,
+    pub cover: Option<ArtRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,48 +69,62 @@ impl SessionSender {
     }
 }
 
-pub fn cover_url(cover: &str, size: u32) -> Option<String> {
-    if cover.is_empty() {
-        return None;
-    }
-    if cover.starts_with("http") {
-        return Some(cover.to_string());
-    }
-    Some(format!(
-        "https://resources.tidal.com/images/{}/{size}x{size}.jpg",
-        cover.replace('-', "/")
-    ))
-}
-
-/// A cover as the media overlay wants it: the bare TIDAL image id or the
-/// absolute URL. `None` for artwork another source owns (M3).
-fn legacy_cover(cover: &oxitide_core::ArtRef) -> Option<String> {
-    if cover.is_source("tidal") || cover.is_source("url") {
-        Some(cover.id().to_string())
-    } else {
-        None
+/// The only rule for artwork that may be fetched or handed to the OS
+/// (V2-D19/D34): a TIDAL image id expands to the CDN, an absolute URL is taken
+/// only on TIDAL's two image hosts, and every other source has no cover yet.
+pub(crate) fn art_url(cover: &ArtRef, size: u32, base: &str) -> Option<String> {
+    match cover.source() {
+        "tidal" if is_dashed_uuid(cover.id()) => Some(format!(
+            "{base}/{}/{size}x{size}.jpg",
+            cover.id().replace('-', "/")
+        )),
+        "url" => {
+            let url = cover.id();
+            let tidal_host = url.starts_with("https://resources.tidal.com/")
+                || url.starts_with("https://images.tidal.com/");
+            (tidal_host && !url.contains("..")).then(|| url.to_string())
+        }
+        _ => None,
     }
 }
 
-fn track_meta(item: &QueueItem) -> Option<TrackMeta> {
-    Some(TrackMeta {
-        track_id: item.track_id.tidal_id()?,
+/// A cover URL for SMTC, MPRIS and Discord.
+pub fn cover_url(cover: &ArtRef, size: u32) -> Option<String> {
+    art_url(cover, size, "https://resources.tidal.com/images")
+}
+
+/// A dashed TIDAL image id (the form the CDN paths are built from).
+fn is_dashed_uuid(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() == 36
+        && bytes.iter().enumerate().all(|(index, &byte)| match index {
+            8 | 13 | 18 | 23 => byte == b'-',
+            _ => byte.is_ascii_hexdigit(),
+        })
+}
+
+fn track_meta(item: &QueueItem) -> TrackMeta {
+    TrackMeta {
+        track_id: item.track_id.clone(),
         title: item.title.clone(),
         artist: item.artist.clone(),
         album: item.album.clone(),
         duration_ms: item.duration_secs as u64 * 1000,
-        cover: item.cover.as_ref().and_then(legacy_cover),
-    })
+        cover: item.cover.clone(),
+    }
 }
 
-pub fn plan(event: &EngineEvent, last_track: Option<u64>) -> (Vec<SessionUpdate>, Option<u64>) {
+pub fn plan(
+    event: &EngineEvent,
+    last_track: Option<TrackRef>,
+) -> (Vec<SessionUpdate>, Option<TrackRef>) {
     match event {
         EngineEvent::NowPlaying(Some(item)) => {
-            let id = item.track_id.tidal_id();
+            let id = Some(item.track_id.clone());
             if last_track == id {
                 (Vec::new(), last_track)
             } else {
-                (vec![SessionUpdate::Track(track_meta(item))], id)
+                (vec![SessionUpdate::Track(Some(track_meta(item)))], id)
             }
         }
         EngineEvent::NowPlaying(None) => (
@@ -127,11 +142,11 @@ pub fn plan(event: &EngineEvent, last_track: Option<u64>) -> (Vec<SessionUpdate>
                     PlayState::Paused
                 };
                 let mut updates = vec![SessionUpdate::Playback(play)];
-                let id = item.track_id.tidal_id();
+                let id = Some(item.track_id.clone());
                 if last_track == id {
                     (updates, last_track)
                 } else {
-                    updates.insert(0, SessionUpdate::Track(track_meta(item)));
+                    updates.insert(0, SessionUpdate::Track(Some(track_meta(item))));
                     (updates, id)
                 }
             }
@@ -312,11 +327,22 @@ pub fn desktop_entry(installed: impl Fn(&str) -> bool) -> &'static str {
         .unwrap_or(DESKTOP_ENTRIES[0])
 }
 
-/// D-Bus object path for `mpris:trackid`. Object-path elements may not start
-/// with a digit, hence the `t` prefix.
+/// D-Bus object path for `mpris:trackid`, built from the ref. Object-path
+/// elements may contain only `[A-Za-z0-9_]` and may not start with a digit,
+/// hence the `t` prefix and `_xx` escapes for every other byte (the source
+/// colon included). `tidal:77646170` becomes `/com/oxitide/track/ttidal_3a77646170`.
 #[cfg(any(target_os = "linux", test))]
-pub fn track_path(track_id: u64) -> String {
-    format!("/com/oxitide/track/t{track_id}")
+pub fn track_path(track_id: &TrackRef) -> String {
+    let mut encoded = String::with_capacity(track_id.as_str().len() * 2 + 1);
+    encoded.push('t');
+    for byte in track_id.as_str().bytes() {
+        if byte.is_ascii_alphanumeric() || byte == b'_' {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("_{byte:02x}"));
+        }
+    }
+    format!("/com/oxitide/track/{encoded}")
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
@@ -395,43 +421,70 @@ mod tests {
         })
     }
 
+    fn art(text: &str) -> ArtRef {
+        ArtRef::from_legacy_str(text).expect("test art ref")
+    }
+
     #[test]
-    fn cover_url_handles_uuid_and_absolute() {
-        assert_eq!(cover_url("", 320), None);
+    fn cover_url_handles_uuid_and_tidal_hosts() {
+        let uuid = "2fa8b7a6-9d5b-4a1e-9f0a-4a1e9f0a4a1e";
         assert_eq!(
-            cover_url("2fa8b7a6-9d5b-4a1e-9f0a-4a1e9f0a4a1e", 320).unwrap(),
+            cover_url(&art(uuid), 320).unwrap(),
             "https://resources.tidal.com/images/2fa8b7a6/9d5b/4a1e/9f0a/4a1e9f0a4a1e/320x320.jpg"
         );
+        let cdn = "https://resources.tidal.com/images/ab/cd/750x750.jpg";
+        assert_eq!(cover_url(&art(cdn), 320).as_deref(), Some(cdn));
+        let images = "https://images.tidal.com/0/EIAFGIAF/CAEQ?token=abc";
+        assert_eq!(cover_url(&art(images), 320).as_deref(), Some(images));
+    }
+
+    /// The shared rule must not let a hostile or foreign artwork value reach
+    /// SMTC, MPRIS or Discord.
+    #[test]
+    fn cover_url_refuses_every_other_source_and_host() {
+        for hostile in [
+            "url:https://evil.example/x.jpg",
+            "url:https://resources.tidal.com.evil.example/x.jpg",
+            "url:https://resources.tidal.com/images/../x",
+            "url:http://192.168.1.1/admin",
+        ] {
+            assert_eq!(
+                cover_url(&ArtRef::parse(hostile).unwrap(), 320),
+                None,
+                "{hostile}"
+            );
+        }
         assert_eq!(
-            cover_url("https://example.com/a.jpg", 320).unwrap(),
-            "https://example.com/a.jpg"
+            cover_url(&ArtRef::parse("tidal:../../x").unwrap(), 320),
+            None
         );
+        assert_eq!(cover_url(&ArtRef::parse("local:abc").unwrap(), 320), None);
     }
 
     #[test]
     fn now_playing_emits_track_once() {
         let cover = "660f113b-e63f-4c2b-a021-33350ca6948b";
         let (updates, last) = plan(&EngineEvent::NowPlaying(Some(item(7, Some(cover)))), None);
-        assert_eq!(last, Some(7));
+        assert_eq!(last, Some(TrackRef::tidal(7)));
         assert_eq!(
             updates,
             vec![SessionUpdate::Track(Some(TrackMeta {
-                track_id: 7,
+                track_id: TrackRef::tidal(7),
                 title: "Title 7".into(),
                 artist: "Artist".into(),
                 album: "Album".into(),
                 duration_ms: 200_000,
-                cover: Some(cover.into()),
+                cover: Some(art(cover)),
             }))]
         );
         let (again, last) = plan(&EngineEvent::NowPlaying(Some(item(7, Some(cover)))), last);
         assert!(again.is_empty());
-        assert_eq!(last, Some(7));
+        assert_eq!(last, Some(TrackRef::tidal(7)));
     }
 
     #[test]
     fn now_playing_none_clears_and_stops() {
-        let (updates, last) = plan(&EngineEvent::NowPlaying(None), Some(7));
+        let (updates, last) = plan(&EngineEvent::NowPlaying(None), Some(TrackRef::tidal(7)));
         assert_eq!(
             updates,
             vec![
@@ -449,7 +502,7 @@ mod tests {
             updates,
             vec![
                 SessionUpdate::Track(Some(TrackMeta {
-                    track_id: 3,
+                    track_id: TrackRef::tidal(3),
                     title: "Title 3".into(),
                     artist: "Artist".into(),
                     album: "Album".into(),
@@ -463,9 +516,28 @@ mod tests {
         assert_eq!(again, vec![SessionUpdate::Playback(PlayState::Paused)]);
     }
 
+    /// A track from another source shows its metadata instead of a blank
+    /// `Track(None)`, and its ref is the dedupe key.
+    #[test]
+    fn another_sources_track_is_shown_and_deduplicated_by_ref() {
+        let mut local = item(3, None);
+        local.track_id = TrackRef::new("local", "f3k9a").unwrap();
+        let (updates, last) = plan(&EngineEvent::NowPlaying(Some(local.clone())), None);
+        assert_eq!(last, Some(local.track_id.clone()));
+        assert!(matches!(
+            &updates[0],
+            SessionUpdate::Track(Some(meta)) if meta.title == "Title 3" && meta.cover.is_none()
+        ));
+        let (again, _) = plan(&EngineEvent::NowPlaying(Some(local)), last.clone());
+        assert!(again.is_empty());
+        let (cleared, next) = plan(&EngineEvent::NowPlaying(None), last);
+        assert_eq!(next, None);
+        assert_eq!(cleared[0], SessionUpdate::Track(None));
+    }
+
     #[test]
     fn state_without_current_is_stopped() {
-        let (updates, last) = plan(&state(false, None), Some(3));
+        let (updates, last) = plan(&state(false, None), Some(TrackRef::tidal(3)));
         assert_eq!(
             updates,
             vec![
@@ -532,12 +604,12 @@ mod tests {
 
     fn meta(track_id: u64) -> TrackMeta {
         TrackMeta {
-            track_id,
+            track_id: TrackRef::tidal(track_id),
             title: format!("Title {track_id}"),
             artist: "Artist".into(),
             album: "Album".into(),
             duration_ms: 200_000,
-            cover: Some("x".into()),
+            cover: Some(art("2fa8b7a6-9d5b-4a1e-9f0a-4a1e9f0a4a1e")),
         }
     }
 
@@ -548,7 +620,10 @@ mod tests {
             apply_session_update(&mut snapshot, &SessionUpdate::Track(Some(meta(7))), 0),
             MprisEffect::Track
         );
-        assert_eq!(snapshot.track.as_ref().unwrap().track_id, 7);
+        assert_eq!(
+            snapshot.track.as_ref().unwrap().track_id,
+            TrackRef::tidal(7)
+        );
         assert_eq!(snapshot.duration_ms, 200_000);
         assert_eq!(snapshot.position_ms, 0);
 
@@ -593,7 +668,7 @@ mod tests {
             MprisEffect::Track
         );
         let track = snapshot.track.expect("track");
-        assert_eq!(track.track_id, 2);
+        assert_eq!(track.track_id, TrackRef::tidal(2));
         assert_eq!(snapshot.position_ms, 0);
         assert_eq!(snapshot.duration_ms, 200_000);
     }
@@ -780,10 +855,17 @@ mod tests {
 
     #[test]
     fn mpris_track_path_is_a_valid_dbus_object_path() {
-        assert_eq!(track_path(7), "/com/oxitide/track/t7");
         assert_eq!(
-            track_path(u64::MAX),
-            "/com/oxitide/track/t18446744073709551615"
+            track_path(&TrackRef::tidal(7)),
+            "/com/oxitide/track/ttidal_3a7"
+        );
+        assert_eq!(
+            track_path(&TrackRef::new("local", "f3k9a/2:7").unwrap()),
+            "/com/oxitide/track/tlocal_3af3k9a_2f2_3a7"
+        );
+        assert_eq!(
+            track_path(&TrackRef::tidal(u64::MAX)),
+            "/com/oxitide/track/ttidal_3a18446744073709551615"
         );
     }
 }

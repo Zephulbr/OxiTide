@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use oxitide_audio::engine::StreamMeta;
 use oxitide_audio::queue::{QueueItem, RepeatMode};
 use oxitide_core::refs::lenient;
-use oxitide_core::{AlbumRef, ArtRef, ArtistLink, TrackRef};
+use oxitide_core::{AlbumRef, ArtRef, ArtistLink, PlaylistRef, TrackRef};
 use serde::{Deserialize, Serialize};
 
 /// 2: ids are written as refs (`tidal:<n>` for TIDAL). Version 1 files (bare
@@ -86,7 +86,29 @@ pub struct PlayFrom {
     pub kind: String,
     pub name: String,
     pub route: Option<serde_json::Value>,
-    pub track_ids: Vec<u64>,
+    pub track_ids: Vec<TrackRef>,
+}
+
+/// `Option<PlaylistRef>` that reads 2.0 refs, the 1.x bare playlist UUID, and
+/// treats anything else as "no play source", so one odd value cannot brick the
+/// whole session file.
+mod opt_playlist {
+    use oxitide_core::PlaylistRef;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(
+        value: &Option<PlaylistRef>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        value.serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<PlaylistRef>, D::Error> {
+        Ok(Option::<serde_json::Value>::deserialize(deserializer)?
+            .and_then(|value| value.as_str().and_then(PlaylistRef::from_legacy_str)))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -100,7 +122,8 @@ pub struct Session {
     pub repeat: RepeatMode,
     /// The playlist that started the queue (sidebar marker); kept beside
     /// `play_from` so sessions saved before it still restore the marker.
-    pub play_source: Option<String>,
+    #[serde(with = "opt_playlist")]
+    pub play_source: Option<PlaylistRef>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub play_from: Option<PlayFrom>,
     /// The last stream actually served for the current track, so a paused
@@ -264,7 +287,7 @@ pub const SESSION_DEBOUNCE: Duration = Duration::from_secs(30);
 #[allow(clippy::large_enum_variant)]
 enum SaverMsg {
     Event(EngineEvent),
-    SetPlaySource(Option<String>, Option<PlayFrom>),
+    SetPlaySource(Option<PlaylistRef>, Option<PlayFrom>),
     Flush(Sender<()>),
     Park {
         parked: PathBuf,
@@ -302,7 +325,7 @@ impl SessionSaver {
         let _ = self.tx.send(SaverMsg::Event(event.clone()));
     }
 
-    pub fn set_play_source(&self, id: Option<String>, from: Option<PlayFrom>) {
+    pub fn set_play_source(&self, id: Option<PlaylistRef>, from: Option<PlayFrom>) {
         let _ = self.tx.send(SaverMsg::SetPlaySource(id, from));
     }
 
@@ -331,7 +354,7 @@ impl SessionSaver {
 
 fn session_from_state(
     state: &PlaybackState,
-    play_source: Option<String>,
+    play_source: Option<PlaylistRef>,
     play_from: Option<PlayFrom>,
     saved_at: u64,
     flags: Option<&TrackFlagsStore>,
@@ -343,10 +366,7 @@ fn session_from_state(
             .iter()
             .map(|item| {
                 let mut saved = SessionItem::from(item);
-                let entry = item
-                    .track_id
-                    .tidal_id()
-                    .and_then(|id| flags.and_then(|store| store.get(id)));
+                let entry = flags.and_then(|store| store.get(&item.track_id));
                 if let Some(entry) = entry {
                     saved.explicit = entry.explicit;
                     saved.ai = entry.ai;
@@ -439,7 +459,7 @@ fn saver_main(
     rx: Receiver<SaverMsg>,
 ) {
     let mut snapshot: Option<PlaybackState> = None;
-    let mut play_source: Option<String> = None;
+    let mut play_source: Option<PlaylistRef> = None;
     let mut play_from: Option<PlayFrom> = None;
     let mut dirty = false;
     let mut urgent = false;
@@ -532,7 +552,7 @@ fn saver_main(
 fn write_snapshot(
     path: &Path,
     snapshot: Option<&PlaybackState>,
-    play_source: &Option<String>,
+    play_source: &Option<PlaylistRef>,
     play_from: &Option<PlayFrom>,
     flags: &Arc<Mutex<Option<Arc<TrackFlagsStore>>>>,
 ) {
@@ -591,6 +611,13 @@ mod tests {
         }
     }
 
+    const PLAYLIST: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    const COVER: &str = "660f113b-e63f-4c2b-a021-33350ca6948b";
+
+    fn playlist() -> PlaylistRef {
+        PlaylistRef::from_legacy_str(PLAYLIST).expect("test playlist ref")
+    }
+
     fn session() -> Session {
         Session {
             version: SESSION_VERSION,
@@ -599,12 +626,12 @@ mod tests {
             position_ms: 4200,
             shuffle: true,
             repeat: RepeatMode::All,
-            play_source: Some("pl-1".into()),
+            play_source: Some(playlist()),
             play_from: Some(PlayFrom {
                 kind: "playlist".into(),
                 name: "Road trip".into(),
-                route: Some(serde_json::json!({ "name": "playlist", "id": "pl-1" })),
-                track_ids: vec![1, 2, 3],
+                route: Some(serde_json::json!({ "name": "playlist", "id": PLAYLIST })),
+                track_ids: vec![TrackRef::tidal(1), TrackRef::tidal(2), TrackRef::tidal(3)],
             }),
             stream: Some(StreamMeta {
                 quality: Some(Quality::Max),
@@ -706,7 +733,7 @@ mod tests {
         fs::write(&path, value.to_string()).unwrap();
         let loaded = load(&path).unwrap();
         assert_eq!(loaded.play_from, None);
-        assert_eq!(loaded.play_source.as_deref(), Some("pl-1"));
+        assert_eq!(loaded.play_source, Some(playlist()));
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -761,14 +788,17 @@ mod tests {
         assert!(!plain.contains("autoplay"));
     }
 
-    /// A version 1 file as 0.4 wrote it: bare-number ids, `{ id, name }` links.
+    /// A version 1 file as 0.4 wrote it: bare-number ids, `{ id, name }` links,
+    /// a bare playlist UUID and bare `play_from` ids.
     #[test]
     fn a_version_1_session_loads_and_saves_back_as_refs() {
         let dir = temp_dir();
         let path = dir.join("session.json");
         fs::write(
             &path,
-            r#"{"version":1,"queue":[{"track_id":101,"title":"T","artist":"A","album":"B","duration_secs":3,"cover":"660f113b-e63f-4c2b-a021-33350ca6948b","artist_refs":[{"id":7,"name":"A"}],"album_id":8},{"track_id":102,"title":"U","artist":"A","album":"B","duration_secs":4,"cover":null}],"current_index":1,"position_ms":4200,"shuffle":false,"repeat":"off","play_source":"pl-1","play_from":{"kind":"album","name":"B","route":null,"track_ids":[101,102]},"saved_at":1700000000}"#,
+            format!(
+                r#"{{"version":1,"queue":[{{"track_id":101,"title":"T","artist":"A","album":"B","duration_secs":3,"cover":"{COVER}","artist_refs":[{{"id":7,"name":"A"}}],"album_id":8}},{{"track_id":102,"title":"U","artist":"A","album":"B","duration_secs":4,"cover":null}}],"current_index":1,"position_ms":4200,"shuffle":false,"repeat":"off","play_source":"{PLAYLIST}","play_from":{{"kind":"album","name":"B","route":null,"track_ids":[101,102]}},"saved_at":1700000000}}"#
+            ),
         )
         .unwrap();
         let loaded = load(&path).expect("a version 1 session must load");
@@ -782,9 +812,18 @@ mod tests {
             }]
         );
         assert_eq!(loaded.queue[0].album_id, Some(AlbumRef::tidal(8)));
+        assert_eq!(
+            loaded.queue[0].cover,
+            ArtRef::from_legacy_str(COVER),
+            "a bare TIDAL image id reads as `tidal:<uuid>`"
+        );
         assert_eq!(loaded.queue[1].album_id, None);
         assert_eq!(loaded.current_index, Some(1));
-        assert_eq!(loaded.play_from.as_ref().unwrap().track_ids, vec![101, 102]);
+        assert_eq!(loaded.play_source, Some(playlist()));
+        assert_eq!(
+            loaded.play_from.as_ref().unwrap().track_ids,
+            vec![TrackRef::tidal(101), TrackRef::tidal(102)]
+        );
 
         save(&path, &loaded).unwrap();
         let written: serde_json::Value =
@@ -793,9 +832,42 @@ mod tests {
         assert_eq!(written["queue"][0]["track_id"], "tidal:101");
         assert_eq!(written["queue"][0]["album_id"], "tidal:8");
         assert_eq!(written["queue"][0]["artist_refs"][0]["ref"], "tidal:7");
-        // `play_from` is the UI's shape (it crosses IPC) and keeps numbers.
-        assert_eq!(written["play_from"]["track_ids"][0], 101);
+        assert_eq!(written["queue"][0]["cover"], format!("tidal:{COVER}"));
+        assert_eq!(written["play_source"], format!("tidal:{PLAYLIST}"));
+        assert_eq!(written["play_from"]["track_ids"][0], "tidal:101");
         assert_eq!(load(&path), Some(loaded));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// The exact form 1.0's versioning step writes (`version: 2`, refs for the
+    /// queue, a bare playlist UUID and bare `play_from` numbers) loads and is
+    /// rewritten canonically.
+    #[test]
+    fn a_1x_version_2_session_loads_and_takes_refs_for_play_source() {
+        let dir = temp_dir();
+        let path = dir.join("session.json");
+        fs::write(
+            &path,
+            format!(
+                r#"{{"version":2,"queue":[{{"track_id":"tidal:101","title":"T","artist":"A","album":"B","duration_secs":3,"cover":"{COVER}","artist_refs":[{{"ref":"tidal:7","name":"A"}}],"album_id":"tidal:8"}}],"current_index":0,"position_ms":0,"shuffle":false,"repeat":"off","play_source":"{PLAYLIST}","play_from":{{"kind":"playlist","name":"P","route":null,"track_ids":[101]}},"saved_at":1700000000}}"#
+            ),
+        )
+        .unwrap();
+        let loaded = load(&path).expect("a 1.x version 2 session must load");
+        assert_eq!(loaded.queue[0].track_id, TrackRef::tidal(101));
+        assert_eq!(loaded.play_source, Some(playlist()));
+        assert_eq!(
+            loaded.play_from.as_ref().unwrap().track_ids,
+            vec![TrackRef::tidal(101)]
+        );
+        save(&path, &loaded).unwrap();
+        let written: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(written["play_source"], format!("tidal:{PLAYLIST}"));
+        assert_eq!(
+            written["play_from"]["track_ids"],
+            serde_json::json!(["tidal:101"])
+        );
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -1006,12 +1078,12 @@ mod tests {
             kind: "album".into(),
             name: "Blood Sugar Sex Magik".into(),
             route: None,
-            track_ids: vec![1],
+            track_ids: vec![TrackRef::tidal(1)],
         };
-        saver.set_play_source(Some("pl-1".into()), Some(from.clone()));
+        saver.set_play_source(Some(playlist()), Some(from.clone()));
         saver.flush_now();
         let saved = load(&path).unwrap();
-        assert_eq!(saved.play_source.as_deref(), Some("pl-1"));
+        assert_eq!(saved.play_source, Some(playlist()));
         assert_eq!(saved.play_from, Some(from));
         let _ = fs::remove_dir_all(dir);
     }
@@ -1212,7 +1284,7 @@ mod tests {
     #[test]
     fn session_from_state_captures_cached_flags() {
         let store = crate::track_flags::TrackFlagsStore::start(None);
-        store.record_explicit(3, true);
+        store.record_explicit(TrackRef::tidal(3), true);
         let state = playback_state(&[3], Some(0), 0);
         let session = session_from_state(&state, None, None, 100, Some(&store));
         assert_eq!(session.queue[0].explicit, Some(true));
@@ -1224,7 +1296,7 @@ mod tests {
         let dir = temp_dir();
         let path = dir.join("session.json");
         let store = std::sync::Arc::new(crate::track_flags::TrackFlagsStore::start(None));
-        store.record_explicit(1, true);
+        store.record_explicit(TrackRef::tidal(1), true);
         let saver = SessionSaver::start(path.clone(), Duration::from_secs(60));
         saver.set_flags(store);
         saver.record(&EngineEvent::State(playback_state(&[1], Some(0), 0)));

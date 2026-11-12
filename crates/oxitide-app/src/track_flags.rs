@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::RwLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use oxitide_core::TrackRef;
 use oxitide_tidal::client::TidalClient;
 use oxitide_tidal::flags::TrackFlags;
 use oxitide_tidal::Error;
@@ -59,8 +60,10 @@ pub fn filter_action(scope: &str, content: &ContentConfig) -> FilterAction {
 }
 
 /// Index of the original `start` track inside the kept list, or the position
-/// of the next kept track, clamped to the last kept item.
-pub fn remap_start(ids: &[u64], kept: &[u64], start: usize) -> usize {
+/// of the next kept track, clamped to the last kept item. Ids are compared by
+/// value, so the TIDAL-only commands pass numbers and the shared queue passes
+/// refs.
+pub fn remap_start<T: PartialEq>(ids: &[T], kept: &[T], start: usize) -> usize {
     if kept.is_empty() || start >= ids.len() {
         return 0;
     }
@@ -127,13 +130,13 @@ struct DiskCache {
     #[serde(default)]
     version: u32,
     #[serde(default)]
-    tracks: HashMap<String, TrackFlagEntry>,
+    tracks: HashMap<TrackRef, TrackFlagEntry>,
 }
 
 /// Flag cache with a lazy, version-gated disk file. Reads are cheap; writes
 /// happen only after successful enrichment batches.
 pub struct TrackFlagsStore {
-    memory: RwLock<HashMap<u64, TrackFlagEntry>>,
+    memory: RwLock<HashMap<TrackRef, TrackFlagEntry>>,
     loaded: AtomicBool,
     path: Option<PathBuf>,
 }
@@ -164,30 +167,36 @@ impl TrackFlagsStore {
             return;
         }
         let mut memory = self.memory.write().unwrap();
-        for (key, entry) in cache.tracks {
-            if let Ok(id) = key.parse::<u64>() {
-                memory.insert(id, entry);
+        for (track, entry) in cache.tracks {
+            // TIDAL's own flag data; other sources get no flags until V2-D25's
+            // capability exists.
+            if track.is_source("tidal") {
+                memory.insert(track, entry);
             }
         }
     }
 
-    pub fn get(&self, track_id: u64) -> Option<TrackFlagEntry> {
+    pub fn get(&self, track_id: &TrackRef) -> Option<TrackFlagEntry> {
         self.ensure_loaded();
-        self.memory.read().unwrap().get(&track_id).copied()
+        self.memory.read().unwrap().get(track_id).copied()
     }
 
     /// Cached entries for `ids`, in input order; unknown ids are omitted.
-    pub fn known(&self, ids: &[u64]) -> Vec<(u64, TrackFlagEntry)> {
+    pub fn known(&self, ids: &[TrackRef]) -> Vec<(TrackRef, TrackFlagEntry)> {
         self.ensure_loaded();
         let memory = self.memory.read().unwrap();
         ids.iter()
-            .filter_map(|id| memory.get(id).map(|entry| (*id, *entry)))
+            .filter_map(|id| memory.get(id).map(|entry| (id.clone(), *entry)))
             .collect()
     }
 
     /// Record the v1 `explicit` observation. New entries keep `fetched_at = 0`
-    /// so a later enrichment still runs.
-    pub fn record_explicit(&self, track_id: u64, explicit: bool) {
+    /// so a later enrichment still runs. Flags are TIDAL-only data, so another
+    /// source's ref is ignored rather than stored.
+    pub fn record_explicit(&self, track_id: TrackRef, explicit: bool) {
+        if !track_id.is_source("tidal") {
+            return;
+        }
         self.ensure_loaded();
         let mut memory = self.memory.write().unwrap();
         let entry = memory.entry(track_id).or_insert(TrackFlagEntry {
@@ -200,23 +209,25 @@ impl TrackFlagsStore {
 
     /// Fetch unknown ids in batches of `TRACK_FLAGS_BATCH`, merge results, and
     /// persist once. Auth errors surface; every other failure stops fetching
-    /// quietly and returns the known flags (fail open).
+    /// quietly and returns the known flags (fail open). Only TIDAL refs can be
+    /// fetched; ids from another source stay unknown.
     pub async fn enrich(
         &self,
         client: &TidalClient,
-        ids: &[u64],
-    ) -> Result<Vec<(u64, TrackFlagEntry)>, Error> {
+        ids: &[TrackRef],
+    ) -> Result<Vec<(TrackRef, TrackFlagEntry)>, Error> {
         self.ensure_loaded();
-        let missing: Vec<u64> = {
+        let missing: Vec<(TrackRef, u64)> = {
             let memory = self.memory.read().unwrap();
             ids.iter()
-                .copied()
-                .filter(|id| memory.get(id).is_none_or(|entry| entry.fetched_at == 0))
+                .filter_map(|track| track.tidal_id().map(|id| (track.clone(), id)))
+                .filter(|(track, _)| memory.get(track).is_none_or(|entry| entry.fetched_at == 0))
                 .collect()
         };
         let mut fetched = false;
         for chunk in missing.chunks(TRACK_FLAGS_BATCH) {
-            match client.track_flags(chunk).await {
+            let numbers: Vec<u64> = chunk.iter().map(|(_, id)| *id).collect();
+            match client.track_flags(&numbers).await {
                 Ok(rows) => {
                     self.insert_rows(rows);
                     // Ids the API omitted are still "fetched": negative-cache
@@ -239,11 +250,11 @@ impl TrackFlagsStore {
 
     /// Stamp `fetched_at` for ids the API did not return, preserving any
     /// observed flags.
-    fn mark_fetched(&self, ids: &[u64]) {
+    fn mark_fetched(&self, ids: &[(TrackRef, u64)]) {
         let now = now_secs();
         let mut memory = self.memory.write().unwrap();
-        for id in ids {
-            let entry = memory.entry(*id).or_insert(TrackFlagEntry {
+        for (track, _) in ids {
+            let entry = memory.entry(track.clone()).or_insert(TrackFlagEntry {
                 explicit: None,
                 ai: None,
                 fetched_at: 0,
@@ -256,7 +267,7 @@ impl TrackFlagsStore {
         let now = now_secs();
         let mut memory = self.memory.write().unwrap();
         for (id, flags) in rows {
-            let entry = memory.entry(id).or_insert(TrackFlagEntry {
+            let entry = memory.entry(TrackRef::tidal(id)).or_insert(TrackFlagEntry {
                 explicit: None,
                 ai: None,
                 fetched_at: 0,
@@ -282,10 +293,7 @@ impl TrackFlagsStore {
         prune(&mut memory);
         let cache = DiskCache {
             version: TRACK_FLAGS_VERSION,
-            tracks: memory
-                .iter()
-                .map(|(id, entry)| (id.to_string(), *entry))
-                .collect(),
+            tracks: memory.clone(),
         };
         let Ok(text) = serde_json::to_string(&cache) else {
             return;
@@ -304,13 +312,13 @@ impl TrackFlagsStore {
 }
 
 /// Drop the oldest `fetched_at` entries until the cap is met.
-fn prune(map: &mut HashMap<u64, TrackFlagEntry>) {
+fn prune(map: &mut HashMap<TrackRef, TrackFlagEntry>) {
     if map.len() <= TRACK_FLAGS_MAX_ENTRIES {
         return;
     }
-    let mut by_age: Vec<(u64, u64)> = map
+    let mut by_age: Vec<(TrackRef, u64)> = map
         .iter()
-        .map(|(id, entry)| (*id, entry.fetched_at))
+        .map(|(id, entry)| (id.clone(), entry.fetched_at))
         .collect();
     by_age.sort_by_key(|(_, fetched_at)| *fetched_at);
     for (id, _) in by_age {
@@ -472,13 +480,13 @@ mod tests {
             .await;
         let dir = temp_dir();
         let store = TrackFlagsStore::start(Some(dir.join("track_flags.json")));
-        let ids: Vec<u64> = (1..=45).collect();
+        let ids: Vec<TrackRef> = (1..=45).map(TrackRef::tidal).collect();
 
         let entries = store.enrich(&client(&server), &ids).await.unwrap();
         assert_eq!(requests.load(Ordering::SeqCst), 3);
         assert_eq!(entries.len(), 45);
-        assert_eq!(store.get(2).unwrap().ai, Some(true));
-        assert_eq!(store.get(1).unwrap().ai, Some(false));
+        assert_eq!(store.get(&TrackRef::tidal(2)).unwrap().ai, Some(true));
+        assert_eq!(store.get(&TrackRef::tidal(1)).unwrap().ai, Some(false));
 
         let again = store.enrich(&client(&server), &ids).await.unwrap();
         assert_eq!(
@@ -499,9 +507,12 @@ mod tests {
             .mount(&server)
             .await;
         let store = TrackFlagsStore::start(None);
-        let out = store.enrich(&client(&server), &[1, 2]).await.unwrap();
+        let out = store
+            .enrich(&client(&server), &[TrackRef::tidal(1), TrackRef::tidal(2)])
+            .await
+            .unwrap();
         assert!(out.is_empty());
-        assert!(store.get(1).is_none());
+        assert!(store.get(&TrackRef::tidal(1)).is_none());
     }
 
     #[tokio::test]
@@ -519,11 +530,17 @@ mod tests {
             .await;
         let store = TrackFlagsStore::start(None);
 
-        let entries = store.enrich(&client(&server), &[1, 2]).await.unwrap();
+        let entries = store
+            .enrich(&client(&server), &[TrackRef::tidal(1), TrackRef::tidal(2)])
+            .await
+            .unwrap();
         assert_eq!(entries.len(), 2, "omitted ids still get a cached entry");
         assert!(entries.iter().all(|(_, entry)| entry.fetched_at > 0));
 
-        let again = store.enrich(&client(&server), &[1, 2]).await.unwrap();
+        let again = store
+            .enrich(&client(&server), &[TrackRef::tidal(1), TrackRef::tidal(2)])
+            .await
+            .unwrap();
         assert_eq!(again.len(), 2);
         assert_eq!(
             requests.load(Ordering::SeqCst),
@@ -535,10 +552,13 @@ mod tests {
     #[test]
     fn record_explicit_merges_without_clobbering_ai() {
         let store = TrackFlagsStore::start(None);
-        store.record_explicit(1, false);
-        assert_eq!(store.get(1).unwrap().explicit, Some(false));
-        store.record_explicit(1, true);
-        assert_eq!(store.get(1).unwrap().explicit, Some(true));
+        store.record_explicit(TrackRef::tidal(1), false);
+        assert_eq!(
+            store.get(&TrackRef::tidal(1)).unwrap().explicit,
+            Some(false)
+        );
+        store.record_explicit(TrackRef::tidal(1), true);
+        assert_eq!(store.get(&TrackRef::tidal(1)).unwrap().explicit, Some(true));
     }
 
     #[test]
@@ -547,32 +567,65 @@ mod tests {
         let path = dir.join("track_flags.json");
         {
             let store = TrackFlagsStore::start(Some(path.clone()));
-            store.record_explicit(5, true);
+            store.record_explicit(TrackRef::tidal(5), true);
             let entry = TrackFlagEntry {
                 explicit: Some(true),
                 ai: Some(true),
                 fetched_at: 9,
             };
-            *store.memory.write().unwrap() = [(5, entry)].into_iter().collect();
+            *store.memory.write().unwrap() = [(TrackRef::tidal(5), entry)].into_iter().collect();
             store.save();
         }
         let loaded = TrackFlagsStore::start(Some(path.clone()));
-        let entry = loaded.get(5).expect("entry");
+        let entry = loaded.get(&TrackRef::tidal(5)).expect("entry");
         assert_eq!(entry.explicit, Some(true));
         assert_eq!(entry.ai, Some(true));
 
         std::fs::write(&path, r#"{"version":99,"tracks":{"5":{"ai":true}}}"#).unwrap();
         let stale = TrackFlagsStore::start(Some(path));
-        assert!(stale.get(5).is_none());
+        assert!(stale.get(&TrackRef::tidal(5)).is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The 1.x file keys tracks by the bare decimal id; 2.0 writes `tidal:<n>`
+    /// and reads both (V2-D34). Non-TIDAL keys are not this store's data.
+    #[test]
+    fn the_1x_numeric_keys_load_and_are_rewritten_as_refs() {
+        let dir = temp_dir();
+        let path = dir.join("track_flags.json");
+        std::fs::write(
+            &path,
+            r#"{"version":1,"tracks":{"5":{"explicit":true,"ai":false,"fetched_at":9},"local:abc":{"explicit":true,"fetched_at":1}}}"#,
+        )
+        .unwrap();
+        let store = TrackFlagsStore::start(Some(path.clone()));
+        let entry = store.get(&TrackRef::tidal(5)).expect("1.x numeric key");
+        assert_eq!(
+            (entry.explicit, entry.ai, entry.fetched_at),
+            (Some(true), Some(false), 9)
+        );
+        assert!(
+            store.get(&TrackRef::new("local", "abc").unwrap()).is_none(),
+            "only TIDAL data is kept"
+        );
+        store.record_explicit(TrackRef::new("local", "abc").unwrap(), true);
+
+        store.save();
+        let written: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(written["version"], TRACK_FLAGS_VERSION);
+        assert_eq!(written["tracks"]["tidal:5"]["explicit"], true);
+        assert!(written["tracks"].get("5").is_none());
+        assert!(written["tracks"].get("local:abc").is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn prune_keeps_the_newest_by_fetched_at() {
-        let mut map: HashMap<u64, TrackFlagEntry> = HashMap::new();
+        let mut map: HashMap<TrackRef, TrackFlagEntry> = HashMap::new();
         for id in 0..(TRACK_FLAGS_MAX_ENTRIES as u64 + 10) {
             map.insert(
-                id,
+                TrackRef::tidal(id),
                 TrackFlagEntry {
                     explicit: None,
                     ai: Some(false),
@@ -582,8 +635,10 @@ mod tests {
         }
         prune(&mut map);
         assert_eq!(map.len(), TRACK_FLAGS_MAX_ENTRIES);
-        assert!(!map.contains_key(&0));
-        assert!(map.contains_key(&u64::try_from(TRACK_FLAGS_MAX_ENTRIES).unwrap()));
+        assert!(!map.contains_key(&TrackRef::tidal(0)));
+        assert!(map.contains_key(&TrackRef::tidal(
+            u64::try_from(TRACK_FLAGS_MAX_ENTRIES).unwrap()
+        )));
     }
 
     #[test]

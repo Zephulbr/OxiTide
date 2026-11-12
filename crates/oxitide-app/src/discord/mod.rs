@@ -110,8 +110,10 @@ fn set_activity(client: &mut DiscordIpcClient, spec: &ActivitySpec) -> Result<()
                 .large_text(spec.large_text.as_str())
                 .small_image(spec.small_image)
                 .small_text(spec.small_text),
-        )
-        .buttons(vec![Button::new(BUTTON_LABEL, spec.button_url.as_str())]);
+        );
+    if let Some(url) = spec.button_url.as_deref() {
+        activity = activity.buttons(vec![Button::new(BUTTON_LABEL, url)]);
+    }
     if let Some((start, end)) = spec.timestamps {
         activity = activity.timestamps(Timestamps::new().start(start).end(end));
     }
@@ -202,7 +204,7 @@ fn worker(rx: Receiver<SessionUpdate>, enabled: Arc<AtomicBool>, shutdown: Arc<A
                 Action::Send(spec) => match client.as_mut().map(|c| set_activity(c, &spec)) {
                     Some(Ok(())) => {
                         sent = Sent {
-                            track_id: desired.track.as_ref().map(|track| track.track_id),
+                            track_id: desired.track.as_ref().map(|track| track.track_id.clone()),
                             play: desired.play,
                             start_ms: spec
                                 .timestamps

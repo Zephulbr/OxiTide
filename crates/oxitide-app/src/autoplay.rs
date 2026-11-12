@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use oxitide_audio::engine::{EngineCmd, EngineEvent, PlaybackState};
 use oxitide_audio::queue::{QueueItem, RepeatMode};
+use oxitide_core::TrackRef;
 use oxitide_tidal::client::TidalClient;
 use oxitide_tidal::models::Track;
 use tauri::{AppHandle, Manager};
@@ -41,20 +42,21 @@ struct Run {
     /// Suggestions fetched but not queued yet, best first.
     pool: Vec<QueueItem>,
     /// Every track suggested in this run (queued or pooled).
-    picked: HashSet<u64>,
+    picked: HashSet<TrackRef>,
     /// The (track, queue revision) the last fill started for, so the burst
     /// of state events around one track asks once.
-    attempted: Option<(u64, u64)>,
+    attempted: Option<(TrackRef, u64)>,
     in_flight: bool,
     failed_at: Option<Instant>,
 }
 
 impl Run {
-    fn may_start(&self, key: (u64, u64)) -> bool {
+    fn may_start(&self, key: &(TrackRef, u64)) -> bool {
         if self.in_flight {
             return false;
         }
-        self.attempted != Some(key) || self.failed_at.is_some_and(|at| at.elapsed() >= RETRY_AFTER)
+        self.attempted.as_ref() != Some(key)
+            || self.failed_at.is_some_and(|at| at.elapsed() >= RETRY_AFTER)
     }
 }
 
@@ -75,18 +77,22 @@ pub fn fill_target(state: &PlaybackState) -> Option<&QueueItem> {
 /// duplicate tracks dropped; recently heard ones moved after the rest.
 fn candidates(
     tracks: &[Track],
-    seed: u64,
-    queued: &HashSet<u64>,
-    picked: &HashSet<u64>,
-    recent: &HashSet<u64>,
+    seed: &TrackRef,
+    queued: &HashSet<TrackRef>,
+    picked: &HashSet<TrackRef>,
+    recent: &HashSet<TrackRef>,
 ) -> Vec<QueueItem> {
     let mut seen = HashSet::new();
     let (fresh, heard): (Vec<&Track>, Vec<&Track>) = tracks
         .iter()
         .filter(|t| {
-            t.id != seed && !queued.contains(&t.id) && !picked.contains(&t.id) && seen.insert(t.id)
+            let track = TrackRef::tidal(t.id);
+            track != *seed
+                && !queued.contains(&track)
+                && !picked.contains(&track)
+                && seen.insert(track)
         })
-        .partition(|t| !recent.contains(&t.id));
+        .partition(|t| !recent.contains(&TrackRef::tidal(t.id)));
     fresh
         .into_iter()
         .chain(heard)
@@ -99,13 +105,8 @@ fn candidates(
 
 /// Up to `BATCH` pooled items that are not queued meanwhile; the pool keeps
 /// the rest.
-fn take_batch(pool: &mut Vec<QueueItem>, queued: &HashSet<u64>) -> Vec<QueueItem> {
-    pool.retain(|item| {
-        !item
-            .track_id
-            .tidal_id()
-            .is_some_and(|id| queued.contains(&id))
-    });
+fn take_batch(pool: &mut Vec<QueueItem>, queued: &HashSet<TrackRef>) -> Vec<QueueItem> {
+    pool.retain(|item| !queued.contains(&item.track_id));
     let n = pool.len().min(BATCH);
     pool.drain(..n).collect()
 }
@@ -170,13 +171,13 @@ impl Autoplay {
         };
         // TIDAL's radio seeds the fill, so a track from another source has no
         // suggestions until the source router exists (M2).
-        let Some(target_id) = target.track_id.tidal_id() else {
+        if !target.track_id.is_source("tidal") {
             return;
-        };
-        let key = (target_id, state.queue_rev);
+        }
+        let key = (target.track_id.clone(), state.queue_rev);
         {
             let mut run = self.run.lock().unwrap();
-            if !run.may_start(key) {
+            if !run.may_start(&key) {
                 return;
             }
             if !target.autoplay {
@@ -188,10 +189,10 @@ impl Autoplay {
             run.in_flight = true;
         }
         let target = target.clone();
-        let queued: HashSet<u64> = state
+        let queued: HashSet<TrackRef> = state
             .queue
             .iter()
-            .filter_map(|item| item.track_id.tidal_id())
+            .map(|item| item.track_id.clone())
             .collect();
         let handle = handle.clone();
         tauri::async_runtime::spawn(async move {
@@ -205,7 +206,7 @@ impl Autoplay {
         app: &AppState,
         handle: &AppHandle,
         target: QueueItem,
-        queued: HashSet<u64>,
+        queued: HashSet<TrackRef>,
     ) {
         let result = self.suggest(app, &target, &queued).await;
         let items = {
@@ -265,7 +266,7 @@ impl Autoplay {
         &self,
         app: &AppState,
         target: &QueueItem,
-        queued: &HashSet<u64>,
+        queued: &HashSet<TrackRef>,
     ) -> Result<Vec<QueueItem>, String> {
         {
             let mut run = self.run.lock().unwrap();
@@ -286,10 +287,10 @@ impl Autoplay {
         let flags = app.track_flags();
         if let Some(store) = &flags {
             for track in &tracks {
-                store.record_explicit(track.id, track.explicit);
+                store.record_explicit(TrackRef::tidal(track.id), track.explicit);
             }
         }
-        let recent: HashSet<u64> = match app.history() {
+        let recent: HashSet<TrackRef> = match app.history() {
             Some(history) => tauri::async_runtime::spawn_blocking(move || {
                 history
                     .page(0, RECENT_PLAYS)
@@ -303,10 +304,7 @@ impl Autoplay {
             None => HashSet::new(),
         };
         let picked = self.run.lock().unwrap().picked.clone();
-        let Some(seed) = target.track_id.tidal_id() else {
-            return Ok(Vec::new());
-        };
-        let items = candidates(&tracks, seed, queued, &picked, &recent);
+        let items = candidates(&tracks, &target.track_id, queued, &picked, &recent);
         let ids: Vec<u64> = items
             .iter()
             .filter_map(|item| item.track_id.tidal_id())
@@ -323,7 +321,7 @@ impl Autoplay {
         .map_err(|e| app.fail_tidal(e))?;
         let mut run = self.run.lock().unwrap();
         run.picked
-            .extend(kept.iter().filter_map(|item| item.track_id.tidal_id()));
+            .extend(kept.iter().map(|item| item.track_id.clone()));
         let rest = kept.split_off(kept.len().min(BATCH));
         run.pool = rest;
         Ok(kept)
@@ -450,10 +448,10 @@ mod tests {
     #[test]
     fn candidates_skip_known_tracks_and_rank_recent_plays_last() {
         let tracks: Vec<Track> = [1, 2, 3, 3, 4, 5, 6].into_iter().map(track).collect();
-        let queued = HashSet::from([2]);
-        let picked = HashSet::from([4]);
-        let recent = HashSet::from([3]);
-        let items = candidates(&tracks, 1, &queued, &picked, &recent);
+        let queued = HashSet::from([TrackRef::tidal(2)]);
+        let picked = HashSet::from([TrackRef::tidal(4)]);
+        let recent = HashSet::from([TrackRef::tidal(3)]);
+        let items = candidates(&tracks, &TrackRef::tidal(1), &queued, &picked, &recent);
         let ids: Vec<u64> = items.iter().filter_map(|i| i.track_id.tidal_id()).collect();
         assert_eq!(ids, vec![5, 6, 3]);
         assert!(items.iter().all(|i| i.autoplay));
@@ -464,7 +462,10 @@ mod tests {
     #[test]
     fn batches_come_from_the_pool_minus_what_got_queued() {
         let mut pool: Vec<QueueItem> = (1..=14).map(item).collect();
-        let batch = take_batch(&mut pool, &HashSet::from([1, 2]));
+        let batch = take_batch(
+            &mut pool,
+            &HashSet::from([TrackRef::tidal(1), TrackRef::tidal(2)]),
+        );
         assert_eq!(batch.len(), BATCH);
         assert_eq!(batch[0].track_id.tidal_id(), Some(3));
         assert_eq!(
@@ -489,18 +490,21 @@ mod tests {
     #[test]
     fn a_failed_fill_retries_only_after_a_while() {
         let mut run = Run {
-            attempted: Some((1, 2)),
+            attempted: Some((TrackRef::tidal(1), 2)),
             ..Run::default()
         };
         assert!(
-            !run.may_start((1, 2)),
+            !run.may_start(&(TrackRef::tidal(1), 2)),
             "same track and queue: asked already"
         );
-        assert!(run.may_start((1, 3)), "the queue changed");
+        assert!(run.may_start(&(TrackRef::tidal(1), 3)), "the queue changed");
         run.failed_at = Some(Instant::now() - RETRY_AFTER);
-        assert!(run.may_start((1, 2)));
+        assert!(run.may_start(&(TrackRef::tidal(1), 2)));
         run.in_flight = true;
-        assert!(!run.may_start((9, 9)), "one fill at a time");
+        assert!(
+            !run.may_start(&(TrackRef::tidal(9), 9)),
+            "one fill at a time"
+        );
     }
 
     fn client(server: &MockServer) -> TidalClient {

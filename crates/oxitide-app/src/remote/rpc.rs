@@ -4,7 +4,7 @@
 //! `commands::*` functions, so filters and session handling apply unchanged.
 
 use oxitide_audio::queue::{QueueItem, RepeatMode};
-use oxitide_core::ArtRef;
+use oxitide_core::{ArtRef, TrackRef};
 use oxitide_tidal::models::ArtistDiscography;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -196,14 +196,14 @@ pub enum RemoteCommand {
         id: u64,
     },
     GetLyrics {
-        track_id: u64,
+        track_id: TrackRef,
         title: String,
         artist: String,
         album: Option<String>,
         duration_secs: u64,
     },
     AnalyzeCover {
-        uuid: String,
+        uuid: ArtRef,
         theme: crate::palette::Room,
     },
     GetFavoriteTracksPage {
@@ -341,19 +341,6 @@ fn bounded<T>(items: Vec<T>) -> Result<Vec<T>, RpcError> {
     Ok(items)
 }
 
-/// A TIDAL image id (dashed UUID): the only thing the phone may ask the PC to
-/// fetch and analyse, so it cannot steer the request elsewhere.
-fn is_cover_uuid(uuid: &str) -> bool {
-    uuid.len() == 36
-        && uuid.chars().enumerate().all(|(i, ch)| {
-            if [8, 13, 18, 23].contains(&i) {
-                ch == '-'
-            } else {
-                ch.is_ascii_hexdigit()
-            }
-        })
-}
-
 /// A playlist, mix or folder id as TIDAL issues them (UUIDs, hex mix ids,
 /// `root`). Playlist ids are spliced into API paths, so a phone must not be
 /// able to send `/`, `..`, `?` or `#` and reach an endpoint off the allowlist.
@@ -373,18 +360,12 @@ fn safe_id(id: String) -> Result<String, RpcError> {
 }
 
 /// Covers a phone sends ride into the desktop queue, the media overlay (which
-/// fetches them), Discord presence (which publishes them), and history. Keep
-/// only TIDAL image ids and TIDAL CDN URLs (mix artwork lives on
-/// `images.tidal.com`); anything else is dropped.
+/// fetches them), Discord presence (which publishes them), and history. The
+/// one artwork rule in `media_controls` keeps only TIDAL image ids and TIDAL
+/// CDN URLs (mix artwork lives on `images.tidal.com`); anything else is
+/// dropped.
 fn trusted_cover(cover: Option<ArtRef>) -> Option<ArtRef> {
-    cover.filter(|cover| {
-        if cover.is_source("url") {
-            cover.id().starts_with("https://resources.tidal.com/")
-                || cover.id().starts_with("https://images.tidal.com/")
-        } else {
-            cover.is_source("tidal") && is_cover_uuid(cover.id())
-        }
-    })
+    cover.filter(|cover| crate::media_controls::cover_url(cover, 320).is_some())
 }
 
 /// The allowlist: map a wire call to a command or refuse it.
@@ -541,7 +522,7 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
         },
         "get_lyrics" => {
             let (track_id, title, artist, album, duration_secs) = args!(params, {
-                track_id: u64, title: String, artist: String, album: Option<String>, duration_secs: u64,
+                track_id: TrackRef, title: String, artist: String, album: Option<String>, duration_secs: u64,
             });
             C::GetLyrics {
                 track_id,
@@ -552,8 +533,8 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
             }
         }
         "analyze_cover" => {
-            let (uuid, theme) = args!(params, { uuid: String, theme: crate::palette::Room });
-            if !is_cover_uuid(&uuid) {
+            let (uuid, theme) = args!(params, { uuid: ArtRef, theme: crate::palette::Room });
+            if crate::media_controls::cover_url(&uuid, 160).is_none() {
                 return Err(RpcError::bad_params("not a cover id"));
             }
             C::AnalyzeCover { uuid, theme }
@@ -1001,7 +982,10 @@ mod tests {
                 album,
                 ..
             } => {
-                assert_eq!((track_id, duration_secs, album), (1, 200, None));
+                assert_eq!(
+                    (track_id, duration_secs, album),
+                    (TrackRef::tidal(1), 200, None)
+                );
             }
             other => panic!("unexpected {other:?}"),
         }
@@ -1101,6 +1085,10 @@ mod tests {
             {"track_id": 4, "title": "d", "cover": "https://evil.example/x.png"},
             {"track_id": 5, "title": "e", "cover": mix},
             {"track_id": 6, "title": "f", "cover": "https://images.tidal.com.evil.example/x"},
+            {"track_id": 7, "title": "g", "cover": "url:https://evil.example/x.jpg"},
+            {"track_id": 8, "title": "h", "cover": "url:https://resources.tidal.com.evil.example/x.jpg"},
+            {"track_id": 9, "title": "i", "cover": "tidal:../../x"},
+            {"track_id": 10, "title": "j", "cover": "local:abc"}
         ]});
         match parse("queue_add", params).unwrap() {
             RemoteCommand::QueueAdd { items } => {
@@ -1116,6 +1104,10 @@ mod tests {
                         None,
                         None,
                         Some(format!("url:{mix}")),
+                        None,
+                        None,
+                        None,
+                        None,
                         None
                     ]
                 );

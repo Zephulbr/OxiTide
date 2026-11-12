@@ -23,6 +23,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use oxitide_audio::engine::{EngineEvent, PlaybackState};
+use oxitide_core::TrackRef;
 use serde_json::Value;
 use tokio::sync::watch;
 
@@ -41,7 +42,7 @@ pub trait RemoteSession: Send + Sync + 'static {
     /// The engine's current snapshot (`None` without a player).
     fn playback(&self) -> Option<PlaybackState>;
     /// The cached explicit flag for a track, if known.
-    fn explicit(&self, track_id: u64) -> Option<bool>;
+    fn explicit(&self, track_id: &TrackRef) -> Option<bool>;
     fn command(&self, command: RemoteCommand) -> BoxFuture<'static, Result<Value, String>>;
 }
 

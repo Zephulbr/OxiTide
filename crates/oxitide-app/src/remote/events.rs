@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use futures_util::Stream;
 use oxitide_audio::engine::{EngineEvent, PlaybackState};
 use oxitide_audio::queue::{QueueItem, RepeatMode};
+use oxitide_core::{ArtRef, TrackRef};
 use serde::Serialize;
 use tokio::sync::{broadcast, watch};
 
@@ -26,11 +27,11 @@ const CHANNEL_CAPACITY: usize = 64;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteTrack {
-    pub track_id: u64,
+    pub track_id: TrackRef,
     pub title: String,
     pub artist: String,
     pub album: String,
-    pub cover: Option<String>,
+    pub cover: Option<ArtRef>,
     pub duration_secs: u32,
     pub explicit: Option<bool>,
     pub audio_quality: Option<String>,
@@ -103,24 +104,17 @@ fn quality_name(state: &PlaybackState) -> Option<String> {
         .map(str::to_string)
 }
 
-fn track(
-    item: &QueueItem,
-    explicit: Option<bool>,
-    audio_quality: Option<String>,
-) -> Option<RemoteTrack> {
-    // The phone's wire ids become refs with the rest of the shared surfaces
-    // (V2-D20); until then a track from another source has no numeric id to
-    // send.
-    Some(RemoteTrack {
-        track_id: item.track_id.tidal_id()?,
+fn track(item: &QueueItem, explicit: Option<bool>, audio_quality: Option<String>) -> RemoteTrack {
+    RemoteTrack {
+        track_id: item.track_id.clone(),
         title: item.title.clone(),
         artist: item.artist.clone(),
         album: item.album.clone(),
-        cover: item.cover.as_ref().map(|cover| cover.as_str().to_string()),
+        cover: item.cover.clone(),
         duration_secs: item.duration_secs,
         explicit,
         audio_quality,
-    })
+    }
 }
 
 /// Convert an engine snapshot; `explicit` is the cached flag for the current
@@ -133,7 +127,7 @@ pub fn slim(state: &PlaybackState, explicit: Option<bool>, queue_rev: u64) -> Re
         current: state
             .current
             .as_ref()
-            .and_then(|item| track(item, explicit, quality_name(state))),
+            .map(|item| track(item, explicit, quality_name(state))),
         current_index: state.current_index,
         position_ms: state.position_ms,
         duration_ms: state.duration_ms,
@@ -220,12 +214,41 @@ pub enum SessionKind {
     Ok,
 }
 
-/// `favorite` event payload: `kind` is `track`, `album`, or `artist`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// `favorite` event payload: `kind` is `track`, `album`, or `artist`; `id` is
+/// the ref of that kind (`tidal:<n>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FavoriteChange {
     pub kind: &'static str,
-    pub id: u64,
+    pub id: String,
     pub favorite: bool,
+}
+
+impl FavoriteChange {
+    pub fn track(track_id: u64, favorite: bool) -> Self {
+        Self {
+            kind: "track",
+            id: TrackRef::tidal(track_id).as_str().to_owned(),
+            favorite,
+        }
+    }
+
+    pub fn album(album_id: u64, favorite: bool) -> Self {
+        Self {
+            kind: "album",
+            id: oxitide_core::AlbumRef::tidal(album_id).as_str().to_owned(),
+            favorite,
+        }
+    }
+
+    pub fn artist(artist_id: u64, favorite: bool) -> Self {
+        Self {
+            kind: "artist",
+            id: oxitide_core::ArtistRef::tidal(artist_id)
+                .as_str()
+                .to_owned(),
+            favorite,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -316,8 +339,7 @@ impl Hub {
         let explicit = playback
             .current
             .as_ref()
-            .and_then(|c| c.track_id.tidal_id())
-            .and_then(|id| self.session.explicit(id));
+            .and_then(|c| self.session.explicit(&c.track_id));
         let mut inner = self.inner.lock().unwrap();
         let rev = inner.rev.observe(fingerprint(&playback.queue));
         let state = slim(&playback, explicit, rev);
@@ -353,8 +375,7 @@ impl Hub {
                 let explicit = playback
                     .current
                     .as_ref()
-                    .and_then(|c| c.track_id.tidal_id())
-                    .and_then(|id| self.session.explicit(id));
+                    .and_then(|c| self.session.explicit(&c.track_id));
                 let mut inner = self.inner.lock().unwrap();
                 let rev = inner.rev.observe(fingerprint(&playback.queue));
                 inner.latest = Some(slim(playback, explicit, rev));
@@ -363,11 +384,10 @@ impl Hub {
             EngineEvent::NowPlaying(item) => {
                 let explicit = item
                     .as_ref()
-                    .and_then(|c| c.track_id.tidal_id())
-                    .and_then(|id| self.session.explicit(id));
+                    .and_then(|c| self.session.explicit(&c.track_id));
                 let mut inner = self.inner.lock().unwrap();
                 if let Some(latest) = inner.latest.as_mut() {
-                    latest.current = item.as_ref().and_then(|i| track(i, explicit, None));
+                    latest.current = item.as_ref().map(|i| track(i, explicit, None));
                     latest.duration_ms = item
                         .as_ref()
                         .map(|i| i.duration_secs as u64 * 1000)
@@ -638,7 +658,7 @@ pub(crate) mod tests {
             self.lookups.fetch_add(1, Ordering::SeqCst);
             self.playback.lock().unwrap().clone()
         }
-        fn explicit(&self, _track_id: u64) -> Option<bool> {
+        fn explicit(&self, _track_id: &TrackRef) -> Option<bool> {
             self.lookups.fetch_add(1, Ordering::SeqCst);
             Some(true)
         }
@@ -662,7 +682,7 @@ pub(crate) mod tests {
         assert!(value.get("queue").is_none(), "{value}");
         assert_eq!(value["queueLen"], 3);
         assert_eq!(value["queueRev"], 4);
-        assert_eq!(value["current"]["trackId"], 2);
+        assert_eq!(value["current"]["trackId"], "tidal:2");
         assert_eq!(value["current"]["explicit"], true);
         assert_eq!(value["currentIndex"], 1);
         assert_eq!(value["dspStages"], serde_json::json!(["EQ"]));
@@ -851,22 +871,17 @@ pub(crate) mod tests {
     async fn favorite_changes_reach_connected_phones() {
         let session = FakeSession::with(playback(vec![item(1)], Some(0)));
         let hub = Hub::new(session, None);
-        hub.notify_favorite(FavoriteChange {
-            kind: "track",
-            id: 9,
-            favorite: true,
-        });
+        hub.notify_favorite(FavoriteChange::track(9, true));
         let (_tx, shutdown) = watch::channel(false);
         let mut stream = Box::pin(client_stream(hub.clone(), "d1".into(), shutdown, ()));
         stream.next().await.unwrap();
-        hub.notify_favorite(FavoriteChange {
-            kind: "album",
-            id: 7,
-            favorite: false,
-        });
+        hub.notify_favorite(FavoriteChange::album(7, false));
         let frame = stream.next().await.unwrap();
         assert_eq!(frame.event, "favorite");
-        assert_eq!(frame.data, r#"{"kind":"album","id":7,"favorite":false}"#);
+        assert_eq!(
+            frame.data,
+            r#"{"kind":"album","id":"tidal:7","favorite":false}"#
+        );
     }
 
     #[test]

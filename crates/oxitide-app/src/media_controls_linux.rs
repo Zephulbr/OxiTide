@@ -362,9 +362,9 @@ fn connect(
             }
             let current = {
                 let snapshot = state.lock().unwrap();
-                snapshot.track.as_ref().map(|track| track.track_id)
+                snapshot.track.as_ref().map(|track| track.track_id.clone())
             };
-            if current.map(track_path).as_deref() != Some(track_id.as_str()) {
+            if current.as_ref().map(track_path).as_deref() != Some(track_id.as_str()) {
                 return;
             }
             issue_seek(
@@ -421,14 +421,14 @@ fn issue_seek(
 
 fn track_metadata(track: &TrackMeta) -> Metadata {
     let mut builder = Metadata::builder()
-        .trackid(track_id(track.track_id))
+        .trackid(track_id(&track.track_id))
         .title(track.title.clone())
         .artist([track.artist.clone()])
         .album(track.album.clone())
         .length(Time::from_millis(track.duration_ms as i64));
     if let Some(url) = track
         .cover
-        .as_deref()
+        .as_ref()
         .and_then(|cover| cover_url(cover, THUMBNAIL_SIZE))
     {
         builder = builder.art_url(url);
@@ -467,7 +467,7 @@ fn empty_metadata() -> Metadata {
     Metadata::builder().trackid(TrackId::NO_TRACK).build()
 }
 
-fn track_id(track_id: u64) -> TrackId {
+fn track_id(track_id: &oxitide_core::TrackRef) -> TrackId {
     TrackId::try_from(track_path(track_id)).unwrap_or(TrackId::NO_TRACK)
 }
 

@@ -312,10 +312,9 @@ impl AppState {
 
     /// A favorite changed on any surface: tell the desktop UI (`favorite_changed`)
     /// and connected phones, so a heart toggled on one shows on the other.
-    pub fn favorite_changed(&self, kind: &'static str, id: u64, favorite: bool) {
-        let change = crate::remote::events::FavoriteChange { kind, id, favorite };
+    pub fn favorite_changed(&self, change: crate::remote::events::FavoriteChange) {
         if let Some(handle) = self.handle.lock().unwrap().as_ref() {
-            let _ = handle.emit(crate::remote::host::FAVORITE_CHANGED_EVENT, change);
+            let _ = handle.emit(crate::remote::host::FAVORITE_CHANGED_EVENT, change.clone());
         }
         if let Some(remote) = self.remote() {
             remote.favorite_changed(change);

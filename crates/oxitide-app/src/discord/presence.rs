@@ -1,3 +1,5 @@
+use oxitide_core::TrackRef;
+
 use crate::media_controls::{cover_url, PlayState, TrackMeta};
 
 pub const COVER_SIZE: u32 = 640;
@@ -15,7 +17,8 @@ pub struct ActivitySpec {
     pub small_image: &'static str,
     pub small_text: &'static str,
     pub timestamps: Option<(i64, i64)>,
-    pub button_url: String,
+    /// The "Listen on TIDAL" button; only a `tidal:` track has one.
+    pub button_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,9 +28,9 @@ pub struct Desired {
     pub position_ms: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sent {
-    pub track_id: Option<u64>,
+    pub track_id: Option<TrackRef>,
     pub play: PlayState,
     pub start_ms: i64,
     pub at_ms: i64,
@@ -68,8 +71,12 @@ fn min_len2(text: String) -> String {
     }
 }
 
-pub fn track_url(track_id: u64) -> String {
-    format!("https://tidal.com/track/{track_id}")
+/// The TIDAL web page for a track, when the ref is TIDAL's. Another source's
+/// track has no external page yet, so the activity carries no button.
+pub fn track_url(track_id: &TrackRef) -> Option<String> {
+    track_id
+        .tidal_id()
+        .map(|id| format!("https://tidal.com/track/{id}"))
 }
 
 pub fn assemble(
@@ -104,7 +111,7 @@ pub fn assemble(
     };
     let (large_image, large_text) = match track
         .cover
-        .as_deref()
+        .as_ref()
         .and_then(|cover| cover_url(cover, COVER_SIZE))
     {
         Some(url) => (
@@ -135,7 +142,7 @@ pub fn assemble(
         small_image: "logo",
         small_text: crate::identity::PRODUCT_NAME,
         timestamps,
-        button_url: track_url(track.track_id),
+        button_url: track_url(&track.track_id),
     })
 }
 
@@ -164,7 +171,7 @@ pub fn plan_action(desired: &Desired, sent: &Sent, now_ms: i64) -> Action {
             Action::None
         };
     };
-    let track_changed = sent.track_id != desired.track.as_ref().map(|track| track.track_id);
+    let track_changed = sent.track_id != desired.track.as_ref().map(|track| track.track_id.clone());
     let play_changed = sent.play != desired.play;
     let refresh_due = now_ms - sent.at_ms >= REFRESH_MS;
     let rebase_due = desired.play == PlayState::Playing
@@ -181,17 +188,18 @@ pub fn plan_action(desired: &Desired, sent: &Sent, now_ms: i64) -> Action {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oxitide_core::ArtRef;
 
     const NOW: i64 = 1_000_000;
 
     fn meta(track_id: u64, cover: Option<&str>) -> TrackMeta {
         TrackMeta {
-            track_id,
+            track_id: TrackRef::tidal(track_id),
             title: format!("Title {track_id}"),
             artist: "Artist".into(),
             album: "Album".into(),
             duration_ms: 200_000,
-            cover: cover.map(str::to_string),
+            cover: cover.and_then(ArtRef::from_legacy_str),
         }
     }
 
@@ -205,7 +213,7 @@ mod tests {
 
     fn shown(track_id: u64, play: PlayState, start_ms: i64, at_ms: i64) -> Sent {
         Sent {
-            track_id: Some(track_id),
+            track_id: Some(TrackRef::tidal(track_id)),
             play,
             start_ms,
             at_ms,
@@ -235,7 +243,10 @@ mod tests {
             spec.timestamps,
             Some((NOW - 30_000, NOW - 30_000 + 200_000))
         );
-        assert_eq!(spec.button_url, "https://tidal.com/track/7");
+        assert_eq!(
+            spec.button_url.as_deref(),
+            Some("https://tidal.com/track/7")
+        );
     }
 
     #[test]
@@ -297,7 +308,25 @@ mod tests {
 
     #[test]
     fn track_url_shape() {
-        assert_eq!(track_url(42), "https://tidal.com/track/42");
+        assert_eq!(
+            track_url(&TrackRef::tidal(42)).as_deref(),
+            Some("https://tidal.com/track/42")
+        );
+        assert_eq!(
+            track_url(&TrackRef::new("local", "f3k9a").unwrap()),
+            None,
+            "another source has no TIDAL button"
+        );
+    }
+
+    #[test]
+    fn another_sources_activity_has_metadata_but_no_button() {
+        let mut track = meta(7, Some("2fa8b7a6-9d5b-4a1e-9f0a-4a1e9f0a4a1e"));
+        track.track_id = TrackRef::new("local", "f3k9a").unwrap();
+        let spec = assemble(Some(&track), PlayState::Playing, 0, NOW).unwrap();
+        assert_eq!(spec.details, "Title 7");
+        assert_eq!(spec.button_url, None);
+        assert!(spec.large_image.starts_with("https://resources.tidal.com"));
     }
 
     #[test]

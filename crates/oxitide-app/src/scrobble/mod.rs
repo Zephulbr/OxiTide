@@ -29,7 +29,7 @@ pub const LISTENBRAINZ_SERVICE: &str = "listenbrainz";
 
 pub type StatusSink = Arc<dyn Fn(ScrobbleStatusDto) + Send + Sync>;
 pub type AuthErrorSink = Arc<dyn Fn(String) + Send + Sync>;
-pub type ScrobbledSink = Arc<dyn Fn(u64) + Send + Sync>;
+pub type ScrobbledSink = Arc<dyn Fn(oxitide_core::TrackRef) + Send + Sync>;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ScrobbleServiceStatus {
@@ -174,7 +174,7 @@ impl ScrobblerService {
 
     /// One service accepted a scrobble for this play; the UI shows the badge
     /// while the track is still current.
-    fn emit_scrobbled(&self, track_id: u64) {
+    fn emit_scrobbled(&self, track_id: oxitide_core::TrackRef) {
         if let Some(sink) = self.on_scrobbled.lock().unwrap().as_ref() {
             sink(track_id);
         }
@@ -448,9 +448,7 @@ impl ScrobblerService {
                 }
                 self.emit_status();
                 for entry in &batch {
-                    if let Some(track_id) = entry.item.track_id.tidal_id() {
-                        self.emit_scrobbled(track_id);
-                    }
+                    self.emit_scrobbled(entry.item.track_id.clone());
                 }
             }
             Err(LastFmError::Retryable) => {
@@ -517,9 +515,7 @@ impl ScrobblerService {
                         inner.listenbrainz_error = None;
                         sent += 1;
                     }
-                    if let Some(track_id) = entry.item.track_id.tidal_id() {
-                        self.emit_scrobbled(track_id);
-                    }
+                    self.emit_scrobbled(entry.item.track_id.clone());
                 }
                 Err(ListenBrainzError::Retryable) => {
                     self.listenbrainz_retryable("listenbrainz is temporarily unavailable", None);
@@ -914,7 +910,8 @@ mod tests {
             true,
             false,
         );
-        let reported: Arc<std::sync::Mutex<Vec<u64>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let reported: Arc<std::sync::Mutex<Vec<oxitide_core::TrackRef>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
         let sink = reported.clone();
         service.set_scrobbled_sink(Arc::new(move |track_id| {
             sink.lock().unwrap().push(track_id);
@@ -926,7 +923,66 @@ mod tests {
             })
             .await;
         service.flush_queues().await;
-        assert_eq!(*reported.lock().unwrap(), vec![7]);
+        assert_eq!(
+            *reported.lock().unwrap(),
+            vec![oxitide_core::TrackRef::tidal(7)]
+        );
+    }
+
+    /// Scrobbling reads the queue item's metadata, not a TIDAL id: a play from
+    /// another source reaches last.fm and the UI badge with its own ref.
+    #[tokio::test]
+    async fn a_non_tidal_play_is_scrobbled_and_reported_with_its_ref() {
+        use wiremock::matchers::{method as http_method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(http_method("POST"))
+            .and(path("/"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "scrobbles": {} })),
+            )
+            .mount(&server)
+            .await;
+
+        let store = Arc::new(MemoryCredentialStore::default());
+        store
+            .save(
+                LASTFM_SERVICE,
+                &StoredCredential {
+                    username: "v".into(),
+                    secret: "sk".into(),
+                },
+            )
+            .unwrap();
+        let service = ScrobblerService::new(
+            reqwest::Client::new(),
+            server.uri(),
+            "http://127.0.0.1:1",
+            store,
+            "key".into(),
+            "secret".into(),
+            true,
+            false,
+        );
+        let reported: Arc<std::sync::Mutex<Vec<oxitide_core::TrackRef>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = reported.clone();
+        service.set_scrobbled_sink(Arc::new(move |track_id| {
+            sink.lock().unwrap().push(track_id);
+        }));
+        let local = oxitide_core::TrackRef::new("local", "f3k9a").unwrap();
+        service
+            .handle_intent(ScrobbleIntent::Scrobble {
+                item: QueueItem {
+                    track_id: local.clone(),
+                    ..queue_item()
+                },
+                started_at: 1,
+            })
+            .await;
+        service.flush_queues().await;
+        assert_eq!(*reported.lock().unwrap(), vec![local]);
     }
 
     #[tokio::test]
@@ -961,7 +1017,8 @@ mod tests {
             false,
             true,
         );
-        let reported: Arc<std::sync::Mutex<Vec<u64>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let reported: Arc<std::sync::Mutex<Vec<oxitide_core::TrackRef>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
         let sink = reported.clone();
         service.set_scrobbled_sink(Arc::new(move |track_id| {
             sink.lock().unwrap().push(track_id);
@@ -973,7 +1030,10 @@ mod tests {
             })
             .await;
         service.flush_queues().await;
-        assert_eq!(*reported.lock().unwrap(), vec![7]);
+        assert_eq!(
+            *reported.lock().unwrap(),
+            vec![oxitide_core::TrackRef::tidal(7)]
+        );
     }
 
     #[tokio::test]
@@ -1008,7 +1068,8 @@ mod tests {
             false,
             true,
         );
-        let reported: Arc<std::sync::Mutex<Vec<u64>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let reported: Arc<std::sync::Mutex<Vec<oxitide_core::TrackRef>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
         let sink = reported.clone();
         service.set_scrobbled_sink(Arc::new(move |track_id| {
             sink.lock().unwrap().push(track_id);

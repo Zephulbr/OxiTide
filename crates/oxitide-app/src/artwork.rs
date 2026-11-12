@@ -9,11 +9,11 @@ use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
+use oxitide_core::ArtRef;
+
 use crate::palette::{extract_palette, Palette, Room};
 
 const ANALYSIS_SIZE: u32 = 160;
-/// The only host a cover given as a full URL may be fetched from.
-const TIDAL_IMAGE_HOST: &str = "https://resources.tidal.com/images/";
 const EXTRACT_SIDE: u32 = 48;
 /// Newest-N bound, mirroring `lyrics::CACHE_MAX_ENTRIES`; a palette entry is
 /// tiny, but the unbounded map also made every save an O(n) full-file rewrite.
@@ -78,6 +78,19 @@ impl From<PaletteDto> for Palette {
     }
 }
 
+/// Materialize disk keys as canonical `<room>|<ArtRef>`. 1.x wrote the bare
+/// dashed image id; anything unreadable is dropped.
+fn read_palettes(palettes: HashMap<String, PaletteDto>) -> HashMap<String, PaletteDto> {
+    palettes
+        .into_iter()
+        .filter_map(|(key, dto)| {
+            let (room, art) = key.split_once('|')?;
+            let art = ArtRef::from_legacy_str(art)?;
+            Some((format!("{room}|{art}"), dto))
+        })
+        .collect()
+}
+
 pub struct ArtworkService {
     http: reqwest::Client,
     base_url: String,
@@ -99,46 +112,40 @@ impl ArtworkService {
     }
 
     /// The palette map, read from disk on first use so startup never parses it.
+    /// Keys are canonical `<room>|<ArtRef>`; 1.x wrote `<room>|<uuid>`, and an
+    /// entry whose art id cannot be read is dropped (this is only a cache).
     fn memory(&self) -> &Mutex<HashMap<String, PaletteDto>> {
         self.memory.get_or_init(|| {
             let memory = std::fs::read_to_string(&self.disk_path)
                 .ok()
                 .and_then(|text| serde_json::from_str::<DiskCache>(&text).ok())
                 .filter(|cache| cache.version == CACHE_VERSION)
-                .map(|cache| cache.palettes)
+                .map(|cache| read_palettes(cache.palettes))
                 .unwrap_or_default();
             Mutex::new(memory)
         })
     }
 
-    /// A cover's analysis URL. A full URL is taken as is, but only on TIDAL's
-    /// image host (a just-uploaded profile picture is known by its file URL);
-    /// anything else is a uuid. The phone remote can reach this, so no other
-    /// host is ever fetched.
-    fn url(base: &str, uuid: &str) -> String {
-        if uuid.starts_with(TIDAL_IMAGE_HOST) && !uuid.contains("..") {
-            return uuid.to_string();
-        }
-        format!(
-            "{base}/{}/{ANALYSIS_SIZE}x{ANALYSIS_SIZE}.jpg",
-            uuid.replace('-', "/")
-        )
+    /// A cover's analysis URL, through the one artwork rule in
+    /// `media_controls`: TIDAL image ids expand against `base`, TIDAL image
+    /// URLs are taken as given, and anything else is never fetched. The phone
+    /// remote can reach this, so no other host is ever fetched.
+    fn url(base: &str, cover: &ArtRef) -> Option<String> {
+        crate::media_controls::art_url(cover, ANALYSIS_SIZE, base)
     }
 
-    /// `Err` means "no palette available right now" (empty uuid, HTTP error, or
-    /// undecodable bytes): the caller keeps its current colors (spec §5.2).
-    pub async fn palette(&self, uuid: &str, room: Room) -> Result<Palette, String> {
-        if uuid.is_empty() {
-            return Err("empty cover uuid".into());
-        }
-        let key = format!("{}|{uuid}", room.as_str());
+    /// `Err` means "no palette available right now" (artwork another source
+    /// owns, HTTP error, or undecodable bytes): the caller keeps its current
+    /// colors (spec §5.2).
+    pub async fn palette(&self, cover: &ArtRef, room: Room) -> Result<Palette, String> {
+        let key = format!("{}|{cover}", room.as_str());
         if let Some(hit) = self.memory().lock().unwrap().get(&key) {
             return Ok(hit.clone().into());
         }
-        let palette = match self.fetch(uuid, room).await {
+        let palette = match self.fetch(cover, room).await {
             Ok(p) => p,
             Err(e) => {
-                tracing::warn!("cover analysis failed for {uuid}: {e}");
+                tracing::warn!("cover analysis failed for {cover}: {e}");
                 return Err(e);
             }
         };
@@ -152,10 +159,12 @@ impl ArtworkService {
         Ok(palette)
     }
 
-    async fn fetch(&self, uuid: &str, room: Room) -> Result<Palette, String> {
+    async fn fetch(&self, cover: &ArtRef, room: Room) -> Result<Palette, String> {
+        let url = Self::url(&self.base_url, cover)
+            .ok_or_else(|| "no analysable artwork for this source".to_string())?;
         let bytes = self
             .http
-            .get(Self::url(&self.base_url, uuid))
+            .get(url)
             .send()
             .await
             .map_err(|e| e.to_string())?
@@ -208,6 +217,13 @@ mod tests {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
+    const UUID: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    const COVER_PATH: &str = "/0f8fad5b/d9cb/469f/a165/70867728950e/160x160.jpg";
+
+    fn art(text: &str) -> ArtRef {
+        ArtRef::from_legacy_str(text).expect("test art ref")
+    }
+
     fn png_bytes(color: [u8; 3]) -> Vec<u8> {
         let img = image::RgbImage::from_pixel(8, 8, image::Rgb(color));
         let mut buf = std::io::Cursor::new(Vec::new());
@@ -249,9 +265,11 @@ mod tests {
         }
     }
 
-    fn write_palettes(path: &std::path::Path, uuid: &str, dto: &PaletteDto) {
+    fn write_palettes(path: &std::path::Path, entries: &[(&str, PaletteDto)]) {
         let mut palettes = std::collections::HashMap::new();
-        palettes.insert(uuid.to_string(), dto.clone());
+        for (key, dto) in entries {
+            palettes.insert(key.to_string(), dto.clone());
+        }
         let text = serde_json::to_string(&DiskCache {
             version: CACHE_VERSION,
             palettes,
@@ -260,38 +278,71 @@ mod tests {
         std::fs::write(path, text).unwrap();
     }
 
+    async fn mock_cover(server: &MockServer, expected: u64) {
+        Mock::given(method("GET"))
+            .and(path(COVER_PATH))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(png_bytes([200, 30, 40])))
+            .expect(expected)
+            .mount(server)
+            .await;
+    }
+
     /// The constructor must not parse palettes.json; the first use loads what
-    /// is on disk *at that moment*.
+    /// is on disk *at that moment*, including 1.x's `<room>|<uuid>` keys.
     #[tokio::test]
     async fn disk_palettes_load_lazily_on_first_use() {
         let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .respond_with(ResponseTemplate::new(404))
-            .expect(0)
-            .mount(&server)
-            .await;
         let dir = temp_dir();
         let path = dir.join("palettes.json");
-        write_palettes(&path, "dark|ab-cd", &palette_dto("#aaaaaa"));
+        write_palettes(&path, &[(&format!("dark|{UUID}"), palette_dto("#aaaaaa"))]);
         let service = service(&server, &dir);
-        write_palettes(&path, "dark|ab-cd", &palette_dto("#bbbbbb"));
-        let palette = service.palette("ab-cd", Room::Dark).await.unwrap();
+        write_palettes(&path, &[(&format!("dark|{UUID}"), palette_dto("#bbbbbb"))]);
+        let palette = service.palette(&art(UUID), Room::Dark).await.unwrap();
         assert_eq!(palette.primary, "#bbbbbb");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// 1.x keyed palettes by `<room>|<uuid>`; 2.0 keys them by
+    /// `<room>|<ArtRef>` and reads both (V2-D34).
+    #[tokio::test]
+    async fn the_1x_and_the_ref_key_forms_both_load() {
+        let server = MockServer::start().await;
+        let dir = temp_dir();
+        let path = dir.join("palettes.json");
+        write_palettes(
+            &path,
+            &[
+                (&format!("dark|{UUID}"), palette_dto("#aaaaaa")),
+                (&format!("light|tidal:{UUID}"), palette_dto("#bbbbbb")),
+            ],
+        );
+        let service = service(&server, &dir);
+        assert_eq!(
+            service
+                .palette(&art(UUID), Room::Dark)
+                .await
+                .unwrap()
+                .primary,
+            "#aaaaaa"
+        );
+        assert_eq!(
+            service
+                .palette(&art(UUID), Room::Light)
+                .await
+                .unwrap()
+                .primary,
+            "#bbbbbb"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
     async fn fetches_and_extracts_a_real_cover() {
         let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/ab/cd/160x160.jpg"))
-            .respond_with(ResponseTemplate::new(200).set_body_bytes(png_bytes([200, 30, 40])))
-            .expect(1)
-            .mount(&server)
-            .await;
+        mock_cover(&server, 1).await;
         let dir = temp_dir();
         let palette = service(&server, &dir)
-            .palette("ab-cd", Room::Dark)
+            .palette(&art(UUID), Room::Dark)
             .await
             .unwrap();
         assert_ne!(palette.primary, fallback_palette(Room::Dark).primary);
@@ -303,17 +354,36 @@ mod tests {
     #[tokio::test]
     async fn rooms_cache_separately_and_extract_differently() {
         let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/ab/cd/160x160.jpg"))
-            .respond_with(ResponseTemplate::new(200).set_body_bytes(png_bytes([200, 30, 40])))
-            .expect(2) // once per room; neither may serve the other's entry
-            .mount(&server)
-            .await;
+        mock_cover(&server, 2).await;
         let dir = temp_dir();
         let service = service(&server, &dir);
-        let dark = service.palette("ab-cd", Room::Dark).await.unwrap();
-        let light = service.palette("ab-cd", Room::Light).await.unwrap();
+        let dark = service.palette(&art(UUID), Room::Dark).await.unwrap();
+        let light = service.palette(&art(UUID), Room::Light).await.unwrap();
         assert_ne!(dark.primary, light.primary);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A palette is written under the canonical `<room>|<ArtRef>` key.
+    #[tokio::test]
+    async fn fetched_palettes_are_written_with_the_art_ref_key() {
+        let server = MockServer::start().await;
+        mock_cover(&server, 1).await;
+        let dir = temp_dir();
+        service(&server, &dir)
+            .palette(&art(UUID), Room::Dark)
+            .await
+            .unwrap();
+        let text = std::fs::read_to_string(dir.join("palettes.json")).unwrap();
+        let cache: DiskCache = serde_json::from_str(&text).unwrap();
+        assert!(cache.palettes.contains_key(&format!("dark|tidal:{UUID}")));
+        assert!(!cache.palettes.contains_key(&format!("dark|{UUID}")));
+
+        // A fresh service reads the written key back without HTTP.
+        let restarted = service(&MockServer::start().await, &dir);
+        assert!(
+            restarted.palette(&art(UUID), Room::Dark).await.is_ok(),
+            "the written palette must load"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -328,46 +398,67 @@ mod tests {
             .await;
         let dir = temp_dir();
         let service = service(&server, &dir);
-        assert!(service.palette("missing-uuid", Room::Dark).await.is_err());
-        assert!(service.palette("", Room::Dark).await.is_err());
+        assert!(service.palette(&art(UUID), Room::Dark).await.is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Another source's artwork has no analysis path yet, so it never reaches
+    /// the network (V2-D19).
+    #[tokio::test]
+    async fn another_sources_artwork_is_never_fetched() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let dir = temp_dir();
+        let service = service(&server, &dir);
+        assert!(service
+            .palette(&ArtRef::parse("local:abc").unwrap(), Room::Dark)
+            .await
+            .is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
-    fn a_full_url_is_used_only_on_tidals_image_host() {
+    fn a_full_url_is_used_only_on_tidals_image_hosts() {
         let base = "https://resources.tidal.com/images";
         let upload = "https://resources.tidal.com/images/ab/cd/750x750.jpg";
-        assert_eq!(ArtworkService::url(base, upload), upload);
         assert_eq!(
-            ArtworkService::url(base, "ab-cd"),
-            format!("{base}/ab/cd/160x160.jpg")
+            ArtworkService::url(base, &art(upload)).as_deref(),
+            Some(upload)
         );
-        // Any other host (or a path escape) is never fetched as given.
+        assert_eq!(
+            ArtworkService::url(base, &art(UUID)).unwrap(),
+            format!("{base}/0f8fad5b/d9cb/469f/a165/70867728950e/160x160.jpg")
+        );
+        let mix = "https://images.tidal.com/0/EIAFGIAF/CAEQ?token=abc";
+        assert_eq!(ArtworkService::url(base, &art(mix)).as_deref(), Some(mix));
+        // Any other host, scheme, source or path escape is never fetched.
         for other in [
             "https://evil.example/x.jpg",
             "http://192.168.1.1/admin",
+            "https://resources.tidal.com.evil.example/x.jpg",
             "https://resources.tidal.com/images/../x",
         ] {
-            assert!(
-                !ArtworkService::url(base, other).starts_with(other),
-                "{other}"
-            );
+            assert_eq!(ArtworkService::url(base, &art(other)), None, "{other}");
         }
+        assert_eq!(ArtworkService::url(base, &art("tidal:../../x")), None);
+        assert_eq!(
+            ArtworkService::url(base, &ArtRef::parse("local:abc").unwrap()),
+            None
+        );
     }
 
     #[tokio::test]
     async fn the_memory_cache_serves_repeats_without_http() {
         let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/ab/cd/160x160.jpg"))
-            .respond_with(ResponseTemplate::new(200).set_body_bytes(png_bytes([200, 30, 40])))
-            .expect(1) // second call must not hit the server
-            .mount(&server)
-            .await;
+        mock_cover(&server, 1).await;
         let dir = temp_dir();
         let service = service(&server, &dir);
-        let first = service.palette("ab-cd", Room::Dark).await.unwrap();
-        let second = service.palette("ab-cd", Room::Dark).await.unwrap();
+        let first = service.palette(&art(UUID), Room::Dark).await.unwrap();
+        let second = service.palette(&art(UUID), Room::Dark).await.unwrap();
         assert_eq!(first, second);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -375,20 +466,15 @@ mod tests {
     #[tokio::test]
     async fn the_disk_cache_survives_a_restart() {
         let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/ab/cd/160x160.jpg"))
-            .respond_with(ResponseTemplate::new(200).set_body_bytes(png_bytes([200, 30, 40])))
-            .expect(1)
-            .mount(&server)
-            .await;
+        mock_cover(&server, 1).await;
         let dir = temp_dir();
         let first = service(&server, &dir)
-            .palette("ab-cd", Room::Dark)
+            .palette(&art(UUID), Room::Dark)
             .await
             .unwrap();
         drop(server); // server gone; a fresh service must read the disk cache
         let second = service(&MockServer::start().await, &dir)
-            .palette("ab-cd", Room::Dark)
+            .palette(&art(UUID), Room::Dark)
             .await
             .unwrap();
         assert_eq!(first, second);
@@ -401,23 +487,38 @@ mod tests {
     #[tokio::test]
     async fn stale_cache_entries_are_discarded_on_version_mismatch() {
         let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/ab/cd/160x160.jpg"))
-            .respond_with(ResponseTemplate::new(200).set_body_bytes(png_bytes([200, 30, 40])))
-            .expect(1) // the stale entry must not suppress the refetch
-            .mount(&server)
-            .await;
+        mock_cover(&server, 1).await;
         let dir = temp_dir();
         std::fs::write(
             dir.join("palettes.json"),
-            r##"{"palettes":{"ab-cd":{"primary":"#ffffff","on_primary":"#000000","secondary":"#111111","tertiary":"#222222","backdrop":"#333333","ceiling_l":0.1}}}"##,
+            r##"{"palettes":{"dark|0f8fad5b-d9cb-469f-a165-70867728950e":{"primary":"#ffffff","on_primary":"#000000","secondary":"#111111","tertiary":"#222222","backdrop":"#333333","ceiling_l":0.1}}}"##,
         )
         .unwrap();
         let palette = service(&server, &dir)
-            .palette("ab-cd", Room::Dark)
+            .palette(&art(UUID), Room::Dark)
             .await
             .unwrap();
         assert_ne!(palette.primary, "#ffffff");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn unreadable_palette_entries_are_dropped() {
+        let server = MockServer::start().await;
+        let dir = temp_dir();
+        let path = dir.join("palettes.json");
+        write_palettes(
+            &path,
+            &[
+                ("dark|not-an-art-id", palette_dto("#aaaaaa")),
+                (&format!("dark|{UUID}"), palette_dto("#bbbbbb")),
+            ],
+        );
+        let service = service(&server, &dir);
+        let memory = service.memory().lock().unwrap();
+        assert_eq!(memory.len(), 1, "the unreadable key is only a cache miss");
+        assert!(memory.contains_key(&format!("dark|tidal:{UUID}")));
+        drop(memory);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -436,7 +537,7 @@ mod tests {
             for i in 0..(PALETTE_MAX_ENTRIES + 5) {
                 let mut dto = palette_dto("#000000");
                 dto.fetched_at = i as u64;
-                memory.insert(format!("uuid-{i:05}"), dto);
+                memory.insert(format!("dark|tidal:uuid-{i:05}"), dto);
             }
         }
         service.save_disk();
@@ -444,11 +545,11 @@ mod tests {
         let memory = service.memory().lock().unwrap();
         assert_eq!(memory.len(), PALETTE_MAX_ENTRIES);
         assert!(
-            memory.contains_key("uuid-02004"),
+            memory.contains_key("dark|tidal:uuid-02004"),
             "the newest entry was pruned"
         );
         assert!(
-            !memory.contains_key("uuid-00000"),
+            !memory.contains_key("dark|tidal:uuid-00000"),
             "the oldest entry survived"
         );
         drop(memory);
@@ -469,11 +570,11 @@ mod tests {
         let dir = temp_dir();
         let path = dir.join("palettes.json");
         let text = format!(
-            r##"{{"version":{CACHE_VERSION},"palettes":{{"dark|ab-cd":{{"primary":"#aaaaaa","on_primary":"#000000","secondary":"#111111","tertiary":"#222222","backdrop":"#333333","ceiling_l":0.5}}}}}}"##
+            r##"{{"version":{CACHE_VERSION},"palettes":{{"dark|{UUID}":{{"primary":"#aaaaaa","on_primary":"#000000","secondary":"#111111","tertiary":"#222222","backdrop":"#333333","ceiling_l":0.5}}}}}}"##
         );
         std::fs::write(&path, text).unwrap();
         let palette = service(&server, &dir)
-            .palette("ab-cd", Room::Dark)
+            .palette(&art(UUID), Room::Dark)
             .await
             .unwrap();
         assert_eq!(palette.primary, "#aaaaaa");

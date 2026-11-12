@@ -259,7 +259,7 @@ fn apply_track(smtc: &mut Smtc, track: Option<&TrackMeta>) -> windows::core::Res
     properties.SetAlbumTitle(&HSTRING::from(track.album.as_str()))?;
     if let Some(url) = track
         .cover
-        .as_deref()
+        .as_ref()
         .and_then(|cover| cover_url(cover, THUMBNAIL_SIZE))
     {
         if let Ok(uri) = Uri::CreateUri(&HSTRING::from(url.as_str())) {

@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use oxitide_audio::engine::PlaybackState;
+use oxitide_core::TrackRef;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -80,7 +81,7 @@ impl<R: Runtime> RemoteSession for TauriSession<R> {
             .map(|p| p.engine.state())
     }
 
-    fn explicit(&self, track_id: u64) -> Option<bool> {
+    fn explicit(&self, track_id: &TrackRef) -> Option<bool> {
         self.app
             .state::<AppState>()
             .track_flags()?
