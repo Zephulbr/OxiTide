@@ -5,5 +5,7 @@
 mod base32;
 
 pub mod audio_key;
+pub mod db;
+pub mod index;
 pub mod tags;
 pub mod volume;
