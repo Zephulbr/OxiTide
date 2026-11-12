@@ -2,10 +2,17 @@
 
 - **Date:** 2026-11-12
 - **Status:** In progress. Landed: T1 (`27e400e`), T2 (`79443c1`), T3 (`79763d1`), T4
-  (`d5842a6`), T5 (`0280a24`), T6 (`3d2e999`), T7 (`ede55b2`), T8 (`3dab89e`). Reviewed, held
-  on its branch until T9b and T10 are ready: T9a (`t3/8f40cf43`). Running: T9b, T10, T12.
+  (`d5842a6`), T5 (`0280a24`), T6 (`3d2e999`), T7 (`ede55b2`), T8 (`3dab89e`), and together
+  T9a (`3e3db41`), T9b (`a70aaef`), T10 (`f8d0df9`). Running: T12. Not started: T11.
 - **Owner checks open:** the preview has never been launched (first start, the 1.x import and
-  its `import.json`, paste-back sign-in); T4's Linux code has only been compiled.
+  its `import.json`, paste-back sign-in), and since T9/T10 the UI and the backend speak a new
+  wire format that only the app itself can prove end to end (play, queue, history, lyrics,
+  favorites, the phone remote); T4's Linux code and T9b's `media_controls_linux.rs` edits have
+  only been compiled or not compiled at all.
+- **Integration checkout:** the primary checkout has been on `release/1.x` since 2026-11-12
+  21:51 (the owner's), so `main` is advanced from the worktree `.worktrees/t9` (branch
+  `v2/t9-integration`, kept equal to `main`) by fast-forward. A delegated task must check that
+  its worktree is based on `main` before it starts.
 - **Do not use on `main` until updated:** `scripts/perf/*.ps1` and `scripts/smoke/*.ps1` still
   point at `%APPDATA%\OxiTide` (the 1.x folder).
 - **V2-D32 gate:** met by T3. A `lofty` tag-only rewrite leaves the audio key unchanged for FLAC
@@ -74,9 +81,23 @@ Tests seen failing once under load while other worktrees were compiling, in code
 touched (the wall-clock class of `plans/notes/2026-11-11-v1-retro.md`): engine
 `skip_on_the_open_device_fades_out_the_old_track`,
 `he_aac_cache_hit_and_offline_sidecar_replay_without_fetching`,
-`he_aac_seek_uses_output_frames_for_network_and_cached_sources`; app
+`he_aac_seek_uses_output_frames_for_network_and_cached_sources`,
+`he_aac_network_plays_all_signaling_variants_at_the_output_rate`; app
 `perf::tests::cycle_time_converts_to_real_milliseconds` (its lower bound assumes the thread is
-not preempted). They belong to the test-clock item below.
+not preempted). They belong to the test-clock item below. The first of them also fails on an
+idle machine about once in ten isolated runs (1 of 8 on 2026-11-12, after T9a; it failed the
+same way before T9a).
+
+Left open by T9 / T10, for M2 and M4 (none is reachable until a second source exists):
+`get_stats` top tracks carry no duration, so History Stats cannot queue one from another source;
+the phone can queue such a row but has no source-neutral play command; `get_track_flags` stays
+TIDAL-only, so another source's tracks are never content-filtered; a favorite on another source
+has no write path until the generic `set_favorite`. UI-owned saved shapes outside V2-D34 that
+T10 keeps readable: `oxitide.nav` route history with numeric ids, and the sort-memory keys
+(`album:<n>`, `artist:<n>`), which keep their text.
+
+Disk: every delegated worktree that builds the app holds about 14 GB under `target/`. The
+volume filled on 2026-11-12; the build caches of finished tasks are deleted after their merge.
 
 Not scheduled here, to place later: the engine test clock (`plans/notes/2026-11-11-v1-retro.md`,
 "Open"), the V2 release gate note, the V2-D42 perf fixture library, the perf and smoke scripts'
