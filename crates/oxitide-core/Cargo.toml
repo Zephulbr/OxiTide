@@ -1,0 +1,14 @@
+[package]
+name = "oxitide-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Pure types and traits shared by the engine and every source (V2-D24).
+# No I/O, no async runtime, no logging: serde + thiserror only.
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

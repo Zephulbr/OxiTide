@@ -1,0 +1,364 @@
+# V2 M0 + M1 foundations (plan)
+
+- **Date:** 2026-11-12
+- **Status:** Wave 1 in progress.
+- **Spec:** `specs/2026-10-17-oxitide-v2-modular-sources-design.md` (decisions `V2-D…`).
+- **Covers:** M0 (preview identity), M1 (`oxitide-core`, refs through the engine and saved data)
+  and the parts of M3 that depend on nothing else (audio keys, volume identity). M2 and the rest
+  of M3 get their own plans.
+
+## How this plan is run
+
+The owner asked (2026-11-12) for V2 to be built by delegated agents: an orchestrator splits the
+work, hands each task to a DeepSeek V4.1 Flash agent in its own worktree, reviews the result and
+either sends it back with findings or lands it on `main`. Nothing reaches `main` unreviewed.
+
+- One task = one worktree = one branch. Tasks in the same wave touch disjoint files.
+- The agent commits on its own branch (local commits, never pushed). The orchestrator reviews
+  `main...<branch>`, re-runs the gates, and squash-merges.
+- A wave starts from the `main` that holds every earlier wave.
+
+## Rules for every delegated task
+
+1. Read `AGENTS.md`, the topic guide for the area you touch (`docs/agents/*.md`), your task
+   section below, and the spec decisions it names. The spec wins over this plan where they differ;
+   report the difference.
+2. **Stay inside your task's file scope.** If the task cannot be done without touching another
+   file, stop and report why. Do not fix unrelated things you notice; list them in the report.
+3. Add no dependency that your task section does not name. If you need one, report it with the
+   reason, the licence and the alternatives.
+4. Tests never touch the network, the real app data folders (`%APPDATA%\OxiTide*`,
+   `~/.config/oxitide*`), the registry or the keyring. Use temp directories and in-memory stores.
+5. Do not run the app (`app:dev`, `tauri dev`, an installer). Do not push. Do not switch branches
+   or touch `main`. Commit on the branch your worktree is on, with messages in the repository's
+   style (`feat(core): typed refs`, `test(local): …`).
+6. Comments say why, not what. No comments that narrate the change ("added for V2"), no emoji, no
+   unicode glyph icons. Match the style of the surrounding code.
+7. Every claim in your report is checked. Run each gate your task lists and quote its last lines.
+   A gate you could not run is reported as not run, with the reason.
+8. **Report format** (your final message): what you built (files); decisions you made that the
+   task left open; anything that differs from the task or the spec; gate results; open questions.
+
+## Waves
+
+| Wave | Task | Scope | Needs |
+|---|---|---|---|
+| 1 | T1 `oxitide-core` types | `crates/oxitide-core/` | — |
+| 1 | T2 preview identity + 1.x import (M0) | `crates/oxitide-app/`, `crates/oxitide-tidal/src/token_store.rs` | — |
+| 1 | T3 audio key + fixtures | `crates/oxitide-local/src/audio_key.rs`, its tests and fixtures, `scripts/fixtures/` | — |
+| 1 | T4 volume identity + library roots | `crates/oxitide-local/src/volume/` | — |
+| 1 | T5 UI ref helpers | `ui/src/lib/refs.ts`, `ui/src/lib/artwork.ts` + tests | — |
+| 2 | T6 engine off `oxitide-tidal` | `oxitide-audio` uses core's `Quality` / `ReplayGain` / `StreamPlan` / `SourceError`; manifest parsing moves to `oxitide-tidal::source` | T1 |
+| 2 | T7 tag reading + grouping keys | `crates/oxitide-local/src/tags/` | T1, T3 |
+| 2 | T8 `local.db` schema + writer actor | `crates/oxitide-local/src/index/` | T1, T3, T4 |
+| 3 | T9 refs through engine, queue and app (Rust) | `QueueItem` ids become refs; IPC carries strings | T6 |
+| 3 | T10 refs through the UI | `api.ts` and every consumer | T5, the T9 wire contract |
+| 4 | T11 saved data: legacy read table | one fixture per V2-D34 row | T9 |
+
+Waves 2–4 are an outline; each task's section is written when its wave starts.
+
+Not scheduled here, to place later: the engine test clock (`plans/notes/2026-11-11-v1-retro.md`,
+"Open"), the V2 release gate note, the V2-D42 perf fixture library.
+
+---
+
+## T1 — `oxitide-core` types
+
+**Scope:** `crates/oxitide-core/` only (the crate skeleton exists). Additive: nothing else in the
+workspace uses the crate yet, so no other crate changes. Dependencies: `serde`, `thiserror`
+(`serde_json` for tests). Spec: V2-D19, V2-D24, V2-D25 (`SourceError`), V2-D34.
+
+### Modules
+
+**`refs`** — typed refs over one string form `<source>:<id>`.
+
+```rust
+pub struct Ref<K: RefKind> { raw: Arc<str>, colon: u16, _kind: PhantomData<fn() -> K> }
+pub type TrackRef = Ref<kind::Track>;     // also AlbumRef, ArtistRef, PlaylistRef, ArtRef
+```
+
+- Kinds are zero-sized marker types in `refs::kind`; mixing kinds is a compile error.
+- `Ref::new(source, id) -> Result<Self, RefError>`; `Ref::parse(&str)` and `FromStr` (strict:
+  the canonical form only); `source()`, `id()`, `as_str()`, `is_source(&str)`.
+- Source keys match `[a-z][a-z0-9-]{0,31}` (hand-written check, no `regex` crate). `http` and
+  `https` are never valid source keys (they would be ambiguous with legacy URLs). `url` and
+  `oxitide` are valid in a ref but reserved: expose `is_reserved_source(&str)` for the registry.
+- The id is everything after the **first** colon, is non-empty and may contain colons.
+- `tidal(id: u64)` constructors on Track / Album / Artist; `tidal_id() -> Option<u64>` on the
+  same kinds (`Some` only for a `tidal` source with a numeric id).
+- `Clone` (refcount bump), `PartialEq`/`Eq`/`Hash`/`Ord` (by string), `Display` (the string),
+  `Debug` (kind + string, e.g. `TrackRef("tidal:1")`), `Send + Sync`.
+- **Serialize:** always the canonical string.
+- **Deserialize:** tolerant of the 1.x shapes (V2-D34), per kind, through
+  `Ref::from_legacy_str(&str) -> Option<Self>` plus number handling:
+
+  | Kind | Accepts besides `<source>:<id>` |
+  |---|---|
+  | Track, Album, Artist | a JSON number `n` → `tidal:<n>`; an all-digit string `"n"` → `tidal:<n>` (1.x map keys) |
+  | Art | a dashed UUID (8-4-4-4-12 hex, any case) → `tidal:<uuid>`; `http://…` / `https://…` → `url:<url>` |
+  | Playlist | a dashed UUID → `tidal:<uuid>` |
+
+  Anything else is an error. The types must work as `HashMap` / `BTreeMap` keys in `serde_json`
+  (string keys in both directions).
+- `refs::lenient` — `#[serde(with)]`/`deserialize_with` helpers for `Option<ArtRef>` and
+  `Option<AlbumRef>` fields where an unreadable value must become `None` instead of failing the
+  whole record (V2-D34: "anything else → `None`"). `null` and a missing field are `None`.
+- `ArtistLink { artist: ArtistRef, name: String }`, serialized `{ "ref": "tidal:56", "name": "A" }`.
+  It reads that shape and the 1.x `{ "id": 56, "name": "A" }` shape (`id` a number or a string);
+  a missing `name` reads as `""`; neither `ref` nor `id` is an error. The behaviour of
+  `crates/oxitide-app/src/stored_ref.rs` is the reference: its tests are the minimum to port.
+
+**`quality`** — `Quality { Low, High, Lossless, Max }`: the same derives, serde form
+(`rename_all = "lowercase"`) and `label()` as `oxitide_tidal::stream::Quality` (the TIDAL parameter
+mapping stays in `oxitide-tidal`). `AudioFormat { codec: Option<String>, sample_rate: Option<u32>,
+bit_depth: Option<u32>, channels: Option<u8>, bitrate_kbps: Option<u32> }` — the neutral
+descriptor behind the V2-D18 format line.
+
+**`replay_gain`** — `ReplayGain`, identical to `oxitide_tidal::stream::ReplayGain` (fields, derives,
+serde).
+
+**`error`** — `SourceError` (`thiserror`):
+
+| Variant | Meaning | `is_transient()` | `is_track_unavailable()` |
+|---|---|---|---|
+| `Unavailable(String)` | the source cannot play this track (forbidden, region, file's volume absent) | no | yes |
+| `NotFound(String)` | no such item | no | yes |
+| `Auth(String)` | the session is gone; the user must sign in | no | no |
+| `Network(String)` | a failure a retry may cure (transport, rate limit, 5xx) | yes | no |
+| `Offline(String)` | the source knows it is offline | no | no |
+| `Unsupported(String)` | the source has no such capability | no | no |
+| `Other(String)` | anything else | no | no |
+
+Each variant's `Display` shows its message; tests pin the strings.
+
+**`stream`** — `Segment` and `StreamPlan`, moved in shape from
+`crates/oxitide-audio/src/source.rs` (lines 1–90: fields, serde derives, `media_urls`,
+`needs_he_aac`, `single`, `without_urls`, `from_segment`, and the free fn `is_he_aac`), using
+core's `Quality` and `ReplayGain`. The JSON form must stay byte-compatible: cached `.fmp4.meta`
+sidecars hold a serialized `StreamPlan`. A test deserializes a literal JSON written in the current
+shape and round-trips it. Also `StreamSource { Segmented(StreamPlan), File(PathBuf),
+Http { url: String, headers: Vec<(String, String)> } }` (spec §4.2). Do **not** move
+`plan_from_info`, `fnv1a64`, the BTS/DASH parsing or the traits: that is T6 and M2.
+
+### Shared test vectors (T5 implements the same table in TypeScript)
+
+| Input | Kind | Result |
+|---|---|---|
+| `"tidal:77646170"` | Track | source `tidal`, id `77646170`, `tidal_id` 77646170 |
+| `77646170` (number) | Track | `tidal:77646170` |
+| `"77646170"` | Track | `tidal:77646170` |
+| `"local:f3k9a"` | Track | source `local`, `tidal_id` `None` |
+| `"jf-a1b2c3:item:with:colons"` | Track | source `jf-a1b2c3`, id `item:with:colons` |
+| `"0f8fad5b-d9cb-469f-a165-70867728950e"` | Art | `tidal:0f8fad5b-d9cb-469f-a165-70867728950e` |
+| `"https://images.tidal.com/x/y.jpg"` | Art | `url:https://images.tidal.com/x/y.jpg` |
+| `"url:https://images.tidal.com/x/y.jpg"` | Art | source `url`, id `https://images.tidal.com/x/y.jpg` |
+| `"0f8fad5b-d9cb-469f-a165-70867728950e"` | Playlist | `tidal:0f8fad5b-…` |
+| `"oxitide:6f1c…"` (a UUID) | Playlist | source `oxitide` |
+| `""`, `":x"`, `"tidal:"`, `"Tidal:1"`, `"1bad:x"`, `"http:x"`, `"not a ref"` | any | error |
+| `"0f8fad5b-d9cb-469f-a165-70867728950e"` | Track | error (a UUID is not a track id) |
+
+### Gates
+
+`cargo fmt --all -- --check`; `cargo test -p oxitide-core`;
+`cargo clippy -p oxitide-core --all-targets -- -D warnings`.
+
+---
+
+## T2 — preview identity and the 1.x data import (M0)
+
+**Scope:** `crates/oxitide-app/` (a new `src/identity.rs`, `config.rs` paths, `main.rs`, `scheme.rs`
+call sites, `hotkeys.rs` / `config.rs` defaults, `media_controls*.rs`, `updater.rs`,
+`scrobble/credentials.rs`, `tauri*.conf.json`, `Cargo.toml`), `crates/oxitide-tidal/src/token_store.rs`
+(keyring service), `docs/agents/app-shell.md` and `AGENTS.md` (document the switch). Spec: V2-D3,
+V2-D4. Guide: `docs/agents/app-shell.md`.
+
+**Why:** `main` is V2 from now on. Until 2.0 ships, any build of `main` (including `app:dev`) must
+not read or write the owner's daily 1.x install: its data folder, keyring entry, `tidal://`
+handler, hotkeys, remote port or media-session identity.
+
+### What to build
+
+1. **One build-time switch.** A cargo feature on `oxitide-app`, `release-identity`, **off by
+   default**: without it the build is "OxiTide Preview". All identity values come from one module,
+   `identity.rs` (constants selected by the feature); no other file hard-codes them.
+
+   | Value | Preview (default) | Release (`release-identity`) |
+   |---|---|---|
+   | Product name / window title | `OxiTide Preview` | `OxiTide` |
+   | Tauri `identifier` | `org.codeberg.zephulbr.oxitide.preview` | `org.codeberg.zephulbr.oxitide` |
+   | Data root (`ProjectDirs` name) | `OxiTide Preview` | `OxiTide` |
+   | Keyring service (TIDAL tokens, scrobble credentials) | `oxitide-preview` | `oxitide` |
+   | `tidal://` registration (`scheme.rs`, deep-link `register_all`) | never | as today |
+   | Remote default port | `47821` | `47820` |
+   | Default global hotkeys | none bound | as today |
+   | Log file prefix, MPRIS bus/desktop identity, SMTC identity, tray tooltip | preview-suffixed | as today |
+   | Updater | off, with a reason shown where `UpdateSupport.reason` is shown | as today |
+
+   `tauri.conf.json` becomes the preview identity (it is what `app:dev` and a plain `tauri build`
+   use); a new overlay `tauri.identity-release.conf.json` restores the release values and is
+   passed with `--config` together with `--features release-identity`. A unit test reads both JSON
+   files and fails when a file's identifier / product name disagrees with `identity.rs`, so the
+   two halves of the switch cannot drift. The keyring service in `oxitide-tidal` must stay
+   injectable without a Tauri dependency (a constructor argument or a setter called at startup —
+   not a cargo feature on `oxitide-tidal`).
+2. **Import a copy of the 1.x data on first run** (preview identity only). When the preview data
+   root has no import marker and a 1.x root exists, copy `config.toml`, `session.json`,
+   `history.jsonl`, `track_flags.json`, the palette cache and any other state file the 1.x app
+   writes there (list them from the code; `docs/agents/app-shell.md` names the persisted files).
+   Not copied: the audio cache, logs, tokens (TIDAL needs a separate sign-in).
+   - The 1.x root is opened read-only and never written, renamed or locked.
+   - The copy is all-or-nothing per file (write `.tmp`, then rename) and runs before anything
+     reads the config.
+   - Write `import.json` in the preview root: `{ "version": 1, "imported_at": <RFC 3339 UTC>,
+     "from": <path>, "files": [...] }`. Its `imported_at` is the import point that the 2.0 release
+     build later uses to merge newer 1.x history (V2-D4 carry-over), so it is written even when
+     nothing was found (with an empty list), and never rewritten.
+   - Imported settings that would collide with 1.x are reset in the copy: the remote port (to the
+     preview default) and the hotkey bindings (cleared).
+   - The import logic takes the source and destination roots as arguments; tests run it on temp
+     directories only (fresh preview root, existing marker, missing 1.x root, partial 1.x root,
+     a failure mid-copy leaving no half-written file).
+3. **Docs:** a short "Preview identity" section in `docs/agents/app-shell.md`; one line in
+   `AGENTS.md` Commands for the release-identity build.
+
+### Out of scope
+
+The release-build adoption of the preview root and the 1.x migration (M7), installer/bundle
+changes beyond the identity values, the version number, and the UI beyond text that already comes
+from Rust.
+
+### Gates
+
+`npm --prefix ui ci` and `npm --prefix ui run build` first (`tauri::generate_context!` reads
+`ui/dist`). Then `cargo fmt --all -- --check`; `cargo test --workspace`;
+`cargo clippy --workspace --all-targets -- -D warnings`; and the same test + clippy with
+`--features oxitide-app/release-identity` (both identities must compile and pass). Linux-only code
+(`media_controls_linux.rs`) cannot be compiled on this machine: keep those edits minimal and list
+them in the report for CI to check.
+
+---
+
+## T3 — audio key and fixtures
+
+**Scope:** `crates/oxitide-local/src/audio_key.rs` (+ `pub mod audio_key;` in `lib.rs`),
+`crates/oxitide-local/tests/`, `crates/oxitide-local/tests/fixtures/`,
+`scripts/fixtures/` (the generator), `crates/oxitide-local/Cargo.toml`, the workspace
+`symphonia` feature list if needed. Spec: V2-D6, V2-D32, V2-D9, §7 "audio key". This task is the
+gate the spec puts before the scanner plan.
+
+**Dependencies allowed:** `symphonia` (the workspace pin; add the codec/format features the 2.0
+formats need: MP3, Ogg + Vorbis, AIFF, WAV, ALAC, on top of FLAC / isomp4 / AAC / PCM),
+`xxhash-rust` (feature `xxh3`), and as **dev-dependency** `lofty` (tag rewrites in tests).
+`THIRD_PARTY_NOTICES.md` is updated by the orchestrator, not here: report the licences.
+
+### What to build
+
+- `pub fn audio_key(path: &Path) -> Result<AudioKey, AudioKeyError>` and a reader-based variant
+  for tests.
+- `AudioKey { FlacMd5([u8; 16]), Packets(u128), Meta(u128) }`:
+  - **`FlacMd5`** — FLAC whose STREAMINFO MD5 is non-zero: read from the header, no further I/O.
+  - **`Packets`** — every other 2.0 format, and FLAC with a zero MD5: XXH3-128 over the compressed
+    audio packets of the default audio track, in demuxer order, without decoding. Only packet
+    payload bytes are hashed — no timestamps, no container metadata.
+  - **`Meta`** — the demuxer cannot read the file to the end: XXH3-128 over duration + title +
+    artist + album, given by the caller (`AudioKey::meta(...)`); `audio_key` returns the error
+    that tells the caller to fall back (V2-D32 "partly unreadable audio").
+- **Id encoding** (`AudioKey::id() -> String`, `AudioKey::from_id(&str)`): one method letter +
+  lowercase RFC 4648 base32 without padding of the 16 bytes — `f…` (FlacMd5), `p…` (Packets),
+  `m…` (Meta); 27 characters. `AudioKey::track_ref()` returns the core ref `local:<id>` once T1
+  has landed; until then return the id string only and note it in the report.
+- **Fixtures:** a Node script `scripts/fixtures/make-audio-fixtures.mjs` that builds every
+  fixture with `ffmpeg` (present on the dev machine; the script fails with a clear message when
+  it is missing) and writes them to `crates/oxitide-local/tests/fixtures/`. The fixtures are
+  **committed** (tests must not need `ffmpeg`): about 1 s of a tone, mono, low rate, a few KB
+  each. Needed: FLAC with MD5; the same FLAC with the MD5 zeroed (patch the 16 STREAMINFO bytes);
+  MP3 with a Xing/LAME header; M4A (AAC); M4A (ALAC); WAV; AIFF; Ogg Vorbis; a truncated file for
+  the `Meta` fallback. A `README.md` beside them says how they were made.
+
+### Tests (the point of the task)
+
+For **every** format: a `lofty` tag-only rewrite of a temp copy (change title/artist/album, add a
+large comment so the tag block grows, add and remove embedded artwork) leaves the key unchanged;
+renaming/moving the copy leaves it unchanged; a second fixture with different audio gives a
+different key; the zero-MD5 FLAC gets a `Packets` key; the truncated file reports the fallback;
+`id()` / `from_id()` round-trip and reject malformed ids. If a format's key **does** change
+under a tag-only rewrite (for example because the demuxer hands out the Xing/LAME info frame or
+an Ogg header packet), do not hide it: find out which bytes moved, fix the hashing rule if the
+fix is principled (for example skipping non-audio packets by a documented rule), and report
+exactly what you found. A format that cannot be made stable is reported, with the evidence.
+
+### Gates
+
+`cargo fmt --all -- --check`; `cargo test -p oxitide-local`;
+`cargo clippy -p oxitide-local --all-targets -- -D warnings`.
+
+---
+
+## T4 — volume identity and library roots
+
+**Scope:** `crates/oxitide-local/src/volume/` (`mod.rs`, `windows.rs`, `linux.rs`; + `pub mod
+volume;` in `lib.rs`), `crates/oxitide-local/Cargo.toml`. Spec: V2-D7, V2-D37 (the "USB drive" /
+"This PC" badge), §8 "removable-drive identity".
+
+**Dependencies allowed:** `windows` (the version `oxitide-audio` uses, target-gated, only the
+features needed), `libc` (Linux, target-gated), `serde` (the root type is stored in
+`config.toml` later).
+
+### What to build
+
+- `VolumeId` — an opaque, serializable identity of a filesystem volume that survives drive-letter
+  and mount-point changes: Windows volume GUID path (`\\?\Volume{…}\`) with the serial number as
+  fallback when a volume has no GUID path; Linux filesystem UUID (from `/dev/disk/by-uuid` matched
+  through the mount table), with a documented fallback for filesystems that have none.
+- `LibraryRoot { volume: VolumeId, path_in_volume: String, label: Option<String> }` — a library
+  folder stored as volume + path within the volume (forward slashes, no drive letter), plus:
+  - `LibraryRoot::from_path(&Path) -> Result<LibraryRoot, VolumeError>`
+  - `LibraryRoot::resolve(&self, &dyn VolumeLookup) -> Option<PathBuf>` — the folder's current
+    absolute path, or `None` while its volume is absent.
+- `VolumeInfo { id, mount_point, label, kind: VolumeKind { Internal, Removable, Network, Unknown } }`
+  and `list_volumes() -> Vec<VolumeInfo>`.
+- The OS calls sit behind a small trait (`VolumeLookup`) so everything above them is tested with
+  a fake: a root follows its volume from `E:\` to `F:\`; an absent volume resolves to `None` and
+  comes back; two roots on one volume; path normalisation (case kept, separators unified,
+  trailing separators dropped); serde round trip of `LibraryRoot` in TOML-friendly form (plain
+  strings). Network volumes are reported as `Network` so the caller can refuse them (2.0 does not
+  support NAS/SMB roots).
+- Real-OS tests on Windows: the system drive has a volume id and `from_path` + `resolve` round
+  trip a temp directory. Linux code cannot run on this machine: type-check it with
+  `rustup target add x86_64-unknown-linux-gnu` and
+  `cargo check -p oxitide-local --target x86_64-unknown-linux-gnu`, and say in the report that it
+  is compiled but not run.
+
+### Gates
+
+`cargo fmt --all -- --check`; `cargo test -p oxitide-local`;
+`cargo clippy -p oxitide-local --all-targets -- -D warnings`; the Linux `cargo check` above.
+
+---
+
+## T5 — UI ref helpers
+
+**Scope:** `ui/src/lib/refs.ts`, `ui/src/lib/refs.test.ts`, `ui/src/lib/artwork.ts`,
+`ui/src/lib/artwork.test.ts` (extend or create). No call site changes: that is T10. Spec: V2-D19,
+V2-D20, V2-D30, V2-D34. Guide: `docs/agents/ui.md`.
+
+### What to build
+
+- `refs.ts` (pure logic, node test environment):
+  - `type Ref = \`${string}:${string}\`` and the aliases `TrackRef`, `AlbumRef`, `ArtistRef`,
+    `PlaylistRef`, `ArtRef`;
+  - `makeRef(source, id)`, `tidalRef(id: number | string)`, `parseRef(value) → { source, id } | null`,
+    `refSource(ref)`, `refId(ref)`, `tidalId(ref) → number | null`, `isRef(value)`;
+  - `trackRefFromLegacy(value: number | string)`, `artRefFromLegacy(value)`,
+    `playlistRefFromLegacy(value)` — the same rules and the same vectors as the table in T1
+    ("Shared test vectors"): source keys `[a-z][a-z0-9-]{0,31}`, `http` / `https` never a source,
+    the id is everything after the first colon.
+- `artwork.ts`: `coverUrl(art, size)` accepts an `ArtRef` — `tidal:<uuid>` builds today's CDN URL,
+  `url:<absolute url>` returns the URL — and keeps accepting today's inputs (a bare dashed UUID,
+  an absolute `http(s)` URL), so every existing caller keeps working unchanged. `local:<hash>`
+  returns `""` for now (the artwork protocol arrives with M3). `artistArt` and `collageCovers`
+  keep their behaviour.
+
+### Gates
+
+`npm --prefix ui ci`; `npm --prefix ui run check`; `npm --prefix ui test`.

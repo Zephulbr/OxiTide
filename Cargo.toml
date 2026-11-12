@@ -1,6 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/oxitide-tidal", "crates/oxitide-audio", "crates/oxitide-app"]
+members = [
+    "crates/oxitide-core",
+    "crates/oxitide-tidal",
+    "crates/oxitide-audio",
+    "crates/oxitide-local",
+    "crates/oxitide-app",
+]
 
 [workspace.package]
 version = "1.0.1"

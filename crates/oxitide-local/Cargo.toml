@@ -1,0 +1,13 @@
+[package]
+name = "oxitide-local"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The Local source (V2-D24): only `oxitide-app` may depend on this crate, and
+# this crate never depends on `oxitide-audio` or `oxitide-tidal`.
+[dependencies]
+oxitide-core = { path = "../oxitide-core" }
+thiserror.workspace = true
+
+[dev-dependencies]
