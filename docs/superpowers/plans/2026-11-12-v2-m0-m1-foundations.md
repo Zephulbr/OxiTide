@@ -698,6 +698,47 @@ and artist id**.
 
 ---
 
+## T17 — the wall-clock flakes in the engine and perf tests
+
+**Scope:** test code only, in `crates/oxitide-audio/src/engine.rs` (the `tests` module and its
+helpers) and `crates/oxitide-app/src/perf.rs` (its `tests` module). Guide: `docs/agents/audio.md`
+(the rules for engine tests) and `plans/notes/2026-11-11-v1-retro.md` ("The flaky engine tests":
+the diagnosis method and the fixes that worked).
+
+The five tests named under "Waves" above fail under load, and the first fails on an idle
+machine about one run in ten. `AGENTS.md`: a test that passes only on a retry is a bug. For each:
+reproduce it (a stress loop, and three test binaries at once as in the retro), find the cause in
+the **test** (an unpaced helper, a read that races the end of a short fixture, a wait that
+cannot succeed, a bound that assumes an idle core), fix it with the helpers that already exist
+(`paced_engine_with`, `TRANSITION_PACE`, `wait_for`), and show the result as failures per
+number of runs before and after, idle and stressed. No engine (non-test) code changes: if a
+failure turns out to be a real engine bug, stop and report it with the evidence. A test must
+not be weakened, loosened to pass, deleted or ignored.
+
+**Gates:** `cargo fmt --all -- --check`; `cargo test -p oxitide-audio` (20 runs, 0 failures);
+`cargo test -p oxitide-app perf::` (50 runs); `cargo clippy --workspace --all-targets -- -D warnings`.
+
+## T18 — the perf and smoke scripts follow the build's identity
+
+**Scope:** `scripts/perf/*.ps1`, `scripts/perf/*.mjs` where a data path or process identity is
+named, `scripts/smoke/*.ps1`, `docs/agents/perf.md`, `scripts/perf/check.test.mjs` if needed.
+Guide: `docs/agents/perf.md`, `docs/agents/app-shell.md` ("Preview identity").
+
+Since T2 a build of `main` is "OxiTide Preview" with its own data root, while these scripts
+still back up, restore, watch and clear `%APPDATA%\OxiTide` (the owner's 1.x folder). Each
+script takes the identity it works on (default: preview, the identity of a plain build of
+`main`; `release` for a `release-identity` build) and derives every path from it in one place;
+a script that backs up and restores state refuses to run when the folder it is about to touch
+does not belong to the identity of the executable it is about to launch. Nothing in this task
+runs the app, a corpus or a smoke: the scripts are changed and their pure parts tested
+(`node --test`, or Pester-free PowerShell functions exercised with temp folders).
+
+**Gates:** `node --test scripts/perf/check.test.mjs`; `node --test scripts/release/release.test.mjs`;
+a parse check of every changed `.ps1`
+(`[System.Management.Automation.Language.Parser]::ParseFile`), and the new tests.
+
+---
+
 ## T9a / T9b / T10 — refs through the engine, the app and the UI
 
 **Inventory:** `plans/notes/2026-11-12-v2-ref-boundary-inventory.md` lists every type, command,
