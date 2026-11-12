@@ -2,8 +2,6 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-pub const KEYRING_SERVICE: &str = "oxitide";
-
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct StoredCredential {
     pub username: String,
@@ -20,30 +18,39 @@ impl std::fmt::Debug for StoredCredential {
 }
 
 pub trait CredentialStore: Send + Sync {
-    fn save(&self, service: &str, credential: &StoredCredential) -> Result<(), String>;
-    fn load(&self, service: &str) -> Result<Option<StoredCredential>, String>;
-    fn clear(&self, service: &str) -> Result<(), String>;
+    fn save(&self, account: &str, credential: &StoredCredential) -> Result<(), String>;
+    fn load(&self, account: &str) -> Result<Option<StoredCredential>, String>;
+    fn clear(&self, account: &str) -> Result<(), String>;
 }
 
-pub struct KeyringCredentialStore;
+pub struct KeyringCredentialStore {
+    service: String,
+}
 
 impl KeyringCredentialStore {
-    fn entry(service: &str) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(KEYRING_SERVICE, service)
-            .map_err(|e| format!("keyring unavailable: {e}"))
+    /// `service` is the OS keyring service; scrobble accounts are entries
+    /// under it, so preview and release credentials never mix.
+    pub fn new(service: impl Into<String>) -> Self {
+        Self {
+            service: service.into(),
+        }
+    }
+
+    fn entry(&self, account: &str) -> Result<keyring::Entry, String> {
+        keyring::Entry::new(&self.service, account).map_err(|e| format!("keyring unavailable: {e}"))
     }
 }
 
 impl CredentialStore for KeyringCredentialStore {
-    fn save(&self, service: &str, credential: &StoredCredential) -> Result<(), String> {
+    fn save(&self, account: &str, credential: &StoredCredential) -> Result<(), String> {
         let json = serde_json::to_string(credential).map_err(|e| e.to_string())?;
-        Self::entry(service)?
+        self.entry(account)?
             .set_password(&json)
             .map_err(|e| format!("keyring write failed: {e}"))
     }
 
-    fn load(&self, service: &str) -> Result<Option<StoredCredential>, String> {
-        match Self::entry(service)?.get_password() {
+    fn load(&self, account: &str) -> Result<Option<StoredCredential>, String> {
+        match self.entry(account)?.get_password() {
             Ok(json) => serde_json::from_str(&json)
                 .map(Some)
                 .map_err(|e| e.to_string()),
@@ -52,8 +59,8 @@ impl CredentialStore for KeyringCredentialStore {
         }
     }
 
-    fn clear(&self, service: &str) -> Result<(), String> {
-        match Self::entry(service)?.delete_credential() {
+    fn clear(&self, account: &str) -> Result<(), String> {
+        match self.entry(account)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(format!("keyring delete failed: {e}")),
         }
@@ -85,10 +92,14 @@ impl CredentialStore for MemoryCredentialStore {
 }
 
 /// Store for scrobble credentials: the OS keyring when the startup probe
-/// found it usable, otherwise session-only memory (spec T8-D2).
+/// found it usable, otherwise session-only memory (spec T8-D2). The service
+/// comes from the identity switch, so preview and release credentials never
+/// mix.
 pub fn select_credential_store(persistent: bool) -> Arc<dyn CredentialStore> {
     if persistent {
-        Arc::new(KeyringCredentialStore)
+        Arc::new(KeyringCredentialStore::new(
+            crate::identity::KEYRING_SERVICE,
+        ))
     } else {
         Arc::new(MemoryCredentialStore::default())
     }
@@ -137,5 +148,17 @@ mod tests {
         assert!(fresh_session.load("lastfm").unwrap().is_none());
         store.clear("lastfm").unwrap();
         assert!(store.load("lastfm").unwrap().is_none());
+    }
+
+    #[test]
+    fn the_keyring_service_is_injectable() {
+        assert_eq!(
+            KeyringCredentialStore::new("oxitide-preview").service,
+            "oxitide-preview"
+        );
+        assert_eq!(
+            KeyringCredentialStore::new(crate::identity::KEYRING_SERVICE).service,
+            crate::identity::KEYRING_SERVICE
+        );
     }
 }

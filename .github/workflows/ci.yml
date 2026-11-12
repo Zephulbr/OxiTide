@@ -119,6 +119,13 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      # Until M7 switches main to it, the release identity must keep compiling.
+      - name: Rust tests (release identity)
+        run: cargo test -p oxitide-app --features release-identity
+
+      - name: Clippy (release identity)
+        run: cargo clippy -p oxitide-app --all-targets --features release-identity -- -D warnings
+
   scripts:
     name: Node scripts
     runs-on: ubuntu-22.04

@@ -187,7 +187,11 @@ impl LyricsService {
                 .get(format!("{}/{}", self.base_url, path))
                 .header(
                     reqwest::header::USER_AGENT,
-                    concat!("OxiTide/", env!("CARGO_PKG_VERSION")),
+                    format!(
+                        "{}/{}",
+                        crate::identity::PRODUCT_NAME,
+                        env!("CARGO_PKG_VERSION")
+                    ),
                 )
                 .query(params)
                 .send()

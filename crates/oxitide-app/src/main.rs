@@ -10,6 +10,8 @@ mod diagnostics;
 mod discord;
 mod history;
 mod hotkeys;
+mod identity;
+mod import;
 mod lrc;
 mod lyrics;
 mod media_controls;
@@ -52,7 +54,7 @@ fn file_writer() -> Option<tracing_appender::non_blocking::NonBlocking> {
     }
     let appender = match tracing_appender::rolling::Builder::new()
         .rotation(tracing_appender::rolling::Rotation::DAILY)
-        .filename_prefix("oxitide")
+        .filename_prefix(identity::LOG_PREFIX)
         .filename_suffix("log")
         .max_log_files(5)
         .build(&dir)
@@ -158,11 +160,15 @@ fn main() {
     init_logging();
     panic_log::install();
     perf::mark("logging_ready");
+    // Before anything reads the config: the preview root starts as a copy of
+    // the 1.x data (V2-D4).
+    import::run_at_startup();
     let config = config::Config::load();
     perf::mark("config_loaded");
     let state = AppState::default();
-    let (token_store, keyring_status) = oxitide_tidal::token_store::select_token_store(
-        &oxitide_tidal::token_store::SystemKeyringProbe,
+    let (token_store, keyring_status) = oxitide_tidal::token_store::select_token_store_for(
+        &oxitide_tidal::token_store::SystemKeyringProbe::new(identity::KEYRING_SERVICE),
+        identity::KEYRING_SERVICE,
     );
     if !keyring_status.persistent {
         tracing::warn!(
@@ -233,6 +239,20 @@ fn main() {
         )));
     }
 
+    // A release build without its config overlay would carry the preview
+    // identifier while writing the 1.x data root: refuse to start.
+    let context = tauri::generate_context!();
+    if context.config().identifier != identity::IDENTIFIER
+        || context.config().product_name.as_deref() != Some(identity::PRODUCT_NAME)
+    {
+        panic!(
+            "the Tauri config does not match this build's identity ({}, {}); release builds pass \
+             --config crates/oxitide-app/tauri.identity-release.conf.json",
+            identity::IDENTIFIER,
+            identity::PRODUCT_NAME
+        );
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             window::show_main(app);
@@ -264,17 +284,19 @@ fn main() {
                     let _ = tauri::Emitter::emit(&handle, "output_devices_changed", ());
                 });
             }
-            app.deep_link().on_open_url({
-                let handle = handle.clone();
-                move |event| {
-                    for url in event.urls() {
+            if identity::REGISTERS_TIDAL_SCHEME {
+                app.deep_link().on_open_url({
+                    let handle = handle.clone();
+                    move |event| {
+                        for url in event.urls() {
+                            handle_deep_link(&handle, url.as_str());
+                        }
+                    }
+                });
+                if let Ok(Some(urls)) = app.deep_link().get_current() {
+                    for url in urls {
                         handle_deep_link(&handle, url.as_str());
                     }
-                }
-            });
-            if let Ok(Some(urls)) = app.deep_link().get_current() {
-                for url in urls {
-                    handle_deep_link(&handle, url.as_str());
                 }
             }
             app.state::<AppState>().set_handle(app.handle().clone());
@@ -361,12 +383,16 @@ fn main() {
                         cache.cleanup();
                         perf::mark("cache_cleanup_done");
                     }
-                    scheme::remember(scheme::snapshot());
-                    #[cfg(any(windows, target_os = "linux"))]
-                    if let Err(e) = bg.deep_link().register_all() {
-                        tracing::warn!("deep link registration failed: {e}");
+                    // Previews never claim `tidal://`: two OxiTide builds would
+                    // fight over the HKCU handler (V2-D4).
+                    if identity::REGISTERS_TIDAL_SCHEME {
+                        scheme::remember(scheme::snapshot());
+                        #[cfg(any(windows, target_os = "linux"))]
+                        if let Err(e) = bg.deep_link().register_all() {
+                            tracing::warn!("deep link registration failed: {e}");
+                        }
+                        scheme::arm_restore();
                     }
-                    scheme::arm_restore();
                     perf::mark("startup_background_done");
                 });
             if let Err(e) = spawned {
@@ -571,8 +597,8 @@ fn main() {
             commands::revoke_remote_device,
             commands::resolve_remote_pair_request,
         ])
-        .build(tauri::generate_context!())
-        .expect("error while building OxiTide")
+        .build(context)
+        .unwrap_or_else(|e| panic!("error while building {}: {e}", identity::PRODUCT_NAME))
         .run(|app_handle, event| match event {
             tauri::RunEvent::WindowEvent {
                 label,

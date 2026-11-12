@@ -30,7 +30,7 @@ pub struct AlbumDateEntry {
     pub fetched_at: u64,
 }
 
-/// `%APPDATA%\OxiTide\config\cache\album_dates.json`.
+/// `<config dir>/cache/album_dates.json`.
 pub fn album_dates_path() -> Option<PathBuf> {
     default_cache_dir().map(|dir| dir.join("album_dates.json"))
 }

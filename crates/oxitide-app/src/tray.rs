@@ -41,7 +41,7 @@ pub fn tooltip(item: Option<&QueueItem>) -> String {
                 text
             }
         }
-        None => "OxiTide".to_string(),
+        None => crate::identity::PRODUCT_NAME.to_string(),
     }
 }
 
@@ -51,12 +51,17 @@ pub fn tooltip(item: Option<&QueueItem>) -> String {
 /// Called once at the start of `main`, before GTK starts.
 #[cfg(target_os = "linux")]
 pub fn set_application_name() {
+    use std::ffi::CString;
+
     #[link(name = "glib-2.0")]
     extern "C" {
         fn g_set_application_name(name: *const std::ffi::c_char);
     }
-    // SAFETY: a NUL-terminated static string; GLib copies it.
-    unsafe { g_set_application_name(c"OxiTide".as_ptr()) }
+    let Ok(name) = CString::new(crate::identity::PRODUCT_NAME) else {
+        return;
+    };
+    // SAFETY: a NUL-terminated string for the call; GLib copies it.
+    unsafe { g_set_application_name(name.as_ptr()) }
 }
 
 /// Create the tray icon and menu. Called once at startup, before login.
@@ -72,7 +77,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<TrayIcon> {
         &[&show_hide, &play_pause, &next, &prev, &separator, &quit],
     )?;
     let mut builder = TrayIconBuilder::with_id("main")
-        .tooltip("OxiTide")
+        .tooltip(crate::identity::PRODUCT_NAME)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| {
@@ -176,7 +181,7 @@ mod tests {
 
     #[test]
     fn tooltip_falls_back_to_the_app_name() {
-        assert_eq!(tooltip(None), "OxiTide");
+        assert_eq!(tooltip(None), crate::identity::PRODUCT_NAME);
         assert_eq!(tooltip(Some(&item("Song", "Artist"))), "Song - Artist");
     }
 

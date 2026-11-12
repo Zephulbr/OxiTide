@@ -4,6 +4,13 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# The release identity (spec V2-D4): product name, data root, keyring service,
+# tidal:// handler, remote port, media sessions and the updater. Off (the
+# default) is "OxiTide Preview", which shares none of them with the 1.x
+# install. Pair it with `tauri.identity-release.conf.json`.
+release-identity = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

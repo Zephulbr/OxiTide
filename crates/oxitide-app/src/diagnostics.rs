@@ -55,7 +55,12 @@ pub fn report(inputs: &Inputs) -> String {
     } else {
         "release"
     };
-    let _ = writeln!(out, "OxiTide {} ({build} build)", inputs.version);
+    let _ = writeln!(
+        out,
+        "{} {} ({build} build)",
+        crate::identity::PRODUCT_NAME,
+        inputs.version
+    );
     let _ = writeln!(out, "OS: {}", inputs.os);
     let _ = writeln!(out, "WebView: {}", inputs.webview);
     let _ = writeln!(
@@ -203,14 +208,14 @@ fn mask_after(text: &str, marker: &str, end: impl Fn(char) -> bool) -> String {
     out
 }
 
-/// The most recently modified `oxitide*.log` in `dir`.
+/// The most recently modified `<log prefix>*.log` in `dir`.
 pub fn newest_log(dir: &Path) -> Option<PathBuf> {
     std::fs::read_dir(dir)
         .ok()?
         .filter_map(Result::ok)
         .filter(|entry| {
             let name = entry.file_name().to_string_lossy().to_string();
-            name.starts_with("oxitide") && name.ends_with(".log")
+            name.starts_with(crate::identity::LOG_PREFIX) && name.ends_with(".log")
         })
         .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
         .max_by_key(|(modified, _)| *modified)
@@ -361,7 +366,10 @@ mod tests {
             ..Default::default()
         });
         assert!(
-            report.starts_with("OxiTide 0.4.0 (release build)\n"),
+            report.starts_with(&format!(
+                "{} 0.4.0 (release build)\n",
+                crate::identity::PRODUCT_NAME
+            )),
             "{report}"
         );
         assert!(report.contains("Output: Exclusive on system default\n"));
@@ -376,7 +384,7 @@ mod tests {
     fn the_log_tail_drops_a_partial_first_line() {
         let dir = std::env::temp_dir().join(format!("oxitide-diag-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("oxitide.2026-10-23.log");
+        let path = dir.join(format!("{}.2026-10-23.log", crate::identity::LOG_PREFIX));
         let line = "x".repeat(1000);
         let text = (0..600)
             .map(|i| format!("{i} {line}"))

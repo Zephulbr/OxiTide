@@ -10,6 +10,7 @@ Prereqs: Rust 1.99.1 (`rust-toolchain.toml` pins the exact version, with clippy/
   - `cargo run -p oxitide-app` is a trap: the debug build loads `devUrl` (http://localhost:1420) and fails with "localhost refused to connect" unless Vite is already running.
 - Package installer: `npm --prefix ui run app:build` (NSIS per-user + MSI; artifacts under `target/release/bundle/`). Unsigned; WebView2 downloads at install time.
 - Rust: `cargo fmt --all` (CI runs `cargo fmt --all -- --check`, rustfmt defaults, no `rustfmt.toml`); `cargo test --workspace`; `cargo clippy --workspace --all-targets -- -D warnings`. Single test: `cargo test -p oxitide-tidal <test_name>`.
+  - Identity: a plain build is **OxiTide Preview**; `cargo build -p oxitide-app --features release-identity` (Tauri builds add `--config crates/oxitide-app/tauri.identity-release.conf.json`) is the release **OxiTide** (see `docs/agents/app-shell.md`, "Preview identity").
   - CI runs the tests with `cargo nextest run --workspace --profile ci` (`.config/nextest.toml`: up to two retries) plus `cargo test --workspace --doc`. A test that passes only on a retry shows as a "Flaky test" warning on the run: treat it as a bug to fix, not noise.
   - Dependency advisories: `cargo audit` (accepted ones in `.cargo/audit.toml`, each with its reason) and `npm --prefix ui audit --omit=dev`; the Audit workflow runs both weekly and on lockfile changes.
 - UI: `npm --prefix ui run check` (svelte-check); `npm --prefix ui test` (vitest). Single test: `npm --prefix ui test -- src/lib/format.test.ts`.
@@ -57,7 +58,7 @@ Details are in the topic guides; these bite in any task:
 ## Testing / security quirks
 
 - HTTP tests use `wiremock` and must never hit the live TIDAL API.
-- Tokens live in Windows Credential Manager via `KeyringStore` (service `oxitide`, user `tidal`); unit tests must use `MemoryStore`. Never log token values (`TokenSet` has a redacting `Debug` impl). On Linux the backend is the Secret Service (a session-only fallback when none is running); note that keyring v3 silently falls back to its mock store if no platform feature is enabled.
+- Tokens live in Windows Credential Manager via `KeyringStore` (service `oxitide` in the release identity, `oxitide-preview` in preview builds; user `tidal`); unit tests must use `MemoryStore`. Never log token values (`TokenSet` has a redacting `Debug` impl). On Linux the backend is the Secret Service (a session-only fallback when none is running); note that keyring v3 silently falls back to its mock store if no platform feature is enabled.
 - GUI smoke checks require a human, a real account, and a browser login; record them as checklists in `docs/superpowers/plans/notes/`. Reusable smoke helpers (network toggle, cache and log watchers) live in `scripts/smoke/`.
 - Component tests are jsdom per file (`// @vitest-environment jsdom`) via `@testing-library/svelte`; pure-logic tests stay on node. Modal focus handling lives in `lib/focusTrap.ts`, `lib/portal.ts` and `lib/dialogs.svelte.ts`; route titles in `lib/titles.ts` (with the skip link in `App.svelte`).
 

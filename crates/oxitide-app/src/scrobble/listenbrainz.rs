@@ -140,7 +140,10 @@ impl ListenBrainzClient {
 
 pub fn track_metadata(item: &QueueItem) -> serde_json::Value {
     let mut info = serde_json::Map::new();
-    info.insert("listening_from".into(), serde_json::json!("OxiTide"));
+    info.insert(
+        "listening_from".into(),
+        serde_json::json!(crate::identity::PRODUCT_NAME),
+    );
     if item.duration_secs > 0 {
         info.insert(
             "duration_ms".into(),
@@ -238,7 +241,7 @@ mod tests {
                         "artist_name": "Band",
                         "track_name": "Song",
                         "release_name": "Record",
-                        "additional_info": { "listening_from": "OxiTide", "duration_ms": 210000 }
+                        "additional_info": { "listening_from": crate::identity::PRODUCT_NAME, "duration_ms": 210000 }
                     }
                 }]
             })))

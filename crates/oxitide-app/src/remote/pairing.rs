@@ -239,7 +239,7 @@ pub struct DeviceStore {
     devices: Mutex<Vec<DeviceRecord>>,
 }
 
-/// `%APPDATA%\OxiTide\config\remote.json`, next to `session.json`.
+/// `<config dir>/remote.json`, next to `session.json`.
 pub fn devices_path() -> Option<PathBuf> {
     crate::config::config_path().map(|path| path.with_file_name("remote.json"))
 }

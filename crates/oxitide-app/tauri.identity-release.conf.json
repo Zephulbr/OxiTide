@@ -1,0 +1,17 @@
+{
+  "productName": "OxiTide",
+  "identifier": "org.codeberg.zephulbr.oxitide",
+  "app": {
+    "windows": [
+      { "title": "OxiTide", "width": 1200, "height": 800, "minWidth": 720, "minHeight": 520, "dragDropEnabled": false, "visible": false, "generalAutofillEnabled": false }
+    ]
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["tidal"] }
+    }
+  },
+  "bundle": {
+    "longDescription": "OxiTide is an unofficial TIDAL desktop client for Windows with bit-perfect playback, a streaming cache, and a native Tauri UI."
+  }
+}

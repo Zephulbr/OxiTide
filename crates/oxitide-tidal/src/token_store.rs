@@ -42,25 +42,41 @@ pub trait TokenStore: Send + Sync {
     fn clear(&self) -> Result<()>;
 }
 
-pub struct KeyringStore;
+/// `service` is the OS keyring service (the preview and release identities use
+/// different ones, so their tokens never mix).
+pub struct KeyringStore {
+    service: String,
+}
 
 impl KeyringStore {
-    fn entry() -> Result<keyring::Entry> {
-        keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)
+    pub fn new(service: impl Into<String>) -> Self {
+        Self {
+            service: service.into(),
+        }
+    }
+
+    fn entry(&self) -> Result<keyring::Entry> {
+        keyring::Entry::new(&self.service, KEYRING_USER)
             .map_err(|e| Error::Auth(format!("keyring unavailable: {e}")))
+    }
+}
+
+impl Default for KeyringStore {
+    fn default() -> Self {
+        Self::new(KEYRING_SERVICE)
     }
 }
 
 impl TokenStore for KeyringStore {
     fn save(&self, tokens: &TokenSet) -> Result<()> {
         let json = serde_json::to_string(tokens)?;
-        Self::entry()?
+        self.entry()?
             .set_password(&json)
             .map_err(|e| Error::Auth(format!("keyring write failed: {e}")))
     }
 
     fn load(&self) -> Result<Option<TokenSet>> {
-        match Self::entry()?.get_password() {
+        match self.entry()?.get_password() {
             Ok(json) => Ok(Some(serde_json::from_str(&json)?)),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(e) => Err(Error::Auth(format!("keyring read failed: {e}"))),
@@ -68,7 +84,7 @@ impl TokenStore for KeyringStore {
     }
 
     fn clear(&self) -> Result<()> {
-        match Self::entry()?.delete_credential() {
+        match self.entry()?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(Error::Auth(format!("keyring delete failed: {e}"))),
         }
@@ -171,12 +187,31 @@ pub trait KeyringProbe {
 }
 
 /// Probes the configured platform store (Credential Manager on Windows,
-/// Secret Service on Linux).
-pub struct SystemKeyringProbe;
+/// Secret Service on Linux). The probe entry lives under `<service>-probe`, so
+/// each identity checks its own corner of the store.
+pub struct SystemKeyringProbe {
+    service: String,
+}
+
+impl SystemKeyringProbe {
+    pub fn new(service: impl AsRef<str>) -> Self {
+        Self {
+            service: format!("{}-probe", service.as_ref()),
+        }
+    }
+}
+
+impl Default for SystemKeyringProbe {
+    fn default() -> Self {
+        Self {
+            service: PROBE_SERVICE.to_string(),
+        }
+    }
+}
 
 impl KeyringProbe for SystemKeyringProbe {
     fn probe(&self) -> std::result::Result<(), String> {
-        let entry = keyring::Entry::new(PROBE_SERVICE, PROBE_USER).map_err(|e| e.to_string())?;
+        let entry = keyring::Entry::new(&self.service, PROBE_USER).map_err(|e| e.to_string())?;
         probe_entry(&entry)
     }
 }
@@ -185,8 +220,20 @@ impl KeyringProbe for SystemKeyringProbe {
 /// store: `KeyringStore` when persistence is available, otherwise a
 /// session-only `MemoryStore`.
 pub fn select_token_store(probe: &dyn KeyringProbe) -> (Arc<dyn TokenStore>, KeyringStatus) {
+    select_token_store_for(probe, KEYRING_SERVICE)
+}
+
+/// [`select_token_store`] with the keyring service named by the caller: the
+/// preview and release identities keep their tokens apart (V2-D4).
+pub fn select_token_store_for(
+    probe: &dyn KeyringProbe,
+    service: impl Into<String>,
+) -> (Arc<dyn TokenStore>, KeyringStatus) {
     match probe.probe() {
-        Ok(()) => (Arc::new(KeyringStore), KeyringStatus::persistent()),
+        Ok(()) => (
+            Arc::new(KeyringStore::new(service)),
+            KeyringStatus::persistent(),
+        ),
         Err(reason) => (
             Arc::new(MemoryStore::default()),
             KeyringStatus::unavailable(reason),
@@ -291,6 +338,20 @@ mod tests {
         let (_, status) = select_token_store(&FakeProbe(Ok(())));
         assert!(status.persistent);
         assert_eq!(status.reason, None);
+    }
+
+    #[test]
+    fn the_keyring_service_is_injectable_and_defaults_to_the_release_name() {
+        assert_eq!(KeyringStore::default().service, KEYRING_SERVICE);
+        assert_eq!(
+            KeyringStore::new("oxitide-preview").service,
+            "oxitide-preview"
+        );
+        assert_eq!(
+            SystemKeyringProbe::new("oxitide-preview").service,
+            "oxitide-preview-probe"
+        );
+        assert_eq!(SystemKeyringProbe::default().service, PROBE_SERVICE);
     }
 
     #[test]

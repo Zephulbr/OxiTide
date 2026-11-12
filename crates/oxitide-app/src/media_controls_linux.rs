@@ -23,8 +23,8 @@ use super::{
 const CHANNEL_CAPACITY: usize = 64;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const THUMBNAIL_SIZE: u32 = 320;
-const BUS_NAME_SUFFIX: &str = "OxiTide";
-const IDENTITY: &str = "OxiTide";
+const BUS_NAME_SUFFIX: &str = crate::identity::MPRIS_BUS_SUFFIX;
+const IDENTITY: &str = crate::identity::PRODUCT_NAME;
 
 /// Adapter-originated MPRIS signals, drained by the async loop so the sync
 /// method callbacks never need to await.

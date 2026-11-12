@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "OxiTide",
-  "identifier": "org.codeberg.zephulbr.oxitide",
+  "productName": "OxiTide Preview",
+  "identifier": "org.codeberg.zephulbr.oxitide.preview",
   "build": {
     "frontendDist": "../../ui/dist",
     "devUrl": "http://localhost:1420",
@@ -10,7 +10,7 @@
   },
   "app": {
     "windows": [
-      { "title": "OxiTide", "width": 1200, "height": 800, "minWidth": 720, "minHeight": 520, "dragDropEnabled": false, "visible": false, "generalAutofillEnabled": false }
+      { "title": "OxiTide Preview", "width": 1200, "height": 800, "minWidth": 720, "minHeight": 520, "dragDropEnabled": false, "visible": false, "generalAutofillEnabled": false }
     ],
     "security": {
       "csp": {
@@ -39,9 +39,6 @@
     }
   },
   "plugins": {
-    "deep-link": {
-      "desktop": { "schemes": ["tidal"] }
-    },
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENEMzU3MkY5NzdFN0I2N0UKUldSK3R1ZDMrWEkxelp3K2tXQ0NxaStaYU4rVVlIa1lyVXVXSGtIN1VoaFRKNGtlbTJhTkVoUHgK",
       "endpoints": ["https://github.com/Zephulbr/OxiTide/releases/latest/download/latest.json"],
@@ -55,7 +52,7 @@
     "copyright": "AGPL-3.0-or-later",
     "category": "Music",
     "shortDescription": "Unofficial TIDAL desktop client",
-    "longDescription": "OxiTide is an unofficial TIDAL desktop client for Windows with bit-perfect playback, a streaming cache, and a native Tauri UI.",
+    "longDescription": "OxiTide Preview is an unofficial TIDAL desktop client for Windows with bit-perfect playback, a streaming cache, and a native Tauri UI.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

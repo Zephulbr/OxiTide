@@ -110,12 +110,15 @@ pub fn assemble(
         Some(url) => (
             url,
             if track.album.trim().is_empty() {
-                "OxiTide".to_string()
+                crate::identity::PRODUCT_NAME.to_string()
             } else {
                 clip(&track.album)
             },
         ),
-        None => ("logo".to_string(), "OxiTide".to_string()),
+        None => (
+            "logo".to_string(),
+            crate::identity::PRODUCT_NAME.to_string(),
+        ),
     };
     let timestamps = if play == PlayState::Playing && track.duration_ms > 0 {
         let position = position_ms.min(track.duration_ms);
@@ -130,7 +133,7 @@ pub fn assemble(
         large_image,
         large_text: min_len2(large_text),
         small_image: "logo",
-        small_text: "OxiTide",
+        small_text: crate::identity::PRODUCT_NAME,
         timestamps,
         button_url: track_url(track.track_id),
     })
@@ -227,7 +230,7 @@ mod tests {
         );
         assert_eq!(spec.large_text, "Album");
         assert_eq!(spec.small_image, "logo");
-        assert_eq!(spec.small_text, "OxiTide");
+        assert_eq!(spec.small_text, crate::identity::PRODUCT_NAME);
         assert_eq!(
             spec.timestamps,
             Some((NOW - 30_000, NOW - 30_000 + 200_000))
@@ -241,7 +244,7 @@ mod tests {
         assert_eq!(spec.state, "Paused — Artist");
         assert_eq!(spec.timestamps, None);
         assert_eq!(spec.large_image, "logo");
-        assert_eq!(spec.large_text, "OxiTide");
+        assert_eq!(spec.large_text, crate::identity::PRODUCT_NAME);
     }
 
     #[test]
@@ -277,7 +280,7 @@ mod tests {
         let spec = assemble(Some(&track), PlayState::Playing, 0, NOW).unwrap();
         assert_eq!(spec.details, "Unknown track");
         assert_eq!(spec.state, "Unknown artist");
-        assert_eq!(spec.large_text, "OxiTide");
+        assert_eq!(spec.large_text, crate::identity::PRODUCT_NAME);
         let paused = assemble(Some(&track), PlayState::Paused, 0, NOW).unwrap();
         assert_eq!(paused.state, "Paused");
     }
@@ -315,7 +318,7 @@ mod tests {
         track.album = String::new();
         let spec = assemble(Some(&track), PlayState::Playing, 0, NOW).unwrap();
         assert!(spec.large_image.starts_with("https://resources.tidal.com"));
-        assert_eq!(spec.large_text, "OxiTide");
+        assert_eq!(spec.large_text, crate::identity::PRODUCT_NAME);
     }
 
     #[test]

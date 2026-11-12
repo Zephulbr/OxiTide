@@ -21,7 +21,7 @@ use oxitide_audio::devices::DeviceCaps;
 use oxitide_audio::output::OutputDevice;
 use serde::{Deserialize, Serialize};
 
-/// `%APPDATA%\OxiTide\config\device_caps.json`.
+/// `<config dir>/device_caps.json`.
 fn caps_path() -> Option<PathBuf> {
     crate::config::config_path().map(|path| path.with_file_name("device_caps.json"))
 }

@@ -45,7 +45,7 @@ impl Default for PlaybackConfig {
     }
 }
 
-pub const REMOTE_DEFAULT_PORT: u16 = 47820;
+pub const REMOTE_DEFAULT_PORT: u16 = crate::identity::REMOTE_DEFAULT_PORT;
 
 /// Phone remote preferences (`[remote]`, spec §5.3). Paired devices live in
 /// `remote.json`, never here.
@@ -663,7 +663,7 @@ impl Default for UiConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CacheConfig {
-    /// Empty string means `%APPDATA%\OxiTide\cache`.
+    /// Empty string means the default cache directory (see `default_cache_dir`).
     pub dir: String,
     pub max_size_mb: u64,
     pub clear_on_exit: bool,
@@ -824,7 +824,7 @@ pub struct HotkeysConfig {
 }
 
 impl Config {
-    /// Load `%APPDATA%\OxiTide\config.toml`; a missing file yields defaults and
+    /// Load `%APPDATA%\<identity>\config.toml`; a missing file yields defaults and
     /// a malformed file is backed up to `config.toml.bak` and replaced with
     /// defaults. Never fails.
     pub fn load() -> Self {
@@ -873,30 +873,58 @@ impl Config {
     }
 }
 
-/// `%APPDATA%\OxiTide\config\config.toml`.
+/// `%APPDATA%\<identity>\config\config.toml` (Linux: `~/.config/oxitide...`).
 pub fn config_path() -> Option<PathBuf> {
-    directories::ProjectDirs::from("", "", "OxiTide")
+    directories::ProjectDirs::from("", "", crate::identity::PROJECT_DIRS_NAME)
         .map(|dirs| dirs.config_dir().join("config.toml"))
 }
 
-/// `%APPDATA%\OxiTide\cache`.
+/// The audio and JSON caches, beside the config.
 pub fn default_cache_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("", "", "OxiTide").map(|dirs| dirs.config_dir().join("cache"))
+    directories::ProjectDirs::from("", "", crate::identity::PROJECT_DIRS_NAME)
+        .map(|dirs| dirs.config_dir().join("cache"))
 }
 
-/// `%APPDATA%\OxiTide\logs` (the app root, not the config directory:
+/// The app's data root: `%APPDATA%\OxiTide Preview` on Windows,
+/// `~/.config/oxitidepreview` on Linux. The identity switch picks the name,
+/// so a preview build and the 1.x install never share a folder.
+pub fn data_root() -> Option<PathBuf> {
+    project_data_root(crate::identity::PROJECT_DIRS_NAME)
+}
+
+/// The 1.x data root, read by the first-run import.
+pub fn release_data_root() -> Option<PathBuf> {
+    project_data_root(crate::identity::RELEASE_PROJECT_DIRS_NAME)
+}
+
+#[cfg(windows)]
+fn project_data_root(name: &str) -> Option<PathBuf> {
+    directories::BaseDirs::new().map(|dirs| dirs.config_dir().join(name))
+}
+
+#[cfg(not(windows))]
+fn project_data_root(name: &str) -> Option<PathBuf> {
+    directories::ProjectDirs::from("", "", name).map(|dirs| dirs.config_dir().to_path_buf())
+}
+
+/// `%APPDATA%\<identity>\logs` (the app root, not the config directory:
 /// `ProjectDirs::config_dir()` appends `\config`).
 #[cfg(windows)]
 pub fn logs_dir() -> Option<PathBuf> {
-    directories::BaseDirs::new().map(|dirs| dirs.config_dir().join("OxiTide").join("logs"))
+    directories::BaseDirs::new().map(|dirs| {
+        dirs.config_dir()
+            .join(crate::identity::PROJECT_DIRS_NAME)
+            .join("logs")
+    })
 }
 
-/// `~/.config/oxitide/logs`: next to the config, session, and cache, which
-/// `ProjectDirs` puts in the lowercase `oxitide` directory on Linux. Joining
-/// the literal `OxiTide` here split the app across two directories.
+/// `~/.config/<identity>/logs`: next to the config, session, and cache, which
+/// `ProjectDirs` puts in the lowercase project directory on Linux. Joining
+/// the literal name here split the app across two directories.
 #[cfg(not(windows))]
 pub fn logs_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("", "", "OxiTide").map(|dirs| dirs.config_dir().join("logs"))
+    directories::ProjectDirs::from("", "", crate::identity::PROJECT_DIRS_NAME)
+        .map(|dirs| dirs.config_dir().join("logs"))
 }
 
 #[cfg(test)]
@@ -1274,8 +1302,8 @@ duration_ms = 4000
         let _ = fs::remove_dir_all(dir);
     }
 
-    /// Review Focus: the logs directory must be `%APPDATA%\OxiTide\logs`, not
-    /// the config directory (`ProjectDirs::config_dir()` appends `\config`).
+    /// Review Focus: the logs directory must be `%APPDATA%\<identity>\logs`,
+    /// not the config directory (`ProjectDirs::config_dir()` appends `\config`).
     #[cfg(windows)]
     #[test]
     fn logs_dir_is_under_the_oxitide_app_dir() {
@@ -1289,14 +1317,46 @@ duration_ms = 4000
             dir.parent()
                 .and_then(|p| p.file_name())
                 .and_then(|n| n.to_str()),
-            Some("OxiTide"),
+            Some(crate::identity::PROJECT_DIRS_NAME),
             "logs must live directly under the app dir: {}",
             dir.display()
         );
     }
 
+    #[test]
+    fn the_data_root_is_the_identity_directory() {
+        let root = data_root().expect("no project directories available");
+        let release = release_data_root().expect("no project directories available");
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                root.file_name().and_then(|n| n.to_str()),
+                Some(crate::identity::PROJECT_DIRS_NAME)
+            );
+            assert_eq!(
+                release.file_name().and_then(|n| n.to_str()),
+                Some(crate::identity::RELEASE_PROJECT_DIRS_NAME)
+            );
+        }
+        #[cfg(not(windows))]
+        {
+            let expected =
+                directories::ProjectDirs::from("", "", crate::identity::PROJECT_DIRS_NAME)
+                    .expect("no project directories available");
+            assert_eq!(root, expected.config_dir());
+            let expected =
+                directories::ProjectDirs::from("", "", crate::identity::RELEASE_PROJECT_DIRS_NAME)
+                    .expect("no project directories available");
+            assert_eq!(release, expected.config_dir());
+        }
+        assert_eq!(
+            config_path().unwrap().parent(),
+            default_cache_dir().unwrap().parent()
+        );
+    }
+
     /// Linux: logs share the config's directory instead of a second
-    /// `OxiTide` directory beside it.
+    /// project directory beside it.
     #[cfg(not(windows))]
     #[test]
     fn logs_dir_shares_the_config_directory() {

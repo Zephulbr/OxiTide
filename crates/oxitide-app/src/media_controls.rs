@@ -287,17 +287,18 @@ pub fn seek_target(state: &MprisState, offset_ms: i64) -> u64 {
 }
 
 /// `.desktop` ids MPRIS `DesktopEntry` may name, most specific first: the
-/// deb/AppImage bundle's `OxiTide.desktop`, the AUR package's
-/// `oxitide.desktop`, and the handler entry the deep-link plugin writes for
-/// dev and AppImage runs. Desktops resolve the player's name and icon from it.
+/// deb/AppImage bundle's desktop file, the AUR package's (release identity),
+/// and the handler entry the deep-link plugin writes for dev and AppImage
+/// runs. Desktops resolve the player's name and icon from it.
 #[cfg(any(target_os = "linux", test))]
-pub const DESKTOP_ENTRIES: [&str; 3] = ["OxiTide", "oxitide", "oxitide-app-handler"];
+pub const DESKTOP_ENTRIES: &[&str] = crate::identity::DESKTOP_ENTRIES;
 
 /// The first desktop entry `installed` reports, else the bundle's name.
 #[cfg(any(target_os = "linux", test))]
 pub fn desktop_entry(installed: impl Fn(&str) -> bool) -> &'static str {
     DESKTOP_ENTRIES
-        .into_iter()
+        .iter()
+        .copied()
         .find(|name| installed(name))
         .unwrap_or(DESKTOP_ENTRIES[0])
 }
@@ -754,16 +755,16 @@ mod tests {
 
     #[test]
     fn mpris_desktop_entry_follows_the_installed_package() {
+        let bundle = crate::identity::DESKTOP_ENTRIES[0];
+        let package = crate::identity::DESKTOP_ENTRIES[1];
+        let handler = crate::identity::DESKTOP_ENTRIES[2];
         assert_eq!(
-            desktop_entry(|name| name == "OxiTide" || name == "oxitide"),
-            "OxiTide"
+            desktop_entry(|name| name == bundle || name == package),
+            bundle
         );
-        assert_eq!(desktop_entry(|name| name == "oxitide"), "oxitide");
-        assert_eq!(
-            desktop_entry(|name| name == "oxitide-app-handler"),
-            "oxitide-app-handler"
-        );
-        assert_eq!(desktop_entry(|_| false), "OxiTide");
+        assert_eq!(desktop_entry(|name| name == package), package);
+        assert_eq!(desktop_entry(|name| name == handler), handler);
+        assert_eq!(desktop_entry(|_| false), bundle);
     }
 
     #[test]

@@ -27,7 +27,9 @@ pub fn build_cache(config: &Config) -> Arc<DiskCache> {
         }
         tracing::warn!("configured cache dir is unusable; falling back to the default");
     }
-    let dir = default_cache_dir().unwrap_or_else(|| std::env::temp_dir().join("oxitide-cache"));
+    let dir = default_cache_dir().unwrap_or_else(|| {
+        std::env::temp_dir().join(format!("{}-cache", crate::identity::LOG_PREFIX))
+    });
     DiskCache::new(dir, max_bytes)
 }
 

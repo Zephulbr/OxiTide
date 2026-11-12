@@ -57,8 +57,12 @@ pub fn prepare(bytes: &[u8], art: ProfileArt) -> Result<PreparedArt, String> {
     if bytes.len() > MAX_INPUT_BYTES {
         return Err("That picture is too large (20 MB at most).".into());
     }
-    let image = image::load_from_memory(bytes)
-        .map_err(|_| "That file isn't a picture OxiTide can read (use JPEG or PNG).".to_string())?;
+    let image = image::load_from_memory(bytes).map_err(|_| {
+        format!(
+            "That file isn't a picture {} can read (use JPEG or PNG).",
+            crate::identity::PRODUCT_NAME
+        )
+    })?;
     if image.width() == 0 || image.height() == 0 {
         return Err("That picture is empty.".into());
     }

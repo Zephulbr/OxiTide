@@ -52,11 +52,13 @@ fn support_reason(windows: bool, linux: bool, appimage: bool) -> Option<&'static
 }
 
 pub fn support(check_on_start: bool) -> UpdateSupport {
-    let reason = support_reason(
-        cfg!(windows),
-        cfg!(target_os = "linux"),
-        std::env::var_os("APPIMAGE").is_some(),
-    );
+    let reason = crate::identity::UPDATES_DISABLED_REASON.or_else(|| {
+        support_reason(
+            cfg!(windows),
+            cfg!(target_os = "linux"),
+            std::env::var_os("APPIMAGE").is_some(),
+        )
+    });
     UpdateSupport {
         supported: reason.is_none(),
         reason: reason.map(str::to_string),
@@ -194,5 +196,17 @@ mod tests {
         assert_eq!(report.current_version, env!("CARGO_PKG_VERSION"));
         assert!(!report.check_on_start);
         assert_eq!(report.supported, report.reason.is_none());
+    }
+
+    #[test]
+    fn the_identity_switch_decides_whether_updates_are_offered() {
+        let report = support(false);
+        match crate::identity::UPDATES_DISABLED_REASON {
+            Some(reason) => {
+                assert!(!report.supported);
+                assert_eq!(report.reason.as_deref(), Some(reason));
+            }
+            None => assert_eq!(report.supported, report.reason.is_none()),
+        }
     }
 }
