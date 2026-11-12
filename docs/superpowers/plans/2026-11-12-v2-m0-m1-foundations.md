@@ -1,7 +1,7 @@
 # V2 M0 + M1 foundations (plan)
 
 - **Date:** 2026-11-12
-- **Status:** Wave 1 in progress.
+- **Status:** In progress. Landed: T1 (`27e400e`), T5 (`0280a24`). Running: T2, T3, T4, T6.
 - **Spec:** `specs/2026-10-17-oxitide-v2-modular-sources-design.md` (decisions `V2-D…`).
 - **Covers:** M0 (preview identity), M1 (`oxitide-core`, refs through the engine and saved data)
   and the parts of M3 that depend on nothing else (audio keys, volume identity). M2 and the rest
@@ -362,3 +362,71 @@ V2-D20, V2-D30, V2-D34. Guide: `docs/agents/ui.md`.
 ### Gates
 
 `npm --prefix ui ci`; `npm --prefix ui run check`; `npm --prefix ui test`.
+
+---
+
+## T6 — the engine off `oxitide-tidal`
+
+**Scope:** `crates/oxitide-audio/` (all of it), `crates/oxitide-tidal/` (`Cargo.toml`, `src/lib.rs`,
+`src/stream.rs`, `src/error.rs`, a new `src/source.rs`, `mpd.rs` moved in, tests),
+`crates/oxitide-app/` (`Cargo.toml` and only the Rust edits the compiler demands, `player.rs`
+first), `AGENTS.md` (Architecture), `docs/agents/audio.md`. Spec: V2-D24, V2-D25. Guide:
+`docs/agents/audio.md`.
+
+**Goal:** `oxitide-audio` depends on `oxitide-core` and no longer on `oxitide-tidal`, with **no
+change in behaviour**: same playback, same cache files, same error codes and the same
+user-visible error text. Track ids stay `u64` here; they become refs in T9.
+
+### What to build
+
+1. **`oxitide-tidal` uses core's types.** `oxitide_tidal::stream::{Quality, ReplayGain}` become
+   re-exports of `oxitide_core`'s. `Quality::tidal_param` / `from_tidal_param` cannot stay
+   inherent methods on a foreign type: turn them into functions (or an extension trait) in
+   `oxitide-tidal` and update their callers.
+2. **Manifest parsing moves to `oxitide_tidal::source`:** `plan_from_info`, the BTS manifest, the
+   DASH/`mpd.rs` parser, `DASH_MIME` / `BTS_MIME`, `manifest_hash` + `fnv1a64`, `derive_quality`,
+   with their tests. It returns core's `StreamPlan`. Manifest and MPD failures become
+   `oxitide_tidal::Error` variants whose `Display` is exactly today's text (`manifest error: …`,
+   `mpd parse error: …`). The manifest hash must not change by one bit: it names the cache files.
+3. **`impl From<oxitide_tidal::Error> for SourceError`** in `oxitide-tidal`, table-tested:
+
+   | `oxitide_tidal::Error` | `SourceError` |
+   |---|---|
+   | `Unauthorized` | `Auth` |
+   | `Forbidden` | `Unavailable` |
+   | `NotFound` | `NotFound` |
+   | `RateLimited`, a transient `Http`, `Api` 500/502/503/504 | `Network` |
+   | everything else (incl. manifest/MPD errors, `Auth(String)`, `Json`, `Io`) | `Other` |
+
+   `is_transient()` and `is_track_unavailable()` must give the same answer after the conversion
+   as the engine gives today for the same TIDAL error. The message keeps today's rendering:
+   what the engine printed as `tidal error: <e>` still prints exactly that; a manifest error
+   still prints `manifest error: <text>`.
+4. **`oxitide-audio`:** drop the `oxitide-tidal` dependency (also as a dev-dependency). Use core's
+   `Quality`, `ReplayGain`, `Segment`, `StreamPlan`, `is_he_aac` and delete the engine's own
+   copies (`source.rs`, `mpd.rs`). `Error::Tidal` becomes `Error::Source(#[from] SourceError)`;
+   `Error::is_track_unavailable` and `is_transient` keep their truth tables (the engine's own
+   `Error::Unsupported` still skips); the `"auth"` event code comes from `SourceError::Auth`.
+   Remove `Error` variants nothing constructs any more. Engine tests change only mechanically
+   (their fake resolvers return the mapped `SourceError`). `tests/pipeline.rs` spans both crates:
+   keep its coverage without a TIDAL dependency in `oxitide-audio` (build the plan by hand, or
+   move the cross-crate part to `oxitide-app` or `oxitide-tidal` tests).
+5. **`oxitide-app`:** `TidalResolver` calls `oxitide_tidal::source::plan_from_info` and converts
+   errors with the `From` impl. Nothing else changes beyond imports.
+6. **Docs:** the crate layout in `AGENTS.md` (Architecture) and any path in
+   `docs/agents/audio.md` that moved.
+
+### Rules specific to this task
+
+- Engine tests run on wall-clock time (`docs/agents/audio.md`, "tests"). A test that fails once
+  and passes on a re-run is not "fine": report its name. Do not touch pacing or timeouts.
+- Do not reformat or reorder code you are not changing; `engine.rs` is 10k lines and the diff
+  must stay reviewable.
+- No new dependencies (`oxitide-core` is a workspace crate).
+
+### Gates
+
+`npm --prefix ui ci` and `npm --prefix ui run build` first. Then `cargo fmt --all -- --check`;
+`cargo test --workspace`; `cargo clippy --workspace --all-targets -- -D warnings`;
+`cargo tree -p oxitide-audio -e normal,dev -i oxitide-tidal` must report that the package is not
+a dependency.
