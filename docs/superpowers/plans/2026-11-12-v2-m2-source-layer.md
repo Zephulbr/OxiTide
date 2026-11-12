@@ -1,7 +1,15 @@
 # V2 M2: the source layer (plan)
 
 - **Date:** 2026-11-12
-- **Status:** T13 running. T14–T16 wait for T9a / T9b / T10 of the M0 + M1 plan to land.
+- **Status:** T13 landed. T14 running. T15 and T16 follow.
+- **API as landed (T13):** the code in `crates/oxitide-core/src/{source,summary,library}.rs` is
+  the reference; it differs from the sketch in section T13 below in four places, all from the
+  implementer's review of the draft: the capability accessors are `as_search()` /
+  `as_library()` / `as_favorites()`; `Library::folder` takes a `Page` and returns
+  `Paged<FolderEntry>`; `ArtistDetail` has no `tracks` (an artist's tracks are a `TrackQuery`
+  with its `artist` filter; `TrackQuery` also filters by `album`); the summaries have
+  `new(...)` constructors and `Capabilities` is `#[non_exhaustive]`. `Source` has no downcast:
+  a caller that needs a source's own API keeps the concrete handle.
 - **Spec:** `specs/2026-10-17-oxitide-v2-modular-sources-design.md`: V2-D24, V2-D25, V2-D26,
   V2-D27, V2-D36, §4.2, §4.3. Milestone M2: "Source registry; TIDAL as a source; capability
   DTOs; `StreamSource` enum. Visible change: none."
@@ -160,11 +168,37 @@ contract (order and `None`) on the fake.
 
 ---
 
-## T14–T16 (outline; written in full when they start)
+## T14 — the engine takes its stream from `Playback`
 
-- **T14:** `StreamResolver` returns `Resolved`; the engine plays `StreamSource::Segmented` as
-  today and reports `Unsupported` for `File` / `Http` until M3's file playback. No behaviour
-  change; the T6 rules for touching `engine.rs` apply.
+**Scope:** `crates/oxitide-audio/` (the resolver seam in `engine.rs` and its test resolvers,
+`fetch.rs` / `seek.rs` only if they name the trait), `crates/oxitide-app/src/player.rs`
+(`TidalResolver`), `docs/agents/audio.md`. Spec: V2-D24, V2-D25, §4.2.
+
+The engine's own `StreamResolver` trait goes: the engine holds an `Arc<dyn Playback>`
+(`oxitide_core::Playback`), whose `resolve` returns a `Resolved` with a `StreamSource`.
+
+- `StreamSource::Segmented(plan)` plays exactly as today (the plan's own `replay_gain` is the
+  one the engine uses). `File` and `Http` are not playable yet: the engine reports
+  `Error::Source(SourceError::Unsupported(…))` with a message that names the delivery, through
+  one small function that turns a `Resolved` into the plan the engine plays, so M3 has one place
+  to extend.
+- A `SourceError` from `resolve` becomes `Error::Source` as before; `is_transient` and
+  `is_track_unavailable` are untouched.
+- `TidalResolver` implements `Playback` and returns `Resolved::from_plan(plan)`.
+- Engine tests change mechanically: each test resolver returns `Resolved::from_plan(…)`. One new
+  test: a resolver that returns `StreamSource::File` ends in the `Unsupported` error and the
+  engine's normal error event, not a panic or a skip loop.
+
+No behaviour change; the rules of T6 for touching `engine.rs` apply (minimal diff, no pacing or
+timeout changes). T17 is editing the same file's tests at the same time: keep the test edits to
+the resolver impls.
+
+**Gates:** `cargo fmt --all -- --check`; `cargo test -p oxitide-audio` twice;
+`cargo test --workspace --no-fail-fast`; `cargo clippy --workspace --all-targets -- -D warnings`;
+`cargo clippy -p oxitide-app --all-targets --features release-identity -- -D warnings`.
+
+## T15–T16 (outline; written in full when they start)
+
 - **T15:** `SourceRegistry` in `AppState` (enabled sources, order, default, from `[sources]`);
   the router is the engine's resolver; `TidalSource` wraps the client (playback, metadata, search,
   favorites) and reports `ready` / `signed_out` / `offline`; `get_sources`, source settings
