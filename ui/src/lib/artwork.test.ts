@@ -45,6 +45,52 @@ describe("coverUrl", () => {
   it("leaves an absolute CDN url untouched", () => {
     const url = "https://resources.tidal.com/images/a/b/640x640.jpg";
     expect(coverUrl(url, 320)).toBe(url);
+    expect(coverUrl("http://example.com/a.jpg", 320)).toBe("http://example.com/a.jpg");
+  });
+
+  /// The 1.x full uuid stays byte-identical: the ref path must produce
+  /// exactly what the bare-uuid path always has.
+  it("keeps the bare dashed uuid's CDN url byte-identical", () => {
+    const uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    expect(coverUrl(uuid, 640)).toBe(
+      "https://resources.tidal.com/images/0f8fad5b/d9cb/469f/a165/70867728950e/640x640.jpg",
+    );
+  });
+
+  it("builds the same CDN url for a tidal art ref as for its uuid", () => {
+    const uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    for (const size of [80, 160, 320, 480, 640, 1280] as const) {
+      expect(coverUrl(`tidal:${uuid}`, size)).toBe(coverUrl(uuid, size));
+    }
+    expect(coverUrl(`tidal:${uuid}`, 640)).toBe(
+      "https://resources.tidal.com/images/0f8fad5b/d9cb/469f/a165/70867728950e/640x640.jpg",
+    );
+  });
+
+  it("returns the url of a url art ref", () => {
+    const url = "https://images.tidal.com/x/y.jpg";
+    expect(coverUrl(`url:${url}`, 320)).toBe(url);
+  });
+
+  /// The artwork protocol and its thumbnails arrive with M3 (V2-D30); a local
+  /// ref must not be minted into a CDN request meanwhile.
+  it("returns empty for a local art ref", () => {
+    expect(coverUrl("local:f3k9a", 320)).toBe("");
+  });
+
+  it("returns empty for any other source", () => {
+    expect(coverUrl("jf-a1b2c3:item", 320)).toBe("");
+    expect(coverUrl("oxitide:0f8fad5b-d9cb-469f-a165-70867728950e", 320)).toBe("");
+  });
+
+  it("returns empty for a url art ref that is not an absolute http(s) url", () => {
+    expect(coverUrl("url:cover.jpg", 320)).toBe("");
+    expect(coverUrl("url:ftp://images.tidal.com/x.jpg", 320)).toBe("");
+  });
+
+  it("returns empty for an id-less ref", () => {
+    expect(coverUrl("tidal:", 320)).toBe("");
+    expect(coverUrl("url:", 320)).toBe("");
   });
 });
 

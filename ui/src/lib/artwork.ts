@@ -18,11 +18,33 @@ export function artistArt(artist: {
 /// TIDAL serves artwork from an unauthenticated CDN keyed by the dashed
 /// uuid exploded into a path. Mix rows from `pages/*` endpoints instead carry
 /// a ready-made absolute url (the `images` object); pass those through.
-/// Verified against the live API in the smoke checklist (plan10-smoke.md).
-export function coverUrl(uuid: string, size: CoverSize): string {
-  if (!uuid) return "";
-  if (uuid.startsWith("http")) return uuid;
+/// An `ArtRef` names the same two forms by source: `tidal:<uuid>` is the CDN
+/// key, `url:<url>` the ready-made image. `local:<hash>` waits for the
+/// artwork protocol (V2-D30). Verified against the live API in the smoke
+/// checklist (plan10-smoke.md).
+export function coverUrl(art: string, size: CoverSize): string {
+  if (!art) return "";
+  if (art.startsWith("tidal:")) {
+    const uuid = art.slice("tidal:".length);
+    return uuid === "" ? "" : cdnUrl(uuid, size);
+  }
+  if (art.startsWith("url:")) {
+    const url = art.slice("url:".length);
+    return isHttpUrl(url) ? url : "";
+  }
+  if (isHttpUrl(art)) return art;
+  // Every other source is unserved for now, and a ref always has a colon;
+  // a colonless value is the 1.x bare uuid.
+  if (art.includes(":")) return "";
+  return cdnUrl(art, size);
+}
+
+function cdnUrl(uuid: string, size: CoverSize): string {
   return `https://resources.tidal.com/images/${uuid.replace(/-/g, "/")}/${size}x${size}.jpg`;
+}
+
+function isHttpUrl(value: string): boolean {
+  return value.startsWith("http://") || value.startsWith("https://");
 }
 
 /// Pick the tiles for an imageless playlist's collage: album covers in track
