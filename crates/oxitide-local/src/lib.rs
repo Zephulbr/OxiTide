@@ -2,4 +2,7 @@
 //! drives, content-derived track ids, a rebuildable SQLite index, tags and
 //! artwork.
 
+mod base32;
+
 pub mod audio_key;
+pub mod tags;
