@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use oxitide_tidal::stream::Quality;
+use oxitide_core::Quality;
 
 /// `.part` files older than this are stale temporary downloads.
 const STALE_PART_AGE: Duration = Duration::from_secs(3600);

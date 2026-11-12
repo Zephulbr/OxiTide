@@ -2,7 +2,7 @@
 //! crossfade primitives. Every stage reports when it would leave samples
 //! untouched so the engine can skip it and keep the bit-perfect path exact.
 
-use oxitide_tidal::stream::ReplayGain;
+use oxitide_core::ReplayGain;
 use serde::{Deserialize, Serialize};
 
 use crate::decode::{PcmBuffer, StreamInfo};

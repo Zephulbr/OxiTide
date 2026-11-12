@@ -1,4 +1,4 @@
-use crate::source::StreamPlan;
+use oxitide_core::StreamPlan;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SeekTarget {
@@ -106,7 +106,7 @@ impl Discarder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::Segment;
+    use oxitide_core::Segment;
 
     fn plan_with_segments(timescale: u64, segments: &[(u64, u64)]) -> StreamPlan {
         StreamPlan {

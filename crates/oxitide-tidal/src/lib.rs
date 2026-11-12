@@ -10,6 +10,7 @@ pub mod later;
 pub mod library;
 pub mod lyrics;
 pub mod models;
+mod mpd;
 pub mod pages;
 pub mod pkce;
 pub mod playlists;
@@ -17,6 +18,7 @@ pub mod profiles;
 pub mod purchases;
 pub mod search;
 pub mod shares;
+pub mod source;
 pub mod stream;
 pub mod token_store;
 

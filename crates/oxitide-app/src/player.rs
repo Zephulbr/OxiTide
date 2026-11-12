@@ -5,8 +5,9 @@ use oxitide_audio::devices::{DeviceCaps, DeviceGroup, DeviceKind, Transport};
 use oxitide_audio::engine::{EngineEvent, PlaybackState, StreamResolver};
 use oxitide_audio::output::{self, AudioOutput, OutputDevice, OutputMode};
 use oxitide_audio::queue::QueueItem;
-use oxitide_audio::source;
+use oxitide_core::{SourceError, StreamPlan};
 use oxitide_tidal::client::TidalClient;
+use oxitide_tidal::source;
 use oxitide_tidal::stream::Quality;
 use serde::{Deserialize, Serialize};
 
@@ -63,23 +64,20 @@ impl Drop for TidalResolver {
 }
 
 impl StreamResolver for TidalResolver {
-    fn resolve(
-        &self,
-        track_id: u64,
-        quality: Quality,
-    ) -> oxitide_audio::Result<oxitide_audio::source::StreamPlan> {
+    fn resolve(&self, track_id: u64, quality: Quality) -> oxitide_audio::Result<StreamPlan> {
         let info = self
             .runtime
             .as_ref()
             .expect("runtime lives until drop")
-            .block_on(self.client.playback_info(track_id, quality))?;
+            .block_on(self.client.playback_info(track_id, quality))
+            .map_err(SourceError::from)?;
         // The manifest body carries signed CDN URLs, so only its size is logged.
         tracing::debug!(
             "playbackinfo track {track_id} ({quality:?}): mime={} manifest_len={}",
             info.manifest_mime,
             info.manifest.len()
         );
-        source::plan_from_info(&info)
+        Ok(source::plan_from_info(&info).map_err(SourceError::from)?)
     }
 }
 

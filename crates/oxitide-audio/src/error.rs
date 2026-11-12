@@ -1,13 +1,12 @@
+use oxitide_core::SourceError;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum Error {
-    #[error("tidal error: {0}")]
-    Tidal(#[from] oxitide_tidal::Error),
-    #[error("manifest error: {0}")]
-    Manifest(String),
-    #[error("mpd parse error: {0}")]
-    Mpd(String),
+    /// The source's own failure. Its message is the full rendering shown to
+    /// the user (`tidal error: …` for TIDAL), or a manifest error's own text.
+    #[error(transparent)]
+    Source(#[from] SourceError),
     #[error("fetch error: {0}")]
     Fetch(String),
     /// The CDN refused a media URL (a 4xx other than 429, typically an
@@ -36,12 +35,11 @@ impl Error {
     /// playback should skip to the next queue item. Transient fetch/decode
     /// failures, auth expiry, and quality-policy errors are not skippable.
     pub fn is_track_unavailable(&self) -> bool {
-        matches!(
-            self,
-            Error::Tidal(oxitide_tidal::Error::Forbidden)
-                | Error::Tidal(oxitide_tidal::Error::NotFound(_))
-                | Error::Unsupported(_)
-        )
+        match self {
+            Error::Source(error) => error.is_track_unavailable(),
+            Error::Unsupported(_) => true,
+            _ => false,
+        }
     }
 
     /// Whether starting the track again could succeed: a network or TIDAL
@@ -50,7 +48,7 @@ impl Error {
     /// waited as the prefetch).
     pub fn is_transient(&self) -> bool {
         match self {
-            Error::Tidal(e) => e.is_transient(),
+            Error::Source(error) => error.is_transient(),
             Error::Fetch(_) | Error::FetchRejected(_) => true,
             _ => false,
         }
@@ -64,9 +62,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn manifest_error_has_stable_message() {
+    fn source_error_keeps_its_message() {
         assert_eq!(
-            Error::Manifest("bad".into()).to_string(),
+            Error::Source(SourceError::Other("manifest error: bad".into())).to_string(),
             "manifest error: bad"
         );
     }
@@ -105,8 +103,8 @@ mod tests {
 
     #[test]
     fn forbidden_and_not_found_are_track_unavailable() {
-        assert!(Error::Tidal(oxitide_tidal::Error::Forbidden).is_track_unavailable());
-        assert!(Error::Tidal(oxitide_tidal::Error::NotFound("gone".into())).is_track_unavailable());
+        assert!(Error::Source(SourceError::Unavailable("forbidden".into())).is_track_unavailable());
+        assert!(Error::Source(SourceError::NotFound("gone".into())).is_track_unavailable());
     }
 
     #[test]
@@ -117,12 +115,12 @@ mod tests {
     #[test]
     fn transient_and_policy_errors_are_not_track_unavailable() {
         assert!(
-            !Error::Tidal(oxitide_tidal::Error::Unauthorized).is_track_unavailable(),
+            !Error::Source(SourceError::Auth("sign in".into())).is_track_unavailable(),
             "auth must stop, not skip"
         );
         assert!(!Error::Fetch("network down".into()).is_track_unavailable());
         assert!(!Error::Decode("boom".into()).is_track_unavailable());
-        assert!(!Error::Manifest("bad".into()).is_track_unavailable());
+        assert!(!Error::Source(SourceError::Other("bad".into())).is_track_unavailable());
         assert!(!Error::Unavailable("low".into()).is_track_unavailable());
     }
 
@@ -130,15 +128,22 @@ mod tests {
     fn network_failures_are_transient() {
         assert!(Error::Fetch("reset".into()).is_transient());
         assert!(Error::FetchRejected("status 403".into()).is_transient());
-        assert!(Error::Tidal(oxitide_tidal::Error::RateLimited).is_transient());
+        assert!(
+            Error::Source(SourceError::Network("tidal error: rate limited".into())).is_transient()
+        );
     }
 
     #[test]
     fn auth_policy_and_decode_failures_are_not_transient() {
-        assert!(!Error::Tidal(oxitide_tidal::Error::Unauthorized).is_transient());
-        assert!(!Error::Tidal(oxitide_tidal::Error::Forbidden).is_transient());
+        assert!(
+            !Error::Source(SourceError::Auth("tidal error: unauthorized".into())).is_transient()
+        );
+        assert!(
+            !Error::Source(SourceError::Unavailable("tidal error: forbidden".into()))
+                .is_transient()
+        );
         assert!(!Error::Decode("boom".into()).is_transient());
-        assert!(!Error::Manifest("bad".into()).is_transient());
+        assert!(!Error::Source(SourceError::Other("bad".into())).is_transient());
         assert!(!Error::Unavailable("low".into()).is_transient());
         assert!(
             !Error::NetworkLost("5 min".into()).is_transient(),

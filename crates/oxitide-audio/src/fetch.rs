@@ -6,10 +6,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+use oxitide_core::StreamPlan;
+
 use crate::cache::CacheWriter;
 use crate::error::{Error, Result};
 use crate::retry::Backoff;
-use crate::source::StreamPlan;
 
 pub trait Fetcher: Send + Sync + 'static {
     fn get(&self, url: &str) -> Result<Vec<u8>>;
@@ -786,8 +787,7 @@ fn feed(buffer: &StreamBuffer, mut reader: File, progress: &Progress) {
 mod tests {
     use super::*;
     use crate::cache::{CacheKey, DiskCache};
-    use crate::source::Segment;
-    use oxitide_tidal::stream::Quality;
+    use oxitide_core::{Quality, Segment};
     use std::path::PathBuf;
     use std::sync::atomic::AtomicU32;
 

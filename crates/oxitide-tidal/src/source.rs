@@ -1,93 +1,15 @@
-use oxitide_tidal::stream::{PlaybackInfo, Quality, ReplayGain};
+//! TIDAL manifest parsing: `playbackinfo` answers with a DASH document or a
+//! BTS JSON body, and both become the source-neutral [`StreamPlan`] the engine
+//! plays (V2-D24).
+
+use oxitide_core::{is_he_aac, Quality, Segment, StreamPlan};
 
 use crate::error::{Error, Result};
 use crate::mpd;
+use crate::stream::PlaybackInfo;
 
 pub const DASH_MIME: &str = "application/dash+xml";
 pub const BTS_MIME: &str = "application/vnd.tidal.bts";
-
-/// One media segment of a stream plan.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Segment {
-    pub url: String,
-    pub start_ticks: u64,
-    pub duration_ticks: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct StreamPlan {
-    pub init_url: Option<String>,
-    pub segments: Vec<Segment>,
-    /// Ticks per second for `Segment.start_ticks`/`duration_ticks`; 0 for a
-    /// single-file source with no timing information.
-    pub timescale: u64,
-    pub codec: Option<String>,
-    pub sample_rate: Option<u32>,
-    pub bit_depth: Option<u32>,
-    /// Manifest bandwidth in kbps, when the manifest declares one.
-    pub bitrate_kbps: Option<u32>,
-    /// The quality the API says it served, or a value derived from the manifest.
-    pub quality: Option<Quality>,
-    /// FNV-1a 64 over the query-stripped URLs and format fields. `None` for
-    /// plans built directly (tests, `StreamPlan::single`) — such plans bypass
-    /// the cache.
-    pub manifest_hash: Option<u64>,
-    /// Loudness metadata from `playbackinfo` (all `None` when absent).
-    pub replay_gain: ReplayGain,
-}
-
-impl StreamPlan {
-    /// Media URLs in order.
-    pub fn media_urls(&self) -> Vec<&str> {
-        self.segments.iter().map(|s| s.url.as_str()).collect()
-    }
-
-    /// Low may hide implicit SBR/PS behind an AAC-LC codec string. Otherwise
-    /// leave AAC-LC on Symphonia unless HE-AAC is explicitly signaled.
-    pub fn needs_he_aac(&self) -> bool {
-        self.quality == Some(Quality::Low) || self.codec.as_deref().is_some_and(is_he_aac)
-    }
-
-    /// A single-file source with no segment timing (BTS manifests, tests).
-    pub fn single(url: String) -> Self {
-        Self {
-            init_url: None,
-            segments: vec![Segment {
-                url,
-                start_ticks: 0,
-                duration_ticks: 0,
-            }],
-            timescale: 0,
-            codec: None,
-            sample_rate: None,
-            bit_depth: None,
-            bitrate_kbps: None,
-            quality: None,
-            manifest_hash: None,
-            replay_gain: ReplayGain::default(),
-        }
-    }
-
-    /// The plan with every URL removed: what a cached file needs to be
-    /// decoded and described without the network. Signed CDN URLs must not
-    /// be written to disk.
-    pub fn without_urls(&self) -> StreamPlan {
-        let mut plan = self.clone();
-        plan.init_url = None;
-        for segment in &mut plan.segments {
-            segment.url.clear();
-        }
-        plan
-    }
-
-    /// The same plan starting at media segment `index`; the init segment is
-    /// kept. Used to restart playback at a seek target.
-    pub fn from_segment(&self, index: usize) -> StreamPlan {
-        let mut plan = self.clone();
-        plan.segments = self.segments.iter().skip(index).cloned().collect();
-        plan
-    }
-}
 
 #[derive(serde::Deserialize)]
 struct BtsManifest {
@@ -162,16 +84,6 @@ fn derive_quality(
     } else {
         None
     }
-}
-
-/// True for explicit HE-AAC codec strings (AAC + SBR/PS). Implicit SBR/PS
-/// cannot be identified from an AAC-LC manifest codec string alone.
-pub fn is_he_aac(codec: &str) -> bool {
-    let codec = codec.to_ascii_lowercase();
-    codec.contains("mp4a.40.5")
-        || codec.contains("mp4a.40.05")
-        || codec.contains("mp4a.40.29")
-        || codec.contains("mp4a.40.029")
 }
 
 pub fn plan_from_info(info: &PlaybackInfo) -> Result<StreamPlan> {
@@ -278,7 +190,7 @@ pub fn plan_from_info(info: &PlaybackInfo) -> Result<StreamPlan> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oxitide_tidal::stream::Quality;
+    use oxitide_core::Quality;
 
     fn info(mime: &str, body: &[u8]) -> PlaybackInfo {
         PlaybackInfo {
@@ -337,7 +249,7 @@ mod tests {
 
     #[test]
     fn plans_carry_the_replay_gain_metadata() {
-        let gain = ReplayGain {
+        let gain = oxitide_core::ReplayGain {
             track_gain_db: Some(-7.5),
             track_peak: Some(0.9),
             album_gain_db: Some(-6.0),
@@ -396,6 +308,7 @@ mod tests {
         assert_eq!(plan.media_urls(), vec!["https://cdn/a.flac"]);
         assert_eq!(plan.codec.as_deref(), Some("flac"));
     }
+
     #[test]
     fn unknown_mime_is_a_typed_error() {
         assert!(matches!(
@@ -572,6 +485,21 @@ mod tests {
         let other = mpd_with_token("A").replace("bitDepth=\"24\"", "bitDepth=\"16\"");
         let b = plan_from_info(&info(DASH_MIME, other.as_bytes())).unwrap();
         assert_ne!(a.manifest_hash, b.manifest_hash);
+    }
+
+    /// This hash names cache files (`{track}-{quality}-{hash}.fmp4`), so a
+    /// change to the canonical form would orphan every cached entry.
+    #[test]
+    fn manifest_hash_is_pinned_for_cache_file_names() {
+        let dash = plan_from_info(&info(DASH_MIME, mpd_with_token("A").as_bytes())).unwrap();
+        assert_eq!(dash.manifest_hash, Some(0x8410_5f13_081c_be61));
+
+        let bts = plan_from_info(&info(
+            BTS_MIME,
+            br#"{"codecs":"flac","urls":["https://cdn/a.flac"]}"#,
+        ))
+        .unwrap();
+        assert_eq!(bts.manifest_hash, Some(0xc805_fb58_3435_cb3a));
     }
 
     #[test]

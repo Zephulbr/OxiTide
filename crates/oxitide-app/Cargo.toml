@@ -8,6 +8,7 @@ license.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+oxitide-core = { path = "../oxitide-core" }
 oxitide-tidal = { path = "../oxitide-tidal" }
 oxitide-audio = { path = "../oxitide-audio" }
 tauri = { version = "2", features = ["tray-icon"] }

@@ -1,58 +1,30 @@
 use base64::Engine;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+
+pub use oxitide_core::{Quality, ReplayGain};
 
 use crate::client::TidalClient;
 use crate::error::Result;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Quality {
-    Low,
-    High,
-    Lossless,
-    Max,
-}
-
-impl Quality {
-    pub fn tidal_param(self) -> &'static str {
-        match self {
-            Quality::Low => "LOW",
-            Quality::High => "HIGH",
-            Quality::Lossless => "LOSSLESS",
-            Quality::Max => "HI_RES_LOSSLESS",
-        }
-    }
-
-    /// Lowercase name used in cache file names and user-facing errors.
-    pub fn label(self) -> &'static str {
-        match self {
-            Quality::Low => "low",
-            Quality::High => "high",
-            Quality::Lossless => "lossless",
-            Quality::Max => "max",
-        }
-    }
-
-    /// Parse the `audioQuality` value returned by `playbackinfo`.
-    pub fn from_tidal_param(value: &str) -> Option<Quality> {
-        match value.to_ascii_uppercase().as_str() {
-            "LOW" => Some(Quality::Low),
-            "HIGH" => Some(Quality::High),
-            "LOSSLESS" => Some(Quality::Lossless),
-            "HI_RES_LOSSLESS" | "HI_RES" | "MASTER" => Some(Quality::Max),
-            _ => None,
-        }
+/// The `audioquality` value `playbackinfo` expects for `quality`.
+pub fn tidal_param(quality: Quality) -> &'static str {
+    match quality {
+        Quality::Low => "LOW",
+        Quality::High => "HIGH",
+        Quality::Lossless => "LOSSLESS",
+        Quality::Max => "HI_RES_LOSSLESS",
     }
 }
 
-/// Loudness metadata from `playbackinfo`: gains in dB, peaks as linear sample
-/// amplitude (1.0 = full scale). Each field is absent when TIDAL omits it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-pub struct ReplayGain {
-    pub track_gain_db: Option<f32>,
-    pub track_peak: Option<f32>,
-    pub album_gain_db: Option<f32>,
-    pub album_peak: Option<f32>,
+/// Parse the `audioQuality` value returned by `playbackinfo`.
+pub fn from_tidal_param(value: &str) -> Option<Quality> {
+    match value.to_ascii_uppercase().as_str() {
+        "LOW" => Some(Quality::Low),
+        "HIGH" => Some(Quality::High),
+        "LOSSLESS" => Some(Quality::Lossless),
+        "HI_RES_LOSSLESS" | "HI_RES" | "MASTER" => Some(Quality::Max),
+        _ => None,
+    }
 }
 
 /// The decoded `playbackinfo` response. `manifest` is raw bytes: XML for DASH,
@@ -92,7 +64,7 @@ impl TidalClient {
             .get(
                 &format!("tracks/{track_id}/playbackinfo"),
                 &[
-                    ("audioquality", quality.tidal_param().to_string()),
+                    ("audioquality", tidal_param(quality).to_string()),
                     ("playbackmode", "STREAM".to_string()),
                     ("assetpresentation", "FULL".to_string()),
                 ],
@@ -103,10 +75,7 @@ impl TidalClient {
             .map_err(|e| crate::error::Error::Auth(format!("bad manifest base64: {e}")))?;
         Ok(PlaybackInfo {
             quality,
-            actual_quality: raw
-                .audio_quality
-                .as_deref()
-                .and_then(Quality::from_tidal_param),
+            actual_quality: raw.audio_quality.as_deref().and_then(from_tidal_param),
             manifest_mime: raw.manifest_mime_type,
             manifest,
             replay_gain: ReplayGain {
@@ -150,8 +119,8 @@ mod tests {
 
     #[test]
     fn quality_maps_to_tidal_params() {
-        assert_eq!(Quality::Low.tidal_param(), "LOW");
-        assert_eq!(Quality::Max.tidal_param(), "HI_RES_LOSSLESS");
+        assert_eq!(tidal_param(Quality::Low), "LOW");
+        assert_eq!(tidal_param(Quality::Max), "HI_RES_LOSSLESS");
     }
 
     #[test]
@@ -171,19 +140,13 @@ mod tests {
 
     #[test]
     fn from_tidal_param_parses_known_values() {
-        assert_eq!(Quality::from_tidal_param("LOW"), Some(Quality::Low));
-        assert_eq!(Quality::from_tidal_param("HIGH"), Some(Quality::High));
-        assert_eq!(
-            Quality::from_tidal_param("LOSSLESS"),
-            Some(Quality::Lossless)
-        );
-        assert_eq!(
-            Quality::from_tidal_param("HI_RES_LOSSLESS"),
-            Some(Quality::Max)
-        );
-        assert_eq!(Quality::from_tidal_param("hi_res"), Some(Quality::Max));
-        assert_eq!(Quality::from_tidal_param("MASTER"), Some(Quality::Max));
-        assert_eq!(Quality::from_tidal_param("something_else"), None);
+        assert_eq!(from_tidal_param("LOW"), Some(Quality::Low));
+        assert_eq!(from_tidal_param("HIGH"), Some(Quality::High));
+        assert_eq!(from_tidal_param("LOSSLESS"), Some(Quality::Lossless));
+        assert_eq!(from_tidal_param("HI_RES_LOSSLESS"), Some(Quality::Max));
+        assert_eq!(from_tidal_param("hi_res"), Some(Quality::Max));
+        assert_eq!(from_tidal_param("MASTER"), Some(Quality::Max));
+        assert_eq!(from_tidal_param("something_else"), None);
     }
 
     #[tokio::test]

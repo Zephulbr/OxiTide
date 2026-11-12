@@ -2,10 +2,9 @@
 
 use std::sync::Arc;
 
-use oxitide_audio::source::{self, BTS_MIME};
 use oxitide_audio::{decode, demux, fetch};
 
-use oxitide_tidal::stream::{PlaybackInfo, Quality};
+use oxitide_core::{Quality, Segment, StreamPlan};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -19,26 +18,24 @@ async fn resolve_plan_fetch_demux_decode_pipeline() {
         .mount(&server)
         .await;
 
-    let manifest = serde_json::json!({
-        "mimeType": "audio/flac",
-        "codecs": "flac",
-        "urls": [format!("{}/tone.mp4", server.uri())],
-    })
-    .to_string();
-    let info = PlaybackInfo {
-        quality: Quality::Lossless,
-        actual_quality: None,
-        manifest_mime: BTS_MIME.into(),
-        manifest: manifest.into_bytes(),
+    // Manifest -> plan is covered in `oxitide-tidal`; this is the same plan a
+    // TIDAL BTS manifest produces, so the engine side stays exercised.
+    let plan = StreamPlan {
+        init_url: None,
+        segments: vec![Segment {
+            url: format!("{}/tone.mp4", server.uri()),
+            start_ticks: 0,
+            duration_ticks: 0,
+        }],
+        timescale: 0,
+        codec: Some("flac".into()),
+        sample_rate: None,
+        bit_depth: None,
+        bitrate_kbps: None,
+        quality: Some(Quality::Lossless),
+        manifest_hash: None,
         replay_gain: Default::default(),
     };
-
-    let plan = source::plan_from_info(&info).unwrap();
-    assert_eq!(plan.codec.as_deref(), Some("flac"));
-    assert_eq!(
-        plan.media_urls(),
-        vec![format!("{}/tone.mp4", server.uri())]
-    );
 
     // `HttpFetcher` wraps a blocking client with its own runtime; create and
     // drop it inside the blocking task so no runtime is dropped on the async
@@ -82,23 +79,22 @@ async fn he_aac_http_pipeline_decodes_all_six_generated_fixtures() {
             } else {
                 "mp4a.40.2"
             };
-            let manifest = serde_json::json!({
-                "codecs": codec,
-                "urls": [format!("{}/{name}", server.uri())],
-            });
-            let plan = source::plan_from_info(&PlaybackInfo {
-                quality: Quality::Max,
-                actual_quality: if signaling == "hierarchical" {
-                    None
-                } else {
-                    Some(Quality::Low)
-                },
-                manifest_mime: BTS_MIME.into(),
-                manifest: manifest.to_string().into_bytes(),
+            let plan = StreamPlan {
+                init_url: None,
+                segments: vec![Segment {
+                    url: format!("{}/{name}", server.uri()),
+                    start_ticks: 0,
+                    duration_ticks: 0,
+                }],
+                timescale: 0,
+                codec: Some(codec.into()),
+                sample_rate: None,
+                bit_depth: None,
+                bitrate_kbps: None,
+                quality: Some(Quality::Low),
+                manifest_hash: None,
                 replay_gain: Default::default(),
-            })
-            .unwrap();
-            assert_eq!(plan.quality, Some(Quality::Low));
+            };
             let sink = tokio::task::spawn_blocking(move || {
                 let buffer = fetch::StreamBuffer::new();
                 let fetcher = Arc::new(fetch::HttpFetcher::new().unwrap());

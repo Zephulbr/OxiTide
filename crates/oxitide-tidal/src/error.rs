@@ -13,6 +13,10 @@ pub enum Error {
     Forbidden,
     #[error("not found: {0}")]
     NotFound(String),
+    #[error("manifest error: {0}")]
+    Manifest(String),
+    #[error("mpd parse error: {0}")]
+    Mpd(String),
     #[error("rate limited")]
     RateLimited,
     #[error("api error {status}: {message}")]
@@ -38,6 +42,25 @@ impl Error {
             Error::RateLimited => true,
             Error::Api { status, .. } => matches!(status, 500 | 502 | 503 | 504),
             _ => false,
+        }
+    }
+}
+
+/// The engine shows a source's failure verbatim, so the message carries the
+/// full rendering (`tidal error: …`); manifest and MPD errors keep their own
+/// `manifest error:` / `mpd parse error:` prefix.
+impl From<Error> for oxitide_core::SourceError {
+    fn from(error: Error) -> Self {
+        use oxitide_core::SourceError;
+
+        let text = format!("tidal error: {error}");
+        match &error {
+            Error::Unauthorized => SourceError::Auth(text),
+            Error::Forbidden => SourceError::Unavailable(text),
+            Error::NotFound(_) => SourceError::NotFound(text),
+            _ if error.is_transient() => SourceError::Network(text),
+            Error::Manifest(_) | Error::Mpd(_) => SourceError::Other(error.to_string()),
+            _ => SourceError::Other(text),
         }
     }
 }
@@ -75,6 +98,22 @@ mod tests {
     }
 
     #[test]
+    fn manifest_error_has_stable_message() {
+        assert_eq!(
+            Error::Manifest("bad".into()).to_string(),
+            "manifest error: bad"
+        );
+    }
+
+    #[test]
+    fn mpd_error_has_stable_message() {
+        assert_eq!(
+            Error::Mpd("boom".into()).to_string(),
+            "mpd parse error: boom"
+        );
+    }
+
+    #[test]
     fn api_error_includes_status_and_message() {
         let e = Error::Api {
             status: 429,
@@ -107,6 +146,116 @@ mod tests {
         .is_transient());
     }
 
+    #[test]
+    fn source_error_mapping_follows_the_engine_table() {
+        use oxitide_core::SourceError;
+
+        let mapped = |error: Error| SourceError::from(error);
+        assert!(matches!(mapped(Error::Unauthorized), SourceError::Auth(_)));
+        assert!(matches!(
+            mapped(Error::Forbidden),
+            SourceError::Unavailable(_)
+        ));
+        assert!(matches!(
+            mapped(Error::NotFound("gone".into())),
+            SourceError::NotFound(_)
+        ));
+        assert!(matches!(
+            mapped(Error::RateLimited),
+            SourceError::Network(_)
+        ));
+        for status in [500, 502, 503, 504] {
+            assert!(
+                matches!(
+                    mapped(Error::Api {
+                        status,
+                        message: String::new()
+                    }),
+                    SourceError::Network(_)
+                ),
+                "{status}"
+            );
+        }
+        for error in [
+            Error::Api {
+                status: 429,
+                message: String::new(),
+            },
+            Error::Manifest("bad".into()),
+            Error::Mpd("boom".into()),
+            Error::Auth("expired".into()),
+            Error::Json(serde_json::from_str::<u8>("x").unwrap_err()),
+            Error::Io(std::io::Error::other("disk")),
+        ] {
+            assert!(
+                matches!(mapped(error), SourceError::Other(_)),
+                "must not be classified"
+            );
+        }
+    }
+
+    #[test]
+    fn converted_messages_match_the_engines_rendering() {
+        use oxitide_core::SourceError;
+
+        let text = |error: Error| SourceError::from(error).to_string();
+        assert_eq!(text(Error::Unauthorized), "tidal error: unauthorized");
+        assert_eq!(text(Error::Forbidden), "tidal error: forbidden");
+        assert_eq!(
+            text(Error::NotFound("gone".into())),
+            "tidal error: not found: gone"
+        );
+        assert_eq!(text(Error::RateLimited), "tidal error: rate limited");
+        assert_eq!(
+            text(Error::Api {
+                status: 500,
+                message: "boom".into()
+            }),
+            "tidal error: api error 500: boom"
+        );
+        assert_eq!(
+            text(Error::Auth("expired".into())),
+            "tidal error: auth error: expired"
+        );
+        assert_eq!(text(Error::Manifest("bad".into())), "manifest error: bad");
+        assert_eq!(text(Error::Mpd("boom".into())), "mpd parse error: boom");
+    }
+
+    #[test]
+    fn converted_errors_keep_the_engines_truth_tables() {
+        // The answers the engine gave for the same TIDAL error before it
+        // consumed SourceError: is_transient, is_track_unavailable.
+        for (error, transient, unavailable) in [
+            (Error::Unauthorized, false, false),
+            (Error::Forbidden, false, true),
+            (Error::NotFound("gone".into()), false, true),
+            (Error::RateLimited, true, false),
+            (
+                Error::Api {
+                    status: 503,
+                    message: String::new(),
+                },
+                true,
+                false,
+            ),
+            (
+                Error::Api {
+                    status: 400,
+                    message: String::new(),
+                },
+                false,
+                false,
+            ),
+            (Error::Manifest("bad".into()), false, false),
+            (Error::Mpd("boom".into()), false, false),
+            (Error::Auth("expired".into()), false, false),
+        ] {
+            let source: oxitide_core::SourceError = error.into();
+            assert_eq!(source.is_transient(), transient, "{source:?}");
+            assert_eq!(source.is_track_unavailable(), unavailable, "{source:?}");
+        }
+    }
+
     #[tokio::test]
     async fn connect_failure_is_transient_and_shows_its_cause() {
         // Bind then drop a listener so the port is closed.
@@ -125,5 +274,9 @@ mod tests {
         let text = e.to_string();
         // reqwest's own message ends at the URL; the cause must follow it.
         assert!(text.contains("/): "), "cause chain missing: {text}");
+        assert!(matches!(
+            oxitide_core::SourceError::from(e),
+            oxitide_core::SourceError::Network(_)
+        ));
     }
 }

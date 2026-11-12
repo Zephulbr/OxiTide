@@ -23,8 +23,7 @@ use crate::perf::{AudioPerfEvent, PerfHook};
 use crate::queue::{Queue, QueueItem, RepeatMode};
 use crate::retry::{self, Backoff};
 use crate::seek::{self, Discarder, SourceStart};
-use crate::source::StreamPlan;
-use oxitide_tidal::stream::{Quality, ReplayGain};
+use oxitide_core::{Quality, ReplayGain, SourceError, StreamPlan};
 
 pub trait StreamResolver: Send + Sync + 'static {
     fn resolve(&self, track_id: u64, quality: Quality) -> Result<StreamPlan>;
@@ -3830,7 +3829,7 @@ fn worker_main(
                 let _ = output.stop();
                 open_spec = None;
                 let code = match &e {
-                    Error::Tidal(oxitide_tidal::Error::Unauthorized) => "auth",
+                    Error::Source(SourceError::Auth(_)) => "auth",
                     _ => "playback",
                 };
                 emit(
@@ -3851,7 +3850,7 @@ mod tests {
     use super::*;
     use crate::cache::{CacheKey, DiskCache};
     use crate::output::NullOutput;
-    use crate::source::Segment;
+    use oxitide_core::Segment;
     use std::collections::HashMap;
     use std::sync::atomic::AtomicUsize;
 
@@ -3869,7 +3868,7 @@ mod tests {
 
     impl StreamResolver for FailingResolver {
         fn resolve(&self, _track_id: u64, _quality: Quality) -> Result<StreamPlan> {
-            Err(Error::Manifest("boom".into()))
+            Err(Error::Source(SourceError::Other("boom".into())))
         }
     }
 
@@ -3900,7 +3899,9 @@ mod tests {
 
     impl StreamResolver for AuthFailingResolver {
         fn resolve(&self, _track_id: u64, _quality: Quality) -> Result<StreamPlan> {
-            Err(Error::Tidal(oxitide_tidal::Error::Unauthorized))
+            Err(Error::Source(SourceError::Auth(
+                "tidal error: unauthorized".into(),
+            )))
         }
     }
 
@@ -3914,7 +3915,9 @@ mod tests {
     impl StreamResolver for UnavailableResolver {
         fn resolve(&self, track_id: u64, _quality: Quality) -> Result<StreamPlan> {
             if self.unavailable.contains(&track_id) {
-                Err(Error::Tidal(oxitide_tidal::Error::Forbidden))
+                Err(Error::Source(SourceError::Unavailable(
+                    "tidal error: forbidden".into(),
+                )))
             } else {
                 Ok(self.plan.clone())
             }
@@ -4814,10 +4817,7 @@ mod tests {
                                 Ok(Err(e)) if offline && !after_pcm => {
                                     // Before PCM, offline playback preserves
                                     // the original resolver error.
-                                    assert!(matches!(
-                                        e,
-                                        Error::Tidal(oxitide_tidal::Error::RateLimited)
-                                    ));
+                                    assert!(matches!(e, Error::Source(SourceError::Network(_))));
                                     break;
                                 }
                                 Ok(Err(Error::Output(message))) => {
@@ -6451,7 +6451,7 @@ mod tests {
                 plan,
                 calls: AtomicUsize::new(0),
                 failures: 1,
-                error: || Error::Manifest("bad manifest".into()),
+                error: || Error::Source(SourceError::Other("bad manifest".into())),
             }),
             Arc::new(crate::fetch::MapFetcher { files }),
             Box::new(PacedOutput {
@@ -8476,7 +8476,7 @@ mod tests {
             self.plans
                 .get(&track_id)
                 .cloned()
-                .ok_or_else(|| Error::Manifest(format!("no plan for {track_id}")))
+                .ok_or_else(|| Error::Source(SourceError::Other(format!("no plan for {track_id}"))))
         }
     }
 
@@ -9043,7 +9043,9 @@ mod tests {
     impl StreamResolver for SwitchableResolver {
         fn resolve(&self, _track_id: u64, _quality: Quality) -> Result<StreamPlan> {
             if self.offline.load(Ordering::SeqCst) {
-                Err(Error::Tidal(oxitide_tidal::Error::RateLimited))
+                Err(Error::Source(SourceError::Network(
+                    "tidal error: rate limited".into(),
+                )))
             } else {
                 Ok(self.plan.clone())
             }
