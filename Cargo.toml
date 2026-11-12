@@ -22,7 +22,18 @@ thiserror = "2"
 tracing = "0.1"
 url = "2"
 quick-xml = "0.42"
-symphonia = { version = "0.6", features = ["flac", "isomp4", "pcm", "aac"] }
+symphonia = { version = "0.6", features = [
+    "flac",
+    "isomp4",
+    "pcm",
+    "aac",
+    "mp3",
+    "ogg",
+    "vorbis",
+    "wav",
+    "aiff",
+    "alac",
+] }
 rtrb = "0.4"
 base64 = "0.22"
 toml = "1"

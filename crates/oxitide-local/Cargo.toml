@@ -9,5 +9,8 @@ license.workspace = true
 [dependencies]
 oxitide-core = { path = "../oxitide-core" }
 thiserror.workspace = true
+symphonia.workspace = true
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
 
 [dev-dependencies]
+lofty = "0.25"
