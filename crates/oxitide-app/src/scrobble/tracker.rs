@@ -53,7 +53,7 @@ impl ScrobbleTracker {
         self.pending_start = None;
         if item.artist.is_empty() || item.title.is_empty() {
             tracing::debug!(
-                track_id = item.track_id,
+                track_id = %item.track_id,
                 "skipping now-playing/scrobbling for missing artist or title"
             );
             self.current = None;
@@ -125,7 +125,7 @@ mod tests {
 
     fn item(id: u64, secs: u32) -> QueueItem {
         QueueItem {
-            track_id: id,
+            track_id: oxitide_core::TrackRef::tidal(id),
             title: format!("T{id}"),
             artist: "Artist".into(),
             album: "Album".into(),

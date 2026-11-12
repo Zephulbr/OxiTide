@@ -81,27 +81,35 @@ pub fn cover_url(cover: &str, size: u32) -> Option<String> {
     ))
 }
 
-fn track_meta(item: &QueueItem) -> TrackMeta {
-    TrackMeta {
-        track_id: item.track_id,
+/// A cover as the media overlay wants it: the bare TIDAL image id or the
+/// absolute URL. `None` for artwork another source owns (M3).
+fn legacy_cover(cover: &oxitide_core::ArtRef) -> Option<String> {
+    if cover.is_source("tidal") || cover.is_source("url") {
+        Some(cover.id().to_string())
+    } else {
+        None
+    }
+}
+
+fn track_meta(item: &QueueItem) -> Option<TrackMeta> {
+    Some(TrackMeta {
+        track_id: item.track_id.tidal_id()?,
         title: item.title.clone(),
         artist: item.artist.clone(),
         album: item.album.clone(),
         duration_ms: item.duration_secs as u64 * 1000,
-        cover: item.cover.clone(),
-    }
+        cover: item.cover.as_ref().and_then(legacy_cover),
+    })
 }
 
 pub fn plan(event: &EngineEvent, last_track: Option<u64>) -> (Vec<SessionUpdate>, Option<u64>) {
     match event {
         EngineEvent::NowPlaying(Some(item)) => {
-            if last_track == Some(item.track_id) {
+            let id = item.track_id.tidal_id();
+            if last_track == id {
                 (Vec::new(), last_track)
             } else {
-                (
-                    vec![SessionUpdate::Track(Some(track_meta(item)))],
-                    Some(item.track_id),
-                )
+                (vec![SessionUpdate::Track(track_meta(item))], id)
             }
         }
         EngineEvent::NowPlaying(None) => (
@@ -119,11 +127,12 @@ pub fn plan(event: &EngineEvent, last_track: Option<u64>) -> (Vec<SessionUpdate>
                     PlayState::Paused
                 };
                 let mut updates = vec![SessionUpdate::Playback(play)];
-                if last_track == Some(item.track_id) {
+                let id = item.track_id.tidal_id();
+                if last_track == id {
                     (updates, last_track)
                 } else {
-                    updates.insert(0, SessionUpdate::Track(Some(track_meta(item))));
-                    (updates, Some(item.track_id))
+                    updates.insert(0, SessionUpdate::Track(track_meta(item)));
+                    (updates, id)
                 }
             }
             None => (
@@ -342,16 +351,17 @@ mod tests {
     use oxitide_audio::engine::PlaybackState;
     use oxitide_audio::output::OutputMode;
     use oxitide_audio::queue::{QueueItem, RepeatMode};
+    use oxitide_core::{ArtRef, TrackRef};
     use oxitide_tidal::stream::Quality;
 
     fn item(track_id: u64, cover: Option<&str>) -> QueueItem {
         QueueItem {
-            track_id,
+            track_id: TrackRef::tidal(track_id),
             title: format!("Title {track_id}"),
             artist: "Artist".into(),
             album: "Album".into(),
             duration_secs: 200,
-            cover: cover.map(str::to_string),
+            cover: cover.and_then(ArtRef::from_legacy_str),
             artist_refs: Vec::new(),
             album_id: None,
             autoplay: false,
@@ -400,7 +410,8 @@ mod tests {
 
     #[test]
     fn now_playing_emits_track_once() {
-        let (updates, last) = plan(&EngineEvent::NowPlaying(Some(item(7, Some("x")))), None);
+        let cover = "660f113b-e63f-4c2b-a021-33350ca6948b";
+        let (updates, last) = plan(&EngineEvent::NowPlaying(Some(item(7, Some(cover)))), None);
         assert_eq!(last, Some(7));
         assert_eq!(
             updates,
@@ -410,10 +421,10 @@ mod tests {
                 artist: "Artist".into(),
                 album: "Album".into(),
                 duration_ms: 200_000,
-                cover: Some("x".into()),
+                cover: Some(cover.into()),
             }))]
         );
-        let (again, last) = plan(&EngineEvent::NowPlaying(Some(item(7, Some("x")))), last);
+        let (again, last) = plan(&EngineEvent::NowPlaying(Some(item(7, Some(cover)))), last);
         assert!(again.is_empty());
         assert_eq!(last, Some(7));
     }

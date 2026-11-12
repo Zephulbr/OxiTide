@@ -1,12 +1,14 @@
 use std::sync::Arc;
 
+use oxitide_core::refs::lenient;
+use oxitide_core::{AlbumRef, ArtRef, ArtistLink, TrackRef};
 use rand::seq::SliceRandom;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct QueueItem {
-    pub track_id: u64,
+    pub track_id: TrackRef,
     pub title: String,
     #[serde(default)]
     pub artist: String,
@@ -14,15 +16,17 @@ pub struct QueueItem {
     pub album: String,
     #[serde(default)]
     pub duration_secs: u32,
-    #[serde(default)]
-    pub cover: Option<String>,
-    /// The credited artists with ids, for the UI's name links. Empty when the
+    /// 1.x wrote a bare TIDAL image uuid or an absolute URL; an unreadable
+    /// value is dropped instead of failing the record (V2-D34).
+    #[serde(default, with = "lenient::opt_art")]
+    pub cover: Option<ArtRef>,
+    /// The credited artists with refs, for the UI's name links. Empty when the
     /// source carried names only (page-feed tracks, older sessions); `artist`
     /// stays the display string either way.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub artist_refs: Vec<ArtistRef>,
+    pub artist_refs: Vec<ArtistLink>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub album_id: Option<u64>,
+    pub album_id: Option<AlbumRef>,
     /// Appended by Autoplay when the queue ran out, not queued by the user.
     #[serde(default, skip_serializing_if = "is_false")]
     pub autoplay: bool,
@@ -32,10 +36,11 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ArtistRef {
-    pub id: u64,
-    pub name: String,
+/// Whether two refs name the same track. Clones share their string, so the
+/// engine's per-buffer checks (the beat tap, the last written track) settle on
+/// a pointer comparison; separately built but equal refs compare the string.
+pub(crate) fn same_track(a: &TrackRef, b: &TrackRef) -> bool {
+    std::ptr::eq(a.as_str(), b.as_str()) || a == b
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -403,9 +408,13 @@ impl Queue {
 mod tests {
     use super::*;
 
+    fn tid(id: u64) -> TrackRef {
+        TrackRef::tidal(id)
+    }
+
     fn item(id: u64) -> QueueItem {
         QueueItem {
-            track_id: id,
+            track_id: tid(id),
             title: format!("T{id}"),
             artist: String::new(),
             album: String::new(),
@@ -415,6 +424,21 @@ mod tests {
             album_id: None,
             autoplay: false,
         }
+    }
+
+    #[test]
+    fn ids_are_written_as_ref_strings_and_read_from_the_1x_shapes() {
+        let value = serde_json::to_value(item(1)).unwrap();
+        assert_eq!(value["track_id"], "tidal:1");
+        let old: QueueItem = serde_json::from_str(r#"{"track_id":1,"title":"T"}"#).unwrap();
+        assert_eq!(old.track_id, tid(1));
+        let local: QueueItem =
+            serde_json::from_str(r#"{"track_id":"local:f3k9a","title":"T"}"#).unwrap();
+        assert_eq!(local.track_id.source(), "local");
+        // An unreadable cover is dropped, not fatal (V2-D34).
+        let bad: QueueItem =
+            serde_json::from_str(r#"{"track_id":1,"title":"T","cover":"not a cover"}"#).unwrap();
+        assert_eq!(bad.cover, None);
     }
 
     #[test]
@@ -430,6 +454,7 @@ mod tests {
         assert_eq!(serde_json::from_str::<QueueItem>(&json).unwrap(), suggested);
         let old: QueueItem = serde_json::from_str(r#"{"track_id":1,"title":"T"}"#).unwrap();
         assert!(!old.autoplay);
+        assert_eq!(old.track_id, tid(1));
     }
 
     fn queue(n: u64) -> Queue {
@@ -493,7 +518,7 @@ mod tests {
         let q = queue(3);
         assert_eq!(q.current_index(), Some(0));
         assert!(q.is_playing());
-        assert_eq!(q.current().unwrap().track_id, 1);
+        assert_eq!(q.current().unwrap().track_id, tid(1));
     }
 
     #[test]
@@ -507,11 +532,17 @@ mod tests {
         assert!(q.shuffle());
         assert!(q.is_playing());
         assert_eq!(q.current_index(), Some(0));
-        let order: Vec<u64> = q.items().iter().map(|i| i.track_id).collect();
+        let order: Vec<TrackRef> = q.items().iter().map(|i| i.track_id.clone()).collect();
         let mut sorted = order.clone();
         sorted.sort_unstable();
-        assert_eq!(sorted, (1..=8).collect::<Vec<_>>(), "not a permutation");
-        assert_ne!(order, (1..=8).collect::<Vec<_>>(), "order was not shuffled");
+        let mut expected: Vec<TrackRef> = (1..=8).map(tid).collect();
+        expected.sort_unstable();
+        assert_eq!(sorted, expected, "not a permutation");
+        assert_ne!(
+            order,
+            (1..=8).map(tid).collect::<Vec<_>>(),
+            "order was not shuffled"
+        );
     }
 
     #[test]
@@ -634,8 +665,8 @@ mod tests {
         let mut q = queue(3);
         q.next(); // current = index 1 (track 2)
         assert!(q.reorder(0, 2));
-        assert_eq!(q.current().unwrap().track_id, 2);
-        assert_eq!(q.items()[2].track_id, 1);
+        assert_eq!(q.current().unwrap().track_id, tid(2));
+        assert_eq!(q.items()[2].track_id, tid(1));
     }
 
     #[test]
@@ -643,8 +674,7 @@ mod tests {
         let mut q = queue(3);
         q.next(); // current track 2 at index 1
         q.insert_next(vec![item(8), item(9)]);
-        let ids: Vec<_> = q.items().iter().map(|i| i.track_id).collect();
-        assert_eq!(ids, vec![1, 2, 8, 9, 3]);
+        assert_eq!(ids(&q), vec![1, 2, 8, 9, 3]);
         assert_eq!(q.current_index(), Some(1));
         assert!(q.is_playing());
     }
@@ -653,13 +683,16 @@ mod tests {
     fn insert_next_without_current_appends() {
         let mut q = Queue::default();
         q.insert_next(vec![item(1), item(2)]);
-        let ids: Vec<_> = q.items().iter().map(|i| i.track_id).collect();
-        assert_eq!(ids, vec![1, 2]);
+        assert_eq!(ids(&q), vec![1, 2]);
         assert_eq!(q.current_index(), None);
     }
 
+    /// The TIDAL ids of the items in queue order.
     fn ids(q: &Queue) -> Vec<u64> {
-        q.items().iter().map(|i| i.track_id).collect()
+        q.items()
+            .iter()
+            .map(|i| i.track_id.tidal_id().unwrap())
+            .collect()
     }
 
     #[test]
@@ -669,7 +702,7 @@ mod tests {
         q.insert_at(0, vec![item(8), item(9)]);
         assert_eq!(ids(&q), vec![8, 9, 1, 2, 3]);
         assert_eq!(q.current_index(), Some(3));
-        assert_eq!(q.current().unwrap().track_id, 2);
+        assert_eq!(q.current().unwrap().track_id, tid(2));
         assert!(q.is_playing());
     }
 
@@ -679,7 +712,7 @@ mod tests {
         q.next(); // current track 2 at index 1
         q.insert_at(1, vec![item(8)]);
         assert_eq!(ids(&q), vec![1, 8, 2, 3]);
-        assert_eq!(q.current().unwrap().track_id, 2);
+        assert_eq!(q.current().unwrap().track_id, tid(2));
     }
 
     #[test]
@@ -723,7 +756,7 @@ mod tests {
         q.next(); // current track 2 at index 1
         assert!(q.remove(0));
         assert_eq!(q.current_index(), Some(0));
-        assert_eq!(q.current().unwrap().track_id, 2);
+        assert_eq!(q.current().unwrap().track_id, tid(2));
     }
 
     #[test]
@@ -731,7 +764,7 @@ mod tests {
         let mut q = queue(3);
         assert!(q.remove(0));
         assert_eq!(q.current_index(), Some(0));
-        assert_eq!(q.current().unwrap().track_id, 2);
+        assert_eq!(q.current().unwrap().track_id, tid(2));
     }
 
     #[test]
@@ -796,11 +829,23 @@ mod tests {
         use rand::SeedableRng;
         let mut q = queue(8);
         q.next(); // current = index 1
-        let head: Vec<u64> = q.items()[..=1].iter().map(|i| i.track_id).collect();
-        let tail_before: Vec<u64> = q.items()[2..].iter().map(|i| i.track_id).collect();
+        let head: Vec<u64> = q.items()[..=1]
+            .iter()
+            .map(|i| i.track_id.tidal_id().unwrap())
+            .collect();
+        let tail_before: Vec<u64> = q.items()[2..]
+            .iter()
+            .map(|i| i.track_id.tidal_id().unwrap())
+            .collect();
         q.shuffle_tail_with(&mut rand::rngs::StdRng::seed_from_u64(7));
-        let head_after: Vec<u64> = q.items()[..=1].iter().map(|i| i.track_id).collect();
-        let tail_after: Vec<u64> = q.items()[2..].iter().map(|i| i.track_id).collect();
+        let head_after: Vec<u64> = q.items()[..=1]
+            .iter()
+            .map(|i| i.track_id.tidal_id().unwrap())
+            .collect();
+        let tail_after: Vec<u64> = q.items()[2..]
+            .iter()
+            .map(|i| i.track_id.tidal_id().unwrap())
+            .collect();
         assert_eq!(
             head_after, head,
             "shuffle moved the current item or the head"
@@ -823,17 +868,20 @@ mod tests {
     fn set_shuffle_flag_and_tail() {
         let mut q = queue(8);
         q.next();
-        let head: Vec<u64> = q.items()[..=1].iter().map(|i| i.track_id).collect();
+        let head: Vec<u64> = q.items()[..=1]
+            .iter()
+            .map(|i| i.track_id.tidal_id().unwrap())
+            .collect();
         q.set_shuffle(true);
         assert!(q.shuffle());
         assert_eq!(
             q.items()[..=1]
                 .iter()
-                .map(|i| i.track_id)
+                .map(|i| i.track_id.tidal_id().unwrap())
                 .collect::<Vec<_>>(),
             head
         );
-        assert_eq!(q.current().unwrap().track_id, 2);
+        assert_eq!(q.current().unwrap().track_id, tid(2));
     }
 
     #[test]
@@ -841,11 +889,18 @@ mod tests {
         use rand::SeedableRng;
         let mut q = queue(6);
         q.shuffle_tail_with(&mut rand::rngs::StdRng::seed_from_u64(3));
-        let shuffled: Vec<u64> = q.items().iter().map(|i| i.track_id).collect();
+        let shuffled: Vec<u64> = q
+            .items()
+            .iter()
+            .map(|i| i.track_id.tidal_id().unwrap())
+            .collect();
         q.set_shuffle(false);
         assert!(!q.shuffle());
         assert_eq!(
-            q.items().iter().map(|i| i.track_id).collect::<Vec<_>>(),
+            q.items()
+                .iter()
+                .map(|i| i.track_id.tidal_id().unwrap())
+                .collect::<Vec<_>>(),
             shuffled
         );
     }
@@ -856,7 +911,11 @@ mod tests {
         let mut q = Queue::default();
         q.push((1..=8).map(item).collect());
         q.shuffle_tail_with(&mut rand::rngs::StdRng::seed_from_u64(5));
-        let mut ids: Vec<u64> = q.items().iter().map(|i| i.track_id).collect();
+        let mut ids: Vec<u64> = q
+            .items()
+            .iter()
+            .map(|i| i.track_id.tidal_id().unwrap())
+            .collect();
         ids.sort();
         assert_eq!(ids, (1..=8).collect::<Vec<_>>());
         assert_eq!(q.current_index(), None);
@@ -872,7 +931,10 @@ mod tests {
         assert!(q.shuffle());
         assert_eq!(q.repeat(), RepeatMode::All);
         assert_eq!(
-            q.items().iter().map(|i| i.track_id).collect::<Vec<_>>(),
+            q.items()
+                .iter()
+                .map(|i| i.track_id.tidal_id().unwrap())
+                .collect::<Vec<_>>(),
             vec![1, 2, 3]
         );
     }

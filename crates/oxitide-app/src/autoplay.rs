@@ -100,7 +100,12 @@ fn candidates(
 /// Up to `BATCH` pooled items that are not queued meanwhile; the pool keeps
 /// the rest.
 fn take_batch(pool: &mut Vec<QueueItem>, queued: &HashSet<u64>) -> Vec<QueueItem> {
-    pool.retain(|item| !queued.contains(&item.track_id));
+    pool.retain(|item| {
+        !item
+            .track_id
+            .tidal_id()
+            .is_some_and(|id| queued.contains(&id))
+    });
     let n = pool.len().min(BATCH);
     pool.drain(..n).collect()
 }
@@ -120,14 +125,17 @@ async fn radio_for(
     client: &TidalClient,
     seed: &QueueItem,
 ) -> Result<Vec<Track>, oxitide_tidal::Error> {
-    let first = client.track_radio(seed.track_id).await;
+    let Some(seed_id) = seed.track_id.tidal_id() else {
+        return Ok(Vec::new());
+    };
+    let first = client.track_radio(seed_id).await;
     match first {
         Ok(tracks) if !tracks.is_empty() => return Ok(tracks),
         Ok(_) => {}
         Err(ref e) => tracing::debug!("autoplay: track radio for {} failed: {e}", seed.track_id),
     }
-    match seed.artist_refs.first() {
-        Some(artist) => client.artist_radio(artist.id).await,
+    match seed.artist_refs.first().and_then(|a| a.artist.tidal_id()) {
+        Some(artist_id) => client.artist_radio(artist_id).await,
         None => first,
     }
 }
@@ -160,7 +168,12 @@ impl Autoplay {
         let Some(target) = fill_target(state) else {
             return;
         };
-        let key = (target.track_id, state.queue_rev);
+        // TIDAL's radio seeds the fill, so a track from another source has no
+        // suggestions until the source router exists (M2).
+        let Some(target_id) = target.track_id.tidal_id() else {
+            return;
+        };
+        let key = (target_id, state.queue_rev);
         {
             let mut run = self.run.lock().unwrap();
             if !run.may_start(key) {
@@ -175,7 +188,11 @@ impl Autoplay {
             run.in_flight = true;
         }
         let target = target.clone();
-        let queued: HashSet<u64> = state.queue.iter().map(|item| item.track_id).collect();
+        let queued: HashSet<u64> = state
+            .queue
+            .iter()
+            .filter_map(|item| item.track_id.tidal_id())
+            .collect();
         let handle = handle.clone();
         tauri::async_runtime::spawn(async move {
             let app = handle.state::<AppState>();
@@ -226,7 +243,7 @@ impl Autoplay {
         // while the radio loaded: append only after the same last track.
         // Keep the batch and forget the attempt, so a resume on this same
         // track and queue revision fills from the pool instead of never.
-        if fill_target(&now).map(|item| item.track_id) != Some(target.track_id) {
+        if fill_target(&now).map(|item| &item.track_id) != Some(&target.track_id) {
             let mut run = self.run.lock().unwrap();
             run.pool.splice(0..0, items);
             run.attempted = None;
@@ -286,8 +303,14 @@ impl Autoplay {
             None => HashSet::new(),
         };
         let picked = self.run.lock().unwrap().picked.clone();
-        let items = candidates(&tracks, target.track_id, queued, &picked, &recent);
-        let ids: Vec<u64> = items.iter().map(|item| item.track_id).collect();
+        let Some(seed) = target.track_id.tidal_id() else {
+            return Ok(Vec::new());
+        };
+        let items = candidates(&tracks, seed, queued, &picked, &recent);
+        let ids: Vec<u64> = items
+            .iter()
+            .filter_map(|item| item.track_id.tidal_id())
+            .collect();
         let content = app.config().content;
         let (mut kept, _) = crate::commands::filter_playable_items(
             &client,
@@ -299,7 +322,8 @@ impl Autoplay {
         .await
         .map_err(|e| app.fail_tidal(e))?;
         let mut run = self.run.lock().unwrap();
-        run.picked.extend(kept.iter().map(|item| item.track_id));
+        run.picked
+            .extend(kept.iter().filter_map(|item| item.track_id.tidal_id()));
         let rest = kept.split_off(kept.len().min(BATCH));
         run.pool = rest;
         Ok(kept)
@@ -344,7 +368,7 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use oxitide_audio::queue::ArtistRef;
+    use oxitide_core::{AlbumRef, ArtistLink, ArtistRef, TrackRef};
     use oxitide_tidal::auth::SessionInfo;
     use oxitide_tidal::token_store::{MemoryStore, TokenSet};
     use wiremock::matchers::{method, path};
@@ -352,14 +376,14 @@ mod tests {
 
     fn item(id: u64) -> QueueItem {
         QueueItem {
-            track_id: id,
+            track_id: TrackRef::tidal(id),
             title: format!("T{id}"),
             artist: "A".into(),
             album: "B".into(),
             duration_secs: 200,
             cover: None,
-            artist_refs: vec![ArtistRef {
-                id: 90 + id,
+            artist_refs: vec![ArtistLink {
+                artist: ArtistRef::tidal(90 + id),
                 name: "A".into(),
             }],
             album_id: None,
@@ -388,7 +412,7 @@ mod tests {
     #[test]
     fn fills_only_on_the_last_track() {
         assert_eq!(
-            fill_target(&state(&[1, 2, 3], Some(2), true)).map(|i| i.track_id),
+            fill_target(&state(&[1, 2, 3], Some(2), true)).and_then(|i| i.track_id.tidal_id()),
             Some(3)
         );
         assert!(
@@ -406,7 +430,10 @@ mod tests {
             ended: true,
             ..paused
         };
-        assert_eq!(fill_target(&ended).map(|i| i.track_id), Some(2));
+        assert_eq!(
+            fill_target(&ended).and_then(|i| i.track_id.tidal_id()),
+            Some(2)
+        );
     }
 
     #[test]
@@ -427,11 +454,11 @@ mod tests {
         let picked = HashSet::from([4]);
         let recent = HashSet::from([3]);
         let items = candidates(&tracks, 1, &queued, &picked, &recent);
-        let ids: Vec<u64> = items.iter().map(|i| i.track_id).collect();
+        let ids: Vec<u64> = items.iter().filter_map(|i| i.track_id.tidal_id()).collect();
         assert_eq!(ids, vec![5, 6, 3]);
         assert!(items.iter().all(|i| i.autoplay));
-        assert_eq!(items[0].artist_refs[0].id, 5);
-        assert_eq!(items[0].album_id, Some(6));
+        assert_eq!(items[0].artist_refs[0].artist.tidal_id(), Some(5));
+        assert_eq!(items[0].album_id, Some(AlbumRef::tidal(6)));
     }
 
     #[test]
@@ -439,9 +466,11 @@ mod tests {
         let mut pool: Vec<QueueItem> = (1..=14).map(item).collect();
         let batch = take_batch(&mut pool, &HashSet::from([1, 2]));
         assert_eq!(batch.len(), BATCH);
-        assert_eq!(batch[0].track_id, 3);
+        assert_eq!(batch[0].track_id.tidal_id(), Some(3));
         assert_eq!(
-            pool.iter().map(|i| i.track_id).collect::<Vec<_>>(),
+            pool.iter()
+                .filter_map(|i| i.track_id.tidal_id())
+                .collect::<Vec<_>>(),
             vec![13, 14]
         );
     }

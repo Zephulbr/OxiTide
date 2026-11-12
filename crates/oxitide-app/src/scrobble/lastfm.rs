@@ -270,7 +270,7 @@ mod tests {
 
     fn item() -> QueueItem {
         QueueItem {
-            track_id: 7,
+            track_id: oxitide_core::TrackRef::tidal(7),
             title: "Song".into(),
             artist: "Band".into(),
             album: "Record".into(),
@@ -404,7 +404,7 @@ mod tests {
         let plays: Vec<(QueueItem, i64)> = (0..50)
             .map(|index| {
                 let mut song = item();
-                song.track_id = index;
+                song.track_id = oxitide_core::TrackRef::tidal(index);
                 (song, 1_700_000_000 + index as i64)
             })
             .collect();

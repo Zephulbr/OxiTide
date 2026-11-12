@@ -67,7 +67,7 @@ mod tests {
     fn entry(id: u64, at: i64) -> QueuedScrobble {
         QueuedScrobble {
             item: QueueItem {
-                track_id: id,
+                track_id: oxitide_core::TrackRef::tidal(id),
                 title: "T".into(),
                 artist: "A".into(),
                 album: String::new(),
@@ -100,8 +100,8 @@ mod tests {
         }
         assert_eq!(queue.len(), QUEUE_CAP);
         assert_eq!(
-            queue.front_batch(1)[0].item.track_id,
-            6,
+            queue.front_batch(1)[0].item.track_id.tidal_id(),
+            Some(6),
             "oldest entries should have been dropped"
         );
     }
@@ -114,11 +114,14 @@ mod tests {
         queue.push(entry(3, 3));
         let batch = queue.front_batch(2);
         assert_eq!(
-            batch.iter().map(|e| e.item.track_id).collect::<Vec<_>>(),
+            batch
+                .iter()
+                .filter_map(|e| e.item.track_id.tidal_id())
+                .collect::<Vec<_>>(),
             vec![1, 2]
         );
         queue.remove_front(2);
-        assert_eq!(queue.front_batch(1)[0].item.track_id, 3);
+        assert_eq!(queue.front_batch(1)[0].item.track_id.tidal_id(), Some(3));
         queue.clear();
         assert!(queue.is_empty());
     }

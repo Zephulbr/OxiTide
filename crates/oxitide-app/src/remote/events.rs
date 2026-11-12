@@ -103,17 +103,24 @@ fn quality_name(state: &PlaybackState) -> Option<String> {
         .map(str::to_string)
 }
 
-fn track(item: &QueueItem, explicit: Option<bool>, audio_quality: Option<String>) -> RemoteTrack {
-    RemoteTrack {
-        track_id: item.track_id,
+fn track(
+    item: &QueueItem,
+    explicit: Option<bool>,
+    audio_quality: Option<String>,
+) -> Option<RemoteTrack> {
+    // The phone's wire ids become refs with the rest of the shared surfaces
+    // (V2-D20); until then a track from another source has no numeric id to
+    // send.
+    Some(RemoteTrack {
+        track_id: item.track_id.tidal_id()?,
         title: item.title.clone(),
         artist: item.artist.clone(),
         album: item.album.clone(),
-        cover: item.cover.clone(),
+        cover: item.cover.as_ref().map(|cover| cover.as_str().to_string()),
         duration_secs: item.duration_secs,
         explicit,
         audio_quality,
-    }
+    })
 }
 
 /// Convert an engine snapshot; `explicit` is the cached flag for the current
@@ -126,7 +133,7 @@ pub fn slim(state: &PlaybackState, explicit: Option<bool>, queue_rev: u64) -> Re
         current: state
             .current
             .as_ref()
-            .map(|item| track(item, explicit, quality_name(state))),
+            .and_then(|item| track(item, explicit, quality_name(state))),
         current_index: state.current_index,
         position_ms: state.position_ms,
         duration_ms: state.duration_ms,
@@ -309,7 +316,8 @@ impl Hub {
         let explicit = playback
             .current
             .as_ref()
-            .and_then(|c| self.session.explicit(c.track_id));
+            .and_then(|c| c.track_id.tidal_id())
+            .and_then(|id| self.session.explicit(id));
         let mut inner = self.inner.lock().unwrap();
         let rev = inner.rev.observe(fingerprint(&playback.queue));
         let state = slim(&playback, explicit, rev);
@@ -345,7 +353,8 @@ impl Hub {
                 let explicit = playback
                     .current
                     .as_ref()
-                    .and_then(|c| self.session.explicit(c.track_id));
+                    .and_then(|c| c.track_id.tidal_id())
+                    .and_then(|id| self.session.explicit(id));
                 let mut inner = self.inner.lock().unwrap();
                 let rev = inner.rev.observe(fingerprint(&playback.queue));
                 inner.latest = Some(slim(playback, explicit, rev));
@@ -354,10 +363,11 @@ impl Hub {
             EngineEvent::NowPlaying(item) => {
                 let explicit = item
                     .as_ref()
-                    .and_then(|c| self.session.explicit(c.track_id));
+                    .and_then(|c| c.track_id.tidal_id())
+                    .and_then(|id| self.session.explicit(id));
                 let mut inner = self.inner.lock().unwrap();
                 if let Some(latest) = inner.latest.as_mut() {
-                    latest.current = item.as_ref().map(|i| track(i, explicit, None));
+                    latest.current = item.as_ref().and_then(|i| track(i, explicit, None));
                     latest.duration_ms = item
                         .as_ref()
                         .map(|i| i.duration_secs as u64 * 1000)
@@ -557,17 +567,18 @@ pub(crate) mod tests {
     use crate::remote::BoxFuture;
     use futures_util::StreamExt;
     use oxitide_audio::output::OutputMode;
+    use oxitide_core::{ArtRef, TrackRef};
     use oxitide_tidal::stream::Quality;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     pub fn item(id: u64) -> QueueItem {
         QueueItem {
-            track_id: id,
+            track_id: TrackRef::tidal(id),
             title: format!("T{id}"),
             artist: "A".into(),
             album: "B".into(),
             duration_secs: 200,
-            cover: Some("c".into()),
+            cover: ArtRef::from_legacy_str("660f113b-e63f-4c2b-a021-33350ca6948b"),
             artist_refs: Vec::new(),
             album_id: None,
             autoplay: false,
@@ -875,7 +886,10 @@ pub(crate) mod tests {
         let page = hub.queue_page(8, 5);
         assert_eq!(page.total, 10);
         assert_eq!(
-            page.items.iter().map(|i| i.track_id).collect::<Vec<_>>(),
+            page.items
+                .iter()
+                .filter_map(|i| i.track_id.tidal_id())
+                .collect::<Vec<_>>(),
             vec![9, 10]
         );
         assert_eq!(page.current_index, Some(4));

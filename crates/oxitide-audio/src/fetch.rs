@@ -805,7 +805,7 @@ mod tests {
 
     fn cache_key() -> CacheKey {
         CacheKey {
-            track_id: 1,
+            track_id: oxitide_core::TrackRef::tidal(1),
             quality: Quality::Lossless,
             manifest_hash: 7,
         }

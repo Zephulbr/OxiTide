@@ -157,7 +157,7 @@ mod tests {
 
     fn item(title: &str, artist: &str) -> QueueItem {
         QueueItem {
-            track_id: 1,
+            track_id: oxitide_core::TrackRef::tidal(1),
             title: title.into(),
             artist: artist.into(),
             album: String::new(),

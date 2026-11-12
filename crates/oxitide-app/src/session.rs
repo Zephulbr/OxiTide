@@ -2,51 +2,50 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use oxitide_audio::engine::StreamMeta;
-use oxitide_audio::queue::{ArtistRef, QueueItem, RepeatMode};
+use oxitide_audio::queue::{QueueItem, RepeatMode};
+use oxitide_core::refs::lenient;
+use oxitide_core::{AlbumRef, ArtRef, ArtistLink, TrackRef};
 use serde::{Deserialize, Serialize};
 
-/// 2: ids are written as `tidal:<n>` refs (`stored_ref`). Version 1 files
-/// (bare numbers) still load.
+/// 2: ids are written as refs (`tidal:<n>` for TIDAL). Version 1 files (bare
+/// numbers) still load.
 pub const SESSION_VERSION: u32 = 2;
 /// The oldest version `load` reads.
 const OLDEST_SESSION_VERSION: u32 = 1;
 
 /// One queue item as persisted. `explicit`/`ai` are reserved for the Track 10.5
 /// content filters; they are `None` until that plan populates them.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionItem {
-    #[serde(with = "crate::stored_ref::id")]
-    pub track_id: u64,
+    pub track_id: TrackRef,
+    #[serde(default)]
     pub title: String,
+    #[serde(default)]
     pub artist: String,
+    #[serde(default)]
     pub album: String,
+    #[serde(default)]
     pub duration_secs: u32,
-    pub cover: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, with = "lenient::opt_art")]
+    pub cover: Option<ArtRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub explicit: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai: Option<bool>,
     /// Name-link ids (see `QueueItem`); absent in sessions saved before them.
-    #[serde(
-        skip_serializing_if = "Vec::is_empty",
-        with = "crate::stored_ref::artist_refs"
-    )]
-    pub artist_refs: Vec<ArtistRef>,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        with = "crate::stored_ref::opt_id"
-    )]
-    pub album_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artist_refs: Vec<ArtistLink>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub album_id: Option<AlbumRef>,
     /// An Autoplay suggestion (`QueueItem::autoplay`).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub autoplay: bool,
 }
 
 impl From<&QueueItem> for SessionItem {
     fn from(item: &QueueItem) -> Self {
         Self {
-            track_id: item.track_id,
+            track_id: item.track_id.clone(),
             title: item.title.clone(),
             artist: item.artist.clone(),
             album: item.album.clone(),
@@ -55,7 +54,7 @@ impl From<&QueueItem> for SessionItem {
             explicit: None,
             ai: None,
             artist_refs: item.artist_refs.clone(),
-            album_id: item.album_id,
+            album_id: item.album_id.clone(),
             autoplay: item.autoplay,
         }
     }
@@ -344,7 +343,11 @@ fn session_from_state(
             .iter()
             .map(|item| {
                 let mut saved = SessionItem::from(item);
-                if let Some(entry) = flags.and_then(|store| store.get(item.track_id)) {
+                let entry = item
+                    .track_id
+                    .tidal_id()
+                    .and_then(|id| flags.and_then(|store| store.get(id)));
+                if let Some(entry) = entry {
                     saved.explicit = entry.explicit;
                     saved.ai = entry.ai;
                 }
@@ -555,6 +558,7 @@ fn write_snapshot(
 mod tests {
     use super::*;
     use oxitide_audio::engine::{EngineEvent, PlaybackState};
+    use oxitide_core::ArtistRef;
     use oxitide_tidal::stream::Quality;
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::Duration;
@@ -573,7 +577,7 @@ mod tests {
 
     fn item(id: u64) -> SessionItem {
         SessionItem {
-            track_id: id,
+            track_id: TrackRef::tidal(id),
             title: format!("T{id}"),
             artist: "A".into(),
             album: "B".into(),
@@ -724,11 +728,11 @@ mod tests {
     #[test]
     fn name_link_ids_survive_a_save_and_old_items_load_without_them() {
         let queued = QueueItem {
-            artist_refs: vec![ArtistRef {
-                id: 7,
+            artist_refs: vec![ArtistLink {
+                artist: ArtistRef::tidal(7),
                 name: "A".into(),
             }],
-            album_id: Some(8),
+            album_id: Some(AlbumRef::tidal(8)),
             ..QueueItem::from(item(1))
         };
         let restored = QueueItem::from(SessionItem::from(&queued));
@@ -769,15 +773,15 @@ mod tests {
         .unwrap();
         let loaded = load(&path).expect("a version 1 session must load");
         assert_eq!(loaded.version, SESSION_VERSION);
-        assert_eq!(loaded.queue[0].track_id, 101);
+        assert_eq!(loaded.queue[0].track_id, TrackRef::tidal(101));
         assert_eq!(
             loaded.queue[0].artist_refs,
-            vec![ArtistRef {
-                id: 7,
+            vec![ArtistLink {
+                artist: ArtistRef::tidal(7),
                 name: "A".into()
             }]
         );
-        assert_eq!(loaded.queue[0].album_id, Some(8));
+        assert_eq!(loaded.queue[0].album_id, Some(AlbumRef::tidal(8)));
         assert_eq!(loaded.queue[1].album_id, None);
         assert_eq!(loaded.current_index, Some(1));
         assert_eq!(loaded.play_from.as_ref().unwrap().track_ids, vec![101, 102]);
@@ -793,6 +797,79 @@ mod tests {
         assert_eq!(written["play_from"]["track_ids"][0], 101);
         assert_eq!(load(&path), Some(loaded));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    /// Ported from `stored_ref`'s tests: a TIDAL item is written exactly as
+    /// 1.0 writes it (`tidal:<n>`, `{ ref, name }`), with the cover now a ref.
+    #[test]
+    fn a_tidal_item_writes_the_v2_ref_form() {
+        let uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        let stored = SessionItem {
+            track_id: TrackRef::tidal(12),
+            cover: ArtRef::from_legacy_str(uuid),
+            artist_refs: vec![ArtistLink {
+                artist: ArtistRef::tidal(56),
+                name: "A".into(),
+            }],
+            album_id: Some(AlbumRef::tidal(34)),
+            ..item(1)
+        };
+        let value = serde_json::to_value(&stored).unwrap();
+        assert_eq!(value["track_id"], "tidal:12");
+        assert_eq!(value["album_id"], "tidal:34");
+        assert_eq!(
+            value["artist_refs"],
+            serde_json::json!([{ "ref": "tidal:56", "name": "A" }])
+        );
+        assert_eq!(value["cover"], format!("tidal:{uuid}"));
+        assert_eq!(
+            serde_json::from_value::<SessionItem>(value).unwrap(),
+            stored
+        );
+    }
+
+    /// Ported from `stored_ref`: files written before 1.0 hold bare numbers and
+    /// `{ id, name }` artist links.
+    #[test]
+    fn session_items_read_the_bare_number_shapes() {
+        let legacy = serde_json::json!({
+            "track_id": 12,
+            "album_id": 34,
+            "artist_refs": [{ "id": 56, "name": "A" }],
+        });
+        let read: SessionItem = serde_json::from_value(legacy).unwrap();
+        assert_eq!(read.track_id, TrackRef::tidal(12));
+        assert_eq!(read.album_id, Some(AlbumRef::tidal(34)));
+        assert_eq!(read.artist_refs[0].artist, ArtistRef::tidal(56));
+
+        let without: SessionItem = serde_json::from_value(serde_json::json!({ "track_id": 12 }))
+            .expect("the other fields default");
+        assert_eq!((without.album_id, without.artist_refs.len()), (None, 0));
+    }
+
+    /// Ported from `stored_ref`, whose reader rejected every non-TIDAL id: a
+    /// saved queue may now hold any source, while a structurally broken id
+    /// still fails the record.
+    #[test]
+    fn session_items_accept_any_source_and_reject_broken_ids() {
+        let local: SessionItem =
+            serde_json::from_value(serde_json::json!({ "track_id": "local:abc" })).unwrap();
+        assert_eq!(local.track_id.source(), "local");
+        assert_eq!(local.track_id.id(), "abc");
+
+        for bad in [
+            serde_json::json!({ "track_id": "not a ref" }),
+            serde_json::json!({ "track_id": "tidal:" }),
+            serde_json::json!({ "track_id": true }),
+            serde_json::json!({ "track_id": null }),
+            serde_json::json!({}),
+            serde_json::json!({ "track_id": 1, "artist_refs": [{ "name": "A" }] }),
+        ] {
+            assert!(
+                serde_json::from_value::<SessionItem>(bad.clone()).is_err(),
+                "{bad} was accepted"
+            );
+        }
     }
 
     #[test]
@@ -850,7 +927,7 @@ mod tests {
         let items: Vec<QueueItem> = ids
             .iter()
             .map(|id| QueueItem {
-                track_id: *id,
+                track_id: oxitide_core::TrackRef::tidal(*id),
                 title: format!("T{id}"),
                 artist: "A".into(),
                 album: "B".into(),
@@ -905,7 +982,11 @@ mod tests {
         saver.flush_now();
         let session = load(&path).expect("session written");
         assert_eq!(
-            session.queue.iter().map(|i| i.track_id).collect::<Vec<_>>(),
+            session
+                .queue
+                .iter()
+                .map(|i| i.track_id.tidal_id().unwrap())
+                .collect::<Vec<_>>(),
             vec![1, 2, 3]
         );
         assert_eq!(session.current_index, Some(1));
@@ -1079,7 +1160,7 @@ mod tests {
             filtered
                 .items
                 .iter()
-                .map(|item| item.track_id)
+                .map(|item| item.track_id.tidal_id().unwrap())
                 .collect::<Vec<_>>(),
             vec![1, 3]
         );
@@ -1095,7 +1176,7 @@ mod tests {
             filtered
                 .items
                 .iter()
-                .map(|item| item.track_id)
+                .map(|item| item.track_id.tidal_id().unwrap())
                 .collect::<Vec<_>>(),
             vec![9]
         );
@@ -1111,7 +1192,7 @@ mod tests {
             filtered
                 .items
                 .iter()
-                .map(|item| item.track_id)
+                .map(|item| item.track_id.tidal_id().unwrap())
                 .collect::<Vec<_>>(),
             vec![2]
         );

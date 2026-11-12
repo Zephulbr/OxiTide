@@ -168,7 +168,7 @@ mod tests {
 
     fn item() -> QueueItem {
         QueueItem {
-            track_id: 7,
+            track_id: oxitide_core::TrackRef::tidal(7),
             title: "Song".into(),
             artist: "Band".into(),
             album: "Record".into(),

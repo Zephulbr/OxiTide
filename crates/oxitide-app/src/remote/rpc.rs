@@ -4,6 +4,7 @@
 //! `commands::*` functions, so filters and session handling apply unchanged.
 
 use oxitide_audio::queue::{QueueItem, RepeatMode};
+use oxitide_core::ArtRef;
 use oxitide_tidal::models::ArtistDiscography;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -375,11 +376,14 @@ fn safe_id(id: String) -> Result<String, RpcError> {
 /// fetches them), Discord presence (which publishes them), and history. Keep
 /// only TIDAL image ids and TIDAL CDN URLs (mix artwork lives on
 /// `images.tidal.com`); anything else is dropped.
-fn trusted_cover(cover: Option<String>) -> Option<String> {
-    cover.filter(|c| {
-        is_cover_uuid(c)
-            || c.starts_with("https://resources.tidal.com/")
-            || c.starts_with("https://images.tidal.com/")
+fn trusted_cover(cover: Option<ArtRef>) -> Option<ArtRef> {
+    cover.filter(|cover| {
+        if cover.is_source("url") {
+            cover.id().starts_with("https://resources.tidal.com/")
+                || cover.id().starts_with("https://images.tidal.com/")
+        } else {
+            cover.is_source("tidal") && is_cover_uuid(cover.id())
+        }
     })
 }
 
@@ -430,7 +434,8 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
             let items = bounded(items)?
                 .into_iter()
                 .map(|item| PageTrackDto {
-                    cover: trusted_cover(item.cover),
+                    cover: trusted_cover(item.cover.as_deref().and_then(ArtRef::from_legacy_str))
+                        .map(|cover| cover.as_str().to_string()),
                     ..item
                 })
                 .collect();
@@ -1099,10 +1104,20 @@ mod tests {
         ]});
         match parse("queue_add", params).unwrap() {
             RemoteCommand::QueueAdd { items } => {
-                let covers: Vec<_> = items.iter().map(|i| i.cover.as_deref()).collect();
+                let covers: Vec<Option<String>> = items
+                    .iter()
+                    .map(|i| i.cover.as_ref().map(|cover| cover.as_str().to_string()))
+                    .collect();
                 assert_eq!(
                     covers,
-                    vec![Some(uuid), Some(cdn), None, None, Some(mix), None]
+                    vec![
+                        Some(format!("tidal:{uuid}")),
+                        Some(format!("url:{cdn}")),
+                        None,
+                        None,
+                        Some(format!("url:{mix}")),
+                        None
+                    ]
                 );
             }
             other => panic!("unexpected {other:?}"),

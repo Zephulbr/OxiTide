@@ -448,7 +448,9 @@ impl ScrobblerService {
                 }
                 self.emit_status();
                 for entry in &batch {
-                    self.emit_scrobbled(entry.item.track_id);
+                    if let Some(track_id) = entry.item.track_id.tidal_id() {
+                        self.emit_scrobbled(track_id);
+                    }
                 }
             }
             Err(LastFmError::Retryable) => {
@@ -515,7 +517,9 @@ impl ScrobblerService {
                         inner.listenbrainz_error = None;
                         sent += 1;
                     }
-                    self.emit_scrobbled(entry.item.track_id);
+                    if let Some(track_id) = entry.item.track_id.tidal_id() {
+                        self.emit_scrobbled(track_id);
+                    }
                 }
                 Err(ListenBrainzError::Retryable) => {
                     self.listenbrainz_retryable("listenbrainz is temporarily unavailable", None);
@@ -671,7 +675,7 @@ mod tests {
 
     fn queue_item() -> QueueItem {
         QueueItem {
-            track_id: 7,
+            track_id: oxitide_core::TrackRef::tidal(7),
             title: "Song".into(),
             artist: "Band".into(),
             album: "Record".into(),

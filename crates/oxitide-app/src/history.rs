@@ -13,7 +13,9 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use oxitide_audio::engine::EngineEvent;
-use oxitide_audio::queue::{ArtistRef, QueueItem};
+use oxitide_audio::queue::QueueItem;
+use oxitide_core::refs::lenient;
+use oxitide_core::{AlbumRef, ArtRef, ArtistLink, TrackRef};
 use serde::{Deserialize, Serialize};
 
 /// A play is recorded at 30 s listened, or half the track under a minute.
@@ -42,81 +44,82 @@ pub struct HistoryRecord {
     /// Name-link ids (see `QueueItem`); absent on records written before them
     /// and on plays whose source carried names only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub artist_refs: Vec<ArtistRef>,
+    pub artist_refs: Vec<ArtistLink>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub album_id: Option<u64>,
 }
 
-/// The `history.jsonl` line format. 1: ids are `tidal:<n>` refs
-/// (`stored_ref`). Lines without a version predate it and hold bare numbers;
-/// both read the same.
+/// The `history.jsonl` line format. 1: ids are `<source>:<id>` refs. Lines
+/// without a version predate it and hold bare numbers; both read the same.
 const HISTORY_VERSION: u32 = 1;
 
-/// One `history.jsonl` line: a `HistoryRecord` with its ids in the V2 ref form
-/// and a version. File-only: the History page receives `HistoryRecord`.
+/// One `history.jsonl` line: a `HistoryRecord` with its ids in the ref form
+/// and a version. File-only: the History page receives `HistoryRecord`, whose
+/// ids stay numeric until the app's shared surfaces take refs.
 #[derive(Debug, Serialize, Deserialize)]
 struct StoredRecord {
     #[serde(default)]
     version: u32,
-    #[serde(with = "crate::stored_ref::id")]
-    track_id: u64,
+    track_id: TrackRef,
     title: String,
     artist: String,
     album: String,
     duration_secs: u32,
-    #[serde(default)]
-    cover: Option<String>,
+    #[serde(default, with = "lenient::opt_art")]
+    cover: Option<ArtRef>,
     started_at: i64,
     listened_ms: u64,
     completed: bool,
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        with = "crate::stored_ref::artist_refs"
-    )]
-    artist_refs: Vec<ArtistRef>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        with = "crate::stored_ref::opt_id"
-    )]
-    album_id: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    artist_refs: Vec<ArtistLink>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    album_id: Option<AlbumRef>,
 }
 
 impl From<&HistoryRecord> for StoredRecord {
     fn from(record: &HistoryRecord) -> Self {
         Self {
             version: HISTORY_VERSION,
-            track_id: record.track_id,
+            track_id: TrackRef::tidal(record.track_id),
             title: record.title.clone(),
             artist: record.artist.clone(),
             album: record.album.clone(),
             duration_secs: record.duration_secs,
-            cover: record.cover.clone(),
+            cover: record.cover.as_deref().and_then(ArtRef::from_legacy_str),
             started_at: record.started_at,
             listened_ms: record.listened_ms,
             completed: record.completed,
             artist_refs: record.artist_refs.clone(),
-            album_id: record.album_id,
+            album_id: record.album_id.map(AlbumRef::tidal),
         }
     }
 }
 
-impl From<StoredRecord> for HistoryRecord {
-    fn from(stored: StoredRecord) -> Self {
-        Self {
-            track_id: stored.track_id,
+impl TryFrom<StoredRecord> for HistoryRecord {
+    type Error = String;
+
+    /// The IPC record keeps TIDAL's number for now, so a line from another
+    /// source cannot be represented; it is skipped, not guessed at.
+    fn try_from(stored: StoredRecord) -> Result<Self, Self::Error> {
+        let Some(track_id) = stored.track_id.tidal_id() else {
+            return Err(format!(
+                "history line for {} is not a TIDAL track",
+                stored.track_id
+            ));
+        };
+        Ok(Self {
+            track_id,
             title: stored.title,
             artist: stored.artist,
             album: stored.album,
             duration_secs: stored.duration_secs,
-            cover: stored.cover,
+            cover: stored.cover.map(|cover| cover.as_str().to_string()),
             started_at: stored.started_at,
             listened_ms: stored.listened_ms,
             completed: stored.completed,
             artist_refs: stored.artist_refs,
-            album_id: stored.album_id,
-        }
+            album_id: stored.album_id.and_then(|album| album.tidal_id()),
+        })
     }
 }
 
@@ -124,8 +127,9 @@ fn to_line(record: &HistoryRecord) -> serde_json::Result<String> {
     serde_json::to_string(&StoredRecord::from(record))
 }
 
-fn from_line(line: &str) -> serde_json::Result<HistoryRecord> {
-    serde_json::from_str::<StoredRecord>(line).map(HistoryRecord::from)
+fn from_line(line: &str) -> Result<HistoryRecord, String> {
+    let stored: StoredRecord = serde_json::from_str(line).map_err(|error| error.to_string())?;
+    HistoryRecord::try_from(stored)
 }
 
 /// The play currently accumulating, if playback has started.
@@ -202,12 +206,7 @@ impl HistoryTracker {
     /// The current play as a record for the first history page.
     pub fn in_flight(&self) -> Option<HistoryRecord> {
         let play = self.current.as_ref()?;
-        Some(record_from(
-            &play.item,
-            play.started_at,
-            play.listened_ms,
-            false,
-        ))
+        record_from(&play.item, play.started_at, play.listened_ms, false)
     }
 
     /// Finalize the current play (exit / logout). No-op without one.
@@ -248,12 +247,7 @@ impl HistoryTracker {
             play.last_pos_ms,
             self.crossfade_ms,
         );
-        Some(record_from(
-            &play.item,
-            play.started_at,
-            play.listened_ms,
-            completed,
-        ))
+        record_from(&play.item, play.started_at, play.listened_ms, completed)
     }
 }
 
@@ -280,20 +274,23 @@ fn record_from(
     started_at: i64,
     listened_ms: u64,
     completed: bool,
-) -> HistoryRecord {
-    HistoryRecord {
-        track_id: item.track_id,
+) -> Option<HistoryRecord> {
+    // The IPC record still holds TIDAL's number (V2-D20: the History page
+    // takes refs when the app's shared surfaces do), so a play from another
+    // source is not recorded yet.
+    Some(HistoryRecord {
+        track_id: item.track_id.tidal_id()?,
         title: item.title.clone(),
         artist: item.artist.clone(),
         album: item.album.clone(),
         duration_secs: item.duration_secs,
-        cover: item.cover.clone(),
+        cover: item.cover.as_ref().map(|cover| cover.as_str().to_string()),
         started_at,
         listened_ms,
         completed,
         artist_refs: item.artist_refs.clone(),
-        album_id: item.album_id,
-    }
+        album_id: item.album_id.as_ref().and_then(|album| album.tidal_id()),
+    })
 }
 
 /// Unix seconds (UTC).
@@ -810,11 +807,12 @@ mod tests {
     use super::*;
     use oxitide_audio::engine::PlaybackState;
     use oxitide_audio::output::OutputMode;
+    use oxitide_core::ArtistRef;
     use oxitide_tidal::stream::Quality;
 
     fn item(id: u64, duration_secs: u32) -> QueueItem {
         QueueItem {
-            track_id: id,
+            track_id: TrackRef::tidal(id),
             title: format!("T{id}"),
             artist: "A".into(),
             album: "B".into(),
@@ -1183,8 +1181,8 @@ mod tests {
         let (items, _) = store.page(0, 10);
         assert_eq!(
             items[0].artist_refs,
-            vec![ArtistRef {
-                id: 7,
+            vec![ArtistLink {
+                artist: ArtistRef::tidal(7),
                 name: "A".into()
             }]
         );
@@ -1201,7 +1199,7 @@ mod tests {
         let wire = serde_json::to_value(&items[0]).unwrap();
         assert_eq!(wire["track_id"], 1);
         assert_eq!(wire["album_id"], 8);
-        assert_eq!(wire["artist_refs"][0]["id"], 7);
+        assert_eq!(wire["artist_refs"][0]["ref"], "tidal:7");
         assert!(wire.get("version").is_none());
 
         // A rewrite (cap trim) turns the older line into the current form.
@@ -1213,6 +1211,49 @@ mod tests {
         assert_eq!(first["artist_refs"][0]["ref"], "tidal:7");
         assert_eq!(first["album_id"], "tidal:8");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    /// Ported from `stored_ref`: the file line for a TIDAL play holds exactly
+    /// what 1.0 writes, with the cover now a ref; every 1.x shape still reads.
+    #[test]
+    fn file_lines_keep_the_1x_id_shapes_and_take_the_cover_ref() {
+        let uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        let mut played = record(12, "A", "B", 1, 1_000);
+        played.cover = Some(uuid.into());
+        played.album_id = Some(34);
+        played.artist_refs = vec![ArtistLink {
+            artist: ArtistRef::tidal(56),
+            name: "A".into(),
+        }];
+        let line = to_line(&played).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(value["track_id"], "tidal:12");
+        assert_eq!(value["album_id"], "tidal:34");
+        assert_eq!(
+            value["artist_refs"],
+            serde_json::json!([{ "ref": "tidal:56", "name": "A" }])
+        );
+        assert_eq!(value["cover"], format!("tidal:{uuid}"));
+        assert_eq!(from_line(&line).unwrap().track_id, 12);
+
+        let legacy = r#"{"track_id":12,"title":"T12","artist":"A","album":"B","duration_secs":200,"cover":"https://images.tidal.com/x/y.jpg","started_at":1,"listened_ms":1000,"completed":true,"artist_refs":[{"id":56,"name":"A"}],"album_id":34}"#;
+        let read = from_line(legacy).unwrap();
+        assert_eq!(
+            read.cover.as_deref(),
+            Some("url:https://images.tidal.com/x/y.jpg")
+        );
+        assert_eq!(read.artist_refs[0].artist, ArtistRef::tidal(56));
+        assert_eq!(read.album_id, Some(34));
+
+        // A cover 1.x could not offer (a number) is dropped, not fatal.
+        let broken_cover = r#"{"track_id":12,"title":"T","artist":"A","album":"B","duration_secs":1,"cover":42,"started_at":1,"listened_ms":1,"completed":true}"#;
+        assert_eq!(from_line(broken_cover).unwrap().cover, None);
+
+        // Another source's line cannot be represented on the numeric IPC type
+        // yet; it is skipped with a reason rather than given a made-up id.
+        let local = r#"{"track_id":"local:abc","title":"T","artist":"A","album":"B","duration_secs":1,"started_at":1,"listened_ms":1,"completed":true}"#;
+        assert!(from_line(local).is_err());
+        assert!(from_line(r#"{"track_id":"not a ref","title":"T"}"#).is_err());
     }
 
     #[test]

@@ -203,7 +203,7 @@ mod tests {
 
     fn beat(anchor_ms: u64) -> EngineEventDto {
         EngineEventDto::Beat {
-            track_id: 1,
+            track_id: oxitide_core::TrackRef::tidal(1),
             bpm: Some(120.0),
             period_ms: 500.0,
             anchor_ms,

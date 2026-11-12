@@ -180,18 +180,24 @@ impl PerfSession {
             _ => {}
         }
         let (kind, track_id, gap_ms, count) = match &event {
-            AudioPerfEvent::ResolveStart { track_id } => ("resolve_start", *track_id, None, None),
-            AudioPerfEvent::DecodeStart { track_id } => ("decode_start", *track_id, None, None),
-            AudioPerfEvent::InfoReady { track_id } => ("info_ready", *track_id, None, None),
-            AudioPerfEvent::OutputOpened { track_id } => ("output_opened", *track_id, None, None),
-            AudioPerfEvent::CacheHit { track_id } => ("cache_hit", *track_id, None, None),
-            AudioPerfEvent::CacheMiss { track_id } => ("cache_miss", *track_id, None, None),
-            AudioPerfEvent::FirstPcm { track_id } => ("first_pcm", *track_id, None, None),
+            AudioPerfEvent::ResolveStart { track_id } => {
+                ("resolve_start", track_id.clone(), None, None)
+            }
+            AudioPerfEvent::DecodeStart { track_id } => {
+                ("decode_start", track_id.clone(), None, None)
+            }
+            AudioPerfEvent::InfoReady { track_id } => ("info_ready", track_id.clone(), None, None),
+            AudioPerfEvent::OutputOpened { track_id } => {
+                ("output_opened", track_id.clone(), None, None)
+            }
+            AudioPerfEvent::CacheHit { track_id } => ("cache_hit", track_id.clone(), None, None),
+            AudioPerfEvent::CacheMiss { track_id } => ("cache_miss", track_id.clone(), None, None),
+            AudioPerfEvent::FirstPcm { track_id } => ("first_pcm", track_id.clone(), None, None),
             AudioPerfEvent::Advance { track_id, gap_ms } => {
-                ("advance", *track_id, Some(*gap_ms), None)
+                ("advance", track_id.clone(), Some(*gap_ms), None)
             }
             AudioPerfEvent::Underrun { track_id, count } => {
-                ("underrun", *track_id, None, Some(*count))
+                ("underrun", track_id.clone(), None, Some(*count))
             }
         };
         let mut row = serde_json::json!({
@@ -959,7 +965,9 @@ mod tests {
         let session = PerfSession::create_in(&temp_dir("ttfs"), "S3-hit").unwrap();
         session.note_play_command();
         std::thread::sleep(std::time::Duration::from_millis(5));
-        session.audio_event(AudioPerfEvent::FirstPcm { track_id: 7 });
+        session.audio_event(AudioPerfEvent::FirstPcm {
+            track_id: oxitide_core::TrackRef::tidal(7),
+        });
         let snapshot = session.snapshot();
         let ttfs = snapshot.last_ttfs_ms.expect("ttfs recorded");
         assert!(ttfs >= 5, "ttfs should include the sleep, got {ttfs}");
@@ -968,9 +976,15 @@ mod tests {
     #[test]
     fn audio_events_count_cache_hits_and_misses() {
         let session = PerfSession::create_in(&temp_dir("counters"), "S8").unwrap();
-        session.audio_event(AudioPerfEvent::CacheHit { track_id: 1 });
-        session.audio_event(AudioPerfEvent::CacheMiss { track_id: 2 });
-        session.audio_event(AudioPerfEvent::CacheMiss { track_id: 3 });
+        session.audio_event(AudioPerfEvent::CacheHit {
+            track_id: oxitide_core::TrackRef::tidal(1),
+        });
+        session.audio_event(AudioPerfEvent::CacheMiss {
+            track_id: oxitide_core::TrackRef::tidal(2),
+        });
+        session.audio_event(AudioPerfEvent::CacheMiss {
+            track_id: oxitide_core::TrackRef::tidal(3),
+        });
         let snapshot = session.snapshot();
         assert_eq!(snapshot.cache_hits, 1);
         assert_eq!(snapshot.cache_misses, 2);
@@ -980,7 +994,7 @@ mod tests {
     fn underruns_are_written_with_their_count() {
         let session = PerfSession::create_in(&temp_dir("underrun"), "S4").unwrap();
         session.audio_event(AudioPerfEvent::Underrun {
-            track_id: 9,
+            track_id: oxitide_core::TrackRef::tidal(9),
             count: 2,
         });
         let text = std::fs::read_to_string(session.jsonl_path()).unwrap();
@@ -990,7 +1004,7 @@ mod tests {
             .find(|l| l["event"] == "underrun")
             .expect("underrun row");
         assert_eq!(row["kind"], "audio");
-        assert_eq!(row["track_id"], 9);
+        assert_eq!(row["track_id"], "tidal:9");
         assert_eq!(row["count"], 2);
     }
 

@@ -5,7 +5,7 @@ use oxitide_audio::devices::{DeviceCaps, DeviceGroup, DeviceKind, Transport};
 use oxitide_audio::engine::{EngineEvent, PlaybackState, StreamResolver};
 use oxitide_audio::output::{self, AudioOutput, OutputDevice, OutputMode};
 use oxitide_audio::queue::QueueItem;
-use oxitide_core::{SourceError, StreamPlan};
+use oxitide_core::{SourceError, StreamPlan, TrackRef};
 use oxitide_tidal::client::TidalClient;
 use oxitide_tidal::source;
 use oxitide_tidal::stream::Quality;
@@ -66,7 +66,12 @@ impl Drop for TidalResolver {
 }
 
 impl StreamResolver for TidalResolver {
-    fn resolve(&self, track_id: u64, quality: Quality) -> oxitide_audio::Result<StreamPlan> {
+    fn resolve(&self, track: &TrackRef, quality: Quality) -> oxitide_audio::Result<StreamPlan> {
+        // The router that dispatches by the ref's source is M2; TIDAL is the
+        // only source connected, so any other ref has nothing to play it.
+        let Some(track_id) = track.tidal_id() else {
+            return Err(SourceError::Unsupported(format!("{track} is not a TIDAL track")).into());
+        };
         let info = self
             .runtime
             .as_ref()
@@ -135,7 +140,7 @@ pub enum EngineEventDto {
     },
     /// CatJam's beat clock (local analysis; `bpm` is null when not confident).
     Beat {
-        track_id: u64,
+        track_id: TrackRef,
         bpm: Option<f32>,
         period_ms: f32,
         anchor_ms: u64,
@@ -625,7 +630,7 @@ mod tests {
         assert_eq!(value["lead_ms"], 215);
 
         let beat = to_dto(EngineEvent::Beat(oxitide_audio::beat::BeatClock {
-            track_id: 7,
+            track_id: TrackRef::tidal(7),
             bpm: Some(128.0),
             period_ms: 468.75,
             anchor_ms: 61_250,
@@ -633,13 +638,13 @@ mod tests {
         }));
         let value = serde_json::to_value(&beat).unwrap();
         assert_eq!(value["type"], "beat");
-        assert_eq!(value["track_id"], 7);
+        assert_eq!(value["track_id"], "tidal:7");
         assert_eq!(value["bpm"], 128.0);
         assert_eq!(value["period_ms"], 468.75);
         assert_eq!(value["anchor_ms"], 61_250);
 
         let unsure = to_dto(EngineEvent::Beat(oxitide_audio::beat::BeatClock {
-            track_id: 7,
+            track_id: TrackRef::tidal(7),
             bpm: None,
             period_ms: 500.0,
             anchor_ms: 0,
@@ -681,7 +686,7 @@ mod tests {
     #[test]
     fn a_full_state_always_carries_the_queue() {
         let value = serde_json::to_value(StateDto::full(state_with(&[7], 1.0, 9))).unwrap();
-        assert_eq!(value["queue"][0]["track_id"], 7);
+        assert_eq!(value["queue"][0]["track_id"], "tidal:7");
         assert_eq!(value["queue_rev"], 9);
         assert_eq!(value["playing"], true, "the state fields are flattened");
     }

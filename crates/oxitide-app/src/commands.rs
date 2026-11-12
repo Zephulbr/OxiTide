@@ -6,7 +6,8 @@ use oxitide_audio::dsp::{DspSettings, TransitionStyle};
 use oxitide_audio::engine::{Engine, EngineCmd, EngineEvent};
 use oxitide_audio::fetch::HttpFetcher;
 use oxitide_audio::output::{ExclusiveFallback, OutputDevice, OutputMode};
-use oxitide_audio::queue::{ArtistRef, QueueItem, RepeatMode};
+use oxitide_audio::queue::{QueueItem, RepeatMode};
+use oxitide_core::{AlbumRef, ArtRef, ArtistLink, ArtistRef, TrackRef};
 use oxitide_tidal::auth::{self, SessionInfo};
 use oxitide_tidal::client::TidalClient;
 use oxitide_tidal::later::{LaterEntry, LaterIds, LaterKind};
@@ -518,12 +519,12 @@ fn build_player(
     let queue_gate = crate::player::QueueGate::default();
     // The tray tooltip only names the track; skip the shell call for state
     // events that keep it (volume, seek, flags).
-    let tooltip_track: std::sync::Mutex<Option<Option<u64>>> = std::sync::Mutex::new(None);
+    let tooltip_track: std::sync::Mutex<Option<Option<TrackRef>>> = std::sync::Mutex::new(None);
     let set_tooltip = move |handle: &tauri::AppHandle,
                             item: Option<&oxitide_audio::queue::QueueItem>| {
-        let id = item.map(|i| i.track_id);
+        let id = item.map(|i| i.track_id.clone());
         let mut last = tooltip_track.lock().unwrap();
-        if *last != Some(id) {
+        if last.as_ref() != Some(&id) {
             *last = Some(id);
             crate::tray::update_tooltip(handle, item);
         }
@@ -1604,12 +1605,12 @@ impl PageTrackDto {
             .filter(|artists| !artists.is_empty())?;
         let duration = self.duration.filter(|duration| *duration > 0)?;
         Some(QueueItem {
-            track_id: self.id,
+            track_id: TrackRef::tidal(self.id),
             title: title.to_string(),
             artist: artists.join(", "),
             album: self.album.clone().unwrap_or_default(),
             duration_secs: duration,
-            cover: self.cover.clone(),
+            cover: self.cover.as_deref().and_then(ArtRef::from_legacy_str),
             artist_refs: Vec::new(),
             album_id: None,
             autoplay: false,
@@ -1653,7 +1654,7 @@ async fn queue_items_from_ids(
 /// Queue metadata for a track, matching the UI's `trackToQueueItem`.
 pub(crate) fn queue_item_from_track(track: &Track) -> QueueItem {
     QueueItem {
-        track_id: track.id,
+        track_id: TrackRef::tidal(track.id),
         title: track.title.clone(),
         artist: track
             .artists
@@ -1667,16 +1668,20 @@ pub(crate) fn queue_item_from_track(track: &Track) -> QueueItem {
             .map(|a| a.title.clone())
             .unwrap_or_default(),
         duration_secs: track.duration,
-        cover: track.album.as_ref().and_then(|a| a.cover.clone()),
+        cover: track
+            .album
+            .as_ref()
+            .and_then(|a| a.cover.as_deref())
+            .and_then(ArtRef::from_legacy_str),
         artist_refs: track
             .artists
             .iter()
-            .map(|a| ArtistRef {
-                id: a.id,
+            .map(|a| ArtistLink {
+                artist: ArtistRef::tidal(a.id),
                 name: a.name.clone(),
             })
             .collect(),
-        album_id: track.album.as_ref().map(|a| a.id),
+        album_id: track.album.as_ref().map(|a| AlbumRef::tidal(a.id)),
         autoplay: false,
     }
 }
@@ -1702,7 +1707,7 @@ async fn queue_items_from_page_items(
         queue_items_from_ids(client, &missing, flags)
             .await?
             .into_iter()
-            .map(|item| (item.track_id, item))
+            .filter_map(|item| item.track_id.tidal_id().map(|id| (id, item)))
             .collect()
     };
     let mut out = Vec::with_capacity(items.len());
@@ -1742,7 +1747,10 @@ pub(crate) async fn filter_playable_items(
     content: &crate::config::ContentConfig,
 ) -> Result<(Vec<QueueItem>, Vec<u64>), Error> {
     if !content.block_explicit && !content.block_ai {
-        let kept_ids = items.iter().map(|item| item.track_id).collect();
+        let kept_ids = items
+            .iter()
+            .filter_map(|item| item.track_id.tidal_id())
+            .collect();
         return Ok((items, kept_ids));
     }
     let known: std::collections::HashMap<u64, crate::track_flags::TrackFlagEntry> = match flags {
@@ -1757,14 +1765,16 @@ pub(crate) async fn filter_playable_items(
     let mut kept_items = Vec::new();
     let mut kept_ids = Vec::new();
     for item in items {
-        let entry = known.get(&item.track_id);
+        let entry = item.track_id.tidal_id().and_then(|id| known.get(&id));
         let blocked = crate::track_flags::is_blocked(
             entry.and_then(|entry| entry.explicit),
             entry.and_then(|entry| entry.ai),
             content,
         );
         if !blocked {
-            kept_ids.push(item.track_id);
+            if let Some(id) = item.track_id.tidal_id() {
+                kept_ids.push(id);
+            }
             kept_items.push(item);
         }
     }
@@ -2199,7 +2209,11 @@ pub async fn apply_content_filters(
     if snapshot.queue.is_empty() {
         return Ok(());
     }
-    let ids: Vec<u64> = snapshot.queue.iter().map(|item| item.track_id).collect();
+    let ids: Vec<u64> = snapshot
+        .queue
+        .iter()
+        .filter_map(|item| item.track_id.tidal_id())
+        .collect();
     let entries = match state.track_flags() {
         Some(store) => match require_client(&state) {
             Ok(client) => store
@@ -2216,7 +2230,7 @@ pub async fn apply_content_filters(
         .queue
         .iter()
         .map(|item| {
-            let entry = known.get(&item.track_id);
+            let entry = item.track_id.tidal_id().and_then(|id| known.get(&id));
             crate::track_flags::is_blocked(
                 entry.and_then(|entry| entry.explicit),
                 entry.and_then(|entry| entry.ai),
@@ -3808,17 +3822,17 @@ mod tests {
         assert_eq!(
             item.artist_refs,
             vec![
-                ArtistRef {
-                    id: 1,
+                ArtistLink {
+                    artist: ArtistRef::tidal(1),
                     name: "Crosby, Stills".into()
                 },
-                ArtistRef {
-                    id: 2,
+                ArtistLink {
+                    artist: ArtistRef::tidal(2),
                     name: "Nash".into()
                 },
             ]
         );
-        assert_eq!(item.album_id, Some(9));
+        assert_eq!(item.album_id, Some(AlbumRef::tidal(9)));
     }
 
     #[test]
@@ -4274,7 +4288,7 @@ mod tests {
     #[test]
     fn perf_queue_build_requires_a_session() {
         let items = vec![QueueItem {
-            track_id: 1,
+            track_id: TrackRef::tidal(1),
             title: "T".into(),
             artist: "A".into(),
             album: "B".into(),
@@ -4334,7 +4348,7 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "id": 1, "title": "One", "duration": 210,
                 "artists": [{"id": 5, "name": "A"}, {"id": 6, "name": "B"}],
-                "album": {"id": 9, "title": "Album", "cover": "c-1"}
+                "album": {"id": 9, "title": "Album", "cover": "660f113b-e63f-4c2b-a021-33350ca6948b"}
             })))
             .mount(&server)
             .await;
@@ -4351,14 +4365,17 @@ mod tests {
             .unwrap();
 
         assert_eq!(items.len(), 2);
-        assert_eq!(items[0].track_id, 2);
+        assert_eq!(items[0].track_id, TrackRef::tidal(2));
         assert_eq!(items[0].album, "");
-        assert_eq!(items[1].track_id, 1);
+        assert_eq!(items[1].track_id, TrackRef::tidal(1));
         assert_eq!(items[1].title, "One");
         assert_eq!(items[1].artist, "A, B");
         assert_eq!(items[1].album, "Album");
         assert_eq!(items[1].duration_secs, 210);
-        assert_eq!(items[1].cover.as_deref(), Some("c-1"));
+        assert_eq!(
+            items[1].cover.as_ref().map(|c| c.as_str()),
+            Some("tidal:660f113b-e63f-4c2b-a021-33350ca6948b")
+        );
     }
 
     #[tokio::test]
@@ -4421,7 +4438,7 @@ mod tests {
 
         assert_eq!(kept, vec![2]);
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0].track_id, 2);
+        assert_eq!(items[0].track_id, TrackRef::tidal(2));
         assert_eq!(store.get(2).unwrap().explicit, Some(false));
     }
 
@@ -4475,7 +4492,7 @@ mod tests {
                 .unwrap();
 
         assert_eq!(kept, vec![2]);
-        assert_eq!(items[0].track_id, 2);
+        assert_eq!(items[0].track_id, TrackRef::tidal(2));
     }
 
     #[tokio::test]
@@ -4511,7 +4528,7 @@ mod tests {
                 artists: Some(vec!["A".into()]),
                 album: Some("B".into()),
                 duration: Some(200),
-                cover: Some("c".into()),
+                cover: Some("660f113b-e63f-4c2b-a021-33350ca6948b".into()),
                 explicit: Some(false),
             }
         } else {
@@ -4529,7 +4546,7 @@ mod tests {
 
     fn queue_row(id: u64) -> QueueItem {
         QueueItem {
-            track_id: id,
+            track_id: TrackRef::tidal(id),
             title: format!("T{id}"),
             artist: "A".into(),
             album: "B".into(),
@@ -4549,12 +4566,15 @@ mod tests {
             queue_items_from_page_items(&tidal_client(&server), &[page_track(1, true)], None)
                 .await
                 .unwrap();
-        assert_eq!(items[0].track_id, 1);
+        assert_eq!(items[0].track_id, TrackRef::tidal(1));
         assert_eq!(items[0].title, "T1");
         assert_eq!(items[0].artist, "A");
         assert_eq!(items[0].album, "B");
         assert_eq!(items[0].duration_secs, 200);
-        assert_eq!(items[0].cover.as_deref(), Some("c"));
+        assert_eq!(
+            items[0].cover.as_ref().map(|c| c.as_str()),
+            Some("tidal:660f113b-e63f-4c2b-a021-33350ca6948b")
+        );
     }
 
     #[tokio::test]
@@ -4577,8 +4597,8 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(items.len(), 2);
-        assert_eq!(items[0].track_id, 1);
-        assert_eq!(items[1].track_id, 2);
+        assert_eq!(items[0].track_id, TrackRef::tidal(1));
+        assert_eq!(items[1].track_id, TrackRef::tidal(2));
         assert_eq!(items[1].title, "Fetched");
         assert_eq!(items[1].duration_secs, 180);
     }
@@ -4602,8 +4622,8 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(items.len(), 2);
-        assert_eq!(items[0].track_id, 2);
-        assert_eq!(items[1].track_id, 2);
+        assert_eq!(items[0].track_id, TrackRef::tidal(2));
+        assert_eq!(items[1].track_id, TrackRef::tidal(2));
         assert_eq!(items[0].title, "Fetched");
         assert_eq!(items[1].title, "Fetched");
         let requests = server.received_requests().await.unwrap();
@@ -4669,7 +4689,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(ids, vec![2]);
-        assert_eq!(kept[0].track_id, 2);
+        assert_eq!(kept[0].track_id, TrackRef::tidal(2));
     }
 
     #[test]

@@ -42,7 +42,7 @@ Details are in the topic guides; these bite in any task:
 - Pages that load through `lib/viewCache.ts` must call their load inside `untrack` in the mount effect (else `effect_update_depth_exceeded`), and writes must invalidate what they change.
 - Width-driven layout must be CSS (container/media queries), not a JS width count (it breaks the queue dock glide).
 - Never use HTML5 DnD; all drag and drop goes through `lib/dragDrop.svelte.ts`.
-- New `QueueItem` literals in Rust need `artist_refs` + `album_id`.
+- New `QueueItem` literals in Rust need `artist_refs` + `album_id`, and every id be a ref: `TrackRef::tidal(id)`, `AlbumRef::tidal(id)`, `ArtistLink { artist: ArtistRef::tidal(id), name }`, `ArtRef::from_legacy_str(cover)`.
 - Code that needs the queue on every state reads `queue_rev`; `state` events omit an unchanged queue.
 - DSP identity settings must stay a no-op (exclusive `i32` output is sample-exact); a stage that alters samples clears `PlaybackState.bit_perfect` and lists itself in `dsp_stages`.
 - Never fetch tempo or beat data, and never send track ids anywhere for it; beats come only from local analysis.

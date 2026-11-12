@@ -804,7 +804,7 @@ mod tests {
         let (_, body) = h
             .rpc(&cookie, "get_queue_page", json!({"offset": 1, "limit": 1}))
             .await;
-        assert_eq!(body["result"]["items"][0]["track_id"], 2);
+        assert_eq!(body["result"]["items"][0]["track_id"], "tidal:2");
         let (_, body) = h.rpc(&cookie, "get_config", Value::Null).await;
         assert_eq!(body["error"], "unknown_method: get_config");
         h.service.stop();

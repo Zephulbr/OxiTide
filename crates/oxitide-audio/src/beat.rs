@@ -21,8 +21,11 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
+use oxitide_core::TrackRef;
+
 use crate::automix::{self, Clip, CONFIDENCE_FLOOR};
 use crate::decode::PcmBuffer;
+use crate::queue::same_track;
 
 /// Audio in a track's first window: a quick first estimate.
 pub const FIRST_WINDOW_S: u64 = 8;
@@ -37,7 +40,7 @@ const TARGET_RATE: f64 = 11_025.0;
 /// Tempo and phase of the playing track, in track time.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BeatClock {
-    pub track_id: u64,
+    pub track_id: TrackRef,
     /// `None` when the grid is below `automix::CONFIDENCE_FLOOR` (sway, do
     /// not claim a beat).
     pub bpm: Option<f32>,
@@ -51,7 +54,7 @@ pub struct BeatClock {
 /// of the track.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Window {
-    pub track_id: u64,
+    pub track_id: TrackRef,
     pub start_ms: f64,
     pub rate: u32,
     pub samples: Vec<f64>,
@@ -69,7 +72,7 @@ fn decimation(rate: u32) -> u32 {
 
 #[derive(Default)]
 struct TapState {
-    track_id: Option<u64>,
+    track_id: Option<TrackRef>,
     rate: u32,
     factor: u32,
     /// The track frame the next push should start at; anything else is a
@@ -89,8 +92,8 @@ struct TapState {
 }
 
 impl TapState {
-    fn start_track(&mut self, track_id: u64, rate: u32) {
-        self.track_id = Some(track_id);
+    fn start_track(&mut self, track_id: &TrackRef, rate: u32) {
+        self.track_id = Some(track_id.clone());
         self.rate = rate;
         self.factor = decimation(rate);
         self.first_done = false;
@@ -112,7 +115,7 @@ impl TapState {
     #[allow(clippy::too_many_arguments)]
     fn feed<T: Copy>(
         &mut self,
-        track_id: u64,
+        track_id: &TrackRef,
         start_frame: u64,
         samples: &[T],
         channels: usize,
@@ -120,7 +123,11 @@ impl TapState {
         lengths: (u64, u64),
         to_f64: impl Fn(T) -> f64,
     ) -> Option<Window> {
-        if self.track_id != Some(track_id) || self.rate != rate {
+        let same = self
+            .track_id
+            .as_ref()
+            .is_some_and(|current| same_track(current, track_id));
+        if !same || self.rate != rate {
             self.start_track(track_id, rate);
             self.restart(start_frame, lengths);
         } else if start_frame != self.next_frame {
@@ -158,9 +165,9 @@ impl TapState {
         done
     }
 
-    fn finish(&mut self, track_id: u64, lengths: (u64, u64)) -> Window {
+    fn finish(&mut self, track_id: &TrackRef, lengths: (u64, u64)) -> Window {
         let window = Window {
-            track_id,
+            track_id: track_id.clone(),
             start_ms: self.window_start as f64 * 1000.0 / self.rate as f64,
             rate: self.rate / self.factor,
             samples: std::mem::take(&mut self.samples),
@@ -230,13 +237,17 @@ impl BeatTap {
     /// Whether `track_id` still waits for its first window, so the engine
     /// should offer the decoded audio queued ahead of playback
     /// ([`push_ahead`](Self::push_ahead)). One atomic load while disabled.
-    pub fn wants_ahead(&self, track_id: u64, rate: u32) -> bool {
+    pub fn wants_ahead(&self, track_id: &TrackRef, rate: u32) -> bool {
         if !self.is_enabled() {
             return false;
         }
         match self.state.try_lock() {
             Ok(state) => {
-                !(state.track_id == Some(track_id) && state.rate == rate && state.first_done)
+                let same = state
+                    .track_id
+                    .as_ref()
+                    .is_some_and(|current| same_track(current, track_id));
+                !(same && state.rate == rate && state.first_done)
             }
             Err(_) => false,
         }
@@ -252,7 +263,7 @@ impl BeatTap {
     /// Returns `None`, changing nothing, when the buffers fall short.
     pub fn push_ahead<'a>(
         &self,
-        track_id: u64,
+        track_id: &TrackRef,
         start_frame: u64,
         buffers: impl IntoIterator<Item = &'a PcmBuffer>,
         channels: u16,
@@ -262,7 +273,11 @@ impl BeatTap {
             return None;
         }
         let mut state = self.state.try_lock().ok()?;
-        if state.track_id == Some(track_id) && state.rate == rate && state.first_done {
+        let same = state
+            .track_id
+            .as_ref()
+            .is_some_and(|current| same_track(current, track_id));
+        if same && state.rate == rate && state.first_done {
             return None;
         }
         let ch = channels as usize;
@@ -303,7 +318,7 @@ impl BeatTap {
     /// this buffer completed one.
     pub fn push(
         &self,
-        track_id: u64,
+        track_id: &TrackRef,
         start_frame: u64,
         buf: &PcmBuffer,
         channels: u16,
@@ -352,7 +367,7 @@ pub fn analyze(window: &Window) -> Option<BeatClock> {
     let last = *grid.beats_s.last()?;
     let confident = grid.confidence >= CONFIDENCE_FLOOR;
     Some(BeatClock {
-        track_id: window.track_id,
+        track_id: window.track_id.clone(),
         bpm: confident.then_some(grid.bpm as f32),
         period_ms: (grid.period_s * 1000.0) as f32,
         anchor_ms: (window.start_ms + last * 1000.0).round().max(0.0) as u64,
@@ -373,13 +388,18 @@ mod tests {
         tap
     }
 
+    fn track(id: u64) -> TrackRef {
+        TrackRef::tidal(id)
+    }
+
     /// Push interleaved stereo `audio` in chunks starting at track frame
     /// `start`; the windows completed along the way.
-    fn feed(tap: &BeatTap, track: u64, start: u64, audio: &[f64]) -> Vec<Window> {
+    fn feed(tap: &BeatTap, track_id: u64, start: u64, audio: &[f64]) -> Vec<Window> {
+        let track_id = track(track_id);
         let mut windows = Vec::new();
         for (n, chunk) in audio.chunks(CHUNK * 2).enumerate() {
             let buf = PcmBuffer::F32(chunk.iter().map(|&s| s as f32).collect());
-            if let Some(w) = tap.push(track, start + (n * CHUNK) as u64, &buf, 2, RATE) {
+            if let Some(w) = tap.push(&track_id, start + (n * CHUNK) as u64, &buf, 2, RATE) {
                 windows.push(w);
             }
         }
@@ -424,7 +444,7 @@ mod tests {
             assert_eq!(window.rate, 11_025);
             assert_eq!(window.samples.len(), FIRST_WINDOW_S as usize * 11_025);
             let clock = analyze(window).expect("clock");
-            assert_eq!(clock.track_id, 7);
+            assert_eq!(clock.track_id, track(7));
             let found = clock.bpm.expect("confident") as f64;
             assert!(octave_match(found, bpm), "{bpm}: found {found:.2}");
             let period = (60_000.0 / bpm).min(clock.period_ms as f64);
@@ -511,7 +531,7 @@ mod tests {
         let window = feed(&tap, 2, 6 * RATE as u64, &drums(120.0, 2.5, 0.0, 3))
             .pop()
             .expect("window");
-        assert_eq!(window.track_id, 2);
+        assert_eq!(window.track_id, track(2));
         assert_eq!(window.start_ms, 0.0);
     }
 
@@ -523,7 +543,7 @@ mod tests {
         for (n, chunk) in silence.chunks(CHUNK * 2).enumerate() {
             let buf = PcmBuffer::F32(chunk.iter().map(|&s| s as f32).collect());
             let start = (n * CHUNK) as u64;
-            if let Some(w) = tap.push(9, start, &buf, 2, RATE) {
+            if let Some(w) = tap.push(&track(9), start, &buf, 2, RATE) {
                 completed.push((start + (chunk.len() / 2) as u64, w));
             }
         }
@@ -569,13 +589,16 @@ mod tests {
             .expect("window from playback");
 
         let tap = enabled();
-        assert!(tap.wants_ahead(6, RATE));
+        assert!(tap.wants_ahead(&track(6), RATE));
         let bufs = buffers(&audio);
         let ahead = tap
-            .push_ahead(6, 0, &bufs, 2, RATE)
+            .push_ahead(&track(6), 0, &bufs, 2, RATE)
             .expect("window from the queued audio");
         assert_eq!(ahead, played, "the same window as playback would have made");
-        assert!(!tap.wants_ahead(6, RATE), "the first window is done");
+        assert!(
+            !tap.wants_ahead(&track(6), RATE),
+            "the first window is done"
+        );
         // Playing those frames analyzes nothing again.
         assert!(feed(&tap, 6, 0, &audio).is_empty());
     }
@@ -585,7 +608,13 @@ mod tests {
         let tap = enabled();
         let silence = vec![0.0f64; RATE as usize * 2 * 22];
         let first = tap
-            .push_ahead(3, 0, &buffers(&silence[..RATE as usize * 2 * 9]), 2, RATE)
+            .push_ahead(
+                &track(3),
+                0,
+                &buffers(&silence[..RATE as usize * 2 * 9]),
+                2,
+                RATE,
+            )
             .expect("first");
         assert_eq!(first.start_ms, 0.0);
         let windows = feed(&tap, 3, 0, &silence);
@@ -605,9 +634,9 @@ mod tests {
         assert!(feed(&tap, 8, 0, &audio).is_empty());
         let short = drums(120.0, 1.0, 0.0, 13);
         assert!(tap
-            .push_ahead(8, 6 * RATE as u64, &buffers(&short), 2, RATE)
+            .push_ahead(&track(8), 6 * RATE as u64, &buffers(&short), 2, RATE)
             .is_none());
-        assert!(tap.wants_ahead(8, RATE));
+        assert!(tap.wants_ahead(&track(8), RATE));
         // The partial window is intact: 2.5 s more completes it.
         let window = feed(&tap, 8, 6 * RATE as u64, &drums(120.0, 2.5, 0.0, 14))
             .pop()
@@ -618,9 +647,9 @@ mod tests {
     #[test]
     fn a_disabled_tap_wants_nothing_ahead() {
         let tap = BeatTap::new();
-        assert!(!tap.wants_ahead(1, RATE));
+        assert!(!tap.wants_ahead(&track(1), RATE));
         let bufs = buffers(&drums(120.0, 9.0, 0.0, 1));
-        assert!(tap.push_ahead(1, 0, &bufs, 2, RATE).is_none());
+        assert!(tap.push_ahead(&track(1), 0, &bufs, 2, RATE).is_none());
     }
 
     #[test]
@@ -646,7 +675,7 @@ mod tests {
         let tap = enabled();
         let guard = tap.state.lock().unwrap();
         let buf = PcmBuffer::F32(vec![0.5; 2 * CHUNK]);
-        assert!(tap.push(1, 0, &buf, 2, RATE).is_none());
+        assert!(tap.push(&track(1), 0, &buf, 2, RATE).is_none());
         drop(guard);
     }
 
@@ -662,7 +691,7 @@ mod tests {
                     .map(|&s| (s.clamp(-1.0, 1.0) * i32::MAX as f64) as i32)
                     .collect(),
             );
-            window = window.or(tap.push(4, (n * CHUNK) as u64, &buf, 2, RATE));
+            window = window.or(tap.push(&track(4), (n * CHUNK) as u64, &buf, 2, RATE));
         }
         let clock = analyze(&window.expect("window")).expect("clock");
         assert!(octave_match(clock.bpm.expect("confident") as f64, 128.0));

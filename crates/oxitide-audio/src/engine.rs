@@ -20,13 +20,13 @@ use crate::output::{
     OutputStatus, UnderrunTally, VolumeControl,
 };
 use crate::perf::{AudioPerfEvent, PerfHook};
-use crate::queue::{Queue, QueueItem, RepeatMode};
+use crate::queue::{same_track, Queue, QueueItem, RepeatMode};
 use crate::retry::{self, Backoff};
 use crate::seek::{self, Discarder, SourceStart};
-use oxitide_core::{Quality, ReplayGain, SourceError, StreamPlan};
+use oxitide_core::{Quality, ReplayGain, SourceError, StreamPlan, TrackRef};
 
 pub trait StreamResolver: Send + Sync + 'static {
-    fn resolve(&self, track_id: u64, quality: Quality) -> Result<StreamPlan>;
+    fn resolve(&self, track: &TrackRef, quality: Quality) -> Result<StreamPlan>;
 }
 
 /// The stream that was actually served and decoded for the current track.
@@ -285,8 +285,8 @@ struct Inner {
     /// then pauses.
     fade: Mutex<Option<FadeState>>,
     position_ms: AtomicU64,
-    /// Track id the current `position_ms` belongs to (0 = none).
-    position_track: AtomicU64,
+    /// Track the current `position_ms` belongs to (`None` = none).
+    position_track: Mutex<Option<TrackRef>>,
     /// The smoothed output lead (`EngineEvent::Position::lead_ms`). Fed by the
     /// worker on every write; kept across sessions as the next one's prior.
     lead: Mutex<LeadEstimate>,
@@ -507,7 +507,7 @@ impl Engine {
             volume_control,
             fade: Mutex::new(None),
             position_ms: AtomicU64::new(0),
-            position_track: AtomicU64::new(0),
+            position_track: Mutex::new(None),
             lead: Mutex::new(LeadEstimate::default()),
             underruns: Mutex::new(UnderrunTally::default()),
             underrun_count: AtomicU64::new(0),
@@ -622,8 +622,8 @@ impl Engine {
         }
         self.inner.beat_tap.set_enabled(enabled);
         if enabled {
-            let track = self.inner.position_track.load(Ordering::SeqCst);
-            if let Some(clock) = cached_beat(&self.inner, track) {
+            let track = self.inner.position_track.lock().unwrap().clone();
+            if let Some(clock) = track.and_then(|track| cached_beat(&self.inner, &track)) {
                 emit(&self.inner, EngineEvent::Beat(clock));
             }
         }
@@ -717,13 +717,20 @@ impl Engine {
             q.resume();
             self.inner.paused.store(false, Ordering::SeqCst);
             // Only trust `position_ms` when it belongs to the current track.
-            let position = if self.inner.position_track.load(Ordering::SeqCst) == item.track_id {
+            let belongs = self
+                .inner
+                .position_track
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|track| same_track(track, &item.track_id));
+            let position = if belongs {
                 self.inner.position_ms.load(Ordering::SeqCst)
             } else {
                 0
             };
             *self.inner.seek_target.lock().unwrap() = Some(PendingSeek {
-                track_id: item.track_id,
+                track_id: item.track_id.clone(),
                 position_ms: position,
                 auto_start: true,
             });
@@ -841,14 +848,12 @@ impl Engine {
                     if item.is_some() { position_ms } else { 0 },
                     Ordering::SeqCst,
                 );
-                self.inner.position_track.store(
-                    item.as_ref().map(|i| i.track_id).unwrap_or(0),
-                    Ordering::SeqCst,
-                );
+                *self.inner.position_track.lock().unwrap() =
+                    item.as_ref().map(|i| i.track_id.clone());
                 // A non-auto-start seek keeps the worker idle at restore while
                 // letting the first play resume from the saved position.
                 *self.inner.seek_target.lock().unwrap() = item.as_ref().map(|i| PendingSeek {
-                    track_id: i.track_id,
+                    track_id: i.track_id.clone(),
                     position_ms,
                     auto_start: false,
                 });
@@ -914,16 +919,14 @@ impl Engine {
                 // position, and clamping would turn that into a skip.
                 if let Some(item) = current.filter(|item| seek_in_range(item, ms)) {
                     *self.inner.seek_target.lock().unwrap() = Some(PendingSeek {
-                        track_id: item.track_id,
+                        track_id: item.track_id.clone(),
                         position_ms: ms,
                         auto_start: true,
                     });
                     // Show the target immediately; the worker restarts there,
                     // staying paused if the queue is paused.
                     self.inner.position_ms.store(ms, Ordering::SeqCst);
-                    self.inner
-                        .position_track
-                        .store(item.track_id, Ordering::SeqCst);
+                    *self.inner.position_track.lock().unwrap() = Some(item.track_id);
                     // A seek back into the ended track is the user's choice
                     // of what to hear, not an end to continue from.
                     self.inner.ended.store(false, Ordering::SeqCst);
@@ -1306,10 +1309,10 @@ fn decode_track(
     fire_perf(
         &inner,
         AudioPerfEvent::ResolveStart {
-            track_id: item.track_id,
+            track_id: item.track_id.clone(),
         },
     );
-    let plan = match inner.resolver.resolve(item.track_id, quality) {
+    let plan = match inner.resolver.resolve(&item.track_id, quality) {
         Ok(plan) => plan,
         Err(e) => {
             let e = if e.is_transient() {
@@ -1369,25 +1372,25 @@ fn decode_track(
     fire_perf(
         &inner,
         AudioPerfEvent::DecodeStart {
-            track_id: item.track_id,
+            track_id: item.track_id.clone(),
         },
     );
     let cache_key = plan.manifest_hash.map(|manifest_hash| CacheKey {
-        track_id: item.track_id,
+        track_id: item.track_id.clone(),
         quality,
         manifest_hash,
     });
-    if let Some(key) = cache_key {
-        *cache_key_slot.lock().unwrap() = Some(key);
-        inner.cache.protect(&key);
+    if let Some(key) = &cache_key {
+        *cache_key_slot.lock().unwrap() = Some(key.clone());
+        inner.cache.protect(key);
     }
-    match cache_key {
-        Some(key) => match inner.cache.lookup(&key) {
+    match &cache_key {
+        Some(key) => match inner.cache.lookup(key) {
             Some(path) => {
                 fire_perf(
                     &inner,
                     AudioPerfEvent::CacheHit {
-                        track_id: item.track_id,
+                        track_id: item.track_id.clone(),
                     },
                 );
                 let result = decode_from_file(
@@ -1417,7 +1420,7 @@ fn decode_track(
                             "cache entry {} failed to decode ({e}); evicting",
                             key.file_name()
                         );
-                        inner.cache.remove(&key);
+                        inner.cache.remove(key);
                         // Evict even after PCM was emitted, but only refetch
                         // before any PCM: otherwise the prefix would replay.
                         if emitted_pcm {
@@ -1428,7 +1431,7 @@ fn decode_track(
                         fire_perf(
                             &inner,
                             AudioPerfEvent::CacheMiss {
-                                track_id: item.track_id,
+                                track_id: item.track_id.clone(),
                             },
                         );
                     }
@@ -1437,14 +1440,14 @@ fn decode_track(
             None => fire_perf(
                 &inner,
                 AudioPerfEvent::CacheMiss {
-                    track_id: item.track_id,
+                    track_id: item.track_id.clone(),
                 },
             ),
         },
         None => fire_perf(
             &inner,
             AudioPerfEvent::CacheMiss {
-                track_id: item.track_id,
+                track_id: item.track_id.clone(),
             },
         ),
     }
@@ -1468,7 +1471,7 @@ fn play_cached_offline(
     tx: &SyncSender<Result<StreamEvent>>,
     cache_key_slot: &Arc<Mutex<Option<CacheKey>>>,
 ) -> Option<std::result::Result<(), (Error, bool)>> {
-    let (key, path, meta) = inner.cache.find_offline(item.track_id, quality)?;
+    let (key, path, meta) = inner.cache.find_offline(&item.track_id, quality)?;
     let from_sidecar = meta.and_then(|meta| {
         serde_json::from_slice::<StreamPlan>(&meta)
             .map_err(|e| tracing::warn!("cache sidecar for {} is unreadable: {e}", key.file_name()))
@@ -1487,12 +1490,12 @@ fn play_cached_offline(
         "TIDAL unreachable; playing track {} from the cache",
         item.track_id
     );
-    *cache_key_slot.lock().unwrap() = Some(key);
+    *cache_key_slot.lock().unwrap() = Some(key.clone());
     inner.cache.protect(&key);
     fire_perf(
         inner,
         AudioPerfEvent::CacheHit {
-            track_id: item.track_id,
+            track_id: item.track_id.clone(),
         },
     );
     let result = decode_from_file(
@@ -1597,10 +1600,10 @@ fn decode_from_network(
     let refresh: fetch::Refresh = {
         let resolver = inner.resolver.clone();
         let quality = *inner.quality.lock().unwrap();
-        let track_id = item.track_id;
+        let track_id = item.track_id.clone();
         let first_segment = target.as_ref().map(|t| t.segment_index);
         Arc::new(move || {
-            let plan = resolver.resolve(track_id, quality)?;
+            let plan = resolver.resolve(&track_id, quality)?;
             Ok(match first_segment {
                 Some(index) => plan.from_segment(index),
                 None => plan,
@@ -1970,13 +1973,19 @@ fn record_resume_point(inner: &Inner, auto_start: bool) {
     let Some(item) = inner.queue.lock().unwrap().current().cloned() else {
         return;
     };
-    let position_ms = if inner.position_track.load(Ordering::SeqCst) == item.track_id {
+    let belongs = inner
+        .position_track
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|track| same_track(track, &item.track_id));
+    let position_ms = if belongs {
         inner.position_ms.load(Ordering::SeqCst)
     } else {
         0
     };
     *inner.seek_target.lock().unwrap() = Some(PendingSeek {
-        track_id: item.track_id,
+        track_id: item.track_id.clone(),
         position_ms,
         auto_start,
     });
@@ -2103,14 +2112,20 @@ fn switch_device(
 /// Restart the current track at its position from inside a session (an
 /// output mode change). Unlike `Engine::restart_current_at_position` it also
 /// works while paused: the worker starts the new session paused there.
-fn restart_at_position(inner: &Inner, track_id: u64) {
-    let position_ms = if inner.position_track.load(Ordering::SeqCst) == track_id {
+fn restart_at_position(inner: &Inner, track_id: &TrackRef) {
+    let belongs = inner
+        .position_track
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|track| same_track(track, track_id));
+    let position_ms = if belongs {
         inner.position_ms.load(Ordering::SeqCst)
     } else {
         0
     };
     *inner.seek_target.lock().unwrap() = Some(PendingSeek {
-        track_id,
+        track_id: track_id.clone(),
         position_ms,
         auto_start: true,
     });
@@ -2135,16 +2150,21 @@ fn drain_output(inner: &Inner, output: &mut dyn AudioOutput, gen: u64) {
 fn note_underruns(inner: &Inner, output: &dyn AudioOutput) {
     let new = inner.underruns.lock().unwrap().observe(output.underruns());
     if new > 0 {
-        let track_id = inner.position_track.load(Ordering::SeqCst);
         inner.underrun_count.fetch_add(new, Ordering::SeqCst);
-        tracing::warn!("output underrun during track {track_id} ({new})");
-        fire_perf(
-            inner,
-            AudioPerfEvent::Underrun {
-                track_id,
-                count: new,
-            },
-        );
+        let track = inner.position_track.lock().unwrap().clone();
+        match track {
+            Some(track_id) => {
+                tracing::warn!("output underrun during track {track_id} ({new})");
+                fire_perf(
+                    inner,
+                    AudioPerfEvent::Underrun {
+                        track_id,
+                        count: new,
+                    },
+                );
+            }
+            None => tracing::warn!("output underrun with no current track ({new})"),
+        }
     }
 }
 
@@ -2203,7 +2223,12 @@ fn beat_worker(inner: Weak<Inner>, jobs: Arc<BeatJobs>) {
             continue;
         };
         remember_beat(&inner, clock.clone());
-        let current = inner.position_track.load(Ordering::SeqCst) == clock.track_id;
+        let current = inner
+            .position_track
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|track| same_track(track, &clock.track_id));
         if current && inner.beat_tap.is_enabled() {
             emit(&inner, EngineEvent::Beat(clock));
         }
@@ -2220,9 +2245,11 @@ fn remember_beat(inner: &Inner, clock: BeatClock) {
 }
 
 /// The remembered clock for `track_id`, marked most recently used.
-fn cached_beat(inner: &Inner, track_id: u64) -> Option<BeatClock> {
+fn cached_beat(inner: &Inner, track_id: &TrackRef) -> Option<BeatClock> {
     let mut cache = inner.beat_cache.lock().unwrap();
-    let index = cache.iter().position(|c| c.track_id == track_id)?;
+    let index = cache
+        .iter()
+        .position(|c| same_track(&c.track_id, track_id))?;
     let clock = cache.remove(index)?;
     cache.push_back(clock.clone());
     Some(clock)
@@ -2248,7 +2275,7 @@ struct Handoff {
     /// Incoming frames to skip before the overlap (trimmed silence / beat
     /// alignment), valid only for `head_track`.
     skip_frames: usize,
-    head_track: Option<u64>,
+    head_track: Option<TrackRef>,
     /// Blend's level ride on the incoming track (dB, frames at its rate).
     ride_db: f64,
     ride_frames: usize,
@@ -2272,7 +2299,7 @@ struct PendingPlan {
     rx: Receiver<TransitionPlan>,
     /// Tail frames played since the analysis started.
     written: u64,
-    head_track: Option<u64>,
+    head_track: Option<TrackRef>,
     /// The same style planned without beat matching (cheap, synchronous):
     /// used once the tail reaches its overlap before the analysis is back.
     fallback: TransitionPlan,
@@ -2288,11 +2315,11 @@ fn drop_front_frames(buf: PcmBuffer, frames: usize, channels: u16) -> PcmBuffer 
 }
 
 /// The queue item that would play after the current one (prefetch target).
-fn upcoming_track(inner: &Inner) -> Option<u64> {
+fn upcoming_track(inner: &Inner) -> Option<TrackRef> {
     let q = inner.queue.lock().unwrap();
     q.peek_next_index()
         .and_then(|i| q.items().get(i))
-        .map(|item| item.track_id)
+        .map(|item| item.track_id.clone())
 }
 
 /// What the prefetch target depends on besides the current index (which a
@@ -2524,8 +2551,13 @@ fn restart_current_at_position(inner: &Inner) {
         }
     };
     if let Some(item) = current {
-        let same_track = inner.position_track.load(Ordering::SeqCst) == item.track_id;
-        let position = if same_track {
+        let same = inner
+            .position_track
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|track| same_track(track, &item.track_id));
+        let position = if same {
             inner.position_ms.load(Ordering::SeqCst)
         } else {
             0
@@ -2543,9 +2575,9 @@ fn restart_current_at_position(inner: &Inner) {
 /// A pending seek: the track it belongs to, the target, and whether it may
 /// start a session by itself (a user seek) or must wait for a play press
 /// (device-loss recovery).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct PendingSeek {
-    track_id: u64,
+    track_id: TrackRef,
     position_ms: u64,
     auto_start: bool,
 }
@@ -2555,7 +2587,7 @@ enum SessionOutcome {
     QueueEnded,
     OutputError {
         message: String,
-        track_id: u64,
+        track_id: TrackRef,
     },
     StreamError(Error),
     /// Every track reachable from the current one was unplayable and the
@@ -2590,7 +2622,7 @@ fn run_session(
         if let Err(e) = output.flush() {
             return SessionOutcome::OutputError {
                 message: e.to_string(),
-                track_id: first_item.track_id,
+                track_id: first_item.track_id.clone(),
             };
         }
     } else if open_spec.is_some() {
@@ -2607,7 +2639,7 @@ fn run_session(
     // The track that last reached the output and when. Every write counts,
     // the held-back tail included: timing from the main loop's last write
     // counted a crossfade's whole tail as a gap (perf S4 read ~18 s).
-    let mut last_write: Option<(u64, Instant)> = None;
+    let mut last_write: Option<(TrackRef, Instant)> = None;
     // The output refills from here (a new session follows a flush, a stop or
     // a fresh open); its lead reads low until it does.
     let mut refill = true;
@@ -2695,7 +2727,7 @@ fn run_session(
         fire_perf(
             inner,
             AudioPerfEvent::InfoReady {
-                track_id: stream.item.track_id,
+                track_id: stream.item.track_id.clone(),
             },
         );
         let want = AudioOutputSpec {
@@ -2770,7 +2802,7 @@ fn run_session(
                 ride_frames,
                 mut report,
             } = handoff;
-            let planned_for_this = head_track == Some(stream.item.track_id);
+            let planned_for_this = head_track.as_ref() == Some(&stream.item.track_id);
             let overlap = if keep_device {
                 report.resampled = resampler.is_some() || tail_rate != device_rate;
                 Some(if tail_rate == device_rate {
@@ -2806,7 +2838,7 @@ fn run_session(
                         Err(e) => {
                             return SessionOutcome::OutputError {
                                 message: e.to_string(),
-                                track_id: stream.item.track_id,
+                                track_id: stream.item.track_id.clone(),
                             }
                         }
                     }
@@ -2870,9 +2902,7 @@ fn run_session(
         // The stream's absolute starting frame (non-zero only for a seek).
         frames = start_frames;
         last_emit = Instant::now() - Duration::from_secs(1);
-        inner
-            .position_track
-            .store(stream.item.track_id, Ordering::SeqCst);
+        *inner.position_track.lock().unwrap() = Some(stream.item.track_id.clone());
         if info.sample_rate > 0 {
             inner.position_ms.store(
                 frames.saturating_mul(1000) / info.sample_rate as u64,
@@ -2897,19 +2927,19 @@ fn run_session(
             if let Err(e) = output.open(&want) {
                 return SessionOutcome::OutputError {
                     message: e.to_string(),
-                    track_id: stream.item.track_id,
+                    track_id: stream.item.track_id.clone(),
                 };
             }
             if let Err(e) = output.start() {
                 return SessionOutcome::OutputError {
                     message: e.to_string(),
-                    track_id: stream.item.track_id,
+                    track_id: stream.item.track_id.clone(),
                 };
             }
             fire_perf(
                 inner,
                 AudioPerfEvent::OutputOpened {
-                    track_id: stream.item.track_id,
+                    track_id: stream.item.track_id.clone(),
                 },
             );
             refill = true;
@@ -2921,7 +2951,7 @@ fn run_session(
             if let Err(e) = apply_volume(inner, output, volume) {
                 return SessionOutcome::OutputError {
                     message: e.to_string(),
-                    track_id: stream.item.track_id,
+                    track_id: stream.item.track_id.clone(),
                 };
             }
             *last_volume = volume;
@@ -2934,13 +2964,13 @@ fn run_session(
         }
         let channels = info.channels;
         let rate = info.sample_rate;
-        let track_id = stream.item.track_id;
+        let track_id = stream.item.track_id.clone();
         if std::mem::take(&mut refill) {
             output_refills(inner, rate);
         }
         // A track analyzed before (replay, seek back) is in time at once.
         if inner.beat_tap.is_enabled() {
-            if let Some(clock) = cached_beat(inner, track_id) {
+            if let Some(clock) = cached_beat(inner, &track_id) {
                 emit(inner, EngineEvent::Beat(clock));
             }
         }
@@ -2953,7 +2983,12 @@ fn run_session(
         let mut ended = false;
         // The crossing plan once the tail is final (synchronous for a plain or
         // trimmed crossfade; from a helper thread for beat matching).
-        let mut planned: Option<(TransitionPlan, u64, Option<u64>, Option<TransitionPlan>)> = None;
+        let mut planned: Option<(
+            TransitionPlan,
+            u64,
+            Option<TrackRef>,
+            Option<TransitionPlan>,
+        )> = None;
         let mut analysis: Option<PendingPlan> = None;
         let mut base_frames: u64 = 0;
         let mut rejoin_tried = false;
@@ -2966,14 +3001,14 @@ fn run_session(
                 device_version = devices;
                 match switch_device(inner, output, open_spec, mode, last_volume, rate) {
                     Ok(DeviceSwitch::Restart) => {
-                        restart_at_position(inner, stream.item.track_id);
+                        restart_at_position(inner, &stream.item.track_id);
                         return SessionOutcome::Superseded;
                     }
                     Ok(_) => {}
                     Err(e) => {
                         return SessionOutcome::OutputError {
                             message: e.to_string(),
-                            track_id: stream.item.track_id,
+                            track_id: stream.item.track_id.clone(),
                         }
                     }
                 }
@@ -3006,7 +3041,7 @@ fn run_session(
                 if let Err(e) = apply_volume(inner, output, volume) {
                     return SessionOutcome::OutputError {
                         message: e.to_string(),
-                        track_id: stream.item.track_id,
+                        track_id: stream.item.track_id.clone(),
                     };
                 }
                 *last_volume = volume;
@@ -3024,7 +3059,7 @@ fn run_session(
                     if let Err(e) = output.flush() {
                         return SessionOutcome::OutputError {
                             message: e.to_string(),
-                            track_id: stream.item.track_id,
+                            track_id: stream.item.track_id.clone(),
                         };
                     }
                     output_refills(inner, rate);
@@ -3068,7 +3103,7 @@ fn run_session(
                         if let Err(e) = apply_volume(inner, output, volume) {
                             return SessionOutcome::OutputError {
                                 message: e.to_string(),
-                                track_id: stream.item.track_id,
+                                track_id: stream.item.track_id.clone(),
                             };
                         }
                         *last_volume = volume;
@@ -3096,14 +3131,14 @@ fn run_session(
                     device_version = devices;
                     match switch_device(inner, output, open_spec, mode, last_volume, rate) {
                         Ok(DeviceSwitch::Restart) => {
-                            restart_at_position(inner, stream.item.track_id);
+                            restart_at_position(inner, &stream.item.track_id);
                             return SessionOutcome::Superseded;
                         }
                         Ok(_) => {}
                         Err(e) => {
                             return SessionOutcome::OutputError {
                                 message: e.to_string(),
-                                track_id: stream.item.track_id,
+                                track_id: stream.item.track_id.clone(),
                             }
                         }
                     }
@@ -3122,7 +3157,7 @@ fn run_session(
                     if let Err(e) = reopened {
                         return SessionOutcome::OutputError {
                             message: e.to_string(),
-                            track_id: stream.item.track_id,
+                            track_id: stream.item.track_id.clone(),
                         };
                     }
                     *last_volume = volume;
@@ -3155,7 +3190,7 @@ fn run_session(
                 let key = upcoming_key(inner);
                 if key != prefetch_key {
                     prefetch_key = key;
-                    if prefetch.as_ref().map(|p| p.item.track_id) != upcoming_track(inner) {
+                    if prefetch.as_ref().map(|p| p.item.track_id.clone()) != upcoming_track(inner) {
                         // Cancel the stale download before its successor
                         // registers with the ahead gate.
                         drop(prefetch.take());
@@ -3253,7 +3288,8 @@ fn run_session(
                 if let Some(pending) = analysis.as_ref() {
                     if let Ok(plan) = pending.rx.try_recv() {
                         let fallback = Some(pending.fallback.clone());
-                        planned = Some((plan, pending.written, pending.head_track, fallback));
+                        planned =
+                            Some((plan, pending.written, pending.head_track.clone(), fallback));
                         break;
                     }
                     // Still analysing: keep playing the tail meanwhile, but not
@@ -3271,7 +3307,7 @@ fn run_session(
                     let settings = inner.dsp.lock().unwrap().clone();
                     let head = prefetch
                         .as_ref()
-                        .filter(|next| Some(next.item.track_id) == head_track)
+                        .filter(|next| head_track.as_ref() == Some(&next.item.track_id))
                         .and_then(|next| next.head(&settings));
                     // Plan on what is heard: the tail with its ReplayGain, like
                     // the head (AM-D14 compares their levels).
@@ -3377,7 +3413,7 @@ fn run_session(
             // cat is in time a moment after a start, seek or mount rather than
             // `FIRST_WINDOW_S` later. A frame skip in progress would break the
             // frames' continuity; the playback path below covers that case.
-            if skip_remaining == 0 && inner.beat_tap.wants_ahead(track_id, rate) {
+            if skip_remaining == 0 && inner.beat_tap.wants_ahead(&track_id, rate) {
                 let need = inner.beat_tap.first_window_frames(rate);
                 let held = buf.frames(channels) + fifo_frames;
                 if held >= need || held + stream.read_ahead(need - held, channels) >= need {
@@ -3386,13 +3422,13 @@ fn run_session(
                         .chain(stream.queued_samples());
                     if let Some(window) = inner
                         .beat_tap
-                        .push_ahead(track_id, frames, ahead, channels, rate)
+                        .push_ahead(&track_id, frames, ahead, channels, rate)
                     {
                         submit_beat_window(inner, window);
                     }
                 }
             }
-            if let Some(window) = inner.beat_tap.push(track_id, frames, &buf, channels, rate) {
+            if let Some(window) = inner.beat_tap.push(&track_id, frames, &buf, channels, rate) {
                 submit_beat_window(inner, window);
             }
             let mut buf = dsp.process(buf);
@@ -3418,7 +3454,7 @@ fn run_session(
             if let Err(e) = output.write(&buf) {
                 return SessionOutcome::OutputError {
                     message: e.to_string(),
-                    track_id: stream.item.track_id,
+                    track_id: stream.item.track_id.clone(),
                 };
             }
             note_underruns(inner, output);
@@ -3432,25 +3468,51 @@ fn run_session(
             frames += source_frames;
             if first_write_of_track {
                 first_write_of_track = false;
-                fire_perf(inner, AudioPerfEvent::FirstPcm { track_id });
-                if let Some((previous, at)) = last_write {
-                    if previous != track_id {
+                fire_perf(
+                    inner,
+                    AudioPerfEvent::FirstPcm {
+                        track_id: track_id.clone(),
+                    },
+                );
+                if let Some((previous, at)) = &last_write {
+                    if !same_track(previous, &track_id) {
                         fire_perf(
                             inner,
                             AudioPerfEvent::Advance {
-                                track_id,
+                                track_id: track_id.clone(),
                                 gap_ms: at.elapsed().as_millis() as u64,
                             },
                         );
                     }
                 }
             }
-            last_write = Some((track_id, Instant::now()));
+            // Kept without cloning a ref per buffer: the track only changes
+            // between tracks, so the value is replaced when it differs.
+            match last_write.as_mut() {
+                Some((track, at)) => {
+                    if !same_track(track, &track_id) {
+                        *track = track_id.clone();
+                    }
+                    *at = Instant::now();
+                }
+                None => last_write = Some((track_id.clone(), Instant::now())),
+            }
             if rate > 0 {
                 inner
                     .position_ms
                     .store(frames.saturating_mul(1000) / rate as u64, Ordering::SeqCst);
-                inner.position_track.store(track_id, Ordering::SeqCst);
+                // A seek, a restore or the next session's start can move
+                // `position_track` while this stream keeps writing; the buffer
+                // going out is the truth, so put it back. It is usually already
+                // right: replace it only when it is not, so no ref is cloned
+                // per buffer.
+                let mut position_track = inner.position_track.lock().unwrap();
+                let current = position_track
+                    .as_ref()
+                    .is_some_and(|track| same_track(track, &track_id));
+                if !current {
+                    *position_track = Some(track_id.clone());
+                }
             }
             emit_position_if_due(inner, frames, rate, &mut last_emit);
         }
@@ -3468,7 +3530,7 @@ fn run_session(
                     gen,
                     &mut |_| {},
                 ) {
-                    Ok(true) => last_write = Some((track_id, Instant::now())),
+                    Ok(true) => last_write = Some((track_id.clone(), Instant::now())),
                     Ok(false) => return SessionOutcome::Superseded,
                     Err(e) => {
                         return SessionOutcome::OutputError {
@@ -3491,7 +3553,7 @@ fn run_session(
                 gen,
                 &mut |_| {},
             ) {
-                Ok(true) => last_write = Some((track_id, Instant::now())),
+                Ok(true) => last_write = Some((track_id.clone(), Instant::now())),
                 Ok(false) => return SessionOutcome::Superseded,
                 Err(e) => {
                     return SessionOutcome::OutputError {
@@ -3548,7 +3610,7 @@ fn run_session(
                     gen,
                     &mut progress,
                 ) {
-                    Ok(true) => last_write = Some((track_id, Instant::now())),
+                    Ok(true) => last_write = Some((track_id.clone(), Instant::now())),
                     Ok(false) => return SessionOutcome::Superseded,
                     Err(e) => {
                         return SessionOutcome::OutputError {
@@ -3712,7 +3774,7 @@ fn worker_main(
         inner
             .position_ms
             .store(seek_ms.unwrap_or(0), Ordering::SeqCst);
-        inner.position_track.store(item.track_id, Ordering::SeqCst);
+        *inner.position_track.lock().unwrap() = Some(item.track_id.clone());
         // Read before the device, so a selection racing this start is seen
         // by the session as a change.
         let device_version = inner.device_version.load(Ordering::SeqCst);
@@ -3859,7 +3921,7 @@ mod tests {
     }
 
     impl StreamResolver for FakeResolver {
-        fn resolve(&self, _track_id: u64, _quality: Quality) -> Result<StreamPlan> {
+        fn resolve(&self, _track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
             Ok(self.plan.clone())
         }
     }
@@ -3867,7 +3929,7 @@ mod tests {
     struct FailingResolver;
 
     impl StreamResolver for FailingResolver {
-        fn resolve(&self, _track_id: u64, _quality: Quality) -> Result<StreamPlan> {
+        fn resolve(&self, _track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
             Err(Error::Source(SourceError::Other("boom".into())))
         }
     }
@@ -3886,7 +3948,7 @@ mod tests {
     }
 
     impl StreamResolver for FlakyResolver {
-        fn resolve(&self, _track_id: u64, _quality: Quality) -> Result<StreamPlan> {
+        fn resolve(&self, _track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
             if self.calls.fetch_add(1, Ordering::SeqCst) < self.failures {
                 Err((self.error)())
             } else {
@@ -3898,7 +3960,7 @@ mod tests {
     struct AuthFailingResolver;
 
     impl StreamResolver for AuthFailingResolver {
-        fn resolve(&self, _track_id: u64, _quality: Quality) -> Result<StreamPlan> {
+        fn resolve(&self, _track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
             Err(Error::Source(SourceError::Auth(
                 "tidal error: unauthorized".into(),
             )))
@@ -3913,8 +3975,11 @@ mod tests {
     }
 
     impl StreamResolver for UnavailableResolver {
-        fn resolve(&self, track_id: u64, _quality: Quality) -> Result<StreamPlan> {
-            if self.unavailable.contains(&track_id) {
+        fn resolve(&self, track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
+            let unavailable = track_id
+                .tidal_id()
+                .is_some_and(|id| self.unavailable.contains(&id));
+            if unavailable {
                 Err(Error::Source(SourceError::Unavailable(
                     "tidal error: forbidden".into(),
                 )))
@@ -4040,9 +4105,13 @@ mod tests {
         sink
     }
 
+    fn tid(id: u64) -> TrackRef {
+        TrackRef::tidal(id)
+    }
+
     fn item(id: u64) -> QueueItem {
         QueueItem {
-            track_id: id,
+            track_id: tid(id),
             title: format!("T{id}"),
             artist: "A".into(),
             album: "B".into(),
@@ -4359,7 +4428,7 @@ mod tests {
             let reference = decoded_plan(&plan, &files);
             let cache = test_cache();
             let key = CacheKey {
-                track_id: 1,
+                track_id: tid(1),
                 quality: Quality::Low,
                 manifest_hash: 0x96,
             };
@@ -4433,7 +4502,7 @@ mod tests {
         // A populated cache must not bypass the online fallback policy either.
         let cache = test_cache();
         let key = CacheKey {
-            track_id: 1,
+            track_id: tid(1),
             quality: Quality::High,
             manifest_hash: 0x96,
         };
@@ -4555,7 +4624,7 @@ mod tests {
         if cached {
             for (track_id, bytes) in [(1, &corrupt), (2, &clean)] {
                 let key = CacheKey {
-                    track_id,
+                    track_id: tid(track_id),
                     quality: Quality::Low,
                     manifest_hash: 0x96,
                 };
@@ -4615,7 +4684,7 @@ mod tests {
             !engine.state().playing,
             "AAC errors must terminate the current track, not be skipped"
         );
-        assert_eq!(engine.state().current.unwrap().track_id, 1);
+        assert_eq!(engine.state().current.unwrap().track_id, tid(1));
         if cached {
             assert_eq!(
                 calls.load(Ordering::SeqCst),
@@ -4623,7 +4692,7 @@ mod tests {
                 "a mid-track cache error must not fetch"
             );
             let key = CacheKey {
-                track_id: 1,
+                track_id: tid(1),
                 quality: Quality::Low,
                 manifest_hash: 0x96,
             };
@@ -4651,7 +4720,7 @@ mod tests {
         let before = output.samples().len();
         engine.handle(EngineCmd::Next).unwrap();
         wait_for(|| !engine.state().playing && output.samples().len() >= before + reference.len());
-        assert_eq!(engine.state().current.unwrap().track_id, 2);
+        assert_eq!(engine.state().current.unwrap().track_id, tid(2));
         assert_eq!(output.samples().len(), before + reference.len());
         assert!(
             output.samples()[before..] == reference,
@@ -4685,7 +4754,7 @@ mod tests {
                 "only a later play may refetch"
             );
             let key = CacheKey {
-                track_id: 1,
+                track_id: tid(1),
                 quality: Quality::Low,
                 manifest_hash: 0x96,
             };
@@ -4734,7 +4803,7 @@ mod tests {
         let reference = decoded_plan(&plan, &files).samples;
         let cache = test_cache();
         let key = CacheKey {
-            track_id: 1,
+            track_id: tid(1),
             quality: Quality::Low,
             manifest_hash: 0x96,
         };
@@ -5143,7 +5212,7 @@ mod tests {
 
         let state = engine.state();
         assert_eq!(state.queue.len(), 3);
-        assert_eq!(state.current.map(|i| i.track_id), Some(1));
+        assert_eq!(state.current.map(|i| i.track_id), Some(tid(1)));
         assert!(state.playing);
         assert_eq!(
             output.opens(),
@@ -5172,7 +5241,11 @@ mod tests {
             .unwrap();
 
         let state = engine.state();
-        let ids: Vec<_> = state.queue.iter().map(|i| i.track_id).collect();
+        let ids: Vec<u64> = state
+            .queue
+            .iter()
+            .map(|i| i.track_id.tidal_id().unwrap())
+            .collect();
         assert_eq!(ids, vec![1, 3, 2]);
         assert_eq!(state.current_index, Some(0));
         assert!(state.playing);
@@ -5204,10 +5277,14 @@ mod tests {
             .unwrap();
 
         let state = engine.state();
-        let ids: Vec<_> = state.queue.iter().map(|i| i.track_id).collect();
+        let ids: Vec<u64> = state
+            .queue
+            .iter()
+            .map(|i| i.track_id.tidal_id().unwrap())
+            .collect();
         assert_eq!(ids, vec![3, 4, 1, 2]);
         assert_eq!(state.current_index, Some(2));
-        assert_eq!(state.current.map(|i| i.track_id), Some(1));
+        assert_eq!(state.current.map(|i| i.track_id), Some(tid(1)));
         assert!(state.playing);
         assert_eq!(
             output.opens(),
@@ -5274,7 +5351,7 @@ mod tests {
         engine.handle(EngineCmd::Next).unwrap();
         wait_for(|| {
             output.samples().len() > before
-                && engine.state().current.is_some_and(|c| c.track_id == 2)
+                && engine.state().current.is_some_and(|c| c.track_id == tid(2))
         });
         assert!(
             output.fade_outs() >= 1,
@@ -5656,7 +5733,7 @@ mod tests {
 
     fn fake_clock(window: &BeatWindow) -> Option<BeatClock> {
         Some(BeatClock {
-            track_id: window.track_id,
+            track_id: window.track_id.clone(),
             bpm: Some(120.0),
             period_ms: 500.0,
             anchor_ms: window.start_ms as u64,
@@ -5700,7 +5777,7 @@ mod tests {
             .unwrap();
         wait_for(|| !beats.lock().unwrap().is_empty());
         let clock = beats.lock().unwrap()[0].clone();
-        assert_eq!(clock.track_id, 1);
+        assert_eq!(clock.track_id, tid(1));
         assert_eq!(clock.bpm, Some(120.0));
         // The first window comes from the audio decoded ahead, so it starts
         // at the track start or a few buffers in while the producer gets
@@ -5797,7 +5874,7 @@ mod tests {
         let started = Arc::new(AtomicBool::new(false));
         let flag = started.clone();
         let (engine, _output, beats) = beat_engine(Arc::new(move |w: &BeatWindow| {
-            if w.track_id == 1 {
+            if w.track_id == tid(1) {
                 flag.store(true, Ordering::SeqCst);
                 let _ = release_rx
                     .lock()
@@ -5820,15 +5897,23 @@ mod tests {
                 start: 0,
             })
             .unwrap();
-        wait_for(|| engine.inner.position_track.load(Ordering::SeqCst) == 2);
+        wait_for(|| {
+            engine
+                .inner
+                .position_track
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|track| track == &tid(2))
+        });
         release_tx.send(()).unwrap();
-        wait_for(|| beats.lock().unwrap().iter().any(|c| c.track_id == 2));
+        wait_for(|| beats.lock().unwrap().iter().any(|c| c.track_id == tid(2)));
         assert!(
-            beats.lock().unwrap().iter().all(|c| c.track_id != 1),
+            beats.lock().unwrap().iter().all(|c| c.track_id != tid(1)),
             "a stale clock for track 1 was sent"
         );
         assert!(
-            cached_beat(&engine.inner, 1).is_some(),
+            cached_beat(&engine.inner, &tid(1)).is_some(),
             "the stale clock is still remembered"
         );
     }
@@ -5852,14 +5937,14 @@ mod tests {
             1,
             "sent at once, without new analysis"
         );
-        assert_eq!(beats.lock().unwrap()[0].track_id, 1);
+        assert_eq!(beats.lock().unwrap()[0].track_id, tid(1));
     }
 
     #[test]
     fn the_beat_cache_keeps_the_most_recent_tracks() {
         let (engine, _output, _beats) = beat_engine(Arc::new(fake_clock));
         let clock = |id: u64| BeatClock {
-            track_id: id,
+            track_id: tid(id),
             bpm: None,
             period_ms: 500.0,
             anchor_ms: 0,
@@ -5869,15 +5954,15 @@ mod tests {
             remember_beat(&engine.inner, clock(id));
         }
         assert!(
-            cached_beat(&engine.inner, 1).is_some(),
+            cached_beat(&engine.inner, &tid(1)).is_some(),
             "track 1 is now the most recent"
         );
         remember_beat(&engine.inner, clock(1000));
         assert!(
-            cached_beat(&engine.inner, 2).is_none(),
+            cached_beat(&engine.inner, &tid(2)).is_none(),
             "the oldest entry made room"
         );
-        assert!(cached_beat(&engine.inner, 1).is_some());
+        assert!(cached_beat(&engine.inner, &tid(1)).is_some());
         assert_eq!(engine.inner.beat_cache.lock().unwrap().len(), BEAT_CACHE);
     }
 
@@ -6022,9 +6107,10 @@ mod tests {
     }
 
     impl StreamResolver for GatedResolver {
-        fn resolve(&self, track_id: u64, _quality: Quality) -> Result<StreamPlan> {
-            self.order.lock().unwrap().push(track_id);
-            self.gate.wait(track_id);
+        fn resolve(&self, track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
+            let id = track_id.tidal_id().expect("TIDAL test track");
+            self.order.lock().unwrap().push(id);
+            self.gate.wait(id);
             Ok(self.plan.clone())
         }
     }
@@ -6082,8 +6168,14 @@ mod tests {
         gate.release(3);
 
         wait_for(|| !engine.state().playing);
-        assert_eq!(*played.lock().unwrap(), vec![1, 2, 3]);
-        assert_eq!(engine.state().current.map(|i| i.track_id), Some(3));
+        let played: Vec<u64> = played
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|track| track.tidal_id().expect("TIDAL test track"))
+            .collect();
+        assert_eq!(played, vec![1, 2, 3]);
+        assert_eq!(engine.state().current.map(|i| i.track_id), Some(tid(3)));
     }
 
     /// Regression: a failed resolve/decode must stop the queue and report.
@@ -6392,9 +6484,10 @@ mod tests {
             calls: Mutex<Vec<u64>>,
         }
         impl StreamResolver for PrefetchBlip {
-            fn resolve(&self, track_id: u64, _quality: Quality) -> Result<StreamPlan> {
-                self.calls.lock().unwrap().push(track_id);
-                if track_id == 2 && !self.failed.swap(true, Ordering::SeqCst) {
+            fn resolve(&self, track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
+                let id = track_id.tidal_id().expect("TIDAL test track");
+                self.calls.lock().unwrap().push(id);
+                if id == 2 && !self.failed.swap(true, Ordering::SeqCst) {
                     return Err(Error::Fetch("connection reset".into()));
                 }
                 Ok(self.plan.clone())
@@ -6485,7 +6578,7 @@ mod tests {
 
         wait_for(|| !output.samples().is_empty());
         assert!(engine.state().playing, "retry did not resume playback");
-        assert_eq!(engine.state().current.map(|i| i.track_id), Some(1));
+        assert_eq!(engine.state().current.map(|i| i.track_id), Some(tid(1)));
     }
 
     #[test]
@@ -6682,10 +6775,10 @@ mod tests {
             errors.lock().unwrap().is_empty(),
             "a skipped track must not surface an error"
         );
-        assert_eq!(engine.state().current.map(|i| i.track_id), Some(3));
+        assert_eq!(engine.state().current.map(|i| i.track_id), Some(tid(3)));
         let played = played.lock().unwrap();
         assert!(
-            played.contains(&1) && played.contains(&3),
+            played.contains(&tid(1)) && played.contains(&tid(3)),
             "playback did not reach the later track: {played:?}"
         );
     }
@@ -6800,10 +6893,14 @@ mod tests {
         assert!(state.playing);
         assert_eq!(
             state.current.map(|i| i.track_id),
-            state.queue.first().map(|i| i.track_id),
+            state.queue.first().map(|i| i.track_id.clone()),
             "playback must start at the top of the shuffled order"
         );
-        let mut ids: Vec<u64> = state.queue.iter().map(|i| i.track_id).collect();
+        let mut ids: Vec<u64> = state
+            .queue
+            .iter()
+            .map(|i| i.track_id.tidal_id().unwrap())
+            .collect();
         ids.sort_unstable();
         assert_eq!(ids, vec![1, 2, 3], "the queue must keep every item");
     }
@@ -6838,7 +6935,11 @@ mod tests {
         assert!(state.shuffle);
         assert_eq!(state.repeat, RepeatMode::All);
         assert_eq!(
-            state.queue.iter().map(|i| i.track_id).collect::<Vec<_>>(),
+            state
+                .queue
+                .iter()
+                .map(|i| i.track_id.tidal_id().unwrap())
+                .collect::<Vec<_>>(),
             vec![1, 2, 3],
             "restore must keep the saved order even with shuffle on"
         );
@@ -7637,7 +7738,7 @@ mod tests {
             "no-op Prev bumped the generation"
         );
         assert!(engine.state().playing, "no-op Prev stopped playback");
-        assert_eq!(engine.state().current.map(|i| i.track_id), Some(1));
+        assert_eq!(engine.state().current.map(|i| i.track_id), Some(tid(1)));
         assert_eq!(output.samples().len(), before_samples);
         gate.release(1);
         gate.release(2);
@@ -7861,29 +7962,31 @@ mod tests {
             .unwrap();
 
         wait_for(|| {
-            events
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|e| matches!(e, crate::perf::AudioPerfEvent::FirstPcm { track_id: 1 }))
+            events.lock().unwrap().iter().any(|e| {
+                matches!(
+                    e,
+                    crate::perf::AudioPerfEvent::FirstPcm { track_id }
+                        if track_id.tidal_id() == Some(1)
+                )
+            })
         });
         let events = events.lock().unwrap().clone();
         assert!(events
             .iter()
-            .any(|e| matches!(e, crate::perf::AudioPerfEvent::DecodeStart { track_id: 1 })));
+            .any(|e| matches!(e, crate::perf::AudioPerfEvent::DecodeStart { track_id } if track_id.tidal_id() == Some(1))));
         // The fixture plan has no manifest hash, so it cannot be cached.
         assert!(events
             .iter()
-            .any(|e| matches!(e, crate::perf::AudioPerfEvent::CacheMiss { track_id: 1 })));
+            .any(|e| matches!(e, crate::perf::AudioPerfEvent::CacheMiss { track_id } if track_id.tidal_id() == Some(1))));
         assert!(events
             .iter()
-            .any(|e| matches!(e, crate::perf::AudioPerfEvent::ResolveStart { track_id: 1 })));
+            .any(|e| matches!(e, crate::perf::AudioPerfEvent::ResolveStart { track_id } if track_id.tidal_id() == Some(1))));
         assert!(events
             .iter()
-            .any(|e| matches!(e, crate::perf::AudioPerfEvent::InfoReady { track_id: 1 })));
+            .any(|e| matches!(e, crate::perf::AudioPerfEvent::InfoReady { track_id } if track_id.tidal_id() == Some(1))));
         assert!(events
             .iter()
-            .any(|e| matches!(e, crate::perf::AudioPerfEvent::OutputOpened { track_id: 1 })));
+            .any(|e| matches!(e, crate::perf::AudioPerfEvent::OutputOpened { track_id } if track_id.tidal_id() == Some(1))));
     }
 
     /// An output that always reports the given status.
@@ -8025,7 +8128,7 @@ mod tests {
             !state.playing,
             "open failure must pause, not stop the queue"
         );
-        assert_eq!(state.current.map(|i| i.track_id), Some(1));
+        assert_eq!(state.current.map(|i| i.track_id), Some(tid(1)));
         assert_eq!(state.queue.len(), 1);
         assert!(state.bit_perfect_notice.is_some());
     }
@@ -8119,7 +8222,7 @@ mod tests {
         wait_for(|| engine.state().bit_perfect_notice.is_some());
         let state = engine.state();
         assert!(!state.playing, "device loss must pause playback");
-        assert_eq!(state.current.map(|i| i.track_id), Some(1));
+        assert_eq!(state.current.map(|i| i.track_id), Some(tid(1)));
         assert_eq!(state.queue.len(), 1, "device loss must keep the queue");
         assert!(state.bit_perfect_notice.is_some());
 
@@ -8374,7 +8477,7 @@ mod tests {
             })
             .unwrap();
         wait_for(|| engine.state().bit_perfect_notice.is_some());
-        assert_eq!(engine.state().current.map(|i| i.track_id), Some(2));
+        assert_eq!(engine.state().current.map(|i| i.track_id), Some(tid(2)));
         assert!(!engine.state().playing);
         let first = samples.lock().unwrap().len();
         assert_eq!(
@@ -8471,12 +8574,13 @@ mod tests {
     }
 
     impl StreamResolver for PerTrackResolver {
-        fn resolve(&self, track_id: u64, _quality: Quality) -> Result<StreamPlan> {
-            self.order.lock().unwrap().push(track_id);
+        fn resolve(&self, track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
+            let id = track_id.tidal_id().expect("TIDAL test track");
+            self.order.lock().unwrap().push(id);
             self.plans
-                .get(&track_id)
+                .get(&id)
                 .cloned()
-                .ok_or_else(|| Error::Source(SourceError::Other(format!("no plan for {track_id}"))))
+                .ok_or_else(|| Error::Source(SourceError::Other(format!("no plan for {id}"))))
         }
     }
 
@@ -9016,7 +9120,7 @@ mod tests {
         // the boundary with current = track 2 and position_ms = track 1's end.
         wait_for(|| {
             output.samples().len() >= 176_400
-                && engine.state().current.map(|i| i.track_id) == Some(2)
+                && engine.state().current.map(|i| i.track_id) == Some(tid(2))
         });
 
         engine.set_output_mode(OutputMode::Exclusive);
@@ -9041,7 +9145,7 @@ mod tests {
     }
 
     impl StreamResolver for SwitchableResolver {
-        fn resolve(&self, _track_id: u64, _quality: Quality) -> Result<StreamPlan> {
+        fn resolve(&self, _track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
             if self.offline.load(Ordering::SeqCst) {
                 Err(Error::Source(SourceError::Network(
                     "tidal error: rate limited".into(),
@@ -9117,7 +9221,7 @@ mod tests {
         let (_, files) = fixture_plan();
         let cache = test_cache();
         let key = CacheKey {
-            track_id: 1,
+            track_id: tid(1),
             quality: Quality::Lossless,
             manifest_hash: 0x77,
         };
@@ -9184,7 +9288,7 @@ mod tests {
             true,
         );
         let key = CacheKey {
-            track_id: 1,
+            track_id: tid(1),
             quality: Quality::Lossless,
             manifest_hash: 0xabcd,
         };
@@ -9256,7 +9360,7 @@ mod tests {
         let output = NullOutput::new();
         let cache = test_cache();
         let key = CacheKey {
-            track_id: 1,
+            track_id: tid(1),
             quality: Quality::Lossless,
             manifest_hash: 0xabcd,
         };
@@ -9335,12 +9439,12 @@ mod tests {
             true,
         );
         let key1 = CacheKey {
-            track_id: 1,
+            track_id: tid(1),
             quality: Quality::Lossless,
             manifest_hash: 0x1111,
         };
         let key2 = CacheKey {
-            track_id: 2,
+            track_id: tid(2),
             quality: Quality::Lossless,
             manifest_hash: 0x2222,
         };
@@ -9489,7 +9593,7 @@ mod tests {
         let tone = files.get("mem://tone").cloned().expect("fixture bytes");
         let cache = test_cache();
         let key = CacheKey {
-            track_id: 1,
+            track_id: tid(1),
             quality: Quality::Lossless,
             manifest_hash: HASH,
         };
@@ -9544,7 +9648,7 @@ mod tests {
         let tone = files.get("mem://tone").cloned().expect("fixture bytes");
         let cache = test_cache();
         let key = CacheKey {
-            track_id: 1,
+            track_id: tid(1),
             quality: Quality::Lossless,
             manifest_hash: HASH,
         };
@@ -9993,7 +10097,7 @@ mod tests {
         assert!(!state.playing);
         assert_eq!(
             state.current.map(|i| i.track_id),
-            Some(1),
+            Some(tid(1)),
             "the fade crossed into track 2"
         );
         assert!(
@@ -10463,10 +10567,11 @@ mod tests {
             .unwrap();
         let gap = || {
             events.lock().unwrap().iter().find_map(|e| match e {
-                crate::perf::AudioPerfEvent::Advance {
-                    track_id: 2,
-                    gap_ms,
-                } => Some(*gap_ms),
+                crate::perf::AudioPerfEvent::Advance { track_id, gap_ms }
+                    if track_id.tidal_id() == Some(2) =>
+                {
+                    Some(*gap_ms)
+                }
                 _ => None,
             })
         };

@@ -10,24 +10,48 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use oxitide_core::Quality;
+use oxitide_core::{Quality, TrackRef};
 
 /// `.part` files older than this are stale temporary downloads.
 const STALE_PART_AGE: Duration = Duration::from_secs(3600);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CacheKey {
-    pub track_id: u64,
+    pub track_id: TrackRef,
     pub quality: Quality,
     pub manifest_hash: u64,
 }
 
+/// The file-name element naming a track. `tidal:<n>` keeps the 1.x name (the
+/// bare id), so an existing cache directory keeps its entries; every other ref
+/// writes `<source>=<id>` with every byte outside `[A-Za-z0-9._-]`
+/// percent-encoded. A source key starts with a lowercase letter, so an encoded
+/// name never starts with a digit and cannot collide with a 1.x name.
+fn track_segment(track: &TrackRef) -> String {
+    let id = track.id();
+    if track.is_source("tidal") && id.bytes().all(|byte| byte.is_ascii_digit()) {
+        return id.to_string();
+    }
+    let mut out = String::with_capacity(track.source().len() + id.len() + 8);
+    out.push_str(track.source());
+    out.push('=');
+    for &byte in id.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-') {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
 impl CacheKey {
-    /// `{track_id}-{quality}-{hash:016x}.fmp4`, e.g. `77646170-lossless-9f3c….fmp4`.
+    /// `{track}-{quality}-{hash:016x}.fmp4`, e.g. `77646170-lossless-9f3c….fmp4`
+    /// for a TIDAL track.
     pub fn file_name(&self) -> String {
         format!(
             "{}-{}-{:016x}.fmp4",
-            self.track_id,
+            track_segment(&self.track_id),
             self.quality.label(),
             self.manifest_hash
         )
@@ -105,13 +129,13 @@ impl DiskCache {
     /// any (entries cached before sidecars have none); touches the mtime.
     pub fn find_offline(
         &self,
-        track_id: u64,
+        track_id: &TrackRef,
         quality: Quality,
     ) -> Option<(CacheKey, PathBuf, Option<Vec<u8>>)> {
         if !self.usable {
             return None;
         }
-        let prefix = format!("{track_id}-{}-", quality.label());
+        let prefix = format!("{}-{}-", track_segment(track_id), quality.label());
         let (key, path) = fs::read_dir(&self.dir)
             .ok()?
             .flatten()
@@ -125,7 +149,7 @@ impl DiskCache {
                 Some((
                     (has_meta, modified),
                     CacheKey {
-                        track_id,
+                        track_id: track_id.clone(),
                         quality,
                         manifest_hash,
                     },
@@ -162,7 +186,7 @@ impl DiskCache {
         if !self.usable {
             return None;
         }
-        if !self.in_flight.lock().unwrap().insert(*key) {
+        if !self.in_flight.lock().unwrap().insert(key.clone()) {
             tracing::debug!("cache entry {} is already being written", key.file_name());
             return None;
         }
@@ -171,7 +195,7 @@ impl DiskCache {
         match OpenOptions::new().write(true).create_new(true).open(&part) {
             Ok(file) => Some(CacheWriter {
                 cache: self.clone(),
-                key: *key,
+                key: key.clone(),
                 part,
                 file: Some(file),
                 bytes: 0,
@@ -532,7 +556,7 @@ mod tests {
 
     fn key(track_id: u64) -> CacheKey {
         CacheKey {
-            track_id,
+            track_id: TrackRef::tidal(track_id),
             quality: Quality::Lossless,
             manifest_hash: 0x9f3c,
         }
@@ -556,12 +580,94 @@ mod tests {
     #[test]
     fn file_name_is_deterministic_and_readable() {
         let key = CacheKey {
-            track_id: 77646170,
+            track_id: TrackRef::tidal(77646170),
             quality: Quality::Lossless,
             manifest_hash: 0x9f3c,
         };
         assert_eq!(key.file_name(), "77646170-lossless-0000000000009f3c.fmp4");
         assert_eq!(key.file_name(), key.file_name());
+    }
+
+    /// V2-D24: a `tidal:<n>` entry keeps the 1.x name, so an existing cache
+    /// directory (and `find_offline`) survives the upgrade.
+    #[test]
+    fn a_tidal_ref_keeps_the_1x_file_name_and_finds_an_existing_entry() {
+        let dir = temp_dir();
+        let cache = DiskCache::new(dir.clone(), 1 << 20);
+        let legacy_name = "77646170-lossless-0000000000009f3c.fmp4";
+        fs::write(dir.join(legacy_name), b"1.x entry").unwrap();
+
+        let key = CacheKey {
+            track_id: TrackRef::tidal(77646170),
+            quality: Quality::Lossless,
+            manifest_hash: 0x9f3c,
+        };
+        assert_eq!(key.file_name(), legacy_name);
+        let (found, path, _) = cache
+            .find_offline(&TrackRef::tidal(77646170), Quality::Lossless)
+            .expect("a 1.x entry must be found offline");
+        assert_eq!(found, key);
+        assert_eq!(path, dir.join(legacy_name));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn another_source_round_trips_through_an_encoded_name() {
+        let dir = temp_dir();
+        let cache = DiskCache::new(dir.clone(), 1 << 20);
+        let track = TrackRef::parse("local:f3k9a/2:7").unwrap();
+        let key = CacheKey {
+            track_id: track.clone(),
+            quality: Quality::Lossless,
+            manifest_hash: 0x9f3c,
+        };
+        assert_eq!(
+            key.file_name(),
+            "local=f3k9a%2F2%3A7-lossless-0000000000009f3c.fmp4"
+        );
+        write_entry(&cache, &key, b"local audio");
+        let (found, path, _) = cache
+            .find_offline(&track, Quality::Lossless)
+            .expect("the encoded entry must be found offline");
+        assert_eq!(found, key);
+        assert_eq!(path, cache.path_for(&key));
+        assert_eq!(fs::read(path).unwrap(), b"local audio");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_two_name_forms_cannot_collide() {
+        let tidal = CacheKey {
+            track_id: TrackRef::tidal(7),
+            quality: Quality::Lossless,
+            manifest_hash: 0x9f3c,
+        };
+        let local = CacheKey {
+            track_id: TrackRef::parse("local:7").unwrap(),
+            quality: Quality::Lossless,
+            manifest_hash: 0x9f3c,
+        };
+        assert_eq!(tidal.file_name(), "7-lossless-0000000000009f3c.fmp4");
+        assert_eq!(local.file_name(), "local=7-lossless-0000000000009f3c.fmp4");
+        assert_ne!(tidal.file_name(), local.file_name());
+
+        // An encoded id keeps `%` escaped, so it cannot impersonate a slash.
+        let slash = TrackRef::parse("local:a/b").unwrap();
+        let literal = TrackRef::parse("local:a%2Fb").unwrap();
+        assert_ne!(
+            CacheKey {
+                track_id: slash,
+                quality: Quality::Low,
+                manifest_hash: 1,
+            }
+            .file_name(),
+            CacheKey {
+                track_id: literal,
+                quality: Quality::Low,
+                manifest_hash: 1,
+            }
+            .file_name()
+        );
     }
 
     #[test]
@@ -826,17 +932,17 @@ mod tests {
         let dir = temp_dir();
         let cache = DiskCache::new(dir.clone(), 1 << 20);
         let old = CacheKey {
-            track_id: 5,
+            track_id: TrackRef::tidal(5),
             quality: Quality::Lossless,
             manifest_hash: 1,
         };
         let new = CacheKey {
-            track_id: 5,
+            track_id: TrackRef::tidal(5),
             quality: Quality::Lossless,
             manifest_hash: 2,
         };
         let bare = CacheKey {
-            track_id: 5,
+            track_id: TrackRef::tidal(5),
             quality: Quality::Lossless,
             manifest_hash: 3,
         };
@@ -847,27 +953,35 @@ mod tests {
         set_mtime(&cache.path_for(&old), now - Duration::from_secs(60));
         set_mtime(&cache.path_for(&new), now - Duration::from_secs(30));
 
-        let (key, path, meta) = cache.find_offline(5, Quality::Lossless).unwrap();
+        let (key, path, meta) = cache
+            .find_offline(&TrackRef::tidal(5), Quality::Lossless)
+            .unwrap();
         assert_eq!(key, new);
         assert_eq!(path, cache.path_for(&new));
         assert_eq!(meta.as_deref(), Some(&b"new"[..]));
 
         // An entry cached before sidecars is still found, without one.
         let legacy = CacheKey {
-            track_id: 6,
+            track_id: TrackRef::tidal(6),
             quality: Quality::Lossless,
             manifest_hash: 9,
         };
         write_entry(&cache, &legacy, b"old cache");
-        let (key, _, meta) = cache.find_offline(6, Quality::Lossless).unwrap();
+        let (key, _, meta) = cache
+            .find_offline(&TrackRef::tidal(6), Quality::Lossless)
+            .unwrap();
         assert_eq!(key, legacy);
         assert!(meta.is_none());
         assert!(
-            cache.find_offline(5, Quality::Max).is_none(),
+            cache
+                .find_offline(&TrackRef::tidal(5), Quality::Max)
+                .is_none(),
             "matched another quality"
         );
         assert!(
-            cache.find_offline(55, Quality::Lossless).is_none(),
+            cache
+                .find_offline(&TrackRef::tidal(55), Quality::Lossless)
+                .is_none(),
             "matched another track"
         );
         let _ = fs::remove_dir_all(dir);
