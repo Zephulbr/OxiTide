@@ -8,8 +8,24 @@ license.workspace = true
 # this crate never depends on `oxitide-audio` or `oxitide-tidal`.
 [dependencies]
 oxitide-core = { path = "../oxitide-core" }
+serde.workspace = true
 thiserror.workspace = true
 symphonia.workspace = true
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 lofty = "0.25"
 unicode-normalization = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Ioctl",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+toml.workspace = true
