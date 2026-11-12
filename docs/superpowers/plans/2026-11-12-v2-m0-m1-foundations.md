@@ -1,7 +1,12 @@
 # V2 M0 + M1 foundations (plan)
 
 - **Date:** 2026-11-12
-- **Status:** In progress. Landed: T1 (`27e400e`), T5 (`0280a24`). Running: T2, T3, T4, T6.
+- **Status:** In progress. Landed: T1 (`27e400e`), T3 (`79763d1`), T5 (`0280a24`). Running: T2,
+  T4, T6, T7.
+- **V2-D32 gate:** met by T3. A `lofty` tag-only rewrite leaves the audio key unchanged for FLAC
+  (with and without STREAMINFO MD5), MP3, M4A (AAC, ALAC), WAV, AIFF and Ogg Vorbis, including
+  trailing ID3v1 / APE tags on MP3; the demuxer never hands out the Xing/LAME frame or the Ogg
+  header packets (`crates/oxitide-local/tests/audio_key.rs`).
 - **Spec:** `specs/2026-10-17-oxitide-v2-modular-sources-design.md` (decisions `V2-D…`).
 - **Covers:** M0 (preview identity), M1 (`oxitide-core`, refs through the engine and saved data)
   and the parts of M3 that depend on nothing else (audio keys, volume identity). M2 and the rest
@@ -58,7 +63,9 @@ either sends it back with findings or lands it on `main`. Nothing reaches `main`
 Waves 2–4 are an outline; each task's section is written when its wave starts.
 
 Not scheduled here, to place later: the engine test clock (`plans/notes/2026-11-11-v1-retro.md`,
-"Open"), the V2 release gate note, the V2-D42 perf fixture library.
+"Open"), the V2 release gate note, the V2-D42 perf fixture library, and a
+`THIRD_PARTY_NOTICES.md` refresh before the first preview build (T3 added `xxhash-rust`,
+BSL-1.0, and the symphonia MP3 / ALAC crates, MPL-2.0; `lofty`, MIT OR Apache-2.0, ships from T7).
 
 ---
 
@@ -430,3 +437,82 @@ user-visible error text. Track ids stay `u64` here; they become refs in T9.
 `cargo test --workspace`; `cargo clippy --workspace --all-targets -- -D warnings`;
 `cargo tree -p oxitide-audio -e normal,dev -i oxitide-tidal` must report that the package is not
 a dependency.
+
+---
+
+## T7 — tag reading and grouping keys
+
+**Scope:** `crates/oxitide-local/src/tags/` (+ `pub mod tags;` in `lib.rs`), a private
+`crates/oxitide-local/src/base32.rs` (the base32 functions move out of `audio_key.rs` so ids
+share one encoder; that is the only edit allowed in `audio_key.rs`),
+`crates/oxitide-local/tests/tags.rs`, `crates/oxitide-local/Cargo.toml`. Not `src/volume/`
+(T4). Spec: V2-D6 (tags belong to locations), V2-D13 (explicit flag, lyrics), V2-D29 (indexed
+fields, album grouping, artist splitting, derived ids), V2-D30 (artwork choice).
+
+**Dependencies allowed:** `lofty` becomes a normal dependency (it is a dev-dependency today);
+`xxhash-rust` (present). Nothing else: no Unicode-normalisation crate (see "Report").
+
+### What to build
+
+Everything the scanner needs from **one file**, as pure functions of the file (no database, no
+directory walking, no thumbnails):
+
+- `read_tags(path) -> Result<FileTags, TagError>` — the indexed fields of V2-D29:
+  title; display artist (the tag's string as written); `artists: Vec<String>` (split, below);
+  album; album artist; track no / total; disc no / total; year; `genres: Vec<String>`;
+  ReplayGain (`oxitide_core::ReplayGain`: `REPLAYGAIN_TRACK_GAIN` / `_PEAK` / `ALBUM_GAIN` /
+  `_PEAK` in their Vorbis, ID3 `TXXX`, MP4 freeform and APE spellings; gain strings such as
+  `-6.54 dB`); `explicit: Option<bool>` (MP4 `rtng`, `ITUNESADVISORY`; `None` when the file says
+  nothing); `has_lyrics` (embedded lyrics present); `compilation` (`COMPILATION` / `TCMP` /
+  `cpil`); MusicBrainz artist id(s) and album-artist id when present; the format
+  (`oxitide_core::AudioFormat` + duration); and whether an embedded front cover exists.
+  A file with no tags at all is `Ok` with empty fields, not an error. Formats: FLAC, MP3, M4A
+  (AAC and ALAC), WAV, AIFF, Ogg Vorbis.
+- **Artist splitting** (V2-D29): several values of a multi-value field (repeated Vorbis
+  `ARTIST`, ID3v2.4 null-separated values, MP4 repeated atoms) and `;` inside a value. Never `/`,
+  `&`, `,` or "feat.": `AC/DC`, `Simon & Garfunkel` and `Earth, Wind & Fire` stay one artist.
+  Each name is trimmed; empty names are dropped; order is kept; duplicates (after
+  normalisation) are dropped. Genres split the same way.
+- **Normalisation** `normalize_name(&str) -> String`: Unicode lowercase, trim, runs of
+  whitespace collapsed to one space. Used for grouping only; display strings are never changed.
+- **Grouping keys and derived ids** — deterministic, so a rebuilt index reproduces them:
+  - album: with an album artist → (normalised album artist, normalised album title); without
+    one → (`folder_key` given by the caller, normalised album title). No album title → no album
+    (`None`). `is_compilation` = the compilation flag, or an album artist equal to
+    "Various Artists" after normalisation; it marks the album, it does not change the key.
+  - artist: the MusicBrainz artist id when the file has one for that artist, else the
+    normalised name.
+  - `album_ref(...) -> AlbumRef` / `artist_ref(...) -> ArtistRef`: `local:<id>` where the id is
+    one kind letter (`b` album, `r` artist) + base32 of XXH3-128 over an unambiguous encoding of
+    the key (length-prefixed parts, a tag for which key form was used), in the style of
+    `AudioKey::id`.
+- **Artwork inputs** (V2-D30), no decoding and no resizing: `embedded_front_cover(path) ->
+  Result<Option<Cover>, TagError>` (`Cover { mime, data }`; the front cover, else the first
+  picture); `folder_cover(dir) -> Option<PathBuf>` (`cover` / `folder` / `front` with `.jpg` /
+  `.jpeg` / `.png`, case-insensitive, in that priority); `art_ref(bytes) -> ArtRef`
+  (`local:` + `a` + base32 of XXH3-128 of the image bytes).
+
+### Tests
+
+Built from the committed fixtures (`tests/fixtures/`, see its README) on temp copies retagged
+with `lofty`; add fixtures only if a case cannot be produced that way. Per format: every indexed
+field round-trips. Then: the splitting table (the names above, `;` with spaces, repeated fields,
+empty and duplicate values); ReplayGain spellings and malformed values (ignored, not errors);
+year from `2019`, `2019-05-01` and garbage; `explicit` three states; compilation both ways;
+grouping-key cases (same album under different case/whitespace → same ref; same title under two
+album artists → different refs; no album artist → folder decides; no title → none; a MusicBrainz
+id wins over the name; ids are stable across runs: pin two literal ids); a file without tags;
+a non-audio file (error); folder cover priority and case; embedded cover vs none.
+
+### Report
+
+Besides the usual: which tag fields each format actually stores each value in (a table); what
+`lofty` does **not** give you directly and how you read it; and whether names that differ only
+in Unicode normalisation form (NFC vs NFD, common with files tagged on macOS) end up as
+different albums/artists with this rule — measure it with a test, do not fix it, and say what a
+fix would need.
+
+### Gates
+
+`cargo fmt --all -- --check`; `cargo test -p oxitide-local`;
+`cargo clippy -p oxitide-local --all-targets -- -D warnings`.
