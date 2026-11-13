@@ -3,7 +3,8 @@
 - **Date:** 2026-11-12
 - **Status:** In progress. Landed: T1 (`27e400e`), T2 (`79443c1`), T3 (`79763d1`), T4
   (`d5842a6`), T5 (`0280a24`), T6 (`3d2e999`), T7 (`ede55b2`), T8 (`3dab89e`), and together
-  T9a (`3e3db41`), T9b (`a70aaef`), T10 (`f8d0df9`). Running: T12. Not started: T11.
+  T9a (`3e3db41`), T9b (`a70aaef`), T10 (`f8d0df9`), T12 (`9c5d1a2`), T18 (`bf0c09b`). Running:
+  T17. Not started: T11 (waits for the owner: real 1.x files or writer-derived samples).
 - **Owner checks open:** the preview has never been launched (first start, the 1.x import and
   its `import.json`, paste-back sign-in), and since T9/T10 the UI and the backend speak a new
   wire format that only the app itself can prove end to end (play, queue, history, lyrics,
@@ -13,8 +14,10 @@
   21:51 (the owner's), so `main` is advanced from the worktree `.worktrees/t9` (branch
   `v2/t9-integration`, kept equal to `main`) by fast-forward. A delegated task must check that
   its worktree is based on `main` before it starts.
-- **Do not use on `main` until updated:** `scripts/perf/*.ps1` and `scripts/smoke/*.ps1` still
-  point at `%APPDATA%\OxiTide` (the 1.x folder).
+- **Perf and smoke scripts** take `-Identity preview|release` since T18 (default preview) and
+  refuse a mismatched executable; the release folder needs `-ConfirmRelease`. Not yet run
+  against a real build: the owner's checklist is in T18's report (`docs/agents/perf.md` has
+  the commands). Still on the 1.x path: `scripts/audio/level-probe.mjs` (Linux).
 - **V2-D32 gate:** met by T3. A `lofty` tag-only rewrite leaves the audio key unchanged for FLAC
   (with and without STREAMINFO MD5), MP3, M4A (AAC, ALAC), WAV, AIFF and Ogg Vorbis, including
   trailing ID3v1 / APE tags on MP3; the demuxer never hands out the Xing/LAME frame or the Ogg
@@ -95,6 +98,16 @@ TIDAL-only, so another source's tracks are never content-filtered; a favorite on
 has no write path until the generic `set_favorite`. UI-owned saved shapes outside V2-D34 that
 T10 keeps readable: `oxitide.nav` route history with numeric ids, and the sort-memory keys
 (`album:<n>`, `artist:<n>`), which keep their text.
+
+Left open by T12 and T18:
+- a file whose tags `lofty` cannot read and whose audio is truncated is listed with an empty
+  `meta` key, so two such files share one track; a lenient tag read in `tags` would give V2-D32
+  its real fields;
+- removals are one transaction per location (the write path has no `remove_locations` burst);
+- file symlinks are skipped as well as directory links, and a hidden file's location is
+  removed on the next complete scan;
+- the identity guard cannot see a build with the `release-identity` feature but without the
+  Tauri overlay; making `build.rs` refuse that pairing would close it.
 
 Disk: every delegated worktree that builds the app holds about 14 GB under `target/`. The
 volume filled on 2026-11-12; the build caches of finished tasks are deleted after their merge.
