@@ -1173,13 +1173,42 @@ mod tests {
         }
     }
 
-    /// The cycle-based CPU time is in real milliseconds: a thread that spins
-    /// for ~150 ms of wall time is charged about that much (less if it was
-    /// preempted, never much more).
+    /// The CPU time Windows accounts to this thread (kernel + user), in ms,
+    /// from `GetThreadTimes`: independent of the cycle counter the conversion
+    /// test checks, and of the wall clock the scheduler governs.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn thread_cpu_ms() -> f64 {
+        use windows::Win32::Foundation::FILETIME;
+        use windows::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
+        let (mut creation, mut exit, mut kernel, mut user) = (
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+        );
+        unsafe {
+            GetThreadTimes(
+                GetCurrentThread(),
+                &mut creation,
+                &mut exit,
+                &mut kernel,
+                &mut user,
+            )
+        }
+        .unwrap();
+        (filetime_ticks(&kernel) + filetime_ticks(&user)) as f64 / 10_000.0
+    }
+
+    /// The cycle-based CPU time is in real milliseconds: spinning takes CPU
+    /// time that the cycle count is converted from, it is never charged much
+    /// more than the wall time the spin took, and never a fraction of the CPU
+    /// time Windows accounts to the same thread.
     #[cfg(all(windows, target_arch = "x86_64"))]
     #[test]
     fn cycle_time_converts_to_real_milliseconds() {
-        use windows::Win32::System::Threading::GetCurrentThread;
+        use windows::Win32::System::Threading::{
+            GetCurrentProcessorNumber, GetCurrentThread, SetThreadAffinityMask,
+        };
         use windows::Win32::System::WindowsProgramming::QueryThreadCycleTime;
         let rate = tsc_cycles_per_ms().expect("tsc rate");
         let read = || {
@@ -1187,21 +1216,47 @@ mod tests {
             unsafe { QueryThreadCycleTime(GetCurrentThread(), &mut cycles) }.unwrap();
             cycles
         };
-        let before = read();
+        // `QueryThreadCycleTime` is per-thread TSC accounting: a thread that
+        // migrates between cores with different TSC offsets drifts by tens of
+        // ms under load. Pin the measurement to one CPU so it is a CPU clock.
+        let cpu = unsafe { GetCurrentProcessorNumber() };
+        let old_mask = unsafe { SetThreadAffinityMask(GetCurrentThread(), 1usize << (cpu % 64)) };
+        assert_ne!(old_mask, 0, "could not pin the test thread to a CPU");
+        // Spin for a fixed amount of the thread's own CPU time, not a fixed
+        // wall time: a loaded machine can leave the thread unscheduled for
+        // most of a wall window (62 ms charged for 150 ms of wall). The
+        // target is long enough that thread accounting is a few percent.
         let started = Instant::now();
+        let thread_before = thread_cpu_ms();
+        let before = read();
         let mut spin = 0u64;
-        while started.elapsed() < Duration::from_millis(150) {
-            spin = std::hint::black_box(spin.wrapping_add(1));
+        while thread_cpu_ms() - thread_before < 500.0 && started.elapsed() < Duration::from_secs(10)
+        {
+            for _ in 0..100_000 {
+                spin = std::hint::black_box(spin.wrapping_add(1));
+            }
         }
         let wall_ms = started.elapsed().as_secs_f64() * 1000.0;
         let cpu_ms = (read() - before) as f64 / rate;
+        let thread_ms = thread_cpu_ms() - thread_before;
+        unsafe {
+            SetThreadAffinityMask(GetCurrentThread(), old_mask);
+        }
+        assert!(
+            thread_ms >= 400.0,
+            "the thread CPU clock did not account for the spin: {thread_ms:.1} ms"
+        );
         assert!(
             cpu_ms <= wall_ms * 1.1,
             "charged {cpu_ms:.1} ms for {wall_ms:.1} ms of wall time"
         );
+        // The cycle count must cover at least half the CPU time Windows
+        // credits the thread, even though both tick-accounted clocks drift
+        // under preemption; the wall bound above still catches a conversion
+        // that overcharges.
         assert!(
-            cpu_ms >= wall_ms * 0.5,
-            "charged {cpu_ms:.1} ms for {wall_ms:.1} ms of wall time"
+            cpu_ms >= thread_ms * 0.5,
+            "charged {cpu_ms:.1} ms for {thread_ms:.1} ms of thread CPU time ({wall_ms:.1} ms wall)"
         );
     }
 

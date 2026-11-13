@@ -4166,6 +4166,13 @@ mod tests {
             std::process::id(),
             CACHE_COUNTER.fetch_add(1, Ordering::SeqCst)
         ));
+        // Windows recycles process ids and the counter restarts at 0 in every
+        // run, so this name can hold an earlier run's committed entry. The
+        // HE-AAC fixtures share track 1, their quality and hash 0x96, so a
+        // leftover entry turned a network play into a cache hit for another
+        // fixture's bytes (wrong samples, or a shorter track that a wait can
+        // never finish).
+        let _ = std::fs::remove_dir_all(&dir);
         DiskCache::new(dir, 64 * 1024 * 1024)
     }
 
@@ -4349,7 +4356,10 @@ mod tests {
         let mut start = None;
         let mut samples = Vec::new();
         loop {
-            match stream.rx.recv_timeout(Duration::from_secs(3)) {
+            // A ceiling, like `wait_for`: three test binaries on one CPU made
+            // the old 3 s deadline fire mid-track (the HE-AAC fixtures are 2 s
+            // of output, decoded in debug).
+            match stream.rx.recv_timeout(WAIT_LIMIT) {
                 Ok(Ok(StreamEvent::Info(info))) => start = Some(info),
                 Ok(Ok(StreamEvent::Samples(buf))) => samples.extend_from_slice(
                     buf.as_f32()
@@ -5374,7 +5384,10 @@ mod tests {
     #[test]
     fn skip_on_the_open_device_fades_out_the_old_track() {
         let (plan, files) = fixture_plan();
-        let (engine, output) = engine_with(plan, files);
+        // Paced: a skip is a fade-out only while the old track still plays.
+        // Unpaced, the 2 s fixture could play out first and the skip then
+        // ended the queue, with no old track left to fade (1 run in 8).
+        let (engine, output) = paced_engine_with(plan, files);
         engine
             .handle(EngineCmd::PlayTracks {
                 items: vec![item(1), item(2)],
@@ -5385,8 +5398,12 @@ mod tests {
         assert_eq!(output.fade_outs(), 0);
         let before = output.samples().len();
         engine.handle(EngineCmd::Next).unwrap();
+        // The fade is called when the next session starts, after the queue
+        // has already moved: waiting only for new samples let the old
+        // session's last write satisfy the wait first.
         wait_for(|| {
-            output.samples().len() > before
+            output.fade_outs() >= 1
+                && output.samples().len() > before
                 && engine.state().current.is_some_and(|c| c.track_id == tid(2))
         });
         assert!(
@@ -10479,6 +10496,9 @@ mod tests {
         }
         fn flush(&mut self) -> Result<()> {
             self.inner.flush()
+        }
+        fn fade_out(&mut self) -> Result<()> {
+            self.inner.fade_out()
         }
         fn stop(&mut self) -> Result<()> {
             self.inner.stop()
