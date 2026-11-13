@@ -1,7 +1,12 @@
 # V2 M2: the source layer (plan)
 
 - **Date:** 2026-11-12
-- **Status:** T13 and T14 landed. T15 running. T16 follows.
+- **Status:** T13, T14 and T15 landed. T16 running.
+- **As landed (T15):** the four source commands return the new ordered `Vec<SourceInfo>`;
+  `SourceInfo` carries no order or default flag, so a reorder announces every source and a
+  default move announces both ends. Only unknown *source keys* survive a `[sources]` rewrite,
+  not arbitrary TOML keys (a per-source table would need `#[serde(flatten)]`). An expired TIDAL
+  session keeps its client, so a later probe can tell `offline` from `signed_out`.
 - **API as landed (T13):** the code in `crates/oxitide-core/src/{source,summary,library}.rs` is
   the reference; it differs from the sketch in section T13 below in four places, all from the
   implementer's review of the draft: the capability accessors are `as_search()` /
@@ -11,7 +16,7 @@
   `new(...)` constructors and `Capabilities` is `#[non_exhaustive]`. `Source` has no downcast:
   a caller that needs a source's own API keeps the concrete handle.
 - **Spec:** `specs/2026-10-17-oxitide-v2-modular-sources-design.md`: V2-D24, V2-D25, V2-D26,
-  V2-D27, V2-D36, Â§4.2, Â§4.3. Milestone M2: "Source registry; TIDAL as a source; capability
+  V2-D27, V2-D36, §4.2, §4.3. Milestone M2: "Source registry; TIDAL as a source; capability
   DTOs; `StreamSource` enum. Visible change: none."
 - **Run as:** `2026-11-12-v2-m0-m1-foundations.md`, "How this plan is run" and "Rules for every
   delegated task" apply unchanged.
@@ -34,7 +39,7 @@ what shared surfaces and generic library views need.
 
 | Task | Scope | Needs |
 |---|---|---|
-| T13 core: source types, summaries, traits | `crates/oxitide-core/` | â€” |
+| T13 core: source types, summaries, traits | `crates/oxitide-core/` | — |
 | T14 engine: one resolver returning `Resolved` | `crates/oxitide-audio/`, `player.rs` | T13, T9a |
 | T15 app: registry, router, `TidalSource`, `[sources]` config, `get_sources` + `source_changed` | `crates/oxitide-app/` | T13, T14, T9b |
 | T16 generic commands: `get_track_summaries`, `search_source`, `search_top`, `set_favorite`; remote classification; `api.ts` types | `crates/oxitide-app/`, `ui/src/lib/api.ts` | T15, T10 |
@@ -43,7 +48,7 @@ what shared surfaces and generic library views need.
 
 ---
 
-## T13 â€” core: source types, summaries and traits
+## T13 — core: source types, summaries and traits
 
 **Scope:** `crates/oxitide-core/` only: new modules `source`, `summary`, `library`, re-exports in
 `lib.rs`, `Cargo.toml`. Additive: no other crate uses them yet.
@@ -53,19 +58,19 @@ report the version and licence). Core stays free of I/O, runtimes and logging.
 
 ### `source`
 
-- `SourceKey` â€” a validated source instance key (`[a-z][a-z0-9-]{0,31}`, the rule `refs` already
+- `SourceKey` — a validated source instance key (`[a-z][a-z0-9-]{0,31}`, the rule `refs` already
   has), refusing the reserved keys `url` and `oxitide` and `http` / `https`. Cheap to clone;
   `Display`; serde as a plain string that validates on read; `as_str()`; equality with `&str`.
   `Ref::source_key()` is not added: refs keep returning `&str`.
-- `SourceKind { Tidal, Local }` â€” `#[non_exhaustive]`, serde lowercase.
-- `SourceState { Ready, NeedsSetup, SignedOut, Offline, Unavailable, Error, Disabled }` â€” serde
+- `SourceKind { Tidal, Local }` — `#[non_exhaustive]`, serde lowercase.
+- `SourceState { Ready, NeedsSetup, SignedOut, Offline, Unavailable, Error, Disabled }` — serde
   snake_case (V2-D36), and `SourceStatus { state: SourceState, message: Option<String> }` (the
   message accompanies `Error`, and may explain `Unavailable` / `Offline`).
-- `SourceActivity` â€” `None`, `Scanning { done, total }`, `Indexing { count }`,
+- `SourceActivity` — `None`, `Scanning { done, total }`, `Indexing { count }`,
   `Analysing { done, total }`; serde internally tagged with `kind`, snake_case.
-- `Capabilities { search, library, favorites, lyrics, artwork, tag_editing }` â€” plain `bool`s,
+- `Capabilities { search, library, favorites, lyrics, artwork, tag_editing }` — plain `bool`s,
   serde snake_case, `Default` all false.
-- `SourceInfo { key, kind, name, state, message, activity, caps }` â€” the `get_sources` /
+- `SourceInfo { key, kind, name, state, message, activity, caps }` — the `get_sources` /
   `source_changed` payload (V2-D25). `message` is omitted when `None`.
 
 ### `summary`
@@ -76,7 +81,7 @@ omitted when empty, never written as `null`:
 - `TrackSummary { track: TrackRef, title, artist (display string), artists: Vec<ArtistLink>,
   album: Option<String>, album_ref: Option<AlbumRef>, duration_secs: u32, art: Option<ArtRef>,
   track_number: Option<u32>, disc_number: Option<u32>, year: Option<u32>,
-  explicit: Option<bool>, format: Option<AudioFormat>, available: bool }` â€” `available` is false
+  explicit: Option<bool>, format: Option<AudioFormat>, available: bool }` — `available` is false
   for a local track with no reachable location (V2-D7) and defaults to true on read.
 - `AlbumSummary { album: AlbumRef, title, artist (display), artists: Vec<ArtistLink>,
   year: Option<u32>, art: Option<ArtRef>, track_count: Option<u32>, compilation: bool }`.
@@ -94,7 +99,7 @@ Request and result types for the generic library views (V2-D41) and search (V2-D
   `TrackQuery { sort, direction, filter: Option<String>, page }`.
 - `AlbumDetail { album: AlbumSummary, tracks: Vec<TrackSummary> }`,
   `ArtistDetail { artist: ArtistSummary, albums: Vec<AlbumSummary>, tracks: Vec<TrackSummary> }`.
-- `FolderEntry` â€” `Folder { id: String, name: String }` or `Track(TrackSummary)`; the folder id
+- `FolderEntry` — `Folder { id: String, name: String }` or `Track(TrackSummary)`; the folder id
   is opaque to everything but its source.
 - `SearchHits { tracks, albums, artists }`.
 - `FavoriteRefs { tracks: Vec<TrackRef>, albums: Vec<AlbumRef>, artists: Vec<ArtistRef> }`.
@@ -142,8 +147,8 @@ pub trait Source: Send + Sync {
     fn favorites(&self) -> Option<&dyn Favorites> { None }
     /// Derived from the accessors; lyrics, artwork and tag editing stay false
     /// until their traits exist (M5).
-    fn capabilities(&self) -> Capabilities { â€¦ }
-    fn info(&self) -> SourceInfo { â€¦ }
+    fn capabilities(&self) -> Capabilities { … }
+    fn info(&self) -> SourceInfo { … }
 }
 ```
 
@@ -168,24 +173,24 @@ contract (order and `None`) on the fake.
 
 ---
 
-## T14 â€” the engine takes its stream from `Playback`
+## T14 — the engine takes its stream from `Playback`
 
 **Scope:** `crates/oxitide-audio/` (the resolver seam in `engine.rs` and its test resolvers,
 `fetch.rs` / `seek.rs` only if they name the trait), `crates/oxitide-app/src/player.rs`
-(`TidalResolver`), `docs/agents/audio.md`. Spec: V2-D24, V2-D25, Â§4.2.
+(`TidalResolver`), `docs/agents/audio.md`. Spec: V2-D24, V2-D25, §4.2.
 
 The engine's own `StreamResolver` trait goes: the engine holds an `Arc<dyn Playback>`
 (`oxitide_core::Playback`), whose `resolve` returns a `Resolved` with a `StreamSource`.
 
 - `StreamSource::Segmented(plan)` plays exactly as today (the plan's own `replay_gain` is the
   one the engine uses). `File` and `Http` are not playable yet: the engine reports
-  `Error::Source(SourceError::Unsupported(â€¦))` with a message that names the delivery, through
+  `Error::Source(SourceError::Unsupported(…))` with a message that names the delivery, through
   one small function that turns a `Resolved` into the plan the engine plays, so M3 has one place
   to extend.
 - A `SourceError` from `resolve` becomes `Error::Source` as before; `is_transient` and
   `is_track_unavailable` are untouched.
 - `TidalResolver` implements `Playback` and returns `Resolved::from_plan(plan)`.
-- Engine tests change mechanically: each test resolver returns `Resolved::from_plan(â€¦)`. One new
+- Engine tests change mechanically: each test resolver returns `Resolved::from_plan(…)`. One new
   test: a resolver that returns `StreamSource::File` ends in the `Unsupported` error and the
   engine's normal error event, not a panic or a skip loop.
 
@@ -197,14 +202,14 @@ the resolver impls.
 `cargo test --workspace --no-fail-fast`; `cargo clippy --workspace --all-targets -- -D warnings`;
 `cargo clippy -p oxitide-app --all-targets --features release-identity -- -D warnings`.
 
-## T15 â€” the app's source registry, router and `TidalSource`
+## T15 — the app's source registry, router and `TidalSource`
 
 **Scope:** a new `crates/oxitide-app/src/sources/` module (`mod.rs`, `registry.rs`,
 `router.rs`, `tidal.rs`), `config.rs` (`[sources]`), `state.rs`, `commands.rs` (`build_player`,
 the sign-in / sign-out / session-expiry paths, the new commands), `main.rs`
 (`generate_handler!`), `remote/rpc.rs` (classification), `player.rs`, `ui/src/lib/api.ts`
 (types and wrappers only; nothing calls them yet), `docs/agents/app-shell.md`. Spec: V2-D2,
-V2-D11, V2-D24, V2-D25, V2-D26, V2-D36, Â§4.3. Guide: `docs/agents/app-shell.md`.
+V2-D11, V2-D24, V2-D25, V2-D26, V2-D36, §4.3. Guide: `docs/agents/app-shell.md`.
 
 **Visible change: none.** The player's lifecycle stays as it is in 1.x: it is built when TIDAL
 signs in and rebuilt by `auth_restore`; a local-only app is M4.
@@ -272,7 +277,57 @@ and `SYNC_COMMANDS` tests pass.
 `cargo clippy --workspace --all-targets -- -D warnings`; the app crate's test and clippy with
 `--features release-identity`.
 
-## T16 (outline; written in full when it starts)
+## T16 — search and favorites on `TidalSource`; the generic commands
 
-- **T16:** `TidalSource` gains `Search` and `Favorites`; the generic commands of V2-D26 that TIDAL can already serve, classified for the phone
-  remote; `api.ts` gains the types. The UI does not call them yet (M4).
+**Scope:** `crates/oxitide-app/src/sources/tidal.rs` (and `registry.rs` if a read helper is
+missing), `commands.rs`, `main.rs`, `remote/rpc.rs`, `ui/src/lib/api.ts` (types and wrappers;
+nothing calls them yet), `docs/agents/app-shell.md`. Spec: V2-D11, V2-D12, V2-D25, V2-D26.
+
+**Visible change: none.** The existing TIDAL commands (`search`, `search_type`,
+`get_favorite_ids`, `set_favorite_track` / `_album` / `_artist`) keep their names, DTOs and
+behaviour; the UI keeps calling them until M4.
+
+### What to build
+
+- **`TidalSource` implements `Search`** through the client's existing search: tracks, albums
+  and artists mapped to the core summaries (the same field rules as `track_summaries`), at most
+  `limit` of each. `as_search()` returns it.
+- **`TidalSource` implements `Favorites`** through the client's existing favorites calls:
+  `favorite_refs` maps the id lists to refs; `set_track` / `set_album` / `set_artist` take a
+  `tidal:` ref (anything else is `SourceError::Unsupported`). `as_favorites()` returns it. The
+  `favorite_changed` event and the in-memory state the TIDAL commands update today must be
+  updated the same way whichever path a favorite is set through: share the code, do not copy it.
+- **Generic commands** (V2-D26), all `async` (they do network I/O), each answering from the
+  registry:
+  - `get_track_summaries(refs: Vec<TrackRef>) -> Vec<Option<TrackSummary>>`: refs grouped by
+    source, each group sent to its source's `metadata()` once, the answers put back in input
+    order; a ref of an unknown or disabled source is `None`; one source's error fails the call.
+  - `search_source(source: SourceKey, query: String, limit: u32) -> SearchHits`: the named
+    source's search; a source without search, unknown or disabled, is an error naming it.
+  - `search_top(query: String, limit: u32) -> Vec<SourceHits>` with
+    `SourceHits { source: SourceKey, hits: SearchHits }`, one entry per enabled source with
+    search, in registry order, run concurrently; a source that fails is left out of the answer
+    and logged, so one failing source never hides the others (V2-D2).
+  - `set_favorite(item: FavoriteTarget, favorite: bool)`, with `FavoriteTarget` an internally
+    tagged enum `{ kind: "track" | "album" | "artist", ref }`, dispatched to the ref's source's
+    `Favorites`; a source without favorites is an error naming it. (Local favorites live in
+    `library.db`, M4; until then only TIDAL has them.)
+  - `limit` is clamped in one place (1..=50) before any source is called (`Page`'s rule).
+- **Phone remote:** `get_track_summaries`, `search_source`, `search_top` and `set_favorite` in
+  `ALLOWLIST` (browsing and likes are in the phone's scope, V2-D26), with their params mapped in
+  `remote/rpc.rs` like every other method.
+- **`api.ts`:** `TrackSummary`, `AlbumSummary`, `ArtistSummary`, `SearchHits`, `SourceHits`,
+  `FavoriteTarget` mirroring core's pinned JSON, and wrappers for the four commands.
+
+### Tests
+
+`wiremock` for TIDAL: search mapping (one of each kind, the limit), favorites refs and each
+setter's request; a non-`tidal` ref to a setter is `Unsupported`; `favorite_changed` fires the
+same way through `set_favorite` and through the old `set_favorite_track` (shared code). With fake
+sources: `get_track_summaries` keeps order across two sources and returns `None` for unknown and
+disabled ones; `search_top` leaves out a failing source and keeps the others in registry order;
+the limit clamp. The remote classification and `SYNC_COMMANDS` tests pass.
+
+### Gates
+
+As T15.
