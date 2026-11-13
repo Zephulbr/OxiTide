@@ -1,4 +1,4 @@
-﻿# V2 M2: the source layer (plan)
+# V2 M2: the source layer (plan)
 
 - **Date:** 2026-11-12
 - **Status:** T13 and T14 landed. T15 running. T16 follows.
