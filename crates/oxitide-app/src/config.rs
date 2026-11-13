@@ -29,6 +29,33 @@ pub struct Config {
     pub updates: UpdatesConfig,
     /// Queue behaviour (Autoplay).
     pub playback: PlaybackConfig,
+    /// Sources (V2-D2): order, enablement and the start-up default.
+    pub sources: SourcesConfig,
+}
+
+/// `[sources]`: which sources run, their order and the start-up default
+/// (V2-D2 / V2-D11). A 1.x config has no section and reads as TIDAL enabled
+/// and default.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SourcesConfig {
+    /// Source keys in sidebar order. Keys this build does not know are kept on
+    /// write, so a newer build's source is not dropped by an older one.
+    pub order: Vec<String>,
+    /// Source keys switched off (V2-D36: hidden, and their refs unavailable).
+    pub disabled: Vec<String>,
+    /// The source a fresh start opens; must name an enabled source.
+    pub default: String,
+}
+
+impl Default for SourcesConfig {
+    fn default() -> Self {
+        Self {
+            order: vec![crate::sources::TIDAL_KEY.to_string()],
+            disabled: Vec::new(),
+            default: crate::sources::TIDAL_KEY.to_string(),
+        }
+    }
 }
 
 /// `[playback]`: what happens around the queue.
@@ -1060,6 +1087,7 @@ mod tests {
                 check_on_start: false,
             },
             playback: PlaybackConfig { autoplay: false },
+            sources: SourcesConfig::default(),
         };
         config.save_to(&path).unwrap();
         assert_eq!(Config::load_from(&path), config);
@@ -2003,5 +2031,60 @@ analyzer = \"waterfall\"
         }
         .clamped();
         assert_eq!(rack.lamp_brightness, LAMP_BRIGHTNESS_MIN);
+    }
+
+    #[test]
+    fn a_config_without_sources_reads_as_tidal_only() {
+        let default = SourcesConfig::default();
+        assert_eq!(default.order, ["tidal"]);
+        assert_eq!(default.disabled, Vec::<String>::new());
+        assert_eq!(default.default, "tidal");
+
+        let empty: Config = toml::from_str("").unwrap();
+        assert_eq!(empty.sources, default);
+        let one_x: Config = toml::from_str("[ui]\ndensity = \"compact\"\n").unwrap();
+        assert_eq!(one_x.sources, default, "every 1.x config has no section");
+    }
+
+    #[test]
+    fn a_fresh_config_writes_the_sources_section() {
+        let text = toml::to_string_pretty(&Config::default()).unwrap();
+        let start = text.find("[sources]").expect("a [sources] section");
+        let rest = &text[start + "[sources]".len()..];
+        let section = rest
+            .lines()
+            .take_while(|line| !line.trim_start().starts_with('['))
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(
+            section, "order = [\"tidal\"]\ndisabled = []\ndefault = \"tidal\"",
+            "the documented shape: {text}"
+        );
+        let read: Config = toml::from_str(&text).unwrap();
+        assert_eq!(read.sources, SourcesConfig::default());
+    }
+
+    #[test]
+    fn unknown_source_keys_survive_a_save() {
+        let dir = temp_dir();
+        let path = dir.join("config.toml");
+        let mut config = Config::default();
+        config.sources.order = vec!["jellyfin".into(), "tidal".into()];
+        config.sources.disabled = vec!["jellyfin".into()];
+        config.save_to(&path).unwrap();
+
+        let read = Config::load_from(&path);
+        assert_eq!(read.sources.order, ["jellyfin", "tidal"]);
+        assert_eq!(read.sources.disabled, ["jellyfin"]);
+        assert_eq!(read.sources.default, "tidal");
+
+        // A partial section: a missing default still names TIDAL.
+        fs::write(&path, "[sources]\ndisabled = [\"jellyfin\"]\n").unwrap();
+        let partial = Config::load_from(&path);
+        assert_eq!(partial.sources.order, ["tidal"]);
+        assert_eq!(partial.sources.default, "tidal");
+        let _ = fs::remove_dir_all(dir);
     }
 }

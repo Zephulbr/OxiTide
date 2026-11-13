@@ -3142,6 +3142,7 @@ dependencies = [
 name = "oxitide-app"
 version = "1.0.1"
 dependencies = [
+ "async-trait",
  "axum",
  "base64 0.22.1",
  "directories",

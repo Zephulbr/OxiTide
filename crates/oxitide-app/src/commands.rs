@@ -24,10 +24,12 @@ use tauri::{Emitter, Manager, State};
 use crate::artwork::PaletteDto;
 use crate::config::{
     clamp_catjam_scale, clamp_queue_width, CatjamCoat, Config, CoverShape, Density, DynamicColor,
-    InstrumentTone, ModeLook, PanelStyle, QualityDisplay, RackConfig, Theme, Typeface, UiMode,
+    InstrumentTone, ModeLook, PanelStyle, QualityDisplay, RackConfig, SourcesConfig, Theme,
+    Typeface, UiMode,
 };
 use crate::lyrics::{LyricsDto, LyricsRequest};
 use crate::player::{device_list_dto, OutputDeviceListDto, QualityDto};
+use crate::sources::SourceInfo;
 use crate::state::{AppState, PendingLogin, Player};
 
 pub const API_BASE: &str = "https://api.tidal.com/v1/";
@@ -180,12 +182,12 @@ pub async fn finish_login(
         crate::session::unpark(&live, &parked, session.user_id);
     }
     let client = TidalClient::new(http, API_BASE, TOKEN_URL, session.clone(), tokens, store);
-    state.set_client(client.clone());
+    state.set_client(client)?;
     let config = state.config();
     let cache = state
         .cache()
         .unwrap_or_else(|| crate::player::build_cache(&config));
-    state.set_player(replace_player(app, state, client, &config, cache)?);
+    state.set_player(replace_player(app, state, &config, cache)?);
     crate::remote::host::session_changed(state, crate::remote::events::SessionKind::Ok);
     Ok(SessionInfoDto {
         country_code: session.country_code,
@@ -278,6 +280,69 @@ pub fn auth_logout(state: State<'_, AppState>) -> Result<(), String> {
 #[tauri::command]
 pub fn get_keyring_status(state: State<'_, AppState>) -> Result<KeyringStatus, String> {
     Ok(state.keyring_status())
+}
+
+/// The sources this build has, in `[sources]` order (V2-D25).
+#[tauri::command]
+pub fn get_sources(state: State<'_, AppState>) -> Vec<SourceInfo> {
+    state.sources.infos()
+}
+
+/// Enable or disable one source (V2-D2 / V2-D36).
+///
+/// A config writer: sync and a read-modify-write of the whole config like
+/// every other setting.
+#[tauri::command]
+pub fn set_source_enabled(
+    state: State<'_, AppState>,
+    key: String,
+    enabled: bool,
+) -> Result<Vec<SourceInfo>, String> {
+    let config = state.config();
+    let section = state
+        .sources
+        .enable(&config.sources, &key, enabled)
+        .map_err(|e| e.to_string())?;
+    write_sources(&state, section)
+}
+
+/// Reorder the sources; each source must be named exactly once (V2-D11).
+#[tauri::command]
+pub fn set_source_order(
+    state: State<'_, AppState>,
+    keys: Vec<String>,
+) -> Result<Vec<SourceInfo>, String> {
+    let config = state.config();
+    let section = state
+        .sources
+        .reorder(&config.sources, &keys)
+        .map_err(|e| e.to_string())?;
+    write_sources(&state, section)
+}
+
+/// The source a fresh start opens; it must be enabled (V2-D11).
+#[tauri::command]
+pub fn set_default_source(
+    state: State<'_, AppState>,
+    key: String,
+) -> Result<Vec<SourceInfo>, String> {
+    let config = state.config();
+    let section = state
+        .sources
+        .set_default(&config.sources, &key)
+        .map_err(|e| e.to_string())?;
+    write_sources(&state, section)
+}
+
+/// Save a validated `[sources]` section, apply it and announce what changed.
+/// Shared by the three source setters; the only config path they use.
+fn write_sources(state: &AppState, section: SourcesConfig) -> Result<Vec<SourceInfo>, String> {
+    let mut config = state.config();
+    config.sources = section;
+    config.save()?;
+    let changed = state.set_config(config);
+    state.sources_changed(changed);
+    Ok(state.sources.infos())
 }
 
 /// Load a persisted session from the store, refreshing on `401`.
@@ -390,12 +455,12 @@ pub async fn auth_restore(
         Some(Restored::Offline(session, tokens)) => (session, tokens),
     };
     let client = TidalClient::new(http, API_BASE, TOKEN_URL, session.clone(), tokens, store);
-    state.set_client(client.clone());
+    state.set_client(client)?;
     let config = state.config();
     let cache = state
         .cache()
         .unwrap_or_else(|| crate::player::build_cache(&config));
-    state.set_player(replace_player(&app, &state, client, &config, cache)?);
+    state.set_player(replace_player(&app, &state, &config, cache)?);
     crate::remote::host::session_changed(&state, crate::remote::events::SessionKind::Ok);
     crate::perf::mark("auth_restored");
     Ok(Some(SessionInfoDto {
@@ -418,7 +483,6 @@ fn require_client(state: &State<'_, AppState>) -> Result<TidalClient, String> {
 fn replace_player(
     app: &tauri::AppHandle,
     state: &AppState,
-    client: TidalClient,
     config: &Config,
     cache: Arc<DiskCache>,
 ) -> Result<Player, String> {
@@ -426,20 +490,22 @@ fn replace_player(
         old.engine.shutdown();
     }
     state.clear_session_expired();
-    build_player(app, client, config, cache)
+    build_player(app, Arc::clone(&state.sources), config, cache)
 }
 
 /// Build the playback engine for a freshly authenticated client and forward its
 /// events to the UI on the `playback_event` channel.
 fn build_player(
     app: &tauri::AppHandle,
-    client: TidalClient,
+    sources: Arc<crate::sources::SourceRegistry>,
     config: &Config,
     cache: Arc<DiskCache>,
 ) -> Result<Player, String> {
-    let resolver = crate::player::TidalResolver::new(client).map_err(|e| e.to_string())?;
+    // One resolver for the engine: the router dispatches by the ref's source
+    // (V2-D24). TIDAL's resolver lives in the registry, built at sign-in.
+    let resolver = Arc::new(crate::sources::Router::new(sources));
     let engine = Engine::new(
-        Arc::new(resolver),
+        resolver,
         || Arc::new(HttpFetcher::default()),
         crate::player::real_output(),
         config.streaming.quality.to_quality(),
@@ -3565,6 +3631,13 @@ mod tests {
         "auth_status",
         "auth_logout",
         "get_keyring_status",
+        // A memory read of the source registry (no I/O).
+        "get_sources",
+        // Source config writers: read-modify-write of the whole config, like
+        // every other setting.
+        "set_source_enabled",
+        "set_source_order",
+        "set_default_source",
         "get_scrobble_status",
         "lastfm_cancel_auth",
         "lastfm_disconnect",

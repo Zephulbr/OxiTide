@@ -48,6 +48,8 @@ pub const ALLOWLIST: &[&str] = &[
     "queue_jump",
     // State
     "get_remote_state",
+    // Sources (V2-D25); the setters stay desktop-only.
+    "get_sources",
     // Discovery
     "search",
     "get_home",
@@ -141,6 +143,7 @@ pub enum RemoteCommand {
         index: usize,
     },
     GetRemoteState,
+    GetSources,
     Search {
         query: String,
     },
@@ -459,6 +462,7 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
             index: args!(params, { index: usize }),
         },
         "get_remote_state" => C::GetRemoteState,
+        "get_sources" => C::GetSources,
         "search" => C::Search {
             query: args!(params, { query: String }),
         },
@@ -644,6 +648,9 @@ pub async fn execute<R: Runtime>(
             json(commands::play_tracks(state, items, index, None))
         }
         C::GetQueuePage { .. } | C::GetRemoteState => Err("answered by the event hub".to_string()),
+        C::GetSources => {
+            serde_json::to_value(commands::get_sources(state)).map_err(|error| error.to_string())
+        }
         C::Search { query } => json(commands::search(state, query).await),
         C::GetHome => json(commands::get_home(state).await),
         C::GetExplore => json(commands::get_explore(state).await),
@@ -869,6 +876,10 @@ mod tests {
         "check_for_update",
         "install_update",
         "set_update_check_on_start",
+        // Source settings change what the whole app runs; desktop only.
+        "set_source_enabled",
+        "set_source_order",
+        "set_default_source",
     ];
 
     /// The command names inside `generate_handler![...]` in `main.rs`.

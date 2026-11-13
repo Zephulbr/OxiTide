@@ -664,6 +664,45 @@ export const REMOTE_PAIR_REQUEST_EVENT = "remote_pair_request";
 export interface FavoriteChange { kind: "track" | "album" | "artist"; id: Ref; favorite: boolean }
 export const FAVORITE_CHANGED_EVENT = "favorite_changed";
 
+/* Sources (V2-D2 / V2-D25 / V2-D36). These mirror `oxitide_core`'s pinned JSON
+   (`crates/oxitide-core/src/source.rs`): snake_case, `message` omitted when
+   absent. Nothing renders them yet (M4). */
+export type SourceKind = "tidal" | "local";
+export type SourceState =
+  | "ready"
+  | "needs_setup"
+  | "signed_out"
+  | "offline"
+  | "unavailable"
+  | "error"
+  | "disabled";
+/** Background work a source reports beside its state; it never blocks reading. */
+export type SourceActivity =
+  | { kind: "none" }
+  | { kind: "scanning"; done: number; total: number }
+  | { kind: "indexing"; count: number }
+  | { kind: "analysing"; done: number; total: number };
+export interface Capabilities {
+  search: boolean;
+  library: boolean;
+  favorites: boolean;
+  lyrics: boolean;
+  artwork: boolean;
+  tag_editing: boolean;
+}
+/** One source for `get_sources` and the `source_changed` event. */
+export interface SourceInfo {
+  key: string;
+  kind: SourceKind;
+  name: string;
+  state: SourceState;
+  /** Accompanies `error`, and may explain `unavailable` / `offline`. */
+  message?: string;
+  activity: SourceActivity;
+  caps: Capabilities;
+}
+export const SOURCE_CHANGED_EVENT = "source_changed";
+
 /* Phone-remote wire types (camelCase; `remote/events.rs`). The phone page
    imports these type-only. */
 export interface RemoteTrack {
@@ -976,6 +1015,14 @@ export const api = {
     invoke<void>("perf_submit_ui_metrics", { metrics }),
   perfQueueBuild: (items: QueueItem[]) => invoke<void>("perf_queue_build", { items, start: 0 }),
   getConfig: () => invoke<Config>("get_config"),
+  getSources: () => invoke<SourceInfo[]>("get_sources"),
+  /** Refused when it would disable the last enabled source. */
+  setSourceEnabled: (key: string, enabled: boolean) =>
+    invoke<SourceInfo[]>("set_source_enabled", { key, enabled }),
+  /** Refused unless `keys` names each source exactly once. */
+  setSourceOrder: (keys: string[]) => invoke<SourceInfo[]>("set_source_order", { keys }),
+  /** Refused unless `key` names an enabled source. */
+  setDefaultSource: (key: string) => invoke<SourceInfo[]>("set_default_source", { key }),
   setAllowFallback: (enabled: boolean) => invoke<void>("set_allow_fallback", { enabled }),
   setQualityDisplay: (mode: "compact" | "detailed") =>
     invoke<void>("set_quality_display", { mode }),

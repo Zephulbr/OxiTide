@@ -36,6 +36,9 @@ pub struct AppState {
     pub last_login: Mutex<Option<LoginOutcome>>,
     pub client: RwLock<Option<TidalClient>>,
     pub player: RwLock<Option<Arc<Player>>>,
+    /// Every source of this build, in `[sources]` order (V2-D2 / V2-D24).
+    /// Created with the state and alive for the whole process.
+    pub sources: Arc<crate::sources::SourceRegistry>,
     pub config: Mutex<Config>,
     /// The full-window geometry stashed while the mini player is active.
     pub pre_mini: Mutex<Option<FullGeometry>>,
@@ -118,8 +121,16 @@ impl AppState {
         self.client.read().unwrap().is_some()
     }
 
-    pub fn set_client(&self, client: TidalClient) {
+    /// A fresh TIDAL client: remember it and tell the source, which builds the
+    /// engine's resolver here. A resolver failure is a login failure, as when
+    /// `build_player` used to build it.
+    pub fn set_client(&self, client: TidalClient) -> Result<(), String> {
+        let changed = self.sources.tidal_signed_in(client.clone())?;
         *self.client.write().unwrap() = Some(client);
+        if let Some(info) = changed {
+            self.sources_changed([info]);
+        }
+        Ok(())
     }
 
     pub fn set_player(&self, player: Player) {
@@ -148,8 +159,13 @@ impl AppState {
         self.config.lock().unwrap().clone()
     }
 
-    pub fn set_config(&self, config: Config) {
+    /// Store `config` and let the registry follow its `[sources]` section.
+    /// Returns the source infos the section change has to announce (empty when
+    /// nothing moved), so a command that writes the section can emit them.
+    pub fn set_config(&self, config: Config) -> Vec<crate::sources::SourceInfo> {
+        let changed = self.sources.set_section(&config.sources);
         *self.config.lock().unwrap() = config;
+        changed
     }
 
     pub fn pre_mini(&self) -> Option<FullGeometry> {
@@ -298,16 +314,33 @@ impl AppState {
     }
 
     /// Flag the session as expired and tell the UI to show the login screen.
-    /// Idempotent: the first signal wins.
+    /// Idempotent: the first signal wins. TIDAL's source hears about it every
+    /// time (the source itself deduplicates its reported state).
     pub fn notify_session_expired(&self) {
-        if self.session_expired.swap(true, Ordering::SeqCst) {
-            return;
+        let changed = self.sources.tidal_session_expired();
+        if !self.session_expired.swap(true, Ordering::SeqCst) {
+            tracing::warn!("TIDAL session expired; waiting for a new login");
+            if let Some(handle) = self.handle.lock().unwrap().as_ref() {
+                let _ = handle.emit("session_expired", ());
+            }
+            crate::remote::host::session_changed(self, crate::remote::events::SessionKind::Expired);
         }
-        tracing::warn!("TIDAL session expired; waiting for a new login");
-        if let Some(handle) = self.handle.lock().unwrap().as_ref() {
-            let _ = handle.emit("session_expired", ());
+        if let Some(info) = changed {
+            self.sources_changed([info]);
         }
-        crate::remote::host::session_changed(self, crate::remote::events::SessionKind::Expired);
+    }
+
+    /// Announce changed sources on `source_changed`, one event per info.
+    ///
+    /// The only place the event leaves the app: Tauri's emitter here, a
+    /// recorder in `sources::emit_source_changed`'s tests.
+    pub fn sources_changed(&self, infos: impl IntoIterator<Item = crate::sources::SourceInfo>) {
+        let handle = self.handle.lock().unwrap().clone();
+        crate::sources::emit_source_changed(infos, |info| {
+            if let Some(handle) = &handle {
+                let _ = handle.emit(crate::sources::SOURCE_CHANGED_EVENT, info);
+            }
+        });
     }
 
     /// A favorite changed on any surface: tell the desktop UI (`favorite_changed`)
@@ -323,6 +356,9 @@ impl AppState {
 
     pub fn clear_session_expired(&self) {
         self.session_expired.store(false, Ordering::SeqCst);
+        // A new login replaced the session; an expiry the old player saw no
+        // longer applies to the source either.
+        self.sources.tidal_session_restored();
     }
 
     /// Map a TIDAL client error to a command error string, signalling the UI
@@ -338,10 +374,14 @@ impl AppState {
         let _ = self.take_media();
         let _ = self.take_discord();
         *self.client.write().unwrap() = None;
+        let changed = self.sources.tidal_signed_out();
         let old = self.player.write().unwrap().take();
         drop(old); // outside the lock, as in `set_player`
         self.invites.clear();
         self.clear_session_expired();
+        if let Some(info) = changed {
+            self.sources_changed([info]);
+        }
     }
 }
 
@@ -589,5 +629,94 @@ mod tests {
         state.set_token_store(store);
         let loaded = state.token_store().unwrap().load().unwrap().unwrap();
         assert_eq!(loaded.access_token, "a");
+    }
+
+    fn dead_client() -> TidalClient {
+        use oxitide_tidal::auth::SessionInfo;
+        use oxitide_tidal::token_store::{MemoryStore, TokenSet};
+        TidalClient::new(
+            reqwest::Client::new(),
+            "http://127.0.0.1:9",
+            "http://127.0.0.1:9/token",
+            SessionInfo {
+                session_id: "s".into(),
+                country_code: "GR".into(),
+                user_id: 1,
+            },
+            TokenSet {
+                access_token: "AT".into(),
+                refresh_token: None,
+                token_type: "Bearer".into(),
+                expires_at: None,
+            },
+            Arc::new(MemoryStore::default()),
+        )
+    }
+
+    #[test]
+    fn the_default_state_has_tidal_enabled_and_default() {
+        let state = AppState::default();
+        assert!(state.sources.is_enabled("tidal"));
+        assert_eq!(
+            state
+                .sources
+                .default_key()
+                .map(|key| key.as_str().to_string()),
+            Some("tidal".into())
+        );
+    }
+
+    #[test]
+    fn a_config_write_applies_the_sources_section() {
+        let state = AppState::default();
+        let mut config = state.config();
+        config.sources.disabled = vec!["tidal".into()];
+        state.set_config(config);
+        assert!(!state.sources.is_enabled("tidal"));
+        assert_eq!(
+            state.sources.infos()[0].state,
+            oxitide_core::SourceState::Disabled
+        );
+    }
+
+    #[test]
+    fn source_events_without_a_handle_are_dropped() {
+        let state = AppState::default();
+        let info = state.sources.infos().pop().unwrap();
+        state.sources_changed([info]);
+    }
+
+    #[tokio::test]
+    async fn signing_in_and_out_reaches_the_tidal_source() {
+        let state = AppState::default();
+        state.set_client(dead_client()).unwrap();
+        assert!(state.is_logged_in());
+        assert_eq!(
+            state.sources.info("tidal").unwrap().state,
+            oxitide_core::SourceState::Ready
+        );
+        state.logout();
+        assert!(!state.is_logged_in());
+        assert_eq!(
+            state.sources.info("tidal").unwrap().state,
+            oxitide_core::SourceState::SignedOut
+        );
+    }
+
+    #[tokio::test]
+    async fn an_expired_session_reaches_the_tidal_source() {
+        let state = AppState::default();
+        state.set_client(dead_client()).unwrap();
+        state.notify_session_expired();
+        assert_eq!(
+            state.sources.info("tidal").unwrap().state,
+            oxitide_core::SourceState::SignedOut
+        );
+        state.clear_session_expired();
+        assert_eq!(
+            state.sources.info("tidal").unwrap().state,
+            oxitide_core::SourceState::Ready,
+            "a new login clears the expiry the old player reported"
+        );
     }
 }

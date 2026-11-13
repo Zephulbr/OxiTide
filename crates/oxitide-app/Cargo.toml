@@ -18,6 +18,8 @@ tauri-build = { version = "2", features = [] }
 oxitide-core = { path = "../oxitide-core" }
 oxitide-tidal = { path = "../oxitide-tidal" }
 oxitide-audio = { path = "../oxitide-audio" }
+# The source traits (`Metadata`) use async-trait; core already depends on it.
+async-trait = "0.1"
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 tauri-plugin-deep-link = "2"

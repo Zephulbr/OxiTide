@@ -26,6 +26,7 @@ mod remote;
 mod scheme;
 mod scrobble;
 mod session;
+mod sources;
 mod state;
 mod thumbbar;
 mod titlebar;
@@ -416,6 +417,10 @@ fn main() {
             commands::auth_status,
             commands::auth_logout,
             commands::get_keyring_status,
+            commands::get_sources,
+            commands::set_source_enabled,
+            commands::set_source_order,
+            commands::set_default_source,
             commands::get_home,
             commands::get_album,
             commands::get_album_tracks,
