@@ -1,0 +1,150 @@
+# V2 M3: Local plays (plan)
+
+- **Date:** 2026-11-13
+- **Status:** T19 and T20 running. T21–T23 follow.
+- **Spec:** `specs/2026-10-17-oxitide-v2-modular-sources-design.md`. Milestone M3: "roots/volumes,
+  audio keys, scanner, rebuildable index with locations, `library.db` backup sets + restore +
+  unreadable-file policy (V2-D31), file playback with read-ahead, seeking and gapless (V2-D35).
+  Visible change: Local plays (behind a setting)."
+- **Already on `main` from the M0 + M1 plan:** audio keys (T3), volume identity (T4), tag reading
+  (T7), `local.db` and its write path (T8), the scanner (T12). From M2: the source traits (T13),
+  the engine's `Playback` seam (T14), the registry and router (T15), the generic commands (T16).
+- **Run as:** `2026-11-12-v2-m0-m1-foundations.md`, "How this plan is run" and "Rules for every
+  delegated task" apply unchanged.
+
+## Tasks
+
+| Task | Scope | Needs |
+|---|---|---|
+| T19 engine: play `StreamSource::File` (read-ahead, real seek, gapless, prefetch, missing files) | `crates/oxitide-audio/` | T14 |
+| T20 local: the catalog reads, search and track resolution over `local.db` | `crates/oxitide-local/` | T8, T12, T13 |
+| T21 app: `LocalSource` in the registry, `[local]` roots, the scan host, folder picker, commands | `crates/oxitide-app/` | T15, T16, T19, T20 |
+| T22 app: the local artwork protocol and thumbnails (V2-D30) | `crates/oxitide-app/`, CSP | T20 |
+| T23 app: `library.db`, backup sets, restore, unreadable-file policy (V2-D31) | `crates/oxitide-app/` | T8's `db` module |
+
+"Behind a setting" (the milestone's visible change): Local is off until a root is added, and
+the UI that adds one is M4; until then T21's commands are the way in.
+
+---
+
+## T19 — the engine plays local files
+
+**Scope:** `crates/oxitide-audio/` (a new module for the read-ahead reader, `engine.rs`,
+`decode.rs` / `demux.rs` as needed), `docs/agents/audio.md`. Spec: V2-D9, V2-D35, §4.2.
+Guide: `docs/agents/audio.md`.
+
+Today `plan_from_resolved` refuses `StreamSource::File`. After this task the engine plays it:
+
+- **Read-ahead reader** (V2-D35): a `MediaSource` over the file that a background thread keeps
+  about 4 MB ahead of the decoder; a seek flushes it and repositions. A slow or sleeping drive
+  starves the read-ahead, not the decoder: while it is starved the engine reports
+  `PlaybackState.buffering` exactly as it does for a network stall, on the same session and the
+  same open device. The thread ends with the stream; nothing it owns blocks a drop inside an
+  async context.
+- **Seeking:** symphonia's `FormatReader::seek` in accurate mode, not the decode-from-the-start
+  path the offline cache uses (that path stays as it is).
+- **Gapless:** symphonia's gapless mode for every local file, so encoder delay and padding are
+  trimmed where the container records them (MP3 LAME/Xing, M4A `iTunSMPB` / edit lists). The
+  V2-D9 open check is answered by a test: the committed 1 s MP3 fixture decodes to exactly its
+  source's frame count; if symphonia does not trim it, the test shows by how much and the report
+  says so (the fix is a separate decision, not this task).
+- **ReplayGain and format:** for a file, the engine uses `Resolved.replay_gain` and
+  `Resolved.format` (falling back to the probe for what the source did not know), where a
+  segmented plan keeps using the plan's own values. `bit_perfect` and `dsp_stages` follow the
+  same rules as today.
+- **Prefetch:** at today's prefetch point the next local track is opened, probed and its opening
+  pre-read into `TrackStream.pending`, the same shape the HTTP path produces, so gapless
+  advances and AutoMix see no difference. No disk cache, no download-ahead, no `AheadGate` for
+  files.
+- **Missing and failing files:** a file that cannot be opened at resolve or prefetch time is the
+  source's business (it answers `Unavailable` and the engine skips, T20). A file that fails to
+  open in the engine anyway (gone between resolve and open) and a read error after the
+  read-ahead has drained end that track with an error event and move on to the next; no retries
+  against a vanished file.
+- `Http` stays `Unsupported`.
+
+**Tests:** play a WAV, a FLAC and an MP3 from temp copies of `crates/oxitide-local/tests/fixtures/`
+(read them by path; `oxitide-audio` gains no dependency) and check the sample counts; seek to the
+middle of a FLAC and check the first frame position; a gapless advance between two local files
+has no gap and no overlap in the output; the MP3 frame-count check above; a starved reader (a
+test `MediaSource` that blocks) shows `buffering` and recovers; a file deleted after resolve and a
+file truncated mid-read each end their track with one error event and the next track plays; the
+reader thread is gone after the stream drops. Follow `docs/agents/audio.md` for pacing.
+
+**Rules:** no behaviour change for TIDAL (segmented plans, the cache, offline playback, network
+resilience); keep `engine.rs`'s diff to what file playback needs; no new dependencies.
+
+**Gates:** `cargo fmt --all -- --check`; `cargo test -p oxitide-audio` twice;
+`cargo test --workspace --no-fail-fast`; `cargo clippy --workspace --all-targets -- -D warnings`.
+
+---
+
+## T20 — Local's catalog reads, search and track resolution
+
+**Scope:** `crates/oxitide-local/` (a new `catalog/` module, read functions in `index/read.rs`,
+indexes in a new migration in `index/schema.rs` if the queries need them), its tests. Spec: V2-D6,
+V2-D7, V2-D11, V2-D25, V2-D29, V2-D35 ("missing files"), V2-D41, V2-D42 (S15).
+
+`oxitide-local` implements core's traits itself (V2-D24); the app only registers it (T21).
+
+- **`LocalCatalog`** over an `Index` and a `VolumeLookup`, implementing `Playback`, `Metadata`,
+  `Library` and `Search` from `oxitide-core`.
+- **Blocking reads never run on an async runtime thread** (V2-D23): the async trait methods hand
+  their read to the index's own reader thread and await the answer (a oneshot from a crate
+  already in `Cargo.lock`, or a small hand-written one; no new dependency).
+- **`Playback::resolve(track)`:** the track's locations, primary first, then the other
+  available ones; for each, the root resolved through the `VolumeLookup` (cache the resolved
+  root paths, refresh on a miss) and the file checked to exist. The first that exists is
+  `Resolved { stream: File(path), replay_gain: that location's tags, format: the track's }`. A
+  location whose file is gone is marked unavailable in the index (one write) and the next is
+  tried (V2-D35); none left is `SourceError::Unavailable` naming the track. An `indexing`
+  location has no ref, so it is never asked for.
+- **Summaries** follow V2-D6: a track's summary uses its primary location's tags; inside an album
+  the tracks are that album's locations, with their own tags. `available` is false when no
+  location of the track is available. Art refs come from the location's art.
+- **`Library`:** `albums` (sort by artist / title / year / recently added, genre filter, paged),
+  `artists` (album artists by default, track artists too with `include_track_artists`, paged),
+  `tracks` (sort, text filter, `artist` and `album` filters, paged), `album`, `artist` (its albums;
+  its tracks are a `tracks` query), `genres`, and `folder` (roots, then subfolders and files, paged;
+  the folder id encodes the root identity and the relative path, opaque to everyone else).
+  Indexing locations are listed with `available = false` and no ref only where a list shows
+  files (folders); album, artist and track lists show keyed tracks.
+- **`Search`:** the FTS table for tracks, and the albums and artists those hits belong to, each
+  list capped at `limit`, ranked by FTS rank; a query is escaped for FTS so user text can never
+  be FTS syntax.
+- **Budgets (S15, V2-D42):** at 20,000 tracks, a filtered track page ≤ 50 ms, a sorted page
+  ≤ 150 ms, an album detail ≤ 500 ms (the album open includes the UI; the query must be well
+  inside it). An `#[ignore]` test builds a 20,000-location index from synthetic `FileTags` and
+  prints each query's time; report the numbers as one machine's, not as budget results.
+
+**Tests:** each `Library` query's order, paging and filters on a small hand-built index; the same
+audio on an album and a compilation listed under both with each location's tags; `resolve`
+choosing the primary, falling back to an available copy when the primary's file is gone (and
+marking it unavailable), and failing with `Unavailable` when none is left, using a fake
+`VolumeLookup` where a volume must disappear; FTS escaping (quotes, `*`, `NEAR`, `-`); a read
+issued from inside a Tokio runtime does not run on the runtime's thread (assert the thread
+name or id); `Metadata::track_summaries` order and `None` for unknown refs.
+
+**Gates:** `cargo fmt --all -- --check`; `cargo test -p oxitide-local`;
+`cargo clippy -p oxitide-local --all-targets -- -D warnings`.
+
+---
+
+## T21–T23 (outline; written in full when they start)
+
+- **T21:** `LocalSource` registered when `[local] roots` is non-empty (state `needs_setup` while
+  enabled without roots, `unavailable` when every root's volume is absent, activity
+  `scanning` / `indexing` from the scanner's progress); `local.db` opened on the startup
+  background thread with the V2-D31 rebuild policy; the scanner hosted on its own low-priority
+  thread (startup and "Rescan"), one scan at a time, cancelled on shutdown; commands for roots
+  (add through `local_pick_folder`, which calls the dialog plugin from Rust, V2-D37; remove;
+  list with volume label and badge), rescan and forget-missing, classified `NOT_EXPOSED` for the
+  phone; `source_changed` on every state and activity change.
+- **T22:** a custom protocol serving local artwork by content hash only (never by path), with
+  thumbnails at the existing `CoverSize` steps generated on first request into `cache/art/`;
+  `coverUrl` builds it for `local:` art refs; the CSP allowlist gains the protocol's origin on
+  both WebView2 and WebKitGTK; SMTC / MPRIS get the thumbnail file.
+- **T23:** `library.db` (OxiTide playlists and local favorites, `synchronous=FULL`) on T8's `db`
+  module; rolling backup sets (`VACUUM INTO` + `quick_check` + manifest, daily and before risky
+  operations, retention 7 + 5); restore with a pre-restore set; the unreadable-file policy for
+  `library.db` (rename aside, restore the newest good set, warn). No UI yet (M4).
