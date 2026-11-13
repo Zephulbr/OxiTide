@@ -89,6 +89,15 @@ pub struct ExistingFile {
     pub available: bool,
 }
 
+/// One location of a root as the scanner lists the root's files: where it is
+/// and whether the last scan found it (V2-D7). The scanner reads this once per
+/// root to find the files that are gone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexedPath {
+    pub relative_path: String,
+    pub available: bool,
+}
+
 /// Rows per table, plus the indexing locations (`locations` with no track).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Counts {
@@ -287,6 +296,31 @@ impl Index {
             })
         })
         .transpose()
+    }
+
+    /// Every location of `root`, ordered by relative path. The scanner reads
+    /// this once per root: a path it did not see during the walk is gone
+    /// (unless the root itself could not be read) and is removed (V2-D8).
+    pub fn root_locations(&self, root: &LibraryRoot) -> Result<Vec<IndexedPath>, Error> {
+        let connection = self.reader();
+        let mut statement = connection.prepare_cached(
+            "SELECT relative_path, available FROM locations
+             WHERE volume_id = :volume_id AND root_path = :root_path
+             ORDER BY relative_path",
+        )?;
+        let rows = statement.query_map(
+            named_params! {
+                ":volume_id": root.volume.as_str(),
+                ":root_path": root.path_in_volume,
+            },
+            |row| {
+                Ok(IndexedPath {
+                    relative_path: row.get(0)?,
+                    available: row.get(1)?,
+                })
+            },
+        )?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     /// Row counts per table, for the write path's tests and the rebuild check.

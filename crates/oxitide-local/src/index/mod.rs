@@ -36,7 +36,7 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::db::{self, Synchronous};
 
-pub use read::{ArtistRole, Counts, ExistingFile, LocalLocation, LocalTrack};
+pub use read::{ArtistRole, Counts, ExistingFile, IndexedPath, LocalLocation, LocalTrack};
 pub use write::{
     mtime_nanos, ArtOrigin, ForgetReport, KeyedLocation, LocationArt, LocationKey, NewLocation,
 };
