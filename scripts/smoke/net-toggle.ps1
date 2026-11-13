@@ -2,8 +2,13 @@
 # first used for the 2026-10-24 v1 release-gate run).
 #
 # Run once in an elevated PowerShell:
-#   powershell -ExecutionPolicy Bypass -File scripts/smoke/net-toggle.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts/smoke/net-toggle.ps1 [-Identity preview|release] [-ConfirmRelease]
 # Leave it open for the session; Ctrl+C when done.
+#
+# -Identity selects the build whose exe the firewall rule blocks (default:
+# preview, what a plain build of main is). release blocks the owner's daily
+# 1.x app and needs -ConfirmRelease. The firewall rule name carries the
+# product name, so a preview and a release rule cannot overwrite each other.
 #
 # It watches a command file and applies one action per request:
 #   down | up      - disable / enable the Ethernet adapter ("network down")
@@ -12,12 +17,14 @@
 #
 # Actions are applied with Windows' own tools and reported on the console.
 param(
+  [ValidateSet("preview", "release")][string]$Identity = "preview",
+  [switch]$ConfirmRelease,
   [string]$CommandFile = "$env:TEMP\oxitide-net.cmd",
-  # The release exe of this checkout; pass -Exe for an installed copy
-  # (%LOCALAPPDATA%\OxiTide\oxitide-app.exe).
-  [string]$Exe = (Join-Path $PSScriptRoot "..\..\target\release\oxitide-app.exe"),
+  # The release-profile exe of this checkout when empty; pass -Exe for an
+  # installed copy (its folder is %LOCALAPPDATA%\<product name>).
+  [string]$Exe = "",
   [string]$Adapter = "Ethernet",
-  [string]$RuleName = "OxiTide smoke block"
+  [string]$RuleName = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -26,9 +33,16 @@ if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
   exit 1
 }
 
+. (Join-Path $PSScriptRoot "..\lib\identity.ps1")
+$identityInfo = Get-OxiTideIdentity -Identity $Identity
+if (-not $Exe) { $Exe = Join-Path $PSScriptRoot ("..\..\target\release\" + $identityInfo.ExeName) }
+if (-not $RuleName) { $RuleName = "$($identityInfo.ProductName) smoke block" }
+$target = Assert-OxiTideTarget -Identity $identityInfo -DataRoot $identityInfo.DataRoot -Exe $Exe -ConfirmRelease:$ConfirmRelease
+$Exe = $target.Exe
+
 Remove-Item $CommandFile -ErrorAction SilentlyContinue
 Write-Host "Watching $CommandFile"
-Write-Host "Adapter: $Adapter   Exe: $Exe"
+Write-Host "Identity: $($identityInfo.Name)   Adapter: $Adapter   Exe: $Exe"
 Write-Host "Ctrl+C to stop."
 
 while ($true) {

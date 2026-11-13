@@ -3,13 +3,24 @@
 #   powershell -ExecutionPolicy Bypass -File scripts/smoke/watch-cache.ps1 -Mode new   -Seconds 90
 #   powershell -ExecutionPolicy Bypass -File scripts/smoke/watch-cache.ps1 -Mode spill -Seconds 90
 #
+# -Identity selects the build whose cache is watched (default: preview, what a
+# plain build of main is); release watches the owner's daily 1.x cache and
+# needs -ConfirmRelease.
+#
 # new   - prints each .fmp4 that appears after the baseline (download-ahead row)
 # spill - prints each spill-*.part that appears and disappears (seek row)
 param(
   [ValidateSet("new", "spill")] [string]$Mode = "new",
   [int]$Seconds = 90,
-  [string]$CacheDir = "$env:APPDATA\OxiTide\config\cache"
+  [ValidateSet("preview", "release")] [string]$Identity = "preview",
+  [switch]$ConfirmRelease
 )
+
+$ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "..\lib\identity.ps1")
+$identityInfo = Get-OxiTideIdentity -Identity $Identity
+Assert-OxiTideTarget -Identity $identityInfo -DataRoot $identityInfo.DataRoot -ConfirmRelease:$ConfirmRelease | Out-Null
+$CacheDir = $identityInfo.CacheDir
 
 $start = Get-Date
 $elapsed = { "{0:N1}s" -f ((Get-Date) - $start).TotalSeconds }

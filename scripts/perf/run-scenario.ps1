@@ -1,6 +1,10 @@
 # Runs a scripted or manual perf scenario N times and then evaluates budgets.
-# -Release measures the shipped configuration: the release exe with the UI
+# -Release measures the shipped configuration: the release profile with the UI
 # embedded (build it with `npm --prefix ui run app:build:perf`), no Vite.
+# -Identity selects the build's identity and data root (default: preview, what
+# a plain build of main is); release additionally needs -ConfirmRelease.
+# -Release and -Identity are independent: the default app:build:perf on main is
+# a release-profile *preview* app.
 param(
     [Parameter(Mandatory = $true)][string]$Scenario,
     [int]$Runs = 5,
@@ -9,15 +13,30 @@ param(
     [switch]$Release,
     [string]$Exe = "",
     [int]$Port = 9222,
-    [int]$Minutes = 0
+    [int]$Minutes = 0,
+    [ValidateSet("preview", "release")][string]$Identity = "preview",
+    [switch]$ConfirmRelease
 )
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "..\lib\identity.ps1")
+$identityInfo = Get-OxiTideIdentity -Identity $Identity
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $perfDir = Join-Path $root ".superpowers\perf\runs"
-New-Item -ItemType Directory -Force -Path $perfDir | Out-Null
 if (-not $Exe) {
-    $Exe = if ($Release) { "target/release/oxitide-app.exe" } else { "target/debug/oxitide-app.exe" }
+    $profile = if ($Release) { "release" } else { "debug" }
+    $Exe = "target\$profile\$($identityInfo.ExeName)"
 }
+if (-not [IO.Path]::IsPathRooted($Exe)) { $Exe = Join-Path $root $Exe }
+if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) {
+    $hint = if ($Release) { "npm --prefix ui run app:build:perf" } else { "cargo build -p oxitide-app" }
+    throw "app binary not found: $Exe (run $hint)"
+}
+
+# The app will read and write this identity's data root; refuse to launch it
+# when the folder or the executable is of the other identity.
+$target = Assert-OxiTideTarget -Identity $identityInfo -DataRoot $identityInfo.DataRoot -Exe $Exe -ConfirmRelease:$ConfirmRelease
+$exePath = $target.Exe
+New-Item -ItemType Directory -Force -Path $perfDir | Out-Null
 
 function Wait-ForPort([int]$p, [int]$seconds) {
     $deadline = (Get-Date).AddSeconds($seconds)
@@ -38,11 +57,6 @@ if (-not $Release -and -not (Test-NetConnection -ComputerName localhost -Port 14
 $env:OXITIDE_PERF_DIR = $perfDir
 $env:OXITIDE_PERF_SCENARIO = $Scenario
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$Port"
-$exePath = Join-Path $root $Exe
-if (-not (Test-Path -LiteralPath $exePath)) {
-    $hint = if ($Release) { "npm --prefix ui run app:build:perf" } else { "cargo build -p oxitide-app" }
-    throw "app binary not found: $exePath (run $hint)"
-}
 
 for ($i = 1; $i -le $Runs; $i++) {
     Write-Host "run $i/$Runs ($Scenario)"

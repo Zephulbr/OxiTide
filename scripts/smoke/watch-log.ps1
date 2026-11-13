@@ -2,15 +2,26 @@
 #
 #   powershell -ExecutionPolicy Bypass -File scripts/smoke/watch-log.ps1 -Seconds 300
 #
+# -Identity selects the build whose logs are watched (default: preview, what a
+# plain build of main is); release watches the owner's daily 1.x logs and needs
+# -ConfirmRelease.
+#
 # Prints new matching lines from the newest app log, with the UTC timestamp
 # converted to local time (the file is named and stamped in UTC).
 param(
   [int]$Seconds = 300,
   [string]$Pattern = "network|waiting|resumed|ERROR|underrun|failed|offline",
-  [string]$LogDir = "$env:APPDATA\OxiTide\logs"
+  [ValidateSet("preview", "release")] [string]$Identity = "preview",
+  [switch]$ConfirmRelease
 )
 
-$file = Get-ChildItem $LogDir -Filter "oxitide.*.log" -ErrorAction SilentlyContinue |
+$ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "..\lib\identity.ps1")
+$identityInfo = Get-OxiTideIdentity -Identity $Identity
+Assert-OxiTideTarget -Identity $identityInfo -DataRoot $identityInfo.DataRoot -ConfirmRelease:$ConfirmRelease | Out-Null
+$LogDir = $identityInfo.LogsDir
+
+$file = Get-ChildItem $LogDir -Filter "$($identityInfo.LogPrefix).*.log" -ErrorAction SilentlyContinue |
   Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $file) { Write-Host "no log file in $LogDir"; exit 1 }
 
