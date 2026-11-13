@@ -23,11 +23,9 @@ use crate::perf::{AudioPerfEvent, PerfHook};
 use crate::queue::{same_track, Queue, QueueItem, RepeatMode};
 use crate::retry::{self, Backoff};
 use crate::seek::{self, Discarder, SourceStart};
-use oxitide_core::{Quality, ReplayGain, SourceError, StreamPlan, TrackRef};
-
-pub trait StreamResolver: Send + Sync + 'static {
-    fn resolve(&self, track: &TrackRef, quality: Quality) -> Result<StreamPlan>;
-}
+use oxitide_core::{
+    Playback, Quality, ReplayGain, Resolved, SourceError, StreamPlan, StreamSource, TrackRef,
+};
 
 /// The stream that was actually served and decoded for the current track.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -219,7 +217,7 @@ struct FadeState {
 
 struct Inner {
     queue: Mutex<Queue>,
-    resolver: Arc<dyn StreamResolver>,
+    resolver: Arc<dyn Playback>,
     fetcher: OnceLock<Arc<dyn Fetcher>>,
     cache: Arc<DiskCache>,
     /// Which download may run ahead of its decoder (see `fetch::AheadGate`).
@@ -463,7 +461,7 @@ impl Engine {
     /// caller's thread — constructing one inside an async runtime context
     /// panics in debug builds.
     pub fn new(
-        resolver: Arc<dyn StreamResolver>,
+        resolver: Arc<dyn Playback>,
         make_fetcher: impl FnOnce() -> Arc<dyn Fetcher> + Send + 'static,
         mut output: Box<dyn AudioOutput>,
         quality: Quality,
@@ -1293,6 +1291,23 @@ fn start_prefetch(inner: &Arc<Inner>, mode: OutputMode, gen: u64) -> Option<Trac
     next.map(|item| start_track_ranked(inner, &item, mode, gen, None, false))
 }
 
+/// The plan the engine plays for a resolved track. A segmented plan plays as
+/// before, with the plan's own `replay_gain` (the same values `Resolved`
+/// repeats). A local file (M3) and an HTTP stream (2.x) are not playable yet;
+/// they report `Unsupported`, which stops the queue with that message instead
+/// of skipping the track.
+fn plan_from_resolved(resolved: Resolved) -> Result<StreamPlan> {
+    match resolved.stream {
+        StreamSource::Segmented(plan) => Ok(plan),
+        StreamSource::File(_) => Err(Error::Source(SourceError::Unsupported(
+            "local file playback is not supported yet".into(),
+        ))),
+        StreamSource::Http { .. } => Err(Error::Source(SourceError::Unsupported(
+            "http playback is not supported yet".into(),
+        ))),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn decode_track(
     inner: Arc<Inner>,
@@ -1312,7 +1327,11 @@ fn decode_track(
             track_id: item.track_id.clone(),
         },
     );
-    let plan = match inner.resolver.resolve(&item.track_id, quality) {
+    let resolved = inner
+        .resolver
+        .resolve(&item.track_id, quality)
+        .map_err(Error::Source);
+    let plan = match resolved.and_then(plan_from_resolved) {
         Ok(plan) => plan,
         Err(e) => {
             let e = if e.is_transient() {
@@ -1603,7 +1622,8 @@ fn decode_from_network(
         let track_id = item.track_id.clone();
         let first_segment = target.as_ref().map(|t| t.segment_index);
         Arc::new(move || {
-            let plan = resolver.resolve(&track_id, quality)?;
+            let resolved = resolver.resolve(&track_id, quality)?;
+            let plan = plan_from_resolved(resolved)?;
             Ok(match first_segment {
                 Some(index) => plan.from_segment(index),
                 None => plan,
@@ -3920,17 +3940,25 @@ mod tests {
         plan: StreamPlan,
     }
 
-    impl StreamResolver for FakeResolver {
-        fn resolve(&self, _track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
-            Ok(self.plan.clone())
+    impl Playback for FakeResolver {
+        fn resolve(
+            &self,
+            _track_id: &TrackRef,
+            _quality: Quality,
+        ) -> std::result::Result<Resolved, SourceError> {
+            Ok(Resolved::from_plan(self.plan.clone()))
         }
     }
 
     struct FailingResolver;
 
-    impl StreamResolver for FailingResolver {
-        fn resolve(&self, _track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
-            Err(Error::Source(SourceError::Other("boom".into())))
+    impl Playback for FailingResolver {
+        fn resolve(
+            &self,
+            _track_id: &TrackRef,
+            _quality: Quality,
+        ) -> std::result::Result<Resolved, SourceError> {
+            Err(SourceError::Other("boom".into()))
         }
     }
 
@@ -3940,30 +3968,36 @@ mod tests {
         plan: StreamPlan,
         calls: AtomicUsize,
         failures: usize,
-        error: fn() -> Error,
+        error: fn() -> SourceError,
     }
 
-    fn network_down() -> Error {
-        Error::Fetch("network down".into())
+    fn network_down() -> SourceError {
+        SourceError::Network("network down".into())
     }
 
-    impl StreamResolver for FlakyResolver {
-        fn resolve(&self, _track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
+    impl Playback for FlakyResolver {
+        fn resolve(
+            &self,
+            _track_id: &TrackRef,
+            _quality: Quality,
+        ) -> std::result::Result<Resolved, SourceError> {
             if self.calls.fetch_add(1, Ordering::SeqCst) < self.failures {
                 Err((self.error)())
             } else {
-                Ok(self.plan.clone())
+                Ok(Resolved::from_plan(self.plan.clone()))
             }
         }
     }
 
     struct AuthFailingResolver;
 
-    impl StreamResolver for AuthFailingResolver {
-        fn resolve(&self, _track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
-            Err(Error::Source(SourceError::Auth(
-                "tidal error: unauthorized".into(),
-            )))
+    impl Playback for AuthFailingResolver {
+        fn resolve(
+            &self,
+            _track_id: &TrackRef,
+            _quality: Quality,
+        ) -> std::result::Result<Resolved, SourceError> {
+            Err(SourceError::Auth("tidal error: unauthorized".into()))
         }
     }
 
@@ -3974,17 +4008,19 @@ mod tests {
         unavailable: Vec<u64>,
     }
 
-    impl StreamResolver for UnavailableResolver {
-        fn resolve(&self, track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
+    impl Playback for UnavailableResolver {
+        fn resolve(
+            &self,
+            track_id: &TrackRef,
+            _quality: Quality,
+        ) -> std::result::Result<Resolved, SourceError> {
             let unavailable = track_id
                 .tidal_id()
                 .is_some_and(|id| self.unavailable.contains(&id));
             if unavailable {
-                Err(Error::Source(SourceError::Unavailable(
-                    "tidal error: forbidden".into(),
-                )))
+                Err(SourceError::Unavailable("tidal error: forbidden".into()))
             } else {
-                Ok(self.plan.clone())
+                Ok(Resolved::from_plan(self.plan.clone()))
             }
         }
     }
@@ -4134,7 +4170,7 @@ mod tests {
     }
 
     fn build_engine(
-        resolver: Arc<dyn StreamResolver>,
+        resolver: Arc<dyn Playback>,
         fetcher: Arc<dyn Fetcher>,
         output: Box<dyn AudioOutput>,
         quality: Quality,
@@ -4638,7 +4674,7 @@ mod tests {
             plan: plan.clone(),
             offline: AtomicBool::new(true),
         });
-        let resolver: Arc<dyn StreamResolver> = if offline {
+        let resolver: Arc<dyn Playback> = if offline {
             offline_resolver.clone()
         } else {
             Arc::new(PerTrackResolver {
@@ -6106,12 +6142,16 @@ mod tests {
         order: Arc<Mutex<Vec<u64>>>,
     }
 
-    impl StreamResolver for GatedResolver {
-        fn resolve(&self, track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
+    impl Playback for GatedResolver {
+        fn resolve(
+            &self,
+            track_id: &TrackRef,
+            _quality: Quality,
+        ) -> std::result::Result<Resolved, SourceError> {
             let id = track_id.tidal_id().expect("TIDAL test track");
             self.order.lock().unwrap().push(id);
             self.gate.wait(id);
-            Ok(self.plan.clone())
+            Ok(Resolved::from_plan(self.plan.clone()))
         }
     }
 
@@ -6215,6 +6255,83 @@ mod tests {
             !engine.state().playing,
             "queue still reports playing after an error"
         );
+    }
+
+    /// A delivery the engine cannot open stops the queue with its normal error
+    /// event. `Unsupported` is not a missing track, so nothing is skipped.
+    #[test]
+    fn a_file_delivery_reports_unsupported_without_skipping() {
+        struct FileResolver;
+
+        impl Playback for FileResolver {
+            fn resolve(
+                &self,
+                _track: &TrackRef,
+                _quality: Quality,
+            ) -> std::result::Result<Resolved, SourceError> {
+                Ok(Resolved {
+                    stream: StreamSource::File(std::path::PathBuf::from("tone.flac")),
+                    replay_gain: ReplayGain::default(),
+                    format: None,
+                })
+            }
+        }
+
+        let output = NullOutput::new();
+        let engine = build_engine(
+            Arc::new(FileResolver),
+            Arc::new(crate::fetch::MapFetcher::default()),
+            Box::new(output.clone()),
+            Quality::Lossless,
+        );
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let seen_ref = seen.clone();
+        engine.subscribe(Arc::new(move |e| seen_ref.lock().unwrap().push(e)));
+
+        engine
+            .handle(EngineCmd::PlayTracks {
+                items: vec![item(1), item(2)],
+                start: 0,
+            })
+            .unwrap();
+
+        wait_for(|| {
+            seen.lock()
+                .unwrap()
+                .iter()
+                .any(|e| matches!(e, EngineEvent::Error { .. }))
+        });
+        // The prefetch of track 2 may resolve too; playback must still stop on
+        // track 1 with one error instead of skipping down the queue.
+        std::thread::sleep(Duration::from_millis(100));
+        let events = seen.lock().unwrap();
+        let errors: Vec<&String> = events
+            .iter()
+            .filter_map(|e| match e {
+                EngineEvent::Error { message, .. } => Some(message),
+                _ => None,
+            })
+            .collect();
+        let played: Vec<&TrackRef> = events
+            .iter()
+            .filter_map(|e| match e {
+                EngineEvent::NowPlaying(Some(item)) => Some(&item.track_id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(errors.len(), 1, "one error, not a skip loop: {errors:?}");
+        assert!(
+            errors[0].contains("local file playback is not supported yet"),
+            "unexpected message: {}",
+            errors[0]
+        );
+        assert_eq!(engine.state().current.map(|i| i.track_id), Some(tid(1)));
+        assert!(
+            !played.iter().any(|track| **track == tid(2)),
+            "track 2 must not be played: {played:?}"
+        );
+        assert!(!engine.state().playing, "the queue must stop, not skip");
+        assert!(output.samples().is_empty(), "no audio for a file delivery");
     }
 
     #[test]
@@ -6483,14 +6600,18 @@ mod tests {
             failed: AtomicBool,
             calls: Mutex<Vec<u64>>,
         }
-        impl StreamResolver for PrefetchBlip {
-            fn resolve(&self, track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
+        impl Playback for PrefetchBlip {
+            fn resolve(
+                &self,
+                track_id: &TrackRef,
+                _quality: Quality,
+            ) -> std::result::Result<Resolved, SourceError> {
                 let id = track_id.tidal_id().expect("TIDAL test track");
                 self.calls.lock().unwrap().push(id);
                 if id == 2 && !self.failed.swap(true, Ordering::SeqCst) {
-                    return Err(Error::Fetch("connection reset".into()));
+                    return Err(SourceError::Network("connection reset".into()));
                 }
-                Ok(self.plan.clone())
+                Ok(Resolved::from_plan(self.plan.clone()))
             }
         }
         let (plan, files) = fixture_plan();
@@ -6544,7 +6665,7 @@ mod tests {
                 plan,
                 calls: AtomicUsize::new(0),
                 failures: 1,
-                error: || Error::Source(SourceError::Other("bad manifest".into())),
+                error: || SourceError::Other("bad manifest".into()),
             }),
             Arc::new(crate::fetch::MapFetcher { files }),
             Box::new(PacedOutput {
@@ -8573,14 +8694,19 @@ mod tests {
         order: Arc<Mutex<Vec<u64>>>,
     }
 
-    impl StreamResolver for PerTrackResolver {
-        fn resolve(&self, track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
+    impl Playback for PerTrackResolver {
+        fn resolve(
+            &self,
+            track_id: &TrackRef,
+            _quality: Quality,
+        ) -> std::result::Result<Resolved, SourceError> {
             let id = track_id.tidal_id().expect("TIDAL test track");
             self.order.lock().unwrap().push(id);
             self.plans
                 .get(&id)
                 .cloned()
-                .ok_or_else(|| Error::Source(SourceError::Other(format!("no plan for {id}"))))
+                .map(Resolved::from_plan)
+                .ok_or_else(|| SourceError::Other(format!("no plan for {id}")))
         }
     }
 
@@ -9144,14 +9270,16 @@ mod tests {
         offline: AtomicBool,
     }
 
-    impl StreamResolver for SwitchableResolver {
-        fn resolve(&self, _track_id: &TrackRef, _quality: Quality) -> Result<StreamPlan> {
+    impl Playback for SwitchableResolver {
+        fn resolve(
+            &self,
+            _track_id: &TrackRef,
+            _quality: Quality,
+        ) -> std::result::Result<Resolved, SourceError> {
             if self.offline.load(Ordering::SeqCst) {
-                Err(Error::Source(SourceError::Network(
-                    "tidal error: rate limited".into(),
-                )))
+                Err(SourceError::Network("tidal error: rate limited".into()))
             } else {
-                Ok(self.plan.clone())
+                Ok(Resolved::from_plan(self.plan.clone()))
             }
         }
     }

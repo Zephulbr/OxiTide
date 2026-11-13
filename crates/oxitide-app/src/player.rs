@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use oxitide_audio::cache::DiskCache;
 use oxitide_audio::devices::{DeviceCaps, DeviceGroup, DeviceKind, Transport};
-use oxitide_audio::engine::{EngineEvent, PlaybackState, StreamResolver};
+use oxitide_audio::engine::{EngineEvent, PlaybackState};
 use oxitide_audio::output::{self, AudioOutput, OutputDevice, OutputMode};
 use oxitide_audio::queue::QueueItem;
-use oxitide_core::{SourceError, StreamPlan, TrackRef};
+use oxitide_core::{Playback, Resolved, SourceError, TrackRef};
 use oxitide_tidal::client::TidalClient;
 use oxitide_tidal::source;
 use oxitide_tidal::stream::Quality;
@@ -65,12 +65,14 @@ impl Drop for TidalResolver {
     }
 }
 
-impl StreamResolver for TidalResolver {
-    fn resolve(&self, track: &TrackRef, quality: Quality) -> oxitide_audio::Result<StreamPlan> {
+impl Playback for TidalResolver {
+    fn resolve(&self, track: &TrackRef, quality: Quality) -> Result<Resolved, SourceError> {
         // The router that dispatches by the ref's source is M2; TIDAL is the
         // only source connected, so any other ref has nothing to play it.
         let Some(track_id) = track.tidal_id() else {
-            return Err(SourceError::Unsupported(format!("{track} is not a TIDAL track")).into());
+            return Err(SourceError::Unsupported(format!(
+                "{track} is not a TIDAL track"
+            )));
         };
         let info = self
             .runtime
@@ -84,7 +86,9 @@ impl StreamResolver for TidalResolver {
             info.manifest_mime,
             info.manifest.len()
         );
-        Ok(source::plan_from_info(&info).map_err(SourceError::from)?)
+        Ok(Resolved::from_plan(
+            source::plan_from_info(&info).map_err(SourceError::from)?,
+        ))
     }
 }
 
