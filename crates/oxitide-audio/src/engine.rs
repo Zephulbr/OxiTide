@@ -14,6 +14,7 @@ use crate::dsp::{
 };
 use crate::error::{Error, Result};
 use crate::fetch::{self, AheadGate, AheadSink, AheadTicket, Fetcher, ScratchFile, StreamBuffer};
+use crate::local::{self, LocalFile};
 use crate::meter::LevelTap;
 use crate::output::{
     effective_mode, AudioOutput, AudioOutputSpec, ExclusiveFallback, LeadEstimate, OutputMode,
@@ -21,6 +22,7 @@ use crate::output::{
 };
 use crate::perf::{AudioPerfEvent, PerfHook};
 use crate::queue::{same_track, Queue, QueueItem, RepeatMode};
+use crate::readahead::ReadAheadControl;
 use crate::retry::{self, Backoff};
 use crate::seek::{self, Discarder, SourceStart};
 use oxitide_core::{
@@ -1092,6 +1094,8 @@ struct TrackStream {
     cache: Arc<DiskCache>,
     /// The cache key this stream protects while it is alive, once resolved.
     cache_key: Arc<Mutex<Option<CacheKey>>>,
+    /// The read-ahead of a local file, once the producer has opened it.
+    reader: Arc<Mutex<Option<ReadAheadControl>>>,
     /// Events pre-read from `rx` while this stream waits as the prefetch (the
     /// AutoMix head); every read consumes them first, in order.
     pending: VecDeque<Result<StreamEvent>>,
@@ -1101,6 +1105,18 @@ struct TrackStream {
 }
 
 impl TrackStream {
+    /// The producer is waiting for bytes: a segment download on the network,
+    /// or a local file's read-ahead on the disk. The engine shows buffering.
+    fn is_stalled(&self) -> bool {
+        self.buffer.is_stalled()
+            || self
+                .reader
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|reader| reader.is_starved())
+    }
+
     /// Pre-read up to `seconds` of decoded audio without blocking. Events stay
     /// queued in order, so nothing changes for the eventual consumer.
     fn prefill(&mut self, seconds: f64) {
@@ -1215,6 +1231,9 @@ impl Drop for TrackStream {
         // abandoned (next/prev/seek/clear or track change), and release the
         // cache protection that kept the playing/prefetched file on disk.
         self.buffer.cancel();
+        if let Some(reader) = self.reader.lock().unwrap().as_ref() {
+            reader.cancel();
+        }
         if let Some(key) = self.cache_key.lock().unwrap().take() {
             self.cache.unprotect(&key);
         }
@@ -1244,12 +1263,14 @@ fn start_track_ranked(
     let (tx, rx) = std::sync::mpsc::sync_channel::<Result<StreamEvent>>(PREFETCH_BUFFERS);
     let buffer = StreamBuffer::new();
     let cache_key = Arc::new(Mutex::new(None));
+    let reader = Arc::new(Mutex::new(None));
     let stream = TrackStream {
         item: item.clone(),
         rx,
         buffer: buffer.clone(),
         cache: inner.cache.clone(),
         cache_key: cache_key.clone(),
+        reader: reader.clone(),
         pending: VecDeque::new(),
         pending_info: None,
         pending_frames: 0,
@@ -1269,6 +1290,7 @@ fn start_track_ranked(
                 buffer,
                 cache_key,
                 ticket,
+                reader,
             )
         });
     if let Err(e) = spawned {
@@ -1291,19 +1313,37 @@ fn start_prefetch(inner: &Arc<Inner>, mode: OutputMode, gen: u64) -> Option<Trac
     next.map(|item| start_track_ranked(inner, &item, mode, gen, None, false))
 }
 
-/// The plan the engine plays for a resolved track. A segmented plan plays as
-/// before, with the plan's own `replay_gain` (the same values `Resolved`
-/// repeats). A local file (M3) and an HTTP stream (2.x) are not playable yet;
-/// they report `Unsupported`, which stops the queue with that message instead
-/// of skipping the track.
-fn plan_from_resolved(resolved: Resolved) -> Result<StreamPlan> {
+/// How a resolved track is played, decided in one place: a segmented plan
+/// through the disk cache and the network path (TIDAL), or a local file
+/// through the read-ahead reader (V2-D35).
+enum Playable {
+    Plan(StreamPlan),
+    File(LocalFile),
+}
+
+/// An HTTP stream (2.x) is not playable yet. `Unsupported` stops the queue
+/// with that message instead of skipping the track.
+fn playable_from_resolved(resolved: Resolved) -> Result<Playable> {
     match resolved.stream {
-        StreamSource::Segmented(plan) => Ok(plan),
-        StreamSource::File(_) => Err(Error::Source(SourceError::Unsupported(
-            "local file playback is not supported yet".into(),
-        ))),
+        StreamSource::Segmented(plan) => Ok(Playable::Plan(plan)),
+        StreamSource::File(path) => Ok(Playable::File(LocalFile {
+            path,
+            replay_gain: resolved.replay_gain,
+            format: resolved.format,
+        })),
         StreamSource::Http { .. } => Err(Error::Source(SourceError::Unsupported(
             "http playback is not supported yet".into(),
+        ))),
+    }
+}
+
+/// The segmented plan a download refetches its links from. Only segmented
+/// streams are refetched, so anything else is `Unsupported`.
+fn plan_from_resolved(resolved: Resolved) -> Result<StreamPlan> {
+    match playable_from_resolved(resolved)? {
+        Playable::Plan(plan) => Ok(plan),
+        Playable::File(_) => Err(Error::Source(SourceError::Unsupported(
+            "a local file is not a segmented stream".into(),
         ))),
     }
 }
@@ -1319,6 +1359,7 @@ fn decode_track(
     buffer: Arc<StreamBuffer>,
     cache_key_slot: Arc<Mutex<Option<CacheKey>>>,
     ticket: AheadTicket,
+    reader_slot: Arc<Mutex<Option<ReadAheadControl>>>,
 ) {
     let quality = *inner.quality.lock().unwrap();
     fire_perf(
@@ -1331,8 +1372,23 @@ fn decode_track(
         .resolver
         .resolve(&item.track_id, quality)
         .map_err(Error::Source);
-    let plan = match resolved.and_then(plan_from_resolved) {
-        Ok(plan) => plan,
+    let plan = match resolved.and_then(playable_from_resolved) {
+        Ok(Playable::Plan(plan)) => plan,
+        Ok(Playable::File(file)) => {
+            // Local files take no run-ahead slot: the AheadGate is for downloads.
+            drop(ticket);
+            decode_local(
+                inner,
+                item,
+                mode,
+                generation,
+                seek_ms,
+                tx,
+                file,
+                reader_slot,
+            );
+            return;
+        }
         Err(e) => {
             let e = if e.is_transient() {
                 match play_cached_offline(
@@ -1713,6 +1769,54 @@ fn decode_from_file(
     )
 }
 
+/// Play a local file: the read-ahead reader, a real seek and gapless decode.
+/// A local file has no disk cache, no download-ahead and no `AheadGate`
+/// (V2-D35). One that cannot be opened or read ends its track with
+/// `Error::File`; the worker skips it, or ends it mid-track, and moves on.
+#[allow(clippy::too_many_arguments)]
+fn decode_local(
+    inner: Arc<Inner>,
+    item: QueueItem,
+    mode: OutputMode,
+    generation: u64,
+    seek_ms: Option<u64>,
+    tx: SyncSender<Result<StreamEvent>>,
+    file: LocalFile,
+    reader_slot: Arc<Mutex<Option<ReadAheadControl>>>,
+) {
+    let track = match local::open(&file.path, seek_ms, |control| {
+        *reader_slot.lock().unwrap() = Some(control);
+    }) {
+        Ok(track) => track,
+        Err(e) => {
+            let _ = tx.send(Err(e));
+            inner.notify_worker();
+            return;
+        }
+    };
+    let len = track.file_len();
+    let mut sink = ChannelSink {
+        inner,
+        generation,
+        tx,
+        mode,
+        out_format: PcmFormat::F32,
+        channels: 2,
+        plan: track.stream_plan(file.format.as_ref(), file.replay_gain),
+        // The local decoder places the stream on the timeline itself.
+        seek_ms: None,
+        source_start: SourceStart::default(),
+        discarder: Discarder::default(),
+        start_frames: 0,
+        duration_secs: item.duration_secs,
+        total_bytes: Arc::new(move || len),
+        emitted_pcm: false,
+    };
+    if let Err(e) = track.decode(&mut sink) {
+        let _ = sink.send(Err(e));
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn decode_source(
     inner: Arc<Inner>,
@@ -1806,6 +1910,10 @@ fn keep_range<T>(mut v: Vec<T>, offset: usize, len: usize) -> Vec<T> {
 impl PcmSink for ChannelSink {
     fn preferred_format(&self) -> PcmFormat {
         self.out_format
+    }
+
+    fn on_start_frame(&mut self, frame: u64) {
+        self.start_frames = frame;
     }
 
     fn on_stream_info(&mut self, info: &StreamInfo) -> Result<()> {
@@ -1935,7 +2043,7 @@ fn wait_for_info(inner: &Arc<Inner>, stream: &mut TrackStream, gen: u64) -> Resu
             StreamWait::Superseded => return Err(Error::Output("playback superseded".into())),
             StreamWait::Shutdown => return Err(Error::Output("engine shut down".into())),
             StreamWait::Woken => {
-                publish_stall(inner, stream.buffer.is_stalled());
+                publish_stall(inner, stream.is_stalled());
                 continue;
             }
             StreamWait::Disconnected => {
@@ -1949,6 +2057,22 @@ fn wait_for_info(inner: &Arc<Inner>, stream: &mut TrackStream, gen: u64) -> Resu
             StreamWait::Event(Err(e)) => return Err(e),
         }
     }
+}
+
+/// A local file that failed ends its track, not the queue (V2-D35).
+fn is_file_failure(error: &Error) -> bool {
+    matches!(error, Error::File(_))
+}
+
+/// The one error event a failed local file produces.
+fn file_failed(inner: &Arc<Inner>, error: &Error) {
+    emit(
+        inner,
+        EngineEvent::Error {
+            code: "file".into(),
+            message: error.to_string(),
+        },
+    );
 }
 
 /// Publish whether the current track is starved by a download waiting for
@@ -2670,6 +2794,9 @@ fn run_session(
     // Unplayable tracks passed over since the last track that started; bounds
     // the skip chain so repeat-all/repeat-one cannot loop forever.
     let mut skipped: usize = 0;
+    // Local files that failed mid-track, one after another; a full run of them
+    // ends the queue instead of cycling through it.
+    let mut failed_run: usize = 0;
     // The previous track's held-back end, waiting to cross into this one.
     let mut pending_handoff: Option<Handoff> = None;
     // True once this session advanced into the next track on its own (not a
@@ -2707,6 +2834,10 @@ fn run_session(
                         }
                     };
                     if next.is_some() {
+                        // The chain's last track reports through UnavailableChain.
+                        if is_file_failure(&e) {
+                            file_failed(inner, &e);
+                        }
                         emit(inner, EngineEvent::NowPlaying(next.clone()));
                         emit(inner, EngineEvent::State(build_state(inner)));
                     }
@@ -3001,6 +3132,8 @@ fn run_session(
         let mut fifo: VecDeque<PcmBuffer> = VecDeque::new();
         let mut fifo_frames: u64 = 0;
         let mut ended = false;
+        // The track ended on a file failure: advance as a skip, not a natural end.
+        let mut failed = false;
         // The crossing plan once the tail is final (synchronous for a plain or
         // trimmed crossfade; from a helper thread for beat matching).
         let mut planned: Option<(
@@ -3264,6 +3397,13 @@ fn run_session(
                         fifo.push_back(buf);
                     }
                     Ok(Ok(StreamEvent::Info(_))) => continue,
+                    Ok(Err(e)) if is_file_failure(&e) => {
+                        // The rest of the decoded audio plays out, then the
+                        // queue moves on (the failed track's end).
+                        file_failed(inner, &e);
+                        failed = true;
+                        ended = true;
+                    }
                     Ok(Err(e)) => {
                         // The producer reports "playback superseded" once the
                         // generation moves; that case was caught just above.
@@ -3271,8 +3411,9 @@ fn run_session(
                     }
                     Err(RecvTimeoutError::Timeout) => {
                         // Out of audio: if the download is waiting for the
-                        // network, say so; it resumes in place when back.
-                        publish_stall(inner, stream.buffer.is_stalled());
+                        // network (or the disk is slow), say so; it resumes in
+                        // place when the bytes arrive.
+                        publish_stall(inner, stream.is_stalled());
                         emit_position_if_due(inner, frames, rate, &mut last_emit);
                         continue;
                     }
@@ -3295,7 +3436,12 @@ fn run_session(
                         if inner.generation.load(Ordering::SeqCst) != gen {
                             return SessionOutcome::Superseded;
                         }
-                        return SessionOutcome::StreamError(e);
+                        if !is_file_failure(&e) {
+                            return SessionOutcome::StreamError(e);
+                        }
+                        file_failed(inner, &e);
+                        failed = true;
+                        ended = true;
                     }
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => ended = true,
@@ -3666,7 +3812,20 @@ fn run_session(
             }
             let next = {
                 let mut q = inner.queue.lock().unwrap();
-                q.on_track_ended().and_then(|i| q.items().get(i).cloned())
+                if failed {
+                    // A failed track moves on like a skip: repeat-one must not
+                    // replay it, and a whole queue of failures ends the queue.
+                    failed_run += 1;
+                    if failed_run >= q.items().len() {
+                        q.stop();
+                        None
+                    } else {
+                        q.skip_current().and_then(|i| q.items().get(i).cloned())
+                    }
+                } else {
+                    failed_run = 0;
+                    q.on_track_ended().and_then(|i| q.items().get(i).cloned())
+                }
             };
             if next.is_none() {
                 inner.ended.store(true, Ordering::SeqCst);
@@ -4909,6 +5068,7 @@ mod tests {
                         StreamBuffer::new(),
                         Arc::new(Mutex::new(None)),
                         ticket,
+                        Arc::new(Mutex::new(None)),
                     );
                 });
                 if let Some(rx) = rx {
@@ -6274,20 +6434,25 @@ mod tests {
         );
     }
 
-    /// A delivery the engine cannot open stops the queue with its normal error
-    /// event. `Unsupported` is not a missing track, so nothing is skipped.
+    /// An HTTP delivery (2.x) the engine cannot play yet stops the queue with
+    /// its error event. `Unsupported` is not a missing track, so nothing is
+    /// skipped. (Local files play now; a missing one is skipped, see
+    /// `a_local_file_deleted_after_resolve_skips_with_one_error`.)
     #[test]
-    fn a_file_delivery_reports_unsupported_without_skipping() {
-        struct FileResolver;
+    fn an_http_delivery_reports_unsupported_without_skipping() {
+        struct HttpResolver;
 
-        impl Playback for FileResolver {
+        impl Playback for HttpResolver {
             fn resolve(
                 &self,
                 _track: &TrackRef,
                 _quality: Quality,
             ) -> std::result::Result<Resolved, SourceError> {
                 Ok(Resolved {
-                    stream: StreamSource::File(std::path::PathBuf::from("tone.flac")),
+                    stream: StreamSource::Http {
+                        url: "https://example.invalid/tone.flac".into(),
+                        headers: Vec::new(),
+                    },
                     replay_gain: ReplayGain::default(),
                     format: None,
                 })
@@ -6296,7 +6461,7 @@ mod tests {
 
         let output = NullOutput::new();
         let engine = build_engine(
-            Arc::new(FileResolver),
+            Arc::new(HttpResolver),
             Arc::new(crate::fetch::MapFetcher::default()),
             Box::new(output.clone()),
             Quality::Lossless,
@@ -6338,7 +6503,7 @@ mod tests {
             .collect();
         assert_eq!(errors.len(), 1, "one error, not a skip loop: {errors:?}");
         assert!(
-            errors[0].contains("local file playback is not supported yet"),
+            errors[0].contains("http playback is not supported yet"),
             "unexpected message: {}",
             errors[0]
         );
@@ -9494,6 +9659,7 @@ mod tests {
             buffer,
             Arc::new(Mutex::new(None)),
             engine.inner.ahead_gate.register(true),
+            Arc::new(Mutex::new(None)),
         );
         assert_eq!(cache.size_bytes(), 0, "a seek plan must not be cached");
     }
@@ -10729,5 +10895,326 @@ mod tests {
         engine.handle(EngineCmd::Clear).unwrap();
         assert_eq!(kind, TransitionKind::FadeOut);
         assert!(gap_ms < 400, "the faded tail counted as a {gap_ms} ms gap");
+    }
+
+    /// Local files by track id, resolved as `StreamSource::File`. Each file in
+    /// `vanish` is deleted during its resolve: gone between resolve and open.
+    struct FileResolver {
+        files: HashMap<String, std::path::PathBuf>,
+        vanish: Vec<String>,
+        resolves: Arc<AtomicUsize>,
+    }
+
+    impl Playback for FileResolver {
+        fn resolve(
+            &self,
+            track: &TrackRef,
+            _quality: Quality,
+        ) -> std::result::Result<Resolved, SourceError> {
+            self.resolves.fetch_add(1, Ordering::SeqCst);
+            let path = self
+                .files
+                .get(track.id())
+                .cloned()
+                .ok_or_else(|| SourceError::NotFound(track.as_str().into()))?;
+            if self.vanish.iter().any(|id| id == track.id()) {
+                let _ = std::fs::remove_file(&path);
+            }
+            Ok(Resolved {
+                stream: StreamSource::File(path),
+                replay_gain: ReplayGain::default(),
+                format: None,
+            })
+        }
+    }
+
+    fn local_item(id: &str, duration_secs: u32) -> QueueItem {
+        QueueItem {
+            track_id: TrackRef::new("local", id).unwrap(),
+            title: format!("L{id}"),
+            artist: "A".into(),
+            album: "B".into(),
+            duration_secs,
+            cover: None,
+            artist_refs: Vec::new(),
+            album_id: None,
+            autoplay: false,
+        }
+    }
+
+    /// A private copy of each fixture, keyed by track id.
+    fn local_files(names: &[(&str, &str)]) -> HashMap<String, std::path::PathBuf> {
+        names
+            .iter()
+            .map(|(id, name)| (id.to_string(), crate::local::tests::copy_of(name)))
+            .collect()
+    }
+
+    /// The samples a local file decodes to, as the engine's local path delivers
+    /// them (no ReplayGain, shared output).
+    fn decoded_local(path: &std::path::Path) -> Vec<f32> {
+        let mut sink = crate::decode::CollectSink::new();
+        crate::local::open(path, None, |_| {})
+            .unwrap()
+            .decode(&mut sink)
+            .unwrap();
+        sink.samples
+    }
+
+    fn local_engine(
+        files: HashMap<String, std::path::PathBuf>,
+        vanish: &[&str],
+    ) -> (Engine, NullOutput, Arc<AtomicUsize>) {
+        let output = NullOutput::new();
+        let resolves = Arc::new(AtomicUsize::new(0));
+        let resolver = FileResolver {
+            files,
+            vanish: vanish.iter().map(|id| id.to_string()).collect(),
+            resolves: resolves.clone(),
+        };
+        let engine = build_engine(
+            Arc::new(resolver),
+            Arc::new(crate::fetch::MapFetcher {
+                files: HashMap::new(),
+            }),
+            Box::new(output.clone()),
+            Quality::Lossless,
+        );
+        (engine, output, resolves)
+    }
+
+    /// Every engine event from now on, in order.
+    fn record_events(engine: &Engine) -> Arc<Mutex<Vec<EngineEvent>>> {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        engine.subscribe(Arc::new(move |event| sink.lock().unwrap().push(event)));
+        seen
+    }
+
+    /// The message of every local-file error event, in order.
+    fn file_errors(seen: &Mutex<Vec<EngineEvent>>) -> Vec<String> {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .filter_map(|event| match event {
+                EngineEvent::Error { code, message } if code == "file" => Some(message.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn local_files_play_gapless_with_no_gap_or_overlap() {
+        let files = local_files(&[("a", "tone-a.flac"), ("b", "tone-b.flac")]);
+        let expected: Vec<f32> = decoded_local(&files["a"])
+            .into_iter()
+            .chain(decoded_local(&files["b"]))
+            .collect();
+        let (engine, output, _) = local_engine(files, &[]);
+        engine
+            .handle(EngineCmd::PlayTracks {
+                items: vec![local_item("a", 1), local_item("b", 1)],
+                start: 0,
+            })
+            .unwrap();
+        wait_for(|| output.samples().len() >= expected.len());
+        assert_eq!(output.samples(), expected);
+        assert_eq!(output.opens(), 1, "the advance kept the open device");
+        engine.handle(EngineCmd::Clear).unwrap();
+    }
+
+    /// A file on a drive that sleeps: the decoder waits on the read-ahead, the
+    /// engine shows buffering on the same open device, and playback resumes
+    /// where it stopped once the bytes arrive.
+    #[test]
+    fn a_starved_local_file_shows_buffering_and_recovers() {
+        use std::io::{Read, Seek};
+        struct GatedFile {
+            file: std::fs::File,
+            gate: Arc<(Mutex<bool>, Condvar)>,
+        }
+        impl Read for GatedFile {
+            fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+                let mut open = self.gate.0.lock().unwrap();
+                while !*open {
+                    open = self.gate.1.wait(open).unwrap();
+                }
+                drop(open);
+                self.file.read(out)
+            }
+        }
+        impl Seek for GatedFile {
+            fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+                self.file.seek(pos)
+            }
+        }
+        let files = local_files(&[("a", "tone-a.flac")]);
+        let path = files["a"].clone();
+        let expected = decoded_local(&path);
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let shut = gate.clone();
+        crate::local::test_hooks::install(&path, move |file| {
+            Box::new(GatedFile {
+                file,
+                gate: shut.clone(),
+            })
+        });
+        let (engine, output, _) = local_engine(files, &[]);
+        engine
+            .handle(EngineCmd::PlayTracks {
+                items: vec![local_item("a", 1)],
+                start: 0,
+            })
+            .unwrap();
+        wait_for(|| engine.state().buffering);
+        assert_eq!(output.opens(), 0, "nothing opened while starved");
+        *gate.0.lock().unwrap() = true;
+        gate.1.notify_all();
+        wait_for(|| output.samples().len() >= expected.len());
+        wait_for(|| !engine.state().buffering);
+        assert_eq!(output.samples(), expected);
+        assert_eq!(output.opens(), 1);
+        crate::local::test_hooks::uninstall(&path);
+        engine.handle(EngineCmd::Clear).unwrap();
+    }
+
+    #[test]
+    fn a_local_file_deleted_after_resolve_skips_with_one_error() {
+        let files = local_files(&[("a", "tone-a.flac"), ("b", "tone-b.flac")]);
+        let expected = decoded_local(&files["b"]);
+        let (engine, output, resolves) = local_engine(files, &["a"]);
+        let seen = record_events(&engine);
+        engine
+            .handle(EngineCmd::PlayTracks {
+                items: vec![local_item("a", 1), local_item("b", 1)],
+                start: 0,
+            })
+            .unwrap();
+        wait_for(|| output.samples().len() >= expected.len());
+        assert_eq!(output.samples(), expected);
+        assert_eq!(file_errors(&seen).len(), 1, "{:?}", file_errors(&seen));
+        assert_eq!(
+            resolves.load(Ordering::SeqCst),
+            2,
+            "no retry against a vanished file"
+        );
+        engine.handle(EngineCmd::Clear).unwrap();
+    }
+
+    /// A file that goes bad mid-track, by ending early or by a read error:
+    /// the audio before the fault plays, the track ends with one file error,
+    /// and the next track plays in full.
+    #[test]
+    fn a_local_file_that_fails_mid_track_ends_it_with_one_error() {
+        for fail in [false, true] {
+            let long = crate::local::tests::long_wav();
+            let len = std::fs::metadata(&long).unwrap().len();
+            crate::local::test_hooks::install(&long, move |file| {
+                crate::local::tests::fault_source(file, len, 140_000, fail)
+            });
+            let mut files = local_files(&[("b", "tone-b.flac")]);
+            files.insert("a".into(), long.clone());
+            let expected = decoded_local(&files["b"]);
+            let (engine, output, _) = local_engine(files, &[]);
+            let seen = record_events(&engine);
+            engine
+                .handle(EngineCmd::PlayTracks {
+                    items: vec![local_item("a", 13), local_item("b", 1)],
+                    start: 0,
+                })
+                .unwrap();
+            wait_for(|| output.samples().ends_with(&expected));
+            let errors = file_errors(&seen);
+            assert_eq!(errors.len(), 1, "fail={fail}: {errors:?}");
+            let played = output.samples().len() - expected.len();
+            assert!(played > 0 && played < 100_000, "fail={fail}: {played}");
+            crate::local::test_hooks::uninstall(&long);
+            engine.handle(EngineCmd::Clear).unwrap();
+        }
+    }
+
+    /// Stopping a local track (its stream dropped) or finishing it ends the
+    /// read-ahead thread: nothing keeps the file open.
+    #[test]
+    fn the_read_ahead_thread_is_gone_after_the_stream_drops() {
+        let long = crate::local::tests::long_wav();
+        let mut files = local_files(&[]);
+        files.insert("a".into(), long.clone());
+        // Paced, so the track is still playing when it is cleared.
+        let output = NullOutput::new();
+        let engine = build_engine(
+            Arc::new(FileResolver {
+                files,
+                vanish: Vec::new(),
+                resolves: Arc::new(AtomicUsize::new(0)),
+            }),
+            Arc::new(crate::fetch::MapFetcher {
+                files: HashMap::new(),
+            }),
+            Box::new(PacedOutput {
+                inner: output.clone(),
+                per_frame: ABOUT_REAL_TIME,
+            }),
+            Quality::Lossless,
+        );
+        engine
+            .handle(EngineCmd::PlayTracks {
+                items: vec![local_item("a", 13)],
+                start: 0,
+            })
+            .unwrap();
+        wait_for(|| !output.samples().is_empty());
+        engine.handle(EngineCmd::Clear).unwrap();
+        let controls = crate::local::test_hooks::controls(&long);
+        assert!(!controls.is_empty());
+        for control in &controls {
+            wait_for(|| control.has_exited());
+        }
+    }
+
+    /// A local prefetch is opened and decoded like a network one: its first
+    /// event is the stream info, and its opening is pre-read the same way.
+    #[test]
+    fn a_local_prefetch_has_the_shape_of_a_network_prefetch() {
+        let (engine, _, _) = local_engine(local_files(&[("a", "tone-a.flac")]), &[]);
+        let generation = engine.inner.generation.load(Ordering::SeqCst);
+        let mut local = start_track_ranked(
+            &engine.inner,
+            &local_item("a", 1),
+            OutputMode::Shared,
+            generation,
+            None,
+            false,
+        );
+        wait_for(|| {
+            local.prefill(0.5);
+            local.pending_info.is_some() && local.pending_frames >= 4000
+        });
+        assert!(matches!(
+            local.pending.front(),
+            Some(Ok(StreamEvent::Info(_)))
+        ));
+        let info = local.pending_info.unwrap();
+        assert_eq!((info.sample_rate, info.channels), (8000, 1));
+
+        let (plan, files) = fixture_plan();
+        let (network_engine, _) = engine_with(plan, files);
+        let generation = network_engine.inner.generation.load(Ordering::SeqCst);
+        let mut network = start_track_ranked(
+            &network_engine.inner,
+            &item(1),
+            OutputMode::Shared,
+            generation,
+            None,
+            false,
+        );
+        wait_for(|| {
+            network.prefill(0.5);
+            network.pending_info.is_some() && network.pending_frames >= 22_050
+        });
+        assert!(matches!(
+            network.pending.front(),
+            Some(Ok(StreamEvent::Info(_)))
+        ));
     }
 }

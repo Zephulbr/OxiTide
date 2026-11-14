@@ -17,10 +17,12 @@ pub mod engine;
 pub mod error;
 pub mod fetch;
 pub(crate) mod gain;
+pub(crate) mod local;
 pub mod meter;
 pub mod output;
 pub mod perf;
 pub mod queue;
+pub(crate) mod readahead;
 pub mod retry;
 #[cfg(any(windows, test))]
 pub(crate) mod ring;

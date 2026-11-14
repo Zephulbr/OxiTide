@@ -1,5 +1,7 @@
 use symphonia::core::audio::GenericAudioBufferRef;
-use symphonia::core::codecs::audio::{well_known::CODEC_ID_AAC, AudioDecoderOptions};
+use symphonia::core::codecs::audio::{
+    well_known::CODEC_ID_AAC, AudioCodecParameters, AudioDecoderOptions,
+};
 use symphonia::core::codecs::CodecParameters;
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
@@ -85,6 +87,11 @@ pub trait PcmSink {
     /// Takes the decoded buffer by value, so a sink that forwards it (the
     /// playback channel) does not copy every packet (Track 13, EF-D5).
     fn on_samples(&mut self, buf: PcmBuffer) -> Result<()>;
+    /// Where the samples `on_samples` receives start on the track's timeline,
+    /// in frames at the stream's rate. Called once, before `on_stream_info`, by
+    /// a decoder that starts mid-track; a sink that does not track positions
+    /// ignores it.
+    fn on_start_frame(&mut self, _frame: u64) {}
 }
 
 /// Collects the source info and every sample as `f32`.
@@ -143,7 +150,6 @@ pub struct ProbedFormat {
 
 /// Read the default audio track's format from an MP4 file's headers.
 pub fn probe(source: impl MediaSource + 'static) -> Result<ProbedFormat> {
-    use symphonia::core::codecs::audio::well_known::{CODEC_ID_AAC, CODEC_ID_ALAC, CODEC_ID_FLAC};
     let mss = MediaSourceStream::new(Box::new(source), Default::default());
     let mut hint = Hint::new();
     hint.with_extension("mp4");
@@ -161,6 +167,12 @@ pub fn probe(source: impl MediaSource + 'static) -> Result<ProbedFormat> {
     let Some(CodecParameters::Audio(params)) = track.codec_params.as_ref() else {
         return Err(Error::Decode("unsupported codec parameters".into()));
     };
+    Ok(probed_format(params))
+}
+
+/// The codec name and format fields of an audio track's parameters.
+pub(crate) fn probed_format(params: &AudioCodecParameters) -> ProbedFormat {
+    use symphonia::core::codecs::audio::well_known::{CODEC_ID_AAC, CODEC_ID_ALAC, CODEC_ID_FLAC};
     let codec = match params.codec {
         id if id == CODEC_ID_FLAC => Some("flac"),
         id if id == CODEC_ID_ALAC => Some("alac"),
@@ -177,11 +189,11 @@ pub fn probe(source: impl MediaSource + 'static) -> Result<ProbedFormat> {
         ),
         _ => None,
     };
-    Ok(ProbedFormat {
+    ProbedFormat {
         codec: codec.map(str::to_string),
         sample_rate: params.sample_rate,
         bit_depth: params.bits_per_sample,
-    })
+    }
 }
 
 pub fn run(source: impl MediaSource + 'static, ext: &str, sink: &mut dyn PcmSink) -> Result<()> {
@@ -282,7 +294,7 @@ pub fn run_with_aac_hint(
     Ok(())
 }
 
-fn use_he_aac(hint: bool, asc: Option<&[u8]>) -> bool {
+pub(crate) fn use_he_aac(hint: bool, asc: Option<&[u8]>) -> bool {
     hint || asc
         .and_then(|asc| rusty_aac::sbr::parse_sbr_config(asc).ok())
         .is_some_and(|config| config.sbr_present || config.ps_present)
@@ -354,7 +366,7 @@ fn run_aac(
 }
 
 /// Clamp a source bit depth to what the exclusive container supports.
-fn normalize_bits(bits: Option<u32>) -> u16 {
+pub(crate) fn normalize_bits(bits: Option<u32>) -> u16 {
     match bits {
         Some(b) if b >= 17 => 24,
         _ => 16,
@@ -365,7 +377,7 @@ fn normalize_bits(bits: Option<u32>) -> u16 {
 /// authoritative: AAC-in-MP4 reports no bit depth and no sample format, yet its
 /// decoder produces f32. Integer decoders always produce an integer buffer, and
 /// FLAC always reports the bit depth needed to size the container.
-fn source_format(decoded: &GenericAudioBufferRef<'_>, bits: Option<u32>) -> PcmFormat {
+pub(crate) fn source_format(decoded: &GenericAudioBufferRef<'_>, bits: Option<u32>) -> PcmFormat {
     match decoded {
         GenericAudioBufferRef::F32(_) | GenericAudioBufferRef::F64(_) => PcmFormat::F32,
         _ => PcmFormat::I32 {

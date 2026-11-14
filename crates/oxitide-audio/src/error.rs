@@ -26,6 +26,10 @@ pub enum Error {
     Unavailable(String),
     #[error("unsupported audio: {0}")]
     Unsupported(String),
+    /// A local file could not be opened, read, probed or decoded. Never
+    /// retried: the file is either there and readable or it is not.
+    #[error("local file {0}")]
+    File(String),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -37,7 +41,7 @@ impl Error {
     pub fn is_track_unavailable(&self) -> bool {
         match self {
             Error::Source(error) => error.is_track_unavailable(),
-            Error::Unsupported(_) => true,
+            Error::Unsupported(_) | Error::File(_) => true,
             _ => false,
         }
     }
