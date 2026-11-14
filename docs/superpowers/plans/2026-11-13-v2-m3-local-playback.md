@@ -1,7 +1,20 @@
 # V2 M3: Local plays (plan)
 
 - **Date:** 2026-11-13
-- **Status:** T20, T19 and T23 landed (2026-11-14). T21 running. T22 follows T21.
+- **Status:** T20, T19 and T23 landed (2026-11-14), T21 (2026-11-15). T22 running.
+- **As landed (T21):** `local.db` in the data root, opened after the startup marks (then the
+  `library.db` daily set, last). Decided in review: removing a folder forgets its rows **first**
+  and saves the config last (a crash leaves the folder configured; the next scan restores its
+  rows); one folder change at a time ("another library folder change is in progress"); add and
+  remove are refused while the library is not open; `track_count` counts files, not distinct
+  tracks; a folder not yet looked at counts as present; scan priority covers the scan thread
+  only (the index writer keeps normal priority). Volume queries run on `spawn_blocking`: the
+  agent showed that a `#[tauri::command(async)]` sync function runs on a tokio worker, not a
+  blocking pool (tauri-macros `body_async` → `async_runtime::spawn`), so AGENTS.md's "blocking
+  work goes in `#[tauri::command(async)]`" deserves a project-wide look (open). The whole-crate
+  Linux check did not compile on Windows (`libdbus-sys` needs a Linux pkg-config sysroot); the
+  priority block was type-checked alone. Not yet run in the app: the folder dialog, add/remove,
+  and the startup open (smoke, with M4's UI).
 - **As landed (T23):** `library.db` sits beside `session.json`, backups in `<data root>/backups/`.
   Beyond the plan, decided in review: a missing or empty file with a usable backup is restored
   like a damaged one; orphan `-wal`/`-shm` are moved aside, never applied. A `Newer` or `Lost`
