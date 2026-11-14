@@ -300,14 +300,6 @@ compiled only, or as not compiled when the bundled SQLite's C build stops it.
 
 ## T22 (outline; written in full when it starts)
 
-- **T21:** `LocalSource` registered when `[local] roots` is non-empty (state `needs_setup` while
-  enabled without roots, `unavailable` when every root's volume is absent, activity
-  `scanning` / `indexing` from the scanner's progress); `local.db` opened on the startup
-  background thread with the V2-D31 rebuild policy; the scanner hosted on its own low-priority
-  thread (startup and "Rescan"), one scan at a time, cancelled on shutdown; commands for roots
-  (add through `local_pick_folder`, which calls the dialog plugin from Rust, V2-D37; remove;
-  list with volume label and badge), rescan and forget-missing, classified `NOT_EXPOSED` for the
-  phone; `source_changed` on every state and activity change.
 - **T22:** a custom protocol serving local artwork by content hash only (never by path), with
   thumbnails at the existing `CoverSize` steps generated on first request into `cache/art/`;
   `coverUrl` builds it for `local:` art refs; the CSP allowlist gains the protocol's origin on
