@@ -14,15 +14,20 @@ use oxitide_audio::engine::Engine;
 
 use oxitide_audio::engine::EngineCmd;
 
+use oxitide_local::audio_key::LOCAL_SOURCE_KEY;
+
 use super::{
-    apply_session_update, control_for_pause, control_for_play, cover_url, desktop_entry,
+    apply_session_update, control_for_pause, control_for_play, cover_url, desktop_entry, file_url,
     request_stop, seek_target, to_engine_cmd, track_path, ControlCommand, MprisEffect, MprisState,
     PlayState, SessionSender, SessionUpdate, TrackMeta,
 };
+use crate::local_art;
 
 const CHANNEL_CAPACITY: usize = 64;
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 const THUMBNAIL_SIZE: u32 = 320;
+/// A local cover's thumbnail for MPRIS (V2-D30).
+const LOCAL_THUMBNAIL_SIZE: u32 = 640;
 const BUS_NAME_SUFFIX: &str = crate::identity::MPRIS_BUS_SUFFIX;
 const IDENTITY: &str = crate::identity::PRODUCT_NAME;
 
@@ -32,6 +37,12 @@ enum AdapterEffect {
     Seeked(u64),
     /// The snapshot's playback status changed outside a session update (Stop).
     Status,
+    /// A local cover's thumbnail was made after its track had gone out without art.
+    /// The art is sent only while `track` is still the playing track.
+    Art {
+        track: oxitide_core::TrackRef,
+        url: String,
+    },
 }
 
 pub struct MediaSession {
@@ -139,7 +150,7 @@ async fn serve(
     while !shutdown.load(Ordering::Relaxed) {
         let want = enabled.load(Ordering::Relaxed);
         if want != shown {
-            set_enabled(&player, want, &state).await;
+            set_enabled(&player, want, &state, &effect_tx).await;
             shown = want;
             last_position_at = Instant::now();
         }
@@ -151,7 +162,7 @@ async fn serve(
             };
             last_position_at = Instant::now();
             if want {
-                push_effect(&player, &state, effect).await?;
+                push_effect(&player, &state, &effect_tx, effect).await?;
                 if effect == MprisEffect::Playback {
                     // Every engine `State` (a volume change included) arrives
                     // as a playback update; mirror the volume from it so the
@@ -171,7 +182,15 @@ async fn serve(
                         player.seeked(position).await?;
                     }
                     AdapterEffect::Status => {
-                        push_effect(&player, &state, MprisEffect::Playback).await?;
+                        push_effect(&player, &state, &effect_tx, MprisEffect::Playback).await?;
+                    }
+                    AdapterEffect::Art { track, url } => {
+                        let current = state.lock().unwrap().track.clone();
+                        if let Some(current) = current.filter(|current| current.track_id == track) {
+                            player
+                                .set_metadata(track_metadata(&current, Some(url)))
+                                .await?;
+                        }
                     }
                 }
             }
@@ -184,16 +203,15 @@ async fn serve(
 async fn push_effect(
     player: &Player,
     state: &Mutex<MprisState>,
+    effects: &mpsc::Sender<AdapterEffect>,
     effect: MprisEffect,
 ) -> zbus::Result<()> {
     match effect {
         MprisEffect::Track => {
-            let metadata = {
-                let snapshot = state.lock().unwrap();
-                match &snapshot.track {
-                    Some(track) => track_metadata(track),
-                    None => empty_metadata(),
-                }
+            let track = state.lock().unwrap().track.clone();
+            let metadata = match &track {
+                Some(track) => track_metadata(track, track_art(track, effects).await),
+                None => empty_metadata(),
             };
             player.set_metadata(metadata).await?;
             player.set_position(Time::ZERO);
@@ -220,7 +238,12 @@ async fn push_effect(
     Ok(())
 }
 
-async fn set_enabled(player: &Player, enabled: bool, state: &Mutex<MprisState>) {
+async fn set_enabled(
+    player: &Player,
+    enabled: bool,
+    state: &Mutex<MprisState>,
+    effects: &mpsc::Sender<AdapterEffect>,
+) {
     let _ = player.set_can_play(enabled).await;
     let _ = player.set_can_pause(enabled).await;
     let _ = player.set_can_seek(enabled).await;
@@ -230,7 +253,7 @@ async fn set_enabled(player: &Player, enabled: bool, state: &Mutex<MprisState>) 
     if enabled {
         let snapshot = state.lock().unwrap().clone();
         let metadata = match &snapshot.track {
-            Some(track) => track_metadata(track),
+            Some(track) => track_metadata(track, track_art(track, effects).await),
             None => empty_metadata(),
         };
         let _ = player.set_metadata(metadata).await;
@@ -419,21 +442,45 @@ fn issue_seek(
     let _ = effects.send(AdapterEffect::Seeked(target_ms));
 }
 
-fn track_metadata(track: &TrackMeta) -> Metadata {
+fn track_metadata(track: &TrackMeta, art: Option<String>) -> Metadata {
     let mut builder = Metadata::builder()
         .trackid(track_id(&track.track_id))
         .title(track.title.clone())
         .artist([track.artist.clone()])
         .album(track.album.clone())
         .length(Time::from_millis(track.duration_ms as i64));
-    if let Some(url) = track
-        .cover
-        .as_ref()
-        .and_then(|cover| cover_url(cover, THUMBNAIL_SIZE))
-    {
+    if let Some(url) = art {
         builder = builder.art_url(url);
     }
     builder.build()
+}
+
+/// The `mpris:artUrl` a track's metadata carries now. A local cover whose thumbnail
+/// is cached is known at once. One whose thumbnail has to be made is not: it is made
+/// in the background, and its URL follows as `AdapterEffect::Art`, so the track goes
+/// out without art and its text never waits for the thumbnail. A thumbnail that
+/// cannot be made leaves the track without art.
+async fn track_art(track: &TrackMeta, effects: &mpsc::Sender<AdapterEffect>) -> Option<String> {
+    let cover = track.cover.as_ref()?;
+    if !cover.is_source(LOCAL_SOURCE_KEY) {
+        return cover_url(cover, THUMBNAIL_SIZE);
+    }
+    let covers = local_art::shared()?;
+    if let Some(path) = covers.cached_path(cover, LOCAL_THUMBNAIL_SIZE).await {
+        return file_url(&path);
+    }
+    let (cover, track_ref, effects) = (cover.clone(), track.track_id.clone(), effects.clone());
+    tokio::task::spawn_local(async move {
+        if let Ok(path) = covers.thumbnail_path(&cover, LOCAL_THUMBNAIL_SIZE).await {
+            if let Some(url) = file_url(&path) {
+                let _ = effects.send(AdapterEffect::Art {
+                    track: track_ref,
+                    url,
+                });
+            }
+        }
+    });
+    None
 }
 
 /// Whether `{name}.desktop` is installed in an XDG `applications` directory

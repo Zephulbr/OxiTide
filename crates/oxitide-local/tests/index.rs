@@ -1103,7 +1103,8 @@ fn a_newer_index_is_renamed_aside_and_rebuilt() {
             supported,
             renamed_to,
         } => {
-            assert_eq!((*found, *supported), (7, 1));
+            // The build's latest schema version: the cover index is migration 2.
+            assert_eq!((*found, *supported), (7, 2));
             assert_eq!(
                 renamed_to.file_name().unwrap().to_str().unwrap(),
                 "local.db.newer-v7"

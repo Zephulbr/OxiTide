@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ARTIST_PICTURE_SIZE, artistArt, collageCovers, coverUrl } from "./artwork";
 
 describe("artistArt", () => {
@@ -72,12 +72,6 @@ describe("coverUrl", () => {
     expect(coverUrl(`url:${url}`, 320)).toBe(url);
   });
 
-  /// The artwork protocol and its thumbnails arrive with M3 (V2-D30); a local
-  /// ref must not be minted into a CDN request meanwhile.
-  it("returns empty for a local art ref", () => {
-    expect(coverUrl("local:f3k9a", 320)).toBe("");
-  });
-
   it("returns empty for any other source", () => {
     expect(coverUrl("jf-a1b2c3:item", 320)).toBe("");
     expect(coverUrl("oxitide:0f8fad5b-d9cb-469f-a165-70867728950e", 320)).toBe("");
@@ -91,6 +85,57 @@ describe("coverUrl", () => {
   it("returns empty for an id-less ref", () => {
     expect(coverUrl("tidal:", 320)).toBe("");
     expect(coverUrl("url:", 320)).toBe("");
+  });
+});
+
+describe("coverUrl for local art refs (V2-D30)", () => {
+  /// A content hash as the scanner writes it: `a` and 26 base32 characters.
+  const ID = "a" + "abcdefghijklmnopqrstuvwxyz";
+  const globals = globalThis as {
+    __TAURI_INTERNALS__?: { convertFileSrc: (filePath: string, protocol?: string) => string };
+  };
+  let calls: [string, string | undefined][] = [];
+
+  beforeEach(() => {
+    calls = [];
+    // WebView2's form of the desktop runtime's convertFileSrc.
+    globals.__TAURI_INTERNALS__ = {
+      convertFileSrc(filePath, protocol) {
+        calls.push([filePath, protocol]);
+        return `http://${protocol}.localhost/${encodeURIComponent(filePath)}`;
+      },
+    };
+  });
+
+  afterEach(() => {
+    delete globals.__TAURI_INTERNALS__;
+  });
+
+  it("asks the runtime for the oxiart URL at each size step", () => {
+    const sizes = [80, 160, 320, 480, 640, 1280] as const;
+    for (const size of sizes) {
+      expect(coverUrl(`local:${ID}`, size)).toBe(`http://oxiart.localhost/${ID}%2F${size}`);
+    }
+    expect(calls).toEqual(sizes.map((size) => [`${ID}/${size}`, "oxiart"]));
+  });
+
+  /// The scanner never writes such an id, but a URL built from one must still parse.
+  it("keeps an id with characters that need escaping a well-formed URL", () => {
+    const url = coverUrl("local:a b/c?d#e", 320);
+    expect(() => new URL(url)).not.toThrow();
+    expect(url).toBe("http://oxiart.localhost/a%20b%2Fc%3Fd%23e%2F320");
+  });
+
+  it("is empty for a local ref with no id", () => {
+    expect(coverUrl("local:", 320)).toBe("");
+    expect(calls).toEqual([]);
+  });
+
+  /// The phone page imports this module without the desktop runtime, and has no
+  /// `oxiart` protocol to load from.
+  it("is empty without the desktop runtime, as on the phone page", () => {
+    delete globals.__TAURI_INTERNALS__;
+    expect(coverUrl(`local:${ID}`, 320)).toBe("");
   });
 });
 

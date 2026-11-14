@@ -18,10 +18,16 @@
 
 use crate::db::Migration;
 
-pub(crate) const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    sql: V1,
-}];
+pub(crate) const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: V1,
+    },
+    Migration {
+        version: 2,
+        sql: V2,
+    },
+];
 
 const V1: &str = r#"
 CREATE TABLE albums (
@@ -118,4 +124,12 @@ CREATE VIRTUAL TABLE locations_fts USING fts5(
     album,
     tokenize = 'unicode61 remove_diacritics 2'
 );
+"#;
+
+/// The cover lookup finds an image's copies by its hash (`read::ART_SOURCES`). Without
+/// this index every such lookup scans `locations`, and a first view of an album grid
+/// makes hundreds of them on the one reader thread. It is partial: only locations
+/// that carry an image are indexed.
+const V2: &str = r#"
+CREATE INDEX locations_art ON locations(art_id) WHERE art_id IS NOT NULL;
 "#;

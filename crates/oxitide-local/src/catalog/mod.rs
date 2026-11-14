@@ -20,14 +20,14 @@ use std::pin::Pin;
 use std::sync::{Arc, RwLock, RwLockReadGuard};
 
 use oxitide_core::{
-    AlbumDetail, AlbumQuery, AlbumRef, AlbumSummary, ArtistDetail, ArtistQuery, ArtistRef,
+    AlbumDetail, AlbumQuery, AlbumRef, AlbumSummary, ArtRef, ArtistDetail, ArtistQuery, ArtistRef,
     ArtistSummary, FolderEntry, Library, Metadata, Page, Paged, Playback, Quality, Resolved,
     Search, SearchHits, SourceError, TrackQuery, TrackRef, TrackSummary,
 };
 
 use self::reader::Reader;
 use self::resolve::RootCache;
-use crate::index::{FolderItem, Index};
+use crate::index::{FolderItem, Index, LocalLocation};
 use crate::volume::{LibraryRoot, VolumeId, VolumeLookup};
 
 /// A boxed future with the lifetime an `#[async_trait]` method returns.
@@ -138,6 +138,21 @@ impl LocalCatalog {
             items,
             total: listing.total,
         })
+    }
+
+    /// The locations whose files carry the image `art`, primary copies first
+    /// (see [`Index::art_sources`]). The read runs on the reader thread (V2-D23).
+    /// Their files are opened with [`LocalCatalog::art_file`] and read off the
+    /// async runtime.
+    pub async fn art_sources(
+        &self,
+        art: &ArtRef,
+        limit: u32,
+    ) -> Result<Vec<LocalLocation>, SourceError> {
+        let art = art.clone();
+        self.reader
+            .run(move |index| index.art_sources(&art, limit))
+            .await
     }
 }
 
@@ -314,8 +329,8 @@ mod tests {
 
     use super::*;
     use crate::audio_key::AudioKey;
-    use crate::index::{KeyedLocation, LocationKey, NewLocation};
-    use crate::tags::FileTags;
+    use crate::index::{ArtOrigin, KeyedLocation, LocationArt, LocationKey, NewLocation};
+    use crate::tags::{art_ref, FileTags};
     use crate::volume::OsVolumeLookup;
 
     #[test]
@@ -409,6 +424,54 @@ mod tests {
                 "a read ran on the runtime's thread"
             );
         }
+        drop(catalog);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn art_reads_leave_the_runtime_thread_too() {
+        let dir = std::env::temp_dir().join(format!("oxitide-catalog-art-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let index = Arc::new(Index::open(dir.join("local.db")).unwrap().index);
+        let root = LibraryRoot {
+            volume: VolumeId::from_stored("linux-uuid:00000000-0000-0000-0000-00000000000a"),
+            path_in_volume: "Music".to_owned(),
+            label: None,
+        };
+        let cover = art_ref(b"cover");
+        index
+            .add_location(NewLocation {
+                location: LocationKey {
+                    root: root.clone(),
+                    relative_path: "a.flac".to_owned(),
+                },
+                size: 1,
+                mtime: 1,
+                tags: FileTags::default(),
+                art: Some(LocationArt {
+                    art: cover.clone(),
+                    origin: ArtOrigin::Folder,
+                    size: 5,
+                }),
+            })
+            .unwrap();
+        let catalog = LocalCatalog::new(index, Arc::new(OsVolumeLookup), vec![root]).unwrap();
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let runtime_thread = thread::current().id();
+        let found = runtime.block_on(catalog.art_sources(&cover, 4)).unwrap();
+        assert_eq!(found.len(), 1);
+        let observed = catalog.reader.observed();
+        assert_eq!(
+            observed,
+            vec![catalog.reader.thread_id()],
+            "the artwork read ran on the reader thread"
+        );
+        assert_ne!(observed[0], runtime_thread);
         drop(catalog);
         let _ = std::fs::remove_dir_all(&dir);
     }

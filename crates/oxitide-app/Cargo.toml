@@ -43,7 +43,7 @@ thiserror.workspace = true
 url.workspace = true
 md-5 = "0.10"
 base64.workspace = true
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "bmp", "webp"] }
 discord-rich-presence = "1.1"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "json"] }
 qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }

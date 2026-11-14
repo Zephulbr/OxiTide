@@ -185,4 +185,109 @@ impl LocalCatalog {
         };
         let _ = self.index.set_location_available(&key, false);
     }
+
+    /// The file a location names, when it is there now. Asking where the root's
+    /// volume is mounted is an OS query, so call this on the blocking pool, never
+    /// on the reader thread or an async worker. A file that is gone is not written
+    /// off here: playback and the scanner do that (V2-D35), and a cover request
+    /// does not write to the index.
+    pub fn art_file(&self, location: &LocalLocation) -> Option<PathBuf> {
+        match locate(&self.resolved, location) {
+            Located::Found(path) => Some(path),
+            Located::Vanished | Located::Unusable => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use super::*;
+    use crate::index::{ArtOrigin, Index, LocationArt, LocationKey, NewLocation};
+    use crate::tags::{art_ref, FileTags};
+    use crate::volume::{VolumeError, VolumeInfo, VolumeKind, VolumeLocation};
+
+    /// Mounted volumes that do not change between the test's calls.
+    struct Mounted(Vec<VolumeInfo>);
+
+    impl VolumeLookup for Mounted {
+        fn volumes(&self) -> Result<Vec<VolumeInfo>, VolumeError> {
+            Ok(self.0.clone())
+        }
+
+        fn locate(&self, path: &Path) -> Result<VolumeLocation, VolumeError> {
+            Err(VolumeError::NoVolume(path.display().to_string()))
+        }
+    }
+
+    #[test]
+    fn art_file_is_the_location_file_only_while_its_volume_is_mounted() {
+        let dir = std::env::temp_dir().join(format!("oxitide-art-file-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("Music")).unwrap();
+        let file = dir.join("Music").join("one.flac");
+        fs::write(&file, b"audio").unwrap();
+
+        let volume = VolumeId::from_stored("linux-uuid:00000000-0000-0000-0000-00000000000d");
+        let root = LibraryRoot {
+            volume: volume.clone(),
+            path_in_volume: "Music".to_owned(),
+            label: None,
+        };
+        let mounted = |mount: Option<&Path>| -> Arc<dyn VolumeLookup + Send + Sync> {
+            Arc::new(Mounted(
+                mount
+                    .map(|mount| VolumeInfo {
+                        id: Some(volume.clone()),
+                        mount_point: mount.to_path_buf(),
+                        label: None,
+                        kind: VolumeKind::Internal,
+                    })
+                    .into_iter()
+                    .collect(),
+            ))
+        };
+        let index = Arc::new(Index::open(dir.join("local.db")).unwrap().index);
+        let cover = art_ref(b"cover");
+        index
+            .add_location(NewLocation {
+                location: LocationKey {
+                    root: root.clone(),
+                    relative_path: "one.flac".to_owned(),
+                },
+                size: 5,
+                mtime: 1,
+                tags: FileTags::default(),
+                art: Some(LocationArt {
+                    art: cover.clone(),
+                    origin: ArtOrigin::Folder,
+                    size: 5,
+                }),
+            })
+            .unwrap();
+        let found = index.art_sources(&cover, 4).unwrap();
+        assert_eq!(found.len(), 1);
+
+        let catalog =
+            LocalCatalog::new(Arc::clone(&index), mounted(Some(&dir)), vec![root.clone()]).unwrap();
+        assert_eq!(catalog.art_file(&found[0]), Some(file.clone()));
+
+        let absent = LocalCatalog::new(Arc::clone(&index), mounted(None), vec![root]).unwrap();
+        assert_eq!(
+            absent.art_file(&found[0]),
+            None,
+            "the volume is not mounted"
+        );
+
+        fs::remove_file(&file).unwrap();
+        assert_eq!(catalog.art_file(&found[0]), None, "the file is gone");
+        assert_eq!(
+            index.art_sources(&cover, 4).unwrap().len(),
+            1,
+            "a cover read never marks a location unavailable"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -5,12 +5,14 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
 use oxitide_core::ArtRef;
+use oxitide_local::audio_key::LOCAL_SOURCE_KEY;
 
+use crate::local_art::LocalArt;
 use crate::palette::{extract_palette, Palette, Room};
 
 const ANALYSIS_SIZE: u32 = 160;
@@ -91,11 +93,32 @@ fn read_palettes(palettes: HashMap<String, PaletteDto>) -> HashMap<String, Palet
         .collect()
 }
 
+/// The palette of an encoded cover: decoded, drawn small and extracted.
+fn palette_from_bytes(bytes: &[u8], room: Room) -> Result<Palette, String> {
+    let image = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
+    let small = image::imageops::resize(
+        &image.to_rgb8(),
+        EXTRACT_SIDE,
+        EXTRACT_SIDE,
+        image::imageops::FilterType::Triangle,
+    );
+    let pixels: Vec<(u8, u8, u8)> = small.pixels().map(|p| (p[0], p[1], p[2])).collect();
+    Ok(extract_palette(
+        &pixels,
+        EXTRACT_SIDE as usize,
+        EXTRACT_SIDE as usize,
+        room,
+    ))
+}
+
 pub struct ArtworkService {
     http: reqwest::Client,
     base_url: String,
     memory: OnceLock<Mutex<HashMap<String, PaletteDto>>>,
     disk_path: PathBuf,
+    /// The Local covers a `local:` palette is read from (V2-D30). Without it a
+    /// local cover has no palette.
+    local: Option<Arc<LocalArt>>,
 }
 
 impl ArtworkService {
@@ -108,7 +131,15 @@ impl ArtworkService {
             base_url: base_url.trim_end_matches('/').to_string(),
             memory: OnceLock::new(),
             disk_path,
+            local: None,
         }
+    }
+
+    /// Gives the service the Local covers, so a `local:` cover is analysed from
+    /// its thumbnail.
+    pub fn with_local_art(mut self, local: Arc<LocalArt>) -> Self {
+        self.local = Some(local);
+        self
     }
 
     /// The palette map, read from disk on first use so startup never parses it.
@@ -160,6 +191,9 @@ impl ArtworkService {
     }
 
     async fn fetch(&self, cover: &ArtRef, room: Room) -> Result<Palette, String> {
+        if cover.is_source(LOCAL_SOURCE_KEY) {
+            return self.fetch_local(cover, room).await;
+        }
         let url = Self::url(&self.base_url, cover)
             .ok_or_else(|| "no analysable artwork for this source".to_string())?;
         let bytes = self
@@ -173,20 +207,27 @@ impl ArtworkService {
             .bytes()
             .await
             .map_err(|e| e.to_string())?;
-        let image = image::load_from_memory(&bytes).map_err(|e| e.to_string())?;
-        let small = image::imageops::resize(
-            &image.to_rgb8(),
-            EXTRACT_SIDE,
-            EXTRACT_SIDE,
-            image::imageops::FilterType::Triangle,
-        );
-        let pixels: Vec<(u8, u8, u8)> = small.pixels().map(|p| (p[0], p[1], p[2])).collect();
-        Ok(extract_palette(
-            &pixels,
-            EXTRACT_SIDE as usize,
-            EXTRACT_SIDE as usize,
-            room,
-        ))
+        palette_from_bytes(&bytes, room)
+    }
+
+    /// A local cover is analysed from its 160 px thumbnail, made from the library
+    /// when it is not cached yet. The network is never asked. The file is read and
+    /// decoded on the blocking pool.
+    async fn fetch_local(&self, cover: &ArtRef, room: Room) -> Result<Palette, String> {
+        let local = self
+            .local
+            .as_ref()
+            .ok_or_else(|| "no local artwork service".to_string())?;
+        let path = local
+            .thumbnail_path(cover, ANALYSIS_SIZE)
+            .await
+            .map_err(|error| error.to_string())?;
+        tauri::async_runtime::spawn_blocking(move || {
+            let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
+            palette_from_bytes(&bytes, room)
+        })
+        .await
+        .map_err(|error| error.to_string())?
     }
 
     fn save_disk(&self) {
@@ -214,6 +255,9 @@ impl ArtworkService {
 mod tests {
     use super::*;
     use crate::palette::fallback_palette;
+    use crate::sources::local::testing::FakeLookup;
+    use crate::sources::local::LocalSource;
+    use oxitide_local::tags::art_ref;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -578,6 +622,67 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(palette.primary, "#aaaaaa");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A JPEG of one colour, the form the thumbnail cache holds.
+    fn jpeg_bytes(color: [u8; 3]) -> Vec<u8> {
+        let img = image::RgbImage::from_pixel(160, 160, image::Rgb(color));
+        let mut buf = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(&mut buf, image::ImageFormat::Jpeg)
+            .unwrap();
+        buf.into_inner()
+    }
+
+    /// A local cover is analysed from its cached 160 px thumbnail, and no request
+    /// leaves the machine.
+    #[tokio::test]
+    async fn a_local_cover_is_analysed_from_its_cached_thumbnail_and_never_fetched() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(png_bytes([1, 2, 3])))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let dir = temp_dir();
+        let cover = art_ref(b"a local cover");
+        let cache = dir.join("art");
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(
+            cache.join(format!("{}-160.jpg", cover.id())),
+            jpeg_bytes([200, 30, 40]),
+        )
+        .unwrap();
+        let local = LocalArt::new(Arc::new(LocalSource::new(FakeLookup::with(vec![]))), &dir);
+        let palette = service(&server, &dir)
+            .with_local_art(Arc::new(local))
+            .palette(&cover, Room::Dark)
+            .await
+            .unwrap();
+        assert_ne!(palette.primary, fallback_palette(Room::Dark).primary);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// With no thumbnail and no library a local cover has no palette, and the
+    /// network is still never asked.
+    #[tokio::test]
+    async fn a_local_cover_without_a_library_has_no_palette_and_is_never_fetched() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(png_bytes([1, 2, 3])))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let dir = temp_dir();
+        let cover = art_ref(b"never indexed");
+        let local = LocalArt::new(Arc::new(LocalSource::new(FakeLookup::with(vec![]))), &dir);
+        let with_local = service(&server, &dir).with_local_art(Arc::new(local));
+        assert!(with_local.palette(&cover, Room::Dark).await.is_err());
+        assert!(service(&server, &dir)
+            .palette(&cover, Room::Dark)
+            .await
+            .is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

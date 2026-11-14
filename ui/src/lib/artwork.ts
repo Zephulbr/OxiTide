@@ -21,8 +21,8 @@ export function artistArt(artist: {
 /// uuid exploded into a path. Mix rows from `pages/*` endpoints instead carry
 /// a ready-made absolute url (the `images` object); pass those through.
 /// An `ArtRef` names the same two forms by source: `tidal:<uuid>` is the CDN
-/// key, `url:<url>` the ready-made image. `local:<hash>` waits for the
-/// artwork protocol (V2-D30). Verified against the live API in the smoke
+/// key, `url:<url>` the ready-made image. `local:<hash>` is served by the
+/// `oxiart` protocol (V2-D30). Verified against the live API in the smoke
 /// checklist (plan10-smoke.md).
 export function coverUrl(art: string, size: CoverSize): string {
   if (!art) return "";
@@ -30,6 +30,7 @@ export function coverUrl(art: string, size: CoverSize): string {
   if (ref) {
     if (ref.source === "tidal") return ref.id === "" ? "" : cdnUrl(ref.id, size);
     if (ref.source === "url") return isHttpUrl(ref.id) ? ref.id : "";
+    if (ref.source === "local") return ref.id === "" ? "" : localUrl(ref.id, size);
     return "";
   }
   if (isHttpUrl(art)) return art;
@@ -41,6 +42,22 @@ export function coverUrl(art: string, size: CoverSize): string {
 
 function cdnUrl(uuid: string, size: CoverSize): string {
   return `https://resources.tidal.com/images/${uuid.replace(/-/g, "/")}/${size}x${size}.jpg`;
+}
+
+/// The part of Tauri's injected runtime that builds asset URLs. `@tauri-apps/api/core`'s
+/// `convertFileSrc` delegates to it; this module reads it from the global instead of
+/// importing the package, because the phone bundle imports this file and may not import
+/// anything from `@tauri-apps`. A page without the desktop runtime has no local covers.
+interface TauriInternals {
+  convertFileSrc?: (filePath: string, protocol?: string) => string;
+}
+
+/// The `oxiart` URL of a local cover at a size (V2-D30). The id is the content hash
+/// the scanner wrote; `convertFileSrc` percent-encodes the separator, and the protocol
+/// decodes it.
+function localUrl(id: string, size: CoverSize): string {
+  const runtime = (globalThis as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__;
+  return runtime?.convertFileSrc ? runtime.convertFileSrc(`${id}/${size}`, "oxiart") : "";
 }
 
 function isHttpUrl(value: string): boolean {

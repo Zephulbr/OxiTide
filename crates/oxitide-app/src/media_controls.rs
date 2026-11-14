@@ -88,9 +88,19 @@ pub(crate) fn art_url(cover: &ArtRef, size: u32, base: &str) -> Option<String> {
     }
 }
 
-/// A cover URL for SMTC, MPRIS and Discord.
+/// A cover URL for SMTC, MPRIS and Discord. A local cover has none: its
+/// thumbnail stays on this machine, and the media sessions read it directly.
 pub fn cover_url(cover: &ArtRef, size: u32) -> Option<String> {
     art_url(cover, size, "https://resources.tidal.com/images")
+}
+
+/// The `file://` URL of a cached thumbnail, for MPRIS's `mpris:artUrl`. A path
+/// that is not absolute has none.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn file_url(path: &std::path::Path) -> Option<String> {
+    url::Url::from_file_path(path)
+        .ok()
+        .map(|url| url.to_string())
 }
 
 /// A dashed TIDAL image id (the form the CDN paths are built from).
@@ -423,6 +433,16 @@ mod tests {
 
     fn art(text: &str) -> ArtRef {
         ArtRef::from_legacy_str(text).expect("test art ref")
+    }
+
+    #[test]
+    fn a_thumbnail_path_becomes_a_file_url_with_its_characters_escaped() {
+        let path = std::env::temp_dir().join("oxi tide").join("a0.jpg");
+        let url = file_url(&path).expect("an absolute path");
+        assert!(url.starts_with("file:///"), "{url}");
+        assert!(url.contains("oxi%20tide"), "{url}");
+        assert!(url.ends_with("a0.jpg"), "{url}");
+        assert_eq!(file_url(std::path::Path::new("relative/a0.jpg")), None);
     }
 
     #[test]

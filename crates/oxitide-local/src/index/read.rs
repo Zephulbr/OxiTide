@@ -331,6 +331,29 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    /// Up to `limit` available locations whose files carry the image `art`
+    /// (V2-D30), primary copies first and then in path order. The image's
+    /// bytes are the file's embedded picture or its folder image. The index
+    /// does not check them: an edited file keeps its row until the next scan,
+    /// so the caller reads the bytes and compares their hash with `art`.
+    pub fn art_sources(&self, art: &ArtRef, limit: u32) -> Result<Vec<LocalLocation>, Error> {
+        if art.source() != LOCAL_SOURCE_KEY {
+            return Ok(Vec::new());
+        }
+        let connection = self.reader();
+        let mut statement = connection.prepare_cached(ART_SOURCES)?;
+        let locations = statement
+            .query_map(
+                named_params! {
+                    ":art": art.id(),
+                    ":limit": i64::from(limit),
+                },
+                location_from_row,
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(locations)
+    }
+
     /// Row counts per table, for the write path's tests and the rebuild check.
     pub fn counts(&self) -> Result<Counts, Error> {
         let connection = self.reader();
@@ -351,6 +374,24 @@ impl Index {
         })
     }
 }
+
+/// The copies of one image, primary copies first (see [`Index::art_sources`]). The
+/// filter on `art_id` is served by `locations_art` (schema version 2), which the
+/// migration test checks with `EXPLAIN QUERY PLAN`.
+const ART_SOURCES: &str = "SELECT l.volume_id, l.root_path, l.relative_path, l.size, l.mtime,
+        l.available, COALESCE(t.primary_location = l.id, 0), l.title,
+        l.artist, l.album_id, l.album_artist, l.track_number,
+        l.track_total, l.disc_number, l.disc_total, l.year, l.genre,
+        l.replay_gain_track_db, l.replay_gain_track_peak,
+        l.replay_gain_album_db, l.replay_gain_album_peak, l.explicit,
+        l.has_lyrics, l.art_id, l.track_id, l.album_title,
+        l.compilation, l.art_origin
+ FROM locations l LEFT JOIN tracks t ON t.id = l.track_id
+ WHERE l.art_id = :art AND l.available = 1
+   AND l.art_origin IN ('embedded', 'folder')
+ ORDER BY COALESCE(t.primary_location = l.id, 0) DESC,
+          l.volume_id, l.root_path, l.relative_path
+ LIMIT :limit";
 
 fn location_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<LocalLocation> {
     Ok(LocalLocation {
@@ -1225,7 +1266,13 @@ const FILES: &str = "FROM locations l
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
+    use crate::audio_key::AudioKey;
+    use crate::db::{self, Synchronous};
+    use crate::index::{schema, KeyedLocation, LocationArt, NewLocation, OpenStatus};
+    use crate::tags::{art_ref, FileTags};
 
     #[test]
     fn fts_quotes_every_term_and_prefixes_the_last() {
@@ -1266,5 +1313,286 @@ mod tests {
     #[test]
     fn fts_drops_control_characters() {
         assert_eq!(fts_expression("a\u{0}b").as_deref(), Some("\"ab\"*"));
+    }
+
+    /// A fresh index in a temp folder; the artwork reads need real rows.
+    fn open_index(name: &str) -> (Index, PathBuf) {
+        let dir =
+            std::env::temp_dir().join(format!("oxitide-art-sources-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let index = Index::open(dir.join("local.db")).unwrap().index;
+        (index, dir)
+    }
+
+    fn art_root(path: &str) -> LibraryRoot {
+        LibraryRoot {
+            volume: VolumeId::from_stored("linux-uuid:00000000-0000-0000-0000-00000000000e"),
+            path_in_volume: path.to_owned(),
+            label: None,
+        }
+    }
+
+    /// Indexes one file, with its image when it has one, and attaches its audio
+    /// key, as a scan does.
+    fn indexed_file(
+        index: &Index,
+        root: &LibraryRoot,
+        name: &str,
+        key: u128,
+        art: Option<(ArtRef, ArtOrigin)>,
+    ) {
+        let location = LocationKey {
+            root: root.clone(),
+            relative_path: name.to_owned(),
+        };
+        let tags = FileTags {
+            title: Some(name.to_owned()),
+            ..FileTags::default()
+        };
+        index
+            .add_location(NewLocation {
+                location: location.clone(),
+                size: 10,
+                mtime: 1,
+                tags: tags.clone(),
+                art: art.map(|(art, origin)| LocationArt {
+                    art,
+                    origin,
+                    size: 10,
+                }),
+            })
+            .unwrap();
+        index
+            .attach_audio_key(KeyedLocation {
+                location,
+                key: AudioKey::Packets(key),
+                tags,
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn art_sources_list_the_primary_copies_first_then_by_path() {
+        let (index, dir) = open_index("order");
+        let a = art_root("Music/A");
+        let b = art_root("Music/B");
+        let cover = art_ref(b"cover");
+        // One track in two copies: its primary copy is the first by path.
+        indexed_file(
+            &index,
+            &b,
+            "one.flac",
+            1,
+            Some((cover.clone(), ArtOrigin::Embedded)),
+        );
+        indexed_file(
+            &index,
+            &a,
+            "one.flac",
+            1,
+            Some((cover.clone(), ArtOrigin::Embedded)),
+        );
+        indexed_file(
+            &index,
+            &a,
+            "other.flac",
+            2,
+            Some((cover.clone(), ArtOrigin::Folder)),
+        );
+        indexed_file(
+            &index,
+            &a,
+            "plain.flac",
+            3,
+            Some((art_ref(b"other"), ArtOrigin::Embedded)),
+        );
+
+        let found: Vec<(String, String, Option<ArtOrigin>, bool)> = index
+            .art_sources(&cover, 10)
+            .unwrap()
+            .into_iter()
+            .map(|location| {
+                (
+                    location.root.path_in_volume,
+                    location.relative_path,
+                    location.art_origin,
+                    location.primary,
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                (
+                    "Music/A".to_owned(),
+                    "one.flac".to_owned(),
+                    Some(ArtOrigin::Embedded),
+                    true
+                ),
+                (
+                    "Music/A".to_owned(),
+                    "other.flac".to_owned(),
+                    Some(ArtOrigin::Folder),
+                    true
+                ),
+                (
+                    "Music/B".to_owned(),
+                    "one.flac".to_owned(),
+                    Some(ArtOrigin::Embedded),
+                    false
+                ),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Build 1's `local.db` predates the cover index. This build migrates such a file
+    /// in place, and then the cover lookup searches the index rather than scanning
+    /// `locations`.
+    #[test]
+    fn a_version_one_file_migrates_and_the_cover_lookup_uses_the_index() {
+        let dir = std::env::temp_dir().join(format!("oxitide-art-index-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("local.db");
+
+        // Build 1's schema: this build's writer with its first migration only.
+        match db::Writer::spawn(db::Database::new(
+            &path,
+            &schema::MIGRATIONS[..1],
+            Synchronous::Normal,
+        ))
+        .unwrap()
+        {
+            db::OpenOutcome::Ready(writer) => drop(writer),
+            other => panic!("expected a new file, got {other:?}"),
+        }
+
+        // The plan of the cover query, for this file's schema.
+        let plan_of = |connection: &Connection| -> Vec<String> {
+            let mut statement = connection
+                .prepare(&format!("EXPLAIN QUERY PLAN {ART_SOURCES}"))
+                .unwrap();
+            statement
+                .query_map(named_params! { ":art": "a", ":limit": 8_i64 }, |row| {
+                    row.get::<_, String>(3)
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap()
+        };
+        // The control: build 1's schema has no index, so the query scans `locations`.
+        let before = plan_of(&Connection::open(&path).unwrap());
+        assert!(
+            before.iter().any(|step| step.starts_with("SCAN")),
+            "{before:?}"
+        );
+
+        let opened = Index::open(path.clone()).unwrap();
+        assert_eq!(opened.status, OpenStatus::Ready, "migrated, not rebuilt");
+        drop(opened);
+
+        let connection = Connection::open(&path).unwrap();
+        let version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 2);
+        let indexes: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'locations_art'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(indexes, 1);
+
+        let plan = plan_of(&connection);
+        assert!(
+            plan.iter()
+                .any(|step| step.contains("USING INDEX locations_art")),
+            "{plan:?}"
+        );
+        assert!(
+            plan.iter().all(|step| !step.starts_with("SCAN")),
+            "no step scans a table: {plan:?}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// What build 1 does with a file that build 2 wrote: `Writer::spawn` reports it as
+    /// newer and changes nothing. `Index::open` then renames it aside and rebuilds the
+    /// index, as it does for any newer file (V2-D31).
+    #[test]
+    fn build_one_reports_a_version_two_file_as_newer_and_leaves_it_as_it_is() {
+        let dir = std::env::temp_dir().join(format!("oxitide-art-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("local.db");
+        drop(Index::open(path.clone()).unwrap());
+
+        let outcome = db::Writer::spawn(db::Database::new(
+            &path,
+            &schema::MIGRATIONS[..1],
+            Synchronous::Normal,
+        ))
+        .unwrap();
+        match outcome {
+            db::OpenOutcome::Newer { found, supported } => assert_eq!((found, supported), (2, 1)),
+            other => panic!("expected Newer, got {other:?}"),
+        }
+        let connection = Connection::open(&path).unwrap();
+        let version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 2, "the newer file keeps its version");
+        drop(connection);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn art_sources_skip_unavailable_copies_other_images_and_honour_the_limit() {
+        let (index, dir) = open_index("filter");
+        let a = art_root("Music/A");
+        let b = art_root("Music/B");
+        let cover = art_ref(b"cover");
+        indexed_file(
+            &index,
+            &a,
+            "one.flac",
+            1,
+            Some((cover.clone(), ArtOrigin::Embedded)),
+        );
+        indexed_file(
+            &index,
+            &b,
+            "one.flac",
+            1,
+            Some((cover.clone(), ArtOrigin::Embedded)),
+        );
+        indexed_file(
+            &index,
+            &b,
+            "two.flac",
+            2,
+            Some((cover.clone(), ArtOrigin::Folder)),
+        );
+        index.set_root_available(&b, false).unwrap();
+
+        let found = index.art_sources(&cover, 10).unwrap();
+        assert_eq!(found.len(), 1, "the copies under B are unavailable");
+        assert_eq!(found[0].root.path_in_volume, "Music/A");
+        assert!(index.art_sources(&cover, 0).unwrap().is_empty());
+        assert!(index
+            .art_sources(&art_ref(b"absent"), 10)
+            .unwrap()
+            .is_empty());
+        let tidal = ArtRef::parse("tidal:0f8fad5b-d9cb-469f-a165-70867728950e").unwrap();
+        assert!(index.art_sources(&tidal, 10).unwrap().is_empty());
+
+        index.set_root_available(&b, true).unwrap();
+        assert_eq!(index.art_sources(&cover, 10).unwrap().len(), 3);
+        assert_eq!(index.art_sources(&cover, 2).unwrap().len(), 2);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

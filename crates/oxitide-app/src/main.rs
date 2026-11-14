@@ -13,6 +13,7 @@ mod hotkeys;
 mod identity;
 mod import;
 mod library;
+mod local_art;
 mod lrc;
 mod lyrics;
 mod media_controls;
@@ -190,13 +191,28 @@ fn main() {
         .pool_idle_timeout(std::time::Duration::from_secs(30))
         .build()
         .unwrap_or_else(|_| reqwest::Client::new());
-    state.set_artwork(artwork::ArtworkService::new(
+    // Local covers (V2-D30): their thumbnails live under the cache directory and are made
+    // from the Local library. The protocol and the startup trim share this one service.
+    let local_covers = match (state.sources.local(), config::default_cache_dir()) {
+        (Some(local), Some(cache)) => {
+            Some(std::sync::Arc::new(local_art::LocalArt::new(local, &cache)))
+        }
+        _ => None,
+    };
+    if let Some(covers) = &local_covers {
+        local_art::install(covers.clone());
+    }
+    let artwork = artwork::ArtworkService::new(
         services_http.clone(),
         "https://resources.tidal.com/images".into(),
         config::default_cache_dir()
             .unwrap_or_default()
             .join("palettes.json"),
-    ));
+    );
+    state.set_artwork(match &local_covers {
+        Some(covers) => artwork.with_local_art(covers.clone()),
+        None => artwork,
+    });
     state.set_lyrics(lyrics::LyricsService::new(
         services_http.clone(),
         "https://lrclib.net",
@@ -282,7 +298,13 @@ fn main() {
                 window::first_show_gate(webview.app_handle(), window::FirstShow::PAGE_LOADED);
             }
         })
-        .setup(|app| {
+        .register_asynchronous_uri_scheme_protocol(local_art::SCHEME, {
+            let covers = local_covers.clone();
+            move |_context, request, responder| {
+                local_art::answer(covers.clone(), request, responder);
+            }
+        })
+        .setup(move |app| {
             let handle = app.handle().clone();
             // Output devices come and go: the picker re-reads its list (spec
             // DP-D12). Windows only; callbacks cost nothing while idle.
@@ -390,6 +412,7 @@ fn main() {
             // restore (no snapshot remembered).
             let bg = app.handle().clone();
             let cache = app.state::<AppState>().cache();
+            let trim_covers = local_covers.clone();
             let spawned = std::thread::Builder::new()
                 .name("oxitide-startup".into())
                 .spawn(move || {
@@ -399,6 +422,10 @@ fn main() {
                     if let Some(cache) = cache {
                         cache.cleanup();
                         perf::mark("cache_cleanup_done");
+                    }
+                    // Before the Local library opens below: until then no thumbnail is being written.
+                    if let Some(covers) = &trim_covers {
+                        covers.trim();
                     }
                     // Previews never claim `tidal://`: two OxiTide builds would
                     // fight over the HKCU handler (V2-D4).

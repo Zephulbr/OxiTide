@@ -5,6 +5,8 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use oxitide_audio::engine::Engine;
+use oxitide_core::ArtRef;
+use oxitide_local::audio_key::LOCAL_SOURCE_KEY;
 use windows::core::{factory, HSTRING};
 use windows::Foundation::{TimeSpan, TypedEventHandler, Uri};
 use windows::Media::{
@@ -13,7 +15,9 @@ use windows::Media::{
     SystemMediaTransportControlsButtonPressedEventArgs,
     SystemMediaTransportControlsTimelineProperties,
 };
-use windows::Storage::Streams::RandomAccessStreamReference;
+use windows::Storage::Streams::{
+    DataWriter, InMemoryRandomAccessStream, RandomAccessStreamReference,
+};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -23,8 +27,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use super::{
     cover_url, to_engine_cmd, ControlCommand, PlayState, SessionSender, SessionUpdate, TrackMeta,
 };
+use crate::local_art;
 
 const THUMBNAIL_SIZE: u32 = 320;
+/// A local cover's thumbnail for SMTC (V2-D30).
+const LOCAL_THUMBNAIL_SIZE: u32 = 640;
 const CHANNEL_CAPACITY: usize = 64;
 
 pub struct MediaSession {
@@ -257,7 +264,17 @@ fn apply_track(smtc: &mut Smtc, track: Option<&TrackMeta>) -> windows::core::Res
     properties.SetTitle(&HSTRING::from(track.title.as_str()))?;
     properties.SetArtist(&HSTRING::from(track.artist.as_str()))?;
     properties.SetAlbumTitle(&HSTRING::from(track.album.as_str()))?;
-    if let Some(url) = track
+    if let Some(cover) = track
+        .cover
+        .as_ref()
+        .filter(|cover| cover.is_source(LOCAL_SOURCE_KEY))
+    {
+        // The text goes out before the thumbnail is made, which may take a moment.
+        smtc.updater.Update()?;
+        if let Some(reference) = local_thumbnail(cover) {
+            let _ = smtc.updater.SetThumbnail(&reference);
+        }
+    } else if let Some(url) = track
         .cover
         .as_ref()
         .and_then(|cover| cover_url(cover, THUMBNAIL_SIZE))
@@ -269,6 +286,30 @@ fn apply_track(smtc: &mut Smtc, track: Option<&TrackMeta>) -> windows::core::Res
         }
     }
     smtc.updater.Update()
+}
+
+/// The 640 px thumbnail of a local cover, as the reference SMTC takes. It is made
+/// here, on the SMTC thread, which is not the main thread. `None` when it cannot be
+/// made: the session then has no art, as a TIDAL cover that fails.
+fn local_thumbnail(cover: &ArtRef) -> Option<RandomAccessStreamReference> {
+    let covers = local_art::shared()?;
+    let path =
+        tauri::async_runtime::block_on(covers.thumbnail_path(cover, LOCAL_THUMBNAIL_SIZE)).ok()?;
+    let bytes = std::fs::read(path).ok()?;
+    stream_reference(&bytes).ok()
+}
+
+/// A reference to `bytes` in an in-memory stream, which is what `SetThumbnail`
+/// reads from.
+fn stream_reference(bytes: &[u8]) -> windows::core::Result<RandomAccessStreamReference> {
+    let stream = InMemoryRandomAccessStream::new()?;
+    let writer = DataWriter::CreateDataWriter(&stream)?;
+    writer.WriteBytes(bytes)?;
+    writer.StoreAsync()?.join()?;
+    writer.FlushAsync()?.join()?;
+    writer.DetachStream()?;
+    stream.Seek(0)?;
+    RandomAccessStreamReference::CreateFromStream(&stream)
 }
 
 fn apply_position(
@@ -292,5 +333,34 @@ fn playback_status(state: PlayState) -> MediaPlaybackStatus {
         PlayState::Playing => MediaPlaybackStatus(3),
         PlayState::Paused => MediaPlaybackStatus(4),
         PlayState::Stopped => MediaPlaybackStatus(2),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Storage::Streams::DataReader;
+    use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
+
+    use super::stream_reference;
+
+    /// SMTC reads the stream the thumbnail was written to: opening the reference
+    /// returns the same bytes.
+    #[test]
+    fn the_thumbnail_stream_reads_back_the_bytes_written() {
+        // The stream needs the Windows Runtime on this thread; a thread that has it
+        // already reports that, which is fine.
+        let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
+        let bytes: Vec<u8> = (0..=255u8).cycle().take(4096).collect();
+        let reference = stream_reference(&bytes).expect("a stream reference");
+        let stream = reference.OpenReadAsync().unwrap().join().unwrap();
+        let reader = DataReader::CreateDataReader(&stream).unwrap();
+        let loaded = reader
+            .LoadAsync(bytes.len() as u32)
+            .unwrap()
+            .join()
+            .unwrap();
+        let mut read = vec![0u8; loaded as usize];
+        reader.ReadBytes(&mut read).unwrap();
+        assert_eq!(read, bytes);
     }
 }
