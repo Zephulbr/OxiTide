@@ -7,7 +7,10 @@ use oxitide_audio::engine::{Engine, EngineCmd, EngineEvent};
 use oxitide_audio::fetch::HttpFetcher;
 use oxitide_audio::output::{ExclusiveFallback, OutputDevice, OutputMode};
 use oxitide_audio::queue::{QueueItem, RepeatMode};
-use oxitide_core::{AlbumRef, ArtRef, ArtistLink, ArtistRef, PlaylistRef, TrackRef};
+use oxitide_core::{
+    AlbumRef, ArtRef, ArtistLink, ArtistRef, PlaylistRef, SearchHits, Source, SourceError,
+    SourceKey, SourceState, TrackRef, TrackSummary,
+};
 use oxitide_tidal::auth::{self, SessionInfo};
 use oxitide_tidal::client::TidalClient;
 use oxitide_tidal::later::{LaterEntry, LaterIds, LaterKind};
@@ -29,7 +32,8 @@ use crate::config::{
 };
 use crate::lyrics::{LyricsDto, LyricsRequest};
 use crate::player::{device_list_dto, OutputDeviceListDto, QualityDto};
-use crate::sources::SourceInfo;
+use crate::remote::events::FavoriteChange;
+use crate::sources::{SourceInfo, SourceRegistry};
 use crate::state::{AppState, PendingLogin, Player};
 
 pub const API_BASE: &str = "https://api.tidal.com/v1/";
@@ -343,6 +347,314 @@ fn write_sources(state: &AppState, section: SourcesConfig) -> Result<Vec<SourceI
     let changed = state.set_config(config);
     state.sources_changed(changed);
     Ok(state.sources.infos())
+}
+
+/// The largest search result count a source is asked for (the `Page` rule).
+const SEARCH_LIMIT_MAX: u32 = 50;
+
+/// The one `limit` clamp: every generic search calls it before a source does.
+fn search_limit(limit: u32) -> u32 {
+    limit.clamp(1, SEARCH_LIMIT_MAX)
+}
+
+/// One source's search, in the `search_top` answer (V2-D26).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceHits {
+    pub source: SourceKey,
+    pub hits: SearchHits,
+}
+
+/// A favorite toggle from a shared surface (V2-D26). The ref names both the
+/// item and the source whose `Favorites` handles it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FavoriteTarget {
+    Track {
+        #[serde(rename = "ref")]
+        reference: TrackRef,
+    },
+    Album {
+        #[serde(rename = "ref")]
+        reference: AlbumRef,
+    },
+    Artist {
+        #[serde(rename = "ref")]
+        reference: ArtistRef,
+    },
+}
+
+impl FavoriteTarget {
+    fn source(&self) -> &str {
+        match self {
+            Self::Track { reference } => reference.source(),
+            Self::Album { reference } => reference.source(),
+            Self::Artist { reference } => reference.source(),
+        }
+    }
+
+    /// The `favorite_changed` payload for this target.
+    fn change(&self, favorite: bool) -> FavoriteChange {
+        match self {
+            Self::Track { reference } => FavoriteChange::track_ref(reference, favorite),
+            Self::Album { reference } => FavoriteChange::album_ref(reference, favorite),
+            Self::Artist { reference } => FavoriteChange::artist_ref(reference, favorite),
+        }
+    }
+}
+
+/// A source call that failed, with the source that failed it: every generic
+/// command hands it to `AppState::source_failed`, so a TIDAL session that
+/// expired is noticed whichever command met it.
+#[derive(Debug, Clone, PartialEq)]
+struct SourceFailure {
+    source: String,
+    error: SourceError,
+}
+
+/// Why a generic command got no answer: the registry refused the call
+/// (unknown, disabled, or without the capability), or the source failed.
+#[derive(Debug, Clone, PartialEq)]
+enum SourceCallError {
+    Refused(String),
+    Failed(SourceFailure),
+}
+
+impl std::fmt::Display for SourceCallError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(message) => formatter.write_str(message),
+            Self::Failed(failure) => write!(formatter, "{}", failure.error),
+        }
+    }
+}
+
+/// A generic command's error string; a source failure goes through
+/// `AppState::source_failed` on the way.
+fn call_failed(state: &AppState, error: SourceCallError) -> String {
+    match error {
+        SourceCallError::Refused(message) => message,
+        SourceCallError::Failed(failure) => state.source_failed(&failure.source, failure.error),
+    }
+}
+
+/// Batch summaries across sources (V2-D25): refs grouped by source, one
+/// `metadata()` call per group, the answers back in input order.
+#[tauri::command]
+pub async fn get_track_summaries(
+    state: State<'_, AppState>,
+    refs: Vec<TrackRef>,
+) -> Result<Vec<Option<TrackSummary>>, String> {
+    summaries_by_source(&state.sources, &refs)
+        .await
+        .map_err(|failure| state.source_failed(&failure.source, failure.error))
+}
+
+async fn summaries_by_source(
+    registry: &SourceRegistry,
+    refs: &[TrackRef],
+) -> Result<Vec<Option<TrackSummary>>, SourceFailure> {
+    // First-seen source order; each group remembers its input slots so the
+    // answers can be put back where they came from.
+    let mut groups: Vec<(&str, Vec<usize>)> = Vec::new();
+    for (index, track) in refs.iter().enumerate() {
+        match groups
+            .iter_mut()
+            .find(|(source, _)| *source == track.source())
+        {
+            Some((_, indices)) => indices.push(index),
+            None => groups.push((track.source(), vec![index])),
+        }
+    }
+
+    let mut summaries: Vec<Option<TrackSummary>> = vec![None; refs.len()];
+    for (source_key, indices) in groups {
+        // `lookup` clones the handle and releases the lock before the source
+        // runs. An unknown or disabled source leaves its refs as `None`.
+        let Some((source, enabled)) = registry.lookup(source_key) else {
+            continue;
+        };
+        if !enabled {
+            continue;
+        }
+        let group: Vec<TrackRef> = indices.iter().map(|&index| refs[index].clone()).collect();
+        let answers = source
+            .metadata()
+            .track_summaries(&group)
+            .await
+            .map_err(|error| SourceFailure {
+                source: source_key.to_string(),
+                error,
+            })?;
+        for (index, answer) in indices.into_iter().zip(answers) {
+            summaries[index] = answer;
+        }
+    }
+    Ok(summaries)
+}
+
+/// One named source's search (V2-D11 / V2-D26).
+#[tauri::command]
+pub async fn search_source(
+    state: State<'_, AppState>,
+    source: SourceKey,
+    query: String,
+    limit: u32,
+) -> Result<SearchHits, String> {
+    search_one_source(&state.sources, &source, &query, limit)
+        .await
+        .map_err(|error| call_failed(&state, error))
+}
+
+/// Calls the named source whatever its state: this is the source's own search
+/// tab, which shows that source's "Sign in" when it is signed out (V2-D36).
+async fn search_one_source(
+    registry: &SourceRegistry,
+    key: &SourceKey,
+    query: &str,
+    limit: u32,
+) -> Result<SearchHits, SourceCallError> {
+    let Some((source, enabled)) = registry.lookup(key.as_str()) else {
+        return Err(SourceCallError::Refused(format!("unknown source: {key}")));
+    };
+    if !enabled {
+        return Err(SourceCallError::Refused(format!(
+            "source {:?} is disabled",
+            key.as_str()
+        )));
+    }
+    let Some(search) = source.as_search() else {
+        return Err(SourceCallError::Refused(format!(
+            "source {:?} has no search",
+            key.as_str()
+        )));
+    };
+    search
+        .search(query, search_limit(limit))
+        .await
+        .map_err(|error| {
+            SourceCallError::Failed(SourceFailure {
+                source: key.as_str().to_string(),
+                error,
+            })
+        })
+}
+
+/// The best few hits from every enabled source with search (V2-D11): one
+/// entry per source in registry order, run concurrently, a failing source left
+/// out so it never hides the others (V2-D2).
+#[tauri::command]
+pub async fn search_top(
+    state: State<'_, AppState>,
+    query: String,
+    limit: u32,
+) -> Result<Vec<SourceHits>, String> {
+    let (hits, failures) = search_all_sources(&state.sources, &query, limit).await;
+    for failure in failures {
+        let message = state.source_failed(&failure.source, failure.error);
+        tracing::warn!("source {} search failed: {message}", failure.source);
+    }
+    Ok(hits)
+}
+
+/// Searches every enabled source that has search and can answer now. A source
+/// that is signed out, offline-only or otherwise not ready is not asked: Top
+/// leaves it out quietly, and its own tab says why (V2-D36).
+async fn search_all_sources(
+    registry: &SourceRegistry,
+    query: &str,
+    limit: u32,
+) -> (Vec<SourceHits>, Vec<SourceFailure>) {
+    let limit = search_limit(limit);
+    let mut sources: Vec<(SourceKey, Arc<dyn Source>)> = Vec::new();
+    for key in registry.keys() {
+        if let Some((source, enabled)) = registry.lookup(key.as_str()) {
+            let can_answer = matches!(
+                source.status().state,
+                SourceState::Ready | SourceState::Offline
+            );
+            if enabled && can_answer && source.as_search().is_some() {
+                sources.push((key, source));
+            }
+        }
+    }
+
+    // `join_all` polls every source at once and keeps the input order.
+    let searches = sources.into_iter().map(|(key, source)| async move {
+        let search = source.as_search()?;
+        Some(match search.search(query, limit).await {
+            Ok(hits) => Ok(SourceHits { source: key, hits }),
+            Err(error) => Err(SourceFailure {
+                source: key.as_str().to_string(),
+                error,
+            }),
+        })
+    });
+    let mut hits = Vec::new();
+    let mut failures = Vec::new();
+    for answer in futures_util::future::join_all(searches)
+        .await
+        .into_iter()
+        .flatten()
+    {
+        match answer {
+            Ok(source_hits) => hits.push(source_hits),
+            Err(failure) => failures.push(failure),
+        }
+    }
+    (hits, failures)
+}
+
+/// Set or clear one favorite through the ref's source (V2-D12 / V2-D26).
+#[tauri::command]
+pub async fn set_favorite(
+    state: State<'_, AppState>,
+    item: FavoriteTarget,
+    favorite: bool,
+) -> Result<(), String> {
+    write_favorite(&state.sources, &item, favorite)
+        .await
+        .map_err(|error| call_failed(&state, error))?;
+    favorite_written(&state, item.change(favorite));
+    Ok(())
+}
+
+async fn write_favorite(
+    registry: &SourceRegistry,
+    target: &FavoriteTarget,
+    favorite: bool,
+) -> Result<(), SourceCallError> {
+    let key = target.source();
+    let Some((source, enabled)) = registry.lookup(key) else {
+        return Err(SourceCallError::Refused(format!("unknown source: {key}")));
+    };
+    if !enabled {
+        return Err(SourceCallError::Refused(format!(
+            "source {key:?} is disabled"
+        )));
+    }
+    let Some(favorites) = source.as_favorites() else {
+        return Err(SourceCallError::Refused(format!(
+            "source {key:?} has no favorites"
+        )));
+    };
+    match target {
+        FavoriteTarget::Track { reference } => favorites.set_track(reference, favorite).await,
+        FavoriteTarget::Album { reference } => favorites.set_album(reference, favorite).await,
+        FavoriteTarget::Artist { reference } => favorites.set_artist(reference, favorite).await,
+    }
+    .map_err(|error| {
+        SourceCallError::Failed(SourceFailure {
+            source: key.to_string(),
+            error,
+        })
+    })
+}
+
+/// The one place a successful favorite write is announced: the desktop event
+/// and the phones' SSE (`AppState::favorite_changed`). Both the TIDAL-only
+/// setters and the generic `set_favorite` end here.
+fn favorite_written(state: &AppState, change: FavoriteChange) {
+    state.favorite_changed(change);
 }
 
 /// Load a persisted session from the store, refreshing on `401`.
@@ -1343,9 +1655,7 @@ pub async fn set_favorite_track(
         .set_favorite_track(track_id, favorite)
         .await
         .map_err(|e| state.fail_tidal(e))?;
-    state.favorite_changed(crate::remote::events::FavoriteChange::track(
-        track_id, favorite,
-    ));
+    favorite_written(&state, FavoriteChange::track(track_id, favorite));
     Ok(())
 }
 
@@ -1359,9 +1669,7 @@ pub async fn set_favorite_album(
         .set_favorite_album(album_id, favorite)
         .await
         .map_err(|e| state.fail_tidal(e))?;
-    state.favorite_changed(crate::remote::events::FavoriteChange::album(
-        album_id, favorite,
-    ));
+    favorite_written(&state, FavoriteChange::album(album_id, favorite));
     Ok(())
 }
 
@@ -1375,9 +1683,7 @@ pub async fn set_favorite_artist(
         .set_favorite_artist(artist_id, favorite)
         .await
         .map_err(|e| state.fail_tidal(e))?;
-    state.favorite_changed(crate::remote::events::FavoriteChange::artist(
-        artist_id, favorite,
-    ));
+    favorite_written(&state, FavoriteChange::artist(artist_id, favorite));
     Ok(())
 }
 
@@ -3607,10 +3913,20 @@ pub fn get_diagnostics(state: State<'_, AppState>) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    use async_trait::async_trait;
+    use oxitide_core::{
+        FavoriteRefs, Favorites, Metadata, Playback, Quality, Resolved, Search, SourceKind,
+        SourceState, SourceStatus,
+    };
     use oxitide_tidal::token_store::MemoryStore;
+    use tokio::sync::Notify;
     use wiremock::matchers::{header, method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use super::*;
 
     /// Commands allowed to run on the main thread (Track 13, EF-D6). A plain
     /// `#[tauri::command] pub fn` blocks the window's message loop while it
@@ -4800,5 +5116,650 @@ mod tests {
         ] {
             assert!(external_url(raw).is_err(), "{raw} should be rejected");
         }
+    }
+
+    struct FakeSearch {
+        hits: SearchHits,
+        fail: bool,
+        limits: Mutex<Vec<u32>>,
+        wait_for: Option<Arc<Notify>>,
+        release: Option<Arc<Notify>>,
+    }
+
+    impl FakeSearch {
+        fn new(hits: SearchHits) -> Self {
+            Self {
+                hits,
+                fail: false,
+                limits: Mutex::new(Vec::new()),
+                wait_for: None,
+                release: None,
+            }
+        }
+    }
+
+    struct FakeSource {
+        key: SourceKey,
+        known: Vec<TrackRef>,
+        summary_calls: Mutex<Vec<Vec<TrackRef>>>,
+        summary_error: Option<SourceError>,
+        search: Option<FakeSearch>,
+        favorites: bool,
+        favorite_calls: Mutex<Vec<(String, bool)>>,
+        favorite_error: Option<SourceError>,
+        state: SourceState,
+    }
+
+    impl FakeSource {
+        fn new(key: &str) -> Self {
+            Self {
+                key: SourceKey::new(key).unwrap(),
+                known: Vec::new(),
+                summary_calls: Mutex::new(Vec::new()),
+                summary_error: None,
+                search: None,
+                favorites: false,
+                favorite_calls: Mutex::new(Vec::new()),
+                favorite_error: None,
+                state: SourceState::Ready,
+            }
+        }
+
+        fn knows(mut self, tracks: &[&str]) -> Self {
+            self.known = tracks
+                .iter()
+                .map(|track| TrackRef::parse(track).unwrap())
+                .collect();
+            self
+        }
+
+        fn with_search(mut self, hits: SearchHits) -> Self {
+            self.search = Some(FakeSearch::new(hits));
+            self
+        }
+
+        fn failing(mut self) -> Self {
+            if let Some(search) = &mut self.search {
+                search.fail = true;
+            }
+            self
+        }
+
+        fn with_favorites(mut self) -> Self {
+            self.favorites = true;
+            self
+        }
+    }
+
+    impl Playback for FakeSource {
+        fn resolve(&self, _track: &TrackRef, _quality: Quality) -> Result<Resolved, SourceError> {
+            Err(SourceError::Unsupported("the fake cannot play".into()))
+        }
+    }
+
+    #[async_trait]
+    impl Metadata for FakeSource {
+        async fn track_summaries(
+            &self,
+            tracks: &[TrackRef],
+        ) -> Result<Vec<Option<TrackSummary>>, SourceError> {
+            self.summary_calls.lock().unwrap().push(tracks.to_vec());
+            if let Some(error) = &self.summary_error {
+                return Err(error.clone());
+            }
+            Ok(tracks
+                .iter()
+                .map(|track| {
+                    self.known.contains(track).then(|| {
+                        TrackSummary::new(
+                            track.clone(),
+                            format!("{} {}", self.key, track.id()),
+                            "Fake artist",
+                            1,
+                        )
+                    })
+                })
+                .collect())
+        }
+    }
+
+    #[async_trait]
+    impl Search for FakeSource {
+        async fn search(&self, _query: &str, limit: u32) -> Result<SearchHits, SourceError> {
+            let Some(search) = &self.search else {
+                return Err(SourceError::Unsupported("the fake has no search".into()));
+            };
+            search.limits.lock().unwrap().push(limit);
+            if let Some(wait) = &search.wait_for {
+                wait.notified().await;
+            }
+            if let Some(release) = &search.release {
+                release.notify_one();
+            }
+            if search.fail {
+                return Err(SourceError::Network("the fake search failed".into()));
+            }
+            Ok(search.hits.clone())
+        }
+    }
+
+    #[async_trait]
+    impl Favorites for FakeSource {
+        async fn favorite_refs(&self) -> Result<FavoriteRefs, SourceError> {
+            Ok(FavoriteRefs {
+                tracks: Vec::new(),
+                albums: Vec::new(),
+                artists: Vec::new(),
+            })
+        }
+
+        async fn set_track(&self, track: &TrackRef, favorite: bool) -> Result<(), SourceError> {
+            self.favorite_calls
+                .lock()
+                .unwrap()
+                .push((format!("track:{}", track.as_str()), favorite));
+            match &self.favorite_error {
+                Some(error) => Err(error.clone()),
+                None => Ok(()),
+            }
+        }
+
+        async fn set_album(&self, album: &AlbumRef, favorite: bool) -> Result<(), SourceError> {
+            self.favorite_calls
+                .lock()
+                .unwrap()
+                .push((format!("album:{}", album.as_str()), favorite));
+            Ok(())
+        }
+
+        async fn set_artist(&self, artist: &ArtistRef, favorite: bool) -> Result<(), SourceError> {
+            self.favorite_calls
+                .lock()
+                .unwrap()
+                .push((format!("artist:{}", artist.as_str()), favorite));
+            Ok(())
+        }
+    }
+
+    impl Source for FakeSource {
+        fn key(&self) -> &SourceKey {
+            &self.key
+        }
+
+        fn kind(&self) -> SourceKind {
+            SourceKind::Local
+        }
+
+        fn name(&self) -> String {
+            self.key.as_str().to_uppercase()
+        }
+
+        fn status(&self) -> SourceStatus {
+            SourceStatus {
+                state: self.state,
+                message: None,
+            }
+        }
+
+        fn playback(&self) -> &dyn Playback {
+            self
+        }
+
+        fn metadata(&self) -> &dyn Metadata {
+            self
+        }
+
+        fn as_search(&self) -> Option<&dyn Search> {
+            if self.search.is_some() {
+                Some(self)
+            } else {
+                None
+            }
+        }
+
+        fn as_favorites(&self) -> Option<&dyn Favorites> {
+            if self.favorites {
+                Some(self)
+            } else {
+                None
+            }
+        }
+    }
+
+    fn fake_registry(
+        sources: Vec<Arc<FakeSource>>,
+        order: &[&str],
+        disabled: &[&str],
+    ) -> Arc<SourceRegistry> {
+        let sources: Vec<Arc<dyn Source>> = sources
+            .into_iter()
+            .map(|source| source as Arc<dyn Source>)
+            .collect();
+        let section = SourcesConfig {
+            order: order.iter().map(|key| (*key).to_string()).collect(),
+            disabled: disabled.iter().map(|key| (*key).to_string()).collect(),
+            default: order.first().copied().unwrap_or_default().to_string(),
+        };
+        Arc::new(SourceRegistry::with_sources(sources, None, &section))
+    }
+
+    fn fake_hits(key: &str, title: &str) -> SearchHits {
+        SearchHits {
+            tracks: vec![TrackSummary::new(
+                TrackRef::new(key, "1").unwrap(),
+                title,
+                "Fake artist",
+                1,
+            )],
+            albums: Vec::new(),
+            artists: Vec::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn generic_track_summaries_keep_input_order_across_sources() {
+        let first = Arc::new(FakeSource::new("a").knows(&["a:1", "a:2"]));
+        let second = Arc::new(FakeSource::new("b").knows(&["b:1"]));
+        let disabled = Arc::new(FakeSource::new("off").knows(&["off:1"]));
+        let registry = fake_registry(
+            vec![first.clone(), second.clone(), disabled.clone()],
+            &["a", "b", "off"],
+            &["off"],
+        );
+        let refs = [
+            TrackRef::parse("a:1").unwrap(),
+            TrackRef::parse("b:1").unwrap(),
+            TrackRef::parse("missing:1").unwrap(),
+            TrackRef::parse("a:2").unwrap(),
+            TrackRef::parse("off:1").unwrap(),
+        ];
+        let summaries = summaries_by_source(&registry, &refs).await.unwrap();
+
+        assert_eq!(summaries.len(), refs.len());
+        assert_eq!(summaries[0].as_ref().unwrap().title, "a 1");
+        assert_eq!(summaries[1].as_ref().unwrap().title, "b 1");
+        assert!(summaries[2].is_none(), "an unknown source is None");
+        assert_eq!(summaries[3].as_ref().unwrap().title, "a 2");
+        assert!(summaries[4].is_none(), "a disabled source is None");
+
+        let calls = first.summary_calls.lock().unwrap();
+        assert_eq!(calls.len(), 1, "one call per source");
+        assert_eq!(calls[0], vec![refs[0].clone(), refs[3].clone()]);
+        drop(calls);
+        let calls = second.summary_calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0], vec![refs[1].clone()]);
+        drop(calls);
+        assert!(
+            disabled.summary_calls.lock().unwrap().is_empty(),
+            "a disabled source is never called"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_source_error_fails_the_summary_batch() {
+        let mut broken = FakeSource::new("bad").knows(&["bad:1"]);
+        broken.summary_error = Some(SourceError::Network("down".into()));
+        let registry = fake_registry(vec![Arc::new(broken)], &["bad"], &[]);
+        let error = summaries_by_source(&registry, &[TrackRef::parse("bad:1").unwrap()])
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error,
+            SourceFailure {
+                source: "bad".into(),
+                error: SourceError::Network("down".into()),
+            },
+            "the failure names its source, for AppState::source_failed"
+        );
+    }
+
+    #[tokio::test]
+    async fn search_source_refuses_unknown_disabled_and_searchless_sources() {
+        let searching = Arc::new(FakeSource::new("search").with_search(fake_hits("search", "S")));
+        let plain = Arc::new(FakeSource::new("plain"));
+        let disabled = Arc::new(FakeSource::new("off").with_search(fake_hits("off", "O")));
+        let registry = fake_registry(
+            vec![searching.clone(), plain, disabled],
+            &["search", "plain", "off"],
+            &["off"],
+        );
+
+        let hits = search_one_source(&registry, &SourceKey::new("search").unwrap(), "q", 0)
+            .await
+            .unwrap();
+        assert_eq!(hits.tracks[0].title, "S");
+        let limits = searching
+            .search
+            .as_ref()
+            .unwrap()
+            .limits
+            .lock()
+            .unwrap()
+            .clone();
+        assert_eq!(limits, vec![1], "a zero limit becomes the 1 lower bound");
+
+        for (key, text) in [
+            ("nope", "unknown source"),
+            ("off", "disabled"),
+            ("plain", "no search"),
+        ] {
+            let error = search_one_source(&registry, &SourceKey::new(key).unwrap(), "q", 10)
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(error, SourceCallError::Refused(_)),
+                "{key}: {error}"
+            );
+            assert!(error.to_string().contains(text), "{key}: {error}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failing_search_names_its_source() {
+        let broken = Arc::new(
+            FakeSource::new("bad")
+                .with_search(fake_hits("bad", "B"))
+                .failing(),
+        );
+        let registry = fake_registry(vec![broken], &["bad"], &[]);
+        let error = search_one_source(&registry, &SourceKey::new("bad").unwrap(), "q", 10)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error,
+            SourceCallError::Failed(SourceFailure {
+                source: "bad".into(),
+                error: SourceError::Network("the fake search failed".into()),
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_not_ready_source_is_left_out_of_top_but_answers_its_own_tab() {
+        let mut signed_out = FakeSource::new("out").with_search(fake_hits("out", "O"));
+        signed_out.state = SourceState::SignedOut;
+        let signed_out = Arc::new(signed_out);
+        let ready = Arc::new(FakeSource::new("a").with_search(fake_hits("a", "A")));
+        let registry = fake_registry(vec![signed_out.clone(), ready], &["out", "a"], &[]);
+
+        let (hits, failures) = search_all_sources(&registry, "q", 10).await;
+        let sources: Vec<&str> = hits.iter().map(|entry| entry.source.as_str()).collect();
+        assert_eq!(sources, ["a"]);
+        assert!(failures.is_empty(), "a source left out is not a failure");
+        assert!(
+            signed_out
+                .search
+                .as_ref()
+                .unwrap()
+                .limits
+                .lock()
+                .unwrap()
+                .is_empty(),
+            "Top never asks a signed-out source"
+        );
+
+        search_one_source(&registry, &SourceKey::new("out").unwrap(), "q", 10)
+            .await
+            .unwrap();
+        assert_eq!(
+            signed_out
+                .search
+                .as_ref()
+                .unwrap()
+                .limits
+                .lock()
+                .unwrap()
+                .len(),
+            1,
+            "the source's own tab still asks it"
+        );
+    }
+
+    #[tokio::test]
+    async fn search_top_only_answers_enabled_search_sources_in_order() {
+        let first = Arc::new(FakeSource::new("a").with_search(fake_hits("a", "A")));
+        let broken = Arc::new(
+            FakeSource::new("bad")
+                .with_search(fake_hits("bad", "B"))
+                .failing(),
+        );
+        let disabled = Arc::new(FakeSource::new("off").with_search(fake_hits("off", "O")));
+        let plain = Arc::new(FakeSource::new("plain"));
+        let last = Arc::new(FakeSource::new("c").with_search(fake_hits("c", "C")));
+        let registry = fake_registry(
+            vec![first, broken, disabled, plain, last],
+            &["a", "bad", "off", "plain", "c"],
+            &["off"],
+        );
+
+        let (answer, failures) = search_all_sources(&registry, "q", 10).await;
+        let sources: Vec<&str> = answer.iter().map(|entry| entry.source.as_str()).collect();
+        assert_eq!(
+            sources,
+            ["a", "c"],
+            "a failing, a disabled and a searchless source are left out"
+        );
+        assert_eq!(
+            failures,
+            vec![SourceFailure {
+                source: "bad".into(),
+                error: SourceError::Network("the fake search failed".into()),
+            }],
+            "the failure is handed back for AppState::source_failed"
+        );
+    }
+
+    #[tokio::test]
+    async fn search_top_runs_sources_concurrently_and_keeps_order() {
+        let release = Arc::new(Notify::new());
+        let mut slow = FakeSource::new("slow").with_search(fake_hits("slow", "S"));
+        slow.search.as_mut().unwrap().wait_for = Some(Arc::clone(&release));
+        let mut fast = FakeSource::new("fast").with_search(fake_hits("fast", "F"));
+        fast.search.as_mut().unwrap().release = Some(Arc::clone(&release));
+        let registry = fake_registry(vec![Arc::new(slow), Arc::new(fast)], &["slow", "fast"], &[]);
+
+        let (answer, _) = tokio::time::timeout(
+            Duration::from_secs(5),
+            search_all_sources(&registry, "q", 10),
+        )
+        .await
+        .expect("both sources must be polled at once");
+        let sources: Vec<&str> = answer.iter().map(|entry| entry.source.as_str()).collect();
+        assert_eq!(
+            sources,
+            ["slow", "fast"],
+            "registry order survives a source that finishes first"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_search_limit_is_clamped_once_for_every_path() {
+        let source = Arc::new(FakeSource::new("a").with_search(fake_hits("a", "A")));
+        let registry = fake_registry(vec![source.clone()], &["a"], &[]);
+        let key = SourceKey::new("a").unwrap();
+
+        search_one_source(&registry, &key, "q", 0).await.unwrap();
+        search_one_source(&registry, &key, "q", 999).await.unwrap();
+        search_all_sources(&registry, "q", 0).await;
+        search_all_sources(&registry, "q", 999).await;
+
+        let limits = source
+            .search
+            .as_ref()
+            .unwrap()
+            .limits
+            .lock()
+            .unwrap()
+            .clone();
+        assert_eq!(limits, vec![1, 50, 1, 50]);
+    }
+
+    #[tokio::test]
+    async fn set_favorite_dispatches_by_kind_and_ref_source() {
+        let source = Arc::new(FakeSource::new("a").with_favorites());
+        let registry = fake_registry(vec![source.clone()], &["a"], &[]);
+
+        for (target, favorite) in [
+            (
+                FavoriteTarget::Track {
+                    reference: TrackRef::new("a", "1").unwrap(),
+                },
+                true,
+            ),
+            (
+                FavoriteTarget::Album {
+                    reference: AlbumRef::new("a", "2").unwrap(),
+                },
+                false,
+            ),
+            (
+                FavoriteTarget::Artist {
+                    reference: ArtistRef::new("a", "3").unwrap(),
+                },
+                true,
+            ),
+        ] {
+            write_favorite(&registry, &target, favorite).await.unwrap();
+        }
+
+        let calls = source.favorite_calls.lock().unwrap().clone();
+        assert_eq!(
+            calls,
+            vec![
+                ("track:a:1".to_string(), true),
+                ("album:a:2".to_string(), false),
+                ("artist:a:3".to_string(), true),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn set_favorite_refuses_unknown_disabled_and_favoriteless_sources() {
+        let plain = Arc::new(FakeSource::new("plain"));
+        let disabled = Arc::new(FakeSource::new("off").with_favorites());
+        let registry = fake_registry(vec![plain, disabled], &["plain", "off"], &["off"]);
+
+        for (key, text) in [
+            ("nope", "unknown source"),
+            ("off", "disabled"),
+            ("plain", "no favorites"),
+        ] {
+            let target = FavoriteTarget::Track {
+                reference: TrackRef::new(key, "1").unwrap(),
+            };
+            let error = write_favorite(&registry, &target, true).await.unwrap_err();
+            assert!(
+                matches!(error, SourceCallError::Refused(_)),
+                "{key}: {error}"
+            );
+            assert!(error.to_string().contains(text), "{key}: {error}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failing_favorite_write_names_its_source() {
+        let mut source = FakeSource::new("a").with_favorites();
+        source.favorite_error = Some(SourceError::Auth("expired".into()));
+        let registry = fake_registry(vec![Arc::new(source)], &["a"], &[]);
+        let target = FavoriteTarget::Track {
+            reference: TrackRef::new("a", "1").unwrap(),
+        };
+        let error = write_favorite(&registry, &target, true).await.unwrap_err();
+        assert_eq!(
+            error,
+            SourceCallError::Failed(SourceFailure {
+                source: "a".into(),
+                error: SourceError::Auth("expired".into()),
+            })
+        );
+    }
+
+    #[test]
+    fn the_generic_and_tidal_favorite_paths_build_the_same_change() {
+        assert_eq!(
+            FavoriteTarget::Track {
+                reference: TrackRef::tidal(5),
+            }
+            .change(true),
+            FavoriteChange::track(5, true)
+        );
+        assert_eq!(
+            FavoriteTarget::Album {
+                reference: AlbumRef::tidal(6),
+            }
+            .change(false),
+            FavoriteChange::album(6, false)
+        );
+        assert_eq!(
+            FavoriteTarget::Artist {
+                reference: ArtistRef::tidal(7),
+            }
+            .change(true),
+            FavoriteChange::artist(7, true)
+        );
+        assert_eq!(
+            serde_json::to_value(FavoriteChange::track(5, true)).unwrap(),
+            serde_json::json!({ "kind": "track", "id": "tidal:5", "favorite": true })
+        );
+    }
+
+    #[test]
+    fn favorite_target_pins_its_tagged_json() {
+        for (target, value) in [
+            (
+                FavoriteTarget::Track {
+                    reference: TrackRef::tidal(1),
+                },
+                serde_json::json!({ "kind": "track", "ref": "tidal:1" }),
+            ),
+            (
+                FavoriteTarget::Album {
+                    reference: AlbumRef::tidal(2),
+                },
+                serde_json::json!({ "kind": "album", "ref": "tidal:2" }),
+            ),
+            (
+                FavoriteTarget::Artist {
+                    reference: ArtistRef::tidal(3),
+                },
+                serde_json::json!({ "kind": "artist", "ref": "tidal:3" }),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(&target).unwrap(), value);
+            assert_eq!(
+                serde_json::from_value::<FavoriteTarget>(value).unwrap(),
+                target
+            );
+        }
+    }
+
+    #[test]
+    fn source_hits_pins_its_json() {
+        let hits = SourceHits {
+            source: SourceKey::new("tidal").unwrap(),
+            hits: SearchHits {
+                tracks: vec![TrackSummary::new(TrackRef::tidal(1), "T", "A", 1)],
+                albums: Vec::new(),
+                artists: Vec::new(),
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(&hits).unwrap(),
+            serde_json::json!({
+                "source": "tidal",
+                "hits": {
+                    "tracks": [{
+                        "track": "tidal:1",
+                        "title": "T",
+                        "artist": "A",
+                        "duration_secs": 1,
+                        "available": true,
+                    }],
+                    "albums": [],
+                    "artists": [],
+                },
+            })
+        );
     }
 }

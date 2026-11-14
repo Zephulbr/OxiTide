@@ -7,12 +7,12 @@ use std::sync::{Arc, RwLock};
 use async_trait::async_trait;
 use futures_util::stream::{self, StreamExt};
 use oxitide_core::{
-    AlbumRef, ArtRef, ArtistLink, ArtistRef, Metadata, Playback, Quality, Resolved, Source,
-    SourceError, SourceInfo, SourceKey, SourceKind, SourceState, SourceStatus, TrackRef,
-    TrackSummary,
+    AlbumRef, AlbumSummary, ArtRef, ArtistLink, ArtistRef, ArtistSummary, FavoriteRefs, Favorites,
+    Metadata, Playback, Quality, Resolved, Search, SearchHits, Source, SourceError, SourceInfo,
+    SourceKey, SourceKind, SourceState, SourceStatus, TrackRef, TrackSummary,
 };
 use oxitide_tidal::client::TidalClient;
-use oxitide_tidal::models::Track;
+use oxitide_tidal::models::{Album, Artist, Track};
 use oxitide_tidal::Error;
 
 use crate::player::TidalResolver;
@@ -156,6 +156,14 @@ impl Source for TidalSource {
     fn metadata(&self) -> &dyn Metadata {
         self
     }
+
+    fn as_search(&self) -> Option<&dyn Search> {
+        Some(self)
+    }
+
+    fn as_favorites(&self) -> Option<&dyn Favorites> {
+        Some(self)
+    }
 }
 
 impl Playback for TidalSource {
@@ -178,6 +186,89 @@ impl Metadata for TidalSource {
         })
         .await
     }
+}
+
+#[async_trait]
+impl Search for TidalSource {
+    async fn search(&self, query: &str, limit: u32) -> Result<SearchHits, SourceError> {
+        let (client, _) = self.require_session()?;
+        let results = client
+            .search(query, &["tracks", "albums", "artists"], limit, 0)
+            .await
+            .map_err(SourceError::from)?;
+        // The request asks for `limit` of each; the take keeps the contract
+        // even if a response carries more.
+        let limit = limit as usize;
+        Ok(SearchHits {
+            tracks: results
+                .tracks
+                .items
+                .into_iter()
+                .take(limit)
+                .map(summary_of)
+                .collect(),
+            albums: results
+                .albums
+                .items
+                .into_iter()
+                .take(limit)
+                .map(album_summary_of)
+                .collect(),
+            artists: results
+                .artists
+                .items
+                .into_iter()
+                .take(limit)
+                .map(artist_summary_of)
+                .collect(),
+        })
+    }
+}
+
+#[async_trait]
+impl Favorites for TidalSource {
+    async fn favorite_refs(&self) -> Result<FavoriteRefs, SourceError> {
+        let (client, _) = self.require_session()?;
+        let ids = client.favorite_ids().await.map_err(SourceError::from)?;
+        Ok(FavoriteRefs {
+            tracks: ids.tracks.into_iter().map(TrackRef::tidal).collect(),
+            albums: ids.albums.into_iter().map(AlbumRef::tidal).collect(),
+            artists: ids.artists.into_iter().map(ArtistRef::tidal).collect(),
+        })
+    }
+
+    async fn set_track(&self, track: &TrackRef, favorite: bool) -> Result<(), SourceError> {
+        let id = tidal_favorite_id(track.tidal_id(), track.as_str())?;
+        let (client, _) = self.require_session()?;
+        client
+            .set_favorite_track(id, favorite)
+            .await
+            .map_err(SourceError::from)
+    }
+
+    async fn set_album(&self, album: &AlbumRef, favorite: bool) -> Result<(), SourceError> {
+        let id = tidal_favorite_id(album.tidal_id(), album.as_str())?;
+        let (client, _) = self.require_session()?;
+        client
+            .set_favorite_album(id, favorite)
+            .await
+            .map_err(SourceError::from)
+    }
+
+    async fn set_artist(&self, artist: &ArtistRef, favorite: bool) -> Result<(), SourceError> {
+        let id = tidal_favorite_id(artist.tidal_id(), artist.as_str())?;
+        let (client, _) = self.require_session()?;
+        client
+            .set_favorite_artist(id, favorite)
+            .await
+            .map_err(SourceError::from)
+    }
+}
+
+/// The numeric id a favorite write needs; anything else is a capability gap,
+/// not a missing item.
+fn tidal_favorite_id(id: Option<u64>, reference: &str) -> Result<u64, SourceError> {
+    id.ok_or_else(|| SourceError::Unsupported(format!("TIDAL cannot favorite {reference}")))
 }
 
 /// Look up each track, at most [`SUMMARY_CONCURRENCY`] at once, keeping the
@@ -258,6 +349,52 @@ fn summary_of(track: Track) -> TrackSummary {
     }
 }
 
+fn album_summary_of(album: Album) -> AlbumSummary {
+    let artist = album
+        .artists
+        .iter()
+        .map(|artist| artist.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    AlbumSummary {
+        album: AlbumRef::tidal(album.id),
+        title: album.title,
+        artist,
+        artists: album
+            .artists
+            .iter()
+            .map(|artist| ArtistLink {
+                artist: ArtistRef::tidal(artist.id),
+                name: artist.name.clone(),
+            })
+            .collect(),
+        year: album.release_date.as_deref().and_then(year_of),
+        art: album.cover.as_deref().and_then(ArtRef::from_legacy_str),
+        track_count: (album.number_of_tracks > 0).then_some(album.number_of_tracks),
+        // The v1 album payload carries no compilation flag.
+        compilation: false,
+    }
+}
+
+fn artist_summary_of(artist: Artist) -> ArtistSummary {
+    ArtistSummary {
+        artist: ArtistRef::tidal(artist.id),
+        name: artist.name,
+        // The artist page's rule: the picture, else TIDAL's album-cover
+        // fallback.
+        art: artist
+            .picture
+            .as_deref()
+            .or(artist.cover_fallback.as_deref())
+            .and_then(ArtRef::from_legacy_str),
+    }
+}
+
+/// The year of a TIDAL `YYYY-MM-DD` release date; anything else is absent.
+fn year_of(date: &str) -> Option<u32> {
+    date.get(..4)?.parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::AtomicUsize;
@@ -266,7 +403,7 @@ mod tests {
     use oxitide_tidal::auth::SessionInfo;
     use oxitide_tidal::token_store::{MemoryStore, TokenSet};
     use serde_json::json;
-    use wiremock::matchers::{method, path};
+    use wiremock::matchers::{body_string_contains, method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
@@ -314,16 +451,40 @@ mod tests {
         })
     }
 
+    fn album_json(id: u64) -> serde_json::Value {
+        json!({
+            "id": id,
+            "title": format!("Album {id}"),
+            "artists": [{ "id": 56, "name": "The Prodigy" }],
+            "cover": "0f8fad5b-d9cb-469f-a165-70867728950e",
+            "numberOfTracks": 13,
+            "releaseDate": "1994-05-23",
+        })
+    }
+
+    fn artist_json(id: u64) -> serde_json::Value {
+        json!({
+            "id": id,
+            "name": format!("Artist {id}"),
+            "picture": "1f8fad5b-d9cb-469f-a165-70867728950e",
+        })
+    }
+
     #[test]
     fn the_source_reports_its_identity() {
         let source = TidalSource::new();
         assert_eq!(source.key().as_str(), TIDAL_KEY);
         assert_eq!(source.kind(), SourceKind::Tidal);
         assert_eq!(source.name(), "TIDAL");
+        assert!(source.as_search().is_some());
+        assert!(source.as_favorites().is_some());
         let info = source.info();
         assert_eq!(info.key.as_str(), "tidal");
         assert_eq!(info.state, SourceState::SignedOut);
-        assert_eq!(info.caps, Capabilities::none());
+        let mut caps = Capabilities::none();
+        caps.search = true;
+        caps.favorites = true;
+        assert_eq!(info.caps, caps);
     }
 
     #[tokio::test]
@@ -485,6 +646,267 @@ mod tests {
             peak.load(Ordering::SeqCst),
             SUMMARY_CONCURRENCY,
             "`buffered` must keep exactly four lookups in flight"
+        );
+    }
+
+    #[tokio::test]
+    async fn search_maps_one_of_each_kind_and_honours_the_limit() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/search"))
+            .and(query_param("query", "prodigy"))
+            .and(query_param("types", "tracks,albums,artists"))
+            .and(query_param("limit", "2"))
+            .and(query_param("offset", "0"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "tracks": { "items": [track_json(1), track_json(2), track_json(3)] },
+                "albums": { "items": [album_json(10), album_json(11), album_json(12)] },
+                "artists": { "items": [artist_json(20), artist_json(21), artist_json(22)] },
+            })))
+            .mount(&server)
+            .await;
+        let source = signed_in(&server);
+        let hits = source
+            .as_search()
+            .unwrap()
+            .search("prodigy", 2)
+            .await
+            .unwrap();
+
+        assert_eq!(hits.tracks.len(), 2, "at most `limit` of each kind");
+        assert_eq!(hits.albums.len(), 2);
+        assert_eq!(hits.artists.len(), 2);
+        assert_eq!(
+            serde_json::to_value(&hits.tracks[0]).unwrap(),
+            json!({
+                "track": "tidal:1",
+                "title": "Track 1",
+                "artist": "The Prodigy",
+                "artists": [{ "ref": "tidal:56", "name": "The Prodigy" }],
+                "album": "Music for the Jilted Generation",
+                "album_ref": "tidal:34",
+                "duration_secs": 200,
+                "art": "tidal:0f8fad5b-d9cb-469f-a165-70867728950e",
+                "track_number": 3,
+                "disc_number": 1,
+                "explicit": true,
+                "available": true,
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(&hits.albums[0]).unwrap(),
+            json!({
+                "album": "tidal:10",
+                "title": "Album 10",
+                "artist": "The Prodigy",
+                "artists": [{ "ref": "tidal:56", "name": "The Prodigy" }],
+                "year": 1994,
+                "art": "tidal:0f8fad5b-d9cb-469f-a165-70867728950e",
+                "track_count": 13,
+                "compilation": false,
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(&hits.artists[0]).unwrap(),
+            json!({
+                "artist": "tidal:20",
+                "name": "Artist 20",
+                "art": "tidal:1f8fad5b-d9cb-469f-a165-70867728950e",
+            })
+        );
+    }
+
+    #[test]
+    fn an_artist_without_a_picture_uses_the_album_cover_fallback() {
+        let summary = artist_summary_of(Artist {
+            id: 3,
+            name: "A".into(),
+            picture: None,
+            cover_fallback: Some("1f8fad5b-d9cb-469f-a165-70867728950e".into()),
+            mixes: None,
+            user_id: None,
+        });
+        assert_eq!(
+            summary.art,
+            ArtRef::parse("tidal:1f8fad5b-d9cb-469f-a165-70867728950e").ok()
+        );
+    }
+
+    #[test]
+    fn a_release_date_yields_its_year_only_when_it_has_one() {
+        assert_eq!(year_of("1994-05-23"), Some(1994));
+        assert_eq!(year_of("1994"), Some(1994));
+        assert_eq!(year_of(""), None);
+        assert_eq!(year_of("abcd-01-01"), None);
+    }
+
+    #[tokio::test]
+    async fn favorite_refs_maps_the_three_id_lists() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/users/7/favorites/tracks"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "items": [
+                    { "item": { "id": 1, "title": "A" } },
+                    { "item": { "id": 2, "title": "B" } },
+                ],
+                "totalNumberOfItems": 2,
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/users/7/favorites/albums"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "items": [{ "item": { "id": 3, "title": "C" } }],
+                "totalNumberOfItems": 1,
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/users/7/favorites/artists"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "items": [{ "item": { "id": 4, "name": "D" } }],
+                "totalNumberOfItems": 1,
+            })))
+            .mount(&server)
+            .await;
+
+        let source = signed_in(&server);
+        let refs = source
+            .as_favorites()
+            .unwrap()
+            .favorite_refs()
+            .await
+            .unwrap();
+        assert_eq!(refs.tracks, [TrackRef::tidal(1), TrackRef::tidal(2)]);
+        assert_eq!(refs.albums, [AlbumRef::tidal(3)]);
+        assert_eq!(refs.artists, [ArtistRef::tidal(4)]);
+    }
+
+    #[tokio::test]
+    async fn set_favorite_track_adds_and_removes() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/users/7/favorites/tracks"))
+            .and(body_string_contains("trackId=5"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("DELETE"))
+            .and(path("/users/7/favorites/tracks/5"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let source = signed_in(&server);
+        let favorites = source.as_favorites().unwrap();
+        favorites
+            .set_track(&TrackRef::tidal(5), true)
+            .await
+            .unwrap();
+        favorites
+            .set_track(&TrackRef::tidal(5), false)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn set_favorite_album_adds_and_removes() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/users/7/favorites/albums"))
+            .and(body_string_contains("albumId=9"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("DELETE"))
+            .and(path("/users/7/favorites/albums/9"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let source = signed_in(&server);
+        let favorites = source.as_favorites().unwrap();
+        favorites
+            .set_album(&AlbumRef::tidal(9), true)
+            .await
+            .unwrap();
+        favorites
+            .set_album(&AlbumRef::tidal(9), false)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn set_favorite_artist_adds_and_removes() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/users/7/favorites/artists"))
+            .and(body_string_contains("artistId=11"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("DELETE"))
+            .and(path("/users/7/favorites/artists/11"))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let source = signed_in(&server);
+        let favorites = source.as_favorites().unwrap();
+        favorites
+            .set_artist(&ArtistRef::tidal(11), true)
+            .await
+            .unwrap();
+        favorites
+            .set_artist(&ArtistRef::tidal(11), false)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn favorites_refuse_another_sources_refs() {
+        let source = TidalSource::new();
+        let favorites = source.as_favorites().unwrap();
+        for error in [
+            favorites
+                .set_track(&TrackRef::parse("local:f3k9a").unwrap(), true)
+                .await
+                .unwrap_err(),
+            favorites
+                .set_album(&AlbumRef::parse("local:album-1").unwrap(), true)
+                .await
+                .unwrap_err(),
+            favorites
+                .set_artist(&ArtistRef::parse("local:artist-1").unwrap(), true)
+                .await
+                .unwrap_err(),
+            favorites
+                .set_track(&TrackRef::parse("tidal:not-a-number").unwrap(), true)
+                .await
+                .unwrap_err(),
+        ] {
+            assert!(matches!(error, SourceError::Unsupported(_)), "{error:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn favorites_while_signed_out_are_auth() {
+        let source = TidalSource::new();
+        let favorites = source.as_favorites().unwrap();
+        assert_eq!(
+            favorites.favorite_refs().await.unwrap_err(),
+            SourceError::Auth(SIGNED_OUT.into())
+        );
+        assert_eq!(
+            favorites
+                .set_track(&TrackRef::tidal(1), true)
+                .await
+                .unwrap_err(),
+            SourceError::Auth(SIGNED_OUT.into())
         );
     }
 }

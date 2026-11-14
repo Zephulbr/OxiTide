@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use futures_util::Stream;
 use oxitide_audio::engine::{EngineEvent, PlaybackState};
 use oxitide_audio::queue::{QueueItem, RepeatMode};
-use oxitide_core::{ArtRef, TrackRef};
+use oxitide_core::{AlbumRef, ArtRef, ArtistRef, TrackRef};
 use serde::Serialize;
 use tokio::sync::{broadcast, watch};
 
@@ -225,27 +225,38 @@ pub struct FavoriteChange {
 
 impl FavoriteChange {
     pub fn track(track_id: u64, favorite: bool) -> Self {
-        Self {
-            kind: "track",
-            id: TrackRef::tidal(track_id).as_str().to_owned(),
-            favorite,
-        }
+        Self::track_ref(&TrackRef::tidal(track_id), favorite)
     }
 
     pub fn album(album_id: u64, favorite: bool) -> Self {
+        Self::album_ref(&AlbumRef::tidal(album_id), favorite)
+    }
+
+    pub fn artist(artist_id: u64, favorite: bool) -> Self {
+        Self::artist_ref(&ArtistRef::tidal(artist_id), favorite)
+    }
+
+    /// The same payload built from a ref a shared surface already holds.
+    pub fn track_ref(track: &TrackRef, favorite: bool) -> Self {
         Self {
-            kind: "album",
-            id: oxitide_core::AlbumRef::tidal(album_id).as_str().to_owned(),
+            kind: "track",
+            id: track.as_str().to_owned(),
             favorite,
         }
     }
 
-    pub fn artist(artist_id: u64, favorite: bool) -> Self {
+    pub fn album_ref(album: &AlbumRef, favorite: bool) -> Self {
+        Self {
+            kind: "album",
+            id: album.as_str().to_owned(),
+            favorite,
+        }
+    }
+
+    pub fn artist_ref(artist: &ArtistRef, favorite: bool) -> Self {
         Self {
             kind: "artist",
-            id: oxitide_core::ArtistRef::tidal(artist_id)
-                .as_str()
-                .to_owned(),
+            id: artist.as_str().to_owned(),
             favorite,
         }
     }

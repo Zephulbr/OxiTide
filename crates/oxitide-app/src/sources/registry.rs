@@ -222,7 +222,7 @@ impl SourceRegistry {
     }
 
     /// One source by key, with its registry-level state.
-    // T16's generic commands read one source; T15 only reports them all.
+    // Tests read one source; the UI's surface is `infos()`.
     #[allow(dead_code)]
     pub fn info(&self, key: &str) -> Option<SourceInfo> {
         self.entries()
@@ -232,7 +232,8 @@ impl SourceRegistry {
     }
 
     /// The source itself, enabled or not (`None` for a key this build lacks).
-    // T16's search and favorites call through this; the router uses `lookup`.
+    // The router and the generic commands use `lookup`; this is for a caller
+    // that needs only the handle.
     #[allow(dead_code)]
     pub fn get(&self, key: &str) -> Option<Arc<dyn Source>> {
         self.inner
@@ -256,7 +257,7 @@ impl SourceRegistry {
             .map(|entry| (Arc::clone(&entry.source), entry.enabled))
     }
 
-    // T16 and the M4 UI read enablement; T15 only applies it.
+    // Tests and the M4 UI read enablement; T15 only applies it.
     #[allow(dead_code)]
     pub fn is_enabled(&self, key: &str) -> bool {
         self.inner
@@ -268,8 +269,6 @@ impl SourceRegistry {
     }
 
     /// The keys in display order.
-    // T16's generic commands iterate the sources; T15 reports `infos()`.
-    #[allow(dead_code)]
     pub fn keys(&self) -> Vec<SourceKey> {
         self.inner
             .read()
@@ -286,7 +285,7 @@ impl SourceRegistry {
         self.inner.read().unwrap().default.clone()
     }
 
-    /// The concrete TIDAL source, for TIDAL's own commands (T16).
+    /// The concrete TIDAL source, for TIDAL's own commands and tests.
     #[allow(dead_code)]
     pub fn tidal(&self) -> Option<Arc<TidalSource>> {
         self.tidal.clone()
@@ -554,7 +553,10 @@ mod tests {
             SourceState::SignedOut,
             "no client yet, so the session is not ready"
         );
-        assert_eq!(infos[0].caps, Capabilities::none());
+        let mut caps = Capabilities::none();
+        caps.search = true;
+        caps.favorites = true;
+        assert_eq!(infos[0].caps, caps);
         assert!(registry.is_enabled("tidal"));
         assert_eq!(
             registry.default_key().as_ref().map(SourceKey::as_str),

@@ -370,6 +370,21 @@ impl AppState {
         error.to_string()
     }
 
+    /// `fail_tidal` for the source-neutral commands: a source's failure as a
+    /// command error string. TIDAL's `Auth` while a login exists is a session
+    /// the client could not refresh, so it takes the same expiry path. A
+    /// signed-out TIDAL also answers `Auth`, but without a login there is
+    /// nothing to expire, and a sign-out must not read as an expiry.
+    pub fn source_failed(&self, source: &str, error: oxitide_core::SourceError) -> String {
+        if source == crate::sources::TIDAL_KEY
+            && matches!(error, oxitide_core::SourceError::Auth(_))
+            && self.is_logged_in()
+        {
+            self.notify_session_expired();
+        }
+        error.to_string()
+    }
+
     pub fn logout(&self) {
         let _ = self.take_media();
         let _ = self.take_discord();
@@ -717,6 +732,42 @@ mod tests {
             state.sources.info("tidal").unwrap().state,
             oxitide_core::SourceState::Ready,
             "a new login clears the expiry the old player reported"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_tidal_auth_failure_on_a_generic_command_expires_the_session() {
+        use oxitide_core::SourceError;
+
+        let state = AppState::default();
+        state.set_client(dead_client()).unwrap();
+        let text = state.source_failed(
+            "tidal",
+            SourceError::Auth("tidal error: unauthorized".into()),
+        );
+        assert_eq!(text, "tidal error: unauthorized");
+        assert!(state.session_expired());
+        assert_eq!(
+            state.sources.info("tidal").unwrap().state,
+            oxitide_core::SourceState::SignedOut
+        );
+    }
+
+    #[tokio::test]
+    async fn other_source_failures_leave_the_session_alone() {
+        use oxitide_core::SourceError;
+
+        let state = AppState::default();
+        state.set_client(dead_client()).unwrap();
+        state.source_failed("tidal", SourceError::Network("down".into()));
+        state.source_failed("local", SourceError::Auth("not tidal".into()));
+        assert!(!state.session_expired(), "only TIDAL's Auth expires TIDAL");
+
+        let signed_out = AppState::default();
+        signed_out.source_failed("tidal", SourceError::Auth("TIDAL is signed out".into()));
+        assert!(
+            !signed_out.session_expired(),
+            "a signed-out TIDAL has no session to expire"
         );
     }
 }

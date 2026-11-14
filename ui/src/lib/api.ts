@@ -703,6 +703,70 @@ export interface SourceInfo {
 }
 export const SOURCE_CHANGED_EVENT = "source_changed";
 
+/* The shared source shapes and the generic commands (V2-D11 / V2-D12 / V2-D25 /
+   V2-D26). These mirror `oxitide-core`'s pinned JSON (`summary.rs`,
+   `library.rs`): snake_case, optional fields omitted when absent, never null.
+   Nothing calls them yet (M4). */
+/** What a source actually serves (core's `AudioFormat`); null when unknown. */
+export interface AudioFormat {
+  codec: string | null;
+  sample_rate: number | null;
+  bit_depth: number | null;
+  channels: number | null;
+  bitrate_kbps: number | null;
+}
+/** A track as the shared surfaces show it (core's `TrackSummary`). */
+export interface TrackSummary {
+  track: TrackRef;
+  title: string;
+  /** The display string: the names already joined for one line. */
+  artist: string;
+  artists?: ArtistLink[];
+  album?: string;
+  album_ref?: AlbumRef;
+  duration_secs: number;
+  art?: ArtRef;
+  track_number?: number;
+  disc_number?: number;
+  year?: number;
+  explicit?: boolean;
+  format?: AudioFormat;
+  available: boolean;
+}
+/** An album in a grid or list (core's `AlbumSummary`). */
+export interface AlbumSummary {
+  album: AlbumRef;
+  title: string;
+  artist: string;
+  artists?: ArtistLink[];
+  year?: number;
+  art?: ArtRef;
+  track_count?: number;
+  compilation: boolean;
+}
+/** An artist in a list or a name link (core's `ArtistSummary`). */
+export interface ArtistSummary {
+  artist: ArtistRef;
+  name: string;
+  art?: ArtRef;
+}
+/** One source's search; every list is present, empty when nothing matched. */
+export interface SearchHits {
+  tracks: TrackSummary[];
+  albums: AlbumSummary[];
+  artists: ArtistSummary[];
+}
+/** One entry of `search_top`, in registry order (`commands::SourceHits`). */
+export interface SourceHits {
+  source: string;
+  hits: SearchHits;
+}
+/** A favorite toggle: the ref names the item and the source that handles it. */
+export type FavoriteTarget =
+  | { kind: "track"; ref: TrackRef }
+  | { kind: "album"; ref: AlbumRef }
+  | { kind: "artist"; ref: ArtistRef };
+
 /* Phone-remote wire types (camelCase; `remote/events.rs`). The phone page
    imports these type-only. */
 export interface RemoteTrack {
@@ -1016,6 +1080,17 @@ export const api = {
   perfQueueBuild: (items: QueueItem[]) => invoke<void>("perf_queue_build", { items, start: 0 }),
   getConfig: () => invoke<Config>("get_config"),
   getSources: () => invoke<SourceInfo[]>("get_sources"),
+  /** Summaries in input order; null for an unknown or disabled source's ref. */
+  getTrackSummaries: (refs: TrackRef[]) =>
+    invoke<(TrackSummary | null)[]>("get_track_summaries", { refs }),
+  /** One named source's search; an unknown, disabled or searchless source errors. */
+  searchSource: (source: string, query: string, limit: number) =>
+    invoke<SearchHits>("search_source", { source, query, limit }),
+  /** Every enabled source with search, concurrently, in registry order. */
+  searchTop: (query: string, limit: number) =>
+    invoke<SourceHits[]>("search_top", { query, limit }),
+  setFavorite: (item: FavoriteTarget, favorite: boolean) =>
+    invoke<void>("set_favorite", { item, favorite }),
   /** Refused when it would disable the last enabled source. */
   setSourceEnabled: (key: string, enabled: boolean) =>
     invoke<SourceInfo[]>("set_source_enabled", { key, enabled }),

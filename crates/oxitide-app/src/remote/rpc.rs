@@ -4,20 +4,23 @@
 //! `commands::*` functions, so filters and session handling apply unchanged.
 
 use oxitide_audio::queue::{QueueItem, RepeatMode};
-use oxitide_core::{ArtRef, TrackRef};
+use oxitide_core::{ArtRef, SourceKey, TrackRef};
 use oxitide_tidal::models::ArtistDiscography;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::commands::{self, PageTrackDto};
+use crate::commands::{self, FavoriteTarget, PageTrackDto};
 use crate::state::AppState;
 
 /// Largest page a paged method may request.
 pub const MAX_PAGE_LIMIT: u32 = 200;
 /// Most track ids / queue items one playback or queue call may carry.
 pub const MAX_PLAY_ITEMS: usize = 5000;
+/// Longest search text a phone may send; a query is a search box's line, not
+/// a payload.
+pub const MAX_SEARCH_QUERY_CHARS: usize = 200;
 /// Responses above this size are refused (use the paged methods).
 pub const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
@@ -50,6 +53,11 @@ pub const ALLOWLIST: &[&str] = &[
     "get_remote_state",
     // Sources (V2-D25); the setters stay desktop-only.
     "get_sources",
+    // Generic search, summaries and likes (V2-D26).
+    "get_track_summaries",
+    "search_source",
+    "search_top",
+    "set_favorite",
     // Discovery
     "search",
     "get_home",
@@ -144,6 +152,22 @@ pub enum RemoteCommand {
     },
     GetRemoteState,
     GetSources,
+    GetTrackSummaries {
+        refs: Vec<TrackRef>,
+    },
+    SearchSource {
+        source: SourceKey,
+        query: String,
+        limit: u32,
+    },
+    SearchTop {
+        query: String,
+        limit: u32,
+    },
+    SetFavorite {
+        item: FavoriteTarget,
+        favorite: bool,
+    },
     Search {
         query: String,
     },
@@ -344,6 +368,15 @@ fn bounded<T>(items: Vec<T>) -> Result<Vec<T>, RpcError> {
     Ok(items)
 }
 
+fn search_query(query: String) -> Result<String, RpcError> {
+    if query.chars().count() > MAX_SEARCH_QUERY_CHARS {
+        return Err(RpcError::bad_params(format!(
+            "query must be at most {MAX_SEARCH_QUERY_CHARS} characters"
+        )));
+    }
+    Ok(query)
+}
+
 /// A playlist, mix or folder id as TIDAL issues them (UUIDs, hex mix ids,
 /// `root`). Playlist ids are spliced into API paths, so a phone must not be
 /// able to send `/`, `..`, `?` or `#` and reach an endpoint off the allowlist.
@@ -463,6 +496,29 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
         },
         "get_remote_state" => C::GetRemoteState,
         "get_sources" => C::GetSources,
+        "get_track_summaries" => C::GetTrackSummaries {
+            refs: bounded(args!(params, { refs: Vec<TrackRef> }))?,
+        },
+        "search_source" => {
+            let (source, query, limit) =
+                args!(params, { source: SourceKey, query: String, limit: u32 });
+            C::SearchSource {
+                source,
+                query: search_query(query)?,
+                limit,
+            }
+        }
+        "search_top" => {
+            let (query, limit) = args!(params, { query: String, limit: u32 });
+            C::SearchTop {
+                query: search_query(query)?,
+                limit,
+            }
+        }
+        "set_favorite" => {
+            let (item, favorite) = args!(params, { item: FavoriteTarget, favorite: bool });
+            C::SetFavorite { item, favorite }
+        }
         "search" => C::Search {
             query: args!(params, { query: String }),
         },
@@ -650,6 +706,16 @@ pub async fn execute<R: Runtime>(
         C::GetQueuePage { .. } | C::GetRemoteState => Err("answered by the event hub".to_string()),
         C::GetSources => {
             serde_json::to_value(commands::get_sources(state)).map_err(|error| error.to_string())
+        }
+        C::GetTrackSummaries { refs } => json(commands::get_track_summaries(state, refs).await),
+        C::SearchSource {
+            source,
+            query,
+            limit,
+        } => json(commands::search_source(state, source, query, limit).await),
+        C::SearchTop { query, limit } => json(commands::search_top(state, query, limit).await),
+        C::SetFavorite { item, favorite } => {
+            json(commands::set_favorite(state, item, favorite).await)
         }
         C::Search { query } => json(commands::search(state, query).await),
         C::GetHome => json(commands::get_home(state).await),
@@ -935,6 +1001,12 @@ mod tests {
             "set_favorite_track" => json!({"trackId": 1, "favorite": true}),
             "set_favorite_album" => json!({"albumId": 1, "favorite": false}),
             "set_favorite_artist" => json!({"artistId": 1, "favorite": true}),
+            "get_track_summaries" => json!({"refs": ["tidal:1", "tidal:2"]}),
+            "search_source" => json!({"source": "tidal", "query": "x", "limit": 10}),
+            "search_top" => json!({"query": "x", "limit": 10}),
+            "set_favorite" => {
+                json!({"item": {"kind": "track", "ref": "tidal:1"}, "favorite": true})
+            }
             "add_playlist_tracks" => {
                 json!({"id": "abc", "trackIds": [1], "allowDuplicates": false})
             }
@@ -1024,6 +1096,77 @@ mod tests {
         assert_eq!(err.code, "bad_params");
         let ids: Vec<u64> = (0..5000).collect();
         assert!(parse("play_track_ids", json!({"ids": ids, "start": 0})).is_ok());
+    }
+
+    #[test]
+    fn generic_search_params_are_bounded() {
+        let longest = "x".repeat(MAX_SEARCH_QUERY_CHARS);
+        assert!(parse(
+            "search_source",
+            json!({"source": "tidal", "query": longest, "limit": 10})
+        )
+        .is_ok());
+        let too_long = "x".repeat(MAX_SEARCH_QUERY_CHARS + 1);
+        for (method, params) in [
+            (
+                "search_source",
+                json!({"source": "tidal", "query": too_long, "limit": 10}),
+            ),
+            ("search_top", json!({"query": too_long, "limit": 10})),
+        ] {
+            assert_eq!(
+                parse(method, params).unwrap_err().code,
+                "bad_params",
+                "{method}"
+            );
+        }
+
+        let refs: Vec<TrackRef> = (0..=MAX_PLAY_ITEMS as u64).map(TrackRef::tidal).collect();
+        assert_eq!(
+            parse("get_track_summaries", json!({"refs": refs}))
+                .unwrap_err()
+                .code,
+            "bad_params"
+        );
+        let refs: Vec<TrackRef> = (0..MAX_PLAY_ITEMS as u64).map(TrackRef::tidal).collect();
+        assert!(parse("get_track_summaries", json!({"refs": refs})).is_ok());
+
+        let bad_source = parse(
+            "search_source",
+            json!({"source": "Tidal", "query": "x", "limit": 10}),
+        )
+        .unwrap_err();
+        assert_eq!(bad_source.code, "bad_params");
+    }
+
+    #[test]
+    fn set_favorite_reads_the_tagged_target() {
+        match parse(
+            "set_favorite",
+            json!({"item": {"kind": "album", "ref": "tidal:7"}, "favorite": false}),
+        )
+        .unwrap()
+        {
+            RemoteCommand::SetFavorite { item, favorite } => {
+                assert_eq!(
+                    item,
+                    FavoriteTarget::Album {
+                        reference: oxitide_core::AlbumRef::tidal(7),
+                    }
+                );
+                assert!(!favorite);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        assert_eq!(
+            parse(
+                "set_favorite",
+                json!({"item": {"kind": "playlist", "ref": "tidal:1"}, "favorite": true})
+            )
+            .unwrap_err()
+            .code,
+            "bad_params"
+        );
     }
 
     #[test]
