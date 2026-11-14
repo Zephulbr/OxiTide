@@ -32,6 +32,9 @@
 The owner asked (2026-11-12) for V2 to be built by delegated agents: an orchestrator splits the
 work, hands each task to a DeepSeek V4.1 Flash agent in its own worktree, reviews the result and
 either sends it back with findings or lands it on `main`. Nothing reaches `main` unreviewed.
+On 2026-11-14 the OpenCode Go weekly limit stopped the DeepSeek agents; the owner chose that the
+orchestrator does small tasks and review fixes itself and delegates the rest to Claude Haiku 5.5.
+Each commit message names who implemented it.
 
 - One task = one worktree = one branch. Tasks in the same wave touch disjoint files.
 - The agent commits on its own branch (local commits, never pushed). The orchestrator reviews

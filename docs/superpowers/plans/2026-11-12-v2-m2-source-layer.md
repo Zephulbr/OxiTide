@@ -1,7 +1,13 @@
 # V2 M2: the source layer (plan)
 
 - **Date:** 2026-11-12
-- **Status:** T13, T14 and T15 landed. T16 running.
+- **Status:** complete. T13, T14, T15 and T16 landed (2026-11-14). The generic commands are not
+  called by the UI yet: M4 moves the search tabs, Top and the hearts onto them.
+- **As landed (T16):** `get_track_summaries` and `search_top` return `Result` (Tauri requires it of
+  async commands); every generic command routes a source failure through
+  `AppState::source_failed`, which expires the TIDAL session on `Auth` only while a login exists;
+  `search_top` asks only `ready` / `offline` sources. Album summaries from TIDAL take `year` from
+  `releaseDate` and report `compilation: false` (the v1 album payload has no flag).
 - **As landed (T15):** the four source commands return the new ordered `Vec<SourceInfo>`;
   `SourceInfo` carries no order or default flag, so a reorder announces every source and a
   default move announces both ends. Only unknown *source keys* survive a `[sources]` rewrite,
