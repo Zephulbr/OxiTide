@@ -15,6 +15,7 @@ use tauri::{AppHandle, Emitter};
 use crate::artwork::ArtworkService;
 use crate::commands::LoginOutcome;
 use crate::config::Config;
+use crate::library::LibraryStatus;
 use crate::lyrics::LyricsService;
 use crate::scrobble::ScrobblerService;
 use crate::window::FullGeometry;
@@ -58,6 +59,10 @@ pub struct AppState {
     pub history: Mutex<Option<Arc<crate::history::HistoryStore>>>,
     /// Content-blocking flag cache; `None` only before startup wiring.
     pub track_flags: Mutex<Option<Arc<crate::track_flags::TrackFlagsStore>>>,
+    /// `library.db` (V2-D23), opened on the startup background thread. Not ready
+    /// until that thread has tried; a file that cannot be opened is `Failed`, and
+    /// nothing is written to it.
+    pub library: Mutex<LibraryStatus>,
     /// System tray handle; `None` when the tray could not be created.
     pub tray: Mutex<Option<tauri::tray::TrayIcon>>,
     /// The tray menu's items, relabelled when the shell language changes.
@@ -244,6 +249,20 @@ impl AppState {
 
     pub fn track_flags(&self) -> Option<Arc<crate::track_flags::TrackFlagsStore>> {
         self.track_flags.lock().unwrap().clone()
+    }
+
+    pub fn set_library(&self, status: LibraryStatus) {
+        *self.library.lock().unwrap() = status;
+    }
+
+    /// The open library, or the reason it is not available. Callers get the error
+    /// at once; nothing waits for the startup thread.
+    pub fn library(&self) -> Result<Arc<crate::library::Library>, String> {
+        match &*self.library.lock().unwrap() {
+            LibraryStatus::Open(library) => Ok(library.clone()),
+            LibraryStatus::NotReady => Err("the library is not ready".to_owned()),
+            LibraryStatus::Failed(reason) => Err(reason.clone()),
+        }
     }
 
     pub fn album_dates(&self) -> Arc<crate::album_dates::AlbumDatesStore> {

@@ -12,6 +12,7 @@ mod history;
 mod hotkeys;
 mod identity;
 mod import;
+mod library;
 mod lrc;
 mod lyrics;
 mod media_controls;
@@ -385,6 +386,9 @@ fn main() {
             let spawned = std::thread::Builder::new()
                 .name("oxitide-startup".into())
                 .spawn(move || {
+                    // First on this thread: the open is quick, and nothing in the library
+                    // can be used until it returns.
+                    library::open_at_startup(&bg.state::<AppState>());
                     if let Some(cache) = cache {
                         cache.cleanup();
                         perf::mark("cache_cleanup_done");
@@ -400,6 +404,8 @@ fn main() {
                         scheme::arm_restore();
                     }
                     perf::mark("startup_background_done");
+                    // Last: a set copies the whole library and quick-checks every set.
+                    library::daily_at_startup(&bg.state::<AppState>());
                 });
             if let Err(e) = spawned {
                 tracing::warn!("startup background thread failed: {e}");

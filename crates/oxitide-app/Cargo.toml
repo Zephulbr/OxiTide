@@ -18,6 +18,8 @@ tauri-build = { version = "2", features = [] }
 oxitide-core = { path = "../oxitide-core" }
 oxitide-tidal = { path = "../oxitide-tidal" }
 oxitide-audio = { path = "../oxitide-audio" }
+# `library.db` (V2-D23) uses the `db` helpers; its SQLite is the one `oxitide-local` re-exports.
+oxitide-local = { path = "../oxitide-local" }
 # The source traits (`Metadata`) use async-trait; core already depends on it.
 async-trait = "0.1"
 tauri = { version = "2", features = ["tray-icon"] }

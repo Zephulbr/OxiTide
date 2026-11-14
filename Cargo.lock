@@ -3157,6 +3157,7 @@ dependencies = [
  "mpris-server",
  "oxitide-audio",
  "oxitide-core",
+ "oxitide-local",
  "oxitide-tidal",
  "qrcode",
  "reqwest 0.12.28",

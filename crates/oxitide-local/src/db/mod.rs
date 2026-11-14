@@ -34,6 +34,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, ErrorCode, TransactionBehavior};
 
+// The app opens `library.db` and its backups through this same `rusqlite`, so
+// both sides of a copy or a restore use one SQLite build.
+pub use rusqlite;
+
 /// How long a connection waits for a lock before failing. One process owns
 /// one writer per file, so this only covers a reader holding a checkpoint.
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);

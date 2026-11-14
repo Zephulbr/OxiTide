@@ -946,6 +946,18 @@ pub fn default_cache_dir() -> Option<PathBuf> {
         .map(|dirs| dirs.config_dir().join("cache"))
 }
 
+/// `library.db` (V2-D23), beside `config.toml` and `session.json`: the file
+/// holding what cannot be rebuilt (OxiTide playlists and local favorites).
+pub fn library_path() -> Option<PathBuf> {
+    config_path().map(|path| path.with_file_name("library.db"))
+}
+
+/// `backups/` in the data root (V2-D31), beside the config directory and on the
+/// same disk as the files it copies.
+pub fn backups_dir() -> Option<PathBuf> {
+    data_root().map(|root| root.join("backups"))
+}
+
 /// The app's data root: `%APPDATA%\OxiTide Preview` on Windows,
 /// `~/.config/oxitidepreview` on Linux. The identity switch picks the name,
 /// so a preview build and the 1.x install never share a folder.
@@ -1416,6 +1428,31 @@ duration_ms = 4000
         assert_eq!(
             config_path().unwrap().parent(),
             default_cache_dir().unwrap().parent()
+        );
+    }
+
+    /// `library.db` sits beside `session.json`, and the backup sets sit directly
+    /// in the data root, which is the folder the config directory lives in.
+    #[test]
+    fn library_and_backups_follow_the_config_and_data_roots() {
+        let library = library_path().expect("no project directories available");
+        let backups = backups_dir().expect("no project directories available");
+        assert_eq!(
+            library.file_name().and_then(|n| n.to_str()),
+            Some("library.db")
+        );
+        assert_eq!(
+            library.parent(),
+            config_path().expect("config path").parent()
+        );
+        assert_eq!(
+            backups.file_name().and_then(|n| n.to_str()),
+            Some("backups")
+        );
+        assert_eq!(
+            backups.parent(),
+            data_root().as_deref(),
+            "backups must sit in the data root"
         );
     }
 
