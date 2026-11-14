@@ -1,0 +1,188 @@
+//! The engine's resolver: a track ref to the file the engine opens (V2-D25,
+//! V2-D35), and the cache of resolved library roots it uses.
+
+use std::collections::HashMap;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use oxitide_core::{Resolved, SourceError, StreamSource, TrackRef};
+
+use super::folder::is_normal_component;
+use super::LocalCatalog;
+use crate::audio_key::LOCAL_SOURCE_KEY;
+use crate::index::{LocalLocation, LocationKey};
+use crate::volume::{LibraryRoot, VolumeId, VolumeLookup};
+
+/// Resolved library roots, keyed by their stored identity.
+///
+/// A root is cached only while its volume is mounted: an absent volume is
+/// asked again each time, so a drive that comes back is found without a
+/// restart. A cached root that no longer holds a file is refreshed by
+/// [`RootCache::refresh`] before the file is written off.
+pub(super) struct RootCache {
+    lookup: Arc<dyn VolumeLookup + Send + Sync>,
+    resolved: Mutex<HashMap<(VolumeId, String), PathBuf>>,
+}
+
+impl RootCache {
+    pub(super) fn new(lookup: Arc<dyn VolumeLookup + Send + Sync>) -> Self {
+        Self {
+            lookup,
+            resolved: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// The root's folder now, from the cache when it is there.
+    pub(super) fn cached(&self, root: &LibraryRoot) -> Option<PathBuf> {
+        let key = root_key(root);
+        if let Some(path) = self.map().get(&key) {
+            return Some(path.clone());
+        }
+        self.refresh(root)
+    }
+
+    /// Asks the OS again and replaces the cached folder (or drops it when the
+    /// volume is absent).
+    pub(super) fn refresh(&self, root: &LibraryRoot) -> Option<PathBuf> {
+        let fresh = root.resolve(self.lookup.as_ref());
+        let key = root_key(root);
+        let mut resolved = self.map();
+        match &fresh {
+            Some(path) => {
+                resolved.insert(key, path.clone());
+            }
+            None => {
+                resolved.remove(&key);
+            }
+        }
+        fresh
+    }
+
+    fn map(&self) -> MutexGuard<'_, HashMap<(VolumeId, String), PathBuf>> {
+        self.resolved
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+fn root_key(root: &LibraryRoot) -> (VolumeId, String) {
+    (root.volume.clone(), root.path_in_volume.clone())
+}
+
+/// What one location's file turned out to be.
+enum Located {
+    /// The file is there.
+    Found(PathBuf),
+    /// The root is present and the file is not: the location is marked
+    /// unavailable and the next copy is tried (V2-D35).
+    Vanished,
+    /// The file cannot be judged now: its volume is absent, the path is not a
+    /// usable one, or the OS refused the check. Nothing is written for it.
+    Unusable,
+}
+
+/// The file a location names, read from its root's current folder.
+///
+/// A file that is gone under a cached root may only be gone because the drive
+/// letter moved, so the root is looked up again before the file is written
+/// off.
+fn locate(roots: &RootCache, location: &LocalLocation) -> Located {
+    let Some(relative) = relative_path(&location.relative_path) else {
+        return Located::Unusable;
+    };
+    let Some(base) = roots.cached(&location.root) else {
+        return Located::Unusable;
+    };
+    match file_state(&base.join(&relative)) {
+        FileState::File(path) => return Located::Found(path),
+        FileState::Unusable => return Located::Unusable,
+        FileState::Missing => {}
+    }
+    let Some(fresh) = roots.refresh(&location.root) else {
+        return Located::Unusable;
+    };
+    match file_state(&fresh.join(&relative)) {
+        FileState::File(path) => Located::Found(path),
+        FileState::Unusable => Located::Unusable,
+        FileState::Missing => Located::Vanished,
+    }
+}
+
+enum FileState {
+    File(PathBuf),
+    Missing,
+    Unusable,
+}
+
+fn file_state(path: &Path) -> FileState {
+    match fs::metadata(path) {
+        Ok(metadata) if metadata.is_file() => FileState::File(path.to_path_buf()),
+        // A folder where the file was is the same as the file being gone.
+        Ok(_) => FileState::Missing,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => FileState::Missing,
+        Err(_) => FileState::Unusable,
+    }
+}
+
+/// A stored relative path as a path under a root. Every component must be a
+/// plain name: a stored `..` or a drive prefix must never leave the root.
+fn relative_path(stored: &str) -> Option<PathBuf> {
+    let mut path = PathBuf::new();
+    for part in stored.split('/') {
+        if !is_normal_component(part) {
+            return None;
+        }
+        path.push(part);
+    }
+    Some(path)
+}
+
+impl LocalCatalog {
+    /// The file the engine should open for `track`: the primary copy first,
+    /// then the other available copies (V2-D6, V2-D35). A copy whose file is
+    /// gone is marked unavailable in the index, one write, and the next copy is
+    /// tried.
+    pub(super) fn resolve_track(&self, track: &TrackRef) -> Result<Resolved, SourceError> {
+        if track.source() != LOCAL_SOURCE_KEY {
+            return Err(SourceError::NotFound(format!(
+                "{track} is not a local track"
+            )));
+        }
+        let found = self
+            .index
+            .track(track)
+            .map_err(|error| SourceError::Other(error.to_string()))?
+            .ok_or_else(|| {
+                SourceError::Unavailable(format!("{track} is not in the local library"))
+            })?;
+        for location in &found.locations {
+            match locate(&self.resolved, location) {
+                Located::Found(path) => {
+                    return Ok(Resolved {
+                        stream: StreamSource::File(path),
+                        replay_gain: location.replay_gain,
+                        format: Some(found.format.clone()),
+                    });
+                }
+                Located::Vanished => self.mark_vanished(location),
+                Located::Unusable => {}
+            }
+        }
+        Err(SourceError::Unavailable(format!(
+            "{track} has no copy whose file is available"
+        )))
+    }
+
+    /// Marks a vanished location unavailable. The write is best effort: if it
+    /// fails the location is simply tried again on the next play, and the next
+    /// scan of its root corrects the flag either way.
+    fn mark_vanished(&self, location: &LocalLocation) {
+        let key = LocationKey {
+            root: location.root.clone(),
+            relative_path: location.relative_path.clone(),
+        };
+        let _ = self.index.set_location_available(&key, false);
+    }
+}

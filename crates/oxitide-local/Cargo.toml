@@ -11,6 +11,9 @@ oxitide-core = { path = "../oxitide-core" }
 serde.workspace = true
 thiserror.workspace = true
 symphonia.workspace = true
+# The oneshot that hands a catalog read back to its caller: runtime-agnostic and
+# already in `Cargo.lock` through `futures-util`.
+futures-channel = "0.3.34"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 lofty = "0.25"
 unicode-normalization = "0.1"

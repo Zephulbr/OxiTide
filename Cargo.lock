@@ -3221,6 +3221,7 @@ dependencies = [
 name = "oxitide-local"
 version = "1.0.1"
 dependencies = [
+ "futures-channel",
  "libc",
  "lofty",
  "oxitide-core",

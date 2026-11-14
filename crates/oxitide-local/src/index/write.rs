@@ -239,6 +239,38 @@ impl Index {
             .map_err(Error::from)
     }
 
+    /// Marks one location unavailable or available again (V2-D35: a file that
+    /// vanished at play time). Only the `available` flag of that row changes,
+    /// and nothing derived from the locations reads it, so the rebuild
+    /// invariant holds: the next scan of the root sets the flag back, or removes
+    /// the row if the file is gone. Returns whether the location was indexed.
+    pub fn set_location_available(
+        &self,
+        location: &LocationKey,
+        available: bool,
+    ) -> Result<bool, Error> {
+        validate(location)?;
+        let location = location.clone();
+        self.writer()
+            .submit(move |connection| {
+                let transaction = connection.transaction()?;
+                let changed = transaction.execute(
+                    "UPDATE locations SET available = :available
+                     WHERE volume_id = :volume_id AND root_path = :root_path
+                       AND relative_path = :relative_path",
+                    named_params! {
+                        ":available": available,
+                        ":volume_id": location.root.volume.as_str(),
+                        ":root_path": location.root.path_in_volume,
+                        ":relative_path": location.relative_path,
+                    },
+                )?;
+                transaction.commit()?;
+                Ok(changed > 0)
+            })
+            .map_err(Error::from)
+    }
+
     /// Removes every unavailable location and every track left without one
     /// (V2-D7's explicit "Forget missing tracks"). Nothing available is
     /// touched.

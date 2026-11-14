@@ -19,9 +19,10 @@
 //!
 //! # Threads
 //!
-//! Writes go through one writer thread ([`db::Writer`]); reads use one
-//! read-only connection behind a mutex. All methods are blocking: call them
-//! from a blocking context, not from an async runtime thread (V2-D23).
+//! Writes go through one writer thread ([`db::Writer`]); reads use two
+//! read-only connections behind mutexes, one for the library reads and one for
+//! the engine's track lookup. All methods are blocking: call them from a
+//! blocking context, not from an async runtime thread (V2-D23).
 
 mod read;
 mod schema;
@@ -36,7 +37,9 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::db::{self, Synchronous};
 
-pub use read::{ArtistRole, Counts, ExistingFile, IndexedPath, LocalLocation, LocalTrack};
+pub use read::{
+    ArtistRole, Counts, ExistingFile, FolderItem, IndexedPath, LocalLocation, LocalTrack,
+};
 pub use write::{
     mtime_nanos, ArtOrigin, ForgetReport, KeyedLocation, LocationArt, LocationKey, NewLocation,
 };
@@ -74,6 +77,9 @@ pub struct Opened {
 pub struct Index {
     writer: db::Writer,
     reader: Mutex<Connection>,
+    /// A second read connection for the track lookup the engine's resolver
+    /// makes, so a library query holding `reader` cannot delay playback.
+    playback: Mutex<Connection>,
 }
 
 impl fmt::Debug for Index {
@@ -169,6 +175,12 @@ impl Index {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+
+    pub(crate) fn playback(&self) -> MutexGuard<'_, Connection> {
+        self.playback
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 }
 
 fn database(path: &Path) -> db::Database {
@@ -187,14 +199,17 @@ fn spawn_empty(database: &db::Database) -> Result<db::Writer, Error> {
 }
 
 fn finish(writer: db::Writer, path: &Path, status: OpenStatus) -> Result<Opened, Error> {
-    // Open the read connection on the writer thread too: no `rusqlite` call
+    // Open the read connections on the writer thread too: no `rusqlite` call
     // then happens on whatever thread called `Index::open`.
     let reader_path = path.to_path_buf();
     let reader = writer.submit(move |_| open_reader(&reader_path))?;
+    let playback_path = path.to_path_buf();
+    let playback = writer.submit(move |_| open_reader(&playback_path))?;
     Ok(Opened {
         index: Index {
             writer,
             reader: Mutex::new(reader),
+            playback: Mutex::new(playback),
         },
         status,
     })

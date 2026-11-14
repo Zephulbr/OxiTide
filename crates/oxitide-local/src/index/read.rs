@@ -6,8 +6,15 @@
 
 use std::time::Duration;
 
-use oxitide_core::{AlbumRef, ArtRef, ArtistRef, AudioFormat, Ref, RefKind, ReplayGain, TrackRef};
-use rusqlite::{named_params, types::Type, OptionalExtension};
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use oxitide_core::{
+    AlbumDetail, AlbumQuery, AlbumRef, AlbumSort, AlbumSummary, ArtRef, ArtistDetail, ArtistLink,
+    ArtistQuery, ArtistRef, ArtistSummary, AudioFormat, Page, Paged, Ref, RefKind, ReplayGain,
+    SearchHits, SortDirection, TrackQuery, TrackRef, TrackSort, TrackSummary,
+};
+use rusqlite::{named_params, types::Type, Connection, OptionalExtension, Row, ToSql};
 
 use super::write::{ArtOrigin, LocationKey};
 use super::{Error, Index};
@@ -115,12 +122,13 @@ pub struct Counts {
 impl Index {
     /// The track with `track` and its locations, primary first and then the
     /// available ones. `None` for a track the index does not know (or a ref
-    /// from another source).
+    /// from another source). Reads on the playback connection, so the engine's
+    /// resolver never waits behind a library query.
     pub fn track(&self, track: &TrackRef) -> Result<Option<LocalTrack>, Error> {
         if track.source() != LOCAL_SOURCE_KEY {
             return Ok(None);
         }
-        let connection = self.reader();
+        let connection = self.playback();
         let row = connection
             .query_row(
                 "SELECT codec, sample_rate, bit_depth, channels, bitrate_kbps, duration_ms
@@ -409,4 +417,854 @@ fn split_genres(text: Option<String>) -> Vec<String> {
 
 fn duration_from_millis(millis: Option<i64>) -> Duration {
     Duration::from_millis(u64::try_from(millis.unwrap_or(0)).unwrap_or(0))
+}
+
+// ---------------------------------------------------------------------------
+// Browsing and search (V2-D11, V2-D41).
+//
+// Every statement here is either a constant or assembled from constants and
+// the two fixed keywords `ASC` / `DESC`; user text only ever reaches the SQL
+// as a bound parameter. Pages are `LIMIT` / `OFFSET` over an order that ends
+// in a unique key, so paging is stable.
+//
+// A track's summary comes from its primary location's tags (V2-D6). A list of
+// albums, artists or a track filtered by album or artist lists locations
+// instead, so the same audio shows with each copy's own tags.
+// ---------------------------------------------------------------------------
+
+/// One row of a folder listing.
+// A folder page is a one-off result of at most a page of rows, and a track row
+// already owns its strings: boxing it would add an allocation per row without
+// shrinking the page (the same reasoning as core's `FolderEntry`).
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug, Clone, PartialEq)]
+pub enum FolderItem {
+    /// A subfolder: its name, and its path below the root.
+    Folder { name: String, path: String },
+    /// A file that carries a track. A file still indexing has no ref and is
+    /// not listed.
+    Track(TrackSummary),
+}
+
+/// The year of an album: the year of its lowest keyed location (the same
+/// rule as the album's title, V2-D29).
+const ALBUM_YEAR: &str = "(SELECT l.year FROM locations l
+    WHERE l.album_id = a.id AND l.track_id IS NOT NULL
+    ORDER BY l.volume_id, l.root_path, l.relative_path LIMIT 1)";
+
+/// An album is listed when it has at least one keyed location. The genre
+/// token is `"; <genre>; "` (see [`Index::album_page`]): a stored genre text
+/// is `"; "`-joined, so the token matches whole genres only.
+const ALBUM_FILTER: &str = "EXISTS (SELECT 1 FROM locations k
+        WHERE k.album_id = a.id AND k.track_id IS NOT NULL)
+    AND (:genre_token IS NULL OR EXISTS (SELECT 1 FROM locations g
+        WHERE g.album_id = a.id AND g.track_id IS NOT NULL
+          AND instr('; ' || g.genre || '; ', :genre_token) > 0))";
+
+/// Track rows: one per track, from its primary location. Used when no album or
+/// artist scopes the list.
+const TRACK_FROM: &str = "FROM tracks t JOIN locations l ON l.id = t.primary_location
+    WHERE :album IS NULL AND :artist IS NULL
+      AND (:filter IS NULL OR t.id IN (SELECT k.track_id FROM locations_fts
+          JOIN locations k ON k.id = locations_fts.rowid
+          WHERE locations_fts MATCH :filter))";
+
+/// Location rows: one per copy, with that copy's tags. Used for an album's or
+/// an artist's tracks (V2-D6).
+const LOCATION_FROM: &str = "FROM locations l JOIN tracks t ON t.id = l.track_id
+    WHERE l.track_id IS NOT NULL
+      AND (:album IS NULL OR l.album_id = :album)
+      AND (:artist IS NULL OR EXISTS (SELECT 1 FROM location_artists la
+          WHERE la.location_id = l.id AND la.artist_id = :artist))
+      AND (:filter IS NULL OR l.id IN (SELECT locations_fts.rowid FROM locations_fts
+          WHERE locations_fts MATCH :filter))";
+
+/// One track summary, read from one location joined to its track. The columns
+/// are read by position in [`summary_row`].
+const SUMMARY_SQL: &str = "SELECT t.id, l.title, l.artist, l.album_id, l.album_title,
+        l.track_number, l.disc_number, l.year, l.explicit, l.art_id,
+        t.codec, t.sample_rate, t.bit_depth, t.channels, t.bitrate_kbps, t.duration_ms,
+        l.id, l.relative_path,
+        EXISTS (SELECT 1 FROM locations x WHERE x.track_id = t.id AND x.available = 1)
+    FROM locations l JOIN tracks t ON t.id = l.track_id
+    WHERE l.id = :location";
+
+// The FTS table is named in full, never aliased. `bm25()` is not allowed inside
+// an aggregate, and SQLite flattens a subquery into an aggregate's outer query,
+// so these return one row per hit, best first, and the caller keeps the first
+// `limit` distinct keys (see `distinct_best`).
+const SEARCH_TRACK_HITS: &str = "SELECT l.track_id, bm25(locations_fts) AS score
+    FROM locations_fts JOIN locations l ON l.id = locations_fts.rowid
+    WHERE locations_fts MATCH :query AND l.track_id IS NOT NULL
+    ORDER BY score, l.track_id";
+
+const SEARCH_ALBUM_HITS: &str = "SELECT l.album_id, bm25(locations_fts) AS score
+    FROM locations_fts JOIN locations l ON l.id = locations_fts.rowid
+    WHERE locations_fts MATCH :query AND l.album_id IS NOT NULL AND l.track_id IS NOT NULL
+    ORDER BY score, l.album_id";
+
+/// Artists are the track credits of the hits: an album artist is the album's,
+/// so a compilation's "Various Artists" is not an artist a track matched.
+const SEARCH_ARTIST_HITS: &str = "SELECT la.artist_id, bm25(locations_fts) AS score
+    FROM locations_fts
+    JOIN locations l ON l.id = locations_fts.rowid
+    JOIN location_artists la ON la.location_id = l.id AND la.role = 'artist'
+    WHERE locations_fts MATCH :query AND l.track_id IS NOT NULL
+    ORDER BY score, la.artist_id";
+
+/// The first `limit` distinct keys of a column, in the order the query gives
+/// its rows (best rank first).
+fn distinct_best(
+    connection: &Connection,
+    sql: &str,
+    params: &[(&str, &dyn ToSql)],
+    limit: usize,
+) -> rusqlite::Result<Vec<String>> {
+    let mut statement = connection.prepare(sql)?;
+    let mut rows = statement.query(params)?;
+    let mut seen = BTreeSet::new();
+    let mut keys = Vec::new();
+    while keys.len() < limit {
+        let Some(row) = rows.next()? else {
+            break;
+        };
+        let key: String = row.get(0)?;
+        if seen.insert(key.clone()) {
+            keys.push(key);
+        }
+    }
+    Ok(keys)
+}
+
+/// The order of an album grid. The key fragments are fixed; only the direction
+/// keyword varies.
+fn album_order(sort: AlbumSort, direction: SortDirection) -> String {
+    let d = direction_sql(direction);
+    let key = match sort {
+        AlbumSort::Artist => {
+            format!("COALESCE(a.album_artist, '') COLLATE NOCASE {d}, a.title COLLATE NOCASE {d}")
+        }
+        AlbumSort::Title => {
+            format!("a.title COLLATE NOCASE {d}, COALESCE(a.album_artist, '') COLLATE NOCASE {d}")
+        }
+        AlbumSort::Year => format!("{ALBUM_YEAR} {d}, a.title COLLATE NOCASE {d}"),
+        AlbumSort::RecentlyAdded => format!("a.rowid {d}"),
+    };
+    format!("{key}, a.id ASC")
+}
+
+/// The order of a track table. Recently added is the track's own row order:
+/// a track row is created when its first copy is indexed.
+fn track_order(sort: TrackSort, direction: SortDirection) -> String {
+    let d = direction_sql(direction);
+    let key = match sort {
+        TrackSort::Title => format!("COALESCE(l.title, '') COLLATE NOCASE {d}"),
+        TrackSort::Artist => format!(
+            "COALESCE(l.artist, '') COLLATE NOCASE {d}, COALESCE(l.title, '') COLLATE NOCASE {d}"
+        ),
+        TrackSort::Album => format!(
+            "COALESCE(l.album_title, '') COLLATE NOCASE {d}, l.disc_number {d}, \
+             l.track_number {d}, COALESCE(l.title, '') COLLATE NOCASE {d}"
+        ),
+        TrackSort::RecentlyAdded => format!("t.rowid {d}"),
+    };
+    format!("{key}, t.id ASC, l.id ASC")
+}
+
+fn direction_sql(direction: SortDirection) -> &'static str {
+    match direction {
+        SortDirection::Ascending => "ASC",
+        SortDirection::Descending => "DESC",
+    }
+}
+
+/// A user's text as an FTS5 query (V2-D11): every whitespace-separated term is
+/// a quoted phrase, so quotes, `*`, `NEAR`, `-`, `:` and the boolean words
+/// never reach the query grammar. The last term is a prefix, so a half-typed
+/// word still finds its tracks. Terms with no letter or digit cannot match a
+/// token and are dropped; `None` when nothing is left.
+pub(crate) fn fts_expression(text: &str) -> Option<String> {
+    let terms: Vec<String> = text
+        .split_whitespace()
+        .map(|term| term.chars().filter(|c| !c.is_control()).collect::<String>())
+        .filter(|term| term.chars().any(char::is_alphanumeric))
+        .collect();
+    let last = terms.len().checked_sub(1)?;
+    let mut expression = String::new();
+    for (index, term) in terms.iter().enumerate() {
+        if index > 0 {
+            expression.push(' ');
+        }
+        expression.push('"');
+        expression.push_str(&term.replace('"', "\"\""));
+        expression.push('"');
+        if index == last {
+            expression.push('*');
+        }
+    }
+    Some(expression)
+}
+
+/// The file name without its extension, the title of a file with no title tag.
+fn file_stem(relative_path: &str) -> String {
+    Path::new(relative_path).file_stem().map_or_else(
+        || relative_path.to_owned(),
+        |stem| stem.to_string_lossy().into_owned(),
+    )
+}
+
+/// A stored id as a ref of kind `K`, reporting a damaged row as a conversion
+/// failure instead of panicking.
+fn ref_column<K: RefKind>(column: usize, id: &str) -> rusqlite::Result<Ref<K>> {
+    Ref::new(LOCAL_SOURCE_KEY, id).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(column, Type::Text, Box::new(error))
+    })
+}
+
+fn summary_row(connection: &Connection, row: &Row<'_>) -> rusqlite::Result<TrackSummary> {
+    let track: TrackRef = ref_column(0, &row.get::<_, String>(0)?)?;
+    let location: i64 = row.get(16)?;
+    let relative_path: String = row.get(17)?;
+    let title = row
+        .get::<_, Option<String>>(1)?
+        .unwrap_or_else(|| file_stem(&relative_path));
+    let duration_ms: i64 = row.get::<_, Option<i64>>(15)?.unwrap_or(0);
+    Ok(TrackSummary {
+        track,
+        title,
+        artist: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+        artists: artist_links(connection, location)?,
+        album: row.get(4)?,
+        album_ref: optional_ref(3, row.get(3)?)?,
+        duration_secs: u32::try_from(duration_ms.max(0) / 1000).unwrap_or(u32::MAX),
+        art: optional_ref(9, row.get(9)?)?,
+        track_number: row.get(5)?,
+        disc_number: row.get(6)?,
+        year: row.get(7)?,
+        explicit: row.get(8)?,
+        format: Some(AudioFormat {
+            codec: row.get(10)?,
+            sample_rate: row.get(11)?,
+            bit_depth: row.get(12)?,
+            channels: row.get(13)?,
+            bitrate_kbps: row.get(14)?,
+        }),
+        available: row.get(18)?,
+    })
+}
+
+/// The summary of one location's track, `None` for a location still indexing.
+fn summary_at(connection: &Connection, location: i64) -> rusqlite::Result<Option<TrackSummary>> {
+    let mut statement = connection.prepare_cached(SUMMARY_SQL)?;
+    let mut rows = statement.query(named_params! { ":location": location })?;
+    match rows.next()? {
+        Some(row) => summary_row(connection, row).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// A track's summary from its primary copy (V2-D6). `None` for a ref from
+/// another source or a track the index does not know.
+fn primary_summary(
+    connection: &Connection,
+    track: &TrackRef,
+) -> rusqlite::Result<Option<TrackSummary>> {
+    if track.source() != LOCAL_SOURCE_KEY {
+        return Ok(None);
+    }
+    let primary: Option<Option<i64>> = connection
+        .query_row(
+            "SELECT primary_location FROM tracks WHERE id = :track",
+            named_params! { ":track": track.id() },
+            |row| row.get(0),
+        )
+        .optional()?;
+    match primary.flatten() {
+        Some(location) => summary_at(connection, location),
+        None => Ok(None),
+    }
+}
+
+/// The artist credits of one location, in tag order (role `artist`).
+fn artist_links(connection: &Connection, location: i64) -> rusqlite::Result<Vec<ArtistLink>> {
+    let mut statement = connection.prepare_cached(
+        "SELECT artist_id, name FROM location_artists
+         WHERE location_id = :location AND role = 'artist'
+         ORDER BY position",
+    )?;
+    let credits = statement
+        .query_map(named_params! { ":location": location }, |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    credits
+        .into_iter()
+        .map(|(id, name)| {
+            Ok(ArtistLink {
+                artist: ref_column(0, &id)?,
+                name,
+            })
+        })
+        .collect()
+}
+
+/// The album artist credits of an album's lowest keyed location (the rule the
+/// album's own display artist follows).
+fn album_artist_links(connection: &Connection, album: &str) -> rusqlite::Result<Vec<ArtistLink>> {
+    let mut statement = connection.prepare_cached(
+        "SELECT la.artist_id, la.name FROM location_artists la
+         WHERE la.location_id = (
+             SELECT l.id FROM locations l
+             WHERE l.album_id = :album AND l.track_id IS NOT NULL
+             ORDER BY l.volume_id, l.root_path, l.relative_path LIMIT 1)
+           AND la.role = 'album_artist'
+         ORDER BY la.position",
+    )?;
+    let credits = statement
+        .query_map(named_params! { ":album": album }, |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    credits
+        .into_iter()
+        .map(|(id, name)| {
+            Ok(ArtistLink {
+                artist: ref_column(0, &id)?,
+                name,
+            })
+        })
+        .collect()
+}
+
+/// One album's summary, `None` when no keyed copy is on the album: an album
+/// known only from files still indexing is not found, as in the album grid.
+fn album_summary(connection: &Connection, album: &str) -> rusqlite::Result<Option<AlbumSummary>> {
+    let sql = format!(
+        "SELECT a.title, a.album_artist, a.compilation,
+            (SELECT COUNT(*) FROM locations l
+             WHERE l.album_id = a.id AND l.track_id IS NOT NULL),
+            {ALBUM_YEAR},
+            (SELECT l.art_id FROM locations l
+             WHERE l.album_id = a.id AND l.track_id IS NOT NULL AND l.art_id IS NOT NULL
+             GROUP BY l.art_id ORDER BY COUNT(*) DESC, l.art_id LIMIT 1)
+         FROM albums a WHERE a.id = :album
+           AND EXISTS (SELECT 1 FROM locations k
+                       WHERE k.album_id = a.id AND k.track_id IS NOT NULL)"
+    );
+    let mut statement = connection.prepare_cached(&sql)?;
+    let mut rows = statement.query(named_params! { ":album": album })?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let title: String = row.get(0)?;
+    let album_artist: Option<String> = row.get(1)?;
+    let compilation: bool = row.get(2)?;
+    let track_count: u32 = row.get(3)?;
+    let year: Option<u32> = row.get(4)?;
+    let art: Option<String> = row.get(5)?;
+    let album_ref: AlbumRef = ref_column(0, album)?;
+    drop(rows);
+    let artists = album_artist_links(connection, album)?;
+    Ok(Some(AlbumSummary {
+        album: album_ref,
+        title,
+        artist: album_artist.unwrap_or_default(),
+        artists,
+        year,
+        art: optional_ref(5, art)?,
+        track_count: Some(track_count),
+        compilation,
+    }))
+}
+
+/// An artist's summary when one of their credits is on a keyed copy: an artist
+/// known only from a file still indexing is not found, the same as in the
+/// artist list.
+fn artist_summary(
+    connection: &Connection,
+    artist: &str,
+) -> rusqlite::Result<Option<ArtistSummary>> {
+    let mut statement = connection.prepare_cached(
+        "SELECT ar.name FROM artists ar
+         WHERE ar.id = :artist AND EXISTS (SELECT 1 FROM location_artists la
+             JOIN locations l ON l.id = la.location_id
+             WHERE la.artist_id = ar.id AND l.track_id IS NOT NULL)",
+    )?;
+    let mut rows = statement.query(named_params! { ":artist": artist })?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let name: String = row.get(0)?;
+    Ok(Some(ArtistSummary::new(ref_column(0, artist)?, name)))
+}
+
+/// Runs a query with bound parameters and collects every row.
+fn collect_rows<T>(
+    connection: &Connection,
+    sql: &str,
+    params: &[(&str, &dyn ToSql)],
+    map: impl FnMut(&Row<'_>) -> rusqlite::Result<T>,
+) -> rusqlite::Result<Vec<T>> {
+    let mut statement = connection.prepare(sql)?;
+    let rows = statement.query_map(params, map)?;
+    rows.collect()
+}
+
+fn count_rows(
+    connection: &Connection,
+    sql: &str,
+    params: &[(&str, &dyn ToSql)],
+) -> rusqlite::Result<u64> {
+    let total: i64 = connection.query_row(sql, params, |row| row.get(0))?;
+    Ok(u64::try_from(total).unwrap_or(0))
+}
+
+fn empty_page<T>() -> Paged<T> {
+    Paged {
+        items: Vec::new(),
+        total: 0,
+    }
+}
+
+/// `total` as the `u32` the core types carry; a library past `u32::MAX` rows
+/// reports the cap rather than wrapping.
+fn page_total(total: u64) -> u32 {
+    u32::try_from(total).unwrap_or(u32::MAX)
+}
+
+impl Index {
+    /// One page of the album grid (V2-D41): albums with a keyed location, a
+    /// genre filter matching whole genres, and the requested order.
+    pub fn album_page(&self, query: &AlbumQuery) -> Result<Paged<AlbumSummary>, Error> {
+        let genre = match query.genre.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(genre) if genre.contains(';') => return Ok(empty_page()),
+            Some(genre) => Some(format!("; {genre}; ")),
+        };
+        let connection = self.reader();
+        let total = count_rows(
+            &connection,
+            &format!("SELECT COUNT(*) FROM albums a WHERE {ALBUM_FILTER}"),
+            &[(":genre_token", &genre)],
+        )?;
+        let limit = i64::from(query.page.limit);
+        let offset = i64::from(query.page.offset);
+        let sql = format!(
+            "SELECT a.id FROM albums a WHERE {ALBUM_FILTER}
+             ORDER BY {} LIMIT :limit OFFSET :offset",
+            album_order(query.sort, query.direction)
+        );
+        let ids = collect_rows(
+            &connection,
+            &sql,
+            &[
+                (":genre_token", &genre),
+                (":limit", &limit),
+                (":offset", &offset),
+            ],
+            |row| row.get::<_, String>(0),
+        )?;
+        let mut items = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(album) = album_summary(&connection, &id)? {
+                items.push(album);
+            }
+        }
+        Ok(Paged {
+            items,
+            total: page_total(total),
+        })
+    }
+
+    /// One page of the artist list: album artists by default, every credited
+    /// artist with `include_track_artists` (V2-D41). Artists are ordered by
+    /// name.
+    pub fn artist_page(&self, query: &ArtistQuery) -> Result<Paged<ArtistSummary>, Error> {
+        const FILTER: &str = "EXISTS (SELECT 1 FROM location_artists la
+                JOIN locations l ON l.id = la.location_id
+                WHERE la.artist_id = ar.id AND l.track_id IS NOT NULL
+                  AND (:all = 1 OR la.role = 'album_artist'))";
+        let all = i64::from(query.include_track_artists);
+        let limit = i64::from(query.page.limit);
+        let offset = i64::from(query.page.offset);
+        let connection = self.reader();
+        let total = count_rows(
+            &connection,
+            &format!("SELECT COUNT(*) FROM artists ar WHERE {FILTER}"),
+            &[(":all", &all)],
+        )?;
+        let rows = collect_rows(
+            &connection,
+            &format!(
+                "SELECT ar.id, ar.name FROM artists ar WHERE {FILTER}
+                 ORDER BY ar.name COLLATE NOCASE, ar.id LIMIT :limit OFFSET :offset"
+            ),
+            &[(":all", &all), (":limit", &limit), (":offset", &offset)],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )?;
+        let items = rows
+            .into_iter()
+            .map(|(id, name)| Ok(ArtistSummary::new(ref_column(0, &id)?, name)))
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(Paged {
+            items,
+            total: page_total(total),
+        })
+    }
+
+    /// One page of tracks (V2-D41). Without an album or artist the rows are
+    /// tracks, from their primary copy; with one, the rows are the copies that
+    /// match, each with its own tags.
+    pub fn track_page(&self, query: &TrackQuery) -> Result<Paged<TrackSummary>, Error> {
+        let album = match &query.album {
+            Some(album) if album.source() == LOCAL_SOURCE_KEY => Some(album.id().to_owned()),
+            Some(_) => return Ok(empty_page()),
+            None => None,
+        };
+        let artist = match &query.artist {
+            Some(artist) if artist.source() == LOCAL_SOURCE_KEY => Some(artist.id().to_owned()),
+            Some(_) => return Ok(empty_page()),
+            None => None,
+        };
+        let by_location = album.is_some() || artist.is_some();
+        let filter = query.filter.as_deref().and_then(fts_expression);
+        let from = if by_location {
+            LOCATION_FROM
+        } else {
+            TRACK_FROM
+        };
+        let connection = self.reader();
+        let scope: [(&str, &dyn ToSql); 3] = [
+            (":album", &album),
+            (":artist", &artist),
+            (":filter", &filter),
+        ];
+        let total = count_rows(&connection, &format!("SELECT COUNT(*) {from}"), &scope)?;
+        let limit = i64::from(query.page.limit);
+        let offset = i64::from(query.page.offset);
+        let sql = format!(
+            "SELECT l.id {from} ORDER BY {} LIMIT :limit OFFSET :offset",
+            track_order(query.sort, query.direction)
+        );
+        let mut params = scope.to_vec();
+        params.push((":limit", &limit));
+        params.push((":offset", &offset));
+        let locations = collect_rows(&connection, &sql, &params, |row| row.get::<_, i64>(0))?;
+        let mut items = Vec::with_capacity(locations.len());
+        for location in locations {
+            if let Some(track) = summary_at(&connection, location)? {
+                items.push(track);
+            }
+        }
+        Ok(Paged {
+            items,
+            total: page_total(total),
+        })
+    }
+
+    /// An album with its copies in playing order: disc, then track number,
+    /// then the file path. `None` for an album the index does not know.
+    pub fn album_detail(&self, album: &AlbumRef) -> Result<Option<AlbumDetail>, Error> {
+        if album.source() != LOCAL_SOURCE_KEY {
+            return Ok(None);
+        }
+        let connection = self.reader();
+        let Some(summary) = album_summary(&connection, album.id())? else {
+            return Ok(None);
+        };
+        let locations = collect_rows(
+            &connection,
+            "SELECT l.id FROM locations l
+             WHERE l.album_id = :album AND l.track_id IS NOT NULL
+             ORDER BY l.disc_number IS NULL, l.disc_number,
+                      l.track_number IS NULL, l.track_number,
+                      l.volume_id, l.root_path, l.relative_path",
+            &[(":album", &album.id())],
+            |row| row.get::<_, i64>(0),
+        )?;
+        let mut tracks = Vec::with_capacity(locations.len());
+        for location in locations {
+            if let Some(track) = summary_at(&connection, location)? {
+                tracks.push(track);
+            }
+        }
+        Ok(Some(AlbumDetail {
+            album: summary,
+            tracks,
+        }))
+    }
+
+    /// An artist and the albums they are the album artist of, by title. `None`
+    /// for an artist the index does not know.
+    pub fn artist_detail(&self, artist: &ArtistRef) -> Result<Option<ArtistDetail>, Error> {
+        if artist.source() != LOCAL_SOURCE_KEY {
+            return Ok(None);
+        }
+        let connection = self.reader();
+        let Some(summary) = artist_summary(&connection, artist.id())? else {
+            return Ok(None);
+        };
+        let album_ids = collect_rows(
+            &connection,
+            "SELECT a.id FROM albums a
+             WHERE EXISTS (SELECT 1 FROM location_artists la
+                 JOIN locations l ON l.id = la.location_id
+                 WHERE la.artist_id = :artist AND la.role = 'album_artist'
+                   AND l.album_id = a.id AND l.track_id IS NOT NULL)
+             ORDER BY a.title COLLATE NOCASE, a.id",
+            &[(":artist", &artist.id())],
+            |row| row.get::<_, String>(0),
+        )?;
+        let mut albums = Vec::with_capacity(album_ids.len());
+        for id in album_ids {
+            if let Some(album) = album_summary(&connection, &id)? {
+                albums.push(album);
+            }
+        }
+        Ok(Some(ArtistDetail {
+            artist: summary,
+            albums,
+        }))
+    }
+
+    /// Every genre a keyed location carries, once each, sorted without case.
+    pub fn genre_names(&self) -> Result<Vec<String>, Error> {
+        let connection = self.reader();
+        let no_params: &[(&str, &dyn ToSql)] = &[];
+        let texts = collect_rows(
+            &connection,
+            "SELECT DISTINCT genre FROM locations
+             WHERE genre IS NOT NULL AND track_id IS NOT NULL",
+            no_params,
+            |row| row.get::<_, String>(0),
+        )?;
+        let names: BTreeSet<String> = texts
+            .iter()
+            .flat_map(|text| text.split(';'))
+            .map(str::trim)
+            .filter(|genre| !genre.is_empty())
+            .map(str::to_owned)
+            .collect();
+        let mut names: Vec<String> = names.into_iter().collect();
+        names.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
+        Ok(names)
+    }
+
+    /// One page of a folder under `root`: its subfolders by name, then its
+    /// files by name. `folder` is the folder's path below the root (`""` for
+    /// the root itself).
+    pub fn folder_page(
+        &self,
+        root: &LibraryRoot,
+        folder: &str,
+        page: Page,
+    ) -> Result<Paged<FolderItem>, Error> {
+        let prefix = if folder.is_empty() {
+            String::new()
+        } else {
+            format!("{folder}/")
+        };
+        // Every relative path under `prefix` sorts between `prefix` and the
+        // same text with its final `/` replaced by `0` (the next byte), so the
+        // unique index on (volume, root, relative path) serves the range.
+        let upper = (!prefix.is_empty()).then(|| format!("{}0", &prefix[..prefix.len() - 1]));
+        let skip = i64::try_from(prefix.chars().count() + 1).unwrap_or(i64::MAX);
+        let volume = root.volume.as_str();
+        let root_path = root.path_in_volume.as_str();
+        let connection = self.reader();
+        let scope: [(&str, &dyn ToSql); 5] = [
+            (":volume", &volume),
+            (":root", &root_path),
+            (":lower", &prefix),
+            (":upper", &upper),
+            (":skip", &skip),
+        ];
+        let folder_count = count_rows(
+            &connection,
+            &format!("SELECT COUNT(*) FROM ({FOLDER_NAMES} GROUP BY name)"),
+            &scope,
+        )?;
+        let file_count = count_rows(&connection, &format!("SELECT COUNT(*) {FILES}"), &scope)?;
+        let offset = u64::from(page.offset);
+        let limit = u64::from(page.limit);
+        let mut items = Vec::new();
+
+        let folder_take = folder_count.saturating_sub(offset).min(limit);
+        if folder_take > 0 {
+            let take = i64::try_from(folder_take).unwrap_or(i64::MAX);
+            let start = i64::try_from(offset).unwrap_or(i64::MAX);
+            let mut params = scope.to_vec();
+            params.push((":limit", &take));
+            params.push((":offset", &start));
+            let names = collect_rows(
+                &connection,
+                &format!(
+                    "{FOLDER_NAMES} GROUP BY name
+                     ORDER BY name COLLATE NOCASE, name LIMIT :limit OFFSET :offset"
+                ),
+                &params,
+                |row| row.get::<_, String>(0),
+            )?;
+            for name in names {
+                let path = if folder.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{folder}/{name}")
+                };
+                items.push(FolderItem::Folder { name, path });
+            }
+        }
+
+        let remaining = limit - folder_take;
+        let file_offset = offset.saturating_sub(folder_count);
+        if remaining > 0 && file_offset < file_count {
+            let take = i64::try_from(remaining).unwrap_or(i64::MAX);
+            let start = i64::try_from(file_offset).unwrap_or(i64::MAX);
+            let mut params = scope.to_vec();
+            params.push((":limit", &take));
+            params.push((":offset", &start));
+            let locations = collect_rows(
+                &connection,
+                &format!(
+                    "SELECT l.id {FILES} ORDER BY l.relative_path COLLATE NOCASE, l.id
+                     LIMIT :limit OFFSET :offset"
+                ),
+                &params,
+                |row| row.get::<_, i64>(0),
+            )?;
+            for location in locations {
+                if let Some(track) = summary_at(&connection, location)? {
+                    items.push(FolderItem::Track(track));
+                }
+            }
+        }
+
+        Ok(Paged {
+            items,
+            total: page_total(folder_count.saturating_add(file_count)),
+        })
+    }
+
+    /// The summaries of `tracks`, in order: each from its primary copy, `None`
+    /// for a ref the index does not know.
+    pub fn track_summaries(&self, tracks: &[TrackRef]) -> Result<Vec<Option<TrackSummary>>, Error> {
+        let connection = self.reader();
+        let mut out = Vec::with_capacity(tracks.len());
+        for track in tracks {
+            out.push(primary_summary(&connection, track)?);
+        }
+        Ok(out)
+    }
+
+    /// The best `limit` hits for `text` (V2-D11): tracks, then the albums and
+    /// artists those tracks belong to, each list ranked by FTS relevance and
+    /// capped at `limit`. Text with no word in it finds nothing.
+    pub fn search_hits(&self, text: &str, limit: u32) -> Result<SearchHits, Error> {
+        let Some(query) = fts_expression(text) else {
+            return Ok(SearchHits {
+                tracks: Vec::new(),
+                albums: Vec::new(),
+                artists: Vec::new(),
+            });
+        };
+        let cap = usize::try_from(limit).unwrap_or(usize::MAX);
+        let connection = self.reader();
+        let params: [(&str, &dyn ToSql); 1] = [(":query", &query)];
+
+        let track_ids = distinct_best(&connection, SEARCH_TRACK_HITS, &params, cap)?;
+        let mut tracks = Vec::with_capacity(track_ids.len());
+        for id in track_ids {
+            if let Some(track) =
+                primary_summary(&connection, &TrackRef::new(LOCAL_SOURCE_KEY, &id)?)?
+            {
+                tracks.push(track);
+            }
+        }
+
+        let album_ids = distinct_best(&connection, SEARCH_ALBUM_HITS, &params, cap)?;
+        let mut albums = Vec::with_capacity(album_ids.len());
+        for id in album_ids {
+            if let Some(album) = album_summary(&connection, &id)? {
+                albums.push(album);
+            }
+        }
+
+        let artist_ids = distinct_best(&connection, SEARCH_ARTIST_HITS, &params, cap)?;
+        let mut artists = Vec::with_capacity(artist_ids.len());
+        for id in artist_ids {
+            if let Some(artist) = artist_summary(&connection, &id)? {
+                artists.push(artist);
+            }
+        }
+
+        Ok(SearchHits {
+            tracks,
+            albums,
+            artists,
+        })
+    }
+}
+
+/// `FROM` and `WHERE` of a folder's subfolder names: the names are the first
+/// path segment below `prefix` of every file that lies deeper than the folder.
+const FOLDER_NAMES: &str = "SELECT name FROM (
+        SELECT substr(rest, 1, instr(rest, '/') - 1) AS name
+        FROM (SELECT substr(relative_path, :skip) AS rest FROM locations
+              WHERE volume_id = :volume AND root_path = :root
+                AND relative_path >= :lower
+                AND (:upper IS NULL OR relative_path < :upper))
+        WHERE instr(rest, '/') > 0)";
+
+/// `FROM` and `WHERE` of a folder's files: the keyed locations directly in it.
+const FILES: &str = "FROM locations l
+    WHERE l.volume_id = :volume AND l.root_path = :root
+      AND l.track_id IS NOT NULL
+      AND l.relative_path >= :lower
+      AND (:upper IS NULL OR l.relative_path < :upper)
+      AND instr(substr(l.relative_path, :skip), '/') = 0";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fts_quotes_every_term_and_prefixes_the_last() {
+        assert_eq!(fts_expression("Voodoo").as_deref(), Some("\"Voodoo\"*"));
+        assert_eq!(
+            fts_expression("  The   Prodigy ").as_deref(),
+            Some("\"The\" \"Prodigy\"*")
+        );
+    }
+
+    #[test]
+    fn fts_doubles_quotes_inside_a_term() {
+        assert_eq!(
+            fts_expression("say \"hi\"").as_deref(),
+            Some("\"say\" \"\"\"hi\"\"\"*")
+        );
+    }
+
+    #[test]
+    fn fts_keeps_operators_as_literal_text() {
+        assert_eq!(
+            fts_expression("a* NEAR b - c:d AND NOT").as_deref(),
+            Some("\"a*\" \"NEAR\" \"b\" \"c:d\" \"AND\" \"NOT\"*")
+        );
+    }
+
+    #[test]
+    fn fts_drops_terms_that_cannot_match_and_none_when_nothing_is_left() {
+        assert_eq!(fts_expression("--- !!!"), None);
+        assert_eq!(fts_expression("   "), None);
+        assert_eq!(fts_expression(""), None);
+        assert_eq!(
+            fts_expression("ab !!! cd").as_deref(),
+            Some("\"ab\" \"cd\"*")
+        );
+    }
+
+    #[test]
+    fn fts_drops_control_characters() {
+        assert_eq!(fts_expression("a\u{0}b").as_deref(), Some("\"ab\"*"));
+    }
 }
