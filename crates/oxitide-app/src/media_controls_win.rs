@@ -32,6 +32,8 @@ use crate::local_art;
 const THUMBNAIL_SIZE: u32 = 320;
 /// A local cover's thumbnail for SMTC (V2-D30).
 const LOCAL_THUMBNAIL_SIZE: u32 = 640;
+/// The longest the SMTC thread waits for a local thumbnail (see `local_thumbnail`).
+const LOCAL_THUMBNAIL_WAIT: Duration = Duration::from_secs(2);
 const CHANNEL_CAPACITY: usize = 64;
 
 pub struct MediaSession {
@@ -291,10 +293,23 @@ fn apply_track(smtc: &mut Smtc, track: Option<&TrackMeta>) -> windows::core::Res
 /// The 640 px thumbnail of a local cover, as the reference SMTC takes. It is made
 /// here, on the SMTC thread, which is not the main thread. `None` when it cannot be
 /// made: the session then has no art, as a TIDAL cover that fails.
+///
+/// The wait is bounded: dropping a `MediaSession` joins this thread, and the player
+/// rebuild drops the old session inside an async command (`auth_restore`), so this
+/// thread must never sit behind a queue of thumbnail generations. A thumbnail that
+/// takes longer is still finished and cached in the background (its permit lives in
+/// the blocking task), so the cover shows from the next update on.
 fn local_thumbnail(cover: &ArtRef) -> Option<RandomAccessStreamReference> {
     let covers = local_art::shared()?;
-    let path =
-        tauri::async_runtime::block_on(covers.thumbnail_path(cover, LOCAL_THUMBNAIL_SIZE)).ok()?;
+    let path = tauri::async_runtime::block_on(async {
+        tokio::time::timeout(
+            LOCAL_THUMBNAIL_WAIT,
+            covers.thumbnail_path(cover, LOCAL_THUMBNAIL_SIZE),
+        )
+        .await
+    })
+    .ok()?
+    .ok()?;
     let bytes = std::fs::read(path).ok()?;
     stream_reference(&bytes).ok()
 }
