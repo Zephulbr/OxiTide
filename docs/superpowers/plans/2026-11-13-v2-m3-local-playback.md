@@ -310,11 +310,83 @@ reaching a fake local catalog. The remote classification and `SYNC_COMMANDS` tes
 As T15, plus the Linux type-check of any `cfg(target_os = "linux")` code you add, reported as
 compiled only, or as not compiled when the bundled SQLite's C build stops it.
 
-## T22 (outline; written in full when it starts)
+## T22 — local artwork: the `oxiart` protocol and thumbnails
 
-- **T22:** a custom protocol serving local artwork by content hash only (never by path), with
-  thumbnails at the existing `CoverSize` steps generated on first request into `cache/art/`;
-  `coverUrl` builds it for `local:` art refs; the CSP allowlist gains the protocol's origin on
-  both WebView2 and WebKitGTK; SMTC / MPRIS get the thumbnail file. The index stores art hashes,
-  not bytes: the handler finds a location carrying the hash, reads the image from that file or
-  its folder, and checks the hash before caching anything.
+**Scope:** a new `crates/oxitide-app/src/local_art.rs` (the thumbnail cache and the protocol
+handler), `main.rs` (register the protocol; the cache trim on the startup thread),
+`sources/local.rs` (hand the handler the open catalog), `artwork.rs` (palettes for `local:` art),
+`media_controls.rs` / `media_controls_win.rs` / `media_controls_linux.rs` (local covers),
+`tauri.conf.json` (`csp` and `devCsp`), `crates/oxitide-local/src/index/read.rs` and
+`catalog/` (one read: where an art hash can be found), `ui/src/lib/artwork.ts` and its test,
+`docs/agents/app-shell.md`, `docs/agents/ui.md`. Spec: V2-D30 (all of it), V2-D23, V2-D19.
+
+The index stores each image's content hash (`art.id`, `locations.art_id`, `art_origin`), never
+its bytes. An art ref is `local:a<base32 of XXH3-128>` (`tags::artwork::art_ref`).
+
+### What to build
+
+- **Where an image is (`oxitide-local`):** a read `art_sources(&ArtRef, limit)` returning up to
+  `limit` available locations that carry that hash, each with its resolved file path and its
+  `art_origin` (embedded or folder), primary copies first. It runs on the catalog's reader
+  thread like every other read (V2-D23), exposed as an async `LocalCatalog` method.
+- **Getting the bytes:** for each source in turn: an embedded cover through
+  `tags::artwork::embedded_front_cover(path)`, a folder image through `folder_cover(dir)`; the
+  bytes are used only when `art_ref(bytes)` equals the requested ref (a file edited since the
+  scan is skipped, never served under the old hash). No source left: not found.
+- **Thumbnails (`local_art.rs`):** sizes are exactly the UI's `CoverSize` steps (80, 160, 320,
+  480, 640, 1280); any other size is refused. Decode with the `image` crate (already a
+  dependency; add features only if a format the scanner accepts needs one, and say which),
+  scale so the longer side is the size, never upscale, keep the aspect ratio, encode JPEG
+  (quality 85; an alpha channel is flattened on black). Written as
+  `cache/art/<hash>-<size>.jpg` through a unique `.tmp` and a rename, so a reader never sees
+  half a file and two workers making the same thumbnail cannot collide. The cache folder is
+  under the identity's cache directory (the one `cache/track_flags.json` uses).
+  - At most `min(4, max(1, cores / 2))` thumbnails are made at once; the rest wait.
+  - **Cap:** `cache/art/` is disposable. At startup (startup background thread, after the
+    existing cache sweep) it is trimmed oldest-modified first to 80 % of 1 GiB when it is over
+    1 GiB; stray `.tmp` files are removed. Nothing else is ever deleted there.
+- **The protocol:** `oxiart`, registered with
+  `register_asynchronous_uri_scheme_protocol`, so the webview's main thread never waits. The
+  path is `/<art id>/<size>`; the handler accepts only an id of the form the scanner writes
+  (`a` + the base32 alphabet, exact length) and a size from the list, and answers 400
+  otherwise. It never takes a path, a file name or a query from the URL (V2-D30: by hash
+  only). Responses: 200 `image/jpeg` with `Cache-Control: max-age=31536000, immutable`
+  (content-addressed); 404 when no source has the image; 503 while the library is not open.
+  The work (index read, file read, decode, encode) runs off the async runtime's workers (a
+  blocking task), never on the main thread.
+- **URLs in the UI:** `coverUrl("local:<id>", size)` returns
+  `convertFileSrc(`${id}/${size}`, "oxiart")` from `@tauri-apps/api/core`, which builds
+  `http://oxiart.localhost/…` on WebView2 and `oxiart://localhost/…` on WebKitGTK. Other refs
+  behave as today. The existing `artwork.test.ts` cases for `local:` change; add ones for the
+  size steps and an id with characters that need escaping (refused upstream, but the URL must
+  still be well-formed).
+- **CSP:** `img-src` in both `csp` and `devCsp` gains `oxiart: http://oxiart.localhost`. No
+  other directive changes.
+- **Palettes:** `analyze_cover` for a `local:` ref uses the 160 px thumbnail from the same
+  cache (made if missing), never a network fetch. TIDAL refs are unchanged.
+- **SMTC / MPRIS:** a `local:` cover uses the 640 px thumbnail. Windows: the SMTC thumbnail is
+  set from the bytes (`RandomAccessStreamReference::CreateFromStream` over an in-memory
+  stream; add the `windows` features this needs and list them). Linux: MPRIS `art_url` is the
+  thumbnail's `file://` URL. The thumbnail is made off the main thread; a cover that cannot be
+  made leaves the session without art, as a TIDAL cover that fails does. `cover_url` keeps
+  refusing `local:` refs for anything that would leave the machine (Discord shows the OxiTide
+  logo, V2-D30).
+- **Not in this task:** the phone remote's `/api/art/<ref>` (M4, with the remote's Local
+  support); the Settings toggle for *Prefer folder image* (M4; the scanner already honours
+  `[local] prefer_folder_art`).
+
+### Tests
+
+The id and size validation (accepted, refused, never a path); `art_sources` order and the
+unavailable-location filter; a hash mismatch skips that source and a later source is served; a
+thumbnail never upscales and keeps the aspect ratio; two concurrent requests for one thumbnail
+both succeed and leave one file and no `.tmp`; the trim removes oldest first down to the target
+and removes stray `.tmp` files, on a temp folder; the handler's status codes (400, 404, 503,
+200 with the headers) through a function that takes the request path and returns the response,
+without a webview; `coverUrl` for `local:` refs with `convertFileSrc` mocked; the palette path
+for a `local:` ref does not touch the network. Images are generated in the tests (the `image`
+crate), never committed binaries; files are written to temp folders only.
+
+### Gates
+
+As T21, plus `npm --prefix ui run check` and `npm --prefix ui test`.
