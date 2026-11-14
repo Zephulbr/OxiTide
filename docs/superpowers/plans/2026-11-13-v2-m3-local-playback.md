@@ -1,7 +1,7 @@
 # V2 M3: Local plays (plan)
 
 - **Date:** 2026-11-13
-- **Status:** T20 landed on `v2/t9-integration` (2026-11-14). T19 running. T21–T23 follow.
+- **Status:** T20 landed (2026-11-14). T19 and T23 running. T21 follows T19; T22 follows T21.
 - **As landed (T20):** the catalog owns its reader thread (the index has none); the trait methods
   are hand-boxed futures (no `async-trait` in `oxitide-local`); `Index::track` reads on a second
   connection so resolve never queues behind a library query; no migration 2 was needed. Decided in
@@ -141,7 +141,83 @@ name or id); `Metadata::track_summaries` order and `None` for unknown refs.
 
 ---
 
-## T21–T23 (outline; written in full when they start)
+## T23 — `library.db`, backup sets, restore and the unreadable-file policy
+
+**Scope:** a new `crates/oxitide-app/src/library/` module (`mod.rs`, `schema.rs`, `backup.rs`,
+`restore.rs`), `crates/oxitide-app/Cargo.toml` (`oxitide-local` as a dependency, for its `db`
+module), `crates/oxitide-local/src/db/mod.rs` (only `pub use rusqlite;`, so the app uses the same
+SQLite build), `state.rs` and `main.rs` (open at startup, the daily backup), `config.rs` only for
+the paths, `docs/agents/app-shell.md` (persisted files). Spec: V2-D21, V2-D23, V2-D31, V2-D40.
+
+`library.db` is the one database that holds what cannot be rebuilt: OxiTide playlists and local
+favorites (and, from M5, tag-health ignores). This task creates it, protects it, and nothing writes
+user data into it yet (M4 adds favorites, M5 playlists).
+
+### What to build
+
+- **The file:** `library.db` in the config directory beside `session.json`, opened through
+  `oxitide_local::db` with `Synchronous::Full` (V2-D31), on the startup background thread, never on
+  the S1 path. `AppState` holds it once it is open; until then (and if it cannot be opened) the
+  library is "not ready" and callers get an error, never a blocking wait.
+- **Schema v1** (`schema.rs`, migration 1): `favorites` (kind `track|album|artist`, ref, added at,
+  and for albums and artists a JSON list of up to five track refs used to re-find them after a
+  rename, V2-D12), `playlists` (id = a random UUID as `oxitide:<uuid>`, name, description, created,
+  updated), `playlist_entries` (playlist, position, track ref, the `QueueItem`-shaped snapshot as
+  JSON, added at; position unique per playlist), `tag_health_ignores` (album ref, issue, created).
+  Ids are never reused. Each table's purpose in one comment.
+- **Unreadable-file policy for `library.db`** (V2-D31's table, the left column), as data the app
+  can show later (a `LibraryWarning` kept in `AppState`):
+  - written by a newer build: rename aside as `library.db.newer-v<N>` (T8's helper), start empty,
+    warning "written by a newer OxiTide" (the user may restore a backup from Settings, M4);
+  - not a database or `quick_check` fails: rename aside as `library.db.corrupt-<ts>`, restore the
+    newest backup set whose copy passes `quick_check` automatically, warning with that set's age;
+    no usable set: start empty with a warning that playlists and local favorites were lost;
+  - nothing is ever deleted; every rename keeps the `-wal` / `-shm` files with the database.
+- **Backup sets** (`backup.rs`): a set is `backups/<UTC timestamp>-<reason>/` in the **data root**
+  holding a `VACUUM INTO` copy of `library.db` (written as `library.db.tmp`, checked with
+  `quick_check`, then renamed), copies of `history.jsonl`, `track_flags.json`, `session.json` and
+  `config.toml` (each that exists), and `manifest.json` (`{ version, app_version, schema_version,
+  reason, created_at, counts: { favorites, playlists, playlist_entries }, files: [...] }`). The set
+  is built in `<name>.partial/` and renamed when complete; a set that fails is removed and logged,
+  never half-kept. Reasons: `daily` and the pre-operation ones of V2-D31 (`migration`,
+  `forget-missing`, `m3u-import`, `restore`, `playlist-delete`, `carry-over`, `migration-1x`), as an
+  enum.
+  - **Daily:** on the startup background thread after the library opened, when the newest
+    `daily` set is older than 24 h. Not while a `LibraryWarning` is set (an empty or degraded
+    library must not push good sets out of retention).
+  - **Retention:** the 7 newest `daily` sets and the 5 newest pre-operation sets survive; older ones
+    are deleted, oldest first, only after a new set completed. A set whose name or manifest cannot
+    be read is never deleted by retention.
+  - **Before a schema migration:** the open path takes a `migration` set of the old file before
+    migrating it (T8's `db` runs migrations on open; add a hook or check `user_version` first).
+- **Restore** (`restore.rs`): `restore(set)` takes a `restore` set of the current state first,
+  renames each current file it replaces to `<name>.replaced-<ts>`, copies the set's files in
+  (`library.db` from the set's copy; the JSON/TOML files only when asked, default yes), and
+  returns what it did; the app restarts afterwards (the command and the restart are M4's UI). A
+  restore that fails half-way puts the renamed files back.
+- **Listing:** `list_sets()` returns each set's name, reason, time and manifest counts, newest
+  first, for the M4 Settings page.
+
+No commands, no UI in this task: the app-side functions and their tests. The M4 tasks add the
+commands (classified `NOT_EXPOSED` for the phone).
+
+### Tests (temp directories only)
+
+Open, migrate and reopen; each policy case (newer, garbage, truncated, `quick_check` failure, no
+usable backup) with the renamed file kept byte-for-byte and the warning set; a backup set passes
+`quick_check` and its manifest counts match; a set that fails half-way leaves no folder; retention
+keeps 7 + 5 and never deletes an unreadable set or the only good set; no daily set while a warning
+is set; a restore round trip (write rows, back up, change rows, restore, read the old rows), and a
+restore that fails midway puts the current files back; `-wal` / `-shm` travel with every rename;
+the database is opened off the async runtime.
+
+### Gates
+
+`npm --prefix ui ci`; `npm --prefix ui run build`; `cargo fmt --all -- --check`;
+`cargo test --workspace --no-fail-fast`; `cargo clippy --workspace --all-targets -- -D warnings`;
+the app crate's test and clippy with `--features release-identity`.
+
+## T21 and T22 (outline; written in full when they start)
 
 - **T21:** `LocalSource` registered when `[local] roots` is non-empty (state `needs_setup` while
   enabled without roots, `unavailable` when every root's volume is absent, activity
@@ -154,8 +230,6 @@ name or id); `Metadata::track_summaries` order and `None` for unknown refs.
 - **T22:** a custom protocol serving local artwork by content hash only (never by path), with
   thumbnails at the existing `CoverSize` steps generated on first request into `cache/art/`;
   `coverUrl` builds it for `local:` art refs; the CSP allowlist gains the protocol's origin on
-  both WebView2 and WebKitGTK; SMTC / MPRIS get the thumbnail file.
-- **T23:** `library.db` (OxiTide playlists and local favorites, `synchronous=FULL`) on T8's `db`
-  module; rolling backup sets (`VACUUM INTO` + `quick_check` + manifest, daily and before risky
-  operations, retention 7 + 5); restore with a pre-restore set; the unreadable-file policy for
-  `library.db` (rename aside, restore the newest good set, warn). No UI yet (M4).
+  both WebView2 and WebKitGTK; SMTC / MPRIS get the thumbnail file. The index stores art hashes,
+  not bytes: the handler finds a location carrying the hash, reads the image from that file or
+  its folder, and checks the hash before caching anything.
