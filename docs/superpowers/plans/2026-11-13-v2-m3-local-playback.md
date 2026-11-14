@@ -1,7 +1,18 @@
 # V2 M3: Local plays (plan)
 
 - **Date:** 2026-11-13
-- **Status:** T19 and T20 running. T21–T23 follow.
+- **Status:** T20 landed on `v2/t9-integration` (2026-11-14). T19 running. T21–T23 follow.
+- **As landed (T20):** the catalog owns its reader thread (the index has none); the trait methods
+  are hand-boxed futures (no `async-trait` in `oxitide-local`); `Index::track` reads on a second
+  connection so resolve never queues behind a library query; no migration 2 was needed. Decided in
+  review, for later tasks: indexing files stay out of folder listings until core's `FolderEntry`
+  can express a file without a ref (M4); `NOCASE` sorting folds ASCII only, so non-ASCII titles sort
+  by code point until a Unicode collation is registered on the read connections (M4); a file
+  replaced in place with the same size and mtime plays under its old ref until the next scan
+  re-reads it (accepted: the audio key needs a full read); absent volumes are the scanner's to
+  mark (V2-D7), vanished files under a present root the resolver's; T21 rescans a root when its
+  volume returns, which also clears copies the resolver marked; a filter matching half of a
+  20,000-track library took 81.5 ms against S15's 50 ms, to profile with the V2-D42 corpus.
 - **Spec:** `specs/2026-10-17-oxitide-v2-modular-sources-design.md`. Milestone M3: "roots/volumes,
   audio keys, scanner, rebuildable index with locations, `library.db` backup sets + restore +
   unreadable-file policy (V2-D31), file playback with read-ahead, seeking and gapless (V2-D35).
