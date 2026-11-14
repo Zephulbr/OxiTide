@@ -1,7 +1,13 @@
 # V2 M3: Local plays (plan)
 
 - **Date:** 2026-11-13
-- **Status:** T20 landed (2026-11-14). T19 and T23 running. T21 follows T19; T22 follows T21.
+- **Status:** T20 and T19 landed (2026-11-14). T21 and T23 running. T22 follows T21.
+- **As landed (T19):** file playback reads through `readahead.rs` (4 MiB ahead, no lock across disk
+  I/O, a starved reader shows `buffering`); seeks are sample-exact on the FLAC fixture. V2-D9
+  answered: symphonia trims the LAME delay itself, so MP3 needs no parser of ours; AAC in M4A keeps
+  1216 extra frames (symphonia ignores edit lists and iTunSMPB), pinned by a test; whether to parse
+  iTunSMPB ourselves or wait for symphonia is the owner's call (recommended: wait). A failed file
+  ends its track with one `file` error event and is skipped, never replayed by repeat-one.
 - **As landed (T20):** the catalog owns its reader thread (the index has none); the trait methods
   are hand-boxed futures (no `async-trait` in `oxitide-local`); `Index::track` reads on a second
   connection so resolve never queues behind a library query; no migration 2 was needed. Decided in
@@ -217,7 +223,82 @@ the database is opened off the async runtime.
 `cargo test --workspace --no-fail-fast`; `cargo clippy --workspace --all-targets -- -D warnings`;
 the app crate's test and clippy with `--features release-identity`.
 
-## T21 and T22 (outline; written in full when they start)
+## T21 — Local in the app: folders, the scan host, `LocalSource`
+
+**Scope:** a new `crates/oxitide-app/src/sources/local.rs` (and `sources/scan_host.rs`),
+`sources/registry.rs` (register Local), `config.rs` (`[local]`), `state.rs`, `main.rs` (open
+`local.db` and start the host on the startup background thread; the dialog plugin; shutdown),
+`commands.rs` (the Local commands), `remote/rpc.rs` (classification), `Cargo.toml`
+(`tauri-plugin-dialog`), `ui/src/lib/api.ts` (types and wrappers only), `docs/agents/app-shell.md`.
+Spec: V2-D7, V2-D8, V2-D23, V2-D31 (the `local.db` column), V2-D36, V2-D37 ("Folder picker"),
+V2-D38 (Local's card: what the commands must report).
+
+**Dependency allowed:** `tauri-plugin-dialog` 2.x, called **from Rust only**. No capability in
+`crates/oxitide-app/capabilities/` grants the webview any dialog permission: the webview never
+names a path (V2-D37). Report its licence and what it adds to `Cargo.lock`.
+
+### What to build
+
+- **`[local]` in `config.toml`:** `roots` (a list of `LibraryRoot`, plain strings as T4 serializes
+  them) and `prefer_folder_art` (false). A config without the section has no roots.
+- **`local.db`** in the app data root (never on a library volume, V2-D23), opened with T8's
+  `Index::open` on the startup background thread, off the S1 path; its outcome
+  (`ready` / rebuilt newer / rebuilt corrupt) is logged and kept for M4's notice. Then a
+  `LocalCatalog` (T20) over it with `OsVolumeLookup` and the configured roots.
+- **`LocalSource`** (`key = local`, `kind = Local`, name "Local files") implements `Source` with
+  the catalog's `Playback`, `Metadata`, `Library` and `Search`. It is always registered (after
+  TIDAL); a config whose `[sources]` predates it gets it appended, enabled, as T15's registry
+  already does for a known source missing from `order`. State (V2-D36): `needs_setup` with no
+  roots; `unavailable` when every root's volume is absent; `error` with a message when `local.db`
+  could not be opened at all; else `ready`. Activity: `scanning { done, total }` while the scanner
+  walks, `indexing { count }` while keys are pending, else `none`. Until `local.db` is open the
+  source answers reads with `SourceError::Unavailable("the local library is still opening")`.
+- **The scan host:** one thread for the whole process, at the lowest background priority the OS
+  offers for both CPU and I/O (Windows: `THREAD_MODE_BACKGROUND_BEGIN`; Linux: the lowest nice
+  value for the thread, I/O priority idle where available; say what you used). It runs T12's
+  `scan` for all roots at startup (after `local.db` opened), on `local_rescan`, after a root is
+  added, and for one root when its volume returns. One scan at a time; a request during a scan
+  queues exactly one follow-up. Progress goes to the source's activity and a `source_changed`
+  event at most four times a second. Shutdown cancels the scan and does not block exit for more
+  than a second (the next scan resumes, T12).
+- **Volumes coming and going:** the host checks the configured roots' volumes every 15 s while the
+  app runs (`LibraryRoot::resolve`, no file reads). Absent → `set_root_available(root, false)` and
+  the state update; back → a scan of that root (which also clears copies the resolver marked).
+- **Commands** (all `NOT_EXPOSED` for the phone remote, V2-D26):
+  - `local_add_folder()`: opens the native folder picker from Rust, turns the choice into a
+    `LibraryRoot` (T4; a network folder is refused with an error naming it), refuses a folder
+    already covered by a root (the same root, or one inside / around an existing root), saves the
+    config, and starts a scan. Returns the new root's DTO, or `None` when the picker was
+    cancelled.
+  - `local_roots() -> Vec<LocalRootDto>`: per root an `id` (stable: volume id + path in volume),
+    the current absolute path or `null`, the volume label, a badge (`usb` / `this_pc` / `unknown`,
+    from `VolumeKind`), `available`, and its track count from the index.
+  - `local_remove_root(id)`: removes it from the config, cancels a scan of it, and removes its
+    locations from the index (the tracks left with none go with them; this is T8's forget for
+    one root).
+  - `local_rescan()`, `local_forget_missing()` (T8's forget; the "also drop dangling favorites and
+    playlist entries" option is M4's, with `library.db`).
+- **Router:** `local:` refs now reach the catalog's `resolve` through the registry; the engine
+  plays them (T19). The player itself is still built on TIDAL sign-in (the 1.x lifecycle); a
+  local-only app is M4's onboarding.
+- **`api.ts`:** `LocalRootDto` and wrappers for the five commands. No UI calls them yet.
+
+### Tests
+
+The `[local]` section's round trip and default; `LocalSource` states through roots added, all
+volumes absent (a fake lookup), `local.db` failing to open; the host's queueing (a scan request
+during a scan runs exactly one more), its event throttle, and its shutdown bound, with a fake
+scanner; the volume poll's absent → present transition triggering exactly one scan of that root;
+`local_add_folder`'s refusals (network, already covered, nested both ways) through a seam that
+replaces the picker; `local_remove_root` dropping exactly that root's locations; the router
+reaching a fake local catalog. The remote classification and `SYNC_COMMANDS` tests pass.
+
+### Gates
+
+As T15, plus the Linux type-check of any `cfg(target_os = "linux")` code you add, reported as
+compiled only, or as not compiled when the bundled SQLite's C build stops it.
+
+## T22 (outline; written in full when it starts)
 
 - **T21:** `LocalSource` registered when `[local] roots` is non-empty (state `needs_setup` while
   enabled without roots, `unavailable` when every root's volume is absent, activity
