@@ -1,7 +1,22 @@
 # V2 M3: Local plays (plan)
 
 - **Date:** 2026-11-13
-- **Status:** T20, T19 and T23 landed (2026-11-14), T21 (2026-11-15). T22 running.
+- **Status:** complete. T20, T19 and T23 landed 2026-11-14; T21 and T22 2026-11-15. Open before
+  the first preview build: `THIRD_PARTY_NOTICES.md` (with the M0–M2 list: tauri-plugin-dialog,
+  tauri-plugin-fs, rfd; image's gif/bmp/webp decoders with color_quant, gif, image-webp,
+  quick-error, weezl); the M3 smoke with M4's UI (folder dialog, add/remove, the startup open,
+  covers in a real webview, SMTC, MPRIS with `playerctl`, a 20,000-track library); the
+  `#[tauri::command(async)]` rule in AGENTS.md (below); the AAC-in-M4A gapless call (owner).
+- **As landed (T22):** the `oxiart` protocol answers by hash only (400 / 404 / 503 / 200
+  immutable), serves a cached thumbnail before checking the library, and reads at most 64 index
+  rows and 8 files per request. `coverUrl` reaches `convertFileSrc` through
+  `__TAURI_INTERNALS__` (the phone bundle may not import `@tauri-apps`); the phone page gets no
+  local URL until M4 adds `/api/art`. `local.db` migration 2 indexes `locations.art_id` (an older
+  build renames a v2 file aside and rebuilds, by T8's policy). Decoding has explicit limits
+  (12,000 px a side, 256 MiB). The startup trim removes every `.tmp` because it runs before the
+  Local library opens (nothing writes thumbnails until then). Left as they are: the TIDAL palette
+  decode still runs on an async worker (predates V2); `MediaSession::drop` can wait for a
+  thumbnail in progress; `LocalArt` does not check whether Local is enabled (a hash is harmless).
 - **As landed (T21):** `local.db` in the data root, opened after the startup marks (then the
   `library.db` daily set, last). Decided in review: removing a folder forgets its rows **first**
   and saves the config last (a crash leaves the folder configured; the next scan restores its
