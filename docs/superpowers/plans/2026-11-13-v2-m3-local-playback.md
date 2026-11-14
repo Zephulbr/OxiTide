@@ -5,8 +5,16 @@
   the first preview build: `THIRD_PARTY_NOTICES.md` (with the M0–M2 list: tauri-plugin-dialog,
   tauri-plugin-fs, rfd; image's gif/bmp/webp decoders with color_quant, gif, image-webp,
   quick-error, weezl); the M3 smoke with M4's UI (folder dialog, add/remove, the startup open,
-  covers in a real webview, SMTC, MPRIS with `playerctl`, a 20,000-track library); the
-  `#[tauri::command(async)]` rule in AGENTS.md (below); the AAC-in-M4A gapless call (owner).
+  covers in a real webview, SMTC, MPRIS with `playerctl`, a 20,000-track library); **the Linux
+  gates have not run on any M3 code** (the WSL2 Ubuntu here is a fresh install without the
+  `docs/linux-build.md` prerequisites; the MPRIS change and the scan host's priority block are
+  uncompiled on Linux); an audit of existing `#[tauri::command(async)]` commands that block for
+  long (AGENTS.md now says such work also goes through `spawn_blocking`; verified in
+  tauri-macros 2.7.4 `body_async`); the AAC-in-M4A gapless call (owner). `cargo audit` and
+  `npm audit --omit=dev` ran clean on the M3 lockfile (2026-11-15; only the allowed warnings).
+  Fixed in review after T22 merged: the SMTC thread waits at most 2 s for a local thumbnail, so
+  the player rebuild (which drops the old session inside `auth_restore`) never waits on a queue
+  of thumbnail generations.
 - **As landed (T22):** the `oxiart` protocol answers by hash only (400 / 404 / 503 / 200
   immutable), serves a cached thumbnail before checking the library, and reads at most 64 index
   rows and 8 files per request. `coverUrl` reaches `convertFileSrc` through
