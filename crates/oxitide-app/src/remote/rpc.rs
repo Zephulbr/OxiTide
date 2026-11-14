@@ -951,6 +951,12 @@ mod tests {
         "set_source_enabled",
         "set_source_order",
         "set_default_source",
+        // Library folders, rescans and index removals (V2-D26): desktop only.
+        "local_add_folder",
+        "local_roots",
+        "local_remove_root",
+        "local_rescan",
+        "local_forget_missing",
     ];
 
     /// The command names inside `generate_handler![...]` in `main.rs`.

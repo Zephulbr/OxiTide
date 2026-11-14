@@ -284,6 +284,23 @@ impl Index {
             })
             .map_err(Error::from)
     }
+
+    /// Removes every location of `root` and every track left with none: the
+    /// index side of removing a library folder (V2-D7). Only rows whose volume
+    /// and root path are exactly `root`'s match, so a root whose path merely
+    /// starts with the same text keeps its files, and the tracks, albums and art
+    /// it shares with the removed root keep their other locations.
+    pub fn forget_root(&self, root: &LibraryRoot) -> Result<ForgetReport, Error> {
+        let root = root.clone();
+        self.writer()
+            .submit(move |connection| {
+                let transaction = connection.transaction()?;
+                let report = forget_root(&transaction, &root)?;
+                transaction.commit()?;
+                Ok(report)
+            })
+            .map_err(Error::from)
+    }
 }
 
 fn validate(location: &LocationKey) -> Result<(), Error> {
@@ -1013,4 +1030,431 @@ fn forget_missing(transaction: &Transaction<'_>) -> rusqlite::Result<ForgetRepor
         [],
     )?;
     Ok(ForgetReport { locations, tracks })
+}
+
+/// "Remove folder" for one root: the repair [`forget_missing`] does, for the
+/// locations of one `(volume, root path)` instead of the unavailable ones. The
+/// ids they name are staged before any location is deleted, since the rows
+/// that name them are the ones being deleted.
+fn forget_root(
+    transaction: &Transaction<'_>,
+    root: &LibraryRoot,
+) -> rusqlite::Result<ForgetReport> {
+    transaction.execute_batch(
+        "CREATE TEMP TABLE IF NOT EXISTS _root_albums (id TEXT PRIMARY KEY);
+         CREATE TEMP TABLE IF NOT EXISTS _root_artists (id TEXT PRIMARY KEY);
+         CREATE TEMP TABLE IF NOT EXISTS _root_art (id TEXT PRIMARY KEY);
+         CREATE TEMP TABLE IF NOT EXISTS _root_tracks (id TEXT PRIMARY KEY);
+         DELETE FROM _root_albums;
+         DELETE FROM _root_artists;
+         DELETE FROM _root_art;
+         DELETE FROM _root_tracks;",
+    )?;
+    run(
+        transaction,
+        "INSERT OR IGNORE INTO _root_albums
+         SELECT DISTINCT album_id FROM locations
+         WHERE volume_id = :volume_id AND root_path = :root_path AND album_id IS NOT NULL",
+        named_params! {
+            ":volume_id": root.volume.as_str(),
+            ":root_path": root.path_in_volume,
+        },
+    )?;
+    run(
+        transaction,
+        "INSERT OR IGNORE INTO _root_art
+         SELECT DISTINCT art_id FROM locations
+         WHERE volume_id = :volume_id AND root_path = :root_path AND art_id IS NOT NULL",
+        named_params! {
+            ":volume_id": root.volume.as_str(),
+            ":root_path": root.path_in_volume,
+        },
+    )?;
+    run(
+        transaction,
+        "INSERT OR IGNORE INTO _root_tracks
+         SELECT DISTINCT track_id FROM locations
+         WHERE volume_id = :volume_id AND root_path = :root_path AND track_id IS NOT NULL",
+        named_params! {
+            ":volume_id": root.volume.as_str(),
+            ":root_path": root.path_in_volume,
+        },
+    )?;
+    run(
+        transaction,
+        "INSERT OR IGNORE INTO _root_artists
+         SELECT DISTINCT la.artist_id FROM location_artists la
+         JOIN locations l ON l.id = la.location_id
+         WHERE l.volume_id = :volume_id AND l.root_path = :root_path",
+        named_params! {
+            ":volume_id": root.volume.as_str(),
+            ":root_path": root.path_in_volume,
+        },
+    )?;
+
+    run(
+        transaction,
+        "DELETE FROM locations_fts WHERE rowid IN (
+             SELECT id FROM locations
+             WHERE volume_id = :volume_id AND root_path = :root_path)",
+        named_params! {
+            ":volume_id": root.volume.as_str(),
+            ":root_path": root.path_in_volume,
+        },
+    )?;
+    let locations = run(
+        transaction,
+        "DELETE FROM locations WHERE volume_id = :volume_id AND root_path = :root_path",
+        named_params! {
+            ":volume_id": root.volume.as_str(),
+            ":root_path": root.path_in_volume,
+        },
+    )?;
+
+    transaction.execute_batch(
+        "UPDATE tracks SET primary_location = (
+             SELECT l.id FROM locations l
+             WHERE l.track_id = tracks.id
+             ORDER BY l.volume_id, l.root_path, l.relative_path
+             LIMIT 1)
+         WHERE id IN (SELECT id FROM _root_tracks);
+
+         UPDATE albums SET
+             title = COALESCE((
+                 SELECT l.album_title FROM locations l
+                 WHERE l.album_id = albums.id
+                 ORDER BY l.volume_id, l.root_path, l.relative_path
+                 LIMIT 1), ''),
+             album_artist = (
+                 SELECT l.album_artist FROM locations l
+                 WHERE l.album_id = albums.id
+                 ORDER BY l.volume_id, l.root_path, l.relative_path
+                 LIMIT 1),
+             compilation = EXISTS (
+                 SELECT 1 FROM locations l
+                 WHERE l.album_id = albums.id AND l.compilation = 1)
+         WHERE id IN (SELECT id FROM _root_albums);
+
+         UPDATE artists SET name = (
+             SELECT name FROM location_artists
+             WHERE artist_id = artists.id
+             ORDER BY volume_id, root_path, relative_path, role, position
+             LIMIT 1)
+         WHERE id IN (SELECT id FROM _root_artists)
+           AND EXISTS (SELECT 1 FROM location_artists WHERE artist_id = artists.id);
+
+         UPDATE art SET origin = COALESCE((
+             SELECT l.art_origin FROM locations l
+             WHERE l.art_id = art.id
+             ORDER BY l.volume_id, l.root_path, l.relative_path
+             LIMIT 1), 'embedded')
+         WHERE id IN (SELECT id FROM _root_art);
+
+         DELETE FROM albums WHERE id IN (SELECT id FROM _root_albums)
+           AND NOT EXISTS (
+               SELECT 1 FROM locations WHERE locations.album_id = albums.id);
+         DELETE FROM artists WHERE id IN (SELECT id FROM _root_artists)
+           AND NOT EXISTS (
+               SELECT 1 FROM location_artists
+               WHERE location_artists.artist_id = artists.id);
+         DELETE FROM art WHERE id IN (SELECT id FROM _root_art)
+           AND NOT EXISTS (
+               SELECT 1 FROM locations WHERE locations.art_id = art.id);",
+    )?;
+
+    let tracks = run(
+        transaction,
+        "DELETE FROM tracks WHERE id IN (SELECT id FROM _root_tracks)
+         AND NOT EXISTS (
+             SELECT 1 FROM locations WHERE locations.track_id = tracks.id)",
+        [],
+    )?;
+    Ok(ForgetReport { locations, tracks })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+
+    use super::*;
+    use crate::tags::art_ref;
+    use crate::volume::VolumeId;
+
+    const VOLUME: &str = "linux-uuid:00000000-0000-0000-0000-00000000000f";
+
+    /// A fresh index in a temp folder; the tests never touch the app's data root.
+    fn open(name: &str) -> (Index, PathBuf) {
+        let dir =
+            std::env::temp_dir().join(format!("oxitide-forget-root-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let index = Index::open(dir.join("local.db")).unwrap().index;
+        (index, dir)
+    }
+
+    fn root(path: &str) -> LibraryRoot {
+        LibraryRoot {
+            volume: VolumeId::from_stored(VOLUME),
+            path_in_volume: path.to_owned(),
+            label: None,
+        }
+    }
+
+    fn tags(title: &str, album: &str, artist: &str) -> FileTags {
+        FileTags {
+            title: Some(title.to_owned()),
+            artist: Some(artist.to_owned()),
+            artists: vec![artist.to_owned()],
+            album: Some(album.to_owned()),
+            ..FileTags::default()
+        }
+    }
+
+    fn cover(bytes: &[u8]) -> LocationArt {
+        LocationArt {
+            art: art_ref(bytes),
+            origin: ArtOrigin::Embedded,
+            size: bytes.len() as u64,
+        }
+    }
+
+    /// Indexes one file and attaches its audio key, as a scan does.
+    fn file(
+        index: &Index,
+        root: &LibraryRoot,
+        name: &str,
+        tags: FileTags,
+        key: u128,
+        art: Option<LocationArt>,
+    ) {
+        let location = LocationKey {
+            root: root.clone(),
+            relative_path: name.to_owned(),
+        };
+        index
+            .add_location(NewLocation {
+                location: location.clone(),
+                size: 100,
+                mtime: 1,
+                tags: tags.clone(),
+                art,
+            })
+            .unwrap();
+        index
+            .attach_audio_key(KeyedLocation {
+                location,
+                key: AudioKey::Packets(key),
+                tags,
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn forgetting_a_root_keeps_what_another_root_still_holds() {
+        let (index, dir) = open("shared");
+        let a = root("Music/A");
+        let b = root("Music/B");
+        file(
+            &index,
+            &a,
+            "one.flac",
+            tags("One", "Shared", "Ann"),
+            1,
+            Some(cover(b"shared")),
+        );
+        file(
+            &index,
+            &b,
+            "one.flac",
+            tags("One", "Shared", "Ann"),
+            1,
+            Some(cover(b"shared")),
+        );
+        file(
+            &index,
+            &a,
+            "only.flac",
+            tags("Only", "Only A", "Bob"),
+            2,
+            Some(cover(b"only-a")),
+        );
+        file(
+            &index,
+            &b,
+            "other.flac",
+            tags("Other", "Only B", "Cy"),
+            3,
+            None,
+        );
+        let before = index.counts().unwrap();
+        assert_eq!(
+            (
+                before.tracks,
+                before.locations,
+                before.albums,
+                before.artists,
+                before.art
+            ),
+            (3, 4, 3, 3, 2)
+        );
+
+        let report = index.forget_root(&a).unwrap();
+        assert_eq!(
+            report,
+            ForgetReport {
+                locations: 2,
+                tracks: 1
+            }
+        );
+        let after = index.counts().unwrap();
+        assert_eq!(
+            (
+                after.tracks,
+                after.locations,
+                after.albums,
+                after.artists,
+                after.art
+            ),
+            (2, 2, 2, 2, 1),
+            "Bob and Only A are gone; the shared track, album and art stay"
+        );
+        assert_eq!(after.location_artists, 2);
+        assert_eq!(after.search, 2, "one search row per remaining location");
+
+        let shared = index
+            .track(&AudioKey::Packets(1).track_ref())
+            .unwrap()
+            .expect("the shared track keeps its copy in B");
+        assert_eq!(shared.locations.len(), 1);
+        assert_eq!(shared.locations[0].root, b);
+        assert!(
+            shared.locations[0].primary,
+            "the surviving copy is the primary"
+        );
+        assert!(index
+            .track(&AudioKey::Packets(2).track_ref())
+            .unwrap()
+            .is_none());
+
+        drop(index);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn forgetting_a_root_nothing_is_indexed_under_changes_nothing() {
+        let (index, dir) = open("unknown");
+        file(
+            &index,
+            &root("Music"),
+            "a.flac",
+            tags("A", "Album", "Ann"),
+            1,
+            None,
+        );
+        let before = index.counts().unwrap();
+        assert_eq!(
+            index.forget_root(&root("Elsewhere")).unwrap(),
+            ForgetReport {
+                locations: 0,
+                tracks: 0
+            }
+        );
+        assert_eq!(index.counts().unwrap(), before);
+
+        drop(index);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_root_is_matched_by_its_whole_path_not_by_a_prefix() {
+        let (index, dir) = open("prefix");
+        file(
+            &index,
+            &root("Music"),
+            "a.flac",
+            tags("A", "First", "Ann"),
+            1,
+            None,
+        );
+        file(
+            &index,
+            &root("Music2"),
+            "b.flac",
+            tags("B", "Second", "Bob"),
+            2,
+            None,
+        );
+
+        assert_eq!(
+            index.forget_root(&root("Music")).unwrap(),
+            ForgetReport {
+                locations: 1,
+                tracks: 1
+            }
+        );
+        let left = index.counts().unwrap();
+        assert_eq!((left.locations, left.tracks), (1, 1));
+        assert!(index
+            .track(&AudioKey::Packets(2).track_ref())
+            .unwrap()
+            .is_some());
+
+        drop(index);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scanning_a_removed_folder_again_restores_the_same_rows() {
+        let (index, dir) = open("rebuild");
+        let a = root("Music/A");
+        let b = root("Music/B");
+        let one = |index: &Index| {
+            file(
+                index,
+                &a,
+                "one.flac",
+                tags("One", "Shared", "Ann"),
+                1,
+                Some(cover(b"shared")),
+            )
+        };
+        one(&index);
+        file(
+            &index,
+            &b,
+            "one.flac",
+            tags("One", "Shared", "Ann"),
+            1,
+            Some(cover(b"shared")),
+        );
+        file(
+            &index,
+            &a,
+            "only.flac",
+            tags("Only", "Only A", "Bob"),
+            2,
+            Some(cover(b"only-a")),
+        );
+        let full = index.counts().unwrap();
+
+        index.forget_root(&a).unwrap();
+        one(&index);
+        file(
+            &index,
+            &a,
+            "only.flac",
+            tags("Only", "Only A", "Bob"),
+            2,
+            Some(cover(b"only-a")),
+        );
+        assert_eq!(
+            index.counts().unwrap(),
+            full,
+            "a rescan after removal rebuilds the same rows (V2-D31)"
+        );
+
+        drop(index);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

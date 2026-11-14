@@ -22,7 +22,7 @@ use oxitide_tidal::shares::{PlaylistInvite, PlaylistMember};
 use oxitide_tidal::token_store::{KeyringStatus, TokenSet, TokenStore};
 use oxitide_tidal::Error;
 use serde::{Deserialize, Serialize};
-use tauri::{Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::artwork::PaletteDto;
 use crate::config::{
@@ -33,6 +33,10 @@ use crate::config::{
 use crate::lyrics::{LyricsDto, LyricsRequest};
 use crate::player::{device_list_dto, OutputDeviceListDto, QualityDto};
 use crate::remote::events::FavoriteChange;
+use crate::sources::local::{
+    blocking, pick_root, refuse_clash, root_id, LocalForgetDto, LocalRootDto, LocalSource,
+    NativeFolderPicker,
+};
 use crate::sources::{SourceInfo, SourceRegistry};
 use crate::state::{AppState, PendingLogin, Player};
 
@@ -347,6 +351,159 @@ fn write_sources(state: &AppState, section: SourcesConfig) -> Result<Vec<SourceI
     let changed = state.set_config(config);
     state.sources_changed(changed);
     Ok(state.sources.infos())
+}
+
+/// The Local source the Local commands reach.
+fn local_source(state: &AppState) -> Result<Arc<LocalSource>, String> {
+    state
+        .sources
+        .local()
+        .ok_or_else(|| "this build has no local source".to_owned())
+}
+
+/// Runs `work` on the main thread and waits for its answer. The config writers
+/// run there, beside every other settings command, so two writers never
+/// interleave their read-modify-write of the whole config (AGENTS.md).
+async fn on_main_thread<T, F>(app: &AppHandle, work: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(AppHandle) -> Result<T, String> + Send + 'static,
+{
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = reply.send(work(handle));
+    })
+    .map_err(|error| error.to_string())?;
+    answer
+        .await
+        .unwrap_or_else(|_| Err("the window closed before the change was saved".to_owned()))
+}
+
+/// Adds a library folder chosen in the native dialog (V2-D37). The dialog runs
+/// in Rust, so the webview never names a path. A network folder, or one that
+/// overlaps a configured folder, is refused by name; a cancelled dialog returns
+/// `None`. The new folder's scan starts at once.
+#[tauri::command]
+pub async fn local_add_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<LocalRootDto>, String> {
+    let source = local_source(&state)?;
+    // A folder is only saved when it can be scanned.
+    source.require_host()?;
+    let lookup = source.lookup();
+    let existing = state.config().local.roots;
+    let picker = NativeFolderPicker(app.clone());
+    // The dialog is the only await here. The volume queries and the clash check
+    // run on the blocking pool inside `pick_root`.
+    let Some(root) = pick_root(&picker, lookup, existing).await? else {
+        return Ok(None);
+    };
+    let (saved, target) = (root.clone(), Arc::clone(&source));
+    // The folders can change while the dialog is open, so the clash check runs
+    // again here. The main thread asks the OS nothing: the names come from the
+    // config.
+    on_main_thread(&app, move |app| {
+        let state = app.state::<AppState>();
+        let _change = target.begin_folder_change()?;
+        let mut config = state.config();
+        refuse_clash(&config.local.roots, &saved)?;
+        config.local.roots.push(saved);
+        config.save()?;
+        let roots = config.local.roots.clone();
+        let changed = state.set_config(config);
+        state.sources_changed(changed);
+        target.set_roots(roots);
+        crate::sources::local::announce(&state);
+        Ok(())
+    })
+    .await?;
+    if let Err(error) = source.scan_folder(&root) {
+        tracing::warn!("the new library folder is scanned at the next start: {error}");
+    }
+    // The presence lookup and the view's paths ask the OS: the blocking pool.
+    let view_source = Arc::clone(&source);
+    blocking(move || {
+        view_source.refresh_presence();
+        view_source
+            .folder_views()
+            .into_iter()
+            .find(|view| view.root == root)
+            .map(LocalRootDto::from)
+    })
+    .await
+}
+
+/// The library folders with their state and indexed file counts (V2-D38). The
+/// presence lookup asks the OS, so it runs on the blocking pool.
+#[tauri::command]
+pub async fn local_roots(state: State<'_, AppState>) -> Result<Vec<LocalRootDto>, String> {
+    let source = local_source(&state)?;
+    blocking(move || {
+        source.refresh_presence();
+        source
+            .folder_views()
+            .into_iter()
+            .map(LocalRootDto::from)
+            .collect()
+    })
+    .await
+}
+
+/// Removes a library folder (V2-D38). The folder leaves the sources first, its
+/// rows are forgotten, and the config drops it last, so a crash in between
+/// leaves the folder configured, and its rows come back at the next start. A
+/// failure in either step puts the folder back. The tracks it held stay in
+/// history and favorites, where they show as unavailable.
+#[tauri::command]
+pub async fn local_remove_root(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    let source = local_source(&state)?;
+    let save_app = app.clone();
+    let outcome = source
+        .remove_folder(&id, move |root| async move {
+            on_main_thread(&save_app, move |app| {
+                let state = app.state::<AppState>();
+                let mut config = state.config();
+                config
+                    .local
+                    .roots
+                    .retain(|existing| root_id(existing) != root_id(&root));
+                config.save()?;
+                let changed = state.set_config(config);
+                state.sources_changed(changed);
+                crate::sources::local::announce(&state);
+                Ok(())
+            })
+            .await
+        })
+        .await;
+    // The host can announce the folder's absence while the removal runs, and a
+    // failed removal restores the folder, so the state is announced on both
+    // outcomes before the result is returned.
+    crate::sources::local::announce(&state);
+    outcome.map(|_| ())
+}
+
+/// Queues a rescan of every library folder (V2-D8). Returns once it is queued.
+#[tauri::command(async)]
+pub fn local_rescan(state: State<'_, AppState>) -> Result<(), String> {
+    local_source(&state)?.rescan_all()
+}
+
+/// "Forget missing tracks" (V2-D7): removes the unavailable locations and the
+/// tracks left with none. Favorites and playlist entries are kept; dropping
+/// them too is M4's option.
+#[tauri::command]
+pub async fn local_forget_missing(state: State<'_, AppState>) -> Result<LocalForgetDto, String> {
+    let source = local_source(&state)?;
+    let report = source.forget_missing().await?;
+    crate::sources::local::announce(&state);
+    Ok(LocalForgetDto::from(report))
 }
 
 /// The largest search result count a source is asked for (the `Page` rule).

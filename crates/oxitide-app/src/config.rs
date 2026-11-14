@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use oxitide_audio::dsp::DspSettings;
 use oxitide_audio::output::{ExclusiveFallback, OutputMode};
+use oxitide_local::volume::LibraryRoot;
 use serde::{Deserialize, Serialize};
 
 use crate::player::QualityDto;
@@ -31,6 +32,9 @@ pub struct Config {
     pub playback: PlaybackConfig,
     /// Sources (V2-D2): order, enablement and the start-up default.
     pub sources: SourcesConfig,
+    /// Local library folders and folder art (V2-D7, V2-D30). A config without
+    /// the section has none.
+    pub local: LocalConfig,
 }
 
 /// `[sources]`: which sources run, their order and the start-up default
@@ -56,6 +60,17 @@ impl Default for SourcesConfig {
             default: crate::sources::TIDAL_KEY.to_string(),
         }
     }
+}
+
+/// `[local]`: the Local source's library folders (V2-D7) and whether a folder
+/// image is preferred over the embedded cover (V2-D30).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LocalConfig {
+    /// Library folders, each stored as its volume identity and the path inside
+    /// that volume, so a drive that returns under another letter still matches.
+    pub roots: Vec<LibraryRoot>,
+    pub prefer_folder_art: bool,
 }
 
 /// `[playback]`: what happens around the queue.
@@ -1136,6 +1151,25 @@ mod tests {
             },
             playback: PlaybackConfig { autoplay: false },
             sources: SourcesConfig::default(),
+            local: LocalConfig {
+                roots: vec![
+                    LibraryRoot {
+                        volume: oxitide_local::volume::VolumeId::from_stored(
+                            "win-guid:Volume{00000000-0000-0000-0000-000000000001}",
+                        ),
+                        path_in_volume: "Music/Rock".into(),
+                        label: Some("My Passport".into()),
+                    },
+                    LibraryRoot {
+                        volume: oxitide_local::volume::VolumeId::from_stored(
+                            "linux-uuid:0f8fad5b-d9cb-469f-a165-70867728950e",
+                        ),
+                        path_in_volume: String::new(),
+                        label: None,
+                    },
+                ],
+                prefer_folder_art: true,
+            },
         };
         config.save_to(&path).unwrap();
         assert_eq!(Config::load_from(&path), config);
@@ -1143,6 +1177,38 @@ mod tests {
             !dir.join("config.toml.tmp").exists(),
             "temp file left behind"
         );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// `[local]` is optional: a config without it has no folders, and the
+    /// section written by hand reads back and is written in the same shape.
+    #[test]
+    fn local_section_defaults_to_no_folders_and_reads_by_hand() {
+        let dir = temp_dir();
+        let path = dir.join("config.toml");
+        fs::write(&path, "[ui]\nzoom = 100\n").unwrap();
+        let without = Config::load_from(&path);
+        assert!(without.local.roots.is_empty());
+        assert!(!without.local.prefer_folder_art);
+
+        fs::write(
+            &path,
+            "[local]\nprefer_folder_art = true\n\n[[local.roots]]\n\
+             volume = \"linux-uuid:0f8fad5b-d9cb-469f-a165-70867728950e\"\n\
+             path_in_volume = \"Music\"\n",
+        )
+        .unwrap();
+        let config = Config::load_from(&path);
+        assert!(config.local.prefer_folder_art);
+        assert_eq!(config.local.roots.len(), 1);
+        assert_eq!(config.local.roots[0].path_in_volume, "Music");
+        assert_eq!(config.local.roots[0].label, None);
+
+        config.save_to(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("[local]"), "{text}");
+        assert!(text.contains("[[local.roots]]"), "{text}");
+        assert_eq!(Config::load_from(&path), config);
         let _ = fs::remove_dir_all(dir);
     }
 

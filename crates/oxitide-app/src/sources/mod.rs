@@ -1,8 +1,10 @@
-//! Sources (V2-D24 / V2-D25): the process-wide registry, the engine's router
-//! and TIDAL as the first source.
+//! Sources (V2-D24 / V2-D25): the process-wide registry, the engine's router,
+//! TIDAL, and the Local library with its scan host.
 
+pub mod local;
 mod registry;
 mod router;
+pub mod scan_host;
 mod tidal;
 
 pub use oxitide_core::SourceInfo;

@@ -297,4 +297,45 @@ mod tests {
         );
         writer.join().unwrap();
     }
+
+    #[test]
+    fn a_local_ref_reaches_the_local_catalog() {
+        use oxitide_local::index::{Index, OpenStatus};
+        use oxitide_local::volume::VolumeLookup;
+
+        use crate::sources::local::testing::{temp_dir, FakeLookup};
+        use crate::sources::local::{LocalLibrary, LocalSource};
+
+        let dir = temp_dir("router");
+        let lookup = FakeLookup::with(Vec::new());
+        let index = Arc::new(Index::open(dir.join("local.db")).unwrap().index);
+        let catalog = oxitide_local::catalog::LocalCatalog::new(
+            index,
+            lookup.clone() as Arc<dyn VolumeLookup + Send + Sync>,
+            Vec::new(),
+        )
+        .unwrap();
+        let local = Arc::new(LocalSource::new(lookup));
+        local.attach(LocalLibrary { catalog }, OpenStatus::Ready);
+        let registry = registry(
+            vec![local.clone() as Arc<dyn Source>],
+            &section(&["local"], &[]),
+        );
+        let router = Router::new(registry);
+
+        let error = router
+            .resolve(&TrackRef::parse("local:f3k9a").unwrap(), Quality::High)
+            .unwrap_err();
+        assert!(
+            error.is_track_unavailable(),
+            "the engine skips it: {error:?}"
+        );
+        assert!(
+            error.to_string().contains("not in the local library"),
+            "the catalog answered: {error}"
+        );
+        drop(router);
+        drop(local);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

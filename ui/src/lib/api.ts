@@ -708,6 +708,28 @@ export interface SourceInfo {
 }
 export const SOURCE_CHANGED_EVENT = "source_changed";
 
+/* The Local library's folders and index commands (V2-D37 / V2-D38). These
+   mirror the Rust DTOs in `sources/local.rs`, which serialize snake_case. The
+   wrappers below are unused until M4 adds the onboarding and Settings. */
+/** Which kind of drive a library folder lives on: the badge. */
+export type LocalBadge = "usb" | "this_pc" | "unknown";
+/** One library folder (`local_roots`, `local_add_folder`). `path` and
+ *  `volume_label` are null when unknown; `track_count` counts indexed files,
+ *  including those still indexing. */
+export interface LocalRootDto {
+  id: string;
+  path: string | null;
+  volume_label: string | null;
+  badge: LocalBadge;
+  available: boolean;
+  track_count: number;
+}
+/** What "Forget missing tracks" removed from the index (`local_forget_missing`). */
+export interface LocalForgetDto {
+  locations: number;
+  tracks: number;
+}
+
 /* The shared source shapes and the generic commands (V2-D11 / V2-D12 / V2-D25 /
    V2-D26). These mirror `oxitide-core`'s pinned JSON (`summary.rs`,
    `library.rs`): snake_case, optional fields omitted when absent, never null.
@@ -1104,6 +1126,17 @@ export const api = {
   setSourceOrder: (keys: string[]) => invoke<SourceInfo[]>("set_source_order", { keys }),
   /** Refused unless `key` names an enabled source. */
   setDefaultSource: (key: string) => invoke<SourceInfo[]>("set_default_source", { key }),
+  /** Opens the native folder dialog (run in Rust); null when it is cancelled. A network
+   *  share or a folder that overlaps a configured one is refused with its name. */
+  localAddFolder: () => invoke<LocalRootDto | null>("local_add_folder"),
+  /** The library folders with their state and indexed file counts. */
+  localRoots: () => invoke<LocalRootDto[]>("local_roots"),
+  /** Removes a library folder by its `id`; its locations leave the index. */
+  localRemoveRoot: (id: string) => invoke<void>("local_remove_root", { id }),
+  /** Queues a rescan of every library folder. */
+  localRescan: () => invoke<void>("local_rescan"),
+  /** Removes the unavailable locations and the tracks left with none. */
+  localForgetMissing: () => invoke<LocalForgetDto>("local_forget_missing"),
   setAllowFallback: (enabled: boolean) => invoke<void>("set_allow_fallback", { enabled }),
   setQualityDisplay: (mode: "compact" | "detailed") =>
     invoke<void>("set_quality_display", { mode }),

@@ -1,0 +1,1650 @@
+//! The Local source (V2-D8, V2-D25, V2-D36): the library folders from `[local]`,
+//! the index they are scanned into and the catalog that reads it. It is always
+//! registered after TIDAL, and it reports `needs_setup` until a folder is added.
+//!
+//! The source exists before `local.db` is open. Until [`open_library`] attaches
+//! the index, its reads answer that the library is still opening.
+
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
+
+use async_trait::async_trait;
+use oxitide_core::{
+    AlbumDetail, AlbumQuery, AlbumRef, AlbumSummary, ArtistDetail, ArtistQuery, ArtistRef,
+    ArtistSummary, FolderEntry, Library, Metadata, Page, Paged, Playback, Quality, Resolved,
+    Search, SearchHits, Source, SourceActivity, SourceError, SourceKey, SourceKind, SourceState,
+    SourceStatus, TrackRef, TrackSummary,
+};
+use oxitide_local::audio_key::LOCAL_SOURCE_KEY;
+use oxitide_local::catalog::LocalCatalog;
+use oxitide_local::index::{ForgetReport, Index, OpenStatus, DATABASE_FILE_NAME};
+use oxitide_local::volume::{LibraryRoot, VolumeError, VolumeInfo, VolumeKind, VolumeLookup};
+use serde::Serialize;
+use tauri::{AppHandle, Manager};
+use tauri_plugin_dialog::DialogExt;
+
+use super::scan_host::{
+    root_key, FilesystemScan, HostConfig, RootKey, ScanHost, ScanRunner, Scope, POLL_INTERVAL,
+};
+use crate::config;
+use crate::state::AppState;
+
+/// The Local source's name in `get_sources`.
+pub const LOCAL_NAME: &str = "Local files";
+/// What a read answers until `local.db` is open (V2-M3 T21).
+const OPENING: &str = "the local library is still opening";
+/// The message when no library folder's drive is connected.
+const NO_DRIVE: &str = "the drives that hold the library folders are not connected";
+
+/// The key every Local ref carries.
+pub fn local_key() -> SourceKey {
+    SourceKey::new(LOCAL_SOURCE_KEY).expect("the Local source key is a valid source key")
+}
+
+/// The catalog that reads the open index. The index itself is shared with the
+/// scan host, which writes it, and the catalog, which reads it.
+pub struct LocalLibrary {
+    pub catalog: LocalCatalog,
+}
+
+#[derive(Default)]
+struct Opening {
+    library: Option<Arc<LocalLibrary>>,
+    /// What opening `local.db` had to do, for M4's notice (V2-D31).
+    status: Option<OpenStatus>,
+    /// Why `local.db` could not be opened at all.
+    error: Option<String>,
+}
+
+/// One configured library folder, with what the OS and the host last said about
+/// it. Everything here is memory: the registry's lock and `get_sources` read it.
+#[derive(Clone)]
+struct Folder {
+    root: LibraryRoot,
+    /// Indexed files under the root, as of the last scan or removal.
+    files: u64,
+    /// Whether the volume was mounted at the last look; `None` before the first.
+    present: Option<bool>,
+    /// The volume's kind the last time it was mounted; shown while it is absent.
+    last_kind: Option<VolumeKind>,
+    /// The volume's label the last time it was mounted.
+    last_label: Option<String>,
+}
+
+/// One library folder as the commands report it (V2-D38).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderView {
+    pub root: LibraryRoot,
+    /// The folder's absolute path now, or `None` while its volume is absent.
+    pub path: Option<PathBuf>,
+    /// The volume's label now, else the label stored when the folder was added.
+    pub volume_label: Option<String>,
+    /// The volume's kind now, else the kind last seen.
+    pub kind: Option<VolumeKind>,
+    /// Whether the volume is mounted.
+    pub present: bool,
+    pub files: u64,
+}
+
+/// The "USB drive" / "This PC" badge of a library folder (V2-D37).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocalBadge {
+    Usb,
+    ThisPc,
+    Unknown,
+}
+
+impl LocalBadge {
+    fn of(kind: Option<VolumeKind>) -> Self {
+        match kind {
+            Some(VolumeKind::Removable) => LocalBadge::Usb,
+            Some(VolumeKind::Internal) => LocalBadge::ThisPc,
+            Some(VolumeKind::Network | VolumeKind::Unknown) | None => LocalBadge::Unknown,
+        }
+    }
+}
+
+/// One library folder for `local_roots` (the `api.ts` `LocalRootDto`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LocalRootDto {
+    /// Stable for the folder: its volume identity and path inside the volume.
+    pub id: String,
+    pub path: Option<String>,
+    pub volume_label: Option<String>,
+    pub badge: LocalBadge,
+    pub available: bool,
+    /// Indexed files under the folder (a file counts once per folder).
+    pub track_count: u64,
+}
+
+impl From<FolderView> for LocalRootDto {
+    fn from(view: FolderView) -> Self {
+        Self {
+            id: root_id(&view.root),
+            path: view.path.map(|path| path.display().to_string()),
+            volume_label: view.volume_label,
+            badge: LocalBadge::of(view.kind),
+            available: view.present,
+            track_count: view.files,
+        }
+    }
+}
+
+/// What "Forget missing tracks" (or removing a folder) took out of the index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct LocalForgetDto {
+    pub locations: u64,
+    pub tracks: u64,
+}
+
+impl From<ForgetReport> for LocalForgetDto {
+    fn from(report: ForgetReport) -> Self {
+        Self {
+            locations: u64::try_from(report.locations).unwrap_or(u64::MAX),
+            tracks: u64::try_from(report.tracks).unwrap_or(u64::MAX),
+        }
+    }
+}
+
+/// A folder change in progress. Dropping it lets the next change start.
+pub struct FolderChange<'a> {
+    flag: &'a AtomicBool,
+}
+
+impl Drop for FolderChange<'_> {
+    fn drop(&mut self) {
+        self.flag.store(false, Ordering::SeqCst);
+    }
+}
+
+/// The Local source.
+pub struct LocalSource {
+    key: SourceKey,
+    lookup: Arc<dyn VolumeLookup + Send + Sync>,
+    opening: RwLock<Opening>,
+    folders: RwLock<Vec<Folder>>,
+    /// A folder change is in progress; see [`LocalSource::begin_folder_change`].
+    changing: AtomicBool,
+    activity: Mutex<SourceActivity>,
+    prefer_folder_art: AtomicBool,
+    host: OnceLock<ScanHost>,
+}
+
+impl LocalSource {
+    /// A source whose library is not open yet. `lookup` answers which volumes
+    /// are mounted; tests pass a fake.
+    pub fn new(lookup: Arc<dyn VolumeLookup + Send + Sync>) -> Self {
+        Self {
+            key: local_key(),
+            lookup,
+            opening: RwLock::new(Opening::default()),
+            folders: RwLock::new(Vec::new()),
+            changing: AtomicBool::new(false),
+            activity: Mutex::new(SourceActivity::None),
+            prefer_folder_art: AtomicBool::new(false),
+            host: OnceLock::new(),
+        }
+    }
+
+    pub fn lookup(&self) -> Arc<dyn VolumeLookup + Send + Sync> {
+        Arc::clone(&self.lookup)
+    }
+
+    /// Replaces the library folders in the source and in the catalog. What is
+    /// known about a folder that stays is kept. Reads no OS state: a folder's
+    /// volume is looked up by [`refresh_presence`](Self::refresh_presence).
+    pub fn set_roots(&self, roots: Vec<LibraryRoot>) {
+        {
+            let mut folders = write(&self.folders);
+            let previous = std::mem::take(&mut *folders);
+            *folders = roots
+                .into_iter()
+                .map(|root| {
+                    match previous
+                        .iter()
+                        .find(|folder| root_key(&folder.root) == root_key(&root))
+                    {
+                        Some(known) => Folder {
+                            root,
+                            files: known.files,
+                            present: known.present,
+                            last_kind: known.last_kind,
+                            last_label: known.last_label.clone(),
+                        },
+                        None => Folder {
+                            root,
+                            files: 0,
+                            present: None,
+                            last_kind: None,
+                            last_label: None,
+                        },
+                    }
+                })
+                .collect();
+        }
+        self.sync_catalog();
+    }
+
+    /// Hands the current folders to the catalog, when the library is open.
+    fn sync_catalog(&self) {
+        if let Ok(library) = self.library() {
+            library.catalog.set_roots(self.roots());
+        }
+    }
+
+    /// Takes a folder out of the source, keeping its place: scans stop covering
+    /// it and the catalog stops serving it. [`restore_folder`](Self::restore_folder)
+    /// puts it back.
+    fn take_folder(&self, id: &str) -> Option<(usize, Folder)> {
+        let taken = {
+            let mut folders = write(&self.folders);
+            let position = folders
+                .iter()
+                .position(|folder| root_id(&folder.root) == id)?;
+            (position, folders.remove(position))
+        };
+        self.sync_catalog();
+        Some(taken)
+    }
+
+    /// Puts a folder taken by [`take_folder`](Self::take_folder) back at its
+    /// position, unless the same folder is already there.
+    fn restore_folder(&self, position: usize, folder: Folder) {
+        {
+            let mut folders = write(&self.folders);
+            if !folders
+                .iter()
+                .any(|known| root_key(&known.root) == root_key(&folder.root))
+            {
+                let at = position.min(folders.len());
+                folders.insert(at, folder);
+            }
+        }
+        self.sync_catalog();
+    }
+
+    /// Starts a folder change: a removal, or an add's config write. One change
+    /// runs at a time, so the folders in memory and the config never disagree
+    /// between two steps of a change. Dropping the guard ends the change.
+    pub fn begin_folder_change(&self) -> Result<FolderChange<'_>, String> {
+        if self.changing.swap(true, Ordering::SeqCst) {
+            return Err("another library folder change is in progress".to_owned());
+        }
+        Ok(FolderChange {
+            flag: &self.changing,
+        })
+    }
+
+    /// Removes a library folder in the order a crash cannot strand, since
+    /// `local.db` is a rebuildable cache and the config is not (V2-D23):
+    ///
+    /// 1. The folder leaves the source in memory, keeping its place: its scans
+    ///    stop and the catalog stops serving it.
+    /// 2. Its rows are forgotten. The host cancels a scan that covers the folder
+    ///    first.
+    /// 3. `save` writes the config without the folder. The app runs it on the
+    ///    main thread, beside the other settings writers.
+    ///
+    /// The config names the folder until step 3, so a crash in between leaves
+    /// the folder configured, and the next start's scan restores its rows. When
+    /// step 2 fails, the folder goes back in memory and the config is untouched.
+    /// When step 3 fails, the folder goes back in memory and a scan of it is
+    /// queued, so its rows come back.
+    pub async fn remove_folder<F, Fut>(&self, id: &str, save: F) -> Result<LibraryRoot, String>
+    where
+        F: FnOnce(LibraryRoot) -> Fut,
+        Fut: Future<Output = Result<(), String>>,
+    {
+        let _change = self.begin_folder_change()?;
+        let host = self.require_host()?;
+        let (position, folder) = self
+            .take_folder(id)
+            .ok_or_else(|| format!("no library folder has the id {id}"))?;
+        let root = folder.root.clone();
+        if let Err(error) = host.forget_root(root.clone()).await {
+            self.restore_folder(position, folder);
+            return Err(error);
+        }
+        if let Err(error) = save(root.clone()).await {
+            self.restore_folder(position, folder);
+            if let Err(scan_error) = self.scan_folder(&root) {
+                tracing::warn!(
+                    "the restored library folder is scanned at the next start: {scan_error}"
+                );
+            }
+            return Err(error);
+        }
+        Ok(root)
+    }
+
+    /// The configured library folders, in config order.
+    pub fn roots(&self) -> Vec<LibraryRoot> {
+        read(&self.folders)
+            .iter()
+            .map(|folder| folder.root.clone())
+            .collect()
+    }
+
+    /// The folders a scan covers: all of them, or the named ones that still exist.
+    pub fn scan_roots(&self, scope: &Scope) -> Vec<LibraryRoot> {
+        self.roots()
+            .into_iter()
+            .filter(|root| match scope {
+                Scope::All => true,
+                Scope::Roots(keys) => keys.contains(&root_key(root)),
+            })
+            .collect()
+    }
+
+    /// Records the indexed file counts the host read after a scan.
+    pub fn set_file_counts(&self, counts: Vec<(RootKey, u64)>) {
+        for folder in write(&self.folders).iter_mut() {
+            if let Some((_, files)) = counts
+                .iter()
+                .find(|(key, _)| *key == root_key(&folder.root))
+            {
+                folder.files = *files;
+            }
+        }
+    }
+
+    /// Records what the OS said about a folder's volume: whether it is mounted
+    /// and, when it is, its kind and label. The badge keeps the last kind seen
+    /// while the volume is gone.
+    pub fn note_volume(&self, root: &LibraryRoot, found: Option<&VolumeInfo>) {
+        for folder in write(&self.folders).iter_mut() {
+            if root_key(&folder.root) == root_key(root) {
+                folder.present = Some(found.is_some());
+                if let Some(volume) = found {
+                    folder.last_kind = Some(volume.kind);
+                    folder.last_label = volume.label.clone();
+                }
+            }
+        }
+    }
+
+    /// Asks the OS which folders' volumes are mounted and notes the answers. It
+    /// reads volumes only, never a file, but a drive that is asleep can make the
+    /// query wait. Call it on the blocking pool or a dedicated thread, never on an
+    /// async worker or the main thread, and never under a lock.
+    pub fn refresh_presence(&self) {
+        for root in self.roots() {
+            if let Ok(found) = self.lookup.find(&root.volume) {
+                self.note_volume(&root, found.as_ref());
+            }
+        }
+    }
+
+    /// Each folder as the commands report it. Mounted state, kind and label come
+    /// from what was last noted. A mounted folder's path is resolved now, which
+    /// asks the OS, so call this on the blocking pool, never on an async worker or
+    /// the main thread.
+    pub fn folder_views(&self) -> Vec<FolderView> {
+        let folders = read(&self.folders).clone();
+        folders
+            .into_iter()
+            .map(|folder| {
+                let present = folder.present != Some(false);
+                FolderView {
+                    path: if present {
+                        folder.root.resolve(self.lookup.as_ref())
+                    } else {
+                        None
+                    },
+                    volume_label: folder
+                        .last_label
+                        .clone()
+                        .or_else(|| folder.root.label.clone()),
+                    kind: folder.last_kind,
+                    present,
+                    files: folder.files,
+                    root: folder.root,
+                }
+            })
+            .collect()
+    }
+
+    /// The open library, or why reads cannot be answered.
+    pub fn library(&self) -> Result<Arc<LocalLibrary>, SourceError> {
+        let opening = read(&self.opening);
+        if let Some(library) = &opening.library {
+            return Ok(Arc::clone(library));
+        }
+        Err(SourceError::Unavailable(
+            opening.error.clone().unwrap_or_else(|| OPENING.to_owned()),
+        ))
+    }
+
+    /// Attaches the open index and its catalog.
+    pub fn attach(&self, library: LocalLibrary, status: OpenStatus) {
+        let mut opening = write(&self.opening);
+        opening.library = Some(Arc::new(library));
+        opening.status = Some(status);
+    }
+
+    /// Records that `local.db` could not be opened at all.
+    pub fn fail_open(&self, message: String) {
+        write(&self.opening).error = Some(message);
+    }
+
+    /// What opening `local.db` did, once it is open. M4's rebuild notice reads
+    /// it; nothing in this build shows it yet.
+    #[allow(dead_code)]
+    pub fn open_status(&self) -> Option<OpenStatus> {
+        read(&self.opening).status.clone()
+    }
+
+    pub fn host(&self) -> Option<&ScanHost> {
+        self.host.get()
+    }
+
+    /// Installs the scan host. A host is installed once per process.
+    pub fn install_host(&self, host: ScanHost) -> Result<(), ScanHost> {
+        self.host.set(host)
+    }
+
+    /// The scan host, or why there is none: the library is still opening, or
+    /// `local.db` could not be opened. Every command that changes the folders or
+    /// the index needs it, so a folder is never saved that cannot be scanned, and
+    /// a folder is never removed from the config while its rows stay indexed.
+    pub fn require_host(&self) -> Result<&ScanHost, String> {
+        self.host().ok_or_else(|| {
+            let error = read(&self.opening).error.clone();
+            error.unwrap_or_else(|| OPENING.to_owned())
+        })
+    }
+
+    /// Queues a scan on the host.
+    pub fn request_scan(&self, scope: Scope) -> Result<(), String> {
+        self.require_host()?.request(scope)
+    }
+
+    /// Queues a scan of every folder.
+    pub fn rescan_all(&self) -> Result<(), String> {
+        self.request_scan(Scope::All)
+    }
+
+    /// Queues a scan of one folder.
+    pub fn scan_folder(&self, root: &LibraryRoot) -> Result<(), String> {
+        self.request_scan(Scope::Roots(vec![root_key(root)]))
+    }
+
+    /// Removes the unavailable locations and the tracks left with none.
+    pub async fn forget_missing(&self) -> Result<ForgetReport, String> {
+        self.require_host()?.forget_missing().await
+    }
+
+    pub fn prefer_folder_art(&self) -> bool {
+        self.prefer_folder_art.load(Ordering::SeqCst)
+    }
+
+    pub fn set_prefer_folder_art(&self, prefer: bool) {
+        self.prefer_folder_art.store(prefer, Ordering::SeqCst);
+    }
+
+    pub fn set_activity(&self, activity: SourceActivity) {
+        *lock(&self.activity) = activity;
+    }
+
+    /// Stops the scan thread (bounded; see [`ScanHost::shutdown`]).
+    pub fn shutdown(&self) {
+        if let Some(host) = self.host() {
+            host.shutdown();
+        }
+    }
+}
+
+impl Source for LocalSource {
+    fn key(&self) -> &SourceKey {
+        &self.key
+    }
+
+    fn kind(&self) -> SourceKind {
+        SourceKind::Local
+    }
+
+    fn name(&self) -> String {
+        LOCAL_NAME.to_owned()
+    }
+
+    /// `error` when `local.db` could not be opened; `needs_setup` with no folder;
+    /// `unavailable` when every folder's volume was last seen absent; else
+    /// `ready`. Memory only: the registry calls this under its lock.
+    fn status(&self) -> SourceStatus {
+        let error = read(&self.opening).error.clone();
+        if let Some(message) = error {
+            return SourceStatus {
+                state: SourceState::Error,
+                message: Some(message),
+            };
+        }
+        let folders = read(&self.folders);
+        if folders.is_empty() {
+            return SourceStatus {
+                state: SourceState::NeedsSetup,
+                message: None,
+            };
+        }
+        if folders.iter().all(|folder| folder.present == Some(false)) {
+            SourceStatus {
+                state: SourceState::Unavailable,
+                message: Some(NO_DRIVE.to_owned()),
+            }
+        } else {
+            SourceStatus {
+                state: SourceState::Ready,
+                message: None,
+            }
+        }
+    }
+
+    fn activity(&self) -> SourceActivity {
+        *lock(&self.activity)
+    }
+
+    fn playback(&self) -> &dyn Playback {
+        self
+    }
+
+    fn metadata(&self) -> &dyn Metadata {
+        self
+    }
+
+    fn as_search(&self) -> Option<&dyn Search> {
+        Some(self)
+    }
+
+    fn as_library(&self) -> Option<&dyn Library> {
+        Some(self)
+    }
+}
+
+impl Playback for LocalSource {
+    fn resolve(&self, track: &TrackRef, quality: Quality) -> Result<Resolved, SourceError> {
+        let library = self.library()?;
+        Playback::resolve(&library.catalog, track, quality)
+    }
+}
+
+#[async_trait]
+impl Metadata for LocalSource {
+    async fn track_summaries(
+        &self,
+        tracks: &[TrackRef],
+    ) -> Result<Vec<Option<TrackSummary>>, SourceError> {
+        let library = self.library()?;
+        Metadata::track_summaries(&library.catalog, tracks).await
+    }
+}
+
+#[async_trait]
+impl Library for LocalSource {
+    async fn albums(&self, query: &AlbumQuery) -> Result<Paged<AlbumSummary>, SourceError> {
+        let library = self.library()?;
+        Library::albums(&library.catalog, query).await
+    }
+
+    async fn artists(&self, query: &ArtistQuery) -> Result<Paged<ArtistSummary>, SourceError> {
+        let library = self.library()?;
+        Library::artists(&library.catalog, query).await
+    }
+
+    async fn tracks(
+        &self,
+        query: &oxitide_core::TrackQuery,
+    ) -> Result<Paged<TrackSummary>, SourceError> {
+        let library = self.library()?;
+        Library::tracks(&library.catalog, query).await
+    }
+
+    async fn album(&self, album: &AlbumRef) -> Result<AlbumDetail, SourceError> {
+        let library = self.library()?;
+        Library::album(&library.catalog, album).await
+    }
+
+    async fn artist(&self, artist: &ArtistRef) -> Result<ArtistDetail, SourceError> {
+        let library = self.library()?;
+        Library::artist(&library.catalog, artist).await
+    }
+
+    async fn genres(&self) -> Result<Vec<String>, SourceError> {
+        let library = self.library()?;
+        Library::genres(&library.catalog).await
+    }
+
+    async fn folder(
+        &self,
+        id: Option<&str>,
+        page: Page,
+    ) -> Result<Paged<FolderEntry>, SourceError> {
+        let library = self.library()?;
+        Library::folder(&library.catalog, id, page).await
+    }
+}
+
+#[async_trait]
+impl Search for LocalSource {
+    async fn search(&self, query: &str, limit: u32) -> Result<SearchHits, SourceError> {
+        let library = self.library()?;
+        Search::search(&library.catalog, query, limit).await
+    }
+}
+
+/// Opens `local.db` at `path`, attaches its catalog and starts the scan host
+/// with the first scan of every folder. Blocking and disk-bound: it runs on the
+/// startup background thread, never on the S1 path (V2-D23).
+pub fn open_library(
+    source: &Arc<LocalSource>,
+    path: &Path,
+    runner: Arc<dyn ScanRunner>,
+    announce: Arc<dyn Fn() + Send + Sync>,
+    lower_priority: bool,
+) {
+    let opened = match Index::open(path) {
+        Ok(opened) => opened,
+        Err(error) => {
+            tracing::error!("the local library could not be opened: {error}");
+            source.fail_open(format!("the local library could not be opened: {error}"));
+            announce();
+            return;
+        }
+    };
+    log_open(&opened.status);
+    let index = Arc::new(opened.index);
+    let catalog = match LocalCatalog::new(Arc::clone(&index), source.lookup(), source.roots()) {
+        Ok(catalog) => catalog,
+        Err(error) => {
+            source.fail_open(format!(
+                "the local library's reader could not start: {error}"
+            ));
+            announce();
+            return;
+        }
+    };
+    source.attach(LocalLibrary { catalog }, opened.status);
+    let host = ScanHost::start(HostConfig {
+        source: Arc::downgrade(source),
+        index,
+        lookup: source.lookup(),
+        runner,
+        announce: Arc::clone(&announce),
+        poll_interval: POLL_INTERVAL,
+        lower_priority,
+    });
+    match host {
+        Ok(host) => {
+            if source.install_host(host).is_err() {
+                tracing::warn!("the local scan host was already running");
+            }
+            if let Err(error) = source.request_scan(Scope::All) {
+                tracing::warn!("the first local scan did not start: {error}");
+            }
+        }
+        Err(error) => {
+            tracing::error!("the local scan thread could not start: {error}");
+            source.fail_open(format!("the local scan thread could not start: {error}"));
+        }
+    }
+    announce();
+}
+
+fn log_open(status: &OpenStatus) {
+    match status {
+        OpenStatus::Ready => tracing::info!("local.db opened"),
+        OpenStatus::RebuiltNewer {
+            found,
+            supported,
+            renamed_to,
+        } => tracing::warn!(
+            found,
+            supported,
+            renamed_to = %renamed_to.display(),
+            "local.db was written by a newer build; it was moved aside and a scan rebuilds it"
+        ),
+        OpenStatus::RebuiltCorrupt { reason, renamed_to } => tracing::warn!(
+            %reason,
+            renamed_to = %renamed_to.display(),
+            "local.db was damaged; it was moved aside and a scan rebuilds it"
+        ),
+    }
+}
+
+/// Startup wiring: `local.db` in the data root and the scan host. The folders
+/// come from the config through `main`, which sets them before the window opens,
+/// so this never overwrites a folder change. Called from the startup background
+/// thread.
+pub fn open_at_startup(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let Some(source) = state.sources.local() else {
+        return;
+    };
+    let notify = announcer(app);
+    let Some(root) = config::data_root() else {
+        source.fail_open("no data folder is available for local.db".to_owned());
+        notify();
+        return;
+    };
+    if let Err(error) = std::fs::create_dir_all(&root) {
+        source.fail_open(format!(
+            "cannot create the data folder {}: {error}",
+            root.display()
+        ));
+        notify();
+        return;
+    }
+    open_library(
+        &source,
+        &root.join(DATABASE_FILE_NAME),
+        Arc::new(FilesystemScan),
+        notify,
+        true,
+    );
+}
+
+/// The announcement the scan host makes: the Local source's current info, emitted
+/// as `source_changed`. It reads the state when it runs, so a held announcement
+/// carries the latest values.
+pub fn announcer(app: &AppHandle) -> Arc<dyn Fn() + Send + Sync> {
+    let app = app.clone();
+    Arc::new(move || announce(&app.state::<AppState>()))
+}
+
+/// Emits the Local source's current info as `source_changed`.
+pub fn announce(state: &AppState) {
+    if let Some(info) = state.sources.info(LOCAL_SOURCE_KEY) {
+        state.sources_changed([info]);
+    }
+}
+
+/// The native folder dialog (V2-D37). The app shows it through the dialog
+/// plugin, called from Rust; tests answer with a fixed choice.
+pub trait FolderPicker: Send + Sync {
+    /// The folder the user chose, or `None` when the dialog was cancelled.
+    fn pick_folder(&self) -> Pin<Box<dyn Future<Output = Option<PathBuf>> + Send + '_>>;
+}
+
+/// The picker the app shows.
+pub struct NativeFolderPicker(pub AppHandle);
+
+impl FolderPicker for NativeFolderPicker {
+    fn pick_folder(&self) -> Pin<Box<dyn Future<Output = Option<PathBuf>> + Send + '_>> {
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        let mut dialog = self.0.dialog().file();
+        if let Some(window) = self.0.get_webview_window("main") {
+            dialog = dialog.set_parent(&window);
+        }
+        dialog.pick_folder(move |choice| {
+            let _ = reply.send(choice.and_then(|path| path.into_path().ok()));
+        });
+        Box::pin(async move { answer.await.ok().flatten() })
+    }
+}
+
+/// Runs `work` on Tauri's blocking pool and waits for its answer. Volume queries
+/// can wait on a sleeping drive, so the code that asks the OS runs here: never on
+/// an async worker, and never on the main thread.
+pub async fn blocking<T, F>(work: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// The folder the user picks to add (V2-D7), checked against the folders already
+/// configured. The dialog is the only await: the volume identity and the clash
+/// check ask the OS about volumes, so they run on the blocking pool. A network
+/// folder is refused by name. `None` when the dialog was cancelled.
+pub async fn pick_root(
+    picker: &dyn FolderPicker,
+    lookup: Arc<dyn VolumeLookup + Send + Sync>,
+    existing: Vec<LibraryRoot>,
+) -> Result<Option<LibraryRoot>, String> {
+    let Some(path) = picker.pick_folder().await else {
+        return Ok(None);
+    };
+    blocking(move || {
+        let root = root_for(&path, lookup.as_ref())?;
+        check_new_root(&existing, &root, lookup.as_ref())?;
+        Ok(Some(root))
+    })
+    .await?
+}
+
+/// The volume identity of `path` as a library folder.
+pub fn root_for(path: &Path, lookup: &dyn VolumeLookup) -> Result<LibraryRoot, String> {
+    LibraryRoot::from_path_with(path, lookup).map_err(|error| match error {
+        VolumeError::Network(_) => format!(
+            "{} is on a network share; a library folder must be on a local drive",
+            path.display()
+        ),
+        other => format!(
+            "cannot identify the drive that holds {}: {other}",
+            path.display()
+        ),
+    })
+}
+
+/// How a new folder clashes with a configured one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clash {
+    /// The same folder.
+    Same,
+    /// The new folder is inside the existing one.
+    Inside,
+    /// The new folder contains the existing one.
+    Around,
+}
+
+/// Refuses a folder that is already covered by a configured one, or that covers
+/// one (V2-D7): a folder is either its own library root or outside every other.
+/// Naming a folder by where it is mounted asks the OS, so this runs on the
+/// blocking pool. The main thread uses [`refuse_clash`] instead.
+pub fn check_new_root(
+    existing: &[LibraryRoot],
+    new: &LibraryRoot,
+    lookup: &dyn VolumeLookup,
+) -> Result<(), String> {
+    into_result(clash_message(existing, new, &|root| {
+        describe_root(root, lookup)
+    }))
+}
+
+/// The refusal [`check_new_root`] gives, for the main thread, where the config is
+/// written. The folders are named from what is stored, so no OS query runs there.
+pub fn refuse_clash(existing: &[LibraryRoot], new: &LibraryRoot) -> Result<(), String> {
+    into_result(clash_message(existing, new, &stored_name))
+}
+
+fn into_result(message: Option<String>) -> Result<(), String> {
+    match message {
+        Some(message) => Err(message),
+        None => Ok(()),
+    }
+}
+
+/// The refusal for `new` against the first configured folder it clashes with.
+/// `name` says how a folder is called.
+fn clash_message(
+    existing: &[LibraryRoot],
+    new: &LibraryRoot,
+    name: &dyn Fn(&LibraryRoot) -> String,
+) -> Option<String> {
+    existing.iter().find_map(|root| {
+        let clash = clash(root, new)?;
+        let folder = name(new);
+        let stored = name(root);
+        Some(match clash {
+            Clash::Same => format!("{folder} is already a library folder"),
+            Clash::Inside => format!("{folder} is inside the library folder {stored}"),
+            Clash::Around => format!("{folder} contains the library folder {stored}"),
+        })
+    })
+}
+
+/// How `new` relates to `existing` on the same volume, or `None` when they do
+/// not overlap. Windows folders compare ignoring ASCII case, as NTFS does.
+pub fn clash(existing: &LibraryRoot, new: &LibraryRoot) -> Option<Clash> {
+    if existing.volume != new.volume {
+        return None;
+    }
+    let a = components(&existing.path_in_volume);
+    let b = components(&new.path_in_volume);
+    if same_components(&a, &b) {
+        Some(Clash::Same)
+    } else if starts_with(&b, &a) {
+        Some(Clash::Inside)
+    } else if starts_with(&a, &b) {
+        Some(Clash::Around)
+    } else {
+        None
+    }
+}
+
+fn components(path: &str) -> Vec<&str> {
+    path.split('/').filter(|part| !part.is_empty()).collect()
+}
+
+fn same_components(a: &[&str], b: &[&str]) -> bool {
+    a.len() == b.len() && starts_with(a, b)
+}
+
+/// Whether `path` starts with `prefix`, component by component.
+fn starts_with(path: &[&str], prefix: &[&str]) -> bool {
+    path.len() >= prefix.len()
+        && path
+            .iter()
+            .zip(prefix)
+            .all(|(part, other)| part_eq(part, other))
+}
+
+#[cfg(windows)]
+fn part_eq(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
+}
+
+#[cfg(not(windows))]
+fn part_eq(a: &str, b: &str) -> bool {
+    a == b
+}
+
+/// A folder as a user reads it: its path while its volume is mounted, else what
+/// is stored. Asks the OS, so it runs on the blocking pool.
+fn describe_root(root: &LibraryRoot, lookup: &dyn VolumeLookup) -> String {
+    match root.resolve(lookup) {
+        Some(path) => format!("\"{}\"", path.display()),
+        None => stored_name(root),
+    }
+}
+
+/// A folder as its stored path reads, which is all the main thread can name.
+fn stored_name(root: &LibraryRoot) -> String {
+    if root.path_in_volume.is_empty() {
+        "the root of a drive".to_owned()
+    } else {
+        format!("\"{}\"", root.path_in_volume)
+    }
+}
+
+/// The stable id `local_roots` reports and `local_remove_root` takes: the volume
+/// identity and the path inside it, as a JSON pair.
+pub fn root_id(root: &LibraryRoot) -> String {
+    serde_json::to_string(&(root.volume.as_str(), root.path_in_volume.as_str())).unwrap_or_default()
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn read<T>(lock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
+    lock.read().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn write<T>(lock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
+    lock.write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Fakes shared by the Local tests: a volume table the test changes between
+/// calls, a folder picker with a fixed answer, and library folders built from
+/// plain strings. Nothing here touches the OS, a real folder or the app's data.
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::future::Future;
+    use std::path::{Path, PathBuf};
+    use std::pin::Pin;
+    use std::sync::Mutex;
+
+    use oxitide_local::volume::{
+        VolumeError, VolumeId, VolumeInfo, VolumeKind, VolumeLocation, VolumeLookup,
+    };
+
+    use super::{FolderPicker, LibraryRoot};
+
+    pub const USB: &str = "win-guid:Volume{00000000-0000-0000-0000-00000000000a}";
+    pub const DISK: &str = "win-guid:Volume{00000000-0000-0000-0000-00000000000b}";
+
+    /// Mounted volumes. A path starting with `//` is a network share.
+    #[derive(Default)]
+    pub struct FakeLookup {
+        volumes: Mutex<Vec<VolumeInfo>>,
+    }
+
+    impl FakeLookup {
+        pub fn with(volumes: Vec<VolumeInfo>) -> std::sync::Arc<Self> {
+            std::sync::Arc::new(Self {
+                volumes: Mutex::new(volumes),
+            })
+        }
+
+        pub fn attach(&self, volume: VolumeInfo) {
+            self.volumes.lock().unwrap().push(volume);
+        }
+
+        pub fn detach(&self, id: &str) {
+            self.volumes
+                .lock()
+                .unwrap()
+                .retain(|volume| volume.id.as_ref().map(VolumeId::as_str) != Some(id));
+        }
+    }
+
+    impl VolumeLookup for FakeLookup {
+        fn volumes(&self) -> Result<Vec<VolumeInfo>, VolumeError> {
+            Ok(self.volumes.lock().unwrap().clone())
+        }
+
+        fn locate(&self, path: &Path) -> Result<VolumeLocation, VolumeError> {
+            let text = path.to_string_lossy().replace('\\', "/");
+            if text.starts_with("//") {
+                return Err(VolumeError::Network(path.display().to_string()));
+            }
+            let best = self
+                .volumes
+                .lock()
+                .unwrap()
+                .iter()
+                .filter_map(|volume| {
+                    let mount = volume.mount_point.to_string_lossy().replace('\\', "/");
+                    let mount = mount.trim_end_matches('/');
+                    let rest = text.strip_prefix(mount)?;
+                    if !rest.is_empty() && !rest.starts_with('/') {
+                        return None;
+                    }
+                    Some((
+                        mount.len(),
+                        volume.clone(),
+                        rest.trim_matches('/').to_owned(),
+                    ))
+                })
+                .max_by_key(|(len, _, _)| *len);
+            match best {
+                Some((_, volume, path_in_volume)) => Ok(VolumeLocation {
+                    volume,
+                    path_in_volume,
+                }),
+                None => Err(VolumeError::NoVolume(path.display().to_string())),
+            }
+        }
+    }
+
+    pub fn drive(id: &str, mount: &str, kind: VolumeKind) -> VolumeInfo {
+        VolumeInfo {
+            id: Some(VolumeId::from_stored(id)),
+            mount_point: PathBuf::from(mount),
+            label: Some("SOLO".to_owned()),
+            kind,
+        }
+    }
+
+    pub fn folder(volume: &str, path: &str) -> LibraryRoot {
+        LibraryRoot {
+            volume: VolumeId::from_stored(volume),
+            path_in_volume: path.to_owned(),
+            label: Some("SOLO".to_owned()),
+        }
+    }
+
+    /// A picker that answers with a fixed choice.
+    pub struct FixedPicker(pub Option<PathBuf>);
+
+    impl FolderPicker for FixedPicker {
+        fn pick_folder(&self) -> Pin<Box<dyn Future<Output = Option<PathBuf>> + Send + '_>> {
+            Box::pin(std::future::ready(self.0.clone()))
+        }
+    }
+
+    /// A fresh temp folder for a test's `local.db`; the app's data root is never used.
+    pub fn temp_dir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("oxitide-local-app-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{mpsc, Mutex};
+    use std::time::Duration;
+
+    use oxitide_local::index::OpenStatus;
+    use oxitide_local::scan::{ScanObserver, ScanOptions, ScanReport};
+    use oxitide_local::volume::{VolumeError, VolumeInfo, VolumeKind, VolumeLocation};
+
+    use super::testing::{drive, folder, temp_dir, FakeLookup, FixedPicker, DISK, USB};
+    use super::*;
+
+    /// A scan runner that reports the roots it was given and does nothing else.
+    struct RecordingScan {
+        runs: Mutex<mpsc::Sender<Vec<LibraryRoot>>>,
+    }
+
+    impl ScanRunner for RecordingScan {
+        fn scan(
+            &self,
+            _index: &Index,
+            roots: &[LibraryRoot],
+            _lookup: &dyn VolumeLookup,
+            _options: &ScanOptions,
+            _observer: &mut dyn ScanObserver,
+        ) -> ScanReport {
+            let _ = self.runs.lock().unwrap().send(roots.to_vec());
+            ScanReport::default()
+        }
+    }
+
+    fn counting_announce() -> (Arc<dyn Fn() + Send + Sync>, Arc<AtomicUsize>) {
+        let count = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::clone(&count);
+        (
+            Arc::new(move || {
+                seen.fetch_add(1, Ordering::SeqCst);
+            }),
+            count,
+        )
+    }
+
+    fn source_with(lookup: &Arc<FakeLookup>) -> LocalSource {
+        LocalSource::new(lookup.clone())
+    }
+
+    #[test]
+    fn a_source_without_folders_needs_setup_and_reports_its_identity() {
+        let source = source_with(&FakeLookup::with(Vec::new()));
+        assert_eq!(source.status().state, SourceState::NeedsSetup);
+        assert_eq!(
+            serde_json::to_value(source.info()).unwrap(),
+            serde_json::json!({
+                "key": "local",
+                "kind": "local",
+                "name": "Local files",
+                "state": "needs_setup",
+                "activity": { "kind": "none" },
+                "caps": {
+                    "search": true,
+                    "library": true,
+                    "favorites": false,
+                    "lyrics": false,
+                    "artwork": false,
+                    "tag_editing": false,
+                },
+            })
+        );
+    }
+
+    #[test]
+    fn folders_follow_their_volumes_and_a_returning_drive_under_another_letter() {
+        let lookup = FakeLookup::with(vec![drive(USB, "E:/", VolumeKind::Removable)]);
+        let source = source_with(&lookup);
+        let music = folder(USB, "Music");
+        source.set_roots(vec![music.clone()]);
+        assert_eq!(source.status().state, SourceState::Ready);
+
+        source.refresh_presence();
+        lookup.detach(USB);
+        source.refresh_presence();
+        let status = source.status();
+        assert_eq!(status.state, SourceState::Unavailable);
+        assert!(status.message.is_some(), "unavailable says why");
+        let views = source.folder_views();
+        assert!(!views[0].present);
+        assert_eq!(
+            LocalRootDto::from(views[0].clone()).badge,
+            LocalBadge::Usb,
+            "the badge keeps the kind last seen while the drive is gone"
+        );
+
+        lookup.attach(drive(USB, "F:/", VolumeKind::Removable));
+        source.refresh_presence();
+        assert_eq!(source.status().state, SourceState::Ready);
+        let path = source.folder_views()[0].path.clone().unwrap();
+        assert!(path.to_string_lossy().starts_with('F'), "{path:?}");
+
+        source.set_roots(Vec::new());
+        assert_eq!(source.status().state, SourceState::NeedsSetup);
+    }
+
+    #[test]
+    fn one_present_drive_keeps_the_source_ready() {
+        let lookup = FakeLookup::with(vec![drive(DISK, "C:/", VolumeKind::Internal)]);
+        let source = source_with(&lookup);
+        source.set_roots(vec![folder(USB, "Music"), folder(DISK, "Music")]);
+        source.refresh_presence();
+        assert_eq!(source.status().state, SourceState::Ready);
+        let views = source.folder_views();
+        assert!(!views[0].present && views[1].present);
+    }
+
+    #[test]
+    fn folder_counts_and_kinds_survive_a_change_of_folders_that_keeps_them() {
+        let lookup = FakeLookup::with(vec![drive(USB, "E:/", VolumeKind::Removable)]);
+        let source = source_with(&lookup);
+        source.set_roots(vec![folder(USB, "Music"), folder(USB, "Jazz")]);
+        source.set_file_counts(vec![(root_key(&folder(USB, "Music")), 42)]);
+        source.set_roots(vec![folder(USB, "Music")]);
+        assert_eq!(source.folder_views()[0].files, 42);
+    }
+
+    #[test]
+    fn reads_answer_that_the_library_is_still_opening() {
+        let source = source_with(&FakeLookup::with(Vec::new()));
+        let track = TrackRef::parse("local:f3k9a").unwrap();
+        assert_eq!(
+            source
+                .playback()
+                .resolve(&track, Quality::High)
+                .unwrap_err(),
+            SourceError::Unavailable(OPENING.to_owned())
+        );
+        assert_eq!(
+            source.library().err(),
+            Some(SourceError::Unavailable(OPENING.to_owned()))
+        );
+    }
+
+    #[tokio::test]
+    async fn search_and_summaries_answer_the_opening_message_too() {
+        let source = source_with(&FakeLookup::with(Vec::new()));
+        let track = TrackRef::parse("local:f3k9a").unwrap();
+        assert_eq!(
+            source
+                .metadata()
+                .track_summaries(&[track])
+                .await
+                .unwrap_err(),
+            SourceError::Unavailable(OPENING.to_owned())
+        );
+        assert_eq!(
+            source
+                .as_search()
+                .unwrap()
+                .search("a", 5)
+                .await
+                .unwrap_err(),
+            SourceError::Unavailable(OPENING.to_owned())
+        );
+    }
+
+    #[test]
+    fn a_local_db_that_cannot_be_opened_is_an_error_state_with_a_message() {
+        let dir = temp_dir("cannot-open");
+        let source = Arc::new(source_with(&FakeLookup::with(Vec::new())));
+        let (announce, announced) = counting_announce();
+        let (runs, _) = mpsc::channel();
+        // The parent folder does not exist, so SQLite cannot create the file.
+        open_library(
+            &source,
+            &dir.join("missing").join("local.db"),
+            Arc::new(RecordingScan {
+                runs: Mutex::new(runs),
+            }),
+            announce,
+            false,
+        );
+
+        let status = source.status();
+        assert_eq!(status.state, SourceState::Error);
+        assert!(
+            status
+                .message
+                .as_deref()
+                .is_some_and(|message| message.contains("could not be opened")),
+            "{status:?}"
+        );
+        assert!(matches!(
+            source.library(),
+            Err(SourceError::Unavailable(message)) if message.contains("could not be opened")
+        ));
+        assert_eq!(
+            announced.load(Ordering::SeqCst),
+            1,
+            "the change is announced"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn opening_the_library_attaches_the_catalog_and_scans_every_folder_once() {
+        let dir = temp_dir("opens");
+        let lookup = FakeLookup::with(vec![drive(USB, "E:/", VolumeKind::Removable)]);
+        let source = Arc::new(source_with(&lookup));
+        source.set_roots(vec![folder(USB, "Music")]);
+        let (runs_tx, runs_rx) = mpsc::channel();
+        let (announce, announced) = counting_announce();
+
+        open_library(
+            &source,
+            &dir.join("local.db"),
+            Arc::new(RecordingScan {
+                runs: Mutex::new(runs_tx),
+            }),
+            announce,
+            false,
+        );
+
+        assert_eq!(source.status().state, SourceState::Ready);
+        assert!(source.library().is_ok());
+        assert_eq!(source.open_status(), Some(OpenStatus::Ready));
+        let first = runs_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the first scan runs once the library is open");
+        assert_eq!(first, vec![folder(USB, "Music")]);
+        assert!(announced.load(Ordering::SeqCst) >= 1);
+        source.shutdown();
+        assert!(
+            runs_rx.recv_timeout(Duration::from_millis(50)).is_err(),
+            "no second scan was asked for"
+        );
+        drop(source);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_folder_is_checked_against_the_configured_ones_by_name() {
+        let lookup = FakeLookup::with(vec![drive(USB, "E:/", VolumeKind::Removable)]);
+        let existing = vec![folder(USB, "Music/Rock")];
+        let lookup: &(dyn VolumeLookup + Send + Sync) = lookup.as_ref();
+        let same = check_new_root(&existing, &folder(USB, "Music/Rock"), lookup).unwrap_err();
+        assert!(same.ends_with("is already a library folder"), "{same}");
+        let inside =
+            check_new_root(&existing, &folder(USB, "Music/Rock/Live"), lookup).unwrap_err();
+        assert!(inside.contains("inside the library folder"), "{inside}");
+        let around = check_new_root(&existing, &folder(USB, "Music"), lookup).unwrap_err();
+        assert!(around.contains("contains the library folder"), "{around}");
+        assert!(
+            check_new_root(&existing, &folder(USB, "Music/Rockabilly"), lookup).is_ok(),
+            "a shared prefix of text is not a shared folder"
+        );
+        assert!(check_new_root(&existing, &folder(DISK, "Music/Rock"), lookup).is_ok());
+    }
+
+    #[test]
+    fn clashes_are_decided_per_volume_and_by_whole_components() {
+        let existing = folder(USB, "Music/Rock");
+        let cases = [
+            (folder(USB, "Music/Rock"), Some(Clash::Same)),
+            (folder(USB, "Music/Rock/Live"), Some(Clash::Inside)),
+            (folder(USB, "Music"), Some(Clash::Around)),
+            (folder(USB, "Music/Jazz"), None),
+            (folder(USB, "Music/Rockabilly"), None),
+            (folder(DISK, "Music/Rock"), None),
+        ];
+        for (new, expected) in cases {
+            assert_eq!(
+                clash(&existing, &new),
+                expected,
+                "for {}",
+                new.path_in_volume
+            );
+        }
+        assert_eq!(
+            clash(&folder(USB, ""), &folder(USB, "Music")),
+            Some(Clash::Inside),
+            "the root of a drive contains every folder on it"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_folder_names_compare_without_case() {
+        assert_eq!(
+            clash(&folder(USB, "Music/Rock"), &folder(USB, "music/ROCK")),
+            Some(Clash::Same)
+        );
+    }
+
+    #[test]
+    fn a_network_folder_is_refused_by_name() {
+        let lookup = FakeLookup::with(Vec::new());
+        let error = root_for(Path::new("//server/share/Music"), lookup.as_ref()).unwrap_err();
+        assert!(error.contains("//server/share/Music"), "{error}");
+        assert!(error.contains("network share"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn the_folder_picker_seam_chooses_a_root_or_nothing() {
+        let lookup = FakeLookup::with(vec![drive(USB, "E:/", VolumeKind::Removable)]);
+        assert_eq!(
+            pick_root(&FixedPicker(None), lookup.clone(), Vec::new())
+                .await
+                .unwrap(),
+            None,
+            "a cancelled dialog adds nothing"
+        );
+        let picked = pick_root(
+            &FixedPicker(Some(PathBuf::from("E:/Music"))),
+            lookup.clone(),
+            Vec::new(),
+        )
+        .await
+        .unwrap()
+        .expect("a folder was picked");
+        assert_eq!(picked.volume, folder(USB, "").volume);
+        assert_eq!(picked.path_in_volume, "Music");
+        assert!(matches!(
+            pick_root(
+                &FixedPicker(Some(PathBuf::from("//server/share"))),
+                lookup,
+                Vec::new()
+            )
+            .await,
+            Err(message) if message.contains("network share")
+        ));
+    }
+
+    #[tokio::test]
+    async fn adding_a_folder_refuses_a_network_share_and_every_clash_by_name() {
+        let lookup = FakeLookup::with(vec![drive(USB, "E:/", VolumeKind::Removable)]);
+        let existing = vec![folder(USB, "Music/Rock")];
+
+        assert_eq!(
+            pick_root(&FixedPicker(None), lookup.clone(), existing.clone())
+                .await
+                .unwrap(),
+            None,
+            "a cancelled dialog adds nothing"
+        );
+        let network = pick_root(
+            &FixedPicker(Some(PathBuf::from("//server/share/Music"))),
+            lookup.clone(),
+            existing.clone(),
+        )
+        .await
+        .unwrap_err();
+        assert!(network.contains("network share"), "{network}");
+        let same = pick_root(
+            &FixedPicker(Some(PathBuf::from("E:/Music/Rock"))),
+            lookup.clone(),
+            existing.clone(),
+        )
+        .await
+        .unwrap_err();
+        assert!(same.contains("already a library folder"), "{same}");
+        let inside = pick_root(
+            &FixedPicker(Some(PathBuf::from("E:/Music/Rock/Live"))),
+            lookup.clone(),
+            existing.clone(),
+        )
+        .await
+        .unwrap_err();
+        assert!(inside.contains("inside the library folder"), "{inside}");
+        let around = pick_root(
+            &FixedPicker(Some(PathBuf::from("E:/Music"))),
+            lookup.clone(),
+            existing.clone(),
+        )
+        .await
+        .unwrap_err();
+        assert!(around.contains("contains the library folder"), "{around}");
+        let added = pick_root(
+            &FixedPicker(Some(PathBuf::from("E:/Music/Jazz"))),
+            lookup,
+            existing,
+        )
+        .await
+        .unwrap()
+        .expect("a folder that clashes with nothing is added");
+        assert_eq!(added.path_in_volume, "Music/Jazz");
+    }
+
+    #[test]
+    fn the_main_thread_refusal_agrees_with_the_blocking_check_and_names_stored_paths() {
+        let lookup = FakeLookup::with(vec![drive(USB, "E:/", VolumeKind::Removable)]);
+        let lookup: &(dyn VolumeLookup + Send + Sync) = lookup.as_ref();
+        let existing = vec![folder(USB, "Music/Rock")];
+        for new in [
+            folder(USB, "Music/Rock"),
+            folder(USB, "Music/Rock/Live"),
+            folder(USB, "Music"),
+            folder(USB, "Music/Jazz"),
+            folder(DISK, "Music/Rock"),
+        ] {
+            assert_eq!(
+                refuse_clash(&existing, &new).is_err(),
+                check_new_root(&existing, &new, lookup).is_err(),
+                "for {}",
+                new.path_in_volume
+            );
+        }
+        assert_eq!(
+            refuse_clash(&existing, &folder(USB, "Music/Rock/Live")).unwrap_err(),
+            "\"Music/Rock/Live\" is inside the library folder \"Music/Rock\""
+        );
+    }
+
+    #[tokio::test]
+    async fn blocking_work_runs_on_another_thread() {
+        let here = std::thread::current().id();
+        let there = blocking(|| std::thread::current().id()).await.unwrap();
+        assert_ne!(here, there);
+    }
+
+    /// A volume table that records the thread each query ran on.
+    struct RecordingLookup {
+        inner: Arc<FakeLookup>,
+        threads: Mutex<Vec<std::thread::ThreadId>>,
+    }
+
+    impl RecordingLookup {
+        fn note(&self) {
+            self.threads
+                .lock()
+                .unwrap()
+                .push(std::thread::current().id());
+        }
+    }
+
+    impl VolumeLookup for RecordingLookup {
+        fn volumes(&self) -> Result<Vec<VolumeInfo>, VolumeError> {
+            self.note();
+            self.inner.volumes()
+        }
+
+        fn locate(&self, path: &Path) -> Result<VolumeLocation, VolumeError> {
+            self.note();
+            self.inner.locate(path)
+        }
+    }
+
+    #[tokio::test]
+    async fn the_volume_queries_of_adding_a_folder_leave_the_calling_thread() {
+        let lookup = Arc::new(RecordingLookup {
+            inner: FakeLookup::with(vec![drive(USB, "E:/", VolumeKind::Removable)]),
+            threads: Mutex::new(Vec::new()),
+        });
+        let here = std::thread::current().id();
+        let picked = pick_root(
+            &FixedPicker(Some(PathBuf::from("E:/Music/Jazz"))),
+            lookup.clone(),
+            vec![folder(USB, "Music/Rock")],
+        )
+        .await
+        .unwrap();
+        assert!(picked.is_some());
+        let queried_on = lookup.threads.lock().unwrap().clone();
+        assert!(
+            !queried_on.is_empty(),
+            "the pick asked the OS about its volume"
+        );
+        assert!(
+            queried_on.iter().all(|thread| *thread != here),
+            "and none of those queries ran on the calling thread"
+        );
+    }
+
+    #[test]
+    fn a_root_id_is_stable_and_finds_its_folder_again() {
+        let roots = [folder(USB, "Music"), folder(DISK, "Music")];
+        let id = root_id(&roots[0]);
+        assert_eq!(id, root_id(&folder(USB, "Music")), "the id is stable");
+        assert_ne!(id, root_id(&roots[1]), "the volume is part of the id");
+        assert_eq!(roots.iter().position(|root| root_id(root) == id), Some(0));
+        assert_eq!(
+            roots
+                .iter()
+                .position(|root| root_id(root) == "[\"nope\",\"x\"]"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_folder_row_has_the_documented_shape() {
+        let dto = LocalRootDto {
+            id: root_id(&folder(USB, "Music")),
+            path: Some("E:\\Music".to_owned()),
+            volume_label: Some("SOLO".to_owned()),
+            badge: LocalBadge::Usb,
+            available: true,
+            track_count: 3,
+        };
+        assert_eq!(
+            serde_json::to_value(&dto).unwrap(),
+            serde_json::json!({
+                "id": root_id(&folder(USB, "Music")),
+                "path": "E:\\Music",
+                "volume_label": "SOLO",
+                "badge": "usb",
+                "available": true,
+                "track_count": 3,
+            })
+        );
+        assert_eq!(
+            LocalBadge::of(Some(VolumeKind::Internal)),
+            LocalBadge::ThisPc
+        );
+        assert_eq!(
+            LocalBadge::of(Some(VolumeKind::Network)),
+            LocalBadge::Unknown
+        );
+        assert_eq!(LocalBadge::of(None), LocalBadge::Unknown);
+    }
+
+    #[test]
+    fn the_forget_report_maps_to_its_dto() {
+        let dto = LocalForgetDto::from(ForgetReport {
+            locations: 4,
+            tracks: 2,
+        });
+        assert_eq!(
+            dto,
+            LocalForgetDto {
+                locations: 4,
+                tracks: 2
+            }
+        );
+    }
+
+    #[test]
+    fn one_folder_change_runs_at_a_time() {
+        let source = source_with(&FakeLookup::with(Vec::new()));
+        let first = source.begin_folder_change().unwrap();
+        assert!(
+            source.begin_folder_change().is_err(),
+            "a second change waits for the first"
+        );
+        drop(first);
+        assert!(
+            source.begin_folder_change().is_ok(),
+            "the next change starts once the first has ended"
+        );
+    }
+
+    #[test]
+    fn the_source_is_shared_across_threads() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<LocalSource>();
+    }
+}

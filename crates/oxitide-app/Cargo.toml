@@ -18,7 +18,8 @@ tauri-build = { version = "2", features = [] }
 oxitide-core = { path = "../oxitide-core" }
 oxitide-tidal = { path = "../oxitide-tidal" }
 oxitide-audio = { path = "../oxitide-audio" }
-# `library.db` (V2-D23) uses the `db` helpers; its SQLite is the one `oxitide-local` re-exports.
+# The Local source (V2-D24): nothing but this crate depends on `oxitide-local`. `library.db`
+# (V2-D23) also uses its `db` helpers, so both databases share one SQLite build.
 oxitide-local = { path = "../oxitide-local" }
 # The source traits (`Metadata`) use async-trait; core already depends on it.
 async-trait = "0.1"
@@ -27,6 +28,8 @@ tauri-plugin-opener = "2"
 tauri-plugin-deep-link = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-global-shortcut = "2"
+# The folder picker runs from Rust only; no capability grants the webview a dialog.
+tauri-plugin-dialog = "2"
 reqwest.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }

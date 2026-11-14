@@ -219,6 +219,12 @@ fn main() {
     state.set_scrobbler(scrobbler.clone());
     perf::mark("services_ready");
     state.autoplay.set_enabled(config.playback.autoplay);
+    // The library folders are known before the first `get_sources`, so a
+    // configured library never reads as `needs_setup` while it opens.
+    if let Some(local) = state.sources.local() {
+        local.set_roots(config.local.roots.clone());
+        local.set_prefer_folder_art(config.local.prefer_folder_art);
+    }
     state.set_config(config);
     let track_flags = std::sync::Arc::new(track_flags::TrackFlagsStore::start(
         track_flags::track_flags_path(),
@@ -261,6 +267,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -404,6 +411,9 @@ fn main() {
                         scheme::arm_restore();
                     }
                     perf::mark("startup_background_done");
+                    // After the startup marks, so they never wait for `local.db`. Nothing
+                    // on the first-frame path waits for it; its scans run on their own thread.
+                    sources::local::open_at_startup(&bg);
                     // Last: a set copies the whole library and quick-checks every set.
                     library::daily_at_startup(&bg.state::<AppState>());
                 });
@@ -433,6 +443,11 @@ fn main() {
             commands::set_source_enabled,
             commands::set_source_order,
             commands::set_default_source,
+            commands::local_add_folder,
+            commands::local_roots,
+            commands::local_remove_root,
+            commands::local_rescan,
+            commands::local_forget_missing,
             commands::get_track_summaries,
             commands::search_source,
             commands::search_top,
@@ -663,5 +678,9 @@ fn run_exit_work(app_handle: &tauri::AppHandle) {
         if let Some(cache) = state.cache() {
             cache.clear();
         }
+    }
+    // Last: a scan stops within a second, and the flushes above must not wait for it.
+    if let Some(local) = state.sources.local() {
+        local.shutdown();
     }
 }

@@ -8,10 +8,12 @@
 use std::sync::{Arc, RwLock};
 
 use oxitide_core::{Source, SourceInfo, SourceKey, SourceState};
+use oxitide_local::volume::OsVolumeLookup;
 use oxitide_tidal::client::TidalClient;
 use thiserror::Error;
 
 use crate::config::SourcesConfig;
+use crate::sources::local::LocalSource;
 use crate::sources::TidalSource;
 
 /// Why a `[sources]` change is refused (V2-D2 / V2-D11).
@@ -52,17 +54,17 @@ struct Inner {
     default: Option<SourceKey>,
 }
 
-impl Inner {
-    fn snapshot(&self) -> Snapshot {
-        Snapshot {
-            order: self
-                .entries
-                .iter()
-                .map(|entry| entry.source.key().clone())
-                .collect(),
-            default: self.default.clone(),
-            infos: self.entries.iter().map(info_of).collect(),
-        }
+/// What a registry state reports, computed from copies of its entries. The
+/// sources are asked here, outside the registry's lock: a source's own state
+/// never runs while the registry is locked.
+fn snapshot_of(entries: &[Entry], default: &Option<SourceKey>) -> Snapshot {
+    Snapshot {
+        order: entries
+            .iter()
+            .map(|entry| entry.source.key().clone())
+            .collect(),
+        default: default.clone(),
+        infos: entries.iter().map(info_of).collect(),
     }
 }
 
@@ -151,21 +153,36 @@ pub struct SourceRegistry {
     /// The concrete TIDAL handle beside the erased entry, for TIDAL's own
     /// commands and for the session signals (`set_client` and friends).
     tidal: Option<Arc<TidalSource>>,
+    /// The concrete Local handle: the startup opens its library and the Local
+    /// commands reach its folders and scan host.
+    local: Option<Arc<LocalSource>>,
 }
 
 impl SourceRegistry {
-    /// A registry with this build's sources, in `[sources]` order.
+    /// A registry with this build's sources, in `[sources]` order: TIDAL, then
+    /// Local (always registered; a config that predates it gets it appended).
     pub fn new() -> Self {
         let tidal = Arc::new(TidalSource::new());
-        let sources: Vec<Arc<dyn Source>> = vec![tidal.clone()];
-        Self::with_sources(sources, Some(tidal), &SourcesConfig::default())
+        let local = Arc::new(LocalSource::new(Arc::new(OsVolumeLookup)));
+        let sources: Vec<Arc<dyn Source>> = vec![tidal.clone(), local.clone()];
+        Self::with_handles(sources, Some(tidal), Some(local), &SourcesConfig::default())
     }
 
     /// Build a registry from `sources` (registration order) and apply
     /// `section`. Tests register fakes; production goes through [`Self::new`].
+    #[cfg(test)]
     pub(crate) fn with_sources(
         sources: Vec<Arc<dyn Source>>,
         tidal: Option<Arc<TidalSource>>,
+        section: &SourcesConfig,
+    ) -> Self {
+        Self::with_handles(sources, tidal, None, section)
+    }
+
+    fn with_handles(
+        sources: Vec<Arc<dyn Source>>,
+        tidal: Option<Arc<TidalSource>>,
+        local: Option<Arc<LocalSource>>,
         section: &SourcesConfig,
     ) -> Self {
         let entries = sources
@@ -181,6 +198,7 @@ impl SourceRegistry {
                 default: None,
             }),
             tidal,
+            local,
         };
         registry.set_section(section);
         registry
@@ -193,26 +211,33 @@ impl SourceRegistry {
     /// Returns the infos the change has to announce (one `source_changed`
     /// each), in the new order.
     pub fn set_section(&self, section: &SourcesConfig) -> Vec<SourceInfo> {
-        let mut inner = self.inner.write().unwrap();
-        let before = inner.snapshot();
-        let order = effective_order(&inner.entries, section);
-        let mut old: Vec<Option<Entry>> = std::mem::take(&mut inner.entries)
-            .into_iter()
-            .map(Some)
-            .collect();
-        for index in order {
-            if let Some(entry) = old[index].take() {
-                inner.entries.push(entry);
+        let (entries, default) = {
+            let inner = self.inner.read().unwrap();
+            (inner.entries.clone(), inner.default.clone())
+        };
+        let before = snapshot_of(&entries, &default);
+        let (entries, default) = {
+            let mut inner = self.inner.write().unwrap();
+            let order = effective_order(&inner.entries, section);
+            let mut old: Vec<Option<Entry>> = std::mem::take(&mut inner.entries)
+                .into_iter()
+                .map(Some)
+                .collect();
+            for index in order {
+                if let Some(entry) = old[index].take() {
+                    inner.entries.push(entry);
+                }
             }
-        }
-        for entry in &mut inner.entries {
-            entry.enabled = !section
-                .disabled
-                .iter()
-                .any(|key| key == entry.source.key().as_str());
-        }
-        inner.default = pick_default(&inner.entries, &section.default);
-        let after = inner.snapshot();
+            for entry in &mut inner.entries {
+                entry.enabled = !section
+                    .disabled
+                    .iter()
+                    .any(|key| key == entry.source.key().as_str());
+            }
+            inner.default = pick_default(&inner.entries, &section.default);
+            (inner.entries.clone(), inner.default.clone())
+        };
+        let after = snapshot_of(&entries, &default);
         changed(&before, &after)
     }
 
@@ -289,6 +314,12 @@ impl SourceRegistry {
     #[allow(dead_code)]
     pub fn tidal(&self) -> Option<Arc<TidalSource>> {
         self.tidal.clone()
+    }
+
+    /// The concrete Local source, for the startup, the Local commands and the
+    /// scan host.
+    pub fn local(&self) -> Option<Arc<LocalSource>> {
+        self.local.clone()
     }
 
     /// Enable or disable `key`, returning the section to save.
@@ -544,7 +575,7 @@ mod tests {
     fn the_shipped_registry_is_tidal_only_and_enabled() {
         let registry = SourceRegistry::new();
         let infos = registry.infos();
-        assert_eq!(infos.len(), 1);
+        assert_eq!(infos.len(), 2, "TIDAL, then Local");
         assert_eq!(infos[0].key.as_str(), "tidal");
         assert_eq!(infos[0].kind, SourceKind::Tidal);
         assert_eq!(infos[0].name, "TIDAL");
@@ -565,8 +596,25 @@ mod tests {
         assert!(registry.tidal().is_some());
         assert!(registry.get("tidal").is_some());
         assert!(registry.lookup("tidal").is_some());
-        assert!(registry.get("local").is_none());
-        assert!(!registry.is_enabled("local"));
+        assert!(registry.get("local").is_some());
+        assert!(registry.is_enabled("local"));
+        assert!(registry.local().is_some());
+    }
+
+    #[test]
+    fn the_shipped_registry_registers_local_after_tidal() {
+        let registry = SourceRegistry::new();
+        let keys: Vec<String> = registry.keys().iter().map(|k| k.as_str().into()).collect();
+        assert_eq!(keys, ["tidal", "local"]);
+        let local = registry.info("local").unwrap();
+        assert_eq!(local.kind, SourceKind::Local);
+        assert_eq!(local.name, "Local files");
+        assert_eq!(
+            local.state,
+            SourceState::NeedsSetup,
+            "no library folder is configured yet"
+        );
+        assert!(local.caps.search && local.caps.library && !local.caps.favorites);
     }
 
     #[test]
