@@ -30,6 +30,7 @@
   import type { Player } from "../lib/player.svelte";
   import type { Toasts } from "../lib/toasts.svelte";
   import type { Nav } from "../lib/nav.svelte";
+  import { t } from "../lib/i18n.svelte";
   let {
     id,
     nav,
@@ -122,7 +123,7 @@
   async function playFrom(index: number) {
     const prepared = await trackFlags.filterPlayable(view.items, index);
     if (!prepared) {
-      toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
+      toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
     playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
@@ -133,7 +134,7 @@
     if (view.items.length === 0) return;
     const prepared = await trackFlags.filterPlayable(view.items, 0);
     if (!prepared) {
-      toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
+      toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
     playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
@@ -144,7 +145,7 @@
     if (view.items.length === 0) return;
     const prepared = await trackFlags.filterPlayable(view.items, 0);
     if (!prepared) {
-      toasts.show("Everything here is hidden by your content filters.", { severity: "info" });
+      toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
     playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
@@ -154,7 +155,7 @@
   async function share() {
     if (albumId === null) return;
     const copied = await copyText(shareUrl("album", albumId));
-    toasts.show(copied ? "Link copied" : "Couldn't copy link", {
+    toasts.show(copied ? t("card.linkCopied") : t("card.linkCopyFailed"), {
       severity: copied ? "success" : "error",
     });
   }
@@ -185,15 +186,15 @@
           uuid={data.cover}
           size={640}
           radius={isAlbumRelease(data.type) ? 0 : 12}
-          alt={`${data.title} cover`}
+          alt={t("detail.coverAlt", { title: data.title })}
         />
       {/snippet}
       {#snippet actions()}
         <DetailAction
           icon="heart"
-          label={favorites.hasAlbum(albumRef) ? "Favorited" : "Favorite"}
+          label={favorites.hasAlbum(albumRef) ? t("detail.favorited") : t("menu.favorite")}
           active={favorites.hasAlbum(albumRef)}
-          title={favorites.hasAlbum(albumRef) ? "Unfavorite album" : "Favorite album"}
+          title={favorites.hasAlbum(albumRef) ? t("album.unfavorite") : t("album.favorite")}
           {heartFx}
           onclick={() => {
             heartFx = toggledFx(heartFx, favorites.hasAlbum(albumRef));
@@ -202,18 +203,18 @@
         />
         <DetailAction
           icon={later.has("album", data.id) ? "bookmark-minus" : "bookmark"}
-          label={later.has("album", data.id) ? "Saved" : "Save"}
+          label={later.has("album", data.id) ? t("detail.saved") : t("detail.save")}
           active={later.has("album", data.id)}
-          title={later.has("album", data.id) ? "Remove from Save for later" : "Save for later"}
+          title={later.has("album", data.id) ? t("menu.laterRemove") : t("menu.laterAdd")}
           onclick={() => void later.toggle("album", data.id)}
         />
         <DetailAction
           icon="list-plus"
-          label="Add"
-          title="Add album to playlist"
+          label={t("detail.add")}
+          title={t("album.addToPlaylist")}
           onclick={() => playlistActions.openPicker(tracks)}
         />
-        <DetailAction icon="share-2" label="Share" title="Copy link" onclick={share} />
+        <DetailAction icon="share-2" label={t("detail.share")} title={t("menu.copyLink")} onclick={share} />
       {/snippet}
     </DetailHeader>
     <TrackTable
@@ -233,5 +234,5 @@
     />
   </div>
 {:else}
-  <EmptyState message="Album not found." />
+  <EmptyState message={t("album.notFound")} />
 {/if}
