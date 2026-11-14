@@ -1,7 +1,19 @@
 # V2 M3: Local plays (plan)
 
 - **Date:** 2026-11-13
-- **Status:** T20 and T19 landed (2026-11-14). T21 and T23 running. T22 follows T21.
+- **Status:** T20, T19 and T23 landed (2026-11-14). T21 running. T22 follows T21.
+- **As landed (T23):** `library.db` sits beside `session.json`, backups in `<data root>/backups/`.
+  Beyond the plan, decided in review: a missing or empty file with a usable backup is restored
+  like a damaged one; orphan `-wal`/`-shm` are moved aside, never applied. A `Newer` or `Lost`
+  start writes `library.degraded.json`: daily sets **continue** (replacing "no daily set while a
+  warning is set", which would have left new playlists unprotected), and no set from before the
+  marker's `since` is deleted while it stands; a restore clears it only when the restored set
+  predates `since` and prunes before clearing; `dismiss_warning` is for M4's notice (an open
+  `Library` keeps its warning until the next start). The daily set runs last on the startup
+  thread. Restore needs the library closed (M4 takes it out of `AppState` first). Not protected:
+  `session.parked.json` (V2-D31's list stands). Found, outside T23: `session.rs` `backup()` and
+  `Config::load_from` rename a malformed file to `.bak` over an existing `.bak` (a 1.x bug; a
+  small fix for `release/1.x`).
 - **As landed (T19):** file playback reads through `readahead.rs` (4 MiB ahead, no lock across disk
   I/O, a starved reader shows `buffering`); seeks are sample-exact on the FLAC fixture. V2-D9
   answered: symphonia trims the LAME delay itself, so MP3 needs no parser of ours; AAC in M4A keeps
