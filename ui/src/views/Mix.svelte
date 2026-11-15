@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, trackToQueueItem, type MixDetail } from "../lib/api";
-  import { tidalDtoRef } from "../lib/refs";
+  import { api, type MixDetail } from "../lib/api";
+  import { rowToQueueItem, trackRows } from "../lib/rows";
   import Cover from "../lib/components/Cover.svelte";
   import DetailAction from "../lib/components/DetailAction.svelte";
   import DetailHeader from "../lib/components/DetailHeader.svelte";
@@ -42,8 +42,9 @@
   let loading = $state(cached === undefined);
   let error = $state("");
 
+  const rows = $derived(trackRows(mix?.tracks ?? []));
   // svelte-ignore state_referenced_locally
-  const view = createTrackView(() => mix?.tracks ?? [], undefined, { memoryKey: `mix:${id}` });
+  const view = createTrackView(() => rows, undefined, { memoryKey: `mix:${id}` });
   const artwork = $derived(mix?.artwork ?? mix?.tracks[0]?.album?.cover ?? null);
   /// The player bar's "From mix" line for plays started here.
   const origin = $derived<PlayFrom | null>(
@@ -82,8 +83,8 @@
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
-    void api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
+    playSource.set(origin, prepared.items.map((t) => t.track));
+    void api.playTracks(prepared.items.map(rowToQueueItem), prepared.start);
   }
 
   async function shuffleAll() {
@@ -93,8 +94,8 @@
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
-    void api.playTracks(prepared.items.map(trackToQueueItem), 0, true);
+    playSource.set(origin, prepared.items.map((t) => t.track));
+    void api.playTracks(prepared.items.map(rowToQueueItem), 0, true);
   }
 
   async function playFrom(index: number) {
@@ -103,8 +104,8 @@
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
-    void api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
+    playSource.set(origin, prepared.items.map((t) => t.track));
+    void api.playTracks(prepared.items.map(rowToQueueItem), prepared.start);
   }
 
   async function share() {

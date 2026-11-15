@@ -9,6 +9,7 @@ import {
   resolveTracks,
   type DragPayload,
 } from "./dragPayload";
+import { trackRowFromTidal, type TrackRow } from "./rows";
 
 vi.mock("./api", () => ({
   api: {
@@ -19,7 +20,10 @@ vi.mock("./api", () => ({
   },
 }));
 
-function track(id: number, cover: string | null = null): Track {
+const COVER = "a1b2c3d4-0000-4000-8000-000000000001";
+
+/// A TIDAL track as the API returns it.
+function dto(id: number, cover: string | null = null): Track {
   return {
     id,
     title: `T${id}`,
@@ -30,6 +34,11 @@ function track(id: number, cover: string | null = null): Track {
     explicit: false,
     album: cover === null ? undefined : { id: 1, title: "A", cover },
   } as Track;
+}
+
+/// The same track as a row, as a view hands it to the table.
+function track(id: number, cover: string | null = null): TrackRow {
+  return trackRowFromTidal(dto(id, cover));
 }
 
 beforeEach(() => vi.clearAllMocks());
@@ -51,8 +60,8 @@ describe("payloadLabel", () => {
 
 describe("payload helpers", () => {
   it("covers stack at most two", () => {
-    const p: DragPayload = { kind: "tracks", tracks: [track(1, "a"), track(2), track(3, "c")] };
-    expect(payloadCovers(p)).toEqual(["a", null]);
+    const p: DragPayload = { kind: "tracks", tracks: [track(1, COVER), track(2), track(3, "b2c3d4e5-0000-4000-8000-000000000003")] };
+    expect(payloadCovers(p)).toEqual([`tidal:${COVER}`, null]);
     expect(payloadCovers({ kind: "track-id", id: "tidal:1", title: "x", cover: "z" })).toEqual(["z"]);
   });
 
@@ -85,8 +94,8 @@ describe("resolveTracks", () => {
     expect(api.getTrack).not.toHaveBeenCalled();
   });
 
-  it("fetches a lone track id", async () => {
-    vi.mocked(api.getTrack).mockResolvedValue(track(9));
+  it("fetches a lone track id and converts it", async () => {
+    vi.mocked(api.getTrack).mockResolvedValue(dto(9));
     expect(await resolveTracks({ kind: "track-id", id: "tidal:9", title: "T9" })).toEqual([track(9)]);
     expect(api.getTrack).toHaveBeenCalledWith(9);
   });
@@ -99,10 +108,10 @@ describe("resolveTracks", () => {
     expect(api.getTrack).not.toHaveBeenCalled();
   });
 
-  it("loads each collection kind", async () => {
-    vi.mocked(api.getAlbumTracks).mockResolvedValue([track(1)]);
-    vi.mocked(api.getPlaylistTracks).mockResolvedValue([track(2)]);
-    vi.mocked(api.getMix).mockResolvedValue({ id: "m", title: "M", tracks: [track(3)] });
+  it("loads each collection kind and converts it", async () => {
+    vi.mocked(api.getAlbumTracks).mockResolvedValue([dto(1)]);
+    vi.mocked(api.getPlaylistTracks).mockResolvedValue([dto(2)]);
+    vi.mocked(api.getMix).mockResolvedValue({ id: "m", title: "M", tracks: [dto(3)] });
     expect(await resolveTracks({ kind: "collection", target: { kind: "album", id: "tidal:5" } })).toEqual([track(1)]);
     expect(api.getAlbumTracks).toHaveBeenCalledWith(5);
     expect(await resolveTracks({ kind: "collection", target: { kind: "playlist", id: "p" } })).toEqual([track(2)]);

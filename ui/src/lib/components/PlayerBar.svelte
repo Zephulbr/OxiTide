@@ -20,6 +20,7 @@
   import { deviceIcon, displayName, modeLabel, pinnedDevices } from "../outputDevices";
   import { settingsJump } from "../settingsJump.svelte";
   import { api, type QueueItem, type RepeatMode, type Track } from "../api";
+  import { trackRowFromTidal } from "../rows";
   import type { Favorites } from "../favorites.svelte";
   import type { Player } from "../player.svelte";
   import { sameRoute, type Nav, type Route } from "../nav.svelte";
@@ -160,13 +161,13 @@
       toggleFavorite: tidal === null ? undefined : () => toggleFavorite(item.track_id, favorited),
       startRadio: tidal === null ? undefined : () => go({ name: "radio", id: item.track_id }),
       addToPlaylist:
-        picker && tidal !== null ? () => void withTrack(item, (track) => picker.openPicker([track])) : undefined,
+        picker && tidal !== null ? () => void withTrack(item, (track) => picker.openPicker([trackRowFromTidal(track)])) : undefined,
       later:
         tidal === null
           ? undefined
           : { active: later.has("track", tidal), toggle: () => void later.toggle("track", tidal) },
       copyTitle: () => void copyText(item.title),
-      trackInfo: tidal === null ? undefined : () => void withTrack(item, (track) => trackInfo.open(track)),
+      trackInfo: tidal === null ? undefined : () => void withTrack(item, (track) => trackInfo.open(trackRowFromTidal(track))),
       ...goToTargets(item, go, api.getTrack),
     });
   }

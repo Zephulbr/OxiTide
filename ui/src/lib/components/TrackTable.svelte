@@ -1,31 +1,28 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
-  import type { Track } from "../api";
   import {
     volumeDisplayRows,
     type VolumeSection,
     type VolumeDisplayRow,
   } from "../albumVolumes";
-  import { api, trackToQueueItem } from "../api";
+  import { api } from "../api";
+  import { rowToQueueItem, type TrackRow } from "../rows";
   import { copyText } from "../clipboard";
   import { errorMessage } from "../errors";
   import { formatDuration, formatReleaseDate } from "../format";
   import { locatePlaying } from "../locatePlaying.svelte";
   import { menuFor, type MenuItem } from "../menu.svelte";
-  import { later } from "../later.svelte";
   import { selectionMenuItems, trackMenuItems } from "../menus";
   import { createSelection } from "../selection.svelte";
   import { dragDrop, dragSource, dropZone, type DropZone } from "../dragDrop.svelte";
   import type { DragPayload } from "../dragPayload";
-  import { trackQualityLabel } from "../quality";
-  import { playTrackRadio } from "../radio";
-  import { tidalArtistLinks, tidalDtoRef, type TrackRef } from "../refs";
+  import type { ArtistRef, TrackRef } from "../refs";
+  import { canJoinPlaylist, trackRowActions } from "../rowActions";
   import type { Toasts } from "../toasts.svelte";
   import { windowRange } from "../virtual";
   import { edgeFade } from "../edgeFade";
   import { appearance } from "../appearance.svelte";
   import { trackFlags } from "../trackFlags.svelte";
-  import { trackInfo } from "../trackInfo.svelte";
   import { rowHeightFor } from "../rowHeight";
   import type { Favorites } from "../favorites.svelte";
   import type { TrackView } from "../trackView.svelte";
@@ -35,7 +32,6 @@
   import { dropTarget, normalizeDrop } from "../drag";
   import { hereTargets, menuArtists } from "../nameLinks";
   import type { Nav } from "../nav.svelte";
-  import type { ArtistRef } from "../refs";
   import ArtistLinks from "./ArtistLinks.svelte";
   import NameLink from "./NameLink.svelte";
   import Icon from "./Icon.svelte";
@@ -78,9 +74,9 @@
     onEndReached?: () => void;
     /// Renders the "add to playlist" row action (list-plus icon, distinct
     /// from the plus-icon queue action).
-    onAddToPlaylist?: (track: Track) => void;
+    onAddToPlaylist?: (track: TrackRow) => void;
     /// "Add N to playlist" for a multi-row selection (the picker).
-    onAddManyToPlaylist?: (tracks: Track[]) => void;
+    onAddManyToPlaylist?: (tracks: TrackRow[]) => void;
     /// The playlist these rows belong to: a drag of them is never added back
     /// to it (drag-to-playlist spec DD-D6).
     sourcePlaylist?: string;
@@ -151,16 +147,16 @@
     }));
   }
 
-  function columnText(t: Track, column: OptionalColumn): string {
+  function columnText(t: TrackRow, column: OptionalColumn): string {
     switch (column) {
       case "added":
-        return formatReleaseDate(t.dateAdded);
+        return formatReleaseDate(t.added);
       case "released":
         return formatReleaseDate(releaseDateOf(t, sortData.context));
       case "popularity":
         return t.popularity === undefined ? "" : String(t.popularity);
       case "plays":
-        return String(sortData.context.plays.get(tidalDtoRef(t.id)) ?? "");
+        return String(sortData.context.plays.get(t.track) ?? "");
     }
   }
 
@@ -178,10 +174,10 @@
   /// The page's own album/artist render unlinked (NL-D4).
   const here = $derived(nav ? hereTargets(nav.route) : null);
 
-  function albumOpener(t: Track): (() => void) | undefined {
-    const album = t.album;
-    if (!nav || !album || tidalDtoRef(album.id) === here?.albumRef) return undefined;
-    return () => nav.goto({ name: "album", id: tidalDtoRef(album.id) });
+  function albumOpener(t: TrackRow): (() => void) | undefined {
+    const album = t.album_ref;
+    if (!nav || !album || album === here?.albumRef) return undefined;
+    return () => nav.goto({ name: "album", id: album });
   }
 
   function openArtist(ref: ArtistRef) {
@@ -220,7 +216,7 @@
   /// (source order), which can differ from display order when a payload
   /// interleaves volumes.
   const rowSourceIndex = $derived.by(() => {
-    const index = new Map<Track, number>();
+    const index = new Map<TrackRow, number>();
     rows.forEach((track, i) => {
       if (!index.has(track)) index.set(track, i);
     });
@@ -237,9 +233,9 @@
       const kept = new Map<string, VolumeDisplayRow>();
       const out = slice.map((track, i) => {
         const index = range.first + i;
-        const key = `${track.id}-${index}`;
+        const key = `${track.track}-${index}`;
         let row = flatRows.get(key);
-        if (row?.track !== track) row = { key, label: null, track, index, number: index + 1 };
+        if (row?.track !== track) row = { key, volume: null, track, index, number: index + 1 };
         kept.set(key, row);
         return row;
       });
@@ -254,7 +250,7 @@
   // content labels are on (the store's `ensure` is a no-op when both are off).
   $effect(() => {
     trackFlags.recordTracks(slice);
-    void trackFlags.ensure(slice.map((t) => tidalDtoRef(t.id)));
+    void trackFlags.ensure(slice.map((t) => t.track));
   });
 
   // Plays / release-date columns fill in for the rendered rows; `ensure`
@@ -271,7 +267,7 @@
   /// Multi-row selection (drag-to-playlist spec §5), keyed by row object so a
   /// playlist's repeated tracks stay distinct rows. A new order or filter
   /// changes what the rows are, so it starts over; appended pages keep it.
-  const selection = createSelection<Track>();
+  const selection = createSelection<TrackRow>();
   $effect(() => {
     void view;
     void view.levels;
@@ -338,7 +334,7 @@
     key: `reorder:${tableId}`,
     accepts: (payload) => {
       if (payload.kind !== "tracks" || payload.source?.tableId !== tableId || !canDrag) return null;
-      // Moving several rows waits on TIDAL's multi-index move semantics
+      // Moving several rows waits on the playlist's multi-index move
       // (drag-to-playlist plan Task 1).
       if (payload.tracks.length > 1) return { ok: false, reason: i18n.t("table.drag.cantMoveMany") };
       return { ok: true, hint: i18n.t("table.drag.move") };
@@ -359,20 +355,20 @@
     scroller: () => scrollEl,
   });
 
-  function onRowClick(event: MouseEvent, track: Track) {
+  function onRowClick(event: MouseEvent, track: TrackRow) {
     const target = event.target;
     if (target instanceof Element && target.closest("button, a, input, select, textarea, [role='link']")) return;
     selection.click(track, rows, { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey });
   }
 
   /// Queue a selection, without the rows the content filters hide.
-  async function queueMany(tracks: Track[], next: boolean) {
+  async function queueMany(tracks: TrackRow[], next: boolean) {
     const prepared = await trackFlags.filterPlayable(tracks, 0);
     if (!prepared) {
       toasts.show(i18n.t("table.selectionHidden"), { severity: "info" });
       return;
     }
-    const items = prepared.items.map(trackToQueueItem);
+    const items = prepared.items.map(rowToQueueItem);
     const count = items.length;
     try {
       await (next ? api.queuePlayNext(items) : api.queueAdd(items));
@@ -384,7 +380,7 @@
 
   /// The menu for a row: the selection's when the row is part of a selection
   /// of two or more, else the row's own (a right-click selects the row).
-  function rowMenu(t: Track, single: () => MenuItem[]): MenuItem[] {
+  function rowMenu(t: TrackRow, single: () => MenuItem[]): MenuItem[] {
     if (selection.size > 1 && selection.has(t)) {
       const chosen = selection.ordered(rows);
       const editable = playlistActions?.onRemoveMany && !playlistActions.busy && !playlistActions.disabled;
@@ -405,12 +401,12 @@
   }
 
   /// Add to the end of the queue, or (`next`) right after the playing track.
-  function queueOne(t: Track, next = false) {
+  function queueOne(t: TrackRow, next = false) {
     if (trackFlags.isBlocked(t)) {
       blockedNotice(t.title);
       return;
     }
-    const items = [trackToQueueItem(t)];
+    const items = [rowToQueueItem(t)];
     (next ? api.queuePlayNext(items) : api.queueAdd(items)).then(
       () => toasts.show(next ? i18n.t("table.onePlaysNext", { title: t.title }) : i18n.t("table.oneQueued", { title: t.title })),
       (e) => toasts.show(errorMessage(e), { severity: "error" }),
@@ -437,7 +433,7 @@
       blockedNotice(target?.title ?? i18n.t("table.thisTrack"));
       return;
     }
-    await api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
+    await api.playTracks(prepared.items.map(rowToQueueItem), prepared.start);
   }
 
   function onRowDoubleClick(event: MouseEvent, index: number) {
@@ -513,7 +509,7 @@
   /// The playing track's position in the visible rows; -1 when it isn't
   /// among them (not playing, filtered out, or on a page not loaded yet).
   const playingIndex = $derived(
-    playingTrackId === null ? -1 : rows.findIndex((t) => tidalDtoRef(t.id) === playingTrackId),
+    playingTrackId === null ? -1 : rows.findIndex((t) => t.track === playingTrackId),
   );
 
   /// Scroll the playing row to the middle of the visible rows (between the
@@ -743,15 +739,14 @@
         <tr aria-hidden="true"><td colspan={columns} style="height:{range.padTop}px;padding:0;border:0"></td></tr>
       {/if}
       {#each displayRows as row (row.key)}
-        {#if row.label !== null}
+        {#if row.volume !== null}
           <tr class="section-row" role={roleOf("row")}>
-            <th scope="colgroup" role={roleOf("columnheader")} colspan={columns} aria-colspan={split ? columns : undefined}>{row.label}</th>
+            <th scope="colgroup" role={roleOf("columnheader")} colspan={columns} aria-colspan={split ? columns : undefined}>{i18n.t("table.volume", { volume: row.volume })}</th>
           </tr>
         {:else if row.track !== undefined}
           {@const t = row.track}
           {@const index = row.index ?? 0}
-          {@const ref = tidalDtoRef(t.id)}
-          {@const quality = trackQualityLabel(t.audioQuality)}
+          {@const ref = t.track}
           {@const reasons = trackFlags.blockReasons(t)}
           {@const tags = trackFlags.showLabels
             ? [...new Set([...reasons, ...trackFlags.labels(t)])]
@@ -771,28 +766,28 @@
             onkeydown={(event) => onRowKeydown(event, index)}
             onclick={(event) => onRowClick(event, t)}
             ondblclick={(event) => onRowDoubleClick(event, index)}
-            use:menuFor={() => rowMenu(t, () =>
-              trackMenuItems({
+            use:menuFor={() => rowMenu(t, () => {
+              const extras = trackRowActions(t, nav, toasts);
+              return trackMenuItems({
                 track: t,
                 index,
                 favorites,
                 blocked: reasons.length > 0,
                 play: () => play(index),
-                // Opens the radio's page; a table without navigation plays it.
-                startRadio: () =>
-                  nav ? nav.goto({ name: "radio", id: ref }) : void playTrackRadio(t.id, toasts, t.title),
                 playNext: () => queueOne(t, true),
                 addToQueue: () => queueOne(t),
-                addToPlaylist: () => onAddToPlaylist?.(t),
+                addToPlaylist: extras.canAddToPlaylist ? () => onAddToPlaylist?.(t) : undefined,
                 copyTitle: () => void copyText(t.title),
-                trackInfo: () => trackInfo.open(t),
                 goToAlbum: openAlbum,
                 goToArtists: nav
-                  ? menuArtists(tidalArtistLinks(t.artists), here).map((a) => ({ name: a.name, open: () => openArtist(a.ref) }))
+                  ? menuArtists(t.artists ?? [], here).map((a) => ({ name: a.name, open: () => openArtist(a.ref) }))
                   : undefined,
                 playlist: playlistActions,
-                later: { active: later.has("track", t.id), toggle: () => void later.toggle("track", t.id) },
-              }))}
+                startRadio: extras.startRadio,
+                later: extras.later,
+                trackInfo: extras.trackInfo,
+              });
+            })}
           >
             {#if !compact}
               <td class="muted tnum num-cell" role={roleOf("cell")}>
@@ -805,7 +800,7 @@
             {/if}
             <td class="thumb-cell" role={roleOf("cell")}>
               <button class="thumb" onclick={() => play(index)} disabled={loadingAll} aria-label={i18n.t("menu.play")} title={i18n.t("menu.play")}>
-                <Cover uuid={t.album?.cover} size={80} radius={0} alt="" />
+                <Cover uuid={t.art} size={80} radius={0} alt="" />
                 <span class="thumb-play" aria-hidden="true"><Icon name="play" size={14} /></span>
               </button>
             </td>
@@ -825,7 +820,7 @@
             {#if compact}
               <div class="cell-text sub-text muted">
                 <ArtistLinks
-                  artists={tidalArtistLinks(t.artists)}
+                  artists={t.artists ?? []}
                   onOpen={nav ? openArtist : undefined}
                   current={here?.artistRef}
                   focusable={false}
@@ -836,7 +831,7 @@
             {#if !compact}
             <td class="text-cell muted" role={roleOf("cell")}><div class="cell-text">
               <ArtistLinks
-                artists={tidalArtistLinks(t.artists)}
+                artists={t.artists ?? []}
                 onOpen={nav ? openArtist : undefined}
                 current={here?.artistRef}
                 focusable={false}
@@ -845,7 +840,7 @@
             {/if}
             {#if showAlbum}
               <td class="text-cell muted album-cell" class:album-col={!compact} role={roleOf("cell")}><div class="cell-text">
-                <NameLink label={t.album?.title ?? ""} onOpen={openAlbum} focusable={false} />
+                <NameLink label={t.album ?? ""} onOpen={openAlbum} focusable={false} />
               </div></td>
             {/if}
             {#each shownColumns as column (column)}
@@ -856,10 +851,10 @@
                 class:num-col={column === "popularity" || column === "plays"}
               >{columnText(t, column)}</td>
             {/each}
-            <td class="muted tnum nowrap-cell time-cell" role={roleOf("cell")}>{formatDuration(t.duration)}</td>
+            <td class="muted tnum nowrap-cell time-cell" role={roleOf("cell")}>{formatDuration(t.duration_secs)}</td>
             {#if !compact}
               <td class="nowrap-cell quality-cell quality-col" role={roleOf("cell")}>
-                {#if quality}<span class="badge" class:max={quality === "MAX"}>{quality}</span>{/if}
+                {#if t.tier}<span class="badge" class:max={t.tier.top}>{t.tier.label}</span>{/if}
               </td>
             {/if}
             <td class="actions-cell" role={roleOf("cell")}>
@@ -869,7 +864,7 @@
                 aria-label={i18n.t("menu.addToQueue")}
                 title={i18n.t("menu.addToQueue")}
               ><Icon name="plus" size={18} /></button>
-              {#if onAddToPlaylist}
+              {#if onAddToPlaylist && canJoinPlaylist(t)}
                 <button
                   class="act act-playlist reveal"
                   onclick={() => onAddToPlaylist(t)}

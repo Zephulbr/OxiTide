@@ -208,12 +208,12 @@
         <ul class="dupes">
           {#each dupes as track (track.id)}
             <li class="dupe">
-              <span class="dupe-cover"><Cover uuid={track.album?.cover} size={80} radius={4} /></span>
+              <span class="dupe-cover"><Cover uuid={track.row.art} size={80} radius={4} /></span>
               <span class="dupe-text">
-                <span class="dupe-title" title={track.title}>{track.title}</span>
-                <span class="muted dupe-artist">{track.artists.map((a) => a.name).join(", ")}</span>
+                <span class="dupe-title" title={track.row.title}>{track.row.title}</span>
+                <span class="muted dupe-artist">{track.row.artist}</span>
               </span>
-              {@render segmented(!choice(track.id), choice(track.id), () => actions.setChoice(track.id, false), () => actions.setChoice(track.id, true), track.title)}
+              {@render segmented(!choice(track.id), choice(track.id), () => actions.setChoice(track.id, false), () => actions.setChoice(track.id, true), track.row.title)}
             </li>
           {/each}
         </ul>

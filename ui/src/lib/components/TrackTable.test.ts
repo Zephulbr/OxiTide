@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { menu } from "../menu.svelte";
 import type { Favorites } from "../favorites.svelte";
 import type { Toasts } from "../toasts.svelte";
 import type { TrackView } from "../trackView.svelte";
 import type { Track } from "../api";
 import type { Nav } from "../nav.svelte";
+import { trackRowFromTidal, type TrackRow } from "../rows";
 import TrackTable from "./TrackTable.svelte";
 
 vi.mock("../api", () => ({
   api: { playTracks: vi.fn(), queueAdd: vi.fn(async () => {}), queuePlayNext: vi.fn(async () => {}),getTrackFlags: vi.fn(async () => []) },
-  trackToQueueItem: (t: Track) => t,
 }));
 
 // jsdom has no ResizeObserver; `bind:clientHeight` only needs it to exist.
@@ -22,8 +23,9 @@ globalThis.ResizeObserver ??= class {
 
 afterEach(cleanup);
 
-function track(id: number): Track {
-  return {
+/// A TIDAL track as a row, as the views hand it to the table.
+function track(id: number): TrackRow {
+  return trackRowFromTidal({
     id,
     title: `Track ${id}`,
     duration: 200 + id,
@@ -32,7 +34,7 @@ function track(id: number): Track {
     trackNumber: id,
     volumeNumber: 1,
     explicit: false,
-  } as Track;
+  } as Track);
 }
 
 function setup(overrides: Partial<TrackView> = {}) {
@@ -333,8 +335,8 @@ describe("TrackTable multi-level sorting", () => {
   it("shows date added in favorites, and a sorted optional column", () => {
     kind = "favorites";
     const rows = [
-      { ...track(1), dateAdded: "2025-08-06T17:50:35.372+0000", popularity: 71 },
-    ] as Track[];
+      { ...track(1), added: "2025-08-06T17:50:35.372+0000", popularity: 71 },
+    ] as TrackRow[];
     setup({ items: rows, levels: [{ key: "popularity", dir: "desc" }] });
     const heads = [...document.querySelectorAll("thead th")].map((th) => th.textContent?.trim());
     expect(heads).toContain("Date added");
@@ -382,5 +384,66 @@ describe("TrackTable: row heart", () => {
     expect(hearts[1].querySelector(".heart-ico.pop")).not.toBeNull();
     expect(hearts[1].querySelector(".heart-break")).toBeNull();
     expect(hearts[0].querySelector(".heart-break")).toBeNull();
+  });
+});
+
+describe("TrackTable rows from another source", () => {
+  /// A local track as its source states it: refs and names, no TIDAL id.
+  const localRow: TrackRow = {
+    track: "local:f3k9a",
+    title: "Local song",
+    artist: "Local artist",
+    artists: [{ ref: "local:artist-1", name: "Local artist" }],
+    album: "Local album",
+    album_ref: "local:album-1",
+    duration_secs: 180,
+    available: true,
+  };
+
+  function renderMixed(nav: Nav, onAddToPlaylist?: (row: TrackRow) => void) {
+    const view = {
+      filter: "", levels: [], engaged: false, preparing: false, error: "",
+      items: [localRow, track(2)], setFilter: vi.fn(), toggleSort: vi.fn(), clearSort: vi.fn(),
+      retry: vi.fn(), sourceIndex: (index: number) => index,
+    } as unknown as TrackView;
+    const favorites = { hasTrack: () => false, toggleTrack: vi.fn() } as unknown as Favorites;
+    render(TrackTable, {
+      view, favorites, toasts: { show: vi.fn() } as unknown as Toasts, onPlay: vi.fn(), nav, onAddToPlaylist,
+    });
+  }
+
+  it("links a local row's album and artist by ref, beside a TIDAL row", async () => {
+    const nav = { route: { name: "playlist", id: "p" }, goto: vi.fn() } as unknown as Nav;
+    renderMixed(nav);
+    expect(screen.getByText("Local song")).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("link", { name: "Local artist" }));
+    expect(nav.goto).toHaveBeenLastCalledWith({ name: "artist", id: "local:artist-1" });
+    await fireEvent.click(screen.getByRole("link", { name: "Local album" }));
+    expect(nav.goto).toHaveBeenLastCalledWith({ name: "album", id: "local:album-1" });
+  });
+
+  it("offers TIDAL's entries and the playlist button for the TIDAL row only", async () => {
+    const onAddToPlaylist = vi.fn();
+    renderMixed({ route: { name: "playlist", id: "p" }, goto: vi.fn() } as unknown as Nav, onAddToPlaylist);
+
+    expect(document.querySelectorAll('tr.row[data-row-index="0"] .act-playlist')).toHaveLength(0);
+    expect(document.querySelectorAll('tr.row[data-row-index="1"] .act-playlist')).toHaveLength(1);
+
+    await fireEvent.contextMenu(document.querySelector<HTMLElement>('tr.row[data-row-index="0"]')!);
+    const local = menu.open?.items.map((item) => item.id) ?? [];
+    expect(local).toContain("play");
+    expect(local).toContain("add-queue");
+    expect(local).not.toContain("add-playlist");
+    expect(local).not.toContain("radio");
+    expect(local).not.toContain("later");
+    expect(local).not.toContain("track-info");
+
+    await fireEvent.contextMenu(document.querySelector<HTMLElement>('tr.row[data-row-index="1"]')!);
+    const tidal = menu.open?.items.map((item) => item.id) ?? [];
+    expect(tidal).toContain("add-playlist");
+    expect(tidal).toContain("radio");
+    expect(tidal).toContain("later");
+    expect(tidal).toContain("track-info");
   });
 });

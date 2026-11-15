@@ -1,5 +1,5 @@
 import { getContext, setContext } from "svelte";
-import { api, trackToQueueItem, type PageItem, type Track } from "./api";
+import { api, trackToQueueItem, type Track } from "./api";
 import { copyText } from "./clipboard";
 import { loadTracks } from "./collectionTracks";
 import { errorMessage } from "./errors";
@@ -7,10 +7,12 @@ import type { Favorites } from "./favorites.svelte";
 import { later } from "./later.svelte";
 import type { MenuItem } from "./menu.svelte";
 import { collectionCardMenuItems, type LaterToggle } from "./menus";
-import { routeForPageItem, type Nav } from "./nav.svelte";
+import type { CardRow } from "./cardRows";
+import type { Nav } from "./nav.svelte";
 import { playSource, type PlayFrom } from "./playSource.svelte";
 import type { PlaylistActions } from "./playlists.svelte";
 import { tidalDtoRef, tidalId, type AlbumRef, type ArtistRef } from "./refs";
+import { trackRows } from "./rows";
 import { shareUrl } from "./share";
 import type { Toasts } from "./toasts.svelte";
 import { trackFlags } from "./trackFlags.svelte";
@@ -23,17 +25,6 @@ export type CardTarget =
   | { kind: "playlist"; id: string; title?: string }
   | { kind: "mix"; id: string; title?: string };
 
-/// The card's collection, from the same routing rule its click uses. Tracks,
-/// artists and page links are not collections.
-export function cardTarget(item: PageItem): CardTarget | null {
-  const route = routeForPageItem(item);
-  const title = item.title;
-  if (route?.name === "album") return { kind: "album", id: route.id, title };
-  if (route?.name === "playlist") return { kind: "playlist", id: route.id, title };
-  if (route?.name === "mix") return { kind: "mix", id: route.id, title };
-  return null;
-}
-
 /// The play source a card's collection credits.
 export function cardPlayFrom(target: CardTarget): PlayFrom {
   const name = target.title ?? "";
@@ -45,7 +36,7 @@ export function cardPlayFrom(target: CardTarget): PlayFrom {
 export interface CardActions {
   play(target: CardTarget, shuffle?: boolean): Promise<void>;
   openArtist(ref: ArtistRef): void;
-  menu(item: PageItem, target: CardTarget): MenuItem[];
+  menu(card: CardRow, target: CardTarget): MenuItem[];
 }
 
 export interface CardDeps {
@@ -106,7 +97,7 @@ export function createCardActions({ nav, toasts, favorites, playlistActions }: C
   async function addToPlaylist(target: CardTarget) {
     try {
       const tracks = await loadTracks(target);
-      if (tracks.length > 0) playlistActions.openPicker(tracks);
+      if (tracks.length > 0) playlistActions.openPicker(trackRows(tracks));
     } catch (e) {
       toasts.show(errorMessage(e), { severity: "error" });
     }
@@ -125,14 +116,14 @@ export function createCardActions({ nav, toasts, favorites, playlistActions }: C
     nav.goto({ name: "artist", id: ref });
   }
 
-  function menu(item: PageItem, target: CardTarget): MenuItem[] {
+  function menu(card: CardRow, target: CardTarget): MenuItem[] {
     const album = target.kind === "album" ? target.id : null;
     const albumId = album === null ? null : tidalId(album);
     return collectionCardMenuItems({
       play: () => void play(target),
       shuffle: () => void play(target, true),
-      playNext: () => void queue(target, item.title, true),
-      addToQueue: () => void queue(target, item.title, false),
+      playNext: () => void queue(target, card.title, true),
+      addToQueue: () => void queue(target, card.title, false),
       // Only TIDAL has a catalogue and a playlist write path: another
       // source's album offers neither until its source is wired (M2).
       addToPlaylist: album === null || albumId !== null ? () => void addToPlaylist(target) : undefined,
@@ -141,9 +132,9 @@ export function createCardActions({ nav, toasts, favorites, playlistActions }: C
           ? undefined
           : { active: favorites.hasAlbum(album), toggle: () => void favorites.toggleAlbum(album) },
       later: laterToggleFor(target),
-      goToArtists: (item.artist_refs ?? []).map((artist) => ({
+      goToArtists: card.artists.map((artist) => ({
         name: artist.name,
-        open: () => openArtist(tidalDtoRef(artist.id)),
+        open: () => openArtist(artist.ref),
       })),
       copyLink: shareTarget(target) === null ? undefined : () => void copyLink(target),
     });

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Playlist, Track } from "./api";
+import type { Playlist } from "./api";
 import { api } from "./api";
+import { trackRowFromTidal, type TrackRow } from "./rows";
 import { createPlaylistActions } from "./playlists.svelte";
 import type { ToastSeverity, Toasts } from "./toasts.svelte";
 
@@ -13,8 +14,9 @@ vi.mock("./api", () => ({
   },
 }));
 
-function track(id: number): Track {
-  return {
+/// A TIDAL track as a row, as the picker takes it.
+function track(id: number): TrackRow {
+  return trackRowFromTidal({
     id,
     title: `T${id}`,
     duration: 1,
@@ -22,7 +24,7 @@ function track(id: number): Track {
     trackNumber: 1,
     volumeNumber: 1,
     explicit: false,
-  };
+  });
 }
 
 function playlist(uuid: string, title = "Mix"): Playlist {

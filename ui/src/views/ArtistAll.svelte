@@ -2,12 +2,11 @@
   import { untrack } from "svelte";
   import {
     api,
-    trackToQueueItem,
     type Album,
     type Artist,
     type PageItem,
-    type Track,
   } from "../lib/api";
+  import { rowToQueueItem, trackRows } from "../lib/rows";
   import { albumCard, playlistsFromSections } from "../lib/artistPage";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
@@ -16,10 +15,11 @@
   import { edgeFade } from "../lib/edgeFade";
   import MediaCard from "../lib/components/MediaCard.svelte";
   import TrackTable from "../lib/components/TrackTable.svelte";
-  import { routeForPageItem, type ArtistTab, type Nav } from "../lib/nav.svelte";
+  import type { ArtistTab, Nav } from "../lib/nav.svelte";
+  import { cardRowFromPageItem, type CardRow } from "../lib/cardRows";
   import { createTrackPager } from "../lib/pager.svelte";
   import { playSource, type PlayFrom } from "../lib/playSource.svelte";
-  import { tidalDtoRef, tidalId, type ArtistRef } from "../lib/refs";
+  import { tidalId, type ArtistRef } from "../lib/refs";
   import { trackFlags } from "../lib/trackFlags.svelte";
   import { playArtistRadio } from "../lib/radio";
   import { createTrackView, visibleIndexOf } from "../lib/trackView.svelte";
@@ -83,6 +83,34 @@
   let playlists = $state<PageItem[] | null>(null);
   let playlistsError = $state("");
 
+  /// Cards convert once when their lists arrive; the template iterates them.
+  const albumCardsOf = (list: Album[] | null) =>
+    list?.map((album) => cardRowFromPageItem(albumCard(album))) ?? null;
+  const albumCards = $derived({
+    albums: albumCardsOf(albumLists.albums),
+    eps: albumCardsOf(albumLists.eps),
+    appears: albumCardsOf(albumLists.appears),
+  });
+  const playlistCards = $derived((playlists ?? []).map(cardRowFromPageItem));
+  /// The artist's mix card, when TIDAL has one.
+  const artistMixCard = $derived.by(() => {
+    const mixId = artist?.mixes?.ARTIST_MIX;
+    if (!artist || !mixId) return null;
+    return cardRowFromPageItem({
+      id: mixId,
+      title: t("artist.mixNamed", { name: artist.name }),
+      subtitle: t("artist.mix"),
+      item_type: "MIX",
+      artwork: artist.picture ?? artist.cover_fallback,
+    });
+  });
+
+  /// A card's own click: the page its route names, when it names one.
+  function cardOpen(card: CardRow): (() => void) | undefined {
+    const route = card.route;
+    return route ? () => nav.goto(route) : undefined;
+  }
+
   // `{#key id}` in App resets this store when the artist changes, so the
   // initial id is captured once on purpose.
   const pager = untrack(() =>
@@ -90,9 +118,10 @@
       api.getArtistTopTracksPage(numericId, offset, limit),
     ),
   );
+  const rows = $derived(trackRows(pager.items));
   const view = untrack(() =>
     createTrackView(
-      () => pager.items,
+      () => rows,
       async () => {
         await pager.ensureAll();
         if (pager.error) throw pager.error;
@@ -192,8 +221,8 @@
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
-    void api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
+    playSource.set(origin, prepared.items.map((t) => t.track));
+    void api.playTracks(prepared.items.map(rowToQueueItem), prepared.start);
   }
 
   async function playAll(shuffle = false) {
@@ -204,8 +233,8 @@
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
-    void api.playTracks(prepared.items.map(trackToQueueItem), 0, shuffle);
+    playSource.set(origin, prepared.items.map((t) => t.track));
+    void api.playTracks(prepared.items.map(rowToQueueItem), 0, shuffle);
   }
 </script>
 
@@ -288,12 +317,8 @@
     {:else}
       <p class="muted tnum count">{t("artist.releaseCount", { count: list.length })}</p>
       <div class="grid">
-        {#each list as release (release.id)}
-          <MediaCard
-            variant="tile"
-            item={albumCard(release)}
-            onclick={() => nav.goto({ name: "album", id: tidalDtoRef(release.id) })}
-          />
+        {#each albumCards[kind] ?? [] as card (card.id)}
+          <MediaCard variant="tile" {card} onclick={cardOpen(card)} />
         {/each}
       </div>
     {/if}
@@ -309,13 +334,8 @@
     {:else}
       <p class="muted tnum count">{t("artist.playlistCount", { count: playlists.length })}</p>
       <div class="grid">
-        {#each playlists as entry (entry.id)}
-          {@const route = routeForPageItem(entry)}
-          <MediaCard
-            variant="tile"
-            item={entry}
-            onclick={route ? () => nav.goto(route) : undefined}
-          />
+        {#each playlistCards as card (card.id)}
+          <MediaCard variant="tile" {card} onclick={cardOpen(card)} />
         {/each}
       </div>
     {/if}
@@ -328,19 +348,8 @@
       <Loading />
     {:else}
       <div class="grid">
-        {#if artist.mixes?.ARTIST_MIX}
-          {@const mixId = artist.mixes.ARTIST_MIX}
-          <MediaCard
-            variant="tile"
-            item={{
-              id: mixId,
-              title: t("artist.mixNamed", { name: artist.name }),
-              subtitle: t("artist.mix"),
-              item_type: "MIX",
-              artwork: artist.picture ?? artist.cover_fallback,
-            }}
-            onclick={() => nav.goto({ name: "mix", id: mixId })}
-          />
+        {#if artistMixCard}
+          <MediaCard variant="tile" card={artistMixCard} onclick={cardOpen(artistMixCard)} />
         {/if}
         <button class="radio-tile" onclick={() => void playArtistRadio(numericId, toasts, artist?.name)}>
           <span class="radio-icon" aria-hidden="true"><Icon name="radio" size={30} /></span>

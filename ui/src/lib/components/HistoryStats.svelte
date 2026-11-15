@@ -14,6 +14,7 @@
   } from "../historyChart";
   import { t, type MessageKey } from "../i18n.svelte";
   import { getCardActions } from "../cardActions";
+  import { cardRowFromPageItem } from "../cardRows";
   import { menuFor, type MenuItem } from "../menu.svelte";
   import { historyMenuItems } from "../menus";
   import type { Nav, Route } from "../nav.svelte";
@@ -160,7 +161,7 @@
   function albumMenu(name: string, cover: string | null, id: number | null | undefined): MenuItem[] {
     if (!id || !cardActions) return pendingItem(t("menu.goToNamed", { name }));
     const item = { id: String(id), title: name, item_type: "ALBUM", artwork: cover };
-    return cardActions.menu(item, { kind: "album", id: tidalDtoRef(id), title: name });
+    return cardActions.menu(cardRowFromPageItem(item), { kind: "album", id: tidalDtoRef(id), title: name });
   }
 
   async function playTop(start: number) {

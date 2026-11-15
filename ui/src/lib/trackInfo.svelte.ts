@@ -1,13 +1,20 @@
-import type { Track } from "./api";
+import { tidalId, type TrackRef } from "./refs";
 
+/// The info modal reads TIDAL's catalogue, which takes numeric track ids.
 export interface TrackInfoRequest {
   id: number;
   title: string;
 }
 
+/// Any track row (a source's ref and its title).
+export interface TrackInfoTarget {
+  track: TrackRef;
+  title: string;
+}
+
 export interface TrackInfoState {
   readonly request: TrackInfoRequest | null;
-  open(track: Track): void;
+  open(track: TrackInfoTarget): void;
   close(): void;
 }
 
@@ -18,7 +25,9 @@ export function createTrackInfo(): TrackInfoState {
       return request;
     },
     open: (track) => {
-      request = { id: track.id, title: track.title };
+      // Only TIDAL's catalogue has track info so far; another source's track has none.
+      const id = tidalId(track.track);
+      if (id !== null) request = { id, title: track.title };
     },
     close: () => {
       request = null;

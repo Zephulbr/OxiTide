@@ -4,12 +4,18 @@
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Loading from "../lib/components/Loading.svelte";
   import MediaCard from "../lib/components/MediaCard.svelte";
-  import { routeForPageItem, type Nav } from "../lib/nav.svelte";
+  import { cardRowFromPageItem } from "../lib/cardRows";
+  import type { Nav } from "../lib/nav.svelte";
   import { t } from "../lib/i18n.svelte";
 
   let { nav }: { nav: Nav } = $props();
 
   let items = $state<PageItem[]>([]);
+  /// The purchases as cards, converted once when the list arrives. A card
+  /// without a subtitle shows its type.
+  const cards = $derived(
+    items.map((item) => cardRowFromPageItem(item.subtitle ? item : { ...item, subtitle: item.item_type })),
+  );
   let loading = $state(true);
   let error = $state("");
 
@@ -39,11 +45,10 @@
   <EmptyState message={t("purchases.empty")} />
 {:else}
   <div class="purchases">
-    {#each items as item (item.id || item.title)}
-      {@const display = item.subtitle ? item : { ...item, subtitle: item.item_type }}
-      {@const route = routeForPageItem(item)}
+    {#each items as item, i (item.id || item.title)}
+      {@const route = cards[i].route}
       <MediaCard
-        item={display}
+        card={cards[i]}
         variant="row"
         onclick={route ? () => nav.goto(route) : undefined}
       />

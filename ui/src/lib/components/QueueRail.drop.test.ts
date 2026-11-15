@@ -5,6 +5,7 @@ import { api, type Track } from "../api";
 import { appearance } from "../appearance.svelte";
 import { dragDrop, dragSource } from "../dragDrop.svelte";
 import type { DragPayload } from "../dragPayload";
+import { trackRowFromTidal } from "../rows";
 import { queueRowHeightFor } from "../rowHeight";
 import { fakePlayer, queueItem } from "../test/fakes";
 // QueueRail reads Save for Later for its row menu.
@@ -19,7 +20,6 @@ vi.mock("../api", () => ({
     queueInsert: vi.fn(async () => {}),
     getTrackFlags: vi.fn(async () => []),
   },
-  trackToQueueItem: (t: Track) => ({ track_id: t.id, title: t.title }),
 }));
 
 globalThis.ResizeObserver ??= class {
@@ -29,9 +29,9 @@ globalThis.ResizeObserver ??= class {
 } as unknown as typeof ResizeObserver;
 
 const dropped = [
-  { id: 8, title: "New A", artists: [], explicit: false },
-  { id: 9, title: "New B", artists: [], explicit: false },
-] as unknown as Track[];
+  trackRowFromTidal({ id: 8, title: "New A", artists: [], explicit: false } as unknown as Track),
+  trackRowFromTidal({ id: 9, title: "New B", artists: [], explicit: false } as unknown as Track),
+];
 const payload: DragPayload = { kind: "tracks", tracks: dropped };
 
 function pointer(type: string, target: EventTarget, x = 0, y = 0) {
@@ -86,8 +86,8 @@ describe("QueueRail drops", () => {
     await dropAt(source, rowH * 1);
     await vi.waitFor(() => expect(api.queueInsert).toHaveBeenCalled());
     expect(api.queueInsert).toHaveBeenCalledWith(1, [
-      { track_id: 8, title: "New A" },
-      { track_id: 9, title: "New B" },
+      expect.objectContaining({ track_id: "tidal:8", title: "New A" }),
+      expect.objectContaining({ track_id: "tidal:9", title: "New B" }),
     ]);
     expect(api.queueAdd).not.toHaveBeenCalled();
     expect(toasts.show).toHaveBeenCalledWith("Added 2 tracks to the queue");

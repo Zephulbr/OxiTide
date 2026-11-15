@@ -2,9 +2,10 @@
   import { untrack } from "svelte";
   import { flip } from "svelte/animate";
   import { cubicOut } from "svelte/easing";
-  import type { Album, PageItem } from "../lib/api";
+  import type { Album } from "../lib/api";
   import { sortAlbums, type AlbumSort } from "../lib/albumSort";
   import { appearance } from "../lib/appearance.svelte";
+  import { cardRowFromPageItem } from "../lib/cardRows";
   import MediaCard from "../lib/components/MediaCard.svelte";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
@@ -29,6 +30,20 @@
 
   let sortMode = $state<AlbumSort>("added");
   const rows = $derived(sortAlbums(albums, sortMode));
+  /// The sorted albums as cards, converted once per sort; the grid reads them by index.
+  const cards = $derived(
+    rows.map((album) =>
+      cardRowFromPageItem({
+        id: String(album.id),
+        title: album.title,
+        subtitle: album.artists.map((a) => a.name).join(", "),
+        item_type: "ALBUM",
+        artwork: album.cover ?? null,
+        release_type: album.type ?? null,
+        artist_refs: album.artists,
+      }),
+    ),
+  );
 
   async function load() {
     if (peek(source) === undefined) loading = true;
@@ -76,23 +91,14 @@
   <EmptyState message={t("albums.empty")} />
 {:else}
   <div class="grid pane" class:arrive role="list">
-    {#each rows as album (album.id)}
-      {@const item: PageItem = {
-        id: String(album.id),
-        title: album.title,
-        subtitle: album.artists.map((a) => a.name).join(", "),
-        item_type: "ALBUM",
-        artwork: album.cover ?? null,
-        release_type: album.type ?? null,
-        artist_refs: album.artists,
-      }}
+    {#each rows as album, i (album.id)}
       <!-- A sort change glides the cards to their new places, as on Playlists. -->
       <div
         class="cell"
         role="listitem"
         animate:flip={{ duration: appearance.reducedMotion ? 0 : 320, easing: cubicOut }}
       >
-        <MediaCard {item} variant="tile" onclick={() => nav.goto({ name: "album", id: tidalDtoRef(album.id) })} />
+        <MediaCard card={cards[i]} variant="tile" onclick={() => nav.goto({ name: "album", id: tidalDtoRef(album.id) })} />
       </div>
     {/each}
   </div>

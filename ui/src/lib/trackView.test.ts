@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Track } from "./api";
+import { tidalId } from "./refs";
+import { trackRowFromTidal, trackRows, type TrackRow } from "./rows";
 import { createTrackPager } from "./pager.svelte";
 import { createTrackView, visibleIndexOf, warmTrackSearch } from "./trackView.svelte";
 
-function track(id: number, title: string, duration = 100, artist = "A"): Track {
+/// A TIDAL track as the API returns it (what a pager loads).
+function dto(id: number, title: string, duration = 100, artist = "A"): Track {
   return {
     id,
     title,
@@ -12,7 +15,11 @@ function track(id: number, title: string, duration = 100, artist = "A"): Track {
     trackNumber: 1,
     volumeNumber: 1,
     explicit: false,
-  };
+  } as Track;
+}
+
+function track(id: number, title: string, duration = 100, artist = "A"): TrackRow {
+  return trackRowFromTidal(dto(id, title, duration, artist));
 }
 
 const SOURCE = [
@@ -21,8 +28,8 @@ const SOURCE = [
   track(3, "Beta", 200, "muse"),
 ];
 
-function ids(tracks: Track[]): number[] {
-  return tracks.map((t) => t.id);
+function ids(tracks: TrackRow[]): (number | null)[] {
+  return tracks.map((t) => tidalId(t.track));
 }
 
 describe("track view sort", () => {
@@ -247,7 +254,7 @@ describe("track view loading lifecycle", () => {
       async (offset, limit) => {
         calls += 1;
         if (calls === 1) throw new Error("offline");
-        return { items: [track(1, "A")], offset, limit, total: 1 };
+        return { items: [dto(1, "A")], offset, limit, total: 1 };
       },
       { pageSize: 1, prefetch: false },
     );
@@ -255,7 +262,7 @@ describe("track view loading lifecycle", () => {
       await pager.ensureAll();
       if (pager.error) throw pager.error;
     };
-    const view = createTrackView(() => pager.items, ensureAll);
+    const view = createTrackView(() => trackRows(pager.items), ensureAll);
 
     view.setFilter("a");
     await vi.waitFor(() => expect(view.error).toBe("Error: offline"));
@@ -369,12 +376,12 @@ describe("track view live updates", () => {
       "filter-append",
       async (offset, limit) =>
         offset === 0
-          ? { items: [track(1, "alpha"), track(2, "beta")], offset, limit, total: 4 }
-          : { items: [track(3, "alphabet"), track(4, "gamma")], offset, limit, total: 4 },
+          ? { items: [dto(1, "alpha"), dto(2, "beta")], offset, limit, total: 4 }
+          : { items: [dto(3, "alphabet"), dto(4, "gamma")], offset, limit, total: 4 },
       { pageSize: 2, prefetch: false },
     );
     await pager.loadMore();
-    const view = createTrackView(() => pager.items, async () => {});
+    const view = createTrackView(() => trackRows(pager.items), async () => {});
 
     view.setFilter("alp");
     await vi.waitFor(() => expect(view.preparing).toBe(false));

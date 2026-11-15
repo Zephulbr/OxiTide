@@ -5,7 +5,7 @@
   import MediaCard from "../lib/components/MediaCard.svelte";
   import SearchResultsView from "../lib/components/SearchResultsView.svelte";
   import { buildNewToYou, topArtistNames, type NewArtist } from "../lib/exploreSuggest";
-  import { routeForPageItem } from "../lib/nav.svelte";
+  import { cardRowFromPageItem, type CardRow } from "../lib/cardRows";
   import { tidalDtoRef } from "../lib/refs";
   import { splitQuickLinks, withoutVideoLinks } from "../lib/pageLinks";
   import EmptyState from "../lib/components/EmptyState.svelte";
@@ -245,8 +245,10 @@
   /// links are dropped everywhere (OxiTide does not play videos).
   const arranged = $derived(splitQuickLinks(withoutVideoLinks(sections)));
 
-  function open(item: PageItem): (() => void) | undefined {
-    const route = routeForPageItem(item);
+  const newCards = $derived(newItems.map(cardRowFromPageItem));
+
+  function open(card: CardRow): (() => void) | undefined {
+    const route = card.route;
     return route ? () => nav.goto(route) : undefined;
   }
 
@@ -442,8 +444,8 @@
   {#if newItems.length > 0}
     <section class="shelf reveal">
       <Carousel title={t("explore.newToYou")}>
-        {#each newItems as item (item.id)}
-          <MediaCard {item} variant="carousel" onclick={open(item)} />
+        {#each newCards as card (card.id)}
+          <MediaCard {card} variant="carousel" onclick={open(card)} />
         {/each}
       </Carousel>
     </section>

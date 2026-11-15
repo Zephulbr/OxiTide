@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { SvelteMap } from "svelte/reactivity";
 import type { Track } from "../api";
-import type { PlaylistActions } from "../playlists.svelte";
+import { trackRowFromTidal } from "../rows";
+import type { PickerTrack, PlaylistActions } from "../playlists.svelte";
 import PlaylistPicker from "./PlaylistPicker.svelte";
 
 vi.mock("../api", () => ({ api: { getUserPlaylists: vi.fn(async () => []) } }));
@@ -46,7 +47,10 @@ describe("PlaylistPicker: confirm step", () => {
 
 describe("PlaylistPicker: duplicates step", () => {
   function duplicates(choices: [number, boolean][]) {
-    const tracks = choices.map(([id]) => ({ id, title: `T${id}`, artists: [{ name: "A" }] })) as Track[];
+    const tracks: PickerTrack[] = choices.map(([id]) => ({
+      id,
+      row: trackRowFromTidal({ id, title: `T${id}`, artists: [{ id: 1, name: "A" }] } as Track),
+    }));
     return {
       open: true,
       step: "duplicates",

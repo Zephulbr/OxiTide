@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/svelte";
 import { tick } from "svelte";
-import type { CollectionEntry, Track } from "../api";
+import type { CollectionEntry } from "../api";
+import type { TrackRow } from "../rows";
 import type { CollectionActions } from "../collectionActions.svelte";
 import type { CollectionTree } from "../collection.svelte";
 import { dragDrop, dragSource } from "../dragDrop.svelte";
@@ -22,7 +23,7 @@ vi.mock("../playlistView.svelte", () => ({
   playlistView: () => ({ prefs: { sort: "alpha", dir: "asc", filter: "all" } }),
 }));
 
-const tracks = [{ id: 1, title: "T1" }] as Track[];
+const tracks: TrackRow[] = [{ track: "tidal:1", title: "T1", artist: "", duration_secs: 1, available: true }];
 
 function entries(): CollectionEntry[] {
   return [

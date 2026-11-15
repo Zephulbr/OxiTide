@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, trackToQueueItem, type Album as AlbumT, type Artist as ArtistT, type Playlist as PlaylistT, type ArtistProfile, type Track } from "../lib/api";
+  import { api, type Album as AlbumT, type Artist as ArtistT, type Playlist as PlaylistT, type ArtistProfile, type Track } from "../lib/api";
   import { albumCard, artistCard } from "../lib/artistPage";
   import { copyText } from "../lib/clipboard";
   import { errorMessage } from "../lib/errors";
@@ -28,11 +28,13 @@
     userPublicPlaylistsSource,
   } from "../lib/viewData";
   import { playlistCard } from "../lib/searchResults";
+  import { cardRowFromPageItem } from "../lib/cardRows";
   import { isOwnArtist, type OwnProfile } from "../lib/ownProfile";
   import ProfileEditor from "../lib/components/ProfileEditor.svelte";
   import { profilePicture } from "../lib/profilePicture.svelte";
   import { fetchShared } from "../lib/viewCache";
   import { tidalDtoRef, tidalId, type ArtistRef } from "../lib/refs";
+  import { rowToQueueItem, trackRows, type TrackRow } from "../lib/rows";
   import type { Favorites } from "../lib/favorites.svelte";
   import type { Nav } from "../lib/nav.svelte";
   import type { PlaylistActions } from "../lib/playlists.svelte";
@@ -96,7 +98,7 @@
 
   let artist = $state<ArtistT | null>(cachedHero?.[0] ?? null);
   let profile = $state<ArtistProfile | null>(cachedHero?.[1] ?? null);
-  let topTracks = $state<Track[]>(peek(sources.tracks) ?? []);
+  let topTracks = $state<TrackRow[]>(trackRows(peek(sources.tracks) ?? []));
   let albums = $state<AlbumT[]>(peek(sources.albums) ?? []);
   let eps = $state<AlbumT[]>(peek(sources.eps) ?? []);
   let comps = $state<AlbumT[]>(peek(sources.comps) ?? []);
@@ -104,6 +106,12 @@
   let publicPlaylists = $state<PlaylistT[]>(
     (cachedPlaylistsSource ? peek(cachedPlaylistsSource) : undefined) ?? [],
   );
+  // The shelves' cards convert once when their lists arrive; the template reads them by index.
+  const albumRows = $derived(albums.map((album) => cardRowFromPageItem(albumCard(album))));
+  const epRows = $derived(eps.map((album) => cardRowFromPageItem(albumCard(album))));
+  const compRows = $derived(comps.map((album) => cardRowFromPageItem(albumCard(album))));
+  const playlistRows = $derived(publicPlaylists.map((playlist) => cardRowFromPageItem(playlistCard(playlist))));
+  const similarRows = $derived(similar.map((s) => cardRowFromPageItem(artistCard(s))));
   let loading = $state(cachedHero === undefined);
   let error = $state("");
   let loadToken = 0;
@@ -151,7 +159,7 @@
   });
 
   const assign: { [K in SectionKey]: (value: never) => void } = {
-    tracks: (list: Track[]) => (topTracks = list),
+    tracks: (list: Track[]) => (topTracks = trackRows(list)),
     albums: (list: AlbumT[]) => (albums = list),
     eps: (list: AlbumT[]) => (eps = list),
     comps: (list: AlbumT[]) => (comps = list),
@@ -267,8 +275,8 @@
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
-    await api.playTracks(prepared.items.map(trackToQueueItem), prepared.start, shuffle);
+    playSource.set(origin, prepared.items.map((t) => t.track));
+    await api.playTracks(prepared.items.map(rowToQueueItem), prepared.start, shuffle);
   }
 
   function playFrom(index: number) {
@@ -417,10 +425,10 @@
             {t("artist.viewAll")}
           </button>
         {/snippet}
-        {#each albums as album (album.id)}
+        {#each albums as album, i (album.id)}
           <MediaCard
             variant="carousel"
-            item={albumCard(album)}
+            card={albumRows[i]}
             onclick={() => nav.goto({ name: "album", id: tidalDtoRef(album.id) })}
           />
         {/each}
@@ -441,10 +449,10 @@
             {t("artist.viewAll")}
           </button>
         {/snippet}
-        {#each eps as album (album.id)}
+        {#each eps as album, i (album.id)}
           <MediaCard
             variant="carousel"
-            item={albumCard(album)}
+            card={epRows[i]}
             onclick={() => nav.goto({ name: "album", id: tidalDtoRef(album.id) })}
           />
         {/each}
@@ -465,10 +473,10 @@
             {t("artist.viewAll")}
           </button>
         {/snippet}
-        {#each comps as album (album.id)}
+        {#each comps as album, i (album.id)}
           <MediaCard
             variant="carousel"
-            item={albumCard(album)}
+            card={compRows[i]}
             onclick={() => nav.goto({ name: "album", id: tidalDtoRef(album.id) })}
           />
         {/each}
@@ -484,10 +492,10 @@
   {#if shown.playlists && publicPlaylists.length > 0}
     <section class="shelf">
       <Carousel title={t("artist.publicPlaylists")}>
-        {#each publicPlaylists as playlist (playlist.uuid)}
+        {#each publicPlaylists as playlist, i (playlist.uuid)}
           <MediaCard
             variant="carousel"
-            item={playlistCard(playlist)}
+            card={playlistRows[i]}
             onclick={() => nav.goto({ name: "playlist", id: playlist.uuid })}
           />
         {/each}
@@ -503,10 +511,10 @@
   {#if shown.similar && similar.length > 0}
     <section class="shelf">
       <Carousel title={t("artist.similar")}>
-        {#each similar as s (s.id)}
+        {#each similar as s, i (s.id)}
           <MediaCard
             variant="carousel"
-            item={artistCard(s)}
+            card={similarRows[i]}
             onclick={() => nav.goto({ name: "artist", id: tidalDtoRef(s.id) })}
           />
         {/each}

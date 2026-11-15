@@ -1,7 +1,8 @@
-import { api, type Track } from "./api";
+import { api } from "./api";
 import type { CardTarget } from "./cardActions";
 import { loadTracks } from "./collectionTracks";
 import { tidalId, type TrackRef } from "./refs";
+import { trackRowFromTidal, trackRows, type TrackRow } from "./rows";
 import { t, type MessageKey } from "./i18n.svelte";
 
 /// Where a drag started, for the refusal rules: a table only reorders its own
@@ -14,7 +15,7 @@ export interface DragSourceRef {
 /// What a drag carries (drag-to-playlist spec §6.2). Collections and lone
 /// track ids resolve to tracks only on drop (DD-D3).
 export type DragPayload =
-  | { kind: "tracks"; tracks: Track[]; source?: DragSourceRef }
+  | { kind: "tracks"; tracks: TrackRow[]; source?: DragSourceRef }
   /// `queueIndex`: a queue row dragged out of the rail, so dropping it back
   /// on the rail moves that row instead of queueing a copy.
   | { kind: "track-id"; id: TrackRef; title: string; cover?: string | null; queueIndex?: number }
@@ -43,7 +44,7 @@ export function payloadLabel(payload: DragPayload): string {
 export function payloadCovers(payload: DragPayload): (string | null)[] {
   switch (payload.kind) {
     case "tracks":
-      return payload.tracks.slice(0, 2).map((t) => t.album?.cover ?? null);
+      return payload.tracks.slice(0, 2).map((t) => t.art ?? null);
     case "track-id":
     case "collection":
       return [payload.cover ?? null];
@@ -73,17 +74,17 @@ export function payloadSourceTable(payload: DragPayload): string | null {
 /// The payload's tracks, fetched now for collections and lone track ids. A
 /// lone ref that TIDAL cannot resolve (another source) is refused with a
 /// message the caller shows, since only TIDAL tracks can join a TIDAL playlist
-/// or be expanded into a full `Track` here.
-export async function resolveTracks(payload: DragPayload): Promise<Track[]> {
+/// or be fetched here.
+export async function resolveTracks(payload: DragPayload): Promise<TrackRow[]> {
   switch (payload.kind) {
     case "tracks":
       return payload.tracks;
     case "track-id": {
       const id = tidalId(payload.id);
-      if (id === null) throw new Error("This track can't be added to a TIDAL playlist");
-      return [await api.getTrack(id)];
+      if (id === null) throw new Error(t("picker.notTidalTrack"));
+      return [trackRowFromTidal(await api.getTrack(id))];
     }
     case "collection":
-      return loadTracks(payload.target);
+      return trackRows(await loadTracks(payload.target));
   }
 }

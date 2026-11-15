@@ -2,6 +2,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { api, type PageItem, type PageSection } from "../api";
   import { errorMessage } from "../errors";
+  import { cardRowFromPageItem } from "../cardRows";
   import { classifySection, isPlayableTrack, pageTrackInput, pageTrackRef } from "../media";
   import { routeForPageItem, type Nav, type SectionSource } from "../nav.svelte";
   import { playSource } from "../playSource.svelte";
@@ -39,6 +40,19 @@
   let busy = $state(false);
 
   const playingId = $derived(player?.state.current?.track_id ?? null);
+
+  /// Each section's rendered items as card rows, converted once when the
+  /// sections arrive. A carousel renders every item; the other treatments
+  /// render the shown prefix. The template reads them by index.
+  const cardRowsBySection = $derived(
+    sections.map((section) => {
+      const treatment = classifySection(section.kind, section.items);
+      const effective = uncapped && treatment === "carousel" ? "tiles" : treatment;
+      const cap = effective === "list" ? LIST_CAP : TILE_CAP;
+      const shown = uncapped ? section.items : section.items.slice(0, cap);
+      return (effective === "carousel" ? section.items : shown).map(cardRowFromPageItem);
+    }),
+  );
 
   function asTrackLike(item: PageItem): TrackLike | null {
     const ref = pageTrackRef(item);
@@ -155,7 +169,7 @@
       {#each section.items as item, i (item.id || `${item.title}-${i}`)}
         {@const onclick = activate(item)}
         <MediaCard
-          {item}
+          card={cardRowsBySection[si][i]}
           variant="carousel"
           {onclick}
           playing={isPlaying(item)}
@@ -192,7 +206,7 @@
       {#each shown as item, i (item.id || `${item.title}-${i}`)}
         {@const onclick = activate(item)}
         <MediaCard
-          {item}
+          card={cardRowsBySection[si][i]}
           variant={effective === "list" ? "row" : "tile"}
           thumb={64}
           {onclick}

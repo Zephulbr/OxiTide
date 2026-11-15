@@ -1,5 +1,5 @@
 import { untrack } from "svelte";
-import type { Track } from "./api";
+import type { TrackRow } from "./rows";
 import { sortData as appSortData, type SortData } from "./sortData.svelte";
 import { sortMemory, type SortMemory } from "./sortMemory.svelte";
 import {
@@ -25,7 +25,7 @@ export interface TrackView {
   /// engage failed; items stay in source order until retry()
   readonly error: string;
   /// visible rows: source order until ready, then sorted/filtered
-  readonly items: Track[];
+  readonly items: TrackRow[];
   setFilter(query: string): void;
   /// Header click: only this key (cycles default → flipped → off), or flip
   /// it in place when it is one of several levels (MS-D6).
@@ -50,15 +50,15 @@ export interface TrackViewOptions {
   data?: SortData;
 }
 
-/// Per-track lower-cased title/artist parts. Track objects are stable while a
-/// list is mounted, so a keystroke reuses them instead of lower-casing every
-/// row again.
-const searchParts = new WeakMap<Track, string[]>();
+/// Per-row lower-cased title/artist parts. Row objects are stable while a list
+/// is mounted, so a keystroke reuses them instead of lower-casing every row
+/// again.
+const searchParts = new WeakMap<TrackRow, string[]>();
 
-function searchable(track: Track): string[] {
+function searchable(track: TrackRow): string[] {
   let parts = searchParts.get(track);
   if (parts === undefined) {
-    parts = [track.title, ...track.artists.map((artist) => artist.name)].map((value) =>
+    parts = [track.title, ...(track.artists ?? []).map((artist) => artist.name)].map((value) =>
       value.toLowerCase(),
     );
     searchParts.set(track, parts);
@@ -66,7 +66,7 @@ function searchable(track: Track): string[] {
   return parts;
 }
 
-function matches(track: Track, needle: string): boolean {
+function matches(track: TrackRow, needle: string): boolean {
   return searchable(track).some((part) => part.includes(needle));
 }
 
@@ -76,7 +76,7 @@ function matches(track: Track, needle: string): boolean {
 /// calls after pager appends are cheap. Returns a cancel function and a
 /// promise that resolves when the walk finishes or is cancelled.
 export function warmTrackSearch(
-  tracks: Track[],
+  tracks: TrackRow[],
   chunkSize = 500,
 ): { cancel: () => void; done: Promise<void> } {
   let cancel = () => {};
@@ -102,8 +102,8 @@ export function warmTrackSearch(
 /// Resolve the queue start index for a row captured before an async load;
 /// -1 when the captured track is no longer in the visible list.
 export function visibleIndexOf(
-  items: Track[],
-  captured: Track | undefined,
+  items: TrackRow[],
+  captured: TrackRow | undefined,
   fallback: number,
 ): number {
   if (!captured) return fallback;
@@ -115,7 +115,7 @@ export function visibleIndexOf(
 /// the sort keys need (plays, release dates); until then the view reports
 /// `preparing` and keeps serving its previous order.
 export function createTrackView(
-  source: () => Track[],
+  source: () => TrackRow[],
   ensureAll?: () => Promise<void>,
   options: TrackViewOptions = {},
 ): TrackView {
@@ -147,7 +147,7 @@ export function createTrackView(
   /// Identity map for `sourceIndex`: O(1) per call instead of an O(n) scan;
   /// the first occurrence wins, matching `indexOf` for repeated references.
   const sourceIndexMap = $derived.by(() => {
-    const map = new Map<Track, number>();
+    const map = new Map<TrackRow, number>();
     source().forEach((track, index) => {
       if (!map.has(track)) map.set(track, index);
     });

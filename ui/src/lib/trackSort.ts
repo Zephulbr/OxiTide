@@ -1,8 +1,8 @@
-import type { Track } from "./api";
 import { t } from "./i18n.svelte";
 import { compareText } from "./locale.svelte";
 import { parseTidalTime } from "./playlistSort";
-import { tidalDtoRef } from "./refs";
+import type { AlbumRef } from "./refs";
+import type { TrackRow } from "./rows";
 
 /// Multi-level track sorting (spec 2026-10-19-oxitide-multi-sort-design.md).
 export type SortKey =
@@ -135,52 +135,38 @@ function flip(dir: SortDirection): SortDirection {
 }
 
 /// Data fetched for the `plays` / `released` keys (lib/sortData.svelte.ts).
-/// Play counts are keyed by track ref (V2-D20); album release dates stay
-/// TIDAL's numeric album ids (`get_album_release_dates` is TIDAL-only).
+/// Both are keyed by ref (V2-D20): play counts by track, release dates by album.
 export interface SortContext {
   readonly plays: ReadonlyMap<string, number>;
-  /// Album id → `YYYY-MM-DD`; `null` when TIDAL has no date.
-  readonly releaseDates: ReadonlyMap<number, string | null>;
+  /// Album ref → `YYYY-MM-DD`; `null` when the source has no date.
+  readonly releaseDates: ReadonlyMap<AlbumRef, string | null>;
 }
 
 export const EMPTY_CONTEXT: SortContext = { plays: new Map(), releaseDates: new Map() };
 
-const QUALITY_RANK: Record<string, number> = {
-  LOW: 0,
-  HIGH: 1,
-  LOSSLESS: 2,
-  HI_RES: 3,
-  HI_RES_LOSSLESS: 3,
-};
-
-export function qualityRank(track: Track): number | undefined {
-  if (track.mediaMetadata?.tags.includes("HIRES_LOSSLESS")) return 3;
-  return track.audioQuality ? QUALITY_RANK[track.audioQuality] : undefined;
-}
-
-export function releaseDateOf(track: Track, context: SortContext): string | undefined {
-  const album = track.album;
-  if (!album) return undefined;
-  return album.releaseDate ?? context.releaseDates.get(album.id) ?? undefined;
+/// The album's release date: the row's own, else the sort's lookup.
+export function releaseDateOf(track: TrackRow, context: SortContext): string | undefined {
+  const album = track.album_ref;
+  return track.released ?? (album === undefined ? undefined : context.releaseDates.get(album)) ?? undefined;
 }
 
 type Value = string | number | undefined;
 
 /// The value a key sorts by; `undefined` is "missing" and always sorts last.
-export function sortValue(track: Track, key: SortKey, context: SortContext): Value {
+export function sortValue(track: TrackRow, key: SortKey, context: SortContext): Value {
   switch (key) {
     case "title":
       return track.title;
     case "artist":
-      return track.artists[0]?.name;
+      return track.artists?.[0]?.name;
     case "album":
-      return track.album?.title;
+      return track.album;
     case "duration":
-      return track.duration;
+      return track.duration_secs;
     case "quality":
-      return qualityRank(track);
+      return track.quality_rank;
     case "added": {
-      const time = parseTidalTime(track.dateAdded);
+      const time = parseTidalTime(track.added);
       return time === 0 ? undefined : time;
     }
     case "released":
@@ -188,7 +174,7 @@ export function sortValue(track: Track, key: SortKey, context: SortContext): Val
     case "popularity":
       return track.popularity ?? undefined;
     case "plays":
-      return context.plays.get(tidalDtoRef(track.id));
+      return context.plays.get(track.track);
   }
 }
 
@@ -201,10 +187,10 @@ function compareValues(a: Value, b: Value): number {
 /// direction (MS-D9). With an Album level, rows of one album keep album
 /// order (disc, then track number) before falling back to source order.
 export function sortTracks(
-  list: readonly Track[],
+  list: readonly TrackRow[],
   levels: readonly SortLevel[],
   context: SortContext = EMPTY_CONTEXT,
-): Track[] {
+): TrackRow[] {
   if (levels.length === 0) return [...list];
   const albumOrder = levels.some((level) => level.key === "album");
   const factors = levels.map((level) => (level.dir === "asc" ? 1 : -1));
@@ -227,9 +213,9 @@ export function sortTracks(
       }
       if (albumOrder) {
         const cmp =
-          (a.track.album?.id ?? 0) - (b.track.album?.id ?? 0) ||
-          a.track.volumeNumber - b.track.volumeNumber ||
-          a.track.trackNumber - b.track.trackNumber;
+          (a.track.album_order ?? 0) - (b.track.album_order ?? 0) ||
+          (a.track.disc_number ?? 0) - (b.track.disc_number ?? 0) ||
+          (a.track.track_number ?? 0) - (b.track.track_number ?? 0);
         if (cmp !== 0) return cmp;
       }
       return a.index - b.index;

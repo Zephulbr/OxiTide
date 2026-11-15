@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Playlist, Track } from "./api";
 import type { Favorites } from "./favorites.svelte";
+import { trackRowFromTidal, type TrackRow } from "./rows";
 import {
   collectionCardMenuItems,
   collectionPlaylistMenuItems,
@@ -35,8 +36,8 @@ describe("selectionMenuItems", () => {
   });
 });
 
-function track(id: number): Track {
-  return {
+function track(id: number): TrackRow {
+  return trackRowFromTidal({
     id,
     title: `T${id}`,
     duration: 1,
@@ -44,7 +45,7 @@ function track(id: number): Track {
     trackNumber: 1,
     volumeNumber: 1,
     explicit: false,
-  };
+  } as Track);
 }
 
 function playlist(): Playlist {

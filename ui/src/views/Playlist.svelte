@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, trackToQueueItem, type Playlist as PlaylistT } from "../lib/api";
-  import { tidalDtoRef } from "../lib/refs";
+  import { api, type Playlist as PlaylistT } from "../lib/api";
+  import { rowToQueueItem, trackRows } from "../lib/rows";
   import ConfirmDialog from "../lib/components/ConfirmDialog.svelte";
   import DetailAction from "../lib/components/DetailAction.svelte";
   import DetailHeader from "../lib/components/DetailHeader.svelte";
@@ -86,10 +86,11 @@
 
   // Rebuild the view when the pager is swapped for another playlist; reading
   // `pager` here makes that reactive (the closures alone would not).
+  const loadedRows = $derived(trackRows(pager.items));
   const view = $derived.by(() => {
     const p = pager;
     return createTrackView(
-      () => p.items,
+      () => loadedRows,
       async () => {
         await p.ensureAll();
         if (p.error) throw p.error;
@@ -153,7 +154,7 @@
   // Warm the filter/sort caches in idle chunks for large playlists (see
   // CollectionTracks); the first keystroke must not pay the whole build.
   $effect(() => {
-    const list = pager.items;
+    const list = loadedRows;
     if (list.length < 500) return;
     return warmTrackSearch(list).cancel;
   });
@@ -345,8 +346,8 @@
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
-    void api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
+    playSource.set(origin, prepared.items.map((t) => t.track));
+    void api.playTracks(prepared.items.map(rowToQueueItem), prepared.start);
   }
 
   async function playAll() {
@@ -357,8 +358,8 @@
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
-    void api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
+    playSource.set(origin, prepared.items.map((t) => t.track));
+    void api.playTracks(prepared.items.map(rowToQueueItem), prepared.start);
   }
 
   async function shuffleAll() {
@@ -369,8 +370,8 @@
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
-    void api.playTracks(prepared.items.map(trackToQueueItem), 0, true);
+    playSource.set(origin, prepared.items.map((t) => t.track));
+    void api.playTracks(prepared.items.map(rowToQueueItem), 0, true);
   }
 </script>
 

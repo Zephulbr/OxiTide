@@ -11,7 +11,8 @@
   import { editorialSections, feedAlbumItems, greeting, madeForYou, startPrompt, unseenCount } from "../lib/homeData";
   import { buildSuggestions, type HomeSuggestions, type RadioSeed } from "../lib/homeSuggest";
   import { shortcutEntries, type ShortcutEntry } from "../lib/homeShortcuts";
-  import { routeForPageItem, type Nav } from "../lib/nav.svelte";
+  import { cardRowFromPageItem, type CardRow } from "../lib/cardRows";
+  import type { Nav } from "../lib/nav.svelte";
   import { playlistRecency } from "../lib/playlistRecency.svelte";
   import type { Player } from "../lib/player.svelte";
   import { playArtistRadio, playTrackRadio } from "../lib/radio";
@@ -72,6 +73,10 @@
   const current = $derived(player.state.current);
 
   const releaseItems = $derived(feedAlbumItems(releases));
+  // Cards convert once, when their items change; the template reads them by index.
+  const shortcutCards = $derived(shortcuts.map((entry) => cardRowFromPageItem(entry.item)));
+  const mixCards = $derived(mixes.map(cardRowFromPageItem));
+  const releaseCards = $derived(releaseItems.map(cardRowFromPageItem));
   const unseen = $derived(unseenCount(releases));
   const trimmed = $derived(editorialSections(editorial));
 
@@ -86,6 +91,7 @@
       artist_refs: [{ id: group.artistId, name: group.artistName }],
     })),
   );
+  const albumCards = $derived(albumItems.map(cardRowFromPageItem));
   const radios = $derived(suggestions?.radios ?? []);
   const similar = $derived<PageItem[]>(
     (suggestions?.similar ?? []).slice(0, 12).map((artist: Artist) => ({
@@ -96,6 +102,8 @@
       artwork: artist.picture ?? artist.cover_fallback ?? null,
     })),
   );
+  const similarCards = $derived(similar.map(cardRowFromPageItem));
+  const radioCards = $derived(radios.map((seed) => cardRowFromPageItem(radioCard(seed))));
 
   async function load() {
     if (peek(sources.editorial) === undefined) loading = true;
@@ -167,8 +175,8 @@
     console.error("Home shelf failed to render", error);
   }
 
-  function open(item: PageItem): (() => void) | undefined {
-    const route = routeForPageItem(item);
+  function open(card: CardRow): (() => void) | undefined {
+    const route = card.route;
     return route ? () => nav.goto(route) : undefined;
   }
 
@@ -210,10 +218,10 @@
       <div class="shortcuts" class:continuing={current}>
         <HomeHero {player} go={(route) => nav.goto(route)} onerror={(e) => toasts.show(errorMessage(e), { severity: "error" })} />
         {#if ready}
-          {#each shortcuts as entry (entry.key)}
+          {#each shortcuts as entry, i (entry.key)}
             <div class="shortcut">
               <MediaCard
-                item={entry.item}
+                card={shortcutCards[i]}
                 variant="row"
                 thumb={88}
                 gapless
@@ -242,8 +250,8 @@
             {t("route.history")}
           </button>
         {/snippet}
-        {#each albumItems as item (item.id)}
-          <MediaCard {item} variant="mini" onclick={open(item)} />
+        {#each albumCards as card (card.id)}
+          <MediaCard {card} variant="mini" onclick={open(card)} />
         {/each}
       </Carousel>
     </section>
@@ -257,8 +265,8 @@
         {#snippet controls()}
           <button type="button" class="view-all" onclick={() => nav.goto({ name: "mixes" })}>See all</button>
         {/snippet}
-        {#each mixes as item (item.id)}
-          <MediaCard {item} variant="carousel" onclick={open(item)} />
+        {#each mixCards as card (card.id)}
+          <MediaCard {card} variant="carousel" onclick={open(card)} />
         {/each}
       </Carousel>
     </section>
@@ -272,8 +280,8 @@
         {#snippet controls()}
           <button type="button" class="view-all" onclick={() => nav.goto({ name: "feed" })}>Open feed</button>
         {/snippet}
-        {#each releaseItems as item (item.id)}
-          <MediaCard {item} variant="carousel" onclick={open(item)} />
+        {#each releaseCards as card (card.id)}
+          <MediaCard {card} variant="carousel" onclick={open(card)} />
         {/each}
       </Carousel>
     </section>
@@ -286,10 +294,10 @@
       <h3 id="home-explore">{t("home.keepExploring")}</h3>
       <p class="hint muted">{t("home.keepExploringHint")}</p>
       <div class="radios pane">
-        {#each radios as seed (seed.key)}
+        {#each radios as seed, i (seed.key)}
           <div class="radio">
             <MediaCard
-              item={radioCard(seed)}
+              card={radioCards[i]}
               variant="row"
               thumb={108}
               gapless
@@ -307,8 +315,8 @@
   {#if suggestions?.similarTo && similar.length > 0}
     <section class="block">
       <Carousel title={t("home.becauseYouListen", { name: suggestions.similarTo.name })}>
-        {#each similar as item (item.id)}
-          <MediaCard {item} variant="carousel" onclick={open(item)} />
+        {#each similarCards as card (card.id)}
+          <MediaCard {card} variant="carousel" onclick={open(card)} />
         {/each}
       </Carousel>
     </section>

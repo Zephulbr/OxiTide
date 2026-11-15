@@ -2,7 +2,8 @@
   import { untrack } from "svelte";
   import { cubicOut } from "svelte/easing";
   import { fade, type TransitionConfig } from "svelte/transition";
-  import { api, trackToQueueItem, type QueueItem } from "../api";
+  import { api, type QueueItem } from "../api";
+  import { rowToQueueItem, trackRowFromTidal } from "../rows";
   import { copyText } from "../clipboard";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import Icon from "./Icon.svelte";
@@ -82,13 +83,13 @@
     });
   }
 
-  /// The picker takes full `Track`s; a queue item carries only its display
-  /// fields, and only TIDAL's catalogue can supply them.
+  /// The picker takes track rows; a queue item carries only its display fields,
+  /// and only TIDAL's catalogue can supply the full track.
   async function addToPlaylist(item: QueueItem, picker: PlaylistActions) {
     const id = tidalId(item.track_id);
     if (id === null) return;
     try {
-      picker.openPicker([await api.getTrack(id)]);
+      picker.openPicker([trackRowFromTidal(await api.getTrack(id))]);
     } catch (e) {
       toasts?.show(errorMessage(e), { severity: "error" });
     }
@@ -288,7 +289,7 @@
         toasts?.show(t("queue.dropHidden"), { severity: "info" });
         return;
       }
-      const queued = prepared.items.map(trackToQueueItem);
+      const queued = prepared.items.map(rowToQueueItem);
       if (slot >= items.length) await api.queueAdd(queued);
       else await api.queueInsert(slot, queued);
       toasts?.show(

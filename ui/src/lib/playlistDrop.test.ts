@@ -1,12 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Track } from "./api";
+import type { TrackRow } from "./rows";
 import type { DragPayload } from "./dragPayload";
 import { playlistDropKey, playlistDropZone } from "./playlistDrop";
 import type { PlaylistActions } from "./playlists.svelte";
 
-vi.mock("./api", () => ({ api: { getAlbumTracks: vi.fn(async () => [{ id: 7 }]) } }));
+vi.mock("./api", () => ({
+  api: {
+    getAlbumTracks: vi.fn(async () => [
+      { id: 7, title: "T7", duration: 1, artists: [], trackNumber: 1, volumeNumber: 1, explicit: false },
+    ]),
+  },
+}));
 
-const tracks = [{ id: 1, title: "T1" }] as Track[];
+const tracks: TrackRow[] = [{ track: "tidal:1", title: "T1", artist: "", duration_secs: 1, available: true }];
 const rows: DragPayload = { kind: "tracks", tracks, source: { tableId: "t", playlistId: "src" } };
 
 function actions() {
@@ -42,7 +48,7 @@ describe("playlistDropZone", () => {
     expect(act.addTracks).toHaveBeenCalledTimes(1);
     const [target, load, options] = act.addTracks.mock.calls[0];
     expect(target).toMatchObject({ uuid: "p" });
-    expect(await load()).toEqual([{ id: 7 }]);
+    expect(await load()).toEqual([expect.objectContaining({ track: "tidal:7", title: "T7" })]);
     expect(options).toMatchObject({ confirm: true, from: "Blue" });
     options.onOpen();
     expect(open).toHaveBeenCalledTimes(1);

@@ -574,6 +574,7 @@
   "picker.allDuplicates": "All duplicates",
   "picker.skipDuplicates": "Skip duplicates",
   "picker.addCopies": "{count, plural, =0 {Add copies} one {Add # copy} other {Add # copies}}",
+  "picker.notTidalTrack": "This track can't be added to a TIDAL playlist",
 
   "menu.play": "Play",
   "menu.playNow": "Play now",
@@ -622,6 +623,7 @@
   "playlists.folderSub": "{count, plural, one {Folder · # playlist} other {Folder · # playlists}}",
 
   "table.label": "Tracks",
+  "table.volume": "Volume {volume}",
   "table.columns": "Columns",
   "table.column.title": "Title",
   "table.column.artist": "Artist",

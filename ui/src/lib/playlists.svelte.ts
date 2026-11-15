@@ -1,5 +1,7 @@
 import { SvelteMap } from "svelte/reactivity";
-import { api, type Playlist, type Track } from "./api";
+import { api, type Playlist } from "./api";
+import { tidalId } from "./refs";
+import type { TrackRow } from "./rows";
 import { errorMessage } from "./errors";
 import { invalidatePlaylistCovers } from "./playlistArt.svelte";
 import type { Toasts } from "./toasts.svelte";
@@ -13,7 +15,7 @@ export interface PlaylistActions {
   readonly fromPicker: boolean;
   readonly pendingTrackIds: readonly number[];
   /// Phase-1 skips awaiting a decision (true = "Add both").
-  readonly duplicates: readonly Track[];
+  readonly duplicates: readonly PickerTrack[];
   readonly choices: SvelteMap<number, boolean>;
   readonly busy: boolean;
   /// Bumped after a successful create or add so mounted lists (the playlist
@@ -27,7 +29,7 @@ export interface PlaylistActions {
   readonly confirming: { playlist: PlaylistRef; count: number; from: string | null } | null;
   /// The playlist an add in progress is going to (confirm and duplicates steps).
   readonly target: PlaylistRef | null;
-  openPicker(tracks: Track[]): void;
+  openPicker(tracks: readonly TrackRow[]): void;
   /// Add straight to `playlist` without the list step (a drag dropped on
   /// it). `tracks` may be a loader (a dropped album), whose failure is
   /// reported like the add's. With `confirm`, more than one track stops at
@@ -36,7 +38,7 @@ export interface PlaylistActions {
   /// duplicates step. `onOpen` puts an Open action on the success toast.
   addTracks(
     playlist: PlaylistRef,
-    tracks: Track[] | (() => Promise<Track[]>),
+    tracks: TrackRow[] | (() => Promise<TrackRow[]>),
     options?: AddOptions,
   ): Promise<void>;
   /// Runs the add waiting at the confirm step.
@@ -69,6 +71,24 @@ function dedupe(ids: number[]): number[] {
   return [...new Set(ids)];
 }
 
+/// A track waiting in the picker: its TIDAL id, which the playlist API takes,
+/// and its row, which the picker shows.
+export interface PickerTrack {
+  id: number;
+  row: TrackRow;
+}
+
+/// The picker's entries for some rows. Another source's track has no TIDAL id,
+/// so it cannot join a TIDAL playlist and is left out.
+function pickerTracks(rows: readonly TrackRow[]): PickerTrack[] {
+  const out: PickerTrack[] = [];
+  for (const row of rows) {
+    const id = tidalId(row.track);
+    if (id !== null) out.push({ id, row });
+  }
+  return out;
+}
+
 /// The add-to-playlist picker and playlist creation flow. Track edits
 /// (remove/move) are direct API calls in the views; creation, the two-phase
 /// duplicate flow, and reset-on-logout live here. Outcomes surface as toasts.
@@ -76,8 +96,8 @@ export function createPlaylistActions(toasts: Toasts): PlaylistActions {
   let open = $state(false);
   let step = $state<Step>("list");
   let fromPicker = $state(false);
-  let tracks = $state<Track[]>([]);
-  let duplicates = $state<Track[]>([]);
+  let tracks = $state<PickerTrack[]>([]);
+  let duplicates = $state<PickerTrack[]>([]);
   const choices = new SvelteMap<number, boolean>();
   let busy = $state(false);
   let revision = $state(0);
@@ -99,10 +119,10 @@ export function createPlaylistActions(toasts: Toasts): PlaylistActions {
     onOpenAfter = undefined;
   }
 
-  function openPicker(next: Track[]) {
+  function openPicker(next: readonly TrackRow[]) {
     clearState();
     fromPicker = true;
-    tracks = next;
+    tracks = pickerTracks(next);
     open = true;
   }
 
@@ -178,7 +198,7 @@ export function createPlaylistActions(toasts: Toasts): PlaylistActions {
       }
       const message =
         count === 1
-          ? i18n.t("playlist.addedOne", { title: tracks[0].title, playlist: playlist.title })
+          ? i18n.t("playlist.addedOne", { title: tracks[0].row.title, playlist: playlist.title })
           : i18n.t("playlist.addedMany", { count, playlist: playlist.title });
       const onOpen = onOpenAfter;
       toasts.show(message, {
@@ -194,7 +214,7 @@ export function createPlaylistActions(toasts: Toasts): PlaylistActions {
 
   async function addTracks(
     playlist: PlaylistRef,
-    source: Track[] | (() => Promise<Track[]>),
+    source: TrackRow[] | (() => Promise<TrackRow[]>),
     options: AddOptions = {},
   ) {
     if (open) return;
@@ -205,7 +225,7 @@ export function createPlaylistActions(toasts: Toasts): PlaylistActions {
     busy = true;
     clearState();
     try {
-      const next = typeof source === "function" ? await source() : source;
+      const next = pickerTracks(typeof source === "function" ? await source() : source);
       if (next.length === 0) return;
       tracks = next;
       onOpenAfter = options.onOpen;

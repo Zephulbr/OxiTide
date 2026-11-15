@@ -8,6 +8,7 @@ import type { Track } from "../api";
 import { appearance } from "../appearance.svelte";
 import { dragDrop } from "../dragDrop.svelte";
 import { menu } from "../menu.svelte";
+import { trackRowFromTidal, type TrackRow } from "../rows";
 import { rowHeightFor } from "../rowHeight";
 import TrackTable from "./TrackTable.svelte";
 
@@ -18,7 +19,6 @@ vi.mock("../api", () => ({
     queuePlayNext: vi.fn(async () => {}),
     getTrackFlags: vi.fn(async () => []),
   },
-  trackToQueueItem: (t: Track) => t,
 }));
 
 globalThis.ResizeObserver ??= class {
@@ -27,8 +27,9 @@ globalThis.ResizeObserver ??= class {
   disconnect() {}
 } as unknown as typeof ResizeObserver;
 
-function track(id: number): Track {
-  return {
+/// A TIDAL track as a row, as the views hand it to the table.
+function track(id: number): TrackRow {
+  return trackRowFromTidal({
     id,
     title: `Track ${id}`,
     duration: 200,
@@ -37,10 +38,10 @@ function track(id: number): Track {
     trackNumber: id,
     volumeNumber: 1,
     explicit: false,
-  } as Track;
+  } as Track);
 }
 
-function makeView(items: Track[], overrides: Partial<TrackView> = {}): TrackView {
+function makeView(items: TrackRow[], overrides: Partial<TrackView> = {}): TrackView {
   return {
     filter: "",
     levels: [],

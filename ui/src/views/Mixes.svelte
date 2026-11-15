@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { Mix, PageItem, PageSection } from "../lib/api";
+  import type { Mix, PageSection } from "../lib/api";
+  import { cardRowFromPageItem } from "../lib/cardRows";
   import { load as loadCached, peek } from "../lib/viewCache";
   import { favoriteMixesSource, forYouSource } from "../lib/viewData";
   import EmptyState from "../lib/components/EmptyState.svelte";
@@ -26,6 +27,18 @@
   let mixes = $state<Mix[]>(cachedMixes ?? []);
   let loading = $state(arrive);
   let error = $state("");
+  /// The mixes as cards, converted once when the list arrives; the grid reads them by index.
+  const mixCards = $derived(
+    mixes.map((mix) =>
+      cardRowFromPageItem({
+        id: mix.id,
+        title: mix.title,
+        subtitle: mix.subTitle ?? null,
+        item_type: "MIX_LIST",
+        artwork: mix.image ?? null,
+      }),
+    ),
+  );
 
   async function load() {
     if (peek(sources.forYou) === undefined || peek(sources.mixes) === undefined) loading = true;
@@ -58,15 +71,8 @@
   {#if mixes.length > 0}
     <h3>{t("mixes.favorites")}</h3>
     <div class="grid">
-      {#each mixes as mix (mix.id)}
-        {@const item: PageItem = {
-          id: mix.id,
-          title: mix.title,
-          subtitle: mix.subTitle ?? null,
-          item_type: "MIX_LIST",
-          artwork: mix.image ?? null,
-        }}
-        <MediaCard {item} variant="tile" onclick={() => nav.goto({ name: "mix", id: mix.id })} />
+      {#each mixes as mix, i (mix.id)}
+        <MediaCard card={mixCards[i]} variant="tile" onclick={() => nav.goto({ name: "mix", id: mix.id })} />
       {/each}
     </div>
   {/if}

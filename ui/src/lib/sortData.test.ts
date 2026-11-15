@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Track } from "./api";
 import type { TrackRef } from "./refs";
+import { trackRowFromTidal, type TrackRow } from "./rows";
 import { createSortData } from "./sortData.svelte";
 
-function track(id: number, albumId: number, releaseDate?: string): Track {
-  return {
+function track(id: number, albumId: number, releaseDate?: string): TrackRow {
+  return trackRowFromTidal({
     id,
     title: `T${id}`,
     duration: 1,
@@ -13,7 +13,7 @@ function track(id: number, albumId: number, releaseDate?: string): Track {
     trackNumber: 1,
     volumeNumber: 1,
     explicit: false,
-  };
+  });
 }
 
 describe("sortData", () => {
@@ -26,8 +26,8 @@ describe("sortData", () => {
 
     await data.ensure(["released"], tracks);
     expect(getAlbumReleaseDates).toHaveBeenCalledWith([1, 2]);
-    expect(data.context.releaseDates.get(1)).toBe("2001-01-01");
-    expect(data.context.releaseDates.get(2)).toBeNull();
+    expect(data.context.releaseDates.get("tidal:1")).toBe("2001-01-01");
+    expect(data.context.releaseDates.get("tidal:2")).toBeNull();
 
     await data.ensure(["released"], tracks, true);
     expect(getAlbumReleaseDates).toHaveBeenCalledTimes(1);

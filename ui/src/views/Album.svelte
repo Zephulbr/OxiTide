@@ -1,7 +1,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, trackToQueueItem, type Album as AlbumT, type Track } from "../lib/api";
+  import { api, type Album as AlbumT } from "../lib/api";
   import { artRefFromLegacy, tidalArtistLinks, tidalDtoRef, tidalId, type AlbumRef } from "../lib/refs";
+  import { rowToQueueItem, trackRows, type TrackRow } from "../lib/rows";
   import ArtistLinks from "../lib/components/ArtistLinks.svelte";
   import Cover from "../lib/components/Cover.svelte";
   import DetailAction from "../lib/components/DetailAction.svelte";
@@ -51,7 +52,7 @@
   const source = albumId === null ? null : albumSource(albumId);
   const cached = source === null ? undefined : peek(source);
   let album = $state<AlbumT | null>(cached?.[0] ?? null);
-  let tracks = $state<Track[]>(cached?.[1] ?? []);
+  let tracks = $state<TrackRow[]>(cached ? trackRows(cached[1]) : []);
   let loading = $state(source !== null && cached === undefined);
   let error = $state("");
 
@@ -69,13 +70,14 @@
   const stats = $derived.by(() => {
     if (!album) return "";
     const count = album.numberOfTracks || tracks.length;
-    const seconds = album.duration || tracks.reduce((sum, t) => sum + t.duration, 0);
+    const seconds = album.duration || tracks.reduce((sum, t) => sum + t.duration_secs, 0);
     const label = `${count} ${count === 1 ? "TRACK" : "TRACKS"}`;
     const totals = seconds > 0 ? `${label} (${formatTotalDuration(seconds)})` : label;
     const released = formatReleaseDate(album.releaseDate);
     return released ? `${released} · ${totals}` : totals;
   });
   const volumes = $derived(volumeSections(tracks));
+  const albumArtists = $derived(album ? tidalArtistLinks(album.artists) : []);
 
   async function load() {
     if (source === null) {
@@ -87,7 +89,7 @@
     try {
       await loadCached(source, ([loadedAlbum, loadedTracks]) => {
         album = loadedAlbum;
-        tracks = loadedTracks;
+        tracks = trackRows(loadedTracks);
       });
     } catch (e) {
       error = String(e);
@@ -108,7 +110,7 @@
       const started = performance.now();
       const data = makeSyntheticAlbum(count);
       album = data.album;
-      tracks = data.tracks;
+      tracks = trackRows(data.tracks);
       error = "";
       loading = false;
       requestAnimationFrame(() =>
@@ -126,8 +128,8 @@
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
-    void api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
+    playSource.set(origin, prepared.items.map((t) => t.track));
+    void api.playTracks(prepared.items.map(rowToQueueItem), prepared.start);
   }
 
   async function playAll() {
@@ -137,8 +139,8 @@
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
-    void api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
+    playSource.set(origin, prepared.items.map((t) => t.track));
+    void api.playTracks(prepared.items.map(rowToQueueItem), prepared.start);
   }
 
   async function shuffleAll() {
@@ -148,8 +150,8 @@
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
-    void api.playTracks(prepared.items.map(trackToQueueItem), 0, true);
+    playSource.set(origin, prepared.items.map((t) => t.track));
+    void api.playTracks(prepared.items.map(rowToQueueItem), 0, true);
   }
 
   async function share() {
@@ -179,7 +181,7 @@
       drag={() => ({ kind: "collection", target: { kind: "album", id: albumRef, title: data.title }, cover: artRefFromLegacy(data.cover) })}
     >
       {#snippet byline()}
-        <ArtistLinks artists={tidalArtistLinks(data.artists)} onOpen={(ref) => nav.goto({ name: "artist", id: ref })} />
+        <ArtistLinks artists={albumArtists} onOpen={(ref) => nav.goto({ name: "artist", id: ref })} />
       {/snippet}
       {#snippet cover()}
         <Cover

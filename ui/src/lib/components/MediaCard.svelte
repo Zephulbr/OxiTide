@@ -1,14 +1,12 @@
 <script lang="ts">
-  import type { PageItem } from "../api";
   import { appearance } from "../appearance.svelte";
-  import { cardTarget, getCardActions } from "../cardActions";
+  import { getCardActions } from "../cardActions";
+  import type { CardRow } from "../cardRows";
   import { dragSource } from "../dragDrop.svelte";
   import type { DragPayload } from "../dragPayload";
   import { coverTint } from "../coverTint";
-  import { isFullAlbum, isPlayableTrack, pageTrackRef, shapeForItemType } from "../media";
   import { menuFor } from "../menu.svelte";
-  import { routeForPageItem } from "../nav.svelte";
-  import { artRefFromLegacy, tidalArtistLinks } from "../refs";
+  import { artRefFromLegacy } from "../refs";
   import { PREFETCH_DWELL_MS, prefetchRoute } from "../viewData";
   import { playlistCovers } from "../playlistArt.svelte";
   import ArtistLinks from "./ArtistLinks.svelte";
@@ -19,7 +17,7 @@
   import { t } from "../i18n.svelte";
 
   let {
-    item,
+    card,
     variant,
     thumb = 48,
     onclick,
@@ -29,7 +27,7 @@
     playButton = false,
     gapless = false,
   }: {
-    item: PageItem;
+    card: CardRow;
     variant: "tile" | "carousel" | "mini" | "row";
     thumb?: number;
     onclick?: () => void;
@@ -47,9 +45,9 @@
     gapless?: boolean;
   } = $props();
 
-  const shape = $derived(shapeForItemType(item.item_type));
-  const fullAlbum = $derived(isFullAlbum(item));
-  const playable = $derived(isPlayableTrack(item));
+  const shape = $derived(card.shape);
+  const fullAlbum = $derived(card.full_album);
+  const playable = $derived(card.track !== null);
   const showPlay = $derived(playable || playButton);
 
   /// Collection cards (albums, playlists, mixes) split into separate targets:
@@ -57,8 +55,7 @@
   /// button plays it, and a context menu offers the rest. Without a provider
   /// (or for action cards like Home's radios) the card stays one button.
   const actions = getCardActions();
-  const target = $derived(actions && onclick && !playButton ? cardTarget(item) : null);
-  const artists = $derived(tidalArtistLinks(item.artist_refs ?? []));
+  const target = $derived(actions && onclick && !playButton ? card.target : null);
 
   /// The card's own cover colour. Until it arrives (or when the cover cannot be
   /// analysed) the hover tint is the accent. It is prefetched when the card
@@ -71,9 +68,7 @@
   /// What the tint is read from. Collage playlists carry no artwork of their
   /// own: they use the collage's first cover, once the collage store has it.
   const tintArt = $derived(
-    artRefFromLegacy(
-      collage ? (playlistCovers(item.id)?.[0] ?? item.artwork ?? null) : (item.artwork ?? null),
-    ),
+    artRefFromLegacy(collage ? (playlistCovers(card.id)?.[0] ?? card.art) : card.art),
   );
 
   function warm(urgent: boolean) {
@@ -112,7 +107,7 @@
     warm(true);
     if (!onclick || playButton || playable) return;
     clearTimeout(dwell);
-    dwell = setTimeout(() => prefetchRoute(routeForPageItem(item)), PREFETCH_DWELL_MS);
+    dwell = setTimeout(() => prefetchRoute(card.route), PREFETCH_DWELL_MS);
   }
   function intentEnd() {
     clearTimeout(dwell);
@@ -122,12 +117,10 @@
   /// collection, or a track card's track; artists, page links and radios
   /// carry nothing. Tracks are fetched only on drop.
   function dragPayload(): DragPayload | null {
-    const collection = cardTarget(item);
+    const collection = card.target;
     if (collection) return { kind: "collection", target: collection, cover: tintArt };
-    if (playable) {
-      const ref = pageTrackRef(item);
-      if (ref === null) return null;
-      return { kind: "track-id", id: ref, title: item.title, cover: artRefFromLegacy(item.artwork) };
+    if (card.track !== null) {
+      return { kind: "track-id", id: card.track, title: card.title, cover: card.art };
     }
     return null;
   }
@@ -139,15 +132,15 @@
     {#if collage}
       <PlaylistCover
         owned
-        playlist={item.id}
-        image={item.artwork}
+        playlist={card.id}
+        image={card.art}
         size={variant === "row" ? 160 : 320}
         radius={0}
         {gapless}
         alt=""
       />
     {:else}
-      <Cover uuid={item.artwork} size={variant === "row" ? 160 : 320} radius={0} alt="" />
+      <Cover uuid={card.art} size={variant === "row" ? 160 : 320} radius={0} alt="" />
     {/if}
   </span>
   {#if shape === "mix"}
@@ -163,8 +156,8 @@
     {/if}
   </span>
   <span class="text">
-    <span class="title">{item.title}</span>
-    {#if item.subtitle}<span class="sub muted">{item.subtitle}</span>{/if}
+    <span class="title">{card.title}</span>
+    {#if card.subtitle}<span class="sub muted">{card.subtitle}</span>{/if}
   </span>
 {/snippet}
 
@@ -174,7 +167,7 @@
   <div
     class="media {variant} shape-{shape} split"
     role="group"
-    aria-label={item.title}
+    aria-label={card.title}
     class:full-album={fullAlbum}
     class:playing
     class:blocked
@@ -183,19 +176,19 @@
     onpointerenter={intentStart}
     onpointerleave={intentEnd}
     onfocusin={intentStart}
-    use:menuFor={() => actions.menu(item, collection)}
+    use:menuFor={() => actions.menu(card, collection)}
     use:dragSource={dragPayload}
   >
     <span class="art" style:--thumb="{thumb}px">
       <!-- The cover is the card's tab stop; the title repeats its target, so
            it stays out of the tab order. -->
-      <button type="button" class="cover-hit" aria-label={t("card.open", { title: item.title })} onclick={open}>
+      <button type="button" class="cover-hit" aria-label={t("card.open", { title: card.title })} onclick={open}>
         {@render artwork()}
       </button>
       <button
         type="button"
         class="play-glyph"
-        aria-label={t("card.play", { title: item.title })}
+        aria-label={t("card.play", { title: card.title })}
         title={t("menu.play")}
         onclick={() => void actions.play(collection)}
       >
@@ -203,11 +196,11 @@
       </button>
     </span>
     <span class="text">
-      <span class="title"><NameLink label={item.title} onOpen={open} focusable={false} /></span>
-      {#if artists.length > 0}
-        <span class="sub muted"><ArtistLinks {artists} onOpen={actions.openArtist} /></span>
-      {:else if item.subtitle}
-        <span class="sub muted">{item.subtitle}</span>
+      <span class="title"><NameLink label={card.title} onOpen={open} focusable={false} /></span>
+      {#if card.artists.length > 0}
+        <span class="sub muted"><ArtistLinks artists={card.artists} onOpen={actions.openArtist} /></span>
+      {:else if card.subtitle}
+        <span class="sub muted">{card.subtitle}</span>
       {/if}
     </span>
   </div>
@@ -224,7 +217,7 @@
     onpointerenter={intentStart}
     onpointerleave={intentEnd}
     onfocus={intentStart}
-    aria-label={showPlay ? t("card.play", { title: item.title }) : undefined}
+    aria-label={showPlay ? t("card.play", { title: card.title }) : undefined}
     use:dragSource={dragPayload}
   >{@render body()}</button>
 {:else}

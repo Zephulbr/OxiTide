@@ -3,6 +3,8 @@
   import Icon from "./Icon.svelte";
   import { t } from "../i18n.svelte";
 
+  /// `uuid` takes an art ref (`<source>:<id>`) or a bare uuid saved before refs
+  /// existed; both go through coverUrl.
   let {
     uuid,
     size = 320,

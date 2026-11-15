@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, trackToQueueItem, type Track } from "../lib/api";
+  import { api, type Track } from "../lib/api";
   import ArtistLinks from "../lib/components/ArtistLinks.svelte";
   import Cover from "../lib/components/Cover.svelte";
   import DetailAction from "../lib/components/DetailAction.svelte";
@@ -12,7 +12,8 @@
   import { formatTotalDuration } from "../lib/format";
   import { playSource } from "../lib/playSource.svelte";
   import { radioErrorMessage, trackRadioName, trackRadioOrigin } from "../lib/radio";
-  import { tidalArtistLinks, tidalDtoRef, tidalId, type TrackRef } from "../lib/refs";
+  import { tidalArtistLinks, tidalId, type TrackRef } from "../lib/refs";
+  import { rowToQueueItem, trackRows } from "../lib/rows";
   import { trackFlags } from "../lib/trackFlags.svelte";
   import { createTrackView } from "../lib/trackView.svelte";
   import { load as loadCached, peek } from "../lib/viewCache";
@@ -48,8 +49,10 @@
   let error = $state("");
 
   const seed = $derived(data?.[0] ?? null);
+  const seedArtists = $derived(seed ? tidalArtistLinks(seed.artists) : []);
+  const radioRows = $derived(trackRows(data?.[1] ?? []));
   // svelte-ignore state_referenced_locally
-  const view = createTrackView(() => data?.[1] ?? [], undefined, { memoryKey: `radio:${trackId ?? id}` });
+  const view = createTrackView(() => radioRows, undefined, { memoryKey: `radio:${trackId ?? id}` });
   const origin = $derived(trackId === null ? null : trackRadioOrigin(trackId, seed?.title));
 
   // "50 TRACKS (3:12:44)", summed like a mix.
@@ -87,8 +90,8 @@
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => tidalDtoRef(t.id)));
-    void api.playTracks(prepared.items.map(trackToQueueItem), shuffle ? 0 : prepared.start, shuffle || undefined);
+    playSource.set(origin, prepared.items.map((t) => t.track));
+    void api.playTracks(prepared.items.map(rowToQueueItem), shuffle ? 0 : prepared.start, shuffle || undefined);
   }
 </script>
 
@@ -109,7 +112,7 @@
       drag={() => (view.items.length > 0 ? { kind: "tracks", tracks: view.items.slice() } : null)}
     >
       {#snippet byline()}
-        <ArtistLinks artists={tidalArtistLinks(track.artists)} onOpen={(ref) => nav.goto({ name: "artist", id: ref })} />
+        <ArtistLinks artists={seedArtists} onOpen={(ref) => nav.goto({ name: "artist", id: ref })} />
       {/snippet}
       {#snippet cover()}
         <Cover uuid={track.album?.cover} size={640} radius={12} alt={`${track.title} cover`} />

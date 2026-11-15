@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, trackToQueueItem, type LaterEntry, type LaterKind, type PageItem, type Track } from "../lib/api";
+  import { api, type LaterEntry, type LaterKind, type Track } from "../lib/api";
+  import { rowToQueueItem, trackRows, type TrackRow } from "../lib/rows";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Loading from "../lib/components/Loading.svelte";
@@ -9,6 +10,7 @@
   import { errorMessage } from "../lib/errors";
   import { later } from "../lib/later.svelte";
   import { laterEntryKey, laterId, laterPageItem, LATER_CHIPS, MAX_LATER_PAGES } from "../lib/saveForLater";
+  import { cardRowFromPageItem } from "../lib/cardRows";
   import { menuFor, type MenuItem } from "../lib/menu.svelte";
   import { playSource, type PlayFrom } from "../lib/playSource.svelte";
   import { trackFlags } from "../lib/trackFlags.svelte";
@@ -100,24 +102,27 @@
   const chips = $derived(LATER_CHIPS.filter((chip) => counts[chip.kind] > 0));
   const active = $derived(kind && counts[kind] > 0 ? kind : undefined);
   const filtered = $derived(active ? shown.filter((entry) => entry.kind === active) : shown);
+  /// The filtered entries as cards, converted once when they change; the grid reads them by index.
+  const cards = $derived(filtered.map((entry) => cardRowFromPageItem(laterPageItem(entry))));
 
-  const tracks = $derived(
+  const trackDtos = $derived(
     shown.flatMap((entry) => (entry.kind === "track" ? [entry.item] : [])),
   );
+  const tracks = $derived(trackRows(trackDtos));
   const view = createTrackView(() => tracks, async () => {}, { memoryKey: "later" });
 
   function choose(next: LaterKind | undefined) {
     nav.replace(next ? { name: "later", kind: next } : { name: "later" });
   }
 
-  async function playTracks(list: readonly Track[], start: number) {
+  async function playTracks(list: readonly TrackRow[], start: number) {
     const prepared = await trackFlags.filterPlayable([...list], start);
     if (!prepared) {
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(FROM, prepared.items.map((t) => tidalDtoRef(t.id)));
-    void api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
+    playSource.set(FROM, prepared.items.map((t) => t.track));
+    void api.playTracks(prepared.items.map(rowToQueueItem), prepared.start);
   }
 
   function playFromTable(index: number) {
@@ -128,7 +133,7 @@
 
   /// A track card plays the saved tracks from that one.
   function playTrack(track: Track) {
-    const start = tracks.indexOf(track);
+    const start = trackDtos.indexOf(track);
     void playTracks(tracks, Math.max(0, start));
   }
 
@@ -158,7 +163,7 @@
           id: "add-playlist",
           label: t("menu.addToPlaylist"),
           icon: "list-plus",
-          run: () => playlistActions.openPicker([track]),
+          run: () => playlistActions.openPicker(trackRows([track])),
         },
       ];
       if (track.album) {
@@ -226,13 +231,12 @@
     />
   {:else}
     <div class="grid pane" role="list">
-      {#each filtered as entry (laterEntryKey(entry))}
-        {@const item: PageItem = laterPageItem(entry)}
+      {#each filtered as entry, i (laterEntryKey(entry))}
         {#if entry.kind === "track" || entry.kind === "artist"}
           <div class="cell" role="listitem" use:menuFor={() => cellMenu(entry)}>
             {#if entry.kind === "track"}<span class="type-badge" aria-hidden="true">{t("search.track")}</span>{/if}
             <MediaCard
-              {item}
+              card={cards[i]}
               variant="tile"
               playing={entry.kind === "track" && player.state.current?.track_id === tidalDtoRef(entry.item.id)}
               onclick={() => open(entry)}
@@ -241,7 +245,7 @@
         {:else}
           <div class="cell" role="listitem">
             <MediaCard
-              {item}
+              card={cards[i]}
               variant="tile"
               collage={entry.kind === "playlist" && entry.item.owned}
               onclick={() => open(entry)}

@@ -1,7 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, trackToQueueItem, type Track } from "../lib/api";
-  import { tidalDtoRef } from "../lib/refs";
+  import { api } from "../lib/api";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Icon from "../lib/components/Icon.svelte";
   import TrackTable from "../lib/components/TrackTable.svelte";
@@ -9,6 +8,7 @@
   import { perf } from "../lib/perf.svelte";
   import { makeSyntheticTracks } from "../lib/perfFixture";
   import { perfHooks } from "../lib/perfHooks";
+  import { rowToQueueItem, trackRows, type TrackRow } from "../lib/rows";
   import { playSource, type PlayFrom } from "../lib/playSource.svelte";
   import { trackFlags } from "../lib/trackFlags.svelte";
   import { createTrackView, visibleIndexOf, warmTrackSearch } from "../lib/trackView.svelte";
@@ -38,8 +38,8 @@
 
   /// S6-only: the perf bridge swaps in a synthetic 10k list so filter/sort
   /// budgets are measured at the spec's scale. Null in every normal run.
-  let synthetic = $state<Track[] | null>(null);
-  const rows = $derived(synthetic ?? favoritesPager.items);
+  let synthetic = $state<TrackRow[] | null>(null);
+  const rows = $derived(synthetic ?? trackRows(favoritesPager.items));
 
   async function ensureAllFavorites() {
     await favoritesPager.ensureAll();
@@ -78,7 +78,7 @@
   $effect(() => {
     if (!perf.active) return;
     perfHooks.loadSyntheticTracks = (count: number) => {
-      synthetic = makeSyntheticTracks(count);
+      synthetic = trackRows(makeSyntheticTracks(count));
     };
     perfHooks.toggleViewSort = (key) => view.toggleSort(key);
     return () => {
@@ -108,8 +108,8 @@
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(FAVORITES, prepared.items.map((t) => tidalDtoRef(t.id)));
-    void api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
+    playSource.set(FAVORITES, prepared.items.map((t) => t.track));
+    void api.playTracks(prepared.items.map(rowToQueueItem), prepared.start);
   }
 
   async function playAll() {
@@ -120,8 +120,8 @@
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(FAVORITES, prepared.items.map((t) => tidalDtoRef(t.id)));
-    void api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
+    playSource.set(FAVORITES, prepared.items.map((t) => t.track));
+    void api.playTracks(prepared.items.map(rowToQueueItem), prepared.start);
   }
 
   async function shuffleAll() {
@@ -132,8 +132,8 @@
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(FAVORITES, prepared.items.map((t) => tidalDtoRef(t.id)));
-    void api.playTracks(prepared.items.map(trackToQueueItem), 0, true);
+    playSource.set(FAVORITES, prepared.items.map((t) => t.track));
+    void api.playTracks(prepared.items.map(rowToQueueItem), 0, true);
   }
 </script>
 

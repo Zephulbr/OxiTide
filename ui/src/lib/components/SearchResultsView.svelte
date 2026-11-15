@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { api, trackToQueueItem, type PageItem, type SearchKind, type SearchResults, type Track } from "../api";
-  import { tidalDtoRef } from "../refs";
+  import { api, type SearchKind, type SearchResults } from "../api";
+  import { rowToQueueItem, trackRows, type TrackRow } from "../rows";
   import type { Favorites } from "../favorites.svelte";
-  import { routeForPageItem, type Nav } from "../nav.svelte";
+  import type { Nav } from "../nav.svelte";
+  import { cardRowFromPageItem, type CardRow } from "../cardRows";
   import type { PlaylistActions } from "../playlists.svelte";
   import type { Player } from "../player.svelte";
   import { playSource } from "../playSource.svelte";
@@ -58,21 +59,30 @@
   /// Beside a top result the tracks match its height; alone they get a
   /// little more room. Either way the rest is one click away ("See all").
   const previewCount = $derived(top ? 5 : 8);
-  const allTracks = $derived(pages.items("tracks"));
+  const allTracks = $derived(trackRows(pages.items("tracks")));
   const preview = createTrackView(() => allTracks.slice(0, previewCount));
   const full = createTrackView(() => allTracks);
 
   const shelves = $derived(shelfOrder(top));
   const SHELF_TITLES: Record<ShelfKind, MessageKey> = { artists: "route.profiles", albums: "route.albums", playlists: "route.playlists" };
+  /// The shelves' cards, converted once when the results arrive.
   const cards = $derived({
-    artists: artistRow(results.artists.items).map(artistCard),
-    albums: results.albums.items.map(albumCard),
-    playlists: results.playlists.items.map(playlistCard),
+    artists: artistRow(results.artists.items).map((artist) => cardRowFromPageItem(artistCard(artist))),
+    albums: results.albums.items.map((album) => cardRowFromPageItem(albumCard(album))),
+    playlists: results.playlists.items.map((playlist) => cardRowFromPageItem(playlistCard(playlist))),
   });
+  /// The cards of one kind's page, converted once when its items change.
+  const kindCards = $derived(
+    kind === "artists"
+      ? pages.items("artists").map((artist) => cardRowFromPageItem(artistCard(artist)))
+      : kind === "albums"
+        ? pages.items("albums").map((album) => cardRowFromPageItem(albumCard(album)))
+        : pages.items("playlists").map((playlist) => cardRowFromPageItem(playlistCard(playlist))),
+  );
 
   /// The queue is every loaded result track, starting at the clicked one, so
   /// playing from the short preview keeps going past it.
-  async function playFrom(track: Track | undefined, shuffle = false) {
+  async function playFrom(track: TrackRow | undefined, shuffle = false) {
     if (allTracks.length === 0) return;
     const start = track ? Math.max(0, allTracks.indexOf(track)) : 0;
     const prepared = await trackFlags.filterPlayable(allTracks, start);
@@ -82,13 +92,13 @@
     }
     playSource.set(
       { kind: "search", name: query, route: { name: "explore", q: query } },
-      prepared.items.map((t) => tidalDtoRef(t.id)),
+      prepared.items.map((t) => t.track),
     );
-    void api.playTracks(prepared.items.map(trackToQueueItem), shuffle ? 0 : prepared.start, shuffle);
+    void api.playTracks(prepared.items.map(rowToQueueItem), shuffle ? 0 : prepared.start, shuffle);
   }
 
-  function open(item: PageItem): (() => void) | undefined {
-    const route = routeForPageItem(item);
+  function open(card: CardRow): (() => void) | undefined {
+    const route = card.route;
     return route ? () => nav.goto(route) : undefined;
   }
 
@@ -166,8 +176,8 @@
           {#snippet controls()}
             <button type="button" class="view-all" aria-label={t("search.seeAllKind", { kind: shelf })} onclick={() => onKind(shelf)}>{t("search.seeAll")}</button>
           {/snippet}
-          {#each cards[shelf] as item (item.id)}
-            <MediaCard {item} variant="carousel" onclick={open(item)} />
+          {#each cards[shelf] as card (card.id)}
+            <MediaCard {card} variant="carousel" onclick={open(card)} />
           {/each}
         </Carousel>
       </section>
@@ -196,18 +206,12 @@
     {@render more("tracks")}
   {/if}
 {:else}
-  {@const items =
-    kind === "artists"
-      ? pages.items("artists").map(artistCard)
-      : kind === "albums"
-        ? pages.items("albums").map(albumCard)
-        : pages.items("playlists").map(playlistCard)}
-  {#if items.length === 0}
+  {#if kindCards.length === 0}
     <EmptyState message={t("search.noKind", { kind, query })} />
   {:else}
     <div class="grid pane">
-      {#each items as item (item.id)}
-        <MediaCard {item} variant="tile" onclick={open(item)} />
+      {#each kindCards as card (card.id)}
+        <MediaCard {card} variant="tile" onclick={open(card)} />
       {/each}
     </div>
     {@render more(kind)}

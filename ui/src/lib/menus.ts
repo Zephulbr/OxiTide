@@ -1,23 +1,26 @@
-import type { CollectionFolder, Playlist, Track } from "./api";
+import type { CollectionFolder, Playlist } from "./api";
 import type { Favorites } from "./favorites.svelte";
 import type { MenuItem } from "./menu.svelte";
-import { tidalDtoRef } from "./refs";
+import type { TrackRow } from "./rows";
 import { t } from "./i18n.svelte";
 
 export interface TrackMenuContext {
-  track: Track;
+  track: TrackRow;
   index: number;
   favorites: Favorites;
   play(): void | Promise<void>;
-  /// Opens the track's radio page (a table without navigation plays it).
-  startRadio(): void;
+  /// Opens the track's radio page (a table without navigation plays it). Absent
+  /// where the track has no radio: another source's track.
+  startRadio?: () => void;
   /// Inserts the track right after the playing one.
   playNext(): void;
   addToQueue(): void;
-  addToPlaylist(): void;
+  /// Absent where the row cannot join a playlist (another source's track).
+  addToPlaylist?: () => void;
   copyTitle(): void;
-  /// Opens the track info modal.
-  trackInfo(): void;
+  /// Opens the track info modal. Absent where the catalogue has no info for the
+  /// track: another source's track.
+  trackInfo?: () => void;
   /// Opens the track's album; absent when it has none or it is the current
   /// page (name-links spec NL-D6).
   goToAlbum?: () => void;
@@ -39,8 +42,10 @@ export interface TrackMenuContext {
 /// (reordering is drag-and-drop only).
 export function trackMenuItems(ctx: TrackMenuContext): MenuItem[] {
   const playbackBlocked = ctx.blocked === true;
-  const trackRef = tidalDtoRef(ctx.track.id);
+  const trackRef = ctx.track.track;
   const favorited = ctx.favorites.hasTrack(trackRef);
+  const startRadio = ctx.startRadio;
+  const trackInfo = ctx.trackInfo;
   const items: MenuItem[] = [
     {
       id: "play",
@@ -49,13 +54,17 @@ export function trackMenuItems(ctx: TrackMenuContext): MenuItem[] {
       disabled: playbackBlocked,
       run: () => void ctx.play(),
     },
-    {
+  ];
+  if (startRadio) {
+    items.push({
       id: "radio",
       label: t("menu.trackRadio"),
       icon: "radio",
       disabled: playbackBlocked,
-      run: () => ctx.startRadio(),
-    },
+      run: () => startRadio(),
+    });
+  }
+  items.push(
     {
       id: "play-next",
       label: t("menu.playNext"),
@@ -70,13 +79,18 @@ export function trackMenuItems(ctx: TrackMenuContext): MenuItem[] {
       disabled: playbackBlocked,
       run: () => ctx.addToQueue(),
     },
-    {
+  );
+  const addToPlaylist = ctx.addToPlaylist;
+  if (addToPlaylist) {
+    items.push({
       id: "add-playlist",
       label: t("menu.addToPlaylist"),
       icon: "list-plus",
       divider: true,
-      run: () => ctx.addToPlaylist(),
-    },
+      run: () => addToPlaylist(),
+    });
+  }
+  items.push(
     {
       id: "favorite",
       label: favorited ? t("menu.unfavorite") : t("menu.favorite"),
@@ -92,8 +106,10 @@ export function trackMenuItems(ctx: TrackMenuContext): MenuItem[] {
       divider: true,
       run: () => ctx.copyTitle(),
     },
-    { id: "track-info", label: t("menu.trackInfo"), icon: "info", run: () => ctx.trackInfo() },
-  ];
+  );
+  if (trackInfo) {
+    items.push({ id: "track-info", label: t("menu.trackInfo"), icon: "info", run: () => trackInfo() });
+  }
   const playlist = ctx.playlist;
   if (playlist && !playlist.busy && !playlist.disabled) {
     items.push({

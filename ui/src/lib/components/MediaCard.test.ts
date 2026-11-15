@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import type { PageItem } from "../api";
 import type { CardActions } from "../cardActions";
+import { cardRowFromPageItem, type CardRow } from "../cardRows";
 import MediaCard from "./MediaCard.svelte";
 
 const fake = vi.hoisted(() => ({ actions: undefined as CardActions | undefined }));
@@ -46,7 +47,7 @@ describe("MediaCard drag", () => {
     const { dragDrop } = await import("../dragDrop.svelte");
     fake.actions = actions();
     const open = vi.fn();
-    render(MediaCard, { item: album, variant: "carousel", onclick: open });
+    render(MediaCard, { card: cardRowFromPageItem(album), variant: "carousel", onclick: open });
     const cover = screen.getByRole("button", { name: "Open Evangelion Finally" });
 
     pointer("pointerdown", cover, 0, 0);
@@ -70,7 +71,7 @@ describe("MediaCard drag", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
     const { dragDrop } = await import("../dragDrop.svelte");
     const artist: PageItem = { id: "3", title: "Arianne", item_type: "ARTIST", artwork: null };
-    render(MediaCard, { item: artist, variant: "tile", onclick: vi.fn() });
+    render(MediaCard, { card: cardRowFromPageItem(artist), variant: "tile", onclick: vi.fn() });
     pointer("pointerdown", screen.getByRole("button"), 0, 0);
     pointer("pointermove", window, 40, 40);
     expect(dragDrop.active).toBeNull();
@@ -85,7 +86,7 @@ describe("MediaCard collection cards", () => {
     const a = actions();
     fake.actions = a;
     const open = vi.fn();
-    render(MediaCard, { item: album, variant: "carousel", onclick: open });
+    render(MediaCard, { card: cardRowFromPageItem(album), variant: "carousel", onclick: open });
 
     await fireEvent.click(screen.getByRole("button", { name: "Open Evangelion Finally" }));
     expect(open).toHaveBeenCalledTimes(1);
@@ -104,19 +105,23 @@ describe("MediaCard collection cards", () => {
   it("opens the context menu with the card's items", async () => {
     const a = actions();
     fake.actions = a;
-    render(MediaCard, { item: album, variant: "tile", onclick: vi.fn() });
+    render(MediaCard, { card: cardRowFromPageItem(album), variant: "tile", onclick: vi.fn() });
     await fireEvent.contextMenu(screen.getByRole("group", { name: "Evangelion Finally" }));
-    expect(a.menu).toHaveBeenCalledWith(album, { kind: "album", id: "tidal:7", title: "Evangelion Finally" });
+    expect(a.menu).toHaveBeenCalledWith(cardRowFromPageItem(album), {
+      kind: "album",
+      id: "tidal:7",
+      title: "Evangelion Finally",
+    });
   });
 
   it("stays a single button without a provider, for tracks, and for action cards", () => {
-    render(MediaCard, { item: album, variant: "tile", onclick: vi.fn() });
+    render(MediaCard, { card: cardRowFromPageItem(album), variant: "tile", onclick: vi.fn() });
     expect(screen.queryByRole("group")).toBeNull();
     cleanup();
 
     fake.actions = actions();
     render(MediaCard, {
-      item: { id: "9", title: "Song", item_type: "TRACK" },
+      card: cardRowFromPageItem({ id: "9", title: "Song", item_type: "TRACK" }),
       variant: "tile",
       onclick: vi.fn(),
     });
@@ -124,11 +129,43 @@ describe("MediaCard collection cards", () => {
     cleanup();
 
     render(MediaCard, {
-      item: { id: "artist-1", title: "A Radio", item_type: "MIX_LIST" },
+      card: cardRowFromPageItem({ id: "artist-1", title: "A Radio", item_type: "MIX_LIST" }),
       variant: "row",
       playButton: true,
       onclick: vi.fn(),
     });
     expect(screen.queryByRole("group")).toBeNull();
+  });
+});
+
+describe("MediaCard from another source's row", () => {
+  /// A local album as its source states it: refs and names, no TIDAL id.
+  const localAlbum: CardRow = {
+    shape: "album",
+    title: "Local LP",
+    subtitle: null,
+    art: null,
+    artists: [{ ref: "local:artist-1", name: "Local artist" }],
+    full_album: false,
+    id: "local:album-1",
+    route: { name: "album", id: "local:album-1" },
+    target: { kind: "album", id: "local:album-1", title: "Local LP" },
+    track: null,
+  };
+
+  it("opens its album, links its artist and offers its menu by ref", async () => {
+    const a = actions();
+    fake.actions = a;
+    const open = vi.fn();
+    render(MediaCard, { card: localAlbum, variant: "carousel", onclick: open });
+
+    await fireEvent.click(screen.getByRole("link", { name: "Local artist" }));
+    expect(a.openArtist).toHaveBeenCalledWith("local:artist-1");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Play Local LP" }));
+    expect(a.play).toHaveBeenCalledWith({ kind: "album", id: "local:album-1", title: "Local LP" });
+
+    await fireEvent.contextMenu(screen.getByRole("group", { name: "Local LP" }));
+    expect(a.menu).toHaveBeenCalledWith(localAlbum, { kind: "album", id: "local:album-1", title: "Local LP" });
   });
 });

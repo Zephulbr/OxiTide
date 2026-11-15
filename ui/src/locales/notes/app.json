@@ -574,6 +574,7 @@
   "picker.allDuplicates": "Accessible name of the choice for every duplicate.",
   "picker.skipDuplicates": "Button: add nothing more.",
   "picker.addCopies": "Button: add the chosen duplicates. 0 shows when none are chosen (the button is disabled).",
+  "picker.notTidalTrack": "Error shown when a track from another source is dropped on, or added to, a TIDAL playlist. TIDAL is the name of the music service; keep it.",
 
   "menu.play": "Menu item / button: play this.",
   "menu.playNow": "Queue row menu item: jump to this track.",
@@ -622,6 +623,7 @@
   "playlists.folderSub": "Subtitle of a folder card.",
 
   "table.label": "Accessible name of a track table.",
+  "table.volume": "Heading above the tracks of one disc (volume) of a multi-disc album. {volume} is the disc number.",
   "table.columns": "Section heading of the column header's right-click menu (which optional columns to show).",
   "table.column.title": "Column header.",
   "table.column.artist": "Column header.",

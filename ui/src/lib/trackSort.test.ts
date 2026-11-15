@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Track } from "./api";
+import { tidalId, type AlbumRef } from "./refs";
+import { trackRowFromTidal, type TrackRow } from "./rows";
 import {
   addLevel,
   flipLevel,
@@ -13,8 +15,8 @@ import {
   type SortLevel,
 } from "./trackSort";
 
-function track(id: number, extra: Partial<Track> = {}): Track {
-  return {
+function track(id: number, extra: Partial<Track> = {}): TrackRow {
+  return trackRowFromTidal({
     id,
     title: `T${id}`,
     duration: 100,
@@ -25,10 +27,10 @@ function track(id: number, extra: Partial<Track> = {}): Track {
     volumeNumber: 1,
     explicit: false,
     ...extra,
-  };
+  });
 }
 
-const ids = (list: Track[]) => list.map((t) => t.id);
+const ids = (list: TrackRow[]) => list.map((t) => tidalId(t.track));
 
 describe("level operations", () => {
   it("cycles a sole header: default, flipped, off", () => {
@@ -126,10 +128,10 @@ describe("sortTracks", () => {
         ["tidal:1", 0],
         ["tidal:2", 5],
       ]),
-      releaseDates: new Map<number, string | null>([
-        [10, "2001-01-01"],
-        [20, "2020-01-01"],
-        [30, null],
+      releaseDates: new Map<AlbumRef, string | null>([
+        ["tidal:10", "2001-01-01"],
+        ["tidal:20", "2020-01-01"],
+        ["tidal:30", null],
       ]),
     };
     expect(ids(sortTracks(list, [{ key: "released", dir: "asc" }], context))).toEqual([2, 1, 3]);

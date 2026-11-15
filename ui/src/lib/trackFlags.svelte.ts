@@ -10,17 +10,19 @@ export interface TrackFlagInfo {
   fetched: boolean;
 }
 
-/// Anything the flags store can key: a shared-surface item carries its ref,
-/// a TIDAL catalogue row its numeric id. `get_track_flags` is TIDAL-only, so
-/// only the TIDAL half is ever looked up; a ref from another source stays
-/// unknown (fail open).
+/// Anything the flags store can key: a shared-surface row carries its ref (a
+/// queue item as `track_id`, a track row as `track`), a TIDAL catalogue DTO its
+/// numeric id. `get_track_flags` is TIDAL-only, so only the TIDAL half is ever
+/// looked up; a ref from another source stays unknown (fail open).
 export type TrackLike =
+  | { track: TrackRef; explicit?: boolean }
   | { track_id: TrackRef; explicit?: boolean }
   | { id: number; explicit?: boolean };
 
-/// The ref a track-like carries, or null for a TIDAL row whose id cannot be
+/// The ref a track-like carries, or null for a TIDAL DTO whose id cannot be
 /// one (never in practice; kept total for the compiler).
 export function trackRefOf(track: TrackLike): TrackRef | null {
+  if ("track" in track) return track.track;
   if ("track_id" in track) return track.track_id;
   return tidalRef(track.id);
 }
