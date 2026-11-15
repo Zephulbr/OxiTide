@@ -465,12 +465,20 @@ fn main() {
                         let cache = state
                             .cache()
                             .unwrap_or_else(|| player::build_cache(&config));
-                        match commands::build_player(
-                            &handle,
-                            std::sync::Arc::clone(&state.sources),
-                            &config,
-                            cache,
-                        ) {
+                        // A panic must still record an outcome: sign-in and `auth_restore`
+                        // wait for one, and would otherwise wait forever.
+                        let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            commands::build_player(
+                                &handle,
+                                std::sync::Arc::clone(&state.sources),
+                                &config,
+                                cache,
+                            )
+                        }))
+                        .unwrap_or_else(|_| {
+                            Err("the playback engine panicked while starting".into())
+                        });
+                        match built {
                             Ok(player) => {
                                 state.set_player(player);
                                 state.finish_player_build(Ok(()));

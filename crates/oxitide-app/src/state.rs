@@ -1044,8 +1044,9 @@ mod tests {
         let tidal = router
             .resolve(&TrackRef::tidal(1), Quality::High)
             .unwrap_err();
+        // Unavailable, not Auth: the engine skips it and a mixed queue plays on.
         assert!(
-            matches!(&tidal, SourceError::Auth(message) if message.contains("signed out")),
+            matches!(&tidal, SourceError::Unavailable(message) if message.contains("signed out")),
             "{tidal:?}"
         );
         let local = router

@@ -168,7 +168,12 @@ impl Source for TidalSource {
 
 impl Playback for TidalSource {
     fn resolve(&self, track: &TrackRef, quality: Quality) -> Result<Resolved, SourceError> {
-        let (_, resolver) = self.require_session()?;
+        // Signed out (or already expired): the track is unavailable, so the engine
+        // skips it and a queue that mixes sources plays on. A session that fails
+        // now still answers `Auth` from the resolver, which is what expires it.
+        let (_, resolver) = self
+            .require_session()
+            .map_err(|_| SourceError::Unavailable(SIGNED_OUT.into()))?;
         resolver.resolve(track, quality)
     }
 }
@@ -518,16 +523,17 @@ mod tests {
         assert!(source.sign_out().is_none());
     }
 
+    /// A signed-out TIDAL track is unavailable, not an auth failure: the engine
+    /// skips it, so a queue that mixes sources plays on (V2 M4 T24 review).
     #[test]
-    fn playback_while_signed_out_is_auth() {
+    fn playback_while_signed_out_is_unavailable() {
         let source = TidalSource::new();
-        assert_eq!(
-            source
-                .playback()
-                .resolve(&TrackRef::tidal(1), Quality::High)
-                .unwrap_err(),
-            SourceError::Auth(SIGNED_OUT.into())
-        );
+        let error = source
+            .playback()
+            .resolve(&TrackRef::tidal(1), Quality::High)
+            .unwrap_err();
+        assert_eq!(error, SourceError::Unavailable(SIGNED_OUT.into()));
+        assert!(error.is_track_unavailable(), "the engine skips it");
     }
 
     #[tokio::test]
