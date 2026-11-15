@@ -707,6 +707,16 @@ export interface SourceInfo {
   caps: Capabilities;
 }
 export const SOURCE_CHANGED_EVENT = "source_changed";
+/** What the window shows at start (`get_app_gate`; V2-D2, V2-D36, V2-D37). */
+export type AppGate = "onboarding" | "tidal_login" | "app";
+/**
+ * The `session_expired` payload (V2-D36). `tidal_only` means TIDAL is the only
+ * enabled source, so the expiry is the full-screen login; otherwise it is an
+ * inline notice.
+ */
+export interface SessionExpired {
+  tidal_only: boolean;
+}
 
 /* The Local library's folders and index commands (V2-D37 / V2-D38). These
    mirror the Rust DTOs in `sources/local.rs`, which serialize snake_case. The
@@ -1114,6 +1124,7 @@ export const api = {
   perfQueueBuild: (items: QueueItem[]) => invoke<void>("perf_queue_build", { items, start: 0 }),
   getConfig: () => invoke<Config>("get_config"),
   getSources: () => invoke<SourceInfo[]>("get_sources"),
+  getAppGate: () => invoke<AppGate>("get_app_gate"),
   /** Summaries in input order; null for an unknown or disabled source's ref. */
   getTrackSummaries: (refs: TrackRef[]) =>
     invoke<(TrackSummary | null)[]>("get_track_summaries", { refs }),

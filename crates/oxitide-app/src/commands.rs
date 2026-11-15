@@ -38,7 +38,7 @@ use crate::sources::local::{
     NativeFolderPicker,
 };
 use crate::sources::{SourceInfo, SourceRegistry};
-use crate::state::{AppState, PendingLogin, Player};
+use crate::state::{only_tidal_enabled, AppGate, AppState, PendingLogin, Player};
 
 pub const API_BASE: &str = "https://api.tidal.com/v1/";
 
@@ -157,10 +157,10 @@ fn take_and_validate(
 }
 
 /// The shared completion path: validate the redirect, exchange the code for
-/// tokens, persist them, build the client/player, and return the session.
-/// Used by both the paste-back command and the deep-link handler.
+/// tokens, persist them, hand TIDAL's client to the registry, and return the
+/// session. Used by both the paste-back command and the deep-link handler. The
+/// engine is not touched: it was built at startup (V2-D2).
 pub async fn finish_login(
-    app: &tauri::AppHandle,
     state: &AppState,
     redirect_url: String,
 ) -> Result<SessionInfoDto, String> {
@@ -178,6 +178,8 @@ pub async fn finish_login(
     let session = auth::fetch_session(&http, API_BASE, &tokens.access_token)
         .await
         .map_err(|e| e.to_string())?;
+    // The page calls playback as soon as this returns, so the engine must exist.
+    state.wait_for_player().await?;
     let store = state
         .token_store()
         .ok_or_else(|| "token store unavailable".to_string())?;
@@ -191,11 +193,7 @@ pub async fn finish_login(
     }
     let client = TidalClient::new(http, API_BASE, TOKEN_URL, session.clone(), tokens, store);
     state.set_client(client)?;
-    let config = state.config();
-    let cache = state
-        .cache()
-        .unwrap_or_else(|| crate::player::build_cache(&config));
-    state.set_player(replace_player(app, state, &config, cache)?);
+    state.clear_session_expired();
     crate::remote::host::session_changed(state, crate::remote::events::SessionKind::Ok);
     Ok(SessionInfoDto {
         country_code: session.country_code,
@@ -226,11 +224,10 @@ pub fn auth_begin(
 
 #[tauri::command]
 pub async fn auth_complete(
-    app: tauri::AppHandle,
     state: State<'_, AppState>,
     redirect_url: String,
 ) -> Result<SessionInfoDto, String> {
-    finish_login(&app, &state, redirect_url).await
+    finish_login(&state, redirect_url).await
 }
 
 #[tauri::command]
@@ -247,41 +244,61 @@ pub fn auth_status(state: State<'_, AppState>) -> bool {
     state.is_logged_in()
 }
 
+/// TIDAL signs out. The engine and its queue are the app's, so only TIDAL's
+/// session ends here: its token, its saved login, and its client and resolver
+/// (`AppState::logout`). The queue follows the parked-session rule, see
+/// `sign_out_queue`.
 #[tauri::command]
 pub fn auth_logout(state: State<'_, AppState>) -> Result<(), String> {
-    // Set the queue aside for this account before the engine clears it; the
-    // same account gets it back at its next login (`finish_login`).
     let owner = state
         .client
         .read()
         .unwrap()
         .as_ref()
         .map(|client| client.session().user_id);
-    if let (Some(saver), Some(parked)) = (state.session_saver(), crate::session::parked_path()) {
-        saver.park(parked, owner);
-    }
-    if let Some(player) = state.player() {
-        let _ = player
-            .engine
-            .handle(oxitide_audio::engine::EngineCmd::Clear);
-        player.engine.shutdown();
-    }
     if let Some(store) = state.token_store() {
         store.clear().map_err(|e| e.to_string())?;
     }
     if let Some(path) = saved_session_path() {
         let _ = std::fs::remove_file(path);
     }
-    if let Some(history) = state.history() {
-        history.finalize_now();
+    let tidal_only = only_tidal_enabled(&state.sources.infos());
+    let parked = crate::session::parked_path();
+    if sign_out_queue(
+        tidal_only,
+        state.session_saver().as_deref(),
+        parked.as_deref(),
+        owner,
+    ) {
+        if let Some(player) = state.player() {
+            let _ = player.engine.handle(EngineCmd::Clear);
+        }
     }
     state.logout();
-    if let Some(saver) = state.session_saver() {
-        saver.clear();
-    }
     // The remote keeps running so a phone shows "Sign in on the PC".
     crate::remote::host::session_changed(&state, crate::remote::events::SessionKind::LoggedOut);
     Ok(())
+}
+
+/// What a TIDAL sign-out does to the queue (V2-D36, the 1.x parked-session rule).
+/// With TIDAL the only enabled source, the queue is parked for the account and
+/// the engine is cleared, as 1.x did at sign-out; the same account gets it back
+/// at its next login (`finish_login`). With another source enabled the queue
+/// stays where it is: it may hold Local tracks, and the engine is not TIDAL's to
+/// stop. Returns whether the engine must be cleared.
+fn sign_out_queue(
+    tidal_only: bool,
+    saver: Option<&crate::session::SessionSaver>,
+    parked: Option<&std::path::Path>,
+    owner: Option<u64>,
+) -> bool {
+    if !tidal_only {
+        return false;
+    }
+    if let (Some(saver), Some(parked)) = (saver, parked) {
+        saver.park(parked.to_path_buf(), owner);
+    }
+    true
 }
 
 /// The startup credential-store probe result, for the UI notice.
@@ -294,6 +311,13 @@ pub fn get_keyring_status(state: State<'_, AppState>) -> Result<KeyringStatus, S
 #[tauri::command]
 pub fn get_sources(state: State<'_, AppState>) -> Vec<SourceInfo> {
     state.sources.infos()
+}
+
+/// What the window shows at start (V2-D2, V2-D36, V2-D37). Read it after
+/// `auth_restore` has returned: TIDAL's state is set there.
+#[tauri::command]
+pub fn get_app_gate(state: State<'_, AppState>) -> AppGate {
+    state.app_gate()
 }
 
 /// Enable or disable one source (V2-D2 / V2-D36).
@@ -942,11 +966,11 @@ async fn restore_tokens(
     }
 }
 
+/// The page's first call at startup. It returns once the engine exists, with or
+/// without a TIDAL session: Local plays with TIDAL signed out (V2-D2), so the UI
+/// may call playback after it whatever it gets back.
 #[tauri::command]
-pub async fn auth_restore(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> Result<Option<SessionInfoDto>, String> {
+pub async fn auth_restore(state: State<'_, AppState>) -> Result<Option<SessionInfoDto>, String> {
     let http = oxitide_tidal::http_client();
     let store = state
         .token_store()
@@ -954,6 +978,7 @@ pub async fn auth_restore(
     let saved_path = saved_session_path();
     let saved = load_saved_session(saved_path.as_deref());
     let restored = restore_tokens(&http, API_BASE, TOKEN_URL, store.as_ref(), saved).await?;
+    state.wait_for_player().await?;
     let (session, tokens) = match restored {
         None => return Ok(None),
         Some(Restored::Online(session, tokens)) => {
@@ -964,11 +989,7 @@ pub async fn auth_restore(
     };
     let client = TidalClient::new(http, API_BASE, TOKEN_URL, session.clone(), tokens, store);
     state.set_client(client)?;
-    let config = state.config();
-    let cache = state
-        .cache()
-        .unwrap_or_else(|| crate::player::build_cache(&config));
-    state.set_player(replace_player(&app, &state, &config, cache)?);
+    state.clear_session_expired();
     crate::remote::host::session_changed(&state, crate::remote::events::SessionKind::Ok);
     crate::perf::mark("auth_restored");
     Ok(Some(SessionInfoDto {
@@ -986,24 +1007,19 @@ fn require_client(state: &State<'_, AppState>) -> Result<TidalClient, String> {
         .ok_or_else(|| "not logged in".to_string())
 }
 
-/// Replace the running player: release the old engine's worker and output
-/// first, and clear the expired-session flag now that a new login exists.
-fn replace_player(
-    app: &tauri::AppHandle,
-    state: &AppState,
-    config: &Config,
-    cache: Arc<DiskCache>,
-) -> Result<Player, String> {
-    if let Some(old) = state.player() {
-        old.engine.shutdown();
-    }
-    state.clear_session_expired();
-    build_player(app, Arc::clone(&state.sources), config, cache)
+/// The player for a playback command. It is built at startup, so it is missing
+/// only while that build runs, or after the build failed; signing in or out has
+/// no say in it (V2-D2).
+fn require_player(state: &AppState) -> Result<Arc<Player>, String> {
+    state
+        .player()
+        .ok_or_else(|| "playback is not ready".to_string())
 }
 
-/// Build the playback engine for a freshly authenticated client and forward its
-/// events to the UI on the `playback_event` channel.
-fn build_player(
+/// Build the app's playback engine: the router as its resolver, the output, the
+/// media sessions, Discord and the event subscribers. It runs once at startup,
+/// on its own thread (`main.rs`); nothing else builds an engine (V2-D2).
+pub(crate) fn build_player(
     app: &tauri::AppHandle,
     sources: Arc<crate::sources::SourceRegistry>,
     config: &Config,
@@ -1034,8 +1050,6 @@ fn build_player(
         .handle(EngineCmd::SetVolume(config.audio.volume))
         .map_err(|e| e.to_string())?;
     let state = app.state::<AppState>();
-    let _ = state.take_media();
-    let _ = state.take_discord();
     #[cfg(windows)]
     let smtc_sender = {
         let mut found = None;
@@ -1112,7 +1126,7 @@ fn build_player(
         }
         if let EngineEvent::Error { code, .. } = &event {
             if code == "auth" {
-                handle.state::<AppState>().notify_session_expired();
+                handle.state::<AppState>().engine_auth_failed();
             }
         }
         match &event {
@@ -2380,7 +2394,7 @@ pub async fn play_track_ids(
         return Err("all tracks are hidden by your content filters".to_string());
     }
     let start = crate::track_flags::remap_start(&ids, &kept_ids, start);
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     let cmd = if shuffle.unwrap_or(false) {
         EngineCmd::PlayShuffled { items }
     } else {
@@ -2417,7 +2431,7 @@ pub async fn play_page_items(
         return Err("all tracks are hidden by your content filters".to_string());
     }
     let start = crate::track_flags::remap_start(&ids, &kept_ids, start);
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     let cmd = if shuffle.unwrap_or(false) {
         EngineCmd::PlayShuffled { items: queue }
     } else {
@@ -2437,7 +2451,7 @@ pub fn play_tracks(
     start: usize,
     shuffle: Option<bool>,
 ) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     let cmd = if shuffle.unwrap_or(false) {
         EngineCmd::PlayShuffled { items }
     } else {
@@ -2449,7 +2463,7 @@ pub fn play_tracks(
 
 #[tauri::command]
 pub fn play_pause(state: State<'_, AppState>) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     crate::perf::note_play_command();
     player
         .engine
@@ -2459,7 +2473,7 @@ pub fn play_pause(state: State<'_, AppState>) -> Result<(), String> {
 
 #[tauri::command]
 pub fn next(state: State<'_, AppState>) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     player
         .engine
         .handle(EngineCmd::Next)
@@ -2468,7 +2482,7 @@ pub fn next(state: State<'_, AppState>) -> Result<(), String> {
 
 #[tauri::command]
 pub fn prev(state: State<'_, AppState>) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     player
         .engine
         .handle(EngineCmd::Prev)
@@ -2477,7 +2491,7 @@ pub fn prev(state: State<'_, AppState>) -> Result<(), String> {
 
 #[tauri::command]
 pub fn seek(state: State<'_, AppState>, position_ms: u64) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     player
         .engine
         .handle(EngineCmd::Seek(position_ms))
@@ -2486,7 +2500,7 @@ pub fn seek(state: State<'_, AppState>, position_ms: u64) -> Result<(), String> 
 
 #[tauri::command]
 pub fn set_volume(state: State<'_, AppState>, volume: f32, persist: bool) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     // Fixed (exclusive on a device with its own volume control): the engine
     // ignores the command, and the saved slider must stay what shared mode
     // will apply again.
@@ -2509,7 +2523,7 @@ pub fn set_volume(state: State<'_, AppState>, volume: f32, persist: bool) -> Res
 
 #[tauri::command]
 pub fn fade_and_pause(state: State<'_, AppState>, duration_ms: u64) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     player
         .engine
         .handle(EngineCmd::FadeAndPause { duration_ms })
@@ -2716,7 +2730,7 @@ pub fn set_show_labels(state: State<'_, AppState>, enabled: bool) -> Result<(), 
 
 #[tauri::command]
 pub fn set_shuffle(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     player
         .engine
         .handle(EngineCmd::SetShuffle(enabled))
@@ -2725,7 +2739,7 @@ pub fn set_shuffle(state: State<'_, AppState>, enabled: bool) -> Result<(), Stri
 
 #[tauri::command]
 pub fn set_repeat(state: State<'_, AppState>, mode: RepeatMode) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     player
         .engine
         .handle(EngineCmd::SetRepeat(mode))
@@ -2734,7 +2748,7 @@ pub fn set_repeat(state: State<'_, AppState>, mode: RepeatMode) -> Result<(), St
 
 #[tauri::command]
 pub fn queue_reorder(state: State<'_, AppState>, from: usize, to: usize) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     player
         .engine
         .handle(EngineCmd::Reorder { from, to })
@@ -2743,7 +2757,7 @@ pub fn queue_reorder(state: State<'_, AppState>, from: usize, to: usize) -> Resu
 
 #[tauri::command]
 pub fn queue_remove(state: State<'_, AppState>, index: usize) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     player
         .engine
         .handle(EngineCmd::Remove(index))
@@ -2752,7 +2766,7 @@ pub fn queue_remove(state: State<'_, AppState>, index: usize) -> Result<(), Stri
 
 #[tauri::command]
 pub fn queue_clear(state: State<'_, AppState>) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     player
         .engine
         .handle(EngineCmd::Clear)
@@ -2863,13 +2877,13 @@ pub async fn apply_content_filters(
 
 #[tauri::command]
 pub fn retry(state: State<'_, AppState>) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     player.engine.retry().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn queue_add(state: State<'_, AppState>, items: Vec<QueueItem>) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     player
         .engine
         .handle(EngineCmd::Enqueue { items })
@@ -2879,7 +2893,7 @@ pub fn queue_add(state: State<'_, AppState>, items: Vec<QueueItem>) -> Result<()
 /// "Play next": insert right after the current track.
 #[tauri::command]
 pub fn queue_play_next(state: State<'_, AppState>, items: Vec<QueueItem>) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     player
         .engine
         .handle(EngineCmd::EnqueueNext { items })
@@ -2893,7 +2907,7 @@ pub fn queue_insert(
     index: usize,
     items: Vec<QueueItem>,
 ) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     player
         .engine
         .handle(EngineCmd::EnqueueAt { index, items })
@@ -2902,7 +2916,7 @@ pub fn queue_insert(
 
 #[tauri::command(async)]
 pub fn get_playback_state(state: State<'_, AppState>) -> Result<crate::player::StateDto, String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     Ok(crate::player::StateDto::full(player.engine.state()))
 }
 
@@ -2983,7 +2997,7 @@ pub fn restore_session(
     shuffle: bool,
     repeat: RepeatMode,
 ) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     player
         .engine
         .handle(EngineCmd::RestoreSession {
@@ -3159,7 +3173,7 @@ fn remember_device(state: &AppState, config: &mut Config, id: &str) {
 /// (spec DP-D13: one reopen at the position).
 #[tauri::command]
 pub fn set_output_device(state: State<'_, AppState>, device_id: String) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     let mut config = state.config();
     let device = if device_id.is_empty() {
         None
@@ -3328,7 +3342,7 @@ pub fn set_preferred_quality(
     state: State<'_, AppState>,
     quality: QualityDto,
 ) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     player.engine.set_quality(quality.to_quality());
     let mut config = state.config();
     config.streaming.quality = quality;
@@ -3355,7 +3369,7 @@ pub fn set_exclusive_fallback(
     state: State<'_, AppState>,
     mode: ExclusiveFallback,
 ) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     player.engine.set_exclusive_fallback(mode);
     let mut config = state.config();
     config.audio.exclusive_fallback = mode;
@@ -3391,7 +3405,7 @@ pub fn automix_render(
     state: State<'_, AppState>,
     style: TransitionStyle,
 ) -> Result<tauri::ipc::Response, String> {
-    let player = state.player().ok_or("Playback is not ready")?;
+    let player = require_player(&state)?;
     let mut settings = state.config().dsp.crossfade;
     settings.style = style;
     let rendered = player
@@ -3447,7 +3461,7 @@ pub fn get_config(state: State<'_, AppState>) -> Result<Config, String> {
 
 #[tauri::command]
 pub fn get_audio_status(state: State<'_, AppState>) -> Result<AudioStatusDto, String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     let status = player.engine.audio_status();
     Ok(AudioStatusDto {
         output_mode: status.mode,
@@ -3477,7 +3491,7 @@ pub fn clear_cache(state: State<'_, AppState>) -> Result<(), String> {
 
 #[tauri::command]
 pub fn set_allow_fallback(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
-    let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+    let player = require_player(&state)?;
     player.engine.set_allow_fallback(enabled);
     let mut config = state.config();
     config.streaming.allow_fallback = enabled;
@@ -4200,6 +4214,8 @@ mod tests {
         "get_keyring_status",
         // A memory read of the source registry (no I/O).
         "get_sources",
+        // A memory read of the registry and the first-run flag (no I/O).
+        "get_app_gate",
         // Source config writers: read-modify-write of the whole config, like
         // every other setting.
         "set_source_enabled",
@@ -4447,6 +4463,52 @@ mod tests {
     fn sync_command_parsing_skips_async_and_attributes() {
         let source = "#[tauri::command]\npub fn a(x: u8) {}\n#[tauri::command(async)]\npub fn b() {}\n#[tauri::command]\npub async fn c() {}\n#[tauri::command]\n#[allow(dead_code)]\npub fn d<T>() {}\n";
         assert_eq!(sync_commands(source), vec!["a", "d"]);
+    }
+
+    #[test]
+    fn a_sign_out_parks_only_when_tidal_is_the_only_enabled_source() {
+        use crate::session::{load, save, Session, SessionItem};
+
+        let dir = std::env::temp_dir().join(format!("oxitide-signout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let live = dir.join("session.json");
+        let parked = dir.join("session.parked.json");
+        let item = |track_id: TrackRef| SessionItem {
+            track_id,
+            title: "T".into(),
+            artist: "A".into(),
+            album: "B".into(),
+            duration_secs: 3,
+            cover: None,
+            explicit: None,
+            ai: None,
+            artist_refs: Vec::new(),
+            album_id: None,
+            autoplay: false,
+        };
+        let mixed = Session {
+            queue: vec![
+                item(TrackRef::tidal(1)),
+                item(TrackRef::parse("local:f3k9a").unwrap()),
+            ],
+            current_index: Some(1),
+            ..Session::default()
+        };
+
+        // Local is enabled too: nothing is parked, and the mixed queue stays put.
+        save(&live, &mixed).unwrap();
+        assert!(!sign_out_queue(false, None, Some(&parked), Some(7)));
+        assert_eq!(load(&live).map(|session| session.queue.len()), Some(2));
+        assert!(!parked.exists());
+
+        // TIDAL is the only enabled source: the queue is parked for the account.
+        let saver = crate::session::SessionSaver::start(live.clone(), Duration::from_secs(60));
+        assert!(sign_out_queue(true, Some(&saver), Some(&parked), Some(7)));
+        assert!(!live.exists());
+        let kept = load(&parked).expect("the queue is parked");
+        assert_eq!((kept.owner, kept.queue.len()), (Some(7), 2));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

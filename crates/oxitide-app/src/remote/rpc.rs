@@ -966,6 +966,8 @@ mod tests {
         "local_remove_root",
         "local_rescan",
         "local_forget_missing",
+        // The start gate decides what the desktop window shows (V2-D2): desktop only.
+        "get_app_gate",
     ];
 
     /// The command names inside `generate_handler![...]` in `main.rs`.

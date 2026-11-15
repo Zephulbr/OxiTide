@@ -5,11 +5,13 @@ use std::time::{Duration, Instant};
 
 use oxitide_audio::cache::DiskCache;
 use oxitide_audio::engine::Engine;
+use oxitide_core::{SourceInfo, SourceState};
 use oxitide_tidal::client::TidalClient;
 use oxitide_tidal::pkce::Pkce;
 use oxitide_tidal::shares::PlaylistInvite;
 use oxitide_tidal::token_store::{KeyringStatus, TokenStore};
 use oxitide_tidal::Error;
+use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
 use crate::artwork::ArtworkService;
@@ -36,6 +38,8 @@ pub struct AppState {
     pub pending_login: Mutex<Option<PendingLogin>>,
     pub last_login: Mutex<Option<LoginOutcome>>,
     pub client: RwLock<Option<TidalClient>>,
+    /// The app's engine (V2-D2): built once at startup, and never replaced by a
+    /// sign-in, sign-out or expiry.
     pub player: RwLock<Option<Arc<Player>>>,
     /// Every source of this build, in `[sources]` order (V2-D2 / V2-D24).
     /// Created with the state and alive for the whole process.
@@ -99,6 +103,13 @@ pub struct AppState {
     /// The devices the picker last listed, for remembering a selected or
     /// pinned device's name while it is unplugged.
     pub last_devices: Mutex<Vec<oxitide_audio::output::OutputDevice>>,
+    /// The startup build of the player (`commands::build_player`), set once when
+    /// it has finished: `Ok` once the engine is in the slot, else why it failed.
+    player_build: std::sync::OnceLock<Result<(), String>>,
+    /// Wakes `wait_for_player` when `player_build` is set.
+    player_built: tokio::sync::Notify,
+    /// No config file existed when this start began (V2-D37): see `set_first_run`.
+    first_run: AtomicBool,
     session_expired: AtomicBool,
     handle: Mutex<Option<AppHandle>>,
 }
@@ -128,9 +139,9 @@ impl AppState {
         self.client.read().unwrap().is_some()
     }
 
-    /// A fresh TIDAL client: remember it and tell the source, which builds the
-    /// engine's resolver here. A resolver failure is a login failure, as when
-    /// `build_player` used to build it.
+    /// A fresh TIDAL client: remember it and tell the source, which builds TIDAL's
+    /// resolver here. A resolver failure is a login failure. The engine is not
+    /// touched: it is the app's, built at startup (V2-D2).
     pub fn set_client(&self, client: TidalClient) -> Result<(), String> {
         let changed = self.sources.tidal_signed_in(client.clone())?;
         *self.client.write().unwrap() = Some(client);
@@ -160,6 +171,27 @@ impl AppState {
 
     pub fn player(&self) -> Option<Arc<Player>> {
         self.player.read().unwrap().clone()
+    }
+
+    /// Records the outcome of the startup build (`commands::build_player`). The
+    /// engine is in the slot before `Ok` is recorded.
+    pub fn finish_player_build(&self, outcome: Result<(), String>) {
+        let _ = self.player_build.set(outcome);
+        self.player_built.notify_waiters();
+    }
+
+    /// Waits until the startup build has finished, and fails with its error if it
+    /// did not succeed. Sign-in and `auth_restore` wait here before they answer,
+    /// so the UI never reaches the engine before it exists.
+    pub async fn wait_for_player(&self) -> Result<(), String> {
+        loop {
+            // Created before the check, so a build that finishes in between wakes it.
+            let built = self.player_built.notified();
+            if let Some(outcome) = self.player_build.get() {
+                return outcome.clone();
+            }
+            built.await;
+        }
     }
 
     pub fn config(&self) -> Config {
@@ -310,20 +342,15 @@ impl AppState {
             .unwrap_or_else(KeyringStatus::persistent)
     }
 
+    /// The media session belongs to the engine it was built with: it is held for
+    /// the process, so a sign-in or sign-out never ends it.
     pub fn set_media(&self, session: crate::media_controls::MediaSession) {
         *self.media.lock().unwrap() = Some(session);
     }
 
-    pub fn take_media(&self) -> Option<crate::media_controls::MediaSession> {
-        self.media.lock().unwrap().take()
-    }
-
+    /// Held for the process with the engine, like the media session.
     pub fn set_discord(&self, service: crate::discord::DiscordPresence) {
         *self.discord.lock().unwrap() = Some(service);
-    }
-
-    pub fn take_discord(&self) -> Option<crate::discord::DiscordPresence> {
-        self.discord.lock().unwrap().take()
     }
 
     pub fn remote(&self) -> Option<Arc<crate::remote::RemoteService>> {
@@ -340,15 +367,62 @@ impl AppState {
         self.session_expired.load(Ordering::SeqCst)
     }
 
-    /// Flag the session as expired and tell the UI to show the login screen.
-    /// Idempotent: the first signal wins. TIDAL's source hears about it every
-    /// time (the source itself deduplicates its reported state).
+    /// What the window should show at start (V2-D2, V2-D36, V2-D37). Answers
+    /// from TIDAL's state as it is now, so the UI asks after `auth_restore`.
+    pub fn app_gate(&self) -> AppGate {
+        gate_for(&self.sources.infos(), self.first_run.load(Ordering::SeqCst))
+    }
+
+    /// Whether this start is a first run: no config file existed before it
+    /// (V2-D37). Set once at startup, before the config is read.
+    pub fn set_first_run(&self, first_run: bool) {
+        self.first_run.store(first_run, Ordering::SeqCst);
+    }
+
+    /// Exit: the engine stops and is released. The slot is cleared under the lock,
+    /// and the engine is shut down and dropped after it is released (AGENTS.md's
+    /// teardown rule). Nothing else replaces or clears the engine.
+    ///
+    /// The shutdown runs on a helper thread, and exit waits at most
+    /// `PLAYER_STOP_WAIT` for it. The engine holds its listeners lock while a
+    /// subscriber runs, and a subscriber can wait for the main thread (a tray
+    /// tooltip update does), so exit must not take that lock on the main thread.
+    pub fn shut_down_player(&self) {
+        let old = self.player.write().unwrap().take();
+        let Some(player) = old else {
+            return;
+        };
+        let (done, stopped) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("oxitide-player-stop".into())
+            .spawn(move || {
+                player.engine.shutdown();
+                drop(player);
+                let _ = done.send(());
+            });
+        if spawned.is_ok() {
+            let _ = stopped.recv_timeout(PLAYER_STOP_WAIT);
+        }
+    }
+
+    /// The `session_expired` payload for the current sources.
+    pub fn session_expired_payload(&self) -> SessionExpired {
+        SessionExpired {
+            tidal_only: only_tidal_enabled(&self.sources.infos()),
+        }
+    }
+
+    /// Flag the session as expired and tell the UI: `session_expired`, with
+    /// whether TIDAL is the only enabled source (the full-screen login, else the
+    /// inline notice). Idempotent: the first signal wins. TIDAL's source hears
+    /// about it every time (the source itself deduplicates its reported state).
     pub fn notify_session_expired(&self) {
         let changed = self.sources.tidal_session_expired();
         if !self.session_expired.swap(true, Ordering::SeqCst) {
             tracing::warn!("TIDAL session expired; waiting for a new login");
+            let payload = self.session_expired_payload();
             if let Some(handle) = self.handle.lock().unwrap().as_ref() {
-                let _ = handle.emit("session_expired", ());
+                let _ = handle.emit("session_expired", payload);
             }
             crate::remote::host::session_changed(self, crate::remote::events::SessionKind::Expired);
         }
@@ -412,19 +486,91 @@ impl AppState {
         error.to_string()
     }
 
+    /// The engine stopped on an `auth` error: a TIDAL track it could not resolve.
+    /// That is an expiry only while a session exists. A signed-out TIDAL has
+    /// nothing to expire (see `source_failed`), so the error reaches the UI as the
+    /// queue's stop and nothing more.
+    pub fn engine_auth_failed(&self) {
+        if self.is_logged_in() {
+            self.notify_session_expired();
+        }
+    }
+
+    /// TIDAL signed out: its client and resolver go, and the expiry flag clears.
+    /// The engine, its queue, the media sessions and the other sources stay. What
+    /// happens to the queue is decided by `commands::auth_logout`.
     pub fn logout(&self) {
-        let _ = self.take_media();
-        let _ = self.take_discord();
         *self.client.write().unwrap() = None;
         let changed = self.sources.tidal_signed_out();
-        let old = self.player.write().unwrap().take();
-        drop(old); // outside the lock, as in `set_player`
         self.invites.clear();
         self.clear_session_expired();
         if let Some(info) = changed {
             self.sources_changed([info]);
         }
     }
+}
+
+/// How long exit waits for the engine to stop; the scan host waits the same.
+const PLAYER_STOP_WAIT: Duration = Duration::from_secs(1);
+
+/// The sources the registry has enabled: every one whose state is not `disabled`.
+fn enabled_infos(infos: &[SourceInfo]) -> Vec<&SourceInfo> {
+    infos
+        .iter()
+        .filter(|info| info.state != SourceState::Disabled)
+        .collect()
+}
+
+/// Whether TIDAL is the only enabled source (V2-D36). It decides what a TIDAL
+/// sign-out does to the queue, and whether an expiry is the full-screen login.
+pub fn only_tidal_enabled(infos: &[SourceInfo]) -> bool {
+    matches!(enabled_infos(infos).as_slice(), [only] if only.key.as_str() == crate::sources::TIDAL_KEY)
+}
+
+/// What the window shows at start (V2-D2, V2-D36, V2-D37).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppGate {
+    /// Choose the sources and set them up (V2-D37).
+    Onboarding,
+    /// The full-screen TIDAL login: TIDAL is the only enabled source, signed out.
+    TidalLogin,
+    /// The app. A source that is not ready says so in its own area.
+    App,
+}
+
+/// The start gate as a pure function of the registry's infos and whether this is
+/// the first run. Onboarding when nothing is enabled, or on a first run while no
+/// enabled source is set up yet (`needs_setup` or `signed_out`). The full-screen
+/// TIDAL login when TIDAL is the only enabled source and it is signed out. The app
+/// otherwise.
+pub fn gate_for(infos: &[SourceInfo], first_run: bool) -> AppGate {
+    let enabled = enabled_infos(infos);
+    if enabled.is_empty() {
+        return AppGate::Onboarding;
+    }
+    let unset =
+        |info: &&SourceInfo| matches!(info.state, SourceState::NeedsSetup | SourceState::SignedOut);
+    if first_run && enabled.iter().all(unset) {
+        return AppGate::Onboarding;
+    }
+    match enabled.as_slice() {
+        [only]
+            if only.key.as_str() == crate::sources::TIDAL_KEY
+                && only.state == SourceState::SignedOut =>
+        {
+            AppGate::TidalLogin
+        }
+        _ => AppGate::App,
+    }
+}
+
+/// The `session_expired` payload (V2-D36). `tidal_only`: TIDAL is the only enabled
+/// source, so the expiry is the full-screen login; with another source enabled it
+/// is an inline notice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SessionExpired {
+    pub tidal_only: bool,
 }
 
 /// Collaborator invitations created this session, one per playlist (spec
@@ -796,5 +942,366 @@ mod tests {
             !signed_out.session_expired(),
             "a signed-out TIDAL has no session to expire"
         );
+    }
+
+    /// A player whose engine plays nothing: the resolver refuses every track and
+    /// the output is silent.
+    fn silent_player(dir: &std::path::Path) -> Player {
+        struct Silent;
+        impl oxitide_core::Playback for Silent {
+            fn resolve(
+                &self,
+                track: &oxitide_core::TrackRef,
+                _quality: oxitide_core::Quality,
+            ) -> Result<oxitide_core::Resolved, oxitide_core::SourceError> {
+                Err(oxitide_core::SourceError::Unavailable(format!(
+                    "silent: {track}"
+                )))
+            }
+        }
+        let engine = Engine::new(
+            Arc::new(Silent),
+            || Arc::new(oxitide_audio::fetch::HttpFetcher::default()),
+            Box::new(oxitide_audio::output::NullOutput::new()),
+            oxitide_core::Quality::High,
+            oxitide_audio::cache::DiskCache::new(dir.join("cache"), 1 << 20),
+            true,
+        );
+        Player { engine }
+    }
+
+    #[tokio::test]
+    async fn the_player_outlives_sign_in_sign_out_and_expiry() {
+        let dir = std::env::temp_dir().join(format!("oxitide-state-player-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = AppState::default();
+        state.set_player(silent_player(&dir));
+        let built = state.player().expect("the player is in the slot");
+
+        state.set_client(dead_client()).unwrap();
+        state.clear_session_expired();
+        state.notify_session_expired();
+        state.logout();
+        state.set_client(dead_client()).unwrap();
+        state.logout();
+
+        let kept = state
+            .player()
+            .expect("sign-in and sign-out keep the player");
+        assert!(Arc::ptr_eq(&built, &kept), "the engine was replaced");
+        built.engine.shutdown();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_waiter_is_released_when_the_startup_build_finishes() {
+        let state = Arc::new(AppState::default());
+        let waiter = {
+            let state = Arc::clone(&state);
+            tokio::spawn(async move { state.wait_for_player().await })
+        };
+        tokio::task::yield_now().await;
+        state.finish_player_build(Ok(()));
+        assert_eq!(waiter.await.unwrap(), Ok(()));
+
+        let failed = AppState::default();
+        failed.finish_player_build(Err("no audio output".into()));
+        assert_eq!(
+            failed.wait_for_player().await,
+            Err("no audio output".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_tidal_ref_fails_as_signed_out_while_a_local_ref_still_resolves() {
+        use oxitide_core::{Playback, Quality, SourceError, TrackRef};
+        use oxitide_local::index::{Index, OpenStatus};
+        use oxitide_local::volume::VolumeLookup;
+
+        use crate::sources::local::testing::{temp_dir, FakeLookup};
+        use crate::sources::local::LocalLibrary;
+
+        let dir = temp_dir("state-router");
+        let lookup = FakeLookup::with(Vec::new());
+        let index = Arc::new(Index::open(dir.join("local.db")).unwrap().index);
+        let catalog = oxitide_local::catalog::LocalCatalog::new(
+            index,
+            lookup.clone() as Arc<dyn VolumeLookup + Send + Sync>,
+            Vec::new(),
+        )
+        .unwrap();
+        let state = AppState::default();
+        state
+            .sources
+            .local()
+            .unwrap()
+            .attach(LocalLibrary { catalog }, OpenStatus::Ready);
+        let router = crate::sources::Router::new(Arc::clone(&state.sources));
+
+        state.set_client(dead_client()).unwrap();
+        state.logout();
+
+        let tidal = router
+            .resolve(&TrackRef::tidal(1), Quality::High)
+            .unwrap_err();
+        assert!(
+            matches!(&tidal, SourceError::Auth(message) if message.contains("signed out")),
+            "{tidal:?}"
+        );
+        let local = router
+            .resolve(&TrackRef::parse("local:f3k9a").unwrap(), Quality::High)
+            .unwrap_err();
+        assert!(
+            !matches!(local, SourceError::Auth(_)),
+            "the Local source answers: {local:?}"
+        );
+        assert!(
+            local.to_string().contains("not in the local library"),
+            "{local}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn an_engine_auth_error_expires_only_a_live_session() {
+        let state = AppState::default();
+        state.engine_auth_failed();
+        assert!(
+            !state.session_expired(),
+            "a signed-out TIDAL has no session to expire"
+        );
+
+        state.set_client(dead_client()).unwrap();
+        state.engine_auth_failed();
+        assert!(state.session_expired(), "a live session expires");
+        assert_eq!(
+            state.sources.info("tidal").unwrap().state,
+            oxitide_core::SourceState::SignedOut
+        );
+
+        state.clear_session_expired();
+        state.logout();
+        state.engine_auth_failed();
+        assert!(
+            !state.session_expired(),
+            "a sign-out does not read as an expiry"
+        );
+    }
+
+    fn info(key: &str, state: SourceState) -> SourceInfo {
+        SourceInfo {
+            key: oxitide_core::SourceKey::new(key).unwrap(),
+            kind: if key == crate::sources::TIDAL_KEY {
+                oxitide_core::SourceKind::Tidal
+            } else {
+                oxitide_core::SourceKind::Local
+            },
+            name: key.into(),
+            state,
+            message: None,
+            activity: oxitide_core::SourceActivity::None,
+            caps: oxitide_core::Capabilities::none(),
+        }
+    }
+
+    #[test]
+    fn the_start_gate_follows_the_sources_and_the_first_run() {
+        use SourceState::{Disabled, NeedsSetup, Offline, Ready, SignedOut};
+
+        let table = [
+            // A fresh install: TIDAL never signed in, Local without folders.
+            (
+                vec![info("tidal", SignedOut), info("local", NeedsSetup)],
+                true,
+                AppGate::Onboarding,
+            ),
+            // A first run that is already signed in to TIDAL.
+            (
+                vec![info("tidal", Ready), info("local", NeedsSetup)],
+                true,
+                AppGate::App,
+            ),
+            (
+                vec![info("tidal", SignedOut), info("local", Ready)],
+                true,
+                AppGate::App,
+            ),
+            (
+                vec![info("tidal", SignedOut), info("local", Disabled)],
+                true,
+                AppGate::Onboarding,
+            ),
+            // Nothing enabled, first run or not.
+            (
+                vec![info("tidal", Disabled), info("local", Disabled)],
+                true,
+                AppGate::Onboarding,
+            ),
+            (
+                vec![info("tidal", Disabled), info("local", Disabled)],
+                false,
+                AppGate::Onboarding,
+            ),
+            // A 1.x user who signed out: TIDAL the only enabled source.
+            (
+                vec![info("tidal", SignedOut), info("local", Disabled)],
+                false,
+                AppGate::TidalLogin,
+            ),
+            // Another source enabled: the app runs, and TIDAL shows its own sign-in.
+            (
+                vec![info("tidal", SignedOut), info("local", NeedsSetup)],
+                false,
+                AppGate::App,
+            ),
+            (
+                vec![info("tidal", SignedOut), info("local", Ready)],
+                false,
+                AppGate::App,
+            ),
+            (
+                vec![info("tidal", Disabled), info("local", NeedsSetup)],
+                false,
+                AppGate::App,
+            ),
+            (
+                vec![info("tidal", Disabled), info("local", Ready)],
+                false,
+                AppGate::App,
+            ),
+            // Signed in, or offline with cached tracks: never the login.
+            (
+                vec![info("tidal", Ready), info("local", Disabled)],
+                false,
+                AppGate::App,
+            ),
+            (
+                vec![info("tidal", Offline), info("local", Disabled)],
+                false,
+                AppGate::App,
+            ),
+        ];
+        for (infos, first_run, expected) in table {
+            assert_eq!(
+                gate_for(&infos, first_run),
+                expected,
+                "{infos:?}, first run: {first_run}"
+            );
+        }
+    }
+
+    #[test]
+    fn tidal_is_the_only_enabled_source_only_when_nothing_else_is_enabled() {
+        use SourceState::{Disabled, NeedsSetup, Ready, SignedOut};
+
+        assert!(only_tidal_enabled(&[
+            info("tidal", SignedOut),
+            info("local", Disabled),
+        ]));
+        assert!(only_tidal_enabled(&[info("tidal", Ready)]));
+        assert!(!only_tidal_enabled(&[
+            info("tidal", SignedOut),
+            info("local", NeedsSetup),
+        ]));
+        assert!(!only_tidal_enabled(&[info("local", Ready)]));
+        assert!(!only_tidal_enabled(&[
+            info("tidal", Disabled),
+            info("local", Disabled),
+        ]));
+    }
+
+    #[test]
+    fn the_expiry_payload_follows_the_enabled_sources() {
+        let state = AppState::default();
+        assert_eq!(
+            state.session_expired_payload(),
+            SessionExpired { tidal_only: false },
+            "Local is enabled too"
+        );
+        let mut config = state.config();
+        config.sources.disabled = vec!["local".into()];
+        state.set_config(config);
+        assert_eq!(
+            state.session_expired_payload(),
+            SessionExpired { tidal_only: true }
+        );
+    }
+
+    #[test]
+    fn the_engine_is_released_at_exit_and_only_there() {
+        let dir = std::env::temp_dir().join(format!("oxitide-state-exit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = AppState::default();
+        state.set_player(silent_player(&dir));
+        assert!(state.player().is_some());
+        state.shut_down_player();
+        assert!(state.player().is_none());
+        state.shut_down_player();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn exit_does_not_wait_for_a_subscriber_that_holds_the_engine() {
+        let dir = std::env::temp_dir().join(format!("oxitide-state-stall-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let state = AppState::default();
+        state.set_player(silent_player(&dir));
+        let player = state.player().expect("the player is in the slot");
+
+        // A subscriber that stalls inside its first event holds the engine's
+        // listeners lock, as a tray tooltip update does while it waits for the main
+        // thread. Exit must not wait behind it.
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let release_rx = std::sync::Mutex::new(release_rx);
+        let first = AtomicBool::new(true);
+        player.engine.subscribe(Arc::new(move |_event| {
+            if first.swap(false, Ordering::SeqCst) {
+                let _ = entered_tx.send(());
+                let _ = release_rx.lock().unwrap().recv();
+            }
+        }));
+        let emitting = {
+            let player = Arc::clone(&player);
+            std::thread::spawn(move || {
+                let _ = player
+                    .engine
+                    .handle(oxitide_audio::engine::EngineCmd::Clear);
+            })
+        };
+        entered_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the subscriber was entered");
+
+        let started = std::time::Instant::now();
+        state.shut_down_player();
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "exit waited behind the subscriber"
+        );
+        assert!(state.player().is_none());
+
+        release_tx.send(()).unwrap();
+        emitting.join().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_fresh_start_opens_onboarding_and_a_tidal_only_signed_out_start_the_login() {
+        let state = AppState::default();
+        state.set_first_run(true);
+        assert_eq!(state.app_gate(), AppGate::Onboarding);
+
+        state.set_first_run(false);
+        assert_eq!(
+            state.app_gate(),
+            AppGate::App,
+            "TIDAL and Local are both enabled, so the app runs"
+        );
+
+        let mut config = state.config();
+        config.sources.disabled = vec!["local".into()];
+        state.set_config(config);
+        assert_eq!(state.app_gate(), AppGate::TidalLogin);
     }
 }

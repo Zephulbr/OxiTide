@@ -142,7 +142,7 @@ fn handle_deep_link(app: &tauri::AppHandle, raw: &str) {
     let url = raw.to_string();
     tauri::async_runtime::spawn(async move {
         let state = app.state::<AppState>();
-        match commands::finish_login(&app, &state, url).await {
+        match commands::finish_login(&state, url).await {
             Ok(session) => {
                 state.set_last_login(commands::LoginOutcome::Success(session.clone()));
                 let _ = app.emit("auth://success", session);
@@ -166,9 +166,14 @@ fn main() {
     // Before anything reads the config: the preview root starts as a copy of
     // the 1.x data (V2-D4).
     import::run_at_startup();
+    // A first run is a start with no config file yet (V2-D37): the window opens on
+    // onboarding rather than the TIDAL login. Checked after the preview import, which
+    // may copy the 1.x config in, and before anything writes one.
+    let first_run = config::config_path().is_some_and(|path| !path.exists());
     let config = config::Config::load();
     perf::mark("config_loaded");
     let state = AppState::default();
+    state.set_first_run(first_run);
     let (token_store, keyring_status) = oxitide_tidal::token_store::select_token_store_for(
         &oxitide_tidal::token_store::SystemKeyringProbe::new(identity::KEYRING_SERVICE),
         identity::KEYRING_SERVICE,
@@ -447,6 +452,41 @@ fn main() {
             if let Err(e) = spawned {
                 tracing::warn!("startup background thread failed: {e}");
             }
+            // The playback engine is the app's, not TIDAL's (V2-D2): built once here, on its
+            // own thread. The window waits for setup and the page, not for the engine, so the
+            // build stays off the path to the first show; `auth_restore` waits for it instead.
+            {
+                let handle = app.handle().clone();
+                let player_thread = std::thread::Builder::new()
+                    .name("oxitide-player".into())
+                    .spawn(move || {
+                        let state = handle.state::<AppState>();
+                        let config = state.config();
+                        let cache = state
+                            .cache()
+                            .unwrap_or_else(|| player::build_cache(&config));
+                        match commands::build_player(
+                            &handle,
+                            std::sync::Arc::clone(&state.sources),
+                            &config,
+                            cache,
+                        ) {
+                            Ok(player) => {
+                                state.set_player(player);
+                                state.finish_player_build(Ok(()));
+                            }
+                            Err(error) => {
+                                tracing::error!("the playback engine did not start: {error}");
+                                state.finish_player_build(Err(error));
+                            }
+                        }
+                    });
+                if let Err(e) = player_thread {
+                    let error = format!("the playback engine did not start: {e}");
+                    tracing::error!("{error}");
+                    app.state::<AppState>().finish_player_build(Err(error));
+                }
+            }
             // Phone remote (Track 11): only when enabled, after the window is
             // shown, off the critical path.
             if app.state::<AppState>().config().remote.enabled {
@@ -467,6 +507,7 @@ fn main() {
             commands::auth_logout,
             commands::get_keyring_status,
             commands::get_sources,
+            commands::get_app_gate,
             commands::set_source_enabled,
             commands::set_source_order,
             commands::set_default_source,
@@ -701,6 +742,11 @@ fn run_exit_work(app_handle: &tauri::AppHandle) {
     if let Some(history) = state.history() {
         history.finalize_now();
     }
+    // After the flushes. The engine's listeners are cleared as it stops, so nothing it
+    // emits later reaches the saver or the history; the stop is awaited for at most a
+    // second. Media and Discord are not dropped here: their drop joins a thread that
+    // may sit in a blocking call, and the process ends them.
+    state.shut_down_player();
     let config = state.config();
     if config.cache.clear_on_exit {
         if let Some(cache) = state.cache() {

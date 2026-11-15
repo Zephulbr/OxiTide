@@ -56,8 +56,9 @@ impl TidalResolver {
 }
 
 impl Drop for TidalResolver {
-    /// The engine's last reference can go inside an async command (a player
-    /// rebuild), where a plain runtime drop panics; shut down without blocking.
+    /// A sign-in that replaces the session drops the old resolver inside an async
+    /// command (`auth_restore` on a page reload), where a plain runtime drop
+    /// panics; shut down without blocking.
     fn drop(&mut self) {
         if let Some(runtime) = self.runtime.take() {
             runtime.shutdown_background();
