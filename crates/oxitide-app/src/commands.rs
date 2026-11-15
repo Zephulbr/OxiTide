@@ -8,8 +8,9 @@ use oxitide_audio::fetch::HttpFetcher;
 use oxitide_audio::output::{ExclusiveFallback, OutputDevice, OutputMode};
 use oxitide_audio::queue::{QueueItem, RepeatMode};
 use oxitide_core::{
-    AlbumRef, ArtRef, ArtistLink, ArtistRef, FavoriteRefs, PlaylistRef, SearchHits, Source,
-    SourceError, SourceKey, SourceState, TrackRef, TrackSummary,
+    AlbumDetail, AlbumQuery, AlbumRef, AlbumSummary, ArtRef, ArtistDetail, ArtistLink, ArtistQuery,
+    ArtistRef, ArtistSummary, FavoriteRefs, FolderEntry, Library, Page, Paged, PlaylistRef,
+    SearchHits, Source, SourceError, SourceKey, SourceState, TrackQuery, TrackRef, TrackSummary,
 };
 use oxitide_tidal::auth::{self, SessionInfo};
 use oxitide_tidal::client::TidalClient;
@@ -875,6 +876,296 @@ async fn favorite_refs_of(
             error,
         })
     })
+}
+
+/// The largest page a library read answers (V2-D41). A table pages through
+/// 10k+ rows, so a larger `limit` is clamped to this, never refused.
+pub const LIBRARY_PAGE_MAX: u32 = 200;
+
+/// The longest filter text a library read takes, in characters: a track's
+/// filter and an album's genre. The search box's bound, so the phone and the
+/// desktop bound alike; a longer text is refused, not cut short.
+pub const LIBRARY_TEXT_MAX_CHARS: usize = 200;
+
+/// The longest folder id a library read takes, in bytes. An id is the hex form
+/// of a root and a folder path (two characters per byte, `oxitide-local`'s
+/// folder ids), so a path at Windows' 260-character limit takes about 1.2 KB
+/// and the bound leaves room past it.
+pub const LIBRARY_FOLDER_ID_MAX_BYTES: usize = 8192;
+
+/// The one clamp of a library page's `limit` (1..=`LIBRARY_PAGE_MAX`). The
+/// library commands and the phone parser both call it, so both answer the same
+/// page.
+pub fn library_page(page: Page) -> Page {
+    Page {
+        offset: page.offset,
+        limit: page.limit.clamp(1, LIBRARY_PAGE_MAX),
+    }
+}
+
+/// Refuses filter text past `LIBRARY_TEXT_MAX_CHARS`, naming the field.
+fn library_text(field: &str, text: &str) -> Result<(), String> {
+    if text.chars().count() > LIBRARY_TEXT_MAX_CHARS {
+        return Err(format!(
+            "{field} must be at most {LIBRARY_TEXT_MAX_CHARS} characters"
+        ));
+    }
+    Ok(())
+}
+
+/// Bounds an album query before a source sees it: the page is clamped, and a
+/// genre past `LIBRARY_TEXT_MAX_CHARS` is refused.
+pub fn bounded_album_query(mut query: AlbumQuery) -> Result<AlbumQuery, String> {
+    if let Some(genre) = &query.genre {
+        library_text("genre", genre)?;
+    }
+    query.page = library_page(query.page);
+    Ok(query)
+}
+
+/// Bounds an artist query: the page is clamped.
+pub fn bounded_artist_query(mut query: ArtistQuery) -> ArtistQuery {
+    query.page = library_page(query.page);
+    query
+}
+
+/// Bounds a track query: the page is clamped, and a filter past
+/// `LIBRARY_TEXT_MAX_CHARS` is refused.
+pub fn bounded_track_query(mut query: TrackQuery) -> Result<TrackQuery, String> {
+    if let Some(filter) = &query.filter {
+        library_text("filter", filter)?;
+    }
+    query.page = library_page(query.page);
+    Ok(query)
+}
+
+/// Refuses a folder id past `LIBRARY_FOLDER_ID_MAX_BYTES`. `None` (the roots)
+/// passes.
+pub fn bounded_folder_id(id: Option<String>) -> Result<Option<String>, String> {
+    if id
+        .as_ref()
+        .is_some_and(|id| id.len() > LIBRARY_FOLDER_ID_MAX_BYTES)
+    {
+        return Err(format!(
+            "folder id must be at most {LIBRARY_FOLDER_ID_MAX_BYTES} bytes"
+        ));
+    }
+    Ok(id)
+}
+
+/// The named source if it is enabled, from one registry lookup. The handle is
+/// cloned out, so the read runs with the registry lock released.
+fn enabled_source(
+    registry: &SourceRegistry,
+    key: &str,
+) -> Result<Arc<dyn Source>, SourceCallError> {
+    let Some((source, enabled)) = registry.lookup(key) else {
+        return Err(SourceCallError::Refused(format!("unknown source: {key}")));
+    };
+    if !enabled {
+        return Err(SourceCallError::Refused(format!(
+            "source {key:?} is disabled"
+        )));
+    }
+    Ok(source)
+}
+
+/// The source's generic library (V2-D25); a source without one is refused by
+/// name.
+fn library_of<'a>(source: &'a dyn Source, key: &str) -> Result<&'a dyn Library, SourceCallError> {
+    source
+        .as_library()
+        .ok_or_else(|| SourceCallError::Refused(format!("source {key:?} has no library")))
+}
+
+/// A library read's source failure, with the source that failed it.
+fn library_failed(source: &str, error: SourceError) -> SourceCallError {
+    SourceCallError::Failed(SourceFailure {
+        source: source.to_string(),
+        error,
+    })
+}
+
+/// One page of a source's albums, in the album grid's order (V2-D41). An
+/// unknown, disabled or library-less source is refused by name.
+#[tauri::command]
+pub async fn library_albums(
+    state: State<'_, AppState>,
+    source: SourceKey,
+    query: AlbumQuery,
+) -> Result<Paged<AlbumSummary>, String> {
+    albums_of(&state.sources, &source, query)
+        .await
+        .map_err(|error| call_failed(&state, error))
+}
+
+async fn albums_of(
+    registry: &SourceRegistry,
+    key: &SourceKey,
+    query: AlbumQuery,
+) -> Result<Paged<AlbumSummary>, SourceCallError> {
+    let source = enabled_source(registry, key.as_str())?;
+    let library = library_of(&*source, key.as_str())?;
+    let query = bounded_album_query(query).map_err(SourceCallError::Refused)?;
+    library
+        .albums(&query)
+        .await
+        .map_err(|error| library_failed(key.as_str(), error))
+}
+
+/// One page of a source's artists (V2-D41). `include_track_artists` adds the
+/// featured and track-only artists to the album-artist list.
+#[tauri::command]
+pub async fn library_artists(
+    state: State<'_, AppState>,
+    source: SourceKey,
+    query: ArtistQuery,
+) -> Result<Paged<ArtistSummary>, String> {
+    artists_of(&state.sources, &source, query)
+        .await
+        .map_err(|error| call_failed(&state, error))
+}
+
+async fn artists_of(
+    registry: &SourceRegistry,
+    key: &SourceKey,
+    query: ArtistQuery,
+) -> Result<Paged<ArtistSummary>, SourceCallError> {
+    let source = enabled_source(registry, key.as_str())?;
+    let library = library_of(&*source, key.as_str())?;
+    let query = bounded_artist_query(query);
+    library
+        .artists(&query)
+        .await
+        .map_err(|error| library_failed(key.as_str(), error))
+}
+
+/// One page of a source's tracks, for the track table (V2-D41). Given filters
+/// combine: a track matches each one that is set.
+#[tauri::command]
+pub async fn library_tracks(
+    state: State<'_, AppState>,
+    source: SourceKey,
+    query: TrackQuery,
+) -> Result<Paged<TrackSummary>, String> {
+    tracks_of(&state.sources, &source, query)
+        .await
+        .map_err(|error| call_failed(&state, error))
+}
+
+async fn tracks_of(
+    registry: &SourceRegistry,
+    key: &SourceKey,
+    query: TrackQuery,
+) -> Result<Paged<TrackSummary>, SourceCallError> {
+    let source = enabled_source(registry, key.as_str())?;
+    let library = library_of(&*source, key.as_str())?;
+    let query = bounded_track_query(query).map_err(SourceCallError::Refused)?;
+    library
+        .tracks(&query)
+        .await
+        .map_err(|error| library_failed(key.as_str(), error))
+}
+
+/// The genres a source's library holds, for the album genre filter (V2-D41).
+#[tauri::command]
+pub async fn library_genres(
+    state: State<'_, AppState>,
+    source: SourceKey,
+) -> Result<Vec<String>, String> {
+    genres_of(&state.sources, &source)
+        .await
+        .map_err(|error| call_failed(&state, error))
+}
+
+async fn genres_of(
+    registry: &SourceRegistry,
+    key: &SourceKey,
+) -> Result<Vec<String>, SourceCallError> {
+    let source = enabled_source(registry, key.as_str())?;
+    let library = library_of(&*source, key.as_str())?;
+    library
+        .genres()
+        .await
+        .map_err(|error| library_failed(key.as_str(), error))
+}
+
+/// One page of a folder's entries (V2-D41). `id` `None` lists the source's
+/// roots; a folder id is opaque and names what its source issued it.
+#[tauri::command]
+pub async fn library_folder(
+    state: State<'_, AppState>,
+    source: SourceKey,
+    id: Option<String>,
+    page: Page,
+) -> Result<Paged<FolderEntry>, String> {
+    folder_of(&state.sources, &source, id, page)
+        .await
+        .map_err(|error| call_failed(&state, error))
+}
+
+async fn folder_of(
+    registry: &SourceRegistry,
+    key: &SourceKey,
+    id: Option<String>,
+    page: Page,
+) -> Result<Paged<FolderEntry>, SourceCallError> {
+    let source = enabled_source(registry, key.as_str())?;
+    let library = library_of(&*source, key.as_str())?;
+    let id = bounded_folder_id(id).map_err(SourceCallError::Refused)?;
+    library
+        .folder(id.as_deref(), library_page(page))
+        .await
+        .map_err(|error| library_failed(key.as_str(), error))
+}
+
+/// One album with its tracks in album order. The ref names the source that
+/// answers (V2-D25), so no source key is passed.
+#[tauri::command]
+pub async fn library_album(
+    state: State<'_, AppState>,
+    album: AlbumRef,
+) -> Result<AlbumDetail, String> {
+    album_of(&state.sources, &album)
+        .await
+        .map_err(|error| call_failed(&state, error))
+}
+
+async fn album_of(
+    registry: &SourceRegistry,
+    album: &AlbumRef,
+) -> Result<AlbumDetail, SourceCallError> {
+    let key = album.source();
+    let source = enabled_source(registry, key)?;
+    let library = library_of(&*source, key)?;
+    library
+        .album(album)
+        .await
+        .map_err(|error| library_failed(key, error))
+}
+
+/// One artist with its albums. The ref names the source that answers (V2-D25).
+#[tauri::command]
+pub async fn library_artist(
+    state: State<'_, AppState>,
+    artist: ArtistRef,
+) -> Result<ArtistDetail, String> {
+    artist_of(&state.sources, &artist)
+        .await
+        .map_err(|error| call_failed(&state, error))
+}
+
+async fn artist_of(
+    registry: &SourceRegistry,
+    artist: &ArtistRef,
+) -> Result<ArtistDetail, SourceCallError> {
+    let key = artist.source();
+    let source = enabled_source(registry, key)?;
+    let library = library_of(&*source, key)?;
+    library
+        .artist(artist)
+        .await
+        .map_err(|error| library_failed(key, error))
 }
 
 /// Load a persisted session from the store, refreshing on `401`.
@@ -4183,8 +4474,8 @@ mod tests {
 
     use async_trait::async_trait;
     use oxitide_core::{
-        FavoriteRefs, Favorites, Metadata, Playback, Quality, Resolved, Search, SourceKind,
-        SourceState, SourceStatus,
+        AlbumSort, FavoriteRefs, Favorites, Metadata, Playback, Quality, Resolved, Search,
+        SortDirection, SourceKind, SourceState, SourceStatus, TrackSort,
     };
     use oxitide_tidal::token_store::MemoryStore;
     use tokio::sync::Notify;
@@ -5457,6 +5748,14 @@ mod tests {
         }
     }
 
+    /// A source's generic library for the library read tests: it records each
+    /// read as the source received it, and fails every read when `fail` is set.
+    #[derive(Default)]
+    struct FakeLibrary {
+        calls: Mutex<Vec<String>>,
+        fail: Option<SourceError>,
+    }
+
     struct FakeSource {
         key: SourceKey,
         known: Vec<TrackRef>,
@@ -5467,6 +5766,7 @@ mod tests {
         favorite_set: FavoriteRefs,
         favorite_calls: Mutex<Vec<(String, bool)>>,
         favorite_error: Option<SourceError>,
+        library: Option<FakeLibrary>,
         state: SourceState,
     }
 
@@ -5486,6 +5786,7 @@ mod tests {
                 },
                 favorite_calls: Mutex::new(Vec::new()),
                 favorite_error: None,
+                library: None,
                 state: SourceState::Ready,
             }
         }
@@ -5519,6 +5820,38 @@ mod tests {
             self.favorites = true;
             self.favorite_set = favorites;
             self
+        }
+
+        fn with_library(mut self) -> Self {
+            self.library = Some(FakeLibrary::default());
+            self
+        }
+
+        fn failing_library(mut self, error: SourceError) -> Self {
+            self.library = Some(FakeLibrary {
+                calls: Mutex::new(Vec::new()),
+                fail: Some(error),
+            });
+            self
+        }
+
+        /// Records one library read, or fails it when the fake is set to.
+        fn library_read(&self, call: String) -> Result<(), SourceError> {
+            let Some(library) = &self.library else {
+                return Err(SourceError::Unsupported("the fake has no library".into()));
+            };
+            library.calls.lock().unwrap().push(call);
+            match &library.fail {
+                Some(error) => Err(error.clone()),
+                None => Ok(()),
+            }
+        }
+
+        fn library_calls(&self) -> Vec<String> {
+            self.library
+                .as_ref()
+                .map(|library| library.calls.lock().unwrap().clone())
+                .unwrap_or_default()
         }
     }
 
@@ -5611,6 +5944,80 @@ mod tests {
         }
     }
 
+    #[async_trait]
+    impl Library for FakeSource {
+        async fn albums(&self, query: &AlbumQuery) -> Result<Paged<AlbumSummary>, SourceError> {
+            self.library_read(format!(
+                "albums {:?} {} {}",
+                query.genre, query.page.offset, query.page.limit
+            ))?;
+            let album = AlbumRef::new(self.key.as_str(), "1").unwrap();
+            Ok(Paged {
+                items: vec![AlbumSummary::new(album, "Album", "Artist")],
+                total: 1,
+            })
+        }
+
+        async fn artists(&self, query: &ArtistQuery) -> Result<Paged<ArtistSummary>, SourceError> {
+            self.library_read(format!(
+                "artists {} {} {}",
+                query.include_track_artists, query.page.offset, query.page.limit
+            ))?;
+            Ok(Paged {
+                items: Vec::new(),
+                total: 0,
+            })
+        }
+
+        async fn tracks(&self, query: &TrackQuery) -> Result<Paged<TrackSummary>, SourceError> {
+            self.library_read(format!(
+                "tracks {:?} {:?} {:?} {} {}",
+                query.filter,
+                query.artist.as_ref().map(|artist| artist.as_str()),
+                query.album.as_ref().map(|album| album.as_str()),
+                query.page.offset,
+                query.page.limit
+            ))?;
+            Ok(Paged {
+                items: Vec::new(),
+                total: 0,
+            })
+        }
+
+        async fn album(&self, album: &AlbumRef) -> Result<AlbumDetail, SourceError> {
+            self.library_read(format!("album {}", album.as_str()))?;
+            Ok(AlbumDetail {
+                album: AlbumSummary::new(album.clone(), "Album", "Artist"),
+                tracks: Vec::new(),
+            })
+        }
+
+        async fn artist(&self, artist: &ArtistRef) -> Result<ArtistDetail, SourceError> {
+            self.library_read(format!("artist {}", artist.as_str()))?;
+            Ok(ArtistDetail {
+                artist: ArtistSummary::new(artist.clone(), "Artist"),
+                albums: Vec::new(),
+            })
+        }
+
+        async fn genres(&self) -> Result<Vec<String>, SourceError> {
+            self.library_read("genres".to_string())?;
+            Ok(vec!["Jazz".to_string()])
+        }
+
+        async fn folder(
+            &self,
+            id: Option<&str>,
+            page: Page,
+        ) -> Result<Paged<FolderEntry>, SourceError> {
+            self.library_read(format!("folder {id:?} {} {}", page.offset, page.limit))?;
+            Ok(Paged {
+                items: Vec::new(),
+                total: 0,
+            })
+        }
+    }
+
     impl Source for FakeSource {
         fn key(&self) -> &SourceKey {
             &self.key
@@ -5641,6 +6048,14 @@ mod tests {
 
         fn as_search(&self) -> Option<&dyn Search> {
             if self.search.is_some() {
+                Some(self)
+            } else {
+                None
+            }
+        }
+
+        fn as_library(&self) -> Option<&dyn Library> {
+            if self.library.is_some() {
                 Some(self)
             } else {
                 None
@@ -6120,6 +6535,336 @@ mod tests {
                 target
             );
         }
+    }
+
+    #[test]
+    fn library_page_clamps_the_limit_and_keeps_the_offset() {
+        assert_eq!(
+            library_page(Page {
+                offset: 40,
+                limit: 0
+            }),
+            Page {
+                offset: 40,
+                limit: 1
+            }
+        );
+        assert_eq!(
+            library_page(Page {
+                offset: 0,
+                limit: 200
+            }),
+            Page {
+                offset: 0,
+                limit: 200
+            }
+        );
+        assert_eq!(
+            library_page(Page {
+                offset: 0,
+                limit: 201
+            })
+            .limit,
+            200
+        );
+        assert_eq!(
+            library_page(Page {
+                offset: u32::MAX,
+                limit: u32::MAX
+            }),
+            Page {
+                offset: u32::MAX,
+                limit: 200
+            }
+        );
+    }
+
+    #[test]
+    fn library_text_is_bounded_in_characters_and_refused_not_cut() {
+        let longest = "é".repeat(LIBRARY_TEXT_MAX_CHARS);
+        assert!(
+            library_text("filter", &longest).is_ok(),
+            "200 characters fit, whatever their bytes"
+        );
+        let too_long = "é".repeat(LIBRARY_TEXT_MAX_CHARS + 1);
+        assert_eq!(
+            library_text("filter", &too_long),
+            Err("filter must be at most 200 characters".to_string())
+        );
+    }
+
+    #[test]
+    fn library_queries_are_bounded_before_a_source_sees_them() {
+        let wide = Page {
+            offset: 5,
+            limit: 999,
+        };
+        let albums = bounded_album_query(AlbumQuery {
+            sort: AlbumSort::Year,
+            direction: SortDirection::Ascending,
+            genre: Some("Jazz".into()),
+            page: wide,
+        })
+        .unwrap();
+        assert_eq!(
+            albums.page,
+            Page {
+                offset: 5,
+                limit: 200
+            }
+        );
+        assert!(bounded_album_query(AlbumQuery {
+            sort: AlbumSort::Year,
+            direction: SortDirection::Ascending,
+            genre: Some("g".repeat(201)),
+            page: wide,
+        })
+        .unwrap_err()
+        .contains("genre"));
+
+        let artists = bounded_artist_query(ArtistQuery {
+            include_track_artists: true,
+            page: wide,
+        });
+        assert_eq!(
+            artists.page,
+            Page {
+                offset: 5,
+                limit: 200
+            }
+        );
+
+        let tracks = bounded_track_query(TrackQuery {
+            sort: TrackSort::Title,
+            direction: SortDirection::Descending,
+            filter: Some("f".repeat(201)),
+            artist: None,
+            album: None,
+            page: wide,
+        });
+        assert_eq!(
+            tracks,
+            Err("filter must be at most 200 characters".to_string())
+        );
+    }
+
+    #[test]
+    fn folder_ids_are_bounded_in_bytes_and_the_roots_pass() {
+        assert_eq!(bounded_folder_id(None), Ok(None));
+        let longest = "a".repeat(LIBRARY_FOLDER_ID_MAX_BYTES);
+        assert_eq!(bounded_folder_id(Some(longest.clone())), Ok(Some(longest)));
+        assert_eq!(
+            bounded_folder_id(Some("a".repeat(LIBRARY_FOLDER_ID_MAX_BYTES + 1))),
+            Err("folder id must be at most 8192 bytes".to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn library_reads_reach_the_named_source_with_bounded_queries() {
+        let local = Arc::new(FakeSource::new("local").with_library());
+        let registry = fake_registry(vec![local.clone()], &["local"], &[]);
+        let key = SourceKey::new("local").unwrap();
+        let wide = Page {
+            offset: 40,
+            limit: 999,
+        };
+
+        let albums = albums_of(
+            &registry,
+            &key,
+            AlbumQuery {
+                sort: AlbumSort::Title,
+                direction: SortDirection::Ascending,
+                genre: Some("Jazz".into()),
+                page: wide,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(albums.total, 1);
+        artists_of(
+            &registry,
+            &key,
+            ArtistQuery {
+                include_track_artists: true,
+                page: Page {
+                    offset: 40,
+                    limit: 0,
+                },
+            },
+        )
+        .await
+        .unwrap();
+        tracks_of(
+            &registry,
+            &key,
+            TrackQuery {
+                sort: TrackSort::Album,
+                direction: SortDirection::Descending,
+                filter: Some("prodigy".into()),
+                artist: Some(ArtistRef::new("local", "3").unwrap()),
+                album: None,
+                page: wide,
+            },
+        )
+        .await
+        .unwrap();
+        genres_of(&registry, &key).await.unwrap();
+        folder_of(&registry, &key, None, wide).await.unwrap();
+        folder_of(
+            &registry,
+            &key,
+            Some("abc".into()),
+            Page {
+                offset: 0,
+                limit: 1,
+            },
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            local.library_calls(),
+            [
+                "albums Some(\"Jazz\") 40 200",
+                "artists true 40 1",
+                "tracks Some(\"prodigy\") Some(\"local:3\") None 40 200",
+                "genres",
+                "folder None 40 200",
+                "folder Some(\"abc\") 0 1",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn library_album_and_artist_are_answered_by_their_refs_source() {
+        let local = Arc::new(FakeSource::new("local").with_library());
+        let registry = fake_registry(vec![local.clone()], &["local"], &[]);
+        let album = album_of(&registry, &AlbumRef::new("local", "2").unwrap())
+            .await
+            .unwrap();
+        assert_eq!(album.album.album, AlbumRef::new("local", "2").unwrap());
+        let artist = artist_of(&registry, &ArtistRef::new("local", "3").unwrap())
+            .await
+            .unwrap();
+        assert_eq!(artist.artist.artist, ArtistRef::new("local", "3").unwrap());
+        assert_eq!(local.library_calls(), ["album local:2", "artist local:3"]);
+    }
+
+    #[tokio::test]
+    async fn library_reads_refuse_unknown_disabled_and_libraryless_sources_by_name() {
+        let plain = Arc::new(FakeSource::new("plain").with_search(fake_hits("plain", "P")));
+        let off = Arc::new(FakeSource::new("off").with_library());
+        let registry = fake_registry(vec![plain, off], &["plain", "off"], &["off"]);
+        let page = Page {
+            offset: 0,
+            limit: 10,
+        };
+        for (key, text) in [
+            ("nope", "unknown source"),
+            ("off", "disabled"),
+            ("plain", "has no library"),
+        ] {
+            let source = SourceKey::new(key).unwrap();
+            let errors = [
+                albums_of(
+                    &registry,
+                    &source,
+                    AlbumQuery {
+                        sort: AlbumSort::Title,
+                        direction: SortDirection::Ascending,
+                        genre: None,
+                        page,
+                    },
+                )
+                .await
+                .unwrap_err(),
+                artists_of(
+                    &registry,
+                    &source,
+                    ArtistQuery {
+                        include_track_artists: false,
+                        page,
+                    },
+                )
+                .await
+                .unwrap_err(),
+                tracks_of(
+                    &registry,
+                    &source,
+                    TrackQuery {
+                        sort: TrackSort::Title,
+                        direction: SortDirection::Ascending,
+                        filter: None,
+                        artist: None,
+                        album: None,
+                        page,
+                    },
+                )
+                .await
+                .unwrap_err(),
+                genres_of(&registry, &source).await.unwrap_err(),
+                folder_of(&registry, &source, None, page).await.unwrap_err(),
+                album_of(&registry, &AlbumRef::new(key, "1").unwrap())
+                    .await
+                    .unwrap_err(),
+                artist_of(&registry, &ArtistRef::new(key, "1").unwrap())
+                    .await
+                    .unwrap_err(),
+            ];
+            for error in errors {
+                assert!(
+                    matches!(error, SourceCallError::Refused(_)),
+                    "{key}: {error}"
+                );
+                assert!(error.to_string().contains(text), "{key}: {error}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_overlong_filter_is_refused_before_the_source_is_asked() {
+        let local = Arc::new(FakeSource::new("local").with_library());
+        let registry = fake_registry(vec![local.clone()], &["local"], &[]);
+        let error = tracks_of(
+            &registry,
+            &SourceKey::new("local").unwrap(),
+            TrackQuery {
+                sort: TrackSort::Title,
+                direction: SortDirection::Ascending,
+                filter: Some("f".repeat(201)),
+                artist: None,
+                album: None,
+                page: Page {
+                    offset: 0,
+                    limit: 10,
+                },
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error,
+            SourceCallError::Refused("filter must be at most 200 characters".into())
+        );
+        assert!(local.library_calls().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_failing_library_read_names_its_source() {
+        let broken =
+            Arc::new(FakeSource::new("bad").failing_library(SourceError::Auth("expired".into())));
+        let registry = fake_registry(vec![broken], &["bad"], &[]);
+        let error = genres_of(&registry, &SourceKey::new("bad").unwrap())
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error,
+            SourceCallError::Failed(SourceFailure {
+                source: "bad".into(),
+                error: SourceError::Auth("expired".into()),
+            })
+        );
     }
 
     #[test]

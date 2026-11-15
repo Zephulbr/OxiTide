@@ -4,7 +4,9 @@
 //! `commands::*` functions, so filters and session handling apply unchanged.
 
 use oxitide_audio::queue::{QueueItem, RepeatMode};
-use oxitide_core::{ArtRef, SourceKey, TrackRef};
+use oxitide_core::{
+    AlbumQuery, AlbumRef, ArtRef, ArtistQuery, ArtistRef, Page, SourceKey, TrackQuery, TrackRef,
+};
 use oxitide_tidal::models::ArtistDiscography;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -59,6 +61,15 @@ pub const ALLOWLIST: &[&str] = &[
     "search_top",
     "set_favorite",
     "get_favorite_refs",
+    // Library reads (V2-D26): browsing. Every page and filter is bounded by
+    // `commands::bounded_*`, the same bounds the desktop applies.
+    "library_albums",
+    "library_artists",
+    "library_tracks",
+    "library_genres",
+    "library_folder",
+    "library_album",
+    "library_artist",
     // Discovery
     "search",
     "get_home",
@@ -171,6 +182,32 @@ pub enum RemoteCommand {
     },
     GetFavoriteRefs {
         source: SourceKey,
+    },
+    LibraryAlbums {
+        source: SourceKey,
+        query: AlbumQuery,
+    },
+    LibraryArtists {
+        source: SourceKey,
+        query: ArtistQuery,
+    },
+    LibraryTracks {
+        source: SourceKey,
+        query: TrackQuery,
+    },
+    LibraryGenres {
+        source: SourceKey,
+    },
+    LibraryFolder {
+        source: SourceKey,
+        id: Option<String>,
+        page: Page,
+    },
+    LibraryAlbum {
+        album: AlbumRef,
+    },
+    LibraryArtist {
+        artist: ArtistRef,
     },
     Search {
         query: String,
@@ -527,6 +564,47 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
         "get_favorite_refs" => C::GetFavoriteRefs {
             source: args!(params, { source: SourceKey }),
         },
+        // The queries are core's own shapes; the bounds are the desktop's
+        // (`commands::bounded_*`), so a phone and the desktop get the same page.
+        "library_albums" => {
+            let (source, query) = args!(params, { source: SourceKey, query: AlbumQuery });
+            C::LibraryAlbums {
+                source,
+                query: commands::bounded_album_query(query).map_err(RpcError::bad_params)?,
+            }
+        }
+        "library_artists" => {
+            let (source, query) = args!(params, { source: SourceKey, query: ArtistQuery });
+            C::LibraryArtists {
+                source,
+                query: commands::bounded_artist_query(query),
+            }
+        }
+        "library_tracks" => {
+            let (source, query) = args!(params, { source: SourceKey, query: TrackQuery });
+            C::LibraryTracks {
+                source,
+                query: commands::bounded_track_query(query).map_err(RpcError::bad_params)?,
+            }
+        }
+        "library_genres" => C::LibraryGenres {
+            source: args!(params, { source: SourceKey }),
+        },
+        "library_folder" => {
+            let (source, id, page) =
+                args!(params, { source: SourceKey, id: Option<String>, page: Page });
+            C::LibraryFolder {
+                source,
+                id: commands::bounded_folder_id(id).map_err(RpcError::bad_params)?,
+                page: commands::library_page(page),
+            }
+        }
+        "library_album" => C::LibraryAlbum {
+            album: args!(params, { album: AlbumRef }),
+        },
+        "library_artist" => C::LibraryArtist {
+            artist: args!(params, { artist: ArtistRef }),
+        },
         "search" => C::Search {
             query: args!(params, { query: String }),
         },
@@ -726,6 +804,21 @@ pub async fn execute<R: Runtime>(
             json(commands::set_favorite(state, item, favorite).await)
         }
         C::GetFavoriteRefs { source } => json(commands::get_favorite_refs(state, source).await),
+        C::LibraryAlbums { source, query } => {
+            json(commands::library_albums(state, source, query).await)
+        }
+        C::LibraryArtists { source, query } => {
+            json(commands::library_artists(state, source, query).await)
+        }
+        C::LibraryTracks { source, query } => {
+            json(commands::library_tracks(state, source, query).await)
+        }
+        C::LibraryGenres { source } => json(commands::library_genres(state, source).await),
+        C::LibraryFolder { source, id, page } => {
+            json(commands::library_folder(state, source, id, page).await)
+        }
+        C::LibraryAlbum { album } => json(commands::library_album(state, album).await),
+        C::LibraryArtist { artist } => json(commands::library_artist(state, artist).await),
         C::Search { query } => json(commands::search(state, query).await),
         C::GetHome => json(commands::get_home(state).await),
         C::GetExplore => json(commands::get_explore(state).await),
@@ -796,6 +889,8 @@ pub async fn execute<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
+    use oxitide_core::{AlbumSort, SortDirection};
+
     use super::*;
     use serde_json::json;
 
@@ -1030,6 +1125,23 @@ mod tests {
                 json!({"item": {"kind": "track", "ref": "tidal:1"}, "favorite": true})
             }
             "get_favorite_refs" => json!({"source": "local"}),
+            "library_albums" => json!({"source": "local", "query": {
+                "sort": "title", "direction": "ascending",
+                "page": {"offset": 0, "limit": 50}
+            }}),
+            "library_artists" => json!({"source": "local", "query": {
+                "include_track_artists": false, "page": {"offset": 0, "limit": 50}
+            }}),
+            "library_tracks" => json!({"source": "local", "query": {
+                "sort": "title", "direction": "ascending",
+                "page": {"offset": 0, "limit": 50}
+            }}),
+            "library_genres" => json!({"source": "local"}),
+            "library_folder" => json!({
+                "source": "local", "id": null, "page": {"offset": 0, "limit": 50}
+            }),
+            "library_album" => json!({"album": "local:1"}),
+            "library_artist" => json!({"artist": "local:1"}),
             "add_playlist_tracks" => {
                 json!({"id": "abc", "trackIds": [1], "allowDuplicates": false})
             }
@@ -1212,6 +1324,232 @@ mod tests {
                 parse("get_favorite_refs", params).unwrap_err().code,
                 "bad_params"
             );
+        }
+    }
+
+    #[test]
+    fn library_reads_parse_their_bounded_params() {
+        match parse(
+            "library_albums",
+            json!({"source": "local", "query": {
+                "sort": "recently_added", "direction": "descending", "genre": "Jazz",
+                "page": {"offset": 40, "limit": 500}
+            }}),
+        )
+        .unwrap()
+        {
+            RemoteCommand::LibraryAlbums { source, query } => {
+                assert_eq!(source.as_str(), "local");
+                assert_eq!(query.sort, AlbumSort::RecentlyAdded);
+                assert_eq!(query.direction, SortDirection::Descending);
+                assert_eq!(query.genre.as_deref(), Some("Jazz"));
+                assert_eq!(
+                    query.page,
+                    Page {
+                        offset: 40,
+                        limit: 200
+                    },
+                    "the limit is clamped, as on the desktop"
+                );
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+
+        match parse(
+            "library_tracks",
+            json!({"source": "local", "query": {
+                "sort": "album", "direction": "ascending", "filter": "prodigy",
+                "artist": "local:3", "page": {"offset": 0, "limit": 0}
+            }}),
+        )
+        .unwrap()
+        {
+            RemoteCommand::LibraryTracks { query, .. } => {
+                assert_eq!(query.filter.as_deref(), Some("prodigy"));
+                assert_eq!(query.artist, Some(ArtistRef::new("local", "3").unwrap()));
+                assert_eq!(query.album, None);
+                assert_eq!(
+                    query.page,
+                    Page {
+                        offset: 0,
+                        limit: 1
+                    }
+                );
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+
+        match parse(
+            "library_artists",
+            json!({"source": "local", "query": {
+                "include_track_artists": true, "page": {"offset": 10, "limit": 5}
+            }}),
+        )
+        .unwrap()
+        {
+            RemoteCommand::LibraryArtists { query, .. } => {
+                assert!(query.include_track_artists);
+                assert_eq!(
+                    query.page,
+                    Page {
+                        offset: 10,
+                        limit: 5
+                    }
+                );
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+
+        match parse(
+            "library_folder",
+            json!({"source": "local", "id": null, "page": {"offset": 0, "limit": 0}}),
+        )
+        .unwrap()
+        {
+            RemoteCommand::LibraryFolder { source, id, page } => {
+                assert_eq!(source.as_str(), "local");
+                assert_eq!(id, None, "null lists the roots");
+                assert_eq!(
+                    page,
+                    Page {
+                        offset: 0,
+                        limit: 1
+                    }
+                );
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+
+        match parse("library_album", json!({"album": "local:7"})).unwrap() {
+            RemoteCommand::LibraryAlbum { album } => {
+                assert_eq!(album, AlbumRef::new("local", "7").unwrap());
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        match parse("library_artist", json!({"artist": "local:7"})).unwrap() {
+            RemoteCommand::LibraryArtist { artist } => {
+                assert_eq!(artist, ArtistRef::new("local", "7").unwrap());
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        match parse("library_genres", json!({"source": "local"})).unwrap() {
+            RemoteCommand::LibraryGenres { source } => assert_eq!(source.as_str(), "local"),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn library_reads_refuse_malformed_params_as_bad_params() {
+        for (method, params) in [
+            ("library_albums", json!({"source": "local"})),
+            (
+                "library_albums",
+                json!({"source": "Local", "query": {"sort": "title", "direction": "ascending", "page": {"offset": 0, "limit": 1}}}),
+            ),
+            (
+                "library_albums",
+                json!({"source": "local", "query": {"sort": "newest", "direction": "ascending", "page": {"offset": 0, "limit": 1}}}),
+            ),
+            (
+                "library_albums",
+                json!({"source": "local", "query": "title"}),
+            ),
+            (
+                "library_artists",
+                json!({"source": "local", "query": {"include_track_artists": "yes", "page": {"offset": 0, "limit": 1}}}),
+            ),
+            (
+                "library_tracks",
+                json!({"source": "local", "query": {"sort": "title", "direction": "ascending", "page": {"offset": -1, "limit": 1}}}),
+            ),
+            ("library_genres", json!({})),
+            (
+                "library_folder",
+                json!({"source": "local", "id": true, "page": {"offset": 0, "limit": 1}}),
+            ),
+            ("library_folder", json!({"source": "local", "id": null})),
+            ("library_album", json!({"album": true})),
+            ("library_album", json!({"album": "no-colon"})),
+            ("library_artist", json!({})),
+            ("library_artist", json!({"artist": "local:"})),
+        ] {
+            assert_eq!(
+                parse(method, params).unwrap_err().code,
+                "bad_params",
+                "{method}"
+            );
+        }
+    }
+
+    #[test]
+    fn library_text_and_folder_ids_are_bounded_as_on_the_desktop() {
+        let tracks = |filter: String| {
+            json!({"source": "local", "query": {
+                "sort": "title", "direction": "ascending", "filter": filter,
+                "page": {"offset": 0, "limit": 10}
+            }})
+        };
+        assert!(parse(
+            "library_tracks",
+            tracks("x".repeat(commands::LIBRARY_TEXT_MAX_CHARS))
+        )
+        .is_ok());
+        let error = parse(
+            "library_tracks",
+            tracks("x".repeat(commands::LIBRARY_TEXT_MAX_CHARS + 1)),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "bad_params");
+        assert!(error.message.contains("filter"), "{error}");
+
+        let albums = |genre: String| {
+            json!({"source": "local", "query": {
+                "sort": "year", "direction": "ascending", "genre": genre,
+                "page": {"offset": 0, "limit": 10}
+            }})
+        };
+        assert!(parse(
+            "library_albums",
+            albums("x".repeat(commands::LIBRARY_TEXT_MAX_CHARS))
+        )
+        .is_ok());
+        assert_eq!(
+            parse(
+                "library_albums",
+                albums("x".repeat(commands::LIBRARY_TEXT_MAX_CHARS + 1))
+            )
+            .unwrap_err()
+            .code,
+            "bad_params"
+        );
+
+        let folder =
+            |id: String| json!({"source": "local", "id": id, "page": {"offset": 0, "limit": 10}});
+        assert!(parse(
+            "library_folder",
+            folder("a".repeat(commands::LIBRARY_FOLDER_ID_MAX_BYTES))
+        )
+        .is_ok());
+        assert_eq!(
+            parse(
+                "library_folder",
+                folder("a".repeat(commands::LIBRARY_FOLDER_ID_MAX_BYTES + 1))
+            )
+            .unwrap_err()
+            .code,
+            "bad_params"
+        );
+
+        match parse(
+            "library_artists",
+            json!({"source": "local", "query": {"include_track_artists": false, "page": {"offset": 0, "limit": 500}}}),
+        )
+        .unwrap()
+        {
+            RemoteCommand::LibraryArtists { query, .. } => {
+                assert_eq!(query.page.limit, commands::LIBRARY_PAGE_MAX);
+            }
+            other => panic!("unexpected {other:?}"),
         }
     }
 

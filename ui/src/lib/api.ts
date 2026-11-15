@@ -810,6 +810,47 @@ export interface FavoriteRefs {
   artists: ArtistRef[];
 }
 
+/* The generic library reads (V2-D25 / V2-D26 / V2-D41): one set of pages for every source
+   with a `Library`. These mirror core's `library.rs` JSON (snake_case; `genre`, `filter`,
+   `artist` and `album` omitted when absent). The app clamps a page's `limit` to 1..=200 and
+   refuses filter text past 200 characters (`commands.rs`, `LIBRARY_PAGE_MAX` and
+   `LIBRARY_TEXT_MAX_CHARS`). Nothing calls them yet (T31). */
+/** One window into a result: `limit` items from `offset`. */
+export interface Page { offset: number; limit: number }
+/** One page plus the size of the whole result, so no second count is needed. */
+export interface Paged<T> { items: T[]; total: number }
+/** The album grid's order. */
+export type AlbumSort = "artist" | "title" | "year" | "recently_added";
+/** The track table's order. */
+export type TrackSort = "title" | "artist" | "album" | "recently_added";
+export type SortDirection = "ascending" | "descending";
+/** The album grid's request: order, optional genre, one page. */
+export interface AlbumQuery {
+  sort: AlbumSort;
+  direction: SortDirection;
+  genre?: string;
+  page: Page;
+}
+/** The artist list's request; `include_track_artists` adds featured and track-only artists. */
+export interface ArtistQuery { include_track_artists: boolean; page: Page }
+/** The track table's request. Given filters combine: a track matches each one that is set. */
+export interface TrackQuery {
+  sort: TrackSort;
+  direction: SortDirection;
+  filter?: string;
+  artist?: ArtistRef;
+  album?: AlbumRef;
+  page: Page;
+}
+/** One album page: its summary and its tracks in album order. */
+export interface AlbumDetail { album: AlbumSummary; tracks: TrackSummary[] }
+/** One artist page: its summary and its albums (its tracks are paged with `TrackQuery.artist`). */
+export interface ArtistDetail { artist: ArtistSummary; albums: AlbumSummary[] }
+/** One row of the folder browser: a folder to open, or a track to play (tagged by `kind`). */
+export type FolderEntry =
+  | { kind: "folder"; id: string; name: string }
+  | ({ kind: "track" } & TrackSummary);
+
 /* Phone-remote wire types (camelCase; `remote/events.rs`). The phone page
    imports these type-only. */
 export interface RemoteTrack {
@@ -1138,6 +1179,19 @@ export const api = {
     invoke<void>("set_favorite", { item, favorite }),
   getFavoriteRefs: (source: string) =>
     invoke<FavoriteRefs>("get_favorite_refs", { source }),
+  /** One page of a source's albums; an unknown, disabled or library-less source errors. */
+  libraryAlbums: (source: string, query: AlbumQuery) =>
+    invoke<Paged<AlbumSummary>>("library_albums", { source, query }),
+  libraryArtists: (source: string, query: ArtistQuery) =>
+    invoke<Paged<ArtistSummary>>("library_artists", { source, query }),
+  libraryTracks: (source: string, query: TrackQuery) =>
+    invoke<Paged<TrackSummary>>("library_tracks", { source, query }),
+  libraryGenres: (source: string) => invoke<string[]>("library_genres", { source }),
+  /** One page of a folder's entries; `id` null lists the source's roots. */
+  libraryFolder: (source: string, id: string | null, page: Page) =>
+    invoke<Paged<FolderEntry>>("library_folder", { source, id, page }),
+  libraryAlbum: (album: AlbumRef) => invoke<AlbumDetail>("library_album", { album }),
+  libraryArtist: (artist: ArtistRef) => invoke<ArtistDetail>("library_artist", { artist }),
   /** Refused when it would disable the last enabled source. */
   setSourceEnabled: (key: string, enabled: boolean) =>
     invoke<SourceInfo[]>("set_source_enabled", { key, enabled }),
