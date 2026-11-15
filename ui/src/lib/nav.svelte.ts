@@ -53,6 +53,13 @@ export type Route =
   | { name: "folder"; id: string; label?: string }
   | { name: "albums" }
   | { name: "tracks" }
+  /// The Local library's pages (V2-D41). A folder's id is the library's own
+  /// and opaque; `label` is its name, shown in the title and the header.
+  | { name: "local-albums" }
+  | { name: "local-artists" }
+  | { name: "local-tracks" }
+  | { name: "local-folders" }
+  | { name: "local-folder"; id: string; label?: string }
   | { name: "later"; kind?: LaterKind }
   | { name: "mixes" }
   | { name: "profiles" }
@@ -111,6 +118,10 @@ export function sameRoute(a: Route, b: Route): boolean {
 }
 
 const NUMERIC_ID = /^\d+$/;
+
+/// The longest folder id a saved route may carry (the library refuses longer
+/// ones, commands.rs), so a damaged entry cannot grow the saved history.
+const MAX_FOLDER_ID = 8192;
 
 /// Map a page-feed item to a route only when the type and id shape agree.
 /// Mix items open the mix page; page links open their TIDAL page; tracks,
@@ -177,6 +188,22 @@ export function parseRoute(value: unknown): Route | null {
       return { name: "albums" };
     case "tracks":
       return { name: "tracks" };
+    case "local-albums":
+      return { name: "local-albums" };
+    case "local-artists":
+      return { name: "local-artists" };
+    case "local-tracks":
+      return { name: "local-tracks" };
+    case "local-folders":
+      return { name: "local-folders" };
+    case "local-folder": {
+      if (typeof record.id !== "string" || record.id.length === 0 || record.id.length > MAX_FOLDER_ID) {
+        return null;
+      }
+      return typeof record.label === "string"
+        ? { name: "local-folder", id: record.id, label: record.label }
+        : { name: "local-folder", id: record.id };
+    }
     case "later": {
       const kind = record.kind;
       return typeof kind === "string" && LATER_KINDS.includes(kind as LaterKind)

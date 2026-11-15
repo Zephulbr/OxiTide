@@ -89,6 +89,16 @@
     "source": "88980154",
     "draft": "1dbd6c98"
   },
+  "route.artists": {
+    "status": "machine",
+    "source": "94e3e8a4",
+    "draft": "4364f373"
+  },
+  "route.folders": {
+    "status": "machine",
+    "source": "c4d6bb20",
+    "draft": "5715285d"
+  },
   "route.later": {
     "status": "machine",
     "source": "1a720e27",
@@ -2378,6 +2388,91 @@
     "status": "machine",
     "source": "1c20ce16",
     "draft": "d35e3852"
+  },
+  "source.local": {
+    "status": "machine",
+    "source": "8c31e6e7",
+    "draft": "8c31e6e7"
+  },
+  "nav.local.setUp": {
+    "status": "machine",
+    "source": "243f4098",
+    "draft": "7165483d"
+  },
+  "nav.source.unavailable": {
+    "status": "machine",
+    "source": "11887d10",
+    "draft": "fe3e8f54"
+  },
+  "nav.source.error": {
+    "status": "machine",
+    "source": "c1ebc781",
+    "draft": "c0abba5a"
+  },
+  "local.empty": {
+    "status": "machine",
+    "source": "24bc72da",
+    "draft": "6254679a"
+  },
+  "local.albums.genreLabel": {
+    "status": "machine",
+    "source": "6da795a8",
+    "draft": "b1aaf41c"
+  },
+  "local.albums.allGenres": {
+    "status": "machine",
+    "source": "69558e9e",
+    "draft": "3ac658db"
+  },
+  "local.albums.sortYear": {
+    "status": "machine",
+    "source": "89f68325",
+    "draft": "1c5b7004"
+  },
+  "local.artists.showAll": {
+    "status": "machine",
+    "source": "0094d8b8",
+    "draft": "180144b1"
+  },
+  "local.artists.count": {
+    "status": "machine",
+    "source": "4968f8ac",
+    "draft": "a0c058f2"
+  },
+  "local.folders.empty": {
+    "status": "machine",
+    "source": "bd88d713",
+    "draft": "73420f1b"
+  },
+  "local.folders.playFolder": {
+    "status": "machine",
+    "source": "e29afe3d",
+    "draft": "3182d4eb"
+  },
+  "local.folders.queue": {
+    "status": "machine",
+    "source": "d28f56ff",
+    "draft": "fe11be07"
+  },
+  "local.unavailable": {
+    "status": "machine",
+    "source": "ca184496",
+    "draft": "60cf6b61"
+  },
+  "local.error.opening": {
+    "status": "machine",
+    "source": "b71dee24",
+    "draft": "54be4a43"
+  },
+  "local.error.notFound": {
+    "status": "machine",
+    "source": "acc5342a",
+    "draft": "5d4ee7d7"
+  },
+  "local.playable.none": {
+    "status": "machine",
+    "source": "b2ad7c30",
+    "draft": "1b28fc1d"
   },
   "nav.mixesAndRadio": {
     "status": "machine",

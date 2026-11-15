@@ -72,7 +72,7 @@
       startRadio: open && tidal !== null ? () => open({ name: "radio", id }) : undefined,
       playNext: to === null ? undefined : () => reorder(index, to),
       addToPlaylist: picker && tidal !== null ? () => void addToPlaylist(item, picker) : undefined,
-      favorite: favs && tidal !== null ? { active: favs.hasTrack(id), toggle: () => void favs.toggleTrack(id) } : undefined,
+      favorite: favs ? { active: favs.hasTrack(id), toggle: () => void favs.toggleTrack(id) } : undefined,
       later:
         tidal === null
           ? undefined

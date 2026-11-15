@@ -27,6 +27,9 @@
   import Logo from "./Logo.svelte";
   import PlaylistTree from "./PlaylistTree.svelte";
   import { t } from "../i18n.svelte";
+  import type { IconName } from "./Icon.svelte";
+  import { LOCAL_SETUP_ROUTE } from "../localLibrary";
+  import { sources } from "../sources.svelte";
 
   let {
     nav,
@@ -148,6 +151,24 @@
       return nav.route.name === "playlists" || nav.route.name === "folder";
     }
     return nav.route.name === name;
+  }
+
+  /// The source groups, in `[sources]` order (V2-D11): a disabled source's group
+  /// is hidden. Before the list loads, TIDAL's group shows as it always has.
+  const groupKeys = $derived(
+    sources.list.length === 0
+      ? ["tidal"]
+      : sources.list
+          .filter((source) => source.state !== "disabled" && (source.key === "tidal" || source.key === "local"))
+          .map((source) => source.key),
+  );
+  /// TIDAL's Home, Explore and Feed and its playlist tree go with its group.
+  const tidalShown = $derived(groupKeys.includes("tidal"));
+  const local = $derived(sources.get("local"));
+
+  function isRouteActive(route: Route): boolean {
+    if (nav.route.name === route.name) return true;
+    return route.name === "local-folders" && nav.route.name === "local-folder";
   }
 
   // ---- Edit mode: drag entries (and the line) above or below the line ----
@@ -316,6 +337,12 @@
   </button>
 {/snippet}
 
+{#snippet localEntry(label: string, icon: IconName, route: Route)}
+  <button class="nav-item" class:active={isRouteActive(route)} aria-current={isRouteActive(route) ? "page" : undefined} onclick={() => nav.goto(route)} use:prefetchIntent={route} title={label} aria-label={label}>
+    <Icon name={icon} />{#if !rail}<span>{label}</span>{/if}
+  </button>
+{/snippet}
+
 <nav
   class="sidebar"
   class:rail
@@ -349,6 +376,7 @@
       </div>
     {/if}
 
+    {#if tidalShown}
     <button class="nav-item" class:active={nav.route.name === "home"} aria-current={nav.route.name === "home" ? "page" : undefined} onclick={() => nav.goto({ name: "home" })} title={t("route.home")} aria-label={t("route.home")}>
       <Icon name="home" />{#if !rail}<span>{t("route.home")}</span>{/if}
     </button>
@@ -358,6 +386,7 @@
     <button class="nav-item" class:active={nav.route.name === "feed"} aria-current={nav.route.name === "feed" ? "page" : undefined} onclick={() => nav.goto({ name: "feed" })} use:prefetchIntent={{ name: "feed" }} title={t("route.feed")} aria-label={t("route.feed")}>
       <Icon name="bell" />{#if !rail}<span>{t("route.feed")}</span>{/if}
     </button>
+    {/if}
     <button class="nav-item" class:active={nav.route.name === "history"} aria-current={nav.route.name === "history" ? "page" : undefined} onclick={() => nav.goto({ name: "history", tab: "stats" })} title={t("route.history")} aria-label={t("route.history")}>
       <Icon name="history" />{#if !rail}<span>{t("route.history")}</span>{/if}
     </button>
@@ -365,8 +394,10 @@
       <Icon name="settings" />{#if !rail}<span>{t("route.settings")}</span>{/if}
     </button>
 
+    {#each groupKeys as key (key)}
     <div class="divider" role="separator"></div>
 
+    {#if key === "tidal"}
     {#if rail}
       <button class="nav-item" class:active={isActive("playlists")} aria-current={isActive("playlists") ? "page" : undefined} onclick={() => nav.goto({ name: "playlists" })} use:prefetchIntent={{ name: "playlists" }} title={t("nav.myCollection")} aria-label={t("nav.myCollection")}>
         <Icon name="library" />
@@ -462,7 +493,27 @@
         {/if}
       {/if}
     {/if}
+    {:else if key === "local" && local}
+      {#if !rail}
+        <div class="section-head static"><span>{t("source.local")}</span></div>
+        {#if local.state === "unavailable" || local.state === "error"}
+          <p class="source-state">{local.state === "unavailable" ? t("nav.source.unavailable") : t("nav.source.error")}</p>
+        {/if}
+      {/if}
+      {#if local.state === "needs_setup"}
+        <button class="nav-item" onclick={() => nav.goto(LOCAL_SETUP_ROUTE)} title={t("nav.local.setUp")} aria-label={t("nav.local.setUp")}>
+          <Icon name="hard-drive" />{#if !rail}<span>{t("nav.local.setUp")}</span>{/if}
+        </button>
+      {:else}
+        {@render localEntry(t("route.albums"), "disc-3", { name: "local-albums" })}
+        {@render localEntry(t("route.artists"), "user", { name: "local-artists" })}
+        {@render localEntry(t("route.tracks"), "music", { name: "local-tracks" })}
+        {@render localEntry(t("route.folders"), "folder", { name: "local-folders" })}
+      {/if}
+    {/if}
+    {/each}
 
+    {#if tidalShown}
     <div class="divider" role="separator"></div>
 
     {#if !rail}
@@ -493,6 +544,7 @@
         <PlaylistTree entries={collection.root} {collection} {nav} {actions} {rail} {playing} {playlistActions} />
       {/if}
     </div>
+    {/if}
   </div>
 </nav>
 
@@ -792,6 +844,14 @@
   .tree-error {
     padding: 0 9px;
     font-size: 12.5px;
+  }
+  /* A source group's state (unavailable, or an error) under its heading. */
+  .source-state {
+    margin: 0 0 4px;
+    padding: 0 9px;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.4;
   }
   .rail .nav-item {
     justify-content: center;

@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
+import { t } from "./i18n.svelte";
 import { routeTitle } from "./titles";
 
 describe("routeTitle", () => {
+  it("names the Local pages, and a Local folder by its label", () => {
+    const titled = (page: string) => t("app.windowTitle", { page });
+    expect(routeTitle({ name: "local-albums" })).toBe(titled(t("route.albums")));
+    expect(routeTitle({ name: "local-artists" })).toBe(titled(t("route.artists")));
+    expect(routeTitle({ name: "local-tracks" })).toBe(titled(t("route.tracks")));
+    expect(routeTitle({ name: "local-folders" })).toBe(titled(t("route.folders")));
+    expect(routeTitle({ name: "local-folder", id: "f1", label: "Jazz" })).toBe(titled("Jazz"));
+    expect(routeTitle({ name: "local-folder", id: "f1" })).toBe(titled(t("route.folder")));
+  });
+
   it("names the fixed routes", () => {
     expect(routeTitle({ name: "home" })).toBe("Home · OxiTide");
     expect(routeTitle({ name: "settings" })).toBe("Settings · OxiTide");

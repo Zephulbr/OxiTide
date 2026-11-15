@@ -1,5 +1,5 @@
 import { getContext, setContext } from "svelte";
-import { api, trackToQueueItem, type Track } from "./api";
+import { api, trackToQueueItem, type QueueItem } from "./api";
 import { copyText } from "./clipboard";
 import { loadTracks } from "./collectionTracks";
 import { errorMessage } from "./errors";
@@ -8,11 +8,12 @@ import { later } from "./later.svelte";
 import type { MenuItem } from "./menu.svelte";
 import { collectionCardMenuItems, type LaterToggle } from "./menus";
 import type { CardRow } from "./cardRows";
+import { playableFrom } from "./localLibrary";
 import type { Nav } from "./nav.svelte";
 import { playSource, type PlayFrom } from "./playSource.svelte";
 import type { PlaylistActions } from "./playlists.svelte";
-import { tidalDtoRef, tidalId, type AlbumRef, type ArtistRef } from "./refs";
-import { trackRows } from "./rows";
+import { tidalDtoRef, tidalId, type AlbumRef, type ArtistRef, type TrackRef } from "./refs";
+import { rowToQueueItem, trackRows } from "./rows";
 import { shareUrl } from "./share";
 import type { Toasts } from "./toasts.svelte";
 import { trackFlags } from "./trackFlags.svelte";
@@ -33,6 +34,12 @@ export function cardPlayFrom(target: CardTarget): PlayFrom {
   return { kind: "mix", name, route: { name: "mix", id: target.id } };
 }
 
+/// What a card plays: its queue items, and the refs its play source credits.
+interface Playable {
+  items: QueueItem[];
+  refs: TrackRef[];
+}
+
 export interface CardActions {
   play(target: CardTarget, shuffle?: boolean): Promise<void>;
   openArtist(ref: ArtistRef): void;
@@ -50,21 +57,29 @@ export interface CardDeps {
 /// cards stay self-contained (no per-view wiring).
 export function createCardActions({ nav, toasts, favorites, playlistActions }: CardDeps): CardActions {
 
-  /// The collection's playable tracks, or null after telling the user why not.
-  async function playable(target: CardTarget): Promise<Track[] | null> {
-    // Only TIDAL has a catalogue this build can read; another source's album
-    // has no track list yet (M2).
-    if (target.kind === "album" && tidalId(target.id) === null) {
-      toasts.show("This source's albums can't be played yet.", { severity: "info" });
-      return null;
-    }
+  /// The collection's playable tracks as queue items and the refs its play
+  /// source credits, or null after telling the user why not.
+  async function playable(target: CardTarget): Promise<Playable | null> {
     try {
+      if (target.kind === "album" && tidalId(target.id) === null) {
+        // A library album: its tracks come from the library, and a track on a
+        // drive that is not connected is left out.
+        const { rows } = playableFrom((await api.libraryAlbum(target.id)).tracks, 0);
+        if (rows.length === 0) {
+          toasts.show(t("local.playable.none"), { severity: "info" });
+          return null;
+        }
+        return { items: rows.map(rowToQueueItem), refs: rows.map((row) => row.track) };
+      }
       const prepared = await trackFlags.filterPlayable(await loadTracks(target), 0);
       if (!prepared) {
         toasts.show(t("queue.dropHidden"), { severity: "info" });
         return null;
       }
-      return prepared.items;
+      return {
+        items: prepared.items.map(trackToQueueItem),
+        refs: prepared.items.map((track) => tidalDtoRef(track.id)),
+      };
     } catch (e) {
       toasts.show(errorMessage(e), { severity: "error" });
       return null;
@@ -72,20 +87,20 @@ export function createCardActions({ nav, toasts, favorites, playlistActions }: C
   }
 
   async function play(target: CardTarget, shuffle = false) {
-    const tracks = await playable(target);
-    if (!tracks) return;
-    playSource.set(cardPlayFrom(target), tracks.map((t) => tidalDtoRef(t.id)));
+    const prepared = await playable(target);
+    if (!prepared) return;
+    playSource.set(cardPlayFrom(target), prepared.refs);
     try {
-      await api.playTracks(tracks.map(trackToQueueItem), 0, shuffle);
+      await api.playTracks(prepared.items, 0, shuffle);
     } catch (e) {
       toasts.show(errorMessage(e), { severity: "error" });
     }
   }
 
   async function queue(target: CardTarget, title: string, next: boolean) {
-    const tracks = await playable(target);
-    if (!tracks) return;
-    const items = tracks.map(trackToQueueItem);
+    const prepared = await playable(target);
+    if (!prepared) return;
+    const items = prepared.items;
     try {
       await (next ? api.queuePlayNext(items) : api.queueAdd(items));
       toasts.show(next ? t("table.onePlaysNext", { title }) : t("table.oneQueued", { title }));
@@ -124,13 +139,10 @@ export function createCardActions({ nav, toasts, favorites, playlistActions }: C
       shuffle: () => void play(target, true),
       playNext: () => void queue(target, card.title, true),
       addToQueue: () => void queue(target, card.title, false),
-      // Only TIDAL has a catalogue and a playlist write path: another
-      // source's album offers neither until its source is wired (M2).
+      // Only TIDAL has a playlist write path: a library album offers none.
       addToPlaylist: album === null || albumId !== null ? () => void addToPlaylist(target) : undefined,
       favorite:
-        album === null || albumId === null
-          ? undefined
-          : { active: favorites.hasAlbum(album), toggle: () => void favorites.toggleAlbum(album) },
+        album === null ? undefined : { active: favorites.hasAlbum(album), toggle: () => void favorites.toggleAlbum(album) },
       later: laterToggleFor(target),
       goToArtists: card.artists.map((artist) => ({
         name: artist.name,

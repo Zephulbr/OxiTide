@@ -58,7 +58,7 @@ describe("QueueRail", () => {
     expect(rows[2].classList.contains("played")).toBe(false);
   });
 
-  it("renders a row from another source and leaves out its TIDAL-only actions", async () => {
+  it("renders a row from another source, with its heart, and leaves out its TIDAL-only actions", async () => {
     const local = {
       ...queueItem("local:f3k9a"),
       title: "Local Song",
@@ -84,7 +84,8 @@ describe("QueueRail", () => {
     expect(labels).toContain("Copy title");
     expect(labels).not.toContain("Track Radio");
     expect(labels).not.toContain("Add to playlist");
-    expect(labels).not.toContain("Favorite");
+    // A library track's favorite is written to the library (set_favorite), so its heart is offered.
+    expect(labels).toContain("Favorite");
     expect(labels).not.toContain("Save for later");
     expect(labels).not.toContain("Go to album");
     menu.close(false);

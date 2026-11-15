@@ -1,6 +1,6 @@
 import type { Playlist } from "./api";
 import type { DropZone } from "./dragDrop.svelte";
-import { payloadSourcePlaylist, resolveTracks } from "./dragPayload";
+import { payloadIsLibraryOnly, payloadSourcePlaylist, resolveTracks } from "./dragPayload";
 import type { PlaylistActions } from "./playlists.svelte";
 import { t } from "./i18n.svelte";
 
@@ -23,6 +23,7 @@ export function playlistDropZone(
     key: playlistDropKey(playlist.uuid),
     accepts(payload) {
       if (!playlist.owned) return { ok: false, reason: t("playlist.drop.notEditable") };
+      if (payloadIsLibraryOnly(payload)) return { ok: false, reason: t("picker.notTidalTrack") };
       if (payloadSourcePlaylist(payload) === playlist.uuid) return { ok: false, reason: t("playlist.drop.alreadyHere") };
       return { ok: true, hint: t("playlist.drop.addTo", { playlist: playlist.title }) };
     },

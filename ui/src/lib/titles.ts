@@ -9,6 +9,10 @@ const ROUTE_KEYS = {
   playlists: "route.playlists",
   albums: "route.albums",
   tracks: "route.tracks",
+  "local-albums": "route.albums",
+  "local-artists": "route.artists",
+  "local-tracks": "route.tracks",
+  "local-folders": "route.folders",
   later: "route.later",
   mixes: "route.mixes",
   profiles: "nav.profiles",
@@ -34,6 +38,7 @@ function pageName(route: Route, nowPlaying: boolean): string {
     case "history":
       return t(route.tab === "stats" ? "route.stats" : "route.history");
     case "folder":
+    case "local-folder":
       return route.label || t("route.folder");
     case "section":
     case "page":

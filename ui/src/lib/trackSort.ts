@@ -22,7 +22,7 @@ export interface SortLevel {
 }
 
 /// Which track table a list renders in; decides the keys it offers (MS-D11).
-export type TableKind = "favorites" | "playlist" | "album" | "artist" | "mix" | "search";
+export type TableKind = "favorites" | "playlist" | "album" | "artist" | "mix" | "search" | "library";
 
 /// At most this many levels; adding past it replaces the last (MS-D5).
 export const MAX_LEVELS = 3;
@@ -86,6 +86,12 @@ export function keysFor(kind: TableKind): readonly SortKey[] {
     case "mix":
     case "search":
       return SORT_KEYS.filter((key) => key !== "added");
+    // A Local row carries no quality tier, add date, popularity or release
+    // date (the library lists none of them), so those columns would sort blank.
+    case "library":
+      return SORT_KEYS.filter(
+        (key) => key !== "quality" && key !== "added" && key !== "released" && key !== "popularity",
+      );
   }
 }
 

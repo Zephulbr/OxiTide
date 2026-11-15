@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PageItem } from "./api";
-import { NAV_KEY, createNav, routeForPageItem } from "./nav.svelte";
+import { NAV_KEY, createNav, parseRoute, routeForPageItem, sameRoute } from "./nav.svelte";
 
 type NavStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -510,5 +510,40 @@ describe("history routes", () => {
   it("rejects stored history routes with an unknown tab", () => {
     const raw = '{"history":[{"name":"history","tab":"charts"}],"index":0}';
     expect(createNav(fakeStorage(raw)).route).toEqual({ name: "home" });
+  });
+});
+
+describe("Local routes", () => {
+  it("keeps the four Local pages and a folder through a saved history", () => {
+    const history = [
+      { name: "local-albums" },
+      { name: "local-artists" },
+      { name: "local-tracks" },
+      { name: "local-folders" },
+      { name: "local-folder", id: "f:9", label: "Jazz" },
+    ];
+    const raw = JSON.stringify({ history, index: 4 });
+    const nav = createNav(fakeStorage(raw));
+    expect(nav.route).toEqual({ name: "local-folder", id: "f:9", label: "Jazz" });
+    nav.back();
+    expect(nav.route).toEqual({ name: "local-folders" });
+  });
+
+  it("keeps a folder without a label, and refuses a folder without an id", () => {
+    expect(parseRoute({ name: "local-folder", id: "x" })).toEqual({ name: "local-folder", id: "x" });
+    expect(parseRoute({ name: "local-folder" })).toBeNull();
+    expect(parseRoute({ name: "local-folder", id: "" })).toBeNull();
+    expect(parseRoute({ name: "local-folder", id: 3 })).toBeNull();
+  });
+
+  it("refuses a folder id too long to be a library id", () => {
+    expect(parseRoute({ name: "local-folder", id: "x".repeat(8192) })).not.toBeNull();
+    expect(parseRoute({ name: "local-folder", id: "x".repeat(8193) })).toBeNull();
+  });
+
+  it("treats a folder's id as the route's identity, not its label", () => {
+    expect(sameRoute({ name: "local-folder", id: "a", label: "One" }, { name: "local-folder", id: "a", label: "Two" })).toBe(true);
+    expect(sameRoute({ name: "local-folder", id: "a" }, { name: "local-folder", id: "b" })).toBe(false);
+    expect(sameRoute({ name: "local-albums" }, { name: "albums" })).toBe(false);
   });
 });

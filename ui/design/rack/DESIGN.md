@@ -237,6 +237,13 @@ segments) · OF (14px) · REMAIN (14px, right). Below, centred: ◂ page key, a 
 disc keys (lamp 14×4 above a 38×34 numbered key; lamp lit on the current track; empty
 slots dimmed and disabled), ▸ page key. Then the full queue in a glass window.
 
+### 5.12 Library rows (Local)
+
+The Local pages render inside the Rack's display like any page (`RoutedPage`), so their rows, folder
+rows and unavailable pill take the Rack's content tokens on the glass pane. The Rack's tray lists the
+TIDAL collection pages only; the Local pages are reached from the sidebar's Local group, or from a
+link (album, artist, folder). A source selector on the faceplate is 2.1 (V2-D41).
+
 ## 6. Content (panes)
 
 The display is open faceplate. Each section = printed label + glass pane (§5.5, §5.6).

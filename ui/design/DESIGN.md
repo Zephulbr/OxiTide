@@ -732,6 +732,28 @@ with the shared `FIXED_VOLUME_HINT` (`lib/volume.ts`) as its title / value text:
 player-bar and mini `VolumeSlider` dims to 55% with its range and mute button `disabled`
 (`not-allowed`, hover glows off); Rack's knob is in rack `DESIGN.md` §5.7, the phone in §4.
 
+### 2.7 Local library (V2 M4)
+
+The Local library (V2-D41) adds these elements. Each reads the semantic tokens above, and none
+branches on mode.
+
+- **Source heading and state line** (sidebar): the Local group's heading takes the style of the
+  "My Collection" heading (`--text-muted`, uppercase, 12.5px). Under it, a source that is
+  `unavailable` or in `error` shows one 12px `--text-muted` line. The state chip and the scan
+  progress come with the badges (T33).
+- **Set-up entry** (sidebar): while Local has no folder, its group is one nav item, the hard-drive
+  icon and "Set up Local". It is styled as any nav item (muted text, the accent tint when current).
+- **Unavailable track row**: the row dims to 45% opacity (its title and cells), like a blocked row.
+  Its title cell carries a 1px `--line` outline pill, 11px `--text-muted`: "Unavailable". The row
+  cannot play, and play-all and play-folder skip it.
+- **Folder row** (folder browser): one row of at least 40px, the folder icon and the name in
+  `--text-muted`. Hover and focus take `--surface-2` and `--text`, as a menu row does. Subfolders sit
+  above the track table.
+- **Local list toolbar**: the page title, then the count in `--text` at 62%, then the genre and
+  sort selects (the shared `SortSelect`). On the artists page, *Show all artists* is a pill with a
+  1px `--line` outline; when on, it takes the accent tint of the nav's current item.
+- **Empty state**: the shared `EmptyState`. Its action is the set-up entry while no folder is set up.
+
 ## 3. Where things live
 
 | Concern | Location |

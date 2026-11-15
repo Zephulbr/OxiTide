@@ -756,6 +756,7 @@
             class="row row-wash"
             role={roleOf("row")}
             class:blocked={reasons.length > 0}
+            class:unavailable={!t.available}
             class:dragging={draggedRows?.has(t) ?? false}
             class:selected={selection.has(t)}
             class:playing={playingTrackId !== null && ref === playingTrackId}
@@ -816,6 +817,9 @@
                     : (tag === "explicit" ? i18n.t("table.explicit") : i18n.t("table.aiGenerated"))}
                 >{tag === "explicit" ? i18n.t("table.explicitBadge") : i18n.t("table.aiBadge")}</span>
               {/each}
+              {#if !t.available}
+                <span class="unavailable-badge">{i18n.t("local.unavailable")}</span>
+              {/if}
             </div>
             {#if compact}
               <div class="cell-text sub-text muted">
@@ -1441,6 +1445,22 @@
   .row.blocked .title-text {
     text-decoration: line-through;
     text-decoration-color: var(--line);
+  }
+  /* A track whose file is on a drive that is not connected: dimmed like a
+     blocked row, and named in its title cell. It cannot play. */
+  .row.unavailable .title-text,
+  .row.unavailable .cell-text {
+    opacity: 0.45;
+  }
+  .unavailable-badge {
+    margin-left: 6px;
+    padding: 0 6px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-size: 11px;
+    line-height: 16px;
+    white-space: nowrap;
   }
   .block-badge {
     margin-left: 6px;

@@ -61,7 +61,13 @@ player bar and queue; the floating cards are opaque here), density, mini player,
 player bar as a whole (64px cover, "From …" line, quality plate, floor light on hover — it answers the
 pointer, so it fits "nothing moves unless you touched it").
 
-## 5. Performance role
+## 5. Local library (V2 M4)
+
+Studio keeps the Local pages on its dark tones. The unavailable pill and the folder rows take the
+tone's `--line` and `--text-muted`, and the set-up entry takes the tone's accent. Nothing here reads
+the tone itself: the rows read the same tokens as the TIDAL pages.
+
+## 6. Performance role
 
 Zero `backdrop-filter`, zero animated blur, zero colour tweening. Atmosphere's and Rack's
 overheads are judged relative to Instrument.

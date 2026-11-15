@@ -1,14 +1,17 @@
 import { SvelteSet } from "svelte/reactivity";
-import { api } from "./api";
+import { api, type FavoriteRefs, type FavoriteTarget } from "./api";
 import { errorMessage } from "./errors";
+import { libraryErrorMessage } from "./localLibrary";
 import { invalidatePager, removePagerItem } from "./pager.svelte";
-import { tidalDtoRef, tidalId, type ArtistRef, type Ref, type TrackRef } from "./refs";
+import { refSource, tidalDtoRef, tidalId, type ArtistRef, type Ref, type TrackRef } from "./refs";
+import { sources as appSources, type Sources } from "./sources.svelte";
 import type { Toasts } from "./toasts.svelte";
 import { t } from "./i18n.svelte";
 
-/// Favorite state for the signed-in account (V2-D20: keyed by ref). The three
-/// TIDAL-only writes take `tidalId(ref)`; a ref from another source has no
-/// write path until the generic `set_favorite` arrives (V2-D26).
+/// Favorite state for the signed-in account and for every source that keeps
+/// its own (V2-D12, V2-D20: keyed by ref). TIDAL's favorites are read and
+/// written through its numeric commands; another source's go through the
+/// generic `set_favorite`, and its set is read again whenever it settles.
 export interface Favorites {
   readonly hydrated: boolean;
   readonly trackRevision: number;
@@ -30,10 +33,20 @@ export interface Favorites {
 
 export type Kind = "track" | "album" | "artist";
 
-/// Favorite state for the signed-in account. Hydrated once per session from
-/// `get_favorite_ids`; toggles are optimistic and revert on failure. Failures
-/// surface as persistent error toasts.
-export function createFavorites(toasts: Toasts): Favorites {
+/// How long a source that is still opening gets before its favorites are read again.
+const OPENING_RETRY_MS = [1000, 3000, 9000];
+
+function targetOf(kind: Kind, ref: Ref): FavoriteTarget {
+  if (kind === "album") return { kind, ref };
+  if (kind === "artist") return { kind, ref };
+  return { kind: "track", ref };
+}
+
+/// Favorite state for the signed-in account. TIDAL's set is hydrated once per
+/// session from `get_favorite_ids`; the other sources' sets are read on
+/// settling. Toggles are optimistic and revert on failure. Failures surface as
+/// persistent error toasts.
+export function createFavorites(toasts: Toasts, source: Sources = appSources): Favorites {
   const tracks = new SvelteSet<TrackRef>();
   const albums = new SvelteSet<Ref>();
   const artists = new SvelteSet<Ref>();
@@ -43,10 +56,15 @@ export function createFavorites(toasts: Toasts): Favorites {
   const touched = new Set<string>();
   /// Track refs unfavorited this session that a mounted list may still hold.
   const pendingRemovals = new Set<TrackRef>();
+  /// The write count at each key's latest change. A read asked for before a
+  /// change must not undo it.
+  const changedAt = new Map<string, number>();
+  let changes = 0;
   let hydrated = $state(false);
   let trackRevision = $state(0);
   let hydratePromise: Promise<void> | null = null;
   let generation = 0;
+  const retries: ReturnType<typeof setTimeout>[] = [];
 
   function setOf(kind: Kind): SvelteSet<Ref> {
     if (kind === "album") return albums;
@@ -54,7 +72,14 @@ export function createFavorites(toasts: Toasts): Favorites {
     return tracks;
   }
 
-  function callToggle(kind: Kind, id: number, favorite: boolean): Promise<void> {
+  function markChanged(key: string) {
+    changes += 1;
+    changedAt.set(key, changes);
+  }
+
+  function writeFavorite(kind: Kind, ref: Ref, favorite: boolean): Promise<void> {
+    const id = tidalId(ref);
+    if (id === null) return api.setFavorite(targetOf(kind, ref), favorite);
     if (kind === "album") return api.setFavoriteAlbum(id, favorite);
     if (kind === "artist") return api.setFavoriteArtist(id, favorite);
     return api.setFavoriteTrack(id, favorite);
@@ -92,8 +117,6 @@ export function createFavorites(toasts: Toasts): Favorites {
   }
 
   async function toggle(kind: Kind, ref: Ref): Promise<boolean | null> {
-    const id = tidalId(ref);
-    if (id === null) return null;
     const set = setOf(kind);
     const key = `${kind}:${ref}`;
     if (pending.has(key)) return set.has(ref);
@@ -102,14 +125,16 @@ export function createFavorites(toasts: Toasts): Favorites {
     if (next) set.add(ref);
     else set.delete(ref);
     pending.add(key);
+    markChanged(key);
+    const id = tidalId(ref);
     try {
-      await callToggle(kind, id, next);
+      await writeFavorite(kind, ref, next);
       touched.add(key);
       if (kind === "track") {
         if (next) {
-          invalidatePager("favorites");
+          if (id !== null) invalidatePager("favorites");
         } else {
-          removePagerItem("favorites", id);
+          if (id !== null) removePagerItem("favorites", id);
           pendingRemovals.add(ref);
           trackRevision += 1;
         }
@@ -131,7 +156,7 @@ export function createFavorites(toasts: Toasts): Favorites {
     } catch (e) {
       if (was) set.add(ref);
       else set.delete(ref);
-      toasts.show(errorMessage(e), { severity: "error" });
+      toasts.show(libraryErrorMessage(errorMessage(e)), { severity: "error" });
       return null;
     } finally {
       pending.delete(key);
@@ -151,9 +176,11 @@ export function createFavorites(toasts: Toasts): Favorites {
     if (favorite) set.add(ref);
     else set.delete(ref);
     touched.add(key);
+    markChanged(key);
     if (kind === "track") {
       if (favorite) {
-        invalidatePager("favorites");
+        const id = tidalId(ref);
+        if (id !== null) invalidatePager("favorites");
       } else {
         const id = tidalId(ref);
         if (id !== null) removePagerItem("favorites", id);
@@ -162,6 +189,63 @@ export function createFavorites(toasts: Toasts): Favorites {
       }
     }
   }
+
+  /// Re-reads one source's favorites after it settles. A re-found favorite
+  /// changes its ref (V2-D12), so the read replaces that source's refs, except
+  /// any changed since the read was asked for.
+  async function refreshSource(key: string, attempt = 0): Promise<void> {
+    const asked = changes;
+    let refs: FavoriteRefs;
+    try {
+      refs = await api.getFavoriteRefs(key);
+    } catch (e) {
+      const message = errorMessage(e);
+      if (message.includes("still opening")) {
+        if (attempt < OPENING_RETRY_MS.length) {
+          retries.push(setTimeout(() => void refreshSource(key, attempt + 1), OPENING_RETRY_MS[attempt]));
+        }
+        return;
+      }
+      toasts.show(libraryErrorMessage(message), { severity: "error" });
+      return;
+    }
+    replaceSourceRefs(tracks, key, "track", refs.tracks, asked);
+    replaceSourceRefs(albums, key, "album", refs.albums, asked);
+    replaceSourceRefs(artists, key, "artist", refs.artists, asked);
+  }
+
+  function replaceSourceRefs<R extends Ref>(
+    set: SvelteSet<R>,
+    key: string,
+    kind: Kind,
+    next: readonly R[],
+    asked: number,
+  ) {
+    const incoming = new Set<Ref>(next);
+    const unchangedSince = (ref: Ref) => (changedAt.get(`${kind}:${ref}`) ?? 0) <= asked;
+    for (const ref of [...set]) {
+      if (refSource(ref) === key && !incoming.has(ref) && unchangedSince(ref)) set.delete(ref);
+    }
+    for (const ref of next) {
+      if (unchangedSince(ref)) set.add(ref);
+    }
+  }
+
+  function dropTidal<R extends Ref>(set: SvelteSet<R>) {
+    for (const ref of [...set]) {
+      if (refSource(ref) === "tidal") set.delete(ref);
+    }
+  }
+
+  // A source that settles (a scan ends, or it comes up) is read again: its
+  // favorites may have been re-found under new refs. TIDAL keeps hydrate().
+  source.onChange(({ info, previousState, previousActivity }) => {
+    if (info.kind === "tidal" || !info.caps.favorites) return;
+    if (info.state === "disabled" || info.state === "needs_setup") return;
+    if (info.activity.kind !== "none") return;
+    if (previousActivity?.kind === "none" && previousState === info.state) return;
+    void refreshSource(info.key);
+  });
 
   return {
     get hydrated() { return hydrated; },
@@ -185,10 +269,9 @@ export function createFavorites(toasts: Toasts): Favorites {
     reset: () => {
       generation += 1;
       hydratePromise = null;
-      tracks.clear();
-      albums.clear();
-      artists.clear();
-      pending.clear();
+      dropTidal(tracks);
+      dropTidal(albums);
+      dropTidal(artists);
       touched.clear();
       pendingRemovals.clear();
       hydrated = false;

@@ -158,7 +158,7 @@
     const tidal = tidalId(item.track_id);
     return nowPlayingMenuItems({
       favorited,
-      toggleFavorite: tidal === null ? undefined : () => toggleFavorite(item.track_id, favorited),
+      toggleFavorite: () => toggleFavorite(item.track_id, favorited),
       startRadio: tidal === null ? undefined : () => go({ name: "radio", id: item.track_id }),
       addToPlaylist:
         picker && tidal !== null ? () => void withTrack(item, (track) => picker.openPicker([trackRowFromTidal(track)])) : undefined,

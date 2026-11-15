@@ -252,6 +252,14 @@ it, and fades out when the pointer leaves the bar. It warms up slowly (opacity o
 700 ms) and cools more slowly still (1 s), both `--ease-in-out`, so it never reads as a
 switch. It is pointer feedback only; it never lights on its own. The volume track keeps its own hover glow.
 
+### 4.7 Local library (V2 M4)
+
+Atmosphere takes the Local elements through its tokens. The source heading and its state line use
+the muted type of "My Collection". The unavailable pill is a 1px `--line` outline with the 999px
+radius of its other chips. The artists toggle takes Atmosphere's accent tint when on. Local covers
+are the same rounded sleeves as TIDAL's (6px in lists, 12px on detail pages), and artist portraits
+are round.
+
 ## 5. Motion
 
 Backdrop + dynamic-colour crossfade 1200 ms (the colours in 36 steps); disc spin ~12 s/rev (now-playing mark

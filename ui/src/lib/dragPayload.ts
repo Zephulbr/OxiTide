@@ -85,6 +85,23 @@ export async function resolveTracks(payload: DragPayload): Promise<TrackRow[]> {
       return [trackRowFromTidal(await api.getTrack(id))];
     }
     case "collection":
+      if (payload.target.kind === "album" && tidalId(payload.target.id) === null) {
+        return (await api.libraryAlbum(payload.target.id)).tracks;
+      }
       return trackRows(await loadTracks(payload.target));
+  }
+}
+
+/// True when a payload holds only library items, which no TIDAL playlist can
+/// take: the drop zone refuses it with the reason. A mixed selection is
+/// accepted, and the picker leaves its library rows out and says so.
+export function payloadIsLibraryOnly(payload: DragPayload): boolean {
+  switch (payload.kind) {
+    case "tracks":
+      return payload.tracks.length > 0 && payload.tracks.every((row) => tidalId(row.track) === null);
+    case "track-id":
+      return tidalId(payload.id) === null;
+    case "collection":
+      return payload.target.kind === "album" && tidalId(payload.target.id) === null;
   }
 }

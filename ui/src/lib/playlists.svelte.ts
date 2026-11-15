@@ -80,13 +80,18 @@ export interface PickerTrack {
 
 /// The picker's entries for some rows. Another source's track has no TIDAL id,
 /// so it cannot join a TIDAL playlist and is left out.
-function pickerTracks(rows: readonly TrackRow[]): PickerTrack[] {
-  const out: PickerTrack[] = [];
+/// The rows a TIDAL playlist can take, and how many were left out: a library
+/// track belongs to no TIDAL playlist, so the caller says so rather than
+/// dropping it silently.
+function pickerTracks(rows: readonly TrackRow[]): { picks: PickerTrack[]; skipped: number } {
+  const picks: PickerTrack[] = [];
+  let skipped = 0;
   for (const row of rows) {
     const id = tidalId(row.track);
-    if (id !== null) out.push({ id, row });
+    if (id !== null) picks.push({ id, row });
+    else skipped += 1;
   }
-  return out;
+  return { picks, skipped };
 }
 
 /// The add-to-playlist picker and playlist creation flow. Track edits
@@ -120,9 +125,12 @@ export function createPlaylistActions(toasts: Toasts): PlaylistActions {
   }
 
   function openPicker(next: readonly TrackRow[]) {
+    const { picks, skipped } = pickerTracks(next);
+    if (skipped > 0) toasts.show(i18n.t("picker.notTidalTrack"), { severity: "info" });
+    if (picks.length === 0) return;
     clearState();
     fromPicker = true;
-    tracks = pickerTracks(next);
+    tracks = picks;
     open = true;
   }
 
@@ -225,7 +233,8 @@ export function createPlaylistActions(toasts: Toasts): PlaylistActions {
     busy = true;
     clearState();
     try {
-      const next = pickerTracks(typeof source === "function" ? await source() : source);
+      const { picks: next, skipped } = pickerTracks(typeof source === "function" ? await source() : source);
+      if (skipped > 0) toasts.show(i18n.t("picker.notTidalTrack"), { severity: "info" });
       if (next.length === 0) return;
       tracks = next;
       onOpenAfter = options.onOpen;
