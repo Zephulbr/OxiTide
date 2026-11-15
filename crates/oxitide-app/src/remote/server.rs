@@ -1077,7 +1077,12 @@ mod tests {
     fn port_fallback_skips_a_taken_port() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
-            let (first, port) = bind(0).unwrap();
+            // The OS picks the first port; one within PORT_ATTEMPTS of the top
+            // leaves no room for the fallback (and overflowed the check below).
+            let (first, port) = (0..100)
+                .map(|_| bind(0).unwrap())
+                .find(|(_, port)| *port <= u16::MAX - PORT_ATTEMPTS)
+                .expect("a port with room above it");
             let (second, next) = bind(port).unwrap();
             assert_ne!(port, next);
             assert!(next > port && next < port + PORT_ATTEMPTS);
