@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard, Weak};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use oxitide_core::{
@@ -27,10 +29,11 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 use super::scan_host::{
-    root_key, FilesystemScan, HostConfig, RootKey, ScanHost, ScanRunner, Scope, POLL_INTERVAL,
+    root_file_counts, root_key, FilesystemScan, HostConfig, RootKey, ScanHost, ScanRunner, Scope,
+    POLL_INTERVAL,
 };
 use crate::config;
-use crate::library::favorites::{self, Item};
+use crate::library::favorites::{self, Dangling, Item};
 use crate::library::Library as LibraryFile;
 use crate::state::AppState;
 
@@ -44,6 +47,9 @@ const LIBRARY_OPENING: &str = "the library is still opening";
 const LIBRARY_CLOSED: &str = "the library is not open";
 /// The message when no library folder's drive is connected.
 const NO_DRIVE: &str = "the drives that hold the library folders are not connected";
+/// What Local answers once its index was released for removal. This process does not
+/// start the scan thread again, so the source needs a restart before it can scan.
+const RESTART_FOR_LOCAL: &str = "restart OxiTide to use Local files again";
 
 /// The key every Local ref carries.
 pub fn local_key() -> SourceKey {
@@ -140,11 +146,13 @@ impl From<FolderView> for LocalRootDto {
     }
 }
 
-/// What "Forget missing tracks" (or removing a folder) took out of the index.
+/// What "Forget missing tracks" took out: the index's locations and tracks, and the
+/// Local favorites removed as dangling (zero unless that was asked for).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct LocalForgetDto {
     pub locations: u64,
     pub tracks: u64,
+    pub favorites: u64,
 }
 
 impl From<ForgetReport> for LocalForgetDto {
@@ -152,6 +160,7 @@ impl From<ForgetReport> for LocalForgetDto {
         Self {
             locations: u64::try_from(report.locations).unwrap_or(u64::MAX),
             tracks: u64::try_from(report.tracks).unwrap_or(u64::MAX),
+            favorites: 0,
         }
     }
 }
@@ -481,9 +490,8 @@ impl LocalSource {
         favorites::set(library, self.library(), item, favorite).await
     }
 
-    /// What opening `local.db` did, once it is open. M4's rebuild notice reads
-    /// it; nothing in this build shows it yet.
-    #[allow(dead_code)]
+    /// What opening `local.db` did, once it is open. The notices show it when the
+    /// file was rebuilt.
     pub fn open_status(&self) -> Option<OpenStatus> {
         read(&self.opening).status.clone()
     }
@@ -502,10 +510,11 @@ impl LocalSource {
     /// the index needs it, so a folder is never saved that cannot be scanned, and
     /// a folder is never removed from the config while its rows stay indexed.
     pub fn require_host(&self) -> Result<&ScanHost, String> {
-        self.host().ok_or_else(|| {
-            let error = read(&self.opening).error.clone();
-            error.unwrap_or_else(|| OPENING.to_owned())
-        })
+        let error = read(&self.opening).error.clone();
+        if let Some(message) = error {
+            return Err(message);
+        }
+        self.host().ok_or_else(|| OPENING.to_owned())
     }
 
     /// Queues a scan on the host.
@@ -528,6 +537,36 @@ impl LocalSource {
         self.require_host()?.forget_missing().await
     }
 
+    /// Removes the unavailable locations, then the Local favorites whose item is gone
+    /// (V2-D31), as one job on the scan thread: no scan runs between the forget and the
+    /// decision that reads the index. The folders' file counts follow the same index.
+    pub async fn forget_missing_and_dangling(
+        &self,
+        library: Arc<LibraryFile>,
+    ) -> Result<(ForgetReport, Dangling), String> {
+        let roots = self.roots();
+        let (report, dangling, counts) = self
+            .require_host()?
+            .exclusive(move |index| {
+                let report = index
+                    .forget_missing()
+                    .map_err(|error| format!("cannot forget the missing tracks: {error}"))?;
+                let dangling = favorites::forget_dangling(&library, index)?;
+                Ok::<_, String>((report, dangling, root_file_counts(index, &roots)))
+            })
+            .await??;
+        self.set_file_counts(counts);
+        Ok((report, dangling))
+    }
+
+    /// Whether a library folder's volume was last seen absent. Memory only: the answer
+    /// is as fresh as the last `refresh_presence`.
+    pub fn any_folder_absent(&self) -> bool {
+        read(&self.folders)
+            .iter()
+            .any(|folder| folder.present == Some(false))
+    }
+
     pub fn prefer_folder_art(&self) -> bool {
         self.prefer_folder_art.load(Ordering::SeqCst)
     }
@@ -546,6 +585,91 @@ impl LocalSource {
             host.shutdown();
         }
     }
+
+    /// Whether Local can be removed now: its index was opened or failed to open. While
+    /// the startup open runs, a removal would race it.
+    pub fn removal_ready(&self) -> Result<(), String> {
+        let opening = read(&self.opening);
+        if self.host().is_some() || opening.error.is_some() {
+            Ok(())
+        } else {
+            Err(OPENING.to_owned())
+        }
+    }
+
+    /// Stops the scan thread and releases `local.db`, the first part of removing Local
+    /// (V2-D38). The catalog goes first, once its reads have finished (`catalog_wait`
+    /// at most); if a read still holds it, the catalog goes back and nothing is stopped.
+    /// Afterwards the source answers that a restart is needed, since this process does
+    /// not start the scan thread again. Nothing is deleted here: the caller deletes the
+    /// file once this returns. Blocking (a dropped catalog joins its thread): plain thread.
+    pub fn stop_and_release(&self, catalog_wait: Duration) -> Result<(), String> {
+        self.detach_catalog(catalog_wait)?;
+        let stopped = self.host().is_none_or(|host| host.shutdown());
+        {
+            let mut opening = write(&self.opening);
+            opening.error = Some(RESTART_FOR_LOCAL.to_owned());
+            opening.status = None;
+        }
+        if stopped {
+            Ok(())
+        } else {
+            Err(
+                "the local library's scan is still stopping; restart OxiTide, then remove Local again"
+                    .to_owned(),
+            )
+        }
+    }
+
+    /// Takes the catalog out of the source and drops it once no read holds it. Dropping
+    /// it joins its reader thread, which is why this runs on a plain thread.
+    fn detach_catalog(&self, wait: Duration) -> Result<(), String> {
+        let Some(mut shared) = write(&self.opening).library.take() else {
+            return Ok(());
+        };
+        let deadline = Instant::now() + wait;
+        loop {
+            match Arc::try_unwrap(shared) {
+                Ok(library) => {
+                    drop(library);
+                    return Ok(());
+                }
+                Err(still_shared) => {
+                    if Instant::now() >= deadline {
+                        write(&self.opening).library = Some(still_shared);
+                        return Err(
+                            "a read of the local library is still running; try again in a moment"
+                                .to_owned(),
+                        );
+                    }
+                    shared = still_shared;
+                    thread::sleep(Duration::from_millis(20));
+                }
+            }
+        }
+    }
+}
+
+/// `local.db` in the data root: the file `open_at_startup` opens.
+pub fn database_path() -> Option<PathBuf> {
+    config::data_root().map(|root| root.join(DATABASE_FILE_NAME))
+}
+
+/// Deletes `local.db` with its `-wal` and `-shm`, once the index is released (V2-D31: a
+/// cache, rebuilt by a scan). The sidecars go first, so none can be applied to a new file
+/// of the same name. A file still held open fails the removal.
+pub fn delete_index_files(database: &Path) -> Result<(), String> {
+    for suffix in ["-wal", "-shm", ""] {
+        let mut name = database.as_os_str().to_owned();
+        name.push(suffix);
+        let path = PathBuf::from(name);
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("cannot delete {}: {error}", path.display())),
+        }
+    }
+    Ok(())
 }
 
 impl Source for LocalSource {
@@ -1167,6 +1291,35 @@ pub(crate) mod testing {
     }
 
     /// A fresh temp folder for a test's `local.db`; the app's data root is never used.
+    /// A scan that finds nothing to scan: for tests that only need the index open.
+    struct NothingToScan;
+
+    impl super::super::scan_host::ScanRunner for NothingToScan {
+        fn scan(
+            &self,
+            _index: &oxitide_local::index::Index,
+            _roots: &[LibraryRoot],
+            _lookup: &dyn VolumeLookup,
+            _options: &oxitide_local::scan::ScanOptions,
+            _observer: &mut dyn oxitide_local::scan::ScanObserver,
+        ) -> oxitide_local::scan::ScanReport {
+            oxitide_local::scan::ScanReport::default()
+        }
+    }
+
+    /// Opens `local.db` at `database` for `source` and starts its scan host, as the
+    /// startup does, with a scan that does nothing.
+    pub fn open_without_scanning(source: &std::sync::Arc<super::LocalSource>, database: &Path) {
+        let announce: std::sync::Arc<dyn Fn() + Send + Sync> = std::sync::Arc::new(|| {});
+        super::open_library(
+            source,
+            database,
+            std::sync::Arc::new(NothingToScan),
+            announce,
+            false,
+        );
+    }
+
     pub fn temp_dir(name: &str) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("oxitide-local-app-{}-{name}", std::process::id()));
@@ -1188,7 +1341,9 @@ mod tests {
     use oxitide_local::scan::{ScanObserver, ScanOptions, ScanReport};
     use oxitide_local::volume::{VolumeError, VolumeInfo, VolumeKind, VolumeLocation};
 
-    use super::testing::{drive, folder, temp_dir, FakeLookup, FixedPicker, DISK, USB};
+    use super::testing::{
+        drive, folder, open_without_scanning, temp_dir, FakeLookup, FixedPicker, DISK, USB,
+    };
     use super::*;
     use crate::library::favorites::testing::{at, Fixture, Meta};
     use crate::library::open;
@@ -1709,7 +1864,8 @@ mod tests {
             dto,
             LocalForgetDto {
                 locations: 4,
-                tracks: 2
+                tracks: 2,
+                favorites: 0,
             }
         );
     }
@@ -1849,6 +2005,97 @@ mod tests {
             vec![new],
             "an idle index re-finds the album"
         );
+    }
+
+    #[test]
+    fn releasing_the_index_stops_the_scan_and_lets_the_file_go() {
+        let dir = temp_dir("release");
+        let database = dir.join(DATABASE_FILE_NAME);
+        let source = Arc::new(source_with(&FakeLookup::with(Vec::new())));
+        open_without_scanning(&source, &database);
+        assert!(source.library().is_ok(), "the catalog is attached");
+
+        source
+            .stop_and_release(Duration::from_secs(5))
+            .expect("released");
+        assert!(source.library().is_err(), "reads have no catalog any more");
+        assert_eq!(
+            source.require_host().err().as_deref(),
+            Some(RESTART_FOR_LOCAL),
+            "the scan does not start again in this process"
+        );
+        assert_eq!(source.status().state, SourceState::Error);
+
+        delete_index_files(&database).expect("nothing holds local.db open");
+        assert!(!database.exists());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_read_still_holding_the_catalog_keeps_the_scan_and_the_catalog_in_place() {
+        let dir = temp_dir("release-held");
+        let database = dir.join(DATABASE_FILE_NAME);
+        let source = Arc::new(source_with(&FakeLookup::with(Vec::new())));
+        open_without_scanning(&source, &database);
+        let held = source.library().expect("the catalog");
+
+        assert!(
+            source.stop_and_release(Duration::from_millis(40)).is_err(),
+            "a held catalog refuses the release"
+        );
+        assert!(source.library().is_ok(), "the catalog is back in place");
+        assert!(source.require_host().is_ok(), "the scan thread still runs");
+
+        drop(held);
+        source
+            .stop_and_release(Duration::from_secs(5))
+            .expect("released once no read holds it");
+        delete_index_files(&database).expect("free to delete");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn removal_waits_for_the_open_and_absence_reads_the_last_look() {
+        let source = source_with(&FakeLookup::with(Vec::new()));
+        assert_eq!(
+            source.removal_ready(),
+            Err(OPENING.to_owned()),
+            "not while the startup open runs"
+        );
+        source.fail_open("the local library could not be opened: boom".to_owned());
+        assert!(
+            source.removal_ready().is_ok(),
+            "a failed open can be removed"
+        );
+
+        source.set_roots(vec![folder(USB, "Music")]);
+        assert!(
+            !source.any_folder_absent(),
+            "a folder not looked at yet counts as present"
+        );
+        source.note_volume(&folder(USB, "Music"), None);
+        assert!(source.any_folder_absent());
+        source.note_volume(
+            &folder(USB, "Music"),
+            Some(&drive(USB, "E:", VolumeKind::Removable)),
+        );
+        assert!(!source.any_folder_absent());
+    }
+
+    #[test]
+    fn deleting_the_index_takes_its_sidecars_and_tolerates_their_absence() {
+        let dir = temp_dir("delete-index");
+        let database = dir.join(DATABASE_FILE_NAME);
+        let names = [DATABASE_FILE_NAME, "local.db-wal", "local.db-shm"];
+        for name in names {
+            fs::write(dir.join(name), b"x").expect("a file");
+        }
+        delete_index_files(&database).expect("removed");
+        for name in names {
+            assert!(!dir.join(name).exists(), "{name} is gone");
+        }
+        delete_index_files(&database).expect("nothing left is not an error");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -31,6 +31,7 @@ use crate::config::{
     InstrumentTone, ModeLook, PanelStyle, QualityDisplay, RackConfig, SourcesConfig, Theme,
     Typeface, UiMode,
 };
+use crate::library::admin::{self, on_plain_thread, BackupSetDto, NoticesDto};
 use crate::lyrics::{LyricsDto, LyricsRequest};
 use crate::player::{device_list_dto, OutputDeviceListDto, QualityDto};
 use crate::remote::events::FavoriteChange;
@@ -251,6 +252,13 @@ pub fn auth_status(state: State<'_, AppState>) -> bool {
 /// `sign_out_queue`.
 #[tauri::command]
 pub fn auth_logout(state: State<'_, AppState>) -> Result<(), String> {
+    sign_out(&state, saved_session_path().as_deref())
+}
+
+/// TIDAL's sign-out: the token and the saved login (`saved_session`) go, the queue
+/// follows the parked-session rule (`sign_out_queue`), and TIDAL's client and resolver
+/// go (`AppState::logout`). Removing TIDAL signs out the same way.
+fn sign_out(state: &AppState, saved_session: Option<&std::path::Path>) -> Result<(), String> {
     let owner = state
         .client
         .read()
@@ -260,7 +268,7 @@ pub fn auth_logout(state: State<'_, AppState>) -> Result<(), String> {
     if let Some(store) = state.token_store() {
         store.clear().map_err(|e| e.to_string())?;
     }
-    if let Some(path) = saved_session_path() {
+    if let Some(path) = saved_session {
         let _ = std::fs::remove_file(path);
     }
     let tidal_only = only_tidal_enabled(&state.sources.infos());
@@ -277,7 +285,7 @@ pub fn auth_logout(state: State<'_, AppState>) -> Result<(), String> {
     }
     state.logout();
     // The remote keeps running so a phone shows "Sign in on the PC".
-    crate::remote::host::session_changed(&state, crate::remote::events::SessionKind::LoggedOut);
+    crate::remote::host::session_changed(state, crate::remote::events::SessionKind::LoggedOut);
     Ok(())
 }
 
@@ -319,6 +327,45 @@ pub fn get_sources(state: State<'_, AppState>) -> Vec<SourceInfo> {
 #[tauri::command]
 pub fn get_app_gate(state: State<'_, AppState>) -> AppGate {
     state.app_gate()
+}
+
+/// Finishes onboarding (V2-D37): the marker goes into `[ui]` and the config is
+/// saved, so the start gate stops asking after a restart. A config writer.
+#[tauri::command]
+pub fn finish_onboarding(state: State<'_, AppState>) -> Result<(), String> {
+    mark_onboarded(&state, |config| config.save())
+}
+
+/// Sets the onboarding marker and saves the config first, so a failed save leaves
+/// the marker unset.
+fn mark_onboarded(
+    state: &AppState,
+    save: impl FnOnce(&Config) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut config = state.config();
+    if config.ui.onboarded {
+        return Ok(());
+    }
+    config.ui.onboarded = true;
+    save(&config)?;
+    state.set_config(config);
+    Ok(())
+}
+
+/// A TIDAL session that restores at startup is a migrated user (V2-D37): they skip
+/// onboarding. Marked once, on the main thread. A failed save is logged; it does not
+/// fail the restore.
+async fn mark_migrated(app: &AppHandle, state: &AppState) {
+    if state.config().ui.onboarded {
+        return;
+    }
+    let outcome = on_main_thread(app, |app| {
+        mark_onboarded(&app.state::<AppState>(), |config| config.save())
+    })
+    .await;
+    if let Err(error) = outcome {
+        tracing::warn!("the onboarding marker could not be saved: {error}");
+    }
 }
 
 /// Enable or disable one source (V2-D2 / V2-D36).
@@ -520,15 +567,250 @@ pub fn local_rescan(state: State<'_, AppState>) -> Result<(), String> {
     local_source(&state)?.rescan_all()
 }
 
-/// "Forget missing tracks" (V2-D7): removes the unavailable locations and the
-/// tracks left with none. Favorites and playlist entries are kept; dropping
-/// them too is M4's option.
+/// "Forget missing tracks" (V2-D7, V2-D31): removes the unavailable locations and the
+/// tracks left with none. With `also_dangling`, the Local favorites whose item is then
+/// gone go too, after a `forget-missing` backup set; that is refused while a library
+/// folder's drive is away, because its tracks are missing for now, not gone.
 #[tauri::command]
-pub async fn local_forget_missing(state: State<'_, AppState>) -> Result<LocalForgetDto, String> {
+pub async fn local_forget_missing(
+    state: State<'_, AppState>,
+    also_dangling: bool,
+) -> Result<LocalForgetDto, String> {
     let source = local_source(&state)?;
-    let report = source.forget_missing().await?;
+    if !also_dangling {
+        let report = source.forget_missing().await?;
+        crate::sources::local::announce(&state);
+        return Ok(LocalForgetDto::from(report));
+    }
+    source.require_host()?;
+    let library = state.library()?;
+    let probe = Arc::clone(&source);
+    blocking(move || probe.refresh_presence()).await?;
+    if source.any_folder_absent() {
+        return Err(
+            "a library folder's drive is not connected: connect it first, so that the favorites of its tracks are not taken for gone"
+                .to_owned(),
+        );
+    }
+    on_plain_thread(admin::forget_missing_set).await??;
+    let (report, dangling) = source.forget_missing_and_dangling(library).await?;
     crate::sources::local::announce(&state);
-    Ok(LocalForgetDto::from(report))
+    Ok(LocalForgetDto {
+        favorites: dangling.favorites,
+        ..LocalForgetDto::from(report)
+    })
+}
+
+/// The notices the start shows and Settings re-reads (V2-D31, V2-D36). Memory only:
+/// no file is read, so it answers at once.
+#[tauri::command]
+pub fn get_notices(state: State<'_, AppState>) -> NoticesDto {
+    admin::notices(&state)
+}
+
+/// The folder layout of `library.db` and its backup sets, or why there is none.
+fn library_layout() -> Result<crate::library::Layout, String> {
+    crate::library::app_layout().ok_or_else(|| "no data folder is available".to_owned())
+}
+
+/// Accepts the `library.db` warning (V2-D31): its marker goes, and the notice stays
+/// hidden for this session. Runs on a plain thread.
+#[tauri::command]
+pub async fn library_dismiss_warning(state: State<'_, AppState>) -> Result<(), String> {
+    let layout = library_layout()?;
+    on_plain_thread(move || admin::dismiss(&layout)).await??;
+    state.dismiss_library_notice();
+    Ok(())
+}
+
+/// Every backup set, newest first, each with whether restoring it would work
+/// (V2-D31). An unreadable set is listed and marked. Runs on a plain thread.
+#[tauri::command]
+pub async fn library_backups() -> Result<Vec<BackupSetDto>, String> {
+    let layout = library_layout()?;
+    on_plain_thread(move || admin::backup_sets(&layout)).await
+}
+
+/// Restores a backup set and restarts the app (V2-D31). The restore runs on a plain
+/// thread, and the restart is taken from there, so the call answers only when the
+/// restart did not happen. Its pre-restore set is taken first.
+#[tauri::command]
+pub async fn library_restore(app: AppHandle, set: String, state_files: bool) -> Result<(), String> {
+    let layout = library_layout()?;
+    let handle = app.clone();
+    on_plain_thread(move || {
+        let state = handle.state::<AppState>();
+        admin::restore_on_thread(
+            &state,
+            &layout,
+            &set,
+            state_files,
+            std::time::SystemTime::now(),
+            admin::RESTORE_WAIT,
+            &handle,
+        )
+    })
+    .await?
+    .map(drop)
+}
+
+/// Whether a folder image is preferred over an embedded cover (V2-D30). The setting is
+/// saved to `[local]`, and the source applies it at its next scan. A config writer.
+#[tauri::command]
+pub fn local_prefer_folder_art(state: State<'_, AppState>, on: bool) -> Result<(), String> {
+    write_prefer_folder_art(&state, on, |config| config.save())
+}
+
+fn write_prefer_folder_art(
+    state: &AppState,
+    on: bool,
+    save: impl FnOnce(&Config) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut config = state.config();
+    config.local.prefer_folder_art = on;
+    save(&config)?;
+    state.set_config(config);
+    if let Some(local) = state.sources.local() {
+        local.set_prefer_folder_art(on);
+    }
+    Ok(())
+}
+
+/// What removing a source touched in `library.db` (V2-D38).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RemovedSourceDto {
+    pub key: String,
+    /// Favorites deleted from `library.db`; only with `also_delete_data`.
+    pub favorites: u64,
+    /// Playlist entries deleted from `library.db`; only with `also_delete_data`.
+    pub playlist_entries: u64,
+    /// The backup set taken before anything was deleted, when one was.
+    pub set: Option<String>,
+}
+
+/// How long removing Local waits for the reads that hold its catalog.
+const LOCAL_RELEASE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Removes a source (V2-D38). It is disabled, and what only it holds goes: TIDAL signs
+/// out, as sign-out does, and keeps its quality and content settings; Local stops its
+/// scan, releases `local.db`, deletes it, and forgets its folders. Its favorites and
+/// playlist entries stay in `library.db` (where they show as unavailable) unless
+/// `also_delete_data`, which takes a `source-remove` backup set first and then deletes
+/// them in one transaction. The last enabled source cannot be removed.
+///
+/// The steps run in an order a failure cannot strand. Whatever can fail on a file in use
+/// comes before the config write, so a failure leaves the source configured.
+#[tauri::command]
+pub async fn remove_source(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    key: String,
+    also_delete_data: bool,
+) -> Result<RemovedSourceDto, String> {
+    plan_removal(&state, &key)?;
+    let is_local = key == oxitide_local::audio_key::LOCAL_SOURCE_KEY;
+    if is_local {
+        local_source(&state)?.removal_ready()?;
+    }
+    if also_delete_data {
+        state.library()?;
+    }
+
+    // The backup set, then the source's own state: sign-out, or the index's release and
+    // the file's deletion. All of it blocks on the disk, so it runs on a plain thread.
+    let handle = app.clone();
+    let storage_key = key.clone();
+    let set = on_plain_thread(move || -> Result<Option<String>, String> {
+        let state = handle.state::<AppState>();
+        let set = if also_delete_data {
+            Some(admin::source_removal_set()?)
+        } else {
+            None
+        };
+        if storage_key == crate::sources::TIDAL_KEY {
+            sign_out(&state, saved_session_path().as_deref())?;
+        } else {
+            let database = crate::sources::local::database_path()
+                .ok_or_else(|| "no data folder is available for local.db".to_owned())?;
+            release_local(&state, &database)?;
+        }
+        Ok(set)
+    })
+    .await??;
+
+    let commit_key = key.clone();
+    on_main_thread(&app, move |app| {
+        let state = app.state::<AppState>();
+        commit_removal(&state, &commit_key, |config| config.save())
+    })
+    .await?;
+
+    let rows = if also_delete_data {
+        let handle = app.clone();
+        let removed = key.clone();
+        on_plain_thread(move || {
+            let state = handle.state::<AppState>();
+            let library = state.library()?;
+            crate::library::favorites::remove_source_rows(&library, &removed)
+        })
+        .await??
+    } else {
+        crate::library::favorites::SourceRows::default()
+    };
+    Ok(RemovedSourceDto {
+        key,
+        favorites: rows.favorites,
+        playlist_entries: rows.playlist_entries,
+        set,
+    })
+}
+
+/// Refuses a removal before anything changes: an unknown key, or the last enabled
+/// source (the registry decides both).
+fn plan_removal(state: &AppState, key: &str) -> Result<(), String> {
+    let config = state.config();
+    state
+        .sources
+        .enable(&config.sources, key, false)
+        .map(drop)
+        .map_err(|error| error.to_string())
+}
+
+/// Stops Local's scan, releases `local.db` and deletes it (V2-D38). The folders stay in
+/// memory and in the config until `commit_removal`. Blocking: plain thread.
+fn release_local(state: &AppState, database: &std::path::Path) -> Result<(), String> {
+    let local = local_source(state)?;
+    local.stop_and_release(LOCAL_RELEASE_WAIT)?;
+    crate::sources::local::delete_index_files(database)
+}
+
+/// Writes the removal into the config: the source is disabled, and Local's folders are
+/// forgotten. The registry decides again, so a change made meanwhile still refuses the
+/// last enabled source. A config writer, so it runs on the main thread.
+fn commit_removal(
+    state: &AppState,
+    key: &str,
+    save: impl FnOnce(&Config) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut config = state.config();
+    config.sources = state
+        .sources
+        .enable(&config.sources, key, false)
+        .map_err(|error| error.to_string())?;
+    let is_local = key == oxitide_local::audio_key::LOCAL_SOURCE_KEY;
+    if is_local {
+        config.local.roots.clear();
+    }
+    save(&config)?;
+    let changed = state.set_config(config);
+    state.sources_changed(changed);
+    if is_local {
+        if let Some(local) = state.sources.local() {
+            local.set_roots(Vec::new());
+        }
+        crate::sources::local::announce(state);
+    }
+    Ok(())
 }
 
 /// The largest search result count a source is asked for (the `Page` rule).
@@ -1261,7 +1543,10 @@ async fn restore_tokens(
 /// without a TIDAL session: Local plays with TIDAL signed out (V2-D2), so the UI
 /// may call playback after it whatever it gets back.
 #[tauri::command]
-pub async fn auth_restore(state: State<'_, AppState>) -> Result<Option<SessionInfoDto>, String> {
+pub async fn auth_restore(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<SessionInfoDto>, String> {
     let http = oxitide_tidal::http_client();
     let store = state
         .token_store()
@@ -1281,6 +1566,7 @@ pub async fn auth_restore(state: State<'_, AppState>) -> Result<Option<SessionIn
     let client = TidalClient::new(http, API_BASE, TOKEN_URL, session.clone(), tokens, store);
     state.set_client(client)?;
     state.clear_session_expired();
+    mark_migrated(&app, &state).await;
     crate::remote::host::session_changed(&state, crate::remote::events::SessionKind::Ok);
     crate::perf::mark("auth_restored");
     Ok(Some(SessionInfoDto {
@@ -4505,8 +4791,14 @@ mod tests {
         "get_keyring_status",
         // A memory read of the source registry (no I/O).
         "get_sources",
-        // A memory read of the registry and the first-run flag (no I/O).
+        // A memory read of the registry and the onboarding marker (no I/O).
         "get_app_gate",
+        // A memory read of the library's state and the sources (no file is read).
+        "get_notices",
+        // A config writer: the onboarding marker is saved with the rest of `[ui]`.
+        "finish_onboarding",
+        // A config writer (read-modify-write of the whole config) and the source's flag.
+        "local_prefer_folder_art",
         // Source config writers: read-modify-write of the whole config, like
         // every other setting.
         "set_source_enabled",
@@ -4748,6 +5040,134 @@ mod tests {
             stale.is_empty(),
             "SYNC_COMMANDS lists commands that are no longer sync: {stale:?}"
         );
+    }
+
+    #[test]
+    fn removal_refuses_the_last_enabled_source_and_an_unknown_key() {
+        use oxitide_core::SourceState::Disabled;
+
+        let state = AppState::default();
+        let mut config = state.config();
+        config.sources.disabled = vec!["local".into()];
+        state.set_config(config);
+        assert!(
+            plan_removal(&state, "tidal").is_err(),
+            "the last enabled source"
+        );
+        assert!(plan_removal(&state, "nowhere").is_err(), "an unknown key");
+        assert!(state
+            .sources
+            .info("tidal")
+            .is_some_and(|info| info.state != Disabled));
+    }
+
+    #[test]
+    fn removing_tidal_signs_out_disables_it_and_leaves_local_enabled() {
+        use oxitide_core::SourceState::Disabled;
+
+        let dir = std::env::temp_dir().join(format!("oxitide-remove-tidal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let saved = dir.join("tidal_session.json");
+        std::fs::write(&saved, "{}").expect("a saved login");
+
+        let state = AppState::default();
+        plan_removal(&state, "tidal").expect("Local is enabled, so TIDAL may go");
+        sign_out(&state, Some(&saved)).expect("signed out");
+        assert!(
+            !saved.exists(),
+            "the saved login is removed, as sign-out does"
+        );
+        commit_removal(&state, "tidal", |_| Ok(())).expect("the config change");
+        assert_eq!(state.sources.info("tidal").expect("TIDAL").state, Disabled);
+        assert!(state
+            .sources
+            .info("local")
+            .is_some_and(|info| info.state != Disabled));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn removing_local_releases_the_index_forgets_its_folders_and_disables_it() {
+        use oxitide_core::SourceState::Disabled;
+
+        let dir = std::env::temp_dir().join(format!("oxitide-remove-local-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let database = dir.join("local.db");
+
+        let state = AppState::default();
+        let local = state.sources.local().expect("the registry has Local");
+        crate::sources::local::testing::open_without_scanning(&local, &database);
+        let mut config = state.config();
+        config.local.roots.push(oxitide_local::volume::LibraryRoot {
+            volume: oxitide_local::volume::VolumeId::from_stored(
+                "linux-uuid:00000000-0000-0000-0000-0000000000f1",
+            ),
+            path_in_volume: "Music".into(),
+            label: None,
+        });
+        state.set_config(config);
+
+        release_local(&state, &database).expect("released, then deleted");
+        assert!(!database.exists(), "local.db is gone");
+        commit_removal(&state, "local", |_| Ok(())).expect("the config change");
+        assert!(
+            state.config().local.roots.is_empty(),
+            "the folders are forgotten"
+        );
+        assert_eq!(state.sources.info("local").expect("Local").state, Disabled);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_prefer_folder_art_setting_is_saved_and_reaches_the_source() {
+        let state = AppState::default();
+        write_prefer_folder_art(&state, true, |config| {
+            assert!(
+                config.local.prefer_folder_art,
+                "the saved config carries it"
+            );
+            Ok(())
+        })
+        .expect("saved");
+        assert!(state.config().local.prefer_folder_art);
+        assert!(state.sources.local().expect("Local").prefer_folder_art());
+        assert!(write_prefer_folder_art(&state, false, |_| Err("disk full".to_owned())).is_err());
+        assert!(
+            state.config().local.prefer_folder_art,
+            "a failed save changes nothing"
+        );
+    }
+
+    #[test]
+    fn finishing_onboarding_marks_the_config_once_and_only_after_a_save() {
+        let state = AppState::default();
+        assert!(!state.config().ui.onboarded);
+        assert_eq!(
+            mark_onboarded(&state, |_| Err("disk full".to_owned())).unwrap_err(),
+            "disk full"
+        );
+        assert!(
+            !state.config().ui.onboarded,
+            "a failed save leaves the marker unset"
+        );
+
+        let saves = std::cell::Cell::new(0_u32);
+        mark_onboarded(&state, |config| {
+            assert!(config.ui.onboarded, "the saved config carries the marker");
+            saves.set(saves.get() + 1);
+            Ok(())
+        })
+        .unwrap();
+        mark_onboarded(&state, |_| {
+            saves.set(saves.get() + 1);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(saves.get(), 1, "a second call finds the marker set");
+        assert!(state.config().ui.onboarded);
+        assert_eq!(state.app_gate(), AppGate::App);
     }
 
     #[test]

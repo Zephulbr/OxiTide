@@ -22,6 +22,7 @@ use oxitide_core::{
 use oxitide_local::audio_key::LOCAL_SOURCE_KEY;
 use oxitide_local::catalog::LocalCatalog;
 use oxitide_local::db::rusqlite::{self, params, Connection, TransactionBehavior};
+use oxitide_local::index::Index;
 
 use super::{Error, Library};
 use crate::sources::local::LocalLibrary;
@@ -511,6 +512,165 @@ fn strict_plurality(votes: &[String]) -> Option<&str> {
     leaders.next().is_none().then_some(*candidate)
 }
 
+/// What a forget-missing pass did to the Local favorites (V2-D12, V2-D31).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Dangling {
+    /// Stale albums and artists that moved to the item their anchors now belong to.
+    pub refound: u64,
+    /// Favorites removed: their item is gone and no anchor finds it again.
+    pub favorites: u64,
+}
+
+/// Removes the Local favorites whose item is gone, after the stale albums and
+/// artists were re-found where their anchors allow it (V2-D31, "also remove dangling
+/// favorites"). Dangling means: a track with no location left, or an album or artist
+/// the index no longer knows (and that no anchor found again). A favorite the index
+/// cannot answer for is kept. Every removal is one transaction. The caller runs this
+/// on the scan thread, between scans, so the index does not change while it decides.
+pub(crate) fn forget_dangling(library: &Library, index: &Index) -> Result<Dangling, String> {
+    let mut dangling = Dangling::default();
+    let rows = stored_rows(library)?;
+    // A stale album or artist that an anchor can find again is not dangling, even when
+    // its target is already a favorite and the row stays where it is (V2-D12).
+    let mut findable: Vec<(Kind, String)> = Vec::new();
+    for row in rows.iter().filter(|row| row.kind != Kind::Track) {
+        let Some(new_ref) = refound_sync(index, row) else {
+            continue;
+        };
+        findable.push((row.kind, row.reference.clone()));
+        let (kind, from, to) = (row.kind, row.reference.clone(), new_ref);
+        let moved = library
+            .write(move |connection| retarget(connection, kind, &from, &to))
+            .map_err(|error| format!("library.db: {error}"))?;
+        if moved {
+            dangling.refound += 1;
+        }
+    }
+    let rows = if dangling.refound > 0 {
+        stored_rows(library)?
+    } else {
+        rows
+    };
+    let gone: Vec<(Kind, String)> = rows
+        .into_iter()
+        .filter(|row| {
+            !findable
+                .iter()
+                .any(|(kind, reference)| *kind == row.kind && *reference == row.reference)
+        })
+        .filter(|row| is_dangling(index, row))
+        .map(|row| (row.kind, row.reference))
+        .collect();
+    if gone.is_empty() {
+        return Ok(dangling);
+    }
+    dangling.favorites = library
+        .write(move |connection| delete_all(connection, &gone))
+        .map_err(|error| format!("library.db: {error}"))?;
+    Ok(dangling)
+}
+
+/// Every Local favorite row, read on the writer, so the decision sees the rows as
+/// the writer has committed them.
+fn stored_rows(library: &Library) -> Result<Vec<Row>, String> {
+    library
+        .write(|connection| read_rows(connection))
+        .map_err(|error| format!("library.db: {error}"))
+}
+
+/// Whether the index no longer has the item a favorite names. A track is gone when
+/// it has no location; an album or artist, when the index does not know it. A read
+/// that fails is not a verdict, so the favorite is kept.
+fn is_dangling(index: &Index, row: &Row) -> bool {
+    match row.kind {
+        Kind::Track => match TrackRef::parse(&row.reference) {
+            Ok(track) => match index.track(&track) {
+                Ok(None) => true,
+                Ok(Some(found)) => found.locations.is_empty(),
+                Err(_) => false,
+            },
+            Err(_) => false,
+        },
+        Kind::Album | Kind::Artist => is_gone_sync(index, row),
+    }
+}
+
+/// Whether the index does not know the album or artist a favorite names. Only a
+/// definite "not there" says so.
+fn is_gone_sync(index: &Index, row: &Row) -> bool {
+    match row.kind {
+        Kind::Album => match AlbumRef::parse(&row.reference) {
+            Ok(album) => matches!(index.album_detail(&album), Ok(None)),
+            Err(_) => false,
+        },
+        Kind::Artist => match ArtistRef::parse(&row.reference) {
+            Ok(artist) => matches!(index.artist_detail(&artist), Ok(None)),
+            Err(_) => false,
+        },
+        Kind::Track => false,
+    }
+}
+
+/// The ref a stale album or artist is re-found under, decided from the index with the
+/// rule of `refound_ref`: the one item most of its resolving anchors now belong to.
+fn refound_sync(index: &Index, row: &Row) -> Option<String> {
+    if row.anchors.is_empty() || !is_gone_sync(index, row) {
+        return None;
+    }
+    let summaries = index.track_summaries(&row.anchors).ok()?;
+    let ballots = votes(row.kind, &summaries);
+    let winner = strict_plurality(&ballots)?;
+    (winner != row.reference).then(|| winner.to_owned())
+}
+
+/// What removing a source took out of `library.db` (V2-D38).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct SourceRows {
+    pub favorites: u64,
+    pub playlist_entries: u64,
+}
+
+/// Deletes the favorites and playlist entries of the source `key` (their refs start
+/// `key:`), in one transaction (V2-D38). TIDAL keeps its favorites on its servers, so
+/// for TIDAL no row matches. Runs on the writer, so on a plain thread.
+pub(crate) fn remove_source_rows(library: &Library, key: &str) -> Result<SourceRows, String> {
+    let prefix = format!("{key}:");
+    library
+        .write(move |connection| {
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let favorites = transaction.execute(
+                "DELETE FROM favorites WHERE substr(ref, 1, length(?1)) = ?1",
+                params![prefix],
+            )?;
+            let playlist_entries = transaction.execute(
+                "DELETE FROM playlist_entries WHERE substr(track_ref, 1, length(?1)) = ?1",
+                params![prefix],
+            )?;
+            transaction.commit()?;
+            Ok(SourceRows {
+                favorites: u64::try_from(favorites).unwrap_or(0),
+                playlist_entries: u64::try_from(playlist_entries).unwrap_or(0),
+            })
+        })
+        .map_err(|error| format!("library.db: {error}"))
+}
+
+/// Clears each favorite in `targets` in one transaction, and counts the rows removed.
+fn delete_all(connection: &mut Connection, targets: &[(Kind, String)]) -> rusqlite::Result<u64> {
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut removed = 0_u64;
+    for (kind, reference) in targets {
+        let rows = transaction.execute(
+            "DELETE FROM favorites WHERE kind = ?1 AND ref = ?2",
+            params![kind.column(), reference],
+        )?;
+        removed += u64::try_from(rows).unwrap_or(0);
+    }
+    transaction.commit()?;
+    Ok(removed)
+}
+
 #[cfg(test)]
 pub(crate) mod testing {
     use std::future::Future;
@@ -606,6 +766,11 @@ pub(crate) mod testing {
 
         pub fn store(&self) -> Arc<Library> {
             Arc::clone(&self.store)
+        }
+
+        /// The index the catalog reads: the scan thread's view of `local.db`.
+        pub fn index(&self) -> Arc<Index> {
+            Arc::clone(&self.index)
         }
 
         pub fn local(&self) -> Arc<LocalLibrary> {
@@ -779,7 +944,9 @@ mod tests {
     use oxitide_core::{AlbumRef, ArtistRef, SourceError, TrackRef};
 
     use super::testing::{at, Fixture, Meta};
-    use super::{strict_plurality, Item};
+    use super::{
+        forget_dangling, remove_source_rows, strict_plurality, Dangling, Item, SourceRows,
+    };
 
     /// Five tracks of album `album`, numbered 1 to 5, at `Album/<n>.flac`.
     fn five_tracks(fixture: &Fixture, album: &str) {
@@ -803,6 +970,183 @@ mod tests {
                 &Meta::of("Artist", album, number),
             );
         }
+    }
+
+    #[test]
+    fn forget_dangling_removes_only_the_favorites_whose_item_is_gone() {
+        let fixture = Fixture::new("dangling");
+        // A track whose only file goes: its favorite is dangling.
+        let gone_track = at(&fixture, "Solo/one.flac", 90, "Solo", 1);
+        let kept_track = at(&fixture, "Kept/keep.flac", 91, "Kept", 1);
+        fixture.favorite(Item::Track(gone_track)).expect("favorite");
+        fixture
+            .favorite(Item::Track(kept_track.clone()))
+            .expect("favorite");
+        fixture.remove("Solo/one.flac");
+
+        // An album whose five files all go, and whose tracks found no other album:
+        // its favorite is dangling.
+        for number in 1_u32..=5 {
+            at(
+                &fixture,
+                &format!("Gone/{number}.flac"),
+                100 + u128::from(number),
+                "Gone",
+                number,
+            );
+        }
+        fixture
+            .favorite(Item::Album(fixture.album_of(101)))
+            .expect("favorite");
+        for number in 1_u32..=5 {
+            fixture.remove(&format!("Gone/{number}.flac"));
+        }
+
+        // An album whose tracks now belong to another album: it is re-found, and kept.
+        for number in 1_u32..=5 {
+            at(
+                &fixture,
+                &format!("Before/{number}.flac"),
+                200 + u128::from(number),
+                "Before",
+                number,
+            );
+        }
+        let before = fixture.album_of(201);
+        fixture.favorite(Item::Album(before)).expect("favorite");
+        for number in 1_u32..=5 {
+            fixture.put(
+                &format!("After/{number}.flac"),
+                200 + u128::from(number),
+                &Meta::of("Artist", "After", number),
+            );
+        }
+        for number in 1_u32..=5 {
+            fixture.remove(&format!("Before/{number}.flac"));
+        }
+        let after = fixture.album_of(201);
+
+        let outcome = forget_dangling(&fixture.store(), &fixture.index()).expect("the pass");
+        assert_eq!(
+            outcome,
+            Dangling {
+                refound: 1,
+                favorites: 2
+            }
+        );
+        let remaining: Vec<(String, String)> = fixture
+            .rows()
+            .into_iter()
+            .map(|(kind, reference, _)| (kind, reference))
+            .collect();
+        assert_eq!(
+            remaining,
+            [
+                ("album".to_owned(), after.as_str().to_owned()),
+                ("track".to_owned(), kept_track.as_str().to_owned()),
+            ],
+            "the re-found album moved, the kept track stayed, the rest are gone"
+        );
+        assert_eq!(
+            forget_dangling(&fixture.store(), &fixture.index()).expect("the pass"),
+            Dangling::default(),
+            "a second pass finds nothing more"
+        );
+    }
+
+    #[test]
+    fn forget_dangling_keeps_a_stale_album_whose_item_is_already_a_favorite() {
+        let fixture = Fixture::new("dangling-blocked");
+        for number in 1_u32..=5 {
+            at(
+                &fixture,
+                &format!("Dup/{number}.flac"),
+                300 + u128::from(number),
+                "Dup",
+                number,
+            );
+        }
+        let stale = fixture.album_of(301);
+        fixture
+            .favorite(Item::Album(stale.clone()))
+            .expect("favorite");
+        for number in 1_u32..=5 {
+            at(
+                &fixture,
+                &format!("Target/{number}.flac"),
+                400 + u128::from(number),
+                "Target",
+                number,
+            );
+        }
+        let target = fixture.album_of(401);
+        fixture
+            .favorite(Item::Album(target.clone()))
+            .expect("favorite");
+
+        // The Dup tracks now belong to Target too, and their Dup files are gone: the
+        // stale favorite finds Target, which is already a favorite, so its move is
+        // refused and its row stays.
+        for number in 1_u32..=5 {
+            fixture.put(
+                &format!("Target/{number}-again.flac"),
+                300 + u128::from(number),
+                &Meta::of("Artist", "Target", number),
+            );
+        }
+        for number in 1_u32..=5 {
+            fixture.remove(&format!("Dup/{number}.flac"));
+        }
+
+        assert_eq!(
+            forget_dangling(&fixture.store(), &fixture.index()).expect("the pass"),
+            Dangling::default(),
+            "nothing moved, and nothing is dangling"
+        );
+        let albums: Vec<String> = fixture
+            .rows()
+            .into_iter()
+            .filter(|(kind, _, _)| kind == "album")
+            .map(|(_, reference, _)| reference)
+            .collect();
+        assert!(
+            albums.contains(&stale.as_str().to_owned()),
+            "the stale row stays"
+        );
+        assert!(albums.contains(&target.as_str().to_owned()));
+    }
+
+    #[test]
+    fn removing_a_source_deletes_only_its_favorites_and_playlist_entries() {
+        let fixture = Fixture::new("remove-rows");
+        let track = at(&fixture, "Solo/one.flac", 90, "Solo", 1);
+        fixture.favorite(Item::Track(track)).expect("favorite");
+        fixture.execute(
+            "INSERT INTO favorites (kind, ref, added_at, anchors) VALUES ('track', 'tidal:5', 1, NULL);
+             INSERT INTO playlists (id, name, created_at, updated_at) VALUES ('oxitide:p', 'p', 1, 1);
+             INSERT INTO playlist_entries (playlist_id, position, track_ref, snapshot, added_at)
+                 VALUES ('oxitide:p', 0, 'local:aaaa', '{}', 1),
+                        ('oxitide:p', 1, 'tidal:9', '{}', 1);",
+        );
+
+        let removed = remove_source_rows(&fixture.store(), "local").expect("the rows");
+        assert_eq!(
+            removed,
+            SourceRows {
+                favorites: 1,
+                playlist_entries: 1
+            }
+        );
+        let remaining: Vec<(String, String)> = fixture
+            .rows()
+            .into_iter()
+            .map(|(kind, reference, _)| (kind, reference))
+            .collect();
+        assert_eq!(
+            remaining,
+            [("track".to_owned(), "tidal:5".to_owned())],
+            "the TIDAL favorite stays"
+        );
     }
 
     #[test]

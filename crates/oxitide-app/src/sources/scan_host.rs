@@ -102,6 +102,8 @@ enum Job {
     ForgetMissing {
         reply: oneshot::Sender<Result<ForgetReport, String>>,
     },
+    /// Work on the index, run on the scan thread between scans (`ScanHost::exclusive`).
+    Exclusive(Box<dyn FnOnce(&Index) + Send>),
 }
 
 /// What the handle changes while the thread is busy with a scan.
@@ -210,6 +212,21 @@ impl ScanHost {
         let (reply, answer) = oneshot::channel();
         self.send(Job::ForgetMissing { reply })?;
         answer.await.unwrap_or_else(|_| Err(STOPPED.to_owned()))
+    }
+
+    /// Runs `work` on the index on the scan thread, between scans, and returns its
+    /// answer. No scan runs while it does, so what it decides on is what it changes
+    /// (a forget that also drops dangling favorites, V2-D31).
+    pub async fn exclusive<R, F>(&self, work: F) -> Result<R, String>
+    where
+        R: Send + 'static,
+        F: FnOnce(&Index) -> R + Send + 'static,
+    {
+        let (reply, answer) = oneshot::channel();
+        self.send(Job::Exclusive(Box::new(move |index: &Index| {
+            let _ = reply.send(work(index));
+        })))?;
+        answer.await.map_err(|_| STOPPED.to_owned())
     }
 
     /// Stops the thread. A running scan is cancelled at its next file. Waits up
@@ -454,6 +471,7 @@ impl Core {
                 let result = self.forget_missing();
                 let _ = reply.send(result);
             }
+            Job::Exclusive(work) => work(self.index.as_ref()),
         }
     }
 
@@ -596,16 +614,20 @@ impl Core {
     /// The indexed files under each configured root, for the folder list. A
     /// root whose rows cannot be read keeps the count it had.
     fn refresh_counts(&self, source: &LocalSource) {
-        let counts: Vec<(RootKey, u64)> = source
-            .roots()
-            .iter()
-            .filter_map(|root| {
-                let files = self.index.root_locations(root).ok()?.len();
-                Some((root_key(root), u64::try_from(files).unwrap_or(u64::MAX)))
-            })
-            .collect();
-        source.set_file_counts(counts);
+        source.set_file_counts(root_file_counts(&self.index, &source.roots()));
     }
+}
+
+/// The indexed files under each root, keyed as the folder list keys them. A root whose
+/// rows cannot be read is left out, so its count stays as it was.
+pub fn root_file_counts(index: &Index, roots: &[LibraryRoot]) -> Vec<(RootKey, u64)> {
+    roots
+        .iter()
+        .filter_map(|root| {
+            let files = index.root_locations(root).ok()?.len();
+            Some((root_key(root), u64::try_from(files).unwrap_or(u64::MAX)))
+        })
+        .collect()
 }
 
 fn describe(root: &LibraryRoot) -> String {
@@ -1408,6 +1430,18 @@ mod host {
         assert_eq!(report.tracks, 1);
         assert!(rig.index.root_locations(&a).unwrap().is_empty());
         rig.host().shutdown();
+    }
+
+    #[test]
+    fn an_exclusive_job_runs_on_the_scan_thread_and_answers_once() {
+        let mut rig = Rig::new("exclusive");
+        rig.start(Arc::new(Quiet));
+        let thread = block_on(
+            rig.host()
+                .exclusive(|_index| std::thread::current().name().map(str::to_owned)),
+        )
+        .expect("the job ran");
+        assert_eq!(thread.as_deref(), Some("oxitide-local-scan"));
     }
 
     #[test]

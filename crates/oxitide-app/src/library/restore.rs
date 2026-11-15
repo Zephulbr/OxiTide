@@ -175,6 +175,31 @@ fn verify_entry(set: &Path, name: &str, manifest: &Manifest) -> Result<(), Error
     Ok(())
 }
 
+/// Whether `restore` would accept the set, for the Settings list (V2-D31): every
+/// file its manifest lists matches it, and the library copy passes `quick_check`
+/// with a schema this build reads. The text says why it would not.
+pub(super) fn check_set(set: &BackupSet) -> Result<(), String> {
+    let manifest = set
+        .manifest
+        .as_ref()
+        .ok_or_else(|| "the manifest is missing or does not read".to_owned())?;
+    if set.reason.is_none() || set.created_at.is_none() {
+        return Err("the name is not a backup set's".to_owned());
+    }
+    for entry in &manifest.files {
+        verify_entry(&set.path, &entry.name, manifest).map_err(|error| error.to_string())?;
+    }
+    let copy =
+        backup::check_copy(&set.path.join(LIBRARY_FILE)).map_err(|error| error.to_string())?;
+    if copy.schema_version > schema::supported_version() {
+        return Err(format!(
+            "written by a newer build (schema {})",
+            copy.schema_version
+        ));
+    }
+    Ok(())
+}
+
 /// Moves each target aside and copies the set's file in. Every change is
 /// recorded in `steps` before the next one starts.
 fn apply(

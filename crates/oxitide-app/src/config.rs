@@ -606,6 +606,9 @@ pub struct UiConfig {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window_y: Option<i32>,
     pub window_maximized: bool,
+    /// Onboarding (V2-D37) is finished, or was never needed: a 1.x session that
+    /// restores marks it. The start gate reads it, so it survives a restart.
+    pub onboarded: bool,
     /// The look each mode had when it was last left (`[ui.looks.<mode>]`).
     /// The flat fields above are always the active mode's.
     pub looks: ModeLooks,
@@ -731,6 +734,7 @@ impl Default for UiConfig {
             window_x: None,
             window_y: None,
             window_maximized: false,
+            onboarded: false,
             looks: ModeLooks::default(),
         }
     }
@@ -1102,6 +1106,7 @@ mod tests {
                 window_x: Some(40),
                 window_y: Some(60),
                 window_maximized: true,
+                onboarded: true,
                 looks: ModeLooks {
                     rack: Some(ModeLook {
                         density: Density::Compact,
@@ -2093,6 +2098,26 @@ duration_ms = 4000
         assert!(text.contains("[updates]"));
         assert!(text.contains("check_on_start = false"));
         assert_eq!(Config::load_from(&path), config);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn onboarded_defaults_false_reads_back_and_is_missing_in_older_configs() {
+        let dir = temp_dir();
+        let path = dir.join("config.toml");
+        assert!(!Config::default().ui.onboarded);
+        fs::write(&path, "[ui]\nclose_to_tray = true\n").unwrap();
+        assert!(
+            !Config::load_from(&path).ui.onboarded,
+            "a config from before the marker is not onboarded"
+        );
+        let mut config = Config::default();
+        config.ui.onboarded = true;
+        config.save_to(&path).unwrap();
+        assert!(fs::read_to_string(&path)
+            .unwrap()
+            .contains("onboarded = true"));
+        assert!(Config::load_from(&path).ui.onboarded);
         let _ = fs::remove_dir_all(dir);
     }
 

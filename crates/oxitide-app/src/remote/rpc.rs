@@ -1063,6 +1063,16 @@ mod tests {
         "local_forget_missing",
         // The start gate decides what the desktop window shows (V2-D2): desktop only.
         "get_app_gate",
+        // Onboarding is the desktop window's first run (V2-D37): desktop only.
+        "finish_onboarding",
+        // Library notices, backups and restore (V2-D31): desktop only.
+        "get_notices",
+        "library_dismiss_warning",
+        "library_backups",
+        "library_restore",
+        // Removing a source and Local's folder art preference (V2-D30, V2-D38): desktop only.
+        "local_prefer_folder_art",
+        "remove_source",
     ];
 
     /// The command names inside `generate_handler![...]` in `main.rs`.

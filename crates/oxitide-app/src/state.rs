@@ -103,13 +103,16 @@ pub struct AppState {
     /// The devices the picker last listed, for remembering a selected or
     /// pinned device's name while it is unplugged.
     pub last_devices: Mutex<Vec<oxitide_audio::output::OutputDevice>>,
+    /// A library restore is replacing the state files and the app is about to
+    /// restart: the exit flushes must not write over the restored copies.
+    restoring: AtomicBool,
+    /// The user dismissed the `library.db` notice in this session.
+    library_notice_dismissed: AtomicBool,
     /// The startup build of the player (`commands::build_player`), set once when
     /// it has finished: `Ok` once the engine is in the slot, else why it failed.
     player_build: std::sync::OnceLock<Result<(), String>>,
     /// Wakes `wait_for_player` when `player_build` is set.
     player_built: tokio::sync::Notify,
-    /// No config file existed when this start began (V2-D37): see `set_first_run`.
-    first_run: AtomicBool,
     session_expired: AtomicBool,
     handle: Mutex<Option<AppHandle>>,
 }
@@ -297,6 +300,42 @@ impl AppState {
         }
     }
 
+    /// Takes the open library out for a restore (V2-D31). The status is `NotReady`
+    /// until the caller sets it again. `None` when no library is open; a failed open
+    /// stays failed. Refused while the startup open is still running.
+    pub fn take_library(&self) -> Result<Option<Arc<crate::library::Library>>, String> {
+        let mut status = self
+            .library
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match std::mem::take(&mut *status) {
+            LibraryStatus::Open(library) => Ok(Some(library)),
+            LibraryStatus::NotReady => Err("the library is still opening".to_owned()),
+            failed @ LibraryStatus::Failed(_) => {
+                *status = failed;
+                Ok(None)
+            }
+        }
+    }
+
+    /// A restore is replacing the state files (see `restoring`).
+    pub fn set_restoring(&self, restoring: bool) {
+        self.restoring.store(restoring, Ordering::SeqCst);
+    }
+
+    pub fn restoring(&self) -> bool {
+        self.restoring.load(Ordering::SeqCst)
+    }
+
+    /// The user dismissed the `library.db` notice; it stays hidden until the next start.
+    pub fn dismiss_library_notice(&self) {
+        self.library_notice_dismissed.store(true, Ordering::SeqCst);
+    }
+
+    pub fn library_notice_dismissed(&self) -> bool {
+        self.library_notice_dismissed.load(Ordering::SeqCst)
+    }
+
     pub fn album_dates(&self) -> Arc<crate::album_dates::AlbumDatesStore> {
         self.album_dates
             .get_or_init(|| {
@@ -370,13 +409,7 @@ impl AppState {
     /// What the window should show at start (V2-D2, V2-D36, V2-D37). Answers
     /// from TIDAL's state as it is now, so the UI asks after `auth_restore`.
     pub fn app_gate(&self) -> AppGate {
-        gate_for(&self.sources.infos(), self.first_run.load(Ordering::SeqCst))
-    }
-
-    /// Whether this start is a first run: no config file existed before it
-    /// (V2-D37). Set once at startup, before the config is read.
-    pub fn set_first_run(&self, first_run: bool) {
-        self.first_run.store(first_run, Ordering::SeqCst);
+        gate_for(&self.sources.infos(), self.config().ui.onboarded)
     }
 
     /// Exit: the engine stops and is released. The slot is cleared under the lock,
@@ -539,19 +572,19 @@ pub enum AppGate {
     App,
 }
 
-/// The start gate as a pure function of the registry's infos and whether this is
-/// the first run. Onboarding when nothing is enabled, or on a first run while no
-/// enabled source is set up yet (`needs_setup` or `signed_out`). The full-screen
-/// TIDAL login when TIDAL is the only enabled source and it is signed out. The app
-/// otherwise.
-pub fn gate_for(infos: &[SourceInfo], first_run: bool) -> AppGate {
+/// The start gate as a pure function of the registry's infos and the durable
+/// onboarding marker (`[ui] onboarded`, V2-D37). Onboarding when nothing is enabled,
+/// or while onboarding is not finished and every enabled source is still unset
+/// (`needs_setup` or `signed_out`). The full-screen TIDAL login when TIDAL is the
+/// only enabled source and it is signed out. The app otherwise.
+pub fn gate_for(infos: &[SourceInfo], onboarded: bool) -> AppGate {
     let enabled = enabled_infos(infos);
     if enabled.is_empty() {
         return AppGate::Onboarding;
     }
     let unset =
         |info: &&SourceInfo| matches!(info.state, SourceState::NeedsSetup | SourceState::SignedOut);
-    if first_run && enabled.iter().all(unset) {
+    if !onboarded && enabled.iter().all(unset) {
         return AppGate::Onboarding;
     }
     match enabled.as_slice() {
@@ -1106,33 +1139,34 @@ mod tests {
     }
 
     #[test]
-    fn the_start_gate_follows_the_sources_and_the_first_run() {
+    fn the_start_gate_follows_the_sources_and_the_onboarding_marker() {
         use SourceState::{Disabled, NeedsSetup, Offline, Ready, SignedOut};
 
         let table = [
-            // A fresh install: TIDAL never signed in, Local without folders.
+            // A fresh install (not onboarded): TIDAL never signed in, Local without folders.
             (
                 vec![info("tidal", SignedOut), info("local", NeedsSetup)],
-                true,
+                false,
                 AppGate::Onboarding,
             ),
-            // A first run that is already signed in to TIDAL.
+            // Quit mid-onboarding after TIDAL signed in: the app opens, Local is set up later.
             (
                 vec![info("tidal", Ready), info("local", NeedsSetup)],
-                true,
+                false,
                 AppGate::App,
             ),
             (
                 vec![info("tidal", SignedOut), info("local", Ready)],
-                true,
+                false,
                 AppGate::App,
             ),
+            // Quit mid-onboarding before any source was set up: onboarding again.
             (
                 vec![info("tidal", SignedOut), info("local", Disabled)],
-                true,
+                false,
                 AppGate::Onboarding,
             ),
-            // Nothing enabled, first run or not.
+            // Nothing enabled, onboarded or not.
             (
                 vec![info("tidal", Disabled), info("local", Disabled)],
                 true,
@@ -1143,50 +1177,51 @@ mod tests {
                 false,
                 AppGate::Onboarding,
             ),
-            // A 1.x user who signed out: TIDAL the only enabled source.
+            // Onboarding finished, and TIDAL the only enabled source and signed out.
             (
                 vec![info("tidal", SignedOut), info("local", Disabled)],
-                false,
+                true,
                 AppGate::TidalLogin,
             ),
-            // Another source enabled: the app runs, and TIDAL shows its own sign-in.
+            // Onboarding finished: another source enabled, so the app runs and TIDAL
+            // shows its own sign-in.
             (
                 vec![info("tidal", SignedOut), info("local", NeedsSetup)],
-                false,
+                true,
                 AppGate::App,
             ),
             (
                 vec![info("tidal", SignedOut), info("local", Ready)],
-                false,
+                true,
                 AppGate::App,
             ),
             (
                 vec![info("tidal", Disabled), info("local", NeedsSetup)],
-                false,
+                true,
                 AppGate::App,
             ),
             (
                 vec![info("tidal", Disabled), info("local", Ready)],
-                false,
+                true,
                 AppGate::App,
             ),
             // Signed in, or offline with cached tracks: never the login.
             (
                 vec![info("tidal", Ready), info("local", Disabled)],
-                false,
+                true,
                 AppGate::App,
             ),
             (
                 vec![info("tidal", Offline), info("local", Disabled)],
-                false,
+                true,
                 AppGate::App,
             ),
         ];
-        for (infos, first_run, expected) in table {
+        for (infos, onboarded, expected) in table {
             assert_eq!(
-                gate_for(&infos, first_run),
+                gate_for(&infos, onboarded),
                 expected,
-                "{infos:?}, first run: {first_run}"
+                "{infos:?}, onboarded: {onboarded}"
             );
         }
     }
@@ -1290,10 +1325,11 @@ mod tests {
     #[test]
     fn a_fresh_start_opens_onboarding_and_a_tidal_only_signed_out_start_the_login() {
         let state = AppState::default();
-        state.set_first_run(true);
-        assert_eq!(state.app_gate(), AppGate::Onboarding);
+        assert_eq!(state.app_gate(), AppGate::Onboarding, "not onboarded yet");
 
-        state.set_first_run(false);
+        let mut config = state.config();
+        config.ui.onboarded = true;
+        state.set_config(config);
         assert_eq!(
             state.app_gate(),
             AppGate::App,
@@ -1304,5 +1340,23 @@ mod tests {
         config.sources.disabled = vec!["local".into()];
         state.set_config(config);
         assert_eq!(state.app_gate(), AppGate::TidalLogin);
+    }
+
+    #[test]
+    fn the_library_is_taken_out_for_a_restore_and_a_failure_stays() {
+        let state = AppState::default();
+        assert_eq!(
+            state.take_library().unwrap_err(),
+            "the library is still opening"
+        );
+        state.set_library(LibraryStatus::Failed("no disk".into()));
+        assert!(state.take_library().unwrap().is_none());
+        assert_eq!(state.library().unwrap_err(), "no disk", "a failure stays");
+        assert!(!state.restoring());
+        state.set_restoring(true);
+        assert!(state.restoring());
+        assert!(!state.library_notice_dismissed());
+        state.dismiss_library_notice();
+        assert!(state.library_notice_dismissed());
     }
 }

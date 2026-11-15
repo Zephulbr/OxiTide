@@ -54,10 +54,11 @@ pub enum Reason {
     PlaylistDelete,
     CarryOver,
     Migration1x,
+    SourceRemove,
 }
 
 impl Reason {
-    const ALL: [Reason; 8] = [
+    const ALL: [Reason; 9] = [
         Reason::Daily,
         Reason::Migration,
         Reason::ForgetMissing,
@@ -66,6 +67,7 @@ impl Reason {
         Reason::PlaylistDelete,
         Reason::CarryOver,
         Reason::Migration1x,
+        Reason::SourceRemove,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -78,6 +80,7 @@ impl Reason {
             Reason::PlaylistDelete => "playlist-delete",
             Reason::CarryOver => "carry-over",
             Reason::Migration1x => "migration-1x",
+            Reason::SourceRemove => "source-remove",
         }
     }
 
@@ -632,9 +635,8 @@ pub(super) fn take_locked(
     Ok(set)
 }
 
-/// Takes a set of `reason` and applies retention. The pre-operation sets of M4
-/// and M5 are taken through this.
-#[cfg_attr(not(test), allow(dead_code))]
+/// Takes a set of `reason` and applies retention. Every pre-operation set (V2-D31)
+/// is taken through this, on a plain thread.
 pub fn take_set(layout: &Layout, reason: Reason, now: SystemTime) -> Result<BackupSet, Error> {
     refuse_on_async_runtime()?;
     let _ops = ops_lock();

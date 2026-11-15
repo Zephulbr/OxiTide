@@ -34,11 +34,9 @@
 //! Every call that opens, backs up or restores the file must run off the async
 //! runtime (V2-D23); [`open`] refuses to run on one and says so.
 
+pub(crate) mod admin;
 mod backup;
 pub(crate) mod favorites;
-// Restore is called by the M4 Settings page (V2-D31); until it exists only the
-// tests reach it.
-#[allow(dead_code)]
 mod restore;
 mod schema;
 
@@ -712,7 +710,6 @@ pub(super) fn retention_protection(layout: &Layout) -> Protection {
 /// Accepts the empty start after a `Newer` or `Lost` open: removes the marker, so
 /// the warning stops coming back and the sets from before it age out by the normal
 /// rule. A library that is open now keeps its warning until the next start.
-#[cfg_attr(not(test), allow(dead_code))]
 pub fn dismiss_warning(layout: &Layout) -> Result<(), Error> {
     let _ops = ops_lock();
     let marker = layout.marker();
@@ -887,40 +884,55 @@ pub fn open_at_startup(state: &AppState) {
     let local = state.sources.local();
     let Some(layout) = app_layout() else {
         tracing::warn!("library.db is unavailable: no data directory");
-        fail_open(state, local.as_deref(), "no data directory".to_owned());
+        publish_failure(state, local.as_deref(), "no data directory".to_owned());
         return;
     };
-    let library = match open(&layout, SystemTime::now()) {
-        Ok(library) => library,
-        Err(error) => {
-            tracing::error!("library.db could not be opened: {error}");
-            fail_open(state, local.as_deref(), error.to_string());
-            return;
+    let opened = open(&layout, SystemTime::now());
+    match &opened {
+        Ok(library) => {
+            match library.counts() {
+                Ok(counts) => tracing::info!(
+                    path = %library.path().display(),
+                    favorites = counts.favorites,
+                    playlists = counts.playlists,
+                    playlist_entries = counts.playlist_entries,
+                    "library.db is open"
+                ),
+                Err(error) => tracing::warn!("library.db is open but its counts failed: {error}"),
+            }
+            if let Some(warning) = library.warning() {
+                tracing::warn!(?warning, "library.db is open with a warning");
+            }
         }
-    };
-    match library.counts() {
-        Ok(counts) => tracing::info!(
-            path = %library.path().display(),
-            favorites = counts.favorites,
-            playlists = counts.playlists,
-            playlist_entries = counts.playlist_entries,
-            "library.db is open"
-        ),
-        Err(error) => tracing::warn!("library.db is open but its counts failed: {error}"),
+        Err(error) => tracing::error!("library.db could not be opened: {error}"),
     }
-    if let Some(warning) = library.warning() {
-        tracing::warn!(?warning, "library.db is open with a warning");
-    }
-    let library = Arc::new(library);
-    if let Some(local) = &local {
-        local.attach_library(Arc::downgrade(&library));
-    }
-    state.set_library(LibraryStatus::Open(library));
+    publish_open(state, local.as_deref(), opened);
 }
 
-/// Records a failed open for `AppState` and for Local's favorites, which answer with
-/// the reason.
-fn fail_open(
+/// Makes an open result the app's library (V2-D23). The `Library` goes into
+/// `AppState`, and Local's favorites hold a weak handle to it: `AppState` owns the
+/// strong one, so a restore that drops it leaves the favorites answering that the
+/// library is closed. A failed open is recorded for both (see [`publish_failure`]).
+pub(crate) fn publish_open(
+    state: &AppState,
+    local: Option<&crate::sources::local::LocalSource>,
+    opened: Result<Library, Error>,
+) {
+    match opened {
+        Ok(library) => {
+            let library = Arc::new(library);
+            if let Some(local) = local {
+                local.attach_library(Arc::downgrade(&library));
+            }
+            state.set_library(LibraryStatus::Open(library));
+        }
+        Err(error) => publish_failure(state, local, error.to_string()),
+    }
+}
+
+/// Records why `library.db` could not be opened, for `AppState` and for Local's
+/// favorites, which answer with the reason.
+pub(crate) fn publish_failure(
     state: &AppState,
     local: Option<&crate::sources::local::LocalSource>,
     message: String,
@@ -929,6 +941,11 @@ fn fail_open(
         local.fail_library(message.clone());
     }
     state.set_library(LibraryStatus::Failed(message));
+}
+
+/// `at` as the RFC 3339 UTC text the manifests and the notices use.
+pub(crate) fn rfc3339_utc(at: SystemTime) -> String {
+    backup::rfc3339(at)
 }
 
 /// The daily set (V2-D31), run last on the startup background thread: after the

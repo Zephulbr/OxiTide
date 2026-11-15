@@ -166,14 +166,9 @@ fn main() {
     // Before anything reads the config: the preview root starts as a copy of
     // the 1.x data (V2-D4).
     import::run_at_startup();
-    // A first run is a start with no config file yet (V2-D37): the window opens on
-    // onboarding rather than the TIDAL login. Checked after the preview import, which
-    // may copy the 1.x config in, and before anything writes one.
-    let first_run = config::config_path().is_some_and(|path| !path.exists());
     let config = config::Config::load();
     perf::mark("config_loaded");
     let state = AppState::default();
-    state.set_first_run(first_run);
     let (token_store, keyring_status) = oxitide_tidal::token_store::select_token_store_for(
         &oxitide_tidal::token_store::SystemKeyringProbe::new(identity::KEYRING_SERVICE),
         identity::KEYRING_SERVICE,
@@ -516,6 +511,7 @@ fn main() {
             commands::get_keyring_status,
             commands::get_sources,
             commands::get_app_gate,
+            commands::finish_onboarding,
             commands::set_source_enabled,
             commands::set_source_order,
             commands::set_default_source,
@@ -524,6 +520,12 @@ fn main() {
             commands::local_remove_root,
             commands::local_rescan,
             commands::local_forget_missing,
+            commands::get_notices,
+            commands::library_dismiss_warning,
+            commands::library_backups,
+            commands::library_restore,
+            commands::local_prefer_folder_art,
+            commands::remove_source,
             commands::get_track_summaries,
             commands::search_source,
             commands::search_top,
@@ -751,11 +753,15 @@ fn run_exit_work(app_handle: &tauri::AppHandle) {
     scheme::restore_remembered();
     remote::host::stop_now(app_handle);
     let state = app_handle.state::<AppState>();
-    if let Some(saver) = state.session_saver() {
-        saver.flush_now();
-    }
-    if let Some(history) = state.history() {
-        history.finalize_now();
+    // A restore has replaced these files and the app restarts from them: the flushes
+    // would write the live state over the restored copies.
+    if !state.restoring() {
+        if let Some(saver) = state.session_saver() {
+            saver.flush_now();
+        }
+        if let Some(history) = state.history() {
+            history.finalize_now();
+        }
     }
     // After the flushes. The engine's listeners are cleared as it stops, so nothing it
     // emits later reaches the saver or the history; the stop is awaited for at most a

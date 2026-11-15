@@ -573,6 +573,8 @@ export interface Config {
     window_x?: number | null;
     window_y?: number | null;
     window_maximized: boolean;
+    /// Onboarding is finished (V2-D37); false until `finish_onboarding`.
+    onboarded?: boolean;
     /// Each mode's look as it was last left; the flat fields are the active mode's.
     looks?: Partial<Record<"instrument" | "atmosphere" | "rack", ModeLook>>;
   };
@@ -734,10 +736,59 @@ export interface LocalRootDto {
   available: boolean;
   track_count: number;
 }
-/** What "Forget missing tracks" removed from the index (`local_forget_missing`). */
+/** What "Forget missing tracks" removed (`local_forget_missing`). `favorites` counts the
+ *  dangling Local favorites removed, and is 0 unless `alsoDangling` was asked for. */
 export interface LocalForgetDto {
   locations: number;
   tracks: number;
+  favorites: number;
+}
+
+/* Library notices and backups (V2-D31, V2-D36). These mirror
+   `library/admin.rs`, which serializes snake_case. */
+/** What opening `library.db` had to do (`get_notices`). */
+export type LibraryNotice =
+  | { kind: "newer"; found: number; supported: number }
+  | { kind: "restored"; reason: string; backup_at: string; set: string }
+  | { kind: "lost"; reason: string }
+  | { kind: "failed"; message: string };
+/** What opening `local.db` had to do when it was rebuilt (`get_notices`). */
+export type LocalDbNotice =
+  | { kind: "rebuilt_newer"; found: number; supported: number }
+  | { kind: "rebuilt_corrupt"; reason: string };
+/** The notices the start shows and Settings re-reads (`get_notices`). */
+export interface NoticesDto {
+  library: LibraryNotice | null;
+  local_db: LocalDbNotice | null;
+  /** TIDAL is signed out while another source is enabled (V2-D36). */
+  tidal_signed_out: boolean;
+}
+/** A backup set's row counts, from its manifest. */
+export interface BackupCounts {
+  favorites: number;
+  playlists: number;
+  playlist_entries: number;
+}
+/** One backup set (`library_backups`), newest first. An unreadable set is listed
+ *  with `readable: false` and the reason in `problem`. */
+export interface BackupSetDto {
+  name: string;
+  reason: string | null;
+  /** RFC 3339, UTC. */
+  created_at: string | null;
+  app_version: string | null;
+  schema_version: number | null;
+  counts: BackupCounts | null;
+  readable: boolean;
+  problem: string | null;
+}
+/** What removing a source touched in `library.db` (`remove_source`). `favorites` and
+ *  `playlist_entries` are 0 unless `alsoDeleteData` was set; `set` names the backup taken first. */
+export interface RemovedSourceDto {
+  key: string;
+  favorites: number;
+  playlist_entries: number;
+  set: string | null;
 }
 
 /* The shared source shapes and the generic commands (V2-D11 / V2-D12 / V2-D25 /
@@ -1166,6 +1217,8 @@ export const api = {
   getConfig: () => invoke<Config>("get_config"),
   getSources: () => invoke<SourceInfo[]>("get_sources"),
   getAppGate: () => invoke<AppGate>("get_app_gate"),
+  /** Marks onboarding finished (`[ui] onboarded`), so the start gate stops asking. */
+  finishOnboarding: () => invoke<void>("finish_onboarding"),
   /** Summaries in input order; null for an unknown or disabled source's ref. */
   getTrackSummaries: (refs: TrackRef[]) =>
     invoke<(TrackSummary | null)[]>("get_track_summaries", { refs }),
@@ -1209,7 +1262,27 @@ export const api = {
   /** Queues a rescan of every library folder. */
   localRescan: () => invoke<void>("local_rescan"),
   /** Removes the unavailable locations and the tracks left with none. */
-  localForgetMissing: () => invoke<LocalForgetDto>("local_forget_missing"),
+  /** Removes the unavailable locations and the tracks left with none. With `alsoDangling`,
+   *  the Local favorites whose item is then gone go too, after a backup set; refused while a
+   *  library folder's drive is away. */
+  localForgetMissing: (alsoDangling: boolean) =>
+    invoke<LocalForgetDto>("local_forget_missing", { alsoDangling }),
+  /** The notices at start and on demand: memory only, no file is read. */
+  getNotices: () => invoke<NoticesDto>("get_notices"),
+  /** Accepts the `library.db` warning: its marker goes, and the notice stays hidden this session. */
+  libraryDismissWarning: () => invoke<void>("library_dismiss_warning"),
+  /** Every backup set, newest first; an unreadable one is listed with `readable: false`. */
+  libraryBackups: () => invoke<BackupSetDto[]>("library_backups"),
+  /** Restores `set` and restarts the app; the promise does not settle once the restart happens. */
+  libraryRestore: (set: string, stateFiles: boolean) =>
+    invoke<void>("library_restore", { set, stateFiles }),
+  /** Removes a source: disabled, and its own state cleared (TIDAL signs out; Local releases and
+   *  deletes its index and forgets its folders). Refused for the last enabled source. Its
+   *  favorites and playlist entries stay unless `alsoDeleteData`, which takes a backup first. */
+  removeSource: (key: string, alsoDeleteData: boolean) =>
+    invoke<RemovedSourceDto>("remove_source", { key, alsoDeleteData }),
+  /** Saves whether a folder image is preferred over an embedded cover; the next scan applies it. */
+  localPreferFolderArt: (on: boolean) => invoke<void>("local_prefer_folder_art", { on }),
   setAllowFallback: (enabled: boolean) => invoke<void>("set_allow_fallback", { enabled }),
   setQualityDisplay: (mode: "compact" | "detailed") =>
     invoke<void>("set_quality_display", { mode }),
