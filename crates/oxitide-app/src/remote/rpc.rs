@@ -58,6 +58,7 @@ pub const ALLOWLIST: &[&str] = &[
     "search_source",
     "search_top",
     "set_favorite",
+    "get_favorite_refs",
     // Discovery
     "search",
     "get_home",
@@ -167,6 +168,9 @@ pub enum RemoteCommand {
     SetFavorite {
         item: FavoriteTarget,
         favorite: bool,
+    },
+    GetFavoriteRefs {
+        source: SourceKey,
     },
     Search {
         query: String,
@@ -519,6 +523,10 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
             let (item, favorite) = args!(params, { item: FavoriteTarget, favorite: bool });
             C::SetFavorite { item, favorite }
         }
+        // The key is a `SourceKey`, so it is parsed and bounded like `search_source`'s.
+        "get_favorite_refs" => C::GetFavoriteRefs {
+            source: args!(params, { source: SourceKey }),
+        },
         "search" => C::Search {
             query: args!(params, { query: String }),
         },
@@ -717,6 +725,7 @@ pub async fn execute<R: Runtime>(
         C::SetFavorite { item, favorite } => {
             json(commands::set_favorite(state, item, favorite).await)
         }
+        C::GetFavoriteRefs { source } => json(commands::get_favorite_refs(state, source).await),
         C::Search { query } => json(commands::search(state, query).await),
         C::GetHome => json(commands::get_home(state).await),
         C::GetExplore => json(commands::get_explore(state).await),
@@ -1018,6 +1027,7 @@ mod tests {
             "set_favorite" => {
                 json!({"item": {"kind": "track", "ref": "tidal:1"}, "favorite": true})
             }
+            "get_favorite_refs" => json!({"source": "local"}),
             "add_playlist_tracks" => {
                 json!({"id": "abc", "trackIds": [1], "allowDuplicates": false})
             }
@@ -1178,6 +1188,29 @@ mod tests {
             .code,
             "bad_params"
         );
+    }
+
+    #[test]
+    fn get_favorite_refs_takes_one_bounded_source_key() {
+        match parse("get_favorite_refs", json!({"source": "local"})).unwrap() {
+            RemoteCommand::GetFavoriteRefs { source } => assert_eq!(source.as_str(), "local"),
+            other => panic!("unexpected {other:?}"),
+        }
+        assert!(
+            parse("get_favorite_refs", json!({"source": "a".repeat(32)})).is_ok(),
+            "32 characters is the longest source key"
+        );
+        for params in [
+            json!({"source": "Local"}),
+            json!({"source": "a".repeat(33)}),
+            json!({"source": ""}),
+            json!({}),
+        ] {
+            assert_eq!(
+                parse("get_favorite_refs", params).unwrap_err().code,
+                "bad_params"
+            );
+        }
     }
 
     #[test]

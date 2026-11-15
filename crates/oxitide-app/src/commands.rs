@@ -8,8 +8,8 @@ use oxitide_audio::fetch::HttpFetcher;
 use oxitide_audio::output::{ExclusiveFallback, OutputDevice, OutputMode};
 use oxitide_audio::queue::{QueueItem, RepeatMode};
 use oxitide_core::{
-    AlbumRef, ArtRef, ArtistLink, ArtistRef, PlaylistRef, SearchHits, Source, SourceError,
-    SourceKey, SourceState, TrackRef, TrackSummary,
+    AlbumRef, ArtRef, ArtistLink, ArtistRef, FavoriteRefs, PlaylistRef, SearchHits, Source,
+    SourceError, SourceKey, SourceState, TrackRef, TrackSummary,
 };
 use oxitide_tidal::auth::{self, SessionInfo};
 use oxitide_tidal::client::TidalClient;
@@ -812,6 +812,45 @@ async fn write_favorite(
 /// setters and the generic `set_favorite` end here.
 fn favorite_written(state: &AppState, change: FavoriteChange) {
     state.favorite_changed(change);
+}
+
+/// One source's favorites as refs (V2-D12 / V2-D26): the whole set, as the source
+/// holds it. An unknown, disabled or favorites-less source is refused by name.
+#[tauri::command]
+pub async fn get_favorite_refs(
+    state: State<'_, AppState>,
+    source: SourceKey,
+) -> Result<FavoriteRefs, String> {
+    favorite_refs_of(&state.sources, &source)
+        .await
+        .map_err(|error| call_failed(&state, error))
+}
+
+async fn favorite_refs_of(
+    registry: &SourceRegistry,
+    key: &SourceKey,
+) -> Result<FavoriteRefs, SourceCallError> {
+    let Some((source, enabled)) = registry.lookup(key.as_str()) else {
+        return Err(SourceCallError::Refused(format!("unknown source: {key}")));
+    };
+    if !enabled {
+        return Err(SourceCallError::Refused(format!(
+            "source {:?} is disabled",
+            key.as_str()
+        )));
+    }
+    let Some(favorites) = source.as_favorites() else {
+        return Err(SourceCallError::Refused(format!(
+            "source {:?} has no favorites",
+            key.as_str()
+        )));
+    };
+    favorites.favorite_refs().await.map_err(|error| {
+        SourceCallError::Failed(SourceFailure {
+            source: key.as_str().to_string(),
+            error,
+        })
+    })
 }
 
 /// Load a persisted session from the store, refreshing on `401`.
@@ -5363,6 +5402,7 @@ mod tests {
         summary_error: Option<SourceError>,
         search: Option<FakeSearch>,
         favorites: bool,
+        favorite_set: FavoriteRefs,
         favorite_calls: Mutex<Vec<(String, bool)>>,
         favorite_error: Option<SourceError>,
         state: SourceState,
@@ -5377,6 +5417,11 @@ mod tests {
                 summary_error: None,
                 search: None,
                 favorites: false,
+                favorite_set: FavoriteRefs {
+                    tracks: Vec::new(),
+                    albums: Vec::new(),
+                    artists: Vec::new(),
+                },
                 favorite_calls: Mutex::new(Vec::new()),
                 favorite_error: None,
                 state: SourceState::Ready,
@@ -5405,6 +5450,12 @@ mod tests {
 
         fn with_favorites(mut self) -> Self {
             self.favorites = true;
+            self
+        }
+
+        fn with_favorite_set(mut self, favorites: FavoriteRefs) -> Self {
+            self.favorites = true;
+            self.favorite_set = favorites;
             self
         }
     }
@@ -5464,11 +5515,10 @@ mod tests {
     #[async_trait]
     impl Favorites for FakeSource {
         async fn favorite_refs(&self) -> Result<FavoriteRefs, SourceError> {
-            Ok(FavoriteRefs {
-                tracks: Vec::new(),
-                albums: Vec::new(),
-                artists: Vec::new(),
-            })
+            match &self.favorite_error {
+                Some(error) => Err(error.clone()),
+                None => Ok(self.favorite_set.clone()),
+            }
         }
 
         async fn set_track(&self, track: &TrackRef, favorite: bool) -> Result<(), SourceError> {
@@ -5919,6 +5969,64 @@ mod tests {
         assert_eq!(
             serde_json::to_value(FavoriteChange::track(5, true)).unwrap(),
             serde_json::json!({ "kind": "track", "id": "tidal:5", "favorite": true })
+        );
+    }
+
+    #[tokio::test]
+    async fn get_favorite_refs_answers_what_the_source_holds() {
+        let set = FavoriteRefs {
+            tracks: vec![TrackRef::parse("fav:1").unwrap()],
+            albums: vec![AlbumRef::parse("fav:2").unwrap()],
+            artists: vec![ArtistRef::parse("fav:3").unwrap()],
+        };
+        let source = Arc::new(FakeSource::new("fav").with_favorite_set(set.clone()));
+        let registry = fake_registry(vec![source], &["fav"], &[]);
+        let answer = favorite_refs_of(&registry, &SourceKey::new("fav").unwrap())
+            .await
+            .unwrap();
+        assert_eq!(answer, set);
+    }
+
+    #[tokio::test]
+    async fn get_favorite_refs_refuses_unknown_disabled_and_favoriteless_sources() {
+        let favorites = Arc::new(FakeSource::new("fav").with_favorites());
+        let plain = Arc::new(FakeSource::new("plain"));
+        let disabled = Arc::new(FakeSource::new("off").with_favorites());
+        let registry = fake_registry(
+            vec![favorites, plain, disabled],
+            &["fav", "plain", "off"],
+            &["off"],
+        );
+        for (key, text) in [
+            ("nope", "unknown source"),
+            ("off", "disabled"),
+            ("plain", "has no favorites"),
+        ] {
+            let error = favorite_refs_of(&registry, &SourceKey::new(key).unwrap())
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(error, SourceCallError::Refused(_)),
+                "{key}: {error}"
+            );
+            assert!(error.to_string().contains(text), "{key}: {error}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failing_favorites_read_names_its_source() {
+        let mut broken = FakeSource::new("bad").with_favorites();
+        broken.favorite_error = Some(SourceError::Other("the fake read failed".into()));
+        let registry = fake_registry(vec![Arc::new(broken)], &["bad"], &[]);
+        let error = favorite_refs_of(&registry, &SourceKey::new("bad").unwrap())
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error,
+            SourceCallError::Failed(SourceFailure {
+                source: "bad".into(),
+                error: SourceError::Other("the fake read failed".into()),
+            })
         );
     }
 

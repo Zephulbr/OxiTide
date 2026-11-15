@@ -614,7 +614,7 @@ mod tests {
             SourceState::NeedsSetup,
             "no library folder is configured yet"
         );
-        assert!(local.caps.search && local.caps.library && !local.caps.favorites);
+        assert!(local.caps.search && local.caps.library && local.caps.favorites);
     }
 
     #[test]

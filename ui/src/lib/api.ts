@@ -793,6 +793,12 @@ export type FavoriteTarget =
   | { kind: "track"; ref: TrackRef }
   | { kind: "album"; ref: AlbumRef }
   | { kind: "artist"; ref: ArtistRef };
+/** One source's whole favorite set, by ref (`get_favorite_refs`; core's `FavoriteRefs`). */
+export interface FavoriteRefs {
+  tracks: TrackRef[];
+  albums: AlbumRef[];
+  artists: ArtistRef[];
+}
 
 /* Phone-remote wire types (camelCase; `remote/events.rs`). The phone page
    imports these type-only. */
@@ -1119,6 +1125,8 @@ export const api = {
     invoke<SourceHits[]>("search_top", { query, limit }),
   setFavorite: (item: FavoriteTarget, favorite: boolean) =>
     invoke<void>("set_favorite", { item, favorite }),
+  getFavoriteRefs: (source: string) =>
+    invoke<FavoriteRefs>("get_favorite_refs", { source }),
   /** Refused when it would disable the last enabled source. */
   setSourceEnabled: (key: string, enabled: boolean) =>
     invoke<SourceInfo[]>("set_source_enabled", { key, enabled }),

@@ -479,6 +479,7 @@ fn main() {
             commands::search_source,
             commands::search_top,
             commands::set_favorite,
+            commands::get_favorite_refs,
             commands::get_home,
             commands::get_album,
             commands::get_album_tracks,

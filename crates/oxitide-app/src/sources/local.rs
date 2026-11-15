@@ -9,14 +9,14 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard, Weak};
 
 use async_trait::async_trait;
 use oxitide_core::{
     AlbumDetail, AlbumQuery, AlbumRef, AlbumSummary, ArtistDetail, ArtistQuery, ArtistRef,
-    ArtistSummary, FolderEntry, Library, Metadata, Page, Paged, Playback, Quality, Resolved,
-    Search, SearchHits, Source, SourceActivity, SourceError, SourceKey, SourceKind, SourceState,
-    SourceStatus, TrackRef, TrackSummary,
+    ArtistSummary, FavoriteRefs, Favorites, FolderEntry, Library, Metadata, Page, Paged, Playback,
+    Quality, Resolved, Search, SearchHits, Source, SourceActivity, SourceError, SourceKey,
+    SourceKind, SourceState, SourceStatus, TrackRef, TrackSummary,
 };
 use oxitide_local::audio_key::LOCAL_SOURCE_KEY;
 use oxitide_local::catalog::LocalCatalog;
@@ -30,12 +30,18 @@ use super::scan_host::{
     root_key, FilesystemScan, HostConfig, RootKey, ScanHost, ScanRunner, Scope, POLL_INTERVAL,
 };
 use crate::config;
+use crate::library::favorites::{self, Item};
+use crate::library::Library as LibraryFile;
 use crate::state::AppState;
 
 /// The Local source's name in `get_sources`.
 pub const LOCAL_NAME: &str = "Local files";
 /// What a read answers until `local.db` is open (V2-M3 T21).
 const OPENING: &str = "the local library is still opening";
+/// What a favorite answers until `library.db` is open (V2-D12).
+const LIBRARY_OPENING: &str = "the library is still opening";
+/// What a favorite answers once `library.db` has been closed.
+const LIBRARY_CLOSED: &str = "the library is not open";
 /// The message when no library folder's drive is connected.
 const NO_DRIVE: &str = "the drives that hold the library folders are not connected";
 
@@ -161,11 +167,25 @@ impl Drop for FolderChange<'_> {
     }
 }
 
+/// What the Local source knows of `library.db`, for its favorites (V2-D12). It holds
+/// a weak handle: `AppState` owns the library, so once that lets go, the favorites
+/// answer that the library is not open, and the library's files are free.
+#[derive(Default)]
+enum FavoritesSlot {
+    /// The startup open has not finished.
+    #[default]
+    Opening,
+    Attached(Weak<LibraryFile>),
+    /// The open failed, with the reason.
+    Failed(String),
+}
+
 /// The Local source.
 pub struct LocalSource {
     key: SourceKey,
     lookup: Arc<dyn VolumeLookup + Send + Sync>,
     opening: RwLock<Opening>,
+    favorites: RwLock<FavoritesSlot>,
     folders: RwLock<Vec<Folder>>,
     /// A folder change is in progress; see [`LocalSource::begin_folder_change`].
     changing: AtomicBool,
@@ -182,6 +202,7 @@ impl LocalSource {
             key: local_key(),
             lookup,
             opening: RwLock::new(Opening::default()),
+            favorites: RwLock::new(FavoritesSlot::default()),
             folders: RwLock::new(Vec::new()),
             changing: AtomicBool::new(false),
             activity: Mutex::new(SourceActivity::None),
@@ -431,6 +452,35 @@ impl LocalSource {
         write(&self.opening).error = Some(message);
     }
 
+    /// Hands the source the open `library.db` for its favorites. The weak handle
+    /// does not keep the library open: `AppState` holds the strong one.
+    pub fn attach_library(&self, library: Weak<LibraryFile>) {
+        *write(&self.favorites) = FavoritesSlot::Attached(library);
+    }
+
+    /// Records why `library.db` could not be opened; favorites answer with it.
+    pub fn fail_library(&self, message: String) {
+        *write(&self.favorites) = FavoritesSlot::Failed(message);
+    }
+
+    /// The open `library.db`, or why favorites cannot be answered now.
+    fn favorites_library(&self) -> Result<Arc<LibraryFile>, SourceError> {
+        match &*read(&self.favorites) {
+            FavoritesSlot::Opening => Err(SourceError::Unavailable(LIBRARY_OPENING.to_owned())),
+            FavoritesSlot::Attached(library) => library
+                .upgrade()
+                .ok_or_else(|| SourceError::Unavailable(LIBRARY_CLOSED.to_owned())),
+            FavoritesSlot::Failed(message) => Err(SourceError::Unavailable(message.clone())),
+        }
+    }
+
+    /// Sets or clears one favorite in `library.db`. An album or artist that needs
+    /// anchors reads the catalog, which is `Unavailable` while `local.db` is not open.
+    async fn set_favorite(&self, item: Item, favorite: bool) -> Result<(), SourceError> {
+        let library = self.favorites_library()?;
+        favorites::set(library, self.library(), item, favorite).await
+    }
+
     /// What opening `local.db` did, once it is open. M4's rebuild notice reads
     /// it; nothing in this build shows it yet.
     #[allow(dead_code)]
@@ -561,6 +611,10 @@ impl Source for LocalSource {
     fn as_library(&self) -> Option<&dyn Library> {
         Some(self)
     }
+
+    fn as_favorites(&self) -> Option<&dyn Favorites> {
+        Some(self)
+    }
 }
 
 impl Playback for LocalSource {
@@ -631,6 +685,36 @@ impl Search for LocalSource {
     async fn search(&self, query: &str, limit: u32) -> Result<SearchHits, SourceError> {
         let library = self.library()?;
         Search::search(&library.catalog, query, limit).await
+    }
+}
+
+#[async_trait]
+impl Favorites for LocalSource {
+    /// The whole set, with stale albums and artists re-found (V2-D12). Re-find
+    /// runs only while the index is idle: during a scan an album can be briefly
+    /// absent, and a move is permanent, so the rows are answered as stored instead.
+    async fn favorite_refs(&self) -> Result<FavoriteRefs, SourceError> {
+        let library = self.favorites_library()?;
+        let catalog = match self.activity() {
+            SourceActivity::None => self.library().ok(),
+            _ => None,
+        };
+        favorites::read_set(library, catalog).await
+    }
+
+    async fn set_track(&self, track: &TrackRef, favorite: bool) -> Result<(), SourceError> {
+        self.set_favorite(Item::Track(track.clone()), favorite)
+            .await
+    }
+
+    async fn set_album(&self, album: &AlbumRef, favorite: bool) -> Result<(), SourceError> {
+        self.set_favorite(Item::Album(album.clone()), favorite)
+            .await
+    }
+
+    async fn set_artist(&self, artist: &ArtistRef, favorite: bool) -> Result<(), SourceError> {
+        self.set_favorite(Item::Artist(artist.clone()), favorite)
+            .await
     }
 }
 
@@ -1106,6 +1190,9 @@ mod tests {
 
     use super::testing::{drive, folder, temp_dir, FakeLookup, FixedPicker, DISK, USB};
     use super::*;
+    use crate::library::favorites::testing::{at, Fixture, Meta};
+    use crate::library::open;
+    use crate::library::testing::{day, Scratch};
 
     /// A scan runner that reports the roots it was given and does nothing else.
     struct RecordingScan {
@@ -1156,7 +1243,7 @@ mod tests {
                 "caps": {
                     "search": true,
                     "library": true,
-                    "favorites": false,
+                    "favorites": true,
                     "lyrics": false,
                     "artwork": false,
                     "tag_editing": false,
@@ -1646,5 +1733,128 @@ mod tests {
     fn the_source_is_shared_across_threads() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<LocalSource>();
+    }
+
+    fn block_on<F: Future>(future: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime")
+            .block_on(future)
+    }
+
+    /// A Local source over a fixture's index and library, as the startup wiring
+    /// leaves them: `local.db` open, `library.db` attached.
+    fn source_over(fixture: &Fixture) -> LocalSource {
+        let source = source_with(&FakeLookup::with(Vec::new()));
+        source.attach(
+            LocalLibrary {
+                catalog: fixture.catalog(),
+            },
+            OpenStatus::Ready,
+        );
+        source.attach_library(Arc::downgrade(&fixture.store()));
+        source
+    }
+
+    #[test]
+    fn favorites_answer_that_the_library_is_still_opening_then_its_open_failure() {
+        let source = source_with(&FakeLookup::with(Vec::new()));
+        assert_eq!(
+            block_on(source.favorite_refs()).unwrap_err(),
+            SourceError::Unavailable("the library is still opening".to_owned())
+        );
+        source.fail_library("the library could not be opened: a bad file".to_owned());
+        assert_eq!(
+            block_on(source.favorite_refs()).unwrap_err(),
+            SourceError::Unavailable("the library could not be opened: a bad file".to_owned())
+        );
+        assert_eq!(
+            block_on(source.set_track(&TrackRef::parse("local:ab").unwrap(), true)).unwrap_err(),
+            SourceError::Unavailable("the library could not be opened: a bad file".to_owned())
+        );
+    }
+
+    #[test]
+    fn favorites_answer_closed_once_the_library_is_dropped() {
+        let scratch = Scratch::new("local-favorites-closed");
+        let library = Arc::new(open(&scratch.layout(), day(0)).expect("open library.db"));
+        let source = source_with(&FakeLookup::with(Vec::new()));
+        source.attach_library(Arc::downgrade(&library));
+        assert!(block_on(source.favorite_refs()).is_ok());
+
+        drop(library);
+        assert_eq!(
+            block_on(source.favorite_refs()).unwrap_err(),
+            SourceError::Unavailable("the library is not open".to_owned())
+        );
+    }
+
+    #[test]
+    fn local_favorites_store_tracks_and_removals_while_local_db_is_not_open() {
+        let scratch = Scratch::new("local-favorites-no-local-db");
+        let library = Arc::new(open(&scratch.layout(), day(0)).expect("open library.db"));
+        let source = source_with(&FakeLookup::with(Vec::new()));
+        source.attach_library(Arc::downgrade(&library));
+        let track = TrackRef::parse("local:ab").unwrap();
+
+        block_on(source.set_track(&track, true)).expect("a track needs no local.db");
+        assert_eq!(
+            block_on(source.favorite_refs()).unwrap().tracks,
+            vec![track.clone()]
+        );
+        assert_eq!(
+            block_on(source.set_album(&AlbumRef::parse("local:cd").unwrap(), true)).unwrap_err(),
+            SourceError::Unavailable("the local library is still opening".to_owned()),
+            "an album's anchors come from local.db"
+        );
+        block_on(source.set_track(&track, false)).expect("clear");
+        assert!(block_on(source.favorite_refs()).unwrap().tracks.is_empty());
+    }
+
+    #[test]
+    fn a_scan_in_progress_keeps_a_stale_album_as_stored_and_an_idle_index_re_finds_it() {
+        let fixture = Fixture::new("local-favorites-scan");
+        for number in 1_u32..=5 {
+            at(
+                &fixture,
+                &format!("Old/{number}.flac"),
+                u128::from(number),
+                "Old",
+                number,
+            );
+        }
+        let source = source_over(&fixture);
+        let old = fixture.album_of(1);
+        block_on(source.set_album(&old, true)).expect("album");
+
+        for number in 1_u32..=5 {
+            fixture.put(
+                &format!("Old/{number}.flac"),
+                u128::from(number),
+                &Meta::of("Artist", "New", number),
+            );
+        }
+        let new = fixture.album_of(1);
+
+        source.set_activity(SourceActivity::Scanning { done: 1, total: 5 });
+        assert_eq!(
+            block_on(source.favorite_refs()).unwrap().albums,
+            vec![old.clone()],
+            "mid-scan the rows are answered as stored"
+        );
+        source.set_activity(SourceActivity::None);
+        assert_eq!(
+            block_on(source.favorite_refs()).unwrap().albums,
+            vec![new],
+            "an idle index re-finds the album"
+        );
+    }
+
+    #[test]
+    fn local_reports_the_favorites_capability() {
+        let source = source_with(&FakeLookup::with(Vec::new()));
+        assert!(source.capabilities().favorites);
+        assert!(source.info().caps.favorites);
     }
 }

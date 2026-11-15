@@ -1,6 +1,7 @@
 //! `library.db`, the app-owned database of what cannot be rebuilt: OxiTide
 //! playlists and local favorites (V2-D12, V2-D21, V2-D23) and, from M5, the
-//! tag-health ignores (V2-D40). Nothing writes user data into it yet.
+//! tag-health ignores (V2-D40). Local favorites are written here (`favorites`);
+//! playlists and the ignores are not yet.
 //!
 //! # Opening (V2-D31)
 //!
@@ -34,6 +35,7 @@
 //! runtime (V2-D23); [`open`] refuses to run on one and says so.
 
 mod backup;
+pub(crate) mod favorites;
 // Restore is called by the M4 Settings page (V2-D31); until it exists only the
 // tests reach it.
 #[allow(dead_code)]
@@ -41,13 +43,18 @@ mod restore;
 mod schema;
 
 use std::fs;
+use std::future::Future;
 use std::io;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+use std::thread::{self, JoinHandle};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use oxitide_local::db::{self, rusqlite, Migration, OpenOutcome, Synchronous};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
+use tokio::sync::oneshot;
 
 use crate::config;
 use crate::history;
@@ -178,10 +185,14 @@ pub enum LibraryStatus {
     Failed(String),
 }
 
-/// The open file: its one write connection (`Synchronous::Full`, V2-D31) and
-/// what opening it had to do.
+/// The open file: its one write connection (`Synchronous::Full`, V2-D31), its
+/// read connection, and what opening it had to do.
+///
+/// `reader` is declared before `writer`, so it is closed and joined first: the
+/// writer is then the last connection, and its close checkpoints the WAL.
 #[derive(Debug)]
 pub struct Library {
+    reader: Reader,
     writer: db::Writer,
     warning: Option<LibraryWarning>,
 }
@@ -196,11 +207,117 @@ impl Library {
         self.warning.as_ref()
     }
 
-    /// The row counts of the three tables.
+    /// The row counts of the three tables, read on the read connection. Blocking:
+    /// call it off the async runtime (V2-D23).
     pub fn counts(&self) -> Result<Counts, Error> {
-        Ok(self
-            .writer
-            .submit(|connection| backup::counts_of(connection))?)
+        self.reader.call(backup::counts_of)
+    }
+
+    /// Runs `job` on the read connection and returns a future for its answer. The
+    /// future owns its channel, so it can be awaited on any thread (V2-D23).
+    pub(crate) fn read<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
+    ) -> impl Future<Output = Result<T, Error>> + Send + 'static {
+        self.reader.run(job)
+    }
+
+    /// Runs `job` on the writer thread and waits for it. Blocking: from async code,
+    /// call it inside `spawn_blocking` (V2-D23).
+    pub(crate) fn write<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Result<T, Error> {
+        self.writer.submit(job).map_err(Error::Database)
+    }
+}
+
+type ReadJob = Box<dyn FnOnce(&Connection) + Send>;
+
+/// The read-only connection to `library.db` and the thread that runs reads on it
+/// (V2-D23). A read never goes through the writer's queue, and in WAL mode it
+/// proceeds while a write commits, so a read does not wait behind a write. Jobs
+/// answer through a reply channel; a job that fails or panics answers with its
+/// error and the thread keeps serving.
+#[derive(Debug)]
+struct Reader {
+    jobs: Option<mpsc::Sender<ReadJob>>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl Reader {
+    fn spawn(connection: Connection) -> io::Result<Self> {
+        let (jobs, received) = mpsc::channel::<ReadJob>();
+        let handle = thread::Builder::new()
+            .name("oxitide-library-read".to_owned())
+            .spawn(move || {
+                for job in received {
+                    job(&connection);
+                }
+            })?;
+        Ok(Self {
+            jobs: Some(jobs),
+            handle: Some(handle),
+        })
+    }
+
+    /// Queues `job` and returns the receiver for its answer. If the thread has
+    /// stopped, the receiver's sender is dropped with the job and the answer is
+    /// [`db::Error::Closed`].
+    fn send<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
+    ) -> oneshot::Receiver<Result<T, Error>> {
+        let (reply, answer) = oneshot::channel();
+        let work: ReadJob = Box::new(move |connection: &Connection| {
+            let outcome = match catch_unwind(AssertUnwindSafe(|| job(connection))) {
+                Ok(result) => result.map_err(|error| Error::Database(db::Error::Sqlite(error))),
+                Err(_) => Err(Error::Database(db::Error::Panicked(
+                    "a library read panicked".to_owned(),
+                ))),
+            };
+            // The caller may have stopped waiting; then nobody reads the answer.
+            let _ = reply.send(outcome);
+        });
+        if let Some(jobs) = &self.jobs {
+            let _ = jobs.send(work);
+        }
+        answer
+    }
+
+    /// Runs a read and waits for its answer. Blocking: never call it from an
+    /// async runtime thread.
+    fn call<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Result<T, Error> {
+        self.send(job)
+            .blocking_recv()
+            .unwrap_or(Err(Error::Database(db::Error::Closed)))
+    }
+
+    /// Runs a read and returns a future for its answer.
+    fn run<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
+    ) -> impl Future<Output = Result<T, Error>> + Send + 'static {
+        let answer = self.send(job);
+        async move {
+            answer
+                .await
+                .unwrap_or(Err(Error::Database(db::Error::Closed)))
+        }
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        // Closing the queue lets the thread finish the jobs already queued and
+        // return, which closes the connection; only then does the join finish.
+        drop(self.jobs.take());
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
     }
 }
 
@@ -220,10 +337,19 @@ fn open_with(
     let supported = migrations.last().map_or(0, |migration| migration.version);
     let database = db::Database::new(layout.database.clone(), migrations, Synchronous::Full);
     let (writer, raised) = open_policy(layout, &database, supported, now, true)?;
+    // The file is settled by now (migrated, checked or restored), so the read
+    // connection opens onto the file the writer will keep.
+    let connection = backup::open_read_only(&layout.database)
+        .map_err(|source| Error::sqlite(&layout.database, source))?;
+    let reader = Reader::spawn(connection).map_err(|source| Error::io(&layout.database, source))?;
     // A warning this open raised wins. Otherwise a degraded marker keeps its warning
     // on every start, until the marker is dismissed or cleared by a restore.
     let warning = raised.or_else(|| read_marker_warning(layout));
-    Ok(Library { writer, warning })
+    Ok(Library {
+        reader,
+        writer,
+        warning,
+    })
 }
 
 /// The policy itself. `restore_allowed` is false on the retry after a restore,
@@ -758,16 +884,17 @@ pub fn app_layout() -> Option<Layout> {
 /// there and nothing is written. The daily set is [`daily_at_startup`], which runs
 /// last.
 pub fn open_at_startup(state: &AppState) {
+    let local = state.sources.local();
     let Some(layout) = app_layout() else {
         tracing::warn!("library.db is unavailable: no data directory");
-        state.set_library(LibraryStatus::Failed("no data directory".to_owned()));
+        fail_open(state, local.as_deref(), "no data directory".to_owned());
         return;
     };
     let library = match open(&layout, SystemTime::now()) {
         Ok(library) => library,
         Err(error) => {
             tracing::error!("library.db could not be opened: {error}");
-            state.set_library(LibraryStatus::Failed(error.to_string()));
+            fail_open(state, local.as_deref(), error.to_string());
             return;
         }
     };
@@ -784,7 +911,24 @@ pub fn open_at_startup(state: &AppState) {
     if let Some(warning) = library.warning() {
         tracing::warn!(?warning, "library.db is open with a warning");
     }
-    state.set_library(LibraryStatus::Open(Arc::new(library)));
+    let library = Arc::new(library);
+    if let Some(local) = &local {
+        local.attach_library(Arc::downgrade(&library));
+    }
+    state.set_library(LibraryStatus::Open(library));
+}
+
+/// Records a failed open for `AppState` and for Local's favorites, which answer with
+/// the reason.
+fn fail_open(
+    state: &AppState,
+    local: Option<&crate::sources::local::LocalSource>,
+    message: String,
+) {
+    if let Some(local) = local {
+        local.fail_library(message.clone());
+    }
+    state.set_library(LibraryStatus::Failed(message));
 }
 
 /// The daily set (V2-D31), run last on the startup background thread: after the
@@ -961,6 +1105,8 @@ pub(crate) mod testing {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::testing::{
         add_favorite, bytes_of, day, favorites_in, library_with_playlist,
         replace_library_with_a_newer_file, Scratch,
@@ -1547,5 +1693,124 @@ mod tests {
                 .is_none(),
             "a path with nothing beside it moves nothing"
         );
+    }
+
+    /// How long a test waits for another thread before it counts as stuck.
+    const WAIT: Duration = Duration::from_secs(10);
+
+    #[test]
+    fn a_read_returns_while_a_write_is_held_in_its_job() {
+        let scratch = Scratch::new("read-behind-write");
+        let layout = scratch.layout();
+        let library = open(&layout, day(0)).expect("open");
+        add_favorite(&library, "local:aaaa");
+
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let (counted_tx, counted_rx) = mpsc::channel();
+        let outcome = std::thread::scope(|scope| {
+            let write = scope.spawn(|| {
+                library.writer.submit(move |_| {
+                    entered_tx.send(()).expect("the test is listening");
+                    release_rx.recv().expect("the test releases the writer");
+                    Ok(())
+                })
+            });
+            entered_rx
+                .recv_timeout(WAIT)
+                .expect("the writer is inside its job");
+            scope.spawn(|| {
+                counted_tx
+                    .send(library.counts())
+                    .expect("the test is listening");
+            });
+            let counted = counted_rx.recv_timeout(WAIT);
+            // Release the writer whatever the read did, so a failure cannot hang the scope.
+            release_tx.send(()).expect("the writer is waiting");
+            write
+                .join()
+                .expect("the writer thread")
+                .expect("the write finished");
+            counted
+        });
+        let counts = outcome
+            .expect("the read returned while the writer was busy")
+            .expect("the read succeeded");
+        assert_eq!(counts.favorites, 1);
+    }
+
+    #[test]
+    fn a_write_commits_while_a_read_transaction_is_open() {
+        let scratch = Scratch::new("write-behind-read");
+        let layout = scratch.layout();
+        let library = open(&layout, day(0)).expect("open");
+        add_favorite(&library, "local:aaaa");
+
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let (wrote_tx, wrote_rx) = mpsc::channel();
+        let (read, wrote) = std::thread::scope(|scope| {
+            let read = scope.spawn(|| {
+                library
+                    .reader
+                    .call(move |connection| -> rusqlite::Result<(i64, i64)> {
+                        connection.execute_batch("BEGIN")?;
+                        let before: i64 =
+                            connection.query_row("SELECT COUNT(*) FROM favorites", [], |row| {
+                                row.get(0)
+                            })?;
+                        entered_tx.send(()).expect("the test is listening");
+                        release_rx.recv().expect("the test releases the reader");
+                        let after: i64 =
+                            connection.query_row("SELECT COUNT(*) FROM favorites", [], |row| {
+                                row.get(0)
+                            })?;
+                        connection.execute_batch("COMMIT")?;
+                        Ok((before, after))
+                    })
+            });
+            entered_rx
+                .recv_timeout(WAIT)
+                .expect("the read transaction is open");
+            scope.spawn(|| {
+                wrote_tx
+                    .send(library.writer.submit(|connection| {
+                        connection.execute(
+                            "INSERT INTO favorites (kind, ref, added_at, anchors) \
+                             VALUES ('track', 'local:bbbb', 0, NULL)",
+                            [],
+                        )
+                    }))
+                    .expect("the test listens");
+            });
+            let wrote = wrote_rx.recv_timeout(WAIT);
+            release_tx.send(()).expect("the reader is waiting");
+            (read.join().expect("the read thread"), wrote)
+        });
+        let wrote = wrote
+            .expect("the write committed while the read was open")
+            .expect("the write succeeded");
+        assert_eq!(wrote, 1);
+        let (before, after) = read.expect("the read succeeded");
+        assert_eq!((before, after), (1, 1), "the open read keeps its snapshot");
+        assert_eq!(library.counts().expect("counts").favorites, 2);
+    }
+
+    #[test]
+    fn dropping_a_library_leaves_no_wal_or_shm_and_frees_the_file() {
+        let scratch = Scratch::new("drop-wal");
+        let layout = scratch.layout();
+        let library = open(&layout, day(0)).expect("open");
+        add_favorite(&library, "local:aaaa");
+        assert!(sidecar(&layout.database, "-wal").exists());
+        drop(library);
+
+        assert!(
+            !sidecar(&layout.database, "-wal").exists(),
+            "the last connection checkpointed the WAL"
+        );
+        assert!(!sidecar(&layout.database, "-shm").exists());
+        std::fs::remove_file(&layout.database).expect("no connection still holds the file");
+        assert_eq!(bytes_of(&layout.database), None);
     }
 }
