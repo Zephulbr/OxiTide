@@ -102,6 +102,25 @@ async function typeSearch(text: string) {
   await fireEvent.input(screen.getByRole("combobox"), { target: { value: text } });
 }
 
+describe("Explore without TIDAL", () => {
+  it("is the search alone with TIDAL signed out: TIDAL's rows are not asked for", async () => {
+    sources.apply([source("tidal", "TIDAL", "signed_out"), source("local", "Local", "ready")]);
+    mount(1);
+    expect(screen.getByRole("combobox")).toBeTruthy();
+    await typeSearch("abc");
+    await waitFor(() => expect(screen.getByText("Local Song")).toBeTruthy());
+    expect(apiMock.getExplore).not.toHaveBeenCalled();
+    expect(apiMock.getHistoryPage).not.toHaveBeenCalled();
+    expect(apiMock.search).not.toHaveBeenCalled();
+  });
+
+  it("loads TIDAL's rows once TIDAL can answer", async () => {
+    sources.apply([source("tidal", "TIDAL", "ready"), source("local", "Local", "ready")]);
+    mount(1);
+    await waitFor(() => expect(apiMock.getExplore).toHaveBeenCalledOnce());
+  });
+});
+
 describe("Explore search tabs", () => {
   it("answers Top from every source, and opening a tab asks nothing again", async () => {
     mount(1);

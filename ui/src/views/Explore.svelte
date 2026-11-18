@@ -403,9 +403,13 @@
   const REVEAL_CAP_MS = 2500;
   let personalSettled = $state(cachedPersonal !== undefined);
   let capped = $state(false);
-  const ready = $derived((!exploreLoading && personalSettled) || capped);
+  /// TIDAL's browse rows, New to you and the suggestion chips are TIDAL's: the page
+  /// is every source's search, so with TIDAL signed out or off it is the search alone.
+  const tidalBrowse = $derived(canAnswer(sources.get("tidal")));
+  const ready = $derived(!tidalBrowse || (!exploreLoading && personalSettled) || capped);
 
   $effect(() => {
+    if (!tidalBrowse) return;
     // Untracked: cached sources apply synchronously; their reads must not
     // make this mount effect re-run on its own writes.
     untrack(() => {
@@ -593,7 +597,7 @@
     </div>
   {/if}
 </div>
-{#if ready && !searching && chips.length > 0}
+{#if ready && tidalBrowse && !searching && chips.length > 0}
   <div class="chips" role="group" aria-label={t("search.suggestions")}>
     {#each chips as chip (chip.value)}
       <button
@@ -695,7 +699,7 @@
   </div>
 {:else if !ready}
   <div class="pending"><Loading /></div>
-{:else}
+{:else if tidalBrowse}
   {#if newItems.length > 0}
     <section class="shelf reveal">
       <Carousel title={t("explore.newToYou")}>

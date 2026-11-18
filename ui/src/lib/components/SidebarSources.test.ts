@@ -91,7 +91,10 @@ describe("the sidebar's source groups", () => {
     setup();
     const names = labels();
     expect(names).not.toContain(t("route.home"));
+    expect(names).not.toContain(t("route.feed"));
     expect(names).not.toContain(t("nav.myCollection"));
+    // Explore holds every source's search, so it stays.
+    expect(names).toContain(t("route.explore"));
     expect(names).toContain(t("route.albums"));
     expect(names).toContain(t("route.history"));
     expect(names).toContain(t("route.settings"));

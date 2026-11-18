@@ -48,7 +48,6 @@ describe("TIDAL's pages", () => {
   it("names TIDAL's pages, with and without a ref", () => {
     const tidal: Route[] = [
       { name: "home" },
-      { name: "explore" },
       { name: "albums" },
       { name: "tracks" },
       { name: "later" },
@@ -66,6 +65,9 @@ describe("TIDAL's pages", () => {
 
   it("leaves the other sources' pages and the shared ones alone", () => {
     expect(isTidalPage({ name: "settings" })).toBe(false);
+    // Explore holds every source's search, so it stays open with TIDAL signed out or off.
+    expect(isTidalPage({ name: "explore" })).toBe(false);
+    expect(isTidalPage({ name: "explore", q: "abba" } as unknown as Route)).toBe(false);
     expect(isTidalPage({ name: "history", tab: "recent" } as unknown as Route)).toBe(false);
     expect(isTidalPage({ name: "album", id: "local:abc" })).toBe(false);
     expect(isTidalPage({ name: "artist", id: "local:abc" })).toBe(false);

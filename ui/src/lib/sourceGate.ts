@@ -21,10 +21,11 @@ export function tidalEnabled(sources: readonly Pick<SourceInfo, "key" | "state">
 }
 
 /// Routes that name a TIDAL page without a ref. A route not listed here is not TIDAL's,
-/// so a page added for another source is never replaced by TIDAL's sign-in.
+/// so a page added for another source is never replaced by TIDAL's sign-in. Explore is
+/// not listed: it holds every source's search (T32), and shows TIDAL's browse rows only
+/// while TIDAL can answer.
 const TIDAL_ROUTES = new Set<Route["name"]>([
   "home",
-  "explore",
   "feed",
   "playlists",
   "folder",
