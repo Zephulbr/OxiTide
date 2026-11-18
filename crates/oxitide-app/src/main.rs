@@ -511,6 +511,7 @@ fn main() {
             commands::get_keyring_status,
             commands::get_sources,
             commands::get_app_gate,
+            commands::auth_deep_link_available,
             commands::finish_onboarding,
             commands::set_source_enabled,
             commands::set_source_order,

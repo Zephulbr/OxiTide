@@ -1,0 +1,221 @@
+<script lang="ts">
+  import { untrack } from "svelte";
+  import { listen } from "@tauri-apps/api/event";
+  import { api, SOURCE_CHANGED_EVENT, type NoticesDto, type SourceInfo, type SourceState } from "../api";
+  import { errorMessage } from "../errors";
+  import { i18n, t } from "../i18n.svelte";
+  import { noticeDismissals as sessionDismissals } from "../noticeDismissals.svelte";
+  import { noticeViews, type NoticeView } from "../notices";
+  import Icon from "./Icon.svelte";
+  import Modal from "./Modal.svelte";
+  import TidalSignInForm from "./TidalSignInForm.svelte";
+  /// The notices at the top of the window (V2-D31, V2-D36): fetched at the start and when a
+  /// source's state changes, one quiet row each, dismissible.
+  let {
+    tidalSignedIn,
+    onSignedIn,
+    onOpenSettings,
+    dismissals = sessionDismissals,
+  }: {
+    tidalSignedIn: boolean;
+    onSignedIn: () => void;
+    onOpenSettings: () => void;
+    dismissals?: { readonly ids: ReadonlySet<NoticeView["id"]>; dismiss(id: NoticeView["id"]): void };
+  } = $props();
+
+  let notices = $state<NoticesDto | null>(null);
+  let signInOpen = $state(false);
+  let actionError = $state("");
+
+  const views = $derived(notices ? noticeViews(notices, dismissals.ids, formatWhen) : []);
+
+  // A change can arrive several times in a second (a scan reports progress), so one
+  // fetch runs at a time and a change during it is answered by one more fetch.
+  let inFlight: Promise<void> | null = null;
+  let queued = false;
+  function refresh() {
+    if (inFlight) {
+      queued = true;
+      return;
+    }
+    inFlight = (async () => {
+      do {
+        queued = false;
+        try {
+          notices = await api.getNotices();
+        } catch {
+          // The area keeps what it showed; the next change asks again.
+        }
+      } while (queued);
+    })().finally(() => {
+      inFlight = null;
+    });
+  }
+
+  $effect(() => {
+    void tidalSignedIn;
+    untrack(() => refresh());
+  });
+
+  // Only a change of state can change a notice; a scan's progress reports (several a
+  // second) keep the state and are not asked about.
+  const lastState = new Map<string, SourceState>();
+  $effect(() => {
+    const unlisten = listen<SourceInfo>(SOURCE_CHANGED_EVENT, (event) => {
+      const { key, state } = event.payload;
+      if (lastState.get(key) === state) return;
+      lastState.set(key, state);
+      refresh();
+    });
+    return () => {
+      unlisten.then((off) => off());
+    };
+  });
+
+  // A sign-in from anywhere closes the sign-in dialog this area may have opened.
+  $effect(() => {
+    if (tidalSignedIn) signInOpen = false;
+  });
+
+  function formatWhen(rfc3339: string): string {
+    const date = new Date(rfc3339);
+    if (Number.isNaN(date.getTime())) return rfc3339;
+    return new Intl.DateTimeFormat(i18n.locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
+  }
+
+  function dismiss(view: NoticeView) {
+    dismissals.dismiss(view.id);
+    if (!view.persistent) return;
+    api.libraryDismissWarning().catch((e) => {
+      actionError = errorMessage(e);
+    });
+  }
+
+  async function disableTidal() {
+    actionError = "";
+    try {
+      await api.setSourceEnabled("tidal", false);
+    } catch (e) {
+      actionError = errorMessage(e);
+    }
+  }
+</script>
+
+{#if views.length > 0}
+  <section class="notices">
+    {#each views as view (view.id)}
+      <div class="notice {view.tone}" role={view.tone === "warning" ? "alert" : "status"}>
+        <Icon name={view.tone === "warning" ? "alert-triangle" : "info"} size={16} />
+        <div class="body">
+          <p>{t(view.key, view.params)}</p>
+          {#if view.settings || view.tidal}
+            <p class="actions">
+              {#if view.settings}
+                <button class="link" onclick={onOpenSettings}>{t("app.openSettings")}</button>
+              {/if}
+              {#if view.tidal}
+                <button class="link" onclick={() => (signInOpen = true)}>{t("notices.signIn")}</button>
+                <button class="link" onclick={disableTidal}>{t("notices.disableTidal")}</button>
+              {/if}
+            </p>
+          {/if}
+        </div>
+        <button class="dismiss" aria-label={t("notices.dismiss")} onclick={() => dismiss(view)}>
+          <Icon name="x" size={14} />
+        </button>
+      </div>
+    {/each}
+    {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
+  </section>
+{/if}
+
+{#if signInOpen}
+  <Modal title={t("login.title")} onclose={() => (signInOpen = false)}>
+    <TidalSignInForm
+      onLogin={() => {
+        signInOpen = false;
+        onSignedIn();
+      }}
+    />
+  </Modal>
+{/if}
+
+<style>
+  /* Above the page and under dialogs (Modal is z-index 10). Out of the page's flow, so a
+     notice never moves a fill page's height; it sits in the frame above the titles. */
+  .notices {
+    position: fixed;
+    top: calc(var(--titlebar-h, 0px) + 12px);
+    left: 50%;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(560px, calc(100vw - 32px));
+    transform: translateX(-50%);
+  }
+  .notice {
+    --tone: var(--text-muted);
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 10px 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--tone) 40%, transparent);
+    border-radius: var(--radius-control);
+    background: var(--surface-2);
+    box-shadow: var(--shadow-panel);
+    color: var(--text);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .notice.info {
+    --tone: var(--accent);
+  }
+  .notice.warning {
+    --tone: var(--warning);
+  }
+  .notice > :global(svg) {
+    flex: none;
+    margin-top: 2px;
+    color: var(--tone);
+  }
+  .body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .body p {
+    margin: 0;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .link {
+    padding: 0;
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .dismiss {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-control);
+    color: var(--text-muted);
+  }
+  .dismiss:hover {
+    color: var(--text);
+    background: var(--surface-3);
+  }
+  .error {
+    margin: 0;
+    color: var(--danger);
+    font-size: 13px;
+  }
+</style>

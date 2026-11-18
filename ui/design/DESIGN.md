@@ -754,6 +754,34 @@ branches on mode.
   1px `--line` outline; when on, it takes the accent tint of the nav's current item.
 - **Empty state**: the shared `EmptyState`. Its action is the set-up entry while no folder is set up.
 
+### 2.8 Source gate, onboarding and notices (V2 M4)
+
+What shows at start is the start gate's answer: onboarding, the full-screen TIDAL login (TIDAL
+the only source in use), or the app. Onboarding and the login are full-screen pages with no
+shell around them. Nothing here branches on mode; every surface reads the semantic tokens.
+
+- **Choice cards** (`.choice` in `views/Onboarding.svelte`): one label per source with its
+  name, a line on what it needs, and a `Toggle`. A card is `--surface-2` on a `--line` border
+  with `--radius-card`. The on card takes the selected-row look of the output device list: a
+  45% accent border over a 7% accent wash.
+- **Folder rows** (`lib/components/LocalFolderList.svelte`): a `--surface-2` row on a `--line`
+  border with `--radius-control`, a folder icon in `--text-muted`, the volume label (the path
+  beneath it when both are known), and a badge.
+- **Badges** (`.badge`): "USB drive" or "This PC" as a `--surface-3` pill with 12px `--text-muted`
+  text at weight 600. A folder whose drive is unknown shows no badge.
+- **Step buttons**: Back and Skip are `--surface-2` buttons on a `--line` border. The step's
+  forward button (Continue, Start, Done) is the `--accent` fill with `--on-accent` text. Start
+  is off until a folder is listed; the others are off while busy.
+- **Inline sign-in** (`lib/components/TidalSignInPanel.svelte`): where TIDAL's pages would show
+  with TIDAL signed out and another source on, a `.lit` panel holds the title, one line of text
+  and the sign-in controls. It is 440px at most, with a 48px gap above it.
+- **Notice area** (`lib/components/NoticeArea.svelte`): one quiet strip at the top of the window,
+  centred, 560px at most, `position: fixed`, so a notice never moves a page's height. Each notice
+  is a `--surface-2` row with `--shadow-panel` and a 1px border in its tone: `--accent` for
+  information, `--warning` for a problem. Its links are `--accent` text, underlined, and its
+  dismiss button is a 24px icon button. It is hidden in the mini player and during onboarding
+  and the login.
+
 ## 3. Where things live
 
 | Concern | Location |
@@ -766,6 +794,7 @@ branches on mode.
 | App mark | `ui/src/lib/components/Logo.svelte` (inline SVG; ring = `--accent`, wave = accent hue-rotated −130°, brand colours as fallback; detail steps down by `size`; shown in Sidebar, Rack header, Login; icon-file sources in `crates/oxitide-app/icons/svg/`) |
 | Window chrome (Windows) | Undecorated window: `WindowControls.svelte` caption buttons pinned top-right over every shell, `lib/titlebar.ts` drag band (top `--titlebar-h` = 32px; presses on non-controls drag, double-click maximizes). Shells without a top gutter (Mini, Rack, Rack mini) pad their top to `--titlebar-h`; the queue steps down under it. Close hover uses `--caption-close` (platform red). Snap Layouts: native overlay in `crates/oxitide-app/src/titlebar.rs`. Linux keeps the system frame. |
 | Covers | `ui/src/lib/components/Cover.svelte`, `ui/src/lib/artwork.ts` |
+| Source gate, onboarding, notices | `ui/src/lib/sourceGate.svelte.ts` (the view), `ui/src/views/Onboarding.svelte`, `ui/src/lib/components/{NoticeArea,TidalSignInForm,TidalSignInPanel,LocalFolderList}.svelte` |
 | Drag and drop | `ui/src/lib/dragDrop.svelte.ts` (controller, `dragSource` / `dropZone`), `ui/src/lib/components/DragGhost.svelte`, `ui/src/lib/playlistDrop.ts` |
 | Save for Later / Collaborators | `ui/src/views/SaveForLater.svelte`, `ui/src/lib/{later.svelte,saveForLater}.ts`, `ui/src/lib/components/CollaboratorsDialog.svelte` (+ `lib/collaborators.svelte.ts`) |
 | Rack reference mockup | `ui/design/rack/reference-mockup.html` (open via any static server at the repo root) |

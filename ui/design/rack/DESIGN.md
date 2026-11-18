@@ -244,6 +244,21 @@ rows and unavailable pill take the Rack's content tokens on the glass pane. The 
 TIDAL collection pages only; the Local pages are reached from the sidebar's Local group, or from a
 link (album, artist, folder). A source selector on the faceplate is 2.1 (V2-D41).
 
+### 5.13 Source gate, onboarding and notices
+
+Onboarding and the full-screen TIDAL login come before the Rack shell exists. Rack's skin is
+scoped to the shell's own classes, so they take the shared surfaces, as the login does. The
+tokens still apply: `--accent` is the lamp colour, so the selected choice card and the
+notice's information tone light in the lamp. Over the shell:
+
+- The notice area sits outside the shell (`position: fixed`), so it floats over Rack's top band.
+  Its text is content and is translated (the painted legends stay English). Its links are text
+  links, not light-bar keys.
+- While TIDAL's pages are open with TIDAL signed out, `.rack-signin` covers the Rack layer with
+  the `--bg` colour and centres the inline sign-in panel on it. Rack's pages still mount under
+  it, because `RackShell` renders its pages itself. Putting the sign-in in place of the Rack page
+  needs a change inside `RackShell`, which is still open.
+
 ## 6. Content (panes)
 
 The display is open faceplate. Each section = printed label + glass pane (§5.5, §5.6).

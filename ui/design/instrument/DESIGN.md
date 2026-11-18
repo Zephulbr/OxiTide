@@ -53,6 +53,12 @@ paper whatever the tone. Layout, flags and everything else stay identical.
 UI font defaults to **Inter**; the user's Typeface pick always wins. Display text is the
 same face at the shared display weight/tracking (see the root DESIGN.md §2.2).
 
+**Source gate, onboarding and notices (V2 M4).** Studio keeps these still. The choice cards,
+folder rows, inline sign-in panel and notice area take their look from the same tokens as the
+rest of the app, so the dark tone shows through them. They add no motion of their own, and the
+notice area has no glow. The one lit thing is the selected choice card, the state the user
+just set.
+
 ## 4. Kept deliberately
 
 Display type, disc spinner for loading, radii, icons, focus rings, badges, toasts,

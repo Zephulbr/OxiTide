@@ -578,6 +578,8 @@ export interface Config {
     /// Each mode's look as it was last left; the flat fields are the active mode's.
     looks?: Partial<Record<"instrument" | "atmosphere" | "rack", ModeLook>>;
   };
+  /** `[sources]` (V2-D2, V2-D11): the order, the switched-off sources and the start-up default. */
+  sources: { order: string[]; disabled: string[]; default: string };
   integrations: {
     smtc: boolean;
     discord: boolean;
@@ -1217,6 +1219,8 @@ export const api = {
   getConfig: () => invoke<Config>("get_config"),
   getSources: () => invoke<SourceInfo[]>("get_sources"),
   getAppGate: () => invoke<AppGate>("get_app_gate"),
+  /** False in a preview build: no `tidal://` scheme, so sign-in is paste-back only (V2-D4). */
+  authDeepLinkAvailable: () => invoke<boolean>("auth_deep_link_available"),
   /** Marks onboarding finished (`[ui] onboarded`), so the start gate stops asking. */
   finishOnboarding: () => invoke<void>("finish_onboarding"),
   /** Summaries in input order; null for an unknown or disabled source's ref. */

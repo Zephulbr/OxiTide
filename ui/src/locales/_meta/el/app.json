@@ -4529,6 +4529,121 @@
     "source": "5b75b3eb",
     "draft": "7a1a0dc2"
   },
+  "signin.inlineIntro": {
+    "status": "machine",
+    "source": "ec88a165",
+    "draft": "c3498ed2"
+  },
+  "onboarding.title": {
+    "status": "machine",
+    "source": "f3064af5",
+    "draft": "296b8613"
+  },
+  "onboarding.chooseIntro": {
+    "status": "machine",
+    "source": "da7628bd",
+    "draft": "7dc4bb7f"
+  },
+  "onboarding.tidalName": {
+    "status": "machine",
+    "source": "0f622ac0",
+    "draft": "0f622ac0"
+  },
+  "onboarding.tidalDesc": {
+    "status": "machine",
+    "source": "0ef9ee1e",
+    "draft": "028cb443"
+  },
+  "onboarding.localName": {
+    "status": "machine",
+    "source": "a08205c7",
+    "draft": "62a21e65"
+  },
+  "onboarding.localDesc": {
+    "status": "machine",
+    "source": "c2d4ea06",
+    "draft": "77603aa6"
+  },
+  "onboarding.chooseNone": {
+    "status": "machine",
+    "source": "07a4b49f",
+    "draft": "52c902da"
+  },
+  "onboarding.continue": {
+    "status": "machine",
+    "source": "31fbef16",
+    "draft": "d098dbce"
+  },
+  "onboarding.back": {
+    "status": "machine",
+    "source": "76900f1b",
+    "draft": "e31960df"
+  },
+  "onboarding.skip": {
+    "status": "machine",
+    "source": "b22acc68",
+    "draft": "0ae03cf8"
+  },
+  "onboarding.tidalSignedIn": {
+    "status": "machine",
+    "source": "e78dee47",
+    "draft": "90cbc772"
+  },
+  "onboarding.localTitle": {
+    "status": "machine",
+    "source": "51726477",
+    "draft": "f3ad161b"
+  },
+  "onboarding.localIntro": {
+    "status": "machine",
+    "source": "cf206ea8",
+    "draft": "0b094b4c"
+  },
+  "onboarding.foldersLabel": {
+    "status": "machine",
+    "source": "3f502274",
+    "draft": "0d8fb683"
+  },
+  "onboarding.noFolders": {
+    "status": "machine",
+    "source": "e2851558",
+    "draft": "bba0fd60"
+  },
+  "onboarding.addFolder": {
+    "status": "machine",
+    "source": "5bbfc5a6",
+    "draft": "da46c2fc"
+  },
+  "onboarding.folderUnnamed": {
+    "status": "machine",
+    "source": "13923cd1",
+    "draft": "876af91e"
+  },
+  "onboarding.badgeUsb": {
+    "status": "machine",
+    "source": "3f3f044a",
+    "draft": "f4ca2477"
+  },
+  "onboarding.badgeThisPc": {
+    "status": "machine",
+    "source": "638a348b",
+    "draft": "118df16f"
+  },
+  "onboarding.start": {
+    "status": "machine",
+    "source": "e4bb9f1e",
+    "draft": "733b4142"
+  },
+  "onboarding.doneTitle": {
+    "status": "machine",
+    "source": "fa3f3766",
+    "draft": "6060021e"
+  },
+  "onboarding.doneBody": {
+    "status": "machine",
+    "source": "468caf85",
+    "draft": "c87982cc"
+  },
   "sleep.title": {
     "status": "machine",
     "source": "336c84d8",
@@ -5973,5 +6088,50 @@
     "status": "machine",
     "source": "62f1f959",
     "draft": "000ca6ec"
+  },
+  "notices.dismiss": {
+    "status": "machine",
+    "source": "48845bff",
+    "draft": "eaaf1ecc"
+  },
+  "notices.libraryNewer": {
+    "status": "machine",
+    "source": "057ecd7b",
+    "draft": "6fa1a156"
+  },
+  "notices.libraryRestored": {
+    "status": "machine",
+    "source": "4a8b1700",
+    "draft": "410ba4ea"
+  },
+  "notices.libraryLost": {
+    "status": "machine",
+    "source": "ed7eb54c",
+    "draft": "fb0ff557"
+  },
+  "notices.libraryFailed": {
+    "status": "machine",
+    "source": "70e3cfd4",
+    "draft": "6e5cee6b"
+  },
+  "notices.localDbRebuilt": {
+    "status": "machine",
+    "source": "afc6c2e1",
+    "draft": "c69b80d7"
+  },
+  "notices.tidalSignedOut": {
+    "status": "machine",
+    "source": "dca5c58e",
+    "draft": "3fe9e597"
+  },
+  "notices.signIn": {
+    "status": "machine",
+    "source": "bfd402b2",
+    "draft": "71f0f925"
+  },
+  "notices.disableTidal": {
+    "status": "machine",
+    "source": "1bf2efd5",
+    "draft": "f2345ec8"
   }
 }

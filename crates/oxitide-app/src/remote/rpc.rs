@@ -1063,6 +1063,8 @@ mod tests {
         "local_forget_missing",
         // The start gate decides what the desktop window shows (V2-D2): desktop only.
         "get_app_gate",
+        // Which TIDAL sign-in the desktop window offers (V2-D4): desktop only.
+        "auth_deep_link_available",
         // Onboarding is the desktop window's first run (V2-D37): desktop only.
         "finish_onboarding",
         // Library notices, backups and restore (V2-D31): desktop only.

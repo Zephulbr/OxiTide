@@ -1,0 +1,65 @@
+import type { AppGate, SourceInfo } from "./api";
+import type { Route } from "./nav.svelte";
+import { refSource } from "./refs";
+
+/// What the window shows (V2-D2, V2-D36, V2-D37). `boot` is until the start gate
+/// has been read.
+export type AppView = "boot" | "onboarding" | "login" | "app";
+
+/// The start gate's answer as the view it names. The backend decides which one
+/// applies (`get_app_gate`); the UI only renders it.
+export function viewForGate(gate: AppGate): Exclude<AppView, "boot"> {
+  if (gate === "onboarding") return "onboarding";
+  if (gate === "tidal_login") return "login";
+  return "app";
+}
+
+/// Enabled means not `disabled`, the same rule the backend applies (`enabled_infos`).
+export function tidalEnabled(sources: readonly Pick<SourceInfo, "key" | "state">[]): boolean {
+  const tidal = sources.find((source) => source.key === "tidal");
+  return tidal === undefined || tidal.state !== "disabled";
+}
+
+/// Routes that name a TIDAL page without a ref. A route not listed here is not TIDAL's,
+/// so a page added for another source is never replaced by TIDAL's sign-in.
+const TIDAL_ROUTES = new Set<Route["name"]>([
+  "home",
+  "explore",
+  "feed",
+  "playlists",
+  "folder",
+  "albums",
+  "tracks",
+  "later",
+  "mixes",
+  "profiles",
+  "purchases",
+  "playlist",
+  "mix",
+  "section",
+  "page",
+]);
+
+/// Whether the route is one of TIDAL's pages. Routes that carry a ref are TIDAL's when
+/// the ref is `tidal:`; history and Settings are shared and stay open with TIDAL signed out.
+export function isTidalPage(route: Route): boolean {
+  switch (route.name) {
+    case "album":
+    case "artist":
+    case "artist-all":
+    case "radio":
+      return refSource(route.id) === "tidal";
+    default:
+      return TIDAL_ROUTES.has(route.name);
+  }
+}
+
+/// Where a finished setup lands: the default source's first page (Local's albums).
+export function startRouteFor(defaultSource: string): Route {
+  return defaultSource === "local" ? { name: "local-albums" } : { name: "home" };
+}
+
+/// Login and onboarding have no room for the mini player, so it leaves whenever either shows.
+export function leavesMini(view: AppView): boolean {
+  return view === "login" || view === "onboarding";
+}

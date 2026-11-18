@@ -260,6 +260,13 @@ radius of its other chips. The artists toggle takes Atmosphere's accent tint whe
 are the same rounded sleeves as TIDAL's (6px in lists, 12px on detail pages), and artist portraits
 are round.
 
+**Source gate, onboarding and notices (V2 M4).** The onboarding card and the inline sign-in
+panel are `.lit` panels, the key-light edge the login card uses. The choice cards and folder
+rows sit on `--surface-2` with a `--line` border, not on the float surface, so they read as
+panels on the page rather than as menus. The notice area takes the resting panel shadow
+(`--shadow-panel`); it has no glow, no blur and no motion of its own. Badges are the
+`--surface-3` pill, the same fill as the "Track" tag on Collection cards.
+
 ## 5. Motion
 
 Backdrop + dynamic-colour crossfade 1200 ms (the colours in 36 steps); disc spin ~12 s/rev (now-playing mark

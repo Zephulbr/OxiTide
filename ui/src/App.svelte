@@ -18,6 +18,9 @@
   } from "./lib/queueTransition";
   import Backdrop from "./lib/components/Backdrop.svelte";
   import Login from "./views/Login.svelte";
+  import Onboarding from "./views/Onboarding.svelte";
+  import TidalSignInPanel from "./lib/components/TidalSignInPanel.svelte";
+  import NoticeArea from "./lib/components/NoticeArea.svelte";
   import Mini from "./views/Mini.svelte";
   import RoutedPage from "./lib/RoutedPage.svelte";
   import RackShell from "./lib/rack/RackShell.svelte";
@@ -71,6 +74,9 @@
   import { createPlayer } from "./lib/player.svelte";
   import { createSleepTimer } from "./lib/sleepTimer.svelte";
   import { createAuthGate } from "./lib/authGate";
+  import { createSourceGate, startSourceGate } from "./lib/sourceGate.svelte";
+  import { sources } from "./lib/sources.svelte";
+  import { isTidalPage, leavesMini, startRouteFor } from "./lib/sourceGate";
   import { createDynamicColor } from "./lib/dynamicColor.svelte";
   import { createFavorites } from "./lib/favorites.svelte";
   import { later } from "./lib/later.svelte";
@@ -86,7 +92,7 @@
   import { tidalDtoRef, type TrackRef } from "./lib/refs";
   import { scrobbled } from "./lib/scrobbled.svelte";
   import { trackFlags } from "./lib/trackFlags.svelte";
-  import { api, FAVORITE_CHANGED_EVENT, SCROBBLE_AUTH_ERROR_EVENT, SCROBBLE_SCROBBLED_EVENT, UPDATE_AVAILABLE_EVENT, trackToQueueItem, type FavoriteChange, type QueueItem, type RepeatMode, type StreamMeta, type UpdateInfo } from "./lib/api";
+  import { api, FAVORITE_CHANGED_EVENT, SCROBBLE_AUTH_ERROR_EVENT, SCROBBLE_SCROBBLED_EVENT, UPDATE_AVAILABLE_EVENT, trackToQueueItem, type AppGate, type FavoriteChange, type QueueItem, type RepeatMode, type SessionExpired, type StreamMeta, type UpdateInfo } from "./lib/api";
   import type { QualityDisplay } from "./lib/quality";
 
   interface ExpiredSession {
@@ -114,6 +120,15 @@
   createDynamicColor(player);
   createLamp(player);
   const mini = createMini(toasts);
+  // What the window shows (the start gate, onboarding, the login, the app) and what TIDAL's
+  // state means to it. `appShown` keys the app's own behaviour; `gate.tidalLive` keys TIDAL's.
+  const gate = createSourceGate();
+  const appShown = $derived(gate.view === "app");
+  // Read through `$derived`, so effects re-run when the answer changes, not on every
+  // change to the source list.
+  const tidalEnabled = $derived(gate.tidalEnabled);
+  const tidalLive = $derived(gate.tidalLive);
+  const inlineSignIn = $derived(appShown && !gate.tidalSignedIn && tidalEnabled && isTidalPage(nav.route));
   const favorites = createFavorites(toasts);
   later.connect({ toasts, open: () => nav.goto({ name: "later" }) });
   const playlistActions = createPlaylistActions(toasts);
@@ -133,7 +148,7 @@
   // A drag never outlives the page it started on, or the session.
   $effect(() => {
     void nav.route;
-    void loggedIn;
+    void gate.view;
     untrack(() => dragDrop.cancel());
   });
 
@@ -149,7 +164,6 @@
     .catch(() => {});
 
   let qualityDisplay = $state<QualityDisplay>("compact");
-  let loggedIn = $state(false);
   let booting = $state(true);
   let error = $state("");
   let authError = $state("");
@@ -257,7 +271,7 @@
     isHeld: () => menu.open !== null,
   });
   const queuePeekEnabled = $derived(
-    loggedIn && appearance.hoverPanels && !appearance.rackShell && !mini.active && !nav.queueOpen,
+    appShown && appearance.hoverPanels && !appearance.rackShell && !mini.active && !nav.queueOpen,
   );
   $effect(() => {
     if (!queuePeekEnabled) untrack(() => queuePeek.reset());
@@ -311,8 +325,13 @@
   });
 
   $effect(() => {
-    const unlisten = listen("session_expired", () => {
+    const unlisten = listen<SessionExpired>("session_expired", (event) => {
       if (expired) return;
+      // With another source in use the queue plays on, so nothing is kept for a re-login.
+      if (!gate.expired(event.payload.tidal_only)) {
+        resetTidalStores();
+        return;
+      }
       const snapshot = player.state;
       const current = snapshot.current;
       expired = {
@@ -331,18 +350,19 @@
       // The route and its persisted history stay put: after re-login the same
       // account resumes where it was. Multi-account is a non-goal (PM-D6), so a
       // different account inheriting the route is not a case handled here.
-      loggedIn = false;
-      favorites.reset();
-      later.reset();
-      collaboratorsDialog.reset();
-      playlistActions.reset();
-      collection.reset();
-      collectionActions.reset();
-      trackFlags.reset();
+      resetTidalStores();
     });
     return () => {
       unlisten.then((off) => off());
     };
+  });
+
+  // Each source's state lives in the app's one list (`lib/sources.svelte.ts`, started at
+  // boot). A TIDAL page that is open when TIDAL is switched off leaves for Settings.
+  $effect(() => {
+    if (appShown && !tidalEnabled && isTidalPage(nav.route)) {
+      untrack(() => nav.replace({ name: "settings" }));
+    }
   });
 
   $effect(() => {
@@ -383,7 +403,7 @@
   });
 
   $effect(() => {
-    if (loggedIn && !playerReady) {
+    if (appShown && !playerReady) {
       playerReady = true;
       player.init();
     }
@@ -408,15 +428,15 @@
   });
 
   $effect(() => {
-    if (loggedIn) untrack(() => { void favorites.hydrate(); void later.hydrate(); });
+    if (tidalLive) untrack(() => { void favorites.hydrate(); void later.hydrate(); });
   });
 
   $effect(() => {
-    if (loggedIn) untrack(() => collection.ensureRoot());
+    if (tidalLive) untrack(() => collection.ensureRoot());
   });
 
   $effect(() => {
-    if (loggedIn) {
+    if (appShown) {
       api
         .getConfig()
         .then((config) => (qualityDisplay = config.ui.quality_display))
@@ -539,27 +559,14 @@
     };
   });
 
-  // The login view needs room: leave mini whenever it shows without a session
-  // (logout, session expiry, and a start_in_mini cold boot all land here).
+  // The login and onboarding need the window's room: mini leaves whenever one shows
+  // (logout, session expiry, onboarding and a start_in_mini cold boot all land here).
   $effect(() => {
-    if (!booting && !loggedIn && mini.active) void mini.exit();
+    if (!booting && leavesMini(gate.view) && mini.active) void mini.exit();
   });
 
   $effect(() => {
-    api
-      .authRestore()
-      .then(async (session) => {
-        if (session) {
-          await restoreSavedSession();
-          loggedIn = true;
-        }
-      })
-      .catch((e) => {
-        error = String(e);
-      })
-      .finally(() => {
-        booting = false;
-      });
+    untrack(() => void boot());
   });
 
   $effect(() => {
@@ -617,6 +624,11 @@
     clearViewCache();
     clearPlaylistCovers();
     error = "";
+    // Inline and onboarding sign-ins keep the live queue; only the full-screen login restores one.
+    if (gate.view !== "login") {
+      gate.signedIn();
+      return;
+    }
     const restore = expired;
     expired = null;
     if (restore) {
@@ -636,7 +648,19 @@
     } else {
       await restoreSavedSession();
     }
-    loggedIn = true;
+    gate.signedIn();
+    gate.enterApp();
+  }
+
+  /// TIDAL's stores drop what they hold when its session ends (expiry or sign-out).
+  function resetTidalStores() {
+    favorites.reset();
+    later.reset();
+    collaboratorsDialog.reset();
+    playlistActions.reset();
+    collection.reset();
+    collectionActions.reset();
+    trackFlags.reset();
   }
 
   async function onLogout() {
@@ -648,15 +672,43 @@
     clearPagerCache();
     clearViewCache();
     clearPlaylistCovers();
-    favorites.reset();
-    later.reset();
-    collaboratorsDialog.reset();
-    playlistActions.reset();
-    collection.reset();
-    collectionActions.reset();
-    trackFlags.reset();
+    resetTidalStores();
+    // The start gate decides what shows now: the login when TIDAL is the only source in use,
+    // else the app, where TIDAL's pages show the inline sign-in.
+    let answer: AppGate | null = null;
+    try {
+      answer = await api.getAppGate();
+    } catch {
+      answer = null;
+    }
+    if (gate.signedOut(answer) === "login") nav.reset();
+  }
+
+  /// Setup is finished (Onboarding wrote `[ui] onboarded`): the app shows, on the default
+  /// source's first page.
+  async function onOnboardingDone() {
+    let defaultSource = "tidal";
+    try {
+      defaultSource = (await api.getConfig()).sources.default;
+    } catch {
+      // The start page falls back to TIDAL's, as before the setting existed.
+    }
+    gate.enterApp();
     nav.reset();
-    loggedIn = false;
+    nav.replace(startRouteFor(defaultSource));
+  }
+
+  /// The start: the restored session, the gate and the sources (`startSourceGate`), then the
+  /// saved queue once the app shows. The full-screen login restores it after its sign-in.
+  async function boot() {
+    sources.start();
+    error = await startSourceGate(gate, {
+      authRestore: () => api.authRestore(),
+      getAppGate: () => api.getAppGate(),
+      getSources: () => api.getSources(),
+    });
+    if (gate.view === "app") await restoreSavedSession();
+    booting = false;
   }
 
   /// Side buttons can fire both mousedown and auxclick for one press; ignore
@@ -769,7 +821,7 @@
       runZoom(zoom);
       return;
     }
-    if (!loggedIn) return;
+    if (!appShown) return;
     const overlayOpen = dialogs.count > 0;
     const action = matchShortcut(event, { overlayOpen });
     if (!action) {
@@ -801,14 +853,14 @@
     event.preventDefault();
     const win = getCurrentWindow();
     if (event.detail === 2) {
-      if (!(loggedIn && mini.active)) void win.toggleMaximize();
+      if (!(appShown && mini.active)) void win.toggleMaximize();
     } else {
       void win.startDragging();
     }
   }
 
   function onSideButton(event: MouseEvent) {
-    if (!loggedIn) return;
+    if (!appShown) return;
     if (event.button !== 3 && event.button !== 4) return;
     event.preventDefault();
     const now = Date.now();
@@ -821,11 +873,20 @@
 
 {#if booting}
   <!-- index.html's #boot screen shows the loader until booting ends. -->
-{:else if !loggedIn}
+{:else if gate.view === "onboarding"}
+  <Onboarding
+    sources={gate.sources}
+    tidalSignedIn={gate.tidalSignedIn}
+    {authError}
+    onTidalSignedIn={onLogin}
+    onSources={(next) => gate.setSources(next)}
+    onDone={onOnboardingDone}
+  />
+{:else if gate.view === "login"}
   {#if error}<p style="color:var(--danger);padding:0 24px">{error}</p>{/if}
   <Login
     onLogin={onLogin}
-    message={expired ? t("app.sessionExpired") : ""}
+    message={gate.sessionExpired ? t("app.sessionExpired") : ""}
     {authError}
   />
 {:else}
@@ -857,6 +918,11 @@
         {onLogout}
         onQualityDisplay={(mode) => (qualityDisplay = mode)}
       />
+      {#if inlineSignIn}
+        <div class="rack-signin">
+          <TidalSignInPanel intro={t("signin.inlineIntro")} onLogin={onLogin} {authError} />
+        </div>
+      {/if}
       <TrackInfoHost {nav} />
       <PlaylistPicker actions={playlistActions} onnavigate={(id) => nav.goto({ name: "playlist", id })} />
       <CollaboratorsDialog {toasts} />
@@ -897,19 +963,23 @@
     />
     <main class="main" id="main" tabindex="-1">
       {#if error}<p style="color:var(--danger)">{error}</p>{/if}
-      <RoutedPage
-        {nav}
-        {player}
-        {favorites}
-        {playlistActions}
-        {collection}
-        {collectionActions}
-        {toasts}
-        {qualityDisplay}
-        scroller={() => document.getElementById("main")}
-        {onLogout}
-        onQualityDisplay={(mode) => (qualityDisplay = mode)}
-      />
+      {#if inlineSignIn}
+        <TidalSignInPanel intro={t("signin.inlineIntro")} onLogin={onLogin} {authError} />
+      {:else}
+        <RoutedPage
+          {nav}
+          {player}
+          {favorites}
+          {playlistActions}
+          {collection}
+          {collectionActions}
+          {toasts}
+          {qualityDisplay}
+          scroller={() => document.getElementById("main")}
+          {onLogout}
+          onQualityDisplay={(mode) => (qualityDisplay = mode)}
+        />
+      {/if}
     </main>
     {#if nav.queueOpen}
       {#if queueOverlay}
@@ -967,6 +1037,13 @@
     <CollectionDialogs actions={collectionActions} />
   </div>
   {/if}
+  {#if !mini.active}
+    <NoticeArea
+      tidalSignedIn={gate.tidalSignedIn}
+      onSignedIn={onLogin}
+      onOpenSettings={() => nav.goto({ name: "settings" })}
+    />
+  {/if}
   <div class="grain" aria-hidden="true"></div>
   {#if appearance.oneko && !appearance.reducedMotion}<Neko />{/if}
 {/if}
@@ -982,6 +1059,21 @@
 <ToastHost {toasts} />
 <TrackAnnouncer />
 <DragGhost />
-{#if customChrome}<WindowControls maximizable={!(loggedIn && mini.active)} />{/if}
+{#if customChrome}<WindowControls maximizable={!(appShown && mini.active)} />{/if}
 <ContextMenu {menu} />
 <PerfHud />
+
+<style>
+  /* Rack's shell has no page area of its own for the sign-in, so the sign-in covers the layer
+     while TIDAL's pages are open with TIDAL signed out. */
+  .rack-signin {
+    position: fixed;
+    inset: 0;
+    z-index: 8;
+    display: grid;
+    align-content: center;
+    padding: 24px;
+    overflow-y: auto;
+    background: var(--bg);
+  }
+</style>

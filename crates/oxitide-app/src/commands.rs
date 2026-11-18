@@ -322,6 +322,13 @@ pub fn get_sources(state: State<'_, AppState>) -> Vec<SourceInfo> {
     state.sources.infos()
 }
 
+/// Whether a browser sign-in can come back through the `tidal://` link. A preview
+/// build registers no scheme (V2-D4), so it signs in by paste-back only.
+#[tauri::command]
+pub fn auth_deep_link_available() -> bool {
+    crate::identity::REGISTERS_TIDAL_SCHEME
+}
+
 /// What the window shows at start (V2-D2, V2-D36, V2-D37). Read it after
 /// `auth_restore` has returned: TIDAL's state is set there.
 #[tauri::command]
@@ -4793,6 +4800,8 @@ mod tests {
         "get_sources",
         // A memory read of the registry and the onboarding marker (no I/O).
         "get_app_gate",
+        // A build constant (the identity's scheme registration).
+        "auth_deep_link_available",
         // A memory read of the library's state and the sources (no file is read).
         "get_notices",
         // A config writer: the onboarding marker is saved with the rest of `[ui]`.
