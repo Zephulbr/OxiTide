@@ -53,6 +53,9 @@
     sleepTimer,
     error,
     onLogout,
+    tidalSignedIn,
+    onSignedIn,
+    onTidalRemoved,
     onQualityDisplay,
   }: {
     nav: Nav;
@@ -67,6 +70,9 @@
     sleepTimer: SleepTimer;
     error: string;
     onLogout: () => void;
+    tidalSignedIn: boolean;
+    onSignedIn: () => void;
+    onTidalRemoved: () => void;
     onQualityDisplay: (mode: QualityDisplay) => void;
   } = $props();
 
@@ -315,6 +321,9 @@
           {qualityDisplay}
           nowPlaying={false}
           {onLogout}
+          {tidalSignedIn}
+          {onSignedIn}
+          {onTidalRemoved}
           {onQualityDisplay}
         />
       </main>

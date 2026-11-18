@@ -6303,5 +6303,405 @@
     "status": "machine",
     "source": "1bf2efd5",
     "draft": "de84d654"
+  },
+  "notices.openBackups": {
+    "status": "machine",
+    "source": "e0bd6020",
+    "draft": "bd3032d1"
+  },
+  "settings.tab.sources": {
+    "status": "machine",
+    "source": "caf85b08",
+    "draft": "91b1a9f0"
+  },
+  "settings.section.sources": {
+    "status": "machine",
+    "source": "caf85b08",
+    "draft": "91b1a9f0"
+  },
+  "settings.keywords.localFolders": {
+    "status": "machine",
+    "source": "51d29e45",
+    "draft": "a9708798"
+  },
+  "settings.localFolders.label": {
+    "status": "machine",
+    "source": "3f502274",
+    "draft": "3630ecd3"
+  },
+  "settings.localFolderArt.label": {
+    "status": "machine",
+    "source": "23df4c44",
+    "draft": "4f47f7c7"
+  },
+  "settings.localFolderArt.description": {
+    "status": "machine",
+    "source": "6e781cb5",
+    "draft": "67e14e24"
+  },
+  "settings.keywords.localFolderArt": {
+    "status": "machine",
+    "source": "7b082336",
+    "draft": "f809758d"
+  },
+  "settings.section.libraryBackups": {
+    "status": "machine",
+    "source": "bf9b8edd",
+    "draft": "f36fbb31"
+  },
+  "settings.libraryBackups.description": {
+    "status": "machine",
+    "source": "aa20724b",
+    "draft": "706077b3"
+  },
+  "settings.keywords.libraryBackups": {
+    "status": "machine",
+    "source": "f4ba3d14",
+    "draft": "0b696c91"
+  },
+  "settings.backups.empty": {
+    "status": "machine",
+    "source": "5423d5be",
+    "draft": "fe1b5d9f"
+  },
+  "settings.backups.unknownWhen": {
+    "status": "machine",
+    "source": "ad224bb8",
+    "draft": "270d7ad0"
+  },
+  "settings.backups.counts": {
+    "status": "machine",
+    "source": "a4cb380c",
+    "draft": "fcfe6abd"
+  },
+  "settings.backups.version": {
+    "status": "machine",
+    "source": "dfc68d3f",
+    "draft": "cfa24829"
+  },
+  "settings.backups.unreadable": {
+    "status": "machine",
+    "source": "60347c33",
+    "draft": "3319fd10"
+  },
+  "settings.backups.unknownProblem": {
+    "status": "machine",
+    "source": "4d5bbb99",
+    "draft": "8ddd973f"
+  },
+  "settings.backups.restore": {
+    "status": "machine",
+    "source": "8ff03437",
+    "draft": "a62076d3"
+  },
+  "settings.backups.restoreTitle": {
+    "status": "machine",
+    "source": "d3357dea",
+    "draft": "74a9ec1d"
+  },
+  "settings.backups.restoreMessage": {
+    "status": "machine",
+    "source": "bb641874",
+    "draft": "167a5a17"
+  },
+  "settings.backups.restoreState": {
+    "status": "machine",
+    "source": "c56cf2b1",
+    "draft": "0a2f5c5a"
+  },
+  "settings.backups.restoring": {
+    "status": "machine",
+    "source": "7646237f",
+    "draft": "44b8cf6f"
+  },
+  "settings.backups.restoreConfirm": {
+    "status": "machine",
+    "source": "508faec9",
+    "draft": "8350c0e4"
+  },
+  "settings.backups.reason.daily": {
+    "status": "machine",
+    "source": "9906ead3",
+    "draft": "e552ac56"
+  },
+  "settings.backups.reason.migration": {
+    "status": "machine",
+    "source": "9e0022f4",
+    "draft": "f4934a67"
+  },
+  "settings.backups.reason.migration1x": {
+    "status": "machine",
+    "source": "ef5d8e40",
+    "draft": "aeafa9dc"
+  },
+  "settings.backups.reason.forgetMissing": {
+    "status": "machine",
+    "source": "2adc095e",
+    "draft": "6b8d27de"
+  },
+  "settings.backups.reason.m3uImport": {
+    "status": "machine",
+    "source": "ddc44d96",
+    "draft": "3ce2cb1f"
+  },
+  "settings.backups.reason.restore": {
+    "status": "machine",
+    "source": "e4f0afd9",
+    "draft": "7549bb39"
+  },
+  "settings.backups.reason.playlistDelete": {
+    "status": "machine",
+    "source": "e6b27a7b",
+    "draft": "a4c42efc"
+  },
+  "settings.backups.reason.carryOver": {
+    "status": "machine",
+    "source": "820506df",
+    "draft": "7fed5fa6"
+  },
+  "settings.backups.reason.sourceRemove": {
+    "status": "machine",
+    "source": "373c0ea3",
+    "draft": "d0c8a79c"
+  },
+  "settings.backups.reason.unknown": {
+    "status": "machine",
+    "source": "8c31b7b7",
+    "draft": "285508d9"
+  },
+  "sources.tidal.description": {
+    "status": "machine",
+    "source": "b976c881",
+    "draft": "a9e73cf3"
+  },
+  "sources.local.description": {
+    "status": "machine",
+    "source": "f9c2dd22",
+    "draft": "8ddc0d1d"
+  },
+  "sources.tidal.account": {
+    "status": "machine",
+    "source": "7e1b0d56",
+    "draft": "7729bbc1"
+  },
+  "sources.tidal.signedOut": {
+    "status": "machine",
+    "source": "610b4501",
+    "draft": "f5f54030"
+  },
+  "sources.tidal.signIn": {
+    "status": "machine",
+    "source": "bfd402b2",
+    "draft": "2a8874f4"
+  },
+  "sources.tidal.turnOnToSignIn": {
+    "status": "machine",
+    "source": "1ee3f67d",
+    "draft": "d15e1c3f"
+  },
+  "sources.enabled.label": {
+    "status": "machine",
+    "source": "9d19bd26",
+    "draft": "ed901783"
+  },
+  "sources.enabled.description": {
+    "status": "machine",
+    "source": "6277c1d3",
+    "draft": "26363316"
+  },
+  "sources.enabled.lastOn": {
+    "status": "machine",
+    "source": "196c463f",
+    "draft": "be850cee"
+  },
+  "sources.default.label": {
+    "status": "machine",
+    "source": "f3e9760c",
+    "draft": "dfde85aa"
+  },
+  "sources.default.description": {
+    "status": "machine",
+    "source": "6d639f0e",
+    "draft": "371d8ead"
+  },
+  "sources.default.offHelp": {
+    "status": "machine",
+    "source": "8088654d",
+    "draft": "7baeb59e"
+  },
+  "sources.default.current": {
+    "status": "machine",
+    "source": "21b111cb",
+    "draft": "e3c71b22"
+  },
+  "sources.default.make": {
+    "status": "machine",
+    "source": "f43b9425",
+    "draft": "e78f860e"
+  },
+  "sources.order.label": {
+    "status": "machine",
+    "source": "6be09082",
+    "draft": "fa4e7c63"
+  },
+  "sources.order.description": {
+    "status": "machine",
+    "source": "8338fd5d",
+    "draft": "f947d630"
+  },
+  "sources.order.up": {
+    "status": "machine",
+    "source": "d1332175",
+    "draft": "007f4895"
+  },
+  "sources.order.down": {
+    "status": "machine",
+    "source": "1e946888",
+    "draft": "af2cb71e"
+  },
+  "sources.remove.label": {
+    "status": "machine",
+    "source": "f5529618",
+    "draft": "634d9eb0"
+  },
+  "sources.remove.button": {
+    "status": "machine",
+    "source": "708d2523",
+    "draft": "92bb31b4"
+  },
+  "sources.remove.title": {
+    "status": "machine",
+    "source": "01c1f025",
+    "draft": "0ed979eb"
+  },
+  "sources.remove.action": {
+    "status": "machine",
+    "source": "c3812fc4",
+    "draft": "4771c2fe"
+  },
+  "sources.remove.alsoData": {
+    "status": "machine",
+    "source": "587a02fc",
+    "draft": "adb49576"
+  },
+  "sources.remove.finalTitle": {
+    "status": "machine",
+    "source": "cc5f48db",
+    "draft": "2c7696bc"
+  },
+  "sources.remove.final": {
+    "status": "machine",
+    "source": "7980997c",
+    "draft": "85565b54"
+  },
+  "sources.remove.finalAction": {
+    "status": "machine",
+    "source": "db55c45d",
+    "draft": "f0770359"
+  },
+  "sources.remove.localHelp": {
+    "status": "machine",
+    "source": "36cd5fbb",
+    "draft": "2e1398c9"
+  },
+  "sources.remove.tidalHelp": {
+    "status": "machine",
+    "source": "e44398bb",
+    "draft": "68bbc691"
+  },
+  "sources.remove.doneKept": {
+    "status": "machine",
+    "source": "71b18fb5",
+    "draft": "40d69f5b"
+  },
+  "sources.remove.doneDeleted": {
+    "status": "machine",
+    "source": "436fb555",
+    "draft": "ae818110"
+  },
+  "sources.local.foldersHelp": {
+    "status": "machine",
+    "source": "9a9ade71",
+    "draft": "87a86784"
+  },
+  "sources.local.rescan": {
+    "status": "machine",
+    "source": "ec4b3ecb",
+    "draft": "f384f387"
+  },
+  "sources.local.rescanning": {
+    "status": "machine",
+    "source": "09d47cef",
+    "draft": "109d0280"
+  },
+  "sources.local.forget": {
+    "status": "machine",
+    "source": "1c1d310c",
+    "draft": "70082093"
+  },
+  "sources.local.forgetTitle": {
+    "status": "machine",
+    "source": "cf27e1a5",
+    "draft": "d1c923fb"
+  },
+  "sources.local.forgetMessage": {
+    "status": "machine",
+    "source": "fa5e5d53",
+    "draft": "b0843108"
+  },
+  "sources.local.forgetAlso": {
+    "status": "machine",
+    "source": "d10c9034",
+    "draft": "4d4bf5e6"
+  },
+  "sources.local.forgetAction": {
+    "status": "machine",
+    "source": "5bea0d45",
+    "draft": "cb08ba5a"
+  },
+  "sources.local.forgetFinalTitle": {
+    "status": "machine",
+    "source": "d9167bcd",
+    "draft": "b007908a"
+  },
+  "sources.local.forgetFinal": {
+    "status": "machine",
+    "source": "266bf92a",
+    "draft": "c31bd2c0"
+  },
+  "sources.local.forgetFinalAction": {
+    "status": "machine",
+    "source": "df8e162a",
+    "draft": "3f93333e"
+  },
+  "sources.local.forgetDone": {
+    "status": "machine",
+    "source": "cf49dea0",
+    "draft": "9f809932"
+  },
+  "sources.local.added": {
+    "status": "machine",
+    "source": "190aa3cd",
+    "draft": "24c5ce31"
+  },
+  "sources.local.removeFolder": {
+    "status": "machine",
+    "source": "c3812fc4",
+    "draft": "4771c2fe"
+  },
+  "sources.local.removeFolderNamed": {
+    "status": "machine",
+    "source": "e6a3c4a1",
+    "draft": "e893fe24"
+  },
+  "local.folder.missing": {
+    "status": "machine",
+    "source": "0303e182",
+    "draft": "40ef1583"
+  },
+  "local.folder.tracks": {
+    "status": "machine",
+    "source": "c8a37004",
+    "draft": "68ac6b56"
   }
 }

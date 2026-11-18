@@ -4,6 +4,7 @@ import { t } from "./i18n.svelte";
 
 /// Label and icon for each settings category, in the order of `SETTINGS_TABS`.
 export const TAB_META: Record<SettingsTab, { label: string; icon: IconName }> = {
+  sources: { get label() { return t("settings.tab.sources"); }, icon: "library" },
   appearance: { get label() { return t("settings.tab.appearance"); }, icon: "palette" },
   playback: { get label() { return t("settings.tab.playback"); }, icon: "headphones" },
   content: { get label() { return t("settings.tab.content"); }, icon: "shield-check" },

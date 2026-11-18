@@ -17,7 +17,7 @@
   import Icon from "../lib/components/Icon.svelte";
   import Loading from "../lib/components/Loading.svelte";
   import PageSections from "../lib/components/PageSections.svelte";
-  import { libraryErrorMessage, LOCAL_SETUP_ROUTE } from "../lib/localLibrary";
+  import { libraryErrorMessage, openLocalSetup } from "../lib/localLibrary";
   import { playLocalRows } from "../lib/localPlayback";
   import { createSearch } from "../lib/search.svelte";
   import { searchHistory } from "../lib/searchHistory.svelte";
@@ -340,9 +340,9 @@
     else sourceSearch.retry(key);
   }
 
-  /// A source's own set-up action: Local's opens Settings → Sources (T30 retargets it).
+  /// A source's own set-up action: Local's opens Settings → Sources at its folders.
   function setUpOf(key: string): (() => void) | undefined {
-    return key === "local" ? () => nav.goto(LOCAL_SETUP_ROUTE) : undefined;
+    return key === "local" ? () => openLocalSetup(nav) : undefined;
   }
 
   // Both parts read through the page cache (lib/viewCache.ts); the personal

@@ -580,6 +580,9 @@ export interface Config {
   };
   /** `[sources]` (V2-D2, V2-D11): the order, the switched-off sources and the start-up default. */
   sources: { order: string[]; disabled: string[]; default: string };
+  /** `[local]` (V2-D7, V2-D30): the saved folders (the UI reads them with `localRoots()`) and the
+   *  folder-art preference, which the next scan applies. */
+  local: { roots: unknown[]; prefer_folder_art: boolean };
   integrations: {
     smtc: boolean;
     discord: boolean;
@@ -724,7 +727,7 @@ export interface SessionExpired {
 
 /* The Local library's folders and index commands (V2-D37 / V2-D38). These
    mirror the Rust DTOs in `sources/local.rs`, which serialize snake_case. The
-   wrappers below are unused until M4 adds the onboarding and Settings. */
+   wrappers below are used by onboarding (T29) and Settings → Sources (T30). */
 /** Which kind of drive a library folder lives on: the badge. */
 export type LocalBadge = "usb" | "this_pc" | "unknown";
 /** One library folder (`local_roots`, `local_add_folder`). `path` and
@@ -1278,7 +1281,6 @@ export const api = {
   localRemoveRoot: (id: string) => invoke<void>("local_remove_root", { id }),
   /** Queues a rescan of every library folder. */
   localRescan: () => invoke<void>("local_rescan"),
-  /** Removes the unavailable locations and the tracks left with none. */
   /** Removes the unavailable locations and the tracks left with none. With `alsoDangling`,
    *  the Local favorites whose item is then gone go too, after a backup set; refused while a
    *  library folder's drive is away. */

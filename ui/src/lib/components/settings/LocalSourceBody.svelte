@@ -1,0 +1,181 @@
+<script lang="ts">
+  import { untrack } from "svelte";
+  import { api, type Config, type LocalRootDto } from "../../api";
+  import { errorMessage } from "../../errors";
+  import { t } from "../../i18n.svelte";
+  import { libraryErrorMessage } from "../../localLibrary";
+  import { sources, type SourceEntry } from "../../sources.svelte";
+  import type { Toasts } from "../../toasts.svelte";
+  import ConfirmDialog from "../ConfirmDialog.svelte";
+  import LocalFolderList from "../LocalFolderList.svelte";
+  import Button from "./Button.svelte";
+  import Notice from "./Notice.svelte";
+  import SettingRow from "./SettingRow.svelte";
+  import ToggleRow from "./ToggleRow.svelte";
+
+  /// Local's rows on its Sources card (V2-D38): the music folders (connected or missing,
+  /// track counts, *Remove*), *Add folder*, *Rescan*, *Forget missing…* and the folder-art
+  /// preference. Analysis toggles and the Tag health link come with their milestones.
+  let {
+    entry,
+    config,
+    onConfig,
+    onError,
+    toasts,
+  }: {
+    entry: SourceEntry;
+    config: Config;
+    onConfig: (next: Config) => void;
+    onError: (failure: unknown) => void;
+    toasts: Toasts;
+  } = $props();
+
+  let roots = $state<LocalRootDto[]>([]);
+  let loadError = $state("");
+  let actionError = $state("");
+  let busy = $state(false);
+  /// The forget dialogs: the first asks (its checkbox also removes favorites), the second is final.
+  let forgetStep = $state<"ask" | "final" | null>(null);
+  let forgetAlso = $state(false);
+
+  async function load() {
+    try {
+      roots = await api.localRoots();
+      loadError = "";
+    } catch (e) {
+      loadError = libraryErrorMessage(errorMessage(e));
+    }
+  }
+
+  // The folders are read again when a scan settles or the source changes state. A scan's
+  // progress ticks are not a reason to ask again.
+  $effect(() => {
+    void sources.settled;
+    void entry.state;
+    untrack(() => void load());
+  });
+
+  function folderName(root: LocalRootDto): string {
+    return root.volume_label ?? root.path ?? t("onboarding.folderUnnamed");
+  }
+
+  async function addFolder() {
+    busy = true;
+    actionError = "";
+    try {
+      const added = await api.localAddFolder();
+      if (added !== null) {
+        toasts.show(t("sources.local.added", { name: folderName(added) }), { severity: "success" });
+      }
+      await load();
+    } catch (e) {
+      onError(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function rescan() {
+    try {
+      await api.localRescan();
+      toasts.show(t("sources.local.rescanning"), { severity: "success" });
+    } catch (e) {
+      onError(e);
+    }
+  }
+
+  async function removeFolder(root: LocalRootDto) {
+    try {
+      await api.localRemoveRoot(root.id);
+      await load();
+    } catch (e) {
+      onError(e);
+    }
+  }
+
+  function setFolderArt(on: boolean) {
+    onConfig({ ...config, local: { ...config.local, prefer_folder_art: on } });
+    api.localPreferFolderArt(on).catch(onError);
+  }
+
+  /// Forgets the folders that are not connected, and the tracks left with none. A refusal (a
+  /// drive away while favorites go too) is shown here, as its message.
+  async function forget(alsoDangling: boolean) {
+    forgetStep = null;
+    busy = true;
+    actionError = "";
+    try {
+      const done = await api.localForgetMissing(alsoDangling);
+      toasts.show(
+        t("sources.local.forgetDone", {
+          locations: done.locations,
+          tracks: done.tracks,
+          favorites: done.favorites,
+        }),
+        { severity: "success" },
+      );
+      await load();
+    } catch (e) {
+      actionError = libraryErrorMessage(errorMessage(e));
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<SettingRow
+  id="local-folders"
+  label={t("settings.localFolders.label")}
+  description={t("sources.local.foldersHelp")}
+>
+  <Button variant="primary" icon="plus" disabled={busy} onclick={addFolder}>{t("onboarding.addFolder")}</Button>
+  <Button icon="refresh-cw" disabled={busy} onclick={rescan}>{t("sources.local.rescan")}</Button>
+  <Button icon="folder-minus" disabled={busy} onclick={() => (forgetStep = "ask")}>{t("sources.local.forget")}</Button>
+  {#snippet below()}
+    {#if loadError}<Notice kind="warning">{loadError}</Notice>{/if}
+    {#if actionError}<Notice kind="warning">{actionError}</Notice>{/if}
+    {#snippet folderAction(root: LocalRootDto)}
+      <Button
+        compact
+        icon="x"
+        aria-label={t("sources.local.removeFolderNamed", { name: folderName(root) })}
+        onclick={() => removeFolder(root)}
+      >{t("sources.local.removeFolder")}</Button>
+    {/snippet}
+    <LocalFolderList roots={roots} detailed row={folderAction} />
+  {/snippet}
+</SettingRow>
+
+<ToggleRow
+  id="local-folder-art"
+  label={t("settings.localFolderArt.label")}
+  description={t("settings.localFolderArt.description")}
+  checked={config.local.prefer_folder_art}
+  onchange={setFolderArt}
+/>
+
+{#if forgetStep === "ask"}
+  <ConfirmDialog
+    title={t("sources.local.forgetTitle")}
+    message={t("sources.local.forgetMessage")}
+    confirmLabel={t("sources.local.forgetAction")}
+    optOutLabel={t("sources.local.forgetAlso")}
+    onconfirm={(also) => {
+      if (also) {
+        forgetAlso = true;
+        forgetStep = "final";
+      } else {
+        void forget(false);
+      }
+    }}
+    oncancel={() => (forgetStep = null)}
+  />
+{:else if forgetStep === "final"}
+  <ConfirmDialog
+    title={t("sources.local.forgetFinalTitle")}
+    message={t("sources.local.forgetFinal")}
+    confirmLabel={t("sources.local.forgetFinalAction")}
+    onconfirm={() => void forget(forgetAlso)}
+    oncancel={() => (forgetStep = null)}
+  />
+{/if}

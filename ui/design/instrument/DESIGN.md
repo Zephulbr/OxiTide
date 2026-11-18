@@ -78,6 +78,10 @@ source's state is its chip, in the tone's `--text-muted`, with its dot in the sh
 The format line and the Info panel's local rows read the same tokens. Nothing on the tabs, the chip
 or the blocks reads the tone.
 
+Sources and backups (V2 M4, T30): Studio's source cards, backup rows and state chip read the same
+semantic tokens as the rest of the settings (`--surface-1`, `--line`, `--text-muted` and the state
+tones), with no rule that depends on the tone. The restore dialog uses the shared modal.
+
 ## 6. Performance role
 
 Zero `backdrop-filter`, zero animated blur, zero colour tweening. Atmosphere's and Rack's

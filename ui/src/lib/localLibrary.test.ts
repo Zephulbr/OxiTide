@@ -1,7 +1,39 @@
 import { describe, expect, it, vi } from "vitest";
 import { t } from "./i18n.svelte";
-import { isLibraryRef, libraryErrorMessage, memoizedBy, playableFrom } from "./localLibrary";
+import {
+  LOCAL_SETUP_ROUTE,
+  LOCAL_SETUP_ROW,
+  isLibraryRef,
+  libraryErrorMessage,
+  memoizedBy,
+  openLocalSetup,
+  playableFrom,
+} from "./localLibrary";
+import type { Nav } from "./nav.svelte";
+import { settingsJump } from "./settingsJump.svelte";
 import type { TrackRow } from "./rows";
+
+describe("set up Local", () => {
+  // The route is plain Settings (no history entry for a target, nothing persisted); the
+  // one-shot request carries the folders row, so a second click lands there again.
+  it("asks Settings for the folders row and goes to Settings", () => {
+    const goto = vi.fn();
+    openLocalSetup({ goto } as unknown as Nav);
+    expect(settingsJump.pending).toBe(LOCAL_SETUP_ROW);
+    expect(goto).toHaveBeenCalledWith(LOCAL_SETUP_ROUTE);
+    expect(LOCAL_SETUP_ROUTE).toEqual({ name: "settings" });
+    settingsJump.take();
+  });
+
+  it("asks again on a second click while Settings is already open", () => {
+    const goto = vi.fn();
+    openLocalSetup({ goto } as unknown as Nav);
+    expect(settingsJump.take()).toBe(LOCAL_SETUP_ROW);
+    openLocalSetup({ goto } as unknown as Nav);
+    expect(settingsJump.take()).toBe(LOCAL_SETUP_ROW);
+    expect(goto).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe("memoized conversion", () => {
   it("converts each input once and returns the same result for it", () => {

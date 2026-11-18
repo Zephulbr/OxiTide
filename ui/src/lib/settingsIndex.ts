@@ -59,6 +59,14 @@ const e = (
 /// checked against the page sources by `settingsIndex.test.ts`, so a renamed
 /// or removed row cannot silently leave a dead result.
 export const SETTINGS_INDEX: SettingEntry[] = [
+  // Sources (V2-D38): TIDAL's quality and account rows moved here from Playback and
+  // System. Their sections keep the old names, so the search still finds them by those.
+  e("local-folders", "sources", "settings.section.sources", "settings.localFolders.label", "settings.keywords.localFolders"),
+  e("local-folder-art", "sources", "settings.section.sources", "settings.localFolderArt.label", "settings.keywords.localFolderArt"),
+  e("quality", "sources", "settings.section.streaming", "settings.quality.label", "settings.keywords.quality"),
+  e("allow-fallback", "sources", "settings.section.streaming", "settings.allowFallback.label", "settings.keywords.allowFallback"),
+  e("logout", "sources", "settings.section.account", "settings.logout.label", "settings.keywords.logout"),
+
   e("language", "appearance", "settings.section.lookAndFeel", "settings.language.label", "settings.keywords.language"),
   e("theme", "appearance", "settings.section.lookAndFeel", "settings.theme.label", "settings.keywords.theme"),
   e("mode", "appearance", "settings.section.lookAndFeel", "settings.mode.label", "settings.keywords.mode"),
@@ -82,8 +90,6 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   e("cat", "appearance", "settings.section.cat", "settings.cat.label", "settings.keywords.cat"),
   e("catjam", "appearance", "settings.section.cat", "settings.catjam.label", "settings.keywords.catjam"),
 
-  e("quality", "playback", "settings.section.streaming", "settings.quality.label", "settings.keywords.quality"),
-  e("allow-fallback", "playback", "settings.section.streaming", "settings.allowFallback.label", "settings.keywords.allowFallback"),
   e("quality-badge", "playback", "settings.section.streaming", "settings.qualityBadge.label", "settings.keywords.qualityBadge"),
   e("autoplay", "playback", "settings.section.queue", "settings.autoplay.label", "settings.keywords.autoplay"),
   e("device", "playback", "settings.section.output", "settings.device.label", "settings.keywords.device"),
@@ -127,6 +133,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   e("history-record", "storage", "settings.section.listeningHistory", "settings.historyRecord.label", "settings.keywords.historyRecord"),
   e("history-max", "storage", "settings.section.listeningHistory", "settings.historyMaxLabel", "settings.keywords.historyMax"),
   e("history-clear", "storage", "settings.section.listeningHistory", "settings.historyClear.label", "settings.keywords.historyClear"),
+  e("library-backups", "storage", "settings.section.libraryBackups", "settings.section.libraryBackups", "settings.keywords.libraryBackups"),
 
   e("close-to-tray", "system", "settings.section.windowAndStartup", "settings.closeToTray.label", "settings.keywords.closeToTray"),
   e("start-mini", "system", "settings.section.windowAndStartup", "settings.startMini.label", "settings.keywords.startMini"),
@@ -144,7 +151,6 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   e("shortcuts", "system", "settings.section.keyboardShortcuts", "settings.section.keyboardShortcuts", "settings.keywords.shortcuts"),
   e("logs", "system", "settings.section.troubleshooting", "settings.logs.label", "settings.keywords.logs"),
   e("diagnostics", "system", "settings.section.troubleshooting", "settings.diagnostics.label", "settings.keywords.diagnostics"),
-  e("logout", "system", "settings.section.account", "settings.logout.label", "settings.keywords.logout"),
 ];
 
 function visible(entry: SettingEntry, ctx: SearchContext): boolean {

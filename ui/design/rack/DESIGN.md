@@ -282,6 +282,13 @@ read-only values (device, cache use, hotkeys) → VFD readouts. Rack group in Ap
 Deck face, Amp meters, Lamp colour (keys whose bars glow in their own colour; Cover's bar
 is a hue sweep), EQ unit, Lamp brightness.
 
+Sources (V2 M4, T30): each source is a setup pane, a `.set-section` on Rack's dark pane fill
+(`rgba(0, 0, 0, 0.25)`). Its on/off switch takes Rack's settings-toggle skin: a square lamp key that
+lights in the lamp colour when on. The order arrows and *Remove source* are `.tool-btn`, which Rack
+draws as light-bar keys. The state chip has no Rack skin; it uses the shared pill tokens. The backups
+are plain rows in the pane, with no Rack row skin, and *Restore…* is a light-bar key. The restore
+confirmation is the shared modal.
+
 ## 8. Motion
 
 Light bars on 80 ms / off 350 ms; key tilt 80 ms; lamp colour glide 1.2 s; platter

@@ -8,7 +8,7 @@
   import MediaCard from "../lib/components/MediaCard.svelte";
   import { endReached } from "../lib/endReached";
   import { createPagedList } from "../lib/libraryPager.svelte";
-  import { LOCAL_SETUP_ROUTE, LOCAL_SOURCE, libraryErrorMessage, memoizedBy } from "../lib/localLibrary";
+  import { LOCAL_SOURCE, libraryErrorMessage, memoizedBy, openLocalSetup } from "../lib/localLibrary";
   import type { Nav } from "../lib/nav.svelte";
   import { sources } from "../lib/sources.svelte";
   import { t } from "../lib/i18n.svelte";
@@ -65,7 +65,7 @@
   {:else if list.items.length === 0 && list.done}
     <EmptyState
       message={t("local.empty")}
-      action={local?.state === "needs_setup" ? { label: t("nav.local.setUp"), run: () => nav.goto(LOCAL_SETUP_ROUTE) } : undefined}
+      action={local?.state === "needs_setup" ? { label: t("nav.local.setUp"), run: () => openLocalSetup(nav) } : undefined}
     />
   {:else}
     <div class="grid pane" role="list">

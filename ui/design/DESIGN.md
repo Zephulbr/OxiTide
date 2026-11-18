@@ -825,6 +825,37 @@ shell around them. Nothing here branches on mode; every surface reads the semant
   dismiss button is a 24px icon button. It is hidden in the mini player and during onboarding
   and the login.
 
+### 2.9 Sources and backups (V2 M4, T30)
+
+Settings opens on its first tab, Sources (V2-D38). Each source is a card, and the library backups
+are a Storage section. Nothing here branches on mode; each element reads the semantic tokens.
+
+- **Source state chip** (`lib/components/SourceStateChip.svelte`, shared with T33's sidebar): a
+  pill of 12px `--text` at weight 600, 2px by 9px padding, a 999px radius, a 1px border at 40% of
+  its tone over a 10% wash, and a 6px dot in the tone. The tones: ready `--success`; needs setup
+  `--accent`; unavailable and offline `--warning`; needs attention `--danger`; signed out and off
+  `--text-muted`. A source's background work (a scan's count, indexing) follows the state, set off
+  by a 1px hairline at 40% of the tone, in 500 weight `--text-muted`. In forced colours the chip is a
+  `Canvas` pill with a `CanvasText` outline.
+- **Source card** (`settings/SourceCard.svelte`): a settings card with the section recipe
+  (`--surface-1`, a `--line` border, `--radius-card`). The chip sits at the header's right edge.
+  Its rows are the on/off switch, *Default at startup*, the order arrows and *Remove source*, split
+  by the usual 1px `--line` hairlines. The switch of the last source on stays on, and its help line
+  says why it cannot be turned off; that source's *Remove source* row is off with the same line.
+- **Default marker**: "Default" is `--text-muted` at weight 600, in place of the button, on the
+  source that opens at start. A switched-off source's button is off.
+- **Order arrows**: two 15px icon buttons (`.tool-btn compact`). At either end an arrow dims to 40%
+  opacity and stays focusable (`aria-disabled`), so the focus is kept after a move.
+- **Folder rows, detailed** (`LocalFolderList` with `detailed`): the folder row of §2.8, with the
+  track count in 12px `--text-muted` and tabular figures. A folder whose drive is away shows a "Not
+  connected" badge in `--warning` on the `--surface-3` pill, and its name in `--text-muted`.
+- **Backups list** (`settings/LibraryBackups.svelte`): one row per set, 13px by 18px padding, split
+  by `--line`. The date is weight 550, the reason `--text` at 13px, and the counts and app version
+  12.5px `--text-muted`. An unreadable set's problem is 12.5px `--warning`, with no *Restore…*.
+- **Restore dialog**: the shared `Modal`. Its checkbox is `--text-muted`; *Restore and restart* is the
+  danger button. A refused restore shows the warning notice and *Retry* replaces the confirm label.
+  While a restore runs its buttons are off and Escape does nothing.
+
 ## 3. Where things live
 
 | Concern | Location |

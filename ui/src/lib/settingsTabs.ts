@@ -1,4 +1,6 @@
+/// Sources is the first tab (V2-D38), and Settings opens on the first tab.
 export const SETTINGS_TABS = [
+  "sources",
   "appearance",
   "playback",
   "content",

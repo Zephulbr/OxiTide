@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { SETTINGS_TABS } from "./settingsTabs";
 import { SETTINGS_INDEX, searchSettings, type SettingEntry } from "./settingsIndex";
+import { LOCAL_SETUP_ROW } from "./localLibrary";
 import { i18n } from "./i18n.svelte";
 import settingsView from "../views/Settings.svelte?raw";
 import remote from "./components/RemoteSettings.svelte?raw";
 import updates from "./components/UpdatesSection.svelte?raw";
 import autoMix from "./components/settings/AutoMixPanel.svelte?raw";
 import languagePicker from "./components/settings/LanguagePicker.svelte?raw";
+// The Sources and Storage rows the index points at (T30): their ids are literal in these files.
+import tidalBody from "./components/settings/TidalSourceBody.svelte?raw";
+import localBody from "./components/settings/LocalSourceBody.svelte?raw";
+import libraryBackups from "./components/settings/LibraryBackups.svelte?raw";
 
 const ctx = { rack: false, studio: false, exclusive: false };
 
@@ -20,7 +25,9 @@ describe("settings index", () => {
   // Every result must point at an element the page really renders: the id is
   // a literal `id="…"` on a row/card (hotkey rows build theirs from the action).
   it("only points at ids present in the page sources", () => {
-    const sources = [settingsView, remote, updates, autoMix, languagePicker].join("\n");
+    const sources = [settingsView, remote, updates, autoMix, languagePicker, tidalBody, localBody, libraryBackups].join(
+      "\n",
+    );
     const missing = SETTINGS_INDEX.filter(
       (entry) => !entry.id.startsWith("hotkey-") && !sources.includes(`id="${entry.id}"`),
     ).map((entry) => entry.id);
@@ -68,6 +75,28 @@ describe("searchSettings", () => {
 
   it("finds a hotkey by its action", () => {
     expect(searchSettings("hotkey next", ctx)[0].id).toBe("hotkey-next");
+  });
+
+  // Quality, allow-fallback and log out moved to TIDAL's Sources card (V2-D38); their old
+  // section names still find them, and their index entries say which tab they are on.
+  it("finds the moved TIDAL rows on the Sources tab by their old names", () => {
+    const quality = searchSettings("streaming quality", ctx);
+    expect(quality[0]).toMatchObject({ id: "quality", tab: "sources" });
+    expect(searchSettings("lossless", ctx)[0].id).toBe("quality");
+    expect(searchSettings("best available quality", ctx)[0]).toMatchObject({ id: "allow-fallback", tab: "sources" });
+    expect(searchSettings("log out", ctx)[0]).toMatchObject({ id: "logout", tab: "sources" });
+    expect(searchSettings("account", ctx)[0]).toMatchObject({ id: "logout", tab: "sources" });
+  });
+
+  it("finds Local's folders and the library backups, each on its own tab", () => {
+    expect(searchSettings("rescan folder", ctx)[0]).toMatchObject({ id: "local-folders", tab: "sources" });
+    expect(searchSettings("folder image", ctx)[0]).toMatchObject({ id: "local-folder-art", tab: "sources" });
+    expect(searchSettings("restore backup", ctx)[0]).toMatchObject({ id: "library-backups", tab: "storage" });
+  });
+
+  it("gives the Local setup jump a row on the Sources tab", () => {
+    const row = SETTINGS_INDEX.find((entry) => entry.id === LOCAL_SETUP_ROW);
+    expect(row?.tab).toBe("sources");
   });
 
   it("caps the result count", () => {

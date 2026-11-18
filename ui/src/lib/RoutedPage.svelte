@@ -54,6 +54,9 @@
     nowPlaying = true,
     scroller,
     onLogout,
+    tidalSignedIn,
+    onSignedIn,
+    onTidalRemoved,
     onQualityDisplay,
   }: {
     nav: Nav;
@@ -68,6 +71,12 @@
     /// The element the page scrolls in, for per-entry scroll restoration.
     scroller?: () => HTMLElement | null;
     onLogout: () => void;
+    /// TIDAL holds a session (the window's gate), for Settings → Sources' account row.
+    tidalSignedIn: boolean;
+    /// TIDAL signed in from Settings → Sources (the window's sign-in housekeeping).
+    onSignedIn: () => void;
+    /// TIDAL removed from Settings → Sources (the window's view after a sign-out).
+    onTidalRemoved: () => void;
     onQualityDisplay: (mode: QualityDisplay) => void;
   } = $props();
 
@@ -184,6 +193,6 @@
     {:else if nav.route.name === "playlist"}<Playlist {nav} id={nav.route.id} {player} {favorites} {playlistActions} {toasts} {collection} />
     {:else if nav.route.name === "artist"}{#if isLibraryRef(nav.route.id)}<LocalArtist id={nav.route.id} {nav} {player} {favorites} {toasts} />{:else}<Artist id={nav.route.id} {nav} {player} {favorites} {playlistActions} {toasts} />{/if}
     {:else if nav.route.name === "artist-all"}{#key nav.route.id}<ArtistAll id={nav.route.id} tab={nav.route.tab} {nav} {player} {favorites} {playlistActions} {toasts} />{/key}
-    {:else if nav.route.name === "settings"}<Settings {player} {toasts} {onLogout} {onQualityDisplay} />{/if}
+    {:else if nav.route.name === "settings"}<Settings {player} {toasts} {onLogout} {tidalSignedIn} {onSignedIn} {onTidalRemoved} {onQualityDisplay} />{/if}
   </div>
 {/key}

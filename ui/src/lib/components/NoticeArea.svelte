@@ -14,12 +14,13 @@
   let {
     tidalSignedIn,
     onSignedIn,
-    onOpenSettings,
+    onOpenBackups,
     dismissals = sessionDismissals,
   }: {
     tidalSignedIn: boolean;
     onSignedIn: () => void;
-    onOpenSettings: () => void;
+    /// The library notice's button: Settings → Storage, at the library's backups (T30).
+    onOpenBackups: () => void;
     dismissals?: { readonly ids: ReadonlySet<NoticeView["id"]>; dismiss(id: NoticeView["id"]): void };
   } = $props();
 
@@ -111,7 +112,7 @@
           {#if view.settings || view.tidal}
             <p class="actions">
               {#if view.settings}
-                <button class="link" onclick={onOpenSettings}>{t("app.openSettings")}</button>
+                <button class="link" onclick={onOpenBackups}>{t("notices.openBackups")}</button>
               {/if}
               {#if view.tidal}
                 <button class="link" onclick={() => (signInOpen = true)}>{t("notices.signIn")}</button>

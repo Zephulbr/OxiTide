@@ -18,7 +18,6 @@
     type OutputDeviceList,
     type InstrumentTone,
     type PanelStyle,
-    type Quality,
     type ReplayGainSettings,
     type ScrobbleServiceId,
     type ScrobbleStatusDto,
@@ -33,6 +32,8 @@
   import UpdatesSection from "../lib/components/UpdatesSection.svelte";
   import Loading from "../lib/components/Loading.svelte";
   import AutoMixPanel from "../lib/components/settings/AutoMixPanel.svelte";
+  import LibraryBackups from "../lib/components/settings/LibraryBackups.svelte";
+  import SourcesPanel from "../lib/components/settings/SourcesPanel.svelte";
   import Button from "../lib/components/settings/Button.svelte";
   import EqBands from "../lib/components/settings/EqBands.svelte";
   import NumberField from "../lib/components/settings/NumberField.svelte";
@@ -109,14 +110,24 @@
     player,
     toasts,
     onLogout,
+    tidalSignedIn,
+    onSignedIn,
+    onTidalRemoved,
     onQualityDisplay,
   }: {
     player: Player;
     toasts: Toasts;
     onLogout: () => void;
+    /// TIDAL holds a session (the window's gate; the Sources card's account follows it).
+    tidalSignedIn: boolean;
+    /// TIDAL signed in from its Sources card (the window's sign-in housekeeping).
+    onSignedIn: () => void;
+    /// TIDAL was removed from its Sources card (the window's view after a sign-out).
+    onTidalRemoved: () => void;
     onQualityDisplay: (mode: QualityDisplay) => void;
   } = $props();
-  let tab = $state<SettingsTab>("appearance");
+  /// Settings opens on its first tab, Sources (V2-D38).
+  let tab = $state<SettingsTab>(SETTINGS_TABS[0]);
   let deviceList = $state<OutputDeviceList | null>(null);
   let config = $state<Config | null>(null);
   let cacheStatus = $state<CacheStatus | null>(null);
@@ -133,7 +144,6 @@
   let lbError = $state("");
   let confirmingHistoryClear = $state(false);
   let confirmingBlockExplicit = $state(false);
-  let confirmingLogout = $state(false);
   /// A change that turns on a fixed volume (exclusive mode, an ASIO device),
   /// held while the volume warning asks first.
   let pendingFixedVolume = $state<(() => void) | null>(null);
@@ -233,12 +243,6 @@
     { value: "red", get label() { return t("settings.opt.lamp.red"); } },
     { value: "white", get label() { return t("settings.opt.lamp.white"); } },
     { value: "cover", get label() { return t("settings.opt.lamp.cover"); } },
-  ];
-  const QUALITY_OPTIONS: { value: Quality; label: string; hint: string }[] = [
-    { value: "low", label: "Low", hint: "HE-AAC 96 kbps" },
-    { value: "high", label: "High", hint: "AAC 320 kbps" },
-    { value: "lossless", get label() { return t("settings.opt.quality.lossless"); }, get hint() { return t("settings.opt.quality.losslessHint"); } },
-    { value: "max", get label() { return t("settings.opt.quality.max"); }, get hint() { return t("settings.opt.quality.maxHint"); } },
   ];
   const QUALITY_DISPLAY_OPTIONS: { value: QualityDisplay; label: string }[] = [
     { value: "compact", get label() { return t("settings.opt.qualityDisplay.compact"); } },
@@ -655,18 +659,6 @@
     api.setExclusiveFallback(mode).catch(apply);
   }
 
-  function setQuality(quality: Config["streaming"]["quality"]) {
-    if (!config) return;
-    config = { ...config, streaming: { ...config.streaming, quality } };
-    api.setPreferredQuality(quality).catch(apply);
-  }
-
-  function setAllowFallback(enabled: boolean) {
-    if (!config) return;
-    config = { ...config, streaming: { ...config.streaming, allow_fallback: enabled } };
-    api.setAllowFallback(enabled).catch(apply);
-  }
-
   function setDisplay(mode: QualityDisplay) {
     if (!config) return;
     config = { ...config, ui: { ...config.ui, quality_display: mode } };
@@ -975,7 +967,20 @@
       </div>
 
       <div class="content">
-        {#if tab === "appearance"}
+        {#if tab === "sources"}
+          <div id="settings-panel-sources" role="tabpanel" aria-labelledby="settings-tab-sources">
+            <SourcesPanel
+              {config}
+              {tidalSignedIn}
+              {toasts}
+              onConfig={(next) => (config = next)}
+              onError={apply}
+              {onLogout}
+              {onSignedIn}
+              {onTidalRemoved}
+            />
+          </div>
+        {:else if tab === "appearance"}
           <div id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance">
             <div class="cols">
             <div class="col">
@@ -1270,20 +1275,6 @@
             <div class="cols">
             <div class="col">
             <SettingsSection title={t("settings.section.streaming")} icon="radio">
-              <SettingRow id="quality" label={t("settings.quality.label")} description={t("settings.quality.description")}>
-                <Select
-                  label={t("settings.quality.label")}
-                  value={config.streaming.quality}
-                  options={QUALITY_OPTIONS}
-                  onchange={setQuality}
-                />
-              </SettingRow>
-              <ToggleRow
-                id="allow-fallback" label={t("settings.allowFallback.label")}
-                description={t("settings.allowFallback.description")}
-                checked={config.streaming.allow_fallback}
-                onchange={setAllowFallback}
-              />
               <SettingRow
                 id="quality-badge" label={t("settings.qualityBadge.label")}
                 description={t("settings.qualityBadge.description")}
@@ -1766,6 +1757,9 @@
             </SettingsSection>
             </div>
             </div>
+            <div class="col">
+              <LibraryBackups />
+            </div>
             {#if confirmingHistoryClear}
               <ConfirmDialog
                 title={t("settings.historyClear.title")}
@@ -1861,23 +1855,6 @@
               </SettingRow>
             </SettingsSection>
 
-            <SettingsSection title={t("settings.section.account")} icon="user">
-              <SettingRow id="logout" label={t("settings.logout.label")} description={t("settings.logout.description")}>
-                <Button variant="danger" icon="log-out" onclick={() => (confirmingLogout = true)}>{t("settings.logout.label")}</Button>
-              </SettingRow>
-            </SettingsSection>
-            {#if confirmingLogout}
-              <ConfirmDialog
-                title={t("settings.logout.title")}
-                message={t("settings.logout.message")}
-                confirmLabel={t("settings.logout.label")}
-                onconfirm={() => {
-                  confirmingLogout = false;
-                  onLogout();
-                }}
-                oncancel={() => (confirmingLogout = false)}
-              />
-            {/if}
             </div>
             </div>
           </div>

@@ -28,7 +28,7 @@
   import PlaylistTree from "./PlaylistTree.svelte";
   import { t } from "../i18n.svelte";
   import type { IconName } from "./Icon.svelte";
-  import { LOCAL_SETUP_ROUTE } from "../localLibrary";
+  import { openLocalSetup } from "../localLibrary";
   import { sources } from "../sources.svelte";
   import SourceStateChip from "./SourceStateChip.svelte";
 
@@ -507,7 +507,7 @@
         </div>
       {/if}
       {#if local.state === "needs_setup"}
-        <button class="nav-item" onclick={() => nav.goto(LOCAL_SETUP_ROUTE)} title={t("nav.local.setUp")} aria-label={t("nav.local.setUp")}>
+        <button class="nav-item" onclick={() => openLocalSetup(nav)} title={t("nav.local.setUp")} aria-label={t("nav.local.setUp")}>
           <Icon name="hard-drive" />{#if !rail}<span>{t("nav.local.setUp")}</span>{/if}
         </button>
       {:else}

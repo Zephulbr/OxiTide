@@ -36,7 +36,7 @@ function renderArea(overrides: { tidalSignedIn?: boolean; onSignedIn?: () => voi
   const props = {
     tidalSignedIn: false,
     onSignedIn: vi.fn(),
-    onOpenSettings: vi.fn(),
+    onOpenBackups: vi.fn(),
     dismissals: createNoticeDismissals(),
     ...overrides,
   };
@@ -77,13 +77,13 @@ describe("the notice area", () => {
     expect(screen.queryByText(/Your library was restored/)).toBeNull();
   });
 
-  it("warns as an alert for a library the app could not open, with Settings to look", async () => {
+  it("warns as an alert for a library the app could not open, with its backups to look at", async () => {
     mocks.api.getNotices.mockResolvedValue({ ...none, library: { kind: "failed", message: "disk full" } });
     const { props } = renderArea();
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("disk full");
-    await fireEvent.click(within(alert).getByRole("button", { name: "Open Settings" }));
-    expect(props.onOpenSettings).toHaveBeenCalledOnce();
+    await fireEvent.click(within(alert).getByRole("button", { name: "Open backups" }));
+    expect(props.onOpenBackups).toHaveBeenCalledOnce();
   });
 
   it("tells that the local index was rebuilt, and a dismissal is for this session only", async () => {

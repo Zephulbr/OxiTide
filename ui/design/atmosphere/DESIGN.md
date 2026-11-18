@@ -272,6 +272,15 @@ panels on the page rather than as menus. The notice area takes the resting panel
 (`--shadow-panel`); it has no glow, no blur and no motion of its own. Badges are the
 `--surface-3` pill, the same fill as the "Track" tag on Collection cards.
 
+### 4.8 Sources and backups (V2 M4, T30)
+
+Atmosphere's source cards are the settings cards: `--surface-1` (its 5% wash) with a `--line` border
+and no shadow, so they sit on the page rather than float above it, and they take no motion beyond
+the card rise Settings already gives. The state chip uses the state tones (`--success`, `--accent`,
+`--warning`, `--danger`), with its border and wash at 40% and 10% of the tone. The order arrows and
+*Remove source* are the shared tool-button recipe. The backups rows are split by `--line`, with no
+inner panel.
+
 ## 5. Motion
 
 Backdrop + dynamic-colour crossfade 1200 ms (the colours in 36 steps); disc spin ~12 s/rev (now-playing mark

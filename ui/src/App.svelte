@@ -41,6 +41,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { isDragTarget } from "./lib/titlebar";
   import { createNav, type Route } from "./lib/nav.svelte";
+  import { settingsJump } from "./lib/settingsJump.svelte";
   import {
     appearance,
     clampQueueWidth,
@@ -669,6 +670,13 @@
     } catch (e) {
       toasts.show(errorMessage(e), { severity: "error" });
     }
+    await afterSignOut();
+  }
+
+  /// What a sign-out leaves behind: TIDAL's caches and stores, and the view the gate gives now.
+  /// Log out runs it after `auth_logout`; removing TIDAL from Settings → Sources runs it alone,
+  /// since that removal has signed TIDAL out already (V2-D38).
+  async function afterSignOut() {
     clearPagerCache();
     clearViewCache();
     clearPlaylistCovers();
@@ -682,6 +690,12 @@
       answer = null;
     }
     if (gate.signedOut(answer) === "login") nav.reset();
+  }
+
+  /// The library notice's button: Settings at the library's backups (V2-D31, T30).
+  function openBackups() {
+    settingsJump.request("library-backups");
+    nav.goto({ name: "settings" });
   }
 
   /// Setup is finished (Onboarding wrote `[ui] onboarded`): the app shows, on the default
@@ -916,6 +930,9 @@
         {sleepTimer}
         {error}
         {onLogout}
+        tidalSignedIn={gate.tidalSignedIn}
+        onSignedIn={onLogin}
+        onTidalRemoved={afterSignOut}
         onQualityDisplay={(mode) => (qualityDisplay = mode)}
       />
       {#if inlineSignIn}
@@ -977,6 +994,9 @@
           {qualityDisplay}
           scroller={() => document.getElementById("main")}
           {onLogout}
+          tidalSignedIn={gate.tidalSignedIn}
+          onSignedIn={onLogin}
+          onTidalRemoved={afterSignOut}
           onQualityDisplay={(mode) => (qualityDisplay = mode)}
         />
       {/if}
@@ -1041,7 +1061,7 @@
     <NoticeArea
       tidalSignedIn={gate.tidalSignedIn}
       onSignedIn={onLogin}
-      onOpenSettings={() => nav.goto({ name: "settings" })}
+      onOpenBackups={openBackups}
     />
   {/if}
   <div class="grain" aria-hidden="true"></div>

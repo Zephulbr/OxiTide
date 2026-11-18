@@ -1,7 +1,8 @@
 import { t } from "./i18n.svelte";
-import type { Route } from "./nav.svelte";
+import type { Nav, Route } from "./nav.svelte";
 import { refSource, type Ref } from "./refs";
 import type { TrackRow } from "./rows";
+import { settingsJump } from "./settingsJump.svelte";
 
 /// The source key of the user's own music folders (V2-D11).
 export const LOCAL_SOURCE = "local";
@@ -13,8 +14,20 @@ export function isLibraryRef(ref: Ref): boolean {
   return refSource(ref) !== "tidal";
 }
 
-/// Where "Set up Local" leads. T30's Settings → Sources retargets it.
+/// The Settings row "Set up Local" lands on: Local's folders, on the Sources tab (T30).
+/// Its id is a `SETTINGS_INDEX` entry, so the settings jump opens its tab and scrolls to it.
+export const LOCAL_SETUP_ROW = "local-folders";
+
+/// Where "Set up Local" leads: Settings, which opens on its first tab, Sources.
 export const LOCAL_SETUP_ROUTE: Route = { name: "settings" };
+
+/// "Set up Local" from anywhere. The request is one-shot and works while Settings is already
+/// open, so a second click still lands on the folders; the route itself stays unchanged, so
+/// no entry is added to history and nothing is persisted as a target.
+export function openLocalSetup(nav: Nav): void {
+  settingsJump.request(LOCAL_SETUP_ROW);
+  nav.goto(LOCAL_SETUP_ROUTE);
+}
 
 /// The text for a failure of a library command. The library answers in
 /// English (`SourceError`'s message); the two cases a user can act on are
