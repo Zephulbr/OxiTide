@@ -4274,6 +4274,41 @@
     "source": "051f01f0",
     "draft": "ea91843a"
   },
+  "search.tabs": {
+    "status": "machine",
+    "source": "73deb8a1",
+    "draft": "72bbdf57"
+  },
+  "search.tab.top": {
+    "status": "machine",
+    "source": "d5cdfcf7",
+    "draft": "de770ebf"
+  },
+  "search.placeholderAll": {
+    "status": "machine",
+    "source": "0d26e151",
+    "draft": "d5dc6fb7"
+  },
+  "search.seeAllIn": {
+    "status": "machine",
+    "source": "75f8ae0f",
+    "draft": "1d454e23"
+  },
+  "search.source.signedOut": {
+    "status": "machine",
+    "source": "77d53e2a",
+    "draft": "abf76106"
+  },
+  "search.source.needsSetup": {
+    "status": "machine",
+    "source": "7d1a5387",
+    "draft": "79456408"
+  },
+  "search.noSources": {
+    "status": "machine",
+    "source": "98dd1938",
+    "draft": "5430af47"
+  },
   "release.ep": {
     "status": "machine",
     "source": "dcc9be26",

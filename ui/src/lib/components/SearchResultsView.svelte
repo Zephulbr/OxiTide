@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { api, type SearchKind, type SearchResults } from "../api";
-  import { rowToQueueItem, trackRows, type TrackRow } from "../rows";
+  import type { SearchKind, SearchResults } from "../api";
+  import { trackRows, type TrackRow } from "../rows";
   import type { Favorites } from "../favorites.svelte";
   import type { Nav } from "../nav.svelte";
   import { cardRowFromPageItem, type CardRow } from "../cardRows";
   import type { PlaylistActions } from "../playlists.svelte";
   import type { Player } from "../player.svelte";
-  import { playSource } from "../playSource.svelte";
+  import { playSearchTracks } from "../searchPlay";
   import type { SearchPages } from "../searchPages.svelte";
   import {
     albumCard,
@@ -18,7 +18,6 @@
     type ShelfKind,
   } from "../searchResults";
   import type { Toasts } from "../toasts.svelte";
-  import { trackFlags } from "../trackFlags.svelte";
   import { createTrackView } from "../trackView.svelte";
   import Carousel from "./Carousel.svelte";
   import EmptyState from "./EmptyState.svelte";
@@ -82,19 +81,9 @@
 
   /// The queue is every loaded result track, starting at the clicked one, so
   /// playing from the short preview keeps going past it.
-  async function playFrom(track: TrackRow | undefined, shuffle = false) {
-    if (allTracks.length === 0) return;
+  function playFrom(track: TrackRow | undefined, shuffle = false) {
     const start = track ? Math.max(0, allTracks.indexOf(track)) : 0;
-    const prepared = await trackFlags.filterPlayable(allTracks, start);
-    if (!prepared) {
-      toasts.show(t("queue.dropHidden"), { severity: "info" });
-      return;
-    }
-    playSource.set(
-      { kind: "search", name: query, route: { name: "explore", q: query } },
-      prepared.items.map((t) => t.track),
-    );
-    void api.playTracks(prepared.items.map(rowToQueueItem), shuffle ? 0 : prepared.start, shuffle);
+    return playSearchTracks(allTracks, start, query, toasts, shuffle);
   }
 
   function open(card: CardRow): (() => void) | undefined {

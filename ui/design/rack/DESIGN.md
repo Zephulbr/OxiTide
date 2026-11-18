@@ -268,6 +268,11 @@ equal heights. Library and search show a key tray (sub-sources / result types) a
 inputs (filter, search) above the panes. The Library tray takes the sidebar's My Collection
 order (`orderedLibraryKeys`) but keeps every key: the rack has no "Show more".
 
+The search's source tabs are page content inside the display, not the key tray: text on the glass,
+the picked tab underlined in `--accent`, which is the lamp colour here, and a source's state line in
+`--text-muted`. A Top block uses the shared carousels and tables, so it sits on the glass like the
+other shelves.
+
 ## 7. Setup (Settings in Rack)
 
 Same structure as every mode. Segmented choices → key trays; toggles → single key

@@ -887,6 +887,13 @@
   "search.seeAllKind": "{kind, select, tracks {See all tracks} artists {See all artists} albums {See all albums} other {See all playlists}}",
   "search.noKind": "{kind, select, tracks {No tracks for “{query}”} artists {No artists for “{query}”} albums {No albums for “{query}”} other {No playlists for “{query}”}}",
   "search.track": "Track",
+  "search.tabs": "Search by source",
+  "search.tab.top": "Top",
+  "search.placeholderAll": "Search your sources",
+  "search.seeAllIn": "See all in {source}",
+  "search.source.signedOut": "{source} is signed out.",
+  "search.source.needsSetup": "{source} is not set up yet.",
+  "search.noSources": "No source can search right now.",
 
   "release.ep": "EP",
   "release.single": "Single",

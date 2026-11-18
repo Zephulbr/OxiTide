@@ -887,6 +887,13 @@
   "search.seeAllKind": "Accessible name of the See all button. Translate the words inside {…}; keep the keywords.",
   "search.noKind": "Empty result list of one type.",
   "search.track": "Label on the top result card when it is a track.",
+  "search.tabs": "Accessible name of the tab list that picks where results come from: Top, then one tab per source.",
+  "search.tab.top": "Tab: the best few hits from each source, one block per source.",
+  "search.placeholderAll": "Search box placeholder when results come from more than one source. Used instead of “Search TIDAL”.",
+  "search.seeAllIn": "Accessible name of a source block's See all button; it opens that source's tab. {source} is the source's name, already translated. Keep the placeholder.",
+  "search.source.signedOut": "Shown in a source's search tab or block while the source is signed out. {source} is the source's name.",
+  "search.source.needsSetup": "Shown in a source's search tab or block while it is enabled but not set up. {source} is the source's name. The button beside it reads “Set up Local”.",
+  "search.noSources": "Top's empty state, when no enabled source can search.",
 
   "release.ep": "Release type.",
   "release.single": "Release type.",

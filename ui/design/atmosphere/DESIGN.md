@@ -260,6 +260,9 @@ radius of its other chips. The artists toggle takes Atmosphere's accent tint whe
 are the same rounded sleeves as TIDAL's (6px in lists, 12px on detail pages), and artist portraits
 are round.
 
+The search's source tabs take the same tokens: the picked tab's underline is `--accent` (Atmosphere's
+tint), and a source's state line is the muted type of the sidebar's source line.
+
 **Source gate, onboarding and notices (V2 M4).** The onboarding card and the inline sign-in
 panel are `.lit` panels, the key-light edge the login card uses. The choice cards and folder
 rows sit on `--surface-2` with a `--line` border, not on the float surface, so they read as

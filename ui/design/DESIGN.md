@@ -475,6 +475,27 @@ the top hit's name (`searchCorrecting`); a centred 13px muted line under the chi
 A single type shows its full table, or a `minmax(168px, 1fr)` tile grid, and pages in
 50 more per "Load more" (`search_type`).
 
+**Source tabs** (`SearchTabs.svelte`) sit under the search field while a search runs: **Top**, then one
+tab per enabled source that searches, in the source list's order. They are text, not pills, so they
+never read as the type chips: 14px `--text-muted`; the picked tab is `--text` with a 2px `--accent`
+underline inset 8px from each side, on a 1px `--line` rule, in the search column's width
+(`min(680px, 100%)`). Hover and focus take `--text`, on `--dur-state`. The tab list is a `tablist`
+with roving focus: the arrows, Home and End move to a tab and open it. In forced colours the picked
+tab takes a Highlight frame instead of the underline's fill.
+
+**Top blocks** (`SearchTopView.svelte`) stack one block per source in the tabs' order. Each heads with
+the source's name (the section heading) and a *See all* that opens its tab. Its body is the source's
+best few: five tracks in a compact table, then Albums and Artists carousels of six. A source that
+cannot answer, or whose answer failed, says so in its own block (`SourceNotice`): one 13px
+`--text-muted` line, the message below it at 12.5px muted when the source gave one, and *Retry* where
+the failure can be retried. Nothing in a block spins without an answer coming. An empty block reads
+"No results for …".
+
+A **source's own tab** shows the same rows whole: eight tracks in the preview with *See all*, then
+the full Albums and Artists carousels. Its type chips (All · Tracks · Albums · Artists, only the types
+with rows) take the filled style of the TIDAL tab's, and a single type shows its whole table or tile
+grid.
+
 ### 2.2 Type
 
 - Display: the UI face itself (`--font-display: var(--font-ui)`), set apart only by
@@ -753,6 +774,10 @@ branches on mode.
   sort selects (the shared `SortSelect`). On the artists page, *Show all artists* is a pill with a
   1px `--line` outline; when on, it takes the accent tint of the nav's current item.
 - **Empty state**: the shared `EmptyState`. Its action is the set-up entry while no folder is set up.
+- **Search tab for Local**: the same tab strip and blocks as TIDAL's (§2.1). Local's state lines read
+  "Drive not connected" (unavailable), "Local is not set up yet." with *Set up Local* (needs setup), or
+  "Needs attention" with the detail (error). A library still opening fails with its message and *Retry*,
+  never a spinner. Album and artist results are the Local cards, and open the Local pages.
 
 ### 2.8 Source gate, onboarding and notices (V2 M4)
 

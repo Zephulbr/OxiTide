@@ -73,6 +73,9 @@ Studio keeps the Local pages on its dark tones. The unavailable pill and the fol
 tone's `--line` and `--text-muted`, and the set-up entry takes the tone's accent. Nothing here reads
 the tone itself: the rows read the same tokens as the TIDAL pages.
 
+Studio's source tabs keep the dark tone: the picked tab's underline is the tone's `--accent`, and a
+state line reads at `--text-muted`. Nothing on the tabs or the blocks reads the tone.
+
 ## 6. Performance role
 
 Zero `backdrop-filter`, zero animated blur, zero colour tweening. Atmosphere's and Rack's

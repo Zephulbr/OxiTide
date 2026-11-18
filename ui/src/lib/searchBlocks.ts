@@ -1,0 +1,48 @@
+import type { SearchHits, SearchResults } from "./api";
+import { albumCardFromSummary, artistCardFromSummary, cardRowFromPageItem, type CardRow } from "./cardRows";
+import { trackRows, type TrackRow } from "./rows";
+import { albumCard, artistCard, artistRow } from "./searchResults";
+
+/// How many rows of each type a source's Top block shows: its best few. The
+/// block keeps the whole answer, so a track played from it queues all of it.
+export const TOP_SHOW = { tracks: 5, albums: 6, artists: 6 } as const;
+
+/// The type a source's tab shows: all of them, or one type alone.
+export type BlockKind = "all" | "tracks" | "albums" | "artists";
+
+/// One source's rows on the search page. Every source's answer converts to
+/// this, so the shared components take the same rows whichever source they show.
+export interface SourceBlock {
+  tracks: TrackRow[];
+  albums: CardRow[];
+  artists: CardRow[];
+}
+
+/// TIDAL's own search answer (the TIDAL tab's, `api.search`) as a block. The
+/// same conversions the TIDAL tab makes, so TIDAL's rows and cards match there.
+export function tidalBlock(results: SearchResults): SourceBlock {
+  return {
+    tracks: trackRows(results.tracks.items),
+    albums: results.albums.items.map((album) => cardRowFromPageItem(albumCard(album))),
+    artists: artistRow(results.artists.items).map((artist) => cardRowFromPageItem(artistCard(artist))),
+  };
+}
+
+/// A source's answer from `search_source` (summaries) as a block. A track summary
+/// is already a row; albums and artists go through the library's card builders.
+export function sourceBlock(hits: SearchHits): SourceBlock {
+  return {
+    tracks: hits.tracks,
+    albums: hits.albums.map(albumCardFromSummary),
+    artists: hits.artists.map(artistCardFromSummary),
+  };
+}
+
+/// The types a source's answer has rows for, in chip order.
+export function sourceKinds(hits: SearchHits): ("tracks" | "albums" | "artists")[] {
+  return (["tracks", "albums", "artists"] as const).filter((kind) => hits[kind].length > 0);
+}
+
+export function blockIsEmpty(block: SourceBlock): boolean {
+  return block.tracks.length === 0 && block.albums.length === 0 && block.artists.length === 0;
+}

@@ -4,6 +4,10 @@
   import Carousel from "../lib/components/Carousel.svelte";
   import MediaCard from "../lib/components/MediaCard.svelte";
   import SearchResultsView from "../lib/components/SearchResultsView.svelte";
+  import SearchTabs from "../lib/components/SearchTabs.svelte";
+  import SearchTopView from "../lib/components/SearchTopView.svelte";
+  import SourceNotice from "../lib/components/SourceNotice.svelte";
+  import SourcePanel from "../lib/components/SourcePanel.svelte";
   import { buildNewToYou, topArtistNames, type NewArtist } from "../lib/exploreSuggest";
   import { cardRowFromPageItem, type CardRow } from "../lib/cardRows";
   import { tidalDtoRef } from "../lib/refs";
@@ -13,15 +17,23 @@
   import Icon from "../lib/components/Icon.svelte";
   import Loading from "../lib/components/Loading.svelte";
   import PageSections from "../lib/components/PageSections.svelte";
+  import { libraryErrorMessage, LOCAL_SETUP_ROUTE } from "../lib/localLibrary";
+  import { playLocalRows } from "../lib/localPlayback";
   import { createSearch } from "../lib/search.svelte";
   import { searchHistory } from "../lib/searchHistory.svelte";
   import { createSearchPages } from "../lib/searchPages.svelte";
+  import { playSearchTracks } from "../lib/searchPlay";
+  import { sourceBlock, sourceKinds, tidalBlock, type BlockKind } from "../lib/searchBlocks";
   import { kindsWithResults, searchCorrecting } from "../lib/searchResults";
+  import { canAnswer, pickTab, rememberedTab, resolveTab, searchSources, sourceLabel, sourceNotice, TOP, type PanelData } from "../lib/searchTabs";
+  import { createSourceSearch, SOURCE_SEARCH_LIMIT } from "../lib/sourceSearch.svelte";
+  import { sources, type SourceEntry } from "../lib/sources.svelte";
   import { fetchShared, load as loadCached, peek } from "../lib/viewCache";
   import type { Favorites } from "../lib/favorites.svelte";
   import type { Nav, Route } from "../lib/nav.svelte";
   import type { PlaylistActions } from "../lib/playlists.svelte";
   import type { Player } from "../lib/player.svelte";
+  import type { TrackRow } from "../lib/rows";
   import type { Toasts } from "../lib/toasts.svelte";
   import { t, tSplit, type MessageKey } from "../lib/i18n.svelte";
 
@@ -47,7 +59,36 @@
     key: `search:${query}`,
     fetch: () => searchCorrecting(api.search, query),
   });
-  const search = createSearch(async (query) => (await fetchShared(searchSource(query))).results);
+  /// One source's answer for a query, through the page cache. Its keys have
+  /// their own prefix, so the TIDAL search's keys stay as they were.
+  const sourceAnswer = (source: string, query: string) => ({
+    key: `source-search:${source}:${query}`,
+    fetch: () => api.searchSource(source, query, SOURCE_SEARCH_LIMIT),
+  });
+
+  /// TIDAL's search asks TIDAL only while TIDAL can answer (V2-D36). A search
+  /// that met a sign-out or a set-up is asked again once TIDAL can answer.
+  let tidalWaiting = false;
+  const search = createSearch(async (query) => {
+    if (!canAnswer(sources.get("tidal"))) {
+      tidalWaiting = true;
+      throw new Error("TIDAL cannot answer right now");
+    }
+    return (await fetchShared(searchSource(query))).results;
+  });
+  /// The other sources' answers for the same typed text. Each source settles on
+  /// its own (`sourceSearch.svelte.ts`), so a slow TIDAL never holds them up.
+  const sourceSearch = createSourceSearch({
+    fetch: (source, query) => fetchShared(sourceAnswer(source, query)),
+    peek: (source, query) => peek(sourceAnswer(source, query)),
+    sources: () =>
+      searchSources(sources.list)
+        .filter((entry) => entry.key !== "tidal" && canAnswer(entry))
+        .map((entry) => entry.key),
+  });
+  /// Leaving the page drops a pending run, so it never asks for a query nobody
+  /// is looking at any more.
+  $effect(() => () => sourceSearch.dispose());
   /// The query the results on screen answer: the typed one, or its correction.
   const answered = $derived.by(() => {
     const typed = search.settledQuery;
@@ -68,8 +109,10 @@
 
   /// The results' type filter: "all" is the overview (top result, tracks,
   /// rows); a type shows it alone, paged. It survives a new query, like a
-  /// tab, and resets when the search is cleared.
+  /// tab, and resets when the search is cleared. It belongs to TIDAL's tab.
   let kind = $state<SearchKind | "all">("all");
+  /// A source tab's type filter: the same rules as `kind`, for the other sources.
+  let sourceKind = $state<BlockKind>("all");
   const pages = createSearchPages((query, type, offset) => api.searchType(query, type, offset));
   const KIND_LABELS: Record<SearchKind | "all", MessageKey> = {
     all: "search.kind.all",
@@ -102,17 +145,20 @@
     const k = route.kind ?? "all";
     written = routeKey(q, k);
     kind = k;
-    if (q === search.settledQuery && search.results) return;
     if (!q) {
       search.reset();
+      sourceSearch.reset();
       return;
     }
-    const cached = peek(searchSource(q));
-    if (cached) search.restore(q, cached.results);
-    else {
-      search.setQuery(q);
-      search.runNow();
+    if (!(q === search.settledQuery && search.results)) {
+      const cached = peek(searchSource(q));
+      if (cached) search.restore(q, cached.results);
+      else {
+        search.setQuery(q);
+        search.runNow();
+      }
     }
+    if (sourceSearch.answered !== q) sourceSearch.restore(q);
   }
 
   // At once, so a restored search is on the first frame (and the scroll
@@ -140,6 +186,164 @@
       nav.replace(q ? (k === "all" ? { name: "explore", q } : { name: "explore", q, kind: k }) : { name: "explore" });
     });
   });
+
+  /// The sources with a tab, in the source list's order; Top comes before them.
+  const tabSources = $derived(searchSources(sources.list));
+  const tabKeys = $derived(tabSources.map((entry) => entry.key));
+  const tabs = $derived([
+    { key: TOP, label: t("search.tab.top") },
+    ...tabSources.map((entry) => ({ key: entry.key, label: sourceLabel(entry) })),
+  ]);
+  const sourcesLoaded = $derived(sources.list.length > 0);
+  /// "Search TIDAL" while TIDAL is the only source that searches; otherwise the
+  /// placeholder for every source.
+  const placeholder = $derived(
+    tabKeys.every((key) => key === "tidal") ? t("search.placeholder") : t("search.placeholderAll"),
+  );
+
+  /// The tab on screen. Each history entry keeps the tab it showed, and a new
+  /// one starts on the tab picked last in the session (lib/searchTabs.ts).
+  let tab = $state(untrack(() => rememberedTab(nav.entry)));
+  $effect(() => {
+    const entry = nav.entry;
+    untrack(() => {
+      tab = rememberedTab(entry);
+    });
+  });
+  const activeTab = $derived(resolveTab(tabKeys, tab));
+
+  function pick(key: string) {
+    tab = key;
+    pickTab(nav.entry, key);
+  }
+
+  /// Opens a source's tab on a type: a Top block's See all, or a type's.
+  function openTab(key: string, next: BlockKind) {
+    if (key === "tidal") kind = next;
+    else sourceKind = next;
+    pick(key);
+  }
+
+  /// A type chip on the tab on screen.
+  function pickKind(option: SearchKind | "all") {
+    if (activeTab === "tidal") kind = option;
+    else sourceKind = option === "tracks" || option === "albums" || option === "artists" ? option : "all";
+  }
+
+  const tidalEntry = $derived(sources.get("tidal"));
+  const tidalNotice = $derived(tidalEntry ? sourceNotice(tidalEntry) : null);
+  const tidalName = $derived(tidalEntry ? sourceLabel(tidalEntry) : "TIDAL");
+  /// TIDAL's tab data: its own answer, converted for the Top block.
+  const tidalPanel = $derived<PanelData>({
+    notice: tidalNotice,
+    block: search.results ? tidalBlock(search.results) : null,
+    busy: search.loading,
+    error: search.results ? "" : search.error,
+  });
+
+  /// A source's state and its answer, as its tab or its Top block shows them.
+  function panelOf(entry: SourceEntry): PanelData {
+    const answer = sourceSearch.answer(entry.key);
+    const hits = answer?.hits ?? null;
+    return {
+      notice: sourceNotice(entry),
+      block: hits ? sourceBlock(hits) : null,
+      busy: answer?.status === "loading",
+      error: answer?.status === "failed" ? libraryErrorMessage(answer.error) : "",
+    };
+  }
+
+  const topBlocks = $derived(
+    tabSources.map((entry) => ({
+      key: entry.key,
+      label: sourceLabel(entry),
+      data: entry.key === "tidal" ? tidalPanel : panelOf(entry),
+    })),
+  );
+
+  /// The source tab on screen; null on Top and on TIDAL's tab.
+  const activeSource = $derived(
+    activeTab === TOP || activeTab === "tidal" ? null : (tabSources.find((entry) => entry.key === activeTab) ?? null),
+  );
+  const activePanel = $derived(activeSource ? panelOf(activeSource) : null);
+  const activeKinds = $derived<SearchKind[]>(
+    activeSource ? sourceKinds(sourceSearch.answer(activeSource.key)?.hits ?? { tracks: [], albums: [], artists: [] }) : [],
+  );
+  /// The type chips of the tab on screen, and the one filled.
+  const chipKinds = $derived<SearchKind[]>(activeTab === "tidal" ? kinds : activeKinds);
+  const shownSourceKind = $derived<BlockKind>(
+    sourceKind !== "all" && activeKinds.some((listed) => listed === sourceKind) ? sourceKind : "all",
+  );
+  const shownTabKind = $derived<SearchKind | "all">(activeTab === "tidal" ? shownKind : shownSourceKind);
+  /// Whether the tab on screen is asking, and whether it has rows to show meanwhile.
+  const activeBusy = $derived(
+    activeTab === "tidal"
+      ? search.loading
+      : activeSource
+        ? (activePanel?.busy ?? false)
+        : topBlocks.some((block) => block.data.busy),
+  );
+  const activeHasResults = $derived(
+    activeTab === "tidal"
+      ? search.results !== null
+      : activeSource
+        ? (activePanel?.block ?? null) !== null
+        : topBlocks.some((block) => block.data.block !== null),
+  );
+
+  /// The sources that can answer now, joined. A source that has just become
+  /// able to answer, or that settled after it was still opening, is asked for
+  /// the query on screen when it has no answer or a failed one.
+  const answerable = $derived(
+    tabSources
+      .filter((entry) => entry.key !== "tidal" && canAnswer(entry))
+      .map((entry) => entry.key)
+      .join(","),
+  );
+  $effect(() => {
+    const keys = answerable === "" ? [] : answerable.split(",");
+    void sources.settled;
+    untrack(() => {
+      for (const key of keys) sourceSearch.refresh(key);
+    });
+  });
+
+  const tidalCanAnswer = $derived(canAnswer(tidalEntry));
+  $effect(() => {
+    if (!tidalCanAnswer) return;
+    untrack(() => {
+      if (!tidalWaiting) return;
+      tidalWaiting = false;
+      if (search.query.trim()) search.runNow();
+    });
+  });
+
+  /// Plays a tab's or a block's tracks from the one clicked, or from the first.
+  /// TIDAL's pass the content filter; a source's follow the Local rule (T31): a
+  /// track whose drive is not connected is left out.
+  function playFromTab(key: string, tracks: readonly TrackRow[], track: TrackRow | undefined, shuffle: boolean) {
+    const start = track ? Math.max(0, tracks.indexOf(track)) : 0;
+    if (key === "tidal") {
+      void playSearchTracks(tracks, start, answered, toasts, shuffle);
+      return;
+    }
+    const query = sourceSearch.answered;
+    playLocalRows({ kind: "search", name: query, route: { name: "explore", q: query } }, tracks, start, toasts, shuffle);
+  }
+
+  function rowsOf(key: string): readonly TrackRow[] {
+    return topBlocks.find((block) => block.key === key)?.data.block?.tracks ?? [];
+  }
+
+  function retryTab(key: string) {
+    if (key === "tidal") search.retry();
+    else sourceSearch.retry(key);
+  }
+
+  /// A source's own set-up action: Local's opens Settings → Sources (T30 retargets it).
+  function setUpOf(key: string): (() => void) | undefined {
+    return key === "local" ? () => nav.goto(LOCAL_SETUP_ROUTE) : undefined;
+  }
 
   // Both parts read through the page cache (lib/viewCache.ts); the personal
   // one changes with each play, so it always revalidates in the background.
@@ -266,13 +470,19 @@
     suggestionsDismissed = false;
     activeSuggestion = -1;
     search.setQuery(value);
-    if (value.trim().length === 0) kind = "all";
+    sourceSearch.setQuery(value);
+    if (value.trim().length === 0) {
+      kind = "all";
+      sourceKind = "all";
+    }
   }
 
   function chooseSuggestion(value: string) {
     history.record(value);
     search.setQuery(value);
     search.runNow();
+    sourceSearch.setQuery(value);
+    sourceSearch.runNow();
     suggestionsDismissed = true;
     activeSuggestion = -1;
   }
@@ -293,6 +503,7 @@
       } else {
         history.record(search.query);
         search.runNow();
+        sourceSearch.runNow();
       }
     } else if (event.key === "Escape" && showSuggestions) {
       event.preventDefault();
@@ -331,8 +542,8 @@
       searchFocused = false;
       activeSuggestion = -1;
     }}
-    placeholder={t("search.placeholder")}
-    aria-label={t("search.placeholder")}
+    placeholder={placeholder}
+    aria-label={placeholder}
     autocomplete="off"
     spellcheck="false"
     role="combobox"
@@ -343,7 +554,7 @@
       ? `search-suggestion-${activeSuggestion}`
       : undefined}
   />
-  {#if search.loading && search.results}
+  {#if activeBusy && activeHasResults}
     <Loading label={t("search.searching")} />
   {/if}
   {#if showSuggestions}
@@ -397,20 +608,24 @@
     {/each}
   </div>
 {/if}
-{#if searching && kinds.length > 1}
+{#if searching}
+  <!-- Where the results come from: Top, then one tab per source that searches. -->
+  <SearchTabs tabs={tabs} active={activeTab} onSelect={pick} />
+{/if}
+{#if searching && activeTab !== TOP && chipKinds.length > 1}
   <!-- The results' type filter, in the suggestion chips' place. -->
   <div class="chips kinds" role="group" aria-label={t("search.showResults")}>
-    {#each ["all", ...kinds] as const as option (option)}
+    {#each ["all", ...chipKinds] as const as option (option)}
       <button
         type="button"
         class="chip"
-        aria-pressed={shownKind === option}
-        onclick={() => (kind = option)}
+        aria-pressed={shownTabKind === option}
+        onclick={() => pickKind(option)}
       >{t(KIND_LABELS[option])}</button>
     {/each}
   </div>
 {/if}
-{#if searching && corrected && search.results}
+{#if searching && activeTab === "tidal" && corrected && search.results}
   {@const [before, after] = tSplit("search.corrected", "query")}
   <p class="corrected" role="status">{before}<strong>{corrected}</strong>{after}</p>
 {/if}
@@ -418,19 +633,58 @@
 </header>
 
 {#if searching}
-  {#if search.loading && !search.results && !search.error}
-    <Loading label={t("search.searching")} />
-  {:else if search.error}
-    <ErrorState message={search.error} onRetry={() => search.retry()} />
-  {:else if noResults}
-    <EmptyState message={t("search.noResults", { query: search.settledQuery })} />
-  {:else if search.results}
-    <SearchResultsView
-      results={search.results}
-      query={answered}
-      {pages}
-      kind={shownKind}
-      onKind={(next) => (kind = next)}
+  <div id="search-panel" role="tabpanel" aria-labelledby={`search-tab-${activeTab}`}>
+  {#if activeTab === TOP}
+    {#if sourcesLoaded}
+      <SearchTopView
+        blocks={topBlocks}
+        query={answered}
+        onOpen={openTab}
+        onPlay={(key, track, shuffle) => playFromTab(key, rowsOf(key), track, shuffle)}
+        onRetry={retryTab}
+        onSetUp={setUpOf}
+        {nav}
+        {player}
+        {favorites}
+        {playlistActions}
+        {toasts}
+      />
+    {:else}
+      <Loading label={t("search.searching")} />
+    {/if}
+  {:else if activeTab === "tidal"}
+    {#if tidalNotice}
+      <SourceNotice name={tidalName} notice={tidalNotice} />
+    {:else if search.loading && !search.results && !search.error}
+      <Loading label={t("search.searching")} />
+    {:else if search.error}
+      <ErrorState message={search.error} onRetry={() => search.retry()} />
+    {:else if noResults}
+      <EmptyState message={t("search.noResults", { query: search.settledQuery })} />
+    {:else if search.results}
+      <SearchResultsView
+        results={search.results}
+        query={answered}
+        {pages}
+        kind={shownKind}
+        onKind={(next) => (kind = next)}
+        {nav}
+        {player}
+        {favorites}
+        {playlistActions}
+        {toasts}
+      />
+    {/if}
+  {:else if activeSource && activePanel}
+    <SourcePanel
+      name={sourceLabel(activeSource)}
+      data={activePanel}
+      query={sourceSearch.answered}
+      kind={shownSourceKind}
+      onKind={(next) => (sourceKind = next)}
+      onPlay={(track, shuffle) => playFromTab(activeTab, activePanel.block?.tracks ?? [], track, shuffle)}
+      onRetry={() => retryTab(activeTab)}
+      onSetUp={setUpOf(activeTab)}
       {nav}
       {player}
       {favorites}
@@ -438,6 +692,7 @@
       {toasts}
     />
   {/if}
+  </div>
 {:else if !ready}
   <div class="pending"><Loading /></div>
 {:else}
