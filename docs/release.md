@@ -58,6 +58,10 @@ built by `.github/workflows/release.yml` from a version tag; nothing is uploaded
 
 - A 1.x fix goes on `release/1.x` (branch from it, or commit there directly). Bump the version
   there and tag `v1.0.x` on that branch; the release workflow runs on any `v*` tag.
+- The workflow enforces this: `scripts/release/check-branch.mjs` fails a `vN.*` tag whose commit
+  is not on GitHub's `release/N.x`, so push the branch before the tag. A major with no release
+  branch yet (2.0 prereleases from `main`, a `v0.0.0-test` tag) is not checked. The version check
+  cannot catch a wrong branch: a forward merge gives `main` the same `Cargo.toml` version.
 - Then **merge `release/1.x` forward into `main`**, never the other way: `main` carries V2 work
   that 1.x must not get. Bookkeeping for a 1.x release (its gate note, retro entries) is also
   committed on `release/1.x` and reaches `main` through the merge.
@@ -70,7 +74,8 @@ built by `.github/workflows/release.yml` from a version tag; nothing is uploaded
   open; patch releases on top of it are `v1.Y.z`.
 - CI runs on pushes to `release/**`, the same as on `main`.
 - 2.0 pre-releases are published as GitHub **prereleases**, which the updater endpoint ignores, so
-  1.x installs are never offered them (V2-D3).
+  1.x installs are never offered them (V2-D3). The workflow marks any suffixed tag
+  (`v2.0.0-beta.1`, `-rc.1`) as a prerelease itself; only a plain `vX.Y.Z` can become Latest.
 
 ## Notes
 
