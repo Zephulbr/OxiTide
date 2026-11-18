@@ -17,6 +17,7 @@
   import { dragDrop, dragSource, dropZone, type DropZone } from "../dragDrop.svelte";
   import type { DragPayload } from "../dragPayload";
   import type { ArtistRef, TrackRef } from "../refs";
+  import { rowQualityBadge } from "../localFormat";
   import { canJoinPlaylist, trackRowActions } from "../rowActions";
   import type { Toasts } from "../toasts.svelte";
   import { windowRange } from "../virtual";
@@ -787,6 +788,7 @@
                 startRadio: extras.startRadio,
                 later: extras.later,
                 trackInfo: extras.trackInfo,
+                showInFolder: extras.showInFolder,
               });
             })}
           >
@@ -858,7 +860,10 @@
             <td class="muted tnum nowrap-cell time-cell" role={roleOf("cell")}>{formatDuration(t.duration_secs)}</td>
             {#if !compact}
               <td class="nowrap-cell quality-cell quality-col" role={roleOf("cell")}>
-                {#if t.tier}<span class="badge" class:max={t.tier.top}>{t.tier.label}</span>{/if}
+                {#if rowQualityBadge(t)}
+                  {@const badge = rowQualityBadge(t)}
+                  <span class="badge" class:max={badge?.top} class:plain={badge?.plain} title={badge?.title}>{badge?.label}</span>
+                {/if}
               </td>
             {/if}
             <td class="actions-cell" role={roleOf("cell")}>
@@ -1437,6 +1442,19 @@
   .badge.max {
     border-color: var(--dyn-tertiary);
     color: var(--dyn-tertiary);
+  }
+  /* A local track's format line keeps its case and units ("kHz") and ends in an ellipsis
+     inside the column; its full text is the badge's title. */
+  .badge.plain {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: middle;
+    text-transform: none;
+    letter-spacing: normal;
+    font-size: 11px;
+    font-weight: 600;
   }
   .row.blocked .title-text,
   .row.blocked .cell-text {

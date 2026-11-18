@@ -429,6 +429,8 @@ describe("TrackTable rows from another source", () => {
 
     expect(document.querySelectorAll('tr.row[data-row-index="0"] .act-playlist')).toHaveLength(0);
     expect(document.querySelectorAll('tr.row[data-row-index="1"] .act-playlist')).toHaveLength(1);
+    // A local row without a format says so in its quality badge, where a TIDAL row keeps its tier.
+    expect(document.querySelector('tr.row[data-row-index="0"] .quality-cell .badge')?.textContent).toBe("Format unknown");
 
     await fireEvent.contextMenu(document.querySelector<HTMLElement>('tr.row[data-row-index="0"]')!);
     const local = menu.open?.items.map((item) => item.id) ?? [];
@@ -437,7 +439,9 @@ describe("TrackTable rows from another source", () => {
     expect(local).not.toContain("add-playlist");
     expect(local).not.toContain("radio");
     expect(local).not.toContain("later");
-    expect(local).not.toContain("track-info");
+    // A local row has its own Info panel and its file's reveal; the rest is TIDAL's.
+    expect(local).toContain("track-info");
+    expect(local).toContain("show-in-folder");
 
     await fireEvent.contextMenu(document.querySelector<HTMLElement>('tr.row[data-row-index="1"]')!);
     const tidal = menu.open?.items.map((item) => item.id) ?? [];

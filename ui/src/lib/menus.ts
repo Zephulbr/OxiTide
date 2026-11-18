@@ -4,6 +4,24 @@ import type { MenuItem } from "./menu.svelte";
 import type { TrackRow } from "./rows";
 import { t } from "./i18n.svelte";
 
+/// "Show in folder" for a local track: what the item runs, and why it is off (`null` while it
+/// is on). The reason is shown under the label.
+export interface ShowInFolderAction {
+  run(): void;
+  unavailable: string | null;
+}
+
+function showInFolderItem(action: ShowInFolderAction): MenuItem {
+  return {
+    id: "show-in-folder",
+    label: t("menu.showInFolder"),
+    icon: "folder",
+    disabled: action.unavailable !== null,
+    detail: action.unavailable ?? undefined,
+    run: () => action.run(),
+  };
+}
+
 export interface TrackMenuContext {
   track: TrackRow;
   index: number;
@@ -18,9 +36,10 @@ export interface TrackMenuContext {
   /// Absent where the row cannot join a playlist (another source's track).
   addToPlaylist?: () => void;
   copyTitle(): void;
-  /// Opens the track info modal. Absent where the catalogue has no info for the
-  /// track: another source's track.
+  /// Opens the track info modal. Absent where no source can answer for the track.
   trackInfo?: () => void;
+  /// Reveals a local track's file; absent for other sources' tracks.
+  showInFolder?: ShowInFolderAction;
   /// Opens the track's album; absent when it has none or it is the current
   /// page (name-links spec NL-D6).
   goToAlbum?: () => void;
@@ -110,6 +129,7 @@ export function trackMenuItems(ctx: TrackMenuContext): MenuItem[] {
   if (trackInfo) {
     items.push({ id: "track-info", label: t("menu.trackInfo"), icon: "info", run: () => trackInfo() });
   }
+  if (ctx.showInFolder) items.push(showInFolderItem(ctx.showInFolder));
   const playlist = ctx.playlist;
   if (playlist && !playlist.busy && !playlist.disabled) {
     items.push({
@@ -219,9 +239,10 @@ export function nowPlayingMenuItems(ctx: GoToTargets & {
   addToPlaylist?: () => void;
   later?: LaterToggle;
   copyTitle(): void;
-  /// Absent when only a TIDAL catalogue can answer it and the track is not
-  /// TIDAL.
+  /// Absent when no source can answer for the track.
   trackInfo?: () => void;
+  /// Reveals a local track's file; absent for other sources' tracks.
+  showInFolder?: ShowInFolderAction;
 }): MenuItem[] {
   const items: MenuItem[] = [];
   const startRadio = ctx.startRadio;
@@ -249,6 +270,7 @@ export function nowPlayingMenuItems(ctx: GoToTargets & {
   });
   const trackInfo = ctx.trackInfo;
   if (trackInfo) items.push({ id: "track-info", label: t("menu.trackInfo"), icon: "info", run: () => trackInfo() });
+  if (ctx.showInFolder) items.push(showInFolderItem(ctx.showInFolder));
   return items;
 }
 

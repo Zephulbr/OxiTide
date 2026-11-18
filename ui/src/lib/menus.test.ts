@@ -114,6 +114,24 @@ describe("trackMenuItems", () => {
     expect(ctx.trackInfo).toHaveBeenCalledTimes(1);
   });
 
+  it("offers Show in folder for a local track, enabled, or disabled with its reason", () => {
+    const run = vi.fn();
+    const on = trackMenuItems({ ...baseCtx(), showInFolder: { run, unavailable: null } }).find(
+      (entry) => entry.id === "show-in-folder",
+    );
+    expect(on?.label).toBe("Show in folder");
+    expect(on?.disabled).toBe(false);
+    on?.run();
+    expect(run).toHaveBeenCalledTimes(1);
+
+    const reason = "The drive that holds this file is not connected.";
+    const away = trackMenuItems({ ...baseCtx(), showInFolder: { run, unavailable: reason } }).find(
+      (entry) => entry.id === "show-in-folder",
+    );
+    expect(away?.disabled).toBe(true);
+    expect(away?.detail).toBe(reason);
+  });
+
   it("labels favorite according to state", () => {
     const favorite = (fav: boolean) =>
       trackMenuItems(baseCtx({ favorites: favorites(fav) })).find((i) => i.id === "favorite");

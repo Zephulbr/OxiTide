@@ -758,10 +758,28 @@ player-bar and mini `VolumeSlider` dims to 55% with its range and mute button `d
 The Local library (V2-D41) adds these elements. Each reads the semantic tokens above, and none
 branches on mode.
 
-- **Source heading and state line** (sidebar): the Local group's heading takes the style of the
-  "My Collection" heading (`--text-muted`, uppercase, 12.5px). Under it, a source that is
-  `unavailable` or in `error` shows one 12px `--text-muted` line. The state chip and the scan
-  progress come with the badges (T33).
+- **Source heading and state chip** (sidebar): the Local group's heading takes the style of the
+  "My Collection" heading (`--text-muted`, uppercase, 12.5px). A chip sits at the heading's right
+  (`SourceStateChip`, V2 M4 T33): a 20px pill on a 1px `--line` border over `--surface-2`, 11.5px
+  600 `--text-muted`, not uppercase. Its 6px dot takes the state's colour: `--success` when ready,
+  `--warning` for a drive not connected, offline, signed out or needs setup, `--danger` for an
+  error, `--text-muted` when off. Its label follows, then the scan's progress in 500 weight with
+  tabular numerals ("Scanning 3 of 10 files"). The chip shows for every Local state, Ready
+  included. The TIDAL group's heading is "My Collection", not a source name, so it keeps no chip.
+- **Format line** (quality badge, plate, Info panel): a local track's format is the neutral line
+  (V2-D18): `FLAC · 96 kHz · 24-bit` for lossless, `AAC · 256 kbps` for lossy. In a track table's
+  quality column it keeps its case and its units, at 11px 600, ends in an ellipsis inside the
+  column, and carries the full line as its tooltip. The player bar's plate shows it in place of the
+  TIDAL tier. A TIDAL row keeps its tier badge (MAX, LOSSLESS, AAC) in its uppercase style.
+- **Local Info panel** (`LocalInfoPanel.svelte`, in the track info modal): the facts list of the
+  TIDAL Info panel, with the same 88px label column and 10.5px uppercase `--text-muted` labels, in
+  this order: Path (`--text`, wraps anywhere), Drive (its name, the USB or This PC badge, then
+  "Connected" in `--text-muted` or "Not connected" in `--warning`), Quality (the format line),
+  Bitrate (when known), Size, Duration and Copies. Under a 1px `--line` rule sits a *Show in folder*
+  `tool-btn` with the folder icon. While the drive is away the button is disabled and its reason sits
+  under it in `--text-muted`, and the Path reads "—". The panel asks the source on each open.
+- **Show in folder** (track menu): the item after Track info, with the folder icon. While the drive
+  is away it is disabled, and its reason is the item's second, muted line.
 - **Set-up entry** (sidebar): while Local has no folder, its group is one nav item, the hard-drive
   icon and "Set up Local". It is styled as any nav item (muted text, the accent tint when current).
 - **Unavailable track row**: the row dims to 45% opacity (its title and cells), like a blocked row.
@@ -820,6 +838,7 @@ shell around them. Nothing here branches on mode; every surface reads the semant
 | Window chrome (Windows) | Undecorated window: `WindowControls.svelte` caption buttons pinned top-right over every shell, `lib/titlebar.ts` drag band (top `--titlebar-h` = 32px; presses on non-controls drag, double-click maximizes). Shells without a top gutter (Mini, Rack, Rack mini) pad their top to `--titlebar-h`; the queue steps down under it. Close hover uses `--caption-close` (platform red). Snap Layouts: native overlay in `crates/oxitide-app/src/titlebar.rs`. Linux keeps the system frame. |
 | Covers | `ui/src/lib/components/Cover.svelte`, `ui/src/lib/artwork.ts` |
 | Source gate, onboarding, notices | `ui/src/lib/sourceGate.svelte.ts` (the view), `ui/src/views/Onboarding.svelte`, `ui/src/lib/components/{NoticeArea,TidalSignInForm,TidalSignInPanel,LocalFolderList}.svelte` |
+| Source state chip, local Info panel, format line | `ui/src/lib/components/{SourceStateChip,LocalInfoPanel}.svelte` (the chip takes `state`, `message`, `activity`), `ui/src/lib/localFormat.ts` (the format line, the plate, the row badge, the size) |
 | Drag and drop | `ui/src/lib/dragDrop.svelte.ts` (controller, `dragSource` / `dropZone`), `ui/src/lib/components/DragGhost.svelte`, `ui/src/lib/playlistDrop.ts` |
 | Save for Later / Collaborators | `ui/src/views/SaveForLater.svelte`, `ui/src/lib/{later.svelte,saveForLater}.ts`, `ui/src/lib/components/CollaboratorsDialog.svelte` (+ `lib/collaborators.svelte.ts`) |
 | Rack reference mockup | `ui/design/rack/reference-mockup.html` (open via any static server at the repo root) |

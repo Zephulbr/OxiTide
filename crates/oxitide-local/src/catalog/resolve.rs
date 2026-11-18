@@ -197,6 +197,18 @@ impl LocalCatalog {
             Located::Vanished | Located::Unusable => None,
         }
     }
+
+    /// The absolute path of a location's file under its root's folder, as the volume
+    /// is mounted now. The root is looked up again rather than read from the cache,
+    /// so a drive that has gone is not reported as mounted. The stored path must name
+    /// plain components, as the resolver requires. The file itself is not checked
+    /// (`art_file` checks it), and nothing is written to the index. The lookup asks
+    /// the OS, so call this on the blocking pool.
+    pub fn location_path(&self, location: &LocalLocation) -> Option<PathBuf> {
+        let relative = relative_path(&location.relative_path)?;
+        let base = self.resolved.refresh(&location.root)?;
+        Some(base.join(relative))
+    }
 }
 
 #[cfg(test)]
@@ -223,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn art_file_is_the_location_file_only_while_its_volume_is_mounted() {
+    fn a_location_file_and_path_are_read_from_the_volume_as_it_is_mounted_now() {
         let dir = std::env::temp_dir().join(format!("oxitide-art-file-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("Music")).unwrap();
@@ -287,6 +299,23 @@ mod tests {
             index.art_sources(&cover, 4).unwrap().len(),
             1,
             "a cover read never marks a location unavailable"
+        );
+        assert_eq!(
+            catalog.location_path(&found[0]),
+            Some(file.clone()),
+            "the path needs no file: it is where the file would be on the mounted volume"
+        );
+        assert_eq!(
+            absent.location_path(&found[0]),
+            None,
+            "a volume that is not mounted has no path"
+        );
+        let mut escaping = found[0].clone();
+        escaping.relative_path = "../one.flac".to_owned();
+        assert_eq!(
+            catalog.location_path(&escaping),
+            None,
+            "a stored path cannot leave its root"
         );
         let _ = fs::remove_dir_all(&dir);
     }

@@ -1,10 +1,11 @@
-import { tidalId, type TrackRef } from "./refs";
+import { LOCAL_SOURCE } from "./localLibrary";
+import { refSource, tidalId, type TrackRef } from "./refs";
 
-/// The info modal reads TIDAL's catalogue, which takes numeric track ids.
-export interface TrackInfoRequest {
-  id: number;
-  title: string;
-}
+/// What the Info panel shows. TIDAL's catalogue takes numeric track ids; a local track's
+/// file is read from the Local source by its ref (V2-D41).
+export type TrackInfoRequest =
+  | { kind: "tidal"; id: number; title: string }
+  | { kind: "local"; track: TrackRef; title: string };
 
 /// Any track row (a source's ref and its title).
 export interface TrackInfoTarget {
@@ -25,9 +26,13 @@ export function createTrackInfo(): TrackInfoState {
       return request;
     },
     open: (track) => {
-      // Only TIDAL's catalogue has track info so far; another source's track has none.
       const id = tidalId(track.track);
-      if (id !== null) request = { id, title: track.title };
+      if (id !== null) {
+        request = { kind: "tidal", id, title: track.title };
+      } else if (refSource(track.track) === LOCAL_SOURCE) {
+        request = { kind: "local", track: track.track, title: track.title };
+      }
+      // A ref of a source with no Info panel opens nothing.
     },
     close: () => {
       request = null;

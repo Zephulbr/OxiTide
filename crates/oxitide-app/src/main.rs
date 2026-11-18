@@ -526,6 +526,8 @@ fn main() {
             commands::library_backups,
             commands::library_restore,
             commands::local_prefer_folder_art,
+            commands::local_track_file,
+            commands::local_show_in_folder,
             commands::remove_source,
             commands::get_track_summaries,
             commands::search_source,

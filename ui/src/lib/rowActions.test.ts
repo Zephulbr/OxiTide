@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { api } from "./api";
+import { t } from "./i18n.svelte";
 import type { Nav } from "./nav.svelte";
 import { canJoinPlaylist, trackRowActions } from "./rowActions";
 import type { TrackRow } from "./rows";
@@ -36,14 +38,44 @@ describe("trackRowActions", () => {
     expect(nav.goto).toHaveBeenCalledWith({ name: "radio", id: "tidal:7" });
 
     actions.trackInfo?.();
-    expect(trackInfo.request).toEqual({ id: 7, title: "Song" });
+    expect(trackInfo.request).toEqual({ kind: "tidal", id: 7, title: "Song" });
     trackInfo.close();
   });
 
-  it("offers none of them for another source's row", () => {
+  it("offers no TIDAL action for a local row, but its Info panel and Show in folder", () => {
     const nav = { goto: vi.fn() } as unknown as Nav;
-    expect(trackRowActions(localRow, nav, toasts)).toEqual({ canAddToPlaylist: false });
+    const actions = trackRowActions(localRow, nav, toasts);
+    expect(actions.startRadio).toBeUndefined();
+    expect(actions.later).toBeUndefined();
+    expect(actions.canAddToPlaylist).toBe(false);
     expect(nav.goto).not.toHaveBeenCalled();
+
+    actions.trackInfo?.();
+    expect(trackInfo.request).toEqual({ kind: "local", track: "local:f3k9a", title: "Local song" });
+    trackInfo.close();
+    expect(actions.showInFolder?.unavailable).toBeNull();
+  });
+
+  it("disables Show in folder, with its reason, while the row's copies are away", () => {
+    const away = trackRowActions({ ...localRow, available: false }, undefined, toasts);
+    expect(away.showInFolder?.unavailable).toBe(t("localInfo.driveAway"));
+  });
+
+  it("toasts a refusal from Show in folder, translated where it is known", async () => {
+    const refusal = vi
+      .spyOn(api, "localShowInFolder")
+      .mockRejectedValueOnce("the drive that holds this file is not connected");
+    trackRowActions(localRow, undefined, toasts).showInFolder?.run();
+    await vi.waitFor(() =>
+      expect(toasts.show).toHaveBeenCalledWith(t("localInfo.driveAway"), { severity: "error" }),
+    );
+    expect(refusal).toHaveBeenCalledWith("local:f3k9a");
+    refusal.mockRestore();
+  });
+
+  it("offers none of them for a row of a source with no Info panel", () => {
+    const remote: TrackRow = { ...localRow, track: "jellyfin:abc" };
+    expect(trackRowActions(remote, undefined, toasts)).toEqual({ canAddToPlaylist: false });
   });
 });
 

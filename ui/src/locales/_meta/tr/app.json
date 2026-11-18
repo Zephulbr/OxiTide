@@ -2394,6 +2394,86 @@
     "source": "8c31e6e7",
     "draft": "f63564dd"
   },
+  "source.state.ready": {
+    "status": "machine",
+    "source": "5fa7aac5",
+    "draft": "970dbbd0"
+  },
+  "source.state.needs_setup": {
+    "status": "machine",
+    "source": "b6df2441",
+    "draft": "76055a40"
+  },
+  "source.state.signed_out": {
+    "status": "machine",
+    "source": "80c6e7ca",
+    "draft": "e9e9e0ed"
+  },
+  "source.state.offline": {
+    "status": "machine",
+    "source": "a1794783",
+    "draft": "47108d84"
+  },
+  "source.state.disabled": {
+    "status": "machine",
+    "source": "ca7981b4",
+    "draft": "39ce8f38"
+  },
+  "source.state.withMessage": {
+    "status": "machine",
+    "source": "ade88b38",
+    "draft": "ade88b38"
+  },
+  "source.activity.scanning": {
+    "status": "machine",
+    "source": "1ef05b15",
+    "draft": "15d48826"
+  },
+  "source.activity.indexing": {
+    "status": "machine",
+    "source": "d5b02423",
+    "draft": "992cfff9"
+  },
+  "source.activity.analysing": {
+    "status": "machine",
+    "source": "f40497fa",
+    "draft": "3da2b0cc"
+  },
+  "format.lossless": {
+    "status": "machine",
+    "source": "e3330430",
+    "draft": "e3330430"
+  },
+  "format.losslessRate": {
+    "status": "machine",
+    "source": "5aa3f261",
+    "draft": "5aa3f261"
+  },
+  "format.losslessDepth": {
+    "status": "machine",
+    "source": "6ee8d7bf",
+    "draft": "6ee8d7bf"
+  },
+  "format.lossy": {
+    "status": "machine",
+    "source": "0383f08d",
+    "draft": "0383f08d"
+  },
+  "format.kbps": {
+    "status": "machine",
+    "source": "d6931d36",
+    "draft": "d6931d36"
+  },
+  "format.unknown": {
+    "status": "machine",
+    "source": "3dc6123d",
+    "draft": "7b39d42a"
+  },
+  "format.codecUnknown": {
+    "status": "machine",
+    "source": "bdfc0e4e",
+    "draft": "a4369136"
+  },
   "nav.local.setUp": {
     "status": "machine",
     "source": "243f4098",
@@ -2973,6 +3053,11 @@
     "status": "machine",
     "source": "a89fe37c",
     "draft": "cb25e8d1"
+  },
+  "menu.showInFolder": {
+    "status": "machine",
+    "source": "da478765",
+    "draft": "8ccff522"
   },
   "menu.remove": {
     "status": "machine",
@@ -4518,6 +4603,56 @@
     "status": "machine",
     "source": "b98e188f",
     "draft": "0b7c7b92"
+  },
+  "localInfo.connected": {
+    "status": "machine",
+    "source": "22965568",
+    "draft": "fb8d508c"
+  },
+  "localInfo.driveAway": {
+    "status": "machine",
+    "source": "187a3fdd",
+    "draft": "501e5883"
+  },
+  "localInfo.fileGone": {
+    "status": "machine",
+    "source": "eded8333",
+    "draft": "db03e4e8"
+  },
+  "localInfo.unknownDrive": {
+    "status": "machine",
+    "source": "2859ccdd",
+    "draft": "ab967661"
+  },
+  "localInfo.path": {
+    "status": "machine",
+    "source": "62fa5a5b",
+    "draft": "439aec7b"
+  },
+  "localInfo.drive": {
+    "status": "machine",
+    "source": "6312b4b9",
+    "draft": "0729216b"
+  },
+  "localInfo.bitrate": {
+    "status": "machine",
+    "source": "0b2b7f69",
+    "draft": "f516a062"
+  },
+  "localInfo.size": {
+    "status": "machine",
+    "source": "1af85190",
+    "draft": "983d544e"
+  },
+  "localInfo.copies": {
+    "status": "machine",
+    "source": "c95a7105",
+    "draft": "1c62f565"
+  },
+  "localInfo.copiesCount": {
+    "status": "machine",
+    "source": "f8c3b13b",
+    "draft": "aa10834f"
   },
   "login.title": {
     "status": "machine",

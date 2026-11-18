@@ -218,6 +218,12 @@ describe("PlayerBar: quality plate", () => {
     expect(plate.querySelector('[title="Bit Perfect"]')).not.toBeNull();
   });
 
+  it("shows a local stream's format line in place of the TIDAL tier", () => {
+    setup({ current: { ...queueItem(1), track_id: "local:f3k9a" }, stream: lossless, preferred_quality: "lossless" });
+    expect(document.querySelector(".plate .tier")?.textContent).toBe("FLAC · 44.1 kHz · 16-bit");
+    expect(document.querySelector(".plate .spec")).toBeNull();
+  });
+
   it("opens the tier menu upward and switches quality", async () => {
     setup({ stream: lossless, preferred_quality: "lossless", bit_perfect: true });
 

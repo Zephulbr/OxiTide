@@ -28,6 +28,9 @@ export function libraryErrorMessage(message: string): string {
   ) {
     return t("local.error.notFound");
   }
+  // "Show in folder" refusals (`local_show_in_folder`).
+  if (message.includes("holds this file is not connected")) return t("localInfo.driveAway");
+  if (message.includes("no longer on its drive")) return t("localInfo.fileGone");
   return message;
 }
 

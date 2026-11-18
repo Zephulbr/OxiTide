@@ -124,6 +124,21 @@ describe("the sidebar's source groups", () => {
     expect(labels()).toContain(t("route.tracks"));
   });
 
+  it("gives the heading's state chip the detail as its title and name", () => {
+    sources.apply([source("local", "error", "disk gone")]);
+    setup();
+    const chip = screen.getByRole("img", {
+      name: t("source.state.withMessage", { state: t("nav.source.error"), message: "disk gone" }),
+    });
+    expect(chip.getAttribute("title")).toBe("disk gone");
+  });
+
+  it("shows a scan's count beside the Local heading, from the activity the chip reads", () => {
+    sources.apply([{ ...source("local", "ready"), activity: { kind: "scanning", done: 3, total: 10 } }]);
+    setup();
+    expect(screen.getByRole("img", { name: t("source.activity.scanning", { done: 3, total: 10 }) })).toBeTruthy();
+  });
+
   it("opens a Local page with its route, and folders stays active on a folder", async () => {
     sources.apply([source("local", "ready")]);
     const nav = setup();

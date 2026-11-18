@@ -760,6 +760,29 @@ async fn genres_are_each_name_once_sorted_without_case() {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
+async fn a_track_read_lists_its_copies_primary_first_and_is_none_for_an_unknown_track() {
+    let library = shelf();
+    let shared = library
+        .catalog
+        .track_copies(&track(8))
+        .await
+        .unwrap()
+        .expect("the shared track is indexed");
+    assert_eq!(shared.locations.len(), 2, "both copies are listed");
+    assert!(shared.locations[0].primary, "the primary copy comes first");
+    assert_eq!(shared.format.codec.as_deref(), Some("flac"));
+    assert!(
+        library
+            .catalog
+            .track_copies(&track(999))
+            .await
+            .unwrap()
+            .is_none(),
+        "a track the index does not know is None, not an error"
+    );
+}
+
+#[tokio::test]
 async fn a_plain_track_list_has_one_row_per_track_from_its_primary_copy() {
     let library = shelf();
     let all = library

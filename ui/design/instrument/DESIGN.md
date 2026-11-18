@@ -74,7 +74,9 @@ tone's `--line` and `--text-muted`, and the set-up entry takes the tone's accent
 the tone itself: the rows read the same tokens as the TIDAL pages.
 
 Studio's source tabs keep the dark tone: the picked tab's underline is the tone's `--accent`, and a
-state line reads at `--text-muted`. Nothing on the tabs or the blocks reads the tone.
+source's state is its chip, in the tone's `--text-muted`, with its dot in the shared state colours.
+The format line and the Info panel's local rows read the same tokens. Nothing on the tabs, the chip
+or the blocks reads the tone.
 
 ## 6. Performance role
 

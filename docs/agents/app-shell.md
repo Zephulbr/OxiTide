@@ -104,6 +104,14 @@ The engine is the app's, not TIDAL's (V2-D2). `AppState::player` is built once p
 - **Media sessions.** `local_art::install` puts the one `LocalArt` in a process-wide `OnceLock` at startup, because the SMTC and MPRIS threads have no app handle (`commands.rs` starts them with the engine). SMTC takes the 640 px thumbnail's bytes as an in-memory stream (`RandomAccessStreamReference::CreateFromStream`), and the title goes out before the thumbnail is made. MPRIS `mpris:artUrl` is the 640 px thumbnail's `file://` URL (`media_controls::file_url`), awaited on the adapter's own runtime. `cover_url` still refuses `local:`, so Discord and the phone's cover allowlist never see one.
 - **Open for M4.** The phone's `/api/art/<ref>` and the Settings toggle for *Prefer folder image* (the scanner already honours `[local] prefer_folder_art`). The webview does not retry a 503, so a cover asked for before the library opens stays blank until its URL is requested again.
 
+## Local track files (V2 M4, T33)
+
+- `local_track_file(track)` and `local_show_in_folder(track)` are async and `NOT_EXPOSED` (`commands.rs`; the logic is `sources/local.rs`'s `track_file`, `show_in_folder` and `LocalTrackFileDto`). A TIDAL ref and an unknown local ref are refused by name, each with its own message.
+- The index read is `LocalCatalog::track_copies`, which runs `Index::track` on the catalog's reader thread (awaited, so no runtime worker waits on `local.db`). The volume is asked on the blocking pool (`blocking`).
+- `connected` is a fresh `lookup.find` of the primary copy's volume, noted through `note_volume`. The path is `LocalCatalog::location_path`: the resolver's own rule with the root looked up again, never a cached mount (a cached mount still resolves after its drive goes). It checks no file.
+- Size, format, duration and copies come from the index, so they show while the drive is away. Copies count the available locations, not the list (an unavailable primary is listed).
+- The reveal goes through `FileReveal`. `NativeReveal` is the opener's `reveal_item_in_dir`, called from Rust, so the webview needs no capability. Tests record the path and open nothing. A drive that is away and a file that is gone are refused by distinct messages, and the reveal is never called for either.
+
 ## Library administration (V2 M4, T26)
 
 Settings and the notices call these (`library/admin.rs`, the thin commands in `commands.rs`). All are `NOT_EXPOSED` to the phone remote. The `library.db` work runs on a plain thread (`admin::on_plain_thread`, V2-D23): the open, the backup and the restore refuse the async runtime and its blocking pool.

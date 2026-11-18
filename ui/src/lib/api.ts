@@ -745,6 +745,19 @@ export interface LocalForgetDto {
   tracks: number;
   favorites: number;
 }
+/** A local track's file (`local_track_file`), mirroring `LocalTrackFileDto` in `sources/local.rs`.
+ *  `path` is null while its drive is not connected; the size, format, duration and copies come
+ *  from the index, so they show while the drive is away. */
+export interface LocalTrackFile {
+  path: string | null;
+  connected: boolean;
+  volume_label: string | null;
+  badge: LocalBadge;
+  size_bytes: number;
+  format: AudioFormat;
+  duration_secs: number;
+  copies: number;
+}
 
 /* Library notices and backups (V2-D31, V2-D36). These mirror
    `library/admin.rs`, which serializes snake_case. */
@@ -1287,6 +1300,11 @@ export const api = {
     invoke<RemovedSourceDto>("remove_source", { key, alsoDeleteData }),
   /** Saves whether a folder image is preferred over an embedded cover; the next scan applies it. */
   localPreferFolderArt: (on: boolean) => invoke<void>("local_prefer_folder_art", { on }),
+  /** A local track's file: its path while its drive is connected, the drive's label and badge,
+   *  and the format, size, duration and copies from the index. */
+  localTrackFile: (track: TrackRef) => invoke<LocalTrackFile>("local_track_file", { track }),
+  /** Reveals a local track's file in the file manager; refused by name while its drive is away. */
+  localShowInFolder: (track: TrackRef) => invoke<void>("local_show_in_folder", { track }),
   setAllowFallback: (enabled: boolean) => invoke<void>("set_allow_fallback", { enabled }),
   setQualityDisplay: (mode: "compact" | "detailed") =>
     invoke<void>("set_quality_display", { mode }),

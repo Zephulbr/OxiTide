@@ -16,13 +16,15 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use oxitide_core::{
     AlbumDetail, AlbumQuery, AlbumRef, AlbumSummary, ArtistDetail, ArtistQuery, ArtistRef,
-    ArtistSummary, FavoriteRefs, Favorites, FolderEntry, Library, Metadata, Page, Paged, Playback,
-    Quality, Resolved, Search, SearchHits, Source, SourceActivity, SourceError, SourceKey,
-    SourceKind, SourceState, SourceStatus, TrackRef, TrackSummary,
+    ArtistSummary, AudioFormat, FavoriteRefs, Favorites, FolderEntry, Library, Metadata, Page,
+    Paged, Playback, Quality, Resolved, Search, SearchHits, Source, SourceActivity, SourceError,
+    SourceKey, SourceKind, SourceState, SourceStatus, TrackRef, TrackSummary,
 };
 use oxitide_local::audio_key::LOCAL_SOURCE_KEY;
 use oxitide_local::catalog::LocalCatalog;
-use oxitide_local::index::{ForgetReport, Index, OpenStatus, DATABASE_FILE_NAME};
+use oxitide_local::index::{
+    ForgetReport, Index, LocalLocation, LocalTrack, OpenStatus, DATABASE_FILE_NAME,
+};
 use oxitide_local::volume::{LibraryRoot, VolumeError, VolumeInfo, VolumeKind, VolumeLookup};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -992,6 +994,181 @@ impl FolderPicker for NativeFolderPicker {
     }
 }
 
+/// The file of a local track, as `local_track_file` reports it (V2-D18, V2-D41). The
+/// path is the primary copy's, and only while its drive is connected. The size, format,
+/// duration and copies come from the index, so they still show while the drive is away.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LocalTrackFileDto {
+    /// The primary copy's absolute path; null while its drive is not connected.
+    pub path: Option<String>,
+    /// Whether the drive that holds the primary copy is connected now.
+    pub connected: bool,
+    /// The drive's label now, else the label last seen (or the one stored with the folder).
+    pub volume_label: Option<String>,
+    /// The drive's kind for the USB / This PC badge: the kind last seen while it is away.
+    pub badge: LocalBadge,
+    /// The primary copy's size in bytes, as indexed.
+    pub size_bytes: u64,
+    /// The file's codec, sample rate, bit depth, channels and bitrate (core's `AudioFormat`).
+    pub format: AudioFormat,
+    /// The track's duration in whole seconds.
+    pub duration_secs: u64,
+    /// The copies the index last found available; an unavailable primary is not counted.
+    pub copies: u64,
+}
+
+/// Why "Show in folder" refuses: the primary copy's drive is away.
+const FILE_DRIVE_AWAY: &str = "the drive that holds this file is not connected";
+/// Why "Show in folder" refuses: the drive is connected, but the file is not on it.
+const FILE_GONE: &str = "the file is no longer on its drive";
+/// Why "Show in folder" refuses: the library's stored location cannot name a file.
+const FILE_NOT_USABLE: &str = "the library's record of this file's location is not usable";
+
+/// Reveals a file in the file manager (V2-D41). The app opens it through the opener
+/// plugin, called from Rust; tests record the path instead, so no test opens Explorer.
+pub trait FileReveal: Send + Sync {
+    fn reveal(&self, path: &Path) -> Result<(), String>;
+}
+
+/// The reveal the app shows.
+pub struct NativeReveal(pub AppHandle);
+
+impl FileReveal for NativeReveal {
+    fn reveal(&self, path: &Path) -> Result<(), String> {
+        use tauri_plugin_opener::OpenerExt;
+        self.0
+            .opener()
+            .reveal_item_in_dir(path)
+            .map_err(|error| error.to_string())
+    }
+}
+
+/// The track and its copies from `local.db`, read on the catalog's reader thread (never
+/// a runtime worker). A ref of another source, and a track the index does not know, are
+/// each named in the refusal.
+async fn read_track(
+    source: &LocalSource,
+    track: &TrackRef,
+) -> Result<(Arc<LocalLibrary>, LocalTrack), String> {
+    if track.source() != LOCAL_SOURCE_KEY {
+        return Err(format!("{track} is not a local track"));
+    }
+    let library = source.library().map_err(|error| error.to_string())?;
+    let found = library
+        .catalog
+        .track_copies(track)
+        .await
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| format!("{track} is not in the local library"))?;
+    Ok((library, found))
+}
+
+/// The copy the commands work on: the primary one, else the first the index lists.
+fn primary_copy(found: &LocalTrack) -> Result<&LocalLocation, String> {
+    found
+        .locations
+        .iter()
+        .find(|location| location.primary)
+        .or_else(|| found.locations.first())
+        .ok_or_else(|| format!("{} has no copy in the local library", found.track))
+}
+
+/// Whether the drive that holds `copy` is connected now, and the copy's path on it when
+/// it is. The volume is asked afresh and the answer is noted, as `refresh_presence` does;
+/// the path comes from the catalog's own rule. Asks the OS: blocking pool only.
+fn drive_state(
+    source: &LocalSource,
+    catalog: &LocalCatalog,
+    copy: &LocalLocation,
+) -> (bool, Option<PathBuf>) {
+    let mounted = match source.lookup().find(&copy.root.volume) {
+        Ok(found) => {
+            source.note_volume(&copy.root, found.as_ref());
+            found
+        }
+        // A failed query says nothing about the drive, so nothing is noted.
+        Err(_) => None,
+    };
+    let connected = mounted.is_some();
+    let path = if connected {
+        catalog.location_path(copy)
+    } else {
+        None
+    };
+    (connected, path)
+}
+
+/// The configured folder `root` names, as `folder_views` reports it. Folders are matched
+/// by their key, not by `==`, as the rest of the source matches them.
+fn view_of(source: &LocalSource, root: &LibraryRoot) -> Option<FolderView> {
+    source
+        .folder_views()
+        .into_iter()
+        .find(|view| root_key(&view.root) == root_key(root))
+}
+
+/// The answer to `local_track_file`, from the index and the drive's state. Blocking.
+fn describe(
+    source: &LocalSource,
+    catalog: &LocalCatalog,
+    found: &LocalTrack,
+) -> Result<LocalTrackFileDto, String> {
+    let copy = primary_copy(found)?;
+    let (connected, path) = drive_state(source, catalog, copy);
+    let view = view_of(source, &copy.root);
+    Ok(LocalTrackFileDto {
+        path: path.map(|path| path.display().to_string()),
+        connected,
+        volume_label: view.as_ref().and_then(|view| view.volume_label.clone()),
+        badge: LocalBadge::of(view.as_ref().and_then(|view| view.kind)),
+        size_bytes: copy.size,
+        format: found.format.clone(),
+        duration_secs: found.duration.as_secs(),
+        copies: u64::try_from(
+            found
+                .locations
+                .iter()
+                .filter(|location| location.available)
+                .count(),
+        )
+        .unwrap_or(u64::MAX),
+    })
+}
+
+/// `local_track_file`: the file of a local track (V2-D41). The index is read on the
+/// catalog's reader thread, and the drive is asked on the blocking pool.
+pub async fn track_file(
+    source: Arc<LocalSource>,
+    track: TrackRef,
+) -> Result<LocalTrackFileDto, String> {
+    let (library, found) = read_track(&source, &track).await?;
+    blocking(move || describe(&source, &library.catalog, &found)).await?
+}
+
+/// `local_show_in_folder`: reveals a local track's primary copy in the file manager
+/// (V2-D41). A drive that is not connected and a file that is no longer on it are refused
+/// by name, each with its own message, and nothing is revealed.
+pub async fn show_in_folder(
+    source: Arc<LocalSource>,
+    track: TrackRef,
+    reveal: Arc<dyn FileReveal>,
+) -> Result<(), String> {
+    let (library, found) = read_track(&source, &track).await?;
+    blocking(move || {
+        let copy = primary_copy(&found)?;
+        let (connected, path) = drive_state(&source, &library.catalog, copy);
+        if !connected {
+            return Err(FILE_DRIVE_AWAY.to_owned());
+        }
+        let path = path.ok_or_else(|| FILE_NOT_USABLE.to_owned())?;
+        if !path.is_file() {
+            return Err(FILE_GONE.to_owned());
+        }
+        reveal.reveal(&path)
+    })
+    .await?
+}
+
 /// Runs `work` on Tauri's blocking pool and waits for its answer. Volume queries
 /// can wait on a sleeping drive, so the code that asks the OS runs here: never on
 /// an async worker, and never on the main thread.
@@ -1337,8 +1514,11 @@ mod tests {
     use std::sync::{mpsc, Mutex};
     use std::time::Duration;
 
-    use oxitide_local::index::OpenStatus;
+    use oxitide_core::ReplayGain;
+    use oxitide_local::audio_key::AudioKey;
+    use oxitide_local::index::{KeyedLocation, LocationKey, NewLocation, OpenStatus};
     use oxitide_local::scan::{ScanObserver, ScanOptions, ScanReport};
+    use oxitide_local::tags::FileTags;
     use oxitide_local::volume::{VolumeError, VolumeInfo, VolumeKind, VolumeLocation};
 
     use super::testing::{
@@ -1889,6 +2069,257 @@ mod tests {
     fn the_source_is_shared_across_threads() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<LocalSource>();
+    }
+
+    /// Records the paths it was asked to reveal, and opens nothing.
+    #[derive(Default)]
+    struct RecordingReveal(Mutex<Vec<PathBuf>>);
+
+    impl FileReveal for RecordingReveal {
+        fn reveal(&self, path: &Path) -> Result<(), String> {
+            self.0.lock().unwrap().push(path.to_path_buf());
+            Ok(())
+        }
+    }
+
+    /// Writes one 5-byte FLAC under `<mount>/Music` and indexes it in `<dir>/local.db`, as
+    /// a scan would. Returns the track's ref.
+    fn indexed_flac(dir: &Path, mount: &Path) -> TrackRef {
+        fs::create_dir_all(mount.join("Music")).unwrap();
+        fs::write(mount.join("Music").join("one.flac"), b"audio").unwrap();
+        let tags = FileTags {
+            title: Some("One".to_owned()),
+            format: AudioFormat {
+                codec: Some("flac".to_owned()),
+                sample_rate: Some(44_100),
+                bit_depth: Some(16),
+                channels: Some(2),
+                bitrate_kbps: None,
+            },
+            duration: Duration::from_secs(200),
+            ..FileTags::default()
+        };
+        let location = LocationKey {
+            root: folder(USB, "Music"),
+            relative_path: "one.flac".to_owned(),
+        };
+        let index = Index::open(dir.join("local.db"))
+            .expect("open local.db")
+            .index;
+        index
+            .add_location(NewLocation {
+                location: location.clone(),
+                size: 5,
+                mtime: 1,
+                tags: tags.clone(),
+                art: None,
+            })
+            .expect("index the file");
+        index
+            .attach_audio_key(KeyedLocation {
+                location,
+                key: AudioKey::Packets(1),
+                tags,
+            })
+            .expect("key the file");
+        AudioKey::Packets(1).track_ref()
+    }
+
+    /// A Local source whose library holds `indexed_flac`, on a USB drive mounted at `mount`.
+    fn source_over_one_file(
+        dir: &Path,
+        mount: &Path,
+    ) -> (Arc<LocalSource>, Arc<FakeLookup>, TrackRef) {
+        let track = indexed_flac(dir, mount);
+        let lookup = FakeLookup::with(vec![drive(
+            USB,
+            &mount.display().to_string(),
+            VolumeKind::Removable,
+        )]);
+        let source = Arc::new(source_with(&lookup));
+        source.set_roots(vec![folder(USB, "Music")]);
+        open_without_scanning(&source, &dir.join("local.db"));
+        (source, lookup, track)
+    }
+
+    /// A copy of a track on the USB folder, for a hand-made track.
+    fn copy_at(relative_path: &str, primary: bool, available: bool) -> LocalLocation {
+        LocalLocation {
+            root: folder(USB, "Music"),
+            relative_path: relative_path.to_owned(),
+            track: None,
+            size: 5,
+            mtime: 1,
+            available,
+            primary,
+            title: None,
+            artist: None,
+            album: None,
+            album_title: None,
+            album_artist: None,
+            compilation: false,
+            track_number: None,
+            track_total: None,
+            disc_number: None,
+            disc_total: None,
+            year: None,
+            genres: Vec::new(),
+            replay_gain: ReplayGain::default(),
+            explicit: None,
+            has_lyrics: false,
+            art: None,
+            art_origin: None,
+        }
+    }
+
+    #[test]
+    fn a_track_file_is_its_primary_copy_while_its_drive_is_connected() {
+        let dir = temp_dir("track-file-connected");
+        let mount = dir.join("drive");
+        let (source, _lookup, track) = source_over_one_file(&dir, &mount);
+        let file = block_on(track_file(Arc::clone(&source), track)).unwrap();
+        assert!(file.connected);
+        assert_eq!(
+            file.path.map(PathBuf::from),
+            Some(mount.join("Music").join("one.flac"))
+        );
+        assert_eq!(file.badge, LocalBadge::Usb);
+        assert_eq!(file.volume_label.as_deref(), Some("SOLO"));
+        assert_eq!(file.size_bytes, 5);
+        assert_eq!(file.format.codec.as_deref(), Some("flac"));
+        assert_eq!(file.duration_secs, 200);
+        assert_eq!(file.copies, 1);
+        source.shutdown();
+    }
+
+    #[test]
+    fn a_track_file_on_a_drive_that_is_away_has_no_path_and_keeps_what_the_index_knows() {
+        let dir = temp_dir("track-file-away");
+        let mount = dir.join("drive");
+        let (source, lookup, track) = source_over_one_file(&dir, &mount);
+        block_on(track_file(Arc::clone(&source), track.clone())).unwrap();
+        lookup.detach(USB);
+        let file = block_on(track_file(Arc::clone(&source), track)).unwrap();
+        assert!(!file.connected);
+        assert_eq!(file.path, None);
+        assert_eq!(file.badge, LocalBadge::Usb, "the kind last seen");
+        assert_eq!(
+            file.volume_label.as_deref(),
+            Some("SOLO"),
+            "the label last seen"
+        );
+        assert_eq!(file.size_bytes, 5, "the index still knows the size");
+        assert_eq!(file.copies, 1);
+        source.shutdown();
+    }
+
+    #[test]
+    fn copies_count_the_available_locations_and_the_primary_is_the_one_marked() {
+        let dir = temp_dir("track-file-copies");
+        let (source, _lookup, _track) = source_over_one_file(&dir, &dir.join("drive"));
+        let library = source.library().unwrap();
+        let found = LocalTrack {
+            track: AudioKey::Packets(7).track_ref(),
+            format: AudioFormat::default(),
+            duration: Duration::from_secs(1),
+            locations: vec![
+                copy_at("gone/one.flac", true, false),
+                copy_at("kept/one.flac", false, true),
+            ],
+        };
+        let file = describe(&source, &library.catalog, &found).unwrap();
+        assert_eq!(file.copies, 1, "an unavailable primary is not counted");
+        assert_eq!(
+            file.path.map(PathBuf::from),
+            Some(
+                dir.join("drive")
+                    .join("Music")
+                    .join("gone")
+                    .join("one.flac")
+            ),
+            "the path is the marked primary's, whatever the copies say"
+        );
+        let empty = LocalTrack {
+            locations: Vec::new(),
+            ..found
+        };
+        assert!(describe(&source, &library.catalog, &empty).is_err());
+        source.shutdown();
+    }
+
+    #[test]
+    fn show_in_folder_reveals_the_primary_copy_only_while_it_is_there_on_a_connected_drive() {
+        let dir = temp_dir("show-in-folder");
+        let mount = dir.join("drive");
+        let (source, lookup, track) = source_over_one_file(&dir, &mount);
+        let reveal = Arc::new(RecordingReveal::default());
+        let seam: Arc<dyn FileReveal> = reveal.clone();
+        block_on(show_in_folder(
+            Arc::clone(&source),
+            track.clone(),
+            Arc::clone(&seam),
+        ))
+        .unwrap();
+        assert_eq!(
+            *reveal.0.lock().unwrap(),
+            vec![mount.join("Music").join("one.flac")]
+        );
+
+        lookup.detach(USB);
+        let refused = block_on(show_in_folder(
+            Arc::clone(&source),
+            track,
+            Arc::clone(&seam),
+        ))
+        .unwrap_err();
+        assert_eq!(refused, FILE_DRIVE_AWAY);
+        assert_eq!(
+            reveal.0.lock().unwrap().len(),
+            1,
+            "nothing is revealed while the drive is away"
+        );
+        source.shutdown();
+    }
+
+    #[test]
+    fn show_in_folder_refuses_a_file_that_is_no_longer_on_its_drive() {
+        let dir = temp_dir("show-gone");
+        let mount = dir.join("drive");
+        let (source, _lookup, track) = source_over_one_file(&dir, &mount);
+        fs::remove_file(mount.join("Music").join("one.flac")).unwrap();
+        let reveal = Arc::new(RecordingReveal::default());
+        let refused =
+            block_on(show_in_folder(Arc::clone(&source), track, reveal.clone())).unwrap_err();
+        assert_eq!(refused, FILE_GONE);
+        assert!(reveal.0.lock().unwrap().is_empty());
+        source.shutdown();
+    }
+
+    #[test]
+    fn a_tidal_ref_and_an_unknown_local_ref_are_each_refused_by_name() {
+        let dir = temp_dir("track-file-refused");
+        let (source, _lookup, _track) = source_over_one_file(&dir, &dir.join("drive"));
+        let tidal = TrackRef::parse("tidal:42").unwrap();
+        assert_eq!(
+            block_on(track_file(Arc::clone(&source), tidal.clone())).unwrap_err(),
+            "tidal:42 is not a local track"
+        );
+        let reveal: Arc<dyn FileReveal> = Arc::new(RecordingReveal::default());
+        assert_eq!(
+            block_on(show_in_folder(
+                Arc::clone(&source),
+                tidal,
+                Arc::clone(&reveal)
+            ))
+            .unwrap_err(),
+            "tidal:42 is not a local track"
+        );
+        let unknown = AudioKey::Packets(999).track_ref();
+        assert_eq!(
+            block_on(track_file(Arc::clone(&source), unknown.clone())).unwrap_err(),
+            format!("{unknown} is not in the local library")
+        );
+        source.shutdown();
     }
 
     fn block_on<F: Future>(future: F) -> F::Output {

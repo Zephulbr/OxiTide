@@ -269,9 +269,10 @@ inputs (filter, search) above the panes. The Library tray takes the sidebar's My
 order (`orderedLibraryKeys`) but keeps every key: the rack has no "Show more".
 
 The search's source tabs are page content inside the display, not the key tray: text on the glass,
-the picked tab underlined in `--accent`, which is the lamp colour here, and a source's state line in
-`--text-muted`. A Top block uses the shared carousels and tables, so it sits on the glass like the
-other shelves.
+the picked tab underlined in `--accent`, which is the lamp colour here, and a source's state as its
+chip (a pill on the glass, its dot in the state colour). A local track's format line and its Info
+panel rows read the shared tokens on the glass, and a Top block uses the shared carousels and tables,
+so it sits on the glass like the other shelves.
 
 ## 7. Setup (Settings in Rack)
 

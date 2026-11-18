@@ -27,7 +27,7 @@ use oxitide_core::{
 
 use self::reader::Reader;
 use self::resolve::RootCache;
-use crate::index::{FolderItem, Index, LocalLocation};
+use crate::index::{FolderItem, Index, LocalLocation, LocalTrack};
 use crate::volume::{LibraryRoot, VolumeId, VolumeLookup};
 
 /// A boxed future with the lifetime an `#[async_trait]` method returns.
@@ -153,6 +153,15 @@ impl LocalCatalog {
         self.reader
             .run(move |index| index.art_sources(&art, limit))
             .await
+    }
+
+    /// One track with its copies, primary first and then the available ones (see
+    /// [`Index::track`]). `None` for a track the index does not know, and for a ref
+    /// of another source. The read runs on the reader thread (V2-D23), so an async
+    /// caller never waits on `local.db` itself.
+    pub async fn track_copies(&self, track: &TrackRef) -> Result<Option<LocalTrack>, SourceError> {
+        let track = track.clone();
+        self.reader.run(move |index| index.track(&track)).await
     }
 }
 

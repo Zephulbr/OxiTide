@@ -16,6 +16,9 @@
   import { goToTargets } from "../queueLinks";
   import { playFromLabel, playSource } from "../playSource.svelte";
   import { QUALITY_TIERS, qualityPlate, streamReadout, type QualityDisplay } from "../quality";
+  import { localQualityPlate } from "../localFormat";
+  import { showLocalFile } from "../localFile";
+  import { LOCAL_SOURCE } from "../localLibrary";
   import { outputDevices } from "../outputDeviceStore.svelte";
   import { deviceIcon, displayName, modeLabel, pinnedDevices } from "../outputDevices";
   import { settingsJump } from "../settingsJump.svelte";
@@ -25,7 +28,7 @@
   import type { Player } from "../player.svelte";
   import { sameRoute, type Nav, type Route } from "../nav.svelte";
   import { albumLinkable, albumRoute } from "../queueLinks";
-  import { tidalId, type TrackRef } from "../refs";
+  import { refSource, tidalId, type TrackRef } from "../refs";
   import { locatePlaying } from "../locatePlaying.svelte";
   import { marquee } from "../marquee";
   import NameLink from "./NameLink.svelte";
@@ -69,8 +72,14 @@
 
   const position = $derived(player.pendingSeek ?? player.state.position_ms);
   const duration = $derived(player.state.duration_ms);
+  /// A local stream has no TIDAL tier (V2-D18): the plate shows the file's format line
+  /// instead, so the playing item's source decides the readout.
+  const currentRef = $derived(player.state.current?.track_id ?? null);
+  const localNow = $derived(currentRef !== null && refSource(currentRef) === LOCAL_SOURCE);
   const plate = $derived(
-    qualityPlate(player.state.stream, qualityDisplay, player.state.preferred_quality),
+    localNow
+      ? localQualityPlate(player.state.stream)
+      : qualityPlate(player.state.stream, qualityDisplay, player.state.preferred_quality),
   );
 
   /// Name links leave Now Playing so the page they open is visible.
@@ -156,6 +165,7 @@
     const favorited = favorites.hasTrack(item.track_id);
     const picker = playlistActions;
     const tidal = tidalId(item.track_id);
+    const local = refSource(item.track_id) === LOCAL_SOURCE;
     return nowPlayingMenuItems({
       favorited,
       toggleFavorite: () => toggleFavorite(item.track_id, favorited),
@@ -167,7 +177,14 @@
           ? undefined
           : { active: later.has("track", tidal), toggle: () => void later.toggle("track", tidal) },
       copyTitle: () => void copyText(item.title),
-      trackInfo: tidal === null ? undefined : () => void withTrack(item, (track) => trackInfo.open(trackRowFromTidal(track))),
+      trackInfo:
+        tidal !== null
+          ? () => void withTrack(item, (track) => trackInfo.open(trackRowFromTidal(track)))
+          : local
+            ? () => trackInfo.open({ track: item.track_id, title: item.title })
+            : undefined,
+      // The playing track's primary copy; its drive being away comes back as a toast.
+      showInFolder: local ? { run: () => void showLocalFile(item.track_id, toasts), unavailable: null } : undefined,
       ...goToTargets(item, go, api.getTrack),
     });
   }

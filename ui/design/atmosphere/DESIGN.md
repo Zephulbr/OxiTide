@@ -254,14 +254,16 @@ switch. It is pointer feedback only; it never lights on its own. The volume trac
 
 ### 4.7 Local library (V2 M4)
 
-Atmosphere takes the Local elements through its tokens. The source heading and its state line use
-the muted type of "My Collection". The unavailable pill is a 1px `--line` outline with the 999px
+Atmosphere takes the Local elements through its tokens. The source heading uses the muted type of
+"My Collection", and its state chip is a 20px pill on `--surface-2` with a 6px dot: `--success`
+when ready, `--warning` for a drive not connected. A local track's format line keeps the track
+badge's outline, and the Info panel's local rows are the TIDAL panel's rows. The unavailable pill is a 1px `--line` outline with the 999px
 radius of its other chips. The artists toggle takes Atmosphere's accent tint when on. Local covers
 are the same rounded sleeves as TIDAL's (6px in lists, 12px on detail pages), and artist portraits
 are round.
 
 The search's source tabs take the same tokens: the picked tab's underline is `--accent` (Atmosphere's
-tint), and a source's state line is the muted type of the sidebar's source line.
+tint), and a source's state is the same chip as the sidebar's.
 
 **Source gate, onboarding and notices (V2 M4).** The onboarding card and the inline sign-in
 panel are `.lit` panels, the key-light edge the login card uses. The choice cards and folder

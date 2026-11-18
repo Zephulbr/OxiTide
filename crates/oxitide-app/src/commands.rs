@@ -36,8 +36,8 @@ use crate::lyrics::{LyricsDto, LyricsRequest};
 use crate::player::{device_list_dto, OutputDeviceListDto, QualityDto};
 use crate::remote::events::FavoriteChange;
 use crate::sources::local::{
-    blocking, pick_root, refuse_clash, root_id, LocalForgetDto, LocalRootDto, LocalSource,
-    NativeFolderPicker,
+    blocking, pick_root, refuse_clash, root_id, show_in_folder, track_file, LocalForgetDto,
+    LocalRootDto, LocalSource, LocalTrackFileDto, NativeFolderPicker, NativeReveal,
 };
 use crate::sources::{SourceInfo, SourceRegistry};
 use crate::state::{only_tidal_enabled, AppGate, AppState, PendingLogin, Player};
@@ -606,6 +606,30 @@ pub async fn local_forget_missing(
         favorites: dangling.favorites,
         ..LocalForgetDto::from(report)
     })
+}
+
+/// The file of a local track: its path while its drive is connected, the drive's label and
+/// badge, and the format, size, duration and copies from the index (V2-D18, V2-D41). The
+/// phone remote does not show these yet, so the command is `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn local_track_file(
+    state: State<'_, AppState>,
+    track: TrackRef,
+) -> Result<LocalTrackFileDto, String> {
+    track_file(local_source(&state)?, track).await
+}
+
+/// "Show in folder" for a local track (V2-D41): reveals its primary copy in the file
+/// manager. The opener is called from Rust, so the webview needs no capability for it. A
+/// drive that is away is refused by name.
+#[tauri::command]
+pub async fn local_show_in_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    track: TrackRef,
+) -> Result<(), String> {
+    let source = local_source(&state)?;
+    show_in_folder(source, track, Arc::new(NativeReveal(app))).await
 }
 
 /// The notices the start shows and Settings re-reads (V2-D31, V2-D36). Memory only:

@@ -30,6 +30,7 @@
   import type { IconName } from "./Icon.svelte";
   import { LOCAL_SETUP_ROUTE } from "../localLibrary";
   import { sources } from "../sources.svelte";
+  import SourceStateChip from "./SourceStateChip.svelte";
 
   let {
     nav,
@@ -498,10 +499,12 @@
     {/if}
     {:else if key === "local" && local}
       {#if !rail}
-        <div class="section-head static"><span>{t("source.local")}</span></div>
-        {#if local.state === "unavailable" || local.state === "error"}
-          <p class="source-state">{local.state === "unavailable" ? t("nav.source.unavailable") : t("nav.source.error")}</p>
-        {/if}
+        <!-- The chip is the only reader of the scan's activity: the activity is passed
+             straight through and nothing here reads it (a scan's ticks re-render no list). -->
+        <div class="section-head static">
+          <span>{t("source.local")}</span>
+          <SourceStateChip state={local.state} message={local.message} activity={sources.activity("local")} />
+        </div>
       {/if}
       {#if local.state === "needs_setup"}
         <button class="nav-item" onclick={() => nav.goto(LOCAL_SETUP_ROUTE)} title={t("nav.local.setUp")} aria-label={t("nav.local.setUp")}>
@@ -847,14 +850,6 @@
   .tree-error {
     padding: 0 9px;
     font-size: 12.5px;
-  }
-  /* A source group's state (unavailable, or an error) under its heading. */
-  .source-state {
-    margin: 0 0 4px;
-    padding: 0 9px;
-    color: var(--text-muted);
-    font-size: 12px;
-    line-height: 1.4;
   }
   .rail .nav-item {
     justify-content: center;
