@@ -236,14 +236,75 @@ obviously right, and say it is untested here (the Linux gates are an open item).
 
 ---
 
+## T35 — OxiTide playlists (ui)
+
+**Scope:** the UI only: a new sidebar section, a new playlist view (or an `oxitide:` branch of
+the existing playlist route), the playlist picker and drop zones (`lib/components/
+PlaylistPicker.svelte`, `lib/playlists.svelte.ts`), the queue's "Save queue as playlist",
+`lib/sourceGate.ts` (`isTidalPage`), `lib/playSource*` / `playlistRecency` where an `oxitide:` id
+passes through, new stores/components and their tests, `ui/src/locales/en/*.json` +
+`locales/notes/*` (and machine drafts for the shipped languages), `ui/design/` (the section, the
+page's states), `docs/agents/ui.md`. No Rust: T34's commands are the whole backend (read its "As
+landed" note above; it is the API contract). Spec: V2-D21, V2-D11 (a playlists section of its
+own beside the per-source groups; TIDAL playlists stay under TIDAL), V2-D20, V2-D31.
+
+### What to build
+
+- **Store:** one `lib/oxitidePlaylists.svelte.ts` holding the list (`oxitide_playlists`),
+  refreshed on `oxitide_playlists_changed` (a ref refreshes that playlist and the list; `null`
+  refreshes everything open), started once like `lib/sources.svelte.ts`, with injected deps so
+  tests run without Tauri.
+- **Sidebar section** "Playlists" beside the source groups (its place in the order follows the
+  sidebar's existing group layout; say where you put it), always shown (OxiTide playlists do not
+  depend on a source): one row per playlist (name, count), *New playlist*, and the current one
+  highlighted. Rail mode shows one icon entry, as the other groups do.
+- **Route:** OxiTide playlists use the existing `playlist` route with the **full ref** as `id`
+  (`{ name: "playlist", id: "oxitide:<uuid>" }`, T34's note); `RoutedPage` picks the OxiTide view
+  for an `oxitide:` id, as it picks Local's album view for a library ref. **`isTidalPage` must
+  follow the ref for `playlist`** (today `playlist` is in `TIDAL_ROUTES`, so an OxiTide playlist
+  would be replaced by TIDAL's sign-in, and redirected to Settings with TIDAL off). Titles
+  (`lib/titles.ts`) and history entries work for it.
+- **Playlist page:** the shared `DetailHeader` (name, description, count, a mosaic or the first
+  entries' art, *Play*, *Shuffle*) and `TrackTable` (`kind` that fits; rows built from each entry's
+  snapshot — a `QueueItem` — once, in a `$derived`, never in the render path). Paging through
+  `oxitide_playlist(id, page)` 200 at a time like the Local lists (`lib/libraryPager.svelte.ts` if
+  it fits). A row whose source is disabled, or whose ref no longer resolves (ask
+  `get_track_summaries` for the page's refs once; `null` = unresolved), dims with "Unavailable"
+  and is skipped by every play path (T31's rule, `playableFrom`). Play from a row and Play all
+  record the play source as the `oxitide:` ref. Remove (one or a selection, by `position`) and
+  reorder by drag through `lib/dragDrop.svelte.ts` (`oxitide_playlist_move`, once per row in order
+  for a multi-row drag), with the order on screen updated only from the answer. Rename and edit the
+  description; *Delete playlist…* with a confirmation that says a backup is taken first (and the
+  error if it fails), then back to the previous page.
+- **Picker and drops:** the "Add to playlist" picker lists OxiTide playlists first, then TIDAL's,
+  with *New playlist*. Any track (TIDAL or local) can join an OxiTide playlist; a local track can
+  still not join a TIDAL one (keep `picker.notTidalTrack`). Dropping tracks on an OxiTide playlist
+  row in the sidebar adds them. Items are `QueueItem`s built the way the queue builds them.
+- **Save queue as playlist:** in the queue's menu: a name prompt, then `oxitide_playlist_create(
+  name, "", queueItems)`, then open the new playlist.
+- **i18n and design:** every string through `t()` with notes, machine drafts for the 23 shipped
+  languages using the glossary (Playlist!) — the i18n warning count must not rise (219 today);
+  per-mode design notes for the section and the page's unavailable rows.
+
+### Tests
+
+The store (list, event with a ref and with `null`); the sidebar section (rows, new playlist,
+highlight, drop target); `isTidalPage` with `oxitide:` and TIDAL playlist ids, signed out and off;
+the page (header, rows from snapshots, paging, an unavailable row dimmed and skipped by play,
+remove, a drag reorder calling move in order, rename, delete with its confirmation and the
+failure); the picker listing both kinds and refusing a local track for TIDAL; Save queue as
+playlist; the play source recorded as the `oxitide:` ref.
+
+### Gates
+
+`npm --prefix ui run check`, `npm --prefix ui test`, `node scripts/i18n/check.mjs` (no new
+warnings), `npm --prefix ui run build`.
+
+---
+
 ## Wave 2–4 outlines
 
-- **T35 ui — OxiTide playlists:** a "Playlists" sidebar section beside the source groups
-  (V2-D11), the playlist page (shared `DetailHeader` + `TrackTable`; rows from snapshots, dimmed
-  "unavailable" when the ref does not resolve or its source is off; play, remove, reorder through
-  `lib/dragDrop.svelte.ts`), create/rename/delete (the delete confirmation says a backup is
-  taken), the picker listing both kinds (OxiTide first; a local track can join an OxiTide
-  playlist, not a TIDAL one), "Save queue as playlist", and `oxitide_playlists_changed`.
+- **T35 ui — OxiTide playlists:** written in full below ("T35").
 - **T36 app + ui — M3U8 (V2-D22):** export writes local entries as absolute paths (resolved like
   `local_track_file`) and others as `#` comment lines with the snapshot's artist/title; import
   (native file dialog from Rust) takes an `m3u8-import` backup set, resolves each path to a local
