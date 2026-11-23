@@ -149,12 +149,14 @@ impl From<FolderView> for LocalRootDto {
 }
 
 /// What "Forget missing tracks" took out: the index's locations and tracks, and the
-/// Local favorites removed as dangling (zero unless that was asked for).
+/// Local favorites and OxiTide playlist entries removed as dangling (zero unless that
+/// was asked for).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct LocalForgetDto {
     pub locations: u64,
     pub tracks: u64,
     pub favorites: u64,
+    pub playlist_entries: u64,
 }
 
 impl From<ForgetReport> for LocalForgetDto {
@@ -163,6 +165,7 @@ impl From<ForgetReport> for LocalForgetDto {
             locations: u64::try_from(report.locations).unwrap_or(u64::MAX),
             tracks: u64::try_from(report.tracks).unwrap_or(u64::MAX),
             favorites: 0,
+            playlist_entries: 0,
         }
     }
 }
@@ -2046,6 +2049,7 @@ mod tests {
                 locations: 4,
                 tracks: 2,
                 favorites: 0,
+                playlist_entries: 0,
             }
         );
     }

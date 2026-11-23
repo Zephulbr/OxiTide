@@ -741,12 +741,14 @@ export interface LocalRootDto {
   available: boolean;
   track_count: number;
 }
-/** What "Forget missing tracks" removed (`local_forget_missing`). `favorites` counts the
- *  dangling Local favorites removed, and is 0 unless `alsoDangling` was asked for. */
+/** What "Forget missing tracks" removed (`local_forget_missing`). `favorites` and
+ *  `playlist_entries` count the dangling Local favorites and OxiTide playlist entries removed,
+ *  and are 0 unless `alsoDangling` was asked for. */
 export interface LocalForgetDto {
   locations: number;
   tracks: number;
   favorites: number;
+  playlist_entries: number;
 }
 /** A local track's file (`local_track_file`), mirroring `LocalTrackFileDto` in `sources/local.rs`.
  *  `path` is null while its drive is not connected; the size, format, duration and copies come
@@ -807,6 +809,38 @@ export interface RemovedSourceDto {
   favorites: number;
   playlist_entries: number;
   set: string | null;
+}
+
+/* OxiTide playlists (V2-D21), mirroring `library/playlists.rs`, which serializes
+   snake_case. They live in `library.db`; `id` is `oxitide:<uuid>`. */
+/** The event every playlist write ends with (`oxitide_playlists_changed`). Its payload is the
+ *  playlist's ref, or null when many playlists may have changed (a source's data was removed,
+ *  or dangling tracks were forgotten): refresh the list and any open page. */
+export const OXITIDE_PLAYLISTS_CHANGED_EVENT = "oxitide_playlists_changed";
+/** A playlist's name is trimmed and 1..=200 characters; the backend refuses, never cuts. */
+export const OXITIDE_PLAYLIST_NAME_MAX = 200;
+/** An OxiTide playlist (`oxitide_playlists`), newest change first. Times are Unix milliseconds. */
+export interface OxitidePlaylist {
+  id: PlaylistRef;
+  name: string;
+  description: string;
+  created_at: number;
+  updated_at: number;
+  /** The entries it holds. */
+  count: number;
+}
+/** One entry of a playlist. `snapshot` is the item as it was added: what the row shows when its
+ *  source is off or `track` no longer resolves. */
+export interface OxitidePlaylistEntry {
+  position: number;
+  track: TrackRef;
+  snapshot: QueueItem;
+  added_at: number;
+}
+/** A playlist and one page of its entries (`oxitide_playlist`); `entries.total` is its count. */
+export interface OxitidePlaylistDetail {
+  playlist: OxitidePlaylist;
+  entries: Paged<OxitidePlaylistEntry>;
 }
 
 /* The shared source shapes and the generic commands (V2-D11 / V2-D12 / V2-D25 /
@@ -1300,6 +1334,31 @@ export const api = {
    *  favorites and playlist entries stay unless `alsoDeleteData`, which takes a backup first. */
   removeSource: (key: string, alsoDeleteData: boolean) =>
     invoke<RemovedSourceDto>("remove_source", { key, alsoDeleteData }),
+  /** Every OxiTide playlist, the most recently changed first. */
+  oxitidePlaylists: () => invoke<OxitidePlaylist[]>("oxitide_playlists"),
+  /** One playlist and a page of its entries; the backend clamps `limit` to 1..=200. Refused for a
+   *  ref that is not an `oxitide:` playlist or names none. */
+  oxitidePlaylist: (id: PlaylistRef, page: { offset: number; limit: number }) =>
+    invoke<OxitidePlaylistDetail>("oxitide_playlist", { id, page }),
+  /** Creates a playlist; `items` become its entries in order. The name is trimmed and refused
+   *  when empty or over 200 characters. */
+  oxitidePlaylistCreate: (name: string, description: string, items?: QueueItem[]) =>
+    invoke<OxitidePlaylist>("oxitide_playlist_create", { name, description, items }),
+  /** Renames and/or re-describes a playlist; a part left out stays as it is. */
+  oxitidePlaylistUpdate: (id: PlaylistRef, name?: string, description?: string) =>
+    invoke<OxitidePlaylist>("oxitide_playlist_update", { id, name, description }),
+  /** Deletes a playlist after the backend took a `playlist-delete` backup set; resolves to the
+   *  set's name. Nothing is deleted when the set cannot be taken. */
+  oxitidePlaylistDelete: (id: PlaylistRef) => invoke<string>("oxitide_playlist_delete", { id }),
+  /** Adds items at `position` (the end when left out); the entries from there on move down. */
+  oxitidePlaylistAdd: (id: PlaylistRef, items: QueueItem[], position?: number) =>
+    invoke<OxitidePlaylist>("oxitide_playlist_add", { id, items, position }),
+  /** Removes the entries at `positions`, as last read; one that is not in the playlist refuses all. */
+  oxitidePlaylistRemove: (id: PlaylistRef, positions: number[]) =>
+    invoke<OxitidePlaylist>("oxitide_playlist_remove", { id, positions }),
+  /** Moves the entry at `from` so it ends at `to`; the entries between shift by one. */
+  oxitidePlaylistMove: (id: PlaylistRef, from: number, to: number) =>
+    invoke<OxitidePlaylist>("oxitide_playlist_move", { id, from, to }),
   /** Saves whether a folder image is preferred over an embedded cover; the next scan applies it. */
   localPreferFolderArt: (on: boolean) => invoke<void>("local_prefer_folder_art", { on }),
   /** A local track's file: its path while its drive is connected, the drive's label and badge,

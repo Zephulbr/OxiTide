@@ -1088,6 +1088,32 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 
+    /// An OxiTide playlist is a play source like a TIDAL one: its `oxitide:` ref is stored
+    /// as it is and read back, with the "From …" source naming the playlist (V2-D21).
+    #[test]
+    fn an_oxitide_playlist_is_a_play_source_that_round_trips() {
+        let dir = temp_dir();
+        let path = dir.join("session.json");
+        let own = PlaylistRef::parse("oxitide:6f1c2f2e-5d0b-4e6a-9d3c-2b8a1f4c7e90").unwrap();
+        let saver = SessionSaver::start(path.clone(), Duration::from_secs(60));
+        saver.record(&EngineEvent::State(playback_state(&[1], Some(0), 0)));
+        let from = PlayFrom {
+            kind: "playlist".into(),
+            name: "Road trip".into(),
+            route: Some(serde_json::json!({"name": "playlist", "id": own.as_str()})),
+            track_ids: vec![TrackRef::tidal(1)],
+        };
+        saver.set_play_source(Some(own.clone()), Some(from.clone()));
+        saver.flush_now();
+        let written: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(written["play_source"], own.as_str());
+        let saved = load(&path).unwrap();
+        assert_eq!(saved.play_source, Some(own));
+        assert_eq!(saved.play_from, Some(from));
+        let _ = fs::remove_dir_all(dir);
+    }
+
     /// clear() removes the persisted file.
     #[test]
     fn saver_clear_removes_the_file() {

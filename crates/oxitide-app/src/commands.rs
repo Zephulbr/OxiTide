@@ -32,6 +32,7 @@ use crate::config::{
     Typeface, UiMode,
 };
 use crate::library::admin::{self, on_plain_thread, BackupSetDto, NoticesDto};
+use crate::library::playlists::{self, PlaylistDetailDto, PlaylistDto};
 use crate::lyrics::{LyricsDto, LyricsRequest};
 use crate::player::{device_list_dto, OutputDeviceListDto, QualityDto};
 use crate::remote::events::FavoriteChange;
@@ -602,8 +603,12 @@ pub async fn local_forget_missing(
     on_plain_thread(admin::forget_missing_set).await??;
     let (report, dangling) = source.forget_missing_and_dangling(library).await?;
     crate::sources::local::announce(&state);
+    if dangling.playlist_entries > 0 {
+        state.playlists_changed(None);
+    }
     Ok(LocalForgetDto {
         favorites: dangling.favorites,
+        playlist_entries: dangling.playlist_entries,
         ..LocalForgetDto::from(report)
     })
 }
@@ -630,6 +635,123 @@ pub async fn local_show_in_folder(
 ) -> Result<(), String> {
     let source = local_source(&state)?;
     show_in_folder(source, track, Arc::new(NativeReveal(app))).await
+}
+
+/// Every OxiTide playlist, the most recently changed first, with its entry count
+/// (V2-D21). They live in `library.db`, whatever sources are enabled.
+#[tauri::command]
+pub async fn oxitide_playlists(state: State<'_, AppState>) -> Result<Vec<PlaylistDto>, String> {
+    let library = state.library()?;
+    playlists::list(&library).await
+}
+
+/// One OxiTide playlist and one page of its entries (V2-D21). The page is clamped like the
+/// library reads' (1..=`LIBRARY_PAGE_MAX`). Each entry carries its snapshot, so a row shows
+/// when its source is off or its track is gone. A ref that is not an `oxitide:` playlist, or
+/// names none, is refused.
+#[tauri::command]
+pub async fn oxitide_playlist(
+    state: State<'_, AppState>,
+    id: PlaylistRef,
+    page: Page,
+) -> Result<PlaylistDetailDto, String> {
+    let library = state.library()?;
+    playlists::get(&library, &id, library_page(page)).await
+}
+
+/// Creates an OxiTide playlist (V2-D21). `items` become its entries in order ("Save queue
+/// as playlist" passes the queue). The name is trimmed and 1..=200 characters, refused
+/// otherwise; names need not be unique.
+#[tauri::command]
+pub async fn oxitide_playlist_create(
+    state: State<'_, AppState>,
+    name: String,
+    description: String,
+    items: Option<Vec<QueueItem>>,
+) -> Result<PlaylistDto, String> {
+    let library = state.library()?;
+    let notify = |id: Option<&PlaylistRef>| state.playlists_changed(id);
+    playlists::create(
+        &library,
+        &notify,
+        &name,
+        &description,
+        items.unwrap_or_default(),
+    )
+    .await
+}
+
+/// Renames a playlist or changes its description; a part left out stays as it is.
+#[tauri::command]
+pub async fn oxitide_playlist_update(
+    state: State<'_, AppState>,
+    id: PlaylistRef,
+    name: Option<String>,
+    description: Option<String>,
+) -> Result<PlaylistDto, String> {
+    let library = state.library()?;
+    let notify = |id: Option<&PlaylistRef>| state.playlists_changed(id);
+    playlists::update(
+        &library,
+        &notify,
+        &id,
+        name.as_deref(),
+        description.as_deref(),
+    )
+    .await
+}
+
+/// Deletes a playlist and its entries (V2-D21). A `playlist-delete` backup set is taken
+/// first, on a plain thread; if it cannot be taken nothing is deleted. Answers the set's name.
+#[tauri::command]
+pub async fn oxitide_playlist_delete(
+    state: State<'_, AppState>,
+    id: PlaylistRef,
+) -> Result<String, String> {
+    let library = state.library()?;
+    let layout = library_layout()?;
+    let notify = |id: Option<&PlaylistRef>| state.playlists_changed(id);
+    playlists::delete(library, layout, &notify, &id).await
+}
+
+/// Adds `items` to a playlist at `position` (the end when left out); the entries from
+/// there on move down.
+#[tauri::command]
+pub async fn oxitide_playlist_add(
+    state: State<'_, AppState>,
+    id: PlaylistRef,
+    items: Vec<QueueItem>,
+    position: Option<u32>,
+) -> Result<PlaylistDto, String> {
+    let library = state.library()?;
+    let notify = |id: Option<&PlaylistRef>| state.playlists_changed(id);
+    playlists::add(&library, &notify, &id, items, position).await
+}
+
+/// Removes the entries at `positions` and renumbers the rest. A position that is not in the
+/// playlist refuses the whole call.
+#[tauri::command]
+pub async fn oxitide_playlist_remove(
+    state: State<'_, AppState>,
+    id: PlaylistRef,
+    positions: Vec<u32>,
+) -> Result<PlaylistDto, String> {
+    let library = state.library()?;
+    let notify = |id: Option<&PlaylistRef>| state.playlists_changed(id);
+    playlists::remove(&library, &notify, &id, positions).await
+}
+
+/// Moves the entry at `from` so that it ends at `to`; the entries between shift by one.
+#[tauri::command]
+pub async fn oxitide_playlist_move(
+    state: State<'_, AppState>,
+    id: PlaylistRef,
+    from: u32,
+    to: u32,
+) -> Result<PlaylistDto, String> {
+    let library = state.library()?;
+    let notify = |id: Option<&PlaylistRef>| state.playlists_changed(id);
+    playlists::move_entry(&library, &notify, &id, from, to).await
 }
 
 /// The notices the start shows and Settings re-reads (V2-D31, V2-D36). Memory only:
@@ -788,6 +910,9 @@ pub async fn remove_source(
     } else {
         crate::library::favorites::SourceRows::default()
     };
+    if rows.playlist_entries > 0 {
+        state.playlists_changed(None);
+    }
     Ok(RemovedSourceDto {
         key,
         favorites: rows.favorites,

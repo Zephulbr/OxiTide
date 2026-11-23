@@ -21,10 +21,10 @@ use oxitide_core::{
 };
 use oxitide_local::audio_key::LOCAL_SOURCE_KEY;
 use oxitide_local::catalog::LocalCatalog;
-use oxitide_local::db::rusqlite::{self, params, Connection, TransactionBehavior};
+use oxitide_local::db::rusqlite::{self, params, Connection, Transaction, TransactionBehavior};
 use oxitide_local::index::Index;
 
-use super::{Error, Library};
+use super::{playlists, Error, Library};
 use crate::sources::local::LocalLibrary;
 
 /// The most anchors a favorite album or artist keeps (V2-D12).
@@ -519,6 +519,9 @@ pub(crate) struct Dangling {
     pub refound: u64,
     /// Favorites removed: their item is gone and no anchor finds it again.
     pub favorites: u64,
+    /// Local playlist entries removed: their track has no file left (V2-D31). The
+    /// playlists stay, renumbered.
+    pub playlist_entries: u64,
 }
 
 /// Removes the Local favorites whose item is gone, after the stale albums and
@@ -561,13 +564,40 @@ pub(crate) fn forget_dangling(library: &Library, index: &Index) -> Result<Dangli
         .filter(|row| is_dangling(index, row))
         .map(|row| (row.kind, row.reference))
         .collect();
-    if gone.is_empty() {
+    let entries = dangling_entry_refs(library, index)?;
+    if gone.is_empty() && entries.is_empty() {
         return Ok(dangling);
     }
-    dangling.favorites = library
-        .write(move |connection| delete_all(connection, &gone))
+    // The favorites and the playlist entries go together: one transaction, so a failure
+    // leaves both as they were.
+    let (favorites, playlist_entries) = library
+        .write(move |connection| {
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let favorites = delete_all(&transaction, &gone)?;
+            let playlist_entries =
+                playlists::delete_entries_for_refs(&transaction, &entries, playlists::clock())?;
+            transaction.commit()?;
+            Ok((favorites, playlist_entries))
+        })
         .map_err(|error| format!("library.db: {error}"))?;
+    dangling.favorites = favorites;
+    dangling.playlist_entries = playlist_entries;
     Ok(dangling)
+}
+
+/// The refs of the Local tracks in playlists that no longer resolve: the same rule as
+/// a dangling track favorite. A track the index cannot answer for is kept. Read on the
+/// writer, so the decision sees what the writer has committed.
+fn dangling_entry_refs(library: &Library, index: &Index) -> Result<Vec<String>, String> {
+    let prefix = format!("{LOCAL_SOURCE_KEY}:");
+    let refs = library
+        .write(move |connection| playlists::entry_refs_with_prefix(connection, &prefix))
+        .map_err(|error| format!("library.db: {error}"))?;
+    Ok(refs
+        .into_iter()
+        .filter(|reference| track_is_dangling(index, reference))
+        .collect())
 }
 
 /// Every Local favorite row, read on the writer, so the decision sees the rows as
@@ -583,15 +613,22 @@ fn stored_rows(library: &Library) -> Result<Vec<Row>, String> {
 /// that fails is not a verdict, so the favorite is kept.
 fn is_dangling(index: &Index, row: &Row) -> bool {
     match row.kind {
-        Kind::Track => match TrackRef::parse(&row.reference) {
-            Ok(track) => match index.track(&track) {
-                Ok(None) => true,
-                Ok(Some(found)) => found.locations.is_empty(),
-                Err(_) => false,
-            },
+        Kind::Track => track_is_dangling(index, &row.reference),
+        Kind::Album | Kind::Artist => is_gone_sync(index, row),
+    }
+}
+
+/// Whether the index no longer has a track a favorite or a playlist entry names: it is
+/// unknown, or has no location left. A ref that does not parse, or a read that fails, is
+/// not a verdict, so the row is kept.
+fn track_is_dangling(index: &Index, reference: &str) -> bool {
+    match TrackRef::parse(reference) {
+        Ok(track) => match index.track(&track) {
+            Ok(None) => true,
+            Ok(Some(found)) => found.locations.is_empty(),
             Err(_) => false,
         },
-        Kind::Album | Kind::Artist => is_gone_sync(index, row),
+        Err(_) => false,
     }
 }
 
@@ -631,8 +668,10 @@ pub(crate) struct SourceRows {
 }
 
 /// Deletes the favorites and playlist entries of the source `key` (their refs start
-/// `key:`), in one transaction (V2-D38). TIDAL keeps its favorites on its servers, so
-/// for TIDAL no row matches. Runs on the writer, so on a plain thread.
+/// `key:`), in one transaction (V2-D38). The playlists the entries leave are renumbered
+/// `0..n` in the same transaction and marked changed; they stay, even when empty. TIDAL
+/// keeps its favorites on its servers, so for TIDAL no row matches. Runs on the writer,
+/// so on a plain thread.
 pub(crate) fn remove_source_rows(library: &Library, key: &str) -> Result<SourceRows, String> {
     let prefix = format!("{key}:");
     library
@@ -643,22 +682,20 @@ pub(crate) fn remove_source_rows(library: &Library, key: &str) -> Result<SourceR
                 "DELETE FROM favorites WHERE substr(ref, 1, length(?1)) = ?1",
                 params![prefix],
             )?;
-            let playlist_entries = transaction.execute(
-                "DELETE FROM playlist_entries WHERE substr(track_ref, 1, length(?1)) = ?1",
-                params![prefix],
-            )?;
+            let playlist_entries =
+                playlists::delete_entries_with_prefix(&transaction, &prefix, playlists::clock())?;
             transaction.commit()?;
             Ok(SourceRows {
                 favorites: u64::try_from(favorites).unwrap_or(0),
-                playlist_entries: u64::try_from(playlist_entries).unwrap_or(0),
+                playlist_entries,
             })
         })
         .map_err(|error| format!("library.db: {error}"))
 }
 
-/// Clears each favorite in `targets` in one transaction, and counts the rows removed.
-fn delete_all(connection: &mut Connection, targets: &[(Kind, String)]) -> rusqlite::Result<u64> {
-    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+/// Clears each favorite in `targets` in the caller's transaction, and counts the rows
+/// removed.
+fn delete_all(transaction: &Transaction<'_>, targets: &[(Kind, String)]) -> rusqlite::Result<u64> {
     let mut removed = 0_u64;
     for (kind, reference) in targets {
         let rows = transaction.execute(
@@ -667,7 +704,6 @@ fn delete_all(connection: &mut Connection, targets: &[(Kind, String)]) -> rusqli
         )?;
         removed += u64::try_from(rows).unwrap_or(0);
     }
-    transaction.commit()?;
     Ok(removed)
 }
 
@@ -686,7 +722,7 @@ pub(crate) mod testing {
 
     use super::Item;
     use crate::library::testing::{day, Scratch};
-    use crate::library::{open, Library};
+    use crate::library::{open, Layout, Library};
     use crate::sources::local::testing::FakeLookup;
     use crate::sources::local::LocalLibrary;
 
@@ -728,13 +764,15 @@ pub(crate) mod testing {
         index: Arc<Index>,
         root: LibraryRoot,
         runtime: tokio::runtime::Runtime,
+        layout: Layout,
         _scratch: Scratch,
     }
 
     impl Fixture {
         pub fn new(tag: &str) -> Self {
             let scratch = Scratch::new(tag);
-            let store = Arc::new(open(&scratch.layout(), day(0)).expect("open library.db"));
+            let layout = scratch.layout();
+            let store = Arc::new(open(&layout, day(0)).expect("open library.db"));
             let index = Arc::new(
                 Index::open(scratch.root().join("local.db"))
                     .expect("open local.db")
@@ -755,8 +793,14 @@ pub(crate) mod testing {
                     .enable_all()
                     .build()
                     .expect("a runtime"),
+                layout,
                 _scratch: scratch,
             }
+        }
+
+        /// Where the fixture's `library.db` and its backup sets live.
+        pub fn layout(&self) -> Layout {
+            self.layout.clone()
         }
 
         /// A second catalog over the same index, for a source to own.
@@ -1031,7 +1075,8 @@ mod tests {
             outcome,
             Dangling {
                 refound: 1,
-                favorites: 2
+                favorites: 2,
+                playlist_entries: 0
             }
         );
         let remaining: Vec<(String, String)> = fixture

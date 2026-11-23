@@ -1,7 +1,7 @@
 //! `library.db`, the app-owned database of what cannot be rebuilt: OxiTide
 //! playlists and local favorites (V2-D12, V2-D21, V2-D23) and, from M5, the
-//! tag-health ignores (V2-D40). Local favorites are written here (`favorites`);
-//! playlists and the ignores are not yet.
+//! tag-health ignores (V2-D40). Local favorites (`favorites`) and OxiTide playlists
+//! (`playlists`) are written here; the ignores are not yet.
 //!
 //! # Opening (V2-D31)
 //!
@@ -37,6 +37,7 @@
 pub(crate) mod admin;
 mod backup;
 pub(crate) mod favorites;
+pub(crate) mod playlists;
 mod restore;
 mod schema;
 

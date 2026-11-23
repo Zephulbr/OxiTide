@@ -3,6 +3,7 @@
 - **Date:** 2026-11-18
 - **Status:** Planned. Wave 1 (T34, T37) is written in full; later tasks are outlines, written in
   full when each starts (as M4 did). Two agents at a time (three at once hit the API rate limit).
+  **T34 landed (2026-11-23)**, see "As landed (T34)" below.
 - **Spec:** `docs/superpowers/specs/2026-10-17-oxitide-v2-modular-sources-design.md`, milestone
   M5: "OxiTide playlists + M3U8 (V2-D21/D22); tag health + editor (V2-D33); integrations
   (V2-D13); phone remote art". Decisions: V2-D10, V2-D13, V2-D21, V2-D22, V2-D23, V2-D31, V2-D32,
@@ -10,6 +11,52 @@
 - **Previous:** `2026-11-15-v2-m4-local-ui.md` (M4, all landed 2026-11-18; read its "As landed"
   notes) and `2026-11-13-v2-m3-local-playback.md`. Owner smoke for M3 + M4:
   `notes/2026-11-18-v2-m3-m4-smoke.md`.
+- **As landed (T34):** code in `crates/oxitide-app/src/library/playlists.rs`, commands in
+  `commands.rs`, types in `ui/src/lib/api.ts` (`OxitidePlaylist`, `OxitidePlaylistEntry`,
+  `OxitidePlaylistDetail`, `OXITIDE_PLAYLISTS_CHANGED_EVENT`, `api.oxitidePlaylist*`). All
+  commands are async and refuse with a string; times are Unix ms. For **T35**:
+  - `oxitide_playlists()` → `OxitidePlaylist[]` (`id`, `name`, `description`, `created_at`,
+    `updated_at`, `count`), most recently changed first (every write moves a playlist up).
+  - `oxitide_playlist(id, page)` → `{ playlist, entries: { items, total } }`; `items` are
+    `{ position, track, snapshot: QueueItem, added_at }`, `total` is the playlist's count; `limit`
+    is clamped to 1..=200 like the `library_*` reads. Rows come from the snapshot and never wait
+    on a source; an entry whose snapshot is unreadable shows its ref as the title. `position` is
+    the row's identity for remove and move (the same track can be in a playlist twice).
+  - `oxitide_playlist_create(name, description, items?)`, `_update(id, name?, description?)`,
+    `_add(id, items, position?)`, `_remove(id, positions)`, `_move(id, from, to)` → the changed
+    `OxitidePlaylist` (with its new count); `_delete(id)` → the backup set's name. Add appends
+    unless `position` is given (past the end = the end). Remove takes positions as the page last
+    showed them and refuses the whole call when one is not in the playlist. Move puts the entry
+    at index `to` (its final place; the ones between shift by one); one entry per call — a
+    multi-row drag calls it once per row, in order. Names are trimmed and 1..=200 characters
+    (`OXITIDE_PLAYLIST_NAME_MAX`), a description at most 2000, both refused not cut; names need
+    not be unique. Items must be tracks (an `oxitide:` or `url:` ref is refused); there is no
+    cap on the count (the queue has none); an Autoplay flag is dropped from the snapshot.
+  - The delete confirmation should say a backup is taken: every delete takes a `playlist-delete`
+    set first and deletes nothing if that fails (the error says so).
+  - **Event** `oxitide_playlists_changed`, payload the playlist's ref (string) or `null`. It
+    follows every write that changed something; `null` means many playlists may have changed
+    (`remove_source` and "forget dangling" took entries out), so refresh the list and any open
+    page. A write that changed nothing (an empty add or remove, `from == to`, an update with no
+    field) sends none. It reaches the desktop UI only.
+  - **Play source:** nothing new on the Rust side (`set_play_source` takes any `PlaylistRef`). The
+    UI's `playSource` derives the ref from `route.id` through `playlistRefFromLegacy`, which
+    passes an `oxitide:<uuid>` string through and turns a bare UUID into `tidal:<uuid>`. So the
+    playlist route for an OxiTide playlist must carry the **full ref** as its `id`
+    (`{ name: "playlist", id: "oxitide:<uuid>" }`); TIDAL's keeps the bare UUID. Check
+    `playlistRecency().record(id)` (it receives that id) and `legacyPlaylistSource` (TIDAL only).
+  - **Hooks (V2-D31):** `remove_source(..., also_delete_data)` and
+    `local_forget_missing(also_dangling)` delete the entries in the same transaction as the
+    favorites, renumber each playlist they touched and mark it changed. The counts are
+    `RemovedSourceDto.playlist_entries` and the new `LocalForgetDto.playlist_entries`. A playlist
+    left empty stays. Without the flags, entries stay and show unavailable.
+  - **Phone remote:** `oxitide_playlists`, `oxitide_playlist` (page clamped) and
+    `oxitide_playlist_add` (at most 5000 items, only a TIDAL cover survives) are allowlisted;
+    create, update, delete, remove and move are `NOT_EXPOSED`. No phone UI exists for them.
+  - **Open:** retention keeps the 5 newest pre-operation sets across all reasons, so deleting
+    several playlists in a row can push an older `forget-missing` or `source-remove` set out;
+    a row whose `track_ref` does not parse is left out of a page (never written by this code);
+    none of it has run in the app (smoke).
 
 ## What M4 and earlier left for M5
 

@@ -5,7 +5,8 @@
 
 use oxitide_audio::queue::{QueueItem, RepeatMode};
 use oxitide_core::{
-    AlbumQuery, AlbumRef, ArtRef, ArtistQuery, ArtistRef, Page, SourceKey, TrackQuery, TrackRef,
+    AlbumQuery, AlbumRef, ArtRef, ArtistQuery, ArtistRef, Page, PlaylistRef, SourceKey, TrackQuery,
+    TrackRef,
 };
 use oxitide_tidal::models::ArtistDiscography;
 use serde::de::DeserializeOwned;
@@ -70,6 +71,13 @@ pub const ALLOWLIST: &[&str] = &[
     "library_folder",
     "library_album",
     "library_artist",
+    // OxiTide playlists (V2-D21, V2-D26): the reads mirror TIDAL's `get_user_playlists` and
+    // `get_playlist_tracks_page` (the page is clamped like a library read's), and the add
+    // mirrors `add_playlist_tracks`, with `queue_add`'s guards on the items it carries. The
+    // other writes are desktop only (see `NOT_EXPOSED`).
+    "oxitide_playlists",
+    "oxitide_playlist",
+    "oxitide_playlist_add",
     // Discovery
     "search",
     "get_home",
@@ -208,6 +216,16 @@ pub enum RemoteCommand {
     },
     LibraryArtist {
         artist: ArtistRef,
+    },
+    OxitidePlaylists,
+    OxitidePlaylist {
+        id: PlaylistRef,
+        page: Page,
+    },
+    OxitidePlaylistAdd {
+        id: PlaylistRef,
+        items: Vec<QueueItem>,
+        position: Option<u32>,
     },
     Search {
         query: String,
@@ -605,6 +623,31 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
         "library_artist" => C::LibraryArtist {
             artist: args!(params, { artist: ArtistRef }),
         },
+        "oxitide_playlists" => C::OxitidePlaylists,
+        "oxitide_playlist" => {
+            let (id, page) = args!(params, { id: PlaylistRef, page: Page });
+            C::OxitidePlaylist {
+                id,
+                page: commands::library_page(page),
+            }
+        }
+        // The same guards as `queue_add`: at most `MAX_PLAY_ITEMS` items, and only a
+        // trusted cover survives into the stored snapshot.
+        "oxitide_playlist_add" => {
+            let (id, items, position) =
+                args!(params, { id: PlaylistRef, items: Vec<QueueItem>, position: Option<u32> });
+            C::OxitidePlaylistAdd {
+                id,
+                items: bounded(items)?
+                    .into_iter()
+                    .map(|item| QueueItem {
+                        cover: trusted_cover(item.cover),
+                        ..item
+                    })
+                    .collect(),
+                position,
+            }
+        }
         "search" => C::Search {
             query: args!(params, { query: String }),
         },
@@ -819,6 +862,13 @@ pub async fn execute<R: Runtime>(
         }
         C::LibraryAlbum { album } => json(commands::library_album(state, album).await),
         C::LibraryArtist { artist } => json(commands::library_artist(state, artist).await),
+        C::OxitidePlaylists => json(commands::oxitide_playlists(state).await),
+        C::OxitidePlaylist { id, page } => json(commands::oxitide_playlist(state, id, page).await),
+        C::OxitidePlaylistAdd {
+            id,
+            items,
+            position,
+        } => json(commands::oxitide_playlist_add(state, id, items, position).await),
         C::Search { query } => json(commands::search(state, query).await),
         C::GetHome => json(commands::get_home(state).await),
         C::GetExplore => json(commands::get_explore(state).await),
@@ -1078,6 +1128,13 @@ mod tests {
         // A local track's file and its reveal in the file manager (V2-D41): desktop only.
         "local_track_file",
         "local_show_in_folder",
+        // OxiTide playlist writes (V2-D21, V2-D26): desktop only. TIDAL's only allowlisted
+        // playlist write is `add_playlist_tracks`, whose OxiTide match is allowlisted.
+        "oxitide_playlist_create",
+        "oxitide_playlist_update",
+        "oxitide_playlist_delete",
+        "oxitide_playlist_remove",
+        "oxitide_playlist_move",
     ];
 
     /// The command names inside `generate_handler![...]` in `main.rs`.
@@ -1157,6 +1214,15 @@ mod tests {
             }),
             "library_album" => json!({"album": "local:1"}),
             "library_artist" => json!({"artist": "local:1"}),
+            "oxitide_playlist" => json!({
+                "id": "oxitide:6f1c2f2e-5d0b-4e6a-9d3c-2b8a1f4c7e90",
+                "page": {"offset": 0, "limit": 50}
+            }),
+            "oxitide_playlist_add" => json!({
+                "id": "oxitide:6f1c2f2e-5d0b-4e6a-9d3c-2b8a1f4c7e90",
+                "items": [{"track_id": "tidal:1", "title": "T"}],
+                "position": 0
+            }),
             "add_playlist_tracks" => {
                 json!({"id": "abc", "trackIds": [1], "allowDuplicates": false})
             }
@@ -1315,6 +1381,92 @@ mod tests {
             )
             .unwrap_err()
             .code,
+            "bad_params"
+        );
+    }
+
+    #[test]
+    fn oxitide_playlist_reads_are_allowlisted_clamped_and_the_writes_are_not() {
+        let id = "oxitide:6f1c2f2e-5d0b-4e6a-9d3c-2b8a1f4c7e90";
+        match parse(
+            "oxitide_playlist",
+            json!({"id": id, "page": {"offset": 5, "limit": 100_000}}),
+        )
+        .unwrap()
+        {
+            RemoteCommand::OxitidePlaylist { id: parsed, page } => {
+                assert_eq!(parsed.as_str(), id);
+                assert_eq!(
+                    page,
+                    Page {
+                        offset: 5,
+                        limit: commands::LIBRARY_PAGE_MAX
+                    },
+                    "the desktop's clamp"
+                );
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        assert_eq!(
+            parse(
+                "oxitide_playlist",
+                json!({"id": 5, "page": {"offset": 0, "limit": 1}})
+            )
+            .unwrap_err()
+            .code,
+            "bad_params"
+        );
+        assert!(matches!(
+            parse("oxitide_playlists", Value::Null).unwrap(),
+            RemoteCommand::OxitidePlaylists
+        ));
+        for write in [
+            "oxitide_playlist_create",
+            "oxitide_playlist_update",
+            "oxitide_playlist_delete",
+            "oxitide_playlist_remove",
+            "oxitide_playlist_move",
+        ] {
+            assert_eq!(
+                parse(write, json!({})).unwrap_err().code,
+                "unknown_method",
+                "{write} is not reachable from a phone"
+            );
+        }
+    }
+
+    #[test]
+    fn a_phone_playlist_add_is_bounded_and_keeps_only_a_trusted_cover() {
+        let id = "oxitide:6f1c2f2e-5d0b-4e6a-9d3c-2b8a1f4c7e90";
+        let item = |cover: &str| json!({"track_id": "tidal:1", "title": "T", "cover": cover});
+        match parse(
+            "oxitide_playlist_add",
+            json!({"id": id, "items": [
+                item("660f113b-e63f-4c2b-a021-33350ca6948b"),
+                item("https://evil.example/x.jpg"),
+            ]}),
+        )
+        .unwrap()
+        {
+            RemoteCommand::OxitidePlaylistAdd {
+                id: parsed,
+                items,
+                position,
+            } => {
+                assert_eq!(parsed.as_str(), id);
+                assert_eq!(position, None, "the end by default");
+                assert!(items[0].cover.is_some(), "a TIDAL cover is kept");
+                assert!(items[1].cover.is_none(), "any other cover is dropped");
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        let many: Vec<Value> = (0..=MAX_PLAY_ITEMS)
+            .map(|_| json!({"track_id": "tidal:1", "title": "T"}))
+            .collect();
+        assert_eq!(
+            parse("oxitide_playlist_add", json!({"id": id, "items": many}))
+                .unwrap_err()
+                .code,
             "bad_params"
         );
     }

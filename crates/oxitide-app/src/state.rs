@@ -488,6 +488,15 @@ impl AppState {
         }
     }
 
+    /// An OxiTide playlist changed (`oxitide_playlists_changed`, the desktop UI only):
+    /// its ref, or `None` when a change touched many of them (V2-D21).
+    pub fn playlists_changed(&self, id: Option<&oxitide_core::PlaylistRef>) {
+        let handle = self.handle.lock().unwrap().clone();
+        if let Some(handle) = handle {
+            let _ = handle.emit(crate::library::playlists::PLAYLISTS_CHANGED_EVENT, id);
+        }
+    }
+
     pub fn clear_session_expired(&self) {
         self.session_expired.store(false, Ordering::SeqCst);
         // A new login replaced the session; an expiry the old player saw no
