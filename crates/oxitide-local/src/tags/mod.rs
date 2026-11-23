@@ -126,6 +126,48 @@ impl FileTags {
 /// (or whose header cannot be parsed) is an error.
 pub fn read_tags_and_cover(path: &Path) -> Result<(FileTags, Option<Cover>), TagError> {
     let opened = open(path)?;
+    Ok(read_opened(&opened))
+}
+
+/// Fields the editor writes that [`FileTags`] does not carry (V2-D39), read
+/// the way [`read_tags_and_cover`] reads everything else.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct EditableExtras {
+    /// The first non-empty composer.
+    pub composer: Option<String>,
+    /// The first non-empty comment with no description (an ID3v2 `COMM`
+    /// frame with a content descriptor, like iTunes' `iTunNORM`, is not the
+    /// comment).
+    pub comment: Option<String>,
+    /// The full recording date, when the file has a parseable one.
+    pub date: Option<Timestamp>,
+}
+
+/// [`read_tags_and_cover`] for a file whose name does not say what it is: the
+/// tag write path reads its temporary copy (`.<name>.oxitide-tmp`) as the
+/// type of the original.
+pub(crate) fn read_as(
+    path: &Path,
+    file_type: FileType,
+) -> Result<(FileTags, Option<Cover>, EditableExtras), TagError> {
+    let opened = open_as(path, Some(file_type))?;
+    let (tags, cover) = read_opened(&opened);
+    let tags_by_priority = tags_in_priority(&opened.file);
+    let extras = EditableExtras {
+        composer: owned(first_text(&tags_by_priority, ItemKey::Composer)),
+        comment: tags_by_priority.iter().find_map(|tag| {
+            tag.get_items(ItemKey::Comment)
+                .filter(|item| item.description().is_empty())
+                .find_map(|item| item.value().text().filter(|text| !text.is_empty()))
+                .map(str::to_owned)
+        }),
+        date: first_parsed(&tags_by_priority, ItemKey::RecordingDate, parse_timestamp)
+            .or_else(|| first_parsed(&tags_by_priority, ItemKey::Year, parse_timestamp)),
+    };
+    Ok((tags, cover, extras))
+}
+
+fn read_opened(opened: &Opened) -> (FileTags, Option<Cover>) {
     let tags = tags_in_priority(&opened.file);
 
     let artists = split_names(collected_texts(&tags, ItemKey::TrackArtist));
@@ -171,7 +213,7 @@ pub fn read_tags_and_cover(path: &Path) -> Result<(FileTags, Option<Cover>), Tag
 
     let cover = artwork::front_or_first(&opened.file).map(artwork::cover_from);
     file_tags.has_front_cover = cover.is_some();
-    Ok((file_tags, cover))
+    (file_tags, cover)
 }
 
 /// Reads the indexed tags of the audio file at `path`.
@@ -222,7 +264,7 @@ impl VorbisExtras {
 
 /// The current/total pair of one Vorbis number field. An explicit total key
 /// wins over the `/total` part of the number field.
-fn position_pair(
+pub(crate) fn position_pair(
     comments: &VorbisComments,
     number_key: &str,
     total_keys: &[&str],
@@ -251,7 +293,12 @@ fn parse_position(text: &str) -> (Option<u32>, Option<u32>) {
 /// FLAC and Ogg Vorbis. A file whose extension claims a format but cannot be
 /// read as one falls back to the probing reader, which reports the real error.
 fn open(path: &Path) -> Result<Opened, TagError> {
-    match FileType::from_path(path) {
+    open_as(path, FileType::from_path(path))
+}
+
+/// [`open`] with the file type given instead of taken from the name.
+fn open_as(path: &Path, file_type: Option<FileType>) -> Result<Opened, TagError> {
+    match file_type {
         Some(FileType::Mp4) => {
             let mut file = std::fs::File::open(path)?;
             if let Ok(mp4) = Mp4File::read_from(&mut file, ParseOptions::new()) {
@@ -287,8 +334,14 @@ fn open(path: &Path) -> Result<Opened, TagError> {
         }
         _ => {}
     }
+    let file = match file_type {
+        Some(file_type) => lofty::probe::Probe::open(path)?
+            .set_file_type(file_type)
+            .read()?,
+        None => lofty::read_from_path(path)?,
+    };
     Ok(Opened {
-        file: lofty::read_from_path(path)?,
+        file,
         codec: None,
         vorbis: None,
     })
@@ -397,7 +450,7 @@ fn first_parsed<T>(tags: &[&Tag], key: ItemKey, parse: impl Fn(&str) -> Option<T
 /// Splits multi-value fields and `;`, trims each name, drops empty names and
 /// keeps the first of names that normalise to the same string. `/`, `&`, `,`
 /// and "feat." are deliberately not separators (V2-D29).
-fn split_names(values: Vec<String>) -> Vec<String> {
+pub(crate) fn split_names(values: Vec<String>) -> Vec<String> {
     let mut seen = HashSet::new();
     let mut names = Vec::new();
     for value in values {
@@ -446,9 +499,11 @@ fn parse_number(text: &str) -> Option<u32> {
 }
 
 fn parse_year(text: &str) -> Option<u32> {
-    Timestamp::from_str(text.trim())
-        .ok()
-        .map(|timestamp| u32::from(timestamp.year))
+    parse_timestamp(text).map(|timestamp| u32::from(timestamp.year))
+}
+
+fn parse_timestamp(text: &str) -> Option<Timestamp> {
+    Timestamp::from_str(text.trim()).ok()
 }
 
 /// Parses `-6.54 dB`, `-6.54dB` and a bare `-6.54`; anything else is ignored.

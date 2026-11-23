@@ -42,7 +42,11 @@
 //! # Writes to a library folder
 //!
 //! None, except deleting a leftover `.<name>.oxitide-tmp` file that a crashed
-//! tag write left behind (V2-D33). Audio files are opened read-only.
+//! tag write left behind (V2-D33), and only when `<name>` itself is confirmed
+//! to exist beside it: a copy whose original is missing (or whose original
+//! cannot be looked at) may be the only copy of the file, so it is kept and
+//! reported as [`FailureKind::LeftoverKept`]. A copy that a write of this
+//! process is filling is left alone. Audio files are opened read-only.
 
 mod artwork;
 mod files;
@@ -62,6 +66,13 @@ use crate::volume::{LibraryRoot, VolumeLookup};
 
 use artwork::FolderArtCache;
 pub use files::{EntryKind, FileStamp, ScanEntry, ScanFiles, SystemFiles};
+
+// The tag write path (V2-D33) chooses a location's art and names its copies
+// by the scanner's rules.
+pub(crate) use artwork::{choose_located as choose_located_art, FolderArtCache as FolderArts};
+#[cfg(test)]
+pub(crate) use walk::leftover_temp;
+pub(crate) use walk::TEMP_SUFFIX;
 
 /// Files per index transaction.
 ///
@@ -156,6 +167,13 @@ pub enum FailureKind {
     Directory,
     /// A leftover temp file could not be deleted.
     Leftover,
+    /// A leftover `.<name>.oxitide-tmp` was **kept**: its original `<name>` is
+    /// missing or could not be checked, so it may be the only copy of the file
+    /// (a tag write that stopped between removing the original and moving the
+    /// copy in). The failure's `relative_path` is the copy. It is not counted
+    /// in [`ScanReport::failed`], is not indexed and is not renamed: someone
+    /// has to decide.
+    LeftoverKept,
     /// The index itself failed; the scan stopped there.
     Index,
 }
@@ -456,8 +474,18 @@ impl Scanner<'_> {
                 // deleted before the hidden filter (V2-D33).
                 if entry.kind == EntryKind::File {
                     if let Some(name) = entry.name.to_str() {
-                        if walk::leftover_temp(name).is_some() {
-                            self.remove_leftover(root, &relative_dir, name, &full);
+                        if let Some(original) = walk::leftover_temp(name) {
+                            // The copy of a tag write that is running right
+                            // now (in this process) is not a leftover.
+                            if !crate::tag_write::is_writing(&dir.join(original)) {
+                                self.remove_leftover(
+                                    root,
+                                    &relative_dir,
+                                    name,
+                                    &full,
+                                    &dir.join(original),
+                                );
+                            }
                             continue;
                         }
                     }
@@ -876,7 +904,34 @@ impl Scanner<'_> {
         }
     }
 
-    fn remove_leftover(&mut self, root: &LibraryRoot, relative_dir: &str, name: &str, full: &Path) {
+    /// Deletes a leftover copy, but only when its original is confirmed to
+    /// exist: otherwise the copy may be the only copy of the file.
+    fn remove_leftover(
+        &mut self,
+        root: &LibraryRoot,
+        relative_dir: &str,
+        name: &str,
+        full: &Path,
+        original: &Path,
+    ) {
+        let kept = match self.files.exists(original) {
+            Ok(true) => None,
+            Ok(false) => {
+                Some("the original file is missing; this copy may be the only one".to_owned())
+            }
+            Err(error) => Some(format!(
+                "cannot tell whether the original file exists: {error}"
+            )),
+        };
+        if let Some(reason) = kept {
+            self.fail(
+                root,
+                walk::join_relative(relative_dir, name),
+                FailureKind::LeftoverKept,
+                reason,
+            );
+            return;
+        }
         match self.files.remove_file(full) {
             Ok(()) => self.report.leftovers_removed += 1,
             Err(error) => self.fail(

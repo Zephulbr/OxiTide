@@ -819,6 +819,111 @@ fn a_leftover_temp_file_is_removed_and_lookalikes_are_not() {
     assert_eq!(paths(&index, &root), ["Album/one.flac"]);
 }
 
+/// A copy whose original is missing may be the only copy of the file (a tag
+/// write stopped between removing the original and moving the copy in): the
+/// scan keeps it, byte for byte, and says so.
+#[test]
+fn a_leftover_whose_original_is_missing_is_kept_and_reported() {
+    let dir = TempDir::new();
+    let library = dir.library();
+    copy_into(&library, "Album/one.flac", "tone-a.flac");
+    let album = library.join("Album");
+    let only_copy = album.join(".gone.flac.oxitide-tmp");
+    fs::write(&only_copy, b"the only copy of gone.flac").unwrap();
+    let volumes = FakeVolumes::new(dir.path().to_path_buf());
+    let root = volumes.root("Music");
+    let index = open_index(&dir, "local.db");
+
+    let report = run_scan(&index, &root, &volumes);
+    assert_eq!(report.leftovers_removed, 0);
+    assert_eq!(report.failed, 0, "keeping it is not a failed file");
+    let kept: Vec<_> = report
+        .failures
+        .iter()
+        .filter(|failure| failure.kind == FailureKind::LeftoverKept)
+        .collect();
+    assert_eq!(kept.len(), 1, "{:?}", report.failures);
+    assert_eq!(kept[0].relative_path, "Album/.gone.flac.oxitide-tmp");
+    assert_eq!(fs::read(&only_copy).unwrap(), b"the only copy of gone.flac");
+    assert!(!album.join("gone.flac").exists(), "it is not renamed");
+    assert_eq!(paths(&index, &root), ["Album/one.flac"], "nor indexed");
+
+    // Scanning again keeps it again.
+    let report = run_scan(&index, &root, &volumes);
+    assert_eq!(report.leftovers_removed, 0);
+    assert!(only_copy.exists());
+}
+
+/// The filesystem, except that it cannot say whether a file exists.
+struct CannotStat;
+
+impl ScanFiles for CannotStat {
+    fn read_dir(&self, dir: &Path) -> io::Result<Vec<ScanEntry>> {
+        SystemFiles.read_dir(dir)
+    }
+
+    fn read_tags_and_cover(&self, path: &Path) -> Result<(FileTags, Option<Cover>), TagError> {
+        SystemFiles.read_tags_and_cover(path)
+    }
+
+    fn audio_key(&self, path: &Path) -> Result<AudioKey, AudioKeyError> {
+        SystemFiles.audio_key(path)
+    }
+
+    fn folder_cover(&self, dir: &Path) -> Option<PathBuf> {
+        SystemFiles.folder_cover(dir)
+    }
+
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        SystemFiles.read(path)
+    }
+
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        SystemFiles.remove_file(path)
+    }
+
+    fn exists(&self, _path: &Path) -> io::Result<bool> {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "access denied",
+        ))
+    }
+}
+
+#[test]
+fn a_leftover_whose_original_cannot_be_checked_is_kept() {
+    let dir = TempDir::new();
+    let library = dir.library();
+    copy_into(&library, "Album/one.flac", "tone-a.flac");
+    // The original IS there, but the scan cannot confirm it.
+    let leftover = library.join("Album/.one.flac.oxitide-tmp");
+    fs::write(&leftover, b"a copy").unwrap();
+    let volumes = FakeVolumes::new(dir.path().to_path_buf());
+    let root = volumes.root("Music");
+    let index = open_index(&dir, "local.db");
+
+    let mut observer = NoopObserver;
+    let report = scan_with_files(
+        &index,
+        std::slice::from_ref(&root),
+        &volumes,
+        &ScanOptions::default(),
+        &mut observer,
+        &CannotStat,
+    );
+    assert_eq!(report.leftovers_removed, 0);
+    assert!(
+        report
+            .failures
+            .iter()
+            .any(|failure| failure.kind == FailureKind::LeftoverKept
+                && failure.reason.contains("cannot tell")),
+        "{:?}",
+        report.failures
+    );
+    assert_eq!(fs::read(&leftover).unwrap(), b"a copy");
+}
+
 #[test]
 fn embedded_cover_and_folder_image_follow_the_option() {
     let dir = TempDir::new();

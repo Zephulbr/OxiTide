@@ -113,6 +113,18 @@ pub struct KeyedLocation {
     pub tags: FileTags,
 }
 
+/// What a tag write changed about a location (V2-D33 step 6): the file's new
+/// size and modification time, the tags read back from it, and its art.
+#[derive(Debug, Clone)]
+pub struct WrittenLocation {
+    pub size: u64,
+    /// Modification time in nanoseconds since the Unix epoch; see
+    /// [`mtime_nanos`].
+    pub mtime: i64,
+    pub tags: FileTags,
+    pub art: Option<LocationArt>,
+}
+
 /// What "Forget missing" removed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ForgetReport {
@@ -199,6 +211,52 @@ impl Index {
         match missing {
             Some(index) => Err(Error::UnknownLocation(names[index].clone())),
             None => Ok(tracks),
+        }
+    }
+
+    /// Records that the tag write path rewrote the file of an indexed
+    /// location (V2-D33 step 6): its size, modification time, tags, credits,
+    /// search row and art change, and everything derived from them (the
+    /// album, artist and art rows) is recomputed, all in one transaction on
+    /// the writer thread. The location keeps its track: the audio, and so the
+    /// audio key, is the same.
+    ///
+    /// A location that is not indexed is an error and nothing is inserted: a
+    /// write never adds a file to the library, only a scan does.
+    pub fn update_written_location(
+        &self,
+        location: &LocationKey,
+        written: WrittenLocation,
+    ) -> Result<(), Error> {
+        validate(location)?;
+        let name = location.display();
+        let file = NewLocation {
+            location: location.clone(),
+            size: written.size,
+            mtime: written.mtime,
+            tags: written.tags,
+            art: written.art,
+        };
+        let found = self
+            .writer()
+            .submit(move |connection| {
+                let transaction = connection.transaction()?;
+                if find_location(&transaction, &file.location)?.is_none() {
+                    return Ok(false);
+                }
+                // The upsert leaves `track_id` alone, and the track row is a
+                // property of the audio, which this write did not change (a
+                // 300 KB cover leaves a fresh scan's track row equal to it:
+                // `a_large_cover_leaves_the_index_equal_to_a_fresh_scan`).
+                add_location(&transaction, &file)?;
+                transaction.commit()?;
+                Ok(true)
+            })
+            .map_err(Error::from)?;
+        if found {
+            Ok(())
+        } else {
+            Err(Error::UnknownLocation(name))
         }
     }
 

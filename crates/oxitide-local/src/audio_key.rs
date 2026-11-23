@@ -178,11 +178,42 @@ pub fn audio_key(path: &Path) -> Result<AudioKey, AudioKeyError> {
 /// Derives the audio key from an already open source. `extension` is only a
 /// probe hint and may be `None`.
 pub fn audio_key_from_source(
-    mut source: impl MediaSource + 'static,
+    source: impl MediaSource + 'static,
     extension: Option<&str>,
 ) -> Result<AudioKey, AudioKeyError> {
-    if let Some(md5) = flac_streaminfo_md5(&mut source)? {
-        return Ok(AudioKey::FlacMd5(md5));
+    derive_key(source, extension, true)
+}
+
+/// The XXH3-128 over the audio packets of the file at `path`, computed even
+/// for a native FLAC whose key is its STREAMINFO MD5.
+///
+/// The tag write path (V2-D33) compares this between the original and its
+/// rewritten copy: a FLAC key reads the header only, so key equality alone
+/// would not notice a damaged frame. `extension` is the probe hint, because
+/// the copy's own name has none.
+pub(crate) fn packet_hash(path: &Path, extension: Option<&str>) -> Result<u128, AudioKeyError> {
+    let file = File::open(path)?;
+    match derive_key(file, extension, false)? {
+        AudioKey::Packets(hash) => Ok(hash),
+        // `derive_key` only returns the other methods when the FLAC shortcuts
+        // are on.
+        other => Err(AudioKeyError::Unsupported(format!(
+            "unexpected key method '{}'",
+            other.method()
+        ))),
+    }
+}
+
+/// [`audio_key_from_source`], with the FLAC MD5 shortcuts switchable.
+fn derive_key(
+    mut source: impl MediaSource + 'static,
+    extension: Option<&str>,
+    flac_shortcuts: bool,
+) -> Result<AudioKey, AudioKeyError> {
+    if flac_shortcuts {
+        if let Some(md5) = flac_streaminfo_md5(&mut source)? {
+            return Ok(AudioKey::FlacMd5(md5));
+        }
     }
     source.seek(SeekFrom::Start(0))?;
 
@@ -219,7 +250,7 @@ pub fn audio_key_from_source(
     };
     // A malformed FLAC may carry STREAMINFO past the first metadata block; the
     // header fast path above only looks at the first one.
-    if let Some(md5) = flac_md5 {
+    if let (true, Some(md5)) = (flac_shortcuts, flac_md5) {
         return Ok(AudioKey::FlacMd5(md5));
     }
 

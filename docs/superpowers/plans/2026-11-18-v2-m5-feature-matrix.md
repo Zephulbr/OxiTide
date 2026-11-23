@@ -3,7 +3,42 @@
 - **Date:** 2026-11-18
 - **Status:** Planned. Wave 1 (T34, T37) is written in full; later tasks are outlines, written in
   full when each starts (as M4 did). Two agents at a time (three at once hit the API rate limit).
-  **T34 landed (2026-11-23)**, see "As landed (T34)" below.
+  **T34 landed (2026-11-23)**, see "As landed (T34)" below. **T37 landed (2026-11-23)**, see the
+  next line. T35 and T38 are written in full.
+- **As landed (T37):** `oxitide-local/src/tag_write/` (`mod.rs` the procedure, `change.rs` the
+  request, `apply.rs` per-format writing, `id3v2.rs` the MP3 tag, `verify.rs`, `replace.rs`), plus
+  `Index::update_written_location` and small `pub(crate)` hooks in `tags` (`read_as`),
+  `audio_key` (`packet_hash`) and `scan` (`choose_located_art`). Decided in review of the code,
+  against the brief: (1) **MP3 does not use `lofty`'s writer or the `id3` crate.** Measured:
+  `lofty` writes ID3v2.3 only with `use_id3v23` (it writes v2.4 otherwise, so a v2.3 file would be
+  converted) and its v2.3 writer drops `TSOP`/`TSOA`/`TSOT`/`TSST`/`TDRL`/`TMOO`/`TDTG` and
+  re-encodes every frame, which real iTunes-tagged v2.3 files carry; ID3v2 is edited as raw frames
+  (frames of untouched fields byte-identical), ID3v1 still goes through `lofty`. (2) The audio check
+  is the expected key **and**, for a FLAC, the packet hash against the original's (the other keys
+  are the packet hash): a FLAC key is the STREAMINFO MD5 and a damaged frame does not move it (the test shows `AudioPackets`
+  catching it). (3) Formats: FLAC, MP3, M4A, Ogg Vorbis; WAV, AIFF, Opus and the rest are
+  `UnsupportedFormat`. (4) `Clear` on the front cover removes every picture. (5) The scan's
+  leftover cleanup was already in M3 (`scan/mod.rs`, with a test); T37 shares its suffix and
+  asserts the write's copy name is one it recognises, and changes it: a leftover is deleted only
+  when `<name>` is confirmed to exist beside it (new `ScanFiles::exists`, default = the
+  filesystem); with the original missing or unverifiable the copy is **kept** untouched and reported
+  as `FailureKind::LeftoverKept` (a failure entry with the copy's path, not counted in `failed`;
+  chosen over a new count because T38 needs the path), and a copy a write of this process is filling
+  is skipped. (6) The open-handle test passes: the engine
+  opens with `std::fs::File::open`, which shares read, write and delete on Windows, and the
+  `ReplaceFileW` lets the old handle keep reading the old file; a handle **without** delete sharing
+  gets `ERROR_SHARING_VIOLATION` (32) with both files intact, mapped to `InUse` after the retries.
+  So T38 does not need to defer writes to the playing track on Windows. **Not done / open:** the
+  Linux replace path (`replace.rs` `unix_impl`, std only) and `statvfs` free-space query are not
+  compiled or run (the Linux gates are still an open item); the `MoveFileExW` fallback is tested
+  directly on NTFS but no FAT/exFAT volume was available, so the real rejection of `ReplaceFileW`
+  by such a volume is unobserved; `ReplaceFileW` error 1176 (original removed, copy not moved) is
+  handled by the same fallback but cannot be provoked. T38's API:
+  `write_tags_and_index` (or `write_tags` + `record_in_index`) returns a `WriteReport`; errors are
+  `WriteError` with enum payloads (`InvalidReason`, `TagProblem`, `TagField`) and no tag values.
+  **For T38:** `WriteError::OriginalMissing { copy }` (a replace that removed the original and could
+  not restore it) keeps the verified copy; a scan keeps it too (`LeftoverKept`), so nothing deletes
+  it, and T38 should offer to rename it into place.
 - **Spec:** `docs/superpowers/specs/2026-10-17-oxitide-v2-modular-sources-design.md`, milestone
   M5: "OxiTide playlists + M3U8 (V2-D21/D22); tag health + editor (V2-D33); integrations
   (V2-D13); phone remote art". Decisions: V2-D10, V2-D13, V2-D21, V2-D22, V2-D23, V2-D31, V2-D32,
@@ -335,7 +370,11 @@ V2-D12); `lib/dialogs.svelte.ts` / `lib/focusTrap.ts`.
   worker (as the library backup does), a `local_tags_progress {job, done, total}` event after each
   file, then the report: saved refs, and per failed ref its `WriteError` mapped to a stable code
   (`in_use`, `read_only`, `no_space`, `not_reliable`, `unsupported`, `verify_failed`, `gone`,
-  `other`) plus a message with **no tag values**. One job at a time (a second call is refused
+  `original_missing`, `other`) plus a message with **no tag values**. `original_missing`
+  (`WriteError::OriginalMissing { copy }`: the verified copy is the only one left, and scans keep it
+  as `FailureKind::LeftoverKept`) gets its own line in the report with *Restore*, a
+  `local_tags_restore(ref)` command that renames the kept copy into the original's place only
+  while that name is still free (never overwriting), then records it like a write. One job at a time (a second call is refused
   with `busy`); a job does not run while a scan writes the index: it waits for it or is refused —
   pick the one the scanner's locking makes safe and say which. After the job, the UI's local views
   refresh through the event the scanner already emits for index changes (find it; do not add a

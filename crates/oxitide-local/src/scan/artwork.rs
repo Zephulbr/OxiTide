@@ -76,9 +76,19 @@ pub(crate) fn choose(
     folder: Option<&FolderArt>,
     prefer_folder: bool,
 ) -> Option<LocationArt> {
+    choose_located(embedded.as_ref().map(embedded_art), folder, prefer_folder)
+}
+
+/// [`choose`] for an embedded cover that is already hashed: the tag write path
+/// knows the art of the cover it just wrote and applies the same rule.
+pub(crate) fn choose_located(
+    embedded: Option<LocationArt>,
+    folder: Option<&FolderArt>,
+    prefer_folder: bool,
+) -> Option<LocationArt> {
     match (embedded, folder) {
-        (Some(_cover), Some(folder)) if prefer_folder => Some(folder.location_art()),
-        (Some(cover), _) => Some(embedded_art(&cover)),
+        (Some(_embedded), Some(folder)) if prefer_folder => Some(folder.location_art()),
+        (Some(embedded), _) => Some(embedded),
         (None, Some(folder)) => Some(folder.location_art()),
         (None, None) => None,
     }

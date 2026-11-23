@@ -9,5 +9,6 @@ pub mod catalog;
 pub mod db;
 pub mod index;
 pub mod scan;
+pub mod tag_write;
 pub mod tags;
 pub mod volume;

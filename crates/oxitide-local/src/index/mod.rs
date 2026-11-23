@@ -42,6 +42,7 @@ pub use read::{
 };
 pub use write::{
     mtime_nanos, ArtOrigin, ForgetReport, KeyedLocation, LocationArt, LocationKey, NewLocation,
+    WrittenLocation,
 };
 
 /// The index file's name in the app data root (V2-D23: never on a library

@@ -77,6 +77,17 @@ pub trait ScanFiles {
     /// Deletes a leftover `.<name>.oxitide-tmp` file. The only write a scan
     /// ever performs in a library folder (V2-D33).
     fn remove_file(&self, path: &Path) -> io::Result<()>;
+
+    /// Whether `path` exists (a link counts, and is not followed). `Err` when
+    /// that cannot be told; the scan then keeps the leftover beside it. The
+    /// default asks the filesystem.
+    fn exists(&self, path: &Path) -> io::Result<bool> {
+        match fs::symlink_metadata(path) {
+            Ok(_) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
 }
 
 /// The real filesystem.
