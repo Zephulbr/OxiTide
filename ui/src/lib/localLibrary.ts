@@ -1,11 +1,11 @@
 import { t } from "./i18n.svelte";
 import type { Nav, Route } from "./nav.svelte";
-import { refSource, type Ref } from "./refs";
+import { LOCAL_SOURCE, refSource, type Ref } from "./refs";
 import type { TrackRow } from "./rows";
 import { settingsJump } from "./settingsJump.svelte";
 
-/// The source key of the user's own music folders (V2-D11).
-export const LOCAL_SOURCE = "local";
+/// The source key of the user's own music folders (V2-D11), defined with the ref helpers.
+export { LOCAL_SOURCE };
 
 /// A library ref is any ref that is not TIDAL's. The album and artist routes
 /// send those to the library views; `library_album` and `library_artist`

@@ -77,7 +77,9 @@ kicker and fan count use `--text` at 82% rather than muted.
   muted second line (Shared / Exclusive / ASIO, or "Not connected", disabled), the current
   one selected with a trailing check; then Output settings…, which opens Playback and
   scrolls to the device list. Picking a tier or a device restarts the track at its
-  position; pressing the plate again closes the menu. The seek's hover wave cap fills
+  position; pressing the plate again closes the menu. For a local file the tier is the format line, with
+  no spec segment, and the menu has no streaming tiers: its note is the line over the output path,
+  then the Output section. The seek's hover wave cap fills
   with `--player-veil-top`, the veil's top-edge tint, so it continues the bar.
   Everything takes about 1250px; the bar is a size container (the window docked, the main
   column floating) and sheds in steps as it narrows, so its zones never draw over each

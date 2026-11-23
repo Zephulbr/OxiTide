@@ -16,6 +16,8 @@
   import { formatDuration } from "../lib/format";
   import { lyrics } from "../lib/lyrics.svelte";
   import { formatQuality, type QualityDisplay } from "../lib/quality";
+  import { localStreamLine } from "../lib/localFormat";
+  import { isLocalRef } from "../lib/refs";
   import { scrobbled } from "../lib/scrobbled.svelte";
   import type { Nav, Route } from "../lib/nav.svelte";
   import type { Player } from "../lib/player.svelte";
@@ -102,11 +104,17 @@
   }: { player: Player; nav: Nav; qualityDisplay: QualityDisplay } = $props();
 
   const track = $derived(player.state.current);
+  /// A local file's format line is its whole readout (V2-D18), so it has no detail badge.
   const quality = $derived(
-    player.state.stream ? formatQuality(player.state.stream, "compact", player.state.preferred_quality) : "",
+    localStreamLine(track?.track_id, player.state.stream) ??
+      (player.state.stream ? formatQuality(player.state.stream, "compact", player.state.preferred_quality) : ""),
   );
   const qualityDetail = $derived(
-    player.state.stream ? formatQuality(player.state.stream, "detailed", player.state.preferred_quality) : "",
+    isLocalRef(track?.track_id)
+      ? ""
+      : player.state.stream
+        ? formatQuality(player.state.stream, "detailed", player.state.preferred_quality)
+        : "",
   );
   const nextUp = $derived.by(() => {
     const current = track;

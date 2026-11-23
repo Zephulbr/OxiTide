@@ -274,6 +274,36 @@
     "source": "47c16d71",
     "draft": "355d17e5"
   },
+  "np.format.unknown": {
+    "status": "machine",
+    "source": "3dc6123d",
+    "draft": "c0322859"
+  },
+  "np.format.codecUnknown": {
+    "status": "machine",
+    "source": "bdfc0e4e",
+    "draft": "e853dc6b"
+  },
+  "np.format.lossless": {
+    "status": "machine",
+    "source": "e3330430",
+    "draft": "3e58cdff"
+  },
+  "np.format.losslessRate": {
+    "status": "machine",
+    "source": "5aa3f261",
+    "draft": "5aa3f261"
+  },
+  "np.format.losslessDepth": {
+    "status": "machine",
+    "source": "6ee8d7bf",
+    "draft": "7e74001a"
+  },
+  "np.format.lossy": {
+    "status": "machine",
+    "source": "0383f08d",
+    "draft": "1dd04f6f"
+  },
   "np.seek": {
     "status": "machine",
     "source": "67ae3405",

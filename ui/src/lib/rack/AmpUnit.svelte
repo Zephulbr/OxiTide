@@ -4,6 +4,8 @@
   import { dspStore } from "../dspStore.svelte";
   import type { Player } from "../player.svelte";
   import { formatQuality } from "../quality";
+  import { isLocalRef } from "../refs";
+  import { localStreamLine } from "../localFormat";
   import type { Toasts } from "../toasts.svelte";
   import { errorMessage } from "../errors";
   import { formatBadge } from "./deck";
@@ -27,8 +29,13 @@
   });
 
   const dsp = $derived(dspStore.settings);
-  const quality = $derived(formatQuality(player.state.stream, "compact", player.state.preferred_quality));
-  const badge = $derived(formatBadge(player.state.stream));
+  const local = $derived(isLocalRef(player.state.current?.track_id));
+  const quality = $derived(
+    localStreamLine(player.state.current?.track_id, player.state.stream) ??
+      formatQuality(player.state.stream, "compact", player.state.preferred_quality),
+  );
+  /// A local stream's format line already carries its bit depth and rate, so the 24/96 badge is left out.
+  const badge = $derived(local ? null : formatBadge(player.state.stream));
 
   let lastRg: ReplayGainMode = "album";
   let lastCrossfade = 6000;
@@ -55,7 +62,7 @@
   <div class="rk-head">
     <h2 class="rk-name">Stereo amplifier</h2>
     <div class="status" role="group" aria-label={t("rack.signal")}>
-      <span class="rk-led" class:on={player.state.current !== null}>{quality}</span>
+      <span class="rk-led" class:on={player.state.current !== null} title={local ? quality : undefined}>{quality}</span>
       {#if player.state.bit_perfect}
         <span class="rk-led on green">Bit-perfect</span>
       {:else if player.state.dsp_active}

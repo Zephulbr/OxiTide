@@ -133,3 +133,58 @@ export function formatReleaseDate(date: string | null | undefined): string {
     timeZone: "UTC",
   }).format(Date.UTC(Number(year), m - 1, Number(day)));
 }
+
+/// What a file's format line is made of, with unknown as `null` (V2-D18). `AudioFormat`
+/// (core, the index, a track row) says `null` for unknown; `StreamMeta` (the engine's stream)
+/// says `0`, so each is read into this one shape.
+export interface FormatFacts {
+  codec: string | null;
+  /** Hz. */
+  sampleRate: number | null;
+  bitDepth: number | null;
+  bitrateKbps: number | null;
+}
+
+/// Codecs whose audio is the decoded samples, in the names the index stores them under
+/// (`tags` reads `flac`, `alac`, `pcm`, and the rest of the lossless set).
+const LOSSLESS_CODECS = new Set(["flac", "alac", "pcm", "wav", "aiff", "ape", "wavpack", "dsd"]);
+
+/// Lossless by codec. With no codec at all, a known rate or depth means lossless.
+export function isLossless(facts: FormatFacts): boolean {
+  if (facts.codec !== null) return LOSSLESS_CODECS.has(facts.codec.toLowerCase());
+  return facts.sampleRate !== null || facts.bitDepth !== null;
+}
+
+/// The parts of a format line, by name. Each catalog answers them with its own keys (the
+/// desktop's `format.*`, the phone's `np.format.*`), so the shape is written once, here.
+export type FormatKey = "unknown" | "codecUnknown" | "lossless" | "losslessRate" | "losslessDepth" | "lossy";
+export type FormatMessage = (key: FormatKey, params?: Record<string, string>) => string;
+
+/// The neutral format line (V2-D18): `FLAC · 96 kHz · 24-bit` for lossless and `AAC · 256 kbps`
+/// for lossy. Each shape is one whole message; a missing part drops out of its shape, and a
+/// missing codec reads "Unknown codec". Nothing known reads "Format unknown". `locale` is the
+/// UI's number format (the decimal mark and grouping).
+export function formatLineWith(facts: FormatFacts | null, message: FormatMessage, locale: string): string {
+  if (
+    facts === null ||
+    (facts.codec === null && facts.sampleRate === null && facts.bitDepth === null && facts.bitrateKbps === null)
+  ) {
+    return message("unknown");
+  }
+  const name = facts.codec !== null ? facts.codec.toUpperCase() : message("codecUnknown");
+  if (isLossless(facts)) {
+    const rate =
+      facts.sampleRate !== null
+        ? new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(facts.sampleRate / 1000)
+        : null;
+    const bits = facts.bitDepth !== null ? String(facts.bitDepth) : null;
+    if (rate !== null && bits !== null) return message("lossless", { codec: name, rate, bits });
+    if (rate !== null) return message("losslessRate", { codec: name, rate });
+    if (bits !== null) return message("losslessDepth", { codec: name, bits });
+    return name;
+  }
+  if (facts.bitrateKbps !== null) {
+    return message("lossy", { codec: name, kbps: new Intl.NumberFormat(locale).format(facts.bitrateKbps) });
+  }
+  return name;
+}

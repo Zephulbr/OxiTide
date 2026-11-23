@@ -6,6 +6,8 @@
   import type { AnalyzerStyle } from "../api";
   import Cover from "../components/Cover.svelte";
   import { formatQuality } from "../quality";
+  import { isLocalRef } from "../refs";
+  import { localStreamLine } from "../localFormat";
   import { clock, currentIndex, upNext } from "./deck";
   import type { CollectionTree } from "../collection.svelte";
   import type { CollectionActions } from "../collectionActions.svelte";
@@ -106,6 +108,12 @@
   const expanded = $derived(nav.nowPlayingOpen);
   const source = $derived(sourceOf(nav.route));
   const libraryKey = $derived(libraryKeyOf(nav.route));
+  /// A local file's signal path reads Local, and its quality is the format line (V2-D18).
+  const localStream = $derived(isLocalRef(player.state.current?.track_id));
+  const compactQuality = $derived(
+    localStreamLine(player.state.current?.track_id, player.state.stream) ??
+      formatQuality(player.state.stream, "compact", player.state.preferred_quality),
+  );
   /// The tray follows the sidebar's My Collection order (every key stays).
   const layout = collectionLayout();
   let column = $state<HTMLDivElement>();
@@ -240,7 +248,7 @@
               <dt>{t("table.column.album")}</dt><dd>{player.state.current?.album ?? "—"}</dd>
               <dt>{t("search.track")}</dt><dd>{queueIndex >= 0 ? t("rack.nOfTotal", { n: queueIndex + 1, total: player.state.queue.length }) : "—"}</dd>
                         <dt>{t("rack.length")}</dt><dd class="tnum">{player.state.duration_ms > 0 ? clock(player.state.duration_ms) : "—"}</dd>
-              <dt>{t("table.column.quality")}</dt><dd>{formatQuality(player.state.stream, "detailed", player.state.preferred_quality)}</dd>
+              <dt>{t("table.column.quality")}</dt><dd>{localStreamLine(player.state.current?.track_id, player.state.stream) ?? formatQuality(player.state.stream, "detailed", player.state.preferred_quality)}</dd>
               {#if player.state.stream?.replay_gain_db != null}
                 <dt>ReplayGain</dt><dd class="tnum">{player.state.stream.replay_gain_db > 0 ? "+" : ""}{player.state.stream.replay_gain_db.toFixed(1)} dB</dd>
               {/if}
@@ -248,7 +256,7 @@
           </div>
           <div class="pathlabel rk-silk">Signal path</div>
           <ol class="path" aria-label={t("rack.signalPath")}>
-            <li><span class="rk-led on">TIDAL</span><small>{formatQuality(player.state.stream, "compact", player.state.preferred_quality)}</small></li>
+            <li><span class="rk-led on">{localStream ? "Local" : "TIDAL"}</span><small title={localStream ? compactQuality : undefined}>{compactQuality}</small></li>
             <li><span class="rk-led" class:on={!!player.state.stream?.codec}>Decoder</span><small>{player.state.stream?.codec?.toUpperCase() ?? "—"}</small></li>
             <li><span class="rk-led" class:on={player.state.dsp_active}>DSP</span><small>{player.state.dsp_active ? player.state.dsp_stages.join(", ") : t("rack.bypass")}</small></li>
             <li><span class="rk-led on">Output</span><small>{player.state.output_mode === "exclusive" ? t("device.mode.exclusive") : t("device.mode.shared")}</small></li>

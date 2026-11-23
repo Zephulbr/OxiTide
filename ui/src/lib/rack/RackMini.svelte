@@ -7,6 +7,8 @@
   import type { Mini } from "../mini.svelte";
   import type { Player } from "../player.svelte";
   import { formatQuality } from "../quality";
+  import { isLocalRef } from "../refs";
+  import { localStreamLine } from "../localFormat";
   import DeckKeys from "./DeckKeys.svelte";
   import DeckVfd from "./DeckVfd.svelte";
   import { levels } from "./levels.svelte";
@@ -21,7 +23,11 @@
   let { player, favorites, mini }: { player: Player; favorites: Favorites; mini: Mini } = $props();
 
   const current = $derived(player.state.current);
-  const quality = $derived(formatQuality(player.state.stream, "compact", player.state.preferred_quality));
+  const local = $derived(isLocalRef(current?.track_id));
+  const quality = $derived(
+    localStreamLine(current?.track_id, player.state.stream) ??
+      formatQuality(player.state.stream, "compact", player.state.preferred_quality),
+  );
 
   $effect(() => levels.use());
 </script>
@@ -31,7 +37,7 @@
     <div class="rk-head">
       <h2 class="rk-name">Network transport</h2>
       <div class="headright">
-        <span class="rk-silk">{quality}</span>
+        <span class="rk-silk" title={local ? quality : undefined}>{quality}</span>
         <button class="rk-key sm" onclick={() => void mini.exit()} aria-label={t("mini.restore")} title={t("mini.restore")}>
           <Icon name="maximize-2" size={12} />
         </button>

@@ -8,6 +8,8 @@
   import type { Nav } from "../nav.svelte";
   import type { Player } from "../player.svelte";
   import { formatQuality } from "../quality";
+  import { isLocalRef } from "../refs";
+  import { localStreamLine } from "../localFormat";
   import { calendar, clock, currentIndex, formatLine, remainingMs, totalMs, upNext } from "./deck";
   import DeckKeys from "./DeckKeys.svelte";
   import DeckVfd from "./DeckVfd.svelte";
@@ -34,7 +36,10 @@
   const next = $derived(upNext(state, 3));
   const progress = $derived(state.duration_ms > 0 ? Math.min(1, position / state.duration_ms) : 0);
   const spinning = $derived(state.playing && !appearance.reducedMotion);
-  const quality = $derived(formatQuality(state.stream, "compact", state.preferred_quality));
+  const local = $derived(isLocalRef(current?.track_id));
+  const quality = $derived(
+    localStreamLine(current?.track_id, state.stream) ?? formatQuality(state.stream, "compact", state.preferred_quality),
+  );
 
   // The Display face's bar meter needs the level feed only while shown.
   $effect(() => {
@@ -46,7 +51,7 @@
   <div class="rk-head">
     <h2 class="rk-name">{expanded ? "Direct drive deck" : face === "cd" ? "Compact disc player" : "Network transport"}</h2>
     <div class="headright">
-      <span class="rk-silk">{expanded ? "33⅓" : `TIDAL · ${quality}`}</span>
+      <span class="rk-silk" title={local && !expanded ? quality : undefined}>{expanded ? "33⅓" : local ? quality : `TIDAL · ${quality}`}</span>
       <button
         class="rk-key sm"
         onclick={() => nav.toggleNowPlaying()}
@@ -124,7 +129,7 @@
     <div class="vfdtop" aria-hidden="true">
       <div class="row">
         <div class="rk-anno">{#each formatLine(state.stream, state.output_mode) as tag (tag)}<span class="on">{tag}</span>{/each}</div>
-        <div class="rk-anno"><span class="on">TIDAL {quality}</span></div>
+        <div class="rk-anno"><span class="on">{local ? quality : `TIDAL ${quality}`}</span></div>
       </div>
       <BarMeter snapshot={levels.snapshot} header={false} />
       <div class="rk-vfd-text sub nextline">

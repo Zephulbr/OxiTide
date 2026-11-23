@@ -70,6 +70,16 @@ export function refSource(ref: Ref): string {
   return colon < 0 ? "" : ref.slice(0, colon);
 }
 
+/// The source key of the user's own music folders (V2-D11). It lives with the ref helpers
+/// so the phone remote can read it without the desktop catalog.
+export const LOCAL_SOURCE = "local";
+
+/// True when a ref names a local file. Every stream readout asks this one question (V2-D18):
+/// a local stream shows its format line, never a TIDAL tier.
+export function isLocalRef(ref: Ref | null | undefined): boolean {
+  return ref != null && refSource(ref) === LOCAL_SOURCE;
+}
+
 /// The id of a ref: everything after the first colon, colons included.
 export function refId(ref: Ref): string {
   const colon = ref.indexOf(":");

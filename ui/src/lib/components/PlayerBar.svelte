@@ -16,9 +16,8 @@
   import { goToTargets } from "../queueLinks";
   import { playFromLabel, playSource } from "../playSource.svelte";
   import { QUALITY_TIERS, qualityPlate, streamReadout, type QualityDisplay } from "../quality";
-  import { localQualityPlate } from "../localFormat";
+  import { localQualityPlate, localStreamNote } from "../localFormat";
   import { showLocalFile } from "../localFile";
-  import { LOCAL_SOURCE } from "../localLibrary";
   import { outputDevices } from "../outputDeviceStore.svelte";
   import { deviceIcon, displayName, modeLabel, pinnedDevices } from "../outputDevices";
   import { settingsJump } from "../settingsJump.svelte";
@@ -28,7 +27,7 @@
   import type { Player } from "../player.svelte";
   import { sameRoute, type Nav, type Route } from "../nav.svelte";
   import { albumLinkable, albumRoute } from "../queueLinks";
-  import { refSource, tidalId, type TrackRef } from "../refs";
+  import { isLocalRef, tidalId, type TrackRef } from "../refs";
   import { locatePlaying } from "../locatePlaying.svelte";
   import { marquee } from "../marquee";
   import NameLink from "./NameLink.svelte";
@@ -75,7 +74,7 @@
   /// A local stream has no TIDAL tier (V2-D18): the plate shows the file's format line
   /// instead, so the playing item's source decides the readout.
   const currentRef = $derived(player.state.current?.track_id ?? null);
-  const localNow = $derived(currentRef !== null && refSource(currentRef) === LOCAL_SOURCE);
+  const localNow = $derived(isLocalRef(currentRef));
   const plate = $derived(
     localNow
       ? localQualityPlate(player.state.stream)
@@ -165,7 +164,7 @@
     const favorited = favorites.hasTrack(item.track_id);
     const picker = playlistActions;
     const tidal = tidalId(item.track_id);
-    const local = refSource(item.track_id) === LOCAL_SOURCE;
+    const local = isLocalRef(item.track_id);
     return nowPlayingMenuItems({
       favorited,
       toggleFavorite: () => toggleFavorite(item.track_id, favorited),
@@ -198,7 +197,7 @@
 
   let plateButton = $state<HTMLButtonElement | null>(null);
 
-  const readout = $derived(streamReadout(player.state.stream));
+  const readout = $derived(localNow ? localStreamNote(player.state.stream) : streamReadout(player.state.stream));
   const outputLabel = $derived(
     player.state.bit_perfect
       ? t("player.bitPerfectBadge")
@@ -213,7 +212,7 @@
   function qualityItems(): MenuItem[] {
     const preferred = player.state.preferred_quality;
     return [
-      ...[...QUALITY_TIERS].reverse().map(
+      ...(localNow ? [] : [...QUALITY_TIERS].reverse().map(
         (tier): MenuItem => ({
           id: `quality-${tier.value}`,
           label: tier.label,
@@ -225,7 +224,7 @@
             if (tier.value !== preferred) void api.setPreferredQuality(tier.value).catch(() => {});
           },
         }),
-      ),
+      )),
       {
         id: "quality-now",
         label: readout

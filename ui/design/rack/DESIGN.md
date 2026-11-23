@@ -64,7 +64,7 @@ Expanded deck right column: amp (wide: DSP keys stacked left, 150px meters centr
 1.35× knob right) · spectrum (150px) · Now playing (lyrics VFD 1.25fr — nine lines
 fading 17% per line, 15px, current 23px with glow — beside a 1fr column: track-info
 glass window with printed labels, then a "Signal path" tray of five lamps TIDAL ·
-Decoder · DSP · Output · Bit-perfect with values printed under them; the info captions
+Decoder · DSP · Output · Bit-perfect with values printed under them (a local file's first lamp reads Local, its value the format line); the info captions
 — Title, Artist, Album, Track, Length, Quality — are 9.5px 800 uppercase +.14em in the
 accent at 70%, and the values are lit in the full accent with a soft glow, the title
 bold, over faint row rules) · Up next (glass
@@ -223,9 +223,13 @@ overshoot, pinned at both ends), fed RMS averaged over ~100 ms; bars/LED = 10 ms
 
 | Face | Contents |
 |---|---|
-| Transport | Cover window (square, `--pl`) + "Up next" window (three rows: n, title, time). Name "Network transport", silk "TIDAL · FLAC". |
+| Transport | Cover window (square, `--pl`) + "Up next" window (three rows: n, title, time). Name "Network transport", silk "TIDAL · FLAC" (a local file's silk is its format line, with no legend). |
 | CD player | Black tray 34px: drawer with lip and "Digital audio" silk + 44px eject key; calendar VFD: 10×2 track numbers (present .8, current boxed, absent .1) + REMAIN big time + "n TR · total". |
-| Display | Tall VFD: format annunciators (codec, bits, rate, EXCL/SHRD · TIDAL MAX), L/R bar meter + scale, NEXT line; title 16px. |
+| Display | Tall VFD: format annunciators (codec, bits, rate, EXCL/SHRD · TIDAL MAX, or the format line in its place for a local file), L/R bar meter + scale, NEXT line; title 16px. |
+
+Local files: the amp's status LED and the deck's silk show the format line in place of the TIDAL
+tier, and the amp's 24/96 badge is left out, since the line carries the spec. The signal path's first
+lamp reads Local, with the line as its value (Rack legends stay English; the line is content).
 
 Expanded (any face): "Direct drive deck · 33⅓", plinth + record with the cover as the
 label (spins 1.8 s/rev while playing), SVG tonearm sweeping 0→22° with progress.

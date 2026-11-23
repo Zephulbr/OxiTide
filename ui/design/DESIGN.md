@@ -770,7 +770,10 @@ branches on mode.
   (V2-D18): `FLAC · 96 kHz · 24-bit` for lossless, `AAC · 256 kbps` for lossy. In a track table's
   quality column it keeps its case and its units, at 11px 600, ends in an ellipsis inside the
   column, and carries the full line as its tooltip. The player bar's plate shows it in place of the
-  TIDAL tier. A TIDAL row keeps its tier badge (MAX, LOSSLESS, AAC) in its uppercase style.
+  TIDAL tier, and so do the Now Playing badge and the Rack's amp, deck, mini and info Quality row (the
+  deck's silk and display annotation lose their TIDAL legend, and the signal path's first lamp reads
+  Local). A local file's quality menu offers no streaming tiers. The phone's now-playing badge shows
+  it too. A TIDAL row keeps its tier badge (MAX, LOSSLESS, AAC) in its uppercase style.
 - **Local Info panel** (`LocalInfoPanel.svelte`, in the track info modal): the facts list of the
   TIDAL Info panel, with the same 88px label column and 10.5px uppercase `--text-muted` labels, in
   this order: Path (`--text`, wraps anywhere), Drive (its name, the USB or This PC badge, then
@@ -910,3 +913,5 @@ The phone page served by the LAN remote is a separate entry, not a fourth mode.
   paused, rows/tiles rise in with a short stagger (first 16 rows / 10 tiles), sheet rise,
   toast/mini-bar slide. Durations come from the `--dur-*` tokens or `remote/motion.ts`,
   so `prefers-reduced-motion` removes them.
+- **Now-playing badge:** a TIDAL track's accent badge is its tier, with its detail beside it. A local
+  file's accent badge is its format line, with no detail beside it (V2-D18).

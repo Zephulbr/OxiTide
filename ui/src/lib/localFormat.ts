@@ -1,25 +1,24 @@
 import type { AudioFormat, StreamMeta } from "./api";
+import { formatLineWith, type FormatFacts } from "./format";
 import { t } from "./i18n.svelte";
-import { LOCAL_SOURCE } from "./localLibrary";
 import { formatLocale } from "./locale.svelte";
-import { refSource } from "./refs";
+import type { QualityPlate, StreamReadout } from "./quality";
+import { isLocalRef, type Ref } from "./refs";
 import type { TrackRow } from "./rows";
-import type { QualityPlate } from "./quality";
 
-/// What a file's format line is made of, with unknown as `null` (V2-D18). `AudioFormat`
-/// (core, the index, a track row) says `null` for unknown; `StreamMeta` (the engine's stream)
-/// says `0`, so each is read into this one shape.
-export interface FormatFacts {
-  codec: string | null;
-  /** Hz. */
-  sampleRate: number | null;
-  bitDepth: number | null;
-  bitrateKbps: number | null;
-}
+export type { FormatFacts } from "./format";
+export { isLossless } from "./format";
 
-/// Codecs whose audio is the decoded samples, in the names the index stores them under
-/// (`tags` reads `flac`, `alac`, `pcm`, and the rest of the lossless set).
-const LOSSLESS_CODECS = new Set(["flac", "alac", "pcm", "wav", "aiff", "ape", "wavpack", "dsd"]);
+/// The desktop's words for a format line (`format.*` in app.json). The shape lives in
+/// `lib/format.ts`, shared with the phone remote, which answers the same parts from its own catalog.
+const FORMAT_KEYS = {
+  unknown: "format.unknown",
+  codecUnknown: "format.codecUnknown",
+  lossless: "format.lossless",
+  losslessRate: "format.losslessRate",
+  losslessDepth: "format.losslessDepth",
+  lossy: "format.lossy",
+} as const;
 
 /// The facts of an index or core format.
 export function factsOf(format: AudioFormat | null | undefined): FormatFacts {
@@ -43,41 +42,9 @@ export function streamFacts(meta: StreamMeta | null | undefined): FormatFacts | 
   };
 }
 
-/// Lossless by codec. With no codec at all, a known rate or depth means lossless.
-export function isLossless(facts: FormatFacts): boolean {
-  if (facts.codec !== null) return LOSSLESS_CODECS.has(facts.codec.toLowerCase());
-  return facts.sampleRate !== null || facts.bitDepth !== null;
-}
-
-function kiloHertz(hz: number): string {
-  return new Intl.NumberFormat(formatLocale.value, { maximumFractionDigits: 1 }).format(hz / 1000);
-}
-
-function count(value: number): string {
-  return new Intl.NumberFormat(formatLocale.value).format(value);
-}
-
-/// The neutral format line (V2-D18): `FLAC · 96 kHz · 24-bit` for lossless and `AAC · 256 kbps`
-/// for lossy. Each shape is one whole message; a missing part drops out of its shape, and a
-/// missing codec reads "Unknown codec". Nothing known reads "Format unknown".
+/// The neutral format line (V2-D18) in the UI's words and number format.
 export function neutralFormatLine(facts: FormatFacts | null): string {
-  if (
-    facts === null ||
-    (facts.codec === null && facts.sampleRate === null && facts.bitDepth === null && facts.bitrateKbps === null)
-  ) {
-    return t("format.unknown");
-  }
-  const name = facts.codec !== null ? facts.codec.toUpperCase() : t("format.codecUnknown");
-  if (isLossless(facts)) {
-    const rate = facts.sampleRate !== null ? kiloHertz(facts.sampleRate) : null;
-    const bits = facts.bitDepth !== null ? String(facts.bitDepth) : null;
-    if (rate !== null && bits !== null) return t("format.lossless", { codec: name, rate, bits });
-    if (rate !== null) return t("format.losslessRate", { codec: name, rate });
-    if (bits !== null) return t("format.losslessDepth", { codec: name, bits });
-    return name;
-  }
-  if (facts.bitrateKbps !== null) return t("format.lossy", { codec: name, kbps: count(facts.bitrateKbps) });
-  return name;
+  return formatLineWith(facts, (key, params) => t(FORMAT_KEYS[key], params), formatLocale.value);
 }
 
 /// A file size with its unit in the UI language, in decimal units (the units `Intl` names):
@@ -97,8 +64,25 @@ export function formatSize(bytes: number): string {
   return unit("gigabyte", size / 1e9, 2);
 }
 
-/// The player bar's plate for a local stream: the format line stands where the TIDAL tier
-/// word would be, and there is no second spec. Before a stream opens it reads "Format unknown".
+/// What a surface shows for the playing stream's quality (V2-D18). For a local file (the
+/// playing item's ref is `local:`) this is the format line, in place of the TIDAL tier; for a
+/// TIDAL stream it is null, and the surface keeps its own TIDAL readout. With no stream yet a
+/// local file reads "Format unknown", as `localQualityPlate` does.
+export function localStreamLine(
+  currentRef: Ref | null | undefined,
+  meta: StreamMeta | null | undefined,
+): string | null {
+  return isLocalRef(currentRef) ? neutralFormatLine(streamFacts(meta)) : null;
+}
+
+/// The quality menu's "Now playing" note for a local file: the format line stands for the
+/// codec, and it carries the spec too, so there is no second spec. Null before a stream opens.
+export function localStreamNote(meta: StreamMeta | null | undefined): StreamReadout | null {
+  return meta ? { codec: neutralFormatLine(streamFacts(meta)), spec: null } : null;
+}
+
+/// The player bar's plate for a local stream: the format line stands where the TIDAL tier word
+/// would be, and there is no second spec. Before a stream opens it reads "Format unknown".
 export function localQualityPlate(meta: StreamMeta | null | undefined): QualityPlate {
   return { tier: neutralFormatLine(streamFacts(meta)), spec: null, max: false };
 }
@@ -117,7 +101,7 @@ export interface QualityBadge {
 
 export function rowQualityBadge(row: TrackRow): QualityBadge | null {
   if (row.tier) return { label: row.tier.label, top: row.tier.top, plain: false };
-  if (refSource(row.track) !== LOCAL_SOURCE) return null;
+  if (!isLocalRef(row.track)) return null;
   const line = neutralFormatLine(factsOf(row.format));
   return { label: line, top: false, plain: true, title: line };
 }
