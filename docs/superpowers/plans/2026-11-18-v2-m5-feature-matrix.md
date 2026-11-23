@@ -302,6 +302,96 @@ warnings), `npm --prefix ui run build`.
 
 ---
 
+## T38 — the tag editor (app + ui)
+
+**Scope:** `crates/oxitide-app/` (new commands in `commands.rs` + `main.rs`'s `generate_handler!`,
+a `local/tag_edit.rs`-style module of their own or under `sources/local.rs` — say which, the phone
+remote's `NOT_EXPOSED` for every new command, the favorites update in `library/favorites.rs`),
+`ui/` (the modal, its entry points in `lib/menus.ts` / `lib/rowActions.ts` / `LocalAlbum.svelte` /
+`LocalTracks.svelte`, `api.ts`, stores and tests), `ui/src/locales/en/*.json` + `locales/notes/*`
+(machine drafts for the shipped languages), `ui/design/`, `docs/agents/app-shell.md` and
+`docs/agents/ui.md`. Not `oxitide-local` beyond what a command strictly needs (a missing `pub`
+re-export is fine; a behaviour change to T37's write path is not: report it instead). Spec:
+V2-D39, V2-D33, V2-D32, V2-D12.
+
+**Read first:** T37's "As landed" note (in this plan's header) and
+`oxitide-local/src/tag_write/mod.rs` (`write_tags_and_index`, `WriteReport`, `WriteError`,
+`IndexedWrite`, `TagChange`/`Edit`/`CoverImage`); `tags/mod.rs` (`FileTags`, what is read);
+`commands.rs`'s `local_add_folder` (the Rust-side native dialog, `tauri-plugin-dialog`; no
+capability grants the webview a dialog) and `local_forget_missing` (an async command over the local
+source and `library.db`); `library/favorites.rs` (album/artist favorites keep anchor track refs,
+V2-D12); `lib/dialogs.svelte.ts` / `lib/focusTrap.ts`.
+
+### What to build
+
+- **Read for the editor:** `local_tags_read(refs: Vec<String>) -> Vec<LocalTagsDto>`: for each
+  track ref, its location's path is resolved like `local_track_file`, and the file's **full** tag
+  set is read from the file (not the index, V2-D29), with its format, whether its key is `meta:`
+  (then `editable: false` and the reason), and its embedded front cover as an `ArtRef` (or none).
+  A ref that does not resolve or a file that cannot be read is an entry with an error, never a
+  failed call. Blocking work on the blocking pool.
+- **Write:** `local_tags_write(job: String, edits: Vec<{ref, change}>) -> LocalTagsReportDto`:
+  file by file in the given order through `write_tags_and_index` on a thread that is not a tokio
+  worker (as the library backup does), a `local_tags_progress {job, done, total}` event after each
+  file, then the report: saved refs, and per failed ref its `WriteError` mapped to a stable code
+  (`in_use`, `read_only`, `no_space`, `not_reliable`, `unsupported`, `verify_failed`, `gone`,
+  `other`) plus a message with **no tag values**. One job at a time (a second call is refused
+  with `busy`); a job does not run while a scan writes the index: it waits for it or is refused —
+  pick the one the scanner's locking makes safe and say which. After the job, the UI's local views
+  refresh through the event the scanner already emits for index changes (find it; do not add a
+  second one unless none fits) and `favorite_changed` where favorites moved.
+- **`TagChange` over IPC:** a camelCase DTO mirroring `TagChange` (each field absent = untouched,
+  `{set: …}` or `{clear: true}`); the cover is `{set: {source: "file", path}}` from the picker below,
+  `{set: {source: "folder"}}` (the file's folder image, V2-D30's names) or `{clear: true}`. The
+  webview never sends image bytes or arbitrary paths to read: `local_tags_pick_cover()` opens the
+  native dialog from Rust (JPEG/PNG), keeps the chosen file behind an opaque token for the job, and
+  returns the token, mime, size and a preview `ArtRef`/data URL; the change carries the token.
+- **Favorites (V2-D12):** when a saved edit changes an album's or artist's grouping key (album,
+  album artist, artists, compilation), the favorites anchored on the edited tracks move to the new
+  album/artist ref directly, in `library.db`, after the job (one transaction), so they never go
+  through the "re-found later" path.
+- **The modal** (`lib/components/TagEditor.svelte` + a `lib/tagEditor.svelte.ts` store with
+  injected deps): opened with a list of refs. A cover panel (the current cover, *Replace…*,
+  *Remove*, *Use folder image*) and the fields: Title; Artist(s) and Genre as multi-value chips;
+  Album; Album artist; Track no / total; Disc no / total; Year; Composer; Compilation; Comment.
+  With several files, a field shows the shared value or ‹multiple› (placeholder, not a value);
+  only touched fields go in the change. Helpers: *Number in order* (track numbers 1..n and the
+  total from the list's order; per disc when the files carry more than one disc number), *Apply
+  cover to all*. Title is hidden or disabled for several files (say which). Validation as V2-D39:
+  numbers positive and ≤ their totals, year a 4-digit year or ISO date, a cover over 2 MB warns,
+  never resized. `meta:` files are listed disabled with the reason and left out of the job.
+  *Save* runs the job with a progress line ("Saving 3 of 12…") and then the report ("11 saved,
+  1 in use — Retry"), *Retry* re-running only the failed refs. Esc / Cancel closes without
+  writing; closing mid-job is not offered (the job finishes).
+- **Entry points:** a local track's *Edit tags…* (row menu and the player's local-file menu where
+  *Show in folder* is); a local album's *Edit album tags…* (its tracks in album order); a
+  multi-selection in Local Tracks (*Edit tags…* for the selection). TIDAL rows never show it.
+  T40's *Fix…* will open the same modal with a pre-filled change: export the opener so it can.
+- **i18n and design:** every string through `t()` with notes; machine drafts for the shipped
+  languages using the glossary; the i18n warning count must not rise (219 today); the modal's
+  states in `ui/design/` (per mode where it differs).
+
+### Tests
+
+Rust: `local_tags_read` (a FLAC fixture, a `meta:` file, an unresolved ref); the job over T37's
+fixtures (all saved; one in use → `in_use` with the others saved; progress events in order;
+`busy`); the DTO → `TagChange` mapping (absent / set / clear per field, cover sources, a stale
+token refused); a favorite album moving to the new ref after an album rename; the remote
+classification test. No real app data folders: the library and index tests' temp fixtures. UI: the
+store (shared / ‹multiple› values, only touched fields in the change, *Number in order* with one
+and two discs, validation); the modal (fields, cover panel, a `meta:` file disabled, progress,
+the report and *Retry* re-running only failures); each entry point shown for local and hidden for
+TIDAL.
+
+### Gates
+
+`cargo fmt --all -- --check`, `cargo test --workspace --no-fail-fast`, `cargo clippy --workspace
+--all-targets -- -D warnings` (and the app crate's with `--features release-identity`), `npm
+--prefix ui run check`, `npm --prefix ui test`, `npm --prefix ui run build`, `node
+scripts/i18n/check.mjs` (no new warnings), `node --test scripts/i18n/i18n.test.mjs`.
+
+---
+
 ## Wave 2–4 outlines
 
 - **T35 ui — OxiTide playlists:** written in full below ("T35").
@@ -309,10 +399,7 @@ warnings), `npm --prefix ui run build`.
   `local_track_file`) and others as `#` comment lines with the snapshot's artist/title; import
   (native file dialog from Rust) takes an `m3u8-import` backup set, resolves each path to a local
   ref (by location, then by audio key), creates an OxiTide playlist, and reports the misses.
-- **T38 app + ui — tag editor (V2-D39):** commands over T37 (one file; an album in order; a
-  selection), file-by-file with progress events and a final report; favorites renamed by the
-  edit updated directly (V2-D12); the modal with every field, ‹multiple›, *Number in order*,
-  *Apply cover to all*, *Use folder image*, validation, `meta:` files disabled with the reason.
+- **T38 app + ui — tag editor (V2-D39):** written in full above ("T38").
 - **T39 local + app — tag health (V2-D40):** the checks over `local.db` (a read-only query module
   in `oxitide-local`), recomputed after each scan and save; ignores in `library.db`
   (`tag_health_ignores`); commands for the list, ignore/unignore and the one-click fixes' exact
