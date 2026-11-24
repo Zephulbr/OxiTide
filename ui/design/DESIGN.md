@@ -956,6 +956,36 @@ mode changes it.
   a refusal of it (a file took the name meanwhile) shows under the file in `--danger`. *Close* ends
   it; the library views behind it read their data again.
 
+### 2.12 M3U8 import and export (V2 M5, T36)
+
+A playlist moves in and out as an M3U8 file (V2-D22). The files are chosen in the OS's own *Open* and
+*Save as* dialogs, so OxiTide draws only the entry points, one toast and one report. Nothing here
+branches on mode; everything reads the semantic tokens.
+
+- **Entry points**: a 24px `download` icon button ("Import playlist…") in the OxiTide playlists head,
+  right of the `+` button, off while a transfer runs; in the collapsed rail it is the last item of the
+  playlists menu, after *New playlist…*. *Export as M3U8…* (`upload` icon) is the first item of a
+  playlist page's *More* menu, above a divider and *Delete playlist*. The Hi-Fi Rack shell has no
+  sidebar, so it has no import button (its playlist page's menu has the export).
+- **Toasts**: an import with nothing missed says "Imported “Road trip”. Tracks added: 12" as a success
+  toast and opens the new playlist's page. An export says "Saved Road trip.m3u8. Entries without a
+  file, written as comments: 2": it names the file, never its folder. A refusal (a file over 10 MB or
+  20,000 entries, a backup that could not be taken, a folder that cannot be written) is an error toast
+  with the backend's text. A cancelled dialog says nothing.
+- **Report dialog** (`M3u8Report.svelte`, on the shared `Modal`, mounted once in `App`): shown when an
+  import missed lines or matched nothing (in which case no playlist and no backup were made). It
+  opens over the playlist's page, which is already open. A 600-weight summary line ("Entries added to
+  “Road trip”: 9 of 12", or "No playlist was made: …"), a 12px `--text-muted` heading "Not imported:
+  3", then a list in a 1px `--line` box (`--radius-control`) that scrolls past 280px. A row is two
+  columns: the line number ("Line 12", 12px `--text-muted`, tabular) and, stacked, the label from the
+  file's `#EXTINF` (else the path) at 14px with ellipsis, the path under it in 12px `--text-muted`
+  when there is a label, and the reason in 12px `--text-muted` ("File not found", "Not in your music
+  folders", "An internet address, not a file"). The first 200 lines show; "…and 25 more. “Copy list”
+  copies them all." follows. Footer, right-aligned: *Copy list* (a `copy` icon, quiet button; copies
+  every line, one per line as `<line>: <path> [<label>]`) and *Close* (the accent button).
+- **Privacy**: the lines name the user's files. They are shown and copied here and never written to a
+  log.
+
 ## 3. Where things live
 
 | Concern | Location |

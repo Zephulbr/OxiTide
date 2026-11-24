@@ -544,6 +544,8 @@ fn main() {
             commands::oxitide_playlist_add,
             commands::oxitide_playlist_remove,
             commands::oxitide_playlist_move,
+            commands::oxitide_playlist_export,
+            commands::oxitide_playlist_import,
             commands::get_track_summaries,
             commands::search_source,
             commands::search_top,

@@ -16,6 +16,7 @@
   import { formatTotalDuration } from "../lib/format";
   import { createPagedList } from "../lib/libraryPager.svelte";
   import { playableFrom } from "../lib/localLibrary";
+  import { getM3u8Transfer } from "../lib/m3u8Transfer.svelte";
   import { menu, type MenuItem } from "../lib/menu.svelte";
   import type { Nav } from "../lib/nav.svelte";
   import { availabilityOf, entryRow, loadPlaylistItems, planMoves } from "../lib/oxitidePlaylistRows";
@@ -119,6 +120,9 @@
     name: playlist?.name ?? "",
     route: { name: "playlist", id },
   });
+
+  /// M3U8 export (V2-D22); absent outside the app (a component under test).
+  const m3u8 = getM3u8Transfer();
 
   let busy = $state(false);
   let renaming = $state(false);
@@ -324,11 +328,23 @@
   function openMore(event: MouseEvent) {
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const items: MenuItem[] = [
+      ...(m3u8
+        ? [
+            {
+              id: "export-m3u8",
+              label: t("m3u8.export"),
+              icon: "upload" as const,
+              disabled: m3u8.busy,
+              run: () => void m3u8.exportPlaylist(id),
+            },
+          ]
+        : []),
       {
         id: "delete",
         label: t("playlist.delete"),
         icon: "trash-2",
         danger: true,
+        divider: m3u8 !== undefined,
         run: () => (confirmingDelete = true),
       },
     ];

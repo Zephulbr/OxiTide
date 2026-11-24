@@ -2,6 +2,7 @@
 //! TIDAL, and the Local library with its scan host.
 
 pub mod local;
+pub mod playlist_transfer;
 mod registry;
 mod router;
 pub mod scan_host;

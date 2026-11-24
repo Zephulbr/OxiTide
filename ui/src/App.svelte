@@ -86,6 +86,8 @@
   import CollaboratorsDialog from "./lib/components/CollaboratorsDialog.svelte";
   import TagEditor from "./lib/components/TagEditor.svelte";
   import { createPlaylistActions } from "./lib/playlists.svelte";
+  import { createM3u8Transfer, setM3u8Transfer } from "./lib/m3u8Transfer.svelte";
+  import M3u8Report from "./lib/components/M3u8Report.svelte";
   import { createCollectionTree } from "./lib/collection.svelte";
   import { createCollectionActions } from "./lib/collectionActions.svelte";
   import { clearPagerCache } from "./lib/pager.svelte";
@@ -135,6 +137,8 @@
   const favorites = createFavorites(toasts);
   later.connect({ toasts, open: () => nav.goto({ name: "later" }) });
   const playlistActions = createPlaylistActions(toasts);
+  // M3U8 import and export (V2-D22): the sidebar, the playlist page and the report dialog share it.
+  setM3u8Transfer(createM3u8Transfer({ toasts, open: (id) => nav.goto({ name: "playlist", id }) }));
   const collection = createCollectionTree(toasts);
   const collectionActions = createCollectionActions(collection, toasts);
 
@@ -949,6 +953,7 @@
       <PlaylistPicker actions={playlistActions} onnavigate={(id) => nav.goto({ name: "playlist", id })} />
       <CollaboratorsDialog {toasts} />
       <TagEditor />
+      <M3u8Report />
       <CollectionDialogs actions={collectionActions} />
     </div>
   {:else}
@@ -1061,6 +1066,7 @@
     <PlaylistPicker actions={playlistActions} onnavigate={(id) => nav.goto({ name: "playlist", id })} />
     <CollaboratorsDialog {toasts} />
     <TagEditor />
+    <M3u8Report />
     <CollectionDialogs actions={collectionActions} />
   </div>
   {/if}

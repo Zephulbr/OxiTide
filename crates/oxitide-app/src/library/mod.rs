@@ -35,8 +35,9 @@
 //! runtime (V2-D23); [`open`] refuses to run on one and says so.
 
 pub(crate) mod admin;
-mod backup;
+pub(crate) mod backup;
 pub(crate) mod favorites;
+pub(crate) mod m3u8;
 pub(crate) mod playlists;
 mod restore;
 mod schema;

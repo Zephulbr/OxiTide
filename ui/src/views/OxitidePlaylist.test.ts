@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import type { OxitidePlaylist as PlaylistDto, OxitidePlaylistEntry } from "../lib/api";
 import { t } from "../lib/i18n.svelte";
+import { M3U8_CONTEXT, type M3u8Transfer } from "../lib/m3u8Transfer.svelte";
 import { menu } from "../lib/menu.svelte";
 import type { Nav } from "../lib/nav.svelte";
 import { oxitidePlaylists } from "../lib/oxitidePlaylists.svelte";
@@ -91,18 +92,21 @@ function summaries(missing: string[] = []) {
 const toasts = { show: vi.fn(), toasts: [] };
 const playlistActions = { openPicker: vi.fn() };
 
-function setup(canBack = true) {
+function setup(canBack = true, transfer?: M3u8Transfer) {
   const nav = { goto: vi.fn(), back: vi.fn(), canBack, route: { name: "playlist", id: ID } } as unknown as Nav & {
     goto: ReturnType<typeof vi.fn>;
     back: ReturnType<typeof vi.fn>;
   };
   render(OxitidePlaylist, {
-    nav,
-    id: ID,
-    player: fakePlayer(),
-    favorites: {} as never,
-    playlistActions: playlistActions as never,
-    toasts: toasts as never,
+    props: {
+      nav,
+      id: ID,
+      player: fakePlayer(),
+      favorites: {} as never,
+      playlistActions: playlistActions as never,
+      toasts: toasts as never,
+    },
+    context: new Map(transfer ? [[M3U8_CONTEXT, transfer]] : []),
   });
   return nav;
 }
@@ -426,5 +430,43 @@ describe("renaming and deleting", () => {
     await openDelete();
     await fireEvent.click(screen.getByRole("button", { name: t("menu.delete") }));
     await waitFor(() => expect(nav.goto).toHaveBeenCalledWith({ name: "explore" }));
+  });
+});
+
+describe("exporting as M3U8", () => {
+  function transfer(busy = false) {
+    return { busy, exportPlaylist: vi.fn(async () => {}) } as unknown as M3u8Transfer & {
+      exportPlaylist: ReturnType<typeof vi.fn>;
+    };
+  }
+
+  it("offers the export in the More menu, above Delete, and exports this playlist", async () => {
+    api.oxitidePlaylist.mockResolvedValue(page([entry(0)]));
+    const exporter = transfer();
+    setup(true, exporter);
+    await screen.findByText("Song 1");
+
+    await fireEvent.click(screen.getByTitle(t("detail.moreActions")));
+    const items = menu.open?.items ?? [];
+    expect(items.map((item) => item.id)).toEqual(["export-m3u8", "delete"]);
+    expect(items[0].label).toBe(t("m3u8.export"));
+    items[0].run();
+    expect(exporter.exportPlaylist).toHaveBeenCalledWith(ID);
+  });
+
+  it("is disabled while a transfer is running", async () => {
+    api.oxitidePlaylist.mockResolvedValue(page([entry(0)]));
+    setup(true, transfer(true));
+    await screen.findByText("Song 1");
+    await fireEvent.click(screen.getByTitle(t("detail.moreActions")));
+    expect(menu.open?.items.find((item) => item.id === "export-m3u8")?.disabled).toBe(true);
+  });
+
+  it("leaves only Delete outside the app", async () => {
+    api.oxitidePlaylist.mockResolvedValue(page([entry(0)]));
+    setup();
+    await screen.findByText("Song 1");
+    await fireEvent.click(screen.getByTitle(t("detail.moreActions")));
+    expect(menu.open?.items.map((item) => item.id)).toEqual(["delete"]);
   });
 });

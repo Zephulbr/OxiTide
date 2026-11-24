@@ -5,7 +5,7 @@
   full when each starts (as M4 did). Two agents at a time (three at once hit the API rate limit).
   **T34 landed (2026-11-23)**, see "As landed (T34)" below. **T37 landed (2026-11-23)**, see the
   next line. **T35 landed (2026-11-24)**, see "As landed (T35)" below. **T38 landed (2026-11-24)**,
-  see "As landed (T38)" below. **T41 landed (2026-11-24)**, see "As landed (T41)" below. T39 is
+  see "As landed (T38)" below. **T36 landed (2026-11-24)**, see "As landed (T36)" below. **T41 landed (2026-11-24)**, see "As landed (T41)" below. T39 is
   written in full.
 - **As landed (T37):** `oxitide-local/src/tag_write/` (`mod.rs` the procedure, `change.rs` the
   request, `apply.rs` per-format writing, `id3v2.rs` the MP3 tag, `verify.rs`, `replace.rs`), plus
@@ -193,6 +193,60 @@
     is edited on its own. (c) A job holds the scan gate for its whole length, so a very long job
     delays the volume poll, which shares the scan thread.
 
+- **As landed (T36, 2026-11-24):** code in `crates/oxitide-app/src/library/m3u8.rs` (the format, pure),
+  `sources/playlist_transfer.rs` (+ `playlist_transfer/tests.rs`: the two flows, the dialog trait),
+  the commands in `commands.rs`; in `oxitide-local` only `catalog/transfer.rs` (`locations_of`,
+  `tracks_at`, `files_of`) and `Index::location_tracks` (additive; nothing of T39's was touched). UI:
+  `lib/m3u8Transfer.svelte.ts` (store, context), `components/M3u8Report.svelte`, `Sidebar.svelte`,
+  `views/OxitidePlaylist.svelte`, `App.svelte`, `api.ts`; design `ui/design/DESIGN.md` §2.12; notes in
+  `docs/agents/app-shell.md` and `ui.md`. Decided against the brief:
+  1. **Backup reason:** `Reason::M3uImport` (`m3u-import`) already existed, with its label in Settings
+     and `sourceSettings.ts`; it is used as is, not renamed to `m3u8-import`. `library::backup` is now
+     `pub(crate)` so the module can name it.
+  2. **Nothing resolves → nothing is created.** The report has `playlist: null` and the misses, no
+     backup set is taken and no empty playlist is made. A file with no entries at all is refused
+     ("lists no tracks"). A long `#PLAYLIST` name is cut to 200 characters, not refused (the file is
+     someone else's).
+  3. **Order:** read, both bounds, parse and resolve all come **before** the backup, so an import that
+     would fail does not use up one of the five kept pre-operation sets.
+  4. **New lookups** (the brief allowed them): path → location goes through the volume the path is on
+     (`VolumeLookup::locate`, one query per folder) and the configured root, matched exactly; a
+     different spelling of a folder's case falls to the audio-key step. Audio key → track needed
+     nothing new: `audio_key(path)`, then `track_summaries` (through `LocalSource`, so explicit flags
+     are noted) must answer for the track. A file whose audio cannot be read to the end
+     (`AudioKeyError::Incomplete`) is a miss: the scan's tag-made key needs tags this path does not
+     read.
+  5. **Misses:** every line carries a stable `reason` (`remote`, `url`, `path`, `not_found`,
+     `unsupported`, `unreadable`, `not_in_library`); the whole list goes to the UI (up to 20,000), the
+     dialog shows 200 and counts the rest, and *Copy list* copies **all** of it (`<line>: <text>
+     [<label>]`, unlocalised).
+  6. **Wiring:** the store is created in `App` and read through Svelte context (like the card
+     actions), not threaded as props. A component outside the app simply has no entry point.
+  7. **Export** details: UTF-8 without BOM, `\n` line ends, `#EXTINF` only for entries with a path
+     (`-1` for an unknown length); an entry without one is a single `# artist - title (why)` comment,
+     so a reader never pairs it with the next path. Names, artists and titles are put on one line
+     (control characters become spaces). The path is the primary copy's, as `local_track_file` has it;
+     an entry whose drive is away, whose file is gone or whose track left the index is a comment with
+     that reason. Written to the exact path chosen (no extension is added), atomically (dot-file temp
+     beside it, synced, renamed over).
+  8. **Accepted on import:** UTF-8 with or without a BOM (invalid bytes → U+FFFD; UTF-16 is not
+     detected and would show as misses), `\n` or `\r\n`, `#PLAYLIST:`, `#EXTINF` labels (not carried
+     past a plain `#` comment, carried past other `#EXT…` lines), relative paths from the file's
+     folder, `.`/`..` folded lexically, backslashes read as separators on Linux when the line has no
+     `/`, `file:` URLs (percent-decoded, `localhost`, drive form `/C:/…`; a UNC host only on
+     Windows); `http(s)` and other schemes are misses. The strings carried to the UI are fixed text
+     with no path; nothing in `m3u8.rs` or `playlist_transfer.rs` logs (a test greps for it).
+  9. **Rack shell** has no sidebar, so no import button there (the playlist page's export is there).
+  - **Untested / not done:** the real native dialogs (`NativePlaylistFiles`: tests answer with a
+    fixed choice) and the Tauri wiring of the two commands; the UI in the running app (jsdom only);
+    non-FLAC audio-key matching of a moved file (the test uses FLAC; MP3/M4A/Ogg hash the whole file,
+    unmeasured for a large playlist); an import of 20,000 resolvable entries (the bound is tested with
+    unresolvable ones); a UNC `file://` host; the Linux builds of the new code (`cfg!`-gated branches
+    in `m3u8.rs` are written for both but only run on Windows); a drive with another case or
+    8.3 spelling than the index's (falls to the key step by design).
+  - **Open for the owner:** (a) *Copy list* is not localised; (b) case-insensitive location matching
+    on Windows would make the key step rarer; (c) an import with every line missed leaves no trace
+    but the report.
 - **As landed (T41):** code in `crates/oxitide-app/src/{lyrics,track_flags,local_art,commands}.rs`,
   `sources/local.rs`, `discord/presence.rs`, `remote/{server,rpc,host,mod}.rs`; the embedded-lyrics
   reader `crates/oxitide-local/src/embedded_lyrics.rs` (its only change to `oxitide-local`: one `mod`

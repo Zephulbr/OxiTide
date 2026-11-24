@@ -21,6 +21,7 @@
   import { menu, type MenuItem } from "../menu.svelte";
   import type { PlaylistActions } from "../playlists.svelte";
   import { dragDrop, dragSource, dropZone, type DropZone } from "../dragDrop.svelte";
+  import { getM3u8Transfer } from "../m3u8Transfer.svelte";
   import { oxitidePlaylists } from "../oxitidePlaylists.svelte";
   import { oxitidePlaylistDropZone, playlistDropKey } from "../playlistDrop";
   import { isOxitidePlaylistRef } from "../refs";
@@ -172,6 +173,9 @@
   const tidalShown = $derived(groupKeys.includes("tidal"));
   const local = $derived(sources.get("local"));
 
+  /// M3U8 import (V2-D22); absent outside the app (a component under test).
+  const m3u8 = getM3u8Transfer();
+
   /// OxiTide's own playlists, the backend's order (most recently changed first).
   const own = $derived(oxitidePlaylists.list);
   /// The OxiTide playlist the current page shows, if any.
@@ -202,6 +206,17 @@
         divider: own.length > 0,
         run: () => playlistActions.openCreateOxitide(),
       },
+      ...(m3u8
+        ? [
+            {
+              id: "import-m3u8",
+              label: t("m3u8.import"),
+              icon: "download" as const,
+              disabled: m3u8.busy,
+              run: () => void m3u8.importPlaylist(),
+            },
+          ]
+        : []),
     ];
     menu.show(rect.right + 4, rect.top, items, event.currentTarget as HTMLElement);
   }
@@ -580,6 +595,17 @@
         <button class="mini" onclick={() => playlistActions.openCreateOxitide()} title={t("picker.newPlaylist")} aria-label={t("picker.newPlaylist")}>
           <Icon name="plus" size={16} />
         </button>
+        {#if m3u8}
+          <button
+            class="mini"
+            disabled={m3u8.busy}
+            onclick={() => void m3u8.importPlaylist()}
+            title={t("m3u8.import")}
+            aria-label={t("m3u8.import")}
+          >
+            <Icon name="download" size={16} />
+          </button>
+        {/if}
       </div>
       <div class="own" role="group" aria-labelledby="own-playlists-head">
         {#each own as p (p.id)}

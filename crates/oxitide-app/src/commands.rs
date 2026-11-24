@@ -41,6 +41,9 @@ use crate::sources::local::{
     LocalRootDto, LocalSource, LocalTrackFileDto, NativeFolderPicker, NativeImagePicker,
     NativeReveal,
 };
+use crate::sources::playlist_transfer::{
+    self, ExportReportDto, ImportReportDto, NativePlaylistFiles,
+};
 use crate::sources::tag_edit::{
     self, EditDto, JobEnv, JobEvents, LocalTagsDto, LocalTagsReportDto, PickedCoverDto,
     ProgressDto, RestoredDto,
@@ -909,6 +912,40 @@ pub async fn oxitide_playlist_move(
     let library = state.library()?;
     let notify = |id: Option<&PlaylistRef>| state.playlists_changed(id);
     playlists::move_entry(&library, &notify, &id, from, to).await
+}
+
+/// Exports an OxiTide playlist as an M3U8 file (V2-D22). The *Save as* dialog runs from
+/// Rust, so the webview never names a path; the file is written atomically, to the path
+/// the user chose and nowhere else. `None` when the dialog is cancelled. The report names
+/// the file (not its folder) and how many entries became paths and how many comments.
+/// `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn oxitide_playlist_export(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: PlaylistRef,
+) -> Result<Option<ExportReportDto>, String> {
+    let library = state.library()?;
+    let files = NativePlaylistFiles(app);
+    playlist_transfer::export(state.sources.local(), &library, &files, &id).await
+}
+
+/// Imports an M3U8 file as a new OxiTide playlist (V2-D22). The *Open* dialog runs from
+/// Rust. Paths are matched to local tracks by location, then by audio key; an
+/// `m3u-import` backup set is taken first on a plain thread, and a refused backup creates
+/// nothing. `None` when the dialog is cancelled. The misses go to the UI only: they name
+/// the user's files, so they are never logged. `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn oxitide_playlist_import(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<ImportReportDto>, String> {
+    let source = local_source(&state)?;
+    let library = state.library()?;
+    let layout = library_layout()?;
+    let notify = |id: Option<&PlaylistRef>| state.playlists_changed(id);
+    let files = NativePlaylistFiles(app);
+    playlist_transfer::import(&source, &library, &layout, &notify, &files).await
 }
 
 /// The notices the start shows and Settings re-reads (V2-D31, V2-D36). Memory only:

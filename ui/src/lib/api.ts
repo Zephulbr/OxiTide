@@ -973,6 +973,45 @@ export interface OxitidePlaylistDetail {
   entries: Paged<OxitidePlaylistEntry>;
 }
 
+/* M3U8 import and export (V2-D22), mirroring `sources/playlist_transfer.rs`. */
+/** What `oxitide_playlist_export` wrote: the file's name (never its folder), how many entries
+ *  became paths and how many became comments (an entry with no file). */
+export interface M3u8ExportReport {
+  file_name: string;
+  files: number;
+  comments: number;
+}
+/** Why a line of a playlist file did not become a track: a stable code from the backend. */
+export type M3u8MissReason =
+  | "remote"
+  | "url"
+  | "path"
+  | "not_found"
+  | "unsupported"
+  | "unreadable"
+  | "not_in_library";
+/** One line of a playlist file that did not become a track. It names the user's files, so it is
+ *  shown to them and never logged. */
+export interface M3u8ImportMiss {
+  /** The line in the file, counting from 1. */
+  line: number;
+  /** The `#EXTINF` label, when the file had one. */
+  label: string | null;
+  /** The line as written. */
+  text: string;
+  reason: M3u8MissReason;
+}
+/** What `oxitide_playlist_import` did. `playlist` is null when no entry could be matched: nothing
+ *  was created and no backup was taken. */
+export interface M3u8ImportReport {
+  playlist: OxitidePlaylist | null;
+  /** The entries now in the playlist. */
+  added: number;
+  /** The entries the file listed. */
+  total: number;
+  misses: M3u8ImportMiss[];
+}
+
 /* The shared source shapes and the generic commands (V2-D11 / V2-D12 / V2-D25 /
    V2-D26). These mirror `oxitide-core`'s pinned JSON (`summary.rs`,
    `library.rs`): snake_case, optional fields omitted when absent, never null.
@@ -1489,6 +1528,13 @@ export const api = {
   /** Moves the entry at `from` so it ends at `to`; the entries between shift by one. */
   oxitidePlaylistMove: (id: PlaylistRef, from: number, to: number) =>
     invoke<OxitidePlaylist>("oxitide_playlist_move", { id, from, to }),
+  /** Writes the playlist as an M3U8 file the user picks in a native *Save as* dialog; null when
+   *  it is cancelled. The webview never names a path. */
+  oxitidePlaylistExport: (id: PlaylistRef) =>
+    invoke<M3u8ExportReport | null>("oxitide_playlist_export", { id }),
+  /** Reads an M3U8 file the user picks in a native *Open* dialog into a new playlist; null when it
+   *  is cancelled. A backup set is taken first. */
+  oxitidePlaylistImport: () => invoke<M3u8ImportReport | null>("oxitide_playlist_import"),
   /** Saves whether a folder image is preferred over an embedded cover; the next scan applies it. */
   localPreferFolderArt: (on: boolean) => invoke<void>("local_prefer_folder_art", { on }),
   /** A local track's file: its path while its drive is connected, the drive's label and badge,

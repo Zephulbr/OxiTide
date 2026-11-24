@@ -13,6 +13,7 @@
 mod folder;
 mod reader;
 mod resolve;
+mod transfer;
 
 use std::future::Future;
 use std::io;

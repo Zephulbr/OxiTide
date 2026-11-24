@@ -5,6 +5,7 @@ import type { SourceInfo } from "../api";
 import type { CollectionActions } from "../collectionActions.svelte";
 import type { CollectionTree } from "../collection.svelte";
 import { t } from "../i18n.svelte";
+import { M3U8_CONTEXT, type M3u8Transfer } from "../m3u8Transfer.svelte";
 import { menu } from "../menu.svelte";
 import type { Nav } from "../nav.svelte";
 import type { PlaylistActions } from "../playlists.svelte";
@@ -36,7 +37,7 @@ function source(key: "tidal" | "local", state: SourceInfo["state"]): SourceInfo 
   };
 }
 
-function setup(route: Record<string, unknown> = { name: "home" }, rail = false) {
+function setup(route: Record<string, unknown> = { name: "home" }, rail = false, transfer?: M3u8Transfer) {
   const nav = { route, goto: vi.fn(), canBack: false, canForward: false } as unknown as Nav & {
     goto: ReturnType<typeof vi.fn>;
   };
@@ -44,14 +45,24 @@ function setup(route: Record<string, unknown> = { name: "home" }, rail = false) 
     openCreateOxitide: ReturnType<typeof vi.fn>;
   };
   render(Sidebar, {
-    nav,
-    rail,
-    onToggleRail: () => {},
-    collection: { root: [], error: null } as unknown as CollectionTree,
-    playlistActions,
-    actions: {} as CollectionActions,
+    props: {
+      nav,
+      rail,
+      onToggleRail: () => {},
+      collection: { root: [], error: null } as unknown as CollectionTree,
+      playlistActions,
+      actions: {} as CollectionActions,
+    },
+    context: new Map(transfer ? [[M3U8_CONTEXT, transfer]] : []),
   });
   return { nav, playlistActions };
+}
+
+/// The app's transfer, as far as the sidebar reads it.
+function fakeTransfer(busy = false) {
+  return { busy, importPlaylist: vi.fn(async () => {}) } as unknown as M3u8Transfer & {
+    importPlaylist: ReturnType<typeof vi.fn>;
+  };
 }
 
 afterEach(() => {
@@ -142,5 +153,39 @@ describe("the sidebar's OxiTide playlists section", () => {
     expect(nav.goto).toHaveBeenCalledWith({ name: "playlist", id: B });
     items[2].run();
     expect(playlistActions.openCreateOxitide).toHaveBeenCalled();
+  });
+});
+
+describe("importing an M3U8 playlist from the sidebar", () => {
+  it("has an import button in the section's head, beside the new-playlist one", async () => {
+    const transfer = fakeTransfer();
+    setup({ name: "home" }, false, transfer);
+    const head = document.querySelector("#own-playlists-head")?.parentElement as HTMLElement;
+    const buttons = [...head.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"));
+    expect(buttons).toEqual([t("picker.newPlaylist"), t("m3u8.import")]);
+
+    await fireEvent.click(screen.getByRole("button", { name: t("m3u8.import") }));
+    expect(transfer.importPlaylist).toHaveBeenCalledTimes(1);
+  });
+
+  it("is disabled while a transfer is running", () => {
+    setup({ name: "home" }, false, fakeTransfer(true));
+    expect((screen.getByRole("button", { name: t("m3u8.import") }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("is in the rail's menu, after the new-playlist item", async () => {
+    own.list = [{ id: A, name: "Road trip", count: 1 }];
+    const transfer = fakeTransfer();
+    setup({ name: "home" }, true, transfer);
+    await fireEvent.click(screen.getByRole("button", { name: t("nav.oxitidePlaylists") }));
+    const items = menu.open?.items ?? [];
+    expect(items.map((item) => item.label)).toEqual(["Road trip", t("picker.newPlaylist"), t("m3u8.import")]);
+    items[2].run();
+    expect(transfer.importPlaylist).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not offered without a transfer (outside the app)", () => {
+    setup();
+    expect(screen.queryByRole("button", { name: t("m3u8.import") })).toBeNull();
   });
 });

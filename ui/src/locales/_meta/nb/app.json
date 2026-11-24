@@ -3064,6 +3064,106 @@
     "source": "25277e34",
     "draft": "18668d95"
   },
+  "m3u8.import": {
+    "status": "machine",
+    "source": "f7c8a4ac",
+    "draft": "985bc2dc"
+  },
+  "m3u8.export": {
+    "status": "machine",
+    "source": "fbd1c319",
+    "draft": "18945aa1"
+  },
+  "m3u8.imported": {
+    "status": "machine",
+    "source": "5b19e1ff",
+    "draft": "c667b157"
+  },
+  "m3u8.exported": {
+    "status": "machine",
+    "source": "1a2689f9",
+    "draft": "a1de6930"
+  },
+  "m3u8.report.title": {
+    "status": "machine",
+    "source": "1d08397a",
+    "draft": "ed3c5284"
+  },
+  "m3u8.report.summary": {
+    "status": "machine",
+    "source": "4f3dd798",
+    "draft": "68ab2a23"
+  },
+  "m3u8.report.none": {
+    "status": "machine",
+    "source": "cb5cabfb",
+    "draft": "80f651b3"
+  },
+  "m3u8.report.listLabel": {
+    "status": "machine",
+    "source": "6dd483d8",
+    "draft": "e0a88bfe"
+  },
+  "m3u8.report.line": {
+    "status": "machine",
+    "source": "d801ea2e",
+    "draft": "2fa9c351"
+  },
+  "m3u8.report.more": {
+    "status": "machine",
+    "source": "6d025f3d",
+    "draft": "ee4bfd89"
+  },
+  "m3u8.report.copy": {
+    "status": "machine",
+    "source": "682fc8d3",
+    "draft": "1da37946"
+  },
+  "m3u8.report.copied": {
+    "status": "machine",
+    "source": "c55f30e1",
+    "draft": "af8d4e7d"
+  },
+  "m3u8.report.copyFailed": {
+    "status": "machine",
+    "source": "a3155228",
+    "draft": "307b351c"
+  },
+  "m3u8.reason.remote": {
+    "status": "machine",
+    "source": "97d287dd",
+    "draft": "c83597ce"
+  },
+  "m3u8.reason.url": {
+    "status": "machine",
+    "source": "df2dffc5",
+    "draft": "b4ac4a0c"
+  },
+  "m3u8.reason.path": {
+    "status": "machine",
+    "source": "c99df14b",
+    "draft": "9b65d6bf"
+  },
+  "m3u8.reason.notFound": {
+    "status": "machine",
+    "source": "3521021a",
+    "draft": "a9211309"
+  },
+  "m3u8.reason.unsupported": {
+    "status": "machine",
+    "source": "24cf4c62",
+    "draft": "bcf91ebe"
+  },
+  "m3u8.reason.unreadable": {
+    "status": "machine",
+    "source": "8dbd28f1",
+    "draft": "2abf3c41"
+  },
+  "m3u8.reason.notInLibrary": {
+    "status": "machine",
+    "source": "5b83c320",
+    "draft": "2f54f904"
+  },
   "menu.play": {
     "status": "machine",
     "source": "436e6101",

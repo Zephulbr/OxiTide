@@ -331,6 +331,41 @@ impl Index {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    /// The track each location carries, in the order given (V2-D22): `None` for a
+    /// location the index does not hold, and for one still indexing (no audio key
+    /// yet). A location whose file is unavailable still names its track. One read
+    /// for the whole list.
+    pub fn location_tracks(
+        &self,
+        locations: &[LocationKey],
+    ) -> Result<Vec<Option<TrackRef>>, Error> {
+        let connection = self.reader();
+        let mut statement = connection.prepare_cached(
+            "SELECT track_id FROM locations
+             WHERE volume_id = :volume_id AND root_path = :root_path
+               AND relative_path = :relative_path",
+        )?;
+        let mut found = Vec::with_capacity(locations.len());
+        for location in locations {
+            let id = statement
+                .query_row(
+                    named_params! {
+                        ":volume_id": location.root.volume.as_str(),
+                        ":root_path": location.root.path_in_volume,
+                        ":relative_path": location.relative_path,
+                    },
+                    |row| row.get::<_, Option<String>>(0),
+                )
+                .optional()?
+                .flatten();
+            found.push(
+                id.map(|id| TrackRef::new(LOCAL_SOURCE_KEY, &id))
+                    .transpose()?,
+            );
+        }
+        Ok(found)
+    }
+
     /// Up to `limit` available locations whose files carry the image `art`
     /// (V2-D30), primary copies first and then in path order. The image's
     /// bytes are the file's embedded picture or its folder image. The index

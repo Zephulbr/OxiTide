@@ -1173,6 +1173,10 @@ mod tests {
         "oxitide_playlist_delete",
         "oxitide_playlist_remove",
         "oxitide_playlist_move",
+        // M3U8 files are read and written on this computer, chosen in its own dialogs
+        // (V2-D22): desktop only.
+        "oxitide_playlist_export",
+        "oxitide_playlist_import",
     ];
 
     /// The command names inside `generate_handler![...]` in `main.rs`.
@@ -1465,6 +1469,8 @@ mod tests {
             "oxitide_playlist_delete",
             "oxitide_playlist_remove",
             "oxitide_playlist_move",
+            "oxitide_playlist_export",
+            "oxitide_playlist_import",
         ] {
             assert_eq!(
                 parse(write, json!({})).unwrap_err().code,
