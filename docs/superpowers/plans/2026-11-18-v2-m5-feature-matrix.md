@@ -1,9 +1,9 @@
 # V2 M5: the feature matrix (plan)
 
 - **Date:** 2026-11-18
-- **Status:** Planned. Wave 1 (T34, T37) is written in full; later tasks are outlines, written in
-  full when each starts (as M4 did). Two agents at a time (three at once hit the API rate limit).
-  **T34 landed (2026-11-23)**, see "As landed (T34)" below. **T37 landed (2026-11-23)**, see the
+- **Status:** **Landed (2026-11-24): every M5 task is on `main`.** Owner smoke:
+  `notes/2026-11-24-v2-m5-smoke.md` (open). Each task's full section was written when it started
+  (as M4 did); two agents at a time. **T34 landed (2026-11-23)**, see "As landed (T34)" below. **T37 landed (2026-11-23)**, see the
   next line. **T35 landed (2026-11-24)**, see "As landed (T35)" below. **T38 landed (2026-11-24)**,
   see "As landed (T38)" below. **T36 landed (2026-11-24)**, see "As landed (T36)" below. **T41
   landed (2026-11-24)**, see "As landed (T41)" below. **T39 landed (2026-11-24)**, see "As landed
