@@ -1,6 +1,8 @@
 import type {
   Album,
+  AlbumSummary,
   Artist,
+  ArtistSummary,
   HistoryEntry,
   Mix,
   PageItem,
@@ -9,12 +11,13 @@ import type {
   QueueItem,
   Track,
   TrackRef,
+  TrackSummary,
 } from "../lib/api";
 import { ARTIST_PICTURE_SIZE, artistArt, coverUrl, type CoverSize } from "../lib/artwork";
 import { isPlayableTrack, pageTrackInput } from "../lib/media";
-import { artRefFromLegacy, tidalDtoRef, tidalId, type ArtRef } from "../lib/refs";
+import { artRefFromLegacy, LOCAL_SOURCE, parseRef, tidalDtoRef, tidalId, type ArtRef } from "../lib/refs";
 import type { RemoteRoute } from "./routes";
-import { routeForItem } from "./routes";
+import { localRoute, routeForItem } from "./routes";
 import { t } from "./i18n.svelte";
 
 /// One track row, whatever the source (catalogue, feed, history, queue). The
@@ -32,6 +35,32 @@ export interface RowTrack {
   albumId: number | null;
   /// Feed rows carry partial metadata; play them through their own payload.
   input?: PageTrackInput;
+  /// Where "Go to album" / "Go to artist" lead for a row whose source has no numeric
+  /// ids (Local). When set, they win over `albumId` / `artistId`.
+  albumRoute?: RemoteRoute | null;
+  artistRoute?: RemoteRoute | null;
+  /// False for a Local track whose drive is not connected: it shows dimmed and
+  /// is left out of what plays. Absent means playable.
+  available?: boolean;
+}
+
+/// A Local track as the shared library reads give it (`TrackSummary`).
+export function fromSummary(summary: TrackSummary): RowTrack {
+  const artist = summary.artists?.[0];
+  return {
+    trackId: summary.track,
+    title: summary.title,
+    artist: summary.artist,
+    album: summary.album ?? "",
+    cover: summary.art ?? null,
+    duration: summary.duration_secs,
+    explicit: summary.explicit === true,
+    artistId: null,
+    albumId: null,
+    albumRoute: summary.album_ref ? localRoute("album", summary.album_ref) : null,
+    artistRoute: artist ? localRoute("artist", artist.ref) : null,
+    available: summary.available,
+  };
 }
 
 export function fromTrack(t: Track): RowTrack {
@@ -120,10 +149,25 @@ export function toQueueItem(row: RowTrack): QueueItem {
   };
 }
 
-/// A remote cover (an `ArtRef` or a TIDAL DTO's bare uuid/url) as an image
-/// URL; `coverUrl` knows both forms.
+/// The id of a Local cover in the form the scanner writes: `a` and 26 base32 characters
+/// (`local_art::valid_id` on the PC). Anything else is no cover.
+const LOCAL_ART_ID = /^a[a-z2-7]{26}$/;
+
+/// A Local cover on the phone (V2-D30): the PC's `/api/art/<hash>` route, behind the
+/// pairing cookie, at one of the thumbnail steps (`CoverSize`). The URL carries the
+/// content hash and a size, never a path.
+export function localCoverUrl(id: string, size: CoverSize): string {
+  return LOCAL_ART_ID.test(id) ? `/api/art/${id}?s=${size}` : "";
+}
+
+/// A remote cover (an `ArtRef` or a TIDAL DTO's bare uuid/url) as an image URL.
+/// TIDAL's forms are `coverUrl`'s; a `local:` ref is the PC's art route. The
+/// desktop's `coverUrl` is left alone: the phone has no `oxiart` protocol.
 export function art(cover: string | null | undefined, size: CoverSize = 320): string {
-  return cover ? coverUrl(cover, size) : "";
+  if (!cover) return "";
+  const ref = parseRef(cover);
+  if (ref?.source === LOCAL_SOURCE) return localCoverUrl(ref.id, size);
+  return coverUrl(cover, size);
 }
 
 /// An artist's picture, else TIDAL's album cover fallback.
@@ -191,6 +235,31 @@ export function playlistTile(playlist: Playlist): Tile {
     image: art(artRefFromLegacy(playlist.squareImage ?? playlist.image)),
     round: false,
     route: { name: "playlist", id: playlist.uuid },
+    track: null,
+  };
+}
+
+/// A Local album's tile: its cover through the PC's art route, its page by ref.
+export function localAlbumTile(album: AlbumSummary): Tile {
+  return {
+    key: `local-album-${album.album}`,
+    title: album.title,
+    subtitle: [album.artist, album.year].filter(Boolean).join(" · "),
+    image: art(album.art, 320),
+    round: false,
+    route: localRoute("album", album.album),
+    track: null,
+  };
+}
+
+export function localArtistTile(artist: ArtistSummary): Tile {
+  return {
+    key: `local-artist-${artist.artist}`,
+    title: artist.name,
+    subtitle: t("kind.artist"),
+    image: art(artist.art, 320),
+    round: true,
+    route: localRoute("artist", artist.artist),
     track: null,
   };
 }

@@ -209,6 +209,26 @@
     "source": "d303c42f",
     "draft": "3972ce12"
   },
+  "toast.cantPlayList": {
+    "status": "machine",
+    "source": "66b8e281",
+    "draft": "f55365d2"
+  },
+  "toast.noneAvailable": {
+    "status": "machine",
+    "source": "f6cb17c5",
+    "draft": "a4610b8e"
+  },
+  "toast.cantFavorite": {
+    "status": "machine",
+    "source": "2fe82d7b",
+    "draft": "e57c2151"
+  },
+  "toast.tidalOnlyPlaylist": {
+    "status": "machine",
+    "source": "051a0a08",
+    "draft": "e386e602"
+  },
   "menu.addToQueue": {
     "status": "machine",
     "source": "34b25c1b",
@@ -504,6 +524,16 @@
     "source": "452ec9f5",
     "draft": "cdd3116c"
   },
+  "library.localAlbums": {
+    "status": "machine",
+    "source": "5073ea63",
+    "draft": "ceb85d30"
+  },
+  "library.localArtists": {
+    "status": "machine",
+    "source": "ebc4a1d2",
+    "draft": "ee26feca"
+  },
   "list.queueAll": {
     "status": "machine",
     "source": "da55125e",
@@ -623,6 +653,11 @@
     "status": "machine",
     "source": "97b51216",
     "draft": "2a4e6a42"
+  },
+  "row.unavailable": {
+    "status": "machine",
+    "source": "ca184496",
+    "draft": "ce139138"
   },
   "history.empty": {
     "status": "machine",

@@ -650,6 +650,10 @@ pub(crate) mod tests {
         pub playback: Mutex<Option<PlaybackState>>,
         pub lookups: AtomicUsize,
         pub commands: Mutex<Vec<String>>,
+        /// Covers the Local index "knows", by content hash.
+        pub covers: Mutex<std::collections::HashMap<String, Vec<u8>>>,
+        /// The `(hash, size)` of each cover lookup the server made.
+        pub cover_lookups: Mutex<Vec<(String, u32)>>,
     }
 
     impl FakeSession {
@@ -679,6 +683,18 @@ pub(crate) mod tests {
         ) -> BoxFuture<'static, Result<serde_json::Value, String>> {
             self.commands.lock().unwrap().push(format!("{command:?}"));
             Box::pin(async { Ok(serde_json::Value::Null) })
+        }
+        fn local_art(&self, id: &str, size: u32) -> BoxFuture<'static, crate::remote::ArtAnswer> {
+            use crate::remote::ArtAnswer;
+            self.cover_lookups
+                .lock()
+                .unwrap()
+                .push((id.to_string(), size));
+            let answer = match self.covers.lock().unwrap().get(id) {
+                Some(bytes) => ArtAnswer::Found(bytes.clone()),
+                None => ArtAnswer::NotFound,
+            };
+            Box::pin(async move { answer })
         }
     }
 

@@ -41,6 +41,10 @@
   "toast.queued": "{count, plural, one {Aggiunto alla coda} many {# brani aggiunti alla coda} other {# brani aggiunti alla coda}}",
   "toast.noPlaylists": "Non hai ancora playlist tue.",
   "toast.addedTo": "Aggiunto a {playlist}",
+  "toast.cantPlayList": "Questa lista non può ancora essere riprodotta dal telefono.",
+  "toast.noneAvailable": "Nessuno di questi brani può essere riprodotto ora. La loro unità potrebbe non essere collegata.",
+  "toast.cantFavorite": "Non è ancora possibile aggiungerlo ai preferiti dal telefono.",
+  "toast.tidalOnlyPlaylist": "Solo i brani TIDAL possono essere aggiunti a una playlist TIDAL.",
   "menu.addToQueue": "Aggiungi alla coda",
   "menu.addToPlaylist": "Aggiungi alla playlist…",
   "menu.addToPlaylistTitle": "Aggiungi alla playlist",
@@ -100,6 +104,8 @@
   "library.playlists": "Playlist",
   "library.mixes": "I miei mix",
   "library.recent": "Ascoltati di recente",
+  "library.localAlbums": "Album locali",
+  "library.localArtists": "Artisti locali",
   "list.queueAll": "Aggiungi tutto alla coda",
   "list.playlistAll": "Aggiungi tutto a una playlist",
   "list.loadingAll": "Caricamento dell’intero elenco…",
@@ -124,6 +130,7 @@
   "lyrics.unavailable": "Il testo non è disponibile al momento.",
   "row.play": "Riproduci {title} di {artist}",
   "row.more": "Altro per {title}",
+  "row.unavailable": "Non disponibile",
   "history.empty": "Ancora nessun ascolto (o la cronologia è disattivata sul PC).",
   "mixes.empty": "Ancora nessun mix salvato."
 }

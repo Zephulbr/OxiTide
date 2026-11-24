@@ -19,6 +19,24 @@ use super::{
 use crate::config::RemoteConfig;
 use crate::state::AppState;
 
+/// Whether a source other than TIDAL can serve the phone: it is switched on and
+/// set up. A Local library with no folder, or a signed-out source, has nothing
+/// to play, so the phone still says "sign in on the PC".
+fn usable_without_tidal(state: &AppState) -> bool {
+    other_sources_usable(&state.sources.infos())
+}
+
+pub(crate) fn other_sources_usable(infos: &[oxitide_core::SourceInfo]) -> bool {
+    use oxitide_core::SourceState;
+    infos.iter().any(|info| {
+        info.key.as_str() != "tidal"
+            && !matches!(
+                info.state,
+                SourceState::Disabled | SourceState::NeedsSetup | SourceState::SignedOut
+            )
+    })
+}
+
 pub const REMOTE_STATUS_EVENT: &str = "remote_status";
 pub const REMOTE_PAIR_REQUEST_EVENT: &str = "remote_pair_request";
 /// Desktop event: a favorite changed (possibly from a phone).
@@ -70,8 +88,12 @@ struct TauriSession<R: Runtime> {
 }
 
 impl<R: Runtime> RemoteSession for TauriSession<R> {
+    /// Whether the phone has something to use: TIDAL signed in, or another
+    /// source enabled (Local plays and browses without TIDAL, V2-D13). The
+    /// name predates sources; the wire field stays `loggedIn`.
     fn logged_in(&self) -> bool {
-        self.app.state::<AppState>().is_logged_in()
+        let state = self.app.state::<AppState>();
+        state.is_logged_in() || usable_without_tidal(&state)
     }
 
     fn playback(&self) -> Option<PlaybackState> {
@@ -92,6 +114,11 @@ impl<R: Runtime> RemoteSession for TauriSession<R> {
     fn command(&self, command: RemoteCommand) -> BoxFuture<'static, Result<Value, String>> {
         let app = self.app.clone();
         Box::pin(async move { rpc::execute(&app, command).await })
+    }
+
+    fn local_art(&self, id: &str, size: u32) -> BoxFuture<'static, super::ArtAnswer> {
+        let id = id.to_string();
+        Box::pin(async move { crate::local_art::remote_cover(&id, size).await })
     }
 }
 
@@ -358,5 +385,50 @@ pub fn revoke_device<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<(), Str
 pub fn session_changed(state: &AppState, kind: SessionKind) {
     if let Some(service) = state.remote() {
         service.notify_session(kind);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oxitide_core::{
+        Capabilities, SourceActivity, SourceInfo, SourceKey, SourceKind, SourceState,
+    };
+
+    fn info(key: &str, kind: SourceKind, state: SourceState) -> SourceInfo {
+        SourceInfo {
+            key: SourceKey::new(key).unwrap(),
+            kind,
+            name: key.to_string(),
+            state,
+            message: None,
+            activity: SourceActivity::None,
+            caps: Capabilities::none(),
+        }
+    }
+
+    /// Local plays and browses without TIDAL, so the phone is usable then; a source
+    /// that is off, has no folder yet or is signed out gives it nothing to use.
+    #[test]
+    fn the_phone_is_usable_when_a_source_other_than_tidal_is_set_up() {
+        let tidal_out = info("tidal", SourceKind::Tidal, SourceState::SignedOut);
+        let local = |state| info("local", SourceKind::Local, state);
+        assert!(other_sources_usable(&[
+            tidal_out.clone(),
+            local(SourceState::Ready)
+        ]));
+        assert!(other_sources_usable(&[
+            tidal_out.clone(),
+            local(SourceState::Unavailable)
+        ]));
+        for state in [
+            SourceState::Disabled,
+            SourceState::NeedsSetup,
+            SourceState::SignedOut,
+        ] {
+            assert!(!other_sources_usable(&[tidal_out.clone(), local(state)]));
+        }
+        assert!(!other_sources_usable(&[tidal_out]));
+        assert!(!other_sources_usable(&[]));
     }
 }

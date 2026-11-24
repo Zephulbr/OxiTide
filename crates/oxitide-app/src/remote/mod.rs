@@ -44,6 +44,23 @@ pub trait RemoteSession: Send + Sync + 'static {
     /// The cached explicit flag for a track, if known.
     fn explicit(&self, track_id: &TrackRef) -> Option<bool>;
     fn command(&self, command: RemoteCommand) -> BoxFuture<'static, Result<Value, String>>;
+    /// The JPEG cover of the Local image whose content hash is `id`, at one of
+    /// the thumbnail `size`s (V2-D30). `id` and `size` are already validated by
+    /// the server; the lookup is by that hash in the Local index, never by a path.
+    fn local_art(&self, _id: &str, _size: u32) -> BoxFuture<'static, ArtAnswer> {
+        Box::pin(async { ArtAnswer::NotFound })
+    }
+}
+
+/// What `GET /api/art/<id>` can answer with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArtAnswer {
+    /// The JPEG bytes.
+    Found(Vec<u8>),
+    /// No indexed copy of the image: 404.
+    NotFound,
+    /// The library is not open or the cover cannot be read now: 503.
+    Unavailable,
 }
 
 /// A file of the remote page.
@@ -118,6 +135,12 @@ impl RemoteService {
 
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// The server's context, for the tests that take its limits.
+    #[cfg(test)]
+    pub(crate) fn ctx_for_tests(&self) -> &Arc<server::Ctx> {
+        &self.ctx
     }
 
     /// Open event streams across all phones.

@@ -41,6 +41,10 @@
   "toast.queued": "{count, plural, one {Adăugată în coadă} few {# piese adăugate în coadă} other {# de piese adăugate în coadă}}",
   "toast.noPlaylists": "Nu ai încă niciun playlist propriu.",
   "toast.addedTo": "Adăugat în {playlist}",
+  "toast.cantPlayList": "Această listă nu poate fi redată încă de pe telefon.",
+  "toast.noneAvailable": "Niciuna dintre aceste piese nu poate fi redată acum. Este posibil ca unitatea lor să nu fie conectată.",
+  "toast.cantFavorite": "Acest lucru nu poate fi adăugat încă la favorite de pe telefon.",
+  "toast.tidalOnlyPlaylist": "Doar piesele TIDAL pot fi adăugate într-un playlist TIDAL.",
   "menu.addToQueue": "Adaugă în coadă",
   "menu.addToPlaylist": "Adaugă în playlist…",
   "menu.addToPlaylistTitle": "Adaugă în playlist",
@@ -100,6 +104,8 @@
   "library.playlists": "Playlisturi",
   "library.mixes": "Mixurile mele",
   "library.recent": "Redate recent",
+  "library.localAlbums": "Albume locale",
+  "library.localArtists": "Artiști locali",
   "list.queueAll": "Adaugă tot în coadă",
   "list.playlistAll": "Adaugă tot într-un playlist",
   "list.loadingAll": "Se încarcă toată lista…",
@@ -124,6 +130,7 @@
   "lyrics.unavailable": "Versurile nu sunt disponibile acum.",
   "row.play": "Redă {title} de {artist}",
   "row.more": "Mai multe pentru {title}",
+  "row.unavailable": "Indisponibil",
   "history.empty": "Nimic redat încă (sau istoricul e dezactivat pe PC).",
   "mixes.empty": "Niciun mix salvat încă."
 }

@@ -41,6 +41,10 @@
   "toast.queued": "{count, plural, one {Aan wachtrij toegevoegd} other {# nummers aan wachtrij toegevoegd}}",
   "toast.noPlaylists": "Je hebt nog geen eigen playlists.",
   "toast.addedTo": "Toegevoegd aan {playlist}",
+  "toast.cantPlayList": "Deze lijst kan nog niet vanaf de telefoon worden afgespeeld.",
+  "toast.noneAvailable": "Geen van deze nummers kan nu worden afgespeeld. De schijf is mogelijk niet verbonden.",
+  "toast.cantFavorite": "Dit kan nog niet vanaf de telefoon als favoriet worden gemarkeerd.",
+  "toast.tidalOnlyPlaylist": "Alleen TIDAL-nummers kunnen aan een TIDAL-playlist worden toegevoegd.",
   "menu.addToQueue": "Aan wachtrij toevoegen",
   "menu.addToPlaylist": "Aan playlist toevoegen…",
   "menu.addToPlaylistTitle": "Aan playlist toevoegen",
@@ -100,6 +104,8 @@
   "library.playlists": "Playlists",
   "library.mixes": "Mijn mixen",
   "library.recent": "Onlangs afgespeeld",
+  "library.localAlbums": "Lokale albums",
+  "library.localArtists": "Lokale artiesten",
   "list.queueAll": "Alles aan wachtrij toevoegen",
   "list.playlistAll": "Alles aan een playlist toevoegen",
   "list.loadingAll": "Hele lijst laden…",
@@ -124,6 +130,7 @@
   "lyrics.unavailable": "Songtekst is nu niet beschikbaar.",
   "row.play": "{title} van {artist} afspelen",
   "row.more": "Meer voor {title}",
+  "row.unavailable": "Niet beschikbaar",
   "history.empty": "Nog niets afgespeeld (of de geschiedenis staat uit op de pc).",
   "mixes.empty": "Nog geen opgeslagen mixen."
 }

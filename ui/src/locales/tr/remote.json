@@ -41,6 +41,10 @@
   "toast.queued": "{count, plural, one {Sıraya eklendi} other {Sıraya # parça eklendi}}",
   "toast.noPlaylists": "Henüz kendi çalma listen yok.",
   "toast.addedTo": "Çalma listesine eklendi: {playlist}",
+  "toast.cantPlayList": "Bu liste henüz telefondan çalınamıyor.",
+  "toast.noneAvailable": "Bu parçaların hiçbiri şu anda çalınamaz. Sürücüleri bağlı olmayabilir.",
+  "toast.cantFavorite": "Bu henüz telefondan favorilere eklenemiyor.",
+  "toast.tidalOnlyPlaylist": "TIDAL çalma listesine yalnızca TIDAL parçaları eklenebilir.",
   "menu.addToQueue": "Sıraya ekle",
   "menu.addToPlaylist": "Çalma listesine ekle…",
   "menu.addToPlaylistTitle": "Çalma listesine ekle",
@@ -100,6 +104,8 @@
   "library.playlists": "Çalma listeleri",
   "library.mixes": "Mix’lerim",
   "library.recent": "Son çalınanlar",
+  "library.localAlbums": "Yerel albümler",
+  "library.localArtists": "Yerel sanatçılar",
   "list.queueAll": "Tümünü sıraya ekle",
   "list.playlistAll": "Tümünü bir çalma listesine ekle",
   "list.loadingAll": "Listenin tamamı yükleniyor…",
@@ -124,6 +130,7 @@
   "lyrics.unavailable": "Şarkı sözleri şu anda kullanılamıyor.",
   "row.play": "Çal: {title}, sanatçı: {artist}",
   "row.more": "Diğer seçenekler: {title}",
+  "row.unavailable": "Kullanılamıyor",
   "history.empty": "Henüz bir şey çalınmadı (ya da bilgisayarda geçmiş kapalı).",
   "mixes.empty": "Henüz kayıtlı mix yok."
 }

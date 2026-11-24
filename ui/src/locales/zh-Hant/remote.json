@@ -41,6 +41,10 @@
   "toast.queued": "{count, plural, =1 {已加入待播清單} other {已將 # 首曲目加入待播清單}}",
   "toast.noPlaylists": "你還沒有自己的播放清單。",
   "toast.addedTo": "已加入 {playlist}",
+  "toast.cantPlayList": "此清單暫時無法從手機播放。",
+  "toast.noneAvailable": "這些曲目現在都無法播放。它們所在的磁碟機可能未連接。",
+  "toast.cantFavorite": "暫時無法從手機加入收藏。",
+  "toast.tidalOnlyPlaylist": "只有 TIDAL 的曲目才能加入 TIDAL 播放清單。",
   "menu.addToQueue": "加入待播清單",
   "menu.addToPlaylist": "加入播放清單…",
   "menu.addToPlaylistTitle": "加入播放清單",
@@ -100,6 +104,8 @@
   "library.playlists": "播放清單",
   "library.mixes": "我的合輯",
   "library.recent": "最近播放",
+  "library.localAlbums": "本機專輯",
+  "library.localArtists": "本機藝人",
   "list.queueAll": "全部加入待播清單",
   "list.playlistAll": "全部加入播放清單",
   "list.loadingAll": "正在載入整份清單…",
@@ -124,6 +130,7 @@
   "lyrics.unavailable": "目前無法取得歌詞。",
   "row.play": "播放 {artist} 的 {title}",
   "row.more": "{title} 的更多選項",
+  "row.unavailable": "無法使用",
   "history.empty": "尚未播放任何內容（或電腦上已關閉播放記錄）。",
   "mixes.empty": "尚無已儲存的合輯。"
 }

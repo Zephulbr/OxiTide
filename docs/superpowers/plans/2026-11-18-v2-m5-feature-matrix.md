@@ -5,7 +5,8 @@
   full when each starts (as M4 did). Two agents at a time (three at once hit the API rate limit).
   **T34 landed (2026-11-23)**, see "As landed (T34)" below. **T37 landed (2026-11-23)**, see the
   next line. **T35 landed (2026-11-24)**, see "As landed (T35)" below. **T38 landed (2026-11-24)**,
-  see "As landed (T38)" below.
+  see "As landed (T38)" below. **T41 landed (2026-11-24)**, see "As landed (T41)" below. T39 is
+  written in full.
 - **As landed (T37):** `oxitide-local/src/tag_write/` (`mod.rs` the procedure, `change.rs` the
   request, `apply.rs` per-format writing, `id3v2.rs` the MP3 tag, `verify.rs`, `replace.rs`), plus
   `Index::update_written_location` and small `pub(crate)` hooks in `tags` (`read_as`),
@@ -191,6 +192,69 @@
     (the same audio in two files) edits only its primary copy; the other keeps its old tags until it
     is edited on its own. (c) A job holds the scan gate for its whole length, so a very long job
     delays the volume poll, which shares the scan thread.
+
+- **As landed (T41):** code in `crates/oxitide-app/src/{lyrics,track_flags,local_art,commands}.rs`,
+  `sources/local.rs`, `discord/presence.rs`, `remote/{server,rpc,host,mod}.rs`; the embedded-lyrics
+  reader `crates/oxitide-local/src/embedded_lyrics.rs` (its only change to `oxitide-local`: one `mod`
+  line in `lib.rs`; no file of T38's was touched); the phone's pages `ui/src/remote/pages/Local*.svelte`
+  with `remote/{convert,routes,api,actions.svelte,sources}.ts`; the desktop `lib/localPlayback.ts` and
+  `LyricsPanel.svelte`; notes in `docs/agents/app-shell.md` ("Local integrations") and `ui.md`; design in
+  `ui/design/DESIGN.md` §4 and `atmosphere/DESIGN.md`. Decided against the brief, and found:
+  - **The art id is not hex.** It is `a` + 26 base32 characters (`local_art::valid_id`), and that is
+    what the route validates (400 otherwise). The route serves the JPEG thumbnail `LocalArt` makes
+    (`image/jpeg` always, not the original bytes with their own MIME), at a size from the desktop's
+    six `CoverSize` steps: `GET /api/art/<hash>[?s=<size>]`, default 640. The brief's URL has no size;
+    a grid of 48 px tiles would otherwise download a full embedded picture each. Anything else in the
+    query is a 400. The route is bounded by its own six slots that a request **waits** for (up to 8 s;
+    `<img>` does not retry), not by `rpc_slots`. The order is 401/429 → 400 → 404/503, so an unpaired
+    peer learns nothing. A thumbnail already cached is served without the library, as the desktop
+    protocol does, so a hash whose last copy left the index can still answer from the cache until the
+    cache is trimmed.
+  - **The remote could not start a Local track, nor open at all without TIDAL.** `play_tracks` was not
+    allowlisted and `actions.play` only knew `play_page_items`; `trusted_cover` would have dropped a
+    `local:` cover; and `dispatch` / `events` / `App.svelte` answered "sign in on the PC" for every
+    call while TIDAL was signed out. T41 allowlists `play_tracks` (`queue_add`'s bound and cover rule),
+    lets `trusted_cover` keep a `local:` cover only as a scanner-form hash, and makes the remote's
+    `logged_in` true when another source is enabled and set up (`host.rs`). The phones are not told
+    when a source's state changes (only on TIDAL's session changes), so a phone on the sign-in screen
+    gets Local on its next snapshot: open question below.
+  - **"Which sources are on"** needed no new command: `get_sources` was already allowlisted. The phone's
+    Library page reads it and offers Local's pages when Local is `ready`/`unavailable`, and hides TIDAL's
+    while TIDAL is `signed_out`/`disabled`.
+  - **Lyrics:** the order is embedded → sidecar → lrclib as briefed. `get_lyrics` used to `require_client`
+    first, which would have failed local lyrics with TIDAL signed out; it branches on the source now.
+    The index's `has_lyrics` does not see an MP3's `SYLT` (the scan reads only `USLT`-style keys), so an
+    MP3 is always opened. The reader is a new file (not `tags/mod.rs`, T38's neighbourhood) and was
+    written against lofty 0.25.5 (`SYLT` is a `Frame::Binary` there; a `SynchronizedTextFrame` parse). A
+    timed `SYLT` in MPEG-frame units or a non-lyrics content type is ignored. The cache stamp is the
+    index's size+mtime of the copy plus the sidecar's size and time; a miss lasts 24 h; nothing is
+    recorded as a miss while the drive is away. `get_lyrics` reaches lrclib only through the existing
+    `lrclib_exact`; the wiremock test asserts the request is the four name/duration parameters.
+  - **The desktop lyrics view showed no source at all** (TIDAL's or lrclib's), so there was nothing to
+    extend: `LyricsPanel` now has a one-line caption for embedded, file and lrclib lyrics (TIDAL's say
+    nothing). It is a small addition to a view the brief did not expect to change.
+  - **Content blocking:** the explicit flag is already in `TrackSummary.explicit` (index `l.explicit`).
+    Reads that return rows note it in `TrackFlagsStore` (memory, never persisted, never fetched), so the
+    sync readers (session saver thread, the remote's `explicit`, the queue commands on the main thread)
+    answer without a query. The enforcement points that exist for a ready-made queue are `play_tracks`,
+    `queue_add`, `queue_play_next` and `queue_insert`; `play_tracks`/`queue_*` had no filter at all for
+    any source, so T41 judges **only** `local:` refs there (TIDAL behaviour is unchanged). The desktop's
+    `playLocalRows` also filters (it never did) for the toast and the start index.
+  - **Discord:** verified rather than fixed for the cover: `cover_url` refuses `local:`, so the image was
+    already the logo; a test with a `local:` **cover** (the old one used a TIDAL cover) pins it. One
+    change: the album now rides the hover text whenever there is one (it only did with a TIDAL cover), so
+    a local track shows title, artist and album as the brief says.
+  - **Left:** the remote's strings that were hard-coded English (`actions.svelte.ts`) now use `t()`;
+    `LocalSource` still reports no `lyrics`/`artwork` capability (no trait behind them); a phone cannot
+    favorite a Local item or add one to an OxiTide playlist (the heart is hidden); Linux compiled
+    nothing here (as before: the gates ran on Windows only).
+  - **Untested:** nothing ran in the app or on a phone: the art route runs over a fake session in the
+    server tests and over a real index in `local_art`'s tests, but the two are not joined by a test (the
+    glue is `host.rs`'s `local_art`, three lines); no real MP3 with a vendor `SYLT`; no drive pulled
+    during a lyrics read; the phone pages were exercised by jsdom tests with a mocked RPC, not on a
+    phone's browser (`<img>` sends the pairing cookie to its own origin; the page CSP allows `'self'`).
+    Open for the owner: tell phones when a source's state changes; whether the explicit flag should
+    also apply to `play_track_ids`/`play_page_items`-style TIDAL paths from the phone (it does not today).
 
 ## What M4 and earlier left for M5
 

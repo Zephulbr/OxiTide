@@ -41,6 +41,10 @@
   "toast.queued": "{count, plural, one {Tillagd i kön} other {# låtar har lagts till i kön}}",
   "toast.noPlaylists": "Du har inga egna spellistor ännu.",
   "toast.addedTo": "Tillagd i {playlist}",
+  "toast.cantPlayList": "Den här listan kan inte spelas från telefonen ännu.",
+  "toast.noneAvailable": "Ingen av de här låtarna kan spelas just nu. Enheten kanske inte är ansluten.",
+  "toast.cantFavorite": "Det här kan inte favoritmarkeras från telefonen ännu.",
+  "toast.tidalOnlyPlaylist": "Bara TIDAL-låtar kan läggas till i en TIDAL-spellista.",
   "menu.addToQueue": "Lägg till i kön",
   "menu.addToPlaylist": "Lägg till i spellista…",
   "menu.addToPlaylistTitle": "Lägg till i spellista",
@@ -100,6 +104,8 @@
   "library.playlists": "Spellistor",
   "library.mixes": "Mina mixar",
   "library.recent": "Nyligen spelat",
+  "library.localAlbums": "Lokala album",
+  "library.localArtists": "Lokala artister",
   "list.queueAll": "Lägg till alla i kön",
   "list.playlistAll": "Lägg till alla i en spellista",
   "list.loadingAll": "Läser in hela listan…",
@@ -124,6 +130,7 @@
   "lyrics.unavailable": "Låttexten är inte tillgänglig just nu.",
   "row.play": "Spela upp {title} av {artist}",
   "row.more": "Mer för {title}",
+  "row.unavailable": "Inte tillgänglig",
   "history.empty": "Inget spelat ännu (eller så är historiken avstängd på datorn).",
   "mixes.empty": "Inga sparade mixar ännu."
 }

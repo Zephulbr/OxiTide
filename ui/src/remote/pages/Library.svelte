@@ -1,9 +1,14 @@
 <script lang="ts">
   import Icon, { type IconName } from "../../lib/components/Icon.svelte";
+  import type { SourceInfo } from "../../lib/api";
+  import { useRemote } from "../context";
   import { hrefFor, type RemoteRoute } from "../routes";
+  import { localBrowsable, tidalBrowsable } from "../sources";
   import { t, type RemoteKey } from "../i18n.svelte";
 
-  const LINKS: { label: RemoteKey; icon: IconName; route: RemoteRoute }[] = [
+  type Link = { label: RemoteKey; icon: IconName; route: RemoteRoute };
+
+  const TIDAL_LINKS: Link[] = [
     { label: "library.tracks", icon: "heart", route: { name: "favorites", kind: "tracks" } },
     { label: "library.albums", icon: "disc-3", route: { name: "favorites", kind: "albums" } },
     { label: "library.artists", icon: "music", route: { name: "favorites", kind: "artists" } },
@@ -11,12 +16,39 @@
     { label: "library.mixes", icon: "radio", route: { name: "mixes" } },
     { label: "library.recent", icon: "history", route: { name: "history" } },
   ];
+  const LOCAL_LINKS: Link[] = [
+    { label: "library.localAlbums", icon: "disc-3", route: { name: "local-albums" } },
+    { label: "library.localArtists", icon: "music", route: { name: "local-artists" } },
+  ];
+
+  const { api } = useRemote();
+
+  // The PC says which sources are on; until it answers (or if it cannot) the phone
+  // offers TIDAL's pages as before and no Local ones.
+  let sources = $state<SourceInfo[] | null>(null);
+  $effect(() => {
+    let current = true;
+    api
+      .getSources()
+      .then((found) => {
+        if (current) sources = found;
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  });
+
+  const links = $derived([
+    ...(localBrowsable(sources) ? LOCAL_LINKS : []),
+    ...(tidalBrowsable(sources) ? TIDAL_LINKS : []),
+  ]);
 </script>
 
 <div class="page">
   <header class="page-head"><h1>{t("tab.library")}</h1></header>
   <ul>
-    {#each LINKS as link (link.label)}
+    {#each links as link (link.label)}
       <li>
         <a href={hrefFor(link.route)}>
           <Icon name={link.icon} size={22} />

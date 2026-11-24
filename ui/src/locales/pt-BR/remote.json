@@ -41,6 +41,10 @@
   "toast.queued": "{count, plural, =1 {Adicionada à fila} one {Adicionada à fila} many {# de faixas adicionadas à fila} other {# faixas adicionadas à fila}}",
   "toast.noPlaylists": "Você ainda não tem playlists próprias.",
   "toast.addedTo": "Adicionado a {playlist}",
+  "toast.cantPlayList": "Esta lista ainda não pode ser tocada pelo celular.",
+  "toast.noneAvailable": "Nenhuma dessas faixas pode tocar agora. O disco delas pode não estar conectado.",
+  "toast.cantFavorite": "Ainda não é possível favoritar isto pelo celular.",
+  "toast.tidalOnlyPlaylist": "Somente faixas do TIDAL podem ser adicionadas a uma playlist do TIDAL.",
   "menu.addToQueue": "Adicionar à fila",
   "menu.addToPlaylist": "Adicionar à playlist…",
   "menu.addToPlaylistTitle": "Adicionar à playlist",
@@ -100,6 +104,8 @@
   "library.playlists": "Playlists",
   "library.mixes": "Meus Mixes",
   "library.recent": "Tocadas recentemente",
+  "library.localAlbums": "Álbuns locais",
+  "library.localArtists": "Artistas locais",
   "list.queueAll": "Adicionar tudo à fila",
   "list.playlistAll": "Adicionar tudo a uma playlist",
   "list.loadingAll": "Carregando a lista inteira…",
@@ -124,6 +130,7 @@
   "lyrics.unavailable": "A letra não está disponível no momento.",
   "row.play": "Tocar {title}, de {artist}",
   "row.more": "Mais para {title}",
+  "row.unavailable": "Indisponível",
   "history.empty": "Nada tocado ainda (ou o histórico está desativado no PC).",
   "mixes.empty": "Nenhum mix salvo ainda."
 }

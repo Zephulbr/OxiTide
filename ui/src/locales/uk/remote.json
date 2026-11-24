@@ -41,6 +41,10 @@
   "toast.queued": "{count, plural, =1 {Додано до черги} one {Додано # трек до черги} few {Додано # треки до черги} many {Додано # треків до черги} other {Додано # треку до черги}}",
   "toast.noPlaylists": "У тебе ще немає власних плейлистів.",
   "toast.addedTo": "Додано до плейлиста «{playlist}»",
+  "toast.cantPlayList": "Цей список поки що не можна відтворити з телефона.",
+  "toast.noneAvailable": "Жоден із цих треків зараз не можна відтворити. Можливо, їхній диск не підключено.",
+  "toast.cantFavorite": "Це поки що не можна додати до улюбленого з телефона.",
+  "toast.tidalOnlyPlaylist": "До плейлиста TIDAL можна додавати лише треки з TIDAL.",
   "menu.addToQueue": "Додати до черги",
   "menu.addToPlaylist": "Додати до плейлиста…",
   "menu.addToPlaylistTitle": "Додати до плейлиста",
@@ -100,6 +104,8 @@
   "library.playlists": "Плейлисти",
   "library.mixes": "Мої мікси",
   "library.recent": "Нещодавно відтворені",
+  "library.localAlbums": "Локальні альбоми",
+  "library.localArtists": "Локальні виконавці",
   "list.queueAll": "Додати все до черги",
   "list.playlistAll": "Додати все до плейлиста",
   "list.loadingAll": "Завантаження всього списку…",
@@ -124,6 +130,7 @@
   "lyrics.unavailable": "Текст зараз недоступний.",
   "row.play": "Відтворити «{title}» — {artist}",
   "row.more": "Інші дії: «{title}»",
+  "row.unavailable": "Недоступно",
   "history.empty": "Поки що нічого не відтворено (або історію вимкнено на ПК).",
   "mixes.empty": "Збережених міксів поки немає."
 }

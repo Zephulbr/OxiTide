@@ -24,7 +24,12 @@
   } = $props();
 </script>
 
-<div class="row" class:active style:--delay={`${index < 16 ? index * 24 : 0}ms`}>
+<div
+  class="row"
+  class:active
+  class:unavailable={track.available === false}
+  style:--delay={`${index < 16 ? index * 24 : 0}ms`}
+>
   <button class="main" onclick={onplay} aria-label={t("row.play", { title: track.title, artist: track.artist })}>
     {#if number !== null}
       <span class="num muted">{number}</span>
@@ -36,6 +41,7 @@
       <span class="sub muted ellipsis">
         {#if track.explicit}<span class="badge">E</span>{/if}
         {track.artist}
+        {#if track.available === false}<span class="away">· {t("row.unavailable")}</span>{/if}
       </span>
     </span>
     {#if track.duration > 0}
@@ -64,6 +70,13 @@
   }
   .main:active {
     opacity: 0.7;
+  }
+  /* A Local track whose drive is away: dimmed, and its label says why. */
+  .unavailable .main {
+    opacity: 0.5;
+  }
+  .away {
+    white-space: nowrap;
   }
   .main {
     flex: 1;

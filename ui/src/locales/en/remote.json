@@ -47,6 +47,10 @@
   "toast.queued": "{count, plural, one {Added to queue} other {Added # tracks to queue}}",
   "toast.noPlaylists": "You have no playlists of your own yet.",
   "toast.addedTo": "Added to {playlist}",
+  "toast.cantPlayList": "This list can't be played from the phone yet.",
+  "toast.noneAvailable": "None of these tracks can play right now. Their drive may not be connected.",
+  "toast.cantFavorite": "This can't be favorited from the phone yet.",
+  "toast.tidalOnlyPlaylist": "Only TIDAL tracks can be added to a TIDAL playlist.",
 
   "menu.addToQueue": "Add to queue",
   "menu.addToPlaylist": "Add to playlist…",
@@ -113,6 +117,8 @@
   "library.playlists": "Playlists",
   "library.mixes": "My Mixes",
   "library.recent": "Recently played",
+  "library.localAlbums": "Local albums",
+  "library.localArtists": "Local artists",
 
   "list.queueAll": "Add all to queue",
   "list.playlistAll": "Add all to a playlist",
@@ -144,6 +150,7 @@
 
   "row.play": "Play {title} by {artist}",
   "row.more": "More for {title}",
+  "row.unavailable": "Unavailable",
 
   "history.empty": "Nothing played yet (or history is off on the PC).",
 

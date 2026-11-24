@@ -74,6 +74,53 @@ pub fn remap_start<T: PartialEq>(ids: &[T], kept: &[T], start: usize) -> usize {
     before.min(kept.len() - 1)
 }
 
+/// The backstop for the commands that take ready-made queue items (`play_tracks`,
+/// `queue_add`, `queue_play_next`, `queue_insert`): drops a local track the
+/// filters hide, and moves `start` the way [`remap_start`] does. Only `local:`
+/// refs are judged here, from the explicit flag their rows noted (so no query
+/// and no fetch); every other ref passes as it did before. Unknown flags never
+/// block. The list is returned as it came when nothing is dropped.
+pub fn drop_blocked_local<T>(
+    items: Vec<T>,
+    start: usize,
+    track_of: impl Fn(&T) -> &TrackRef,
+    store: Option<&TrackFlagsStore>,
+    content: &ContentConfig,
+) -> (Vec<T>, usize) {
+    let Some(store) = store.filter(|_| content.block_explicit) else {
+        return (items, start);
+    };
+    let blocked: Vec<bool> = items
+        .iter()
+        .map(|item| {
+            let track = track_of(item);
+            track.is_source("local")
+                && is_blocked(
+                    store.get(track).and_then(|entry| entry.explicit),
+                    None,
+                    content,
+                )
+        })
+        .collect();
+    if !blocked.contains(&true) {
+        return (items, start);
+    }
+    let positions: Vec<usize> = (0..items.len()).collect();
+    let kept_positions: Vec<usize> = positions
+        .iter()
+        .copied()
+        .filter(|position| !blocked[*position])
+        .collect();
+    let start = remap_start(&positions, &kept_positions, start);
+    let kept = items
+        .into_iter()
+        .zip(blocked)
+        .filter(|(_, blocked)| !*blocked)
+        .map(|(item, _)| item)
+        .collect();
+    (kept, start)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PruneOutcome {
     /// Blocked indices, highest first.
@@ -137,17 +184,65 @@ struct DiskCache {
 /// happen only after successful enrichment batches.
 pub struct TrackFlagsStore {
     memory: RwLock<HashMap<TrackRef, TrackFlagEntry>>,
+    /// The explicit flags of local tracks, noted as their index rows are read
+    /// (`record_local_explicit`). Memory only: the index holds the truth, and a
+    /// local flag is never written to `track_flags.json`.
+    local: RwLock<HashMap<TrackRef, bool>>,
     loaded: AtomicBool,
     path: Option<PathBuf>,
 }
+
+/// Most local flags held at once. A library read notes a page at a time; past
+/// the cap the map starts over, and the next read of a row notes it again.
+pub const LOCAL_FLAGS_MAX_ENTRIES: usize = 100_000;
 
 impl TrackFlagsStore {
     pub fn start(path: Option<PathBuf>) -> Self {
         Self {
             memory: RwLock::new(HashMap::new()),
+            local: RwLock::new(HashMap::new()),
             loaded: AtomicBool::new(false),
             path,
         }
+    }
+
+    /// Note what the index says about local tracks' explicit flags, from rows a
+    /// read just returned (`None` is "the file says nothing"). A local track has
+    /// no AI flag, and nothing is fetched for one: the flag is the file's own
+    /// tag, already in the row. Any other source's ref is ignored.
+    pub fn record_local_explicit<'a>(
+        &self,
+        rows: impl IntoIterator<Item = (&'a TrackRef, Option<bool>)>,
+    ) {
+        let mut local = self.local.write().unwrap();
+        for (track, explicit) in rows {
+            if !track.is_source("local") {
+                continue;
+            }
+            match explicit {
+                Some(explicit) => {
+                    if local.len() >= LOCAL_FLAGS_MAX_ENTRIES && !local.contains_key(track) {
+                        local.clear();
+                    }
+                    local.insert(track.clone(), explicit);
+                }
+                None => {
+                    local.remove(track);
+                }
+            }
+        }
+    }
+
+    fn local_entry(&self, track: &TrackRef) -> Option<TrackFlagEntry> {
+        if !track.is_source("local") {
+            return None;
+        }
+        let explicit = *self.local.read().unwrap().get(track)?;
+        Some(TrackFlagEntry {
+            explicit: Some(explicit),
+            ai: None,
+            fetched_at: 0,
+        })
     }
 
     fn ensure_loaded(&self) {
@@ -177,16 +272,26 @@ impl TrackFlagsStore {
     }
 
     pub fn get(&self, track_id: &TrackRef) -> Option<TrackFlagEntry> {
+        if let Some(entry) = self.local_entry(track_id) {
+            return Some(entry);
+        }
         self.ensure_loaded();
         self.memory.read().unwrap().get(track_id).copied()
     }
 
-    /// Cached entries for `ids`, in input order; unknown ids are omitted.
+    /// Cached entries for `ids`, in input order; unknown ids are omitted. A
+    /// local track answers from the flags its rows noted, with no fetch.
     pub fn known(&self, ids: &[TrackRef]) -> Vec<(TrackRef, TrackFlagEntry)> {
         self.ensure_loaded();
         let memory = self.memory.read().unwrap();
         ids.iter()
-            .filter_map(|id| memory.get(id).map(|entry| (id.clone(), *entry)))
+            .filter_map(|id| {
+                memory
+                    .get(id)
+                    .copied()
+                    .or_else(|| self.local_entry(id))
+                    .map(|entry| (id.clone(), entry))
+            })
             .collect()
     }
 
@@ -402,6 +507,113 @@ mod tests {
                 .collect();
             ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": data}))
         }
+    }
+
+    fn local(id: &str) -> TrackRef {
+        TrackRef::new("local", id).unwrap()
+    }
+
+    /// V2-D13: a local track's flag is the file's own tag, noted from the rows a
+    /// read returned. It answers from memory, never reaches the disk file, and
+    /// never fetches anything.
+    #[test]
+    fn a_local_tracks_explicit_flag_comes_from_its_noted_row_and_never_the_disk() {
+        let dir = temp_dir();
+        let path = dir.join("track_flags.json");
+        let store = TrackFlagsStore::start(Some(path.clone()));
+        let (loud, clean, silent) = (local("loud"), local("clean"), local("silent"));
+        store.record_local_explicit([(&loud, Some(true)), (&clean, Some(false)), (&silent, None)]);
+        // A TIDAL ref is not a local flag's to set.
+        let tidal = TrackRef::tidal(9);
+        store.record_local_explicit([(&tidal, Some(true))]);
+        assert_eq!(store.get(&loud).unwrap().explicit, Some(true));
+        assert_eq!(
+            store.get(&loud).unwrap().ai,
+            None,
+            "no AI flag for a local file"
+        );
+        assert_eq!(store.get(&clean).unwrap().explicit, Some(false));
+        assert_eq!(store.get(&silent), None, "the file says nothing: unknown");
+        assert_eq!(store.get(&tidal), None);
+        let known = store.known(&[silent.clone(), loud.clone(), clean.clone()]);
+        assert_eq!(
+            known
+                .iter()
+                .map(|(track, entry)| (track.clone(), entry.explicit))
+                .collect::<Vec<_>>(),
+            vec![(loud.clone(), Some(true)), (clean.clone(), Some(false))]
+        );
+        // A tag edit that clears the flag clears the answer.
+        store.record_local_explicit([(&loud, None)]);
+        assert_eq!(store.get(&loud), None);
+        // Nothing local is written to the flags file.
+        store.record_explicit(TrackRef::tidal(1), true);
+        store.save();
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(!written.contains("local:"), "{written}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_local_track_is_never_fetched_for() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let store = TrackFlagsStore::start(None);
+        let track = local("loud");
+        store.record_local_explicit([(&track, Some(true))]);
+        let known = store
+            .enrich(&client(&server), std::slice::from_ref(&track))
+            .await
+            .unwrap();
+        assert_eq!(known.len(), 1);
+        assert_eq!(known[0].1.explicit, Some(true));
+    }
+
+    #[test]
+    fn explicit_local_tracks_are_dropped_only_with_block_explicit_on() {
+        let store = TrackFlagsStore::start(None);
+        let (a, b, c) = (local("a"), local("b"), local("c"));
+        store.record_local_explicit([(&a, Some(false)), (&b, Some(true)), (&c, Some(false))]);
+        let tidal = TrackRef::tidal(5);
+        store.record_explicit(tidal.clone(), true);
+        let items = || vec![a.clone(), b.clone(), c.clone(), tidal.clone()];
+        let on = ContentConfig {
+            block_explicit: true,
+            block_ai: false,
+            ..Default::default()
+        };
+        let (kept, start) = drop_blocked_local(items(), 1, |t| t, Some(&store), &on);
+        // `b` (the start) is dropped, so the start moves to the next kept track; the
+        // explicit TIDAL track is not judged here (its UI and commands do that).
+        assert_eq!(kept, vec![a.clone(), c.clone(), tidal.clone()]);
+        assert_eq!(start, 1);
+        let (kept, start) = drop_blocked_local(items(), 2, |t| t, Some(&store), &on);
+        assert_eq!((kept.len(), start), (3, 1), "the start follows its track");
+        // Off: the list goes through as it came, and so does an unknown flag.
+        let off = ContentConfig {
+            block_explicit: false,
+            block_ai: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            drop_blocked_local(items(), 1, |t| t, Some(&store), &off).0,
+            items()
+        );
+        let unknown = vec![local("never-read")];
+        assert_eq!(
+            drop_blocked_local(unknown.clone(), 0, |t| t, Some(&store), &on).0,
+            unknown
+        );
+        assert_eq!(drop_blocked_local(items(), 1, |t| t, None, &on).0, items());
+        // Everything hidden leaves nothing; the command refuses that.
+        let all = vec![b.clone()];
+        assert!(drop_blocked_local(all, 0, |t| t, Some(&store), &on)
+            .0
+            .is_empty());
     }
 
     #[test]

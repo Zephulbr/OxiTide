@@ -97,7 +97,11 @@ kicker and fan count use `--text` at 82% rather than muted.
   The title stops at three lines (two under the cover with lyrics) and the byline at two,
   the full title as the tooltip; both step down in size on short windows, and a column
   still too tall overflows downward (`safe center`), never off the top. Lyric lines scale
-  with their column (`8cqi`, 18px up to the full 33px).
+  with their column (`8cqi`, 18px up to the full 33px). Lyrics that did not come from TIDAL
+  name their source in one 12px `--text-muted` line under the lines ("From the file's own
+  tags", "From the .lrc file beside it", "From lrclib"; `LyricsPanel`'s `.source`); TIDAL's
+  own lyrics say nothing. The line is the same in every mode (it is inside the panel, which
+  the Rack's lyrics unit also mounts).
 - Queue rail (`QueueRail.svelte`, shared with Mini and the Rack drawers): header with a
   display "Queue" title, "N up next · 1 h 32 min left", locate-current and clear icon
   buttons (circle-dot = "go to current", shared with lyrics). Full-bleed rows (hover and

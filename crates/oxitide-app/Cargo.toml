@@ -61,6 +61,8 @@ tauri-plugin-updater = { version = "2", default-features = false, features = ["r
 
 [dev-dependencies]
 wiremock = "0.6"
+# The lyrics tests tag a copy of a committed fixture (the same version oxitide-local reads with).
+lofty = "0.25"
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }

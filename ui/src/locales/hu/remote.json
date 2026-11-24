@@ -41,6 +41,10 @@
   "toast.queued": "{count, plural, one {Hozzáadva a lejátszási sorhoz} other {# szám hozzáadva a lejátszási sorhoz}}",
   "toast.noPlaylists": "Még nincs saját lejátszási listád.",
   "toast.addedTo": "Hozzáadva ehhez: {playlist}",
+  "toast.cantPlayList": "Ez a lista még nem játszható le a telefonról.",
+  "toast.noneAvailable": "Ezek közül egy szám sem játszható le most. Lehet, hogy a meghajtó nincs csatlakoztatva.",
+  "toast.cantFavorite": "Ezt még nem lehet a telefonról kedvencnek jelölni.",
+  "toast.tidalOnlyPlaylist": "Csak TIDAL-számot lehet TIDAL lejátszási listához adni.",
   "menu.addToQueue": "Hozzáadás a lejátszási sorhoz",
   "menu.addToPlaylist": "Hozzáadás lejátszási listához…",
   "menu.addToPlaylistTitle": "Hozzáadás lejátszási listához",
@@ -100,6 +104,8 @@
   "library.playlists": "Lejátszási listák",
   "library.mixes": "Mixeim",
   "library.recent": "Legutóbb lejátszott",
+  "library.localAlbums": "Helyi albumok",
+  "library.localArtists": "Helyi előadók",
   "list.queueAll": "Összes hozzáadása a lejátszási sorhoz",
   "list.playlistAll": "Összes hozzáadása lejátszási listához",
   "list.loadingAll": "A teljes lista betöltése…",
@@ -124,6 +130,7 @@
   "lyrics.unavailable": "A dalszöveg most nem érhető el.",
   "row.play": "Lejátszás: {title} – {artist}",
   "row.more": "További lehetőségek: {title}",
+  "row.unavailable": "Nem elérhető",
   "history.empty": "Még nem szólt semmi (vagy az előzmények ki vannak kapcsolva a számítógépen).",
   "mixes.empty": "Még nincsenek mentett mixek."
 }

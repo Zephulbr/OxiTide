@@ -4654,6 +4654,21 @@
     "source": "c017f7fe",
     "draft": "63a3f076"
   },
+  "lyrics.source.embedded": {
+    "status": "machine",
+    "source": "cb32f8dd",
+    "draft": "e3daa14a"
+  },
+  "lyrics.source.file": {
+    "status": "machine",
+    "source": "ba08d7bc",
+    "draft": "cf59ee2c"
+  },
+  "lyrics.source.lrclib": {
+    "status": "machine",
+    "source": "09318441",
+    "draft": "86d7fc11"
+  },
   "info.loading": {
     "status": "machine",
     "source": "f6afed47",

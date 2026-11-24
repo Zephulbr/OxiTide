@@ -41,6 +41,10 @@
   "toast.queued": "{count, plural, =1 {Ditambahkan ke antrean} other {# lagu ditambahkan ke antrean}}",
   "toast.noPlaylists": "Kamu belum punya playlist sendiri.",
   "toast.addedTo": "Ditambahkan ke {playlist}",
+  "toast.cantPlayList": "Daftar ini belum bisa diputar dari ponsel.",
+  "toast.noneAvailable": "Tidak ada lagu ini yang bisa diputar sekarang. Drive-nya mungkin tidak tersambung.",
+  "toast.cantFavorite": "Ini belum bisa difavoritkan dari ponsel.",
+  "toast.tidalOnlyPlaylist": "Hanya lagu TIDAL yang bisa ditambahkan ke playlist TIDAL.",
   "menu.addToQueue": "Tambahkan ke antrean",
   "menu.addToPlaylist": "Tambahkan ke playlist…",
   "menu.addToPlaylistTitle": "Tambahkan ke playlist",
@@ -100,6 +104,8 @@
   "library.playlists": "Playlist",
   "library.mixes": "Mix Saya",
   "library.recent": "Terakhir diputar",
+  "library.localAlbums": "Album lokal",
+  "library.localArtists": "Artis lokal",
   "list.queueAll": "Tambahkan semua ke antrean",
   "list.playlistAll": "Tambahkan semua ke playlist",
   "list.loadingAll": "Memuat seluruh daftar…",
@@ -124,6 +130,7 @@
   "lyrics.unavailable": "Lirik tidak tersedia saat ini.",
   "row.play": "Putar {title} oleh {artist}",
   "row.more": "Lainnya untuk {title}",
+  "row.unavailable": "Tidak tersedia",
   "history.empty": "Belum ada yang diputar (atau riwayat dinonaktifkan di PC).",
   "mixes.empty": "Belum ada mix tersimpan."
 }

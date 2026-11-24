@@ -41,6 +41,10 @@
   "toast.queued": "{count, plural, one {Tilføjet til køen} other {Tilføjede # numre til køen}}",
   "toast.noPlaylists": "Du har ingen egne playlister endnu.",
   "toast.addedTo": "Tilføjet til {playlist}",
+  "toast.cantPlayList": "Denne liste kan endnu ikke afspilles fra telefonen.",
+  "toast.noneAvailable": "Ingen af disse numre kan afspilles lige nu. Drevet er måske ikke tilsluttet.",
+  "toast.cantFavorite": "Det kan endnu ikke markeres som favorit fra telefonen.",
+  "toast.tidalOnlyPlaylist": "Kun TIDAL-numre kan føjes til en TIDAL-playliste.",
   "menu.addToQueue": "Tilføj til kø",
   "menu.addToPlaylist": "Tilføj til playliste…",
   "menu.addToPlaylistTitle": "Tilføj til playliste",
@@ -100,6 +104,8 @@
   "library.playlists": "Playlister",
   "library.mixes": "Mine mixes",
   "library.recent": "Senest afspillet",
+  "library.localAlbums": "Lokale album",
+  "library.localArtists": "Lokale kunstnere",
   "list.queueAll": "Tilføj alle til kø",
   "list.playlistAll": "Tilføj alle til en playliste",
   "list.loadingAll": "Indlæser hele listen…",
@@ -124,6 +130,7 @@
   "lyrics.unavailable": "Sangteksten er ikke tilgængelig lige nu.",
   "row.play": "Afspil {title} af {artist}",
   "row.more": "Mere for {title}",
+  "row.unavailable": "Ikke tilgængelig",
   "history.empty": "Intet afspillet endnu (eller historikken er slået fra på pc’en).",
   "mixes.empty": "Ingen gemte mixes endnu."
 }

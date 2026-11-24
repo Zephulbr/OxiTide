@@ -16,6 +16,10 @@
   import Feed from "./pages/Feed.svelte";
   import History from "./pages/History.svelte";
   import Library from "./pages/Library.svelte";
+  import LocalAlbum from "./pages/LocalAlbum.svelte";
+  import LocalAlbums from "./pages/LocalAlbums.svelte";
+  import LocalArtist from "./pages/LocalArtist.svelte";
+  import LocalArtists from "./pages/LocalArtists.svelte";
   import Mix from "./pages/Mix.svelte";
   import Mixes from "./pages/Mixes.svelte";
   import NowPlaying from "./pages/NowPlaying.svelte";
@@ -154,6 +158,14 @@
         <Playlist id={route.id} />
       {:else if route.name === "mix"}
         <Mix id={route.id} />
+      {:else if route.name === "local-albums"}
+        <LocalAlbums />
+      {:else if route.name === "local-artists"}
+        <LocalArtists />
+      {:else if route.name === "local-album"}
+        <LocalAlbum id={route.id} />
+      {:else if route.name === "local-artist"}
+        <LocalArtist id={route.id} />
       {/if}
       </div>
       {/key}

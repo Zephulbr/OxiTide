@@ -3182,6 +3182,7 @@ dependencies = [
  "image",
  "keyring",
  "libc",
+ "lofty",
  "md-5",
  "mpris-server",
  "oxitide-audio",

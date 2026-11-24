@@ -246,6 +246,9 @@ fn main() {
         track_flags::track_flags_path(),
     ));
     state.set_track_flags(track_flags.clone());
+    if let Some(local) = state.sources.local() {
+        local.set_flags(track_flags.clone());
+    }
     if let Some(path) = session::session_path() {
         let saver = std::sync::Arc::new(session::SessionSaver::start(
             path,

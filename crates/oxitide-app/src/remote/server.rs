@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use axum::extract::connect_info::Connected;
-use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -33,7 +33,7 @@ use super::pairing::{
     now_ms, Approvals, DeviceRecord, DeviceStore, PairError, Pairing, APPROVAL_TIMEOUT,
 };
 use super::rpc::{self, RemoteCommand, RpcError, RpcRequest, RpcResponse, MAX_RESPONSE_BYTES};
-use super::{AssetSource, RemoteEvents, RemoteSession};
+use super::{ArtAnswer, AssetSource, RemoteEvents, RemoteSession};
 
 /// Request bodies above this are refused (`413`).
 pub const MAX_BODY_BYTES: usize = 64 * 1024;
@@ -41,6 +41,14 @@ pub const MAX_BODY_BYTES: usize = 64 * 1024;
 pub const MAX_STREAMS: usize = 8;
 /// Concurrent RPC calls.
 pub const MAX_RPC_IN_FLIGHT: usize = 32;
+/// Covers made or read at once. A grid asks for a screenful of images together
+/// and `<img>` does not retry, so a request waits for a slot (up to
+/// `ART_SLOT_WAIT`) instead of failing at once; the permit is held while the
+/// thumbnail is made, which bounds the decoding and memory a phone can cause.
+pub const MAX_ART_IN_FLIGHT: usize = 6;
+const ART_SLOT_WAIT: Duration = Duration::from_secs(8);
+/// The size a cover is served at when the request names none.
+pub const ART_DEFAULT_SIZE: u32 = 640;
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
 const PORT_ATTEMPTS: u16 = 10;
 
@@ -111,6 +119,7 @@ pub struct Ctx {
     pub limiter: Mutex<RateLimiter>,
     pub connections: Arc<Connections>,
     pub rpc_slots: Arc<Semaphore>,
+    pub art_slots: Arc<Semaphore>,
     pub assets: Arc<dyn AssetSource>,
     pub events: Arc<dyn RemoteEvents>,
     pub port: u16,
@@ -139,6 +148,7 @@ impl Ctx {
             limiter: Mutex::new(RateLimiter::standard()),
             connections: Arc::new(Connections::default()),
             rpc_slots: Arc::new(Semaphore::new(MAX_RPC_IN_FLIGHT)),
+            art_slots: Arc::new(Semaphore::new(MAX_ART_IN_FLIGHT)),
             assets,
             events,
             port,
@@ -242,6 +252,7 @@ pub fn router(ctx: Arc<Ctx>) -> Router {
         .route("/api/pair", post(pair))
         .route("/api/rpc", post(rpc_call))
         .route("/api/events", get(event_stream))
+        .route("/api/art/{hash}", get(local_art))
         .fallback(asset)
         .layer(middleware::from_fn_with_state(ctx.clone(), guard_layer))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
@@ -581,6 +592,72 @@ async fn event_stream(
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers.insert("x-accel-buffering", HeaderValue::from_static("no"));
     response
+}
+
+/// The size a cover request names: nothing (the default) or exactly `s=<step>`,
+/// one of the thumbnail steps in canonical decimal form. Anything else, a second
+/// parameter included, is refused.
+fn art_size(query: Option<&str>) -> Option<u32> {
+    match query {
+        None | Some("") => Some(ART_DEFAULT_SIZE),
+        Some(query) => crate::local_art::parse_size(query.strip_prefix("s=")?),
+    }
+}
+
+fn art_status(status: StatusCode) -> Response {
+    let mut response = status.into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+/// `GET /api/art/<hash>[?s=<size>]` (V2-D30): the JPEG cover of the Local image
+/// with that content hash. Paired devices only; the hash is looked up in the
+/// Local index (never a path, never a TIDAL URL). The order is fixed so an
+/// unpaired peer learns nothing: the device cookie (401, or 429 when its address
+/// has failed too often), then the hash and size (400), then the lookup (404 when
+/// no indexed copy has that hash, 503 when the library cannot answer).
+async fn local_art(
+    State(ctx): State<Arc<Ctx>>,
+    ConnectInfo(conn): ConnectInfo<ConnInfo>,
+    headers: HeaderMap,
+    Path(hash): Path<String>,
+    uri: Uri,
+) -> Response {
+    if let Err(denied) = authenticate(&ctx, conn.remote.ip(), &headers) {
+        return denied.into_response();
+    }
+    if !crate::local_art::valid_id(&hash) {
+        return art_status(StatusCode::BAD_REQUEST);
+    }
+    let Some(size) = art_size(uri.query()) else {
+        return art_status(StatusCode::BAD_REQUEST);
+    };
+    let permit = tokio::time::timeout(ART_SLOT_WAIT, ctx.art_slots.clone().acquire_owned()).await;
+    let Ok(Ok(_permit)) = permit else {
+        return art_status(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    match ctx.session.local_art(&hash, size).await {
+        ArtAnswer::Found(bytes) => {
+            let mut response = (StatusCode::OK, bytes).into_response();
+            let headers = response.headers_mut();
+            headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/jpeg"));
+            // The URL names the image by its hash, so the bytes never change; `private`
+            // keeps a shared cache on the network from holding a paired-only cover.
+            headers.insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, max-age=31536000, immutable"),
+            );
+            headers.insert(
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            );
+            response
+        }
+        ArtAnswer::NotFound => art_status(StatusCode::NOT_FOUND),
+        ArtAnswer::Unavailable => art_status(StatusCode::SERVICE_UNAVAILABLE),
+    }
 }
 
 /// The page and its assets. `/remote` is the entry; the desktop shell's own
@@ -1002,6 +1079,183 @@ mod tests {
                 .unwrap();
             assert_eq!(r.status(), 404, "{probe}");
         }
+        h.service.stop();
+    }
+
+    /// A hash in the form the scanner writes: `a`, then 26 base32 characters.
+    const HASH: &str = "aabcdefghijklmnopqrstuvwxy2";
+    const COVER: &[u8] = b"\xff\xd8\xff\xe0 not really a jpeg";
+
+    fn art_url(h: &Harness, hash: &str, query: &str) -> String {
+        format!("{}/api/art/{hash}{query}", h.base)
+    }
+
+    #[tokio::test]
+    async fn a_paired_phone_gets_the_cover_of_a_hash_the_index_knows() {
+        let h = harness(false).await;
+        h.session
+            .covers
+            .lock()
+            .unwrap()
+            .insert(HASH.to_string(), COVER.to_vec());
+        let cookie = h.pair().await;
+        let response = h
+            .http
+            .get(art_url(&h, HASH, ""))
+            .header(header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let headers = response.headers().clone();
+        assert_eq!(headers[header::CONTENT_TYPE], "image/jpeg");
+        assert_eq!(
+            headers[header::CACHE_CONTROL],
+            "private, max-age=31536000, immutable"
+        );
+        assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(response.bytes().await.unwrap().as_ref(), COVER);
+
+        // The size is the default unless one thumbnail step is named.
+        let sized = h
+            .http
+            .get(art_url(&h, HASH, "?s=160"))
+            .header(header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(sized.status(), 200);
+        assert_eq!(
+            h.session.cover_lookups.lock().unwrap().as_slice(),
+            [(HASH.to_string(), 640), (HASH.to_string(), 160)]
+        );
+        h.service.stop();
+    }
+
+    #[tokio::test]
+    async fn an_unpaired_request_gets_401_and_no_bytes_and_no_lookup() {
+        let h = harness(false).await;
+        h.session
+            .covers
+            .lock()
+            .unwrap()
+            .insert(HASH.to_string(), COVER.to_vec());
+        let known = h.http.get(art_url(&h, HASH, "")).send().await.unwrap();
+        assert_eq!(known.status(), 401);
+        assert!(!known
+            .bytes()
+            .await
+            .unwrap()
+            .windows(COVER.len())
+            .any(|window| window == COVER));
+        // A forged cookie, a malformed hash and an unknown hash read the same: 401.
+        for url in [
+            art_url(&h, HASH, ""),
+            art_url(&h, "not-a-hash", ""),
+            art_url(&h, "aaaaaaaaaaaaaaaaaaaaaaaaaa2", ""),
+        ] {
+            let response = h
+                .http
+                .get(url)
+                .header(header::COOKIE, "oxi_remote=forged")
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 401);
+        }
+        assert!(
+            h.session.cover_lookups.lock().unwrap().is_empty(),
+            "nothing is looked up for an unpaired peer"
+        );
+        h.service.stop();
+    }
+
+    #[tokio::test]
+    async fn a_malformed_hash_or_size_is_400_an_unknown_one_404_and_no_path_is_read() {
+        let h = harness(false).await;
+        let cookie = h.pair().await;
+        for (hash, query) in [
+            ("not-a-hash", ""),
+            ("abcdefghijklmnopqrstuvwxy2", ""), // no leading `a`, 26 long
+            ("Aabcdefghijklmnopqrstuvwxy2", ""), // upper case
+            ("aabcdefghijklmnopqrstuvwxy21", ""), // one too long
+            ("aabcdefghijklmnopqrstuvwxy1", ""), // `1` is not base32
+            ("%2e%2e%2f%2e%2e%2fetc%2fpasswd", ""),
+            ("..%5c..%5cwindows", ""),
+            (HASH, "?s=0640"),
+            (HASH, "?s=100"),
+            (HASH, "?s=640&x=1"),
+            (HASH, "?size=640"),
+            (HASH, "?s="),
+        ] {
+            let response = h
+                .http
+                .get(art_url(&h, hash, query))
+                .header(header::COOKIE, &cookie)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 400, "{hash}{query}");
+        }
+        assert!(
+            h.session.cover_lookups.lock().unwrap().is_empty(),
+            "a refused request reaches no lookup"
+        );
+        let unknown = h
+            .http
+            .get(art_url(&h, HASH, ""))
+            .header(header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unknown.status(), 404);
+        assert_eq!(unknown.headers()[header::CACHE_CONTROL], "no-store");
+        // A path or URL in the hash's place is no route at all.
+        for path in ["/api/art/", "/api/art/a/b", "/api/art"] {
+            let response = h
+                .http
+                .get(format!("{}{path}", h.base))
+                .header(header::COOKIE, &cookie)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 404, "{path}");
+        }
+        h.service.stop();
+    }
+
+    #[tokio::test]
+    async fn the_art_route_has_its_own_bound_and_leaves_rpc_alone() {
+        let h = harness(false).await;
+        // Every art slot taken: a request waits, and rpc still answers.
+        let _held = h
+            .service
+            .ctx_for_tests()
+            .art_slots
+            .clone()
+            .acquire_many_owned(MAX_ART_IN_FLIGHT as u32)
+            .await
+            .unwrap();
+        let cookie = h.pair().await;
+        let waiting = tokio::spawn({
+            let http = h.http.clone();
+            let url = art_url(&h, HASH, "");
+            let cookie = cookie.clone();
+            async move {
+                http.get(url)
+                    .header(header::COOKIE, cookie)
+                    .send()
+                    .await
+                    .unwrap()
+                    .status()
+            }
+        });
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert!(!waiting.is_finished(), "the cover request waits for a slot");
+        let (status, _) = h.rpc(&cookie, "get_remote_state", Value::Null).await;
+        assert_eq!(status, 200);
+        drop(_held);
+        assert_eq!(waiting.await.unwrap(), 404);
         h.service.stop();
     }
 

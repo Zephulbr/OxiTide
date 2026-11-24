@@ -109,23 +109,19 @@ pub fn assemble(
     } else {
         artist
     };
-    let (large_image, large_text) = match track
+    // The image is a TIDAL CDN cover when the ref is one `cover_url` publishes,
+    // else the app's own logo asset. A local cover is never published (it is a
+    // content hash of a file on this machine, V2-D13), so a local track shows
+    // the logo; its album still rides the hover text, as a TIDAL track's does.
+    let large_image = track
         .cover
         .as_ref()
         .and_then(|cover| cover_url(cover, COVER_SIZE))
-    {
-        Some(url) => (
-            url,
-            if track.album.trim().is_empty() {
-                crate::identity::PRODUCT_NAME.to_string()
-            } else {
-                clip(&track.album)
-            },
-        ),
-        None => (
-            "logo".to_string(),
-            crate::identity::PRODUCT_NAME.to_string(),
-        ),
+        .unwrap_or_else(|| "logo".to_string());
+    let large_text = if track.album.trim().is_empty() {
+        crate::identity::PRODUCT_NAME.to_string()
+    } else {
+        clip(&track.album)
     };
     let timestamps = if play == PlayState::Playing && track.duration_ms > 0 {
         let position = position_ms.min(track.duration_ms);
@@ -255,7 +251,7 @@ mod tests {
         assert_eq!(spec.state, "Paused — Artist");
         assert_eq!(spec.timestamps, None);
         assert_eq!(spec.large_image, "logo");
-        assert_eq!(spec.large_text, crate::identity::PRODUCT_NAME);
+        assert_eq!(spec.large_text, "Album");
     }
 
     #[test]
@@ -327,6 +323,43 @@ mod tests {
         assert_eq!(spec.details, "Title 7");
         assert_eq!(spec.button_url, None);
         assert!(spec.large_image.starts_with("https://resources.tidal.com"));
+    }
+
+    /// V2-D13: a local track shows its text with the OxiTide logo. Its cover is
+    /// `local:<content hash>`, which `cover_url` never publishes, so the
+    /// activity names no file, path, hash or URL of the machine's.
+    #[test]
+    fn a_local_track_shows_its_text_with_the_logo_and_names_no_file() {
+        let track = TrackMeta {
+            track_id: TrackRef::new("local", "f3k9a").unwrap(),
+            title: "Local Title".into(),
+            artist: "Local Artist".into(),
+            album: "Local Album".into(),
+            duration_ms: 200_000,
+            cover: ArtRef::new("local", "aabcdefghijklmnopqrstuvwxy2").ok(),
+        };
+        assert!(track.cover.is_some(), "the fixture is a local cover");
+        for play in [PlayState::Playing, PlayState::Paused] {
+            let spec = assemble(Some(&track), play, 12_000, NOW).unwrap();
+            assert_eq!(spec.large_image, "logo");
+            assert_eq!(spec.small_image, "logo");
+            assert_eq!(spec.large_text, "Local Album");
+            assert_eq!(spec.button_url, None);
+            assert!(spec.details.starts_with("Local Title"));
+            let sent = format!("{spec:?}");
+            for private in ["local:", "f3k9a", "aabcdefghij", "file:", ":\\", "/Users/"] {
+                assert!(!sent.contains(private), "{private} leaked into {sent}");
+            }
+        }
+        // A local track with no album and no cover shows the product name.
+        let bare = TrackMeta {
+            album: String::new(),
+            cover: None,
+            ..track
+        };
+        let spec = assemble(Some(&bare), PlayState::Playing, 0, NOW).unwrap();
+        assert_eq!(spec.large_image, "logo");
+        assert_eq!(spec.large_text, crate::identity::PRODUCT_NAME);
     }
 
     #[test]

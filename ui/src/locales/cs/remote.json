@@ -41,6 +41,10 @@
   "toast.queued": "{count, plural, one {Přidáno do fronty} few {Do fronty přidány # skladby} many {Do fronty přidáno # skladby} other {Do fronty přidáno # skladeb}}",
   "toast.noPlaylists": "Zatím nemáte žádné vlastní playlisty.",
   "toast.addedTo": "Přidáno do: {playlist}",
+  "toast.cantPlayList": "Tento seznam zatím nelze přehrát z telefonu.",
+  "toast.noneAvailable": "Žádnou z těchto skladeb teď nelze přehrát. Jejich disk možná není připojen.",
+  "toast.cantFavorite": "Toto zatím nelze z telefonu přidat do oblíbených.",
+  "toast.tidalOnlyPlaylist": "Do playlistu TIDAL lze přidat jen skladby z TIDAL.",
   "menu.addToQueue": "Přidat do fronty",
   "menu.addToPlaylist": "Přidat do playlistu…",
   "menu.addToPlaylistTitle": "Přidat do playlistu",
@@ -100,6 +104,8 @@
   "library.playlists": "Playlisty",
   "library.mixes": "Moje mixy",
   "library.recent": "Naposledy přehrané",
+  "library.localAlbums": "Místní alba",
+  "library.localArtists": "Místní interpreti",
   "list.queueAll": "Přidat vše do fronty",
   "list.playlistAll": "Přidat vše do playlistu",
   "list.loadingAll": "Načítání celého seznamu…",
@@ -124,6 +130,7 @@
   "lyrics.unavailable": "Text teď není k dispozici.",
   "row.play": "Přehrát {title} – {artist}",
   "row.more": "Další možnosti: {title}",
+  "row.unavailable": "Nedostupné",
   "history.empty": "Zatím nic nepřehráno (nebo je historie na počítači vypnutá).",
   "mixes.empty": "Zatím žádné uložené mixy."
 }

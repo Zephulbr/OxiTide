@@ -47,6 +47,10 @@
   "toast.queued": "Notification.",
   "toast.noPlaylists": "Notification.",
   "toast.addedTo": "Notification.",
+  "toast.cantPlayList": "Notification: the phone cannot start this list of tracks (its source is not one the phone can play yet).",
+  "toast.noneAvailable": "Notification: every track in the list lives on a drive that is not plugged in or reachable right now, so none can play. \"Drive\" means a USB stick, external disk or network share holding music files.",
+  "toast.cantFavorite": "Notification: the heart button does not work for this kind of item from the phone yet.",
+  "toast.tidalOnlyPlaylist": "Notification: the user tried to put a non-TIDAL track (for example a local file) into a TIDAL playlist. Keep \"TIDAL\" as it is.",
 
   "menu.addToQueue": "Menu item.",
   "menu.addToPlaylist": "Menu item: opens the playlist list.",
@@ -113,6 +117,8 @@
   "library.playlists": "Library entry / heading.",
   "library.mixes": "Library entry / heading (TIDAL's term).",
   "library.recent": "Library entry / heading.",
+  "library.localAlbums": "Library entry and page heading: the albums of the music files stored on the user's own computer or drives (the \"Local\" source), not TIDAL's.",
+  "library.localArtists": "Library entry and page heading: the artists of the music files stored on the user's own computer or drives (the \"Local\" source), not TIDAL's.",
 
   "list.queueAll": "Button.",
   "list.playlistAll": "Button.",
@@ -144,6 +150,7 @@
 
   "row.play": "Accessible name of a track row.",
   "row.more": "Accessible name of a row's menu button.",
+  "row.unavailable": "Small label on a track row: the file is on a drive that is not connected, so the track cannot play now.",
 
   "history.empty": "Empty history.",
 

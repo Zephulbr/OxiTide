@@ -41,6 +41,10 @@
   "toast.queued": "{count, plural, =1 {대기열에 추가했습니다} other {#곡을 대기열에 추가했습니다}}",
   "toast.noPlaylists": "아직 내 플레이리스트가 없습니다.",
   "toast.addedTo": "플레이리스트에 추가했습니다: {playlist}",
+  "toast.cantPlayList": "이 목록은 아직 휴대폰에서 재생할 수 없습니다.",
+  "toast.noneAvailable": "지금은 이 곡들을 재생할 수 없습니다. 드라이브가 연결되지 않았을 수 있습니다.",
+  "toast.cantFavorite": "이 항목은 아직 휴대폰에서 즐겨찾기에 추가할 수 없습니다.",
+  "toast.tidalOnlyPlaylist": "TIDAL 플레이리스트에는 TIDAL 곡만 추가할 수 있습니다.",
   "menu.addToQueue": "대기열에 추가",
   "menu.addToPlaylist": "플레이리스트에 추가…",
   "menu.addToPlaylistTitle": "플레이리스트에 추가",
@@ -100,6 +104,8 @@
   "library.playlists": "플레이리스트",
   "library.mixes": "내 믹스",
   "library.recent": "최근 재생",
+  "library.localAlbums": "로컬 앨범",
+  "library.localArtists": "로컬 아티스트",
   "list.queueAll": "모두 대기열에 추가",
   "list.playlistAll": "모두 플레이리스트에 추가",
   "list.loadingAll": "전체 목록을 불러오는 중…",
@@ -124,6 +130,7 @@
   "lyrics.unavailable": "지금은 가사를 사용할 수 없습니다.",
   "row.play": "{title} 재생 · {artist}",
   "row.more": "{title} 더 보기",
+  "row.unavailable": "사용할 수 없음",
   "history.empty": "아직 재생한 곡이 없습니다(또는 PC에서 기록이 꺼져 있습니다).",
   "mixes.empty": "아직 저장한 믹스가 없습니다."
 }

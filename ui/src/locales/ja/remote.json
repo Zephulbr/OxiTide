@@ -41,6 +41,10 @@
   "toast.queued": "{count, plural, other {#曲をキューに追加しました}}",
   "toast.noPlaylists": "自分のプレイリストはまだありません。",
   "toast.addedTo": "{playlist}に追加しました",
+  "toast.cantPlayList": "このリストはまだスマートフォンから再生できません。",
+  "toast.noneAvailable": "これらの曲は今は再生できません。ドライブが接続されていない可能性があります。",
+  "toast.cantFavorite": "これはまだスマートフォンからお気に入りに追加できません。",
+  "toast.tidalOnlyPlaylist": "TIDAL のプレイリストに追加できるのは TIDAL の曲だけです。",
   "menu.addToQueue": "キューに追加",
   "menu.addToPlaylist": "プレイリストに追加…",
   "menu.addToPlaylistTitle": "プレイリストに追加",
@@ -100,6 +104,8 @@
   "library.playlists": "プレイリスト",
   "library.mixes": "マイミックス",
   "library.recent": "最近再生した項目",
+  "library.localAlbums": "ローカルのアルバム",
+  "library.localArtists": "ローカルのアーティスト",
   "list.queueAll": "すべてキューに追加",
   "list.playlistAll": "すべてプレイリストに追加",
   "list.loadingAll": "リスト全体を読み込み中…",
@@ -124,6 +130,7 @@
   "lyrics.unavailable": "現在、歌詞を利用できません。",
   "row.play": "{artist}の{title}を再生",
   "row.more": "{title}のその他の操作",
+  "row.unavailable": "利用できません",
   "history.empty": "まだ何も再生していません（またはPCで履歴がオフになっています）。",
   "mixes.empty": "保存したミックスはまだありません。"
 }

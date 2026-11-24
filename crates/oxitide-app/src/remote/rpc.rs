@@ -44,6 +44,8 @@ pub const ALLOWLIST: &[&str] = &[
     // Playback start
     "play_track_ids",
     "play_page_items",
+    // Ready-made queue items (a Local list, V2-D13): the same guards as `queue_add`'s.
+    "play_tracks",
     // Queue
     "queue_add",
     "queue_play_next",
@@ -146,6 +148,11 @@ pub enum RemoteCommand {
     },
     PlayPageItems {
         items: Vec<PageTrackDto>,
+        start: usize,
+        shuffle: Option<bool>,
+    },
+    PlayTracks {
+        items: Vec<QueueItem>,
         start: usize,
         shuffle: Option<bool>,
     },
@@ -458,9 +465,16 @@ fn safe_id(id: String) -> Result<String, RpcError> {
 /// fetches them), Discord presence (which publishes them), and history. The
 /// one artwork rule in `media_controls` keeps only TIDAL image ids and TIDAL
 /// CDN URLs (mix artwork lives on `images.tidal.com`); anything else is
-/// dropped.
+/// dropped. One exception: a `local:` cover whose id is a content hash in the
+/// form the scanner writes. It names an image of the Local library by hash and
+/// nothing else; the desktop looks it up in its own index, and no surface
+/// publishes it (`cover_url` still refuses it, so Discord and the media
+/// overlay never see one).
 fn trusted_cover(cover: Option<ArtRef>) -> Option<ArtRef> {
-    cover.filter(|cover| crate::media_controls::cover_url(cover, 320).is_some())
+    cover.filter(|cover| {
+        crate::media_controls::cover_url(cover, 320).is_some()
+            || (cover.is_source("local") && crate::local_art::valid_id(cover.id()))
+    })
 }
 
 /// The allowlist: map a wire call to a command or refuse it.
@@ -517,6 +531,21 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
                 .collect();
             C::PlayPageItems {
                 items,
+                start,
+                shuffle,
+            }
+        }
+        "play_tracks" => {
+            let (items, start, shuffle) =
+                args!(params, { items: Vec<QueueItem>, start: usize, shuffle: Option<bool> });
+            C::PlayTracks {
+                items: bounded(items)?
+                    .into_iter()
+                    .map(|item| QueueItem {
+                        cover: trusted_cover(item.cover),
+                        ..item
+                    })
+                    .collect(),
                 start,
                 shuffle,
             }
@@ -815,6 +844,11 @@ pub async fn execute<R: Runtime>(
             start,
             shuffle,
         } => json(commands::play_page_items(state, items, start, shuffle).await),
+        C::PlayTracks {
+            items,
+            start,
+            shuffle,
+        } => json(commands::play_tracks(state, items, start, shuffle)),
         C::QueueAdd { items } => json(commands::queue_add(state, items)),
         C::QueuePlayNext { items } => json(commands::queue_play_next(state, items)),
         C::QueueRemove { index } => json(commands::queue_remove(state, index)),
@@ -1009,7 +1043,6 @@ mod tests {
         "remove_playlist_items",
         "restore_playlist_items",
         "move_playlist_items",
-        "play_tracks",
         "get_stats",
         "clear_history",
         "set_history_enabled",
@@ -1168,6 +1201,7 @@ mod tests {
             "play_track_ids" => json!({"ids": [1, 2], "start": 0}),
             "play_page_items" => json!({"items": [{"id": 1}], "start": 0, "shuffle": true}),
             "queue_add" | "queue_play_next" => json!({"items": [{"track_id": 1, "title": "T"}]}),
+            "play_tracks" => json!({"items": [{"track_id": 1, "title": "T"}], "start": 0}),
             "queue_remove" | "queue_jump" => json!({"index": 2}),
             "queue_reorder" => json!({"from": 1, "to": 3}),
             "get_queue_page" | "get_history_page" | "get_favorite_tracks_page" => {
@@ -1829,6 +1863,51 @@ mod tests {
             RemoteCommand::PlayPageItems { items, .. } => assert_eq!(items[0].cover, None),
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    /// A Local list from the phone (V2-D13): `play_tracks` takes the same items as
+    /// `queue_add`, bounded the same way, and a `local:` cover survives only as a
+    /// content hash in the form the scanner writes.
+    #[test]
+    fn a_phone_plays_ready_made_items_and_keeps_a_local_cover_only_as_a_hash() {
+        let hash = "aabcdefghijklmnopqrstuvwxy2";
+        let params = json!({"start": 1, "shuffle": false, "items": [
+            {"track_id": "local:t1", "title": "a", "cover": format!("local:{hash}")},
+            {"track_id": "local:t2", "title": "b", "cover": "local:abc"},
+            {"track_id": "local:t3", "title": "c", "cover": "local:../../etc/passwd"},
+            {"track_id": "local:t4", "title": "d", "cover": format!("local:{hash}/640")},
+            {"track_id": "local:t5", "title": "e", "cover": "file:///C:/secret.jpg"}
+        ]});
+        match parse("play_tracks", params).unwrap() {
+            RemoteCommand::PlayTracks {
+                items,
+                start,
+                shuffle,
+            } => {
+                assert_eq!(start, 1);
+                assert_eq!(shuffle, Some(false));
+                let covers: Vec<Option<String>> = items
+                    .iter()
+                    .map(|i| i.cover.as_ref().map(|cover| cover.as_str().to_string()))
+                    .collect();
+                assert_eq!(
+                    covers,
+                    vec![Some(format!("local:{hash}")), None, None, None, None]
+                );
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        // The cap is queue_add's.
+        let many: Vec<Value> = (0..=MAX_PLAY_ITEMS)
+            .map(|i| json!({"track_id": format!("local:t{i}"), "title": "x"}))
+            .collect();
+        assert_eq!(
+            parse("play_tracks", json!({"items": many, "start": 0}))
+                .unwrap_err()
+                .code,
+            "bad_params"
+        );
+        assert!(parse("play_tracks", json!({"items": "no", "start": 0})).is_err());
     }
 
     #[test]

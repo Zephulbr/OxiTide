@@ -134,6 +134,13 @@
       <Icon name="circle-dot" size={16} />
     </button>
   {/if}
+  {#if dto.source === "embedded"}
+    <p class="source">{t("lyrics.source.embedded")}</p>
+  {:else if dto.source === "file"}
+    <p class="source">{t("lyrics.source.file")}</p>
+  {:else if dto.source === "lrclib"}
+    <p class="source">{t("lyrics.source.lrclib")}</p>
+  {/if}
 </div>
 
 <style>
@@ -164,6 +171,14 @@
   .lyrics::-webkit-scrollbar {
     width: 0;
     height: 0;
+  }
+  /* Where the words came from (a file's tags, its .lrc, lrclib): one quiet line under them. */
+  .source {
+    flex: none;
+    margin: 0;
+    padding: 6px 0 0;
+    color: var(--text-muted);
+    font-size: 12px;
   }
   /* Room for the first and last lines to rest on the center mark. */
   .lyrics::before {

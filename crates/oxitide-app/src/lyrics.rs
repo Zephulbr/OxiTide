@@ -1,10 +1,15 @@
 //! Lyrics fetch + cache: TIDAL legacy first, lrclib fallback (Track 4a spec
 //! §5.2, §7, §8). Only confirmed misses are negative-cached; transient
 //! failures return `None` for the attempt and stay retryable.
+//!
+//! A local track (V2-D13) reads its own file first: the embedded lyrics (ID3
+//! `USLT`/`SYLT`, Vorbis, MP4), then a sidecar `.lrc` beside the file, and only
+//! then asks lrclib by name, as a TIDAL track does after TIDAL. The file is read
+//! on the blocking pool, and nothing about it (path, id, hash) leaves the machine.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -17,11 +22,19 @@ use crate::lrc::{parse_lrc, split_plain, LyricLine};
 
 const CACHE_MAX_ENTRIES: usize = 2_000;
 const DURATION_TOLERANCE_SECS: f64 = 2.0;
+/// How long a local track's "nothing found" answer holds. A confirmed lrclib miss
+/// is not final for a file the user can tag or sit a `.lrc` beside, and lrclib's
+/// own catalogue grows.
+const LOCAL_MISS_TTL_SECS: u64 = 24 * 60 * 60;
+/// The most a sidecar `.lrc` may hold. Lyrics are kilobytes; a bigger file is not one.
+const SIDECAR_MAX_BYTES: u64 = 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LyricsDto {
     pub track_id: TrackRef,
-    pub source: String, // "tidal" | "lrclib"
+    /// `"tidal"`, `"lrclib"`, or for a local track `"embedded"` (the file's own
+    /// tag) or `"file"` (a sidecar `.lrc`).
+    pub source: String,
     pub synced: bool,
     pub rtl: bool,
     pub lines: Vec<LyricLine>,
@@ -40,6 +53,33 @@ pub struct LyricsRequest {
 struct CacheEntry {
     fetched_at: u64,
     lyrics: Option<LyricsDto>,
+    /// A local track's entry names the file state it was made from (see
+    /// [`LocalLyricsFile`]); `None` on a local entry means the file could not be
+    /// reached (its drive away) and the entry answers only while that holds. A
+    /// TIDAL entry has none, and 1.x files read as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stamp: Option<u64>,
+}
+
+/// Where a local track's own files are, as the command found them in the index
+/// and the drive state. Nothing in it is ever sent anywhere.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LocalLyricsFile {
+    /// The primary copy's path, while its drive is connected.
+    pub path: Option<PathBuf>,
+    /// Whether the file may hold embedded lyrics: the index's `has_lyrics`, or a
+    /// format whose timed frame the flag does not see (MP3's `SYLT`).
+    pub may_embed: bool,
+    /// The copy's size and modification time as the index holds them, folded
+    /// into one number. A tag edit or a replaced file moves it.
+    pub copy_stamp: u64,
+}
+
+/// What reading a local track's files found.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct LocalText {
+    embedded: Option<String>,
+    sidecar: Option<String>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -98,10 +138,10 @@ impl LyricsService {
         })
     }
 
+    /// A TIDAL track's lyrics. Any other ref has none here: a local track's go
+    /// through [`LyricsService::get_local`], which needs its files, and a source
+    /// this build has no lyrics for is not an error.
     pub async fn get(&self, client: &TidalClient, req: &LyricsRequest) -> Option<LyricsDto> {
-        // Lyrics are TIDAL's lookup plus lrclib, matched by metadata, until
-        // sources get a lyrics capability (V2-D25/M5). Another source's ref
-        // has no lyrics, not an error.
         if !req.track_id.is_source("tidal") {
             return None;
         }
@@ -110,15 +150,83 @@ impl LyricsService {
         }
         match self.fetch(client, req).await {
             LyricsOutcome::Found(dto) => {
-                self.store(req.track_id.clone(), Some(dto.clone()));
+                self.store(req.track_id.clone(), Some(dto.clone()), None);
                 Some(dto)
             }
             LyricsOutcome::Missing => {
-                self.store(req.track_id.clone(), None);
+                self.store(req.track_id.clone(), None, None);
                 None
             }
             LyricsOutcome::Failed => None, // transient: retry on a later attempt
         }
+    }
+
+    /// A local track's lyrics (V2-D13): the file's embedded lyrics, then a sidecar
+    /// `.lrc`, then lrclib by name. The files are read on the blocking pool, only
+    /// when there is something to read, and the answer is cached against the file's
+    /// state, so a tag edit or a new sidecar is seen at once. A "nothing found"
+    /// is kept for a day, never forever, and never recorded as a miss while the
+    /// drive is away (the file could not be asked).
+    pub async fn get_local(&self, req: &LyricsRequest, file: LocalLyricsFile) -> Option<LyricsDto> {
+        if !req.track_id.is_source("local") {
+            return None;
+        }
+        let file = Arc::new(file);
+        let stamp = {
+            let file = Arc::clone(&file);
+            blocking(move || local_stamp(&file)).await.flatten()
+        };
+        if let Some(cached) = self.local_cached(&req.track_id, stamp) {
+            return cached;
+        }
+        let text = {
+            let file = Arc::clone(&file);
+            blocking(move || read_local(&file))
+                .await
+                .unwrap_or_default()
+        };
+        if let Some(dto) = dto_from_local(&req.track_id, text) {
+            self.store(req.track_id.clone(), Some(dto.clone()), stamp);
+            return Some(dto);
+        }
+        match self.lrclib_exact(req).await {
+            LyricsOutcome::Found(dto) => {
+                self.store(req.track_id.clone(), Some(dto.clone()), stamp);
+                Some(dto)
+            }
+            LyricsOutcome::Missing => {
+                // A drive that is away says nothing about the file, so no miss is
+                // recorded for it: the next ask, with the drive back, reads it.
+                if stamp.is_some() {
+                    self.store(req.track_id.clone(), None, stamp);
+                }
+                None
+            }
+            LyricsOutcome::Failed => None,
+        }
+    }
+
+    /// The cached answer for a local track, when it still holds: the file is in the
+    /// state the entry was made from (or unreachable, as it was then), and a
+    /// "nothing found" is under a day old.
+    fn local_cached(&self, track: &TrackRef, stamp: Option<u64>) -> Option<Option<LyricsDto>> {
+        let memory = self.memory().lock().unwrap();
+        let entry = memory.get(track)?;
+        let same_state = match (entry.stamp, stamp) {
+            (Some(was), Some(now)) => was == now,
+            // Asked while the file cannot be reached: what was found stands.
+            (_, None) => true,
+            (None, Some(_)) => false,
+        };
+        if !same_state {
+            return None;
+        }
+        if entry.lyrics.is_none()
+            && now_secs().saturating_sub(entry.fetched_at) >= LOCAL_MISS_TTL_SECS
+        {
+            return None;
+        }
+        Some(entry.lyrics.clone())
     }
 
     async fn fetch(&self, client: &TidalClient, req: &LyricsRequest) -> LyricsOutcome {
@@ -228,15 +336,15 @@ impl LyricsService {
         Err(())
     }
 
-    fn store(&self, track_id: TrackRef, lyrics: Option<LyricsDto>) {
-        let fetched_at = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_secs())
-            .unwrap_or(0);
-        self.memory()
-            .lock()
-            .unwrap()
-            .insert(track_id, CacheEntry { fetched_at, lyrics });
+    fn store(&self, track_id: TrackRef, lyrics: Option<LyricsDto>, stamp: Option<u64>) {
+        self.memory().lock().unwrap().insert(
+            track_id,
+            CacheEntry {
+                fetched_at: now_secs(),
+                lyrics,
+                stamp,
+            },
+        );
         self.save_disk();
     }
 
@@ -329,6 +437,141 @@ fn dto_from_lrclib(track_id: TrackRef, record: LrclibRecord) -> Option<LyricsDto
         rtl: false,
         lines,
     })
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0)
+}
+
+/// Runs `work` on the blocking pool; `None` when the task did not finish.
+async fn blocking<T, F>(work: F) -> Option<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(work).await.ok()
+}
+
+/// One number from the parts, stable across runs and Rust versions (FNV-1a), so a
+/// stamp written to `lyrics.json` still compares equal after a restart.
+fn mix(parts: &[u64]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for part in parts {
+        for byte in part.to_le_bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    hash
+}
+
+/// The sidecar `.lrc` beside `audio`: same stem, `lrc` in either case. A file,
+/// not a folder or a link to one.
+fn sidecar_for(audio: &Path) -> Option<PathBuf> {
+    ["lrc", "LRC"]
+        .into_iter()
+        .map(|extension| audio.with_extension(extension))
+        .find(|candidate| {
+            std::fs::symlink_metadata(candidate)
+                .map(|meta| meta.is_file())
+                .unwrap_or(false)
+        })
+}
+
+/// The state of a local track's files as one number, or `None` when the audio
+/// file cannot be reached (its drive is away, or the file is gone). Looks at the
+/// audio file's presence and the sidecar's size and time. Blocking.
+fn local_stamp(file: &LocalLyricsFile) -> Option<u64> {
+    let path = file.path.as_deref()?;
+    if !std::fs::metadata(path)
+        .map(|meta| meta.is_file())
+        .unwrap_or(false)
+    {
+        return None;
+    }
+    let sidecar = sidecar_for(path)
+        .and_then(|sidecar| std::fs::metadata(sidecar).ok())
+        .map(|meta| {
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |since| since.as_nanos() as u64);
+            (meta.len(), modified)
+        });
+    Some(mix(&[
+        file.copy_stamp,
+        u64::from(file.may_embed),
+        sidecar.is_some().into(),
+        sidecar.map_or(0, |(len, _)| len),
+        sidecar.map_or(0, |(_, modified)| modified),
+    ]))
+}
+
+/// Reads what a local track's files hold: the embedded text (only when the file
+/// may have some) and the sidecar. Blocking, and never logs a path or a value.
+fn read_local(file: &LocalLyricsFile) -> LocalText {
+    let Some(path) = file.path.as_deref() else {
+        return LocalText::default();
+    };
+    let embedded = if file.may_embed {
+        match oxitide_local::embedded_lyrics::read_embedded_lyrics(path) {
+            Ok(text) => text,
+            Err(error) => {
+                tracing::warn!("a local track's embedded lyrics could not be read: {error}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let sidecar = sidecar_for(path).and_then(|sidecar| read_sidecar(&sidecar));
+    LocalText { embedded, sidecar }
+}
+
+/// A sidecar's text: UTF-8 (a byte order mark is dropped, a bad byte becomes
+/// U+FFFD), at most `SIDECAR_MAX_BYTES`.
+fn read_sidecar(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).ok()?;
+    let mut bytes = Vec::new();
+    file.take(SIDECAR_MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > SIDECAR_MAX_BYTES {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    Some(text.trim_start_matches('\u{feff}').to_owned())
+}
+
+/// Lines from a local text: LRC when it carries timestamps and words, else plain.
+fn lines_from_text(text: &str) -> Option<(bool, Vec<LyricLine>)> {
+    let timed = parse_lrc(text);
+    if has_text(&timed) {
+        return Some((true, timed));
+    }
+    let plain = split_plain(text);
+    has_text(&plain).then_some((false, plain))
+}
+
+fn dto_from_local(track_id: &TrackRef, text: LocalText) -> Option<LyricsDto> {
+    for (source, text) in [("embedded", text.embedded), ("file", text.sidecar)] {
+        let Some((synced, lines)) = text.as_deref().and_then(lines_from_text) else {
+            continue;
+        };
+        return Some(LyricsDto {
+            track_id: track_id.clone(),
+            source: source.into(),
+            synced,
+            rtl: false,
+            lines,
+        });
+    }
+    None
 }
 
 fn retry_after(response: &reqwest::Response) -> std::time::Duration {
@@ -508,7 +751,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// Lyrics are TIDAL's and lrclib's until M5: another source has none and
+    /// `get` is TIDAL's lookup: a local track's lyrics go through `get_local`, which
+    /// needs its files, and a source with no lyrics here (a third one) has none and
     /// the request never leaves the machine.
     #[tokio::test]
     async fn a_non_tidal_ref_has_no_lyrics_and_makes_no_request() {
@@ -530,11 +774,22 @@ mod tests {
             lrclib.uri(),
             dir.join("lyrics.json"),
         );
-        let local = LyricsRequest {
-            track_id: TrackRef::new("local", "f3k9a").unwrap(),
+        for source in ["local", "jellyfin"] {
+            let other = LyricsRequest {
+                track_id: TrackRef::new(source, "f3k9a").unwrap(),
+                ..request(7)
+            };
+            assert_eq!(service.get(&tidal_client(&tidal), &other).await, None);
+        }
+        // A source that has no lyrics at all gets none from `get_local` either.
+        let third = LyricsRequest {
+            track_id: TrackRef::new("jellyfin", "f3k9a").unwrap(),
             ..request(7)
         };
-        assert_eq!(service.get(&tidal_client(&tidal), &local).await, None);
+        assert_eq!(
+            service.get_local(&third, LocalLyricsFile::default()).await,
+            None
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -978,6 +1233,381 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    // ---- local tracks (V2-D13) ----
+
+    fn local_request() -> LyricsRequest {
+        LyricsRequest {
+            track_id: TrackRef::new("local", "f3k9a").unwrap(),
+            ..request(7)
+        }
+    }
+
+    const LRC: &str = "[00:01.00]embedded words\n[00:04.00]second line";
+
+    /// A copy of the committed FLAC fixture whose tag holds `lyrics` (or none).
+    fn local_flac(dir: &Path, lyrics: Option<&str>) -> PathBuf {
+        use lofty::config::WriteOptions;
+        use lofty::file::TaggedFileExt;
+        use lofty::tag::{ItemKey, Tag, TagExt};
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../oxitide-local/tests/fixtures/tone-a.flac");
+        let path = dir.join("song.flac");
+        std::fs::copy(source, &path).unwrap();
+        let file = lofty::read_from_path(&path).unwrap();
+        let mut tag = Tag::new(file.primary_tag_type());
+        if let Some(lyrics) = lyrics {
+            assert!(tag.insert_text(ItemKey::Lyrics, lyrics.to_owned()));
+        }
+        tag.save_to_path(&path, WriteOptions::default()).unwrap();
+        path
+    }
+
+    fn file_at(path: &Path, stamp: u64) -> LocalLyricsFile {
+        LocalLyricsFile {
+            path: Some(path.to_path_buf()),
+            may_embed: true,
+            copy_stamp: stamp,
+        }
+    }
+
+    /// A lrclib that answers nothing: any request is a failure of the test.
+    async fn silent_lrclib() -> MockServer {
+        let lrclib = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&lrclib)
+            .await;
+        lrclib
+    }
+
+    #[tokio::test]
+    async fn embedded_lyrics_come_first_synced_or_plain_and_nothing_is_requested() {
+        let lrclib = silent_lrclib().await;
+        let dir = temp_dir();
+        let service = LyricsService::new(
+            reqwest::Client::new(),
+            lrclib.uri(),
+            dir.join("lyrics.json"),
+        );
+        let synced = local_flac(&dir, Some(LRC));
+        let dto = service
+            .get_local(&local_request(), file_at(&synced, 1))
+            .await
+            .unwrap();
+        assert_eq!(dto.source, "embedded");
+        assert!(dto.synced);
+        assert_eq!(dto.track_id, local_request().track_id);
+        assert_eq!(dto.lines[0].time_ms, Some(1_000));
+        assert_eq!(dto.lines[0].text, "embedded words");
+
+        let plain = local_flac(&dir, Some("one\ntwo"));
+        let dto = service
+            .get_local(&local_request(), file_at(&plain, 2))
+            .await
+            .unwrap();
+        assert_eq!((dto.source.as_str(), dto.synced), ("embedded", false));
+        assert_eq!(dto.lines.len(), 2);
+        assert_eq!(dto.lines[1].text, "two");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_sidecar_lrc_follows_the_embedded_lyrics_and_beats_lrclib() {
+        let lrclib = silent_lrclib().await;
+        let dir = temp_dir();
+        let service = LyricsService::new(
+            reqwest::Client::new(),
+            lrclib.uri(),
+            dir.join("lyrics.json"),
+        );
+        let audio = local_flac(&dir, None);
+        // A BOM and a bad byte do not break it; the stem is the audio file's.
+        std::fs::write(
+            dir.join("song.lrc"),
+            b"\xef\xbb\xbf[ti:Song]\n[00:02.50]from the sidecar\n[00:06.00]more \xff words",
+        )
+        .unwrap();
+        let dto = service
+            .get_local(&local_request(), file_at(&audio, 1))
+            .await
+            .unwrap();
+        assert_eq!(dto.source, "file");
+        assert!(dto.synced);
+        assert_eq!(dto.lines[0].text, "from the sidecar");
+        assert_eq!(dto.lines[0].time_ms, Some(2_500));
+
+        // With embedded lyrics too, the embedded ones win.
+        let both = temp_dir();
+        let audio = local_flac(&both, Some(LRC));
+        std::fs::write(both.join("song.lrc"), "[00:02.50]sidecar").unwrap();
+        let service = LyricsService::new(
+            reqwest::Client::new(),
+            lrclib.uri(),
+            both.join("lyrics.json"),
+        );
+        let dto = service
+            .get_local(&local_request(), file_at(&audio, 1))
+            .await
+            .unwrap();
+        assert_eq!(dto.source, "embedded");
+
+        // A sidecar without timestamps is plain text; an empty or oversized one is none.
+        let odd = temp_dir();
+        let audio = local_flac(&odd, None);
+        std::fs::write(odd.join("song.lrc"), "just words\nno stamps").unwrap();
+        let service = LyricsService::new(
+            reqwest::Client::new(),
+            lrclib.uri(),
+            odd.join("lyrics.json"),
+        );
+        let dto = service
+            .get_local(&local_request(), file_at(&audio, 1))
+            .await
+            .unwrap();
+        assert_eq!((dto.source.as_str(), dto.synced), ("file", false));
+        for dir in [dir, both, odd] {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[tokio::test]
+    async fn without_files_lrclib_is_asked_by_name_and_only_by_name() {
+        let lrclib = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/get"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(synced_body("[00:02.00] from lrclib")),
+            )
+            .expect(1)
+            .mount(&lrclib)
+            .await;
+        let dir = temp_dir();
+        let service = LyricsService::new(
+            reqwest::Client::new(),
+            lrclib.uri(),
+            dir.join("lyrics.json"),
+        );
+        let audio = local_flac(&dir, None);
+        let dto = service
+            .get_local(&local_request(), file_at(&audio, 1))
+            .await
+            .unwrap();
+        assert_eq!(dto.source, "lrclib");
+        assert_eq!(dto.lines[0].text, "from lrclib");
+
+        // The whole request: four name and duration parameters, no path, no id, no hash.
+        let requests = lrclib.received_requests().await.unwrap();
+        assert_eq!(requests.len(), 1);
+        let mut keys: Vec<String> = requests[0]
+            .url
+            .query_pairs()
+            .map(|(key, _)| key.into_owned())
+            .collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            ["album_name", "artist_name", "duration", "track_name"]
+        );
+        let sent = format!("{} {:?}", requests[0].url, requests[0].headers);
+        for private in ["local:", "f3k9a", "song", "oxitide-lyrics", "flac"] {
+            assert!(!sent.contains(private), "{private} leaked: {sent}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_cached_answer_is_dropped_when_the_file_changes_or_a_sidecar_appears() {
+        let lrclib = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&lrclib)
+            .await;
+        let dir = temp_dir();
+        let service = LyricsService::new(
+            reqwest::Client::new(),
+            lrclib.uri(),
+            dir.join("lyrics.json"),
+        );
+        let audio = local_flac(&dir, Some("[00:01.00]old words"));
+        let first = service
+            .get_local(&local_request(), file_at(&audio, 1))
+            .await
+            .unwrap();
+        assert_eq!(first.lines[0].text, "old words");
+
+        // The same state answers from the cache, even with the tag changed under it.
+        let retagged = local_flac(&dir, Some("[00:01.00]new words"));
+        assert_eq!(retagged, audio);
+        let cached = service
+            .get_local(&local_request(), file_at(&audio, 1))
+            .await
+            .unwrap();
+        assert_eq!(cached.lines[0].text, "old words");
+        // A moved modification time (T38's write, a rescan) is a new state.
+        let fresh = service
+            .get_local(&local_request(), file_at(&audio, 2))
+            .await
+            .unwrap();
+        assert_eq!(fresh.lines[0].text, "new words");
+
+        // A miss is cached for the state it was made from, and a new sidecar ends it.
+        let bare = temp_dir();
+        let audio = local_flac(&bare, None);
+        let service = LyricsService::new(
+            reqwest::Client::new(),
+            lrclib.uri(),
+            bare.join("lyrics.json"),
+        );
+        assert_eq!(
+            service
+                .get_local(&local_request(), file_at(&audio, 1))
+                .await,
+            None
+        );
+        assert_eq!(
+            lrclib.received_requests().await.unwrap().len(),
+            2,
+            "get, then search"
+        );
+        assert_eq!(
+            service
+                .get_local(&local_request(), file_at(&audio, 1))
+                .await,
+            None
+        );
+        assert_eq!(
+            lrclib.received_requests().await.unwrap().len(),
+            2,
+            "the cached miss asks nobody"
+        );
+        std::fs::write(bare.join("song.lrc"), "[00:01.00]just added").unwrap();
+        let found = service
+            .get_local(&local_request(), file_at(&audio, 1))
+            .await
+            .unwrap();
+        assert_eq!(found.source, "file");
+        for dir in [dir, bare] {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_local_miss_is_not_kept_forever_nor_recorded_while_the_drive_is_away() {
+        let lrclib = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/get"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&lrclib)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/api/search"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!([])))
+            .mount(&lrclib)
+            .await;
+        let dir = temp_dir();
+        let service = LyricsService::new(
+            reqwest::Client::new(),
+            lrclib.uri(),
+            dir.join("lyrics.json"),
+        );
+        // Drive away: asked every time, nothing recorded.
+        let away = LocalLyricsFile {
+            path: None,
+            may_embed: true,
+            copy_stamp: 1,
+        };
+        for _ in 0..2 {
+            assert_eq!(
+                service.get_local(&local_request(), away.clone()).await,
+                None
+            );
+        }
+        assert_eq!(lrclib.received_requests().await.unwrap().len(), 4);
+        assert!(!service
+            .memory()
+            .lock()
+            .unwrap()
+            .contains_key(&local_request().track_id));
+
+        // A miss older than a day is asked again.
+        let audio = local_flac(&dir, None);
+        let present = file_at(&audio, 1);
+        assert_eq!(
+            service.get_local(&local_request(), present.clone()).await,
+            None
+        );
+        let asked = lrclib.received_requests().await.unwrap().len();
+        service
+            .memory()
+            .lock()
+            .unwrap()
+            .get_mut(&local_request().track_id)
+            .unwrap()
+            .fetched_at -= LOCAL_MISS_TTL_SECS + 1;
+        assert_eq!(service.get_local(&local_request(), present).await, None);
+        assert_eq!(
+            lrclib.received_requests().await.unwrap().len(),
+            asked + 2,
+            "asked again: get, then search"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn what_was_found_still_answers_while_the_drive_is_away() {
+        let lrclib = silent_lrclib().await;
+        let dir = temp_dir();
+        let service = LyricsService::new(
+            reqwest::Client::new(),
+            lrclib.uri(),
+            dir.join("lyrics.json"),
+        );
+        let audio = local_flac(&dir, Some(LRC));
+        let found = service
+            .get_local(&local_request(), file_at(&audio, 1))
+            .await
+            .unwrap();
+        let away = LocalLyricsFile {
+            path: None,
+            may_embed: true,
+            copy_stamp: 1,
+        };
+        assert_eq!(service.get_local(&local_request(), away).await, Some(found));
+        // The entry survives a restart as a stamp, never a path.
+        let written = std::fs::read_to_string(dir.join("lyrics.json")).unwrap();
+        assert!(written.contains("\"stamp\""), "{written}");
+        assert!(!written.contains("song.flac"), "{written}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_stamp_moves_with_the_copy_the_sidecar_and_the_embed_flag() {
+        let dir = temp_dir();
+        let audio = local_flac(&dir, None);
+        let base = file_at(&audio, 1);
+        let stamp = |file: &LocalLyricsFile| local_stamp(file).unwrap();
+        let plain = stamp(&base);
+        assert_eq!(plain, stamp(&base), "stable");
+        assert_ne!(plain, stamp(&file_at(&audio, 2)));
+        assert_ne!(
+            plain,
+            stamp(&LocalLyricsFile {
+                may_embed: false,
+                ..base.clone()
+            })
+        );
+        std::fs::write(dir.join("song.lrc"), "[00:01.00]x").unwrap();
+        let with_sidecar = stamp(&base);
+        assert_ne!(plain, with_sidecar);
+        std::fs::write(dir.join("song.lrc"), "[00:01.00]xyz").unwrap();
+        assert_ne!(with_sidecar, stamp(&base), "an edited sidecar");
+        // No drive, or no file: no stamp at all.
+        assert_eq!(local_stamp(&LocalLyricsFile::default()), None);
+        assert_eq!(local_stamp(&file_at(&dir.join("gone.flac"), 1)), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[tokio::test]
     async fn pruning_keeps_the_newest_entries() {
         let lrclib = MockServer::start().await;
@@ -995,6 +1625,7 @@ mod tests {
                     CacheEntry {
                         fetched_at: id,
                         lyrics: None,
+                        stamp: None,
                     },
                 );
             }

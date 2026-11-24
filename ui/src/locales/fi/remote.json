@@ -41,6 +41,10 @@
   "toast.queued": "{count, plural, one {Lisätty jonoon} other {# kappaletta lisätty jonoon}}",
   "toast.noPlaylists": "Sinulla ei ole vielä omia soittolistoja.",
   "toast.addedTo": "Lisätty soittolistaan {playlist}",
+  "toast.cantPlayList": "Tätä luetteloa ei voi vielä toistaa puhelimesta.",
+  "toast.noneAvailable": "Mikään näistä kappaleista ei voi toistua juuri nyt. Asemaa ei ehkä ole yhdistetty.",
+  "toast.cantFavorite": "Tätä ei voi vielä lisätä suosikiksi puhelimesta.",
+  "toast.tidalOnlyPlaylist": "Vain TIDAL-kappaleita voi lisätä TIDAL-soittolistaan.",
   "menu.addToQueue": "Lisää jonoon",
   "menu.addToPlaylist": "Lisää soittolistaan…",
   "menu.addToPlaylistTitle": "Lisää soittolistaan",
@@ -100,6 +104,8 @@
   "library.playlists": "Soittolistat",
   "library.mixes": "Omat mixit",
   "library.recent": "Viimeksi toistetut",
+  "library.localAlbums": "Paikalliset albumit",
+  "library.localArtists": "Paikalliset artistit",
   "list.queueAll": "Lisää kaikki jonoon",
   "list.playlistAll": "Lisää kaikki soittolistaan",
   "list.loadingAll": "Ladataan koko luetteloa…",
@@ -124,6 +130,7 @@
   "lyrics.unavailable": "Sanat eivät ole juuri nyt saatavilla.",
   "row.play": "Toista: {title} – {artist}",
   "row.more": "Lisää: {title}",
+  "row.unavailable": "Ei saatavilla",
   "history.empty": "Mitään ei ole vielä toistettu (tai historia on pois päältä tietokoneella).",
   "mixes.empty": "Ei vielä tallennettuja mixejä."
 }

@@ -1006,6 +1006,18 @@ The phone page served by the LAN remote is a separate entry, not a fourth mode.
   row menus open a bottom sheet; queue reorder uses a drag handle (`touch-action: none`).
 - **Icons:** the shared `Icon.svelte` (Lucide only, no glyphs). Covers load straight from
   `resources.tidal.com` (mix artwork from `images.tidal.com`); a missing cover shows the `music` icon on `--surface-2`.
+  A Local cover (`local:<hash>`) loads from the PC's own `/api/art/<hash>?s=<size>` (behind the pairing
+  cookie, same origin, so the page CSP is unchanged), at the same sizes as every other cover; a hash
+  the PC does not know, or a drive that is away, shows the same `music` placeholder.
+- **Local pages (V2 M5):** Library lists **Local albums** and **Local artists** first when the PC says
+  Local is on (`get_sources`), then TIDAL's entries; TIDAL's entries are hidden while TIDAL is signed
+  out or off. They are the existing list row (56px, accent icon, chevron). Local albums and Local artists
+  are the shelf grid (`Shelf grid`: 140px min tiles, 16/12px gaps; artists are round tiles) that
+  loads the next 60 as the end scrolls into view. A Local album is the TIDAL album page (cover head,
+  year · count · length, accent artist links, numbered `TrackList`); a Local artist is the cover head
+  plus the albums grid. No new component and no new token: a track whose drive is away is the normal row
+  at 50% opacity with "· Unavailable" after the artist, and Play and Add to queue leave it out.
+  The heart is hidden on Local pages (the phone cannot favorite Local items yet).
 - **Motion:** page enter (fly 14px, 260ms), title fade per track, cover settles to 0.9 while
   paused, rows/tiles rise in with a short stagger (first 16 rows / 10 tiles), sheet rise,
   toast/mini-bar slide. Durations come from the `--dur-*` tokens or `remote/motion.ts`,

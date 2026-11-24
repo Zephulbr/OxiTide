@@ -2169,7 +2169,6 @@ pub async fn get_lyrics(
     let service = state
         .lyrics()
         .ok_or_else(|| "lyrics unavailable".to_string())?;
-    let client = require_client(&state)?;
     let req = LyricsRequest {
         track_id,
         title,
@@ -2177,6 +2176,19 @@ pub async fn get_lyrics(
         album,
         duration_secs,
     };
+    // A local track needs no TIDAL session: its own files first, then lrclib by name
+    // (V2-D13). Nothing about the file is sent anywhere.
+    if req.track_id.is_source("local") {
+        if !state.sources.is_enabled("local") {
+            return Ok(None);
+        }
+        let file = match state.sources.local() {
+            Some(local) => crate::sources::local::lyrics_file(local, req.track_id.clone()).await,
+            None => crate::lyrics::LocalLyricsFile::default(),
+        };
+        return Ok(service.get_local(&req, file).await);
+    }
+    let client = require_client(&state)?;
     Ok(service.get(&client, &req).await)
 }
 
@@ -3341,6 +3353,7 @@ pub fn play_tracks(
     start: usize,
     shuffle: Option<bool>,
 ) -> Result<(), String> {
+    let (items, start) = unblocked_items(&state, items, start)?;
     let player = require_player(&state)?;
     let cmd = if shuffle.unwrap_or(false) {
         EngineCmd::PlayShuffled { items }
@@ -3771,8 +3784,36 @@ pub fn retry(state: State<'_, AppState>) -> Result<(), String> {
     player.engine.retry().map_err(|e| e.to_string())
 }
 
+/// The queue items the active filters allow, with `start` moved to match. A
+/// local track is judged from the flag its row noted (V2-D13: the explicit tag
+/// in the file); nothing is fetched, and the list that came is the list that
+/// goes when no filter applies. Everything hidden is an error, as for TIDAL.
+pub(crate) fn unblocked_items(
+    state: &AppState,
+    items: Vec<QueueItem>,
+    start: usize,
+) -> Result<(Vec<QueueItem>, usize), String> {
+    if items.is_empty() {
+        return Ok((items, start));
+    }
+    let content = state.config().content;
+    let store = state.track_flags();
+    let (kept, start) = crate::track_flags::drop_blocked_local(
+        items,
+        start,
+        |item| &item.track_id,
+        store.as_deref(),
+        &content,
+    );
+    if kept.is_empty() {
+        return Err("all tracks are hidden by your content filters".to_string());
+    }
+    Ok((kept, start))
+}
+
 #[tauri::command]
 pub fn queue_add(state: State<'_, AppState>, items: Vec<QueueItem>) -> Result<(), String> {
+    let (items, _) = unblocked_items(&state, items, 0)?;
     let player = require_player(&state)?;
     player
         .engine
@@ -3783,6 +3824,7 @@ pub fn queue_add(state: State<'_, AppState>, items: Vec<QueueItem>) -> Result<()
 /// "Play next": insert right after the current track.
 #[tauri::command]
 pub fn queue_play_next(state: State<'_, AppState>, items: Vec<QueueItem>) -> Result<(), String> {
+    let (items, _) = unblocked_items(&state, items, 0)?;
     let player = require_player(&state)?;
     player
         .engine
@@ -3797,6 +3839,7 @@ pub fn queue_insert(
     index: usize,
     items: Vec<QueueItem>,
 ) -> Result<(), String> {
+    let (items, _) = unblocked_items(&state, items, 0)?;
     let player = require_player(&state)?;
     player
         .engine
@@ -6189,6 +6232,52 @@ mod tests {
             store.get(&TrackRef::tidal(2)).unwrap().explicit,
             Some(false)
         );
+    }
+
+    fn local_item(id: &str) -> QueueItem {
+        QueueItem {
+            track_id: TrackRef::new("local", id).unwrap(),
+            title: id.to_string(),
+            artist: "A".into(),
+            album: "B".into(),
+            duration_secs: 100,
+            cover: None,
+            artist_refs: Vec::new(),
+            album_id: None,
+            autoplay: false,
+        }
+    }
+
+    /// V2-D13: the commands that take queue items judge a `local:` track by the
+    /// flag its row noted, with no fetch and no query; TIDAL's refs pass as before.
+    #[test]
+    fn queue_items_hide_an_explicit_local_track_only_while_block_explicit_is_on() {
+        let state = AppState::default();
+        let store = std::sync::Arc::new(crate::track_flags::TrackFlagsStore::start(None));
+        let (loud, mild) = (local_item("loud"), local_item("mild"));
+        store.record_local_explicit([(&loud.track_id, Some(true)), (&mild.track_id, Some(false))]);
+        state.set_track_flags(store);
+        let items = || vec![loud.clone(), mild.clone()];
+
+        let (kept, start) = unblocked_items(&state, items(), 1).unwrap();
+        assert_eq!((kept.len(), start), (2, 1), "filters off: all stay");
+
+        let mut config = state.config();
+        config.content.block_explicit = true;
+        state.set_config(config);
+        let (kept, start) = unblocked_items(&state, items(), 1).unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].track_id, mild.track_id);
+        assert_eq!(start, 0, "the start follows its track");
+        let (kept, start) = unblocked_items(&state, items(), 0).unwrap();
+        assert_eq!(
+            (kept[0].track_id.clone(), start),
+            (mild.track_id.clone(), 0)
+        );
+
+        let error = unblocked_items(&state, vec![loud.clone()], 0).unwrap_err();
+        assert!(error.contains("hidden by your content filters"), "{error}");
+        assert!(unblocked_items(&state, Vec::new(), 0).unwrap().0.is_empty());
     }
 
     #[tokio::test]

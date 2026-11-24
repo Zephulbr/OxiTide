@@ -38,7 +38,9 @@ use super::tag_edit::{ImagePicker, TagEditing};
 use crate::config;
 use crate::library::favorites::{self, Dangling, Item};
 use crate::library::Library as LibraryFile;
+use crate::lyrics::LocalLyricsFile;
 use crate::state::AppState;
+use crate::track_flags::TrackFlagsStore;
 
 /// The Local source's name in `get_sources`.
 pub const LOCAL_NAME: &str = "Local files";
@@ -209,6 +211,9 @@ pub struct LocalSource {
     host: OnceLock<ScanHost>,
     /// The tag editor's picked covers and kept copies (V2-D39).
     tag_editing: Arc<TagEditing>,
+    /// Where a read notes the explicit flags of the rows it returns (see
+    /// [`LocalSource::set_flags`]).
+    flags: OnceLock<Arc<TrackFlagsStore>>,
 }
 
 impl LocalSource {
@@ -226,6 +231,21 @@ impl LocalSource {
             prefer_folder_art: AtomicBool::new(false),
             host: OnceLock::new(),
             tag_editing: Arc::new(TagEditing::default()),
+            flags: OnceLock::new(),
+        }
+    }
+
+    /// Gives the source the content-blocking flag store (once per process). Every
+    /// read that returns track rows then notes their explicit flags there, so a
+    /// queue filter or a play command answers for a `local:` ref from memory,
+    /// with no query per row (V2-D13). Only what the index already says is noted.
+    pub fn set_flags(&self, flags: Arc<TrackFlagsStore>) {
+        let _ = self.flags.set(flags);
+    }
+
+    fn note_explicit<'a>(&self, rows: impl IntoIterator<Item = &'a TrackSummary>) {
+        if let Some(flags) = self.flags.get() {
+            flags.record_local_explicit(rows.into_iter().map(|row| (&row.track, row.explicit)));
         }
     }
 
@@ -769,7 +789,9 @@ impl Metadata for LocalSource {
         tracks: &[TrackRef],
     ) -> Result<Vec<Option<TrackSummary>>, SourceError> {
         let library = self.library()?;
-        Metadata::track_summaries(&library.catalog, tracks).await
+        let summaries = Metadata::track_summaries(&library.catalog, tracks).await?;
+        self.note_explicit(summaries.iter().flatten());
+        Ok(summaries)
     }
 }
 
@@ -790,12 +812,16 @@ impl Library for LocalSource {
         query: &oxitide_core::TrackQuery,
     ) -> Result<Paged<TrackSummary>, SourceError> {
         let library = self.library()?;
-        Library::tracks(&library.catalog, query).await
+        let page = Library::tracks(&library.catalog, query).await?;
+        self.note_explicit(&page.items);
+        Ok(page)
     }
 
     async fn album(&self, album: &AlbumRef) -> Result<AlbumDetail, SourceError> {
         let library = self.library()?;
-        Library::album(&library.catalog, album).await
+        let detail = Library::album(&library.catalog, album).await?;
+        self.note_explicit(&detail.tracks);
+        Ok(detail)
     }
 
     async fn artist(&self, artist: &ArtistRef) -> Result<ArtistDetail, SourceError> {
@@ -814,7 +840,12 @@ impl Library for LocalSource {
         page: Page,
     ) -> Result<Paged<FolderEntry>, SourceError> {
         let library = self.library()?;
-        Library::folder(&library.catalog, id, page).await
+        let listing = Library::folder(&library.catalog, id, page).await?;
+        self.note_explicit(listing.items.iter().filter_map(|entry| match entry {
+            FolderEntry::Track(track) => Some(track),
+            FolderEntry::Folder { .. } => None,
+        }));
+        Ok(listing)
     }
 }
 
@@ -822,7 +853,9 @@ impl Library for LocalSource {
 impl Search for LocalSource {
     async fn search(&self, query: &str, limit: u32) -> Result<SearchHits, SourceError> {
         let library = self.library()?;
-        Search::search(&library.catalog, query, limit).await
+        let hits = Search::search(&library.catalog, query, limit).await?;
+        self.note_explicit(&hits.tracks);
+        Ok(hits)
     }
 }
 
@@ -1177,6 +1210,47 @@ pub async fn track_file(
 ) -> Result<LocalTrackFileDto, String> {
     let (library, found) = read_track(&source, &track).await?;
     blocking(move || describe(&source, &library.catalog, &found)).await?
+}
+
+/// Where a local track's own files are, for its lyrics (V2-D13): the primary copy's
+/// path while its drive is connected, whether the file may hold embedded lyrics, and
+/// the copy's state in the index. A track the index does not know, or a library that
+/// is not open, gives the empty answer (no file), and the lyrics lookup then goes by
+/// name only. The index is read on the reader thread and the drive asked on the
+/// blocking pool; no file is touched here.
+pub async fn lyrics_file(source: Arc<LocalSource>, track: TrackRef) -> LocalLyricsFile {
+    let Ok((library, found)) = read_track(&source, &track).await else {
+        return LocalLyricsFile::default();
+    };
+    blocking(move || {
+        let Ok(copy) = primary_copy(&found) else {
+            return LocalLyricsFile::default();
+        };
+        let (_, path) = drive_state(&source, &library.catalog, copy);
+        // The index flag does not see an MP3's synchronised lyrics frame, so an MP3
+        // is always opened; every other format is opened only when the flag says so.
+        let is_mp3 = Path::new(&copy.relative_path)
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("mp3"));
+        LocalLyricsFile {
+            path,
+            may_embed: copy.has_lyrics || is_mp3,
+            copy_stamp: copy_stamp(copy.size, copy.mtime),
+        }
+    })
+    .await
+    .unwrap_or_default()
+}
+
+/// A copy's size and modification time as one number, fixed across runs and Rust
+/// versions (it is written to `lyrics.json`).
+fn copy_stamp(size: u64, mtime: i64) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in size.to_le_bytes().into_iter().chain(mtime.to_le_bytes()) {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
 }
 
 /// `local_show_in_folder`: reveals a local track's primary copy in the file manager
@@ -2119,11 +2193,13 @@ mod tests {
 
     /// Writes one 5-byte FLAC under `<mount>/Music` and indexes it in `<dir>/local.db`, as
     /// a scan would. Returns the track's ref.
-    fn indexed_flac(dir: &Path, mount: &Path) -> TrackRef {
+    /// `explicit` is the advisory tag the file carries.
+    fn indexed_flac_with(dir: &Path, mount: &Path, explicit: Option<bool>) -> TrackRef {
         fs::create_dir_all(mount.join("Music")).unwrap();
         fs::write(mount.join("Music").join("one.flac"), b"audio").unwrap();
         let tags = FileTags {
             title: Some("One".to_owned()),
+            explicit,
             format: AudioFormat {
                 codec: Some("flac".to_owned()),
                 sample_rate: Some(44_100),
@@ -2165,7 +2241,15 @@ mod tests {
         dir: &Path,
         mount: &Path,
     ) -> (Arc<LocalSource>, Arc<FakeLookup>, TrackRef) {
-        let track = indexed_flac(dir, mount);
+        source_over_flac_with(dir, mount, None)
+    }
+
+    fn source_over_flac_with(
+        dir: &Path,
+        mount: &Path,
+        explicit: Option<bool>,
+    ) -> (Arc<LocalSource>, Arc<FakeLookup>, TrackRef) {
+        let track = indexed_flac_with(dir, mount, explicit);
         let lookup = FakeLookup::with(vec![drive(
             USB,
             &mount.display().to_string(),
@@ -2246,6 +2330,83 @@ mod tests {
         assert_eq!(file.size_bytes, 5, "the index still knows the size");
         assert_eq!(file.copies, 1);
         source.shutdown();
+    }
+
+    /// V2-D13: the lyrics lookup gets the primary copy's path while the drive is
+    /// connected, and no path once it is away; a track the index does not know gets
+    /// the empty answer. The flag and the copy's state come from the index.
+    #[test]
+    fn a_tracks_lyrics_file_has_a_path_only_while_its_drive_is_connected() {
+        let dir = temp_dir("lyrics-file");
+        let mount = dir.join("drive");
+        let (source, lookup, track) = source_over_one_file(&dir, &mount);
+        let file = block_on(lyrics_file(Arc::clone(&source), track.clone()));
+        assert_eq!(file.path, Some(mount.join("Music").join("one.flac")));
+        assert!(!file.may_embed, "not an MP3 and has_lyrics is off");
+        assert_eq!(file.copy_stamp, copy_stamp(5, 1));
+        assert_ne!(
+            file.copy_stamp,
+            copy_stamp(5, 2),
+            "a new mtime is a new state"
+        );
+        lookup.detach(USB);
+        let away = block_on(lyrics_file(Arc::clone(&source), track));
+        assert_eq!(away.path, None);
+        assert_eq!(
+            away.copy_stamp, file.copy_stamp,
+            "the index still knows the copy"
+        );
+        let unknown = TrackRef::new("local", "unknown").unwrap();
+        assert_eq!(
+            block_on(lyrics_file(Arc::clone(&source), unknown)),
+            LocalLyricsFile::default()
+        );
+        source.shutdown();
+    }
+
+    /// V2-D13: reads that return rows note their explicit flags for the content
+    /// filters, with nothing fetched and nothing asked per row.
+    #[test]
+    fn rows_a_read_returns_note_their_explicit_flag_for_the_filters() {
+        let query = || oxitide_core::TrackQuery {
+            sort: oxitide_core::TrackSort::Title,
+            direction: oxitide_core::SortDirection::Ascending,
+            album: None,
+            artist: None,
+            filter: None,
+            page: Page {
+                offset: 0,
+                limit: 10,
+            },
+        };
+        for (tag, expected) in [
+            (Some(true), Some(true)),
+            (Some(false), Some(false)),
+            (None, None),
+        ] {
+            let dir = temp_dir("explicit-noted");
+            let (source, _lookup, track) = source_over_flac_with(&dir, &dir.join("drive"), tag);
+            let flags = Arc::new(TrackFlagsStore::start(None));
+            source.set_flags(Arc::clone(&flags));
+            assert_eq!(flags.get(&track), None, "nothing is known before a read");
+
+            let summaries = block_on(Metadata::track_summaries(
+                &*source,
+                std::slice::from_ref(&track),
+            ))
+            .unwrap();
+            assert_eq!(summaries[0].as_ref().unwrap().explicit, expected);
+            assert_eq!(flags.get(&track).and_then(|entry| entry.explicit), expected);
+            assert_eq!(flags.get(&track).and_then(|entry| entry.ai), None);
+
+            // Every read that returns the row notes it, the list read too; and a
+            // read of a row whose flag changed replaces what was noted.
+            flags.record_local_explicit([(&track, Some(!expected.unwrap_or(false)))]);
+            let page = block_on(Library::tracks(&*source, &query())).unwrap();
+            assert_eq!(page.items.len(), 1);
+            assert_eq!(flags.get(&track).and_then(|entry| entry.explicit), expected);
+            source.shutdown();
+        }
     }
 
     #[test]

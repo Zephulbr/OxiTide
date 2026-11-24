@@ -16,19 +16,40 @@ export type RemoteRoute =
   | { name: "album"; id: number }
   | { name: "artist"; id: number }
   | { name: "playlist"; id: string }
-  | { name: "mix"; id: string };
+  | { name: "mix"; id: string }
+  // The Local source's library (V2-D13). `id` is the part of the ref after `local:`.
+  | { name: "local-albums" }
+  | { name: "local-artists" }
+  | { name: "local-album"; id: string }
+  | { name: "local-artist"; id: string };
 
 const SIMPLE = ["now", "queue", "search", "home", "explore", "foryou", "mixes", "library", "history"] as const;
 const NUMERIC = /^\d+$/;
 const TOKEN = /^[A-Za-z0-9_-]{1,80}$/;
 
+/// A Local album or artist ref's route, or null for any other ref or an id the hash
+/// cannot carry safely. The id is what the library issued, so a strict token is enough.
+export function localRoute(kind: "album" | "artist", ref: string): RemoteRoute | null {
+  const colon = ref.indexOf(":");
+  if (colon < 0 || ref.slice(0, colon) !== "local") return null;
+  const id = ref.slice(colon + 1);
+  return TOKEN.test(id) ? { name: kind === "album" ? "local-album" : "local-artist", id } : null;
+}
+
 export function parseHash(hash: string): RemoteRoute {
-  const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  const parts = safeDecode(hash.replace(/^#\/?/, "").split("/").filter(Boolean));
   const [head = "now", arg] = parts;
   if ((SIMPLE as readonly string[]).includes(head) && parts.length === 1) {
     return { name: head as (typeof SIMPLE)[number] };
   }
   switch (head) {
+    case "local":
+      if (parts.length === 2 && arg === "albums") return { name: "local-albums" };
+      if (parts.length === 2 && arg === "artists") return { name: "local-artists" };
+      if (parts.length === 3 && (arg === "album" || arg === "artist") && TOKEN.test(parts[2])) {
+        return { name: arg === "album" ? "local-album" : "local-artist", id: parts[2] };
+      }
+      break;
     case "favorites":
       if (arg === "tracks" || arg === "albums" || arg === "artists") return { name: "favorites", kind: arg };
       break;
@@ -46,8 +67,25 @@ export function parseHash(hash: string): RemoteRoute {
   return { name: "now" };
 }
 
+/// `decodeURIComponent` throws on a bad escape; a mangled hash is the Now Playing page.
+function safeDecode(parts: string[]): string[] {
+  try {
+    return parts.map(decodeURIComponent);
+  } catch {
+    return [];
+  }
+}
+
 export function hrefFor(route: RemoteRoute): string {
   switch (route.name) {
+    case "local-albums":
+      return "#/local/albums";
+    case "local-artists":
+      return "#/local/artists";
+    case "local-album":
+      return `#/local/album/${encodeURIComponent(route.id)}`;
+    case "local-artist":
+      return `#/local/artist/${encodeURIComponent(route.id)}`;
     case "favorites":
       return `#/favorites/${route.kind}`;
     case "playlists":

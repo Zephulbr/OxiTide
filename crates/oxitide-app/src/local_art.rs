@@ -173,6 +173,18 @@ impl LocalArt {
         .map(|()| path)
     }
 
+    /// The bytes of the JPEG thumbnail of `art` at `size`, made when it is not cached
+    /// (what [`LocalArt::respond`] serves, for a caller that is not the webview: the
+    /// phone remote's `/api/art`). The file is read on the blocking pool.
+    pub async fn thumbnail_bytes(&self, art: &ArtRef, size: u32) -> Result<Vec<u8>, ArtError> {
+        let path = self.thumbnail_path(art, size).await?;
+        match on_blocking_pool(move || fs::read(path)).await? {
+            Ok(bytes) => Ok(bytes),
+            // Trimmed or replaced between the check and the read: ask again later.
+            Err(_) => Err(ArtError::Unavailable),
+        }
+    }
+
     /// The cached thumbnail of `art` at `size`, when it is there. Nothing is made: the
     /// caller decides whether a thumbnail that is missing is worth waiting for.
     #[cfg(any(target_os = "linux", test))]
@@ -248,9 +260,27 @@ pub fn install(covers: Arc<LocalArt>) {
 }
 
 /// The installed Local covers, if startup installed them.
-#[cfg(any(windows, target_os = "linux"))]
 pub fn shared() -> Option<Arc<LocalArt>> {
     SHARED.get().cloned()
+}
+
+/// The phone remote's cover (`GET /api/art/<id>?s=<size>`): the JPEG thumbnail of
+/// the Local image with this content hash. `id` and `size` must already be valid
+/// (`valid_id`, `parse_size`); the image is looked up in the index by that hash,
+/// never by a path, and nothing is read when no copy of it is indexed.
+pub async fn remote_cover(id: &str, size: u32) -> crate::remote::ArtAnswer {
+    use crate::remote::ArtAnswer;
+    let Some(covers) = shared() else {
+        return ArtAnswer::Unavailable;
+    };
+    let Ok(art) = ArtRef::new(LOCAL_SOURCE_KEY, id) else {
+        return ArtAnswer::NotFound;
+    };
+    match covers.thumbnail_bytes(&art, size).await {
+        Ok(bytes) => ArtAnswer::Found(bytes),
+        Err(ArtError::Invalid | ArtError::NotFound) => ArtAnswer::NotFound,
+        Err(ArtError::Unavailable) => ArtAnswer::Unavailable,
+    }
 }
 
 /// The art and size a request names: `/<id>/<size>`, or `/<id>%2F<size>` as
@@ -271,7 +301,7 @@ fn parse_target(target: &str) -> Option<(ArtRef, u32)> {
 
 /// Whether `id` has the form the scanner writes: `a`, then 26 characters of the
 /// lower-case base32 alphabet.
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     id.len() == ART_ID_LEN
         && id.strip_prefix('a').is_some_and(|rest| {
             rest.bytes()
@@ -280,7 +310,7 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// A size step in its canonical decimal form: `640`, not `0640` or `+640`.
-fn parse_size(text: &str) -> Option<u32> {
+pub(crate) fn parse_size(text: &str) -> Option<u32> {
     let size: u32 = text.parse().ok()?;
     (size.to_string() == text && SIZES.contains(&size)).then_some(size)
 }
@@ -987,6 +1017,41 @@ mod tests {
             .join("art")
             .join(thumbnail_name(art.id(), 320))
             .is_file());
+    }
+
+    /// The phone remote's route (`/api/art`) gets the same thumbnail as a caller that
+    /// is not the webview: by hash and size, from the index, and nothing for a hash
+    /// the index does not know or a size that is not a step.
+    #[test]
+    fn a_cover_is_given_as_bytes_for_the_phone_only_when_the_index_holds_it() {
+        let scratch = Scratch::new("bytes");
+        let (source, index) = open_library(&scratch);
+        let cover = jpeg(600, 300, [30, 90, 200]);
+        let art = album_with_cover(&scratch, &index, "Album", &cover);
+        let covers = LocalArt::with_generations(source, scratch.cache().join("art"), 2);
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let bytes = runtime.block_on(covers.thumbnail_bytes(&art, 160)).unwrap();
+        assert_eq!(jpeg_size(&bytes), (160, 80));
+        // A hash no copy holds is not found; a size that is not a step is invalid.
+        let unknown = ArtRef::new(LOCAL_SOURCE_KEY, "aabcdefghijklmnopqrstuvwxy2").unwrap();
+        assert_eq!(
+            runtime.block_on(covers.thumbnail_bytes(&unknown, 160)),
+            Err(ArtError::NotFound)
+        );
+        assert_eq!(
+            runtime.block_on(covers.thumbnail_bytes(&art, 100)),
+            Err(ArtError::Invalid)
+        );
+        let tidal = ArtRef::new("tidal", "660f113b-e63f-4c2b-a021-33350ca6948b").unwrap();
+        assert_eq!(
+            runtime.block_on(covers.thumbnail_bytes(&tidal, 160)),
+            Err(ArtError::Invalid),
+            "never a TIDAL ref"
+        );
     }
 
     #[test]

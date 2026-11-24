@@ -252,7 +252,8 @@ export interface LyricWord { time_ms: number; text: string }
 export interface LyricLine { time_ms: number | null; text: string; words?: LyricWord[] }
 export interface LyricsDto {
   track_id: TrackRef;
-  source: "tidal" | "lrclib";
+  /** `embedded` (the file's own tags) and `file` (a sidecar `.lrc`) are a local track's. */
+  source: "tidal" | "lrclib" | "embedded" | "file";
   synced: boolean;
   rtl: boolean;
   lines: LyricLine[];

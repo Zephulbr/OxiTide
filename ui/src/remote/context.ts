@@ -9,12 +9,13 @@ export interface Remote {
   actions: RemoteActions;
 }
 
-const KEY = Symbol("oxitide-remote");
+/// The context key; exported so a page test can mount a page under a fake remote.
+export const REMOTE_KEY = Symbol("oxitide-remote");
 
 export function provideRemote(remote: Remote) {
-  setContext(KEY, remote);
+  setContext(REMOTE_KEY, remote);
 }
 
 export function useRemote(): Remote {
-  return getContext<Remote>(KEY);
+  return getContext<Remote>(REMOTE_KEY);
 }

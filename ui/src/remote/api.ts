@@ -1,6 +1,12 @@
 import type {
   Album,
+  AlbumDetail,
+  AlbumQuery,
+  AlbumSummary,
   Artist,
+  ArtistDetail,
+  ArtistQuery,
+  ArtistSummary,
   CoverPalette,
   ArtistDiscography,
   CollectionEntry,
@@ -11,16 +17,18 @@ import type {
   MixDetail,
   PageSection,
   PageTrackInput,
+  Paged,
   Playlist,
   QueueItem,
   RemoteQueuePage,
   RemoteState,
   RepeatMode,
   SearchResults,
+  SourceInfo,
   Track,
   TrackPage,
 } from "../lib/api";
-import type { ArtRef, TrackRef } from "../lib/refs";
+import type { AlbumRef, ArtRef, ArtistRef, TrackRef } from "../lib/refs";
 import type { Call } from "./rpc";
 
 /// Typed wrappers over the remote allowlist (`remote/rpc.rs`). Params are
@@ -41,6 +49,18 @@ export function remoteApi(call: Call) {
       call<void>("play_page_items", { items, start, shuffle }),
     playTrackIds: (ids: number[], start: number, shuffle = false) =>
       call<void>("play_track_ids", { ids, start, shuffle }),
+    /// Ready-made queue items (a Local list); TIDAL lists go through `playPageItems`.
+    playTracks: (items: QueueItem[], start: number, shuffle = false) =>
+      call<void>("play_tracks", { items, start, shuffle }),
+    /// The sources and their states (V2-D25): which of TIDAL and Local the phone can use.
+    getSources: () => call<SourceInfo[]>("get_sources"),
+    /// The Local library's reads (V2-D26). The PC clamps every page to 200 rows.
+    libraryAlbums: (query: AlbumQuery) =>
+      call<Paged<AlbumSummary>>("library_albums", { source: "local", query }),
+    libraryArtists: (query: ArtistQuery) =>
+      call<Paged<ArtistSummary>>("library_artists", { source: "local", query }),
+    libraryAlbum: (album: AlbumRef) => call<AlbumDetail>("library_album", { album }),
+    libraryArtist: (artist: ArtistRef) => call<ArtistDetail>("library_artist", { artist }),
     queueAdd: (items: QueueItem[]) => call<void>("queue_add", { items }),
     queueRemove: (index: number) => call<void>("queue_remove", { index }),
     queueReorder: (from: number, to: number) => call<void>("queue_reorder", { from, to }),

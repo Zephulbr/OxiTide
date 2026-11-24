@@ -41,6 +41,10 @@
   "toast.queued": "{count, plural, =1 {已添加到播放队列} other {已将 # 首曲目添加到播放队列}}",
   "toast.noPlaylists": "你还没有自己的播放列表。",
   "toast.addedTo": "已添加到 {playlist}",
+  "toast.cantPlayList": "此列表暂时无法从手机播放。",
+  "toast.noneAvailable": "这些曲目现在都无法播放。它们所在的驱动器可能未连接。",
+  "toast.cantFavorite": "暂时无法从手机收藏此项。",
+  "toast.tidalOnlyPlaylist": "只有 TIDAL 的曲目才能添加到 TIDAL 播放列表。",
   "menu.addToQueue": "添加到播放队列",
   "menu.addToPlaylist": "添加到播放列表…",
   "menu.addToPlaylistTitle": "添加到播放列表",
@@ -100,6 +104,8 @@
   "library.playlists": "播放列表",
   "library.mixes": "我的合辑",
   "library.recent": "最近播放",
+  "library.localAlbums": "本地专辑",
+  "library.localArtists": "本地艺人",
   "list.queueAll": "全部添加到播放队列",
   "list.playlistAll": "全部添加到播放列表",
   "list.loadingAll": "正在加载完整列表…",
@@ -124,6 +130,7 @@
   "lyrics.unavailable": "歌词目前不可用。",
   "row.play": "播放 {artist} 的 {title}",
   "row.more": "{title} 的更多选项",
+  "row.unavailable": "不可用",
   "history.empty": "还没有播放过任何内容（或电脑上的历史记录已关闭）。",
   "mixes.empty": "还没有保存的合辑。"
 }

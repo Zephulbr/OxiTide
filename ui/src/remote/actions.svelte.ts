@@ -3,7 +3,7 @@ import type { FavoriteChange, Playlist } from "../lib/api";
 import { tidalDtoRef, tidalId, type Ref, type TrackRef } from "../lib/refs";
 import type { RemoteApi } from "./api";
 import { fromTrack, toPageInput, toQueueItem, type RowTrack } from "./convert";
-import { hrefFor } from "./routes";
+import { hrefFor, type RemoteRoute } from "./routes";
 import { t } from "./i18n.svelte";
 
 export interface SheetItem {
@@ -65,7 +65,7 @@ export class RemoteActions {
   ) {
     const id = tidalId(ref);
     if (id === null) {
-      this.notify("This source can't be favorited from the remote yet");
+      this.notify(t("toast.cantFavorite"));
       return;
     }
     const favorite = !set.has(ref);
@@ -103,13 +103,19 @@ export class RemoteActions {
   async play(rows: RowTrack[], start = 0, shuffle = false) {
     if (rows.length === 0) return;
     const window = rows.slice(0, MAX_TRACKS);
+    // Another source's rows (a Local list) have no TIDAL payload: they go to the PC as
+    // queue items, by ref, and the PC's own content filters apply there.
+    if (window.some((row) => row.input === undefined && tidalId(row.trackId) === null)) {
+      await this.playByRef(window, start, shuffle);
+      return;
+    }
     // `play_page_items` is TIDAL's route; another source's row has no payload.
     const playable = window.flatMap((row, index) => {
       const input = toPageInput(row);
       return input === null ? [] : [{ input, index }];
     });
     if (playable.length === 0) {
-      this.notify("This list can't be played from the remote yet");
+      this.notify(t("toast.cantPlayList"));
       return;
     }
     const at = playable.findIndex((row) => row.index === Math.min(start, window.length - 1));
@@ -124,10 +130,32 @@ export class RemoteActions {
     }
   }
 
-  async enqueue(rows: RowTrack[]) {
+  /// Plays a list by ref (`play_tracks`). A row whose drive is away cannot play and
+  /// is left out; `start` follows its row, or the next one that can play.
+  private async playByRef(rows: RowTrack[], start: number, shuffle: boolean) {
+    const playable = rows.filter((row) => row.available !== false);
+    if (playable.length === 0) {
+      this.notify(t("toast.noneAvailable"));
+      return;
+    }
+    const wanted = Math.min(start, rows.length - 1);
+    const at = playable.findIndex((row) => rows.indexOf(row) >= wanted);
     try {
-      await this.api.queueAdd(rows.slice(0, MAX_TRACKS).map(toQueueItem));
-      this.notify(t("toast.queued", { count: rows.length }));
+      await this.api.playTracks(playable.map(toQueueItem), at < 0 ? playable.length - 1 : at, shuffle);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async enqueue(rows: RowTrack[]) {
+    const queued = rows.slice(0, MAX_TRACKS).filter((row) => row.available !== false);
+    if (queued.length === 0) {
+      this.notify(t("toast.noneAvailable"));
+      return;
+    }
+    try {
+      await this.api.queueAdd(queued.map(toQueueItem));
+      this.notify(t("toast.queued", { count: queued.length }));
     } catch (e) {
       this.fail(e);
     }
@@ -163,13 +191,15 @@ export class RemoteActions {
         { label: t("menu.trackRadio"), icon: "radio", run: () => this.radio(row) },
       );
     }
-    if (row.albumId !== null) {
-      const albumId = row.albumId;
-      items.push({ label: t("menu.goToAlbum"), icon: "disc-3", run: () => go(hrefFor({ name: "album", id: albumId })) });
+    const albumRoute: RemoteRoute | null =
+      row.albumRoute ?? (row.albumId !== null ? { name: "album", id: row.albumId } : null);
+    if (albumRoute !== null) {
+      items.push({ label: t("menu.goToAlbum"), icon: "disc-3", run: () => go(hrefFor(albumRoute)) });
     }
-    if (row.artistId !== null) {
-      const artistId = row.artistId;
-      items.push({ label: t("menu.goToArtist"), icon: "music", run: () => go(hrefFor({ name: "artist", id: artistId })) });
+    const artistRoute: RemoteRoute | null =
+      row.artistRoute ?? (row.artistId !== null ? { name: "artist", id: row.artistId } : null);
+    if (artistRoute !== null) {
+      items.push({ label: t("menu.goToArtist"), icon: "music", run: () => go(hrefFor(artistRoute)) });
     }
     this.sheet = { title: row.title, subtitle: row.artist, items };
   }
@@ -182,7 +212,7 @@ export class RemoteActions {
       if (id !== null) trackIds.push(id);
     }
     if (trackIds.length === 0) {
-      this.notify("Only TIDAL tracks can be added to a TIDAL playlist");
+      this.notify(t("toast.tidalOnlyPlaylist"));
       return;
     }
     try {
