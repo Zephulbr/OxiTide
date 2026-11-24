@@ -167,6 +167,51 @@ pub(crate) fn read_as(
     Ok((tags, cover, extras))
 }
 
+/// Everything the tag editor shows for one file (V2-D39): the indexed fields, the
+/// embedded cover and the three fields the index does not carry.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EditableTags {
+    pub tags: FileTags,
+    pub cover: Option<Cover>,
+    /// The first non-empty composer.
+    pub composer: Option<String>,
+    /// The comment with no description (see [`EditableExtras::comment`]).
+    pub comment: Option<String>,
+    /// The recording date the file carries: `2019-05-01` when it has a full
+    /// date, else the year alone (`2019`), the two forms the editor writes.
+    pub date: Option<String>,
+}
+
+/// Reads the file at `path` as the tag editor shows it. A type the editor does
+/// not write still reads: its extra fields are `None`.
+pub fn read_editable(path: &Path) -> Result<EditableTags, TagError> {
+    let Some(file_type) = FileType::from_path(path) else {
+        let (tags, cover) = read_tags_and_cover(path)?;
+        return Ok(EditableTags {
+            tags,
+            cover,
+            composer: None,
+            comment: None,
+            date: None,
+        });
+    };
+    let (tags, cover, extras) = read_as(path, file_type)?;
+    Ok(EditableTags {
+        tags,
+        cover,
+        composer: extras.composer,
+        comment: extras.comment,
+        date: extras.date.as_ref().map(format_date),
+    })
+}
+
+fn format_date(date: &Timestamp) -> String {
+    match (date.month, date.day) {
+        (Some(month), Some(day)) => format!("{:04}-{month:02}-{day:02}", date.year),
+        _ => format!("{:04}", date.year),
+    }
+}
+
 fn read_opened(opened: &Opened) -> (FileTags, Option<Cover>) {
     let tags = tags_in_priority(&opened.file);
 

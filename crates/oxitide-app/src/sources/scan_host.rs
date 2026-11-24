@@ -134,6 +134,108 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Keeps a tag write job (V2-D33) and a scan apart, in both directions, without
+/// holding the scan thread for the job: a job waits for a running scan to end,
+/// and a scan that is due while a job runs waits for the job. A job claims the
+/// gate before it waits, so a scan that arrives meanwhile does not start and
+/// starve it.
+///
+/// Without this a scan could read a file just before the job replaces it and
+/// commit the old tags over the job's own index update, and the library would
+/// show the old tags until the next scan of that folder.
+#[derive(Default)]
+pub struct WriteGate {
+    state: Mutex<GateState>,
+    changed: std::sync::Condvar,
+}
+
+#[derive(Default)]
+struct GateState {
+    scanning: bool,
+    writing: bool,
+}
+
+/// How often a waiter looks again; a notification wakes it sooner.
+const GATE_STEP: Duration = Duration::from_millis(100);
+
+/// A job's claim on the gate. Dropping it lets scans start again.
+pub struct WriteClaim {
+    gate: Arc<WriteGate>,
+}
+
+impl WriteClaim {
+    /// Whether a scan is running now, so [`WriteClaim::wait_for_scan`] would wait.
+    pub fn scan_running(&self) -> bool {
+        lock(&self.gate.state).scanning
+    }
+
+    /// Blocks until no scan is running. A plain thread only.
+    pub fn wait_for_scan(&self) {
+        let mut state = lock(&self.gate.state);
+        while state.scanning {
+            state = self
+                .gate
+                .changed
+                .wait_timeout(state, GATE_STEP)
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .0;
+        }
+    }
+}
+
+impl Drop for WriteClaim {
+    fn drop(&mut self) {
+        lock(&self.gate.state).writing = false;
+        self.gate.changed.notify_all();
+    }
+}
+
+/// A scan's hold on the gate. Dropping it lets a waiting job start.
+struct ScanHold {
+    gate: Arc<WriteGate>,
+}
+
+impl Drop for ScanHold {
+    fn drop(&mut self) {
+        lock(&self.gate.state).scanning = false;
+        self.gate.changed.notify_all();
+    }
+}
+
+impl WriteGate {
+    /// Claims the gate for a job, or `None` when another job holds it.
+    pub fn claim(self: &Arc<Self>) -> Option<WriteClaim> {
+        let mut state = lock(&self.state);
+        if state.writing {
+            return None;
+        }
+        state.writing = true;
+        Some(WriteClaim {
+            gate: Arc::clone(self),
+        })
+    }
+
+    /// Starts a scan once no job holds the gate. `None` when `stopping` turned
+    /// true while it waited: the scan thread is ending.
+    fn begin_scan(self: &Arc<Self>, stopping: impl Fn() -> bool) -> Option<ScanHold> {
+        let mut state = lock(&self.state);
+        while state.writing {
+            if stopping() {
+                return None;
+            }
+            state = self
+                .changed
+                .wait_timeout(state, GATE_STEP)
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .0;
+        }
+        state.scanning = true;
+        Some(ScanHold {
+            gate: Arc::clone(self),
+        })
+    }
+}
+
 /// What the host thread needs from the app.
 pub struct HostConfig {
     /// The source the host reports to. Weak, so the source (which owns the
@@ -159,6 +261,10 @@ pub struct ScanHost {
     control: Arc<Control>,
     exited: Mutex<Option<Receiver<()>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
+    /// Weak: the host must not keep `local.db` open once its thread has ended
+    /// (removing Local deletes the file).
+    index: Weak<Index>,
+    gate: Arc<WriteGate>,
 }
 
 impl ScanHost {
@@ -168,6 +274,9 @@ impl ScanHost {
         let control = Arc::new(Control::default());
         let thread_control = Arc::clone(&control);
         let background = config.lower_priority;
+        let index = Arc::downgrade(&config.index);
+        let gate = Arc::new(WriteGate::default());
+        let thread_gate = Arc::clone(&gate);
         let thread = thread::Builder::new()
             .name("oxitide-local-scan".to_owned())
             .spawn(move || {
@@ -176,14 +285,28 @@ impl ScanHost {
                 if background {
                     lower_priority();
                 }
-                Core::new(config, thread_control).run(jobs_rx);
+                Core::new(config, thread_control, thread_gate).run(jobs_rx);
             })?;
         Ok(Self {
             jobs: Mutex::new(Some(jobs_tx)),
             control,
             exited: Mutex::new(Some(exit_rx)),
             thread: Mutex::new(Some(thread)),
+            index,
+            gate,
         })
+    }
+
+    /// The index the host scans into, while the host's thread still has it. A tag
+    /// write job records its files here while it holds the [`WriteGate`], so no
+    /// scan runs beside it.
+    pub fn index(&self) -> Option<Arc<Index>> {
+        self.index.upgrade()
+    }
+
+    /// The gate between scans and tag write jobs.
+    pub fn gate(&self) -> &Arc<WriteGate> {
+        &self.gate
     }
 
     /// Queues a scan. A request that arrives during a scan becomes one
@@ -394,6 +517,7 @@ struct Core {
     runner: Arc<dyn ScanRunner>,
     announce: Arc<dyn Fn() + Send + Sync>,
     control: Arc<Control>,
+    writes: Arc<WriteGate>,
     /// The one follow-up scan, when requests arrived during a scan.
     pending: Option<Scope>,
     presence: HashMap<RootKey, bool>,
@@ -403,7 +527,7 @@ struct Core {
 }
 
 impl Core {
-    fn new(config: HostConfig, control: Arc<Control>) -> Self {
+    fn new(config: HostConfig, control: Arc<Control>, gate: Arc<WriteGate>) -> Self {
         let poll_interval = config.poll_interval;
         let mut core = Self {
             source: config.source,
@@ -412,6 +536,7 @@ impl Core {
             runner: config.runner,
             announce: config.announce,
             control,
+            writes: gate,
             pending: None,
             presence: HashMap::new(),
             poll_interval,
@@ -513,6 +638,12 @@ impl Core {
 
     fn scan(&mut self, scope: Scope) {
         let Some(source) = self.source.upgrade() else {
+            return;
+        };
+        // A tag write job holds the gate while it rewrites files and their rows:
+        // the scan starts after it, never beside it.
+        let control = Arc::clone(&self.control);
+        let Some(_scanning) = self.writes.begin_scan(move || control.stopping()) else {
             return;
         };
         let roots = source.scan_roots(&scope);
@@ -741,6 +872,62 @@ mod tests {
             "keys keep their first order and never repeat"
         );
         assert_eq!(Scope::Roots(vec![a]).merge(Scope::All), Scope::All);
+    }
+
+    #[test]
+    fn a_scan_waits_for_a_tag_job_and_a_job_waits_for_a_scan() {
+        use std::sync::atomic::AtomicBool;
+
+        let gate = Arc::new(WriteGate::default());
+
+        // A scan that is due while a job holds the gate does not start.
+        let claim = gate.claim().expect("the gate is free");
+        assert!(gate.claim().is_none(), "one job at a time");
+        let started = Arc::new(AtomicBool::new(false));
+        let waiting = {
+            let (gate, started) = (Arc::clone(&gate), Arc::clone(&started));
+            thread::spawn(move || {
+                let hold = gate.begin_scan(|| false);
+                started.store(true, Ordering::SeqCst);
+                drop(hold);
+            })
+        };
+        thread::sleep(Duration::from_millis(250));
+        assert!(
+            !started.load(Ordering::SeqCst),
+            "the scan waits for the job"
+        );
+        drop(claim);
+        waiting.join().unwrap();
+        assert!(
+            started.load(Ordering::SeqCst),
+            "and starts when the job ends"
+        );
+
+        // A job claims the gate at once, and waits for the scan that is running.
+        let scan = gate.begin_scan(|| false).expect("no job holds the gate");
+        let claim = gate
+            .claim()
+            .expect("a running scan does not refuse the claim");
+        assert!(claim.scan_running());
+        let ended = Arc::new(AtomicBool::new(false));
+        let job = {
+            let ended = Arc::clone(&ended);
+            thread::spawn(move || {
+                claim.wait_for_scan();
+                ended.store(true, Ordering::SeqCst);
+            })
+        };
+        thread::sleep(Duration::from_millis(250));
+        assert!(!ended.load(Ordering::SeqCst), "the job waits for the scan");
+        drop(scan);
+        job.join().unwrap();
+        assert!(ended.load(Ordering::SeqCst));
+
+        // A scan that waits for a job gives up when the thread is stopping.
+        let claim = gate.claim().unwrap();
+        assert!(gate.begin_scan(|| true).is_none());
+        drop(claim);
     }
 
     #[test]

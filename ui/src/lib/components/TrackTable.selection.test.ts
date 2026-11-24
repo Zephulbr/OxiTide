@@ -10,6 +10,7 @@ import { dragDrop } from "../dragDrop.svelte";
 import { menu } from "../menu.svelte";
 import { trackRowFromTidal, type TrackRow } from "../rows";
 import { rowHeightFor } from "../rowHeight";
+import { tagEditor } from "../tagEditor.svelte";
 import TrackTable from "./TrackTable.svelte";
 
 vi.mock("../api", () => ({
@@ -176,6 +177,47 @@ describe("TrackTable selection", () => {
     await fireEvent.contextMenu(rowEl(3));
     expect(selected()).toEqual([3]);
     expect(menu.open?.items.map((i) => i.id)).toContain("track-info");
+  });
+
+  describe("Edit tags", () => {
+    const local = (n: number): TrackRow => ({
+      track: `local:t${n}`,
+      title: `Local ${n}`,
+      artist: "Artist",
+      artists: [{ ref: "local:a1", name: "Artist" }],
+      duration_secs: 60,
+      available: true,
+    });
+
+    function setupRows(rows: TrackRow[]) {
+      render(TrackTable, { view: makeView(rows), favorites, toasts, kind: "album" });
+      return (i: number) => document.querySelector<HTMLElement>(`tr.row[data-row-index="${i}"]`)!;
+    }
+
+    it("is in the menu of a selection of local rows and opens the editor on them in table order", async () => {
+      const open = vi.spyOn(tagEditor, "open").mockResolvedValue();
+      const rowEl = setupRows([local(1), local(2), local(3)]);
+      await fireEvent.click(rowEl(2));
+      await fireEvent.click(rowEl(0), { ctrlKey: true });
+      await fireEvent.contextMenu(rowEl(0));
+      menu.open!.items.find((i) => i.id === "edit-tags")!.run();
+      expect(open).toHaveBeenCalledWith(["local:t1", "local:t3"]);
+      open.mockRestore();
+    });
+
+    it("is in a local row's own menu, and never in a TIDAL row's or a mixed selection's", async () => {
+      const rowEl = setupRows([local(1), track(7), local(2)]);
+      await fireEvent.contextMenu(rowEl(0));
+      expect(menu.open?.items.map((i) => i.id)).toContain("edit-tags");
+      menu.close(false);
+      await fireEvent.contextMenu(rowEl(1));
+      expect(menu.open?.items.map((i) => i.id)).not.toContain("edit-tags");
+      menu.close(false);
+      await fireEvent.click(rowEl(0));
+      await fireEvent.click(rowEl(1), { ctrlKey: true });
+      await fireEvent.contextMenu(rowEl(1));
+      expect(menu.open?.items.map((i) => i.id)).not.toContain("edit-tags");
+    });
   });
 
   it("offers Remove N for an editable playlist and passes displayed indices", async () => {

@@ -19,6 +19,7 @@
   import type { PlayFrom } from "../lib/playSource.svelte";
   import type { AlbumRef } from "../lib/refs";
   import type { TrackRow } from "../lib/rows";
+  import { tagEditor } from "../lib/tagEditor.svelte";
   import type { Toasts } from "../lib/toasts.svelte";
   import { createTrackView } from "../lib/trackView.svelte";
   import { t } from "../lib/i18n.svelte";
@@ -74,6 +75,23 @@
     });
   });
 
+  // After the tag editor saved files the page follows them: an album the edit moved to another
+  // ref (its title or album artist changed) is opened under the new ref, any other is read again
+  // without the loading state, so the table does not flash.
+  $effect(() =>
+    tagEditor.onSaved((report) => {
+      const moved = report.album_moves.find((move) => move.from === id);
+      if (moved) {
+        nav.goto({ name: "album", id: moved.to });
+        return;
+      }
+      void api.libraryAlbum(id).then(
+        (fresh) => (detail = fresh),
+        () => {},
+      );
+    }),
+  );
+
   function playFrom(index: number) {
     playLocalRows(origin, view.items, index, toasts);
   }
@@ -121,6 +139,13 @@
             heartFx = toggledFx(heartFx, favorites.hasAlbum(albumRef));
             void favorites.toggleAlbum(albumRef);
           }}
+        />
+        <DetailAction
+          icon="pencil"
+          label={t("detail.edit")}
+          title={t("menu.editAlbumTags")}
+          disabled={data.tracks.length === 0}
+          onclick={() => void tagEditor.open(data.tracks.map((track) => track.track), { kind: "album" })}
         />
       {/snippet}
     </DetailHeader>

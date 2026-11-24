@@ -13,6 +13,7 @@
   import type { PlaylistActions } from "../lib/playlists.svelte";
   import type { PlayFrom } from "../lib/playSource.svelte";
   import type { TrackRow } from "../lib/rows";
+  import { tagEditor } from "../lib/tagEditor.svelte";
   import type { Toasts } from "../lib/toasts.svelte";
   import { createTrackView, visibleIndexOf } from "../lib/trackView.svelte";
   import { t } from "../lib/i18n.svelte";
@@ -59,6 +60,9 @@
   $effect(() => {
     untrack(restart);
   });
+
+  // The tag editor saved files: the list is read again (its titles and order may have changed).
+  $effect(() => tagEditor.onSaved(() => untrack(restart)));
 
   async function playFrom(index: number) {
     const clicked = view.items[index];

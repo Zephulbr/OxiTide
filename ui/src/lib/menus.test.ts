@@ -8,6 +8,7 @@ import {
   historyMenuItems,
   laterItems,
   libraryPlaylistMenuItems,
+  nowPlayingMenuItems,
   queueMenuItems,
   selectionMenuItems,
   trackMenuItems,
@@ -28,6 +29,20 @@ describe("selectionMenuItems", () => {
     for (const fn of [ctx.playNext, ctx.addToQueue, ctx.addToPlaylist, ctx.remove]) {
       expect(fn).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it("offers Edit tags for a selection of local rows, before Remove", () => {
+    const editTags = vi.fn();
+    const items = selectionMenuItems({
+      count: 3,
+      playNext: vi.fn(),
+      addToQueue: vi.fn(),
+      editTags,
+      remove: vi.fn(),
+    });
+    expect(items.map((i) => i.id)).toEqual(["play-next", "add-queue", "edit-tags", "remove"]);
+    items.find((entry) => entry.id === "edit-tags")?.run();
+    expect(editTags).toHaveBeenCalledTimes(1);
   });
 
   it("leaves out the picker and Remove when absent", () => {
@@ -130,6 +145,19 @@ describe("trackMenuItems", () => {
     );
     expect(away?.disabled).toBe(true);
     expect(away?.detail).toBe(reason);
+  });
+
+  it("offers Edit tags only where the context has the editor, after Show in folder", () => {
+    const editTags = vi.fn();
+    const items = trackMenuItems({ ...baseCtx(), showInFolder: { run: vi.fn(), unavailable: null }, editTags });
+    const ids = items.map((entry) => entry.id);
+    expect(ids.indexOf("edit-tags")).toBe(ids.indexOf("show-in-folder") + 1);
+    const item = items.find((entry) => entry.id === "edit-tags");
+    expect(item?.label).toBe("Edit tags…");
+    expect(item?.icon).toBe("pencil");
+    item?.run();
+    expect(editTags).toHaveBeenCalledTimes(1);
+    expect(trackMenuItems(baseCtx()).some((entry) => entry.id === "edit-tags")).toBe(false);
   });
 
   it("labels favorite according to state", () => {
@@ -486,5 +514,24 @@ describe("collectionPlaylistMenuItems", () => {
   it("never offers Collaborators on a playlist we do not own", () => {
     const items = collectionPlaylistMenuItems(ctx(false, vi.fn()));
     expect(items.map((item) => item.id)).toEqual(["open", "move", "later", "remove"]);
+  });
+});
+
+describe("nowPlayingMenuItems", () => {
+  it("offers Edit tags beside Show in folder for the playing local file, and not otherwise", () => {
+    const editTags = vi.fn();
+    const local = nowPlayingMenuItems({
+      favorited: false,
+      copyTitle: vi.fn(),
+      showInFolder: { run: vi.fn(), unavailable: null },
+      editTags,
+    });
+    const ids = local.map((entry) => entry.id);
+    expect(ids.indexOf("edit-tags")).toBe(ids.indexOf("show-in-folder") + 1);
+    local.find((entry) => entry.id === "edit-tags")?.run();
+    expect(editTags).toHaveBeenCalledTimes(1);
+    expect(
+      nowPlayingMenuItems({ favorited: false, copyTitle: vi.fn() }).some((entry) => entry.id === "edit-tags"),
+    ).toBe(false);
   });
 });

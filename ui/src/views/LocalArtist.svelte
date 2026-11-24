@@ -20,6 +20,7 @@
   import type { PlayFrom } from "../lib/playSource.svelte";
   import type { ArtistRef } from "../lib/refs";
   import type { TrackRow } from "../lib/rows";
+  import { tagEditor } from "../lib/tagEditor.svelte";
   import type { Toasts } from "../lib/toasts.svelte";
   import type { PlaylistActions } from "../lib/playlists.svelte";
   import { createTrackView, visibleIndexOf } from "../lib/trackView.svelte";
@@ -90,6 +91,13 @@
       void load();
     });
   });
+
+  // The tag editor saved files: the albums and the tracks are read again.
+  $effect(() =>
+    tagEditor.onSaved(() => {
+      untrack(() => void load());
+    }),
+  );
 
   async function playFrom(index: number) {
     const clicked = view.items[index];

@@ -34,6 +34,7 @@ use super::scan_host::{
     root_file_counts, root_key, FilesystemScan, HostConfig, RootKey, ScanHost, ScanRunner, Scope,
     POLL_INTERVAL,
 };
+use super::tag_edit::{ImagePicker, TagEditing};
 use crate::config;
 use crate::library::favorites::{self, Dangling, Item};
 use crate::library::Library as LibraryFile;
@@ -206,6 +207,8 @@ pub struct LocalSource {
     activity: Mutex<SourceActivity>,
     prefer_folder_art: AtomicBool,
     host: OnceLock<ScanHost>,
+    /// The tag editor's picked covers and kept copies (V2-D39).
+    tag_editing: Arc<TagEditing>,
 }
 
 impl LocalSource {
@@ -222,7 +225,13 @@ impl LocalSource {
             activity: Mutex::new(SourceActivity::None),
             prefer_folder_art: AtomicBool::new(false),
             host: OnceLock::new(),
+            tag_editing: Arc::new(TagEditing::default()),
         }
+    }
+
+    /// The tag editor's state.
+    pub fn tag_editing(&self) -> &Arc<TagEditing> {
+        &self.tag_editing
     }
 
     pub fn lookup(&self) -> Arc<dyn VolumeLookup + Send + Sync> {
@@ -991,6 +1000,28 @@ impl FolderPicker for NativeFolderPicker {
             dialog = dialog.set_parent(&window);
         }
         dialog.pick_folder(move |choice| {
+            let _ = reply.send(choice.and_then(|path| path.into_path().ok()));
+        });
+        Box::pin(async move { answer.await.ok().flatten() })
+    }
+}
+
+/// The native image dialog of the tag editor's cover panel (JPEG and PNG), shown
+/// through the dialog plugin from Rust: the webview never names a path.
+pub struct NativeImagePicker(pub AppHandle);
+
+impl ImagePicker for NativeImagePicker {
+    fn pick_image(&self) -> Pin<Box<dyn Future<Output = Option<PathBuf>> + Send + '_>> {
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        let mut dialog = self
+            .0
+            .dialog()
+            .file()
+            .add_filter("JPEG / PNG", &["jpg", "jpeg", "png"]);
+        if let Some(window) = self.0.get_webview_window("main") {
+            dialog = dialog.set_parent(&window);
+        }
+        dialog.pick_file(move |choice| {
             let _ = reply.send(choice.and_then(|path| path.into_path().ok()));
         });
         Box::pin(async move { answer.await.ok().flatten() })

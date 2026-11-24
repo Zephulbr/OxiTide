@@ -910,6 +910,52 @@ mode; every element reads the semantic tokens.
   header's tool group, between the current-track and clear buttons; it is off while the queue is
   empty.
 
+### 2.11 The tag editor (V2 M5, T38)
+
+*Edit tags…* opens one modal (`TagEditor.svelte`, on the shared `Modal`, mounted once in `App`) for
+a local track, a local album or a selection of local rows. It rewrites the audio files themselves,
+so it says what it will change and what it did, in the semantic tokens and the shared controls; no
+mode changes it.
+
+- **Entry points**: the row menu and the player's local-file menu (a `pencil` item right after
+  *Show in folder*), the menu of a selection of local rows (one *Edit tags…* before *Remove*), and a
+  *Edit* action (`pencil`) in a local album's header, whose tooltip reads "Edit album tags…". A TIDAL
+  row never offers it, and a selection that has a TIDAL row does not either.
+- **Layout**: a 720px panel (86vw at most). A 180px column on the left holds the cover; the fields
+  fill the rest in the order Title (one file only), Artists and Genres as name chips, Album, Album
+  artist, Track number and Disc number (each: number, "of", total), Year or date, Composer,
+  Compilation, Comment. Under 620px the cover column stacks above the fields. Labels are 12px
+  `--text-muted`; a field that was touched turns its label `--accent`. Inputs are the shared field
+  (`--surface-2`, `--line`, `--radius-control`); a field with a problem takes a `--danger` border and a
+  12px `--danger` line under it.
+- **Several files**: a field they share shows its value; one they differ on is empty with the
+  placeholder "Multiple values" and stays out of the change until it is typed in. Title is hidden
+  (one title for many files would be a mistake). The Compilation checkbox is in the in-between state
+  when they differ. *Number in order* (a quiet 12px `list-music` text button under the track number)
+  numbers the list 1 to n, per disc when the files have several, and turns the track boxes into the
+  placeholder "Numbered in order"; typing in either box turns it off. A collapsible "Files: N" list
+  names every file; a file the editor cannot write (a `meta:` identity, WAV, AIFF, Opus…) is dimmed
+  with its reason and left out of the job, and the list opens by itself when one is there.
+- **Cover panel**: a 160px square on `--surface-2` showing the cover the files share (drawn from the
+  file's own picture), the picked image, or an `image` icon; a 12px `--text-muted` line says what it
+  is ("Embedded cover, 412 kB", "The covers differ", "New cover: PNG, 1.2 MB", "The cover will be
+  removed"). Under it, small text buttons with 14px icons: *Replace…*, *Use folder image*, *Remove*,
+  and *Undo* once one was chosen. With several files they act on all of them. An image over 2 MB adds
+  a plain 12px line that it is embedded as it is and never resized; it is a warning, not a refusal.
+- **Chips**: a name is a 13px pill on `--surface-3` with a 12px `x`; Enter or a comma adds the typed
+  name, Backspace in the empty box removes the last. A semicolon in a name is refused (it separates
+  several names in some tag formats).
+- **Saving**: Save is off until something changed and the form has no problem. While the job runs the
+  fields are disabled, Cancel is off, Escape and the outside press do nothing (closing mid-job is not
+  offered), and a 12px line reads "Saving 3 of 12…", or "Waiting for the library scan to finish…" while
+  a scan holds the job back.
+- **Report**: a 600-weight line ("Everything saved (12)" or "Saved: 11. Not saved: 1.") over the files
+  that failed, each with its own 12px `--text-muted` reason in words ("Another program is using this
+  file. Close it, then retry."). *Retry the failed files* runs only those with the same change.
+  A file whose replacement lost the original gets *Restore* (an `undo-2` text button) beside its line;
+  a refusal of it (a file took the name meanwhile) shows under the file in `--danger`. *Close* ends
+  it; the library views behind it read their data again.
+
 ## 3. Where things live
 
 | Concern | Location |

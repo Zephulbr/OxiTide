@@ -6783,5 +6783,320 @@
     "status": "machine",
     "source": "c8a37004",
     "draft": "c20607dc"
+  },
+  "menu.editTags": {
+    "status": "machine",
+    "source": "ca536ed0",
+    "draft": "3c92adcd"
+  },
+  "menu.editAlbumTags": {
+    "status": "machine",
+    "source": "7b12c900",
+    "draft": "3f21df89"
+  },
+  "tagEditor.title": {
+    "status": "machine",
+    "source": "4687da85",
+    "draft": "048eea86"
+  },
+  "tagEditor.titleAlbum": {
+    "status": "machine",
+    "source": "de3492b0",
+    "draft": "86f5b0cc"
+  },
+  "tagEditor.reading": {
+    "status": "machine",
+    "source": "86a22c89",
+    "draft": "d5a9ba82"
+  },
+  "tagEditor.read.notFound": {
+    "status": "machine",
+    "source": "ca217ba8",
+    "draft": "e34eb8b8"
+  },
+  "tagEditor.read.unreadable": {
+    "status": "machine",
+    "source": "78c37ffb",
+    "draft": "d1ef7b34"
+  },
+  "tagEditor.reason.metaKey": {
+    "status": "machine",
+    "source": "16413e6f",
+    "draft": "fe04877e"
+  },
+  "tagEditor.reason.unsupported": {
+    "status": "machine",
+    "source": "c903c2c9",
+    "draft": "105b4d16"
+  },
+  "tagEditor.nothingEditable": {
+    "status": "machine",
+    "source": "b3417e54",
+    "draft": "7eff040d"
+  },
+  "tagEditor.field.albumArtist": {
+    "status": "machine",
+    "source": "334ae82f",
+    "draft": "df52c2bb"
+  },
+  "tagEditor.field.genres": {
+    "status": "machine",
+    "source": "3561abfe",
+    "draft": "323d9e95"
+  },
+  "tagEditor.field.trackNumber": {
+    "status": "machine",
+    "source": "de8de0bd",
+    "draft": "434bbcae"
+  },
+  "tagEditor.field.discNumber": {
+    "status": "machine",
+    "source": "0fd0aeff",
+    "draft": "5796eaa9"
+  },
+  "tagEditor.field.year": {
+    "status": "machine",
+    "source": "83ab77d2",
+    "draft": "9097ef30"
+  },
+  "tagEditor.field.composer": {
+    "status": "machine",
+    "source": "9cb2832c",
+    "draft": "2348fb63"
+  },
+  "tagEditor.field.compilation": {
+    "status": "machine",
+    "source": "394242af",
+    "draft": "8232c727"
+  },
+  "tagEditor.field.comment": {
+    "status": "machine",
+    "source": "44f5e3fb",
+    "draft": "53c36789"
+  },
+  "tagEditor.of": {
+    "status": "machine",
+    "source": "28391d3b",
+    "draft": "959a45d4"
+  },
+  "tagEditor.multiple": {
+    "status": "machine",
+    "source": "c02d74ca",
+    "draft": "0f0074f9"
+  },
+  "tagEditor.addName": {
+    "status": "machine",
+    "source": "697b17a4",
+    "draft": "d241263a"
+  },
+  "tagEditor.removeName": {
+    "status": "machine",
+    "source": "e6a3c4a1",
+    "draft": "43abea8c"
+  },
+  "tagEditor.numberInOrder": {
+    "status": "machine",
+    "source": "5e6bf057",
+    "draft": "05b3e2a7"
+  },
+  "tagEditor.numbered": {
+    "status": "machine",
+    "source": "6d64b30e",
+    "draft": "c2e69231"
+  },
+  "tagEditor.files": {
+    "status": "machine",
+    "source": "d0a2d9fa",
+    "draft": "1348c4d7"
+  },
+  "tagEditor.cover.label": {
+    "status": "machine",
+    "source": "fa8d8456",
+    "draft": "6b6e7c9f"
+  },
+  "tagEditor.cover.none": {
+    "status": "machine",
+    "source": "b2ec3181",
+    "draft": "28d57774"
+  },
+  "tagEditor.cover.current": {
+    "status": "machine",
+    "source": "23c3f6d5",
+    "draft": "38e4bf8f"
+  },
+  "tagEditor.cover.mixed": {
+    "status": "machine",
+    "source": "91133a79",
+    "draft": "0abb01e0"
+  },
+  "tagEditor.cover.picked": {
+    "status": "machine",
+    "source": "6667dddc",
+    "draft": "501f7ba0"
+  },
+  "tagEditor.cover.folderPending": {
+    "status": "machine",
+    "source": "7799c93c",
+    "draft": "f70be284"
+  },
+  "tagEditor.cover.removing": {
+    "status": "machine",
+    "source": "c1fbf515",
+    "draft": "918c3224"
+  },
+  "tagEditor.cover.large": {
+    "status": "machine",
+    "source": "3a2a416e",
+    "draft": "5398f07e"
+  },
+  "tagEditor.cover.replace": {
+    "status": "machine",
+    "source": "b4c02967",
+    "draft": "d3f4fd03"
+  },
+  "tagEditor.cover.useFolder": {
+    "status": "machine",
+    "source": "6ef584ca",
+    "draft": "0b9d1d6f"
+  },
+  "tagEditor.cover.remove": {
+    "status": "machine",
+    "source": "c3812fc4",
+    "draft": "f039f4a8"
+  },
+  "tagEditor.cover.newAlt": {
+    "status": "machine",
+    "source": "6f9420b5",
+    "draft": "bf13bad9"
+  },
+  "tagEditor.cover.currentAlt": {
+    "status": "machine",
+    "source": "8ea6fac0",
+    "draft": "419a52d2"
+  },
+  "tagEditor.invalid.number": {
+    "status": "machine",
+    "source": "3e2f21f6",
+    "draft": "8bfc6f84"
+  },
+  "tagEditor.invalid.aboveTotal": {
+    "status": "machine",
+    "source": "a1a1bb33",
+    "draft": "b889be74"
+  },
+  "tagEditor.invalid.totalNeedsNumber": {
+    "status": "machine",
+    "source": "412ec9bd",
+    "draft": "803059de"
+  },
+  "tagEditor.invalid.year": {
+    "status": "machine",
+    "source": "1e5ef529",
+    "draft": "ff0b07fb"
+  },
+  "tagEditor.invalid.separator": {
+    "status": "machine",
+    "source": "929cd4b5",
+    "draft": "51e3f90c"
+  },
+  "tagEditor.invalid.value": {
+    "status": "machine",
+    "source": "a287dc1f",
+    "draft": "1efd9517"
+  },
+  "tagEditor.invalid.cover": {
+    "status": "machine",
+    "source": "67de3b10",
+    "draft": "1c7dded3"
+  },
+  "tagEditor.invalid.noFolderImage": {
+    "status": "machine",
+    "source": "0f3bcfb5",
+    "draft": "2fc19555"
+  },
+  "tagEditor.saving": {
+    "status": "machine",
+    "source": "b180e2f7",
+    "draft": "53aaf2f8"
+  },
+  "tagEditor.waiting": {
+    "status": "machine",
+    "source": "afd83d0d",
+    "draft": "c8937c8f"
+  },
+  "tagEditor.report.allSaved": {
+    "status": "machine",
+    "source": "4fc3f16e",
+    "draft": "19741509"
+  },
+  "tagEditor.report.summary": {
+    "status": "machine",
+    "source": "e2b4b6bb",
+    "draft": "c089b03a"
+  },
+  "tagEditor.retryFailed": {
+    "status": "machine",
+    "source": "964e7eb4",
+    "draft": "bc314388"
+  },
+  "tagEditor.restore": {
+    "status": "machine",
+    "source": "a76e13b9",
+    "draft": "eda02893"
+  },
+  "tagEditor.restoreExists": {
+    "status": "machine",
+    "source": "679fab25",
+    "draft": "6e359685"
+  },
+  "tagEditor.restoreFailed": {
+    "status": "machine",
+    "source": "e03946e6",
+    "draft": "d35e6254"
+  },
+  "tagEditor.fail.inUse": {
+    "status": "machine",
+    "source": "5bc9ae08",
+    "draft": "4b50d563"
+  },
+  "tagEditor.fail.readOnly": {
+    "status": "machine",
+    "source": "5294708f",
+    "draft": "e3d11aa5"
+  },
+  "tagEditor.fail.noSpace": {
+    "status": "machine",
+    "source": "de157fdf",
+    "draft": "e3d4044b"
+  },
+  "tagEditor.fail.verifyFailed": {
+    "status": "machine",
+    "source": "71245c6f",
+    "draft": "0ff9246f"
+  },
+  "tagEditor.fail.originalMissing": {
+    "status": "machine",
+    "source": "a638b895",
+    "draft": "7d2d1f73"
+  },
+  "tagEditor.fail.stale": {
+    "status": "machine",
+    "source": "ff5584e3",
+    "draft": "1a4ab8ac"
+  },
+  "tagEditor.fail.busy": {
+    "status": "machine",
+    "source": "e12d6571",
+    "draft": "0fa3abf7"
+  },
+  "tagEditor.fail.coverExpired": {
+    "status": "machine",
+    "source": "c9b5e9eb",
+    "draft": "5eafa42c"
+  },
+  "tagEditor.fail.other": {
+    "status": "machine",
+    "source": "77169f54",
+    "draft": "c6d407aa"
   }
 }

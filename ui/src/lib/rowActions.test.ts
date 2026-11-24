@@ -5,6 +5,7 @@ import type { Nav } from "./nav.svelte";
 import { trackRowActions } from "./rowActions";
 import type { TrackRow } from "./rows";
 import type { Toasts } from "./toasts.svelte";
+import { tagEditor } from "./tagEditor.svelte";
 import { trackInfo } from "./trackInfo.svelte";
 
 const tidalRow: TrackRow = {
@@ -55,6 +56,15 @@ describe("trackRowActions", () => {
     expect(trackInfo.request).toEqual({ kind: "local", track: "local:f3k9a", title: "Local song" });
     trackInfo.close();
     expect(actions.showInFolder?.unavailable).toBeNull();
+  });
+
+  it("offers Edit tags for a local row only, and it opens the editor on that row", () => {
+    const open = vi.spyOn(tagEditor, "open").mockResolvedValue();
+    trackRowActions(localRow, undefined, toasts).editTags?.();
+    expect(open).toHaveBeenCalledWith(["local:f3k9a"]);
+    open.mockRestore();
+    expect(trackRowActions(tidalRow, undefined, toasts).editTags).toBeUndefined();
+    expect(trackRowActions({ ...localRow, track: "jellyfin:abc" }, undefined, toasts).editTags).toBeUndefined();
   });
 
   it("disables Show in folder, with its reason, while the row's copies are away", () => {

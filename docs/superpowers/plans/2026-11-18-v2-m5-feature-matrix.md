@@ -4,7 +4,8 @@
 - **Status:** Planned. Wave 1 (T34, T37) is written in full; later tasks are outlines, written in
   full when each starts (as M4 did). Two agents at a time (three at once hit the API rate limit).
   **T34 landed (2026-11-23)**, see "As landed (T34)" below. **T37 landed (2026-11-23)**, see the
-  next line. **T35 landed (2026-11-24)**, see "As landed (T35)" below. T38 is written in full.
+  next line. **T35 landed (2026-11-24)**, see "As landed (T35)" below. **T38 landed (2026-11-24)**,
+  see "As landed (T38)" below.
 - **As landed (T37):** `oxitide-local/src/tag_write/` (`mod.rs` the procedure, `change.rs` the
   request, `apply.rs` per-format writing, `id3v2.rs` the MP3 tag, `verify.rs`, `replace.rs`), plus
   `Index::update_written_location` and small `pub(crate)` hooks in `tags` (`read_as`),
@@ -113,6 +114,83 @@
   - Sidebar order is the backend's (most recently changed first); a write moves a playlist up.
   - The Rack shell has no sidebar, so its playlists are reached only by making one, a drop toast's
     *Open*, or the default shell (open question).
+- **As landed (T38):** the logic is `crates/oxitide-app/src/sources/tag_edit.rs` (its own module,
+  not `local.rs`, which is 2,300 lines; tests in `tag_edit/tests.rs`), the four commands are in
+  `commands.rs` (`local_tags_read`, `local_tags_pick_cover`, `local_tags_write`,
+  `local_tags_restore`; async, `NOT_EXPOSED`), the write gate is `scan_host.rs`'s `WriteGate`, the
+  favorites move is `library/favorites.rs`'s `move_after_edit`. UI: `lib/tagEditor.svelte.ts` (state
+  and rules, backend injected), `lib/components/TagEditor.svelte`, entry points in `lib/menus.ts`,
+  `lib/rowActions.ts`, `TrackTable.svelte`, `PlayerBar.svelte`, `views/LocalAlbum.svelte`; design
+  `ui/design/DESIGN.md` §2.11; notes `docs/agents/app-shell.md` and `ui.md`. Decided against the
+  brief:
+  1. **A job waits for a running scan, and scans wait for it** (`WriteGate`, claimed before
+     anything else; a second claim is `busy`). It does not run through `ScanHost::exclusive`: that
+     is the scan thread, which runs at background I/O priority (idle class on Linux), so a user's
+     save would crawl behind any other disk use. The job runs on its own plain thread
+     (`on_plain_thread`, a oneshot reply) at normal priority; the progress event carries
+     `waiting: true` while it waits. `ScanHost::index()` is a `Weak` upgrade (a strong one kept
+     `local.db` open after the host stopped and broke removing Local).
+  2. **Cover:** the change names `{set: {source: "file", token}}`, not a path (the brief's DTO line
+     said `path`, the next sentence a token). The picker reads the bytes (≤ 15 MB, JPEG/PNG by their
+     bytes, must decode) and keeps the last two behind tokens; a stale token refuses the job with
+     `cover_expired` before a file is touched. Retry reuses the token. The preview is a small JPEG
+     data URL (`local_art::render`, now `pub(crate)`), and so is the file's current cover in
+     `local_tags_read`, drawn from the file itself (the index may have chosen the folder image).
+  3. **Title is hidden for several files** (the other fields show the shared value or "Multiple
+     values", empty and untouched). **No separate *Apply cover to all*:** with several files the
+     cover buttons (*Replace…*, *Use folder image*, *Remove*) act on every file, which is what it
+     would do; nothing else in the form needs a per-file cover.
+  4. **Error codes** (stable; messages are fixed English text, never built from a `WriteError`'s
+     text, no tag value anywhere): `in_use` (`InUse`), `read_only` (`ReadOnly`,
+     `FolderNotWritable`), `no_space`, `not_reliable`, `unsupported` (`UnsupportedFormat`,
+     `UnsupportedTag`), `verify_failed`, `gone` (`Io` not-found), `original_missing`, `other`; plus
+     `invalid` (`InvalidChange`/`NothingToWrite`, with `field` and `reason` identifiers such as
+     `date_format`), `stale`, `busy` (`Busy`), `unreadable`, and for a file that did not resolve
+     `drive_away`, `not_found`. Job refusals are `"<code>: <message>"`: `busy`, `cover_expired`,
+     `invalid_job`, `no_edits`, `duplicate`, `not_local`, `too_many`, `invalid`.
+  5. **Restore** keeps `ref → (original, copy, location)` **in memory** when a write ends
+     `original_missing`. `local_tags_restore(track)` (the parameter is `track`, like
+     `local_track_file`) takes the original's name with `create_new` (`fs::rename` replaces a file on
+     both platforms, so "check then rename" would not be "never overwrites"; the empty placeholder is
+     the only thing the rename replaces) and answers `original_exists` when the name is taken. After
+     a restart Restore is not offered (the scan still keeps the copy as `LeftoverKept`).
+  6. **Favorites** move through the existing re-find rule (`refound_sync`: the album/artist most of
+     the anchors now belong to, only for a favorite whose ref stopped resolving), in one transaction
+     after the job, with `favorite_changed` for the old and the new ref. A favorite on an album that
+     still has other tracks stays put. The report also lists `album_moves` (an edited track's album
+     ref before → after), which an open album page follows.
+  7. **Refresh:** the Local views do not listen to `source_changed` (they load on mount), so
+     `tagEditor.onSaved(listener)` is the hook; `LocalTracks`, `LocalAlbums`, `LocalAlbum`,
+     `LocalArtists`, `LocalArtist` and `LocalFolders` subscribe. `source_changed` is also emitted at
+     the end of a job (`announce`), so the favorites store and the sidebar refresh as after a scan.
+  8. **`caps.tag_editing` stays `false`** for Local (nothing reads it, and its tests pin it).
+  9. **`oxitide-local` changes, all additive** (no behaviour change to T37's write path): the
+     `tags::read_editable` read (composer, comment and the date as `2019` / `2019-05-01`, which
+     `pub(crate) read_as` already read), `tag_write::{writable_format, copy_path,
+     record_file_in_index}`; `record_in_index`'s art choice moved into a private `located_art` that
+     both use, unchanged.
+  - **API for T40 (*Fix…*):** `tagEditor.open(refs, { kind?, prefill?: TagChange })` (`lib/
+    tagEditor.svelte.ts`). `prefill` is the same `TagChange` the backend takes (`api.ts`); its
+    fields start filled and marked touched, so the user reviews and presses Save; a cover may be
+    `{set: {source: "folder"}}` or `{clear: true}`. A one-click fix that should not show the modal can
+    call `api.localTagsWrite(job, edits)` directly (a job id of its own, one `TagEdit` per file) and
+    listen to `LOCAL_TAGS_PROGRESS_EVENT`; the same gate, `busy`, report and favorites move apply.
+    `tagEditor.onSaved` fires for both paths only when the modal ran them; a direct call should
+    refresh its own views from the report (`saved`, `album_moves`).
+  - **Untested / not done:** the real native image dialog (`NativeImagePicker`: tests answer with a
+    fixed picker); the Tauri event emission and the commands' wiring through `AppHandle` (the logic is
+    tested through `JobEvents`); the editor in the running app (no run was made: layout, focus,
+    the chip fields and the Rack shell's mount are checked only by jsdom tests); a job that really
+    waits for a scan (the gate is unit-tested with two threads, `run_job`'s `waiting` event is not run
+    against a real scan); a favorite **artist** moving (the shared rule is tested for albums; artists
+    use the same function); `in_use` on Linux (the test is `#[cfg(windows)]`; `read_only` runs
+    everywhere); MP3, M4A and Ogg through the editor (T37 tests them; the app tests use FLAC); 20,000
+    files in one job; Restore after the kept copy's drive went away.
+  - **Open for the owner:** (a) *Restore* is lost on restart; persisting the kept copy would need a
+    place in `library.db` or a state file, which T38 did not add. (b) A track with two copies
+    (the same audio in two files) edits only its primary copy; the other keeps its old tags until it
+    is edited on its own. (c) A job holds the scan gate for its whole length, so a very long job
+    delays the volume poll, which shares the scan thread.
 
 ## What M4 and earlier left for M5
 

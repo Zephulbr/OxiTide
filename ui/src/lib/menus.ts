@@ -22,6 +22,11 @@ function showInFolderItem(action: ShowInFolderAction): MenuItem {
   };
 }
 
+/// "Edit tags…" for a local track (V2-D39): opens the tag editor.
+function editTagsItem(run: () => void): MenuItem {
+  return { id: "edit-tags", label: t("menu.editTags"), icon: "pencil", run: () => run() };
+}
+
 export interface TrackMenuContext {
   track: TrackRow;
   index: number;
@@ -40,6 +45,8 @@ export interface TrackMenuContext {
   trackInfo?: () => void;
   /// Reveals a local track's file; absent for other sources' tracks.
   showInFolder?: ShowInFolderAction;
+  /// Opens the tag editor (V2-D39); absent for other sources' tracks.
+  editTags?: () => void;
   /// Opens the track's album; absent when it has none or it is the current
   /// page (name-links spec NL-D6).
   goToAlbum?: () => void;
@@ -130,6 +137,7 @@ export function trackMenuItems(ctx: TrackMenuContext): MenuItem[] {
     items.push({ id: "track-info", label: t("menu.trackInfo"), icon: "info", run: () => trackInfo() });
   }
   if (ctx.showInFolder) items.push(showInFolderItem(ctx.showInFolder));
+  if (ctx.editTags) items.push(editTagsItem(ctx.editTags));
   const playlist = ctx.playlist;
   if (playlist && !playlist.busy && !playlist.disabled) {
     items.push({
@@ -152,6 +160,8 @@ export function selectionMenuItems(ctx: {
   addToQueue(): void;
   /// Absent where the table has no playlist picker.
   addToPlaylist?: () => void;
+  /// Opens the tag editor for the selection; absent unless every row is a local track.
+  editTags?: () => void;
   remove?: () => void;
 }): MenuItem[] {
   const n = ctx.count;
@@ -167,6 +177,16 @@ export function selectionMenuItems(ctx: {
       icon: "list-plus",
       divider: true,
       run: () => addToPlaylist(),
+    });
+  }
+  const editTags = ctx.editTags;
+  if (editTags) {
+    items.push({
+      id: "edit-tags",
+      label: t("menu.editTags"),
+      icon: "pencil",
+      divider: true,
+      run: () => editTags(),
     });
   }
   const remove = ctx.remove;
@@ -243,6 +263,8 @@ export function nowPlayingMenuItems(ctx: GoToTargets & {
   trackInfo?: () => void;
   /// Reveals a local track's file; absent for other sources' tracks.
   showInFolder?: ShowInFolderAction;
+  /// Opens the tag editor; absent for other sources' tracks.
+  editTags?: () => void;
 }): MenuItem[] {
   const items: MenuItem[] = [];
   const startRadio = ctx.startRadio;
@@ -271,6 +293,7 @@ export function nowPlayingMenuItems(ctx: GoToTargets & {
   const trackInfo = ctx.trackInfo;
   if (trackInfo) items.push({ id: "track-info", label: t("menu.trackInfo"), icon: "info", run: () => trackInfo() });
   if (ctx.showInFolder) items.push(showInFolderItem(ctx.showInFolder));
+  if (ctx.editTags) items.push(editTagsItem(ctx.editTags));
   return items;
 }
 

@@ -28,6 +28,7 @@
   import { sameRoute, type Nav, type Route } from "../nav.svelte";
   import { albumLinkable, albumRoute } from "../queueLinks";
   import { isLocalRef, tidalId, type TrackRef } from "../refs";
+  import { tagEditor } from "../tagEditor.svelte";
   import { locatePlaying } from "../locatePlaying.svelte";
   import { marquee } from "../marquee";
   import NameLink from "./NameLink.svelte";
@@ -184,6 +185,7 @@
             : undefined,
       // The playing track's primary copy; its drive being away comes back as a toast.
       showInFolder: local ? { run: () => void showLocalFile(item.track_id, toasts), unavailable: null } : undefined,
+      editTags: local ? () => void tagEditor.open([item.track_id]) : undefined,
       ...goToTargets(item, go, api.getTrack),
     });
   }

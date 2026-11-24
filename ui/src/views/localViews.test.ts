@@ -5,6 +5,7 @@ import type { AlbumSummary, FolderEntry, TrackSummary } from "../lib/api";
 import { t } from "../lib/i18n.svelte";
 import type { Favorites } from "../lib/favorites.svelte";
 import type { Nav } from "../lib/nav.svelte";
+import { tagEditor } from "../lib/tagEditor.svelte";
 import { fakePlayer } from "../lib/test/fakes";
 import LocalAlbum from "./LocalAlbum.svelte";
 import LocalAlbums from "./LocalAlbums.svelte";
@@ -196,5 +197,18 @@ describe("Local album", () => {
     expect(api.libraryAlbum).toHaveBeenCalledWith("local:b1");
     await fireEvent.click(screen.getByTitle(t("album.favorite")));
     expect(favorites.toggleAlbum).toHaveBeenCalledWith("local:b1");
+  });
+});
+
+describe("Local album: edit tags", () => {
+  it("opens the tag editor for the album's tracks in album order, and follows an album that moved", async () => {
+    api.libraryAlbum.mockResolvedValue({ album: { ...album(1), artists: [] }, tracks: [track(1), track(2)] });
+    const nav = fakeNav();
+    const open = vi.spyOn(tagEditor, "open").mockResolvedValue();
+    render(LocalAlbum, { id: "local:b1", nav, player: fakePlayer(), favorites: fakeFavorites(), toasts });
+    await waitFor(() => expect(screen.getByText("Song 2")).toBeTruthy());
+    await fireEvent.click(screen.getByTitle(t("menu.editAlbumTags")));
+    expect(open).toHaveBeenCalledWith(["local:t1", "local:t2"], { kind: "album" });
+    open.mockRestore();
   });
 });

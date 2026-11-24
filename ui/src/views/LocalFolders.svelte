@@ -17,6 +17,7 @@
   import type { PlaylistActions } from "../lib/playlists.svelte";
   import type { PlayFrom } from "../lib/playSource.svelte";
   import { rowToQueueItem, type TrackRow } from "../lib/rows";
+  import { tagEditor } from "../lib/tagEditor.svelte";
   import type { Toasts } from "../lib/toasts.svelte";
   import { createTrackView, visibleIndexOf } from "../lib/trackView.svelte";
   import { t } from "../lib/i18n.svelte";
@@ -92,6 +93,9 @@
   $effect(() => {
     untrack(restart);
   });
+
+  // The tag editor saved files: the rows show their new titles.
+  $effect(() => tagEditor.onSaved(() => untrack(restart)));
 
   /// Every track under `parent`, subfolders included, in the library's order.
   async function allTracks(parent: string | null): Promise<TrackRow[]> {

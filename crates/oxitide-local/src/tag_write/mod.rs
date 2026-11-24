@@ -394,13 +394,7 @@ pub fn record_in_index(
         origin: crate::index::ArtOrigin::Embedded,
         size: cover.size,
     });
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let folder = if prefer_folder_art || embedded.is_none() {
-        FolderArts::default().get(dir, &SystemFiles).cloned()
-    } else {
-        None
-    };
-    let art = choose_located_art(embedded, folder.as_ref(), prefer_folder_art);
+    let art = located_art(path, embedded, prefer_folder_art);
     index.update_written_location(
         location,
         WrittenLocation {
@@ -410,6 +404,72 @@ pub fn record_in_index(
             art,
         },
     )
+}
+
+/// The art a location is indexed with: the embedded cover or the folder image,
+/// by the V2-D30 preference.
+fn located_art(
+    path: &Path,
+    embedded: Option<LocationArt>,
+    prefer_folder_art: bool,
+) -> Option<LocationArt> {
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let folder = if prefer_folder_art || embedded.is_none() {
+        FolderArts::default().get(dir, &SystemFiles).cloned()
+    } else {
+        None
+    };
+    choose_located_art(embedded, folder.as_ref(), prefer_folder_art)
+}
+
+/// Records the file now at `path` in the index as it is, for a location whose
+/// file was put back by hand (the tag editor's *Restore* of a kept copy): its
+/// size, modification time, tags and art are read from the file, and its track
+/// stays. The error text carries no tag value.
+pub fn record_file_in_index(
+    index: &Index,
+    location: &LocationKey,
+    path: &Path,
+    prefer_folder_art: bool,
+) -> Result<(), String> {
+    let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
+    let (tags, cover) = tags::read_tags_and_cover(path).map_err(|error| error.to_string())?;
+    let embedded = cover.as_ref().map(|cover| LocationArt {
+        art: tags::art_ref(&cover.data),
+        origin: crate::index::ArtOrigin::Embedded,
+        size: u64::try_from(cover.data.len()).unwrap_or(u64::MAX),
+    });
+    let art = located_art(path, embedded, prefer_folder_art);
+    index
+        .update_written_location(
+            location,
+            WrittenLocation {
+                size: metadata.len(),
+                mtime: metadata.modified().map_or(0, crate::index::mtime_nanos),
+                tags,
+                art,
+            },
+        )
+        .map_err(|error| error.to_string())
+}
+
+/// The tag format name of a file the editor writes (`flac`, `mp3`, `m4a` or
+/// `ogg`), from its name; `None` for a type it refuses
+/// ([`WriteError::UnsupportedFormat`]).
+pub fn writable_format(path: &Path) -> Option<&'static str> {
+    match apply::writable_type(FileType::from_path(path))? {
+        FileType::Flac => Some("flac"),
+        FileType::Mpeg => Some("mp3"),
+        FileType::Mp4 => Some("m4a"),
+        FileType::Vorbis => Some("ogg"),
+        _ => None,
+    }
+}
+
+/// Where a write of the file at `path` keeps its copy (`.<name>.oxitide-tmp`
+/// beside it): the file [`WriteError::OriginalMissing`] reports.
+pub fn copy_path(path: &Path) -> Option<PathBuf> {
+    temp_path(path).ok()
 }
 
 /// Test seams: closures run between the steps, so a test can fail a step the

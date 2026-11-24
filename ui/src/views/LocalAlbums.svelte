@@ -12,6 +12,7 @@
   import { LOCAL_SOURCE, libraryErrorMessage, memoizedBy, openLocalSetup } from "../lib/localLibrary";
   import type { Nav } from "../lib/nav.svelte";
   import { sources } from "../lib/sources.svelte";
+  import { tagEditor } from "../lib/tagEditor.svelte";
   import { t } from "../lib/i18n.svelte";
 
   let { nav }: { nav: Nav } = $props();
@@ -58,6 +59,9 @@
       restart();
     });
   });
+
+  // The tag editor saved files: albums may have been renamed, merged or split.
+  $effect(() => tagEditor.onSaved(() => untrack(restart)));
 </script>
 
 <div class="albums">

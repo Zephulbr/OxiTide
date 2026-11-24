@@ -764,6 +764,135 @@ export interface LocalTrackFile {
   copies: number;
 }
 
+/* The tag editor (V2-D39), mirroring `sources/tag_edit.rs`. The change goes in camelCase
+   (like the Rust `TagChangeDto`); what comes back is snake_case like the other local DTOs. */
+/** One field of a change: `{set}` or `{clear: true}`; a field left out is untouched. */
+export type TagField<T> = { set: T; clear?: undefined } | { clear: true; set?: undefined };
+/** Where a new front cover comes from: the picker's token, or the image in the file's folder. */
+export type CoverSource = { source: "file"; token: string } | { source: "folder" };
+/** The change to one file (`TagChangeDto`). */
+export interface TagChange {
+  title?: TagField<string>;
+  artists?: TagField<string[]>;
+  album?: TagField<string>;
+  albumArtist?: TagField<string>;
+  trackNumber?: TagField<number>;
+  trackTotal?: TagField<number>;
+  discNumber?: TagField<number>;
+  discTotal?: TagField<number>;
+  /** `2019` or `2019-05-01`. */
+  year?: TagField<string>;
+  genres?: TagField<string[]>;
+  composer?: TagField<string>;
+  compilation?: TagField<boolean>;
+  comment?: TagField<string>;
+  frontCover?: TagField<CoverSource>;
+}
+/** One file of a job. */
+export interface TagEdit {
+  ref: TrackRef;
+  change: TagChange;
+}
+/** The values the editor shows for one file. */
+export interface TagValues {
+  title: string | null;
+  artists: string[];
+  album: string | null;
+  album_artist: string | null;
+  track_number: number | null;
+  track_total: number | null;
+  disc_number: number | null;
+  disc_total: number | null;
+  year: string | null;
+  genres: string[];
+  composer: string | null;
+  compilation: boolean;
+  comment: string | null;
+}
+/** A file's embedded front cover; `preview` is a small JPEG data URL drawn from the file. */
+export interface TagCover {
+  art: ArtRef;
+  size: number;
+  preview: string | null;
+}
+/** Why a file is not read (`error`) or not editable (`reason`). */
+export type TagReadError = "not_found" | "unavailable" | "drive_away" | "file_gone" | "unreadable";
+export type TagNotEditable = "meta_key" | "unsupported_format";
+/** One track of `local_tags_read`. */
+export interface LocalTags {
+  ref: TrackRef;
+  file_name: string | null;
+  format: "flac" | "mp3" | "m4a" | "ogg" | null;
+  editable: boolean;
+  reason: TagNotEditable | null;
+  error: TagReadError | null;
+  tags: TagValues | null;
+  cover: TagCover | null;
+}
+/** The image the cover picker kept; the change names it by `token`. */
+export interface PickedCover {
+  token: string;
+  mime: "image/jpeg" | "image/png";
+  size: number;
+  preview: string | null;
+}
+/** Why one file was not saved. `field` and `reason` name a refused value (`invalid`). */
+export type TagFailureCode =
+  | "in_use"
+  | "read_only"
+  | "no_space"
+  | "not_reliable"
+  | "unsupported"
+  | "verify_failed"
+  | "gone"
+  | "original_missing"
+  | "other"
+  | "invalid"
+  | "stale"
+  | "busy"
+  | "unreadable"
+  | "drive_away"
+  | "not_found";
+export interface TagFailure {
+  ref: TrackRef;
+  code: TagFailureCode;
+  field: string | null;
+  reason: string | null;
+  message: string;
+  /** *Restore* is offered (`original_missing`). */
+  restorable: boolean;
+}
+export interface FavoriteMove {
+  kind: "album" | "artist";
+  from: string;
+  to: string;
+}
+export interface AlbumMove {
+  from: AlbumRef;
+  to: AlbumRef;
+}
+/** The result of `local_tags_write`. */
+export interface TagReport {
+  job: string;
+  saved: TrackRef[];
+  failed: TagFailure[];
+  favorites_moved: FavoriteMove[];
+  album_moves: AlbumMove[];
+}
+/** The result of `local_tags_restore`. */
+export interface TagRestored {
+  ref: TrackRef;
+  favorites_moved: FavoriteMove[];
+}
+/** The `local_tags_progress` event: `waiting` while the job waits for a scan to end. */
+export interface TagProgress {
+  job: string;
+  done: number;
+  total: number;
+  waiting: boolean;
+}
+export const LOCAL_TAGS_PROGRESS_EVENT = "local_tags_progress";
+
 /* Library notices and backups (V2-D31, V2-D36). These mirror
    `library/admin.rs`, which serializes snake_case. */
 /** What opening `library.db` had to do (`get_notices`). */
@@ -1366,6 +1495,16 @@ export const api = {
   localTrackFile: (track: TrackRef) => invoke<LocalTrackFile>("local_track_file", { track }),
   /** Reveals a local track's file in the file manager; refused by name while its drive is away. */
   localShowInFolder: (track: TrackRef) => invoke<void>("local_show_in_folder", { track }),
+  /** The full tag set of local tracks, read from their files. A track that cannot be read is an
+   *  entry with an `error`, never a failed call. */
+  localTagsRead: (refs: TrackRef[]) => invoke<LocalTags[]>("local_tags_read", { refs }),
+  /** Shows the native image dialog from Rust; `null` when it was cancelled. */
+  localTagsPickCover: () => invoke<PickedCover | null>("local_tags_pick_cover"),
+  /** Writes a job, file by file, answering after the last (see `LOCAL_TAGS_PROGRESS_EVENT`).
+   *  Refusals are `"<code>: <message>"`: `busy`, `cover_expired`, `invalid`, … */
+  localTagsWrite: (job: string, edits: TagEdit[]) => invoke<TagReport>("local_tags_write", { job, edits }),
+  /** Puts the copy a failed write kept back under the original's name. */
+  localTagsRestore: (track: TrackRef) => invoke<TagRestored>("local_tags_restore", { track }),
   setAllowFallback: (enabled: boolean) => invoke<void>("set_allow_fallback", { enabled }),
   setQualityDisplay: (mode: "compact" | "detailed") =>
     invoke<void>("set_quality_display", { mode }),

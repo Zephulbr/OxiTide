@@ -1128,6 +1128,11 @@ mod tests {
         // A local track's file and its reveal in the file manager (V2-D41): desktop only.
         "local_track_file",
         "local_show_in_folder",
+        // The tag editor: it reads and rewrites files on this computer (V2-D39): desktop only.
+        "local_tags_read",
+        "local_tags_pick_cover",
+        "local_tags_write",
+        "local_tags_restore",
         // OxiTide playlist writes (V2-D21, V2-D26): desktop only. TIDAL's only allowlisted
         // playlist write is `add_playlist_tracks`, whose OxiTide match is allowlisted.
         "oxitide_playlist_create",

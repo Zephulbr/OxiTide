@@ -8,6 +8,7 @@ import { t } from "./i18n.svelte";
 import { LOCAL_SOURCE } from "./localLibrary";
 import { showLocalFile } from "./localFile";
 import type { Toasts } from "./toasts.svelte";
+import { tagEditor } from "./tagEditor.svelte";
 import { trackInfo } from "./trackInfo.svelte";
 
 /// The row actions a source can answer for. Radio and Save for Later are TIDAL's catalogue
@@ -22,6 +23,8 @@ export interface TrackRowActions {
   trackInfo?: () => void;
   /// Reveals a local track's file; absent for other sources' tracks.
   showInFolder?: ShowInFolderAction;
+  /// Opens the tag editor on the row (V2-D39); a local row only, never a TIDAL one.
+  editTags?: () => void;
   canAddToPlaylist: boolean;
 }
 
@@ -38,6 +41,7 @@ export function trackRowActions(row: TrackRow, nav: Nav | undefined, toasts: Toa
         // away, and then the refusal comes back as a toast.
         unavailable: row.available ? null : t("localInfo.driveAway"),
       },
+      editTags: () => void tagEditor.open([row.track]),
       canAddToPlaylist: true,
     };
   }

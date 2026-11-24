@@ -84,6 +84,7 @@
   import { later } from "./lib/later.svelte";
   import { collaboratorsDialog } from "./lib/collaborators.svelte";
   import CollaboratorsDialog from "./lib/components/CollaboratorsDialog.svelte";
+  import TagEditor from "./lib/components/TagEditor.svelte";
   import { createPlaylistActions } from "./lib/playlists.svelte";
   import { createCollectionTree } from "./lib/collection.svelte";
   import { createCollectionActions } from "./lib/collectionActions.svelte";
@@ -947,6 +948,7 @@
       <TrackInfoHost {nav} />
       <PlaylistPicker actions={playlistActions} onnavigate={(id) => nav.goto({ name: "playlist", id })} />
       <CollaboratorsDialog {toasts} />
+      <TagEditor />
       <CollectionDialogs actions={collectionActions} />
     </div>
   {:else}
@@ -1058,6 +1060,7 @@
     <TrackInfoHost {nav} />
     <PlaylistPicker actions={playlistActions} onnavigate={(id) => nav.goto({ name: "playlist", id })} />
     <CollaboratorsDialog {toasts} />
+    <TagEditor />
     <CollectionDialogs actions={collectionActions} />
   </div>
   {/if}

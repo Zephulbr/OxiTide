@@ -215,18 +215,72 @@ fn retarget(
     to: &str,
 ) -> rusqlite::Result<bool> {
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let moved = retarget_in(&transaction, kind, from, to)?;
+    transaction.commit()?;
+    Ok(moved)
+}
+
+/// [`retarget`] inside the caller's transaction.
+fn retarget_in(
+    transaction: &Transaction<'_>,
+    kind: Kind,
+    from: &str,
+    to: &str,
+) -> rusqlite::Result<bool> {
     let taken: bool = transaction.query_row(
         "SELECT EXISTS (SELECT 1 FROM favorites WHERE kind = ?1 AND ref = ?2)",
         params![kind.column(), to],
         |row| row.get(0),
     )?;
-    let moved = !taken
+    Ok(!taken
         && transaction.execute(
             "UPDATE favorites SET ref = ?3 WHERE kind = ?1 AND ref = ?2",
             params![kind.column(), from, to],
-        )? == 1;
-    transaction.commit()?;
-    Ok(moved)
+        )? == 1)
+}
+
+/// A favorite album or artist that moved to the ref its anchors now belong to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Moved {
+    /// `album` or `artist`.
+    pub kind: &'static str,
+    pub from: String,
+    pub to: String,
+}
+
+/// After the tag editor saved files (V2-D12, V2-D39): the favorite albums and
+/// artists whose ref stopped resolving move to the album or artist their anchors
+/// now belong to (the rule of the later re-find, so the two never disagree), all
+/// in one transaction. A favorite whose answer is not clear, or whose target is
+/// already a favorite, stays as it is. The caller holds the scan gate, so the index
+/// does not change while this decides. Runs on a plain thread (the writer).
+pub(crate) fn move_after_edit(library: &Library, index: &Index) -> Result<Vec<Moved>, String> {
+    let planned: Vec<(Kind, String, String)> = stored_rows(library)?
+        .iter()
+        .filter(|row| row.kind != Kind::Track)
+        .filter_map(|row| refound_sync(index, row).map(|to| (row.kind, row.reference.clone(), to)))
+        .collect();
+    if planned.is_empty() {
+        return Ok(Vec::new());
+    }
+    library
+        .write(move |connection| {
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let mut moved = Vec::new();
+            for (kind, from, to) in planned {
+                if retarget_in(&transaction, kind, &from, &to)? {
+                    moved.push(Moved {
+                        kind: kind.column(),
+                        from,
+                        to,
+                    });
+                }
+            }
+            transaction.commit()?;
+            Ok(moved)
+        })
+        .map_err(|error| format!("library.db: {error}"))
 }
 
 fn now_millis() -> i64 {

@@ -5,6 +5,7 @@ pub mod local;
 mod registry;
 mod router;
 pub mod scan_host;
+pub mod tag_edit;
 mod tidal;
 
 pub use oxitide_core::SourceInfo;

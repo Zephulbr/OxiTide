@@ -38,7 +38,12 @@ use crate::player::{device_list_dto, OutputDeviceListDto, QualityDto};
 use crate::remote::events::FavoriteChange;
 use crate::sources::local::{
     blocking, pick_root, refuse_clash, root_id, show_in_folder, track_file, LocalForgetDto,
-    LocalRootDto, LocalSource, LocalTrackFileDto, NativeFolderPicker, NativeReveal,
+    LocalRootDto, LocalSource, LocalTrackFileDto, NativeFolderPicker, NativeImagePicker,
+    NativeReveal,
+};
+use crate::sources::tag_edit::{
+    self, EditDto, JobEnv, JobEvents, LocalTagsDto, LocalTagsReportDto, PickedCoverDto,
+    ProgressDto, RestoredDto,
 };
 use crate::sources::{SourceInfo, SourceRegistry};
 use crate::state::{only_tidal_enabled, AppGate, AppState, PendingLogin, Player};
@@ -635,6 +640,158 @@ pub async fn local_show_in_folder(
 ) -> Result<(), String> {
     let source = local_source(&state)?;
     show_in_folder(source, track, Arc::new(NativeReveal(app))).await
+}
+
+/// The event of a tag write job's progress (V2-D39): `{job, done, total, waiting}`.
+pub const LOCAL_TAGS_PROGRESS_EVENT: &str = "local_tags_progress";
+
+/// Reads the full tag set of local tracks from their files (V2-D39, V2-D29: not the
+/// index): the editor's values, whether each file can be edited, and its embedded cover.
+/// A ref that does not resolve, or a file that cannot be read, is an entry with an
+/// `error`, never a failed call. The files are read on the blocking pool. `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn local_tags_read(
+    state: State<'_, AppState>,
+    refs: Vec<TrackRef>,
+) -> Result<Vec<LocalTagsDto>, String> {
+    let source = local_source(&state)?;
+    let env = tag_edit_env(&source)?;
+    blocking(move || tag_edit::read_tags(&env, &refs)).await
+}
+
+/// The cover picker of the tag editor: the native dialog is shown from Rust (JPEG or
+/// PNG), the image is read and checked, and kept behind an opaque token that the change
+/// names. Answers the token, the MIME type, the size and a small preview, or `None` when
+/// the dialog was cancelled. The webview never sends image bytes or a path to read.
+#[tauri::command]
+pub async fn local_tags_pick_cover(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<PickedCoverDto>, String> {
+    let source = local_source(&state)?;
+    let picker = NativeImagePicker(app);
+    tag_edit::pick_cover(&picker, Arc::clone(source.tag_editing())).await
+}
+
+/// Writes tags into local files, file by file in the order given, each atomically
+/// (V2-D33), on a plain thread; a `local_tags_progress` event follows each file, and the
+/// report names the files saved and, per failed file, a stable code. One job at a time
+/// (a second call is refused with `busy`); a job waits for a running scan to end, and
+/// scans wait for it. Refusals are `"<code>: <message>"`.
+#[tauri::command]
+pub async fn local_tags_write(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    job: String,
+    edits: Vec<EditDto>,
+) -> Result<LocalTagsReportDto, String> {
+    let source = local_source(&state)?;
+    let host = source.require_host()?;
+    let claim = host
+        .gate()
+        .claim()
+        .ok_or_else(|| "busy: another tag job is running".to_owned())?;
+    let prepared = source
+        .tag_editing()
+        .prepare(job, edits)
+        .map_err(tag_edit::Failure::into_error)?;
+    let job_env = tag_job_env(&state, &source)?;
+    let events = AppTagEvents {
+        app,
+        source: Arc::clone(&source),
+    };
+    on_plain_thread(move || {
+        tag_edit::run_job(&job_env, source.tag_editing(), &events, claim, prepared)
+    })
+    .await
+}
+
+/// Puts the copy a failed write kept (`original_missing`) back under the original's
+/// name, only while that name is still free, and records it. Refusals are
+/// `"<code>: <message>"`: `not_restorable`, `original_exists`, `busy`.
+#[tauri::command]
+pub async fn local_tags_restore(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    track: TrackRef,
+) -> Result<RestoredDto, String> {
+    let source = local_source(&state)?;
+    let host = source.require_host()?;
+    let claim = host
+        .gate()
+        .claim()
+        .ok_or_else(|| "busy: another tag job is running".to_owned())?;
+    let job_env = tag_job_env(&state, &source)?;
+    let events = AppTagEvents {
+        app,
+        source: Arc::clone(&source),
+    };
+    on_plain_thread(move || {
+        tag_edit::restore(&job_env, source.tag_editing(), &events, claim, &track)
+    })
+    .await?
+    .map_err(tag_edit::Failure::into_error)
+}
+
+/// The index and catalog the tag editor reads through.
+fn tag_edit_env(source: &LocalSource) -> Result<tag_edit::Env, String> {
+    let host = source.require_host()?;
+    Ok(tag_edit::Env {
+        index: host
+            .index()
+            .ok_or_else(|| "the local library's scan thread has stopped".to_owned())?,
+        catalog: source.library().map_err(|error| error.to_string())?,
+    })
+}
+
+fn tag_job_env(state: &AppState, source: &LocalSource) -> Result<JobEnv, String> {
+    Ok(JobEnv {
+        env: tag_edit_env(source)?,
+        library: state.library().ok(),
+        prefer_folder_art: source.prefer_folder_art(),
+        policy: oxitide_local::tag_write::WritePolicy::default(),
+    })
+}
+
+/// A tag job's events as the app sends them.
+struct AppTagEvents {
+    app: AppHandle,
+    source: Arc<LocalSource>,
+}
+
+impl JobEvents for AppTagEvents {
+    fn progress(&self, progress: &ProgressDto) {
+        let _ = self.app.emit(LOCAL_TAGS_PROGRESS_EVENT, progress);
+    }
+
+    fn favorite_moved(&self, kind: &str, from: &str, to: &str) {
+        let state = self.app.state::<AppState>();
+        match kind {
+            "album" => {
+                if let (Ok(from), Ok(to)) = (AlbumRef::parse(from), AlbumRef::parse(to)) {
+                    state.favorite_changed(FavoriteChange::album_ref(&from, false));
+                    state.favorite_changed(FavoriteChange::album_ref(&to, true));
+                }
+            }
+            "artist" => {
+                if let (Ok(from), Ok(to)) = (ArtistRef::parse(from), ArtistRef::parse(to)) {
+                    state.favorite_changed(FavoriteChange::artist_ref(&from, false));
+                    state.favorite_changed(FavoriteChange::artist_ref(&to, true));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn rescan(&self, root: &oxitide_local::volume::LibraryRoot) {
+        if let Err(error) = self.source.scan_folder(root) {
+            tracing::warn!("a folder of written files could not be queued for a scan: {error}");
+        }
+    }
+
+    fn finished(&self) {
+        crate::sources::local::announce(&self.app.state::<AppState>());
+    }
 }
 
 /// Every OxiTide playlist, the most recently changed first, with its entry count

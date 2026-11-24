@@ -16,7 +16,8 @@
   import { createSelection } from "../selection.svelte";
   import { dragDrop, dragSource, dropZone, type DropZone } from "../dragDrop.svelte";
   import type { DragPayload } from "../dragPayload";
-  import type { ArtistRef, TrackRef } from "../refs";
+  import { isLocalRef, type ArtistRef, type TrackRef } from "../refs";
+  import { tagEditor } from "../tagEditor.svelte";
   import { rowQualityBadge } from "../localFormat";
   import { trackRowActions } from "../rowActions";
   import type { Toasts } from "../toasts.svelte";
@@ -401,6 +402,10 @@
         playNext: () => void queueMany(chosen, true),
         addToQueue: () => void queueMany(chosen, false),
         addToPlaylist: onAddManyToPlaylist ? () => onAddManyToPlaylist(chosen) : undefined,
+        // Tags are edited only where every chosen row is a local file.
+        editTags: chosen.every((row) => isLocalRef(row.track))
+          ? () => void tagEditor.open(chosen.map((row) => row.track))
+          : undefined,
         remove: editable ? () => playlistActions?.onRemoveMany?.(selection.indices(rows)) : undefined,
       });
     }
@@ -800,6 +805,7 @@
                 later: extras.later,
                 trackInfo: extras.trackInfo,
                 showInFolder: extras.showInFolder,
+                editTags: extras.editTags,
               });
             })}
           >

@@ -385,7 +385,7 @@ fn folder_of(relative: &str) -> &str {
 
 /// The JPEG thumbnail of `original`: its longer side is `size` when it is larger,
 /// it is never enlarged, and transparency is drawn over black.
-fn render(original: &[u8], size: u32) -> Result<Vec<u8>, image::ImageError> {
+pub(crate) fn render(original: &[u8], size: u32) -> Result<Vec<u8>, image::ImageError> {
     let mut reader = ImageReader::new(Cursor::new(original)).with_guessed_format()?;
     reader.limits(decode_limits());
     let decoded = reader.decode()?;

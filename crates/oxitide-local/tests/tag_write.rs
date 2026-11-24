@@ -515,3 +515,53 @@ mod playing {
         }
     }
 }
+
+#[test]
+fn the_editor_reads_the_fields_the_index_does_not_carry_and_names_the_writable_formats() {
+    let dir = TempDir::new();
+    let library = dir.library();
+    let flac = copy_into(&library, "a.flac", "tone-a.flac");
+    let change = TagChange {
+        composer: Some(Edit::Set("Some Composer".to_owned())),
+        comment: Some(Edit::Set("a comment".to_owned())),
+        year: Some(Edit::Set("2019-05-01".to_owned())),
+        ..TagChange::default()
+    };
+    write_tags(&flac, &change, &audio_key(&flac).unwrap()).expect("the write");
+
+    let read = oxitide_local::tags::read_editable(&flac).expect("the editor read");
+    assert_eq!(read.composer.as_deref(), Some("Some Composer"));
+    assert_eq!(read.comment.as_deref(), Some("a comment"));
+    assert_eq!(read.date.as_deref(), Some("2019-05-01"));
+    assert_eq!(read.tags.year, Some(2019));
+    assert!(read.cover.is_none());
+
+    let year_only = TagChange {
+        year: Some(Edit::Set("2020".to_owned())),
+        ..TagChange::default()
+    };
+    write_tags(&flac, &year_only, &audio_key(&flac).unwrap()).expect("the write");
+    assert_eq!(
+        oxitide_local::tags::read_editable(&flac)
+            .unwrap()
+            .date
+            .as_deref(),
+        Some("2020")
+    );
+
+    use oxitide_local::tag_write::{copy_path, writable_format};
+    for (fixture, format) in [
+        ("tone-a.flac", Some("flac")),
+        ("tone-a.mp3", Some("mp3")),
+        ("tone-a-aac.m4a", Some("m4a")),
+        ("tone-a.ogg", Some("ogg")),
+        ("tone-a.wav", None),
+        ("tone-a.aiff", None),
+    ] {
+        assert_eq!(writable_format(Path::new(fixture)), format, "{fixture}");
+    }
+    assert_eq!(
+        copy_path(Path::new("Music/a.flac")),
+        Some(PathBuf::from("Music/.a.flac.oxitide-tmp"))
+    );
+}
