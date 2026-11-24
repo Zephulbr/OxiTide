@@ -742,13 +742,81 @@ classification test.
 
 ---
 
+## T36 — M3U8 import and export (app + ui)
+
+**Scope:** `crates/oxitide-app/` (a `library/m3u8.rs` module for parsing and writing, the two
+commands, the `m3u8-import` backup reason in `library/backup.rs`, `remote/rpc.rs` `NOT_EXPOSED`),
+`oxitide-local` only for a lookup it lacks (a path → location, an audio key → track), `ui/` (the
+import button, the export menu item, the import report, `api.ts`), locales (`app`, notes, machine
+drafts), `ui/design/`, `docs/agents/app-shell.md`. Not T39's files (tag health runs in parallel:
+`oxitide-local/src/health/`, the `tag_health_ignores` migration in `library/schema.rs`). Spec:
+V2-D22, V2-D21, V2-D31 (backups), V2-D23.
+
+**Read first:** "As landed (T34)" and "(T35)" in this plan (the playlist commands, the store,
+where the buttons go); `library/playlists.rs` (create with items, the snapshot `QueueItem`s) and
+`library/backup.rs` (the backup sets, the plain-thread rule); `commands.rs`'s `local_track_file`
+(how a local ref resolves to its primary copy's path) and `local_add_folder` (the native dialog
+from Rust; no capability grants the webview a dialog); `oxitide-local`'s index reads and
+`audio_key.rs`.
+
+### What to build
+
+- **Export** `oxitide_playlist_export(id) -> Option<ExportReportDto>`: a native *Save as* dialog
+  from Rust (default name: the playlist's name made safe for a file name, `.m3u8`), then the file
+  written as UTF-8 without a BOM, atomically (a temp file beside it, then a rename): `#EXTM3U`,
+  `#PLAYLIST:<name>`, and per entry `#EXTINF:<secs>,<artist> - <title>` followed by the local
+  entry's absolute path (its primary copy, resolved like `local_track_file`), or for any other entry
+  (TIDAL, a local track whose drive is away or that no longer resolves) a `# ` comment line naming
+  the snapshot's artist and title and why it has no path. The report: entries written as paths,
+  as comments, and the file's name (not its full path). `None` when the dialog is cancelled.
+- **Import** `oxitide_playlist_import() -> Option<ImportReportDto>`: a native *Open* dialog
+  (`.m3u8`, `.m3u`), the file read (bounded: refuse over 10 MB or 20,000 entries; UTF-8 with a BOM
+  stripped, invalid bytes replaced), comments and `#EXT…` lines skipped except `#PLAYLIST:` (the
+  name; else the file's stem) and `#EXTINF` (kept as the miss's label), relative paths resolved
+  against the playlist file's folder, `file://` URLs decoded, `http(s)` lines counted as misses.
+  Each path resolves to a local track ref **by location first** (the path inside an indexed root),
+  **then by audio key** (the file's key, when it exists and is a supported type, matched to an
+  indexed track: a moved file is still found). Before anything is created, an `m3u8-import` backup
+  set is taken on a plain thread (a refused backup creates nothing and says so). Then one
+  `oxitide_playlist_create(name, "", items)` with the snapshots built the way the queue builds
+  local items, the `oxitide_playlists_changed` event, and the report: the new playlist, how many
+  were added, and the misses (line number and its label or path) — the misses are shown to the
+  user, never logged.
+- **UI:** *Import playlist…* in the sidebar's OxiTide playlists head (beside `+`; in rail mode in its
+  menu); *Export as M3U8…* in the playlist page's *More* menu. After an import the store gets the
+  playlist (`oxitidePlaylists.apply`) and the page opens; when there were misses, a report dialog
+  lists them (the first 200, then a count), with a *Copy list* button. Export ends in a toast
+  naming the file and saying how many entries became comments. Errors are toasts with the
+  backend's message.
+- **i18n and design:** every string through `t()` with notes, machine drafts for the shipped
+  languages using the glossary, the warning count must not rise (219 today); the report dialog in
+  `ui/design/`.
+
+### Tests
+
+Rust: export of a mixed playlist (local paths, a TIDAL entry and an unresolved local entry as
+comments, `#EXTINF` lines, no BOM, the temp file gone); a name with characters a file name cannot
+hold; import of relative, absolute and `file://` paths, a BOM, Windows line endings, `#PLAYLIST`,
+an `http` line, a missing file, a file moved outside its indexed path found by its audio key; the
+10 MB / 20,000-entry bounds; the backup taken first and a refused backup creating nothing; the
+remote classification test. Dialogs are injected (as `local_add_folder`'s picker is) so tests run
+without a window. UI: the import button and the report dialog (misses, the 200 cap, *Copy list*),
+the export menu item and its toast, the store updated and the page opened after an import.
+
+### Gates
+
+`cargo metadata --locked`, `cargo fmt --all -- --check`, `cargo test --workspace --no-fail-fast`,
+`cargo clippy --workspace --all-targets -- -D warnings` (and the app crate's test and clippy with
+`--features release-identity`), `npm --prefix ui run check`, `npm --prefix ui test`, `npm --prefix
+ui run build`, `node scripts/i18n/check.mjs` (no new warnings), `node --test
+scripts/i18n/i18n.test.mjs`.
+
+---
+
 ## Wave 2–4 outlines
 
 - **T35 ui — OxiTide playlists:** written in full below ("T35").
-- **T36 app + ui — M3U8 (V2-D22):** export writes local entries as absolute paths (resolved like
-  `local_track_file`) and others as `#` comment lines with the snapshot's artist/title; import
-  (native file dialog from Rust) takes an `m3u8-import` backup set, resolves each path to a local
-  ref (by location, then by audio key), creates an OxiTide playlist, and reports the misses.
+- **T36 app + ui — M3U8 (V2-D22):** written in full above ("T36").
 - **T38 app + ui — tag editor (V2-D39):** written in full above ("T38").
 - **T39 local + app — tag health (V2-D40):** written in full above ("T39").
 - **T40 ui — tag health page:** the Local group's *Tag health* entry with its count, rows (issue,
