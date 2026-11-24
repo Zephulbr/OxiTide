@@ -605,6 +605,79 @@ scripts/i18n/i18n.test.mjs`.
 
 ---
 
+## T39 — tag health (local + app)
+
+**Scope:** `crates/oxitide-local/` (a new read-only `health/` module over the index, its tests),
+`crates/oxitide-app/` (the ignores in `library.db` with a schema migration, the commands, the
+recompute hooks, the remove-source hook, `remote/rpc.rs` `NOT_EXPOSED`), `ui/src/lib/api.ts` (the
+DTO mirrors and `api.*` calls only; **no UI**, T40 builds the page), `docs/agents/app-shell.md`.
+Not T41's files (it runs in parallel: lyrics, track flags, Discord, the remote server and pages).
+Not T37's write path or T38's job code beyond calling them. Spec: V2-D40, V2-D32, V2-D39.
+
+**Read first:** V2-D40 (the checks, rows, one-click fixes, ignores, recompute); "As landed
+(T38)" in this plan's header (`TagChange` as the backend takes it, `api.localTagsWrite`, the
+error codes, `tagEditor.open(refs, {prefill})`); `oxitide-local`'s `index/` (`read.rs`, the
+schema: locations, tracks, albums, artists, `track_artists`, art) and `tags/group.rs` (the
+normalisation albums are grouped by); `library/schema.rs` (how `library.db` migrates, with its
+pre-migration backup) and `library/favorites.rs` (`remove_source_rows`, which a source removal
+calls).
+
+### What to build
+
+- **The checks** (`oxitide-local/src/health/`), one pass over the index, read-only, on a reader
+  connection: per album — missing title / artist / album / cover / track numbers (rows list the
+  files); missing album artist on an album with more than one track artist; inconsistent album
+  artist, year, genre, disc total or track total within the album; duplicate track numbers on one
+  disc; across the library — near-duplicate album titles, album artists and artists that differ
+  only by case, surrounding whitespace or trailing punctuation (`Beatles` / `beatles ` /
+  `Beatles.`), one row per group with the variants and their files; and "can't be identified
+  reliably" (a `meta:` key, V2-D32). Each issue has a stable `kind` identifier, a `subject` (the
+  album ref, or for a library-wide group its normalised name), the files (track refs, in album
+  order) and, for inconsistencies, the values with their counts. A 20,000-track index finishes in
+  well under a second: measure it in a test with a generated index and state the number.
+- **One-click fixes** where the answer is clear, as the exact change T38's job takes (`[{ref,
+  change}]`, the same `TagChange` DTO; `meta:` files are left out and the fix says how many):
+  *Use the most common value* for an inconsistency with one clear mode (a tie offers none);
+  *Set album artist to "…"* when one artist is on more than half the album's tracks; *Number in
+  order* for missing or duplicate track numbers (the order: disc, then existing number, then file
+  name; say if you choose otherwise); *Use the most common spelling* for a near-duplicate album
+  title or album artist (single-valued fields only; track artists get *Fix…* only); *Use folder
+  image* for a missing cover when the folder has one. Everything else has no one-click fix (*Fix…*
+  in T40 opens the editor). The fix is computed with the issue, shown first by T40, and applied
+  through `api.localTagsWrite` unchanged; T39 does not write files.
+- **Ignores** in `library.db`: a `tag_health_ignores (subject, kind, created_at)` table (primary
+  key `subject, kind`) through the schema's migration path (version bump, the existing
+  pre-migration backup), so ignores are backed up and restored with the library. Removing Local
+  with *also delete its data* deletes them, like its favorites.
+- **Commands** (async, blocking work off tokio workers, all `NOT_EXPOSED`):
+  `local_tag_health() -> TagHealthDto { issues, ignored, count, computed_at }` (ignored issues
+  listed separately, `count` = the shown ones), `local_tag_health_ignore(subject, kind)`,
+  `local_tag_health_unignore(subject, kind)`. Results are cached in the app and **recomputed after
+  each scan that changed something and after each tag job or restore** (one recompute when several
+  arrive together), then a `local_tag_health_changed { count }` event. With Local off or not set
+  up, the answer is empty and the count 0. No tag value is logged.
+- **api.ts:** the DTO mirrors and `api.localTagHealth`, `api.localTagHealthIgnore`,
+  `api.localTagHealthUnignore`, plus the event name, so T40 only builds UI.
+
+### Tests
+
+Each check on a fixture index (built with the index's test helpers, no audio files needed where
+the index suffices): a clean album has none; each issue kind found with the right files and
+values; near-duplicate grouping (case, spaces, trailing punctuation; `AC/DC` and `ACDC` are not
+near-duplicates); `meta:` files reported and left out of fixes; each one-click fix's exact change,
+and no fix for a tie or an unclear album artist; the 20,000-track timing; the migration (an old
+`library.db` gains the table, the backup is taken); ignore/unignore round trip and `count`; the
+removal hook; the recompute after a scan and after a job (one event for a burst); the remote
+classification test.
+
+### Gates
+
+`cargo metadata --locked`, `cargo fmt --all -- --check`, `cargo test --workspace --no-fail-fast`,
+`cargo clippy --workspace --all-targets -- -D warnings` (and the app crate's test and clippy with
+`--features release-identity`), `npm --prefix ui run check`, `npm --prefix ui test`.
+
+---
+
 ## Wave 2–4 outlines
 
 - **T35 ui — OxiTide playlists:** written in full below ("T35").
@@ -613,10 +686,7 @@ scripts/i18n/i18n.test.mjs`.
   (native file dialog from Rust) takes an `m3u8-import` backup set, resolves each path to a local
   ref (by location, then by audio key), creates an OxiTide playlist, and reports the misses.
 - **T38 app + ui — tag editor (V2-D39):** written in full above ("T38").
-- **T39 local + app — tag health (V2-D40):** the checks over `local.db` (a read-only query module
-  in `oxitide-local`), recomputed after each scan and save; ignores in `library.db`
-  (`tag_health_ignores`); commands for the list, ignore/unignore and the one-click fixes' exact
-  change (applied through T38's write commands).
+- **T39 local + app — tag health (V2-D40):** written in full above ("T39").
 - **T40 ui — tag health page:** the Local group's *Tag health* entry with its count, rows (issue,
   album, files), *Fix…* opening the editor pre-filled, one-click fixes showing the change first,
   *Ignore* and the "Ignored" list; the count on Local's Settings card.
