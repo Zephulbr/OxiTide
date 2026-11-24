@@ -1,7 +1,8 @@
 <script lang="ts">
-  import type { LocalTags, TagFailure } from "../api";
+  import type { LocalTags } from "../api";
   import { formatSize as formatBytes } from "../localFormat";
   import { t } from "../i18n.svelte";
+  import { failureText, jobErrorText } from "../tagFailure";
   import { COVER_WARN_BYTES, tagEditor, type FieldKey } from "../tagEditor.svelte";
   import Cover from "./Cover.svelte";
   import Icon from "./Icon.svelte";
@@ -69,79 +70,6 @@
 
   function removeName(key: "artists" | "genres", name: string) {
     editor.setList(key, values[key].filter((known) => known !== name));
-  }
-
-  /// The failure's text, from its code (the backend's message is English only).
-  function failureText(failure: TagFailure): string {
-    switch (failure.code) {
-      case "in_use":
-        return t("tagEditor.fail.inUse");
-      case "read_only":
-        return t("tagEditor.fail.readOnly");
-      case "no_space":
-        return t("tagEditor.fail.noSpace");
-      case "not_reliable":
-        return t("tagEditor.reason.metaKey");
-      case "unsupported":
-        return t("tagEditor.reason.unsupported");
-      case "verify_failed":
-        return t("tagEditor.fail.verifyFailed");
-      case "gone":
-        return t("localInfo.fileGone");
-      case "drive_away":
-        return t("localInfo.driveAway");
-      case "original_missing":
-        return t("tagEditor.fail.originalMissing");
-      case "stale":
-        return t("tagEditor.fail.stale");
-      case "busy":
-        return t("tagEditor.fail.busy");
-      case "not_found":
-        return t("tagEditor.read.notFound");
-      case "unreadable":
-        return t("tagEditor.read.unreadable");
-      case "invalid":
-        return invalidText(failure.reason);
-      default:
-        return t("tagEditor.fail.other");
-    }
-  }
-
-  function invalidText(reason: string | null): string {
-    switch (reason) {
-      case "date_format":
-        return t("tagEditor.invalid.year");
-      case "number_range":
-        return t("tagEditor.invalid.number");
-      case "number_above_total":
-        return t("tagEditor.invalid.aboveTotal");
-      case "total_without_number":
-        return t("tagEditor.invalid.totalNeedsNumber");
-      case "separator":
-        return t("tagEditor.invalid.separator");
-      case "no_folder_image":
-        return t("tagEditor.invalid.noFolderImage");
-      case "cover_expired":
-        return t("tagEditor.fail.coverExpired");
-      case "cover_empty":
-      case "cover_too_large":
-      case "cover_not_that_format":
-      case "cover_unreadable":
-        return t("tagEditor.invalid.cover");
-      default:
-        return t("tagEditor.invalid.value");
-    }
-  }
-
-  function jobErrorText(code: string): string {
-    switch (code) {
-      case "busy":
-        return t("tagEditor.fail.busy");
-      case "cover_expired":
-        return t("tagEditor.fail.coverExpired");
-      default:
-        return code;
-    }
   }
 
   function readText(file: LocalTags): string {

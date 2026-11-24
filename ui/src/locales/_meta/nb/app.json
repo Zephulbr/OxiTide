@@ -7213,5 +7213,325 @@
     "status": "machine",
     "source": "77169f54",
     "draft": "036afe14"
+  },
+  "route.tagHealth": {
+    "status": "machine",
+    "source": "5b0567ee",
+    "draft": "5e38d743"
+  },
+  "nav.tagHealthCount": {
+    "status": "machine",
+    "source": "39affbf9",
+    "draft": "23d95e17"
+  },
+  "tagHealth.summary": {
+    "status": "machine",
+    "source": "c1af0ce0",
+    "draft": "b0e9ee9d"
+  },
+  "tagHealth.fileCount": {
+    "status": "machine",
+    "source": "e60f4a21",
+    "draft": "acfd16a4"
+  },
+  "tagHealth.kind.missingTitle": {
+    "status": "machine",
+    "source": "c9843776",
+    "draft": "6a79cf7f"
+  },
+  "tagHealth.help.missingTitle": {
+    "status": "machine",
+    "source": "1c5abc6b",
+    "draft": "b3d2fa15"
+  },
+  "tagHealth.kind.missingArtist": {
+    "status": "machine",
+    "source": "0fbd1a01",
+    "draft": "2152d18c"
+  },
+  "tagHealth.help.missingArtist": {
+    "status": "machine",
+    "source": "5668a083",
+    "draft": "6ad508f3"
+  },
+  "tagHealth.kind.missingAlbum": {
+    "status": "machine",
+    "source": "2fdf7f55",
+    "draft": "120a4bc0"
+  },
+  "tagHealth.help.missingAlbum": {
+    "status": "machine",
+    "source": "50e11943",
+    "draft": "345ae12a"
+  },
+  "tagHealth.kind.missingCover": {
+    "status": "machine",
+    "source": "5fbf66d4",
+    "draft": "95c04a4b"
+  },
+  "tagHealth.help.missingCover": {
+    "status": "machine",
+    "source": "2ad144c5",
+    "draft": "e680cff1"
+  },
+  "tagHealth.kind.missingTrackNumber": {
+    "status": "machine",
+    "source": "a76f0115",
+    "draft": "4d791cc7"
+  },
+  "tagHealth.help.missingTrackNumber": {
+    "status": "machine",
+    "source": "5e2ff0d0",
+    "draft": "7a16d38c"
+  },
+  "tagHealth.kind.duplicateTrackNumber": {
+    "status": "machine",
+    "source": "c38d56a5",
+    "draft": "dd61fdfe"
+  },
+  "tagHealth.help.duplicateTrackNumber": {
+    "status": "machine",
+    "source": "2a64079a",
+    "draft": "ddcffbb5"
+  },
+  "tagHealth.kind.missingAlbumArtist": {
+    "status": "machine",
+    "source": "bda986bd",
+    "draft": "2d94d6d9"
+  },
+  "tagHealth.help.missingAlbumArtist": {
+    "status": "machine",
+    "source": "00e0b446",
+    "draft": "bf7a6cc9"
+  },
+  "tagHealth.kind.inconsistentAlbumArtist": {
+    "status": "machine",
+    "source": "0c386365",
+    "draft": "f750f2b4"
+  },
+  "tagHealth.help.inconsistentAlbumArtist": {
+    "status": "machine",
+    "source": "bdbdba21",
+    "draft": "c894d281"
+  },
+  "tagHealth.kind.inconsistentYear": {
+    "status": "machine",
+    "source": "9f4ff56b",
+    "draft": "404507cf"
+  },
+  "tagHealth.help.inconsistentYear": {
+    "status": "machine",
+    "source": "19fd84a3",
+    "draft": "19c42920"
+  },
+  "tagHealth.kind.inconsistentGenre": {
+    "status": "machine",
+    "source": "448b9059",
+    "draft": "38878d02"
+  },
+  "tagHealth.help.inconsistentGenre": {
+    "status": "machine",
+    "source": "886be6ce",
+    "draft": "75d9d782"
+  },
+  "tagHealth.kind.inconsistentDiscTotal": {
+    "status": "machine",
+    "source": "e0cd1b98",
+    "draft": "c07193b1"
+  },
+  "tagHealth.help.inconsistentDiscTotal": {
+    "status": "machine",
+    "source": "9fd98b6d",
+    "draft": "83077e72"
+  },
+  "tagHealth.kind.inconsistentTrackTotal": {
+    "status": "machine",
+    "source": "28cca6c3",
+    "draft": "033511f1"
+  },
+  "tagHealth.help.inconsistentTrackTotal": {
+    "status": "machine",
+    "source": "f26371e1",
+    "draft": "04b6608a"
+  },
+  "tagHealth.kind.nearDuplicateAlbumTitle": {
+    "status": "machine",
+    "source": "69c2fcfb",
+    "draft": "755f7241"
+  },
+  "tagHealth.help.nearDuplicateAlbumTitle": {
+    "status": "machine",
+    "source": "e4ec27ab",
+    "draft": "2d6cd33e"
+  },
+  "tagHealth.kind.nearDuplicateAlbumArtist": {
+    "status": "machine",
+    "source": "1e5ec018",
+    "draft": "150123ce"
+  },
+  "tagHealth.help.nearDuplicateAlbumArtist": {
+    "status": "machine",
+    "source": "e56fa414",
+    "draft": "95643c8d"
+  },
+  "tagHealth.kind.nearDuplicateArtist": {
+    "status": "machine",
+    "source": "ba444f00",
+    "draft": "048468f5"
+  },
+  "tagHealth.help.nearDuplicateArtist": {
+    "status": "machine",
+    "source": "616a419a",
+    "draft": "daa61760"
+  },
+  "tagHealth.kind.notReliable": {
+    "status": "machine",
+    "source": "6c6aca6b",
+    "draft": "130a8f9e"
+  },
+  "tagHealth.help.notReliable": {
+    "status": "machine",
+    "source": "8d2e1681",
+    "draft": "47e365e2"
+  },
+  "tagHealth.action.fix": {
+    "status": "machine",
+    "source": "40d515d8",
+    "draft": "ba45982f"
+  },
+  "tagHealth.action.fixNow": {
+    "status": "machine",
+    "source": "879349f6",
+    "draft": "fdd94abd"
+  },
+  "tagHealth.action.ignore": {
+    "status": "machine",
+    "source": "fce77c34",
+    "draft": "2dfb040a"
+  },
+  "tagHealth.values.heading": {
+    "status": "machine",
+    "source": "1eddcf56",
+    "draft": "da9f431a"
+  },
+  "tagHealth.value.notSet": {
+    "status": "machine",
+    "source": "4895f731",
+    "draft": "b5516a57"
+  },
+  "tagHealth.value.yes": {
+    "status": "machine",
+    "source": "85a39ab3",
+    "draft": "cde9e58a"
+  },
+  "tagHealth.value.no": {
+    "status": "machine",
+    "source": "1ea442a1",
+    "draft": "a702a5b6"
+  },
+  "tagHealth.showMore": {
+    "status": "machine",
+    "source": "e372f20a",
+    "draft": "d55a9135"
+  },
+  "tagHealth.file.unknown": {
+    "status": "machine",
+    "source": "d2b2f613",
+    "draft": "82f42576"
+  },
+  "tagHealth.ignored.heading": {
+    "status": "machine",
+    "source": "663f6771",
+    "draft": "32772765"
+  },
+  "tagHealth.ignored.help": {
+    "status": "machine",
+    "source": "b66bdeae",
+    "draft": "dc944075"
+  },
+  "tagHealth.empty.off": {
+    "status": "machine",
+    "source": "c63e9b2b",
+    "draft": "c62ccf20"
+  },
+  "tagHealth.empty.notChecked": {
+    "status": "machine",
+    "source": "bddb9a67",
+    "draft": "875cc850"
+  },
+  "tagHealth.empty.clean": {
+    "status": "machine",
+    "source": "528e23dd",
+    "draft": "8a3a45d4"
+  },
+  "tagHealth.empty.cleanDetail": {
+    "status": "machine",
+    "source": "20bf781c",
+    "draft": "52f42278"
+  },
+  "tagHealth.fix.title": {
+    "status": "machine",
+    "source": "b9da272a",
+    "draft": "b14caa77"
+  },
+  "tagHealth.fix.intro": {
+    "status": "machine",
+    "source": "38cf7730",
+    "draft": "7dc2223f"
+  },
+  "tagHealth.fix.change": {
+    "status": "machine",
+    "source": "874ef715",
+    "draft": "bffb4235"
+  },
+  "tagHealth.fix.perFile": {
+    "status": "machine",
+    "source": "fe585c77",
+    "draft": "5e0e830e"
+  },
+  "tagHealth.fix.skipped": {
+    "status": "machine",
+    "source": "deda0dfb",
+    "draft": "be336598"
+  },
+  "tagHealth.fix.apply": {
+    "status": "machine",
+    "source": "b7f956ff",
+    "draft": "96839988"
+  },
+  "tagHealth.fix.cleared": {
+    "status": "machine",
+    "source": "15f3a289",
+    "draft": "1d20f9c0"
+  },
+  "tagHealth.field.trackTotal": {
+    "status": "machine",
+    "source": "28a7a3e6",
+    "draft": "de59699d"
+  },
+  "tagHealth.field.discTotal": {
+    "status": "machine",
+    "source": "b14c2b86",
+    "draft": "cca7960d"
+  },
+  "tagHealth.settings.label": {
+    "status": "machine",
+    "source": "5b0567ee",
+    "draft": "5e38d743"
+  },
+  "tagHealth.settings.description": {
+    "status": "machine",
+    "source": "199a0f05",
+    "draft": "42f57fb3"
+  },
+  "tagHealth.settings.open": {
+    "status": "machine",
+    "source": "aff0766a",
+    "draft": "ba271bcf"
+  },
+  "settings.keywords.tagHealth": {
+    "status": "machine",
+    "source": "2e34433b",
+    "draft": "ad9707cf"
   }
 }

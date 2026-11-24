@@ -529,6 +529,15 @@ describe("Local routes", () => {
     expect(nav.route).toEqual({ name: "local-folders" });
   });
 
+  it("keeps the tag health page through a saved history", () => {
+    expect(parseRoute({ name: "local-tag-health" })).toEqual({ name: "local-tag-health" });
+    const raw = JSON.stringify({ history: [{ name: "local-albums" }, { name: "local-tag-health" }], index: 1 });
+    const nav = createNav(fakeStorage(raw));
+    expect(nav.route).toEqual({ name: "local-tag-health" });
+    nav.back();
+    expect(nav.route).toEqual({ name: "local-albums" });
+  });
+
   it("keeps a folder without a label, and refuses a folder without an id", () => {
     expect(parseRoute({ name: "local-folder", id: "x" })).toEqual({ name: "local-folder", id: "x" });
     expect(parseRoute({ name: "local-folder" })).toBeNull();

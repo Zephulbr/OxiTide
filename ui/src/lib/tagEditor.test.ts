@@ -386,6 +386,18 @@ describe("the editor", () => {
     off();
   });
 
+  it("lets a job run without the modal tell the views (tag health's one-click fix)", () => {
+    const { editor } = rig([file("a")]);
+    const listener = vi.fn();
+    const off = editor.onSaved(listener);
+    const done = report({ saved: ["local:a"] });
+    editor.notifySaved(done);
+    expect(listener).toHaveBeenCalledWith(done);
+    off();
+    editor.notifySaved(done);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
   it("opens only for local refs: a TIDAL ref never reaches the backend", async () => {
     const { editor, deps } = rig([file("a")]);
     await editor.open(["tidal:1"]);

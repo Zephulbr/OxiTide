@@ -229,6 +229,12 @@ export function createTagEditor(deps: TagEditorDeps = defaultDeps) {
   let currentJob = "";
   const listeners = new Set<(report: TagReport) => void>();
 
+  /// Tells the listeners files were saved. The modal's own jobs call it; so does anything that
+  /// ran a job without the modal (tag health's one-click fix), so the Local views refresh.
+  function notifySaved(report: TagReport) {
+    for (const listener of listeners) listener(report);
+  }
+
   const editable = $derived(files.filter((file) => file.editable && file.tags !== null));
   const single = $derived(editable.length === 1);
 
@@ -487,7 +493,7 @@ export function createTagEditor(deps: TagEditorDeps = defaultDeps) {
       saved = [...saved.filter((ref) => !savedNow.has(ref)), ...report.saved];
       failed = report.failed;
       phase = "report";
-      if (report.saved.length > 0) for (const listener of listeners) listener(report);
+      if (report.saved.length > 0) notifySaved(report);
     } catch (error) {
       if (mine !== run) return;
       const code = refusalCode(error);
@@ -524,9 +530,7 @@ export function createTagEditor(deps: TagEditorDeps = defaultDeps) {
       restored = [...restored, ref];
       saved = saved.includes(ref) ? saved : [...saved, ref];
       failed = failed.filter((failure) => failure.ref !== ref);
-      for (const listener of listeners) {
-        listener({ job: currentJob, saved: [ref], failed: [], favorites_moved: done.favorites_moved, album_moves: [] });
-      }
+      notifySaved({ job: currentJob, saved: [ref], failed: [], favorites_moved: done.favorites_moved, album_moves: [] });
     } catch (error) {
       if (mine !== run) return;
       restoreErrors = { ...restoreErrors, [ref]: refusalCode(error) || "other" };
@@ -616,6 +620,7 @@ export function createTagEditor(deps: TagEditorDeps = defaultDeps) {
     save,
     retry,
     restore,
+    notifySaved,
     /// Calls `listener` after a job (or a restore) saved files; returns its unsubscribe.
     onSaved(listener: (report: TagReport) => void) {
       listeners.add(listener);

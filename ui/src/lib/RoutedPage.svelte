@@ -25,6 +25,7 @@
   import LocalArtists from "../views/LocalArtists.svelte";
   import LocalTracks from "../views/LocalTracks.svelte";
   import LocalFolders from "../views/LocalFolders.svelte";
+  import LocalTagHealth from "../views/LocalTagHealth.svelte";
   import LocalAlbum from "../views/LocalAlbum.svelte";
   import LocalArtist from "../views/LocalArtist.svelte";
   import { untrack } from "svelte";
@@ -181,6 +182,7 @@
     {:else if nav.route.name === "local-tracks"}<LocalTracks {nav} {player} {favorites} {toasts} {playlistActions} />
     {:else if nav.route.name === "local-folders"}<LocalFolders {nav} {player} {favorites} {toasts} {playlistActions} />
     {:else if nav.route.name === "local-folder"}<LocalFolders {nav} {player} {favorites} {toasts} {playlistActions} folderId={nav.route.id} folderLabel={nav.route.label ?? ""} />
+    {:else if nav.route.name === "local-tag-health"}<LocalTagHealth {nav} {toasts} />
     {:else if nav.route.name === "profiles"}<Profiles {nav} />
     {:else if nav.route.name === "mixes"}<Mixes {nav} {player} {toasts} />
     {:else if nav.route.name === "purchases"}<Purchases {nav} />
@@ -195,6 +197,6 @@
     {:else if nav.route.name === "playlist"}{#if isOxitidePlaylistRef(nav.route.id)}<OxitidePlaylist {nav} id={nav.route.id} {player} {favorites} {playlistActions} {toasts} />{:else}<Playlist {nav} id={nav.route.id} {player} {favorites} {playlistActions} {toasts} {collection} />{/if}
     {:else if nav.route.name === "artist"}{#if isLibraryRef(nav.route.id)}<LocalArtist id={nav.route.id} {nav} {player} {favorites} {toasts} {playlistActions} />{:else}<Artist id={nav.route.id} {nav} {player} {favorites} {playlistActions} {toasts} />{/if}
     {:else if nav.route.name === "artist-all"}{#key nav.route.id}<ArtistAll id={nav.route.id} tab={nav.route.tab} {nav} {player} {favorites} {playlistActions} {toasts} />{/key}
-    {:else if nav.route.name === "settings"}<Settings {player} {toasts} {onLogout} {tidalSignedIn} {onSignedIn} {onTidalRemoved} {onQualityDisplay} />{/if}
+    {:else if nav.route.name === "settings"}<Settings {player} {toasts} {onLogout} {tidalSignedIn} {onSignedIn} {onTidalRemoved} {onQualityDisplay} onOpenTagHealth={() => nav.goto({ name: "local-tag-health" })} />{/if}
   </div>
 {/key}

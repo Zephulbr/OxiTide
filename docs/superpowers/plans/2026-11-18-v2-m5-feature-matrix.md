@@ -7,7 +7,7 @@
   next line. **T35 landed (2026-11-24)**, see "As landed (T35)" below. **T38 landed (2026-11-24)**,
   see "As landed (T38)" below. **T36 landed (2026-11-24)**, see "As landed (T36)" below. **T41
   landed (2026-11-24)**, see "As landed (T41)" below. **T39 landed (2026-11-24)**, see "As landed
-  (T39)" below. T40 is the last M5 task.
+  (T39)" below. **T40 landed (2026-11-24)**, see "As landed (T40)" below: every M5 task has now landed.
 - **As landed (T37):** `oxitide-local/src/tag_write/` (`mod.rs` the procedure, `change.rs` the
   request, `apply.rs` per-format writing, `id3v2.rs` the MP3 tag, `verify.rs`, `replace.rs`), plus
   `Index::update_written_location` and small `pub(crate)` hooks in `tags` (`read_as`),
@@ -392,6 +392,72 @@
   - **Open for the owner:** (a) whether `missing_cover` should include "folder image only" (decision 3); (b)
     whether the Sources badge counts all issues or only some kinds; (c) track artists have no one-click fix by
     design, so *Fix…* is the only path for them.
+
+- **As landed (T40, 2026-11-24):** UI only, no Rust. Store `ui/src/lib/tagHealth.svelte.ts`; pure rules
+  `lib/tagHealthIssues.ts`; the fix `lib/tagFix.svelte.ts` + `components/TagFixDialog.svelte`; names
+  `lib/fileNames.svelte.ts`; shared failure words `lib/tagFailure.ts`; page `views/LocalTagHealth.svelte`;
+  route `local-tag-health` (`nav.svelte.ts`, `titles.ts`, `RoutedPage.svelte`); the sidebar entry and
+  Settings row; design `ui/design/DESIGN.md` §2.13 (+ per-mode notes); notes `docs/agents/ui.md`. Decided
+  against the brief:
+  1. **T38's code → message mapping moved, not copied.** `failureText`, `invalidText` and `jobErrorText`
+     left `TagEditor.svelte` for `lib/tagFailure.ts`; both dialogs import them. `tagEditor.notifySaved(report)`
+     is new (the listeners were private): the fix dialog calls it when files were saved, so the Local views
+     refresh as after the modal's jobs.
+  2. **Windowing is a flat list, not `VirtualList`.** Rows open and close, so heights vary and `VirtualList`
+     needs a fixed one. The page builds one list of kind headings and the rows of the kinds that are open,
+     renders the first 100 and grows by 100 whenever `endReached` fires (the Local lists' pattern). Row state
+     (open, folded kind) is keyed by `(kind, subject)`, so the backend's refresh does not collapse the page.
+  3. **File titles are read lazily.** The report carries refs only, so an open row and the fix dialog read
+     `local_tags_read` for 20 files at a time (`Show 50 more`) and show title, else file name, else "Unknown
+     file" (a drive away, a file that cannot be read). An effect names the files of every open row, so a refresh
+     that brings new files to an open row names them too. A backend `titles` on the issue would save the reads.
+  4. **What *Fix…* prefills** is `fix.edits[0].change` when every edit carries the same change (year, genres,
+     album artist, album spelling, totals, folder image). *Number in order* gives each file its own number, so
+     it has **no prefill** (the editor's own *Number in order* does the job in one click), and neither has an
+     issue with no fix: the editor opens on the issue's files as they are. There is no "focus this field"
+     option, so the field the issue is about is not marked.
+  5. **The dialog's change is described from `fix.edits[].change`**, field by field (never from the fix's kind
+     or `value`): one block when all files get the same, else each file's own value beside its title.
+     `fix.edits` goes to `api.localTagsWrite` as the same array (a test checks identity); retry sends the failed
+     files' own edit objects. A refused job (`busy`, `too_many`) is a message on the confirmation, which stays
+     open; closing is refused while the job runs. *Restore* is offered for `original_missing` (the editor's key).
+  6. **States.** "Off" = Local disabled or without folders (from `sources`); "not checked" = Local on and
+     `computed_at` 0; "clean" = no issues (ignored ones still listed); a failed read shows the error with
+     *Retry*, or above the last good list. The store also re-reads when Local's state changes (T39's notes
+     say removing Local clears the cache; that turning it off emits the event was not checked), and counts 0
+     while Local is off.
+  7. **Settings.** Local's card has a *Tag health* row (`local-tag-health`, in `settingsIndex.ts`) with the
+     count and a *Review* button; `Settings` takes an optional `onOpenTagHealth`. The sidebar's count is every
+     shown issue (T39's open question (b): all kinds). The Rack shell has no sidebar, so the Settings row is its
+     way in.
+  8. **i18n.** 64 messages (16 kinds × name and explanation, actions, dialog, states, Settings) with notes;
+     machine drafts in all 22 shipped languages through `apply-draft.mjs` (0 invalid each), using the
+     glossary's Album, Track and Artist. `check.mjs`: 0 errors, 219 warnings (unchanged); `i18n.test.mjs` 12/12.
+     Three languages bend their grammar to satisfy the glossary check (Ukrainian keeps the nominative
+     "виконавець", Greek the invariant "κομμάτι", Danish says "nummerets løbenummer", "nummerantal" and
+     "nummer-løbenumre"); a reviewer should look at those. A file's own change is shown as a label element and a
+     value element (CSS spacing), never one joined string, and a list of names (genres) goes through
+     `Intl.ListFormat(i18n.locale)`.
+  9. **Smaller points.** Settings' row shows the count sentence only once a check has finished (`view ===
+     "ready"`), never "No issues" for a library that has not been checked. `createFileNames` keeps a pending set,
+     so rows opened in quick succession do not read a file twice.
+  - **Gates:** `check` 887 files, 0 errors; `test` 240 files, 2094 tests; `build` ok; `check.mjs` 0/219;
+    `i18n.test.mjs` 12 pass.
+  - **Untested / not done:** nothing ran in the app (no layout, container-query breakpoint, focus order,
+    contrast or Rack check; jsdom only); the windowing's real `IntersectionObserver` (mocked: the test calls
+    `onEnd`); the latency of `local_tags_read` on a large issue or a slow drive; the real timing of the
+    backend's recompute after a write (the dialog's report shows first; the page follows ~1.5 s later);
+    keyboard and screen-reader use of the folding headings and the row toggles; a drive-away library; the
+    drafts are machine output.
+  - **Open for the owner:** (a) a `titles` field on `TagHealthIssue` would spare the file reads; (b) *Fix…*
+    could focus the issue's field (an `open` option); (c) `not_reliable` rows offer *Fix…*, which opens an editor
+    that then says the files cannot be edited (the row could hide it); (d) whether the folded state of kinds
+    should persist across runs (it does not); (e) *Fix…* on `missing_cover` prefills the folder image for all of
+    the issue's files, though T39's fix covers only those that have one, so the others fail `no_folder_image` in
+    the editor; (f) the store reads the whole report on every `local_tag_health_changed` (the event's `count`
+    would do for the badge alone), and the boot read starts the backend's first pass as soon as Local is ready;
+    (g) a job refusal other than `busy` and `cover_expired` (`too_many`, `no_edits`) shows its code, as the
+    editor does.
 
 ## What M4 and earlier left for M5
 

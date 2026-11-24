@@ -114,10 +114,13 @@
     onSignedIn,
     onTidalRemoved,
     onQualityDisplay,
+    onOpenTagHealth,
   }: {
     player: Player;
     toasts: Toasts;
     onLogout: () => void;
+    /// Opens the tag health page, from Local's card (absent: the card shows the count only).
+    onOpenTagHealth?: () => void;
     /// TIDAL holds a session (the window's gate; the Sources card's account follows it).
     tidalSignedIn: boolean;
     /// TIDAL signed in from its Sources card (the window's sign-in housekeeping).
@@ -978,6 +981,7 @@
               {onLogout}
               {onSignedIn}
               {onTidalRemoved}
+              {onOpenTagHealth}
             />
           </div>
         {:else if tab === "appearance"}

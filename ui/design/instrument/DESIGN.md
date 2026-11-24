@@ -87,6 +87,11 @@ the same semantic tokens as the TIDAL pages (foundation §2.10), with no rule th
 tone. The open playlist's tint, a drop target's ring and the playing mark take the tone's `--accent`;
 the group labels and counts take its `--text-muted`.
 
+Tag health (V2 M5, T40): the page, the sidebar entry's count and the fix dialog read the same
+semantic tokens as the Local pages (foundation §2.13), with no rule that depends on the tone. The
+open row's wash and the *Apply fix* button take the tone's `--accent`; the explanations, counts and
+file lists take its `--text-muted`.
+
 ## 6. Performance role
 
 Zero `backdrop-filter`, zero animated blur, zero colour tweening. Atmosphere's and Rack's

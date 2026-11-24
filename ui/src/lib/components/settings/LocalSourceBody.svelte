@@ -5,6 +5,7 @@
   import { t } from "../../i18n.svelte";
   import { libraryErrorMessage } from "../../localLibrary";
   import { sources, type SourceEntry } from "../../sources.svelte";
+  import { tagHealth } from "../../tagHealth.svelte";
   import type { Toasts } from "../../toasts.svelte";
   import ConfirmDialog from "../ConfirmDialog.svelte";
   import LocalFolderList from "../LocalFolderList.svelte";
@@ -22,7 +23,10 @@
     onConfig,
     onError,
     toasts,
+    onOpenTagHealth,
   }: {
+    /// Opens the tag health page; without it the row shows the count only.
+    onOpenTagHealth?: () => void;
     entry: SourceEntry;
     config: Config;
     onConfig: (next: Config) => void;
@@ -153,6 +157,16 @@
   checked={config.local.prefer_folder_art}
   onchange={setFolderArt}
 />
+
+<SettingRow
+  id="local-tag-health"
+  label={t("tagHealth.settings.label")}
+  description={tagHealth.view === "ready" ? t("tagHealth.settings.description", { count: tagHealth.count }) : undefined}
+>
+  {#if onOpenTagHealth}
+    <Button icon="shield-check" onclick={onOpenTagHealth}>{t("tagHealth.settings.open")}</Button>
+  {/if}
+</SettingRow>
 
 {#if forgetStep === "ask"}
   <ConfirmDialog

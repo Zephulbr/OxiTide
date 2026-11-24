@@ -5,6 +5,9 @@ import type { ComponentProps } from "svelte";
 import type { Config, LocalRootDto, SourceInfo, SourceState } from "../../api";
 import type { Toasts } from "../../toasts.svelte";
 import { sources } from "../../sources.svelte";
+import { tagHealth } from "../../tagHealth.svelte";
+import { issue, report } from "../../tagHealthFixtures";
+import { t } from "../../i18n.svelte";
 
 const mocks = vi.hoisted(() => ({
   api: {
@@ -20,6 +23,7 @@ const mocks = vi.hoisted(() => ({
     localRemoveRoot: vi.fn(),
     localForgetMissing: vi.fn(),
     localPreferFolderArt: vi.fn(),
+    localTagHealth: vi.fn(),
     setPreferredQuality: vi.fn(),
     setAllowFallback: vi.fn(),
     getKeyringStatus: vi.fn(),
@@ -29,7 +33,11 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../api", () => ({ api: mocks.api, SOURCE_CHANGED_EVENT: "source_changed" }));
+vi.mock("../../api", () => ({
+  api: mocks.api,
+  SOURCE_CHANGED_EVENT: "source_changed",
+  LOCAL_TAG_HEALTH_CHANGED_EVENT: "local_tag_health_changed",
+}));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn(async () => {}) }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
 
@@ -113,6 +121,39 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe("Local's tag health row", () => {
+  it("shows how many issues were found, and opens the page from Review", async () => {
+    mocks.api.localTagHealth.mockResolvedValue(
+      report({ issues: [issue("missing_title", "A"), issue("inconsistent_year", "B")] }),
+    );
+    tagHealth.start();
+    await tagHealth.refresh();
+    const onOpenTagHealth = vi.fn();
+    renderPanel({ onOpenTagHealth });
+    const row = document.querySelector('[data-source-card="local"] [data-setting="local-tag-health"]') as HTMLElement;
+    expect(row.textContent).toContain(t("tagHealth.settings.description", { count: 2 }));
+    await fireEvent.click(within(row).getByRole("button", { name: t("tagHealth.settings.open") }));
+    expect(onOpenTagHealth).toHaveBeenCalledTimes(1);
+  });
+
+  it("says nothing about the count while no check has finished, rather than a false all-clear", async () => {
+    mocks.api.localTagHealth.mockResolvedValue(report({ issues: [], computed_at: 0 }));
+    await tagHealth.refresh();
+    renderPanel();
+    const row = document.querySelector('[data-source-card="local"] [data-setting="local-tag-health"]') as HTMLElement;
+    expect(row.textContent).not.toContain(t("tagHealth.settings.description", { count: 0 }));
+  });
+
+  it("offers no button where the panel cannot navigate, and says none were found at 0", async () => {
+    mocks.api.localTagHealth.mockResolvedValue(report({ issues: [] }));
+    await tagHealth.refresh();
+    renderPanel();
+    const row = document.querySelector('[data-source-card="local"] [data-setting="local-tag-health"]') as HTMLElement;
+    expect(within(row).queryByRole("button")).toBeNull();
+    expect(row.textContent).toContain(t("tagHealth.settings.description", { count: 0 }));
+  });
+});
+
 describe("the Sources cards", () => {
   it("shows a card per source, in order, each with its state", () => {
     sources.apply([info("tidal", "signed_out"), info("local", "ready")]);
@@ -135,7 +176,7 @@ describe("the Sources cards", () => {
     for (const id of ["logout", "quality", "allow-fallback"]) {
       expect(tidal.querySelector(`[data-setting="${id}"]`)).not.toBeNull();
     }
-    for (const id of ["local-folders", "local-folder-art"]) {
+    for (const id of ["local-folders", "local-folder-art", "local-tag-health"]) {
       expect(local.querySelector(`[data-setting="${id}"]`)).not.toBeNull();
     }
   });

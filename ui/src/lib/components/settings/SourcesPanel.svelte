@@ -22,7 +22,10 @@
     onLogout,
     onSignedIn,
     onTidalRemoved,
+    onOpenTagHealth,
   }: {
+    /// Opens the tag health page from Local's card.
+    onOpenTagHealth?: () => void;
     config: Config;
     /// TIDAL holds a session (the window's gate).
     tidalSignedIn: boolean;
@@ -132,7 +135,7 @@
           {#if entry.kind === "tidal"}
             <TidalSourceBody {entry} {tidalSignedIn} {config} {onConfig} {onError} {onLogout} {onSignedIn} />
           {:else if entry.kind === "local"}
-            <LocalSourceBody {entry} {config} {onConfig} {onError} {toasts} />
+            <LocalSourceBody {entry} {config} {onConfig} {onError} {toasts} {onOpenTagHealth} />
           {/if}
         {/snippet}
       </SourceCard>

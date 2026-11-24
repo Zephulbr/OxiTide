@@ -295,6 +295,14 @@ target's ring and wash are the TIDAL tree's, with no glow. The page's mosaic cov
 radius of a detail cover and clips its four tiles to it; its tiles take no gap and no shadow. An
 unavailable row dims as Local's does.
 
+### 4.10 Tag health (V2 M5, T40)
+
+Atmosphere takes the page and the fix dialog through its tokens (foundation §2.13). The sidebar's
+*Tag health* entry is the nav item's pill with Atmosphere's 12% accent wash when open; the count is
+a quiet figure, not a badge, so no glow or tint is added. Rows rest on the page's surface and take
+`--surface-2` on hover with no shadow; the dialog is the shared modal on the glass of the other
+dialogs.
+
 ## 5. Motion
 
 Backdrop + dynamic-colour crossfade 1200 ms (the colours in 36 steps); disc spin ~12 s/rev (now-playing mark

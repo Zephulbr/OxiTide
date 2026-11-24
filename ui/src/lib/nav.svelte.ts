@@ -60,6 +60,8 @@ export type Route =
   | { name: "local-tracks" }
   | { name: "local-folders" }
   | { name: "local-folder"; id: string; label?: string }
+  /// The tag health page (V2-D40): the Local library's tag problems and their fixes.
+  | { name: "local-tag-health" }
   | { name: "later"; kind?: LaterKind }
   | { name: "mixes" }
   | { name: "profiles" }
@@ -196,6 +198,8 @@ export function parseRoute(value: unknown): Route | null {
       return { name: "local-tracks" };
     case "local-folders":
       return { name: "local-folders" };
+    case "local-tag-health":
+      return { name: "local-tag-health" };
     case "local-folder": {
       if (typeof record.id !== "string" || record.id.length === 0 || record.id.length > MAX_FOLDER_ID) {
         return null;

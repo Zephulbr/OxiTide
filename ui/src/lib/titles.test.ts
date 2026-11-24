@@ -9,6 +9,7 @@ describe("routeTitle", () => {
     expect(routeTitle({ name: "local-artists" })).toBe(titled(t("route.artists")));
     expect(routeTitle({ name: "local-tracks" })).toBe(titled(t("route.tracks")));
     expect(routeTitle({ name: "local-folders" })).toBe(titled(t("route.folders")));
+    expect(routeTitle({ name: "local-tag-health" })).toBe(titled(t("route.tagHealth")));
     expect(routeTitle({ name: "local-folder", id: "f1", label: "Jazz" })).toBe(titled("Jazz"));
     expect(routeTitle({ name: "local-folder", id: "f1" })).toBe(titled(t("route.folder")));
   });

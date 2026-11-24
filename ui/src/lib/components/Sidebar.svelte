@@ -36,6 +36,7 @@
   import type { IconName } from "./Icon.svelte";
   import { openLocalSetup } from "../localLibrary";
   import { sources } from "../sources.svelte";
+  import { tagHealth } from "../tagHealth.svelte";
   import SourceStateChip from "./SourceStateChip.svelte";
 
   let {
@@ -392,9 +393,10 @@
   </button>
 {/snippet}
 
-{#snippet localEntry(label: string, icon: IconName, route: Route)}
-  <button class="nav-item" class:active={isRouteActive(route)} aria-current={isRouteActive(route) ? "page" : undefined} onclick={() => nav.goto(route)} use:prefetchIntent={route} title={label} aria-label={label}>
-    <Icon name={icon} />{#if !rail}<span>{label}</span>{/if}
+{#snippet localEntry(label: string, icon: IconName, route: Route, count: number = 0)}
+  {@const named = count > 0 ? t("nav.tagHealthCount", { label, count }) : label}
+  <button class="nav-item" class:active={isRouteActive(route)} aria-current={isRouteActive(route) ? "page" : undefined} onclick={() => nav.goto(route)} use:prefetchIntent={route} title={named} aria-label={named}>
+    <Icon name={icon} />{#if !rail}<span>{label}</span>{#if count > 0}<span class="nav-count tnum">{count}</span>{/if}{/if}
   </button>
 {/snippet}
 
@@ -569,6 +571,7 @@
         {@render localEntry(t("route.artists"), "user", { name: "local-artists" })}
         {@render localEntry(t("route.tracks"), "music", { name: "local-tracks" })}
         {@render localEntry(t("route.folders"), "folder", { name: "local-folders" })}
+        {@render localEntry(t("route.tagHealth"), "shield-check", { name: "local-tag-health" }, tagHealth.count)}
       {/if}
     {/if}
     {/each}
@@ -997,6 +1000,13 @@
   }
   .own-count {
     flex: none;
+    font-size: 12px;
+    opacity: 0.8;
+  }
+  /* The issue count on the Tag health entry: the same quiet figure as a playlist's. */
+  .nav-count {
+    flex: none;
+    margin-left: auto;
     font-size: 12px;
     opacity: 0.8;
   }

@@ -259,6 +259,14 @@ and the queue window's *Save queue as playlist* button are the shared ones (the 
 button in the window's header; the painted legends stay English, its tooltip is translated). A
 rack source selector for playlists is open (see the T35 note in the M5 plan).
 
+### 5.12c Tag health (V2 M5, T40)
+
+The tag health page renders inside the Rack's display like any page (`RoutedPage`), so its headings,
+rows and counts take the Rack's content tokens on the glass pane and `--accent` is the lamp. The Rack
+has no sidebar, so the *Tag health* entry and its count are not in the shell: the page is reached
+from Local's card in Settings → Sources (*Review*), or by switching to the default shell. The fix
+dialog is the shared modal (it is portalled, as the tag editor is).
+
 ### 5.13 Source gate, onboarding and notices
 
 Onboarding and the full-screen TIDAL login come before the Rack shell exists. Rack's skin is

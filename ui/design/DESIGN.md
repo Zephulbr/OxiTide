@@ -986,6 +986,49 @@ branches on mode; everything reads the semantic tokens.
 - **Privacy**: the lines name the user's files. They are shown and copied here and never written to a
   log.
 
+### 2.13 Tag health (V2 M5, T40)
+
+*Tag health* is a page in the Local group (route `local-tag-health`, shield-check icon, after
+*Folders*) that lists what is wrong with the tags of the Local library and offers to fix it. It
+renders like any Local page, in the semantic tokens and the shared controls; no mode changes it.
+
+- **Entry points**: the sidebar's *Tag health* entry, with the issue count as a quiet 12px tabular
+  figure on the right (80% opacity, like a playlist's count; none at 0, and none in the collapsed rail,
+  where the title and name carry it: "Tag health, 3 issues"); and a *Tag health* row on Local's card in
+  Settings → Sources, whose description gives the count and whose *Review* button opens the page. The
+  Hi-Fi Rack shell has no sidebar, so there the Settings row is the way in.
+- **Page**: the usual heading with a 14px line under it ("3 issues in 120 files checked"). The issues
+  are grouped by kind, 16 kinds in a fixed order. A kind is a 15px 600-weight heading button (a
+  16px chevron, its name, a pill count on `--surface-3`) that folds its group, with a 13px
+  `--text-muted` one-line explanation under it. Beneath, one row per issue on a two-column grid: the
+  row's button (chevron, the album or folder as the issue calls it with ellipsis, "12 files" in 12px
+  `--text-muted`) and the actions (*Fix…* with `pencil`, *Fix now* with `sparkles` where there is a
+  one-click fix, *Ignore* with `eye-off`; 13px `--text-muted` text buttons that gain `--surface-3` on
+  hover). A hovered or open row sits on `--surface-2`. Under 560px of page width (a container query)
+  the actions drop under the label. An open row lists, indented under the label, the values an
+  inconsistency found with how many files carry each ("1969 · 8 files", "Not set · 2 files"), then
+  the files by title (13px, ellipsis), 20 at first and *Show 50 more* below.
+- **Long lists**: only a window of rows is in the page (the first 100, 100 more whenever the end of the
+  list scrolls into view), as the Local lists page, so thousands of issues stay smooth. A refresh keeps
+  which kinds are folded and which rows are open.
+- **Ignored**: a folded section at the end ("Ignored (4)", the same heading button) that opens to a
+  muted explanation and one row each (label, kind, *Undo* with `undo-2`).
+- **Empty states**: Local off or without folders (text and *Set up Local*), a library with no finished
+  check yet, "Your tags look good" (an h2 with the number of files checked under it in `--text-muted`), and a failed read (the shared error line with *Retry*, above the last good list when there is
+  one).
+- **Fix dialog** (`TagFixDialog.svelte`, on the shared `Modal`, 560px at most): the one-click fix
+  shows its exact change before anything is written. A line says how many files it changes, the issue's
+  label follows in `--text-muted`, then a *The change* block on `--surface-2` (`--radius-control`) of
+  field and new value pairs, and the files by title in a scrolling list (200px). When every file gets
+  its own value (numbering) the block is replaced by "What changes in each file" and each file's row
+  carries its value. A line says how many files are left out because their identity depends on their
+  tags. *Apply fix* is the accent button. While it runs the buttons are off and a 12px line reads
+  "Saving 3 of 12…". The report is the tag editor's (§2.11): one 600-weight summary line, the files
+  that failed with their reasons in words, *Restore* and *Retry the failed files*. Another running
+  job (busy) is a plain message on the confirmation, which stays open.
+- **Privacy**: a label, a value and a file's title are the user's own tags. They are shown as text and
+  never become a message key, an id or a log line.
+
 ## 3. Where things live
 
 | Concern | Location |

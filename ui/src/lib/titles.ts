@@ -13,6 +13,7 @@ const ROUTE_KEYS = {
   "local-artists": "route.artists",
   "local-tracks": "route.tracks",
   "local-folders": "route.folders",
+  "local-tag-health": "route.tagHealth",
   later: "route.later",
   mixes: "route.mixes",
   profiles: "nav.profiles",
