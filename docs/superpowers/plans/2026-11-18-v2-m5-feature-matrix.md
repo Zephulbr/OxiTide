@@ -950,13 +950,72 @@ scripts/i18n/i18n.test.mjs`.
 
 ---
 
+## T40 — the tag health page (ui)
+
+**Scope:** `ui/` only: a `local-tag-health` route (`lib/nav.svelte.ts`, `RoutedPage.svelte`,
+`lib/titles.ts`), `views/LocalTagHealth.svelte` and its components, a `lib/tagHealth.svelte.ts`
+store, the Local sidebar group's *Tag health* entry with its count (`Sidebar.svelte`), the count on
+Local's card in Settings → Sources (`components/settings/LocalSourceBody.svelte`), locales (`app`,
+notes, machine drafts), `ui/design/`, `docs/agents/ui.md`. **No Rust**: T39's commands and T38's
+job are the whole backend; their "As landed" notes in this plan's header are the contract. Spec:
+V2-D40, V2-D39, V2-D41 (the Local group).
+
+**Read first:** "As landed (T39)" (the DTO, the kinds, the fix shape, the event, which fields are
+tag values) and "As landed (T38)" (`tagEditor.open(refs, {prefill})`, `api.localTagsWrite`, its
+progress event and report codes, `tagEditor.onSaved`); the Local group in `Sidebar.svelte` and
+`views/LocalAlbums.svelte` / `LocalTracks.svelte` for the page style; `lib/dialogs.svelte.ts` /
+`ConfirmDialog`.
+
+### What to build
+
+- **Store** `lib/tagHealth.svelte.ts` (injected deps, started once at boot like the source and
+  playlist stores): the report from `api.localTagHealth()`, refreshed on
+  `local_tag_health_changed`; `count` read by the sidebar and the Settings card without loading
+  the page. Empty and 0 when Local is off.
+- **Page** *Tag health*, reached from the Local group's entry (it shows the count; hidden with
+  Local off, like the group's other entries): issues grouped by kind (a heading per kind with its
+  count, every kind's name and one-line explanation through `t()`), each row showing the album (or
+  the issue's label) and its file count, expandable to the files and, for inconsistencies, the
+  values with their counts. Actions per row: *Fix…* (opens the editor through
+  `tagEditor.open(issue.files, { prefill })`, with a `prefill` built from the issue: the fix's
+  change when there is one, else the field the issue is about left for the user), the one-click
+  fix when `fix` is present, and *Ignore*. An "Ignored" section (collapsed) lists the ignored
+  issues with *Undo*. A large list stays smooth (virtualise or page it like the Local lists:
+  thousands of rows on a messy library); width-driven layout in CSS only.
+- **One-click fix:** shows the exact change first, in a dialog: the field, the new value, and the
+  files it touches (by title), with the `skipped_meta` count when files are left out; on confirm
+  `api.localTagsWrite(job, fix.edits)` unchanged, the progress (`local_tags_progress`) and then the
+  report in the dialog with T38's codes as words (reuse T38's code → message mapping, do not
+  duplicate it); the page refreshes from the event the backend sends after its recompute, plus the
+  Local views through the same refresh T38's modal triggers. Busy (another job) is a message, not
+  a failure.
+- **Empty states:** Local off / not set up; never scanned; no issues ("Your tags look good"); a
+  load error with *Retry*.
+- **i18n and design:** every string through `t()` with notes; **subjects, labels and values are tag
+  values**: shown as text, never put into a message key or logged; machine drafts for the shipped
+  languages using the glossary; the warning count must not rise (219 today); the page and the fix
+  dialog per mode in `ui/design/`.
+
+### Tests
+
+The store (load, the event, count 0 with Local off); the sidebar entry's count and the Settings
+card's; the page (grouped kinds, a row's files and values, *Fix…* calling `tagEditor.open` with
+the expected prefill per fix kind and for a kind without a fix, *Ignore* / *Undo*); the one-click
+fix dialog (the change shown, `skipped_meta`, `localTagsWrite` called with `fix.edits` unchanged,
+progress, a report with a failure code, `busy`); the empty states; the route and its title.
+
+### Gates
+
+`npm --prefix ui run check`, `npm --prefix ui test`, `npm --prefix ui run build`, `node
+scripts/i18n/check.mjs` (no new warnings), `node --test scripts/i18n/i18n.test.mjs`.
+
+---
+
 ## Wave 2–4 outlines
 
 - **T35 ui — OxiTide playlists:** written in full below ("T35").
 - **T36 app + ui — M3U8 (V2-D22):** written in full above ("T36").
 - **T38 app + ui — tag editor (V2-D39):** written in full above ("T38").
 - **T39 local + app — tag health (V2-D40):** written in full above ("T39").
-- **T40 ui — tag health page:** the Local group's *Tag health* entry with its count, rows (issue,
-  album, files), *Fix…* opening the editor pre-filled, one-click fixes showing the change first,
-  *Ignore* and the "Ignored" list; the count on Local's Settings card.
+- **T40 ui — tag health page:** written in full above ("T40").
 - **T41 app + ui — Local integrations (V2-D13):** written in full above ("T41").
