@@ -136,6 +136,37 @@ The logic is `sources/tag_edit.rs` (tests beside it in `tag_edit/tests.rs`, over
 - **Restore.** `WriteError::OriginalMissing { copy }` keeps `ref → (original, copy, location)` in memory (`TagEditing`), and the failure is `restorable`. `local_tags_restore(track)` takes the original's name with `create_new` (which never replaces a file; `original_exists` if it is taken), renames the copy over that empty placeholder, records the file with `tag_write::record_file_in_index`, and moves favorites. It holds the same gate. After a restart the memory is gone: the scan still keeps the copy (`LeftoverKept`) but Restore is not offered.
 - `oxitide-local` gained only additive public reads for this: `tags::read_editable` (composer, comment, date), `tag_write::{writable_format, copy_path, record_file_in_index}`. T37's write path is unchanged.
 
+## Tag health (V2 M5, T39)
+
+Spec V2-D40, V2-D32, V2-D39. The checks are `crates/oxitide-local/src/health/` (`mod.rs` the types and the
+kinds table, `load.rs` the rows, `analyze.rs` the per-album checks and the fixes, `numbers.rs`, `names.rs`); the
+service, the cache and the commands' logic are `sources/tag_health.rs`; the ignores are
+`library/tag_health.rs`. **T39 writes no file**: a fix is the `[{ref, change}]` that `local_tags_write` takes.
+
+- **The pass** (`health::check(index, Options)`) opens its **own read-only connection** (so the library views'
+  reader is never held), reads one row per track (its primary copy; a second copy of a track is not looked at, the
+  editor writes only the primary) and the track-artist credits in one read transaction with two bulk queries, and
+  groups in memory. It runs on a plain thread (`oxitide-tag-health`), never a runtime worker or the scan thread.
+- **Kinds** are `IssueKind` (`snake_case` strings, the same strings the ignores store). A `subject` is an album
+  ref, `folder:<id>` (files with no album), `albumdir:<id>` (files of one folder sharing an album title) or, for
+  a library-wide group, its normalised name; **a subject, label and value hold tag values: never log them**.
+- **Fixes only offer what the job accepts**: files with a `meta:` key are left out and counted
+  (`skipped_meta`), a tie offers none, and a numbering or total that the editor's own validation would refuse
+  (`number_above_total`, `total_without_number`) is not offered. Tests pin the wire shape by reading it with
+  `EditDto` and `TagEditing::prepare`.
+- **Recompute** (`TagHealth`): `note()` from the end of a scan that added, updated or removed a file (and the first
+  scan of a run), from `AppTagEvents::finished` (a job or a restore), and after a folder removal or "forget
+  missing". Notes are debounced (`Debounce`, pure over instants: quiet 1.5 s, at most 15 s after the first), so a
+  burst is one pass; a note during a pass schedules the next. Then `local_tag_health_changed {count}`. The cache
+  holds a report, never an `Arc<Index>`; the pass upgrades `ScanHost::index()` for its length only, and
+  `stop_and_release` pauses the service (waiting for a pass) before `local.db` is deleted.
+- **Ignores** are `library.db`'s `tag_health_ignores (subject, kind, created_at)` (schema **version 2**: version 1
+  already had the table as `album_ref, issue`, never written, and the migration renames the columns).
+  `remove_source` with its data deletes them all (`SourceRows.ignores`). An ignore of an issue that is gone stays
+  and applies again if the issue returns.
+- Commands (async, `NOT_EXPOSED`): `local_tag_health`, `local_tag_health_ignore(subject, kind)`,
+  `local_tag_health_unignore(subject, kind)`.
+
 ## Local integrations (V2 M5, T41)
 
 Spec V2-D13 (the Local column), V2-D30, V2-D26.

@@ -9,10 +9,16 @@ use oxitide_local::db::Migration;
 
 /// The migrations this build knows, in order. A shipped migration is never
 /// edited: the next change is a new entry.
-pub(super) const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    sql: V1,
-}];
+pub(super) const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: V1,
+    },
+    Migration {
+        version: 2,
+        sql: V2,
+    },
+];
 
 /// The schema version this build writes.
 pub(super) fn supported_version() -> u32 {
@@ -61,4 +67,14 @@ CREATE TABLE tag_health_ignores (
     created_at INTEGER NOT NULL,
     PRIMARY KEY (album_ref, issue)
 );
+"#;
+
+/// Tag health (V2-D40, M5 T39). Version 1 created `tag_health_ignores` keyed by an album
+/// and an issue name, written by nothing. An ignore is now keyed by the issue's `subject`
+/// (an album ref, a folder or a library-wide group's name) and `kind` (the issue's stable
+/// identifier), because most kinds are not about one album. The columns are renamed, so a
+/// row that exists keeps its values; the primary key follows the rename.
+pub(super) const V2: &str = r#"
+ALTER TABLE tag_health_ignores RENAME COLUMN album_ref TO subject;
+ALTER TABLE tag_health_ignores RENAME COLUMN issue TO kind;
 "#;

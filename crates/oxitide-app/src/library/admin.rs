@@ -504,7 +504,10 @@ mod tests {
             sets[1].app_version.as_deref(),
             Some(env!("CARGO_PKG_VERSION"))
         );
-        assert_eq!(sets[1].schema_version, Some(1));
+        assert_eq!(
+            sets[1].schema_version,
+            Some(crate::library::schema::supported_version())
+        );
         assert_eq!(
             sets[1].counts,
             Some(Counts {

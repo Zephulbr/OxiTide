@@ -35,6 +35,7 @@ use super::scan_host::{
     POLL_INTERVAL,
 };
 use super::tag_edit::{ImagePicker, TagEditing};
+use super::tag_health::{HealthHost, TagHealth, Timing, STOP_WAIT};
 use crate::config;
 use crate::library::favorites::{self, Dangling, Item};
 use crate::library::Library as LibraryFile;
@@ -214,6 +215,8 @@ pub struct LocalSource {
     /// Where a read notes the explicit flags of the rows it returns (see
     /// [`LocalSource::set_flags`]).
     flags: OnceLock<Arc<TrackFlagsStore>>,
+    /// The tag-health recompute (V2-D40); attached once at startup.
+    health: OnceLock<TagHealth>,
 }
 
 impl LocalSource {
@@ -232,6 +235,45 @@ impl LocalSource {
             host: OnceLock::new(),
             tag_editing: Arc::new(TagEditing::default()),
             flags: OnceLock::new(),
+            health: OnceLock::new(),
+        }
+    }
+
+    /// Starts the tag-health service (once per process). Until then every hook below is
+    /// a no-op.
+    pub fn attach_health(&self, host: Arc<dyn HealthHost>) -> std::io::Result<()> {
+        self.attach_health_timed(host, Timing::default())
+    }
+
+    /// [`attach_health`](Self::attach_health) with its own debounce (tests shorten it).
+    pub fn attach_health_timed(
+        &self,
+        host: Arc<dyn HealthHost>,
+        timing: Timing,
+    ) -> std::io::Result<()> {
+        if self.health.get().is_none() {
+            let _ = self.health.set(TagHealth::start(host, timing)?);
+        }
+        Ok(())
+    }
+
+    /// The tag-health service, once attached.
+    pub fn health(&self) -> Option<&TagHealth> {
+        self.health.get()
+    }
+
+    /// The index changed (a tag job or restore ended, a folder was removed, missing tracks
+    /// were forgotten): tag health recomputes once the changes go quiet.
+    pub fn index_changed(&self) {
+        if let Some(health) = self.health.get() {
+            health.note();
+        }
+    }
+
+    /// A scan ended; `changed` when it added, updated or removed a file.
+    pub fn scan_finished(&self, changed: bool) {
+        if let Some(health) = self.health.get() {
+            health.note_scan(changed);
         }
     }
 
@@ -590,6 +632,7 @@ impl LocalSource {
             })
             .await??;
         self.set_file_counts(counts);
+        self.index_changed();
         Ok((report, dangling))
     }
 
@@ -638,7 +681,23 @@ impl LocalSource {
     /// not start the scan thread again. Nothing is deleted here: the caller deletes the
     /// file once this returns. Blocking (a dropped catalog joins its thread): plain thread.
     pub fn stop_and_release(&self, catalog_wait: Duration) -> Result<(), String> {
-        self.detach_catalog(catalog_wait)?;
+        // A tag-health pass holds the index while it reads: it ends before `local.db` goes.
+        if let Some(health) = self.health.get() {
+            if !health.pause(STOP_WAIT) {
+                health.resume();
+                return Err(
+                    "a tag-health check of the local library is still running; try again in a moment"
+                        .to_owned(),
+                );
+            }
+        }
+        if let Err(error) = self.detach_catalog(catalog_wait) {
+            // Nothing was stopped: tag health goes on.
+            if let Some(health) = self.health.get() {
+                health.resume();
+            }
+            return Err(error);
+        }
         let stopped = self.host().is_none_or(|host| host.shutdown());
         {
             let mut opening = write(&self.opening);
@@ -978,6 +1037,13 @@ pub fn open_at_startup(app: &AppHandle) {
         return;
     };
     let notify = announcer(app);
+    // Before the first scan, so the first scan's end is noted (V2-D40).
+    if let Err(error) = source.attach_health(Arc::new(LocalHealthHost {
+        source: Arc::downgrade(&source),
+        app: app.clone(),
+    })) {
+        tracing::warn!("the tag-health thread could not start: {error}");
+    }
     let Some(root) = config::data_root() else {
         source.fail_open("no data folder is available for local.db".to_owned());
         notify();
@@ -998,6 +1064,48 @@ pub fn open_at_startup(app: &AppHandle) {
         notify,
         true,
     );
+}
+
+/// What the tag-health service reads and reports through the app (V2-D40).
+pub struct LocalHealthHost {
+    pub source: Weak<LocalSource>,
+    pub app: AppHandle,
+}
+
+impl HealthHost for LocalHealthHost {
+    /// The pass over the open index. The index is upgraded for this call only and dropped
+    /// before it returns, so removing Local can delete `local.db`.
+    fn check(&self) -> Result<Option<oxitide_local::health::Report>, String> {
+        let Some(source) = self.source.upgrade() else {
+            return Ok(None);
+        };
+        let Some(index) = source.host().and_then(|host| host.index()) else {
+            return Ok(None);
+        };
+        let options = oxitide_local::health::Options {
+            prefer_folder_art: source.prefer_folder_art(),
+        };
+        oxitide_local::health::check(&index, options)
+            .map(Some)
+            .map_err(|error| error.to_string())
+    }
+
+    fn ignores(&self) -> Vec<crate::library::tag_health::Ignore> {
+        self.app
+            .state::<AppState>()
+            .library()
+            .ok()
+            .and_then(|library| crate::library::tag_health::list_blocking(&library).ok())
+            .unwrap_or_default()
+    }
+
+    fn changed(&self, count: u32) {
+        use tauri::Emitter;
+        let _ = self.app.emit(
+            super::tag_health::TAG_HEALTH_CHANGED_EVENT,
+            super::tag_health::TagHealthChangedDto { count },
+        );
+    }
 }
 
 /// The announcement the scan host makes: the Local source's current info, emitted
@@ -1823,6 +1931,99 @@ mod tests {
             1,
             "the change is announced"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A scan that finds one new file the first time and nothing after.
+    struct OneChange(AtomicUsize);
+
+    impl ScanRunner for OneChange {
+        fn scan(
+            &self,
+            _index: &Index,
+            _roots: &[LibraryRoot],
+            _lookup: &dyn VolumeLookup,
+            _options: &ScanOptions,
+            _observer: &mut dyn ScanObserver,
+        ) -> ScanReport {
+            let first = self.0.fetch_add(1, Ordering::SeqCst) == 0;
+            ScanReport {
+                added: u64::from(first),
+                ..ScanReport::default()
+            }
+        }
+    }
+
+    /// Counts the passes tag health makes, over no real index.
+    struct CountingHealth(Arc<AtomicUsize>);
+
+    impl HealthHost for CountingHealth {
+        fn check(&self) -> Result<Option<oxitide_local::health::Report>, String> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(Some(oxitide_local::health::Report::default()))
+        }
+
+        fn ignores(&self) -> Vec<crate::library::tag_health::Ignore> {
+            Vec::new()
+        }
+
+        fn changed(&self, _count: u32) {}
+    }
+
+    fn wait_for(condition: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !condition() {
+            assert!(Instant::now() < deadline, "the condition never held");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn tag_health_recomputes_after_the_first_scan_and_after_each_change_to_the_index() {
+        let dir = temp_dir("health-hooks");
+        let lookup = FakeLookup::with(vec![drive(USB, "E:/", VolumeKind::Removable)]);
+        let source = Arc::new(source_with(&lookup));
+        source.set_roots(vec![folder(USB, "Music")]);
+        let passes = Arc::new(AtomicUsize::new(0));
+        let timing = super::super::tag_health::Timing {
+            quiet: Duration::from_millis(30),
+            longest: Duration::from_millis(300),
+        };
+        source
+            .attach_health_timed(Arc::new(CountingHealth(Arc::clone(&passes))), timing)
+            .unwrap();
+        let (announce, _) = counting_announce();
+
+        // The first scan finds a file: one pass.
+        open_library(
+            &source,
+            &dir.join("local.db"),
+            Arc::new(OneChange(AtomicUsize::new(0))),
+            announce,
+            false,
+        );
+        wait_for(|| passes.load(Ordering::SeqCst) == 1);
+
+        // A second scan that finds nothing is quiet.
+        source.rescan_all().unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(passes.load(Ordering::SeqCst), 1);
+
+        // A tag job or restore ending, a folder removal or "forget missing" note it.
+        for _ in 0..5 {
+            source.index_changed();
+        }
+        wait_for(|| passes.load(Ordering::SeqCst) == 2);
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(passes.load(Ordering::SeqCst), 2, "a burst is one pass");
+
+        // Removing Local waits for a pass in flight and then stops them.
+        source
+            .stop_and_release(Duration::from_secs(5))
+            .expect("released");
+        source.index_changed();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(passes.load(Ordering::SeqCst), 2, "paused for the removal");
         let _ = fs::remove_dir_all(&dir);
     }
 

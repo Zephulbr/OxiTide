@@ -736,6 +736,41 @@ pub async fn local_tags_restore(
     .map_err(tag_edit::Failure::into_error)
 }
 
+/// Tag health (V2-D40): what is wrong with the tags of the Local library, found in one pass
+/// over the index and cached; the first call computes it. `issues` are the ones not ignored
+/// (each with its one-click fix, when there is one, as the `edits` `local_tags_write`
+/// takes), `ignored` the ones set aside, `count` the shown ones. With Local off or not set
+/// up the answer is empty. The result is recomputed after a scan that changed something
+/// and after each tag job or restore, then `local_tag_health_changed {count}` is sent.
+/// The pass writes no file. `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn local_tag_health(
+    state: State<'_, AppState>,
+) -> Result<crate::sources::tag_health::TagHealthDto, String> {
+    crate::sources::tag_health::read(&state).await
+}
+
+/// Ignores one tag-health issue, stored in `library.db` with its kind and subject (so it is
+/// backed up), and sends `local_tag_health_changed`. Ignoring twice is fine. `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn local_tag_health_ignore(
+    state: State<'_, AppState>,
+    subject: String,
+    kind: String,
+) -> Result<(), String> {
+    crate::sources::tag_health::set_ignored(&state, subject, kind, true).await
+}
+
+/// Takes an issue off the ignored list. `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn local_tag_health_unignore(
+    state: State<'_, AppState>,
+    subject: String,
+    kind: String,
+) -> Result<(), String> {
+    crate::sources::tag_health::set_ignored(&state, subject, kind, false).await
+}
+
 /// The index and catalog the tag editor reads through.
 fn tag_edit_env(source: &LocalSource) -> Result<tag_edit::Env, String> {
     let host = source.require_host()?;
@@ -794,6 +829,8 @@ impl JobEvents for AppTagEvents {
 
     fn finished(&self) {
         crate::sources::local::announce(&self.app.state::<AppState>());
+        // A job or a restore changed the index: tag health recomputes (V2-D40).
+        self.source.index_changed();
     }
 }
 
@@ -1106,6 +1143,17 @@ pub async fn remove_source(
     };
     if rows.playlist_entries > 0 {
         state.playlists_changed(None);
+    }
+    if is_local {
+        // Local's index and (with its data) the ignores are gone: nothing is left to fix.
+        if let Some(local) = state.sources.local() {
+            on_plain_thread(move || {
+                if let Some(health) = local.health() {
+                    health.clear();
+                }
+            })
+            .await?;
+        }
     }
     Ok(RemovedSourceDto {
         key,

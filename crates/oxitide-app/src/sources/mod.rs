@@ -7,6 +7,7 @@ mod registry;
 mod router;
 pub mod scan_host;
 pub mod tag_edit;
+pub mod tag_health;
 mod tidal;
 
 pub use oxitide_core::SourceInfo;

@@ -1,7 +1,7 @@
 //! `library.db`, the app-owned database of what cannot be rebuilt: OxiTide
 //! playlists and local favorites (V2-D12, V2-D21, V2-D23) and, from M5, the
-//! tag-health ignores (V2-D40). Local favorites (`favorites`) and OxiTide playlists
-//! (`playlists`) are written here; the ignores are not yet.
+//! tag-health ignores (V2-D40). Local favorites (`favorites`), OxiTide playlists
+//! (`playlists`) and the tag-health ignores (`tag_health`) are written here.
 //!
 //! # Opening (V2-D31)
 //!
@@ -41,6 +41,7 @@ pub(crate) mod m3u8;
 pub(crate) mod playlists;
 mod restore;
 mod schema;
+pub(crate) mod tag_health;
 
 use std::fs;
 use std::future::Future;
@@ -220,6 +221,15 @@ impl Library {
         job: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
     ) -> impl Future<Output = Result<T, Error>> + Send + 'static {
         self.reader.run(job)
+    }
+
+    /// [`Library::read`] for a plain thread: runs `job` on the read connection and waits.
+    /// Blocking: never call it from an async runtime thread (V2-D23).
+    pub(crate) fn read_blocking<T: Send + 'static>(
+        &self,
+        job: impl FnOnce(&Connection) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Result<T, Error> {
+        self.reader.call(job)
     }
 
     /// Runs `job` on the writer thread and waits for it. Blocking: from async code,
@@ -1117,8 +1127,13 @@ pub(crate) mod testing {
             .pragma_update(None, "journal_mode", "WAL")
             .expect("wal");
         connection
-            .pragma_update(None, "user_version", 2)
+            .pragma_update(None, "user_version", newer_version())
             .expect("version");
+    }
+
+    /// A schema version this build has not heard of.
+    pub fn newer_version() -> u32 {
+        super::schema::supported_version() + 1
     }
 }
 
@@ -1127,21 +1142,32 @@ mod tests {
     use std::time::Duration;
 
     use super::testing::{
-        add_favorite, bytes_of, day, favorites_in, library_with_playlist,
+        add_favorite, bytes_of, day, favorites_in, library_with_playlist, newer_version,
         replace_library_with_a_newer_file, Scratch,
     };
     use super::*;
 
-    const V2_MIGRATIONS: &[Migration] = &[
+    /// This build's schema followed by one more step, which a later build would add.
+    const NEXT_MIGRATIONS: &[Migration] = &[
         Migration {
             version: 1,
             sql: schema::V1,
         },
         Migration {
             version: 2,
+            sql: schema::V2,
+        },
+        Migration {
+            version: 3,
             sql: "ALTER TABLE favorites ADD COLUMN note TEXT;",
         },
     ];
+
+    /// The schema as build 1 wrote it: version 1 only.
+    const BUILD_ONE: &[Migration] = &[Migration {
+        version: 1,
+        sql: schema::V1,
+    }];
 
     fn write_some(layout: &Layout) {
         let library = open(layout, day(0)).expect("open");
@@ -1163,7 +1189,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fresh_library_is_created_at_schema_v1_and_reopens() {
+    fn a_fresh_library_is_created_at_the_current_schema_and_reopens() {
         let scratch = Scratch::new("fresh");
         let layout = scratch.layout();
         let library = open(&layout, day(0)).expect("open a missing file");
@@ -1175,7 +1201,7 @@ mod tests {
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("version");
-        assert_eq!(version, 1);
+        assert_eq!(version, i64::from(schema::supported_version()));
         let mut tables: Vec<String> = connection
             .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
             .expect("prepare")
@@ -1222,7 +1248,7 @@ mod tests {
         let layout = scratch.layout();
         write_some(&layout);
 
-        let migrated = open_with(&layout, V2_MIGRATIONS, day(1)).expect("migrate");
+        let migrated = open_with(&layout, NEXT_MIGRATIONS, day(1)).expect("migrate");
         assert!(migrated.warning().is_none());
         drop(migrated);
 
@@ -1230,7 +1256,11 @@ mod tests {
         assert_eq!(sets.len(), 1, "one migration set: {sets:?}");
         assert_eq!(sets[0].reason, Some(Reason::Migration));
         let manifest = sets[0].manifest.as_ref().expect("manifest");
-        assert_eq!(manifest.schema_version, 1, "the set holds the old schema");
+        assert_eq!(
+            manifest.schema_version,
+            schema::supported_version(),
+            "the set holds the old schema"
+        );
         assert_eq!(manifest.counts.favorites, 2);
         assert_eq!(favorites_in(&sets[0].path.join("library.db")).len(), 2);
 
@@ -1238,7 +1268,74 @@ mod tests {
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .expect("version");
-        assert_eq!(version, 2, "the live file migrated");
+        assert_eq!(
+            version,
+            i64::from(schema::supported_version() + 1),
+            "the live file migrated"
+        );
+    }
+
+    /// Build 1's `library.db` has the ignores table under its first names. This build
+    /// migrates it in place after a backup, keeps its rows, and the new names work.
+    #[test]
+    fn a_version_one_library_gains_the_tag_health_columns_after_a_backup() {
+        let scratch = Scratch::new("migrate-ignores");
+        let layout = scratch.layout();
+        {
+            let library = open_with(&layout, BUILD_ONE, day(0)).expect("build 1 opens it");
+            add_favorite(&library, "local:aaaa");
+        }
+        {
+            let connection = rusqlite::Connection::open(&layout.database).expect("open");
+            connection
+                .execute(
+                    "INSERT INTO tag_health_ignores (album_ref, issue, created_at) \
+                     VALUES ('local:balbum', 'missing_cover', 7)",
+                    [],
+                )
+                .expect("an old-style row");
+            let version: i64 = connection
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .expect("version");
+            assert_eq!(version, 1);
+        }
+
+        let library = open(&layout, day(1)).expect("migrate");
+        assert!(library.warning().is_none());
+        let sets = backup::list_sets(&layout);
+        assert_eq!(sets.len(), 1, "one migration set: {sets:?}");
+        assert_eq!(sets[0].reason, Some(Reason::Migration));
+        assert_eq!(
+            sets[0].manifest.as_ref().expect("manifest").schema_version,
+            1
+        );
+        drop(library);
+
+        let connection = rusqlite::Connection::open(&layout.database).expect("open");
+        let version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .expect("version");
+        assert_eq!(version, i64::from(schema::supported_version()));
+        let row: (String, String, i64) = connection
+            .query_row(
+                "SELECT subject, kind, created_at FROM tag_health_ignores",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("the row survived under the new names");
+        assert_eq!(
+            row,
+            ("local:balbum".to_owned(), "missing_cover".to_owned(), 7)
+        );
+        // The primary key follows the rename: the same pair twice is refused.
+        assert!(connection
+            .execute(
+                "INSERT INTO tag_health_ignores (subject, kind, created_at) \
+                 VALUES ('local:balbum', 'missing_cover', 8)",
+                [],
+            )
+            .is_err());
+        assert_eq!(favorites_in(&layout.database), ["local:aaaa"]);
     }
 
     #[test]
@@ -1253,7 +1350,7 @@ mod tests {
             path: scratch.root().to_path_buf(),
         });
 
-        let error = open_with(&layout, V2_MIGRATIONS, day(1)).expect_err("must refuse");
+        let error = open_with(&layout, NEXT_MIGRATIONS, day(1)).expect_err("must refuse");
         assert!(matches!(error, Error::MigrationBackup(_)), "{error:?}");
         assert_eq!(
             bytes_of(&layout.database),
@@ -1276,22 +1373,19 @@ mod tests {
                 .execute_batch("CREATE TABLE future (x INTEGER);")
                 .expect("table");
             connection
-                .pragma_update(None, "user_version", 2)
+                .pragma_update(None, "user_version", newer_version())
                 .expect("version");
         }
         let original = bytes_of(&layout.database).expect("bytes");
 
         let library = open(&layout, day(0)).expect("open");
-        let moved = config_dir_file(&layout, "library.db.newer-v2");
+        let moved = config_dir_file(&layout, &format!("library.db.newer-v{}", newer_version()));
         assert_eq!(bytes_of(&moved), Some(original), "moved aside, unchanged");
         assert!(
             matches!(
                 library.warning(),
-                Some(LibraryWarning::Newer {
-                    found: 2,
-                    supported: 1,
-                    ..
-                })
+                Some(LibraryWarning::Newer { found, supported, .. })
+                    if *found == newer_version() && *supported == schema::supported_version()
             ),
             "{:?}",
             library.warning()

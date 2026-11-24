@@ -5,8 +5,9 @@
   full when each starts (as M4 did). Two agents at a time (three at once hit the API rate limit).
   **T34 landed (2026-11-23)**, see "As landed (T34)" below. **T37 landed (2026-11-23)**, see the
   next line. **T35 landed (2026-11-24)**, see "As landed (T35)" below. **T38 landed (2026-11-24)**,
-  see "As landed (T38)" below. **T36 landed (2026-11-24)**, see "As landed (T36)" below. **T41 landed (2026-11-24)**, see "As landed (T41)" below. T39 is
-  written in full.
+  see "As landed (T38)" below. **T36 landed (2026-11-24)**, see "As landed (T36)" below. **T41
+  landed (2026-11-24)**, see "As landed (T41)" below. **T39 landed (2026-11-24)**, see "As landed
+  (T39)" below. T40 is the last M5 task.
 - **As landed (T37):** `oxitide-local/src/tag_write/` (`mod.rs` the procedure, `change.rs` the
   request, `apply.rs` per-format writing, `id3v2.rs` the MP3 tag, `verify.rs`, `replace.rs`), plus
   `Index::update_written_location` and small `pub(crate)` hooks in `tags` (`read_as`),
@@ -309,6 +310,88 @@
     phone's browser (`<img>` sends the pairing cookie to its own origin; the page CSP allows `'self'`).
     Open for the owner: tell phones when a source's state changes; whether the explicit flag should
     also apply to `play_track_ids`/`play_page_items`-style TIDAL paths from the phone (it does not today).
+
+- **As landed (T39):** checks in `crates/oxitide-local/src/health/` (`mod.rs` types, `load.rs`, `analyze.rs`,
+  `numbers.rs`, `names.rs`, tests beside them); ignores in `crates/oxitide-app/src/library/tag_health.rs`;
+  the cache, debounce, recompute and the commands' logic in `sources/tag_health.rs`; commands in
+  `commands.rs`; mirrors in `ui/src/lib/api.ts`; notes in `docs/agents/app-shell.md` ("Tag health"). T39
+  writes no file and adds no UI. Decided against the brief:
+  1. **`tag_health_ignores` already existed.** `library/schema.rs` V1 created it as `(album_ref, issue,
+     created_at)`, written by nothing. Schema **V2** renames the columns to `(subject, kind)` (`ALTER TABLE ...
+     RENAME COLUMN`, rows and the primary key follow), through the normal path with its `migration` backup set;
+     V1 is untouched. The tests that hard-coded version 1 or 2 now derive it from `supported_version()`.
+  2. **One row per track, from its primary copy** (what the editor writes); a second copy is not looked at.
+     Unavailable files (drive away) are checked too, so an unplugged drive does not make issues vanish; a
+     fix for them fails `drive_away` in the job's report.
+  3. **Cover.** The index keeps no "has embedded cover", only `art_id` and its origin. `missing_cover` = no
+     image at all, **or only the folder's image** (embedded art is chosen first, so folder origin means no
+     embedded cover), unless `prefer_folder_art` is on (then folder origin says nothing, and only "no image
+     at all" is reported). The *Use folder image* fix covers the files with a folder image. Open: a library of
+     `cover.jpg` folders shows many of these; the owner may want it opt-in.
+  4. **Files with no album** are grouped by folder (`subject = folder:<hash>`) and get `missing_album`,
+     `missing_title`, `missing_artist`, `not_reliable` only (no cover, number or consistency checks).
+  5. **`inconsistent_album_artist` is judged on the files of one folder sharing a (normalised) album title**
+     (`subject = albumdir:<hash>`, `album = null`): the index splits such files into several albums when
+     their album artists differ, so "within one album" never differs. Spelling-only differences are
+     `near_duplicate_album_artist` instead. Fix: the commonest value (one clear mode, not "none").
+  6. **Near-duplicates:** the loose key is `normalize_name` minus trailing ASCII punctuation (and a few
+     Unicode ones) and spaces; a name of only punctuation keeps it. **Album titles are compared within one
+     album artist** (or one folder when none), so two artists' "Greatest Hits" are not a pair; the subject is
+     `aa:<loose artist>\u{1f}<loose title>` or `dir:<hash>\u{1f}<loose title>`. A group needs two or more
+     **spellings** (exact strings) to be an issue. Track artists: variants by credited name, never a fix.
+  7. **Number in order.** Order: disc (none = disc 1), the number a file has (none last), file name read
+     naturally (`2 - b` before `10 - a`, case ignored), path. *Duplicates*: the whole disc is numbered 1..n and
+     only the files whose number changes are listed. *Missing*: the files with no number get the numbers after
+     the highest, no existing number moves (unless the disc also has duplicates: then as above). Only the
+     **track number** is written. A fix whose number would pass a file's own track total is **not offered**
+     (the editor refuses it).
+  8. **Totals** are compared only among files that have the number (a total cannot stand without one); track
+     totals per disc; a fix that would put a total below a file's number is not offered. A missing value
+     (`null`) counts as a value in an inconsistency but is never the value a fix writes. Genres are compared
+     as sets (order ignored) and written in the order of the first file that has the commonest set.
+  9. **The fix is only the files that change**; `meta:` files are left out and counted in `skipped_meta`; if
+     nothing is left there is no fix. *Set album artist* names the artist credited on **more than half** the
+     album's files (a file counts an artist once).
+  10. **Recompute hooks:** end of a scan with `added + updated + removed > 0`, and the **first scan of every
+     run** whatever it found (a restart with an unchanged library fires nothing else); `AppTagEvents::finished`
+     (job and restore, no change to T38's job code); `forget_root`, `forget_missing`,
+     `forget_missing_and_dangling`. A drive coming or going does not recompute (unavailable files are checked).
+     Debounce: quiet 1.5 s, at most 15 s after the first note.
+  11. **The pass has its own read-only connection** (not `Index::reader`), so library views are never held, and
+     runs on its own thread; the cache holds a report only. `stop_and_release` pauses the service and waits for
+     a pass in flight (refusing with a retry message if it overruns 10 s), and resumes it if the removal fails.
+     `remove_source` of Local also clears the cache (`count 0`) and deletes every ignore in the same
+     transaction as the favorites.
+  - **API for T40.** `api.localTagHealth()` → `TagHealth {issues, ignored, count, tracks, computed_at}`
+    (Unix ms; `computed_at 0` and everything empty with Local off or not set up); `api.localTagHealthIgnore(subject,
+    kind)` / `localTagHealthUnignore(subject, kind)` (both emit the event); event
+    `LOCAL_TAG_HEALTH_CHANGED_EVENT = "local_tag_health_changed"`, payload `{count}` (shown issues), after every
+    recompute and every ignore change. `TagHealthIssue {kind, subject, album|null, label, files: TrackRef[]
+    (album order), values: {value|null, count, files}[] (commonest first; empty for the kinds with none), fix|null}`.
+    Kinds (`TagHealthKind`): `missing_title, missing_artist, missing_album, missing_cover, missing_track_number,
+    duplicate_track_number, missing_album_artist, inconsistent_album_artist, inconsistent_year,
+    inconsistent_genre, inconsistent_disc_total, inconsistent_track_total, near_duplicate_album_title,
+    near_duplicate_album_artist, near_duplicate_artist, not_reliable`. Fix: `{kind: most_common_value |
+    set_album_artist | number_in_order | most_common_spelling | use_folder_image, value|null, edits: TagEdit[],
+    skipped_meta}`; **pass `edits` to `api.localTagsWrite(job, edits)` unchanged** (the shape is pinned by a test
+    that reads it with T38's `EditDto` and `prepare`). Issues come ordered by kind then label. *Fix…* opens
+    `tagEditor.open(issue.files, {prefill})` with a `TagChange` built from the issue (the fix's change is
+    one such value). After a write the backend recomputes by itself (the event follows ~1.5 s later).
+    `(subject, kind)` is an issue's identity and what the ignore commands take. **`subject`, `label` and
+    `values` are tag values.**
+  - **Timing (20,000 tracks, 2,000 albums, ~470 issues; one pass, `health::check` alone):** **295 ms in a
+    release build** (`cargo test -p oxitide-local --release --lib health::tests::index::twenty_thousand --
+    --ignored --nocapture`), 1.27 s in a debug build, on the owner's Windows machine, one run each. The test is
+    `#[ignore]` (a wall-clock assertion would be flaky; building the 20,000-row index alone takes 2 minutes in
+    release through the writer); the number is a measurement, not a budget.
+  - **Untested / not done:** nothing ran in the app (the event, the real `AppHandle` host, the commands through
+    Tauri, a pass against a real scan); the recompute after a *real* tag job is tested through the hook
+    (`index_changed`), not by running a job; `remove_source`'s clearing of the cache is not run (the ignores'
+    deletion is); a pass on a library with a drive away; Linux compiled nothing. The manifest's `counts`
+    (backup sets) do not count the ignores. An ignore whose issue is gone is kept and never cleaned.
+  - **Open for the owner:** (a) whether `missing_cover` should include "folder image only" (decision 3); (b)
+    whether the Sources badge counts all issues or only some kinds; (c) track artists have no one-click fix by
+    design, so *Fix…* is the only path for them.
 
 ## What M4 and earlier left for M5
 

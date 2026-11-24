@@ -8,6 +8,7 @@ pub mod audio_key;
 pub mod catalog;
 pub mod db;
 pub mod embedded_lyrics;
+pub mod health;
 pub mod index;
 pub mod scan;
 pub mod tag_write;

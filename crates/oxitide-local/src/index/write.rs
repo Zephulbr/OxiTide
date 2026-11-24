@@ -95,7 +95,7 @@ impl ArtOrigin {
         }
     }
 
-    pub(super) fn from_stored(value: &str) -> Option<Self> {
+    pub(crate) fn from_stored(value: &str) -> Option<Self> {
         match value {
             "embedded" => Some(ArtOrigin::Embedded),
             "folder" => Some(ArtOrigin::Folder),

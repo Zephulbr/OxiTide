@@ -852,7 +852,10 @@ mod tests {
         assert_eq!(set.name, "20270115T080000Z-daily");
         let manifest = set.manifest.as_ref().expect("manifest");
         assert_eq!(manifest.version, 1);
-        assert_eq!(manifest.schema_version, 1);
+        assert_eq!(
+            manifest.schema_version,
+            super::super::schema::supported_version()
+        );
         assert_eq!(manifest.reason, "daily");
         assert_eq!(manifest.created_at, "2027-01-15T08:00:00Z");
         assert_eq!(

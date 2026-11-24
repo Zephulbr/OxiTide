@@ -694,6 +694,9 @@ impl Core {
         }
         source.set_activity(SourceActivity::None);
         self.refresh_counts(&source);
+        // Tag health recomputes after a scan that changed the index (and after the first
+        // scan of the run, whatever it found).
+        source.scan_finished(report.added + report.updated + report.removed > 0);
         tracing::info!(
             seen = report.seen,
             added = report.added,
@@ -725,6 +728,7 @@ impl Core {
         self.presence.remove(&root_key(root));
         if let Some(source) = self.source.upgrade() {
             self.refresh_counts(&source);
+            source.index_changed();
         }
         self.signal_at(Instant::now());
         result
@@ -737,6 +741,7 @@ impl Core {
             .map_err(|error| format!("cannot forget the missing tracks: {error}"));
         if let Some(source) = self.source.upgrade() {
             self.refresh_counts(&source);
+            source.index_changed();
         }
         self.signal_at(Instant::now());
         result

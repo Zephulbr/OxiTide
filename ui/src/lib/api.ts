@@ -894,6 +894,80 @@ export interface TagProgress {
 }
 export const LOCAL_TAGS_PROGRESS_EVENT = "local_tags_progress";
 
+/* Tag health (V2-D40); mirrors `oxitide-local`'s `health` module and
+   `sources/tag_health.rs`, which serialize snake_case. A fix's `change` is the camelCase
+   `TagChange` the job takes. */
+/** The stable identifier of an issue; the UI words each one. */
+export type TagHealthKind =
+  | "missing_title"
+  | "missing_artist"
+  | "missing_album"
+  | "missing_cover"
+  | "missing_track_number"
+  | "duplicate_track_number"
+  | "missing_album_artist"
+  | "inconsistent_album_artist"
+  | "inconsistent_year"
+  | "inconsistent_genre"
+  | "inconsistent_disc_total"
+  | "inconsistent_track_total"
+  | "near_duplicate_album_title"
+  | "near_duplicate_album_artist"
+  | "near_duplicate_artist"
+  | "not_reliable";
+/** One value of a field and the files that carry it; `value` is `null` when the field is missing. */
+export interface TagHealthValue {
+  value: string | null;
+  count: number;
+  files: TrackRef[];
+}
+export type TagHealthFixKind =
+  | "most_common_value"
+  | "set_album_artist"
+  | "number_in_order"
+  | "most_common_spelling"
+  | "use_folder_image";
+/** A one-click fix: pass `edits` to `localTagsWrite` unchanged. Only files that change are listed. */
+export interface TagHealthFix {
+  kind: TagHealthFixKind;
+  /** The value the fix writes (an album artist, a spelling, a year), when it is one. */
+  value: string | null;
+  edits: TagEdit[];
+  /** Files the issue covers that the fix leaves out: their audio key is `meta:` (V2-D32). */
+  skipped_meta: number;
+}
+/** One thing wrong with the tags of some files. `(subject, kind)` is its identity and its ignore. */
+export interface TagHealthIssue {
+  kind: TagHealthKind;
+  /** An album ref, `folder:<id>`, `albumdir:<id>`, or a library-wide group's normalised name. */
+  subject: string;
+  album: AlbumRef | null;
+  label: string;
+  /** In album order. */
+  files: TrackRef[];
+  /** Each value of an inconsistency or near-duplicate, the commonest first; empty otherwise. */
+  values: TagHealthValue[];
+  fix: TagHealthFix | null;
+}
+/** The result of `local_tag_health`. */
+export interface TagHealth {
+  /** Not ignored. */
+  issues: TagHealthIssue[];
+  /** Ignored and still present, to be listed apart. */
+  ignored: TagHealthIssue[];
+  /** `issues.length`. */
+  count: number;
+  /** The tracks checked. */
+  tracks: number;
+  /** Unix milliseconds; 0 when there was no pass (Local off or not set up). */
+  computed_at: number;
+}
+/** After each recompute and each ignore change; `count` is the issues shown. */
+export interface TagHealthChanged {
+  count: number;
+}
+export const LOCAL_TAG_HEALTH_CHANGED_EVENT = "local_tag_health_changed";
+
 /* Library notices and backups (V2-D31, V2-D36). These mirror
    `library/admin.rs`, which serializes snake_case. */
 /** What opening `library.db` had to do (`get_notices`). */
@@ -1552,6 +1626,15 @@ export const api = {
   localTagsWrite: (job: string, edits: TagEdit[]) => invoke<TagReport>("local_tags_write", { job, edits }),
   /** Puts the copy a failed write kept back under the original's name. */
   localTagsRestore: (track: TrackRef) => invoke<TagRestored>("local_tags_restore", { track }),
+  /** The tag-health issues of the Local library (cached; the first call computes them), each
+   *  with its one-click fix when there is one. Empty with Local off. Writes nothing. */
+  localTagHealth: () => invoke<TagHealth>("local_tag_health"),
+  /** Sets an issue aside (stored in `library.db`, so it is backed up). */
+  localTagHealthIgnore: (subject: string, kind: TagHealthKind) =>
+    invoke<void>("local_tag_health_ignore", { subject, kind }),
+  /** Takes an issue off the ignored list. */
+  localTagHealthUnignore: (subject: string, kind: TagHealthKind) =>
+    invoke<void>("local_tag_health_unignore", { subject, kind }),
   setAllowFallback: (enabled: boolean) => invoke<void>("set_allow_fallback", { enabled }),
   setQualityDisplay: (mode: "compact" | "detailed") =>
     invoke<void>("set_quality_display", { mode }),

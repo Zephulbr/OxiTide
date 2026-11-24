@@ -216,7 +216,10 @@ fn finish(writer: db::Writer, path: &Path, status: OpenStatus) -> Result<Opened,
     })
 }
 
-fn open_reader(path: &Path) -> rusqlite::Result<Connection> {
+/// A fresh read-only connection to the index file. The tag-health pass opens its own
+/// (`health`), so a pass over the whole library never holds the connection the library
+/// views read through.
+pub(crate) fn open_reader(path: &Path) -> rusqlite::Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
         | OpenFlags::SQLITE_OPEN_URI
         | OpenFlags::SQLITE_OPEN_NO_MUTEX;

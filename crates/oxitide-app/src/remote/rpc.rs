@@ -1166,6 +1166,11 @@ mod tests {
         "local_tags_pick_cover",
         "local_tags_write",
         "local_tags_restore",
+        // Tag health reads the whole Local library's tags and keeps the user's ignores
+        // (V2-D40): desktop only.
+        "local_tag_health",
+        "local_tag_health_ignore",
+        "local_tag_health_unignore",
         // OxiTide playlist writes (V2-D21, V2-D26): desktop only. TIDAL's only allowlisted
         // playlist write is `add_playlist_tracks`, whose OxiTide match is allowlisted.
         "oxitide_playlist_create",

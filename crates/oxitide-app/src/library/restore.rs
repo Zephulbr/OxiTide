@@ -452,6 +452,10 @@ mod tests {
             },
             oxitide_local::db::Migration {
                 version: 2,
+                sql: schema::V2,
+            },
+            oxitide_local::db::Migration {
+                version: 3,
                 sql: "CREATE TABLE future (x INTEGER);",
             },
         ];

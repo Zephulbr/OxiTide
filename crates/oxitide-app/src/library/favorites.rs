@@ -719,15 +719,20 @@ fn refound_sync(index: &Index, row: &Row) -> Option<String> {
 pub(crate) struct SourceRows {
     pub favorites: u64,
     pub playlist_entries: u64,
+    /// Tag-health ignores deleted: Local's only (V2-D40).
+    pub ignores: u64,
 }
 
 /// Deletes the favorites and playlist entries of the source `key` (their refs start
 /// `key:`), in one transaction (V2-D38). The playlists the entries leave are renumbered
 /// `0..n` in the same transaction and marked changed; they stay, even when empty. TIDAL
-/// keeps its favorites on its servers, so for TIDAL no row matches. Runs on the writer,
-/// so on a plain thread.
+/// keeps its favorites on its servers, so for TIDAL no row matches. Removing Local also
+/// deletes every tag-health ignore, in the same transaction: an ignore names a subject
+/// that is an album ref or a name with no `local:` prefix, so it is deleted by source, not
+/// by prefix. Runs on the writer, so on a plain thread.
 pub(crate) fn remove_source_rows(library: &Library, key: &str) -> Result<SourceRows, String> {
     let prefix = format!("{key}:");
+    let is_local = key == LOCAL_SOURCE_KEY;
     library
         .write(move |connection| {
             let transaction =
@@ -738,10 +743,16 @@ pub(crate) fn remove_source_rows(library: &Library, key: &str) -> Result<SourceR
             )?;
             let playlist_entries =
                 playlists::delete_entries_with_prefix(&transaction, &prefix, playlists::clock())?;
+            let ignores = if is_local {
+                super::tag_health::delete_all(&transaction)?
+            } else {
+                0
+            };
             transaction.commit()?;
             Ok(SourceRows {
                 favorites: u64::try_from(favorites).unwrap_or(0),
                 playlist_entries,
+                ignores,
             })
         })
         .map_err(|error| format!("library.db: {error}"))
@@ -1000,6 +1011,18 @@ pub(crate) mod testing {
                 .expect("read the rows")
         }
 
+        /// How many tag-health ignores the table holds.
+        pub fn ignore_count(&self) -> i64 {
+            self.store
+                .reader
+                .call(|connection| {
+                    connection.query_row("SELECT COUNT(*) FROM tag_health_ignores", [], |row| {
+                        row.get(0)
+                    })
+                })
+                .expect("count the ignores")
+        }
+
         /// Runs one SQL batch through the writer (tests only).
         pub fn execute(&self, sql: &'static str) {
             self.store
@@ -1225,17 +1248,28 @@ mod tests {
              INSERT INTO playlists (id, name, created_at, updated_at) VALUES ('oxitide:p', 'p', 1, 1);
              INSERT INTO playlist_entries (playlist_id, position, track_ref, snapshot, added_at)
                  VALUES ('oxitide:p', 0, 'local:aaaa', '{}', 1),
-                        ('oxitide:p', 1, 'tidal:9', '{}', 1);",
+                        ('oxitide:p', 1, 'tidal:9', '{}', 1);
+             INSERT INTO tag_health_ignores (subject, kind, created_at)
+                 VALUES ('local:balbum', 'missing_cover', 1),
+                        ('beatles', 'near_duplicate_artist', 1);",
         );
+
+        // Another source's removal leaves the Local ignores alone.
+        let other = remove_source_rows(&fixture.store(), "jellyfin").expect("the rows");
+        assert_eq!(other.ignores, 0);
+        assert_eq!(fixture.ignore_count(), 2);
 
         let removed = remove_source_rows(&fixture.store(), "local").expect("the rows");
         assert_eq!(
             removed,
             SourceRows {
                 favorites: 1,
-                playlist_entries: 1
-            }
+                playlist_entries: 1,
+                ignores: 2
+            },
+            "both ignores go, though one has no `local:` prefix"
         );
+        assert_eq!(fixture.ignore_count(), 0);
         let remaining: Vec<(String, String)> = fixture
             .rows()
             .into_iter()
