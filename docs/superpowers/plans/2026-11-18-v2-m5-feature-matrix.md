@@ -160,7 +160,8 @@
 | T41 | app + ui | Local integrations (V2-D13): lyrics, explicit flag, Discord, phone remote browse + art | — |
 
 Waves: **1** T34 + T37 (disjoint: `oxitide-app/src/library` + commands vs `oxitide-local`).
-**2** T35 + T38. **3** T39 + T41. **4** T36 + T40. Each task's full section is written when it
+**2** T35 + T38. **3** T39 + T41. **4** T36 + T40. (As run: T35 landed before T38 started, so T41
+ran beside T38 and T39 waits for T38's write commands.) Each task's full section is written when it
 starts, from the landed notes of the ones before it.
 
 ---
@@ -452,6 +453,80 @@ scripts/i18n/check.mjs` (no new warnings), `node --test scripts/i18n/i18n.test.m
 
 ---
 
+## T41 — Local integrations (app + ui)
+
+**Scope:** `crates/oxitide-app/` (`lyrics.rs`, `track_flags.rs` and where content blocking reads
+it, `discord/presence.rs`, `remote/server.rs` + `remote/rpc.rs`, `artwork.rs` / `sources/local.rs`
+for the art bytes), `oxitide-local` only for a read it lacks (a track's embedded lyrics), `ui/src/remote/`
+(the phone remote's pages) and `ui/src/lib/` where the desktop shows a lyrics source, locales
+(`app` and `remote` namespaces, notes, machine drafts), `ui/design/`, `docs/agents/app-shell.md`.
+Not the tag editor's files (T38 runs in parallel: `tag_write/`, the editor modal and its
+commands). Spec: V2-D13 (the Local column), V2-D30 (art served by hash only), V2-D26 (remote
+classification).
+
+**Read first:** V2-D13's table; `lyrics.rs` (TIDAL first, then lrclib by metadata, the disk
+cache; its test "another source has none" pins today's behaviour and changes with this task);
+`track_flags.rs` (explicit/AI flags, `is_blocked`, `filter_action`); `discord/presence.rs` (the
+`logo` fallback); `remote/server.rs` (router, the pairing cookie check on `/api/rpc` and
+`/api/events`), `remote/guard.rs`, `remote/rpc.rs` (`library_*` are already in `ALLOWLIST`);
+`artwork.rs` (`LocalArt`, the `local:` palette) and the desktop's custom art protocol;
+`oxitide-local`'s index (`explicit`, `has_lyrics` per location) and `tags/mod.rs`.
+
+### What to build
+
+- **Lyrics for local tracks:** embedded lyrics first (ID3 `USLT`/`SYLT`, Vorbis `LYRICS` /
+  `UNSYNCEDLYRICS`, MP4 `©lyr`; synced when they carry LRC timestamps), then a sidecar `.lrc`
+  beside the file (same stem; `parse_lrc`), then the existing lrclib lookup by artist / title /
+  album / duration. The file is read on the blocking pool, only when `has_lyrics` says there is
+  something or a sidecar exists. The DTO's `source` gains `"embedded"` and `"file"`; the desktop's
+  lyrics view shows the source where it shows lrclib's today. Nothing about a local track is sent
+  anywhere except lrclib's name lookup (as for TIDAL tracks today); no path, no id. The disk cache
+  keys local entries so a tag edit (T38) or a new sidecar is seen (e.g. by the location's mtime),
+  and caches no lrclib miss forever for them.
+- **Content blocking:** a local track's explicit flag comes from its index row (`rtng`,
+  `ITUNESADVISORY`, already read by the scanner): `is_blocked` and the queue filters treat it like
+  TIDAL's; there is never an AI flag for a local track and nothing is fetched for one. Find where
+  flags are looked up for queue items and play paths, and make a `local:` ref answer from the
+  index (cheaply: no per-row SQLite query in a render path).
+- **Discord:** a local track shows its text (title, artist, album) with the OxiTide logo, never a
+  file path or a `local:` hash URL. Verify today's code already does this (the `cover_url` of a
+  `local:` art is `None`?) and pin it with a test; fix it if not.
+- **Phone remote art:** `GET /api/art/<hash>` on the remote server, behind the same paired-device
+  cookie check as `/api/rpc` (an unpaired request gets 401 and no bytes), serving only an image the
+  Local index knows by that content hash (never by path, never a TIDAL URL), with its MIME type,
+  `Cache-Control: private, max-age=…, immutable` and `X-Content-Type-Options: nosniff`. The
+  remote UI's cover helper builds this URL for a `local:` `ArtRef` and keeps TIDAL's CDN URLs.
+  Rate-limit or bound it like the other routes; no directory listing, no traversal (the hash is
+  validated as hex of the expected length).
+- **Phone remote browse:** the remote UI gains Local pages when the Local source is on: Albums
+  (grid, paged), an album (its tracks; *Play*, *Add to queue*, play from a row), Artists and an
+  artist (its albums), using the allowlisted `library_*` reads. Rows and covers as the remote's
+  TIDAL pages draw them; strings in the `remote` namespace. If the remote does not know which
+  sources are on, add the smallest read that tells it (classified in `ALLOWLIST`).
+- **i18n and design:** every new string through `t()` with notes; machine drafts for the shipped
+  languages using the glossary; the warning count must not rise (219 today); design notes for the
+  remote's new pages.
+
+### Tests
+
+Lyrics: embedded synced and plain (FLAC, MP3, M4A fixtures), sidecar `.lrc`, lrclib fallback for a
+local track (wiremock), the order between them, a cache entry refreshed after the file's mtime
+changes. Flags: a local explicit track blocked with *Block explicit* on and not otherwise, no fetch
+for it. Discord: a local track's activity (text, logo, no path). Remote: `/api/art/<hash>` paired
+(200, MIME, headers), unpaired (401), unknown hash (404), a malformed hash (400), never a path;
+the remote's Local pages (albums, album play/queue, artists) with mocked RPC; the cover URL helper
+for `local:` and `tidal:` art. The remote classification test.
+
+### Gates
+
+`cargo metadata --locked`, `cargo fmt --all -- --check`, `cargo test --workspace --no-fail-fast`,
+`cargo clippy --workspace --all-targets -- -D warnings` (and the app crate's test and clippy with
+`--features release-identity`), `npm --prefix ui run check`, `npm --prefix ui test`, `npm --prefix
+ui run build`, `node scripts/i18n/check.mjs` (no new warnings), `node --test
+scripts/i18n/i18n.test.mjs`.
+
+---
+
 ## Wave 2–4 outlines
 
 - **T35 ui — OxiTide playlists:** written in full below ("T35").
@@ -467,7 +542,4 @@ scripts/i18n/check.mjs` (no new warnings), `node --test scripts/i18n/i18n.test.m
 - **T40 ui — tag health page:** the Local group's *Tag health* entry with its count, rows (issue,
   album, files), *Fix…* opening the editor pre-filled, one-click fixes showing the change first,
   *Ignore* and the "Ignored" list; the count on Local's Settings card.
-- **T41 app + ui — Local integrations (V2-D13):** lyrics for local tracks (embedded → sidecar
-  `.lrc` → the lrclib lookup by name); the explicit flag from tags reaching content blocking;
-  Discord with text and the logo; the phone remote browsing Local (its `library_*` reads are
-  allowlisted already) with art served by the remote server behind the pairing cookie.
+- **T41 app + ui — Local integrations (V2-D13):** written in full above ("T41").
