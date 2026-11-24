@@ -859,6 +859,57 @@ are a Storage section. Nothing here branches on mode; each element reads the sem
   danger button. A refused restore shows the warning notice and *Retry* replaces the confirm label.
   While a restore runs its buttons are off and Escape does nothing.
 
+### 2.10 OxiTide playlists (V2 M5, T35)
+
+OxiTide's own playlists (V2-D21) hold tracks from any source. They have a section of their own
+in the sidebar, a page, and a place in the add-to-playlist picker. Nothing here branches on
+mode; every element reads the semantic tokens.
+
+- **Sidebar section** (`Sidebar.svelte`): after the source groups and before TIDAL's playlist
+  tree, behind a 1px `--line` divider. The heading is the playlist heading of the TIDAL tree
+  (`--text-muted`, 12.5px, uppercase) reading "OxiTide playlists", with a 24px `+` icon button at
+  its right. Each playlist is a `nav-item` row of 6px by 9px padding at 14px: a 16px `list-music`
+  icon, the name (ellipsis), and the track count in 12px `--text-muted` at 80% with tabular
+  figures. The open playlist takes the accent tint of the current nav item; the playlist that is
+  playing takes the `--accent` label and the spinning now-playing mark in place of its icon. With
+  none made, a line in `--text-muted` says so. The section shows with TIDAL off or signed out,
+  because it depends on no source. The collapsed rail shows one `list-music` icon (tooltip "OxiTide
+  playlists"), which opens a menu of the playlists and *New playlist…*; the icon takes the accent
+  tint while a playlist is open.
+- **Drop target** (a sidebar row): the TIDAL tree's recipe: a 14% accent wash with a 2px inset
+  `--accent` ring while a drag that would be added is over it, 55% opacity for a refusal (rows
+  dragged back from this playlist), `aria-busy` while an add runs, and a `Highlight` outline in
+  forced colours. A row is also a drag source: the playlist itself.
+- **Playlist page** (`views/OxitidePlaylist.svelte`): the shared `DetailHeader` (kicker
+  "Playlist", the name, the description as its subtitle, a stats line "12 tracks · 48:10 ·
+  Unavailable: 2" (one message; the length is a clock time, shown once the whole list has
+  loaded) in 62% text, Play, Shuffle, the track search, *Edit* and *More*) over the shared
+  track table (`kind="oxitide-playlist"`: no quality, popularity or release columns, since a row
+  is a snapshot). The cover is `OxitidePlaylistCover`: four different covers in a 2×2 mosaic with
+  no gap, else the first cover whole, else the cover fallback. An empty playlist shows the shared
+  `EmptyState` line in `--text-muted` under the header.
+- **Unavailable row**: the row of §2.7: 45% opacity and the "Unavailable" pill. It is a snapshot
+  whose source is off, or whose track the source no longer lists; it stays in place, cannot play,
+  and every play path skips it. The summary line counts them. Rows show at once from their
+  snapshots; the dimming arrives when the sources have answered, with no spinner.
+- **Reorder** (one row or a selection): the table's in-place drag, with its 2px accent drop line
+  between rows. A drag of a selection keeps the rows' order among themselves. Nothing moves on
+  screen until the backend has answered; then the list is swapped in whole (no blank, no jump to
+  the top).
+- **Delete**: *More → Delete playlist* opens the shared `ConfirmDialog` (danger button). Its text
+  says OxiTide takes a backup first and where to restore it (Settings → Storage).
+- **Picker** (`PlaylistPicker.svelte`): the list step has *New playlist…* first (an OxiTide one),
+  a quiet group label "OxiTide playlists" (11.5px, uppercase, 0.08em, `--text-muted`) over the
+  playlists with their counts, then, only for a TIDAL track and only while TIDAL is on, the group
+  "TIDAL playlists" with *New TIDAL playlist…* and TIDAL's list (its own loading and error line).
+  A row's counts are 13px `--text-muted`. Tracks no TIDAL playlist can take are named in a 13px
+  `--text-muted` line in that group; with none a TIDAL playlist can take, the line stands alone.
+  The OxiTide create step is the name and description of the TIDAL one, without the cover and the
+  public switch. "Save queue as playlist" opens it with the queue's track count above the name.
+- **Queue panel**: *Save queue as playlist* is a third 16px icon button (`list-plus`) in the
+  header's tool group, between the current-track and clear buttons; it is off while the queue is
+  empty.
+
 ## 3. Where things live
 
 | Concern | Location |

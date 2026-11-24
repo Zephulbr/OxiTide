@@ -1,6 +1,6 @@
 import { api, type ArtistDiscography } from "./api";
 import type { Route } from "./nav.svelte";
-import { tidalId } from "./refs";
+import { isOxitidePlaylistRef, tidalId } from "./refs";
 import { prefetch } from "./viewCache";
 
 /// Page data sources, shared by the pages that read them and the hover
@@ -130,7 +130,8 @@ export function prefetchRoute(route: Route | null | undefined) {
       break;
     }
     case "playlist":
-      prefetch(playlistSource(route.id));
+      // An OxiTide playlist is local data with no TIDAL page to warm.
+      if (!isOxitidePlaylistRef(route.id)) prefetch(playlistSource(route.id));
       break;
     case "feed":
       prefetch(feedSource());

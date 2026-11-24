@@ -3,7 +3,7 @@
   import { cubicOut } from "svelte/easing";
   import { fade, type TransitionConfig } from "svelte/transition";
   import { api, type QueueItem } from "../api";
-  import { rowToQueueItem, trackRowFromTidal } from "../rows";
+  import { queueItemToRow, rowToQueueItem } from "../rows";
   import { copyText } from "../clipboard";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import Icon from "./Icon.svelte";
@@ -71,7 +71,8 @@
       playNow: () => jump(index),
       startRadio: open && tidal !== null ? () => open({ name: "radio", id }) : undefined,
       playNext: to === null ? undefined : () => reorder(index, to),
-      addToPlaylist: picker && tidal !== null ? () => void addToPlaylist(item, picker) : undefined,
+      // An OxiTide playlist takes any track (V2-D21); the picker offers TIDAL's only for a TIDAL one.
+      addToPlaylist: picker ? () => picker.openPicker([queueItemToRow(item)]) : undefined,
       favorite: favs ? { active: favs.hasTrack(id), toggle: () => void favs.toggleTrack(id) } : undefined,
       later:
         tidal === null
@@ -83,16 +84,13 @@
     });
   }
 
-  /// The picker takes track rows; a queue item carries only its display fields,
-  /// and only TIDAL's catalogue can supply the full track.
-  async function addToPlaylist(item: QueueItem, picker: PlaylistActions) {
-    const id = tidalId(item.track_id);
-    if (id === null) return;
-    try {
-      picker.openPicker([trackRowFromTidal(await api.getTrack(id))]);
-    } catch (e) {
-      toasts?.show(errorMessage(e), { severity: "error" });
-    }
+  // ---- Save queue as a playlist (V2-D21) ----------------------------------
+
+  /// Opens the picker on its create step with the whole queue as the entries; it
+  /// creates the OxiTide playlist and opens it. Autoplay's own additions are part
+  /// of the queue and are saved with it (the backend drops their flag).
+  function saveQueue() {
+    playlistActions?.openCreateOxitide(items.map(queueItemToRow), { saveQueue: true });
   }
 
   /// A name click right after a drag release must not navigate, just as the
@@ -604,6 +602,15 @@
         aria-label={t("queue.showCurrent")}
         title={t("queue.showCurrent")}
       ><Icon name="circle-dot" size={16} /></button>
+      {#if playlistActions}
+        <button
+          class="q-tool"
+          onclick={saveQueue}
+          disabled={items.length === 0}
+          aria-label={t("queue.saveAsPlaylist")}
+          title={t("queue.saveAsPlaylist")}
+        ><Icon name="list-plus" size={16} /></button>
+      {/if}
       <button
         class="q-tool"
         onclick={() => (confirmingClear = true)}

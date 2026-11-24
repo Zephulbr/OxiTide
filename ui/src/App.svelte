@@ -76,6 +76,7 @@
   import { createSleepTimer } from "./lib/sleepTimer.svelte";
   import { createAuthGate } from "./lib/authGate";
   import { createSourceGate, startSourceGate } from "./lib/sourceGate.svelte";
+  import { oxitidePlaylists } from "./lib/oxitidePlaylists.svelte";
   import { sources } from "./lib/sources.svelte";
   import { isTidalPage, leavesMini, startRouteFor } from "./lib/sourceGate";
   import { createDynamicColor } from "./lib/dynamicColor.svelte";
@@ -716,6 +717,9 @@
   /// saved queue once the app shows. The full-screen login restores it after its sign-in.
   async function boot() {
     sources.start();
+    // OxiTide's own playlists depend on no source: the sidebar and the picker read them
+    // from the start, even with TIDAL signed out (its pages are replaced by a sign-in).
+    oxitidePlaylists.start();
     error = await startSourceGate(gate, {
       authRestore: () => api.authRestore(),
       getAppGate: () => api.getAppGate(),

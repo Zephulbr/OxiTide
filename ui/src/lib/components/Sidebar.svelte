@@ -20,11 +20,16 @@
   import type { CollectionTree } from "../collection.svelte";
   import { menu, type MenuItem } from "../menu.svelte";
   import type { PlaylistActions } from "../playlists.svelte";
-  import { dragDrop, dropZone, type DropZone } from "../dragDrop.svelte";
+  import { dragDrop, dragSource, dropZone, type DropZone } from "../dragDrop.svelte";
+  import { oxitidePlaylists } from "../oxitidePlaylists.svelte";
+  import { oxitidePlaylistDropZone, playlistDropKey } from "../playlistDrop";
+  import { isOxitidePlaylistRef } from "../refs";
+  import { playSource, playlistRowState } from "../playSource.svelte";
   import { playlistView } from "../playlistView.svelte";
   import { playlistViewMenuItems } from "../playlistViewMenu";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
+  import NowPlayingMark from "./NowPlayingMark.svelte";
   import PlaylistTree from "./PlaylistTree.svelte";
   import { t } from "../i18n.svelte";
   import type { IconName } from "./Icon.svelte";
@@ -166,6 +171,40 @@
   /// TIDAL's Home, Explore and Feed and its playlist tree go with its group.
   const tidalShown = $derived(groupKeys.includes("tidal"));
   const local = $derived(sources.get("local"));
+
+  /// OxiTide's own playlists, the backend's order (most recently changed first).
+  const own = $derived(oxitidePlaylists.list);
+  /// The OxiTide playlist the current page shows, if any.
+  const ownOpen = $derived(
+    nav.route.name === "playlist" && isOxitidePlaylistRef(nav.route.id) ? nav.route.id : null,
+  );
+
+  function dropStateOf(id: string): "target" | "refused" | null {
+    if (dragDrop.targetKey !== playlistDropKey(id)) return null;
+    return dragDrop.verdict?.ok ? "target" : "refused";
+  }
+
+  /// The collapsed rail has room for one icon: it lists the playlists in a menu.
+  function openOwnMenu(event: MouseEvent) {
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const items: MenuItem[] = [
+      ...own.map((p) => ({
+        id: p.id,
+        label: p.name,
+        icon: "list-music" as const,
+        selected: ownOpen === p.id,
+        run: () => nav.goto({ name: "playlist", id: p.id }),
+      })),
+      {
+        id: "new-oxitide-playlist",
+        label: t("picker.newPlaylist"),
+        icon: "list-plus" as const,
+        divider: own.length > 0,
+        run: () => playlistActions.openCreateOxitide(),
+      },
+    ];
+    menu.show(rect.right + 4, rect.top, items, event.currentTarget as HTMLElement);
+  }
 
   function isRouteActive(route: Route): boolean {
     if (nav.route.name === route.name) return true;
@@ -519,6 +558,65 @@
     {/if}
     {/each}
 
+    <!-- OxiTide's own playlists (V2-D21, V2-D11): cross-source, so a section of their
+         own after the per-source groups and before TIDAL's playlist tree (the tree is
+         unbounded). Always shown: they depend on no source. -->
+    <div class="divider" role="separator"></div>
+    {#if rail}
+      <button
+        class="nav-item"
+        class:active={ownOpen !== null}
+        aria-current={ownOpen !== null ? "page" : undefined}
+        aria-haspopup="menu"
+        onclick={openOwnMenu}
+        title={t("nav.oxitidePlaylists")}
+        aria-label={t("nav.oxitidePlaylists")}
+      >
+        <Icon name="list-music" />
+      </button>
+    {:else}
+      <div class="playlist-head">
+        <span class="playlist-title" id="own-playlists-head">{t("nav.oxitidePlaylists")}</span>
+        <button class="mini" onclick={() => playlistActions.openCreateOxitide()} title={t("picker.newPlaylist")} aria-label={t("picker.newPlaylist")}>
+          <Icon name="plus" size={16} />
+        </button>
+      </div>
+      <div class="own" role="group" aria-labelledby="own-playlists-head">
+        {#each own as p (p.id)}
+          {@const route = { name: "playlist", id: p.id } as Route}
+          {@const active = ownOpen === p.id}
+          {@const state = playlistRowState(playSource.playlistId === p.id, active)}
+          {@const drop = dropStateOf(p.id)}
+          {@const adding = dragDrop.pending.has(playlistDropKey(p.id))}
+          <button
+            class="nav-item own-row"
+            class:active={state === "active" || state === "source-active"}
+            class:source={state === "source" || state === "source-active"}
+            class:drop-target={drop === "target"}
+            class:drop-refused={drop === "refused"}
+            data-drop-refused={drop === "refused" ? "" : undefined}
+            aria-busy={adding || undefined}
+            aria-current={active ? "page" : undefined}
+            onclick={() => nav.goto(route)}
+            use:dropZone={oxitidePlaylistDropZone(p, playlistActions, () => nav.goto(route))}
+            use:dragSource={() => ({ kind: "collection", target: { kind: "playlist", id: p.id, title: p.name } })}
+            title={p.name}
+          >
+            {#if state === "source" || state === "source-active"}
+              <NowPlayingMark {playing} size={16} />
+            {:else}
+              <Icon name="list-music" size={16} />
+            {/if}
+            <span class="own-name">{p.name}</span>
+            <span class="own-count tnum">{p.count}</span>
+          </button>
+        {/each}
+        {#if own.length === 0 && oxitidePlaylists.loaded}
+          <p class="muted own-empty">{t("nav.oxitideEmpty")}</p>
+        {/if}
+      </div>
+    {/if}
+
     {#if tidalShown}
     <div class="divider" role="separator"></div>
 
@@ -846,6 +944,57 @@
   }
   .tree {
     flex-shrink: 0;
+  }
+  /* OxiTide's playlists: compact rows (name, count) in the nav-item look. The open
+     page takes the accent tint, the playing source the accent label and mark, and a
+     drag over a row the same ring the TIDAL tree's rows draw. */
+  .own {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .own-row {
+    gap: 11px;
+    padding: 6px 9px;
+    font-size: 14px;
+  }
+  .own-row :global(svg) {
+    flex: none;
+  }
+  .own-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .own-count {
+    flex: none;
+    font-size: 12px;
+    opacity: 0.8;
+  }
+  .own-row.source {
+    color: var(--accent);
+  }
+  .own-row.drop-target {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    box-shadow: inset 0 0 0 2px var(--accent);
+    color: var(--text);
+  }
+  .own-row.drop-refused {
+    opacity: 0.55;
+  }
+  .own-empty {
+    margin: 0;
+    padding: 2px 9px 6px;
+    font-size: 12.5px;
+  }
+  @media (forced-colors: active) {
+    .own-row.drop-target {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
   .tree-error {
     padding: 0 9px;

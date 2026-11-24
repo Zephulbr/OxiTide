@@ -18,7 +18,7 @@
   import type { DragPayload } from "../dragPayload";
   import type { ArtistRef, TrackRef } from "../refs";
   import { rowQualityBadge } from "../localFormat";
-  import { canJoinPlaylist, trackRowActions } from "../rowActions";
+  import { trackRowActions } from "../rowActions";
   import type { Toasts } from "../toasts.svelte";
   import { windowRange } from "../virtual";
   import { edgeFade } from "../edgeFade";
@@ -91,6 +91,10 @@
       busy: boolean;
       disabled: boolean;
       onDrop?(from: number, to: number): void;
+      /// A multi-row drag (a selection): the rows' source-order indices and the
+      /// gap (0..rows) they were dropped on. Without it a selection cannot be
+      /// reordered, and the drop says so.
+      onDropMany?(from: number[], slot: number): void;
     };
     maxHeight?: string;
     /// Grow to fill the parent's leftover height (parent is a .view-fill flex
@@ -335,9 +339,11 @@
     key: `reorder:${tableId}`,
     accepts: (payload) => {
       if (payload.kind !== "tracks" || payload.source?.tableId !== tableId || !canDrag) return null;
-      // Moving several rows waits on the playlist's multi-index move
-      // (drag-to-playlist plan Task 1).
-      if (payload.tracks.length > 1) return { ok: false, reason: i18n.t("table.drag.cantMoveMany") };
+      // TIDAL's playlist moves one row per request; a list that can move
+      // several (OxiTide's) passes `onDropMany`.
+      if (payload.tracks.length > 1 && !playlistActions?.onDropMany) {
+        return { ok: false, reason: i18n.t("table.drag.cantMoveMany") };
+      }
       return { ok: true, hint: i18n.t("table.drag.move") };
     },
     hover: (_payload, point) => {
@@ -348,6 +354,11 @@
     },
     drop: (payload, point) => {
       if (payload.kind !== "tracks") return;
+      if (payload.tracks.length > 1) {
+        const indices = payload.tracks.map((track) => rows.indexOf(track)).filter((at) => at >= 0);
+        if (indices.length > 1) playlistActions?.onDropMany?.(indices, slotAt(point.y));
+        return;
+      }
       const from = rows.indexOf(payload.tracks[0]);
       if (from < 0) return;
       const to = normalizeDrop(from, slotAt(point.y));
@@ -873,7 +884,7 @@
                 aria-label={i18n.t("menu.addToQueue")}
                 title={i18n.t("menu.addToQueue")}
               ><Icon name="plus" size={18} /></button>
-              {#if onAddToPlaylist && canJoinPlaylist(t)}
+              {#if onAddToPlaylist}
                 <button
                   class="act act-playlist reveal"
                   onclick={() => onAddToPlaylist(t)}

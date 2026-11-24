@@ -10,6 +10,7 @@
   import { playLocalRows } from "../lib/localPlayback";
   import type { Nav } from "../lib/nav.svelte";
   import type { Player } from "../lib/player.svelte";
+  import type { PlaylistActions } from "../lib/playlists.svelte";
   import type { PlayFrom } from "../lib/playSource.svelte";
   import type { TrackRow } from "../lib/rows";
   import type { Toasts } from "../lib/toasts.svelte";
@@ -21,7 +22,15 @@
     player,
     favorites,
     toasts,
-  }: { nav: Nav; player: Player; favorites: Favorites; toasts: Toasts } = $props();
+    playlistActions,
+  }: {
+    nav: Nav;
+    player: Player;
+    favorites: Favorites;
+    toasts: Toasts;
+    /// "Add to playlist" for a track: an OxiTide playlist takes it (V2-D21).
+    playlistActions?: PlaylistActions;
+  } = $props();
 
   /// The player bar's "From" line for plays started here.
   const origin = $derived<PlayFrom>({ kind: "section", name: t("route.tracks"), route: { name: "local-tracks" } });
@@ -96,6 +105,8 @@
     fill
     kind="library"
     onPlay={playFrom}
+    onAddToPlaylist={playlistActions ? (track) => playlistActions.openPicker([track]) : undefined}
+    onAddManyToPlaylist={playlistActions ? (picked) => playlistActions.openPicker(picked) : undefined}
     onEndReached={() => {
       if (!list.loading && !list.done) void list.loadMore();
     }}

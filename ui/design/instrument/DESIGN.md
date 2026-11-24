@@ -82,6 +82,11 @@ Sources and backups (V2 M4, T30): Studio's source cards, backup rows and state c
 semantic tokens as the rest of the settings (`--surface-1`, `--line`, `--text-muted` and the state
 tones), with no rule that depends on the tone. The restore dialog uses the shared modal.
 
+OxiTide playlists (V2 M5, T35): the sidebar section, the playlist page and the picker's groups read
+the same semantic tokens as the TIDAL pages (foundation §2.10), with no rule that depends on the
+tone. The open playlist's tint, a drop target's ring and the playing mark take the tone's `--accent`;
+the group labels and counts take its `--text-muted`.
+
 ## 6. Performance role
 
 Zero `backdrop-filter`, zero animated blur, zero colour tweening. Atmosphere's and Rack's

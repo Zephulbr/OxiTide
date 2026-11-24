@@ -423,11 +423,12 @@ describe("TrackTable rows from another source", () => {
     expect(nav.goto).toHaveBeenLastCalledWith({ name: "album", id: "local:album-1" });
   });
 
-  it("offers TIDAL's entries and the playlist button for the TIDAL row only", async () => {
+  it("offers TIDAL's entries for the TIDAL row only, and the playlist button for every row", async () => {
     const onAddToPlaylist = vi.fn();
     renderMixed({ route: { name: "playlist", id: "p" }, goto: vi.fn() } as unknown as Nav, onAddToPlaylist);
 
-    expect(document.querySelectorAll('tr.row[data-row-index="0"] .act-playlist')).toHaveLength(0);
+    // An OxiTide playlist takes a track from any source (V2-D21); the picker decides which lists apply.
+    expect(document.querySelectorAll('tr.row[data-row-index="0"] .act-playlist')).toHaveLength(1);
     expect(document.querySelectorAll('tr.row[data-row-index="1"] .act-playlist')).toHaveLength(1);
     // A local row without a format says so in its quality badge, where a TIDAL row keeps its tier.
     expect(document.querySelector('tr.row[data-row-index="0"] .quality-cell .badge')?.textContent).toBe("Format unknown");
@@ -436,7 +437,7 @@ describe("TrackTable rows from another source", () => {
     const local = menu.open?.items.map((item) => item.id) ?? [];
     expect(local).toContain("play");
     expect(local).toContain("add-queue");
-    expect(local).not.toContain("add-playlist");
+    expect(local).toContain("add-playlist");
     expect(local).not.toContain("radio");
     expect(local).not.toContain("later");
     // A local row has its own Info panel and its file's reveal; the rest is TIDAL's.

@@ -2479,6 +2479,16 @@
     "source": "243f4098",
     "draft": "14d23ea8"
   },
+  "nav.oxitidePlaylists": {
+    "status": "machine",
+    "source": "714d7409",
+    "draft": "c655e553"
+  },
+  "nav.oxitideEmpty": {
+    "status": "machine",
+    "source": "df6747df",
+    "draft": "b4e0dd94"
+  },
   "nav.source.unavailable": {
     "status": "machine",
     "source": "11887d10",
@@ -2994,6 +3004,66 @@
     "source": "b661e66d",
     "draft": "a6008e2a"
   },
+  "picker.saveQueueTitle": {
+    "status": "machine",
+    "source": "93cb68d8",
+    "draft": "934fa5d4"
+  },
+  "picker.groupTidal": {
+    "status": "machine",
+    "source": "7a2a7ec6",
+    "draft": "2bb4f0b6"
+  },
+  "picker.noOxitidePlaylists": {
+    "status": "machine",
+    "source": "b6d0f235",
+    "draft": "58f959d8"
+  },
+  "picker.newTidalPlaylist": {
+    "status": "machine",
+    "source": "61b028d7",
+    "draft": "6fdd7f85"
+  },
+  "picker.tidalLeftOut": {
+    "status": "machine",
+    "source": "cd97e82f",
+    "draft": "f3de62d8"
+  },
+  "picker.createWith": {
+    "status": "machine",
+    "source": "5006b758",
+    "draft": "84e528f6"
+  },
+  "oxitide.created": {
+    "status": "machine",
+    "source": "4b6ad764",
+    "draft": "01a2caa5"
+  },
+  "oxitide.createdWith": {
+    "status": "machine",
+    "source": "87864ab5",
+    "draft": "1bb082bf"
+  },
+  "oxitide.stats": {
+    "status": "machine",
+    "source": "cc9d3dd9",
+    "draft": "08e7d448"
+  },
+  "oxitide.empty": {
+    "status": "machine",
+    "source": "e93d2e66",
+    "draft": "c2049a8a"
+  },
+  "oxitide.playable.none": {
+    "status": "machine",
+    "source": "3e379eca",
+    "draft": "20c8de57"
+  },
+  "oxitide.deleteMessage": {
+    "status": "machine",
+    "source": "25277e34",
+    "draft": "fdd061e2"
+  },
   "menu.play": {
     "status": "machine",
     "source": "436e6101",
@@ -3449,6 +3519,11 @@
     "source": "fd1d3b4b",
     "draft": "b7529a5c"
   },
+  "queue.saveAsPlaylist": {
+    "status": "machine",
+    "source": "93cb68d8",
+    "draft": "934fa5d4"
+  },
   "queue.clearMessage": {
     "status": "machine",
     "source": "0f1aa473",
@@ -3718,6 +3793,11 @@
     "status": "machine",
     "source": "50910b3a",
     "draft": "b721a162"
+  },
+  "playlist.drop.trackGone": {
+    "status": "machine",
+    "source": "2451fe65",
+    "draft": "ab0280f1"
   },
   "playlist.edit": {
     "status": "machine",

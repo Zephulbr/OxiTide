@@ -4,7 +4,7 @@
 - **Status:** Planned. Wave 1 (T34, T37) is written in full; later tasks are outlines, written in
   full when each starts (as M4 did). Two agents at a time (three at once hit the API rate limit).
   **T34 landed (2026-11-23)**, see "As landed (T34)" below. **T37 landed (2026-11-23)**, see the
-  next line. T35 and T38 are written in full.
+  next line. **T35 landed (2026-11-24)**, see "As landed (T35)" below. T38 is written in full.
 - **As landed (T37):** `oxitide-local/src/tag_write/` (`mod.rs` the procedure, `change.rs` the
   request, `apply.rs` per-format writing, `id3v2.rs` the MP3 tag, `verify.rs`, `replace.rs`), plus
   `Index::update_written_location` and small `pub(crate)` hooks in `tags` (`read_as`),
@@ -92,6 +92,27 @@
     several playlists in a row can push an older `forget-missing` or `source-remove` set out;
     a row whose `track_ref` does not parse is left out of a page (never written by this code);
     none of it has run in the app (smoke).
+
+- **As landed (T35):** the store `ui/src/lib/oxitidePlaylists.svelte.ts`; rows, availability and the
+  reorder plan `lib/oxitidePlaylistRows.ts`; the page `views/OxitidePlaylist.svelte`; the sidebar
+  section in `components/Sidebar.svelte`; the picker in `components/PlaylistPicker.svelte` +
+  `lib/playlists.svelte.ts`; drops in `lib/playlistDrop.ts`; "Save queue as playlist" in
+  `components/QueueRail.svelte`. Design: `ui/design/DESIGN.md` §2.10; notes: `docs/agents/ui.md`.
+  What T36 (M3U8 UI) and later work should know:
+  - **Route/ref:** the playlist route's `id` is the full `oxitide:<uuid>`; `isOxitidePlaylistRef`
+    (`lib/refs.ts`) is the one test. A bare UUID is TIDAL's.
+  - **Store:** `oxitidePlaylists` (`list`, `change`, `refresh()`, `create()`, `apply()`, `drop()`).
+    After an import that creates a playlist, `oxitidePlaylists.apply(playlist)` puts it first and the
+    backend's event refreshes the rest; open it with `nav.goto({ name: "playlist", id: playlist.id })`.
+  - **Where an import/export button fits:** the page's header actions (`DetailHeader`'s `actions`
+    snippet next to *Edit* and *More*; export belongs in the *More* menu in `openMore`), and the
+    sidebar section's head (`.playlist-head` beside `+`) for import. The picker's create step is
+    `PlaylistActions.openCreateOxitide`.
+  - **Dim rows:** `entryRow(entry, summary)` gives `available`; an M3U8 import report of misses can
+    reuse the `oxitide.unavailableCount` stats line style.
+  - Sidebar order is the backend's (most recently changed first); a write moves a playlist up.
+  - The Rack shell has no sidebar, so its playlists are reached only by making one, a drop toast's
+    *Open*, or the default shell (open question).
 
 ## What M4 and earlier left for M5
 

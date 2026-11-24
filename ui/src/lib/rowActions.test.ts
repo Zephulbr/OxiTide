@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { t } from "./i18n.svelte";
 import type { Nav } from "./nav.svelte";
-import { canJoinPlaylist, trackRowActions } from "./rowActions";
+import { trackRowActions } from "./rowActions";
 import type { TrackRow } from "./rows";
 import type { Toasts } from "./toasts.svelte";
 import { trackInfo } from "./trackInfo.svelte";
@@ -47,7 +47,8 @@ describe("trackRowActions", () => {
     const actions = trackRowActions(localRow, nav, toasts);
     expect(actions.startRadio).toBeUndefined();
     expect(actions.later).toBeUndefined();
-    expect(actions.canAddToPlaylist).toBe(false);
+    // Any track can join an OxiTide playlist (V2-D21).
+    expect(actions.canAddToPlaylist).toBe(true);
     expect(nav.goto).not.toHaveBeenCalled();
 
     actions.trackInfo?.();
@@ -73,15 +74,8 @@ describe("trackRowActions", () => {
     refusal.mockRestore();
   });
 
-  it("offers none of them for a row of a source with no Info panel", () => {
+  it("offers only the playlist picker for a row of a source with no Info panel", () => {
     const remote: TrackRow = { ...localRow, track: "jellyfin:abc" };
-    expect(trackRowActions(remote, undefined, toasts)).toEqual({ canAddToPlaylist: false });
-  });
-});
-
-describe("canJoinPlaylist", () => {
-  it("lets a TIDAL row join a playlist and a local row not", () => {
-    expect(canJoinPlaylist(tidalRow)).toBe(true);
-    expect(canJoinPlaylist(localRow)).toBe(false);
+    expect(trackRowActions(remote, undefined, toasts)).toEqual({ canAddToPlaylist: true });
   });
 });

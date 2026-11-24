@@ -22,7 +22,7 @@
   import { deviceIcon, displayName, modeLabel, pinnedDevices } from "../outputDevices";
   import { settingsJump } from "../settingsJump.svelte";
   import { api, type QueueItem, type RepeatMode, type Track } from "../api";
-  import { trackRowFromTidal } from "../rows";
+  import { queueItemToRow, trackRowFromTidal } from "../rows";
   import type { Favorites } from "../favorites.svelte";
   import type { Player } from "../player.svelte";
   import { sameRoute, type Nav, type Route } from "../nav.svelte";
@@ -169,8 +169,8 @@
       favorited,
       toggleFavorite: () => toggleFavorite(item.track_id, favorited),
       startRadio: tidal === null ? undefined : () => go({ name: "radio", id: item.track_id }),
-      addToPlaylist:
-        picker && tidal !== null ? () => void withTrack(item, (track) => picker.openPicker([trackRowFromTidal(track)])) : undefined,
+      // An OxiTide playlist takes any track (V2-D21); the picker offers TIDAL's only for a TIDAL one.
+      addToPlaylist: picker ? () => picker.openPicker([queueItemToRow(item)]) : undefined,
       later:
         tidal === null
           ? undefined

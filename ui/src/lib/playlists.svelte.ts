@@ -1,11 +1,18 @@
 import { SvelteMap } from "svelte/reactivity";
-import { api, type Playlist } from "./api";
-import { tidalId } from "./refs";
-import type { TrackRow } from "./rows";
+import { api, type OxitidePlaylist, type Playlist } from "./api";
+import { tidalId, type PlaylistRef as OxitideRef } from "./refs";
+import { rowToQueueItem, type TrackRow } from "./rows";
 import { errorMessage } from "./errors";
+import { oxitidePlaylists, type OxitidePlaylists } from "./oxitidePlaylists.svelte";
 import { invalidatePlaylistCovers } from "./playlistArt.svelte";
 import type { Toasts } from "./toasts.svelte";
 import { i18n } from "./i18n.svelte";
+
+/// An OxiTide playlist as an add target: its ref and its name.
+export interface OxitideTarget {
+  id: OxitideRef;
+  name: string;
+}
 
 export interface PlaylistActions {
   readonly open: boolean;
@@ -13,7 +20,12 @@ export interface PlaylistActions {
   /// True when the picker was opened from a track/album surface (create
   /// navigates to the new playlist); false when opened from Library.
   readonly fromPicker: boolean;
+  /// The TIDAL ids of the pending tracks: the ones a TIDAL playlist can take.
   readonly pendingTrackIds: readonly number[];
+  /// Every pending track, whatever its source: an OxiTide playlist takes them all.
+  readonly pendingRows: readonly TrackRow[];
+  /// True when the picker holds the queue to save (the create step's heading).
+  readonly savingQueue: boolean;
   /// Phase-1 skips awaiting a decision (true = "Add both").
   readonly duplicates: readonly PickerTrack[];
   readonly choices: SvelteMap<number, boolean>;
@@ -30,6 +42,20 @@ export interface PlaylistActions {
   /// The playlist an add in progress is going to (confirm and duplicates steps).
   readonly target: PlaylistRef | null;
   openPicker(tracks: readonly TrackRow[]): void;
+  /// Adds the pending tracks to an OxiTide playlist (any track can join one) and closes.
+  addToOxitide(playlist: OxitideTarget): Promise<void>;
+  /// Like `addTracks`, for an OxiTide playlist: a drop on its sidebar row. Duplicates
+  /// are allowed (the playlist keeps repeats), so only the confirm step can stop it.
+  addTracksToOxitide(
+    playlist: OxitideTarget,
+    tracks: TrackRow[] | (() => Promise<TrackRow[]>),
+    options?: AddOptions,
+  ): Promise<void>;
+  /// Opens the picker on the create step for a new OxiTide playlist. With `tracks`
+  /// they become its first entries; `saveQueue` titles the step "Save queue as playlist".
+  openCreateOxitide(tracks?: readonly TrackRow[], options?: { saveQueue?: boolean }): void;
+  /// Creates an OxiTide playlist from the form, with the pending tracks as its entries.
+  createOxitide(name: string, description: string): Promise<OxitidePlaylist | null>;
   /// Add straight to `playlist` without the list step (a drag dropped on
   /// it). `tracks` may be a loader (a dropped album), whose failure is
   /// reported like the add's. With `confirm`, more than one track stops at
@@ -54,7 +80,7 @@ export interface PlaylistActions {
   confirmDuplicates(): Promise<void>;
 }
 
-type Step = "list" | "create" | "confirm" | "duplicates";
+type Step = "list" | "create" | "create-oxitide" | "confirm" | "duplicates";
 
 /// The parts of a playlist an add needs.
 export type PlaylistRef = Pick<Playlist, "uuid" | "title">;
@@ -78,11 +104,9 @@ export interface PickerTrack {
   row: TrackRow;
 }
 
-/// The picker's entries for some rows. Another source's track has no TIDAL id,
-/// so it cannot join a TIDAL playlist and is left out.
-/// The rows a TIDAL playlist can take, and how many were left out: a library
-/// track belongs to no TIDAL playlist, so the caller says so rather than
-/// dropping it silently.
+/// The rows a TIDAL playlist can take, and how many were left out: another
+/// source's track has no TIDAL id and belongs to no TIDAL playlist, so the caller
+/// says so rather than dropping it silently. An OxiTide playlist takes them all.
 function pickerTracks(rows: readonly TrackRow[]): { picks: PickerTrack[]; skipped: number } {
   const picks: PickerTrack[] = [];
   let skipped = 0;
@@ -97,11 +121,20 @@ function pickerTracks(rows: readonly TrackRow[]): { picks: PickerTrack[]; skippe
 /// The add-to-playlist picker and playlist creation flow. Track edits
 /// (remove/move) are direct API calls in the views; creation, the two-phase
 /// duplicate flow, and reset-on-logout live here. Outcomes surface as toasts.
-export function createPlaylistActions(toasts: Toasts): PlaylistActions {
+/// OxiTide playlists (V2-D21) take any track and repeats, so they skip the
+/// duplicates step; TIDAL's keep it.
+export function createPlaylistActions(
+  toasts: Toasts,
+  oxitide: OxitidePlaylists = oxitidePlaylists,
+): PlaylistActions {
   let open = $state(false);
   let step = $state<Step>("list");
   let fromPicker = $state(false);
   let tracks = $state<PickerTrack[]>([]);
+  let rows = $state.raw<TrackRow[]>([]);
+  let savingQueue = $state(false);
+  /// Where the add at the confirm and duplicates steps is going.
+  let targetKind = $state<"tidal" | "oxitide">("tidal");
   let duplicates = $state<PickerTrack[]>([]);
   const choices = new SvelteMap<number, boolean>();
   let busy = $state(false);
@@ -117,6 +150,9 @@ export function createPlaylistActions(toasts: Toasts): PlaylistActions {
     step = "list";
     fromPicker = false;
     tracks = [];
+    rows = [];
+    savingQueue = false;
+    targetKind = "tidal";
     duplicates = [];
     choices.clear();
     target = null;
@@ -125,12 +161,21 @@ export function createPlaylistActions(toasts: Toasts): PlaylistActions {
   }
 
   function openPicker(next: readonly TrackRow[]) {
-    const { picks, skipped } = pickerTracks(next);
-    if (skipped > 0) toasts.show(i18n.t("picker.notTidalTrack"), { severity: "info" });
-    if (picks.length === 0) return;
+    if (next.length === 0) return;
     clearState();
     fromPicker = true;
-    tracks = picks;
+    rows = [...next];
+    // The picker's TIDAL section offers only these; it says when it left some out.
+    tracks = pickerTracks(next).picks;
+    open = true;
+  }
+
+  function openCreateOxitide(next: readonly TrackRow[] = [], options: { saveQueue?: boolean } = {}) {
+    clearState();
+    fromPicker = next.length > 0;
+    rows = [...next];
+    savingQueue = options.saveQueue === true;
+    step = "create-oxitide";
     open = true;
   }
 
@@ -254,11 +299,100 @@ export function createPlaylistActions(toasts: Toasts): PlaylistActions {
     }
   }
 
+  /// Adds the pending `rows` to an OxiTide playlist, one entry per row (repeats stay),
+  /// and reports it. The backend's change event refreshes the list and any open page.
+  async function addPendingOxitide(playlist: OxitideTarget) {
+    const items = rows.map(rowToQueueItem);
+    try {
+      oxitide.apply(await api.oxitidePlaylistAdd(playlist.id, items));
+      const message =
+        items.length === 1
+          ? i18n.t("playlist.addedOne", { title: items[0].title, playlist: playlist.name })
+          : i18n.t("playlist.addedMany", { count: items.length, playlist: playlist.name });
+      const onOpen = onOpenAfter;
+      toasts.show(message, {
+        severity: "success",
+        action: onOpen ? { label: i18n.t("menu.open"), run: onOpen } : undefined,
+      });
+    } catch (e) {
+      toasts.show(errorMessage(e), { severity: "error" });
+    }
+    close();
+  }
+
+  async function addToOxitide(playlist: OxitideTarget) {
+    if (busy || rows.length === 0) return;
+    busy = true;
+    try {
+      await addPendingOxitide(playlist);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function addTracksToOxitide(
+    playlist: OxitideTarget,
+    source: TrackRow[] | (() => Promise<TrackRow[]>),
+    options: AddOptions = {},
+  ) {
+    if (open) return;
+    if (busy) {
+      toasts.show(i18n.t("playlist.stillAdding"), { severity: "info" });
+      return;
+    }
+    busy = true;
+    clearState();
+    try {
+      const next = typeof source === "function" ? await source() : source;
+      if (next.length === 0) return;
+      rows = [...next];
+      onOpenAfter = options.onOpen;
+      if (options.confirm && next.length > 1) {
+        target = { uuid: playlist.id, title: playlist.name };
+        targetKind = "oxitide";
+        confirmFrom = options.from ?? null;
+        step = "confirm";
+        open = true;
+        return;
+      }
+      await addPendingOxitide(playlist);
+    } catch (e) {
+      toasts.show(errorMessage(e), { severity: "error" });
+      clearState();
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function createOxitide(name: string, description: string): Promise<OxitidePlaylist | null> {
+    if (busy) return null;
+    busy = true;
+    try {
+      const items = rows.map(rowToQueueItem);
+      const made = await oxitide.create(name, description, items);
+      toasts.show(
+        items.length > 0
+          ? i18n.t("oxitide.createdWith", { playlist: made.name, count: items.length })
+          : i18n.t("oxitide.created", { playlist: made.name }),
+        { severity: "success" },
+      );
+      close();
+      return made;
+    } catch (e) {
+      toasts.show(errorMessage(e), { severity: "error" });
+      return null;
+    } finally {
+      busy = false;
+    }
+  }
+
   async function confirmAdd() {
     if (busy || step !== "confirm" || !target) return;
     busy = true;
     try {
-      await addPending(target);
+      // For an OxiTide target the confirm step's `uuid` is the playlist's full ref.
+      if (targetKind === "oxitide") await addPendingOxitide({ id: target.uuid as OxitideRef, name: target.title });
+      else await addPending(target);
     } finally {
       busy = false;
     }
@@ -354,6 +488,12 @@ export function createPlaylistActions(toasts: Toasts): PlaylistActions {
     get pendingTrackIds() {
       return tracks.map((t) => t.id);
     },
+    get pendingRows() {
+      return rows;
+    },
+    get savingQueue() {
+      return savingQueue;
+    },
     get duplicates() {
       return duplicates;
     },
@@ -374,9 +514,14 @@ export function createPlaylistActions(toasts: Toasts): PlaylistActions {
     },
     get confirming() {
       if (step !== "confirm" || !target) return null;
-      return { playlist: target, count: dedupe(tracks.map((t) => t.id)).length, from: confirmFrom };
+      const count = targetKind === "oxitide" ? rows.length : dedupe(tracks.map((t) => t.id)).length;
+      return { playlist: target, count, from: confirmFrom };
     },
     openPicker,
+    addToOxitide,
+    addTracksToOxitide,
+    openCreateOxitide,
+    createOxitide,
     addTracks,
     confirmAdd,
     openCreate,

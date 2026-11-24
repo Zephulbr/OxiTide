@@ -17,6 +17,8 @@ vi.mock("./api", () => ({
     getAlbumTracks: vi.fn(),
     getPlaylistTracks: vi.fn(),
     getMix: vi.fn(),
+    getTrackSummaries: vi.fn(),
+    oxitidePlaylist: vi.fn(),
   },
 }));
 
@@ -100,12 +102,36 @@ describe("resolveTracks", () => {
     expect(api.getTrack).toHaveBeenCalledWith(9);
   });
 
-  /// Another source has no TIDAL track to expand; the drop reports it.
-  it("refuses a lone ref from another source", async () => {
-    await expect(resolveTracks({ kind: "track-id", id: "local:f3k9a", title: "Local" })).rejects.toThrow(
-      "can't be added to a TIDAL playlist",
-    );
+  /// Another source's track resolves through that source's summary, not TIDAL's catalogue.
+  it("resolves a lone ref from another source through its source", async () => {
+    const summary: TrackRow = { track: "local:f3k9a", title: "Local", artist: "A", duration_secs: 1, available: true };
+    vi.mocked(api.getTrackSummaries).mockResolvedValueOnce([summary]);
+    expect(await resolveTracks({ kind: "track-id", id: "local:f3k9a", title: "Local" })).toEqual([summary]);
     expect(api.getTrack).not.toHaveBeenCalled();
+    expect(api.getTrackSummaries).toHaveBeenCalledWith(["local:f3k9a"]);
+  });
+
+  it("refuses a lone ref its source no longer resolves", async () => {
+    vi.mocked(api.getTrackSummaries).mockResolvedValueOnce([null]);
+    await expect(resolveTracks({ kind: "track-id", id: "local:gone", title: "Gone" })).rejects.toThrow(
+      "no longer available",
+    );
+  });
+
+  it("reads an OxiTide playlist dragged from the sidebar from its own entries", async () => {
+    const entry = {
+      position: 0,
+      track: "local:a",
+      snapshot: { track_id: "local:a", title: "Kept", artist: "A", album: "", duration_secs: 1 },
+      added_at: 0,
+    };
+    vi.mocked(api.oxitidePlaylist).mockResolvedValueOnce({
+      playlist: {} as never,
+      entries: { items: [entry as never], total: 1 },
+    });
+    const rows = await resolveTracks({ kind: "collection", target: { kind: "playlist", id: "oxitide:p" } });
+    expect(rows.map((row) => row.title)).toEqual(["Kept"]);
+    expect(api.getPlaylistTracks).not.toHaveBeenCalled();
   });
 
   it("loads each collection kind and converts it", async () => {

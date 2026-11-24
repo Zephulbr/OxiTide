@@ -283,6 +283,14 @@ the card rise Settings already gives. The state chip uses the state tones (`--su
 *Remove source* are the shared tool-button recipe. The backups rows are split by `--line`, with no
 inner panel.
 
+### 4.9 OxiTide playlists (V2 M5, T35)
+
+Atmosphere takes the section and the page through its tokens (foundation §2.10). The sidebar rows
+are the nav items' pill: the open playlist's accent tint is Atmosphere's 12% wash, and a drop
+target's ring and wash are the TIDAL tree's, with no glow. The page's mosaic cover keeps the 12px
+radius of a detail cover and clips its four tiles to it; its tiles take no gap and no shadow. An
+unavailable row dims as Local's does.
+
 ## 5. Motion
 
 Backdrop + dynamic-colour crossfade 1200 ms (the colours in 36 steps); disc spin ~12 s/rev (now-playing mark

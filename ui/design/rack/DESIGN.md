@@ -248,6 +248,17 @@ rows and unavailable pill take the Rack's content tokens on the glass pane. The 
 TIDAL collection pages only; the Local pages are reached from the sidebar's Local group, or from a
 link (album, artist, folder). A source selector on the faceplate is 2.1 (V2-D41).
 
+### 5.12b OxiTide playlists (V2 M5, T35)
+
+An OxiTide playlist's page renders inside the Rack's display like any page (`RoutedPage`), so its
+header, rows, unavailable pill and mosaic cover take the Rack's content tokens on the glass pane,
+and `--accent` is the lamp. The Rack has no sidebar, so the playlist list is not in the shell:
+a playlist is reached by making one (Save queue as playlist, or *New playlist…* from the picker,
+which open it), from the *Open* action on a drop's toast, or by switching to the default shell. The picker
+and the queue window's *Save queue as playlist* button are the shared ones (the button is an icon
+button in the window's header; the painted legends stay English, its tooltip is translated). A
+rack source selector for playlists is open (see the T35 note in the M5 plan).
+
 ### 5.13 Source gate, onboarding and notices
 
 Onboarding and the full-screen TIDAL login come before the Rack shell exists. Rack's skin is

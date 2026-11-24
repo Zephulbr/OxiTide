@@ -81,6 +81,23 @@ export function trackRows(tracks: readonly Track[]): TrackRow[] {
   });
 }
 
+/// A queue item as a row, for the surfaces that take rows (the playlist picker, a
+/// saved queue). It carries what the queue knows; its source is not asked, so the
+/// row counts as available.
+export function queueItemToRow(item: QueueItem): TrackRow {
+  return {
+    track: item.track_id,
+    title: item.title,
+    artist: item.artist,
+    artists: item.artist_refs && item.artist_refs.length > 0 ? [...item.artist_refs] : undefined,
+    album: item.album === "" ? undefined : item.album,
+    album_ref: item.album_id ?? undefined,
+    duration_secs: item.duration_secs,
+    art: item.cover ?? undefined,
+    available: true,
+  };
+}
+
 /// A row as a queue item (the queue's own shape, V2-D20). For a TIDAL row this
 /// is exactly `trackToQueueItem` of its DTO.
 export function rowToQueueItem(row: TrackRow): QueueItem {

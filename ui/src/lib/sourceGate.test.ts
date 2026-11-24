@@ -75,6 +75,14 @@ describe("TIDAL's pages", () => {
     expect(isTidalPage({ name: "some-future-page" } as unknown as Route)).toBe(false);
   });
 
+  it("follows the ref for a playlist: TIDAL's bare UUID is TIDAL's, an OxiTide ref is nobody's", () => {
+    const uuid = "6f1c9b2a-1d3e-4f5a-8b6c-7d8e9f0a1b2c";
+    expect(isTidalPage({ name: "playlist", id: uuid })).toBe(true);
+    expect(isTidalPage({ name: "playlist", id: `tidal:${uuid}` })).toBe(true);
+    // With TIDAL signed out or off, this page stays open instead of showing TIDAL's sign-in.
+    expect(isTidalPage({ name: "playlist", id: `oxitide:${uuid}` })).toBe(false);
+  });
+
   it("starts a finished setup on the default source's first page", () => {
     expect(startRouteFor("tidal")).toEqual({ name: "home" });
     expect(startRouteFor("local")).toEqual({ name: "local-albums" });

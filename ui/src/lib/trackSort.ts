@@ -22,7 +22,15 @@ export interface SortLevel {
 }
 
 /// Which track table a list renders in; decides the keys it offers (MS-D11).
-export type TableKind = "favorites" | "playlist" | "album" | "artist" | "mix" | "search" | "library";
+export type TableKind =
+  | "favorites"
+  | "playlist"
+  | "oxitide-playlist"
+  | "album"
+  | "artist"
+  | "mix"
+  | "search"
+  | "library";
 
 /// At most this many levels; adding past it replaces the last (MS-D5).
 export const MAX_LEVELS = 3;
@@ -92,6 +100,10 @@ export function keysFor(kind: TableKind): readonly SortKey[] {
       return SORT_KEYS.filter(
         (key) => key !== "quality" && key !== "added" && key !== "released" && key !== "popularity",
       );
+    // An OxiTide playlist's rows come from snapshots (V2-D21): they carry the add
+    // date but no quality tier, popularity or release date, and may mix sources.
+    case "oxitide-playlist":
+      return SORT_KEYS.filter((key) => key !== "quality" && key !== "released" && key !== "popularity");
   }
 }
 

@@ -1,0 +1,146 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import type { SourceInfo } from "../api";
+import type { CollectionActions } from "../collectionActions.svelte";
+import type { CollectionTree } from "../collection.svelte";
+import { t } from "../i18n.svelte";
+import { menu } from "../menu.svelte";
+import type { Nav } from "../nav.svelte";
+import type { PlaylistActions } from "../playlists.svelte";
+import { playSource } from "../playSource.svelte";
+import { sources } from "../sources.svelte";
+import Sidebar from "./Sidebar.svelte";
+
+vi.mock("../api", () => ({ api: { setPlaySource: vi.fn(async () => {}) } }));
+vi.mock("../viewData", () => ({ prefetchIntent: () => ({}) }));
+vi.mock("../edgeFade", () => ({ edgeFade: () => ({}) }));
+vi.mock("../playlistView.svelte", () => ({
+  playlistView: () => ({ prefs: { sort: "alpha", dir: "asc", filter: "all" } }),
+}));
+
+const own = vi.hoisted(() => ({ list: [] as { id: string; name: string; count: number }[], loaded: true }));
+vi.mock("../oxitidePlaylists.svelte", () => ({ oxitidePlaylists: own }));
+
+const A = "oxitide:11111111-1111-4111-8111-111111111111";
+const B = "oxitide:22222222-2222-4222-8222-222222222222";
+
+function source(key: "tidal" | "local", state: SourceInfo["state"]): SourceInfo {
+  return {
+    key,
+    kind: key,
+    name: key === "tidal" ? "TIDAL" : "Local",
+    state,
+    activity: { kind: "none" },
+    caps: { search: true, library: true, favorites: true, lyrics: false, artwork: true, tag_editing: false },
+  };
+}
+
+function setup(route: Record<string, unknown> = { name: "home" }, rail = false) {
+  const nav = { route, goto: vi.fn(), canBack: false, canForward: false } as unknown as Nav & {
+    goto: ReturnType<typeof vi.fn>;
+  };
+  const playlistActions = { openCreateOxitide: vi.fn() } as unknown as PlaylistActions & {
+    openCreateOxitide: ReturnType<typeof vi.fn>;
+  };
+  render(Sidebar, {
+    nav,
+    rail,
+    onToggleRail: () => {},
+    collection: { root: [], error: null } as unknown as CollectionTree,
+    playlistActions,
+    actions: {} as CollectionActions,
+  });
+  return { nav, playlistActions };
+}
+
+afterEach(() => {
+  cleanup();
+  menu.close(false);
+  own.list = [];
+  playSource.set(null);
+  sources.apply([]);
+});
+
+describe("the sidebar's OxiTide playlists section", () => {
+  it("lists each playlist with its name and count, under its own heading", () => {
+    own.list = [
+      { id: A, name: "Road trip", count: 12 },
+      { id: B, name: "Focus", count: 0 },
+    ];
+    setup();
+    expect(screen.getByText(t("nav.oxitidePlaylists"))).toBeTruthy();
+    const group = screen.getByRole("group", { name: t("nav.oxitidePlaylists") });
+    const rows = group.querySelectorAll("button");
+    expect([...rows].map((row) => row.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Road trip 12", "Focus 0"]);
+  });
+
+  it("sits after the source groups and before TIDAL's own playlists", () => {
+    sources.apply([source("tidal", "ready"), source("local", "ready")]);
+    own.list = [{ id: A, name: "Road trip", count: 1 }];
+    setup();
+    const local = screen.getByText(t("source.local"));
+    const ownHead = screen.getByText(t("nav.oxitidePlaylists"));
+    // TIDAL's tree is headed "Playlists" (My Collection also has an entry of that name).
+    const heads = [...document.querySelectorAll<HTMLElement>(".playlist-title")];
+    expect(heads.map((head) => head.textContent)).toEqual([t("nav.oxitidePlaylists"), t("route.playlists")]);
+    const tidalHead = heads[1];
+    expect(local.compareDocumentPosition(ownHead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ownHead.compareDocumentPosition(tidalHead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("stays when TIDAL is off, since it depends on no source", () => {
+    sources.apply([source("tidal", "disabled"), source("local", "ready")]);
+    own.list = [{ id: A, name: "Road trip", count: 1 }];
+    setup();
+    expect(screen.getByText("Road trip")).toBeTruthy();
+    expect(screen.queryByText(t("route.playlists"))).toBeNull();
+  });
+
+  it("says there are none yet, and offers a new one that opens the create step", async () => {
+    const { playlistActions } = setup();
+    expect(screen.getByText(t("nav.oxitideEmpty"))).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: t("picker.newPlaylist") }));
+    expect(playlistActions.openCreateOxitide).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens a playlist with its full ref as the route's id", async () => {
+    own.list = [{ id: A, name: "Road trip", count: 1 }];
+    const { nav } = setup();
+    await fireEvent.click(screen.getByRole("button", { name: /Road trip/ }));
+    expect(nav.goto).toHaveBeenCalledWith({ name: "playlist", id: A });
+  });
+
+  it("highlights the playlist that is open, and not a TIDAL playlist with the same shape of route", () => {
+    own.list = [
+      { id: A, name: "Road trip", count: 1 },
+      { id: B, name: "Focus", count: 1 },
+    ];
+    setup({ name: "playlist", id: B });
+    expect(screen.getByRole("button", { name: /Focus/ }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("button", { name: /Road trip/ }).getAttribute("aria-current")).toBeNull();
+  });
+
+  it("marks the playlist that is playing", () => {
+    own.list = [{ id: A, name: "Road trip", count: 1 }];
+    playSource.set({ kind: "playlist", name: "Road trip", route: { name: "playlist", id: A } }, ["tidal:1"]);
+    setup();
+    expect(screen.getByRole("button", { name: /Road trip/ }).classList.contains("source")).toBe(true);
+  });
+
+  it("is one icon on the rail, and the icon lists the playlists in a menu", async () => {
+    own.list = [
+      { id: A, name: "Road trip", count: 1 },
+      { id: B, name: "Focus", count: 1 },
+    ];
+    const { nav, playlistActions } = setup({ name: "home" }, true);
+    expect(screen.queryByText("Road trip")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: t("nav.oxitidePlaylists") }));
+    const items = menu.open?.items ?? [];
+    expect(items.map((item) => item.label)).toEqual(["Road trip", "Focus", t("picker.newPlaylist")]);
+    items[1].run();
+    expect(nav.goto).toHaveBeenCalledWith({ name: "playlist", id: B });
+    items[2].run();
+    expect(playlistActions.openCreateOxitide).toHaveBeenCalled();
+  });
+});

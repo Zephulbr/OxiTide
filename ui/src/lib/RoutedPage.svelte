@@ -2,6 +2,7 @@
   import Home from "../views/Home.svelte";
   import Album from "../views/Album.svelte";
   import Playlist from "../views/Playlist.svelte";
+  import OxitidePlaylist from "../views/OxitidePlaylist.svelte";
   import Artist from "../views/Artist.svelte";
   import ArtistAll from "../views/ArtistAll.svelte";
   import Explore from "../views/Explore.svelte";
@@ -29,6 +30,7 @@
   import { untrack } from "svelte";
   import { createCardActions, setCardActions } from "./cardActions";
   import { isLibraryRef } from "./localLibrary";
+  import { isOxitidePlaylistRef } from "./refs";
   import { sources } from "./sources.svelte";
   import { applySnapshot, createScrollMemory, snapshotScroll, type ScrollSnapshot } from "./scrollMemory";
   import type { Nav } from "./nav.svelte";
@@ -176,9 +178,9 @@
     {:else if nav.route.name === "tracks"}<CollectionTracks {nav} {player} {favorites} {playlistActions} {toasts} />
     {:else if nav.route.name === "local-albums"}<LocalAlbums {nav} />
     {:else if nav.route.name === "local-artists"}<LocalArtists {nav} />
-    {:else if nav.route.name === "local-tracks"}<LocalTracks {nav} {player} {favorites} {toasts} />
-    {:else if nav.route.name === "local-folders"}<LocalFolders {nav} {player} {favorites} {toasts} />
-    {:else if nav.route.name === "local-folder"}<LocalFolders {nav} {player} {favorites} {toasts} folderId={nav.route.id} folderLabel={nav.route.label ?? ""} />
+    {:else if nav.route.name === "local-tracks"}<LocalTracks {nav} {player} {favorites} {toasts} {playlistActions} />
+    {:else if nav.route.name === "local-folders"}<LocalFolders {nav} {player} {favorites} {toasts} {playlistActions} />
+    {:else if nav.route.name === "local-folder"}<LocalFolders {nav} {player} {favorites} {toasts} {playlistActions} folderId={nav.route.id} folderLabel={nav.route.label ?? ""} />
     {:else if nav.route.name === "profiles"}<Profiles {nav} />
     {:else if nav.route.name === "mixes"}<Mixes {nav} {player} {toasts} />
     {:else if nav.route.name === "purchases"}<Purchases {nav} />
@@ -187,11 +189,11 @@
     {:else if nav.route.name === "folder"}<Playlists {nav} {playlistActions} actions={collectionActions} playing={player.state.playing} folderId={nav.route.id} folderLabel={nav.route.label ?? ""} />
     {:else if nav.route.name === "section"}<Section source={nav.route.source} title={nav.route.title} {nav} {player} {toasts} />
     {:else if nav.route.name === "page"}<TidalPage path={nav.route.path} title={nav.route.title} {nav} {player} {toasts} />
-    {:else if nav.route.name === "album"}{#if isLibraryRef(nav.route.id)}<LocalAlbum id={nav.route.id} {nav} {player} {favorites} {toasts} />{:else}<Album id={nav.route.id} {nav} {player} {favorites} {playlistActions} {toasts} />{/if}
+    {:else if nav.route.name === "album"}{#if isLibraryRef(nav.route.id)}<LocalAlbum id={nav.route.id} {nav} {player} {favorites} {toasts} {playlistActions} />{:else}<Album id={nav.route.id} {nav} {player} {favorites} {playlistActions} {toasts} />{/if}
     {:else if nav.route.name === "mix"}<Mix id={nav.route.id} {nav} {player} {favorites} {playlistActions} {toasts} />
     {:else if nav.route.name === "radio"}<Radio id={nav.route.id} {nav} {player} {favorites} {playlistActions} {toasts} />
-    {:else if nav.route.name === "playlist"}<Playlist {nav} id={nav.route.id} {player} {favorites} {playlistActions} {toasts} {collection} />
-    {:else if nav.route.name === "artist"}{#if isLibraryRef(nav.route.id)}<LocalArtist id={nav.route.id} {nav} {player} {favorites} {toasts} />{:else}<Artist id={nav.route.id} {nav} {player} {favorites} {playlistActions} {toasts} />{/if}
+    {:else if nav.route.name === "playlist"}{#if isOxitidePlaylistRef(nav.route.id)}<OxitidePlaylist {nav} id={nav.route.id} {player} {favorites} {playlistActions} {toasts} />{:else}<Playlist {nav} id={nav.route.id} {player} {favorites} {playlistActions} {toasts} {collection} />{/if}
+    {:else if nav.route.name === "artist"}{#if isLibraryRef(nav.route.id)}<LocalArtist id={nav.route.id} {nav} {player} {favorites} {toasts} {playlistActions} />{:else}<Artist id={nav.route.id} {nav} {player} {favorites} {playlistActions} {toasts} />{/if}
     {:else if nav.route.name === "artist-all"}{#key nav.route.id}<ArtistAll id={nav.route.id} tab={nav.route.tab} {nav} {player} {favorites} {playlistActions} {toasts} />{/key}
     {:else if nav.route.name === "settings"}<Settings {player} {toasts} {onLogout} {tidalSignedIn} {onSignedIn} {onTidalRemoved} {onQualityDisplay} />{/if}
   </div>

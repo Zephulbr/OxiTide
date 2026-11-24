@@ -127,6 +127,16 @@ export function playlistRefFromLegacy(value: string): PlaylistRef | null {
   return UUID.test(value) ? `tidal:${value}` : null;
 }
 
+/// The source key of OxiTide's own playlists (V2-D21). A playlist route carries the
+/// full ref (`oxitide:<uuid>`); TIDAL's keeps its bare UUID.
+export const OXITIDE_SOURCE = "oxitide";
+
+/// True for an `oxitide:` playlist ref. A bare UUID (TIDAL's playlist route id) and
+/// any other ref are not.
+export function isOxitidePlaylistRef(value: string): value is PlaylistRef {
+  return parseRef(value)?.source === OXITIDE_SOURCE;
+}
+
 /// A stable numeric seed for visuals derived from a ref. A TIDAL ref keeps its
 /// own id, so the wave drawn for a TIDAL track does not change; any other
 /// source is hashed from its text (FNV-1a, a positive 32-bit result).

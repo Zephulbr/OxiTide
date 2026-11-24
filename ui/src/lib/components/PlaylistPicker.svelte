@@ -1,8 +1,11 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, type Playlist } from "../api";
+  import { api, OXITIDE_PLAYLIST_NAME_MAX, type Playlist } from "../api";
+  import { oxitidePlaylists } from "../oxitidePlaylists.svelte";
   import type { PlaylistActions } from "../playlists.svelte";
   import { sortPlaylistsByRecency } from "../playlistSort";
+  import { sources } from "../sources.svelte";
+  import { tidalEnabled } from "../sourceGate";
   import Cover from "./Cover.svelte";
   import Icon from "./Icon.svelte";
   import Modal from "./Modal.svelte";
@@ -21,9 +24,17 @@
   let isPublic = $state(false);
 
   let sorted = $derived(sortPlaylistsByRecency(playlists));
+  /// The picker's own playlists come first; they take a track from any source.
+  const own = $derived(oxitidePlaylists.list);
+  /// TIDAL's playlists are offered only for a pending TIDAL track while TIDAL is on.
+  const tidalSection = $derived(actions.pendingTrackIds.length > 0 && tidalEnabled(sources.list));
+  /// Pending tracks no TIDAL playlist can take, to say so beside TIDAL's section.
+  const leftOut = $derived(actions.pendingRows.length - actions.pendingTrackIds.length);
 
   $effect(() => {
     if (!actions.open || actions.step !== "list") return;
+    // Not for a pending track that no TIDAL playlist can take: nothing to list.
+    if (!untrack(() => tidalSection)) return;
     untrack(() => void loadPlaylists());
   });
 
@@ -49,6 +60,19 @@
       description = "";
       isPublic = false;
       if (navigateAfter) onnavigate(created.uuid);
+    }
+  }
+
+  /// The create step for an OxiTide playlist: a name and a description, no TIDAL options.
+  async function createOwn() {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const navigateAfter = actions.pendingRows.length > 0;
+    const created = await actions.createOxitide(trimmed, description.trim());
+    if (created) {
+      name = "";
+      description = "";
+      if (navigateAfter) onnavigate(created.id);
     }
   }
 
@@ -78,7 +102,14 @@
 {/snippet}
 
 {#if actions.open}
-  <Modal title={actions.step === "create" ? t("picker.createTitle") : t("picker.addTitle")} onclose={close}>
+  <Modal
+    title={actions.savingQueue
+      ? t("picker.saveQueueTitle")
+      : actions.step === "create" || actions.step === "create-oxitide"
+        ? t("picker.createTitle")
+        : t("picker.addTitle")}
+    onclose={close}
+  >
     {#if actions.step === "confirm" && actions.confirming}
       <!-- A drop of more than one track asks first (drag-to-playlist DD-D15). -->
       {@const c = actions.confirming}
@@ -105,30 +136,91 @@
       </div>
     {:else if actions.step === "list"}
       <div class="list-step">
-        <button class="new" disabled={actions.busy} onclick={() => actions.startCreate()}>
+        <button class="new" disabled={actions.busy} onclick={() => actions.openCreateOxitide(actions.pendingRows)}>
           <span class="new-icon"><Icon name="plus" size={16} /></span>
           {t("picker.newPlaylist")}
         </button>
         <div class="sep" role="separator"></div>
         <div class="list">
-          {#if loading}
-            <p class="muted pad">{t("common.loading")}</p>
-          {:else if listError}
-            <p class="error pad">{listError}</p>
-            <button class="retry" onclick={loadPlaylists}>{t("common.retry")}</button>
-          {:else}
-            {#each sorted as p (p.uuid)}
-              <button class="row" disabled={actions.busy} onclick={() => void actions.addTo(p)}>
-                <span class="title">{p.title}</span>
-                <span class="count">
-                  {t("common.trackCount", { count: p.numberOfTracks })}
-                </span>
-              </button>
-            {/each}
-            {#if playlists.length === 0}<p class="muted pad">{t("picker.noPlaylists")}</p>{/if}
+          <p class="group" id="picker-own">{t("nav.oxitidePlaylists")}</p>
+          {#each own as p (p.id)}
+            <button
+              class="row"
+              disabled={actions.busy}
+              aria-describedby="picker-own"
+              onclick={() => void actions.addToOxitide({ id: p.id, name: p.name })}
+            >
+              <span class="title">{p.name}</span>
+              <span class="count">{t("common.trackCount", { count: p.count })}</span>
+            </button>
+          {/each}
+          {#if own.length === 0 && oxitidePlaylists.loaded}<p class="muted pad">{t("picker.noOxitidePlaylists")}</p>{/if}
+
+          {#if tidalSection}
+            <p class="group" id="picker-tidal">{t("picker.groupTidal")}</p>
+            {#if leftOut > 0}
+              <p class="muted pad note">{t("picker.tidalLeftOut", { count: leftOut })}</p>
+            {/if}
+            <button class="new" disabled={actions.busy} onclick={() => actions.startCreate()}>
+              <span class="new-icon"><Icon name="plus" size={16} /></span>
+              {t("picker.newTidalPlaylist")}
+            </button>
+            {#if loading}
+              <p class="muted pad">{t("common.loading")}</p>
+            {:else if listError}
+              <p class="error pad">{listError}</p>
+              <button class="retry" onclick={loadPlaylists}>{t("common.retry")}</button>
+            {:else}
+              {#each sorted as p (p.uuid)}
+                <button class="row" disabled={actions.busy} aria-describedby="picker-tidal" onclick={() => void actions.addTo(p)}>
+                  <span class="title">{p.title}</span>
+                  <span class="count">
+                    {t("common.trackCount", { count: p.numberOfTracks })}
+                  </span>
+                </button>
+              {/each}
+              {#if playlists.length === 0}<p class="muted pad">{t("picker.noPlaylists")}</p>{/if}
+            {/if}
+          {:else if actions.pendingRows.length > 0 && actions.pendingTrackIds.length === 0}
+            <!-- No TIDAL track here: say why TIDAL's playlists are not offered. -->
+            <p class="muted pad note">{t("picker.notTidalTrack")}</p>
           {/if}
         </div>
       </div>
+    {:else if actions.step === "create-oxitide"}
+      <form
+        class="create own"
+        onsubmit={(event) => {
+          event.preventDefault();
+          void createOwn();
+        }}
+      >
+        <div class="fields">
+          {#if actions.pendingRows.length > 0}
+            <p class="muted">{t("picker.createWith", { count: actions.pendingRows.length })}</p>
+          {/if}
+          <input
+            class="title-input"
+            bind:value={name}
+            maxlength={OXITIDE_PLAYLIST_NAME_MAX}
+            placeholder={t("picker.titlePlaceholder")}
+            aria-label={t("picker.titleLabel")}
+            use:autofocus
+          />
+          <div class="desc-wrap">
+            <textarea
+              bind:value={description}
+              placeholder={t("picker.descriptionPlaceholder")}
+              aria-label={t("picker.descriptionLabel")}
+              maxlength="2000"
+            ></textarea>
+            <span class="counter">{t("picker.characterCount", { count: description.length, max: 2000 })}</span>
+          </div>
+        </div>
+        <p class="create-actions">
+          <button type="submit" class="save" disabled={actions.busy || name.trim() === ""}>{t("common.save")}</button>
+        </p>
+      </form>
     {:else if actions.step === "create"}
       <form
         class="create"
@@ -293,6 +385,25 @@
   .pad {
     margin: 0;
     padding: 9px 10px;
+  }
+  .note {
+    font-size: 13px;
+  }
+  /* A group label inside the list: quiet small caps, like the sidebar's headings. */
+  .group {
+    margin: 8px 0 2px;
+    padding: 4px 10px;
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-weight: 650;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .group:first-child {
+    margin-top: 0;
+  }
+  .create.own {
+    min-width: min(420px, 76vw);
   }
   .retry {
     align-self: flex-start;

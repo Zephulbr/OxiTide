@@ -21,6 +21,7 @@
   import type { ArtistRef } from "../lib/refs";
   import type { TrackRow } from "../lib/rows";
   import type { Toasts } from "../lib/toasts.svelte";
+  import type { PlaylistActions } from "../lib/playlists.svelte";
   import { createTrackView, visibleIndexOf } from "../lib/trackView.svelte";
   import { t } from "../lib/i18n.svelte";
 
@@ -32,7 +33,16 @@
     player,
     favorites,
     toasts,
-  }: { id: ArtistRef; nav: Nav; player: Player; favorites: Favorites; toasts: Toasts } = $props();
+    playlistActions,
+  }: {
+    id: ArtistRef;
+    nav: Nav;
+    player: Player;
+    favorites: Favorites;
+    toasts: Toasts;
+    /// "Add to playlist" for a track: an OxiTide playlist takes it (V2-D21).
+    playlistActions?: PlaylistActions;
+  } = $props();
 
   let detail = $state<ArtistDetail | null>(null);
   let loading = $state(true);
@@ -147,6 +157,8 @@
       {toasts}
       kind="artist"
       onPlay={playFrom}
+      onAddToPlaylist={playlistActions ? (track) => playlistActions.openPicker([track]) : undefined}
+      onAddManyToPlaylist={playlistActions ? (picked) => playlistActions.openPicker(picked) : undefined}
       onEndReached={() => {
         if (!tracks.loading && !tracks.done) void tracks.loadMore();
       }}

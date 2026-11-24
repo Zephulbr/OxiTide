@@ -1,7 +1,8 @@
 import { api } from "./api";
 import type { CardTarget } from "./cardActions";
 import { loadTracks } from "./collectionTracks";
-import { tidalId, type TrackRef } from "./refs";
+import { loadPlaylistRows } from "./oxitidePlaylistRows";
+import { isOxitidePlaylistRef, tidalId, type TrackRef } from "./refs";
 import { trackRowFromTidal, trackRows, type TrackRow } from "./rows";
 import { t, type MessageKey } from "./i18n.svelte";
 
@@ -72,21 +73,27 @@ export function payloadSourceTable(payload: DragPayload): string | null {
 }
 
 /// The payload's tracks, fetched now for collections and lone track ids. A
-/// lone ref that TIDAL cannot resolve (another source) is refused with a
-/// message the caller shows, since only TIDAL tracks can join a TIDAL playlist
-/// or be fetched here.
+/// lone ref from another source resolves through its source's summary; one that
+/// no longer resolves is refused with a message the caller shows. A TIDAL
+/// playlist leaves such rows out when they are added to it (the picker says so).
 export async function resolveTracks(payload: DragPayload): Promise<TrackRow[]> {
   switch (payload.kind) {
     case "tracks":
       return payload.tracks;
     case "track-id": {
       const id = tidalId(payload.id);
-      if (id === null) throw new Error(t("picker.notTidalTrack"));
-      return [trackRowFromTidal(await api.getTrack(id))];
+      if (id !== null) return [trackRowFromTidal(await api.getTrack(id))];
+      const [summary] = await api.getTrackSummaries([payload.id]);
+      if (!summary) throw new Error(t("playlist.drop.trackGone"));
+      return [summary];
     }
     case "collection":
       if (payload.target.kind === "album" && tidalId(payload.target.id) === null) {
         return (await api.libraryAlbum(payload.target.id)).tracks;
+      }
+      // An OxiTide playlist dragged from the sidebar: its entries, from its own rows.
+      if (payload.target.kind === "playlist" && isOxitidePlaylistRef(payload.target.id)) {
+        return loadPlaylistRows(payload.target.id);
       }
       return trackRows(await loadTracks(payload.target));
   }

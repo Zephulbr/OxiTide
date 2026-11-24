@@ -7,7 +7,6 @@
   "app.sessionExpired": "Shown on the login screen when the saved TIDAL login no longer works.",
   "app.queueWidth": "Accessible name of the handle that resizes the queue panel.",
   "app.pixels": "Screen-reader value of the queue panel's width.",
-
   "route.nowPlaying": "Page name: the full-screen view of the playing track.",
   "route.home": "Page name in the sidebar and window title.",
   "route.explore": "Page name: browsing and search.",
@@ -30,7 +29,6 @@
   "route.mix": "Window title while a mix page is open.",
   "route.radio": "Window title: a radio station built from one track.",
   "route.settings": "Page name.",
-
   "player.openNowPlaying": "Button on the player bar's cover thumbnail; opens the full-screen Now Playing view.",
   "player.artwork": "Image description for screen readers. {title} is the track title.",
   "player.favorite": "Button: add the playing track to favorites (verb).",
@@ -62,9 +60,7 @@
   "player.output": "Menu section heading: audio output devices.",
   "player.notConnected": "An output device that is unplugged.",
   "player.dspBadge": "Tooltip of the DSP badge. {stages} lists stages like Equalizer, ReplayGain.",
-
   "toast.dismiss": "Close button on a notification (screen-reader name).",
-
   "settings.language.label": "Settings row: picks the interface language.",
   "settings.language.description": "Help text under the Language row.",
   "settings.language.system": "Picker option that follows the operating system. {language} is the matched language's own name (e.g. Deutsch); keep it as is.",
@@ -378,7 +374,7 @@
   "settings.keywords.dynamicColor": "Settings search synonyms for \"Dynamic color\": space-separated words people might type. Add your language's words; English ones still match.",
   "settings.keywords.typeface": "Settings search synonyms for \"Typeface\": space-separated words people might type. Add your language's words; English ones still match.",
   "settings.keywords.zoom": "Settings search synonyms for \"Zoom\": space-separated words people might type. Add your language's words; English ones still match.",
-  "settings.keywords.density":"Settings search synonyms for \"Density\": space-separated words people might type. Add your language's words; English ones still match.",
+  "settings.keywords.density": "Settings search synonyms for \"Density\": space-separated words people might type. Add your language's words; English ones still match.",
   "settings.keywords.rowSeparators": "Settings search synonyms for \"Row separators\": space-separated words people might type. Add your language's words; English ones still match.",
   "settings.keywords.coverShape": "Settings search synonyms for \"Cover shape\": space-separated words people might type. Add your language's words; English ones still match.",
   "settings.keywords.trackSortMemory": "Settings search synonyms for \"Remember track sorting\": space-separated words people might type. Add your language's words; English ones still match.",
@@ -449,7 +445,6 @@
   "settings.section.automix": "Settings section name in search results (keep AutoMix).",
   "settings.search.hotkey": "Settings search result for a global hotkey. {action} is the action (Play / pause…).",
   "settings.keywords.hotkey": "Settings search synonyms for global hotkeys: space-separated words people might type. Add your language's words; English ones still match.",
-
   "common.cancel": "Button that closes a dialog without doing anything.",
   "common.confirm": "Default confirm button of a confirmation dialog.",
   "common.close": "Accessible name of a dialog's close (×) button.",
@@ -463,13 +458,11 @@
   "common.optional": "Placeholder of a form field that may stay empty.",
   "common.trackCount": "A number of tracks, e.g. a playlist's length.",
   "common.undo": "Button on a notification that reverses what was just done.",
-
   "window.controls": "Accessible name of the minimize/maximize/close button group.",
   "window.minimize": "Window button.",
   "window.maximize": "Window button.",
   "window.restore": "Window button: un-maximize the window.",
   "window.close": "Window button: closes the window.",
-
   "nav.newPlaylist": "Menu item in the sidebar's + menu.",
   "nav.newFolder": "Menu item in the sidebar's + menu: a playlist folder.",
   "nav.newPlaylistOrFolder": "Tooltip of the sidebar's + button.",
@@ -513,6 +506,8 @@
   "localInfo.copies": "Info panel row label: how many available copies of the track the library holds. Short.",
   "localInfo.copiesCount": "Info panel value: the number of available copies. {count} is a number; the plural form follows it.",
   "nav.local.setUp": "Sidebar entry under the Local group while no music folder is set up. Opens Settings, where folders are added.",
+  "nav.oxitidePlaylists": "Sidebar section heading (and the tooltip of its icon when the sidebar is collapsed) for the user's own playlists, kept by OxiTide and able to hold tracks from any source (TIDAL or local files). \"OxiTide\" is the app's name; keep it. Not TIDAL's playlists, which have their own heading \"Playlists\".",
+  "nav.oxitideEmpty": "Shown under the OxiTide playlists heading in the sidebar when the user has made none.",
   "nav.source.unavailable": "Sidebar line under a source's group when a drive that holds its music is not connected. It names the state only.",
   "nav.source.error": "Sidebar line under a source's group when the source needs attention. Its page shows the detail.",
   "local.empty": "Message on an empty Local list (albums, artists, tracks): nothing has been indexed yet.",
@@ -543,7 +538,6 @@
   "nav.collection.hiddenBelow": "Text on the divider row.",
   "nav.collection.rowLabel": "Accessible name of an entry while rearranging. {item} is the entry's name. Translate the words inside {…} after \"shown\"/\"other\", keep the keywords.",
   "nav.collection.moved": "Screen-reader announcement after moving an entry. {item} is the entry (or nav.collection.line). Translate the words inside {…} after line/shown/other, keep the keywords.",
-
   "folder.color.red": "Folder colour.",
   "folder.color.orange": "Folder colour.",
   "folder.color.yellow": "Folder colour.",
@@ -554,9 +548,7 @@
   "folder.color.pink": "Folder colour.",
   "folder.color.default": "Folder colour option: no colour.",
   "folder.color.label": "Accessible name of the colour choices.",
-
   "keyring.sessionOnly": "Linux notice. Keep \"Secret Service\" (a standard's name). Links to keyring programs follow the colon.",
-
   "collection.renamePlaylist": "Dialog title.",
   "collection.editFolder": "Dialog title: a playlist folder.",
   "collection.newFolder": "Dialog title: a new playlist folder.",
@@ -577,7 +569,6 @@
   "collection.playlistRenamed": "Notification.",
   "collection.folderRenamed": "Notification.",
   "collection.folderSaved": "Notification (colour/description changed).",
-
   "collaborators.title": "Dialog title: people who can edit a shared playlist.",
   "collaborators.copyLink": "Button.",
   "collaborators.copyLinkHint": "Under the button.",
@@ -591,7 +582,6 @@
   "collaborators.resetWarning": "Asked before resetting the invitation link.",
   "collaborators.resetLink": "Button: makes a new invitation link.",
   "collaborators.linkLifetime": "Note about invitation links.",
-
   "picker.createTitle": "Dialog title.",
   "picker.addTitle": "Dialog title.",
   "picker.confirmLead": "Asked after dropping tracks on a playlist.",
@@ -621,7 +611,18 @@
   "picker.skipDuplicates": "Button: add nothing more.",
   "picker.addCopies": "Button: add the chosen duplicates. 0 shows when none are chosen (the button is disabled).",
   "picker.notTidalTrack": "Error shown when a track from another source is dropped on, or added to, a TIDAL playlist. TIDAL is the name of the music service; keep it.",
-
+  "picker.saveQueueTitle": "Dialog title when the whole play queue is saved as a new playlist.",
+  "picker.groupTidal": "Group label in the add-to-playlist list, above the playlists on the user's TIDAL account. TIDAL is the music service; keep it.",
+  "picker.noOxitidePlaylists": "Shown in the add-to-playlist list when the user has no OxiTide playlist yet. \"OxiTide\" is the app's name; keep it.",
+  "picker.newTidalPlaylist": "Button in the add-to-playlist list that creates a new playlist on the user's TIDAL account. TIDAL is the music service; keep it.",
+  "picker.tidalLeftOut": "Note in the add-to-playlist list. {count} is how many of the chosen tracks come from another source (for example local files) and so cannot be put in a playlist on the TIDAL service. TIDAL stays as is.",
+  "picker.createWith": "Line in the new-playlist form. {count} is how many tracks (for example the play queue) will be put in the playlist as it is created.",
+  "oxitide.created": "Toast after a new playlist was created. {playlist} is its name; keep the quotation marks around it as the language's own.",
+  "oxitide.createdWith": "Toast after a new playlist was created with tracks in it. {playlist} is its name; {count} is how many tracks it starts with.",
+  "oxitide.stats": "Summary line under a playlist's name, in one message. {count} is the number of tracks. {timed} is yes or no: when yes, ' · {time}' follows ({time} is the total length as a clock, like 48:10). {lossy} is yes or no: when yes, ' · Unavailable: {lost}' follows ({lost} is how many tracks cannot play right now because their source is switched off or the file is gone). Keep the ' · ' separators, the select keywords (yes, no, other) and the placeholders. The track count and 'Unavailable' reuse the words of common.trackCount and local.unavailable.",
+  "oxitide.empty": "Shown on a playlist page that has no tracks. \"Add to playlist\" is the name of the row action (menu.addToPlaylist).",
+  "oxitide.playable.none": "Notice when the user plays a playlist in which no track can play: each track's source (TIDAL or a music folder) is switched off, or the track no longer exists.",
+  "oxitide.deleteMessage": "Confirmation text before a playlist is deleted. {name} is the playlist's name. OxiTide saves a backup before deleting; \"Settings → Storage\" is where backups are restored (Settings and Storage are the names of those pages; keep the arrow).",
   "menu.play": "Menu item / button: play this.",
   "menu.playNow": "Queue row menu item: jump to this track.",
   "menu.shuffle": "Menu item: play this album/playlist in random order.",
@@ -651,7 +652,6 @@
   "menu.selection.addToQueue": "Menu item for a multi-track selection.",
   "menu.selection.addToPlaylist": "Menu item for a multi-track selection.",
   "menu.selection.remove": "Menu item for a multi-track selection.",
-
   "playlists.sortSection": "Section heading in the playlists' Sort & filter menu.",
   "playlists.filterSection": "Section heading in the same menu.",
   "playlists.sort.recent": "Sort option.",
@@ -667,7 +667,6 @@
   "playlists.sortLabel": "Accessible name of the sort menu.",
   "playlists.folderEmpty": "Empty folder.",
   "playlists.folderSub": "Subtitle of a folder card.",
-
   "table.label": "Accessible name of a track table.",
   "table.volume": "Heading above the tracks of one disc (volume) of a multi-disc album. {volume} is the disc number.",
   "table.columns": "Section heading of the column header's right-click menu (which optional columns to show).",
@@ -710,11 +709,11 @@
   "table.noMatch": "The filter box text matched nothing. Use your language's quotation marks.",
   "table.empty": "The list is empty.",
   "table.selected": "Screen-reader announcement.",
-
   "queue.summary": "Queue header when nothing plays. {time} is a total like \"1 hr 5 min\".",
   "queue.summaryPlaying": "Queue header. {count} tracks after the current one; {time} is the remaining listening time.",
   "queue.showCurrent": "Button that scrolls the queue to the playing track.",
   "queue.clear": "Button and confirmation title.",
+  "queue.saveAsPlaylist": "Tooltip and accessible name of the queue panel button that saves the whole queue as a new playlist.",
   "queue.clearMessage": "Confirmation message.",
   "queue.empty": "Queue panel when empty.",
   "queue.emptyHint": "{playNext} and {addToQueue} are the menu items' names (menu.playNext, menu.addToQueue). Use your language's quotation marks.",
@@ -726,7 +725,6 @@
   "queue.drag.moving": "Drop refused while the queue panel animates.",
   "queue.drag.moveHere": "Drop hint when dragging a queue row.",
   "queue.removed": "Notification. {title} is a track.",
-
   "sort.label": "Button that adds the first sort level; also the sort bar's accessible name.",
   "sort.sortedBy": "Lead-in before the sort chips.",
   "sort.sortBy": "Menu section heading.",
@@ -742,13 +740,11 @@
   "sort.option.nameZa": "Sort option: reverse alphabetical.",
   "sort.option.titleAz": "Sort option.",
   "sort.option.artistAz": "Sort option.",
-
   "filter.tracks": "Search box that filters the visible list.",
   "filter.clear": "Button.",
   "filter.close": "Button.",
   "filter.clearAndClose": "Button.",
   "filter.loadingAll": "Shown while the rest of a long list loads for filtering or sorting.",
-
   "card.open": "Accessible name of a card's cover. {title} is an album/playlist/mix.",
   "card.play": "Accessible name of a card's play button.",
   "card.artist": "Subtitle of an artist card.",
@@ -756,9 +752,7 @@
   "card.linkCopied": "Notification.",
   "card.linkCopyFailed": "Notification.",
   "card.shuffle": "Accessible name of a card's shuffle button.",
-
   "tree.empty": "An expanded folder in the sidebar is empty.",
-
   "playlist.addedCount": "Notification. {playlist} is the playlist's title; the number counts tracks.",
   "playlist.addedOne": "Notification. {title} is a track, {playlist} a playlist.",
   "playlist.addedMany": "Notification.",
@@ -774,6 +768,7 @@
   "playlist.drop.notEditable": "Drop refused: someone else's playlist.",
   "playlist.drop.alreadyHere": "Drop refused: the tracks came from this playlist.",
   "playlist.drop.addTo": "Drop hint over a playlist.",
+  "playlist.drop.trackGone": "Error when a dragged track can no longer be found in its source (its folder or service no longer lists it).",
   "playlist.edit": "Tooltip and dialog title.",
   "playlist.nameLabel": "Accessible name of the name field.",
   "playlist.public": "Action label: the playlist is public.",
@@ -789,14 +784,12 @@
   "playlist.removedOne": "Notification after removing one track.",
   "playlist.removedMany": "Notification.",
   "playlist.restored": "Notification after Undo.",
-
   "playFrom.album": "Eyebrow above the source's name in the player bar (\"From album\" / Album title).",
   "playFrom.playlist": "Same, for a playlist.",
   "playFrom.mix": "Same, for a mix.",
   "playFrom.artist": "Same, for an artist page.",
   "playFrom.search": "Same, for search results.",
   "playFrom.other": "Same, for any other source (the name follows).",
-
   "radio.named": "A radio station's name. {name} is a track or artist (\"Californication radio\").",
   "radio.artistRadio": "A radio station seeded by an artist.",
   "radio.noArtistRadio": "Notification.",
@@ -805,20 +798,16 @@
   "radio.addToPlaylist": "Tooltip.",
   "radio.noTracks": "Empty radio.",
   "radio.notFound": "The radio could not be loaded.",
-
   "later.saved": "Notification after adding to Save for Later.",
   "later.removed": "Notification.",
   "later.show": "Accessible name of the type chips.",
   "later.empty": "Empty page. \"Save for later\" is menu.laterAdd; use the same words.",
   "later.videosHidden": "Footnote.",
-
   "favorites.removed": "Notification after unfavoriting.",
-
   "quality.lossless": "Streaming tier name (CD quality).",
   "quality.losslessHint": "Under the tier name.",
   "quality.max": "Streaming tier name; keep \"Max\" (TIDAL's tier).",
   "quality.maxHint": "Under the tier name.",
-
   "feed.group.new": "Feed date group: the last 7 days.",
   "feed.group.lastWeek": "Feed date group: 7–14 days ago.",
   "feed.group.thisMonth": "Feed date group.",
@@ -827,7 +816,6 @@
   "feed.new": "Badge on an unseen feed entry.",
   "feed.hires": "Badge tooltip.",
   "feed.hiresBadge": "One-letter badge for Hi-Res releases; keep it one character.",
-
   "home.greeting": "Home page greeting by time of day. Translate the words inside {…}; keep the keywords.",
   "home.startPrompt": "Line under the greeting when nothing plays.",
   "home.jumpBackIn": "Home section heading: recent playlists and mixes.",
@@ -844,9 +832,7 @@
   "home.trackProgress": "Accessible name of the hero's progress bar.",
   "home.playUpNext": "Accessible name of the Up next button. {title} is the next track.",
   "home.upNext": "Eyebrow above the next track.",
-
   "profile.yours": "Fallback name of the user's own profile card.",
-
   "detail.coverAlt": "Alt text of an album/playlist cover. {title} is its title.",
   "detail.edit": "Short action label under the page header.",
   "detail.share": "Short action label: copies a link.",
@@ -856,12 +842,10 @@
   "detail.save": "Short action label: add to Save for Later.",
   "detail.saved": "Action label when it is in Save for Later.",
   "detail.add": "Short action label: add to a playlist.",
-
   "album.favorite": "Tooltip.",
   "album.unfavorite": "Tooltip.",
   "album.addToPlaylist": "Tooltip.",
   "album.notFound": "The album could not be loaded.",
-
   "artist.editProfile": "Action on the user's own artist page.",
   "artist.editProfileHint": "Tooltip.",
   "artist.radio": "Short action label: start the artist's radio.",
@@ -896,7 +880,6 @@
   "artist.about": "Biography dialog title.",
   "artist.website": "Label of an artist's own web site link.",
   "artist.link": "Label of an unnamed web link.",
-
   "search.kind.all": "Search results filter chip: every type.",
   "search.placeholder": "Search box placeholder.",
   "search.searching": "Shown while a search runs.",
@@ -921,43 +904,32 @@
   "search.source.signedOut": "Shown in a source's search tab or block while the source is signed out. {source} is the source's name.",
   "search.source.needsSetup": "Shown in a source's search tab or block while it is enabled but not set up. {source} is the source's name. The button beside it reads “Set up Local”.",
   "search.noSources": "Top's empty state, when no enabled source can search.",
-
   "release.ep": "Release type.",
   "release.single": "Release type.",
-
   "explore.newToYou": "Explore section heading.",
   "explore.empty": "Explore has no content.",
-
   "carousel.left": "Carousel button.",
   "carousel.right": "Carousel button.",
-
   "section.gone": "A TIDAL section page that no longer exists.",
   "section.itemCount": "Count on a section page.",
   "section.empty": "An empty TIDAL page.",
-
   "tracks.favorites": "Shown in the player bar's \"From\" line for plays started on the Tracks page.",
   "tracks.unavailable": "Button: favorites TIDAL no longer serves.",
   "tracks.unavailableNote": "Explains the unavailable count.",
   "tracks.refreshing": "Accessible name of the refresh button while it runs.",
-
   "albums.count": "Count under the Albums heading.",
   "albums.sortLabel": "Accessible name of the sort menu.",
   "albums.empty": "Empty list.",
-
   "mixes.empty": "Empty page.",
   "mixes.favorites": "Section heading.",
-
   "profiles.count": "Count under the Profiles heading.",
   "profiles.search": "Filter box.",
   "profiles.sortLabel": "Accessible name of the sort menu.",
   "profiles.empty": "Empty list.",
   "profiles.noMatch": "The filter matched nothing.",
-
   "purchases.empty": "Empty page.",
-
   "mix.addToPlaylist": "Tooltip.",
   "mix.notFound": "The mix could not be loaded.",
-
   "nowPlaying.scrobbled": "Badge: the play was reported to Last.fm/ListenBrainz.",
   "nowPlaying.close": "Button.",
   "nowPlaying.content": "Accessible name of the lyrics/next-up tabs.",
@@ -965,19 +937,15 @@
   "nowPlaying.nextUp": "Tab: the next tracks in the queue.",
   "nowPlaying.loadingLyrics": "Shown while lyrics load.",
   "nowPlaying.queueEmpty": "Next up tab when nothing follows.",
-
   "mini.playPause": "Mini player button.",
   "mini.restore": "Mini player button: back to the main window.",
-
   "lyrics.jump": "Button that scrolls back to the sung line.",
-
   "info.loading": "Shown while track details load.",
   "info.artists": "Track info label.",
   "info.duration": "Track info label.",
   "info.credits": "Accessible name of the credits list.",
   "info.noCredits": "Empty credits.",
   "info.notFound": "Track info could not load.",
-
   "login.title": "Login screen heading.",
   "login.intro": "Login screen text.",
   "login.waiting": "Shown while the browser login runs.",
@@ -988,7 +956,6 @@
   "login.pastePlaceholder": "Field placeholder.",
   "login.complete": "Button.",
   "signin.inlineIntro": "Text in the sign-in panel that replaces TIDAL's pages while TIDAL is signed out and another source is on. TIDAL is a brand name; keep it.",
-
   "onboarding.title": "Heading of the first-run setup screen. OxiTide is a product name; keep it.",
   "onboarding.chooseIntro": "Text under the setup heading, on the screen where the user picks their sources.",
   "onboarding.tidalName": "Name of the TIDAL source on its choice card. TIDAL is a brand name; keep it.",
@@ -1011,7 +978,6 @@
   "onboarding.start": "Button: finishes the music folders step. The scan has already started when a folder was added.",
   "onboarding.doneTitle": "Heading of the last setup screen, shown once the setup is finished.",
   "onboarding.doneBody": "Text under the last setup heading: where OxiTide opens, and that skipped sources can be set up in Settings.",
-
   "sleep.title": "Button / dialog title: stop playback later.",
   "sleep.remaining": "Tooltip. Use your language's short form of minutes.",
   "sleep.endOfTrackTitle": "Tooltip.",
@@ -1021,16 +987,12 @@
   "sleep.endOfTrack": "Menu item: stop when this track ends.",
   "sleep.customLabel": "Field label with the allowed range.",
   "sleep.start": "Button.",
-
   "volume.label": "Accessible name of the volume slider.",
   "volume.mute": "Button.",
   "volume.unmute": "Button.",
   "volume.fixed": "Tooltip when exclusive output locks the volume. DAC is a digital-to-analog converter (keep the acronym).",
-
   "seek.label": "Accessible name of the seek bar.",
-
   "cover.none": "Accessible name of a missing cover.",
-
   "profileEdit.usernameRule": "TIDAL's username rule (the allowed characters themselves can't change).",
   "profileEdit.notWebLink": "Validation error. {href} is what the user typed.",
   "profileEdit.wrongSite": "Validation error. {site} is Instagram, Facebook…",
@@ -1058,20 +1020,17 @@
   "profileEdit.addLink": "Button.",
   "profileEdit.addSocial": "Button. {site} is Instagram, Facebook…",
   "profileEdit.saving": "Button text while saving.",
-
   "scrobble.notConfigured": "Last.fm/ListenBrainz status: this build has no API key.",
   "scrobble.reconnect": "Status: the saved login stopped working.",
   "scrobble.connectedAs": "Status. {name} is the user's name on that service.",
   "scrobble.unknownUser": "Stands in for an unknown user name.",
   "scrobble.queued": "Plays waiting to be sent.",
-
   "hotkey.playPause": "Global hotkey action.",
   "hotkey.next": "Global hotkey action.",
   "hotkey.prev": "Global hotkey action.",
   "hotkey.volumeUp": "Global hotkey action.",
   "hotkey.volumeDown": "Global hotkey action.",
   "hotkey.showHide": "Global hotkey action.",
-
   "shortcuts.playPause": "Keyboard shortcut description.",
   "shortcuts.seek": "Keyboard shortcut description (s = seconds).",
   "shortcuts.track": "Keyboard shortcut description.",
@@ -1087,14 +1046,12 @@
   "shortcuts.zoom": "Keyboard shortcut description for Ctrl+= / Ctrl+− / Ctrl+0: make the interface larger, smaller, or back to 100%.",
   "announce.nowPlaying": "Spoken by screen readers (never shown) when the user starts or skips to a track. {title} is the track title, {artists} the artist names joined with commas. Do not decline the names; keep it short.",
   "announce.nowPlayingTitle": "Spoken by screen readers (never shown) when the user starts or skips to a track whose artist is unknown. {title} is the track title.",
-
   "eq.preset.flat": "Equalizer preset: no change.",
   "eq.preset.bass": "Equalizer preset.",
   "eq.preset.bassCut": "Equalizer preset.",
   "eq.preset.treble": "Equalizer preset.",
   "eq.preset.vocal": "Equalizer preset.",
   "eq.preset.loudness": "Equalizer preset.",
-
   "automix.style.classic": "AutoMix transition style.",
   "automix.style.classicHint": "Style description.",
   "automix.style.quick": "AutoMix transition style.",
@@ -1123,7 +1080,6 @@
   "automix.playToTry": "Shown when nothing plays.",
   "automix.replayGroup": "Accessible name of the replay buttons.",
   "automix.stopReplay": "Button while a replay plays. {style} is a transition style.",
-
   "device.icon.auto": "Device icon choice: the icon follows the device type.",
   "device.icon.speaker": "Device icon choice.",
   "device.icon.dac": "Device icon choice: a DAC or amplifier.",
@@ -1178,7 +1134,6 @@
   "device.nickname": "Field label: a custom device name.",
   "device.nicknameHint": "Under the field.",
   "device.iconLabel": "Field label.",
-
   "remoteSettings.seen.now": "Last seen time (follows \"Last seen\").",
   "remoteSettings.seen.minutes": "Last seen time.",
   "remoteSettings.seen.hours": "Last seen time.",
@@ -1212,7 +1167,6 @@
   "remoteSettings.scan": "An address follows.",
   "remoteSettings.expires": "{time} is a countdown like 4:59.",
   "remoteSettings.autoAddressDefault": "Phone remote setting: the network address is chosen automatically (an address, not a device icon).",
-
   "updates.checking": "Status.",
   "updates.current": "Status.",
   "updates.available": "Status.",
@@ -1222,14 +1176,12 @@
   "updates.download": "Accessible name of the progress bar.",
   "updates.confirmTitle": "Dialog title.",
   "updates.confirmMessage": "Keep the address as is.",
-
   "catjam.coat.white": "Cat coat colour.",
   "catjam.coat.black": "Cat coat colour.",
   "catjam.coat.ginger": "Cat coat.",
   "catjam.coat.grey": "Cat coat.",
   "catjam.coat.tuxedo": "Cat coat: black and white.",
   "catjam.coat.cream": "Cat coat colour.",
-
   "history.daysAgo": "Relative time (d = days).",
   "history.today": "Day heading / chart label.",
   "history.yesterday": "Day heading.",
@@ -1237,7 +1189,6 @@
   "history.sections": "Accessible name of the History tabs.",
   "history.empty": "Empty history.",
   "history.playEntry": "Row tooltip. {when} is like \"5 min ago\".",
-
   "stats.plays": "A number of plays.",
   "stats.days": "A number of days (a streak).",
   "stats.word.plays": "The word after a big styled number (the number is shown separately).",
@@ -1270,7 +1221,6 @@
   "stats.whenYouListen": "Panel heading.",
   "stats.mostly": "{hour} is like 22:00. Translate the words inside {…}; keep the keywords.",
   "stats.byHour": "Accessible name of the hour chart.",
-
   "rack.amplifier": "Hi-Fi Rack: accessible name of the amplifier unit (its painted nameplate stays English).",
   "rack.signal": "Hi-Fi Rack: accessible name of the amp's status lamps.",
   "rack.soundProcessing": "Hi-Fi Rack: accessible name of the EQ/ReplayGain/Crossfade keys.",
@@ -1306,20 +1256,17 @@
   "rack.muted": "Screen-reader value of the volume knob.",
   "rack.volumePercent": "Screen-reader value of the volume knob.",
   "rack.seek": "Hi-Fi Rack: accessible name of the deck display's seek slider.",
-
   "error.forbidden": "TIDAL refused a playlist change.",
   "error.rateLimited": "Error.",
   "error.playlistChanged": "Error: someone changed the playlist meanwhile.",
   "error.apiDrift": "Error. \"Settings → System\" names the settings tab; use the app's own words for it.",
   "error.detail": "An error the app has no sentence for. {detail} is the technical message and stays English. The English shows the detail alone; translations should put a short headline before it, e.g. \"Something went wrong: {detail}\".",
-
   "notice.deviceUnavailable": "Audio output notice.",
   "notice.exclusiveUnavailable": "Audio output notice.",
   "notice.softwareVolume": "Audio output notice: the volume is applied digitally, so the output is no longer bit-perfect.",
   "notice.deviceDisconnected": "Audio output notice.",
   "notice.asioLost": "Audio output notice.",
   "notice.asioUnavailable": "Audio output notice. {reason} is a driver message and stays English.",
-
   "notices.dismiss": "Dismiss button on a notice in the notice area at the top of the window. Also its accessible name.",
   "notices.libraryNewer": "Notice: the library file was written by a newer OxiTide version, so it was moved aside and this one starts empty. Plain sentence, no placeholders.",
   "notices.libraryRestored": "Notice: the library was restored from a backup. {when} is a formatted date and time of when the backup was taken; keep the placeholder.",

@@ -14,6 +14,7 @@
   import { playLocalRows } from "../lib/localPlayback";
   import type { Nav } from "../lib/nav.svelte";
   import type { Player } from "../lib/player.svelte";
+  import type { PlaylistActions } from "../lib/playlists.svelte";
   import type { PlayFrom } from "../lib/playSource.svelte";
   import { rowToQueueItem, type TrackRow } from "../lib/rows";
   import type { Toasts } from "../lib/toasts.svelte";
@@ -28,6 +29,7 @@
     player,
     favorites,
     toasts,
+    playlistActions,
     folderId,
     folderLabel = "",
   }: {
@@ -35,6 +37,8 @@
     player: Player;
     favorites: Favorites;
     toasts: Toasts;
+    /// "Add to playlist" for a track: an OxiTide playlist takes it (V2-D21).
+    playlistActions?: PlaylistActions;
     /// The folder shown; absent lists the library's roots.
     folderId?: string;
     folderLabel?: string;
@@ -174,6 +178,8 @@
         {toasts}
         kind="library"
         onPlay={playFrom}
+        onAddToPlaylist={playlistActions ? (track) => playlistActions.openPicker([track]) : undefined}
+        onAddManyToPlaylist={playlistActions ? (picked) => playlistActions.openPicker(picked) : undefined}
         playingTrackId={player.state.current?.track_id ?? null}
         playbackRunning={player.state.playing}
       />

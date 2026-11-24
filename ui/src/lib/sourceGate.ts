@@ -1,6 +1,6 @@
 import type { AppGate, SourceInfo } from "./api";
 import type { Route } from "./nav.svelte";
-import { refSource } from "./refs";
+import { isOxitidePlaylistRef, refSource } from "./refs";
 
 /// What the window shows (V2-D2, V2-D36, V2-D37). `boot` is until the start gate
 /// has been read.
@@ -35,7 +35,6 @@ const TIDAL_ROUTES = new Set<Route["name"]>([
   "mixes",
   "profiles",
   "purchases",
-  "playlist",
   "mix",
   "section",
   "page",
@@ -50,6 +49,10 @@ export function isTidalPage(route: Route): boolean {
     case "artist-all":
     case "radio":
       return refSource(route.id) === "tidal";
+    // TIDAL's playlist route keeps its bare UUID; an OxiTide playlist carries
+    // its full ref (V2-D21) and depends on no source, so it is never TIDAL's.
+    case "playlist":
+      return !isOxitidePlaylistRef(route.id);
     default:
       return TIDAL_ROUTES.has(route.name);
   }

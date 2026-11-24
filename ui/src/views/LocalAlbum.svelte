@@ -15,6 +15,7 @@
   import { playLocalRows } from "../lib/localPlayback";
   import type { Nav } from "../lib/nav.svelte";
   import type { Player } from "../lib/player.svelte";
+  import type { PlaylistActions } from "../lib/playlists.svelte";
   import type { PlayFrom } from "../lib/playSource.svelte";
   import type { AlbumRef } from "../lib/refs";
   import type { TrackRow } from "../lib/rows";
@@ -31,7 +32,16 @@
     player,
     favorites,
     toasts,
-  }: { id: AlbumRef; nav: Nav; player: Player; favorites: Favorites; toasts: Toasts } = $props();
+    playlistActions,
+  }: {
+    id: AlbumRef;
+    nav: Nav;
+    player: Player;
+    favorites: Favorites;
+    toasts: Toasts;
+    /// "Add to playlist" for a track: an OxiTide playlist takes it (V2-D21).
+    playlistActions?: PlaylistActions;
+  } = $props();
 
   let detail = $state<AlbumDetail | null>(null);
   let loading = $state(true);
@@ -123,6 +133,8 @@
       showAlbum={false}
       kind="album"
       onPlay={playFrom}
+      onAddToPlaylist={playlistActions ? (track) => playlistActions.openPicker([track]) : undefined}
+      onAddManyToPlaylist={playlistActions ? (picked) => playlistActions.openPicker(picked) : undefined}
       playingTrackId={player.state.current?.track_id ?? null}
       playbackRunning={player.state.playing}
     />

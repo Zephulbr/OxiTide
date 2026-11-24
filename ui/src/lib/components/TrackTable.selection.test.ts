@@ -245,6 +245,25 @@ describe("TrackTable drag", () => {
     expect(onDrop).not.toHaveBeenCalled();
   });
 
+  it("hands a dragged selection to a list that can move several rows, with the gap it was dropped on", async () => {
+    const onDrop = vi.fn();
+    const onDropMany = vi.fn();
+    const { rowEl } = setup({
+      playlistActions: { onRemove: vi.fn(), busy: false, disabled: false, onDrop, onDropMany },
+    });
+    const scroller = document.querySelector<HTMLElement>(".table-scroll")!;
+    document.elementFromPoint = vi.fn(() => scroller);
+    const rowHeight = rowHeightFor(appearance.density);
+    await fireEvent.click(rowEl(0));
+    await fireEvent.click(rowEl(1), { ctrlKey: true });
+    pointer("pointerdown", rowEl(0).querySelector("td")!, 0, 0);
+    pointer("pointermove", window, 0, rowHeight * 3);
+    expect(dragDrop.verdict).toEqual({ ok: true, hint: "Move" });
+    pointer("pointerup", window, 0, rowHeight * 3);
+    expect(onDropMany).toHaveBeenCalledWith([0, 1], 3);
+    expect(onDrop).not.toHaveBeenCalled();
+  });
+
   it("a table that cannot reorder is no target for its own rows", async () => {
     const { rowEl } = setup();
     document.elementFromPoint = vi.fn(() => document.querySelector(".table-scroll"));

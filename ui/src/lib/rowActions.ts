@@ -10,10 +10,11 @@ import { showLocalFile } from "./localFile";
 import type { Toasts } from "./toasts.svelte";
 import { trackInfo } from "./trackInfo.svelte";
 
-/// The row actions a source can answer for. Radio, Save for Later and the playlist picker
-/// are TIDAL's catalogue actions: a row whose ref has no TIDAL id offers none of them, so
-/// the shared table never names a source. The Info panel and "Show in folder" are offered
-/// for a TIDAL row and a local row alike (the Info panel asks the source that holds the track).
+/// The row actions a source can answer for. Radio and Save for Later are TIDAL's catalogue
+/// actions: a row whose ref has no TIDAL id offers neither, so the shared table never names
+/// a source. The Info panel and "Show in folder" are offered for a TIDAL row and a local row
+/// alike (the Info panel asks the source that holds the track). Every row can join an OxiTide
+/// playlist (V2-D21); only a TIDAL row can also join a TIDAL one, which the picker settles.
 export interface TrackRowActions {
   /// Opens the radio's page; a table without navigation plays the radio.
   startRadio?: () => void;
@@ -24,21 +25,11 @@ export interface TrackRowActions {
   canAddToPlaylist: boolean;
 }
 
-/// A TIDAL track ref names its track by a number (`tidalDtoRef`, `tidalRef`).
-/// This is the shape tidalId accepts, tested without parsing the number: the
-/// table asks canJoinPlaylist for every row it draws.
-const TIDAL_TRACK_REF = /^tidal:\d+$/;
-
-/// Whether a row can join a TIDAL playlist (the picker takes TIDAL tracks only).
-export function canJoinPlaylist(row: TrackRow): boolean {
-  return TIDAL_TRACK_REF.test(row.track);
-}
-
 /// The TIDAL-only actions for a row, read when its menu opens.
 export function trackRowActions(row: TrackRow, nav: Nav | undefined, toasts: Toasts): TrackRowActions {
   const id = tidalId(row.track);
   if (id === null) {
-    if (refSource(row.track) !== LOCAL_SOURCE) return { canAddToPlaylist: false };
+    if (refSource(row.track) !== LOCAL_SOURCE) return { canAddToPlaylist: true };
     return {
       trackInfo: () => trackInfo.open(row),
       showInFolder: {
@@ -47,7 +38,7 @@ export function trackRowActions(row: TrackRow, nav: Nav | undefined, toasts: Toa
         // away, and then the refusal comes back as a toast.
         unavailable: row.available ? null : t("localInfo.driveAway"),
       },
-      canAddToPlaylist: false,
+      canAddToPlaylist: true,
     };
   }
   return {

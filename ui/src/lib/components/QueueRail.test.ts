@@ -38,6 +38,29 @@ describe("QueueRail", () => {
     expect(rows[0].querySelector("button button")).toBeNull();
   });
 
+  it("saves the whole queue as a playlist from its header, and not without the picker", async () => {
+    const queue = [queueItem("local:a"), queueItem(2)];
+    const openCreateOxitide = vi.fn();
+    const { unmount } = render(QueueRail, {
+      player: fakePlayer({ queue }),
+      playlistActions: { openCreateOxitide, openPicker: vi.fn() } as never,
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Save queue as playlist" }));
+    expect(openCreateOxitide).toHaveBeenCalledTimes(1);
+    const [rows, options] = openCreateOxitide.mock.calls[0];
+    expect(rows.map((row: { track: string }) => row.track)).toEqual(["local:a", "tidal:2"]);
+    expect(options).toEqual({ saveQueue: true });
+    unmount();
+
+    render(QueueRail, { player: fakePlayer({ queue }) });
+    expect(screen.queryByRole("button", { name: "Save queue as playlist" })).toBeNull();
+  });
+
+  it("offers no save for an empty queue", () => {
+    render(QueueRail, { player: fakePlayer({ queue: [] }), playlistActions: { openCreateOxitide: vi.fn() } as never });
+    expect((screen.getByRole("button", { name: "Save queue as playlist" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("plays a row from its main button", async () => {
     const queue = [queueItem(1), queueItem(2)];
     render(QueueRail, { player: fakePlayer({ queue }) });
@@ -58,7 +81,7 @@ describe("QueueRail", () => {
     expect(rows[2].classList.contains("played")).toBe(false);
   });
 
-  it("renders a row from another source, with its heart, and leaves out its TIDAL-only actions", async () => {
+  it("renders a row from another source, with its heart and the playlist picker, and leaves out its TIDAL-only actions", async () => {
     const local = {
       ...queueItem("local:f3k9a"),
       title: "Local Song",
@@ -83,7 +106,8 @@ describe("QueueRail", () => {
     expect(labels).toContain("Play now");
     expect(labels).toContain("Copy title");
     expect(labels).not.toContain("Track Radio");
-    expect(labels).not.toContain("Add to playlist");
+    // Any track can join an OxiTide playlist (V2-D21); the picker offers TIDAL's only for a TIDAL one.
+    expect(labels).toContain("Add to playlist");
     // A library track's favorite is written to the library (set_favorite), so its heart is offered.
     expect(labels).toContain("Favorite");
     expect(labels).not.toContain("Save for later");
