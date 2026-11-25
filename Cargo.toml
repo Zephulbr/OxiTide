@@ -48,6 +48,14 @@ lto = "fat"
 codegen-units = 1
 strip = "debuginfo"
 
+# Disk budget (2026-11-25): full debuginfo let target/ grow past 100 GB.
+# Our crates keep file:line backtraces; dependencies carry no debuginfo.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # Track 7b: AutoMix analysis runs at track boundaries; keep the FFT/resampling
 # crates fast in dev builds so `app:dev` does not underrun during a transition.
 [profile.dev.package.rustfft]
