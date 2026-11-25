@@ -155,6 +155,16 @@ describe("PlaylistPicker: the OxiTide create step", () => {
     expect(onnavigate).not.toHaveBeenCalled();
   });
 
+  it("starts the name field with a suggested name (a mix saved as a playlist), which stays editable", async () => {
+    const actions = { ...creating(false, 3), initialName: "Jazz mix" } as unknown as PlaylistActions;
+    render(PlaylistPicker, { actions, onnavigate: vi.fn() });
+    const field = screen.getByLabelText(t("picker.titleLabel")) as HTMLInputElement;
+    await waitFor(() => expect(field.value).toBe("Jazz mix"));
+    await fireEvent.input(field, { target: { value: "Jazz, my way" } });
+    await fireEvent.click(screen.getByRole("button", { name: t("common.save") }));
+    await waitFor(() => expect(actions.createOxitide).toHaveBeenCalledWith("Jazz, my way", ""));
+  });
+
   it("names the dialog for the saved queue", () => {
     render(PlaylistPicker, { actions: creating(true, 5), onnavigate: vi.fn() });
     expect(screen.getByText(t("picker.saveQueueTitle"))).toBeTruthy();

@@ -1,0 +1,253 @@
+// @vitest-environment jsdom
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import type { LocalMixShelf, PageSection, SourceInfo } from "../lib/api";
+import { LOCAL_MIXES_CHANGED_EVENT } from "../lib/api";
+import type { Nav } from "../lib/nav.svelte";
+import { sources } from "../lib/sources.svelte";
+import type { Toasts } from "../lib/toasts.svelte";
+import { fakePlayer } from "../lib/test/fakes";
+import { clearViewCache } from "../lib/viewCache";
+import Home from "./Home.svelte";
+
+const api = vi.hoisted(() => ({
+  getHome: vi.fn(),
+  getForYou: vi.fn(),
+  getUserPlaylists: vi.fn(),
+  getFavoriteMixes: vi.fn(),
+  getFeed: vi.fn(),
+  getHistoryPage: vi.fn(),
+  localMixes: vi.fn(),
+  localMix: vi.fn(),
+  playTracks: vi.fn(),
+}));
+const events = vi.hoisted(() => ({ handlers: new Map<string, () => void>() }));
+
+vi.mock("../lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/api")>();
+  return {
+    ...actual,
+    api: new Proxy(api as Record<string, unknown>, {
+      get: (target, name: string) => (name in target ? target[name] : async () => []),
+    }),
+  };
+});
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(async (name: string, handler: () => void) => {
+    events.handlers.set(name, handler);
+    return () => events.handlers.delete(name);
+  }),
+}));
+
+beforeAll(() => {
+  const store = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  });
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  globalThis.IntersectionObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof IntersectionObserver;
+  Element.prototype.animate ??= function () {
+    return { cancel() {}, finish() {}, finished: Promise.resolve(), playState: "finished" } as unknown as Animation;
+  };
+});
+
+function info(key: string, state: SourceInfo["state"]): SourceInfo {
+  return {
+    key,
+    kind: key === "tidal" ? "tidal" : "local",
+    name: key,
+    state,
+    activity: { kind: "none" },
+    caps: { search: true, library: true, favorites: true, lyrics: false, artwork: false, tag_editing: false },
+  };
+}
+
+function shelf(kind: LocalMixShelf["kind"], id: string, parts: LocalMixShelf["parts"] = {}): LocalMixShelf {
+  return { id, kind, parts, track_count: 30, covers: [] };
+}
+
+const SHELVES = [
+  shelf("recent", "recent"),
+  shelf("on_repeat", "on_repeat"),
+  shelf("rediscover", "rediscover"),
+  shelf("decade", "decade:1990", { decade: 1990 }),
+];
+
+function row(title: string, kind: string, type: string, id: string): PageSection {
+  return {
+    title,
+    kind,
+    items: [1, 2].map((n) => ({ id: `${id}${n}`, title: `${title} ${n}`, subtitle: "S", item_type: type, artwork: null })),
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  events.handlers.clear();
+  clearViewCache();
+  api.localMixes.mockResolvedValue(SHELVES);
+  api.getHome.mockResolvedValue([
+    row("Your mix list", "MIX_LIST", "MIX", "hm"),
+    row("Editorial picks", "ALBUM_LIST", "ALBUM", "ea"),
+  ]);
+  api.getForYou.mockResolvedValue([row("Mixes", "MIX_LIST", "MIX", "fy")]);
+  api.getUserPlaylists.mockResolvedValue([]);
+  api.getFavoriteMixes.mockResolvedValue([]);
+  api.getFeed.mockResolvedValue([]);
+  api.getHistoryPage.mockResolvedValue({ items: [], total: 0 });
+});
+afterEach(cleanup);
+
+function nav() {
+  return { goto: vi.fn() } as unknown as Nav & { goto: ReturnType<typeof vi.fn> };
+}
+
+function mount(props: { tidalSignedIn?: boolean; nav?: Nav } = {}) {
+  const n = props.nav ?? nav();
+  render(Home, {
+    nav: n,
+    player: fakePlayer(),
+    toasts: { show: vi.fn() } as unknown as Toasts,
+    tidalSignedIn: props.tidalSignedIn ?? true,
+  });
+  return n as Nav & { goto: ReturnType<typeof vi.fn> };
+}
+
+/// Whether `a` comes before `b` in the page.
+function before(a: HTMLElement, b: HTMLElement): boolean {
+  return Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+}
+
+describe("Home with Local and TIDAL both live", () => {
+  it("orders Local's fresh shelves, TIDAL's personal rows, Local's other shelves, then TIDAL's editorial rows", async () => {
+    sources.apply([info("tidal", "ready"), info("local", "ready")]);
+    mount();
+    const fresh = await screen.findByText("Fresh from your library");
+    const personal = await screen.findByText("Made for you");
+    const homePersonal = await screen.findByText("Your mix list");
+    const more = await screen.findByText("More from your library");
+    const from = await screen.findByText("From TIDAL");
+    const editorial = await screen.findByText("Editorial picks");
+    const order = [fresh, personal, homePersonal, more, from, editorial];
+    for (let i = 1; i < order.length; i++) {
+      expect(before(order[i - 1], order[i]), `${order[i - 1].textContent} before ${order[i].textContent}`).toBe(true);
+    }
+    // The cards are worded from the shelves' kinds.
+    expect(screen.getByText("Recently added")).toBeTruthy();
+    expect(screen.getByText("On repeat")).toBeTruthy();
+    expect(screen.getByText("The 1990s")).toBeTruthy();
+  });
+
+  it("does not show the same mix twice when TIDAL's home repeats Made for you", async () => {
+    sources.apply([info("tidal", "ready"), info("local", "ready")]);
+    api.getHome.mockResolvedValue([row("Your mix list", "MIX_LIST", "MIX", "fy")]);
+    mount();
+    await screen.findByText("Made for you");
+    await waitFor(() => expect(api.getHome).toHaveBeenCalled());
+    expect(screen.queryByText("Your mix list")).toBeNull();
+  });
+
+  it("opens a mix from its card and plays one from its play button", async () => {
+    sources.apply([info("tidal", "ready"), info("local", "ready")]);
+    api.localMix.mockResolvedValue({
+      mix: SHELVES[0],
+      items: { items: [{ track: "local:t1", title: "Song", artist: "A", duration_secs: 60, available: true }], total: 1 },
+    });
+    const n = mount();
+    await fireEvent.click(await screen.findByRole("button", { name: "Open Recently added" }));
+    expect(n.goto).toHaveBeenCalledWith({ name: "local-mix", id: "recent" });
+    await fireEvent.click(screen.getByRole("button", { name: "Play Recently added" }));
+    await waitFor(() => expect(api.playTracks).toHaveBeenCalledTimes(1));
+    expect(api.localMix).toHaveBeenCalledWith("recent", { offset: 0, limit: 200 });
+    const [items] = api.playTracks.mock.calls[0];
+    expect(items.map((item: { track_id: string }) => item.track_id)).toEqual(["local:t1"]);
+  });
+});
+
+describe("Home with TIDAL signed out", () => {
+  it("shows Local's shelves and one compact invitation, and asks TIDAL for nothing", async () => {
+    sources.apply([info("tidal", "ready"), info("local", "ready")]);
+    const n = mount({ tidalSignedIn: false });
+    await screen.findByText("Fresh from your library");
+    expect(screen.getByText("More from your library")).toBeTruthy();
+    expect(screen.getByText(/TIDAL is signed out/)).toBeTruthy();
+    expect(screen.queryByText("From TIDAL")).toBeNull();
+    for (const call of [api.getHome, api.getForYou, api.getUserPlaylists, api.getFeed, api.getHistoryPage]) {
+      expect(call).not.toHaveBeenCalled();
+    }
+    await fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(n.goto).toHaveBeenCalledWith({ name: "settings" });
+  });
+});
+
+describe("Home with TIDAL off", () => {
+  it("shows Local's shelves alone: no invitation, no TIDAL request", async () => {
+    sources.apply([info("tidal", "disabled"), info("local", "ready")]);
+    mount();
+    await screen.findByText("Fresh from your library");
+    expect(screen.queryByText(/TIDAL is signed out/)).toBeNull();
+    expect(screen.queryByText("From TIDAL")).toBeNull();
+    expect(api.getHome).not.toHaveBeenCalled();
+    expect(api.getForYou).not.toHaveBeenCalled();
+  });
+});
+
+describe("Home with Local off or not set up", () => {
+  it("is TIDAL's Home as before: no Local shelf, and Local is not asked", async () => {
+    sources.apply([info("tidal", "ready"), info("local", "needs_setup")]);
+    mount();
+    await screen.findByText("From TIDAL");
+    expect(screen.getByText("Made for you")).toBeTruthy();
+    expect(screen.queryByText("Fresh from your library")).toBeNull();
+    expect(screen.queryByText(/Mixes appear here/)).toBeNull();
+    expect(api.localMixes).not.toHaveBeenCalled();
+  });
+});
+
+describe("Home with Local on and no shelf yet", () => {
+  it("says mixes appear as the library grows, and links to the Local albums", async () => {
+    sources.apply([info("tidal", "disabled"), info("local", "ready")]);
+    api.localMixes.mockResolvedValue([]);
+    const n = mount();
+    await screen.findByText("Mixes appear here as your library grows and you play it.");
+    await fireEvent.click(screen.getByRole("button", { name: "Browse your albums" }));
+    expect(n.goto).toHaveBeenCalledWith({ name: "local-albums" });
+  });
+
+  it("does not say it while the shelves have failed to load", async () => {
+    sources.apply([info("tidal", "disabled"), info("local", "ready")]);
+    api.localMixes.mockRejectedValue("the library is still opening");
+    mount();
+    await waitFor(() => expect(api.localMixes).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+    expect(screen.queryByText(/Mixes appear here/)).toBeNull();
+  });
+});
+
+describe("Home follows local_mixes_changed", () => {
+  it("asks for the shelves again and shows the new ones, without polling", async () => {
+    sources.apply([info("tidal", "disabled"), info("local", "ready")]);
+    api.localMixes.mockResolvedValue([SHELVES[0]]);
+    mount();
+    await screen.findByText("Fresh from your library");
+    expect(screen.queryByText("On repeat")).toBeNull();
+    await waitFor(() => expect(events.handlers.has(LOCAL_MIXES_CHANGED_EVENT)).toBe(true));
+    const calls = api.localMixes.mock.calls.length;
+
+    api.localMixes.mockResolvedValue([SHELVES[0], SHELVES[1]]);
+    events.handlers.get(LOCAL_MIXES_CHANGED_EVENT)?.();
+    await screen.findByText("On repeat");
+    expect(api.localMixes.mock.calls.length).toBe(calls + 1);
+  });
+});

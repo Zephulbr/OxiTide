@@ -171,6 +171,21 @@ describe("the add-to-playlist picker", () => {
     expect(actions.savingQueue).toBe(false);
   });
 
+  it("opens the create step with a suggested name and the rows as snapshots (a mix saved as a playlist)", async () => {
+    const store = fakeStore();
+    const actions = createPlaylistActions(toasts(), store);
+    actions.openCreateOxitide([library, tidal], { name: "Jazz mix" });
+    expect(actions.step).toBe("create-oxitide");
+    expect(actions.initialName).toBe("Jazz mix");
+    expect(actions.savingQueue).toBe(false);
+    await actions.createOxitide("Jazz mix", "");
+    const [name, , items] = store.create.mock.calls[0];
+    expect(name).toBe("Jazz mix");
+    expect(items.map((item: { track_id: string }) => item.track_id)).toEqual(["local:t1", "tidal:7"]);
+    // Closing forgets the suggestion, so the next create starts empty.
+    expect(actions.initialName).toBe("");
+  });
+
   it("asks before a drop of several tracks, then adds them to the OxiTide playlist", async () => {
     const store = fakeStore();
     vi.mocked(api.oxitidePlaylistAdd).mockResolvedValue({ ...mine, description: "", created_at: 1, updated_at: 2, count: 2 });

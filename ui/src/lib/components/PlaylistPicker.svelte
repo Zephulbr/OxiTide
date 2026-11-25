@@ -37,7 +37,7 @@
     if (!actions.open || actions.step !== "create-oxitide") return;
     const suggested = actions.initialName;
     untrack(() => {
-      if (suggested !== "" && name === "") name = suggested;
+      if (suggested && name === "") name = suggested;
     });
   });
 
