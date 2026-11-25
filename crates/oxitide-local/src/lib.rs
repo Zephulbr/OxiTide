@@ -4,6 +4,7 @@
 
 mod base32;
 
+pub mod analysis;
 pub mod audio_key;
 pub mod catalog;
 pub mod db;

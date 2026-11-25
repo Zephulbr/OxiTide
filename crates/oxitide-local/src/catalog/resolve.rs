@@ -128,7 +128,7 @@ fn file_state(path: &Path) -> FileState {
 
 /// A stored relative path as a path under a root. Every component must be a
 /// plain name: a stored `..` or a drive prefix must never leave the root.
-fn relative_path(stored: &str) -> Option<PathBuf> {
+pub(crate) fn relative_path(stored: &str) -> Option<PathBuf> {
     let mut path = PathBuf::new();
     for part in stored.split('/') {
         if !is_normal_component(part) {

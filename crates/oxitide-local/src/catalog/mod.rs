@@ -27,6 +27,7 @@ use oxitide_core::{
 };
 
 use self::reader::Reader;
+pub(crate) use self::resolve::relative_path;
 use self::resolve::RootCache;
 use crate::index::{FolderItem, Index, LocalLocation, LocalTrack};
 use crate::volume::{LibraryRoot, VolumeId, VolumeLookup};
