@@ -4214,6 +4214,91 @@
     "source": "e31da5b2",
     "draft": "6f84d0f3"
   },
+  "home.openFeed": {
+    "status": "machine",
+    "source": "6b535fbe",
+    "draft": "fa63cf7b"
+  },
+  "home.localFresh": {
+    "status": "machine",
+    "source": "2579b17a",
+    "draft": "3ac0e0df"
+  },
+  "home.localMore": {
+    "status": "machine",
+    "source": "426fff43",
+    "draft": "c1e56011"
+  },
+  "home.localEmpty": {
+    "status": "machine",
+    "source": "85f949e7",
+    "draft": "1ef4f6ec"
+  },
+  "home.localEmptyLink": {
+    "status": "machine",
+    "source": "90794eb0",
+    "draft": "b5d83bdf"
+  },
+  "home.tidalInvite": {
+    "status": "machine",
+    "source": "727e0243",
+    "draft": "c4dcc3d0"
+  },
+  "local.mix.title.recent": {
+    "status": "machine",
+    "source": "96ec5d33",
+    "draft": "730447ab"
+  },
+  "local.mix.title.onRepeat": {
+    "status": "machine",
+    "source": "834b0843",
+    "draft": "5c50b4fa"
+  },
+  "local.mix.title.rediscover": {
+    "status": "machine",
+    "source": "ce2828ab",
+    "draft": "19201fa9"
+  },
+  "local.mix.title.neverPlayed": {
+    "status": "machine",
+    "source": "a4a59b24",
+    "draft": "83159f4a"
+  },
+  "local.mix.title.genre": {
+    "status": "machine",
+    "source": "81fe8a40",
+    "draft": "81fe8a40"
+  },
+  "local.mix.title.decade": {
+    "status": "machine",
+    "source": "9b891329",
+    "draft": "d1e32ac5"
+  },
+  "local.mix.title.artist": {
+    "status": "machine",
+    "source": "3e3b7187",
+    "draft": "46836d38"
+  },
+  "local.mix.moreFromArtist": {
+    "status": "machine",
+    "source": "7108a214",
+    "draft": "69e9a2aa"
+  },
+  "local.mix.saveAsPlaylist": {
+    "status": "machine",
+    "source": "c9d4c2f6",
+    "draft": "719c1eee"
+  },
+  "local.mix.gone": {
+    "status": "machine",
+    "source": "4e055e88",
+    "draft": "b512056e"
+  },
+  "local.mix.backHome": {
+    "status": "machine",
+    "source": "eec78426",
+    "draft": "0e1eb729"
+  },
   "profile.yours": {
     "status": "machine",
     "source": "528d89ad",

@@ -534,6 +534,51 @@
     "source": "ebc4a1d2",
     "draft": "c478471a"
   },
+  "library.localMixes": {
+    "status": "machine",
+    "source": "4a1ca987",
+    "draft": "c6f9432d"
+  },
+  "mix.title.recent": {
+    "status": "machine",
+    "source": "96ec5d33",
+    "draft": "f68f0833"
+  },
+  "mix.title.onRepeat": {
+    "status": "machine",
+    "source": "834b0843",
+    "draft": "8eec6033"
+  },
+  "mix.title.rediscover": {
+    "status": "machine",
+    "source": "ce2828ab",
+    "draft": "693d748e"
+  },
+  "mix.title.neverPlayed": {
+    "status": "machine",
+    "source": "a4a59b24",
+    "draft": "b93663d1"
+  },
+  "mix.title.genre": {
+    "status": "machine",
+    "source": "81fe8a40",
+    "draft": "379039ab"
+  },
+  "mix.title.decade": {
+    "status": "machine",
+    "source": "9b891329",
+    "draft": "d0d2de17"
+  },
+  "mix.title.artist": {
+    "status": "machine",
+    "source": "3e3b7187",
+    "draft": "9371feeb"
+  },
+  "mix.gone": {
+    "status": "machine",
+    "source": "4e055e88",
+    "draft": "9ca7e80b"
+  },
   "list.queueAll": {
     "status": "machine",
     "source": "da55125e",
