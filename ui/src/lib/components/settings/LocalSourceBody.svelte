@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, type Config, type LocalRootDto } from "../../api";
+  import { api, type AnalysisStatus, type Config, type LocalRootDto } from "../../api";
+  import { analysisStatus as analysis } from "../../analysisStatus.svelte";
   import { errorMessage } from "../../errors";
   import { t } from "../../i18n.svelte";
   import { libraryErrorMessage } from "../../localLibrary";
@@ -16,7 +17,7 @@
 
   /// Local's rows on its Sources card (V2-D38): the music folders (connected or missing,
   /// track counts, *Remove*), *Add folder*, *Rescan*, *Forget missing…* and the folder-art
-  /// preference. Analysis toggles and the Tag health link come with their milestones.
+  /// preference, the analysis toggles and progress (V2-D28), and the Tag health link.
   let {
     entry,
     config,
@@ -102,6 +103,58 @@
     api.localPreferFolderArt(on).catch(onError);
   }
 
+  function setAnalysis(on: boolean) {
+    onConfig({ ...config, local: { ...config.local, analysis: on } });
+    api.localAnalysis(on).catch(onError);
+  }
+
+  function setAnalysisPause(on: boolean) {
+    onConfig({ ...config, local: { ...config.local, analysis_pause_while_playing: on } });
+    api.localAnalysisPauseWhilePlaying(on).catch(onError);
+  }
+
+  $effect(() => {
+    untrack(() => analysis.start());
+  });
+
+  /// The progress line's numbers: failed tracks count as done.
+  const progress = $derived.by(() => {
+    const status = analysis.status;
+    if (status === null) return null;
+    return {
+      done: Math.min(status.total, status.analysed + status.failed),
+      total: status.total,
+      failed: status.failed,
+    };
+  });
+
+  /// What the job is doing now; `null` once everything is done.
+  function stateLine(status: AnalysisStatus): string | null {
+    if (status.running) return t("sources.local.analysisState.running");
+    switch (status.paused_reason) {
+      case "off":
+        return t("sources.local.analysisState.off");
+      case "perf":
+        return t("sources.local.analysisState.perf");
+      case "unavailable":
+        return t("sources.local.analysisState.unavailable");
+      case "scan":
+        return t("sources.local.analysisState.scan");
+      case "playback":
+        return t("sources.local.analysisState.playback");
+      case "transition":
+        return t("sources.local.analysisState.transition");
+      case "battery":
+        return t("sources.local.analysisState.battery");
+      case "playing":
+        return t("sources.local.analysisState.playing");
+      case "drive":
+        return t("sources.local.analysisState.drive");
+      case null:
+        return null;
+    }
+  }
+
   /// Forgets the folders that are not connected, and the tracks left with none. A refusal (a
   /// drive away while favorites go too) is shown here, as its message.
   async function forget(alsoDangling: boolean) {
@@ -158,6 +211,42 @@
   onchange={setFolderArt}
 />
 
+<ToggleRow
+  id="local-analysis"
+  label={t("settings.localAnalysis.label")}
+  description={t("settings.localAnalysis.description")}
+  checked={config.local.analysis}
+  onchange={setAnalysis}
+/>
+
+<ToggleRow
+  id="local-analysis-pause"
+  label={t("settings.localAnalysisPause.label")}
+  description={t("settings.localAnalysisPause.description")}
+  checked={config.local.analysis_pause_while_playing}
+  onchange={setAnalysisPause}
+/>
+
+{#if analysis.status !== null && progress !== null}
+  {@const status = analysis.status}
+  {@const state = stateLine(status)}
+  <SettingRow label={t("settings.localAnalysisProgress.label")}>
+    {#snippet below()}
+      <div class="analysis" data-analysis-progress>
+        {#if progress.total === 0}
+          <p>{t("sources.local.analysisEmpty")}</p>
+        {:else}
+          <p>{t("sources.local.analysisProgress", { done: progress.done, total: progress.total })}</p>
+          {#if progress.failed > 0}
+            <p>{t("sources.local.analysisFailed", { count: progress.failed })}</p>
+          {/if}
+        {/if}
+        {#if state !== null}<p class="state">{state}</p>{/if}
+      </div>
+    {/snippet}
+  </SettingRow>
+{/if}
+
 <SettingRow
   id="local-tag-health"
   label={t("tagHealth.settings.label")}
@@ -167,6 +256,23 @@
     <Button icon="shield-check" onclick={onOpenTagHealth}>{t("tagHealth.settings.open")}</Button>
   {/if}
 </SettingRow>
+
+<style>
+  .analysis {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--text);
+  }
+  .analysis p {
+    margin: 0;
+  }
+  .analysis .state {
+    color: var(--text-muted);
+  }
+</style>
 
 {#if forgetStep === "ask"}
   <ConfirmDialog

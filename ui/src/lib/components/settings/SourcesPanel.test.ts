@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import type { ComponentProps } from "svelte";
-import type { Config, LocalRootDto, SourceInfo, SourceState } from "../../api";
+import type { AnalysisStatus, Config, LocalRootDto, SourceInfo, SourceState } from "../../api";
 import type { Toasts } from "../../toasts.svelte";
 import { sources } from "../../sources.svelte";
 import { tagHealth } from "../../tagHealth.svelte";
@@ -23,6 +23,8 @@ const mocks = vi.hoisted(() => ({
     localRemoveRoot: vi.fn(),
     localForgetMissing: vi.fn(),
     localPreferFolderArt: vi.fn(),
+    localAnalysis: vi.fn(),
+    localAnalysisPauseWhilePlaying: vi.fn(),
     localTagHealth: vi.fn(),
     setPreferredQuality: vi.fn(),
     setAllowFallback: vi.fn(),
@@ -31,7 +33,11 @@ const mocks = vi.hoisted(() => ({
     authBegin: vi.fn(),
     authComplete: vi.fn(),
   },
+  /// The analysis status the Local card shows; a test sets it before rendering.
+  analysis: { status: null as AnalysisStatus | null, start: vi.fn() },
 }));
+
+vi.mock("../../analysisStatus.svelte", () => ({ analysisStatus: mocks.analysis }));
 
 vi.mock("../../api", () => ({
   api: mocks.api,
@@ -59,7 +65,7 @@ function config(): Config {
   return {
     sources: { order: ["tidal", "local"], disabled: [], default: "tidal" },
     streaming: { quality: "lossless", allow_fallback: true },
-    local: { roots: [], prefer_folder_art: false },
+    local: { roots: [], prefer_folder_art: false, analysis: true, analysis_pause_while_playing: false },
   } as unknown as Config;
 }
 
@@ -103,6 +109,9 @@ beforeEach(() => {
   mocks.api.setAllowFallback.mockResolvedValue(undefined);
   mocks.api.setPreferredQuality.mockResolvedValue(undefined);
   mocks.api.localPreferFolderArt.mockResolvedValue(undefined);
+  mocks.api.localAnalysis.mockResolvedValue(undefined);
+  mocks.api.localAnalysisPauseWhilePlaying.mockResolvedValue(undefined);
+  mocks.analysis.status = null;
   mocks.api.localRescan.mockResolvedValue(undefined);
   mocks.api.localRemoveRoot.mockResolvedValue(undefined);
   mocks.api.localAddFolder.mockResolvedValue(null);
@@ -176,7 +185,7 @@ describe("the Sources cards", () => {
     for (const id of ["logout", "quality", "allow-fallback"]) {
       expect(tidal.querySelector(`[data-setting="${id}"]`)).not.toBeNull();
     }
-    for (const id of ["local-folders", "local-folder-art", "local-tag-health"]) {
+    for (const id of ["local-folders", "local-folder-art", "local-analysis", "local-analysis-pause", "local-tag-health"]) {
       expect(local.querySelector(`[data-setting="${id}"]`)).not.toBeNull();
     }
   });
@@ -401,6 +410,75 @@ describe("Local's card", () => {
     await fireEvent.click(screen.getByRole("checkbox", { name: "Prefer folder image" }));
     expect(mocks.api.localPreferFolderArt).toHaveBeenCalledWith(true);
     expect(props.onConfig).toHaveBeenCalledWith(expect.objectContaining({ local: expect.objectContaining({ prefer_folder_art: true }) }));
+  });
+
+  it("writes the two analysis toggles through the API and the config", async () => {
+    const { props } = renderPanel();
+    expect(mocks.analysis.start).toHaveBeenCalled();
+    const analyse = screen.getByRole("checkbox", { name: "Analyse library" }) as HTMLInputElement;
+    expect(analyse.checked).toBe(true);
+    await fireEvent.click(analyse);
+    expect(mocks.api.localAnalysis).toHaveBeenCalledWith(false);
+    expect(props.onConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ local: expect.objectContaining({ analysis: false }) }),
+    );
+    const pause = screen.getByRole("checkbox", { name: "Pause analysis while playing" }) as HTMLInputElement;
+    expect(pause.checked).toBe(false);
+    await fireEvent.click(pause);
+    expect(mocks.api.localAnalysisPauseWhilePlaying).toHaveBeenCalledWith(true);
+    expect(props.onConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ local: expect.objectContaining({ analysis_pause_while_playing: true }) }),
+    );
+  });
+
+  it("states the analysis's costs in its help text", () => {
+    renderPanel();
+    const row = document.querySelector('[data-source-card="local"] [data-setting="local-analysis"]') as HTMLElement;
+    const help = row.textContent ?? "";
+    for (const cost of ["CPU", "10 MB", "KB per track", "battery"]) {
+      expect(help).toContain(cost);
+    }
+  });
+
+  function progressText(): string {
+    return (document.querySelector("[data-analysis-progress]") as HTMLElement | null)?.textContent ?? "";
+  }
+
+  it("words the progress as N of M, failed tracks counted as done and said", () => {
+    mocks.analysis.status = { analysed: 40, failed: 2, total: 50, running: true, paused_reason: null };
+    renderPanel();
+    const text = progressText();
+    expect(text).toContain(t("sources.local.analysisProgress", { done: 42, total: 50 }));
+    expect(text).toContain("Analysed 42 of 50");
+    expect(text).toContain("2 tracks couldn't be analysed");
+    expect(text).toContain(t("sources.local.analysisState.running"));
+  });
+
+  it("says why the analysis waits, and nothing about failures when there are none", () => {
+    mocks.analysis.status = { analysed: 5, failed: 0, total: 50, running: false, paused_reason: "battery" };
+    renderPanel();
+    const text = progressText();
+    expect(text).toContain("Analysed 5 of 50");
+    expect(text).not.toContain("couldn't be analysed");
+    expect(text).toContain("Paused on battery.");
+  });
+
+  it("shows one failure in the singular, no state once all is done, and an empty library", () => {
+    mocks.analysis.status = { analysed: 9, failed: 1, total: 10, running: false, paused_reason: null };
+    renderPanel();
+    expect(progressText()).toContain("Analysed 10 of 10");
+    expect(progressText()).toContain("1 track couldn't be analysed");
+    expect(progressText()).not.toContain("Paused");
+    cleanup();
+    mocks.analysis.status = { analysed: 0, failed: 0, total: 0, running: false, paused_reason: "unavailable" };
+    renderPanel();
+    expect(progressText()).toContain(t("sources.local.analysisEmpty"));
+    expect(progressText()).toContain(t("sources.local.analysisState.unavailable"));
+  });
+
+  it("shows no progress row before the first status", () => {
+    renderPanel();
+    expect(document.querySelector("[data-analysis-progress]")).toBeNull();
   });
 
   // Settings' jump to "Set up Local" (openLocalSetup) scrolls to this row and focuses its first

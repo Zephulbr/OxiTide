@@ -1029,6 +1029,23 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
 - **Privacy**: a label, a value and a file's title are the user's own tags. They are shown as text and
   never become a message key, an id or a log line.
 
+### 2.14 Library analysis (V2 M6, T43)
+
+Local's card in Settings → Sources carries the background analysis, after *Prefer folder image* and
+before *Tag health*. It is the shared rows in the semantic tokens; no mode changes it.
+
+- **Toggles**: *Analyse library* (on by default; its help text states the costs: spare CPU while it
+  runs, about 10 MB of memory for the track it is on, a few KB per track in the local library
+  database, paused on battery on a laptop) and *Pause analysis while playing* (off by default). Both
+  are ordinary `ToggleRow`s, found by the settings search.
+- **Progress**: a plain *Analysis progress* row (no control) whose `below` holds up to three 12.5px
+  lines: "Analysed N of M" in `--text` (failed tracks count as done), "N tracks couldn't be analysed"
+  when there are any, and the state in `--text-muted` ("Analysing…", or why it waits: a scan, playback
+  settling, an AutoMix transition, battery, *Pause analysis while playing*, the playing drive, off).
+  Nothing is said once every track is done; an empty library reads "No tracks to analyse yet." The
+  row is absent until the first status arrives, and it follows the backend's change event (at most one
+  a second), so it never animates or counts up on its own.
+
 ## 3. Where things live
 
 | Concern | Location |
