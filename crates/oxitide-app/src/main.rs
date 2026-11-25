@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod album_dates;
+mod analysis;
 mod artwork;
 mod autoplay;
+mod background;
 mod commands;
 mod config;
 mod device_caps;
@@ -530,6 +532,9 @@ fn main() {
             commands::library_backups,
             commands::library_restore,
             commands::local_prefer_folder_art,
+            commands::local_analysis_status,
+            commands::local_analysis,
+            commands::local_analysis_pause_while_playing,
             commands::local_track_file,
             commands::local_show_in_folder,
             commands::local_tags_read,

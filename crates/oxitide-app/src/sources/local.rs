@@ -36,6 +36,10 @@ use super::scan_host::{
 };
 use super::tag_edit::{ImagePicker, TagEditing};
 use super::tag_health::{HealthHost, TagHealth, Timing, STOP_WAIT};
+use crate::analysis::{
+    AnalysisHost, AnalysisService, LocalAnalysisHost, MeasureCache, PlaybackWatch,
+    Timing as AnalysisTiming,
+};
 use crate::config;
 use crate::library::favorites::{self, Dangling, Item};
 use crate::library::Library as LibraryFile;
@@ -48,6 +52,8 @@ use crate::track_flags::TrackFlagsStore;
 pub const LOCAL_NAME: &str = "Local files";
 /// What a read answers until `local.db` is open (V2-M3 T21).
 const OPENING: &str = "the local library is still opening";
+/// How long an exit waits for the analysis threads: a decode stops at its next buffer.
+const ANALYSIS_STOP_WAIT: Duration = Duration::from_secs(1);
 /// What a favorite answers until `library.db` is open (V2-D12).
 const LIBRARY_OPENING: &str = "the library is still opening";
 /// What a favorite answers once `library.db` has been closed.
@@ -220,6 +226,13 @@ pub struct LocalSource {
     health: OnceLock<TagHealth>,
     /// The local mixes' cache and recompute (V2-D15, M6 T44); attached once at startup.
     mixes: OnceLock<MixService>,
+    /// The stored AutoMix measures the engine asks for (V2-D28, M6 T43). Made with the
+    /// source, before the engine: `build_player` hands it to the engine.
+    measures: Arc<MeasureCache>,
+    /// What the engine's events say about playback, for the analysis and the cache.
+    watch: PlaybackWatch,
+    /// The background analysis; attached once at startup.
+    analysis: OnceLock<AnalysisService>,
 }
 
 impl LocalSource {
@@ -240,6 +253,52 @@ impl LocalSource {
             flags: OnceLock::new(),
             health: OnceLock::new(),
             mixes: OnceLock::new(),
+            measures: Arc::new(MeasureCache::default()),
+            watch: PlaybackWatch::default(),
+            analysis: OnceLock::new(),
+        }
+    }
+
+    /// The engine's measure source (set once, at the player's build).
+    pub fn measure_cache(&self) -> Arc<MeasureCache> {
+        Arc::clone(&self.measures)
+    }
+
+    /// What the engine's events said about playback.
+    pub fn watch(&self) -> &PlaybackWatch {
+        &self.watch
+    }
+
+    /// Starts the analysis service (once per process). Until then the cache answers
+    /// nothing and the status says Local is unavailable.
+    pub fn attach_analysis(
+        &self,
+        host: Arc<dyn AnalysisHost>,
+        timing: AnalysisTiming,
+    ) -> std::io::Result<()> {
+        if self.analysis.get().is_none() {
+            let service = AnalysisService::start(host, self.measure_cache(), timing)?;
+            if let Err(extra) = self.analysis.set(service) {
+                extra.stop(Duration::ZERO);
+            }
+        }
+        Ok(())
+    }
+
+    /// The analysis service, once attached.
+    pub fn analysis(&self) -> Option<&AnalysisService> {
+        self.analysis.get()
+    }
+
+    /// One engine event (an engine listener: it runs on the engine's threads, so this only
+    /// records it and wakes the analysis threads).
+    pub fn playback_event(&self, event: &oxitide_audio::engine::EngineEvent) {
+        let change = self.watch.on_event(event, Instant::now());
+        let window = change.window && self.measures.want(self.watch.window());
+        if window || change.playback {
+            if let Some(analysis) = self.analysis.get() {
+                analysis.wake();
+            }
         }
     }
 
@@ -298,6 +357,9 @@ impl LocalSource {
         if let Some(mixes) = self.mixes.get() {
             mixes.note_index();
         }
+        if let Some(analysis) = self.analysis.get() {
+            analysis.note_index();
+        }
     }
 
     /// A scan ended; `changed` when it added, updated or removed a file.
@@ -307,6 +369,9 @@ impl LocalSource {
         }
         if let Some(mixes) = self.mixes.get() {
             mixes.note_scan(changed);
+        }
+        if let Some(analysis) = self.analysis.get() {
+            analysis.note_index();
         }
     }
 
@@ -689,8 +754,12 @@ impl LocalSource {
         *lock(&self.activity) = activity;
     }
 
-    /// Stops the scan thread (bounded; see [`ScanHost::shutdown`]).
+    /// Stops the analysis and the scan thread (each bounded; see [`ScanHost::shutdown`]).
     pub fn shutdown(&self) {
+        if let Some(analysis) = self.analysis.get() {
+            // The file in flight stops at its next decoded buffer.
+            analysis.stop(ANALYSIS_STOP_WAIT);
+        }
         if let Some(host) = self.host() {
             host.shutdown();
         }
@@ -736,15 +805,39 @@ impl LocalSource {
                 );
             }
         }
+        // And the analysis job and its helper, which hold it for each read and write.
+        if let Some(analysis) = self.analysis.get() {
+            if !analysis.pause(STOP_WAIT) {
+                analysis.resume();
+                if let Some(health) = self.health.get() {
+                    health.resume();
+                }
+                if let Some(mixes) = self.mixes.get() {
+                    mixes.resume();
+                }
+                return Err(
+                    "the local library is still being analysed; try again in a moment".to_owned(),
+                );
+            }
+        }
         if let Err(error) = self.detach_catalog(catalog_wait) {
-            // Nothing was stopped: tag health and the mixes go on.
+            // Nothing was stopped: tag health, the mixes and the analysis go on.
             if let Some(health) = self.health.get() {
                 health.resume();
             }
             if let Some(mixes) = self.mixes.get() {
                 mixes.resume();
             }
+            if let Some(analysis) = self.analysis.get() {
+                analysis.resume();
+            }
             return Err(error);
+        }
+        // Local's data goes: AutoMix has no stored measures for it any more.
+        if let Some(analysis) = self.analysis.get() {
+            analysis.clear();
+        } else {
+            self.measures.clear();
         }
         let stopped = self.host().is_none_or(|host| host.shutdown());
         {
@@ -1098,6 +1191,13 @@ pub fn open_at_startup(app: &AppHandle) {
         app: app.clone(),
     })) {
         tracing::warn!("the local mixes thread could not start: {error}");
+    }
+    // The background analysis (V2-D28): it waits until the index below is open.
+    if let Err(error) = source.attach_analysis(
+        Arc::new(LocalAnalysisHost::new(Arc::downgrade(&source), app.clone())),
+        AnalysisTiming::default(),
+    ) {
+        tracing::warn!("the local analysis threads could not start: {error}");
     }
     if let Some(history) = state.history() {
         let observed = Arc::downgrade(&source);

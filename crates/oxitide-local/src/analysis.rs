@@ -60,6 +60,9 @@ pub struct Pick<'a> {
     /// Volumes whose files are left for later (the playing file's drive, a drive that is
     /// away).
     pub skip_volumes: &'a [VolumeId],
+    /// Tracks left for later (a file that could not be read this time but is not known to
+    /// be bad: it vanished, or the OS refused it for a moment).
+    pub skip_tracks: &'a [String],
     /// At most this many candidates.
     pub limit: usize,
 }
@@ -141,7 +144,7 @@ pub fn candidates(index: &Index, pick: &Pick<'_>) -> Result<Vec<Candidate>, Erro
     }
     let mut connection = open_reader(index.path())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
-    let skip = skip_clause(pick.skip_volumes.len());
+    let skip = skip_clause(pick.skip_volumes.len(), pick.skip_tracks.len());
     {
         let sql = format!("{COLUMNS}{NEEDS} AND t.id = ? {skip}");
         let mut statement = transaction.prepare(&sql)?;
@@ -154,7 +157,7 @@ pub fn candidates(index: &Index, pick: &Pick<'_>) -> Result<Vec<Candidate>, Erro
             }
             let mut values = vec![version_value(pick.version)];
             values.push(Value::Text(id.clone()));
-            values.extend(volume_values(pick.skip_volumes));
+            values.extend(skip_values(pick));
             let mut rows = statement.query(params_from_iter(values))?;
             if let Some(row) = rows.next()? {
                 out.push(candidate_of(row)?);
@@ -169,7 +172,7 @@ pub fn candidates(index: &Index, pick: &Pick<'_>) -> Result<Vec<Candidate>, Erro
         );
         let mut statement = transaction.prepare(&sql)?;
         let mut values = vec![version_value(pick.version)];
-        values.extend(volume_values(pick.skip_volumes));
+        values.extend(skip_values(pick));
         // Room for the ids already picked, which the bulk read finds again.
         let limit = pick.limit.saturating_add(out.len());
         values.push(Value::Integer(i64::try_from(limit).unwrap_or(i64::MAX)));
@@ -193,21 +196,29 @@ fn version_value(version: u32) -> Value {
     Value::Integer(i64::from(version))
 }
 
-fn volume_values(volumes: &[VolumeId]) -> impl Iterator<Item = Value> + '_ {
-    volumes
+/// The skipped volumes, then the skipped tracks, in [`skip_clause`]'s order.
+fn skip_values<'a>(pick: &'a Pick<'_>) -> impl Iterator<Item = Value> + 'a {
+    pick.skip_volumes
         .iter()
         .map(|volume| Value::Text(volume.as_str().to_owned()))
+        .chain(pick.skip_tracks.iter().map(|id| Value::Text(id.clone())))
 }
 
-fn skip_clause(volumes: usize) -> String {
-    if volumes == 0 {
-        String::new()
-    } else {
-        format!(
-            "AND l.volume_id NOT IN ({})",
+fn skip_clause(volumes: usize, tracks: usize) -> String {
+    let mut clause = String::new();
+    if volumes > 0 {
+        clause.push_str(&format!(
+            "AND l.volume_id NOT IN ({}) ",
             vec!["?"; volumes].join(", ")
-        )
+        ));
     }
+    if tracks > 0 {
+        clause.push_str(&format!(
+            "AND t.id NOT IN ({}) ",
+            vec!["?"; tracks].join(", ")
+        ));
+    }
+    clause
 }
 
 fn candidate_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<Candidate> {
@@ -231,9 +242,8 @@ pub fn counts(index: &Index, version: u32) -> Result<AnalysisCounts, Error> {
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
     let total: i64 = transaction.query_row("SELECT count(*) FROM tracks", [], |row| row.get(0))?;
     let count = |sql: &str| -> rusqlite::Result<u64> {
-        let value: i64 = transaction.query_row(sql, named_params! { ":version": version }, |row| {
-            row.get(0)
-        })?;
+        let value: i64 =
+            transaction.query_row(sql, named_params! { ":version": version }, |row| row.get(0))?;
         Ok(u64::try_from(value).unwrap_or(0))
     };
     let counts = AnalysisCounts {

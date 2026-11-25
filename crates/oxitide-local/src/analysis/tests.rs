@@ -80,6 +80,7 @@ fn pick<'a>(first: &'a [String], skip: &'a [VolumeId]) -> Pick<'a> {
         version: V,
         first,
         skip_volumes: skip,
+        skip_tracks: &[],
         limit: 10,
     }
 }
@@ -109,7 +110,10 @@ fn the_upcoming_tracks_come_first_then_the_newest_then_the_rest_by_id() {
     let new = track(&index, &disk, "new.flac", 2, 30 * SECOND);
     let mid = track(&index, &disk, "mid.flac", 3, 20 * SECOND);
     let added = index
-        .note_added(vec![(key(&disk, "old.flac"), 40), (key(&disk, "mid.flac"), 25)])
+        .note_added(vec![
+            (key(&disk, "old.flac"), 40),
+            (key(&disk, "mid.flac"), 25),
+        ])
         .unwrap();
     assert_eq!(added, 2);
 
@@ -151,11 +155,31 @@ fn a_skipped_volume_and_a_drive_that_is_away_leave_their_tracks_for_later() {
     let skip = vec![VolumeId::from_stored(DISK)];
     let first = vec![on_disk.clone()];
     let found = candidates(&index, &pick(&first, &skip)).unwrap();
-    assert_eq!(ids(&found), [on_usb.as_str()], "the skipped drive's upcoming track waits");
+    assert_eq!(
+        ids(&found),
+        [on_usb.as_str()],
+        "the skipped drive's upcoming track waits"
+    );
+
+    // A deferred track waits too, even when it is next in the queue.
+    let deferred = vec![on_usb.clone()];
+    let found = candidates(
+        &index,
+        &Pick {
+            skip_tracks: &deferred,
+            ..pick(&deferred, &skip)
+        },
+    )
+    .unwrap();
+    assert!(found.is_empty(), "{found:?}");
 
     index.set_root_available(&usb, false).unwrap();
     let found = candidates(&index, &pick(&[], &[])).unwrap();
-    assert_eq!(ids(&found), [on_disk.as_str()], "an unavailable file is not tried");
+    assert_eq!(
+        ids(&found),
+        [on_disk.as_str()],
+        "an unavailable file is not tried"
+    );
 }
 
 #[test]
@@ -165,8 +189,12 @@ fn a_stored_analysis_of_this_version_is_done_and_another_version_is_analysed_aga
     let one = track(&index, &disk, "one.flac", 1, SECOND);
     let two = track(&index, &disk, "two.flac", 2, 2 * SECOND);
 
-    assert!(index.store_analysis(&one, V, "{\"a\":1}".to_owned()).unwrap());
-    assert!(index.store_analysis(&two, V - 1, "{\"old\":1}".to_owned()).unwrap());
+    assert!(index
+        .store_analysis(&one, V, "{\"a\":1}".to_owned())
+        .unwrap());
+    assert!(index
+        .store_analysis(&two, V - 1, "{\"old\":1}".to_owned())
+        .unwrap());
     let found = candidates(&index, &pick(&[], &[])).unwrap();
     assert_eq!(ids(&found), [two.as_str()], "only the old version is due");
 
@@ -182,7 +210,9 @@ fn a_stored_analysis_of_this_version_is_done_and_another_version_is_analysed_aga
     assert!(stored(&index, V, &[]).unwrap().is_empty());
 
     // A re-analysis replaces the row.
-    assert!(index.store_analysis(&two, V, "{\"new\":1}".to_owned()).unwrap());
+    assert!(index
+        .store_analysis(&two, V, "{\"new\":1}".to_owned())
+        .unwrap());
     assert!(candidates(&index, &pick(&[], &[])).unwrap().is_empty());
     let rows = stored(&index, V, std::slice::from_ref(&two)).unwrap();
     assert_eq!(rows[0].features, "{\"new\":1}");
@@ -218,7 +248,11 @@ fn a_failure_is_not_retried_until_its_file_changes_or_the_version_moves_on() {
         version: V + 1,
         ..pick(&[], &[])
     };
-    assert_eq!(candidates(&index, &bumped).unwrap().len(), 1, "a new version retries");
+    assert_eq!(
+        candidates(&index, &bumped).unwrap().len(),
+        1,
+        "a new version retries"
+    );
 
     // The file changed (a rescan saw a new size): it is tried again.
     file(&index, &disk, "short.flac", 120, SECOND);
@@ -256,7 +290,9 @@ fn the_counts_say_analysed_and_failed_of_the_tracks_at_this_version() {
 
     index.store_analysis(&a, V, "{}".to_owned()).unwrap();
     index.store_analysis(&b, V - 1, "{}".to_owned()).unwrap();
-    index.record_analysis_failure(failure(&c, V, 100, SECOND)).unwrap();
+    index
+        .record_analysis_failure(failure(&c, V, 100, SECOND))
+        .unwrap();
     // An old version's failure is not this version's.
     index
         .record_analysis_failure(failure(&b, V - 1, 100, SECOND))
@@ -279,20 +315,32 @@ fn a_track_that_leaves_the_index_takes_its_analysis_and_failure_with_it() {
     let one = track(&index, &disk, "one.flac", 1, SECOND);
     let two = track(&index, &usb, "two.flac", 2, SECOND);
     index.store_analysis(&one, V, "{}".to_owned()).unwrap();
-    index.record_analysis_failure(failure(&one, V, 1, 1)).unwrap();
+    index
+        .record_analysis_failure(failure(&one, V, 1, 1))
+        .unwrap();
     index.store_analysis(&two, V, "{}".to_owned()).unwrap();
-    index.record_analysis_failure(failure(&two, V, 1, 1)).unwrap();
+    index
+        .record_analysis_failure(failure(&two, V, 1, 1))
+        .unwrap();
     // `store` cleared the failures; record them again after it, as a re-analysis would.
-    index.record_analysis_failure(failure(&one, V, 1, 1)).unwrap();
-    index.record_analysis_failure(failure(&two, V, 1, 1)).unwrap();
+    index
+        .record_analysis_failure(failure(&one, V, 1, 1))
+        .unwrap();
+    index
+        .record_analysis_failure(failure(&two, V, 1, 1))
+        .unwrap();
 
     // A removed file (its last location) drops the track's rows.
     assert!(index.remove_location(key(&disk, "one.flac")).unwrap());
-    assert!(stored(&index, V, std::slice::from_ref(&one)).unwrap().is_empty());
+    assert!(stored(&index, V, std::slice::from_ref(&one))
+        .unwrap()
+        .is_empty());
     // "Forget missing" drops them through the cascade.
     index.set_root_available(&usb, false).unwrap();
     index.forget_missing().unwrap();
-    assert!(stored(&index, V, std::slice::from_ref(&two)).unwrap().is_empty());
+    assert!(stored(&index, V, std::slice::from_ref(&two))
+        .unwrap()
+        .is_empty());
 
     let connection = rusqlite::Connection::open(index.path()).unwrap();
     let left: i64 = connection
