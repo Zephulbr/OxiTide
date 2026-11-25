@@ -16,6 +16,112 @@
 - **Run as:** `2026-11-12-v2-m0-m1-foundations.md`, "How this plan is run" and "Rules for every
   delegated task": each task in its own worktree, briefed to reset to its base commit first,
   reviewed and squash-merged onto the integration branch with every gate run on the merge.
+- **As landed (T42), 2026-11-25** (all in `oxitide-audio`; guide: `docs/agents/audio.md`, "AutoMix
+  measures and the track analysis"):
+  - **API.**
+    - `analysis::analyze_track(rate: u32, channels: usize, blocks: impl IntoIterator<Item =
+      impl AsRef<[f32]>>, cancel: &AtomicBool) -> Result<TrackAnalysis, AnalysisError>`. The
+      errors are `Cancelled`, `TooShort` (under `MIN_TRACK_S` = 3 s) and `BadFormat`.
+    - There is also a push form: `TrackAnalyzer::new(rate, channels)?`, then `.push(&[f32])` or
+      `.push_pcm(&PcmBuffer)`, then `.finish()`. Dropping it cancels.
+    - Input: interleaved `f32` in −1..1, **exactly the frames playback decodes**: `local::open`'s
+      decoder from frame 0, gapless on, no ReplayGain, no DSP. A different decode shifts every
+      end-anchored position. `local` is crate-private, so T43 calls **`analysis::analyze_file(path,
+      cancel) -> Result<TrackAnalysis, FileAnalysisError>`**. It is blocking (run it on the job's
+      own thread), decodes through that same path, checks `cancel` before every decoded buffer,
+      and reports `Analysis(…)` or `File(Error::File(…))` as playback words it.
+    - `TrackAnalysis::{to_json, from_json, measures}`. `from_json` refuses anything that fails
+      `StoredMeasures::is_valid`. `ANALYSIS_VERSION = 1`.
+    - The provider is `analysis::MeasureSource { fn measures(&self, track: &TrackRef) ->
+      Option<Arc<StoredMeasures>> }`, where `StoredMeasures` is `{ duration_s, end, start }`. The
+      app sets it with `Engine::set_measure_source(Some(Arc<dyn MeasureSource>))` and answers
+      `None` for TIDAL.
+    - The engine asks it only with AutoMix on, **on the playback worker at the transition**. It
+      must answer from memory or a quick indexed read (budget: well under the ~200 ms device
+      ring), never wait on a scan or writer. T43 should keep the upcoming tracks' measures cached.
+    - A panic is caught, and an invalid answer is dropped; either way that side is live.
+    - Planner: `automix::plan_from_measures(end: Option<Gained<EndMeasures>>, start:
+      Option<Gained<StartMeasures>>, tail, head, settings)`, where `Gained { measures, gain_db }`.
+      `render_from_measures` renders the same. `TransitionReport` gains `stored_end` and
+      `stored_start` (serde default false); T43 should mirror them in `api.ts`.
+  - **JSON shape** (units; "gain-relative" means dB of the un-gained audio, with the side's
+    ReplayGain added at plan time):
+    - `duration_s`.
+    - `end`:
+      - `summary` (or null): `ending` (`hard_stop`, `ring_out`, `fade_out` or `sparse`),
+        `trailing_silence_s`, `decline_s`, `fade_start_s` (s before the end), `body_db`
+        (gain-relative). It describes a 20 s tail at 0 dB, for mixes and readouts; the planner
+        re-derives it over its own tail.
+      - `silence_ms`: 61 entries, one per playback gain from −30 to +30 dB. Each is the ms of
+        silence after the last frame whose peak crosses −54 dBFS at that gain, or null for
+        nothing audible.
+      - `levels`: `from_s` (s before the end where block 0 starts), `block_s` (0.05 s:
+        `floor(rate × 0.05)` frames) and `db10` (base64 of LE `i16`, tenths of a dB of each 50 ms
+        block's all-channel mean power, gain-relative, floor −1200). It covers the last 30 s.
+      - `grid` (or null): `bpm`, `period_s`, `first_s` (s from the window start), `strength[]`
+        (one per beat) and `confidence` (0..1). Beat `i` is at `first_s + i × period_s`.
+      - `grid_from_s`: s before the end where the 30 s grid window starts.
+    - `start`: `summary` (`lead_silence_s`, `cold_open`, `intro_s`, `body_db`), `silence_ms`
+      (ms to the first audible frame), `levels` (`from_s` = 0, the first 30 s) and `grid` (window
+      from the track start).
+    - `tempo` (or null): `{bpm, confidence}`, over the first 20 min.
+    - `energy_db[]`: RMS per 2 s from the start, dBFS of the un-gained audio, 0.1 dB.
+    - `brightness_hz`: the power-weighted spectral centroid of the downmix between 20 Hz and
+      5 kHz. Gain-independent; 0 when silent.
+    - `low_end_db`: the power under 150 Hz relative to 20 Hz–5 kHz. Gain-independent, ≤ 0,
+      floored at −60.
+    - Size: under 8 KB (tested on a 40 s beat-steady track; the level curves and silence edges
+      are fixed-size, so length adds only the energy curve, ~5 bytes per 2 s).
+  - **Rates.** Beats and spectrum run on a box-decimated mono downmix at `rate / floor(rate /
+    11025)`, automix's own rule: 11 025 Hz for 44.1, 88.2 and 176.4 kHz; 12 000 Hz for 48, 96 and
+    192 kHz. Levels and silence peaks come from the full-rate samples, all channels.
+  - **Memory.** While it streams, the analyzer keeps the first and last 30 s of that downmix (f32),
+    2 × 600 level blocks and the onset flux (two f32 per 64-sample hop, capped at 20 min). That is
+    a few MB at 44.1 kHz and flat past the cap; the 21-minute test checks the retained state stays
+    under 20 MB and stops growing. `finish()` briefly adds f64 copies of the two 30 s windows and
+    the flux, plus the tempo DP: the same order of size, **not measured**.
+  - **Tolerances** (stored vs live on the same audio): positions 60 ms (half a 50 ms block of
+    alignment, plus rounding); levels 0.3 dB; Blend's ride 1 dB. Percussive block levels move
+    ~0.5 dB with alignment, and the ride switches on at −0.5 dB. The engine uses a stored end only
+    when the tail ends within **0.5 s** of the stored `duration_s`.
+    - Tested to give the same style, reason, kind and beat count on fade-out, long fade, hard
+      stop, sparse, cold open, slow intro, continuous and beat-steady fixtures, with either or
+      both sides stored, through the JSON. Also tested: a faded beat into a late-starting one
+      (the stored end window takes in the fade and silence, the start grid is re-timed from the
+      trimmed lead; it does beat-match), and one-sided and inverted stereo (levels and silence
+      agree because they are read at full rate on all channels).
+    - Gains: the ReplayGain tests cover level-driven plans at three gain pairs on a fade that
+      crosses the silence threshold, and beat-matched plans at two pairs. Grids, tempo and
+      confidence are taken from the un-gained audio and **not corrected for gain**: the onset
+      envelope's log compression makes them only nearly gain-independent.
+    - **Not guaranteed at a rule's threshold** (0.75 s, 4 s, 6 s, 2 s, 0.15 s, confidence 0.35,
+      the beat-drift and span caps). A test pins a pair at the drift cap (128 into 127 BPM), where
+      live and stored may pick 16 or 8 beats; both beat-match, aligned within 20 ms.
+  - **Decided against the brief.**
+    - (1) "Measure, then plan" is per question, not one struct. Live answers stay window-dependent
+      (the opening's blocks align at the trimmed lead; Blend's beat window ends at the fade), and
+      only that keeps today's plans bit-identical. So `plan_transition` is "plan from measures
+      with both sides live", and `EndMeasures` / `StartMeasures` carry a level curve and silence
+      edges that the planner re-windows.
+    - (2) The analysis is not purely the reduced-rate mono. A mono downmix under-reads wide
+      stereo by up to ~3 dB, and box decimation lowers peaks, so levels and silence come from the
+      full-rate samples. `analyze_track` takes the decoder's native blocks and downmixes
+      internally; T43 does not downmix.
+    - (3) The overlap level of Blend's ride is still read from the tail audio being mixed. That
+      audio is present and gained, so it is not a stored measure.
+    - (4) A stored start is used only with a pre-read head, as live is, so the no-head path is
+      unchanged.
+    - (5) Both sides stored plans a beat-matched transition synchronously: there is no thread and
+      no late fallback.
+    - (6) The engine's planning clips keep their ReplayGain and clamp, as before. Stored levels
+      ignore the clamp, which only matters for a positive gain that clips.
+  - **Untested.**
+    - A failed local file's tail falling back to live: the guard is in place, with no test.
+    - `analyze_file` on anything but a synthesized 8 kHz WAV (the other codecs decode through the
+      same path, and playback's own tests cover it).
+    - Real music; the agreement fixtures are synthesized.
+    - Rates other than 44.1 kHz in the agreement tests (the 8 kHz memory test aside).
+    - The provider's latency on the worker, which is T43's.
 
 ## What is on `main` for M6
 

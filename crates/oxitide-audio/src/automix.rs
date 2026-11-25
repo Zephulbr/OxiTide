@@ -6,11 +6,15 @@ use rustfft::num_complex::Complex;
 use rustfft::FftPlanner;
 use serde::{Deserialize, Serialize};
 
+use crate::analysis::{
+    EndMeasures, EndSummary, LevelCurve, StartMeasures, StartSummary, StoredGrid,
+    EDGE_GAIN_SPAN_DB, SUMMARY_WINDOW_S,
+};
 use crate::decode::PcmBuffer;
 use crate::dsp::{extend_normalized, CrossfadeSettings, GainRide, MixShape, Tail, TransitionStyle};
 
 /// Short-term level analysis: block length and smoothing half-width (blocks).
-const LEVEL_BLOCK_S: f64 = 0.05;
+pub(crate) const LEVEL_BLOCK_S: f64 = 0.05;
 const LEVEL_SMOOTH: usize = 4;
 /// The outgoing fade has started once the level stays this far under the body.
 const FADE_DB: f64 = 4.0;
@@ -54,21 +58,21 @@ const RIDE_RECOVER_S: f64 = 4.0;
 /// pre-read, whenever AutoMix is on: enough for any style to be planned (and
 /// replayed) from one transition.
 const AUTOMIX_HOLD_MS: u32 = 14_000;
-const AUTOMIX_HEAD_S: f64 = 20.0;
+pub(crate) const AUTOMIX_HEAD_S: f64 = 20.0;
 /// Audio kept around the overlap in a replay.
 const REPLAY_CONTEXT_S: f64 = 6.0;
 
 /// Peak level below which audio counts as silence (−54 dBFS).
-const SILENCE_THRESHOLD: f64 = 0.001_995;
+pub(crate) const SILENCE_THRESHOLD: f64 = 0.001_995;
 /// Longest leading silence trimmed from an incoming track, so quiet intros
 /// (orchestral, shoegaze swells) are not eaten.
 pub const MAX_LEAD_TRIM_S: f64 = 4.0;
 /// Analysis runs at roughly this rate after box decimation.
-const ANALYSIS_RATE: f64 = 11_025.0;
-const FFT_SIZE: usize = 512;
-const HOP: usize = 64;
-const MIN_BPM: f64 = 60.0;
-const MAX_BPM: f64 = 200.0;
+pub(crate) const ANALYSIS_RATE: f64 = 11_025.0;
+pub(crate) const FFT_SIZE: usize = 512;
+pub(crate) const HOP: usize = 64;
+pub(crate) const MIN_BPM: f64 = 60.0;
+pub(crate) const MAX_BPM: f64 = 200.0;
 const PRIOR_BPM: f64 = 120.0;
 /// Log-Gaussian tempo prior width, in octaves.
 const PRIOR_OCTAVES: f64 = 1.0;
@@ -126,12 +130,22 @@ struct Levels {
 
 fn levels(clip: &Clip) -> Levels {
     let ch = clip.channels.max(1);
-    let block = ((clip.rate as f64 * LEVEL_BLOCK_S) as usize).max(1);
+    let block = level_block(clip.rate);
     let power: Vec<f64> = clip
         .samples
         .chunks(block * ch)
         .map(|c| c.iter().map(|s| s * s).sum::<f64>() / c.len() as f64)
         .collect();
+    levels_from_power(&power, block)
+}
+
+/// Frames in one level block at `rate`.
+pub(crate) fn level_block(rate: u32) -> usize {
+    ((rate as f64 * LEVEL_BLOCK_S) as usize).max(1)
+}
+
+/// `Levels` from each block's mean power (all channels).
+fn levels_from_power(power: &[f64], block: usize) -> Levels {
     let db = |p: f64| 10.0 * p.max(1e-12).log10();
     let smooth = (0..power.len())
         .map(|i| {
@@ -221,18 +235,24 @@ pub struct TransitionFeatures {
 
 /// Measure the pair; `None` without a pre-read head or with too little audio.
 pub fn features(tail: &Clip, head: Option<&Clip>) -> Option<TransitionFeatures> {
-    let head = head?;
-    let (audible_end, lead) = edges(tail, Some(head), true);
-    let e = ending(&tail.slice(0, audible_end))?;
-    let o = opening(&head.slice(lead, head.frames()))?;
+    let head = head.map(|h| In::live(*h));
+    features_of(&Out::live(*tail), head.as_ref())
+}
+
+fn features_of(out: &Out, inn: Option<&In>) -> Option<TransitionFeatures> {
+    let inn = inn?;
+    let (audible_end, lead) = edges(out, Some(inn), true);
+    let e = out.ending(audible_end)?;
+    let o = inn.opening(lead)?;
     let secs = |frames: usize, rate: u32| frames as f64 / rate.max(1) as f64;
+    let (tail_rate, head_rate) = (out.clip.rate, inn.clip.rate);
     Some(TransitionFeatures {
-        ending: e.kind(audible_end, tail.rate),
-        decline_s: secs(audible_end - e.fade_start.min(audible_end), tail.rate),
-        trailing_silence_s: secs(tail.frames() - audible_end, tail.rate),
-        lead_silence_s: secs(lead, head.rate),
+        ending: e.kind(audible_end, tail_rate),
+        decline_s: secs(audible_end - e.fade_start.min(audible_end), tail_rate),
+        trailing_silence_s: secs(out.clip.frames() - audible_end, tail_rate),
+        lead_silence_s: secs(lead, head_rate),
         cold_open: o.cold,
-        intro_s: secs(o.entry, head.rate),
+        intro_s: secs(o.entry, head_rate),
         out_body_db: e.body_db,
         in_body_db: o.body_db,
     })
@@ -256,6 +276,13 @@ fn slope_db_per_s(values: &[f64]) -> f64 {
 
 fn ending(clip: &Clip) -> Option<Ending> {
     let lv = levels(clip);
+    let frames = clip.frames();
+    ending_from(&lv, |i| (i * lv.block).min(frames))
+}
+
+/// `ending` from a clip's levels; `to_frames(i)` is where block `i` starts
+/// in the clip (`i` up to the block count, which is the clip's end).
+fn ending_from(lv: &Levels, to_frames: impl Fn(usize) -> usize) -> Option<Ending> {
     let n = lv.smooth.len();
     let per_second = (1.0 / LEVEL_BLOCK_S) as usize;
     if n < 2 * per_second {
@@ -275,7 +302,6 @@ fn ending(clip: &Clip) -> Option<Ending> {
     let held = &lv.smooth[fade..quiet.max(fade)];
     let sparse = held.len() as f64 >= SPARSE_MIN_S * per_second as f64
         && slope_db_per_s(held) > SPARSE_SLOPE_DB_S;
-    let to_frames = |i: usize| (i * lv.block).min(clip.frames());
     Some(Ending {
         fade_start: to_frames(fade),
         quiet: to_frames(quiet),
@@ -294,16 +320,16 @@ fn mean_db(clip: &Clip) -> Option<f64> {
 
 /// How far under its own level the incoming track should enter so it meets
 /// the outgoing track as it plays in the overlap (AM-D14): never a boost, at
-/// most `RIDE_MAX_DB`. Both clips carry their ReplayGain already.
-fn ride_db(overlap: &Clip, head: &Clip) -> f64 {
+/// most `RIDE_MAX_DB`. Both clips carry their ReplayGain already (a stored
+/// incoming side adds its gain to its stored level). The overlap's level is
+/// always read from the tail audio that is mixed.
+fn ride_db(overlap: &Clip, inn: &In, from: usize) -> f64 {
     let Some(out) = mean_db(overlap) else {
         return 0.0;
     };
-    let lv = levels(head);
-    if lv.smooth.is_empty() {
+    let Some(body) = inn.ride_body(from) else {
         return 0.0;
-    }
-    let body = percentile(&lv.smooth, 0.75);
+    };
     (out - body).clamp(-RIDE_MAX_DB, 0.0)
 }
 
@@ -320,6 +346,12 @@ struct Opening {
 
 fn opening(clip: &Clip) -> Option<Opening> {
     let lv = levels(clip);
+    opening_from(&lv, |i| i * lv.block)
+}
+
+/// `opening` from a clip's levels; `to_frames(i)` is where block `i` starts
+/// in the clip.
+fn opening_from(lv: &Levels, to_frames: impl Fn(usize) -> usize) -> Option<Opening> {
     if lv.smooth.len() < (1.0 / LEVEL_BLOCK_S) as usize {
         return None;
     }
@@ -327,7 +359,7 @@ fn opening(clip: &Clip) -> Option<Opening> {
     let entry = lv.smooth.iter().position(|&l| l >= body - ENTRY_DB)?;
     let cold = lv.raw.iter().take(3).any(|&l| l >= body - ENTRY_DB);
     Some(Opening {
-        entry: entry * lv.block,
+        entry: to_frames(entry),
         cold,
         body_db: body,
     })
@@ -350,15 +382,15 @@ pub struct BeatGrid {
 /// spectral flux in two bands — below ~200 Hz (kick, bass) and full range —
 /// each detrended and normalized on its own before summing, so a quiet kick is
 /// not drowned by broadband hats and the grid locks to the downbeat side.
-struct Envelope {
-    values: Vec<f64>,
+pub(crate) struct Envelope {
+    pub(crate) values: Vec<f64>,
     /// Envelope samples per second.
-    rate: f64,
+    pub(crate) rate: f64,
 }
 
 /// Subtract a moving average (±0.25 s), half-wave rectify, and scale to unit
 /// standard deviation; `None` when the band is flat.
-fn condition(flux: &[f64], rate: f64) -> Option<Vec<f64>> {
+pub(crate) fn condition(flux: &[f64], rate: f64) -> Option<Vec<f64>> {
     let half = (0.25 * rate).round() as usize;
     let mut prefix = vec![0.0; flux.len() + 1];
     for (i, v) in flux.iter().enumerate() {
@@ -427,8 +459,13 @@ fn onset_envelope(clip: &Clip) -> Option<Envelope> {
         low.push(low_sum);
         full.push(full_sum);
     }
-    let rate = analysis_rate / HOP as f64;
-    let values: Vec<f64> = match (condition(&low, rate), condition(&full, rate)) {
+    envelope_from_flux(&low, &full, analysis_rate / HOP as f64)
+}
+
+/// The onset envelope from the two bands' spectral flux, `rate` frames per
+/// second.
+pub(crate) fn envelope_from_flux(low: &[f64], full: &[f64], rate: f64) -> Option<Envelope> {
+    let values: Vec<f64> = match (condition(low, rate), condition(full, rate)) {
         (Some(l), Some(f)) => l.iter().zip(&f).map(|(a, b)| a + b).collect(),
         (Some(only), None) | (None, Some(only)) => only,
         (None, None) => return None,
@@ -562,8 +599,13 @@ fn confidence(periodicity: f64, impulsiveness: f64, beats: &[usize]) -> f64 {
 /// Tempo, beat positions, and confidence for `clip`, or `None` when it is
 /// too short or has no onsets at all.
 pub fn analyze_beats(clip: &Clip) -> Option<BeatGrid> {
-    let env = onset_envelope(clip)?;
-    let (period, periodicity) = estimate_period(&env)?;
+    grid_from_envelope(&onset_envelope(clip)?)
+}
+
+/// `analyze_beats` from an onset envelope (the clip's, or a whole track's
+/// streamed one in `analysis`).
+pub(crate) fn grid_from_envelope(env: &Envelope) -> Option<BeatGrid> {
+    let (period, periodicity) = estimate_period(env)?;
     let beats = track_beats(&env.values, period);
     if beats.len() < 4 {
         return None;
@@ -651,6 +693,13 @@ pub struct TransitionReport {
     /// What the planner measured, for the transition log (AM-D18).
     #[serde(skip)]
     pub features: Option<TransitionFeatures>,
+    /// The outgoing track's end was planned from its stored analysis, not
+    /// measured on the tail (V2 T42).
+    #[serde(default)]
+    pub stored_end: bool,
+    /// The incoming track's start was planned from its stored analysis.
+    #[serde(default)]
+    pub stored_start: bool,
 }
 
 /// How to cross from the held-back tail into the next track. Tail frames are
@@ -775,15 +824,61 @@ pub fn plan_transition(
     head: Option<&Clip>,
     settings: &CrossfadeSettings,
 ) -> TransitionPlan {
+    plan_from_measures(None, None, tail, head, settings)
+}
+
+/// Stored measures of one side and the ReplayGain that side plays with, in
+/// dB (0 when ReplayGain is off): the plan adds it to the stored levels and
+/// moves the silence threshold by it.
+#[derive(Debug)]
+pub struct Gained<'a, M> {
+    pub measures: &'a M,
+    pub gain_db: f64,
+}
+
+impl<M> Clone for Gained<'_, M> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<M> Copy for Gained<'_, M> {}
+
+/// Plan the crossing like `plan_transition`, answering each side's questions
+/// from its stored measures when it has them (V2 T42) and from its clip
+/// otherwise; with neither stored this is `plan_transition`. The clips still
+/// carry the audio that is mixed, with each side's ReplayGain applied, and
+/// still size the plan (frames and rates). `end` must describe the track
+/// whose last frames `tail` holds (the tail ends where the track ends);
+/// `start` the track whose first frames `head` holds, and it is only used
+/// with a head.
+pub fn plan_from_measures(
+    end: Option<Gained<EndMeasures>>,
+    start: Option<Gained<StartMeasures>>,
+    tail: &Clip,
+    head: Option<&Clip>,
+    settings: &CrossfadeSettings,
+) -> TransitionPlan {
+    let out = Out {
+        clip: *tail,
+        stored: end,
+    };
+    let inn = head.map(|h| In {
+        clip: *h,
+        stored: start,
+    });
+    let inn = inn.as_ref();
     let mut plan = match settings.style {
-        TransitionStyle::Classic => plan_classic(tail, head, settings),
-        TransitionStyle::Quick => plan_quick(tail, head, settings),
-        TransitionStyle::Blend => plan_blend(tail, head, settings),
-        TransitionStyle::Auto => plan_auto(tail, head, settings),
+        TransitionStyle::Classic => plan_classic(&out, inn, settings),
+        TransitionStyle::Quick => plan_quick(&out, inn, settings),
+        TransitionStyle::Blend => plan_blend(&out, inn, settings),
+        TransitionStyle::Auto => plan_auto(&out, inn, settings),
     };
     if active(settings) && plan.report.features.is_none() {
-        plan.report.features = features(tail, head);
+        plan.report.features = features_of(&out, inn);
     }
+    plan.report.stored_end = end.is_some();
+    plan.report.stored_start = inn.is_some_and(|i| i.stored.is_some());
     plan
 }
 
@@ -815,11 +910,12 @@ fn pick_style(f: &TransitionFeatures) -> (Option<TransitionStyle>, &'static str)
 
 /// No overlap and nothing trimmed: the tail plays out and the next track
 /// follows sample to sample.
-fn plan_gapless(tail: &Clip, head: Option<&Clip>) -> TransitionPlan {
-    let mut report = base_report(TransitionStyle::Classic, tail, head, tail.frames(), 0);
+fn plan_gapless(out: &Out, inn: Option<&In>) -> TransitionPlan {
+    let frames = out.clip.frames();
+    let mut report = base_report(TransitionStyle::Classic, out, inn, frames, 0);
     report.kind = TransitionKind::Gapless;
     TransitionPlan {
-        preroll_frames: tail.frames(),
+        preroll_frames: frames,
         mix_frames: 0,
         incoming_skip_frames: 0,
         shape: MixShape::EqualPower,
@@ -832,11 +928,11 @@ fn plan_gapless(tail: &Clip, head: Option<&Clip>) -> TransitionPlan {
 /// Auto (AM-D18): beat-matched Blend when beat matching is on and both grids
 /// agree; otherwise a style from how the outgoing track ends and the next
 /// opens. Silence is always trimmed. The report names the picked style.
-fn plan_auto(tail: &Clip, head: Option<&Clip>, settings: &CrossfadeSettings) -> TransitionPlan {
-    let Some(f) = features(tail, head) else {
+fn plan_auto(out: &Out, inn: Option<&In>, settings: &CrossfadeSettings) -> TransitionPlan {
+    let Some(f) = features_of(out, inn) else {
         let mut plan = plan_classic(
-            tail,
-            head,
+            out,
+            inn,
             &CrossfadeSettings {
                 trim_silence: true,
                 ..settings.clone()
@@ -852,7 +948,7 @@ fn plan_auto(tail: &Clip, head: Option<&Clip>, settings: &CrossfadeSettings) -> 
     };
     let mut plan = None;
     if settings.beat_match && f.ending != EndingKind::Sparse {
-        let blend = plan_blend(tail, head, &with(TransitionStyle::Blend));
+        let blend = plan_blend(out, inn, &with(TransitionStyle::Blend));
         if blend.report.kind == TransitionKind::BeatMatched {
             plan = Some((blend, "tempos match"));
         }
@@ -864,14 +960,10 @@ fn plan_auto(tail: &Clip, head: Option<&Clip>, settings: &CrossfadeSettings) -> 
             ..with(style)
         };
         let plan = match style {
-            None => plan_gapless(tail, head),
-            Some(TransitionStyle::Quick) => {
-                plan_quick(tail, head, &no_beats(TransitionStyle::Quick))
-            }
-            Some(TransitionStyle::Blend) => {
-                plan_blend(tail, head, &no_beats(TransitionStyle::Blend))
-            }
-            Some(_) => plan_classic(tail, head, &no_beats(TransitionStyle::Classic)),
+            None => plan_gapless(out, inn),
+            Some(TransitionStyle::Quick) => plan_quick(out, inn, &no_beats(TransitionStyle::Quick)),
+            Some(TransitionStyle::Blend) => plan_blend(out, inn, &no_beats(TransitionStyle::Blend)),
+            Some(_) => plan_classic(out, inn, &no_beats(TransitionStyle::Classic)),
         };
         (plan, reason)
     });
@@ -881,38 +973,319 @@ fn plan_auto(tail: &Clip, head: Option<&Clip>, settings: &CrossfadeSettings) -> 
 }
 
 /// The tail's audible end and the head's leading silence, when trimming.
-fn edges(tail: &Clip, head: Option<&Clip>, trim: bool) -> (usize, usize) {
+fn edges(out: &Out, inn: Option<&In>, trim: bool) -> (usize, usize) {
     if !trim {
-        return (tail.frames(), 0);
+        return (out.clip.frames(), 0);
     }
-    let audible_end = audible_bounds(tail).map_or(0, |(_, end)| end);
-    let lead = head.map_or(0, |head| {
-        let cap = (MAX_LEAD_TRIM_S * head.rate as f64) as usize;
-        audible_bounds(head)
-            .map_or(cap, |(start, _)| start)
-            .min(cap)
-            .min(head.frames())
-    });
-    (audible_end, lead)
+    (out.audible_end(), inn.map_or(0, In::lead))
 }
 
 fn frames_at(seconds: f64, rate: u32) -> usize {
     (seconds * rate as f64).round() as usize
 }
 
+/// The outgoing side of a plan. Live, every answer is today's measurement
+/// of the tail clip (so `plan_transition` plans exactly as before the
+/// split); stored, it comes from the track's `EndMeasures` with the side's
+/// gain, placed on the tail by its end (the tail's last frame is the
+/// track's last).
+#[derive(Clone, Copy)]
+struct Out<'a> {
+    clip: Clip<'a>,
+    stored: Option<Gained<'a, EndMeasures>>,
+}
+
+impl<'a> Out<'a> {
+    fn live(clip: Clip<'a>) -> Self {
+        Out { clip, stored: None }
+    }
+
+    /// One past the last audible frame of the tail; 0 when it is silent.
+    fn audible_end(&self) -> usize {
+        let (frames, rate) = (self.clip.frames(), self.clip.rate);
+        match self.stored {
+            None => audible_bounds(&self.clip).map_or(0, |(_, end)| end),
+            Some(s) => stored_audible_end(s.measures, s.gain_db, frames, rate),
+        }
+    }
+
+    /// How the tail's first `end` frames end.
+    fn ending(&self, end: usize) -> Option<Ending> {
+        match self.stored {
+            None => ending(&self.clip.slice(0, end)),
+            Some(s) => stored_ending(
+                s.measures,
+                s.gain_db,
+                self.clip.frames(),
+                self.clip.rate,
+                end,
+            ),
+        }
+    }
+
+    /// The beat grid of the tail's first `end` frames.
+    fn grid(&self, end: usize) -> Option<BeatGrid> {
+        match self.stored {
+            None => analyze_beats(&self.clip.slice(0, end)),
+            Some(s) => stored_end_grid(s.measures, self.clip.frames(), self.clip.rate, end),
+        }
+    }
+}
+
+/// The incoming side: the head clip (live) or the track's `StartMeasures`
+/// (the head's first frame is the track's first).
+#[derive(Clone, Copy)]
+struct In<'a> {
+    clip: Clip<'a>,
+    stored: Option<Gained<'a, StartMeasures>>,
+}
+
+impl<'a> In<'a> {
+    fn live(clip: Clip<'a>) -> Self {
+        In { clip, stored: None }
+    }
+
+    /// Leading silence to trim, capped at `MAX_LEAD_TRIM_S` and the head.
+    fn lead(&self) -> usize {
+        let head = &self.clip;
+        match self.stored {
+            None => {
+                let cap = (MAX_LEAD_TRIM_S * head.rate as f64) as usize;
+                audible_bounds(head)
+                    .map_or(cap, |(start, _)| start)
+                    .min(cap)
+                    .min(head.frames())
+            }
+            Some(s) => stored_lead(s.measures, s.gain_db, head.frames(), head.rate),
+        }
+    }
+
+    /// How the head opens from frame `from`.
+    fn opening(&self, from: usize) -> Option<Opening> {
+        match self.stored {
+            None => opening(&self.clip.slice(from, self.clip.frames())),
+            Some(s) => {
+                let (lv, starts) = self.stored_window(s, from);
+                opening_from(&lv, |i| starts[i])
+            }
+        }
+    }
+
+    /// The beat grid of the head from frame `from` (times from `from`).
+    fn grid(&self, from: usize) -> Option<BeatGrid> {
+        match self.stored {
+            None => analyze_beats(&self.clip.slice(from, self.clip.frames())),
+            Some(s) => stored_start_grid(s.measures, from, self.clip.frames(), self.clip.rate),
+        }
+    }
+
+    /// The head's body level from frame `from`, for Blend's ride; `None`
+    /// without any level block.
+    fn ride_body(&self, from: usize) -> Option<f64> {
+        let lv = match self.stored {
+            None => levels(&self.clip.slice(from, self.clip.frames())),
+            Some(s) => self.stored_window(s, from).0,
+        };
+        (!lv.smooth.is_empty()).then(|| percentile(&lv.smooth, 0.75))
+    }
+
+    fn stored_window(&self, s: Gained<StartMeasures>, from: usize) -> (Levels, Vec<usize>) {
+        let span = from_to(from, self.clip.frames(), self.clip.rate);
+        stored_start_window(s.measures, s.gain_db, span)
+    }
+}
+
+/// A head span `[from, frames)` in seconds, with its rate.
+fn from_to(from: usize, frames: usize, rate: u32) -> (f64, f64, u32) {
+    let r = rate.max(1) as f64;
+    (from as f64 / r, frames as f64 / r, rate)
+}
+
+/// `In::lead` from stored measures, on a head of `frames`.
+fn stored_lead(m: &StartMeasures, gain_db: f64, frames: usize, rate: u32) -> usize {
+    let cap = (MAX_LEAD_TRIM_S * rate as f64) as usize;
+    edge_at_gain(&m.silence_ms, gain_db)
+        .map_or(cap, |ms| frames_at(ms / 1000.0, rate))
+        .min(cap)
+        .min(frames)
+}
+
+/// The stored start curve over a head span.
+fn stored_start_window(
+    m: &StartMeasures,
+    gain_db: f64,
+    (lo_s, hi_s, rate): (f64, f64, u32),
+) -> (Levels, Vec<usize>) {
+    let curve = &m.levels;
+    curve_window(
+        curve,
+        gain_db,
+        |j| curve.from_s + j as f64 * curve.block_s,
+        lo_s,
+        hi_s,
+        rate,
+    )
+}
+
+/// A stored silence edge (ms) at playback gain `gain_db`: interpolated
+/// between the two 1 dB steps around it, or the nearer step when only one
+/// of them is audible. `None`: nothing is audible at that gain.
+fn edge_at_gain(edges: &[Option<u32>], gain_db: f64) -> Option<f64> {
+    let top = edges.len().saturating_sub(1) as f64;
+    let x = (gain_db + EDGE_GAIN_SPAN_DB as f64).clamp(0.0, top);
+    let (lo, hi) = (x.floor() as usize, x.ceil() as usize);
+    let frac = x - lo as f64;
+    let at = |i: usize| edges.get(i).copied().flatten();
+    match (at(lo), at(hi)) {
+        (Some(a), Some(b)) => Some(a as f64 + (b as f64 - a as f64) * frac),
+        (a, b) => if frac < 0.5 { a } else { b }.map(f64::from),
+    }
+}
+
+/// The blocks of a stored curve that fall in `[lo_s, hi_s)` of clip time
+/// (block `j` starts at `at(j)`), as `Levels` with `gain_db` added, and each
+/// block's start frame from `lo_s`. A block counts when most of it is
+/// inside, which places it within half a block (25 ms) of the live one.
+fn curve_window(
+    curve: &LevelCurve,
+    gain_db: f64,
+    at: impl Fn(usize) -> f64,
+    lo_s: f64,
+    hi_s: f64,
+    rate: u32,
+) -> (Levels, Vec<usize>) {
+    let half = curve.block_s / 2.0;
+    let last = frames_at((hi_s - lo_s).max(0.0), rate);
+    let mut power = Vec::new();
+    let mut starts = Vec::new();
+    for (j, &db10) in curve.db10.iter().enumerate() {
+        let start = at(j);
+        if start < lo_s - half {
+            continue;
+        }
+        if start >= hi_s - half {
+            break;
+        }
+        power.push(10f64.powf((db10 as f64 / 10.0 + gain_db) / 10.0));
+        starts.push(frames_at((start - lo_s).max(0.0), rate).min(last));
+    }
+    let block = frames_at(curve.block_s, rate).max(1);
+    (levels_from_power(&power, block), starts)
+}
+
+/// `Out::audible_end` from stored measures, on a tail of `frames`.
+pub(crate) fn stored_audible_end(m: &EndMeasures, gain_db: f64, frames: usize, rate: u32) -> usize {
+    edge_at_gain(&m.silence_ms, gain_db)
+        .map_or(0, |ms| frames.saturating_sub(frames_at(ms / 1000.0, rate)))
+}
+
+/// `Out::ending` from stored measures, on a tail of `frames`.
+fn stored_ending(
+    m: &EndMeasures,
+    gain_db: f64,
+    frames: usize,
+    rate: u32,
+    end: usize,
+) -> Option<Ending> {
+    let r = rate.max(1) as f64;
+    let tail_s = frames as f64 / r;
+    let curve = &m.levels;
+    let (lv, starts) = curve_window(
+        curve,
+        gain_db,
+        |j| tail_s - (curve.from_s - j as f64 * curve.block_s),
+        0.0,
+        end.min(frames) as f64 / r,
+        rate,
+    );
+    let end = end.min(frames);
+    ending_from(&lv, |i| starts.get(i).map_or(end, |&s| s.min(end)))
+}
+
+/// A stored grid's beats that fall in `[lo_s, hi_s]` of clip time, with the
+/// window placed at `window_s`, re-timed from `lo_s`; `None` under 4 beats
+/// (as `analyze_beats`).
+fn stored_grid(g: &StoredGrid, window_s: f64, lo_s: f64, hi_s: f64) -> Option<BeatGrid> {
+    let mut beats_s = Vec::new();
+    let mut strength = Vec::new();
+    for (i, &s) in g.strength.iter().enumerate() {
+        let t = window_s + g.first_s + i as f64 * g.period_s;
+        if t >= lo_s - 1e-9 && t <= hi_s + 1e-9 {
+            beats_s.push(t - lo_s);
+            strength.push(s as f64);
+        }
+    }
+    (beats_s.len() >= 4).then_some(BeatGrid {
+        bpm: g.bpm,
+        period_s: g.period_s,
+        beats_s,
+        strength,
+        confidence: g.confidence,
+    })
+}
+
+fn stored_end_grid(m: &EndMeasures, frames: usize, rate: u32, end: usize) -> Option<BeatGrid> {
+    let r = rate.max(1) as f64;
+    let tail_s = frames as f64 / r;
+    stored_grid(
+        m.grid.as_ref()?,
+        tail_s - m.grid_from_s,
+        0.0,
+        end.min(frames) as f64 / r,
+    )
+}
+
+fn stored_start_grid(m: &StartMeasures, from: usize, frames: usize, rate: u32) -> Option<BeatGrid> {
+    let r = rate.max(1) as f64;
+    stored_grid(m.grid.as_ref()?, 0.0, from as f64 / r, frames as f64 / r)
+}
+
+/// The summaries `analyze_track` stores: what the planner reads from stored
+/// measures at 0 dB through a tail (head) of `window_s`, for readouts and
+/// mixes.
+pub(crate) fn end_summary(m: &EndMeasures, duration_s: f64, rate: u32) -> Option<EndSummary> {
+    let frames = frames_at(duration_s.min(SUMMARY_WINDOW_S), rate);
+    let audible_end = stored_audible_end(m, 0.0, frames, rate);
+    let e = stored_ending(m, 0.0, frames, rate, audible_end)?;
+    let secs = |f: usize| f as f64 / rate.max(1) as f64;
+    let fade_start = e.fade_start.min(audible_end);
+    Some(EndSummary {
+        ending: e.kind(audible_end, rate),
+        trailing_silence_s: secs(frames - audible_end),
+        decline_s: secs(audible_end - fade_start),
+        fade_start_s: secs(frames - fade_start),
+        body_db: e.body_db,
+    })
+}
+
+pub(crate) fn start_summary(m: &StartMeasures, duration_s: f64, rate: u32) -> Option<StartSummary> {
+    let frames = frames_at(duration_s.min(SUMMARY_WINDOW_S), rate);
+    let lead = stored_lead(m, 0.0, frames, rate);
+    let (lv, starts) = stored_start_window(m, 0.0, from_to(lead, frames, rate));
+    let o = opening_from(&lv, |i| starts[i])?;
+    let secs = |f: usize| f as f64 / rate.max(1) as f64;
+    Some(StartSummary {
+        lead_silence_s: secs(lead),
+        cold_open: o.cold,
+        intro_s: secs(o.entry),
+        body_db: o.body_db,
+    })
+}
+
 /// A crossfade report before any overlap is chosen.
 fn base_report(
     style: TransitionStyle,
-    tail: &Clip,
-    head: Option<&Clip>,
+    out: &Out,
+    inn: Option<&In>,
     audible_end: usize,
     lead: usize,
 ) -> TransitionReport {
+    let tail = &out.clip;
     TransitionReport {
         kind: TransitionKind::Crossfade,
         overlap_ms: 0,
         trimmed_out_ms: ms(tail.frames() - audible_end, tail.rate),
-        trimmed_in_ms: head.map_or(0, |h| ms(lead, h.rate)),
+        trimmed_in_ms: inn.map_or(0, |i| ms(lead, i.clip.rate)),
         resampled: false,
         out_bpm: None,
         in_bpm: None,
@@ -926,24 +1299,25 @@ fn base_report(
         ride_db: 0.0,
         auto_reason: None,
         features: None,
+        stored_end: false,
+        stored_start: false,
     }
 }
 
 /// Beat grids of the outgoing window and the incoming opening, recorded in
 /// the report; `None` (with a note) when either is missing.
 fn grids(
-    tail: &Clip,
-    head: Option<&Clip>,
+    out: &Out,
+    inn: Option<&In>,
     tail_end: usize,
     head_start: usize,
     report: &mut TransitionReport,
 ) -> Option<(BeatGrid, BeatGrid)> {
-    let Some(head) = head else {
+    let Some(inn) = inn else {
         report.note = Some("next track was not decoded ahead in time".into());
         return None;
     };
-    let out = analyze_beats(&tail.slice(0, tail_end));
-    let inn = analyze_beats(&head.slice(head_start, head.frames()));
+    let (out, inn) = (out.grid(tail_end), inn.grid(head_start));
     report.out_bpm = out.as_ref().map(|g| g.bpm as f32);
     report.in_bpm = inn.as_ref().map(|g| g.bpm as f32);
     report.out_confidence = out.as_ref().map(|g| g.confidence as f32);
@@ -959,11 +1333,12 @@ fn grids(
 
 /// Track 7 (plus the 7b toggles): the last `duration_ms` of audible audio,
 /// equal power.
-fn plan_classic(tail: &Clip, head: Option<&Clip>, settings: &CrossfadeSettings) -> TransitionPlan {
+fn plan_classic(out: &Out, inn: Option<&In>, settings: &CrossfadeSettings) -> TransitionPlan {
+    let tail = &out.clip;
     let target_frames = frames_at(settings.duration_ms as f64 / 1000.0, tail.rate);
-    let (audible_end, lead) = edges(tail, head, settings.trim_silence);
+    let (audible_end, lead) = edges(out, inn, settings.trim_silence);
     let mix = target_frames.min(audible_end);
-    let mut report = base_report(TransitionStyle::Classic, tail, head, audible_end, lead);
+    let mut report = base_report(TransitionStyle::Classic, out, inn, audible_end, lead);
     report.overlap_ms = ms(mix, tail.rate);
     let mut plan = TransitionPlan {
         preroll_frames: audible_end - mix,
@@ -977,10 +1352,10 @@ fn plan_classic(tail: &Clip, head: Option<&Clip>, settings: &CrossfadeSettings) 
     if !settings.beat_match {
         return plan;
     }
-    let Some((out, inn)) = grids(tail, head, audible_end, lead, &mut plan.report) else {
+    let head_rate = inn.map_or(tail.rate, |i| i.clip.rate);
+    let Some((out, inn)) = grids(out, inn, audible_end, lead, &mut plan.report) else {
         return plan;
     };
-    let head_rate = head.map_or(tail.rate, |h| h.rate);
     let target_s = settings.duration_ms as f64 / 1000.0;
     let tail_end_s = audible_end as f64 / tail.rate as f64;
     match align(&out, &inn, target_s, tail_end_s) {
@@ -1005,16 +1380,15 @@ fn plan_classic(tail: &Clip, head: Option<&Clip>, settings: &CrossfadeSettings) 
 /// its trailing silence; the incoming track fades in over `QUICK_ATTACK_S`
 /// (`QUICK_COLD_ATTACK_S` for a loud opening). A hard stop overlaps its last
 /// `QUICK_HARD_S`.
-fn plan_quick(tail: &Clip, head: Option<&Clip>, settings: &CrossfadeSettings) -> TransitionPlan {
+fn plan_quick(out: &Out, inn: Option<&In>, settings: &CrossfadeSettings) -> TransitionPlan {
+    let tail = &out.clip;
     let rate = tail.rate;
-    let (audible_end, lead) = edges(tail, head, true);
+    let (audible_end, lead) = edges(out, inn, true);
     let setting_s = settings.duration_ms as f64 / 1000.0;
-    let ending = ending(&tail.slice(0, audible_end));
+    let ending = out.ending(audible_end);
     let quiet = ending.map_or(audible_end, |e| e.quiet);
     let hard = ending.is_none_or(|e| e.kind(audible_end, rate) == EndingKind::HardStop);
-    let cold = head
-        .and_then(|h| opening(&h.slice(lead, h.frames())))
-        .is_some_and(|o| o.cold);
+    let cold = inn.and_then(|i| i.opening(lead)).is_some_and(|o| o.cold);
     let attack_s = (if cold {
         QUICK_COLD_ATTACK_S
     } else {
@@ -1029,7 +1403,7 @@ fn plan_quick(tail: &Clip, head: Option<&Clip>, settings: &CrossfadeSettings) ->
         let start = quiet.min(tail.frames().saturating_sub(len));
         (start, len.min(tail.frames() - start))
     };
-    let mut report = base_report(TransitionStyle::Quick, tail, head, audible_end, lead);
+    let mut report = base_report(TransitionStyle::Quick, out, inn, audible_end, lead);
     report.overlap_ms = ms(mix, rate);
     report.cut_out_ms = ms(audible_end.saturating_sub(start + mix), rate);
     if cold {
@@ -1061,33 +1435,30 @@ fn bass_swap(centre: f64, mix_s: f64) -> MixShape {
 /// body as the overlap ends; the lows swap at the centre. A sparse ending
 /// (AM-D15) is kept instead: the overlap ends where it dies down, full band.
 /// The incoming track rides in at the outgoing level (AM-D14).
-fn plan_blend(tail: &Clip, head: Option<&Clip>, settings: &CrossfadeSettings) -> TransitionPlan {
-    let mut plan = plan_blend_window(tail, head, settings);
-    let Some(head) = head else {
+fn plan_blend(out: &Out, inn: Option<&In>, settings: &CrossfadeSettings) -> TransitionPlan {
+    let mut plan = plan_blend_window(out, inn, settings);
+    let Some(inn) = inn else {
         return plan;
     };
+    let tail = &out.clip;
     let rate = tail.rate;
     let overlap = tail.slice(plan.preroll_frames, plan.preroll_frames + plan.mix_frames);
     let start = plan.incoming_skip_frames;
-    let ride = ride_db(&overlap, &head.slice(start, head.frames()));
+    let ride = ride_db(&overlap, inn, start);
     if ride < -0.5 {
         let mix_s = plan.mix_frames as f64 / rate as f64;
         plan.ride_db = ride;
-        plan.ride_frames = frames_at(mix_s + RIDE_RECOVER_S, head.rate);
+        plan.ride_frames = frames_at(mix_s + RIDE_RECOVER_S, inn.clip.rate);
         plan.report.ride_db = ride as f32;
     }
     plan
 }
 
-fn plan_blend_window(
-    tail: &Clip,
-    head: Option<&Clip>,
-    settings: &CrossfadeSettings,
-) -> TransitionPlan {
-    let rate = tail.rate;
-    let (audible_end, lead) = edges(tail, head, true);
+fn plan_blend_window(out: &Out, inn: Option<&In>, settings: &CrossfadeSettings) -> TransitionPlan {
+    let rate = out.clip.rate;
+    let (audible_end, lead) = edges(out, inn, true);
     let len = frames_at(settings.duration_ms as f64 / 1000.0, rate);
-    let ending = ending(&tail.slice(0, audible_end));
+    let ending = out.ending(audible_end);
     let sparse = ending.is_some_and(|e| e.sparse);
     let fade_start = match ending {
         Some(e) if e.sparse => e.quiet,
@@ -1099,15 +1470,15 @@ fn plan_blend_window(
         .max(len.min(audible_end));
     let start = end.saturating_sub(len);
     let mix = end - start;
-    let cut_in = head.map_or(0, |h| {
-        let entry = opening(&h.slice(lead, h.frames())).map_or(0, |o| o.entry);
-        let mix_in = frames_at(mix as f64 / rate as f64, h.rate);
+    let cut_in = inn.map_or(0, |i| {
+        let entry = i.opening(lead).map_or(0, |o| o.entry);
+        let mix_in = frames_at(mix as f64 / rate as f64, i.clip.rate);
         entry
             .saturating_sub(mix_in)
-            .min(frames_at(MAX_CUT_IN_S, h.rate))
+            .min(frames_at(MAX_CUT_IN_S, i.clip.rate))
     });
-    let head_rate = head.map_or(rate, |h| h.rate);
-    let mut report = base_report(TransitionStyle::Blend, tail, head, audible_end, lead);
+    let head_rate = inn.map_or(rate, |i| i.clip.rate);
+    let mut report = base_report(TransitionStyle::Blend, out, inn, audible_end, lead);
     report.overlap_ms = ms(mix, rate);
     report.cut_out_ms = ms(audible_end - end, rate);
     report.cut_in_ms = ms(cut_in, head_rate);
@@ -1133,7 +1504,7 @@ fn plan_blend_window(
     if !settings.beat_match || sparse {
         return plan;
     }
-    let Some((out, inn)) = grids(tail, head, end, lead + cut_in, &mut plan.report) else {
+    let Some((out, inn)) = grids(out, inn, end, lead + cut_in, &mut plan.report) else {
         return plan;
     };
     let target_s = settings.duration_ms as f64 / 1000.0;
@@ -1197,7 +1568,19 @@ pub struct Rendered {
 /// Plan the crossing from `tail` into `head` with `settings` and mix it the
 /// way the engine would (same `Tail` mixer), without DSP.
 pub fn render_transition(tail: &Clip, head: &Clip, settings: &CrossfadeSettings) -> Rendered {
-    let mut plan = plan_transition(tail, Some(head), settings);
+    render_from_measures(None, None, tail, head, settings)
+}
+
+/// `render_transition`, planned with stored measures for either side (as
+/// `plan_from_measures`).
+pub fn render_from_measures(
+    end: Option<Gained<EndMeasures>>,
+    start: Option<Gained<StartMeasures>>,
+    tail: &Clip,
+    head: &Clip,
+    settings: &CrossfadeSettings,
+) -> Rendered {
+    let mut plan = plan_from_measures(end, start, tail, Some(head), settings);
     let (rate, channels) = (head.rate, head.channels.max(1));
     let tail_ch = tail.channels.max(1);
     let same = tail.rate == head.rate && tail_ch == channels;
@@ -1624,7 +2007,7 @@ pub(crate) mod tests {
     }
 
     /// A stereo 220 Hz + 3 kHz tone whose level follows `gain_db(t)`.
-    fn tone(seconds: f64, gain_db: impl Fn(f64) -> f64) -> Vec<f64> {
+    pub(crate) fn tone(seconds: f64, gain_db: impl Fn(f64) -> f64) -> Vec<f64> {
         (0..(seconds * RATE as f64) as usize)
             .flat_map(|n| {
                 let t = n as f64 / RATE as f64;
@@ -1663,7 +2046,7 @@ pub(crate) mod tests {
     }
 
     /// `intro_s` at −20 dB, then the body.
-    fn slow_intro(intro_s: f64, seconds: f64) -> Vec<f64> {
+    pub(crate) fn slow_intro(intro_s: f64, seconds: f64) -> Vec<f64> {
         tone(seconds, |t| if t < intro_s { -20.0 } else { 0.0 })
     }
 
@@ -1961,6 +2344,229 @@ pub(crate) mod tests {
         };
         assert!(swap_start > 0.2 && swap_end < 0.8, "{:?}", plan.shape);
         assert!(aligned_error(128.0, 0.12, 127.0, 0.40, &plan) < 0.015);
+    }
+
+    /// The pairs the sweep below plans: every kind of material the tests
+    /// above use, plus short and silent edges. `beats` pairs also run with
+    /// beat matching on (the others have no grid worth the time).
+    /// A named tail, its optional head, and whether to beat-match it.
+    pub(crate) type Pair = (&'static str, Vec<f64>, Option<Vec<f64>>, bool);
+
+    pub(crate) fn sweep_pairs() -> Vec<Pair> {
+        let loud = tone(10.0, |_| 0.0);
+        let mut hard = tone(12.0, |_| 0.0);
+        hard.extend(vec![0.0; RATE as usize]);
+        let mut sparse = tone(17.0, |t| if t < 12.0 { 0.0 } else { -10.0 });
+        sparse.extend(vec![0.0; RATE as usize]);
+        let long_fade = tone(22.0, |t| {
+            if t < 2.0 {
+                0.0
+            } else {
+                -40.0 * (t - 2.0) / 20.0
+            }
+        });
+        let mut padded = vec![0.3; 2 * RATE as usize * 10];
+        padded.extend(vec![0.0; 2 * RATE as usize * 2]);
+        let mut late_head = vec![0.0; 2 * RATE as usize * 6];
+        late_head.extend(vec![0.3; 2 * RATE as usize]);
+        let mut rng = rand::rngs::StdRng::seed_from_u64(9);
+        let noise: Vec<f64> = (0..RATE as usize * 12 * 2)
+            .map(|_| (rng.random::<f64>() - 0.5) * 0.4)
+            .collect();
+        let quiet_loud = (tone(8.0, |_| -18.0), tone(8.0, |_| 0.0));
+        vec![
+            ("fade into loud", fading_tail(), Some(loud.clone()), false),
+            (
+                "fade into intro",
+                fading_tail(),
+                Some(slow_intro(1.0, 8.0)),
+                false,
+            ),
+            (
+                "fade into long intro",
+                fading_tail(),
+                Some(slow_intro(10.0, 18.0)),
+                false,
+            ),
+            ("long fade", long_fade.clone(), Some(loud.clone()), false),
+            (
+                "long fade into endless intro",
+                long_fade,
+                Some(slow_intro(30.0, 20.0)),
+                false,
+            ),
+            (
+                "hard stop into loud",
+                hard.clone(),
+                Some(loud.clone()),
+                false,
+            ),
+            (
+                "hard stop into intro",
+                hard.clone(),
+                Some(slow_intro(4.0, 10.0)),
+                false,
+            ),
+            ("hard stop, no head", hard, None, false),
+            ("sparse", sparse, Some(loud.clone()), false),
+            ("continuous", tone(12.0, |_| 0.0), Some(loud.clone()), false),
+            ("padded", padded, Some(late_head.clone()), false),
+            (
+                "flat into late",
+                vec![0.3; 2 * RATE as usize * 8],
+                Some(late_head),
+                false,
+            ),
+            ("short", vec![0.3; 2 * RATE as usize * 3], None, false),
+            (
+                "silent",
+                vec![0.0; 2 * RATE as usize * 4],
+                Some(vec![0.0; 2 * RATE as usize * 4]),
+                false,
+            ),
+            ("quiet into loud", quiet_loud.0, Some(quiet_loud.1), false),
+            (
+                "drums near",
+                drums(128.0, 16.0, 0.12, 1),
+                Some(drums(127.0, 12.0, 0.40, 2)),
+                true,
+            ),
+            (
+                "drums octave",
+                drums(140.0, 16.0, 0.05, 3),
+                Some(drums(70.0, 12.0, 0.20, 4)),
+                true,
+            ),
+            (
+                "drums far",
+                drums(128.0, 16.0, 0.1, 5),
+                Some(drums(100.0, 12.0, 0.1, 6)),
+                true,
+            ),
+            (
+                "drums into noise",
+                drums(128.0, 16.0, 0.1, 5),
+                Some(noise),
+                true,
+            ),
+            (
+                "drums long",
+                drums(128.0, 24.0, 0.12, 11),
+                Some(drums(127.0, 16.0, 0.40, 12)),
+                true,
+            ),
+            (
+                "band",
+                band(150.0, 16.0, 0.2, 0.35, 190),
+                Some(band(150.0, 12.0, 0.3, 0.3, 191)),
+                true,
+            ),
+            ("drums, no head", drums(128.0, 16.0, 0.1, 5), None, true),
+        ]
+    }
+
+    /// Every combination of style and toggle the sweep plans with.
+    pub(crate) fn sweep_settings(beats: bool) -> Vec<CrossfadeSettings> {
+        let mut all = Vec::new();
+        for style_ in [
+            TransitionStyle::Classic,
+            TransitionStyle::Quick,
+            TransitionStyle::Blend,
+            TransitionStyle::Auto,
+        ] {
+            for duration_ms in [1000, 4000, 6000, 12_000] {
+                for trim_silence in [false, true] {
+                    for beat_match in [false, true] {
+                        if beat_match && (!beats || duration_ms == 1000) {
+                            continue;
+                        }
+                        all.push(CrossfadeSettings {
+                            duration_ms,
+                            trim_silence,
+                            beat_match,
+                            style: style_,
+                            ..Default::default()
+                        });
+                    }
+                }
+            }
+        }
+        all
+    }
+
+    /// Field-for-field equality with the pre-split planner's plan.
+    fn assert_same_as_v1(
+        new: &TransitionPlan,
+        old: &crate::automix_v1::TransitionPlan,
+        what: &str,
+    ) {
+        assert_eq!(new.preroll_frames, old.preroll_frames, "{what}: preroll");
+        assert_eq!(new.mix_frames, old.mix_frames, "{what}: mix");
+        assert_eq!(
+            new.incoming_skip_frames, old.incoming_skip_frames,
+            "{what}: skip"
+        );
+        assert_eq!(new.shape, old.shape, "{what}: shape");
+        assert_eq!(new.ride_db.to_bits(), old.ride_db.to_bits(), "{what}: ride");
+        assert_eq!(new.ride_frames, old.ride_frames, "{what}: ride frames");
+        let mut report = serde_json::to_value(&new.report).unwrap();
+        let fields = report.as_object_mut().unwrap();
+        // Fields added after the split (which side was stored) are not in
+        // the old report; they must say "live".
+        for added in ["stored_end", "stored_start"] {
+            if let Some(value) = fields.remove(added) {
+                assert_eq!(value, serde_json::Value::Bool(false), "{what}: {added}");
+            }
+        }
+        assert_eq!(
+            report,
+            serde_json::to_value(&old.report).unwrap(),
+            "{what}: report"
+        );
+        assert_eq!(
+            format!("{:?}", new.report.features),
+            format!("{:?}", old.report.features),
+            "{what}: features"
+        );
+    }
+
+    /// The measure/plan split changes nothing on the live path: every pair,
+    /// style, toggle and length plans exactly as before it, with the head at
+    /// the tail's rate and (6 s crossfades) at 48 kHz, so a mixed-up rate
+    /// would show.
+    #[test]
+    fn live_plans_match_the_pre_split_planner() {
+        let mut planned = 0;
+        for (name, tail, head, beats) in sweep_pairs() {
+            for head_rate in [RATE, 48_000] {
+                for s in sweep_settings(beats) {
+                    if head_rate != RATE && (head.is_none() || s.duration_ms != 6000) {
+                        continue;
+                    }
+                    let what = format!("{name}, head at {head_rate} Hz, {s:?}");
+                    let head_clip = head.as_deref().map(|samples| Clip {
+                        samples,
+                        channels: 2,
+                        rate: head_rate,
+                    });
+                    let new = plan_transition(&clip(&tail), head_clip.as_ref(), &s);
+                    let old_tail = crate::automix_v1::Clip {
+                        samples: &tail,
+                        channels: 2,
+                        rate: RATE,
+                    };
+                    let old_head = head.as_deref().map(|h| crate::automix_v1::Clip {
+                        samples: h,
+                        channels: 2,
+                        rate: head_rate,
+                    });
+                    let old = crate::automix_v1::plan_transition(&old_tail, old_head.as_ref(), &s);
+                    assert_same_as_v1(&new, &old, &what);
+                    planned += 1;
+                }
+            }
+        }
+        assert!(planned > 600, "{planned}");
     }
 
     #[test]

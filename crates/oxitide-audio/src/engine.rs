@@ -4,7 +4,10 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
-use crate::automix::{self, Clip, Rendered, TransitionKind, TransitionPlan, TransitionReport};
+use crate::analysis::{EndMeasures, MeasureSource, StartMeasures, StoredMeasures};
+use crate::automix::{
+    self, Clip, Gained, Rendered, TransitionKind, TransitionPlan, TransitionReport,
+};
 use crate::beat::{self, BeatClock, BeatTap, Window as BeatWindow};
 use crate::cache::{CacheKey, DiskCache};
 use crate::decode::{PcmBuffer, PcmFormat, PcmSink, StreamInfo};
@@ -256,6 +259,8 @@ struct Inner {
     last_transition: Mutex<Option<TransitionReport>>,
     /// The raw material of the last AutoMix transition, for the replay lab.
     last_capture: Mutex<Option<Arc<Capture>>>,
+    /// Stored AutoMix measures (V2 T42); `None`: every side is live.
+    measure_source: Mutex<Option<Arc<dyn MeasureSource>>>,
     listeners: Mutex<Vec<Listener>>,
     perf_hook: Mutex<Option<PerfHook>>,
     /// Read-only meter tap (Hi-Fi Rack): every written buffer is offered to it.
@@ -493,6 +498,7 @@ impl Engine {
             dsp_stages: Mutex::new(Vec::new()),
             last_transition: Mutex::new(None),
             last_capture: Mutex::new(None),
+            measure_source: Mutex::new(None),
             listeners: Mutex::new(Vec::new()),
             perf_hook: Mutex::new(None),
             level_tap: Arc::new(LevelTap::new()),
@@ -659,11 +665,16 @@ impl Engine {
     /// ReplayGain (captured with it) but without EQ. `None`
     /// until a transition ran with AutoMix on and the next track's opening
     /// decoded in time.
+    /// It plans with the stored measures the transition itself used, so a
+    /// replay in the same style matches what played.
     pub fn render_last_transition(&self, settings: &CrossfadeSettings) -> Option<Rendered> {
         let capture = self.inner.last_capture.lock().unwrap().clone()?;
         let tail: Vec<f64> = capture.tail.iter().map(|&s| s as f64).collect();
         let head: Vec<f64> = capture.head.iter().map(|&s| s as f64).collect();
-        Some(automix::render_transition(
+        let (end, start) = capture.sides.gained();
+        Some(automix::render_from_measures(
+            end,
+            start,
             &Clip {
                 samples: &tail,
                 channels: capture.tail_channels,
@@ -676,6 +687,15 @@ impl Engine {
             },
             settings,
         ))
+    }
+
+    /// Where AutoMix gets stored measures (V2 T42): asked at each AutoMix
+    /// transition for the outgoing track's end and the incoming track's
+    /// start; `None` (the default) measures every side live. See
+    /// `analysis::MeasureSource` for what it must and must not do.
+    pub fn set_measure_source(&self, source: Option<Arc<dyn MeasureSource>>) {
+        let old = std::mem::replace(&mut *self.inner.measure_source.lock().unwrap(), source);
+        drop(old);
     }
 
     /// Select shared or exclusive output. Applies immediately (restarts the
@@ -1199,17 +1219,7 @@ impl TrackStream {
     /// decisions compare what is heard.
     fn head(&self, settings: &DspSettings) -> Option<(Vec<f64>, StreamInfo)> {
         let info = self.pending_info?;
-        let gain = self
-            .pending
-            .iter()
-            .find_map(|event| match event {
-                Ok(StreamEvent::Info(start)) => Some(replay_gain_linear(
-                    &settings.replay_gain,
-                    &start.replay_gain,
-                )),
-                _ => None,
-            })
-            .unwrap_or(1.0);
+        let gain = self.head_gain(settings);
         let mut samples = Vec::new();
         for event in &self.pending {
             if let Ok(StreamEvent::Samples(buf)) = event {
@@ -1222,6 +1232,20 @@ impl TrackStream {
             }
         }
         (!samples.is_empty()).then_some((samples, info))
+    }
+
+    /// The linear ReplayGain the pre-read opening will play with.
+    fn head_gain(&self, settings: &DspSettings) -> f64 {
+        self.pending
+            .iter()
+            .find_map(|event| match event {
+                Ok(StreamEvent::Info(start)) => Some(replay_gain_linear(
+                    &settings.replay_gain,
+                    &start.replay_gain,
+                )),
+                _ => None,
+            })
+            .unwrap_or(1.0)
     }
 }
 
@@ -2436,6 +2460,8 @@ struct Capture {
     head: Vec<f32>,
     head_channels: usize,
     head_rate: u32,
+    /// The stored measures the transition planned with.
+    sides: Sides,
 }
 
 /// A beat analysis running on a helper thread while the tail keeps playing.
@@ -2557,17 +2583,32 @@ fn plain_plan(
             ride_db: 0.0,
             auto_reason: None,
             features: None,
+            stored_end: false,
+            stored_start: false,
         },
     }
 }
 
 /// Plan the crossing from the held-back `tail` (interleaved, normalized) into
 /// the pre-read `head`.
+#[cfg(test)]
 fn plan_from(
     tail: &[f64],
     channels: usize,
     rate: u32,
     head: Option<&(Vec<f64>, StreamInfo)>,
+    settings: &CrossfadeSettings,
+) -> TransitionPlan {
+    plan_with(tail, channels, rate, head, &Sides::default(), settings)
+}
+
+/// `plan_from`, with whatever stored measures `sides` holds.
+fn plan_with(
+    tail: &[f64],
+    channels: usize,
+    rate: u32,
+    head: Option<&(Vec<f64>, StreamInfo)>,
+    sides: &Sides,
     settings: &CrossfadeSettings,
 ) -> TransitionPlan {
     let tail = Clip {
@@ -2580,7 +2621,71 @@ fn plan_from(
         channels: info.channels as usize,
         rate: info.sample_rate,
     });
-    automix::plan_transition(&tail, head.as_ref(), settings)
+    let (end, start) = sides.gained();
+    automix::plan_from_measures(end, start, &tail, head.as_ref(), settings)
+}
+
+/// The stored measures a transition plans with (V2 T42), each with the
+/// ReplayGain its side plays with, in dB. Empty: both sides live.
+#[derive(Clone, Default)]
+struct Sides {
+    end: Option<(Arc<StoredMeasures>, f64)>,
+    start: Option<(Arc<StoredMeasures>, f64)>,
+}
+
+impl Sides {
+    fn gained(
+        &self,
+    ) -> (
+        Option<Gained<'_, EndMeasures>>,
+        Option<Gained<'_, StartMeasures>>,
+    ) {
+        (
+            self.end.as_ref().map(|(m, gain_db)| Gained {
+                measures: &m.end,
+                gain_db: *gain_db,
+            }),
+            self.start.as_ref().map(|(m, gain_db)| Gained {
+                measures: &m.start,
+                gain_db: *gain_db,
+            }),
+        )
+    }
+
+    /// Neither side needs a live beat analysis.
+    fn both(&self) -> bool {
+        self.end.is_some() && self.start.is_some()
+    }
+}
+
+/// A tail longer or shorter than the stored track by more than this is not
+/// that track's end (a different decode, a file changed under the index):
+/// its end is measured live.
+const STORED_LENGTH_TOLERANCE_S: f64 = 0.5;
+
+/// A linear ReplayGain factor in dB.
+fn gain_db(linear: f64) -> f64 {
+    20.0 * linear.max(1e-9).log10()
+}
+
+/// Ask the app's measure source for `track`: never under a lock (the
+/// source is cloned out first), a panic caught and logged, an answer that
+/// fails validation dropped. `None` measures that side live.
+fn stored_measures(inner: &Inner, track: &TrackRef) -> Option<Arc<StoredMeasures>> {
+    let source = inner.measure_source.lock().unwrap().clone()?;
+    let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| source.measures(track)));
+    match answer {
+        Ok(Some(m)) if m.is_valid() => Some(m),
+        Ok(Some(_)) => {
+            tracing::warn!("stored AutoMix measures for {track} are invalid; measuring live");
+            None
+        }
+        Ok(None) => None,
+        Err(_) => {
+            tracing::warn!("the AutoMix measure source panicked for {track}; measuring live");
+            None
+        }
+    }
 }
 
 /// The style's own plan (no beat matching) standing in for a beat analysis
@@ -3488,6 +3593,40 @@ fn run_session(
                             *s = (*s * gain).clamp(-1.0, 1.0);
                         }
                     }
+                    // Stored measures (V2 T42), only for AutoMix: the end
+                    // when this tail is the track's real end, the start when
+                    // its opening was pre-read.
+                    let sides = if automix::active(&crossfade) {
+                        let end_at_s = (frames + fifo_frames) as f64 / rate.max(1) as f64;
+                        let end = if failed {
+                            None
+                        } else {
+                            stored_measures(inner, &stream.item.track_id).filter(|m| {
+                                let fits =
+                                    (m.duration_s - end_at_s).abs() <= STORED_LENGTH_TOLERANCE_S;
+                                if !fits {
+                                    tracing::debug!(
+                                        "stored end of {} is for {:.2} s, the tail ends at \
+                                         {end_at_s:.2} s: measuring live",
+                                        stream.item.track_id,
+                                        m.duration_s
+                                    );
+                                }
+                                fits
+                            })
+                        };
+                        let start = head
+                            .as_ref()
+                            .and(head_track.as_ref())
+                            .and_then(|track| stored_measures(inner, track));
+                        let head_gain = prefetch.as_ref().map_or(1.0, |p| p.head_gain(&settings));
+                        Sides {
+                            end: end.map(|m| (m, gain_db(gain))),
+                            start: start.map(|m| (m, gain_db(head_gain))),
+                        }
+                    } else {
+                        Sides::default()
+                    };
                     if let Some((samples, info)) =
                         head.as_ref().filter(|_| automix::active(&crossfade))
                     {
@@ -3498,10 +3637,13 @@ fn run_session(
                             head: samples.iter().map(|&s| s as f32).collect(),
                             head_channels: info.channels as usize,
                             head_rate: info.sample_rate,
+                            sides: sides.clone(),
                         }));
                     }
                     let ch = channels as usize;
-                    if crossfade.beat_match {
+                    // Both sides stored: no live beat analysis is left to
+                    // wait for, so even a beat-matched plan is made here.
+                    if crossfade.beat_match && !sides.both() {
                         // The style without beats is cheap: plan it now as the
                         // stand-in for a late analysis.
                         let no_beats = CrossfadeSettings {
@@ -3509,7 +3651,7 @@ fn run_session(
                             ..crossfade.clone()
                         };
                         let mut fallback =
-                            plan_from(&tail_audio, ch, rate, head.as_ref(), &no_beats);
+                            plan_with(&tail_audio, ch, rate, head.as_ref(), &sides, &no_beats);
                         // Beat analysis can take longer than the device ring
                         // holds; run it aside while the tail keeps playing.
                         let (tx, rx) = std::sync::mpsc::sync_channel(1);
@@ -3522,11 +3664,12 @@ fn run_session(
                                 std::thread::sleep(Duration::from_millis(
                                     tests::ANALYSIS_DELAY_MS.load(Ordering::SeqCst),
                                 ));
-                                let _ = tx.send(plan_from(
+                                let _ = tx.send(plan_with(
                                     &tail_audio,
                                     ch,
                                     rate,
                                     head.as_ref(),
+                                    &sides,
                                     &settings,
                                 ));
                                 notify.notify_worker();
@@ -3547,7 +3690,8 @@ fn run_session(
                             break;
                         }
                     } else {
-                        let plan = plan_from(&tail_audio, ch, rate, head.as_ref(), &crossfade);
+                        let plan =
+                            plan_with(&tail_audio, ch, rate, head.as_ref(), &sides, &crossfade);
                         planned = Some((plan, 0, head_track, None));
                         break;
                     }
@@ -10805,6 +10949,240 @@ mod tests {
         );
         assert!(plan.ride_frames > plan.mix_frames, "{plan:?}");
         assert_eq!(plan.report.ride_db, plan.ride_db as f32);
+    }
+
+    /// A `MeasureSource` from a closure.
+    struct FnSource<F>(F);
+
+    impl<F: Fn(&TrackRef) -> Option<Arc<StoredMeasures>> + Send + Sync> MeasureSource for FnSource<F> {
+        fn measures(&self, track: &TrackRef) -> Option<Arc<StoredMeasures>> {
+            (self.0)(track)
+        }
+    }
+
+    /// Stored measures that claim `lead_ms` of leading and `trail_ms` of
+    /// trailing silence at every gain, at a flat −20 dB, for a track of
+    /// `duration_s`. The 2 s tone fixture has neither silence, so a plan
+    /// that trims them proves the stored values were used.
+    fn claimed(duration_s: f64, lead_ms: u32, trail_ms: u32) -> Arc<StoredMeasures> {
+        use crate::analysis::{LevelCurve, EDGE_STEPS};
+        let curve = |from_s: f64| LevelCurve {
+            from_s,
+            block_s: 0.05,
+            db10: vec![-200; (duration_s / 0.05) as usize],
+        };
+        Arc::new(StoredMeasures {
+            duration_s,
+            end: EndMeasures {
+                summary: None,
+                silence_ms: vec![Some(trail_ms); EDGE_STEPS],
+                levels: curve(duration_s),
+                grid: None,
+                grid_from_s: duration_s,
+            },
+            start: StartMeasures {
+                summary: None,
+                silence_ms: vec![Some(lead_ms); EDGE_STEPS],
+                levels: curve(0.0),
+                grid: None,
+            },
+        })
+    }
+
+    /// Plays the 2 s tone fixture twice (tracks 1 and 2) with `settings` and
+    /// `source`, and returns the engine and the transition report.
+    fn transition_with(
+        settings: DspSettings,
+        source: Option<Arc<dyn MeasureSource>>,
+    ) -> (Engine, TransitionReport) {
+        let (plan, files) = fixture_plan();
+        transition_on(Arc::new(FakeResolver { plan }), files, settings, source)
+    }
+
+    /// `transition_with` on any resolver of tracks 1 and 2.
+    fn transition_on(
+        resolver: Arc<dyn Playback>,
+        files: HashMap<String, Vec<u8>>,
+        settings: DspSettings,
+        source: Option<Arc<dyn MeasureSource>>,
+    ) -> (Engine, TransitionReport) {
+        let engine = build_engine(
+            resolver,
+            Arc::new(crate::fetch::MapFetcher { files }),
+            Box::new(PacedOutput {
+                inner: NullOutput::new(),
+                per_frame: TRANSITION_PACE,
+            }),
+            Quality::Lossless,
+        );
+        engine.set_measure_source(source);
+        engine.set_dsp(settings);
+        engine
+            .handle(EngineCmd::PlayTracks {
+                items: vec![album_item(1, "A"), album_item(2, "B")],
+                start: 0,
+            })
+            .unwrap();
+        wait_for(|| engine.state().last_transition.is_some());
+        let report = *engine.state().last_transition.unwrap();
+        engine.handle(EngineCmd::Clear).unwrap();
+        (engine, report)
+    }
+
+    fn source(
+        f: impl Fn(&TrackRef) -> Option<Arc<StoredMeasures>> + Send + Sync + 'static,
+    ) -> Option<Arc<dyn MeasureSource>> {
+        Some(Arc::new(FnSource(f)))
+    }
+
+    /// The incoming track's stored start plans the transition (its claimed
+    /// lead silence is trimmed), the outgoing end stays live, and the replay
+    /// lab plans with the same stored start.
+    #[test]
+    fn a_stored_start_drives_the_plan() {
+        // Short of the pre-read head however little of it is decoded.
+        let stored = claimed(2.0, 300, 0);
+        let (engine, report) = transition_with(
+            automix(1000, true, false, false),
+            source(move |t| (*t == tid(2)).then(|| stored.clone())),
+        );
+        assert!(report.stored_start && !report.stored_end, "{report:?}");
+        assert!(report.trimmed_in_ms.abs_diff(300) <= 5, "{report:?}");
+        let replay = engine
+            .render_last_transition(&automix(1000, true, false, false).crossfade)
+            .expect("capture");
+        assert!(replay.report.stored_start, "{:?}", replay.report);
+        assert!(replay.report.trimmed_in_ms.abs_diff(300) <= 5);
+    }
+
+    /// The outgoing track's stored end plans the transition when the tail
+    /// ends where the stored track does.
+    #[test]
+    fn a_stored_end_drives_the_plan() {
+        let stored = claimed(2.0, 0, 500);
+        let (_, report) = transition_with(
+            automix(1000, true, false, false),
+            source(move |t| (*t == tid(1)).then(|| stored.clone())),
+        );
+        assert!(report.stored_end && !report.stored_start, "{report:?}");
+        assert!(report.trimmed_out_ms.abs_diff(500) <= 5, "{report:?}");
+    }
+
+    /// Both sides stored, beat matching on: no live analysis is needed, so
+    /// the plan is made at once (never "finished late"), from both.
+    #[test]
+    fn both_sides_stored_skip_the_beat_analysis() {
+        let stored = claimed(2.0, 200, 300);
+        let mut settings = automix(1000, true, false, true);
+        settings.crossfade.style = TransitionStyle::Blend;
+        let (_, report) = transition_with(settings, source(move |_| Some(stored.clone())));
+        assert!(report.stored_end && report.stored_start, "{report:?}");
+        assert!(report.trimmed_in_ms.abs_diff(200) <= 5, "{report:?}");
+        assert!(report.trimmed_out_ms.abs_diff(300) <= 5, "{report:?}");
+        assert_ne!(
+            report.note.as_deref(),
+            Some("beat analysis finished late; no beat match")
+        );
+    }
+
+    /// Each stored side is planned at its own track's ReplayGain: the claimed
+    /// silence differs per gain step (10 ms per dB), track 1 plays at −6 dB
+    /// and track 2 at −12 dB, so the trims say which gain each side used.
+    #[test]
+    fn stored_sides_are_planned_at_their_own_gain() {
+        use crate::analysis::{EDGE_GAIN_SPAN_DB, EDGE_STEPS};
+        let (plan, files) = fixture_plan();
+        let mut plans = HashMap::new();
+        for (id, gain) in [(1u64, -6.0f32), (2, -12.0)] {
+            let mut plan = plan.clone();
+            plan.replay_gain = ReplayGain {
+                track_gain_db: Some(gain),
+                ..Default::default()
+            };
+            plans.insert(id, plan);
+        }
+        let mut stored = (*claimed(2.0, 0, 0)).clone();
+        let per_step: Vec<Option<u32>> = (0..EDGE_STEPS).map(|k| Some(10 * k as u32)).collect();
+        stored.end.silence_ms = per_step.clone();
+        stored.start.silence_ms = per_step;
+        let stored = Arc::new(stored);
+        let mut settings = automix(1000, true, false, false);
+        settings.replay_gain.mode = crate::dsp::ReplayGainMode::Track;
+        let (_, report) = transition_on(
+            Arc::new(PerTrackResolver {
+                plans,
+                order: Arc::new(Mutex::new(Vec::new())),
+            }),
+            files,
+            settings,
+            source(move |_| Some(stored.clone())),
+        );
+        assert!(report.stored_end && report.stored_start, "{report:?}");
+        // Gain g dB is step g + 30: −6 dB → 240 ms, −12 dB → 180 ms.
+        let at = |gain: i32| 10 * (gain + EDGE_GAIN_SPAN_DB as i32) as u32;
+        assert!(report.trimmed_out_ms.abs_diff(at(-6)) <= 5, "{report:?}");
+        assert!(report.trimmed_in_ms.abs_diff(at(-12)) <= 5, "{report:?}");
+    }
+
+    /// A source that answers nothing plans as no source; one that panics,
+    /// answers garbage, or describes a different length falls back to live
+    /// for that side, and the transition still happens.
+    #[test]
+    fn a_bad_or_empty_source_falls_back_to_live() {
+        let settings = automix(1000, true, false, false);
+        let (_, plain) = transition_with(settings.clone(), None);
+        let (_, empty) = transition_with(settings.clone(), source(|_| None));
+        // The fields the audio decides (not timing): kind, style, trims.
+        let decided = |r: &TransitionReport| {
+            (
+                r.kind,
+                r.style,
+                r.trimmed_out_ms,
+                r.trimmed_in_ms,
+                r.stored_end,
+                r.stored_start,
+            )
+        };
+        assert_eq!(decided(&plain), decided(&empty));
+        let panics = source(|_| panic!("measure source exploded"));
+        let garbage = source(|_| {
+            let mut bad = (*claimed(2.0, 1000, 500)).clone();
+            bad.start.silence_ms.clear();
+            bad.end.levels.block_s = f64::NAN;
+            Some(Arc::new(bad))
+        });
+        let longer = claimed(5.0, 0, 500);
+        let other_length = source(move |t| (*t == tid(1)).then(|| longer.clone()));
+        for (name, source) in [
+            ("panics", panics),
+            ("garbage", garbage),
+            ("length", other_length),
+        ] {
+            let (_, report) = transition_with(settings.clone(), source);
+            assert!(
+                !report.stored_end && !report.stored_start,
+                "{name}: {report:?}"
+            );
+            assert_eq!(report.kind, plain.kind, "{name}");
+            assert_eq!(report.trimmed_out_ms, plain.trimmed_out_ms, "{name}");
+            assert_eq!(report.trimmed_in_ms, plain.trimmed_in_ms, "{name}");
+        }
+    }
+
+    /// AutoMix off (a plain crossfade): the source is never asked.
+    #[test]
+    fn a_plain_crossfade_never_asks_the_source() {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = asked.clone();
+        let (_, report) = transition_with(
+            crossfade(1000, true),
+            source(move |_| {
+                count.fetch_add(1, Ordering::SeqCst);
+                None
+            }),
+        );
+        assert_eq!(report.kind, TransitionKind::Crossfade);
+        assert_eq!(asked.load(Ordering::SeqCst), 0);
     }
 
     /// With every AutoMix toggle off the format change still fades out.

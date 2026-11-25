@@ -1,9 +1,12 @@
 pub mod alsa_output;
+pub mod analysis;
 #[cfg(windows)]
 pub mod asio_output;
 #[cfg(windows)]
 pub mod asio_sys;
 pub mod automix;
+#[cfg(test)]
+mod automix_v1;
 pub mod beat;
 pub mod cache;
 pub mod connectivity;
