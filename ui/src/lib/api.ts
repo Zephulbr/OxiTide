@@ -488,6 +488,10 @@ export interface TransitionReport {
   ride_db?: number;
   /** Why Auto picked `style` (only when the setting is Auto). */
   auto_reason?: string | null;
+  /** The outgoing track's end was planned from its stored analysis (V2 T42/T43). */
+  stored_end?: boolean;
+  /** The incoming track's start was planned from its stored analysis. */
+  stored_start?: boolean;
 }
 /** A transition re-rendered by the AutoMix replay lab (`automix_render`). */
 export interface TransitionReplay {
@@ -583,7 +587,14 @@ export interface Config {
   sources: { order: string[]; disabled: string[]; default: string };
   /** `[local]` (V2-D7, V2-D30): the saved folders (the UI reads them with `localRoots()`) and the
    *  folder-art preference, which the next scan applies. */
-  local: { roots: unknown[]; prefer_folder_art: boolean };
+  local: {
+    roots: unknown[];
+    prefer_folder_art: boolean;
+    /** *Analyse library* (on by default). */
+    analysis: boolean;
+    /** *Pause analysis while playing* (off by default). */
+    analysis_pause_while_playing: boolean;
+  };
   integrations: {
     smtc: boolean;
     discord: boolean;
@@ -1003,6 +1014,37 @@ export interface LocalMixPage {
 /** Sent after the shelves changed (a scan, a finished local play, a new day); no payload.
  *  Ask `localMixes` again. */
 export const LOCAL_MIXES_CHANGED_EVENT = "local_mixes_changed";
+
+/* The Local analysis (V2-D28, M6 T43). Mirrors `crates/oxitide-app/src/analysis/mod.rs`,
+   which serializes snake_case. */
+
+/** Why the analysis is not running: data, the UI words it. */
+export type AnalysisPauseReason =
+  | "off"
+  | "perf"
+  | "unavailable"
+  | "scan"
+  | "playback"
+  | "transition"
+  | "battery"
+  | "playing"
+  | "drive";
+
+export interface AnalysisStatus {
+  /** Tracks analysed by this build's analysis version. */
+  analysed: number;
+  /** Tracks whose analysis failed (counted as done by the progress line). */
+  failed: number;
+  /** Tracks in the Local library. */
+  total: number;
+  /** A track is being analysed now. */
+  running: boolean;
+  /** Why nothing is analysed now; null while running and when everything is done. */
+  paused_reason: AnalysisPauseReason | null;
+}
+
+/** The analysis status changed (payload: `AnalysisStatus`), at most once a second. */
+export const LOCAL_ANALYSIS_CHANGED_EVENT = "local_analysis_changed";
 
 /* Library notices and backups (V2-D31, V2-D36). These mirror
    `library/admin.rs`, which serializes snake_case. */
@@ -1647,6 +1689,13 @@ export const api = {
   oxitidePlaylistImport: () => invoke<M3u8ImportReport | null>("oxitide_playlist_import"),
   /** Saves whether a folder image is preferred over an embedded cover; the next scan applies it. */
   localPreferFolderArt: (on: boolean) => invoke<void>("local_prefer_folder_art", { on }),
+  /** The Local analysis's progress and state (memory only). */
+  localAnalysisStatus: () => invoke<AnalysisStatus>("local_analysis_status"),
+  /** Saves *Analyse library*; off stops the job, the stored analyses stay in use. */
+  localAnalysis: (on: boolean) => invoke<void>("local_analysis", { on }),
+  /** Saves *Pause analysis while playing*. */
+  localAnalysisPauseWhilePlaying: (on: boolean) =>
+    invoke<void>("local_analysis_pause_while_playing", { on }),
   /** A local track's file: its path while its drive is connected, the drive's label and badge,
    *  and the format, size, duration and copies from the index. */
   localTrackFile: (track: TrackRef) => invoke<LocalTrackFile>("local_track_file", { track }),

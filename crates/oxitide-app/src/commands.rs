@@ -1099,6 +1099,57 @@ fn write_prefer_folder_art(
     Ok(())
 }
 
+/// The Local analysis's progress and state (V2-D28): how many tracks are analysed, failed
+/// and in the library, whether one is being analysed, and why not. Memory only.
+/// `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn local_analysis_status(
+    state: State<'_, AppState>,
+) -> Result<crate::analysis::AnalysisStatus, String> {
+    Ok(crate::analysis::status(&state))
+}
+
+/// *Analyse library* (V2-D28). Off stops the job (the file in flight is abandoned); the
+/// stored analyses stay and AutoMix keeps using them. A config writer.
+#[tauri::command]
+pub fn local_analysis(state: State<'_, AppState>, on: bool) -> Result<(), String> {
+    write_analysis(&state, |local| local.analysis = on, |config| config.save())
+}
+
+/// *Pause analysis while playing* (V2-D28). A config writer.
+#[tauri::command]
+pub fn local_analysis_pause_while_playing(
+    state: State<'_, AppState>,
+    on: bool,
+) -> Result<(), String> {
+    write_analysis(
+        &state,
+        |local| local.analysis_pause_while_playing = on,
+        |config| config.save(),
+    )
+}
+
+/// Saves one analysis setting and tells the job, which reads the config when it decides.
+fn write_analysis(
+    state: &AppState,
+    change: impl FnOnce(&mut crate::config::LocalConfig),
+    save: impl FnOnce(&Config) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut config = state.config();
+    change(&mut config.local);
+    save(&config)?;
+    state.set_config(config);
+    if let Some(analysis) = state
+        .sources
+        .local()
+        .as_deref()
+        .and_then(LocalSource::analysis)
+    {
+        analysis.wake();
+    }
+    Ok(())
+}
+
 /// What removing a source touched in `library.db` (V2-D38).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RemovedSourceDto {
@@ -2044,6 +2095,7 @@ pub(crate) fn build_player(
 ) -> Result<Player, String> {
     // One resolver for the engine: the router dispatches by the ref's source
     // (V2-D24). TIDAL's resolver lives in the registry, built at sign-in.
+    let local = sources.local();
     let resolver = Arc::new(crate::sources::Router::new(sources));
     let engine = Engine::new(
         resolver,
@@ -2062,6 +2114,20 @@ pub(crate) fn build_player(
         config.audio.mode_for(&config.audio.output_device),
     );
     engine.set_exclusive_fallback(config.audio.exclusive_fallback);
+    // AutoMix's stored measures (V2 T43): the Local source's in-memory cache, which lives
+    // as long as the process. Its window follows the engine's own events; the listener
+    // only records them (`LocalSource::playback_event`).
+    if let Some(local) = local {
+        engine.set_measure_source(Some(
+            local.measure_cache() as Arc<dyn oxitide_audio::analysis::MeasureSource>
+        ));
+        let watched = Arc::downgrade(&local);
+        engine.subscribe(Arc::new(move |event| {
+            if let Some(local) = watched.upgrade() {
+                local.playback_event(&event);
+            }
+        }));
+    }
     engine.set_dsp(config.dsp.clone());
     engine
         .handle(EngineCmd::SetVolume(config.audio.volume))
@@ -5284,6 +5350,10 @@ mod tests {
         "finish_onboarding",
         // A config writer (read-modify-write of the whole config) and the source's flag.
         "local_prefer_folder_art",
+        // The analysis settings (V2-D28): config writers (read-modify-write of the whole
+        // config) that then wake the job, one short lock.
+        "local_analysis",
+        "local_analysis_pause_while_playing",
         // Source config writers: read-modify-write of the whole config, like
         // every other setting.
         "set_source_enabled",
@@ -5622,6 +5692,45 @@ mod tests {
         assert!(
             state.config().local.prefer_folder_art,
             "a failed save changes nothing"
+        );
+    }
+
+    #[test]
+    fn the_analysis_settings_are_saved_and_a_failed_save_changes_nothing() {
+        let state = AppState::default();
+        assert!(state.config().local.analysis, "on by default");
+        write_analysis(
+            &state,
+            |local| local.analysis = false,
+            |config| {
+                assert!(!config.local.analysis, "the saved config carries it");
+                Ok(())
+            },
+        )
+        .expect("saved");
+        assert!(!state.config().local.analysis);
+        write_analysis(
+            &state,
+            |local| local.analysis_pause_while_playing = true,
+            |_| Ok(()),
+        )
+        .expect("saved");
+        assert!(state.config().local.analysis_pause_while_playing);
+        assert!(!state.config().local.analysis, "one setting at a time");
+        assert!(write_analysis(
+            &state,
+            |local| local.analysis = true,
+            |_| Err("disk full".to_owned())
+        )
+        .is_err());
+        assert!(
+            !state.config().local.analysis,
+            "a failed save changes nothing"
+        );
+        // With no analysis attached the status says Local is unavailable.
+        assert_eq!(
+            crate::analysis::status(&state),
+            crate::analysis::unavailable()
         );
     }
 

@@ -31,6 +31,10 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         version: 3,
         sql: V3,
     },
+    Migration {
+        version: 4,
+        sql: V4,
+    },
 ];
 
 const V1: &str = r#"
@@ -155,5 +159,24 @@ ALTER TABLE locations ADD COLUMN added_at INTEGER;
 CREATE TABLE track_added (
     track_id TEXT PRIMARY KEY NOT NULL,
     added_at INTEGER NOT NULL
+);
+"#;
+
+/// Tracks the analysis job could not analyse (V2-D28, M6 T43), so a pass does not retry
+/// them on every start. `analysis.features` is `NOT NULL`, so a failure is a row of its
+/// own rather than an empty analysis.
+///
+/// `version` is the analysis version that failed (a version bump retries every failure);
+/// `reason` is a short code (`too_short`, `bad_format`, `file`), never a message, since a
+/// file error names a path; `size` and `mtime` are the primary location's at the failure,
+/// so a changed file is tried again. A track that goes takes its row with it (the cascade,
+/// and `prune_track` deletes it explicitly like `analysis`).
+const V4: &str = r#"
+CREATE TABLE analysis_failures (
+    track_id TEXT PRIMARY KEY NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    mtime INTEGER NOT NULL
 );
 "#;

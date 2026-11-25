@@ -62,15 +62,33 @@ impl Default for SourcesConfig {
     }
 }
 
-/// `[local]`: the Local source's library folders (V2-D7) and whether a folder
-/// image is preferred over the embedded cover (V2-D30).
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// `[local]`: the Local source's library folders (V2-D7), whether a folder
+/// image is preferred over the embedded cover (V2-D30), and the background
+/// analysis (V2-D28).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LocalConfig {
     /// Library folders, each stored as its volume identity and the path inside
     /// that volume, so a drive that returns under another letter still matches.
     pub roots: Vec<LibraryRoot>,
     pub prefer_folder_art: bool,
+    /// *Analyse library*: the background analysis job runs (on by default; a
+    /// config from before it reads as on). Off stops the job; stored analyses
+    /// stay and AutoMix keeps using them.
+    pub analysis: bool,
+    /// *Pause analysis while playing* (off by default).
+    pub analysis_pause_while_playing: bool,
+}
+
+impl Default for LocalConfig {
+    fn default() -> Self {
+        Self {
+            roots: Vec::new(),
+            prefer_folder_art: false,
+            analysis: true,
+            analysis_pause_while_playing: false,
+        }
+    }
 }
 
 /// `[playback]`: what happens around the queue.
@@ -1174,6 +1192,8 @@ mod tests {
                     },
                 ],
                 prefer_folder_art: true,
+                analysis: false,
+                analysis_pause_while_playing: true,
             },
         };
         config.save_to(&path).unwrap();
@@ -1195,6 +1215,10 @@ mod tests {
         let without = Config::load_from(&path);
         assert!(without.local.roots.is_empty());
         assert!(!without.local.prefer_folder_art);
+        // The analysis (M6 T43) is on and does not pause while playing, also for a
+        // `[local]` written before it.
+        assert!(without.local.analysis);
+        assert!(!without.local.analysis_pause_while_playing);
 
         fs::write(
             &path,
@@ -1205,6 +1229,10 @@ mod tests {
         .unwrap();
         let config = Config::load_from(&path);
         assert!(config.local.prefer_folder_art);
+        assert!(
+            config.local.analysis,
+            "a [local] from before the analysis reads as on"
+        );
         assert_eq!(config.local.roots.len(), 1);
         assert_eq!(config.local.roots[0].path_in_volume, "Music");
         assert_eq!(config.local.roots[0].label, None);

@@ -1,7 +1,8 @@
 # V2 M6: audio analysis, AutoMix stored features, local mixes (plan)
 
 - **Date:** 2026-11-24
-- **Status:** In progress. Wave 1 landed (T42, T44: 2026-11-25); wave 2 (T43, T45) running. T42–T45
+- **Status:** In progress. Wave 1 landed (T42, T44: 2026-11-25); wave 2 (T43, T45) running (T43's branch ready for
+  review, 2026-11-25). T42–T45
   are written in full; later tasks are outlines, written in full when each starts, from the "As landed" notes of
   the ones before it (as M4 and M5 did). Two agents at a time.
 - **Spec:** `docs/superpowers/specs/2026-10-17-oxitide-v2-modular-sources-design.md`, milestone M6:
@@ -195,7 +196,9 @@
       push rows down); the editorial part still shows its own spinner and error state.
     - (3) `startRouteFor` ignores its argument (always Home), so a Local-default user lands on Home, whose empty state
       links to the Local albums.
-    - (4) "Sign in" on the invitation row opens Settings → Sources (TIDAL's card has the sign-in form), not a new form.
+    - (4) "Sign in" on the invitation row opens Settings (`{ name: "settings" }`; the route takes no section, so it
+      lands at the top, not on Sources, where TIDAL's card has the sign-in form), not a new form. Open question for
+      the owner: open the inline sign-in panel instead.
     - (5) Local counts as "on" for `ready` and `unavailable` (the phone's `localBrowsable` rule); an unreadable source
       list is treated as TIDAL-only, as before sources existed.
     - (6) The mix card is its own component, not a `MediaCard`: `MediaCard`'s targets are album/playlist/mix-by-TIDAL-id.
@@ -204,11 +207,84 @@
       artist page shows; a failure hides the button.
     - (8) The phone's mix tile shows the first cover (no mosaic), and its mix ids are bounded strings (256), not tokens.
     - (9) "See all" / "Open feed" literals on Home moved to `t()` (`search.seeAll`, `home.openFeed`).
+    - (10) Review fix (8bef04e1): the source list answers an IPC round trip after the window opens, so a first Home
+      could mount before it and read the empty list as TIDAL-only (asking a switched-off TIDAL, asking TIDAL twice
+      when Local turned on, revealing and then falling back to the spinner). Home now asks no source and keeps its
+      spinner until the list answers or the 2.5 s cap passes; each source has its own ask effect, the cap timer runs
+      once from mount. A TIDAL-only user signed out now gets Home with the invitation row, not the sign-in page
+      (the brief's "Home never turns into TIDAL's sign-in" over "Local off: today's Home"; owner question).
   - **Untested.** Real TIDAL home module types (the classification is tested on fixtures, and the live types of
     TIDAL's personal rows are unverified); a real window (layout of the mosaic, the compact rows, the carousel step,
     forced colours, Rack, Linux); the `local_mixes_changed` event through a real Tauri window (the test fires a mocked
     listener); Save as playlist through the real backend (the test checks the dialog's call and the snapshots through the
     actions double); the phone page on a real phone; translations are machine drafts.
+- **As landed (T43), 2026-11-25:** `oxitide-local` (`index/schema.rs` version **4**, `analysis.rs`), `oxitide-app`
+  (`analysis/`: `rules.rs`, `watch.rs`, `cache.rs`, `service.rs`, `power.rs`, `e2e.rs`, `testing.rs`; `background.rs`;
+  wiring in `sources/local.rs`, `commands.rs` `build_player`), one engine test in `oxitide-audio` (no engine code
+  changed), `ui/` (`LocalSourceBody.svelte`, `analysisStatus.svelte.ts`, `api.ts`, `settingsIndex.ts`), `scripts/perf`
+  (S16), `scripts/fixtures/make-analysis-fixtures.mjs` and two MP3s; guide: `docs/agents/app-shell.md`, "Local analysis
+  and AutoMix's stored measures". For **T46**:
+  - **Stored form.** `analysis (track_id, version, features)` holds `TrackAnalysis::to_json` at `ANALYSIS_VERSION` (1);
+    `analysis_failures (track_id → tracks ON DELETE CASCADE, version, reason, size, mtime)` holds the tracks that failed
+    (`too_short`, `bad_format`, `file`), retried when the primary file's size or mtime changes or the version moves.
+    Reads: `oxitide_local::analysis::{candidates(index, &Pick), counts(index, version), stored(index, version, ids),
+    primary_volume(index, id)}`, each on its own read-only connection; writes `Index::{store_analysis,
+    record_analysis_failure}` (one writer transaction; `false` when the track is gone). T46 reads many tracks'
+    features with `stored` (or a bulk read of its own) and `TrackAnalysis::from_json`; `tempo`, `energy_db`,
+    `brightness_hz` and `low_end_db` are the similarity inputs (units in "As landed (T42)").
+  - **Commands** (all `NOT_EXPOSED`): `local_analysis_status` (async, memory) → `AnalysisStatus { analysed, failed,
+    total, running, paused_reason }` (`off`, `perf`, `unavailable`, `scan`, `playback`, `transition`, `battery`,
+    `playing`, `drive`, or null); `local_analysis(on)` and `local_analysis_pause_while_playing(on)` (sync config
+    writers, in `SYNC_COMMANDS`). Event `local_analysis_changed` (payload: the status), at most once a second, only on a
+    change. Config `[local] analysis` (default true, also for a `[local]` written before it) and
+    `analysis_pause_while_playing`. `api.ts` mirrors all of it and `TransitionReport.stored_end` / `stored_start`.
+  - **Threads.** `oxitide-analysis` (the job, lowest priority via `background::lower_priority`, which the scan thread
+    now shares) and `oxitide-analysis-helper` (cache loads, the watchdog over the file in flight, counts, the event).
+    The engine's provider is the Local source's `MeasureCache` (made with the source, set in `build_player`); its window
+    is the current track and the next 4 local ones (`watch::window`, walking as `Queue::peek_next_index` does).
+  - **End to end.** `analysis::e2e`: a scanned temp library, the real job, the real cache, a real engine on the Local
+    source with AutoMix on (1 s crossfade, trim silence). All three pairs report `stored_end` **and** `stored_start`:
+    44.1 kHz FLAC (`trimmed_out_ms` 10, `trimmed_in_ms` 1), MP3 with LAME-style delay and padding (74 / 10; its
+    gapless decode is exactly 5.000 s, checked) and 48 kHz FLAC (10 / 1). The FLACs are written by the test (verbatim
+    subframes); only the two MP3s (30 KB each) are committed. ffmpeg 9.1 writes `Lavc` in the Info frame's encoder tag,
+    which the generator accepts.
+  - **Decided against the brief.**
+    - (1) Failures are a table of their own: `features` is `NOT NULL`, and a null-features row would make every reader
+      of `analysis` filter it.
+    - (2) Only some yields abandon the file in flight: off (and perf-forced off), Local gone, *Pause analysis while
+      playing* with playback on, and a local file now playing from the same drive. A scan, a recent start or seek, the
+      AutoMix tail and battery wait for the current file to finish (seconds; `analyze_file` cannot pause, and an
+      abandoned file is decoded again from its start).
+    - (3) The upcoming queue's tracks go first **unless** they are on the playing file's drive: the brief has both
+      rules, and the yield wins. With a one-drive library, playing local music analyses nothing until playback stops
+      (open question for the owner).
+    - (4) A file error is a failure only while the file is still there on a connected drive; otherwise the track is
+      deferred for 10 min (gone, or the drive left mid-read). A drive whose root does not resolve is skipped as away
+      (10 min), never failed. `Pick` gained `skip_tracks` for that.
+    - (5) Seeks are seen as position jumps in the engine's events (over 2.5 s from where playback should be), and a
+      resume counts as a start: there is no seek event, and the listener must not touch the commands.
+    - (6) S16 forces the job on even with *Analyse library* off and ignores *Pause analysis while playing*, so the
+      scenario measures what it is for. Its driver measures from a `measure_start` just before the play.
+    - (7) "Analysed N of M" is analysed + failed of this version over all tracks.
+    - (8) The "fails mid-track" test is in the engine's tests, because it needs `local::test_hooks` (private to the
+      audio crate). It fails with the `failed` guard removed.
+    - (9) A finished library stays "done" (null reason) until the index changes, whatever plays: the yields are not
+      reported then, so a finished library sends no event per track. Tracks that only wait on a drive that is away stay
+      in `total` with no reason shown.
+  - **Untested.**
+    - The job thread runs at background priority and shares three short locks with the engine's listener
+      (`PlaybackWatch`, the cache's window, the service state; each held for a few field writes). All tests ran at
+      normal priority, so a preempted holder delaying the listener was not measured.
+    - Linux: the gates ran on Windows only, so the `cfg(target_os = "linux")` code (`power.rs` `linux_state`, the
+      moved `lower_priority` branch) was not compiled here.
+    - The real `LocalAnalysisHost` (it needs an `AppHandle`; the tests use a host over the same source), the event
+      reaching a window, and the `build_player` wiring (the e2e test wires an engine the same way by hand).
+    - `GetSystemPowerStatus` on a laptop and the Linux sysfs read on real hardware (the parsers are tested).
+    - The job's priority in practice, and the read-ahead thread's: on Windows that thread most likely reads at normal
+      disk priority (not measured).
+    - A library of thousands of tracks (each pick sorts the due tracks; no timing taken), real music, and S16 (the
+      owner runs it).
+    - The removal path's pause on a real removal (the pause itself is tested).
 
 ## What is on `main` for M6
 

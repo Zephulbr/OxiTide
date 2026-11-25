@@ -63,6 +63,8 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   // System. Their sections keep the old names, so the search still finds them by those.
   e("local-folders", "sources", "settings.section.sources", "settings.localFolders.label", "settings.keywords.localFolders"),
   e("local-folder-art", "sources", "settings.section.sources", "settings.localFolderArt.label", "settings.keywords.localFolderArt"),
+  e("local-analysis", "sources", "settings.section.sources", "settings.localAnalysis.label", "settings.keywords.localAnalysis"),
+  e("local-analysis-pause", "sources", "settings.section.sources", "settings.localAnalysisPause.label", "settings.keywords.localAnalysisPause"),
   e("local-tag-health", "sources", "settings.section.sources", "tagHealth.settings.label", "settings.keywords.tagHealth"),
   e("quality", "sources", "settings.section.streaming", "settings.quality.label", "settings.keywords.quality"),
   e("allow-fallback", "sources", "settings.section.streaming", "settings.allowFallback.label", "settings.keywords.allowFallback"),

@@ -67,6 +67,9 @@ $plan = @{
     "S6" = @($Runs, 15); "S7" = @($Runs, 15)
     "S8" = @(1, 120); "S9" = @(1, 150)
     "S11" = @($Runs, 50); "S12" = @($Runs, 75); "S13" = @($Runs, 30); "S14" = @($Runs, 15)
+    # Not in the default list: S16 needs a Local library with tracks left to analyse
+    # (docs/agents/perf.md); pass it with -Scenarios S16.
+    "S16" = @($Runs, 90)
 }
 
 New-Item -ItemType Directory -Force -Path $outDir, $backupDir, $runsDir | Out-Null

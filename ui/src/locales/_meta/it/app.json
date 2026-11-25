@@ -6624,6 +6624,106 @@
     "source": "7b082336",
     "draft": "143a6edf"
   },
+  "settings.localAnalysis.label": {
+    "status": "machine",
+    "source": "6f72a4b6",
+    "draft": "26b195f5"
+  },
+  "settings.localAnalysis.description": {
+    "status": "machine",
+    "source": "cf36071e",
+    "draft": "c3ce1321"
+  },
+  "settings.keywords.localAnalysis": {
+    "status": "machine",
+    "source": "b4a05fa0",
+    "draft": "305c73f4"
+  },
+  "settings.localAnalysisPause.label": {
+    "status": "machine",
+    "source": "7138d962",
+    "draft": "35ccb10f"
+  },
+  "settings.localAnalysisPause.description": {
+    "status": "machine",
+    "source": "711f6c57",
+    "draft": "023b425d"
+  },
+  "settings.keywords.localAnalysisPause": {
+    "status": "machine",
+    "source": "bc485adc",
+    "draft": "90b9175c"
+  },
+  "settings.localAnalysisProgress.label": {
+    "status": "machine",
+    "source": "cf1b0ab7",
+    "draft": "f1308038"
+  },
+  "sources.local.analysisProgress": {
+    "status": "machine",
+    "source": "e191d83f",
+    "draft": "8f5dd0f1"
+  },
+  "sources.local.analysisFailed": {
+    "status": "machine",
+    "source": "959cf9b7",
+    "draft": "af7464b7"
+  },
+  "sources.local.analysisEmpty": {
+    "status": "machine",
+    "source": "51cce566",
+    "draft": "3bf96000"
+  },
+  "sources.local.analysisState.running": {
+    "status": "machine",
+    "source": "095f2934",
+    "draft": "d8941918"
+  },
+  "sources.local.analysisState.off": {
+    "status": "machine",
+    "source": "4039190f",
+    "draft": "d43fe2f2"
+  },
+  "sources.local.analysisState.perf": {
+    "status": "machine",
+    "source": "62e7ae0b",
+    "draft": "8a748057"
+  },
+  "sources.local.analysisState.unavailable": {
+    "status": "machine",
+    "source": "24cd1b7d",
+    "draft": "f3670df5"
+  },
+  "sources.local.analysisState.scan": {
+    "status": "machine",
+    "source": "723469ee",
+    "draft": "d2160520"
+  },
+  "sources.local.analysisState.playback": {
+    "status": "machine",
+    "source": "84cd7323",
+    "draft": "4f9dce99"
+  },
+  "sources.local.analysisState.transition": {
+    "status": "machine",
+    "source": "4dc405a5",
+    "draft": "4c67a31f"
+  },
+  "sources.local.analysisState.battery": {
+    "status": "machine",
+    "source": "5a38e8b4",
+    "draft": "50af0ec6"
+  },
+  "sources.local.analysisState.playing": {
+    "status": "machine",
+    "source": "fe2a62bb",
+    "draft": "5b424985"
+  },
+  "sources.local.analysisState.drive": {
+    "status": "machine",
+    "source": "84a55d67",
+    "draft": "cd7dc8f5"
+  },
   "settings.section.libraryBackups": {
     "status": "machine",
     "source": "bf9b8edd",

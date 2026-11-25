@@ -1198,6 +1198,11 @@ mod tests {
         // Removing a source and Local's folder art preference (V2-D30, V2-D38): desktop only.
         "local_prefer_folder_art",
         "remove_source",
+        // The Local analysis (V2-D28): its settings change this computer's background
+        // work, and its progress line is a Settings detail: desktop only.
+        "local_analysis_status",
+        "local_analysis",
+        "local_analysis_pause_while_playing",
         // A local track's file and its reveal in the file manager (V2-D41): desktop only.
         "local_track_file",
         "local_show_in_folder",

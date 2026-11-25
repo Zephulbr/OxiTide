@@ -202,6 +202,52 @@ Spec V2-D15, V2-D11, V2-D23. The rows are `oxitide-local/src/mixes.rs`; the rule
   `TrackSummary` from `Metadata::track_summaries` on the Local source, so availability and the explicit flags (content
   blocking) are the Local lists'. **Never log a mix id or title part: a genre or artist name is a tag value.**
 
+## Local analysis and AutoMix's stored measures (V2 M6, T43)
+
+Spec V2-D14, V2-D28, V2-D42. The reads and writes are `oxitide-local/src/analysis.rs`; the app side is
+`oxitide-app/src/analysis/` (`rules.rs` the yields, `watch.rs` the playback facts, `cache.rs` the engine's
+`MeasureSource`, `service.rs` the two threads, `power.rs` battery, `e2e.rs` the end-to-end test).
+
+- **Storage.** `analysis (track_id, version, features)` holds `TrackAnalysis::to_json` at `ANALYSIS_VERSION`.
+  `local.db` schema **4** adds `analysis_failures (track_id → tracks ON DELETE CASCADE, version, reason, size, mtime)`:
+  a reason code (`too_short`, `bad_format`, `file`; never a message, which would name a path) and the primary file's
+  size and mtime. A track is due when its primary location is available and it has no row of this version, and no
+  failure of this version on the same size and mtime. A result clears the failure; both go with the track (the cascade,
+  and `prune_track`). Every read opens its own read-only connection; writes are one short writer transaction each.
+- **The job** (`oxitide-analysis`, `background::lower_priority`, which the scan thread shares). One track at a time:
+  `rules::decide`, then `analysis::candidates(limit 1)` (the upcoming window first, then the newest added, then by id;
+  the playing file's drive, drives found away and deferred tracks left out), then `analyze_file` with **no index held**,
+  then store or record. `Cancelled` is never a failure; a file error whose file is gone or whose drive left is deferred
+  (10 min), not failed; a drive whose root does not resolve is skipped as away (10 min). Memory is one track's analyser.
+- **Yields** (`rules.rs`, pure): perf scenario other than S16 (off), *Analyse library* off, Local not open, a scan and
+  5 s after, battery, *Pause analysis while playing* while playing, 10 s after a start, resume or seek, the last 30 s
+  of a track with AutoMix on, and the playing local file's drive. Only off, perf, Local gone, pause-while-playing and a
+  same-drive clash **abandon the file in flight** (`rules::interrupts`, applied by the helper's watchdog); the rest gate
+  the next file. A long file abandoned again and again is decoded from its start each time (no partial result is kept).
+- **The engine's provider.** `LocalSource` owns `MeasureCache` from its construction; `build_player` sets it with
+  `Engine::set_measure_source` and subscribes `LocalSource::playback_event`, which only records the event in
+  `PlaybackWatch` (one short lock) and wakes the threads. The cache is an `Arc<HashMap>` swapped whole: a question
+  clones the pointer (measured well under 1 ms) and a TIDAL ref is always `None`. The helper thread
+  (`oxitide-analysis-helper`, normal priority) loads the window (the current track and the next 4 local ones, as
+  `Queue::peek_next_index` walks: repeat one = the same track, repeat all wraps) whenever it changes or the job stores a
+  track in it; only rows of this version that pass `from_json` are kept.
+- **Done.** A pick that finds nothing with nothing skipped marks the library done until `note_index` (a scan, a tag
+  job, a folder change): the job then sleeps, and the status stays "done" (null reason) whatever plays, so no event goes
+  out per track. Something left on the playing file's drive is `drive`; what only waits on a drive that is away or a
+  deferred track has no reason shown.
+- **Status.** `local_analysis_status` (async, memory) → `{analysed, failed, total, running, paused_reason}`;
+  `local_analysis_changed` carries the same, at most once a second and only on a change (counts re-read then). Not
+  forwarded to the phone. Config: `[local] analysis` (default **true**, also for a `[local]` written before it) and
+  `analysis_pause_while_playing` (false), written by the sync `local_analysis` / `local_analysis_pause_while_playing`
+  (they wake the job). All three commands are `NOT_EXPOSED`.
+- **Lifetime.** Attached in `open_at_startup` before the index opens (it waits). Exit: `LocalSource::shutdown` stops it
+  (1 s; a decode stops at its next buffer). Removing Local: `stop_and_release` pauses it with tag health and the mixes
+  (both threads let go of the index) and clears the cache; a removal that does not happen resumes it.
+- **Not done:** `analyze_file` reads through `local::open`'s read-ahead thread, which the job starts. On Linux a new
+  thread inherits nice and the I/O class; on Windows background mode is per thread, so that reader most likely runs at
+  normal disk priority (not measured; changing it is in `oxitide-audio`). A hidden window still gets the status event
+  while the job runs (one per track, at most one a second).
+
 ## Local integrations (V2 M5, T41)
 
 Spec V2-D13 (the Local column), V2-D30, V2-D26.

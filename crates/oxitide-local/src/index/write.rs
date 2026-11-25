@@ -1056,6 +1056,11 @@ fn prune_track(transaction: &Transaction<'_>, track_id: &str) -> rusqlite::Resul
             "DELETE FROM analysis WHERE track_id = :id",
             [track_id],
         )?;
+        run(
+            transaction,
+            "DELETE FROM analysis_failures WHERE track_id = :id",
+            [track_id],
+        )?;
         run(transaction, "DELETE FROM tracks WHERE id = :id", [track_id])?;
         return Ok(());
     }
