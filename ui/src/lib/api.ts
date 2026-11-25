@@ -968,6 +968,42 @@ export interface TagHealthChanged {
 }
 export const LOCAL_TAG_HEALTH_CHANGED_EVENT = "local_tag_health_changed";
 
+/* Local mixes (V2-D15, M6 T44). These mirror `crates/oxitide-app/src/mixes/mod.rs`, which
+   serializes snake_case. The title is data: the UI words it. */
+/** Which rule made a mix. */
+export type LocalMixKind =
+  | "recent" | "on_repeat" | "rediscover" | "never_played" | "genre" | "decade" | "artist";
+/** What a mix's title is made of (only the part its kind has is present). */
+export interface LocalMixParts {
+  /** A `genre` mix: the genre as most of its files spell it. */
+  genre?: string;
+  /** A `decade` mix: the first year, `1990`. */
+  decade?: number;
+  /** An `artist` mix: the artist, linkable. `name` is empty for an artist with no mix. */
+  artist?: ArtistLink;
+}
+/** One mix, as Home lists it and as its page's header reads. */
+export interface LocalMixShelf {
+  /** `recent`, `on_repeat`, `rediscover`, `never_played`, `genre:<normalised genre>`,
+   *  `decade:<first year>`, `artist:<artist id>`. Stable for the same mix; pass it to
+   *  `localMix`. */
+  id: string;
+  kind: LocalMixKind;
+  parts: LocalMixParts;
+  /** The tracks the mix plays (at most 100); also the `total` of its page. */
+  track_count: number;
+  /** Up to four distinct local covers, in track order. */
+  covers: ArtRef[];
+}
+/** One page of a mix: `items` are the rows `libraryTracks` returns (`TrackSummary`). */
+export interface LocalMixPage {
+  mix: LocalMixShelf;
+  items: Paged<TrackSummary>;
+}
+/** Sent after the shelves changed (a scan, a finished local play, a new day); no payload.
+ *  Ask `localMixes` again. */
+export const LOCAL_MIXES_CHANGED_EVENT = "local_mixes_changed";
+
 /* Library notices and backups (V2-D31, V2-D36). These mirror
    `library/admin.rs`, which serializes snake_case. */
 /** What opening `library.db` had to do (`get_notices`). */
@@ -1635,6 +1671,16 @@ export const api = {
   /** Takes an issue off the ignored list. */
   localTagHealthUnignore: (subject: string, kind: TagHealthKind) =>
     invoke<void>("local_tag_health_unignore", { subject, kind }),
+  /** The shelves the Local library and play history earn today, in Home's order. Empty with
+   *  Local off or not set up; a shelf below its minimum is not listed. Also on the phone. */
+  localMixes: () => invoke<LocalMixShelf[]>("local_mixes"),
+  /** One mix and a page of its tracks (limit clamped to 1..=200). The order is the day's. A
+   *  string that is not a mix today is refused. Also on the phone. */
+  localMix: (id: string, page: Page) => invoke<LocalMixPage>("local_mix", { id, page }),
+  /** "More from this artist" (least played first). An artist with fewer than three tracks
+   *  has `mix.track_count` 0. Also on the phone. */
+  localArtistMix: (artistRef: ArtistRef, page: Page) =>
+    invoke<LocalMixPage>("local_artist_mix", { artistRef, page }),
   setAllowFallback: (enabled: boolean) => invoke<void>("set_allow_fallback", { enabled }),
   setQualityDisplay: (mode: "compact" | "detailed") =>
     invoke<void>("set_quality_display", { mode }),

@@ -214,6 +214,55 @@ impl Index {
         }
     }
 
+    /// Sets the added time (Unix seconds) of locations that have none yet (V2-D15, M6 T44):
+    /// the scanner's creation-or-modification time of a file it indexes for the first
+    /// time, and the fill of a row from before `added_at` existed. **Never changes a
+    /// value that is already set**, so a rescan or a tag write cannot move a file in "Recently
+    /// added". A location that is not indexed is skipped. Returns how many were set. One
+    /// transaction.
+    ///
+    /// A location that already has its track also lowers the track's earliest time
+    /// (`track_added`), which is what "recently added" reads.
+    pub fn note_added(&self, added: Vec<(LocationKey, i64)>) -> Result<usize, Error> {
+        for (location, _) in &added {
+            validate(location)?;
+        }
+        if added.is_empty() {
+            return Ok(0);
+        }
+        self.writer()
+            .submit(move |connection| {
+                let transaction = connection.transaction()?;
+                let mut set = 0;
+                for (location, seconds) in &added {
+                    let changed = run(
+                        &transaction,
+                        "UPDATE locations SET added_at = :added_at
+                         WHERE volume_id = :volume_id AND root_path = :root_path
+                           AND relative_path = :relative_path AND added_at IS NULL",
+                        named_params! {
+                            ":added_at": seconds,
+                            ":volume_id": location.root.volume.as_str(),
+                            ":root_path": location.root.path_in_volume,
+                            ":relative_path": location.relative_path,
+                        },
+                    )?;
+                    if changed == 0 {
+                        continue;
+                    }
+                    set += changed;
+                    if let Some(found) = find_location(&transaction, location)? {
+                        if let Some(track_id) = found.track_id {
+                            lower_track_added(&transaction, found.id, &track_id)?;
+                        }
+                    }
+                }
+                transaction.commit()?;
+                Ok(set)
+            })
+            .map_err(Error::from)
+    }
+
     /// Records that the tag write path rewrote the file of an indexed
     /// location (V2-D33 step 6): its size, modification time, tags, credits,
     /// search row and art change, and everything derived from them (the
@@ -891,6 +940,7 @@ fn attach(
             },
         )?;
         refresh_primary(transaction, &track_id)?;
+        lower_track_added(transaction, location.id, &track_id)?;
     } else {
         // Same track. Keep the format current (a tag edit can also change the
         // reported duration).
@@ -913,6 +963,26 @@ fn attach(
         )?;
     }
     Ok(Some(track_ref))
+}
+
+/// Lowers the track's earliest-added time to the location's own, when the location has
+/// one (`track_added` is "the earliest time any file of this audio key was added", so
+/// it survives the scan pruning the old path of a moved file).
+fn lower_track_added(
+    transaction: &Transaction<'_>,
+    location_id: i64,
+    track_id: &str,
+) -> rusqlite::Result<()> {
+    run(
+        transaction,
+        "INSERT INTO track_added (track_id, added_at)
+         SELECT :track_id, added_at FROM locations
+         WHERE id = :id AND added_at IS NOT NULL
+         ON CONFLICT(track_id) DO UPDATE SET
+             added_at = MIN(track_added.added_at, excluded.added_at)",
+        named_params! { ":track_id": track_id, ":id": location_id },
+    )?;
+    Ok(())
 }
 
 fn duration_millis(duration: Duration) -> i64 {
@@ -1087,6 +1157,7 @@ fn forget_missing(transaction: &Transaction<'_>) -> rusqlite::Result<ForgetRepor
              SELECT 1 FROM locations WHERE locations.track_id = tracks.id)",
         [],
     )?;
+    forget_added(transaction, "_forget_tracks")?;
     Ok(ForgetReport { locations, tracks })
 }
 
@@ -1227,7 +1298,25 @@ fn forget_root(
              SELECT 1 FROM locations WHERE locations.track_id = tracks.id)",
         [],
     )?;
+    forget_added(transaction, "_root_tracks")?;
     Ok(ForgetReport { locations, tracks })
+}
+
+/// Drops the earliest-added time of the tracks an explicit "forget" just deleted (the
+/// ids are staged in `staged`, a temp table of this module). A track the scan pruned
+/// keeps its time, so a moved file is found again with it; forgetting it is the user
+/// saying it is gone.
+fn forget_added(transaction: &Transaction<'_>, staged: &str) -> rusqlite::Result<()> {
+    // `staged` is one of this module's two temp-table names, never input.
+    run(
+        transaction,
+        &format!(
+            "DELETE FROM track_added WHERE track_id IN (SELECT id FROM {staged})
+             AND NOT EXISTS (SELECT 1 FROM tracks WHERE tracks.id = track_added.track_id)"
+        ),
+        [],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

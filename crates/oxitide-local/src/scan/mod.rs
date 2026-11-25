@@ -285,6 +285,9 @@ struct PendingLocation {
     unreliable: Option<String>,
     /// The record for the key pass, for a file whose key is not free.
     key_record: Option<PendingKey>,
+    /// When the file counts as added, in Unix seconds (`FileStamp::added_seconds`). The
+    /// index keeps the first value it is given for a location (M6 T44).
+    added: i64,
 }
 
 /// A file whose key the key pass has to compute.
@@ -345,6 +348,9 @@ struct KeyedBatchItem {
 struct Bursts {
     locations: Vec<PendingLocation>,
     keys: Vec<PendingKey>,
+    /// Unchanged locations that predate `added_at`: their added time, set without
+    /// reading the file (M6 T44).
+    fills: Vec<(LocationKey, i64)>,
 }
 
 struct Scanner<'a> {
@@ -576,6 +582,12 @@ impl Scanner<'_> {
             Err(error) => self.abort(error),
             Ok(Some(found)) => {
                 self.report.unchanged += 1;
+                if !found.has_added_time {
+                    bursts.fills.push((location.clone(), stamp.added_seconds()));
+                    if bursts.fills.len() >= self.burst_size {
+                        self.flush_locations(bursts);
+                    }
+                }
                 if found.track.is_none() {
                     // The tags were indexed by an earlier scan whose key pass
                     // did not finish. The file is opened only in the key pass,
@@ -609,6 +621,7 @@ impl Scanner<'_> {
                                 key: Some(AudioKey::meta(tags.duration, "", "", "")),
                                 unreliable: Some(format!("{tag_error}; {audio_error}")),
                                 key_record: None,
+                                added: stamp.added_seconds(),
                                 file: NewLocation {
                                     location,
                                     size: stamp.size,
@@ -632,6 +645,7 @@ impl Scanner<'_> {
                     key: None,
                     unreliable: None,
                     key_record: None,
+                    added: stamp.added_seconds(),
                     file: NewLocation {
                         location: location.clone(),
                         size: stamp.size,
@@ -693,9 +707,10 @@ impl Scanner<'_> {
     /// Writes the pending locations in one transaction, then their free keys
     /// in a second one.
     fn flush_locations(&mut self, bursts: &mut Bursts) {
-        if bursts.locations.is_empty() {
+        if bursts.locations.is_empty() && bursts.fills.is_empty() {
             return;
         }
+        let mut times = std::mem::take(&mut bursts.fills);
         let mut files = Vec::with_capacity(bursts.locations.len());
         let mut paths = Vec::with_capacity(bursts.locations.len());
         let mut keyed = Vec::new();
@@ -710,7 +725,9 @@ impl Scanner<'_> {
                 key,
                 unreliable,
                 key_record,
+                added: added_time,
             } = item;
+            times.push((file.location.clone(), added_time));
             paths.push((
                 file.location.root.clone(),
                 file.location.relative_path.clone(),
@@ -736,7 +753,15 @@ impl Scanner<'_> {
             files.push(file);
         }
 
-        if let Err(error) = self.index.add_locations(files) {
+        let written = if files.is_empty() {
+            Ok(())
+        } else {
+            self.index.add_locations(files)
+        };
+        // The added times follow the rows they belong to, and come before the keys, so
+        // a track that attaches below already finds its location's time (M6 T44).
+        let written = written.and_then(|()| self.index.note_added(times).map(|_| ()));
+        if let Err(error) = written {
             let reason = error.to_string();
             for (root, relative_path) in paths {
                 self.fail(&root, relative_path, FailureKind::Index, reason.clone());

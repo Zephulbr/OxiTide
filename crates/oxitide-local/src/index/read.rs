@@ -94,6 +94,9 @@ pub struct ExistingFile {
     /// `None` while the file is still indexing (no audio key yet).
     pub track: Option<TrackRef>,
     pub available: bool,
+    /// The location has its added time (`added_at`); a row from before that column is
+    /// filled by the scan without reading the file again (M6 T44).
+    pub has_added_time: bool,
 }
 
 /// One location of a root as the scanner lists the root's files: where it is
@@ -282,7 +285,7 @@ impl Index {
         let connection = self.reader();
         let row = connection
             .query_row(
-                "SELECT track_id, available FROM locations
+                "SELECT track_id, available, added_at IS NOT NULL FROM locations
                  WHERE volume_id = :volume_id AND root_path = :root_path
                    AND relative_path = :relative_path AND size = :size AND mtime = :mtime",
                 named_params! {
@@ -292,15 +295,22 @@ impl Index {
                     ":size": i64::try_from(size).unwrap_or(i64::MAX),
                     ":mtime": mtime,
                 },
-                |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, bool>(1)?)),
+                |row| {
+                    Ok((
+                        row.get::<_, Option<String>>(0)?,
+                        row.get::<_, bool>(1)?,
+                        row.get::<_, bool>(2)?,
+                    ))
+                },
             )
             .optional()?;
-        row.map(|(track_id, available)| {
+        row.map(|(track_id, available, has_added_time)| {
             Ok(ExistingFile {
                 track: track_id
                     .map(|id| TrackRef::new(LOCAL_SOURCE_KEY, &id))
                     .transpose()?,
                 available,
+                has_added_time,
             })
         })
         .transpose()
@@ -1532,7 +1542,11 @@ mod tests {
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 2);
+        assert_eq!(
+            version,
+            current_version(),
+            "migrated to the build's version"
+        );
         let indexes: i64 = connection
             .query_row(
                 "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND name = 'locations_art'",
@@ -1555,11 +1569,114 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// What build 1 does with a file that build 2 wrote: `Writer::spawn` reports it as
-    /// newer and changes nothing. `Index::open` then renames it aside and rebuilds the
+    /// The schema version this build writes.
+    fn current_version() -> i64 {
+        i64::from(schema::MIGRATIONS.last().expect("a migration").version)
+    }
+
+    /// A `local.db` of schema version 2 (before the added time) migrates in place: its
+    /// rows stay, `added_at` is empty until a scan fills it, and the shelves read the
+    /// file's modification time meanwhile (M6 T44).
+    #[test]
+    fn a_version_two_file_migrates_to_the_added_time_without_losing_a_row() {
+        let dir = std::env::temp_dir().join(format!("oxitide-added-v2-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("local.db");
+
+        match db::Writer::spawn(db::Database::new(
+            &path,
+            &schema::MIGRATIONS[..2],
+            Synchronous::Normal,
+        ))
+        .unwrap()
+        {
+            db::OpenOutcome::Ready(writer) => {
+                writer
+                    .submit(|connection| {
+                        connection.execute_batch(
+                            "INSERT INTO tracks (id, codec, duration_ms) VALUES ('t1', 'flac', 1000);
+                             INSERT INTO locations (id, track_id, volume_id, root_path,
+                                                    relative_path, size, mtime, title)
+                             VALUES (1, 't1', 'v', 'Music', 'one.flac', 10,
+                                     1700000000123456789, 'One');
+                             UPDATE tracks SET primary_location = 1 WHERE id = 't1';",
+                        )
+                    })
+                    .unwrap();
+                drop(writer);
+            }
+            other => panic!("expected a new file, got {other:?}"),
+        }
+        let before = Connection::open(&path).unwrap();
+        let version: i64 = before
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 2, "the control is a version 2 file");
+        drop(before);
+
+        let opened = Index::open(path.clone()).unwrap();
+        assert_eq!(opened.status, OpenStatus::Ready, "migrated, not rebuilt");
+        let index = opened.index;
+        assert_eq!(index.counts().unwrap().tracks, 1);
+        assert_eq!(index.counts().unwrap().locations, 1);
+
+        let connection = Connection::open(&path).unwrap();
+        let version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, current_version());
+        let (title, added): (String, Option<i64>) = connection
+            .query_row(
+                "SELECT title, added_at FROM locations WHERE id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((title.as_str(), added), ("One", None));
+        let table: i64 = connection
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'track_added'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(table, 1);
+
+        // Until a scan fills it, the unchanged check says so, without reading the file.
+        let key = LocationKey {
+            root: LibraryRoot {
+                volume: VolumeId::from_stored("v"),
+                path_in_volume: "Music".to_owned(),
+                label: None,
+            },
+            relative_path: "one.flac".to_owned(),
+        };
+        let found = index
+            .unchanged(&key, 10, 1_700_000_000_123_456_789)
+            .unwrap()
+            .expect("the row is unchanged");
+        assert!(!found.has_added_time);
+        assert_eq!(
+            index
+                .note_added(vec![(key.clone(), 1_700_000_000)])
+                .unwrap(),
+            1
+        );
+        let found = index
+            .unchanged(&key, 10, 1_700_000_000_123_456_789)
+            .unwrap()
+            .expect("the row is unchanged");
+        assert!(found.has_added_time);
+        drop(index);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// What build 1 does with a file that a later build wrote: `Writer::spawn` reports it
+    /// as newer and changes nothing. `Index::open` then renames it aside and rebuilds the
     /// index, as it does for any newer file (V2-D31).
     #[test]
-    fn build_one_reports_a_version_two_file_as_newer_and_leaves_it_as_it_is() {
+    fn build_one_reports_a_later_file_as_newer_and_leaves_it_as_it_is() {
         let dir = std::env::temp_dir().join(format!("oxitide-art-newer-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -1573,14 +1690,20 @@ mod tests {
         ))
         .unwrap();
         match outcome {
-            db::OpenOutcome::Newer { found, supported } => assert_eq!((found, supported), (2, 1)),
+            db::OpenOutcome::Newer { found, supported } => {
+                assert_eq!((i64::from(found), supported), (current_version(), 1));
+            }
             other => panic!("expected Newer, got {other:?}"),
         }
         let connection = Connection::open(&path).unwrap();
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 2, "the newer file keeps its version");
+        assert_eq!(
+            version,
+            current_version(),
+            "the newer file keeps its version"
+        );
         drop(connection);
         let _ = std::fs::remove_dir_all(dir);
     }

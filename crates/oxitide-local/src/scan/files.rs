@@ -37,6 +37,21 @@ pub struct FileStamp {
     /// Modification time in nanoseconds since the Unix epoch; see
     /// [`mtime_nanos`].
     pub mtime: i64,
+    /// Creation time in nanoseconds since the Unix epoch, where the filesystem has one.
+    /// It is **not** part of the unchanged check (only the added time reads it, M6 T44).
+    pub created: Option<i64>,
+}
+
+impl FileStamp {
+    /// When the file counts as added, in Unix seconds: its creation time, else its
+    /// modification time (V2-D15). A time before 1970 reads as the modification time.
+    pub fn added_seconds(&self) -> i64 {
+        const NANOS: i64 = 1_000_000_000;
+        self.created
+            .filter(|created| *created > 0)
+            .unwrap_or(self.mtime)
+            .div_euclid(NANOS)
+    }
 }
 
 /// One directory entry as [`ScanFiles::read_dir`] reports it.
@@ -115,6 +130,7 @@ impl ScanFiles for SystemFiles {
                     metadata.modified().ok().map(|modified| FileStamp {
                         size: metadata.len(),
                         mtime: mtime_nanos(modified),
+                        created: metadata.created().ok().map(mtime_nanos),
                     })
                 }
                 _ => None,

@@ -771,6 +771,45 @@ pub async fn local_tag_health_unignore(
     crate::sources::tag_health::set_ignored(&state, subject, kind, false).await
 }
 
+/// The local mixes on Home (V2-D15): the shelves the Local library and the play history earn
+/// today, in Home's order (`recent`, `on_repeat`, `rediscover`, `never_played`, the decades,
+/// the genres). Each carries its id, its kind, the data its title is made of (the UI words
+/// it), its track count and up to four covers. Empty with Local off or not set up; a shelf
+/// below its minimum is left out. Cached, recomputed after a scan that changed something
+/// and after a finished play of a local track (`local_mixes_changed`). Reads only the
+/// index and the history. Allowlisted for the phone (a browse, like `library_*`).
+#[tauri::command]
+pub async fn local_mixes(
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::mixes::MixShelfDto>, String> {
+    crate::mixes::shelves(&state).await
+}
+
+/// One mix and a page of its tracks (`items`: the rows `library_tracks` returns, 1..=200 a
+/// page). The order is the day's: the same until tomorrow. An id that is not a mix today is
+/// refused. Allowlisted for the phone.
+#[tauri::command]
+pub async fn local_mix(
+    state: State<'_, AppState>,
+    id: String,
+    page: Page,
+) -> Result<crate::mixes::MixPageDto, String> {
+    crate::mixes::page(&state, id, library_page(page)).await
+}
+
+/// "More from this artist": the artist's tracks the user has played least first. An artist
+/// with fewer than three tracks has an empty mix (`track_count` 0). A ref of another source
+/// is refused. Allowlisted for the phone.
+#[tauri::command]
+pub async fn local_artist_mix(
+    state: State<'_, AppState>,
+    artist_ref: ArtistRef,
+    page: Page,
+) -> Result<crate::mixes::MixPageDto, String> {
+    let id = crate::mixes::artist_mix_id(&artist_ref)?;
+    crate::mixes::page(&state, id, library_page(page)).await
+}
+
 /// The index and catalog the tag editor reads through.
 fn tag_edit_env(source: &LocalSource) -> Result<tag_edit::Env, String> {
     let host = source.require_host()?;
@@ -1150,6 +1189,9 @@ pub async fn remove_source(
             on_plain_thread(move || {
                 if let Some(health) = local.health() {
                     health.clear();
+                }
+                if let Some(mixes) = local.mixes() {
+                    mixes.clear();
                 }
             })
             .await?;

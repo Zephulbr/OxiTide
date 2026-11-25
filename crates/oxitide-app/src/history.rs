@@ -8,7 +8,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -16,6 +16,7 @@ use oxitide_audio::engine::EngineEvent;
 use oxitide_audio::queue::QueueItem;
 use oxitide_core::refs::lenient;
 use oxitide_core::{AlbumRef, ArtRef, ArtistLink, TrackRef};
+use oxitide_local::audio_key::LOCAL_SOURCE_KEY;
 use serde::{Deserialize, Serialize};
 
 /// A play is recorded at 30 s listened, or half the track under a minute.
@@ -47,6 +48,15 @@ pub struct HistoryRecord {
     pub artist_refs: Vec<ArtistLink>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub album_id: Option<AlbumRef>,
+}
+
+/// One recorded play of a local track, for the local mixes (the rules' `Play`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalPlay {
+    pub track: TrackRef,
+    /// Unix seconds (UTC) when playback actually started.
+    pub at: i64,
+    pub completed: bool,
 }
 
 /// The `history.jsonl` line format. 1: ids are `<source>:<id>` refs. Lines
@@ -317,6 +327,10 @@ pub struct HistoryStore {
     tx: Sender<WriterMsg>,
     enabled: AtomicBool,
     max_entries: Arc<AtomicUsize>,
+    /// Told when a play of a **local** track finished and when the log was cleared (the
+    /// local mixes recompute on it, M6 T44). Set once; called on whatever thread
+    /// finalized the play, so it must only note and return.
+    on_local_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl HistoryStore {
@@ -339,7 +353,45 @@ impl HistoryStore {
             tx,
             enabled: AtomicBool::new(enabled),
             max_entries,
+            on_local_change: OnceLock::new(),
         }
+    }
+
+    /// Registers the one observer of local plays (see the field). A second call is
+    /// ignored.
+    pub fn set_local_observer(&self, observer: impl Fn() + Send + Sync + 'static) {
+        let _ = self.on_local_change.set(Box::new(observer));
+    }
+
+    fn local_changed(&self) {
+        if let Some(observer) = self.on_local_change.get() {
+            observer();
+        }
+    }
+
+    /// Queues a finalized play for the writer and tells the observer if it is a local one.
+    fn append(&self, record: HistoryRecord) {
+        let local = record.track_id.is_source(LOCAL_SOURCE_KEY);
+        let _ = self.tx.send(WriterMsg::Append(record));
+        if local {
+            self.local_changed();
+        }
+    }
+
+    /// Every recorded play of a local track (the in-flight play excluded, as for stats),
+    /// as the mixes' rules want them. Other sources' records are left out here.
+    pub fn local_plays(&self) -> Vec<LocalPlay> {
+        self.flush();
+        let records = self.records.lock().unwrap();
+        records
+            .iter()
+            .filter(|record| record.track_id.is_source(LOCAL_SOURCE_KEY))
+            .map(|record| LocalPlay {
+                track: record.track_id.clone(),
+                at: record.started_at,
+                completed: record.completed,
+            })
+            .collect()
     }
 
     /// Toggling off also drops the in-flight play so it neither shows in the
@@ -367,7 +419,7 @@ impl HistoryStore {
             tracker.on_event(event, now_epoch())
         };
         if let Some(record) = finalized {
-            let _ = self.tx.send(WriterMsg::Append(record));
+            self.append(record);
         }
     }
 
@@ -379,7 +431,7 @@ impl HistoryStore {
             tracker.finish()
         };
         if let Some(record) = finalized {
-            let _ = self.tx.send(WriterMsg::Append(record));
+            self.append(record);
         }
         self.flush();
     }
@@ -430,6 +482,7 @@ impl HistoryStore {
         if self.tx.send(WriterMsg::Clear).is_ok() {
             self.flush();
         }
+        self.local_changed();
     }
 }
 
@@ -1521,6 +1574,39 @@ mod tests {
 
     fn stats_of(records: Vec<HistoryRecord>, now: i64, offset_minutes: i32) -> Stats {
         compute_stats(&VecDeque::from(records), now, offset_minutes)
+    }
+
+    /// The local mixes hear a finished play of a local track and a cleared log, and nothing
+    /// about TIDAL plays; `local_plays` lists only the local records.
+    #[test]
+    fn the_local_observer_hears_local_plays_and_a_clear_only() {
+        let dir = temp_dir();
+        let store = store(&dir, 100, true);
+        let heard = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&heard);
+        store.set_local_observer(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        });
+
+        let mut local = record(1, "A", "X", 10, 60_000);
+        local.track_id = TrackRef::new("local", "k1").unwrap();
+        store.append(local.clone());
+        assert_eq!(heard.load(Ordering::SeqCst), 1);
+        store.append(record(2, "A", "X", 20, 60_000));
+        assert_eq!(
+            heard.load(Ordering::SeqCst),
+            1,
+            "a TIDAL play is not news to them"
+        );
+
+        let plays = store.local_plays();
+        assert_eq!(plays.len(), 1);
+        assert_eq!(plays[0].track, local.track_id);
+        assert_eq!((plays[0].at, plays[0].completed), (10, local.completed));
+
+        store.clear();
+        assert_eq!(heard.load(Ordering::SeqCst), 2);
+        assert!(store.local_plays().is_empty());
     }
 
     #[test]

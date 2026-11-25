@@ -10,6 +10,7 @@ pub mod db;
 pub mod embedded_lyrics;
 pub mod health;
 pub mod index;
+pub mod mixes;
 pub mod scan;
 pub mod tag_write;
 pub mod tags;

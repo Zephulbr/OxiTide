@@ -1,9 +1,9 @@
 # V2 M6: audio analysis, AutoMix stored features, local mixes (plan)
 
 - **Date:** 2026-11-24
-- **Status:** In progress. T42 landed (2026-11-25); T44 running. T42, T44 and T43 are written in
-  full; later tasks are outlines, written in full when each starts, from the "As landed" notes of the ones before it (as M4 and M5 did). Two
-  agents at a time.
+- **Status:** In progress. Wave 1 landed (T42, T44: 2026-11-25). T42, T44 and T43 are written in
+  full; later tasks are outlines, written in full when each starts, from the "As landed" notes of
+  the ones before it (as M4 and M5 did). Two agents at a time.
 - **Spec:** `docs/superpowers/specs/2026-10-17-oxitide-v2-modular-sources-design.md`, milestone M6:
   "Audio analysis + AutoMix stored features; local mixes — visible change: mixes and smoother local
   transitions". Decisions: V2-D14 (analysis), V2-D28 (its scope, scheduling, toggles, costs),
@@ -122,6 +122,46 @@
     - Real music; the agreement fixtures are synthesized.
     - Rates other than 44.1 kHz in the agreement tests (the 8 kHz memory test aside).
     - The provider's latency on the worker, which is T43's.
+- **As landed (T44), 2026-11-25:** `oxitide-local` (`index/schema.rs` version 3, `index/write.rs` `note_added`, `scan/`,
+  `mixes.rs`), `oxitide-app/src/mixes/` (`rules.rs`, `service.rs`, `mod.rs`), commands in `commands.rs`, mirrors in
+  `ui/src/lib/api.ts`, notes in `docs/agents/app-shell.md` ("Local mixes"). For **T45** (UI only, no backend left):
+  - **Commands** (async, snake_case DTOs, all in the phone's `ALLOWLIST`): `api.localMixes()` → `LocalMixShelf[]`;
+    `api.localMix(id, page)` and `api.localArtistMix(artistRef, page)` → `LocalMixPage { mix: LocalMixShelf, items:
+    Paged<TrackSummary> }` (page limit clamped 1..=200). `items` are the rows `libraryTracks` returns, so the same
+    `TrackSummary → QueueItem` helper, `available`, and content blocking apply; play a mix with the rows of all its
+    pages (a mix is at most 100 tracks, so two pages of 100 or one of 200).
+  - **`LocalMixShelf`**: `id`, `kind`, `parts`, `track_count` (the tracks the mix plays, ≤ 100, equal to its page's
+    `total`), `covers` (≤ 4 distinct local `ArtRef`s in track order). **Ids and kinds, in Home's order:** `recent`
+    (`recent`), `on_repeat`, `rediscover`, `never_played`, `decade:<first year>` (`decade`, newest first),
+    `genre:<normalised genre>` (`genre`, largest first, ≤ 12). `artist:<local artist id>` (`artist`) is never listed:
+    ask it with `localArtistMix` (or `localMix("artist:<id>")`). The id of a listed shelf is stable for the same mix
+    but a genre or decade shelf disappears below 25 tracks, so a page may refuse an id that was listed (the error is
+    `that mix is not in the library any more`): refresh the shelves.
+  - **Title parts (data, the UI words the sentence):** `parts.genre` (string, the commonest spelling), `parts.decade`
+    (number, `1990`), `parts.artist` (`{ref, name}`; `name` is `""` for an artist with no mix). `recent`, `on_repeat`,
+    `rediscover` and `never_played` have no parts (the kind is the title). Needs i18n keys for the seven kinds.
+  - **Thresholds (constants in `mixes/rules.rs`):** mix length 100; shelf minimum 10 tracks (recent, on repeat,
+    rediscover, never played); genre and decade minimum 25 tracks, ≤ 12 genre shelves; on repeat = ≥ 2 completed plays
+    in the last 30 days; rediscover = ≥ 3 plays and the last older than 60 days; artist mix needs ≥ 3 tracks, else an
+    empty page (`mix.track_count` 0, not an error). Recently added has no time window: the newest 100 tracks by whole
+    albums.
+  - **Order:** recent = newest first, albums together; the rest = a seeded shuffle of the UTC day and the mix id (same
+    all day, another tomorrow); artist = least played first. The seed is never sent anywhere.
+  - **Event:** `local_mixes_changed` (no payload; `LOCAL_MIXES_CHANGED_EVENT`), sent when the shelves changed after a
+    scan, a finished local play, a cleared history, or the day rolling over on a read. Not forwarded to the phone.
+  - **Remote:** `local_mixes`, `local_mix` (`{id, page}`), `local_artist_mix` (`{artistRef, page}`) in `ALLOWLIST`;
+    nothing in this task is `NOT_EXPOSED` (there is no write).
+  - **Decided against the brief:** (1) `local_mix` rows are `TrackSummary` (what the Local lists return), not a new
+    `QueueItem` row type: `QueueItem` has no `available` or `explicit`, and the existing UI converts a Local list's rows
+    to queue items. (2) The added-time memory is a second table, `track_added`, beside `locations.added_at`: a moved
+    non-FLAC file is keyed after the scan removed its old track, so a per-location value alone cannot keep the earliest.
+    (3) Day = UTC day (no timezone source in the app); a mix reshuffles at 00:00 UTC. (4) The artist mix is also
+    `localMix("artist:<id>")`. (5) Unavailable (drive away) tracks stay in mixes and read `available: false`, so the
+    shelves do not flicker when a drive is unplugged. (6) "Played" = a history record exists (30 s listened), completed
+    or not; History capped at `history.max_entries`, so "never played" means never in the retained log.
+  - **Untested:** the real `LocalMixHost` (needs an `AppHandle`: the tests use a host over the same index reads), the
+    event reaching a window, the history observer wired in `open_at_startup`, and a library of tens of thousands of
+    tracks (no timing was taken; a pass is one bulk read plus in-memory rules).
 
 ## What is on `main` for M6
 

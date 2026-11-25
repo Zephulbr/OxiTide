@@ -1334,3 +1334,165 @@ fn measure_scan_of_two_thousand_files() {
         second.tags_duration
     );
 }
+
+// ---------------------------------------------------------------------------
+// The added time (V2-D15, M6 T44)
+// ---------------------------------------------------------------------------
+
+/// When the filesystem says the file was created, in Unix seconds: its creation time,
+/// else its modification time, the scanner's rule.
+fn created_seconds(path: &Path) -> i64 {
+    let metadata = fs::metadata(path).expect("read the file's metadata");
+    let time = metadata
+        .created()
+        .or_else(|_| metadata.modified())
+        .expect("a file time");
+    index::mtime_nanos(time).div_euclid(1_000_000_000)
+}
+
+/// The added time of every track, by track id.
+fn added_times(index: &Index) -> BTreeMap<String, i64> {
+    oxitide_local::mixes::read(index)
+        .expect("read the mix rows")
+        .into_iter()
+        .map(|row| (row.track, row.added_at))
+        .collect()
+}
+
+/// A writable connection beside the index's own, for the rows only an old build wrote.
+fn writable(index: &Index) -> Connection {
+    Connection::open(index.path()).expect("open the index for writing")
+}
+
+#[test]
+fn a_scan_sets_the_added_time_from_the_creation_time_and_a_rescan_never_changes_it() {
+    let dir = TempDir::new();
+    let library = dir.library();
+    let one = copy_into(&library, "Album/one.flac", "tone-a.flac");
+    let two = copy_into(&library, "Album/two.mp3", "tone-a.mp3");
+    let volumes = FakeVolumes::new(dir.path().to_path_buf());
+    let root = volumes.root("Music");
+    let index = open_index(&dir, "local.db");
+
+    let first = run_scan(&index, &root, &volumes);
+    assert_eq!(first.added, 2);
+    let first_times = added_times(&index);
+    assert_eq!(first_times.len(), 2);
+    let flac = track_id_at(&index, "Album/one.flac").expect("keyed");
+    let mp3 = track_id_at(&index, "Album/two.mp3").expect("keyed");
+    assert_eq!(first_times[&flac], created_seconds(&one));
+    assert_eq!(first_times[&mp3], created_seconds(&two));
+
+    // A no-change rescan: the same values, and no file opened.
+    let files = CountingFiles::new();
+    let mut observer = NoopObserver;
+    let second = scan_with_files(
+        &index,
+        std::slice::from_ref(&root),
+        &volumes,
+        &ScanOptions::default(),
+        &mut observer,
+        &files,
+    );
+    assert_eq!(second.unchanged, 2);
+    assert!(files.calls.audio().is_empty(), "{:?}", files.calls.audio());
+    assert_eq!(added_times(&index), first_times);
+
+    // The file is rewritten (a retag, as the tag editor does): new size and modification
+    // time, probably a new creation time, and the same added time.
+    rewrite(&one, |tag| {
+        insert(tag, ItemKey::TrackTitle, "Retitled");
+        insert(tag, ItemKey::TrackArtist, "Someone");
+    });
+    let third = run_scan(&index, &root, &volumes);
+    assert_eq!(third.updated, 1, "{third:?}");
+    assert_eq!(added_times(&index), first_times);
+}
+
+#[test]
+fn a_row_from_before_the_added_time_is_filled_by_the_next_scan_without_opening_a_file() {
+    let dir = TempDir::new();
+    let library = dir.library();
+    let one = copy_into(&library, "Album/one.flac", "tone-a.flac");
+    let two = copy_into(&library, "Album/two.mp3", "tone-a.mp3");
+    let volumes = FakeVolumes::new(dir.path().to_path_buf());
+    let root = volumes.root("Music");
+    let index = open_index(&dir, "local.db");
+    run_scan(&index, &root, &volumes);
+
+    // What a version 2 database looks like after it migrated: nothing filled.
+    writable(&index)
+        .execute_batch("UPDATE locations SET added_at = NULL; DELETE FROM track_added;")
+        .expect("empty the added times");
+    let flac = track_id_at(&index, "Album/one.flac").expect("keyed");
+    let mp3 = track_id_at(&index, "Album/two.mp3").expect("keyed");
+    let meanwhile = added_times(&index);
+    assert_eq!(
+        meanwhile[&flac],
+        {
+            let metadata = fs::metadata(&one).unwrap();
+            index::mtime_nanos(metadata.modified().unwrap()).div_euclid(1_000_000_000)
+        },
+        "the modification time stands in until a scan fills the row"
+    );
+
+    let files = CountingFiles::new();
+    let mut observer = NoopObserver;
+    let report = scan_with_files(
+        &index,
+        std::slice::from_ref(&root),
+        &volumes,
+        &ScanOptions::default(),
+        &mut observer,
+        &files,
+    );
+    assert_eq!(report.unchanged, 2);
+    assert_eq!((report.added, report.updated, report.keyed), (0, 0, 0));
+    assert!(files.calls.audio().is_empty(), "{:?}", files.calls.audio());
+    let filled = added_times(&index);
+    assert_eq!(filled[&flac], created_seconds(&one));
+    assert_eq!(filled[&mp3], created_seconds(&two));
+
+    // And once filled, a rescan leaves them alone.
+    run_scan(&index, &root, &volumes);
+    assert_eq!(added_times(&index), filled);
+}
+
+/// A file that moves keeps the earliest time of its audio. The FLAC is keyed in the
+/// walk; the MP3 is keyed in the key pass, after the old path was removed and its track
+/// pruned. Both keep the original time even though the file at the new path is newer.
+#[test]
+fn a_moved_file_keeps_the_added_time_of_its_audio() {
+    for (old, new, fixture_name) in [
+        ("Old/one.flac", "New/one.flac", "tone-a.flac"),
+        ("Old/one.mp3", "New/one.mp3", "tone-a.mp3"),
+    ] {
+        let dir = TempDir::new();
+        let library = dir.library();
+        copy_into(&library, old, fixture_name);
+        let volumes = FakeVolumes::new(dir.path().to_path_buf());
+        let root = volumes.root("Music");
+        let index = open_index(&dir, "local.db");
+        run_scan(&index, &root, &volumes);
+        let track = track_id_at(&index, old).expect("keyed");
+
+        // The first sighting was long ago.
+        writable(&index)
+            .execute_batch(
+                "UPDATE locations SET added_at = 1000; UPDATE track_added SET added_at = 1000;",
+            )
+            .expect("backdate the file");
+        assert_eq!(added_times(&index)[&track], 1000);
+
+        // The move is a copy and a delete (another volume): the new file is created now.
+        let target = copy_into(&library, new, fixture_name);
+        fs::remove_file(library.join(old)).expect("remove the old file");
+        let report = run_scan(&index, &root, &volumes);
+        assert_eq!((report.added, report.removed), (1, 1), "{old}: {report:?}");
+        assert_eq!(report.failed, 0, "{:?}", report.failures);
+
+        assert_eq!(track_id_at(&index, new).as_deref(), Some(track.as_str()));
+        assert!(created_seconds(&target) > 1000);
+        assert_eq!(added_times(&index)[&track], 1000, "{old}");
+    }
+}

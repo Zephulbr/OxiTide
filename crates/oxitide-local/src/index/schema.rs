@@ -27,6 +27,10 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         version: 2,
         sql: V2,
     },
+    Migration {
+        version: 3,
+        sql: V3,
+    },
 ];
 
 const V1: &str = r#"
@@ -132,4 +136,24 @@ CREATE VIRTUAL TABLE locations_fts USING fts5(
 /// that carry an image are indexed.
 const V2: &str = r#"
 CREATE INDEX locations_art ON locations(art_id) WHERE art_id IS NOT NULL;
+"#;
+
+/// When a file was added to the library (V2-D15, M6 T44), in Unix **seconds**.
+///
+/// `locations.added_at` is the file's creation time (its modification time where the
+/// filesystem has none), set once by the scanner when it first indexes the location and
+/// never changed by a rescan or a tag write. A row from before this version is `NULL`
+/// until the next scan fills it.
+///
+/// `track_added` keeps the **earliest** time seen for an audio key and is not tied to
+/// `tracks` (no foreign key): a file that moves is found again by its key, and by then the
+/// scan has already removed the old location and, with it, the track row. Only "forget
+/// missing" and "forget folder" clean it (`write::forget_*`).
+const V3: &str = r#"
+ALTER TABLE locations ADD COLUMN added_at INTEGER;
+
+CREATE TABLE track_added (
+    track_id TEXT PRIMARY KEY NOT NULL,
+    added_at INTEGER NOT NULL
+);
 "#;

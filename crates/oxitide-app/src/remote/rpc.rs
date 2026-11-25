@@ -73,6 +73,11 @@ pub const ALLOWLIST: &[&str] = &[
     "library_folder",
     "library_album",
     "library_artist",
+    // Local mixes (V2-D15, M6 T44): browsing and playing, like the library reads. The id is
+    // bounded and the page clamped like `library_*`'s; they write nothing.
+    "local_mixes",
+    "local_mix",
+    "local_artist_mix",
     // OxiTide playlists (V2-D21, V2-D26): the reads mirror TIDAL's `get_user_playlists` and
     // `get_playlist_tracks_page` (the page is clamped like a library read's), and the add
     // mirrors `add_playlist_tracks`, with `queue_add`'s guards on the items it carries. The
@@ -223,6 +228,15 @@ pub enum RemoteCommand {
     },
     LibraryArtist {
         artist: ArtistRef,
+    },
+    LocalMixes,
+    LocalMix {
+        id: String,
+        page: Page,
+    },
+    LocalArtistMix {
+        artist_ref: ArtistRef,
+        page: Page,
     },
     OxitidePlaylists,
     OxitidePlaylist {
@@ -652,6 +666,27 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
         "library_artist" => C::LibraryArtist {
             artist: args!(params, { artist: ArtistRef }),
         },
+        "local_mixes" => C::LocalMixes,
+        "local_mix" => {
+            let (id, page) = args!(params, { id: String, page: Page });
+            if id.len() > crate::mixes::MIX_ID_MAX_BYTES {
+                return Err(RpcError::bad_params(format!(
+                    "mix id must be at most {} bytes",
+                    crate::mixes::MIX_ID_MAX_BYTES
+                )));
+            }
+            C::LocalMix {
+                id,
+                page: commands::library_page(page),
+            }
+        }
+        "local_artist_mix" => {
+            let (artist_ref, page) = args!(params, { artist_ref: ArtistRef, page: Page });
+            C::LocalArtistMix {
+                artist_ref,
+                page: commands::library_page(page),
+            }
+        }
         "oxitide_playlists" => C::OxitidePlaylists,
         "oxitide_playlist" => {
             let (id, page) = args!(params, { id: PlaylistRef, page: Page });
@@ -896,6 +931,11 @@ pub async fn execute<R: Runtime>(
         }
         C::LibraryAlbum { album } => json(commands::library_album(state, album).await),
         C::LibraryArtist { artist } => json(commands::library_artist(state, artist).await),
+        C::LocalMixes => json(commands::local_mixes(state).await),
+        C::LocalMix { id, page } => json(commands::local_mix(state, id, page).await),
+        C::LocalArtistMix { artist_ref, page } => {
+            json(commands::local_artist_mix(state, artist_ref, page).await)
+        }
         C::OxitidePlaylists => json(commands::oxitide_playlists(state).await),
         C::OxitidePlaylist { id, page } => json(commands::oxitide_playlist(state, id, page).await),
         C::OxitidePlaylistAdd {
@@ -1262,6 +1302,10 @@ mod tests {
             }),
             "library_album" => json!({"album": "local:1"}),
             "library_artist" => json!({"artist": "local:1"}),
+            "local_mix" => json!({"id": "genre:rock", "page": {"offset": 0, "limit": 50}}),
+            "local_artist_mix" => json!({
+                "artistRef": "local:1", "page": {"offset": 0, "limit": 50}
+            }),
             "oxitide_playlist" => json!({
                 "id": "oxitide:6f1c2f2e-5d0b-4e6a-9d3c-2b8a1f4c7e90",
                 "page": {"offset": 0, "limit": 50}

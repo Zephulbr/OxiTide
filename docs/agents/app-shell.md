@@ -167,6 +167,41 @@ service, the cache and the commands' logic are `sources/tag_health.rs`; the igno
 - Commands (async, `NOT_EXPOSED`): `local_tag_health`, `local_tag_health_ignore(subject, kind)`,
   `local_tag_health_unignore(subject, kind)`.
 
+## Local mixes (V2 M6, T44)
+
+Spec V2-D15, V2-D11, V2-D23. The rows are `oxitide-local/src/mixes.rs`; the rules are
+`oxitide-app/src/mixes/rules.rs` (pure functions, tests beside them); the cache and recompute are
+`mixes/service.rs`; the DTOs and the reads the commands make are `mixes/mod.rs`.
+
+- **Added time.** `local.db` schema **3**: `locations.added_at` (Unix seconds) and `track_added` (the earliest time seen
+  per audio key, no foreign key). The scanner sets `added_at` once from the file's creation time (modification time where
+  there is none; read from the `read_dir` metadata, so a no-change rescan still opens no file) through
+  `Index::note_added`, which only fills a `NULL`: a rescan or a tag write never changes it. A row from before the column
+  is filled by the next scan the same way (`ExistingFile.has_added_time`); until then the mixes read its mtime.
+  `track_added` is lowered whenever a location with a time is attached to its track, and **survives the scan pruning
+  the old path of a moved file** (the scan removes the old location, and its track, before the key pass keys the new
+  path); only "forget missing" and "forget folder" clean it. `locations.added_at` is not in `LocalLocation` or the
+  index-equality dumps: it is history, not a function of the files.
+- **Rules.** Constants in `rules.rs`: a mix is at most 100 tracks (`MIX_LENGTH`); *Recently added*, *On repeat*,
+  *Rediscover*, *Never played* need 10 (`MIN_SHELF_TRACKS`), *Genre* and *Decade* 25 (`MIN_GROUP_TRACKS`, at most 12
+  genres); on repeat = at least 2 completed plays in the last 30 days; rediscover = at least 3 plays and the last one
+  older than 60 days; an artist mix needs 3 tracks. Only `local:` history records count and a dangling ref is skipped
+  (the rules start from the library's tracks). Genres are grouped by `normalize_name`, shown as the commonest spelling.
+- **Order.** *Recently added* keeps its meaning (newest first, an album together in disc/track order). Every other mix
+  is a seeded shuffle: SHA-256 of the UTC day and the mix id seeds an FNV/splitmix rank per track, so the same day shows
+  the same list and tomorrow's differs; the seed never leaves the process. The artist mix is least played first, ties by
+  the same shuffle. A read on a new day re-runs the rules over the cached rows.
+- **Threads and recompute.** One plain thread (`oxitide-mixes`) reads the index on its own read-only connection
+  (`oxitide_local::mixes::read`) and runs the rules. `note_index` (scan that changed something, first scan of a run,
+  tag job, folder removal, forget missing) re-reads the index; `note_plays` (a finished play of a local track, via
+  `HistoryStore::set_local_observer`, and a cleared history) re-runs the rules over the rows already read. Both are
+  debounced by tag health's `Debounce`. `stop_and_release` pauses the service before `local.db` is deleted, and removing
+  Local clears it. The event is `local_mixes_changed` (no payload), sent when the shelves changed.
+- Commands (async): `local_mixes`, `local_mix(id, page)`, `local_artist_mix(artist_ref, page)`; all three are in the
+  phone's `ALLOWLIST` (reads, like `library_*`; the mix id is bounded to 256 bytes, the page clamped to 200). Rows are
+  `TrackSummary` from `Metadata::track_summaries` on the Local source, so availability and the explicit flags (content
+  blocking) are the Local lists'. **Never log a mix id or title part: a genre or artist name is a tag value.**
+
 ## Local integrations (V2 M5, T41)
 
 Spec V2-D13 (the Local column), V2-D30, V2-D26.

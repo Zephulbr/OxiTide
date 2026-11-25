@@ -40,6 +40,7 @@ use crate::config;
 use crate::library::favorites::{self, Dangling, Item};
 use crate::library::Library as LibraryFile;
 use crate::lyrics::LocalLyricsFile;
+use crate::mixes::{MixHost, MixService, Timing as MixTiming};
 use crate::state::AppState;
 use crate::track_flags::TrackFlagsStore;
 
@@ -217,6 +218,8 @@ pub struct LocalSource {
     flags: OnceLock<Arc<TrackFlagsStore>>,
     /// The tag-health recompute (V2-D40); attached once at startup.
     health: OnceLock<TagHealth>,
+    /// The local mixes' cache and recompute (V2-D15, M6 T44); attached once at startup.
+    mixes: OnceLock<MixService>,
 }
 
 impl LocalSource {
@@ -236,7 +239,31 @@ impl LocalSource {
             tag_editing: Arc::new(TagEditing::default()),
             flags: OnceLock::new(),
             health: OnceLock::new(),
+            mixes: OnceLock::new(),
         }
+    }
+
+    /// Starts the local mixes service (once per process). Until then every hook below is
+    /// a no-op and `local_mixes` answers nothing.
+    pub fn attach_mixes(&self, host: Arc<dyn MixHost>) -> std::io::Result<()> {
+        self.attach_mixes_timed(host, MixTiming::default())
+    }
+
+    /// [`attach_mixes`](Self::attach_mixes) with its own debounce (tests shorten it).
+    pub fn attach_mixes_timed(
+        &self,
+        host: Arc<dyn MixHost>,
+        timing: MixTiming,
+    ) -> std::io::Result<()> {
+        if self.mixes.get().is_none() {
+            let _ = self.mixes.set(MixService::start(host, timing)?);
+        }
+        Ok(())
+    }
+
+    /// The local mixes service, once attached.
+    pub fn mixes(&self) -> Option<&MixService> {
+        self.mixes.get()
     }
 
     /// Starts the tag-health service (once per process). Until then every hook below is
@@ -268,12 +295,18 @@ impl LocalSource {
         if let Some(health) = self.health.get() {
             health.note();
         }
+        if let Some(mixes) = self.mixes.get() {
+            mixes.note_index();
+        }
     }
 
     /// A scan ended; `changed` when it added, updated or removed a file.
     pub fn scan_finished(&self, changed: bool) {
         if let Some(health) = self.health.get() {
             health.note_scan(changed);
+        }
+        if let Some(mixes) = self.mixes.get() {
+            mixes.note_scan(changed);
         }
     }
 
@@ -691,10 +724,25 @@ impl LocalSource {
                 );
             }
         }
+        // So does a mixes pass.
+        if let Some(mixes) = self.mixes.get() {
+            if !mixes.pause(STOP_WAIT) {
+                mixes.resume();
+                if let Some(health) = self.health.get() {
+                    health.resume();
+                }
+                return Err(
+                    "the local mixes are still being made; try again in a moment".to_owned(),
+                );
+            }
+        }
         if let Err(error) = self.detach_catalog(catalog_wait) {
-            // Nothing was stopped: tag health goes on.
+            // Nothing was stopped: tag health and the mixes go on.
             if let Some(health) = self.health.get() {
                 health.resume();
+            }
+            if let Some(mixes) = self.mixes.get() {
+                mixes.resume();
             }
             return Err(error);
         }
@@ -1044,6 +1092,23 @@ pub fn open_at_startup(app: &AppHandle) {
     })) {
         tracing::warn!("the tag-health thread could not start: {error}");
     }
+    // Likewise the local mixes (V2-D15), and the history tells them about a finished play.
+    if let Err(error) = source.attach_mixes(Arc::new(LocalMixHost {
+        source: Arc::downgrade(&source),
+        app: app.clone(),
+    })) {
+        tracing::warn!("the local mixes thread could not start: {error}");
+    }
+    if let Some(history) = state.history() {
+        let observed = Arc::downgrade(&source);
+        history.set_local_observer(move || {
+            if let Some(source) = observed.upgrade() {
+                if let Some(service) = source.mixes() {
+                    service.note_plays();
+                }
+            }
+        });
+    }
     let Some(root) = config::data_root() else {
         source.fail_open("no data folder is available for local.db".to_owned());
         notify();
@@ -1105,6 +1170,55 @@ impl HealthHost for LocalHealthHost {
             super::tag_health::TAG_HEALTH_CHANGED_EVENT,
             super::tag_health::TagHealthChangedDto { count },
         );
+    }
+}
+
+/// What the local mixes service reads and reports through the app (V2-D15).
+pub struct LocalMixHost {
+    pub source: Weak<LocalSource>,
+    pub app: AppHandle,
+}
+
+impl MixHost for LocalMixHost {
+    /// The rows of the open index. The index is upgraded for this call only and dropped
+    /// before it returns, so removing Local can delete `local.db`.
+    fn library(&self) -> Result<Option<Vec<oxitide_local::mixes::MixTrack>>, String> {
+        let Some(source) = self.source.upgrade() else {
+            return Ok(None);
+        };
+        let Some(index) = source.host().and_then(|host| host.index()) else {
+            return Ok(None);
+        };
+        oxitide_local::mixes::read(&index)
+            .map(Some)
+            .map_err(|error| error.to_string())
+    }
+
+    fn plays(&self) -> Vec<crate::mixes::rules::Play> {
+        self.app
+            .state::<AppState>()
+            .history()
+            .map(|history| {
+                history
+                    .local_plays()
+                    .into_iter()
+                    .map(|play| crate::mixes::rules::Play {
+                        track: play.track,
+                        at: play.at,
+                        completed: play.completed,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn now(&self) -> i64 {
+        crate::mixes::unix_now()
+    }
+
+    fn changed(&self) {
+        use tauri::Emitter;
+        let _ = self.app.emit(crate::mixes::LOCAL_MIXES_CHANGED_EVENT, ());
     }
 }
 

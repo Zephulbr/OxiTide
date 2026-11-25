@@ -18,6 +18,7 @@ mod lrc;
 mod lyrics;
 mod media_controls;
 mod meter;
+mod mixes;
 mod palette;
 mod panic_log;
 pub mod perf;
@@ -538,6 +539,9 @@ fn main() {
             commands::local_tag_health,
             commands::local_tag_health_ignore,
             commands::local_tag_health_unignore,
+            commands::local_mixes,
+            commands::local_mix,
+            commands::local_artist_mix,
             commands::remove_source,
             commands::oxitide_playlists,
             commands::oxitide_playlist,
