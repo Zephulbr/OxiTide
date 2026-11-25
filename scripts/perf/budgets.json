@@ -95,6 +95,11 @@
     { "metric": "long_task_max_ms", "max": 100 },
     { "metric": "memory_max_mb", "max": 865 }
   ],
+  "S16": [
+    { "metric": "advance_max_gap_ms", "max": 100 },
+    { "metric": "underrun_count", "max": 0, "required": true },
+    { "metric": "long_task_max_ms", "max": 100 }
+  ],
   "S14": [
     { "metric": "cpu_app_pct", "max": 2.0, "of": "median" },
     { "metric": "cpu_webview_pct", "max": 16.7, "of": "median" },
