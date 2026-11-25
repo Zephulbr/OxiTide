@@ -1,8 +1,8 @@
 # V2 M6: audio analysis, AutoMix stored features, local mixes (plan)
 
 - **Date:** 2026-11-24
-- **Status:** Planned. Wave 1 (T42, T44) is written in full; later tasks are outlines, written in
-  full when each starts, from the "As landed" notes of the ones before it (as M4 and M5 did). Two
+- **Status:** In progress. T42 landed (2026-11-25); T44 running. T42, T44 and T43 are written in
+  full; later tasks are outlines, written in full when each starts, from the "As landed" notes of the ones before it (as M4 and M5 did). Two
   agents at a time.
 - **Spec:** `docs/superpowers/specs/2026-10-17-oxitide-v2-modular-sources-design.md`, milestone M6:
   "Audio analysis + AutoMix stored features; local mixes — visible change: mixes and smoother local
@@ -292,19 +292,129 @@ debounce; the remote classification test.
 
 ---
 
+## T43 — the analysis job, stored analyses, the engine using them (local + app + ui)
+
+**Scope:** `crates/oxitide-local/` (the `analysis` table's reads and writes, "what needs analysing"),
+`crates/oxitide-app/` (an `analysis/` module: the job thread, its scheduling and yields, the
+engine's `MeasureSource`, the config fields and commands, `remote/rpc.rs` classification),
+`crates/oxitide-audio/` **only** if the engine must expose a small read the job needs (say what and
+why; no planner change), `ui/` (Settings → Sources → Local: the two toggles and the progress line;
+`api.ts` mirrors), `scripts/perf/` (scenario S16), `docs/agents/app-shell.md`, `docs/agents/perf.md`.
+Spec: V2-D14, V2-D28, V2-D42.
+
+**Read first:** this plan's "As landed (T42)" (the API, the JSON, the provider's rules: **it runs on
+the playback worker and must answer from memory**); "As landed (T44)" (`added_at`, its reads);
+`docs/agents/audio.md` "AutoMix measures and the track analysis"; `oxitide-local`'s index
+(`schema.rs` `analysis`, `write.rs` — the delete on a track's removal, `index/mod.rs` the writer,
+`read.rs` the counts); `sources/scan_host.rs` (`lower_priority`, how a scan runs and announces,
+its control and stop); `sources/local.rs` (how a local `TrackRef` maps to a `tracks.id` and a
+path); M5's "As landed (T39)" (a read-only pass on its own connection, the debounced recompute);
+`perf.rs` and `docs/agents/perf.md` (scenarios, `OXITIDE_PERF_SCENARIO`, budgets).
+
+### What to build
+
+- **The job.** One background thread (`std::thread`, never a tokio worker), started when Local is
+  enabled and set up, at the lowest OS priority (reuse `scan_host.rs` `lower_priority`; move it to
+  a shared place if both need it). One track at a time: pick the next track, decode and analyse it
+  with **`oxitide_audio::analysis::analyze_file(path, cancel)`** (not your own decode or downmix:
+  stored positions are anchored to exactly the frames playback decodes), store the JSON, repeat.
+  Memory stays at one track's analyser state. It stops within ~1 s at exit or when Local is turned
+  off (`cancel` is checked before every decoded buffer), and never holds the index writer while
+  decoding.
+- **What needs analysing.** A track with no `analysis` row, or one whose `version` is not
+  `ANALYSIS_VERSION` (a version bump re-analyses everything; oldest version first is fine). A
+  tag-only edit keeps the audio key and so the row; a changed audio key is a new track row (V2-D32),
+  so it is picked up as new. A track whose analysis fails (`TooShort`, `BadFormat`, a file error) is
+  recorded so it is not retried on every pass: store a failure marker you define (read `schema.rs`
+  first: whether `features` may be null decides between a null row with a reason and a new column;
+  any schema change goes through `local.db`'s migration path, **numbered after T44's `added_at`
+  migration**, which is on your base) and retry it only when its location's file changes
+  (size/mtime) or on a version bump. Offline volumes are skipped, not failed.
+- **Order:** the upcoming queue's local tracks first (the next few items after the current one;
+  re-read when the queue changes), then recently added (T44's `added_at`, newest first), then the
+  rest (any stable order).
+- **Yields** (the job waits, then continues where it was; a yield never discards a complete
+  result):
+  - while a scan runs (the scan host says so) and for a few seconds after;
+  - for ~10 s after a track starts or a seek;
+  - while the engine plans an AutoMix transition (the last part of a track with AutoMix on; pick a
+    rule you can observe without changing the planner, e.g. the job sleeps while the playing
+    track's remaining time is under 30 s with AutoMix on);
+  - while playing, it skips files on the **same volume** as the playing local file (spinning-disk
+    contention), and comes back to them later;
+  - **on battery** (Windows `GetSystemPowerStatus`; Linux `/sys/class/power_supply/*/online` for
+    the mains supply; unknown → treat as mains), it pauses and resumes on mains;
+  - *Pause analysis while playing* (below) on: no analysis while playback is playing;
+  - forced off under `OXITIDE_PERF_SCENARIO` **except** in S16 (below), which turns it on.
+- **Storing.** Through `oxitide-local`'s writer (add the write functions there: upsert one track's
+  analysis, record a failure), short transactions, never during a scan's write. Reads (the next
+  batch to analyse, counts, one track's measures) on a read connection of their own, as T39's pass.
+- **The engine's provider.** Implement T42's `MeasureSource` in the app and set it with
+  `Engine::set_measure_source` at startup (it lives as long as the engine; nothing drops under
+  `AppState`'s lock). It answers **only from an in-memory cache**: when a track starts and when the
+  queue changes, a helper thread (not the playback worker, not the main thread) loads the stored
+  measures (`TrackAnalysis::from_json(..).measures()`) of the current track and the next few local
+  ones into the cache, **only rows whose `version` is `ANALYSIS_VERSION`** and that pass
+  `from_json`; a miss answers `None` (live). TIDAL refs answer `None` always. When the job
+  stores a track that is in the upcoming window, it refreshes the cache. With AutoMix off the
+  engine never asks, so nothing else changes.
+- **Settings → Sources → Local** (config in `LocalConfig`, written by the existing sync config
+  writers): *Analyse library* (on by default) and *Pause analysis while playing* (off by default),
+  each with help text that states the costs (CPU while it runs, on the order of 10 MB of memory
+  per track at a time, a few KB per track in the local library database, laptops pause on
+  battery); a progress line "Analysed N of M" (failed tracks counted as done, and said: "N
+  couldn't be analysed"), live while it runs. Turning *Analyse library* off stops the job; stored
+  analyses stay and keep being used.
+- **Commands:** a status read (`analysed`, `failed`, `total`, `running`, `paused_reason` as data:
+  `battery`, `playing`, `scan`, `off`…) and its change event (throttled, at most ~1/s), the config
+  writers. Classify each in `remote/rpc.rs` (all `NOT_EXPOSED` unless you argue otherwise).
+- **`api.ts`:** mirror the status DTO and event; add `stored_end` / `stored_start` to the
+  `TransitionReport` mirror (T42 left them out).
+- **S16 perf scenario** (V2-D42, `docs/agents/perf.md`'s pattern): playback while the job analyses
+  a fixture library; budgets: no underruns, S4's advance gaps unchanged, `long_task_max_ms` ≤ 100.
+  Add it to `scripts/perf` with its corpus/fixture instructions; **running it is the owner's**.
+- **i18n:** every new string through `t()` with a translator note; add the keys to every locale as
+  M5 did (machine drafts, marked the way M5 marked them); `check.mjs` stays at 0 errors and the
+  warning count does not rise above 219.
+
+### Tests
+
+**End to end (the one that matters most):** write a fixture file, analyse it with `analyze_file`,
+store it, play it and a second analysed file through a real engine (the audio crate's test fake
+outputs, or the app's existing engine test harness) with the app's provider set and AutoMix on, and
+assert the `TransitionReport` says `stored_end` **and** `stored_start`. Do it for a FLAC, a lossy
+file with encoder delay (MP3 or AAC/M4A, whichever the decoder handles gaplessly) and a 48 kHz file.
+T42 only tested `analyze_file` on a synthesized 8 kHz WAV: if playback's decoded length and the
+analysis's `duration_s` disagree by more than 0.5 s, every stored end silently falls back to live
+and nothing else fails, so this test is the guard. Also from T42's untested list: a local file that
+fails mid-track falls back to live for its end (the engine's `failed` guard), and the provider
+answers within a stated bound (e.g. under 1 ms from the cache, measured in a test with a loaded
+cache).
+
+The picker (unanalysed and old-version first by the order above; failures not retried until the
+file changes or the version bumps; offline volumes skipped); each yield rule as a pure decision
+function over plain inputs (scan, recent start/seek, AutoMix tail window, same volume, battery,
+pause-while-playing, perf env) plus one threaded test that the job actually waits and resumes;
+cancellation and stop within the bound; store and read back through `local.db` (temp dirs,
+synthesized files, never the real app data folders); a track removed from the index drops its
+analysis (the existing cascade); the provider (a hit after the cache is loaded, a miss → `None`,
+TIDAL → `None`, an invalid or old-version stored row → `None`, never blocking: it takes no lock the
+job or a loader can hold for long); the commands and the event throttle; the Settings section
+(component tests: toggles write the config, the progress line words N of M and the failure count);
+the remote classification test.
+
+### Gates
+
+`cargo metadata --locked`, `cargo fmt --all -- --check`, `cargo test --workspace --no-fail-fast`,
+`cargo clippy --workspace --all-targets -- -D warnings` (and the app crate's with
+`--features release-identity`), `npm --prefix ui run check`, `npm --prefix ui test`,
+`npm --prefix ui run build`, `node scripts/i18n/check.mjs`, `node --test scripts/i18n/i18n.test.mjs`.
+
+---
+
 ## Wave 2–3 outlines
 
-- **T43 local + app + ui — the analysis job (V2-D14, V2-D28):** one background thread at the lowest
-  OS priority, one track at a time, decoding to T42's reduced-rate mono and calling
-  `analyze_track`; order: upcoming queue tracks → recently added → the rest; yields during scans,
-  track starts/seeks and live AutoMix analysis; skips files on the volume the current track plays
-  from while playing; pauses on battery (laptops); forced off under `OXITIDE_PERF_SCENARIO`. Stores
-  `analysis (track_id, version, features)` on the index's writer; re-analyses on a version bump (a
-  tag-only edit keeps the audio key and so the analysis). Implements T42's provider from the index
-  for the engine. Settings → Sources → Local: *Analyse library* (on), *Pause analysis while playing*
-  (off), progress ("Analysed N of M"), the costs in the help text. The perf scenario S16 (playback
-  during analysis: no underruns, S4 advance gaps unchanged, `long_task_max_ms` ≤ 100) added to
-  `scripts/perf` per `docs/agents/perf.md`; running it is the owner's.
+- **T43** is written in full above.
 - **T45 ui — the combined Home and the mix page (V2-D11, V2-D15):** `home` leaves `TIDAL_ROUTES`:
   Home shows personal shelves from every enabled source (Local's mix shelves from T44; TIDAL's
   personal rows when signed in), TIDAL editorial rows labelled and last; with TIDAL off or signed out
