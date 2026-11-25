@@ -162,6 +162,53 @@
   - **Untested:** the real `LocalMixHost` (needs an `AppHandle`: the tests use a host over the same index reads), the
     event reaching a window, the history observer wired in `open_at_startup`, and a library of tens of thousands of
     tracks (no timing was taken; a pass is one bulk read plus in-memory rules).
+- **As landed (T45), 2026-11-25:** `ui/` only, no Rust. Files: `lib/homeCompose.ts` (+test), `lib/mixTitle.ts`,
+  `lib/localMixes.ts`, `lib/components/{LocalMixShelf,MixMosaic}.svelte`, `views/LocalMix.svelte`, `views/Home.svelte`,
+  `views/LocalArtist.svelte`, `lib/{sourceGate,nav.svelte,titles,viewData,playlists.svelte,RoutedPage}`,
+  `lib/components/PlaylistPicker.svelte`, `remote/` (routes, api, convert, `mixTitle.ts`, `pages/LocalMix{,es}.svelte`,
+  Library, App), locales (17 app keys, 9 remote keys, machine drafts via `apply-draft.mjs`), `ui/design/DESIGN.md` §2.14,
+  `docs/agents/ui.md`. For **T46**:
+  - **Where shelves plug into Home.** `lib/homeCompose.ts` `composeHome` returns the ordered `HomeBlock`s; `Home.svelte`
+    renders them in one `{#each}` (`local-shelves`, `tidal-personal`, `tidal-invite`, `tidal-editorial`, `local-empty`).
+    A feature shelf (similar vibe, flow mixes) is one more block kind, or more `LocalMixShelf` DTOs in the `fresh` /
+    `more` parts if `local_mixes` lists them: add the kind to `LocalMixKind` and `mixTitle` (a literal-key `switch`, so
+    `tsc` flags the missing case) and the card works unchanged. "Shelves explain themselves while analysing" is a new
+    block (or `local-empty`-style row) placed by `composeHome`; test it there as a pure function.
+  - **Reuse.** The card is `lib/components/LocalMixShelf.svelte` (props `shelf`, `onopen`, `onplay`; the DTO of the same
+    name is aliased `MixDto` inside). Its cover is `MixMosaic.svelte` (`covers`, `size`, `label`). The page is
+    `views/LocalMix.svelte` (route `{ name: "local-mix", id }`; any `id` the backend accepts works, so a feature mix with
+    its own id needs no UI route work). Shelves are read through `localMixesSource()` (`lib/viewData.ts`, key
+    `LOCAL_MIXES_KEY`); `playMix`, `mixOrigin`, `isMixGone`, `loadMixRows` are in `lib/localMixes.ts`. The row-menu entry
+    for "Similar vibe" belongs in `lib/rowActions.ts` / `menus.ts` (not touched).
+  - **TIDAL personal / editorial signal.** `PageSection.kind` (TIDAL's module type, e.g. `MIX_LIST`) **and** the items'
+    `item_type` (`MIX` / `MIX_LIST`, `shapeForItemType === "mix"`) must both say mix: a section whose `kind` contains
+    `MIX` and whose majority of items are mixes is personal (TIDAL builds those per account); everything else, including
+    an empty or unknown `kind`, is editorial. Never a title. Personal rows of `getHome` show (at most 2) after the
+    existing personal shelves, minus items "Made for you" already shows; editorial rows keep their cap of 4 after the
+    split.
+  - **Decided against the brief.**
+    - (1) `RoutedPage.svelte`, `viewData.ts`, `playlists.svelte.ts` and `PlaylistPicker.svelte` are outside the scope list
+      and were touched: `RoutedPage` is the only route switch (and passes `tidalSignedIn` to Home); `viewData` holds the
+      shelves' cache source; the create dialog had no way to start from a name, so `openCreateOxitide(rows, { name })` and
+      `PlaylistActions.initialName` were added (an empty field is seeded, the user edits it).
+    - (2) Home's reveal now also waits on TIDAL's own home rows (they feed the personal block, and a late arrival would
+      push rows down); the editorial part still shows its own spinner and error state.
+    - (3) `startRouteFor` ignores its argument (always Home), so a Local-default user lands on Home, whose empty state
+      links to the Local albums.
+    - (4) "Sign in" on the invitation row opens Settings → Sources (TIDAL's card has the sign-in form), not a new form.
+    - (5) Local counts as "on" for `ready` and `unavailable` (the phone's `localBrowsable` rule); an unreadable source
+      list is treated as TIDAL-only, as before sources existed.
+    - (6) The mix card is its own component, not a `MediaCard`: `MediaCard`'s targets are album/playlist/mix-by-TIDAL-id.
+      It copies the carousel card's box, hover and play button and carries `.media` so the carousel's step works.
+    - (7) The artist mix opens by the id `localArtistMix` answers (`page.mix.id`), asked with a one-row page after the
+      artist page shows; a failure hides the button.
+    - (8) The phone's mix tile shows the first cover (no mosaic), and its mix ids are bounded strings (256), not tokens.
+    - (9) "See all" / "Open feed" literals on Home moved to `t()` (`search.seeAll`, `home.openFeed`).
+  - **Untested.** Real TIDAL home module types (the classification is tested on fixtures, and the live types of
+    TIDAL's personal rows are unverified); a real window (layout of the mosaic, the compact rows, the carousel step,
+    forced colours, Rack, Linux); the `local_mixes_changed` event through a real Tauri window (the test fires a mocked
+    listener); Save as playlist through the real backend (the test checks the dialog's call and the snapshots through the
+    actions double); the phone page on a real phone; translations are machine drafts.
 
 ## What is on `main` for M6
 

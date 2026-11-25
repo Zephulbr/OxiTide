@@ -1029,6 +1029,33 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
 - **Privacy**: a label, a value and a file's title are the user's own tags. They are shown as text and
   never become a message key, an id or a log line.
 
+### 2.14 The combined Home and Local mixes (V2 M6, T45)
+
+- **Home is every source's.** Order, top to bottom: the masthead and Jump back in (unchanged), Local's
+  *fresh* shelves (Recently added, On repeat), TIDAL's personal rows, Local's other shelves (Rediscover,
+  Never played, decades, genres), then TIDAL's editorial rows under the "From TIDAL" eyebrow. Every
+  block is a `.block` shelf that rises in with the same stagger. With TIDAL signed out the last block is
+  one compact row (below); with Local off the page is what it was before.
+- **The mix card** (`LocalMixShelf.svelte`) is a carousel card (210px, 12px padding, the cover's radius
+  `--radius-card`) whose cover is `MixMosaic`: one cover fills the square; two sit side by side; three
+  are one tall left cell and two stacked; four make a 2×2. Cells are 1px apart on `--line`. No cover
+  draws `Cover`'s placeholder. Under it, the title (500 weight, one line, ellipsis) and the track
+  count in `--text-muted` 12.5px. The cover is the card's tab stop and opens the mix; the 40px accent
+  play button rises from the cover's bottom-right corner on hover or focus, like MediaCard's. The hover
+  wash is the accent (a mix has no cover colour of its own). In forced colours the button is ButtonFace.
+- **The compact rows** (TIDAL signed out; Local on with no shelf yet) are one line in a bordered
+  `--surface-1` box (`--radius-card`, 12px/16px padding): a `--text-muted` sentence and, after it, a
+  `--surface-2` button (sign in) or a `.view-all` text link (browse albums). They take no shelf height.
+- **The mix page** is a Local list page: `DetailHeader` (kicker "Mix", the mosaic as its cover, the track
+  count as its stats line, Play and Shuffle), *Save as playlist* beside them as a `DetailAction`, and
+  the Local track table below. A mix that is gone shows an `EmptyState` heading and a button back to
+  Home. A local artist's page gains a *More from this artist* `DetailAction` (sparkles icon) only when
+  that mix has tracks.
+- **Modes:** nothing here branches on mode. Atmosphere, Studio and Rack all take the page and the
+  cards through the semantic tokens above; the Rack shell shows Home in its display unmodified.
+- **Phone:** *Local mixes* is a Library entry (sparkles) and a tile grid of the shelves (one cover, not the
+  mosaic); the mix page is `DetailHead` plus the shared track list.
+
 ## 3. Where things live
 
 | Concern | Location |

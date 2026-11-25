@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, type LocalMixShelf } from "./api";
+import { api, type LocalMixShelf, type TrackSummary } from "./api";
 import { isMixGone, loadMixRows, mixOrigin, playMix } from "./localMixes";
+import type { Toasts } from "./toasts.svelte";
 import { clearViewCache, load as loadCached, peek } from "./viewCache";
 import { localMixesSource } from "./viewData";
 
@@ -10,7 +11,13 @@ vi.mock("./api", async (importOriginal) => ({
 }));
 
 const mix: LocalMixShelf = { id: "decade:1990", kind: "decade", parts: { decade: 1990 }, track_count: 2, covers: [] };
-const row = (n: number) => ({ track: `local:t${n}`, title: `S${n}`, artist: "A", duration_secs: 1, available: true });
+const row = (n: number): TrackSummary => ({
+  track: `local:t${n}`,
+  title: `S${n}`,
+  artist: "A",
+  duration_secs: 1,
+  available: true,
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -41,9 +48,9 @@ describe("local mixes' helpers", () => {
     await loadCached(localMixesSource(), () => {});
     expect(peek(localMixesSource())).toBeDefined();
     vi.mocked(api.localMix).mockRejectedValue("that mix is not in the library any more");
-    const toasts = { show: vi.fn() } as never;
-    await playMix(mix, toasts);
-    expect(vi.mocked(toasts.show)).toHaveBeenCalledWith(expect.stringContaining("This mix is gone"), { severity: "info" });
+    const show = vi.fn();
+    await playMix(mix, { show } as unknown as Toasts);
+    expect(show).toHaveBeenCalledWith(expect.stringContaining("This mix is gone"), { severity: "info" });
     expect(peek(localMixesSource())).toBeUndefined();
     expect(api.playTracks).not.toHaveBeenCalled();
   });
