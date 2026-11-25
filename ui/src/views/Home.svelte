@@ -168,11 +168,20 @@
   let localSettled = $state(false);
   // svelte-ignore state_referenced_locally
   let capped = $state(
-    [...(tidal === "live" ? tidalSources : []), ...(local === "on" ? [mixesSource] : [])].every(
-      (source) => peek(source as Source<unknown>) !== undefined,
-    ),
+    sourceList.list.length > 0 &&
+      [...(tidal === "live" ? tidalSources : []), ...(local === "on" ? [mixesSource] : [])].every(
+        (source) => peek(source as Source<unknown>) !== undefined,
+      ),
   );
-  const ready = $derived(((tidal !== "live" || tidalSettled) && (local !== "on" || localSettled)) || capped);
+  /// Which sources can answer is known: the source list has answered (an IPC round trip
+  /// after the window opens, so a first Home can mount before it), or the cap passed
+  /// without it (the read failed; an empty list is TIDAL's, as before sources existed).
+  /// Until then Home asks no source and shows its spinner, so a source switched off is
+  /// never asked and no block shows only to give way to the spinner again.
+  const answered = $derived(sourceList.list.length > 0 || capped);
+  const ready = $derived(
+    answered && (((tidal !== "live" || tidalSettled) && (local !== "on" || localSettled)) || capped),
+  );
 
   /// One personal source: settles on its first value (cached or fetched) or
   /// on failure; a failed source leaves its shelf hidden.
@@ -218,38 +227,42 @@
     }
   }
 
+  // The reveal cap runs once, from mount; a source changing state does not restart it.
   $effect(() => {
-    // Only the sources that can answer are asked, and again when that changes
-    // (TIDAL signing in, Local switched on). Untracked: cached sources apply
-    // synchronously; their reads must not make this mount effect re-run on its
-    // own writes.
-    const asksTidal = tidal === "live";
-    const asksLocal = local === "on";
-    untrack(() => {
-      if (asksTidal) void loadPersonal();
-      if (asksLocal) void loadLocal();
-    });
     const timer = setTimeout(() => (capped = true), REVEAL_CAP_MS);
     return () => clearTimeout(timer);
+  });
+
+  // Each source is asked once it can answer, and again only when its own state changes
+  // (TIDAL signing in, Local switched on), so one source's change never re-asks the
+  // other. Untracked: cached sources apply synchronously; their reads must not make
+  // these effects re-run on their own writes.
+  $effect(() => {
+    if (!answered || tidal !== "live") return;
+    untrack(() => void loadPersonal());
+  });
+  $effect(() => {
+    if (!answered || local !== "on") return;
+    untrack(() => void loadLocal());
   });
 
   // The shelves changed (a scan, a finished local play, a new day): ask again. The source
   // is `freshMs: 0`, so a Home opened after an event it missed asks again on its own.
   $effect(() => {
     if (local !== "on") return;
-    let unlisten: Promise<() => void> | undefined;
+    let unlisten: Promise<(() => void) | undefined> | undefined;
     try {
       unlisten = listen(LOCAL_MIXES_CHANGED_EVENT, () => {
         untrack(() => {
           invalidate(LOCAL_MIXES_KEY);
           void loadLocal();
         });
-      });
+      }).catch(() => undefined);
     } catch {
       // No desktop runtime (a test, the browser): nothing to follow.
     }
     return () => {
-      void unlisten?.then((off) => off()).catch(() => {});
+      void unlisten?.then((off) => off?.());
     };
   });
 

@@ -235,6 +235,46 @@ describe("Home with Local on and no shelf yet", () => {
   });
 });
 
+describe("Home before the source list answers", () => {
+  /// Lets the mount's effects and any synchronous reveal run.
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it("asks TIDAL for nothing when the list then says TIDAL is off, though a session is held", async () => {
+    sources.apply([]);
+    mount({ tidalSignedIn: true });
+    await settle();
+    sources.apply([info("tidal", "disabled"), info("local", "ready")]);
+    await screen.findByText("Fresh from your library");
+    for (const call of [api.getHome, api.getForYou, api.getUserPlaylists, api.getFeed, api.getHistoryPage]) {
+      expect(call).not.toHaveBeenCalled();
+    }
+  });
+
+  it("asks each TIDAL source once when the list then says both sources are on", async () => {
+    sources.apply([]);
+    mount();
+    await settle();
+    sources.apply([info("tidal", "ready"), info("local", "ready")]);
+    await screen.findByText("From TIDAL");
+    await screen.findByText("Fresh from your library");
+    for (const call of [api.getHome, api.getForYou, api.getUserPlaylists, api.getFeed, api.getHistoryPage, api.localMixes]) {
+      expect(call).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("keeps its spinner until the list answers, so no block shows and then gives way to it", async () => {
+    sources.apply([]);
+    mount({ tidalSignedIn: false });
+    await settle();
+    expect(screen.queryByText(/TIDAL is signed out/)).toBeNull();
+    expect(screen.getByRole("status")).toBeTruthy();
+    sources.apply([info("tidal", "ready"), info("local", "ready")]);
+    await screen.findByText("Fresh from your library");
+    expect(screen.getByText(/TIDAL is signed out/)).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
 describe("Home follows local_mixes_changed", () => {
   it("asks for the shelves again and shows the new ones, without polling", async () => {
     sources.apply([info("tidal", "disabled"), info("local", "ready")]);

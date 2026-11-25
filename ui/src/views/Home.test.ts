@@ -2,6 +2,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import type { Nav } from "../lib/nav.svelte";
+import { sources } from "../lib/sources.svelte";
 import type { Toasts } from "../lib/toasts.svelte";
 import { fakePlayer } from "../lib/test/fakes";
 import Home from "./Home.svelte";
@@ -61,6 +62,17 @@ afterEach(cleanup);
 
 describe("Home reveal", () => {
   it("leaves the pending state once the personal sources settle", async () => {
+    // Home waits for the source list before it asks anything; this is a TIDAL-only one.
+    sources.apply([
+      {
+        key: "tidal",
+        kind: "tidal",
+        name: "TIDAL",
+        state: "ready",
+        activity: { kind: "none" },
+        caps: { search: true, library: true, favorites: true, lyrics: true, artwork: true, tag_editing: false },
+      },
+    ]);
     render(Home, {
       nav: { goto: vi.fn() } as unknown as Nav,
       player: fakePlayer(),
