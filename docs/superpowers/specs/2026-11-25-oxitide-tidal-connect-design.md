@@ -3,8 +3,8 @@
 - **Date:** 2026-11-25
 - **Owner:** V
 - **Status:** Draft for owner review. TC-D1–TC-D4 were agreed with the owner on 2026-11-25. The rest
-  is proposed. Probe 2 (§9) gates the M6b plan: TC-D1 and TC-D3 rest on device calls no one has run
-  yet, and each has a fallback in §9.
+  is proposed. Probe 2 (§9) gates the M6b plan: TC-D1, TC-D2 and TC-D3 rest on device calls no one
+  has run yet, and each has a fallback in §9.
 - **Parents:** V2 spec `2026-10-17-oxitide-v2-modular-sources-design.md` (§2 item 10, V2-D43,
   milestone M6b, §9 item 11).
 - **Research:** `plans/notes/2026-11-23-tidal-connect-sender-spike.md` (protocol, cloud queue API,
@@ -63,7 +63,7 @@ remote. Stopping the cast brings playback back to the PC at the same track and p
   - The dialog has *Stop playback on <device>* (default), *Leave it playing* and *Cancel*, plus a "Don't ask again" box (TC-D9) that sets the Settings choice.
   - Exits that cannot ask use the safe default (TC-D10).
   - *Leave it playing* sends no `endSession` and does not delete the cloud queue. The device keeps the session [bench: a dropped controller did not end it].
-  - The device stops on its own whenever its token runs out [untested; probe 2].
+  - How long the device then keeps playing is unknown. It swapped OxiTide's token for one of its own (`switch_client`), whose lifetime and refresh nobody has seen, so it may be hours or until the queue ends [untested; probe 2 P5].
   - The next start offers to reconnect (TC-D11).
 - **TC-D4 — Skip Local tracks on the device.**
   - Only TIDAL items go to the cloud queue. Local items stay in OxiTide's queue, marked "Not on <device>", and the device plays past them.
@@ -165,9 +165,9 @@ pub enum RenderReport {
 ```
 
 - The engine calls the renderer from its command thread and never blocks on the network. The renderer owns a Tokio runtime or task set, so the engine keeps its sync style. Reports come back on a channel the engine worker selects on.
-- `Next` and `Prev` become `select(index)` using the engine's own next and previous rules, which already cover repeat and the "restart if past 3 s" rule. The device's `next` / `previous` are not used, so one rule decides what comes next.
-- The device's own `next`, from its app or its button, arrives as `notifyMediaChanged`; the engine moves its index to match.
-- With repeat-one the engine selects the same item at its end. Repeat-all wraps the same way. `setRepeatMode` is sent so a device-side skip behaves the same, but the engine's choice wins. This needs a check that a re-select of the current item restarts it (probe 2).
+- **The device advances; the engine follows.** At a natural track end the device moves through the cloud queue on its own, and `setRepeatMode` (off, all, one) is kept equal to the engine's repeat so it does the same as the engine would. Every device move, whether a track end or its own app or button, arrives as `notifyMediaChanged`, and the engine moves its index to match (§5.3).
+- **User actions select.** `Next`, `Prev` and a click in the queue become `select(index)`, using the engine's own next and previous rules: repeat, the "restart if past 3 s" rule, and skipping Local items while casting. The device's `next` / `previous` are not used, so one rule decides what a user's skip does.
+- A `select` of the current item must restart it. That is probe 2's P2.
 
 ### 5.3 Queue mirror (TC-D1, TC-D4)
 
@@ -176,7 +176,7 @@ pub enum RenderReport {
 - **Diffs.** Each revision is diffed against the cloud copy, comparing TIDAL items by `(ref, occurrence)`.
   - Appends and inserts become `PUT items` with `mode` and `item_id`.
   - Moves become `PATCH items {after, ids}`. Removals become `DELETE items/{uid}`.
-  - A diff larger than 50 operations, or any `412` (stale ETag), re-creates the queue instead: `POST` the whole TIDAL part, then `loadCloudQueue` at the current item and position, with no audible gap on the current track.
+  - A diff larger than 50 operations, or any `412` (stale ETag), re-creates the queue instead: `POST` the whole TIDAL part, then `loadCloudQueue` at the current item and position. This is likely audible: on the WiiM a load went PAUSED → BUFFERING → PLAYING over about 1.2 s [WiiM]. That is acceptable for a rare path but not per edit, which is why probe 2's P1 matters.
   - After a set of writes, `refreshQueue {queueId}` tells the device to re-read. A probe 2 item checks that the device keeps playing the current item through it.
 - **Large queues:** at most 100 items per request, appended in pages in the background starting from the current item, and capped at 1,000 items. TIDAL's `maxAfterSize` / `maxBeforeSize` of 10 means the device only looks a few items ahead. Past the cap, the window slides as playback moves, with the cap applied around the current item.
 - **Local items** have no cloud id. The map skips them, and the device plays past them (TC-D4). If the current OxiTide item is Local when a cast starts, the cast starts at the next TIDAL item.
@@ -186,7 +186,7 @@ pub enum RenderReport {
 
 | Consumer | While casting |
 |---|---|
-| Player bar / UI (`position_feed`) | Same `state` / `position` events. `PlaybackState.cast` (new: `Option<CastInfo { device_name, device_id }>`) shows "Playing on <device>". `stream` is `None`, `dsp_active` false, `bit_perfect` false, with no quality line and no BP badge. Volume is the device's (TC-D13), so `volume_fixed` stays false. |
+| Player bar / UI (`position_feed`) | Same `state` / `position` events. `PlaybackState.cast` (new: `Option<CastInfo { device_name, device_id }>`) shows "Playing on <device>". `stream` is `None`, `dsp_active` false, `bit_perfect` false, with no quality line and no BP badge. Volume is the device's (below), so `volume_fixed` stays false. |
 | Queue view | Unchanged, plus a "Not on <device>" label on Local items (TC-D4). |
 | Tray, thumbbar, SMTC/MPRIS, Discord | Unchanged: driven by `State` and `NowPlaying`. Discord says what it says today. |
 | History, scrobbling | Unchanged: a play counts from `NowPlaying` and the position ticks, which now come from the device's progress. |
@@ -208,9 +208,10 @@ move the slider. The PC's local volume is kept and restored on handback.
 - **New `TidalClient::ensure_fresh(margin)`** refreshes when `expires_at` is within `margin`, using the same single-flight lock and the same store save.
 - **New `TidalClient::token_changes()`** returns a `tokio::sync::watch` generation counter that every successful refresh bumps.
 - **While casting**, a task wakes at `expires_at − 5 min` and calls `ensure_fresh`. On every generation bump, whatever caused it, the task sends `updateServerInfo` with both server infos rebuilt from the new access token.
-- **`expires_at` of `None`:** this happens for logins saved before the field existed. Refresh at once when the cast starts, which sets it, then follow it.
+- **`expires_at` of `None`:** `auth.rs` stores `None` when TIDAL's answer omits `expires_in`. Refresh at once when the cast starts. If the answer still has no expiry, refresh every 30 min while casting.
 - **A failed refresh** (`Unauthorized`) ends the cast as "Signed out of TIDAL" and the usual session-expired path runs.
-- **Probe 2 must show** that the device keeps playing past the first token's expiry after an `updateServerInfo`. If it does not, TC-D2's fallback in §9 applies.
+- **What is known:** the device swaps OxiTide's token for its own (`switch_client`) and streams on that, so OxiTide's expiry may not matter to playback at all. Probe 2 P5 measures how long a device plays with no updates. P4 shows the device accepts an `updateServerInfo`. Together they decide whether this upkeep is required or just hygiene.
+- **Lifetime:** the observed lifetime is at least about 4 h; one run started with 232 minutes left [WiiM log]. The exact `expires_in` is read when probe 2 refreshes.
 
 ### 5.6 Commands and events
 
@@ -306,10 +307,16 @@ pre-release, built and published only with the owner's OK), run by the issue aut
 | P1 | `PUT` append / prepend, `PATCH` move, `DELETE` item with an `If-Match` chain, then `refreshQueue`; the current track keeps playing and `next` reaches the moved item | TC-D1 | Re-create the queue and re-load on every edit (§5.3's fallback path, always); if that gaps audibly, a read-only queue while casting |
 | P2 | `selectQueueItem` to a later item and to the current one (restart); `previous`; `seek`; `setRepeatMode` | §5.2 | Use the device's `next` / `previous` and accept its rules |
 | P3 | `setVolume` steps (0.05) and their report latency; `setMute` | §5.4 volume, sleep fade | Coarse slider; sleep timer pauses without a fade |
-| P4 | Play past the first token's expiry while sending `updateServerInfo` with a fresh token. Needs the probe to refresh the login the way OxiTide does and save it back, so OxiTide must be closed during the run and the tester must agree; a run of about 4 h with a long queue at low volume | TC-D2 | Hand over a refresh token after all (back to the owner), or re-load the queue with the new token |
-| P5 | Drop the socket with no `endSession`, wait until the token has expired plus 10 min, reconnect with `startSession`: `joined`, player state, progress | TC-D3 *Leave it playing*, TC-D11 | The quit dialog offers only *Stop*/*Cancel*; reattach becomes "the device stopped" cleanup |
+| P4 | Mid-cast, send `updateServerInfo` with a newly refreshed access token: `resultCode 0`, no server error, playback and a following `next` continue | TC-D2 | Re-load the queue with the new token at each refresh; if that also fails, the refresh-token question goes back to the owner |
+| P5 | **The control.** Load a long queue at low volume, drop the socket with no `endSession`, and send no updates. Every 30 min reconnect with `startSession` and read `joined`, player state and progress, then drop again, until OxiTide's token has expired plus 30 min | TC-D3 *Leave it playing*, TC-D11, TC-D2's weight | The device stops early or errors: the quit dialog offers only *Stop* / *Cancel*, and reattach becomes "the device stopped" cleanup. The device plays on past expiry: TC-D2's upkeep is hygiene, and TC-D3's text says "until you stop it" |
 
-P4 and P5 can run in one session. Like the first run, the log is scrubbed, and the tester sends it.
+**Refreshing in P4.** The released probe promises to read OxiTide's login read-only. P4 needs a
+fresh token, and there are two ways to get one. The owner picks before probe 2 is built:
+- **(a) OxiTide refreshes.** OxiTide stays open and refreshes, and the probe re-reads the keyring. The promise holds, but OxiTide only refreshes after a rejected request, so the probe would need a way to trigger one.
+- **(b) The probe refreshes.** It refreshes the way OxiTide does and saves the result back, with OxiTide closed and the tester told first.
+
+P5 needs a run of at least the token's remaining lifetime, about 4 h or more. Like the first run,
+the log is scrubbed, and the tester sends it.
 
 ## 10. Risks
 
