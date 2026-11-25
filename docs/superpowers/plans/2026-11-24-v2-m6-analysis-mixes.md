@@ -213,7 +213,15 @@
     - (7) "Analysed N of M" is analysed + failed of this version over all tracks.
     - (8) The "fails mid-track" test is in the engine's tests, because it needs `local::test_hooks` (private to the
       audio crate). It fails with the `failed` guard removed.
+    - (9) A finished library stays "done" (null reason) until the index changes, whatever plays: the yields are not
+      reported then, so a finished library sends no event per track. Tracks that only wait on a drive that is away stay
+      in `total` with no reason shown.
   - **Untested.**
+    - The job thread runs at background priority and shares three short locks with the engine's listener
+      (`PlaybackWatch`, the cache's window, the service state; each held for a few field writes). All tests ran at
+      normal priority, so a preempted holder delaying the listener was not measured.
+    - Linux: the gates ran on Windows only, so the `cfg(target_os = "linux")` code (`power.rs` `linux_state`, the
+      moved `lower_priority` branch) was not compiled here.
     - The real `LocalAnalysisHost` (it needs an `AppHandle`; the tests use a host over the same source), the event
       reaching a window, and the `build_player` wiring (the e2e test wires an engine the same way by hand).
     - `GetSystemPowerStatus` on a laptop and the Linux sysfs read on real hardware (the parsers are tested).

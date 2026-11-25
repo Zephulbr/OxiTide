@@ -60,6 +60,52 @@ fn the_job_analyses_every_track_stores_it_and_reports_it_done() {
     );
 }
 
+/// A finished library stays "done" whatever plays: no `Drive`, `Playback` or `Transition`
+/// state, and no event per track, until the index changes.
+#[test]
+fn a_finished_library_says_done_while_local_tracks_play_and_sends_nothing_more() {
+    let (a, b) = (wav(4.0, 220.0), wav(4.0, 330.0));
+    let library = Library::new("done", &[("a.wav", &a), ("b.wav", &b)]);
+    let host = TestHost::new(&library.source);
+    start(&library, &host);
+    wait_until(LONG, "both analysed and reported done", || {
+        status_is(&host, |s| {
+            s.analysed == 2 && !s.running && s.paused_reason.is_none()
+        })
+    });
+    let sent = host.statuses.lock().unwrap().len();
+
+    // A local file plays from the library's drive, just started, near the end with AutoMix.
+    let playing = library.track("a.wav");
+    host.set(|inputs| {
+        inputs.automix = true;
+        inputs.seen = Seen {
+            playing: true,
+            since_start: Some(Duration::from_secs(1)),
+            remaining_ms: Some(5_000),
+            current: Some(playing.clone()),
+            window: Arc::default(),
+        };
+    });
+    for _ in 0..6 {
+        service(&library).wake();
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(service(&library).status().paused_reason, None, "still done");
+    assert_eq!(
+        host.statuses.lock().unwrap().len(),
+        sent,
+        "no event per playback change"
+    );
+
+    // Off is still said.
+    host.set(|inputs| inputs.enabled = false);
+    service(&library).wake();
+    wait_until(LONG, "off", || {
+        service(&library).status().paused_reason == Some(PauseReason::Off)
+    });
+}
+
 #[test]
 fn a_track_too_short_to_analyse_is_recorded_once_and_counted_as_failed() {
     let (short, long) = (wav(1.0, 220.0), wav(4.0, 330.0));

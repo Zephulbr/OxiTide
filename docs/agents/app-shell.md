@@ -231,6 +231,10 @@ Spec V2-D14, V2-D28, V2-D42. The reads and writes are `oxitide-local/src/analysi
   (`oxitide-analysis-helper`, normal priority) loads the window (the current track and the next 4 local ones, as
   `Queue::peek_next_index` walks: repeat one = the same track, repeat all wraps) whenever it changes or the job stores a
   track in it; only rows of this version that pass `from_json` are kept.
+- **Done.** A pick that finds nothing with nothing skipped marks the library done until `note_index` (a scan, a tag
+  job, a folder change): the job then sleeps, and the status stays "done" (null reason) whatever plays, so no event goes
+  out per track. Something left on the playing file's drive is `drive`; what only waits on a drive that is away or a
+  deferred track has no reason shown.
 - **Status.** `local_analysis_status` (async, memory) → `{analysed, failed, total, running, paused_reason}`;
   `local_analysis_changed` carries the same, at most once a second and only on a change (counts re-read then). Not
   forwarded to the phone. Config: `[local] analysis` (default **true**, also for a `[local]` written before it) and

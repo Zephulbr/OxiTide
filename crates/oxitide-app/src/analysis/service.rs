@@ -115,6 +115,8 @@ struct State {
     loaded: Option<u64>,
     away: Vec<(VolumeId, Instant)>,
     deferred: Vec<(String, Instant)>,
+    /// Every track is analysed or failed: the job sleeps until the index changes.
+    exhausted: bool,
 }
 
 struct Shared {
@@ -202,7 +204,11 @@ impl AnalysisService {
     /// The index changed (a scan ended, a tag job, a folder removed): the counts are read
     /// again and the job looks for new tracks.
     pub fn note_index(&self) {
-        lock(&self.shared.state).counts_dirty = true;
+        {
+            let mut state = lock(&self.shared.state);
+            state.counts_dirty = true;
+            state.exhausted = false;
+        }
         self.wake();
     }
 
@@ -234,7 +240,11 @@ impl AnalysisService {
     /// Lets the threads use the index again after a [`AnalysisService::pause`] whose
     /// removal did not happen.
     pub fn resume(&self) {
-        lock(&self.shared.state).paused = false;
+        {
+            let mut state = lock(&self.shared.state);
+            state.paused = false;
+            state.exhausted = false;
+        }
         self.wake();
     }
 
@@ -248,6 +258,7 @@ impl AnalysisService {
         };
         state.status_dirty = true;
         state.loaded = None;
+        state.exhausted = false;
         drop(state);
         self.shared.helper_wake.notify_all();
     }
@@ -432,6 +443,43 @@ impl Shared {
         (volumes, tracks)
     }
 
+    /// The pick found nothing: say why. Something left on the playing file's drive is
+    /// `Drive`; nothing left at all (no drive or track skipped would change that) marks the
+    /// library done until the index changes; what only waits on a drive that is away, or a
+    /// deferred track, is not a state the line names.
+    fn nothing_picked(&self, pick: &Pick<'_>, playing: Option<&VolumeId>) {
+        let found = |pick: &Pick<'_>| {
+            self.with_index(Role::Job, |index| stored::candidates(index, pick))
+                .and_then(Result::ok)
+                .map(|found| !found.is_empty())
+        };
+        if let Some(playing) = playing {
+            let others: Vec<VolumeId> = pick
+                .skip_volumes
+                .iter()
+                .filter(|volume| *volume != playing)
+                .cloned()
+                .collect();
+            if found(&Pick {
+                skip_volumes: &others,
+                ..*pick
+            }) == Some(true)
+            {
+                self.set_status(false, Some(PauseReason::Drive));
+                return;
+            }
+        }
+        let everything = Pick {
+            skip_volumes: &[],
+            skip_tracks: &[],
+            ..*pick
+        };
+        if found(&everything) == Some(false) {
+            lock(&self.state).exhausted = true;
+        }
+        self.set_status(false, None);
+    }
+
     fn mark_away(&self, volume: VolumeId, now: Instant) {
         let mut state = lock(&self.state);
         if !state.away.iter().any(|(known, _)| *known == volume) {
@@ -460,7 +508,22 @@ fn run_job(shared: &Shared) {
         }
         let now = Instant::now();
         let (inputs, window) = shared.inputs(now, Role::Job);
-        let skip = match decide(&inputs) {
+        let decision = decide(&inputs);
+        if lock(&shared.state).exhausted {
+            // Everything is analysed: playback, battery or a scan change nothing until the
+            // index does (`note_index`), so the status stays "done" and no event goes out per
+            // track. Only the job being off or Local gone is still said.
+            let reason = match decision {
+                Decision::Wait(
+                    reason @ (PauseReason::Off | PauseReason::Perf | PauseReason::Unavailable),
+                ) => Some(reason),
+                _ => None,
+            };
+            shared.set_status(false, reason);
+            shared.job_wait(shared.timing.idle);
+            continue;
+        }
+        let skip = match decision {
             Decision::Wait(reason) => {
                 shared.set_status(false, Some(reason));
                 shared.job_wait(shared.timing.tick);
@@ -492,9 +555,7 @@ fn run_job(shared: &Shared) {
             }
             Some(Ok(mut found)) if !found.is_empty() => found.remove(0),
             Some(Ok(_)) => {
-                // Nothing left, or only what waits on the playing file's drive.
-                let reason = skip.is_some().then_some(PauseReason::Drive);
-                shared.set_status(false, reason);
+                shared.nothing_picked(&pick, skip.as_ref());
                 shared.job_wait(shared.timing.idle);
                 continue;
             }
@@ -647,7 +708,7 @@ fn run_helper(shared: &Shared) {
         let mut next = now + shared.timing.tick;
         if let Some(due) = due {
             if due <= now {
-                emit(shared, now);
+                emit(shared);
             } else {
                 next = next.min(due);
             }
@@ -666,8 +727,10 @@ fn run_helper(shared: &Shared) {
     }
 }
 
-/// Reads the counts if they moved, and sends the status if it changed.
-fn emit(shared: &Shared, now: Instant) {
+/// Reads the counts if they moved, and sends the status if it changed. The gap counts from
+/// the moment the event goes out, after the counts read, so a slow read cannot bunch two
+/// events together.
+fn emit(shared: &Shared) {
     if lock(&shared.state).counts_dirty {
         if let Some(Ok(counts)) =
             shared.with_index(Role::Helper, |index| stored::counts(index, VERSION))
@@ -689,7 +752,7 @@ fn emit(shared: &Shared, now: Instant) {
             return;
         }
         state.status_dirty = false;
-        state.last_emit = Some(now);
+        state.last_emit = Some(Instant::now());
         state.status.clone()
     };
     shared.host.changed(&status);
