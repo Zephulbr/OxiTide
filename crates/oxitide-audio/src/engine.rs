@@ -11532,50 +11532,63 @@ mod tests {
         assert!(decoded.is_err(), "the fault ends the decode with an error");
         let truncated_s = sink.samples.len() as f64 / 8000.0;
 
-        let mut files = local_files(&[("b", "tone-b.flac")]);
-        files.insert("a".into(), long.clone());
         let end = claimed(truncated_s, 0, 300);
         let start = claimed(1.0, 0, 0);
-        let source = source(move |t| match t.id() {
-            "a" => Some(end.clone()),
-            "b" => Some(start.clone()),
-            _ => None,
-        });
-        let engine = build_engine(
-            Arc::new(FileResolver {
-                files,
-                vanish: Vec::new(),
-                resolves: Arc::new(AtomicUsize::new(0)),
-            }),
-            Arc::new(crate::fetch::MapFetcher {
-                files: HashMap::new(),
-            }),
-            Box::new(PacedOutput {
-                inner: NullOutput::new(),
-                per_frame: TRANSITION_PACE,
-            }),
-            Quality::Lossless,
-        );
-        engine.set_measure_source(source);
-        engine.set_dsp(automix(1000, true, false, false));
         let item = |id: &str, album: &str| QueueItem {
             album: album.into(),
             ..local_item(id, 13)
         };
-        engine
-            .handle(EngineCmd::PlayTracks {
-                items: vec![item("a", "A"), item("b", "B")],
-                start: 0,
-            })
-            .unwrap();
-        wait_for(|| engine.state().last_transition.is_some());
-        let report = *engine.state().last_transition.unwrap();
-        engine.handle(EngineCmd::Clear).unwrap();
+        // The end comes as a surprise (a fault, not the file's length), so on a loaded
+        // runner the next track's head may not be pre-read in time; the engine then makes
+        // a plain crossfade without AutoMix's plan (no `features`), which says nothing
+        // about the guard. Each attempt must keep the end live; up to three are made for
+        // one that planned with the head, which is the one that proves the guard.
+        let mut planned = None;
+        for _ in 0..3 {
+            let mut files = local_files(&[("b", "tone-b.flac")]);
+            files.insert("a".into(), long.clone());
+            let (end, start) = (end.clone(), start.clone());
+            let engine = build_engine(
+                Arc::new(FileResolver {
+                    files,
+                    vanish: Vec::new(),
+                    resolves: Arc::new(AtomicUsize::new(0)),
+                }),
+                Arc::new(crate::fetch::MapFetcher {
+                    files: HashMap::new(),
+                }),
+                Box::new(PacedOutput {
+                    inner: NullOutput::new(),
+                    per_frame: TRANSITION_PACE,
+                }),
+                Quality::Lossless,
+            );
+            engine.set_measure_source(source(move |t| match t.id() {
+                "a" => Some(end.clone()),
+                "b" => Some(start.clone()),
+                _ => None,
+            }));
+            engine.set_dsp(automix(1000, true, false, false));
+            engine
+                .handle(EngineCmd::PlayTracks {
+                    items: vec![item("a", "A"), item("b", "B")],
+                    start: 0,
+                })
+                .unwrap();
+            wait_for(|| engine.state().last_transition.is_some());
+            let report = *engine.state().last_transition.unwrap();
+            engine.handle(EngineCmd::Clear).unwrap();
+            assert!(
+                !report.stored_end,
+                "a failed file's end is live: {report:?}"
+            );
+            if report.features.is_some() {
+                planned = Some(report);
+                break;
+            }
+        }
         crate::local::test_hooks::uninstall(&long);
-        assert!(
-            !report.stored_end,
-            "a failed file's end is live: {report:?}"
-        );
+        let report = planned.expect("one attempt planned the transition with the head");
         assert!(
             report.stored_start,
             "the next track's start is stored: {report:?}"
