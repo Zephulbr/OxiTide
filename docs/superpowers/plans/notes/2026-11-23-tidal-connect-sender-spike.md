@@ -5,8 +5,9 @@
   `spike/connect-probe`) passed the local bench against TIDAL's own receiver binary (§bench) and
   a real WiiM Pro (§WiiM run): the device accepted OxiTide's login and played. Still open for
   the design: §5.2 (tokens while casting), §5.4 (errors and reconnects) and the `cloud-queue-v2`
-  risk (§4). The owner added Connect to V2.0 on 2026-11-25 (V2 spec V2-D43, milestone M6b); a
-  dated Connect spec comes next.
+  risk (§4). The owner added Connect to V2.0 on 2026-11-25 (V2 spec V2-D43, milestone M6b). The
+  design is `specs/2026-11-25-oxitide-tidal-connect-design.md` (draft); its probe 2 (§9) gates
+  the M6b plan.
 - **Trigger:** GitHub issue #11 ("TIDAL Connect so I can use my WiiM Pro").
 - **Related:** `2026-10-09-tidal-connect-receiver-spike.md` (the opposite direction).
 

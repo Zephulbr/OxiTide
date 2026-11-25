@@ -629,8 +629,8 @@ downloads/sync.
   - **Placement:** M6b, after M6 (it needs M2's capability set and `TrackRef` queues) and before
     M7, so the parity gate, perf run and smokes cover it. It depends on no other 2.0 milestone and
     nothing depends on it, so it can move to 2.1 without touching the rest if it threatens 2.0.
-  - **Its own dated spec** before the M6b plan (open questions in §9), stating its perf impact
-    (PM-D1).
+  - **Its own dated spec** before the M6b plan: `2026-11-25-oxitide-tidal-connect-design.md`
+    (draft; perf impact in its §7).
 
 ## 4. Architecture
 
@@ -776,7 +776,8 @@ Each milestone gets its own dated plan in `docs/superpowers/plans/`.
 9. Release numbering for Jellyfin (2.1 alongside the V2-D28 extras, or 2.2) — owner, later.
 10. ~~Product details~~ — decided: onboarding / Settings → Sources (V2-D36–D38), tag editor / tag
     health (V2-D39–D40), Local pages (V2-D41), perf scenarios and budgets (V2-D42).
-11. TIDAL Connect (V2-D43), for its spec — owner + spec: how OxiTide's queue maps onto the cloud
+11. TIDAL Connect (V2-D43) — taken up in `2026-11-25-oxitide-tidal-connect-design.md` (TC-D1–D4
+    agreed 2026-11-25; the rest gated on its probe 2). The questions were: how OxiTide's queue maps onto the cloud
     queue (mirror and sync edits, or hand it over); tokens while casting (push `updateServerInfo`
     after each refresh, as TIDAL desktop does, or hand the device a refresh token) and what the
     device does when OxiTide closes; queues with Local tracks; errors and reconnects (device
