@@ -8,8 +8,9 @@
   and are agreed. A consistency pass the same day added per-location tags (compilations), the
   reserved `oxitide` / `url` ref keys and `PlaylistRef`, and the playlist/favorites milestones.
   Product details V2-D36–D42 (source states, onboarding, Settings → Sources, tag editor, tag
-  health, Local pages, perf budgets) agreed the same day. The only open item is Jellyfin's release
-  number (§9).
+  health, Local pages, perf budgets) agreed the same day. **2026-11-25:** the owner added TIDAL
+  Connect casting (§2 item 10, V2-D43, milestone M6b) after the issue #11 spike confirmed it on a
+  real device. Open items: Jellyfin's release number and Connect's design questions (§9).
 - **Parents:** `2026-09-24-oxitide-post-mvp-roadmap.md` (2026-10-17 revision: "then V2 (modular
   sources)"), `plans/notes/2026-10-17-v1-release-gate.md` ("After 1.0" V2 seams; the persisted-data
   versioning step).
@@ -44,6 +45,8 @@ usable with no TIDAL account.
    SMTC/MPRIS, Discord (text + logo), phone remote (control, browse, artwork).
 9. **Migration and durability** — side-by-side preview builds; the release build adopts the
    preview's data or migrates 1.x one-way with a backup; rolling backups of irreplaceable data.
+10. **TIDAL Connect casting** (owner, 2026-11-25; issue #11) — pick a TIDAL Connect device (WiiM,
+    Bluesound, …) and play the TIDAL queue on it; the device streams from TIDAL itself (V2-D43).
 
 **2.1 candidates (owner, 2026-10-17):** computed ReplayGain for untagged local tracks, musical key
 detection, full-track beat grids (V2-D28); plain-text lyrics editing and the "other tags" panel
@@ -54,7 +57,8 @@ libraries as Local folders (use Jellyfin), live folder watching, Opus / APE / Wa
 MusicBrainz lookup ("auto-tag"), external similarity (Last.fm / ListenBrainz / TIDAL similar
 artists for local tracks), copying TIDAL playlists into OxiTide playlists, cross-source matching
 (ISRC), file renaming/organising, Spotify, macOS / Android, a headless daemon, runtime
-plugins, network renderers (UPnP / Chromecast / AirPlay), downloads/sync.
+plugins, network renderers (UPnP / Chromecast / AirPlay; TIDAL Connect is the exception, item 10),
+downloads/sync.
 
 ## 3. Decisions
 
@@ -611,6 +615,22 @@ plugins, network renderers (UPnP / Chromecast / AirPlay), downloads/sync.
     S15's album open is half of S6's because no network is involved.
   - **`underrun_count`** is a new engine metric; it is added to the **1.x** engine as well (1.0
     release gate) so S4 / S9 runs can report it now.
+- **V2-D43 — TIDAL Connect casting** (owner, 2026-11-25; issue #11). OxiTide acts as a TIDAL
+  Connect **controller**: it finds receivers over mDNS, creates a TIDAL cloud queue and hands the
+  device a session; the device streams from TIDAL on its own. Feasibility:
+  `plans/notes/2026-11-23-tidal-connect-sender-spike.md` (a WiiM Pro accepted OxiTide's login and
+  played, paused and skipped, 2026-11-24).
+  - **A TIDAL-source capability**, not a new source or output: only TIDAL tracks can be cast.
+    How a queue with Local tracks behaves is the Connect spec's call.
+  - **While casting the engine is bypassed:** no DSP/EQ, crossfade, AutoMix, cache, bit-perfect
+    path or CatJam beats; the UI says so instead of showing settings that do nothing.
+  - **Security:** tokens cross only a `wss://` socket whose chain verifies against TIDAL's Connect
+    CA; never the plain `ws://` path. Logs never carry tokens, ids or the device's address.
+  - **Placement:** M6b, after M6 (it needs M2's capability set and `TrackRef` queues) and before
+    M7, so the parity gate, perf run and smokes cover it. It depends on no other 2.0 milestone and
+    nothing depends on it, so it can move to 2.1 without touching the rest if it threatens 2.0.
+  - **Its own dated spec** before the M6b plan (open questions in §9), stating its perf impact
+    (PM-D1).
 
 ## 4. Architecture
 
@@ -676,6 +696,7 @@ Sources are compiled in behind cargo features; no runtime plugin system.
 | M4 | UI: onboarding, sidebar by source, Local pages, search tabs, badges, Settings → Sources; local favorites (`library.db`) | Local usable end to end |
 | M5 | OxiTide playlists + M3U8 (V2-D21/D22); tag health + editor (V2-D33); integrations (V2-D13); phone remote art | Feature matrix complete |
 | M6 | Audio analysis + AutoMix stored features; local mixes | Mixes and smoother local transitions |
+| M6b | TIDAL Connect casting (V2-D43): device discovery and picker, cast session, cloud queue sync, device status in the player bar / tray / phone remote | Play TIDAL on a Connect device |
 | M7 | Preview-root adoption (V2-D4) and 1.x migration (V2-D16), parity gate (V2-D5), perf, smokes, 2.0 release identity | `v2.0.0` |
 
 Each milestone gets its own dated plan in `docs/superpowers/plans/`.
@@ -755,3 +776,9 @@ Each milestone gets its own dated plan in `docs/superpowers/plans/`.
 9. Release numbering for Jellyfin (2.1 alongside the V2-D28 extras, or 2.2) — owner, later.
 10. ~~Product details~~ — decided: onboarding / Settings → Sources (V2-D36–D38), tag editor / tag
     health (V2-D39–D40), Local pages (V2-D41), perf scenarios and budgets (V2-D42).
+11. TIDAL Connect (V2-D43), for its spec — owner + spec: how OxiTide's queue maps onto the cloud
+    queue (mirror and sync edits, or hand it over); tokens while casting (push `updateServerInfo`
+    after each refresh, as TIDAL desktop does, or hand the device a refresh token) and what the
+    device does when OxiTide closes; queues with Local tracks; errors and reconnects (device
+    sleep, address change, `notify*ServerError`); TIDAL's `cloud-queue-v2` flag (v1 may be
+    retired).
