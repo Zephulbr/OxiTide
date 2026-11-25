@@ -11511,6 +11511,77 @@ mod tests {
         }
     }
 
+    /// V2 T43 (T42's untested guard): a local file that fails mid-track is not
+    /// its own end, so its stored end is never used, even when the stored
+    /// length happens to match where the audio stopped. The next track's stored
+    /// start still is. The provider claims the truncated length, so the length
+    /// check alone would let the end through: only the `failed` guard keeps it
+    /// live.
+    #[test]
+    fn a_local_file_that_fails_mid_track_measures_its_end_live() {
+        let long = crate::local::tests::long_wav();
+        let len = std::fs::metadata(&long).unwrap().len();
+        crate::local::test_hooks::install(&long, move |file| {
+            crate::local::tests::fault_source(file, len, 140_000, false)
+        });
+        // Where the faulty file's audio ends, as playback decodes it.
+        let mut sink = crate::decode::CollectSink::new();
+        let decoded = crate::local::open(&long, None, |_| {})
+            .unwrap()
+            .decode(&mut sink);
+        assert!(decoded.is_err(), "the fault ends the decode with an error");
+        let truncated_s = sink.samples.len() as f64 / 8000.0;
+
+        let mut files = local_files(&[("b", "tone-b.flac")]);
+        files.insert("a".into(), long.clone());
+        let end = claimed(truncated_s, 0, 300);
+        let start = claimed(1.0, 0, 0);
+        let source = source(move |t| match t.id() {
+            "a" => Some(end.clone()),
+            "b" => Some(start.clone()),
+            _ => None,
+        });
+        let engine = build_engine(
+            Arc::new(FileResolver {
+                files,
+                vanish: Vec::new(),
+                resolves: Arc::new(AtomicUsize::new(0)),
+            }),
+            Arc::new(crate::fetch::MapFetcher {
+                files: HashMap::new(),
+            }),
+            Box::new(PacedOutput {
+                inner: NullOutput::new(),
+                per_frame: TRANSITION_PACE,
+            }),
+            Quality::Lossless,
+        );
+        engine.set_measure_source(source);
+        engine.set_dsp(automix(1000, true, false, false));
+        let item = |id: &str, album: &str| QueueItem {
+            album: album.into(),
+            ..local_item(id, 13)
+        };
+        engine
+            .handle(EngineCmd::PlayTracks {
+                items: vec![item("a", "A"), item("b", "B")],
+                start: 0,
+            })
+            .unwrap();
+        wait_for(|| engine.state().last_transition.is_some());
+        let report = *engine.state().last_transition.unwrap();
+        engine.handle(EngineCmd::Clear).unwrap();
+        crate::local::test_hooks::uninstall(&long);
+        assert!(
+            !report.stored_end,
+            "a failed file's end is live: {report:?}"
+        );
+        assert!(
+            report.stored_start,
+            "the next track's start is stored: {report:?}"
+        );
+    }
+
     /// Stopping a local track (its stream dropped) or finishing it ends the
     /// read-ahead thread: nothing keeps the file open.
     #[test]
