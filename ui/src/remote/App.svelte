@@ -19,6 +19,8 @@
   import LocalAlbum from "./pages/LocalAlbum.svelte";
   import LocalAlbums from "./pages/LocalAlbums.svelte";
   import LocalArtist from "./pages/LocalArtist.svelte";
+  import LocalMix from "./pages/LocalMix.svelte";
+  import LocalMixes from "./pages/LocalMixes.svelte";
   import LocalArtists from "./pages/LocalArtists.svelte";
   import Mix from "./pages/Mix.svelte";
   import Mixes from "./pages/Mixes.svelte";
@@ -166,6 +168,10 @@
         <LocalAlbum id={route.id} />
       {:else if route.name === "local-artist"}
         <LocalArtist id={route.id} />
+      {:else if route.name === "local-mixes"}
+        <LocalMixes />
+      {:else if route.name === "local-mix"}
+        <LocalMix id={route.id} />
       {/if}
       </div>
       {/key}

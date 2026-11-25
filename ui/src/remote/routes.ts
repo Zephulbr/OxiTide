@@ -21,7 +21,15 @@ export type RemoteRoute =
   | { name: "local-albums" }
   | { name: "local-artists" }
   | { name: "local-album"; id: string }
-  | { name: "local-artist"; id: string };
+  | { name: "local-artist"; id: string }
+  // Local's mixes (V2-D15). A mix's id is the PC's own text (`recent`, `genre:drum and bass`),
+  // not a token: it travels percent-encoded and the PC decides whether it is a mix.
+  | { name: "local-mixes" }
+  | { name: "local-mix"; id: string };
+
+/// The longest mix id the hash carries (a genre's own text is in it); the same bound
+/// as the desktop's saved route.
+const MAX_MIX_ID = 256;
 
 const SIMPLE = ["now", "queue", "search", "home", "explore", "foryou", "mixes", "library", "history"] as const;
 const NUMERIC = /^\d+$/;
@@ -46,6 +54,10 @@ export function parseHash(hash: string): RemoteRoute {
     case "local":
       if (parts.length === 2 && arg === "albums") return { name: "local-albums" };
       if (parts.length === 2 && arg === "artists") return { name: "local-artists" };
+      if (parts.length === 2 && arg === "mixes") return { name: "local-mixes" };
+      if (parts.length === 3 && arg === "mix" && parts[2].length <= MAX_MIX_ID) {
+        return { name: "local-mix", id: parts[2] };
+      }
       if (parts.length === 3 && (arg === "album" || arg === "artist") && TOKEN.test(parts[2])) {
         return { name: arg === "album" ? "local-album" : "local-artist", id: parts[2] };
       }
@@ -78,6 +90,10 @@ function safeDecode(parts: string[]): string[] {
 
 export function hrefFor(route: RemoteRoute): string {
   switch (route.name) {
+    case "local-mixes":
+      return "#/local/mixes";
+    case "local-mix":
+      return `#/local/mix/${encodeURIComponent(route.id)}`;
     case "local-albums":
       return "#/local/albums";
     case "local-artists":

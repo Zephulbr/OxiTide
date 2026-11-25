@@ -19,6 +19,7 @@
   const LOCAL_LINKS: Link[] = [
     { label: "library.localAlbums", icon: "disc-3", route: { name: "local-albums" } },
     { label: "library.localArtists", icon: "music", route: { name: "local-artists" } },
+    { label: "library.localMixes", icon: "sparkles", route: { name: "local-mixes" } },
   ];
 
   const { api } = useRemote();

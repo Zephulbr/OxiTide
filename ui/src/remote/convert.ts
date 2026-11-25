@@ -4,6 +4,7 @@ import type {
   Artist,
   ArtistSummary,
   HistoryEntry,
+  LocalMixShelf,
   Mix,
   PageItem,
   PageTrackInput,
@@ -19,6 +20,7 @@ import { artRefFromLegacy, LOCAL_SOURCE, parseRef, tidalDtoRef, tidalId, type Ar
 import type { RemoteRoute } from "./routes";
 import { localRoute, routeForItem } from "./routes";
 import { t } from "./i18n.svelte";
+import { mixTitle } from "./mixTitle";
 
 /// One track row, whatever the source (catalogue, feed, history, queue). The
 /// shared id is a ref (V2-D20); the TIDAL-only row actions convert it with
@@ -260,6 +262,20 @@ export function localArtistTile(artist: ArtistSummary): Tile {
     image: art(artist.art, 320),
     round: true,
     route: localRoute("artist", artist.artist),
+    track: null,
+  };
+}
+
+/// One of Local's mixes as a tile: its first cover (the phone shows one, not the
+/// desktop's mosaic), its title in the phone's words and its track count.
+export function localMixTile(mix: LocalMixShelf): Tile {
+  return {
+    key: `local-mix-${mix.id}`,
+    title: mixTitle(mix),
+    subtitle: t("common.trackCount", { count: mix.track_count }),
+    image: art(mix.covers[0], 320),
+    round: false,
+    route: { name: "local-mix", id: mix.id },
     track: null,
   };
 }
