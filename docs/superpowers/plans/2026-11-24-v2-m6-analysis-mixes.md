@@ -1,8 +1,8 @@
 # V2 M6: audio analysis, AutoMix stored features, local mixes (plan)
 
 - **Date:** 2026-11-24
-- **Status:** In progress. Wave 1 landed (T42, T44: 2026-11-25). T42, T44 and T43 are written in
-  full; later tasks are outlines, written in full when each starts, from the "As landed" notes of
+- **Status:** In progress. Wave 1 landed (T42, T44: 2026-11-25); wave 2 (T43, T45) running. T42–T45
+  are written in full; later tasks are outlines, written in full when each starts, from the "As landed" notes of
   the ones before it (as M4 and M5 did). Two agents at a time.
 - **Spec:** `docs/superpowers/specs/2026-10-17-oxitide-v2-modular-sources-design.md`, milestone M6:
   "Audio analysis + AutoMix stored features; local mixes — visible change: mixes and smoother local
@@ -452,16 +452,86 @@ the remote classification test.
 
 ---
 
+## T45 — the combined Home and the mix page (ui)
+
+**Scope:** `ui/` only: `views/Home.svelte` (and new components under `lib/components/`), a new
+`views/LocalMix.svelte`, `lib/nav.svelte.ts` (the `local-mix` route and its restore),
+`lib/sourceGate.ts` (`home` leaves `TIDAL_ROUTES`; `startRouteFor("local")` becomes Home),
+`lib/titles.ts`, `views/LocalArtist.svelte` (*More from this artist*), the phone remote's pages
+(`ui/src/remote/`), locales and notes, `ui/design/DESIGN.md` (and per-mode files if a mode needs
+its own look), `docs/agents/ui.md`. **No Rust**: T44 left no backend to do; if something is
+missing, stop and say so in the report instead of adding it. Spec: V2-D11, V2-D15.
+
+**Read first:** this plan's "As landed (T44)" (commands, DTOs, ids, kinds, title parts,
+thresholds, the event); `docs/agents/ui.md` (Home/Explore/search, page data cache, name links,
+drag and drop); `views/Home.svelte` as it is (how TIDAL's home loads through `viewCache`, its
+rows and hero); `lib/sourceGate.ts` and its tests; `views/LocalTracks.svelte` and
+`views/LocalArtist.svelte` (how Local rows render, play, show availability and apply content
+filters; the `TrackSummary → QueueItem` helper); `api.oxitidePlaylistCreate` (T34: an OxiTide
+playlist from `QueueItem` snapshots); the remote's Local pages.
+
+### What to build
+
+- **Home is every source's.** `home` leaves `TIDAL_ROUTES`, so Home never turns into TIDAL's
+  sign-in. Order: **personal shelves first, TIDAL editorial last and labelled** (V2-D11):
+  1. Local's *Recently added* and *On repeat*;
+  2. TIDAL's personal rows (the user's own mixes, recently played, their history-driven rows)
+     when TIDAL is enabled and signed in;
+  3. Local's *Rediscover*, *Never played*, decade and genre shelves;
+  4. TIDAL's editorial rows under a "From TIDAL" heading.
+
+  Classifying TIDAL's rows as personal or editorial needs a signal in the home DTOs that is not a
+  row's English title: find one (module type, the row's link target, a "for you" flag…), state it
+  in the report, and put anything you cannot classify with editorial. TIDAL signed out but
+  enabled: Local's shelves, then one compact row inviting sign-in (not the full sign-in page).
+  TIDAL disabled: Local's shelves only. Local off or not set up: today's TIDAL Home, unchanged.
+  Local on with no shelf yet (a small or new library): a short empty state saying mixes appear as
+  the library grows and gets played, with a link to the Local albums.
+- **A mix shelf** is a card per mix (`LocalMixShelf`): a cover mosaic of up to four `covers` (one
+  cover fills the card; none uses the existing placeholder), its title worded from `kind` and
+  `parts` through `t()` (seven kinds: whole sentences with placeholders, e.g. "{genre} mix",
+  "The {decade}s"), the track count, and a play button on hover/focus like other Home cards. It
+  opens the mix page. Shelves reload on `local_mixes_changed` (invalidate the cache entry; no
+  polling).
+- **The mix page** (`local-mix` route `{ name: "local-mix", id }`, restored by nav like the other
+  Local routes, its title in `titles.ts`): header (mosaic, title, count), *Play*, *Shuffle*, the
+  rows as the Local track lists render them (availability, explicit/content filters, row menus,
+  drag through `lib/dragDrop.svelte.ts`), all pages loaded (a mix is ≤ 100 tracks; page 200), and
+  *Save as playlist*, which creates an OxiTide playlist named from the mix title (editable in the
+  existing create dialog if one exists) with the rows' `QueueItem` snapshots. An id that is no
+  longer a mix (T44's error `that mix is not in the library any more`) shows a short "this mix is
+  gone" state with a way back to Home, not an error toast loop.
+- **More from this artist** on a local artist page: when `localArtistMix(artistRef)` has
+  `track_count > 0`, a button (or a small shelf) that opens `local-mix` with `artist:<id>`.
+- **Start route:** `startRouteFor("local")` returns Home; update its tests.
+- **Phone remote:** a *Mixes* entry under Library listing the shelves and a mix page that plays
+  it (the reads are allowlisted), following the remote's Local pages.
+- **Rules:** semantic tokens only, no mode branching; width-driven layout in CSS; `viewCache` loads
+  inside `untrack`; every string through `t()` with notes, added to every locale as M5 did
+  (machine drafts), `check.mjs` at 0 errors and no more than 219 warnings; `DESIGN.md` updated.
+
+### Tests
+
+`sourceGate` (Home not TIDAL's, the start route); Home's composition as a pure function (source
+states × which shelves exist → the ordered sections, including the classification of TIDAL rows
+on fixture DTOs and the unclassifiable → editorial rule); the shelf card (title per kind and part,
+mosaic of 0/1/4 covers, count); the mix page (loads every page, Play/Shuffle build the queue from
+the rows, unavailable rows behave as in Local lists, *Save as playlist* calls
+`oxitidePlaylistCreate` with the snapshots, the gone-mix state); the artist page entry (shown at
+`track_count > 0`, hidden at 0); the reload on `local_mixes_changed`; nav restore of `local-mix`;
+the remote pages.
+
+### Gates
+
+`npm --prefix ui run check`, `npm --prefix ui test`, `npm --prefix ui run build`,
+`node scripts/i18n/check.mjs`, `node --test scripts/i18n/i18n.test.mjs`. (No Rust changes; if any
+slipped in, run the Rust gates too.)
+
+---
+
 ## Wave 2–3 outlines
 
-- **T43** is written in full above.
-- **T45 ui — the combined Home and the mix page (V2-D11, V2-D15):** `home` leaves `TIDAL_ROUTES`:
-  Home shows personal shelves from every enabled source (Local's mix shelves from T44; TIDAL's
-  personal rows when signed in), TIDAL editorial rows labelled and last; with TIDAL off or signed out
-  it is Local's shelves only, and the start route for a Local default source becomes Home. A
-  `local-mix` route: header, Play, Shuffle, rows (availability, content filters as the Local lists),
-  *Save as playlist* (an OxiTide playlist from the rows' snapshots), paging; *More from this artist*
-  on a local artist page. Phone remote: the mix shelves under Library (T44's reads are allowlisted).
+- **T43** and **T45** are written in full above.
 - **T46 app + ui — feature-based mixes (V2-D15):** "Similar vibe" from a seed track (distance over
   tempo, energy curve shape, brightness / low-end; only analysed tracks; the seed's row menu
   entry), and flow-ordered mixes (a mix reordered so consecutive tracks suit AutoMix: tempo and
