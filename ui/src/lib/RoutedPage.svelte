@@ -28,6 +28,7 @@
   import LocalTagHealth from "../views/LocalTagHealth.svelte";
   import LocalAlbum from "../views/LocalAlbum.svelte";
   import LocalArtist from "../views/LocalArtist.svelte";
+  import LocalMix from "../views/LocalMix.svelte";
   import { untrack } from "svelte";
   import { createCardActions, setCardActions } from "./cardActions";
   import { isLibraryRef } from "./localLibrary";
@@ -171,7 +172,7 @@
 {#each nowPlayingKeys as key (key)}<NowPlaying {player} {nav} {qualityDisplay} />{/each}
 {#key pageKey}
   <div class="page" class:covered bind:this={pageEl} inert={covered}>
-    {#if nav.route.name === "home"}<Home {nav} {player} {toasts} />
+    {#if nav.route.name === "home"}<Home {nav} {player} {toasts} {tidalSignedIn} />
     {:else if nav.route.name === "explore"}<Explore {nav} {player} {favorites} {playlistActions} {toasts} />
     {:else if nav.route.name === "feed"}<Feed {nav} />
     {:else if nav.route.name === "history"}<History {nav} {player} {toasts} tab={nav.route.tab} />
@@ -183,6 +184,7 @@
     {:else if nav.route.name === "local-folders"}<LocalFolders {nav} {player} {favorites} {toasts} {playlistActions} />
     {:else if nav.route.name === "local-folder"}<LocalFolders {nav} {player} {favorites} {toasts} {playlistActions} folderId={nav.route.id} folderLabel={nav.route.label ?? ""} />
     {:else if nav.route.name === "local-tag-health"}<LocalTagHealth {nav} {toasts} />
+    {:else if nav.route.name === "local-mix"}<LocalMix id={nav.route.id} {nav} {player} {favorites} {toasts} {playlistActions} />
     {:else if nav.route.name === "profiles"}<Profiles {nav} />
     {:else if nav.route.name === "mixes"}<Mixes {nav} {player} {toasts} />
     {:else if nav.route.name === "purchases"}<Purchases {nav} />

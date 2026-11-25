@@ -23,9 +23,10 @@ export function tidalEnabled(sources: readonly Pick<SourceInfo, "key" | "state">
 /// Routes that name a TIDAL page without a ref. A route not listed here is not TIDAL's,
 /// so a page added for another source is never replaced by TIDAL's sign-in. Explore is
 /// not listed: it holds every source's search (T32), and shows TIDAL's browse rows only
-/// while TIDAL can answer.
+/// while TIDAL can answer. Neither is Home (V2-D11, M6 T45): it holds every source's
+/// shelves and reads TIDAL's only while TIDAL can answer, so it never turns into
+/// TIDAL's sign-in.
 const TIDAL_ROUTES = new Set<Route["name"]>([
-  "home",
   "feed",
   "playlists",
   "folder",
@@ -58,9 +59,10 @@ export function isTidalPage(route: Route): boolean {
   }
 }
 
-/// Where a finished setup lands: the default source's first page (Local's albums).
-export function startRouteFor(defaultSource: string): Route {
-  return defaultSource === "local" ? { name: "local-albums" } : { name: "home" };
+/// Where a finished setup lands: Home, which holds every source's shelves (V2-D11). A
+/// Local-only user lands on Home too; its empty state links to Local's albums.
+export function startRouteFor(_defaultSource: string): Route {
+  return { name: "home" };
 }
 
 /// Login and onboarding have no room for the mini player, so it leaves whenever either shows.

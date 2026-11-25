@@ -49,6 +49,9 @@
   let loading = $state(true);
   let error = $state("");
   let heartFx = $state<HeartFx | null>(null);
+  /// The artist's "More from this artist" mix (V2-D15): its id once the backend says it has
+  /// tracks to play (it needs a few the user has not worn out), else null and no button.
+  let moreMixId = $state<string | null>(null);
 
   const tracks = createPagedList<TrackSummary>((offset, limit) =>
     api.libraryTracks(LOCAL_SOURCE, { sort: "album", direction: "ascending", artist: id, page: { offset, limit } }),
@@ -83,6 +86,20 @@
       detail = null;
     } finally {
       loading = false;
+    }
+    void loadMoreMix();
+  }
+
+  /// Asked after the page shows, so the page never waits on it; a failure leaves the
+  /// button out and the page as it was.
+  async function loadMoreMix() {
+    moreMixId = null;
+    if (detail === null) return;
+    try {
+      const page = await api.localArtistMix(id, { offset: 0, limit: 1 });
+      moreMixId = page.mix.track_count > 0 ? page.mix.id : null;
+    } catch {
+      moreMixId = null;
     }
   }
 
@@ -134,6 +151,15 @@
         <Cover uuid={data.artist.art} size={480} radius={999} alt={data.artist.name} />
       {/snippet}
       {#snippet actions()}
+        {#if moreMixId !== null}
+          {@const mixId = moreMixId}
+          <DetailAction
+            icon="sparkles"
+            label={t("local.mix.moreFromArtist")}
+            title={t("local.mix.moreFromArtist")}
+            onclick={() => nav.goto({ name: "local-mix", id: mixId })}
+          />
+        {/if}
         <DetailAction
           icon="heart"
           label={favorites.hasArtist(id) ? t("detail.favorited") : t("menu.favorite")}

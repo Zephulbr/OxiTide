@@ -1,0 +1,53 @@
+import { api, type LocalMixShelf, type TrackSummary } from "./api";
+import { errorMessage } from "./errors";
+import { t } from "./i18n.svelte";
+import { LIBRARY_PAGE } from "./libraryPager.svelte";
+import { playLocalRows } from "./localPlayback";
+import { mixTitle } from "./mixTitle";
+import type { PlayFrom } from "./playSource.svelte";
+import type { Toasts } from "./toasts.svelte";
+import { invalidate } from "./viewCache";
+import { LOCAL_MIXES_KEY } from "./viewData";
+
+/// Local's mixes as the pages use them (V2-D15, M6 T45): the "From mix" line, the gone-mix
+/// test, and playing a whole mix from a card.
+
+/// What the backend says for a mix id that is not (or is no longer) a mix: a genre or
+/// decade shelf drops below its minimum, an artist has too few tracks. Matched by text,
+/// as the library's own errors are (`libraryErrorMessage`).
+const GONE = "not in the library any more";
+
+export function isMixGone(message: string): boolean {
+  return message.includes(GONE);
+}
+
+/// The player bar's "From mix …" line for a mix, which opens the mix's page.
+export function mixOrigin(mix: Pick<LocalMixShelf, "id" | "kind" | "parts">): PlayFrom {
+  return { kind: "mix", name: mixTitle(mix), route: { name: "local-mix", id: mix.id } };
+}
+
+/// A mix is at most 100 tracks, so this is one page; the loop stays in case it grows.
+export async function loadMixRows(id: string): Promise<TrackSummary[]> {
+  const rows: TrackSummary[] = [];
+  for (;;) {
+    const page = await api.localMix(id, { offset: rows.length, limit: LIBRARY_PAGE });
+    rows.push(...page.items.items);
+    if (page.items.items.length === 0 || rows.length >= page.items.total) return rows;
+  }
+}
+
+/// Plays a mix from a card on Home. A mix that has gone says so, and the shelves are asked
+/// again; any other failure is a toast.
+export async function playMix(mix: LocalMixShelf, toasts: Toasts, shuffle = false): Promise<void> {
+  try {
+    const rows = await loadMixRows(mix.id);
+    playLocalRows(mixOrigin(mix), rows, 0, toasts, shuffle);
+  } catch (e) {
+    if (isMixGone(String(e))) {
+      invalidate(LOCAL_MIXES_KEY);
+      toasts.show(t("local.mix.gone"), { severity: "info" });
+    } else {
+      toasts.show(errorMessage(e), { severity: "error" });
+    }
+  }
+}

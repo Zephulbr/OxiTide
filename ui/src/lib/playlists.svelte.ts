@@ -26,6 +26,8 @@ export interface PlaylistActions {
   readonly pendingRows: readonly TrackRow[];
   /// True when the picker holds the queue to save (the create step's heading).
   readonly savingQueue: boolean;
+  /// The name the create step starts with (a mix saved as a playlist); empty when none.
+  readonly initialName: string;
   /// Phase-1 skips awaiting a decision (true = "Add both").
   readonly duplicates: readonly PickerTrack[];
   readonly choices: SvelteMap<number, boolean>;
@@ -52,8 +54,9 @@ export interface PlaylistActions {
     options?: AddOptions,
   ): Promise<void>;
   /// Opens the picker on the create step for a new OxiTide playlist. With `tracks`
-  /// they become its first entries; `saveQueue` titles the step "Save queue as playlist".
-  openCreateOxitide(tracks?: readonly TrackRow[], options?: { saveQueue?: boolean }): void;
+  /// they become its first entries; `saveQueue` titles the step "Save queue as playlist";
+  /// `name` is the name the field starts with (the user can edit it).
+  openCreateOxitide(tracks?: readonly TrackRow[], options?: { saveQueue?: boolean; name?: string }): void;
   /// Creates an OxiTide playlist from the form, with the pending tracks as its entries.
   createOxitide(name: string, description: string): Promise<OxitidePlaylist | null>;
   /// Add straight to `playlist` without the list step (a drag dropped on
@@ -133,6 +136,7 @@ export function createPlaylistActions(
   let tracks = $state<PickerTrack[]>([]);
   let rows = $state.raw<TrackRow[]>([]);
   let savingQueue = $state(false);
+  let initialName = $state("");
   /// Where the add at the confirm and duplicates steps is going.
   let targetKind = $state<"tidal" | "oxitide">("tidal");
   let duplicates = $state<PickerTrack[]>([]);
@@ -152,6 +156,7 @@ export function createPlaylistActions(
     tracks = [];
     rows = [];
     savingQueue = false;
+    initialName = "";
     targetKind = "tidal";
     duplicates = [];
     choices.clear();
@@ -170,11 +175,15 @@ export function createPlaylistActions(
     open = true;
   }
 
-  function openCreateOxitide(next: readonly TrackRow[] = [], options: { saveQueue?: boolean } = {}) {
+  function openCreateOxitide(
+    next: readonly TrackRow[] = [],
+    options: { saveQueue?: boolean; name?: string } = {},
+  ) {
     clearState();
     fromPicker = next.length > 0;
     rows = [...next];
     savingQueue = options.saveQueue === true;
+    initialName = options.name ?? "";
     step = "create-oxitide";
     open = true;
   }
@@ -490,6 +499,9 @@ export function createPlaylistActions(
     },
     get pendingRows() {
       return rows;
+    },
+    get initialName() {
+      return initialName;
     },
     get savingQueue() {
       return savingQueue;

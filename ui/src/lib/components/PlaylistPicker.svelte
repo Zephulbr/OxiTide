@@ -31,6 +31,16 @@
   /// Pending tracks no TIDAL playlist can take, to say so beside TIDAL's section.
   const leftOut = $derived(actions.pendingRows.length - actions.pendingTrackIds.length);
 
+  // A create step opened with a suggested name (a mix saved as a playlist) starts with
+  // it; the user edits it like any typed name. Only an empty field is filled.
+  $effect(() => {
+    if (!actions.open || actions.step !== "create-oxitide") return;
+    const suggested = actions.initialName;
+    untrack(() => {
+      if (suggested !== "" && name === "") name = suggested;
+    });
+  });
+
   $effect(() => {
     if (!actions.open || actions.step !== "list") return;
     // Not for a pending track that no TIDAL playlist can take: nothing to list.

@@ -47,7 +47,6 @@ describe("the gate's views", () => {
 describe("TIDAL's pages", () => {
   it("names TIDAL's pages, with and without a ref", () => {
     const tidal: Route[] = [
-      { name: "home" },
       { name: "albums" },
       { name: "tracks" },
       { name: "later" },
@@ -61,6 +60,11 @@ describe("TIDAL's pages", () => {
       { name: "radio", id: "tidal:7" },
     ];
     for (const route of tidal) expect(isTidalPage(route), route.name).toBe(true);
+  });
+
+  it("does not count Home or a Local mix as TIDAL's: neither turns into TIDAL's sign-in (V2-D11)", () => {
+    expect(isTidalPage({ name: "home" })).toBe(false);
+    expect(isTidalPage({ name: "local-mix", id: "genre:jazz" })).toBe(false);
   });
 
   it("leaves the other sources' pages and the shared ones alone", () => {
@@ -83,9 +87,9 @@ describe("TIDAL's pages", () => {
     expect(isTidalPage({ name: "playlist", id: `oxitide:${uuid}` })).toBe(false);
   });
 
-  it("starts a finished setup on the default source's first page", () => {
+  it("starts a finished setup on Home, whichever source is the default", () => {
     expect(startRouteFor("tidal")).toEqual({ name: "home" });
-    expect(startRouteFor("local")).toEqual({ name: "local-albums" });
+    expect(startRouteFor("local")).toEqual({ name: "home" });
   });
 });
 

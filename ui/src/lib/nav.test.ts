@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PageItem } from "./api";
-import { NAV_KEY, createNav, parseRoute, routeForPageItem, sameRoute } from "./nav.svelte";
+import { MAX_MIX_ID, NAV_KEY, createNav, parseRoute, routeForPageItem, sameRoute } from "./nav.svelte";
 
 type NavStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -536,6 +536,30 @@ describe("Local routes", () => {
     expect(nav.route).toEqual({ name: "local-tag-health" });
     nav.back();
     expect(nav.route).toEqual({ name: "local-albums" });
+  });
+
+  it("keeps a mix through a saved history, ids with a colon and spaces included", () => {
+    for (const id of ["recent", "decade:1990", "genre:drum and bass", "artist:7", "genre:ünïcode & more"]) {
+      expect(parseRoute({ name: "local-mix", id })).toEqual({ name: "local-mix", id });
+    }
+    const raw = JSON.stringify({ history: [{ name: "home" }, { name: "local-mix", id: "genre:hip hop" }], index: 1 });
+    const nav = createNav(fakeStorage(raw));
+    expect(nav.route).toEqual({ name: "local-mix", id: "genre:hip hop" });
+    nav.back();
+    expect(nav.route).toEqual({ name: "home" });
+  });
+
+  it("refuses a mix without a usable id, and one too long to be a mix id", () => {
+    expect(parseRoute({ name: "local-mix" })).toBeNull();
+    expect(parseRoute({ name: "local-mix", id: "" })).toBeNull();
+    expect(parseRoute({ name: "local-mix", id: 3 })).toBeNull();
+    expect(parseRoute({ name: "local-mix", id: "x".repeat(MAX_MIX_ID) })).not.toBeNull();
+    expect(parseRoute({ name: "local-mix", id: "x".repeat(MAX_MIX_ID + 1) })).toBeNull();
+  });
+
+  it("treats a mix's id as the route's identity", () => {
+    expect(sameRoute({ name: "local-mix", id: "recent" }, { name: "local-mix", id: "recent" })).toBe(true);
+    expect(sameRoute({ name: "local-mix", id: "recent" }, { name: "local-mix", id: "on_repeat" })).toBe(false);
   });
 
   it("keeps a folder without a label, and refuses a folder without an id", () => {

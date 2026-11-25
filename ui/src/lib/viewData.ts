@@ -1,10 +1,21 @@
-import { api, type ArtistDiscography } from "./api";
+import { api, type ArtistDiscography, type LocalMixShelf } from "./api";
 import type { Route } from "./nav.svelte";
 import { isOxitidePlaylistRef, tidalId } from "./refs";
-import { prefetch } from "./viewCache";
+import { prefetch, type Source } from "./viewCache";
 
 /// Page data sources, shared by the pages that read them and the hover
 /// prefetch, so both hit the same cache key (lib/viewCache.ts).
+
+/// Local's mix shelves, as Home lists them (M6 T45). They change with each finished play
+/// and each scan, so they always revalidate in the background (`freshMs: 0`); the
+/// cache only removes the wait. `local_mixes_changed` (and a mix page that finds its
+/// mix gone) invalidates this key.
+export const LOCAL_MIXES_KEY = "home:local-mixes";
+export const localMixesSource = (): Source<LocalMixShelf[]> => ({
+  key: LOCAL_MIXES_KEY,
+  fetch: () => api.localMixes(),
+  freshMs: 0,
+});
 
 export const albumSource = (id: number) => ({
   key: `album:${id}`,

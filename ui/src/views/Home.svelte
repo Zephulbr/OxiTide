@@ -1,33 +1,58 @@
 <script lang="ts">
+  import { listen } from "@tauri-apps/api/event";
   import { untrack } from "svelte";
   import {
     api,
+    LOCAL_MIXES_CHANGED_EVENT,
     type Artist,
     type FeedActivity,
+    type LocalMixShelf as MixShelfDto,
     type PageItem,
     type PageSection,
   } from "../lib/api";
   import { errorMessage } from "../lib/errors";
   import { editorialSections, feedAlbumItems, greeting, madeForYou, startPrompt, unseenCount } from "../lib/homeData";
+  import { composeHome, localHome, splitHomeSections, tidalHome, type HomeBlock } from "../lib/homeCompose";
   import { buildSuggestions, type HomeSuggestions, type RadioSeed } from "../lib/homeSuggest";
   import { shortcutEntries, type ShortcutEntry } from "../lib/homeShortcuts";
   import { cardRowFromPageItem, type CardRow } from "../lib/cardRows";
+  import { playMix } from "../lib/localMixes";
   import type { Nav } from "../lib/nav.svelte";
   import { playlistRecency } from "../lib/playlistRecency.svelte";
   import type { Player } from "../lib/player.svelte";
   import { playArtistRadio, playTrackRadio } from "../lib/radio";
+  import { sources as sourceList } from "../lib/sources.svelte";
   import type { Toasts } from "../lib/toasts.svelte";
-  import { load as loadCached, peek, type Source } from "../lib/viewCache";
-  import { feedSource, forYouSource } from "../lib/viewData";
+  import { invalidate, load as loadCached, peek, type Source } from "../lib/viewCache";
+  import { feedSource, forYouSource, LOCAL_MIXES_KEY, localMixesSource } from "../lib/viewData";
   import Carousel from "../lib/components/Carousel.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import HomeHero from "../lib/components/HomeHero.svelte";
   import Loading from "../lib/components/Loading.svelte";
+  import LocalMixShelf from "../lib/components/LocalMixShelf.svelte";
   import MediaCard from "../lib/components/MediaCard.svelte";
   import PageSections from "../lib/components/PageSections.svelte";
   import { t } from "../lib/i18n.svelte";
 
-  let { nav, player, toasts }: { nav: Nav; player: Player; toasts: Toasts } = $props();
+  let {
+    nav,
+    player,
+    toasts,
+    tidalSignedIn = true,
+  }: {
+    nav: Nav;
+    player: Player;
+    toasts: Toasts;
+    /// TIDAL holds a session (the window's gate). Home asks TIDAL for nothing without one.
+    tidalSignedIn?: boolean;
+  } = $props();
+
+  /// Home is every source's (V2-D11): Local's shelves, TIDAL's personal rows, then TIDAL's
+  /// editorial rows (`lib/homeCompose.ts` orders them). Each source's rows load only
+  /// while that source can answer, so a Local-only Home never asks TIDAL anything and
+  /// a TIDAL-only Home is today's.
+  const local = $derived(localHome(sourceList.list));
+  const tidal = $derived(tidalHome(sourceList.list, tidalSignedIn));
 
   // Every source reads through the page cache (lib/viewCache.ts). The
   // personal ones change with each play, so they always revalidate in the
@@ -78,7 +103,18 @@
   const mixCards = $derived(mixes.map(cardRowFromPageItem));
   const releaseCards = $derived(releaseItems.map(cardRowFromPageItem));
   const unseen = $derived(unseenCount(releases));
-  const trimmed = $derived(editorialSections(editorial));
+  /// TIDAL's own home rows split into the personal ones (its mixes: the signal is in
+  /// `isPersonalSection`) and the editorial rest. An item the Made-for-you row already
+  /// shows is not shown twice.
+  const homeSplit = $derived(splitHomeSections(editorial, new Set(mixes.map((item) => item.id))));
+  const personalHome = $derived(homeSplit.personal.slice(0, 2));
+  const trimmed = $derived(editorialSections(homeSplit.editorial));
+
+  const mixesSource = localMixesSource();
+  let shelves = $state<MixShelfDto[]>([]);
+  /// Local's shelves have been read once, so "no shelves yet" is true and not early.
+  let shelvesLoaded = $state(false);
+  const blocks = $derived(composeHome({ local, tidal, shelves, shelvesLoaded }));
 
   /// Recently played albums, as album cards.
   const albumItems = $derived<PageItem[]>(
@@ -124,10 +160,19 @@
   /// rows sit below them all, so they wait too. A revisit with every personal
   /// source cached reveals at once.
   const REVEAL_CAP_MS = 2500;
-  const personalSources = [sources.shortcuts, sources.forYou, sources.feed, sources.suggestions];
-  let personalSettled = $state(false);
-  let capped = $state(personalSources.every((source) => peek(source as Source<unknown>) !== undefined));
-  const ready = $derived(personalSettled || capped);
+  /// What each source's reveal waits on. TIDAL's own home rows are part of it now:
+  /// the personal ones among them join the personal block, so a late arrival
+  /// would insert itself above rows already on screen.
+  const tidalSources = [sources.editorial, sources.shortcuts, sources.forYou, sources.feed, sources.suggestions];
+  let tidalSettled = $state(false);
+  let localSettled = $state(false);
+  // svelte-ignore state_referenced_locally
+  let capped = $state(
+    [...(tidal === "live" ? tidalSources : []), ...(local === "on" ? [mixesSource] : [])].every(
+      (source) => peek(source as Source<unknown>) !== undefined,
+    ),
+  );
+  const ready = $derived(((tidal !== "live" || tidalSettled) && (local !== "on" || localSettled)) || capped);
 
   /// One personal source: settles on its first value (cached or fetched) or
   /// on failure; a failed source leaves its shelf hidden.
@@ -147,6 +192,7 @@
   async function loadPersonal() {
     const recency = playlistRecency();
     await Promise.all([
+      load(),
       part(sources.shortcuts, ({ playlists, mixes: favMixes }) => {
         const owned = [...playlists].sort((a, b) => recency.rank(b.uuid) - recency.rank(a.uuid));
         shortcuts = shortcutEntries(owned, favMixes, 8);
@@ -155,19 +201,61 @@
       part(sources.feed, (feed) => (releases = feed)),
       part(sources.suggestions, (built) => (suggestions = built)),
     ]);
-    personalSettled = true;
+    tidalSettled = true;
+  }
+
+  /// Local's shelves. A failed read leaves them hidden (and "none yet" unsaid).
+  async function loadLocal() {
+    try {
+      await loadCached(mixesSource, (value) => {
+        shelves = value;
+        shelvesLoaded = true;
+      });
+    } catch {
+      // Hidden, like a TIDAL shelf whose source failed.
+    } finally {
+      localSettled = true;
+    }
   }
 
   $effect(() => {
-    // Untracked: cached sources apply synchronously; their reads must not
-    // make this mount effect re-run on its own writes.
+    // Only the sources that can answer are asked, and again when that changes
+    // (TIDAL signing in, Local switched on). Untracked: cached sources apply
+    // synchronously; their reads must not make this mount effect re-run on its
+    // own writes.
+    const asksTidal = tidal === "live";
+    const asksLocal = local === "on";
     untrack(() => {
-      void load();
-      void loadPersonal();
+      if (asksTidal) void loadPersonal();
+      if (asksLocal) void loadLocal();
     });
     const timer = setTimeout(() => (capped = true), REVEAL_CAP_MS);
     return () => clearTimeout(timer);
   });
+
+  // The shelves changed (a scan, a finished local play, a new day): ask again. The source
+  // is `freshMs: 0`, so a Home opened after an event it missed asks again on its own.
+  $effect(() => {
+    if (local !== "on") return;
+    let unlisten: Promise<() => void> | undefined;
+    try {
+      unlisten = listen(LOCAL_MIXES_CHANGED_EVENT, () => {
+        untrack(() => {
+          invalidate(LOCAL_MIXES_KEY);
+          void loadLocal();
+        });
+      });
+    } catch {
+      // No desktop runtime (a test, the browser): nothing to follow.
+    }
+    return () => {
+      void unlisten?.then((off) => off()).catch(() => {});
+    };
+  });
+
+  function blockKey(block: HomeBlock): string {
+    return block.kind === "local-shelves" ? `local-shelves:${block.part}` : block.kind;
+  }
   /// A shelf that throws while rendering drops out like one whose source
   /// failed. The shelves reveal in one update, so without a boundary each,
   /// one bad shelf would abort the reveal and leave Home on its spinner.
@@ -237,10 +325,9 @@
   {/if}
   </svelte:boundary>
 
-  {#if !ready}
-    <div class="pending"><Loading /></div>
-  {:else}
-
+  <!-- TIDAL's personal rows: its own history-driven shelves, then the personal rows
+       of TIDAL's home. They show only while TIDAL is live (`composeHome`). -->
+  {#snippet tidalPersonal()}
   <svelte:boundary onerror={shelfFailed}>
   {#if albumItems.length > 0}
     <section class="block">
@@ -263,7 +350,7 @@
     <section class="block">
       <Carousel title={t("home.madeForYou")}>
         {#snippet controls()}
-          <button type="button" class="view-all" onclick={() => nav.goto({ name: "mixes" })}>See all</button>
+          <button type="button" class="view-all" onclick={() => nav.goto({ name: "mixes" })}>{t("search.seeAll")}</button>
         {/snippet}
         {#each mixCards as card (card.id)}
           <MediaCard {card} variant="carousel" onclick={open(card)} />
@@ -278,7 +365,7 @@
     <section class="block">
       <Carousel title={unseen > 0 ? t("home.newFromFollowedCount", { count: unseen }) : t("home.newFromFollowed")}>
         {#snippet controls()}
-          <button type="button" class="view-all" onclick={() => nav.goto({ name: "feed" })}>Open feed</button>
+          <button type="button" class="view-all" onclick={() => nav.goto({ name: "feed" })}>{t("home.openFeed")}</button>
         {/snippet}
         {#each releaseCards as card (card.id)}
           <MediaCard {card} variant="carousel" onclick={open(card)} />
@@ -323,19 +410,64 @@
   {/if}
   </svelte:boundary>
 
+  <svelte:boundary onerror={shelfFailed}>
+  {#if personalHome.length > 0}
+    <section class="block">
+      <PageSections sections={personalHome} {nav} {player} {toasts} source="home" />
+    </section>
+  {/if}
+  </svelte:boundary>
+  {/snippet}
 
-  <section class="block editorial">
-    {#if loading}
-      <Loading />
-    {:else if error}
-      <ErrorState message={error} onRetry={load} />
-    {:else if trimmed.length > 0}
-      <div class="editorial-body">
-        <p class="eyebrow">{t("home.fromTidal")}</p>
-        <PageSections sections={trimmed} {nav} {player} {toasts} source="home" />
-      </div>
-    {/if}
-  </section>
+  {#if !ready}
+    <div class="pending"><Loading /></div>
+  {:else}
+    {#each blocks as block (blockKey(block))}
+      {#if block.kind === "local-empty"}
+        <section class="block local-empty">
+          <p class="muted">{t("home.localEmpty")}</p>
+          <button type="button" class="view-all" onclick={() => nav.goto({ name: "local-albums" })}>
+            {t("home.localEmptyLink")}
+          </button>
+        </section>
+      {:else if block.kind === "local-shelves"}
+        <svelte:boundary onerror={shelfFailed}>
+          <section class="block">
+            <Carousel title={block.part === "fresh" ? t("home.localFresh") : t("home.localMore")}>
+              {#each block.shelves as shelf (shelf.id)}
+                <LocalMixShelf
+                  {shelf}
+                  onopen={() => nav.goto({ name: "local-mix", id: shelf.id })}
+                  onplay={() => void playMix(shelf, toasts)}
+                />
+              {/each}
+            </Carousel>
+          </section>
+        </svelte:boundary>
+      {:else if block.kind === "tidal-personal"}
+        {@render tidalPersonal()}
+      {:else if block.kind === "tidal-invite"}
+        <section class="block invite">
+          <p class="muted">{t("home.tidalInvite")}</p>
+          <button type="button" class="invite-action" onclick={() => nav.goto({ name: "settings" })}>
+            {t("sources.tidal.signIn")}
+          </button>
+        </section>
+      {:else}
+        <section class="block editorial">
+          {#if loading}
+            <Loading />
+          {:else if error}
+            <ErrorState message={error} onRetry={load} />
+          {:else if trimmed.length > 0}
+            <div class="editorial-body">
+              <p class="eyebrow">{t("home.fromTidal")}</p>
+              <PageSections sections={trimmed} {nav} {player} {toasts} source="home" />
+            </div>
+          {/if}
+        </section>
+      {/if}
+    {/each}
   {/if}
 </div>
 
@@ -485,6 +617,38 @@
   }
   .editorial {
     margin-top: 10px;
+  }
+  /* Local on, no shelf yet: a short line and a link; TIDAL signed out: one compact
+     row. Neither is a card, so neither takes a shelf's height. */
+  .local-empty,
+  .invite {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 12px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--surface-1);
+  }
+  .local-empty p,
+  .invite p {
+    margin: 0;
+    flex: 1 1 280px;
+  }
+  .local-empty .view-all {
+    margin-left: 0;
+  }
+  .invite-action {
+    height: 34px;
+    padding: 0 16px;
+    border-radius: var(--radius-control);
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    font-weight: 600;
+  }
+  .invite-action:hover {
+    background: var(--surface-3);
   }
   .eyebrow {
     margin: 0 0 4px;

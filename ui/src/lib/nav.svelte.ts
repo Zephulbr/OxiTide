@@ -62,6 +62,9 @@ export type Route =
   | { name: "local-folder"; id: string; label?: string }
   /// The tag health page (V2-D40): the Local library's tag problems and their fixes.
   | { name: "local-tag-health" }
+  /// One of Local's mixes (V2-D15). `id` is the mix's own id (`recent`, `genre:jazz`,
+  /// `decade:1990`, `artist:<id>`), not a ref; it is opaque text that may hold spaces.
+  | { name: "local-mix"; id: string }
   | { name: "later"; kind?: LaterKind }
   | { name: "mixes" }
   | { name: "profiles" }
@@ -124,6 +127,9 @@ const NUMERIC_ID = /^\d+$/;
 /// The longest folder id a saved route may carry (the library refuses longer
 /// ones, commands.rs), so a damaged entry cannot grow the saved history.
 const MAX_FOLDER_ID = 8192;
+
+/// The longest mix id a saved route may carry (a genre's own text is in it).
+export const MAX_MIX_ID = 256;
 
 /// Map a page-feed item to a route only when the type and id shape agree.
 /// Mix items open the mix page; page links open their TIDAL page; tracks,
@@ -200,6 +206,10 @@ export function parseRoute(value: unknown): Route | null {
       return { name: "local-folders" };
     case "local-tag-health":
       return { name: "local-tag-health" };
+    case "local-mix":
+      return typeof record.id === "string" && record.id.length > 0 && record.id.length <= MAX_MIX_ID
+        ? { name: "local-mix", id: record.id }
+        : null;
     case "local-folder": {
       if (typeof record.id !== "string" || record.id.length === 0 || record.id.length > MAX_FOLDER_ID) {
         return null;

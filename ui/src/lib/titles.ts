@@ -14,6 +14,7 @@ const ROUTE_KEYS = {
   "local-tracks": "route.tracks",
   "local-folders": "route.folders",
   "local-tag-health": "route.tagHealth",
+  "local-mix": "route.mix",
   later: "route.later",
   mixes: "route.mixes",
   profiles: "nav.profiles",
