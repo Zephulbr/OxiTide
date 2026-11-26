@@ -285,6 +285,28 @@
     - A library of thousands of tracks (each pick sorts the due tracks; no timing taken), real music, and S16 (the
       owner runs it).
     - The removal path's pause on a real removal (the pause itself is tested).
+- **Owner decisions, 2026-11-26** (on the T42–T45 questions; the follow-ups go into the next tasks):
+  - **Mix card hover (T45):** the tint is the covers' most common colour. Each of the up-to-four covers goes
+    through `coverTint`, similar colours are grouped, and the largest group wins. On a tie, the first cover's
+    colour wins. The accent stays the fallback while the tints load or when none can be read.
+  - **One-drive libraries (T43):** internal (non-removable) drives are exempt from the same-drive yield. It
+    stays for removable and network drives.
+  - **Away tracks (T43):** the progress row says how many tracks wait for a drive that is away.
+  - **Read-ahead disk priority (T43):** measure the analysis thread's disk priority during S16 first. The
+    owner then weighs the pros and cons of lowering it in `oxitide-audio`.
+  - **Hidden window (T43):** `local_analysis_changed` is held while the window is hidden to the tray, and the
+    latest status is sent when it shows.
+  - **S16 (T43):** S16 uses longer pinned tracks, so the job gets more than ~10 s per track.
+  - **Stored size (T42):** under 8 KB per analysed track is accepted.
+  - **Stored-length tolerance (T42):** 0.5 s is kept for now. The transition report gains the measured
+    length difference, so the value can be tuned from real plays.
+  - **Daily reshuffle (T44):** at a time the user picks, in local time (a setting), not 00:00 UTC.
+  - **Mix thresholds (T44):** kept as landed (shelf minimums 10 and 25, 100 tracks, ≤ 12 genres, On repeat ≥ 2
+    full plays in 30 days, Rediscover ≥ 3 plays with the last over 60 days ago). To be tuned later, on a real
+    library.
+  - **Still open:** whether a signed-out TIDAL-only Home shows the full sign-in page again (T45 1); where the
+    invitation's *Sign in* lands (T45 2: the owner proposes one Settings place for every platform and
+    integration, TIDAL's sign-in included).
 
 ## What is on `main` for M6
 
