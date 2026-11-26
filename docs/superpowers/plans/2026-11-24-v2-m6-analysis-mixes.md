@@ -217,6 +217,89 @@
     forced colours, Rack, Linux); the `local_mixes_changed` event through a real Tauri window (the test fires a mocked
     listener); Save as playlist through the real backend (the test checks the dialog's call and the snapshots through the
     actions double); the phone page on a real phone; translations are machine drafts.
+- **As landed (T47), 2026-11-26:** guides: `docs/agents/{app-shell,audio,perf,ui}.md`, `ui/design/DESIGN.md` §2.14 and
+  §2.15.
+  - **Files.** `oxitide-local`: `volume/{mod,windows,linux}.rs` (`DriveClass`), `analysis.rs` (+tests,
+    `due_by_volume`). `oxitide-audio`: `automix.rs` (the field), `engine.rs`. `oxitide-app`: `analysis/` (`rules.rs`,
+    `service.rs`, `mod.rs`, `testing.rs`, `service/tests.rs`), `window.rs`, `tray.rs`, `main.rs`, `remote/host.rs`,
+    `sources/local.rs`, new `thread_priority.rs`, `perf.rs`, `commands.rs` (the perf subscriber), `Cargo.toml` (the
+    `Wdk_System_Threading` feature of the `windows` dependency; no new crate). `ui/`: `api.ts`, `coverTint.ts`,
+    `LocalMixShelf.svelte`, `LocalSourceBody.svelte`, their tests, one key in every app catalog (machine drafts).
+    `scripts/perf/`: new `s16.mjs`, `drive.mjs`, `check.mjs` (+test), `budgets.json`, `run-corpus.ps1`.
+  - **Drive classification** (`VolumeLookup::drive_class` → `Internal`, `External`, `Network`, `Unknown`; only
+    `Internal` skips the same-drive yield, `rules::same_drive_yields`). Asked once per playing track, on an analysis
+    thread, with no lock held.
+    - Windows reads `GetDriveTypeW` on the volume GUID path, then `IOCTL_STORAGE_QUERY_PROPERTY`
+      (`StorageDeviceProperty`: `BusType`, `RemovableMedia`) on a handle opened with no access rights, so it needs no
+      elevation. Internal: a fixed disk on ATA, SATA, SCSI, SAS, RAID or NVMe. External: USB, 1394, SD, MMC, removable
+      media, removable and optical drive types. Network: remote drives and iSCSI. Unknown: a failed query, virtual and
+      file-backed disks, Storage Spaces, other buses.
+    - Linux reads the mount table, `/sys/dev/block/<major:minor>` resolved, its `removable` flag (or its disk's) and
+      `slaves/`. External: a USB, MMC or FireWire path, or `removable = 1`. Network: a network filesystem or an iSCSI
+      session. A virtual device (LVM, dm-crypt, md) is internal only when every disk under it is. Unknown: no sysfs
+      block entry (btrfs's anonymous device numbers, FUSE), no flag, a virtual device with no disks under it.
+    - The parsing is pure (`drive_class_of`, `bus_from_raw`, `block_device` over a `Sysfs` trait) and tested on
+      recorded inputs; a Windows test checks the bus numbers against the system headers. A one-off, uncommitted probe
+      on this machine read two fixed volumes as internal and a removable one as external, unelevated.
+  - **Away count.** `AnalysisStatus.away`: tracks due (`due_by_volume`, available or not) whose primary volume is a
+    library folder's volume last seen away (`LocalSource::away_volumes`, memory). `note_volume` calls
+    `drives_changed` when a folder's drive leaves or returns, which reads the count again and drops the job's own away
+    list. The row shows "N tracks wait for a drive that's away" only above zero.
+  - **Hold hook.** `window.rs`: `hide_main` and `show` are the only calls that hide or show the main window (close to
+    tray, the tray and hotkey toggle, `show_main` for tray, single-instance relaunch and MPRIS, the first show, the
+    phone's pairing request), and both report to `note_hidden`, which wakes the analysis. A test fails on `.hide()` or
+    `.show()` elsewhere; the webview has no capability to hide or show. Hidden, the counts are still read and the event
+    is not sent; on show one event carries the latest status, if anything changed meanwhile.
+  - **S16** now has three runs (`perf.md`): `S16` (TIDAL, pinned `67231275`, `146345183`, `393610`, 254 to 289 s as
+    measured from natural advances in earlier corpora; a track under 240 s fails the run), and `S16-local` /
+    `S16-local-off` (the library's first three files of at least 4 min by title, job on / off). Same budgets for all
+    three. A job-on run also fails when the library runs out before it ends; the job-off run fails if anything was
+    analysed. Measured besides the budgets: `underrun_count`; `buffering_count` / `buffering_ms` (new app-side rows:
+    the engine's `buffering` changes, after the first audio); `reader_*` and `analysis_job_*` priorities (every
+    `oxitide-*` thread as the OS reports it, every 500 ms); `s16_analysed_tracks`. The engine counts no buffer level
+    and no late reads.
+  - **The reader's priority, before S16** (Windows 11, a debug test build, uncommitted measurement of the real job):
+    `oxitide-analysis` CPU −4, I/O very low (0); `oxitide-readahead`, which reads the analysed file, CPU 0, I/O normal
+    (2); the helper normal. A committed test pins that a thread started by a background-mode thread reads normal. On
+    Linux it inherits the job's nice and idle I/O class. **Not changed.**
+  - **Report field.** `TransitionReport.stored_length_diff_ms: Option<i32>`: stored `duration_s` minus where the tail
+    ended, in ms (positive: the stored track is longer), whenever a stored end was looked at, used or not; null with
+    AutoMix off, no stored end or a failed file. Also in the transition's log line and the replay's report.
+    `STORED_LENGTH_TOLERANCE_S` stays 0.5.
+  - **Tint.** `commonTint` (`coverTint.ts`): OKLab, straight-line distance, threshold **0.08** (about 40° of hue at
+    chroma 0.12). Each colour's group is every colour within the threshold of it; the largest group wins, its colour
+    is the one it formed around, a tie goes to the first cover. Unreadable covers are left out. The accent shows until
+    all have answered and when none can be read; a later hover asks again for a missing one. The card uses MediaCard's
+    wash (34 % / 15 %; its accent wash was 24 % / 10 %). Forced colours remove it.
+  - **Decided against the brief.**
+    - (1) `oxitide-local` is outside the scope list and was changed. It already queried the bus type
+      (`VolumeKind`), so the strict class sits beside it instead of a second set of OS calls in the app; the away
+      count needs a grouped read there too. `VolumeKind` and the folder badge are unchanged: it calls a failed query,
+      a LUKS disk on USB and iSCSI "internal", which the yield must not.
+    - (2) The away state comes from the folders' memory (the 15 s poll), not from a new OS query per count.
+    - (3) The hook is the app's own hide and show calls, not `webview_idle`: that is Windows only and does not tell
+      minimised from hidden.
+    - (4) S16 gained the two `-local` runs: S16 plays TIDAL, which has no local read-ahead for the analysis's reads
+      to compete with. S16's numbers no longer compare with S4's.
+    - (5) The measurement is app-side (`thread_priority.rs`, `perf.rs`); the read-ahead in `oxitide-audio` is
+      untouched. The report field also needed `automix.rs`.
+    - (6) `coverTint` refused `local:` art, so no Local mix could have had a tint; it takes `local: true` from the mix
+      card. `MediaCard` does not pass it, so local album and artist cards are unchanged.
+    - (7) `MixMosaic.svelte` and `analysisStatus.svelte.ts` needed no change.
+  - **Untested.**
+    - The app itself: the hold with a real tray, hotkey and relaunch; the away line when a real drive is unplugged;
+      the tint on real covers (the threshold is calculated, not judged by eye); forced colours.
+    - Real USB hard disks, Thunderbolt and eSATA enclosures (they report an internal bus and read as internal),
+      Storage Spaces, VHDs, iSCSI.
+    - Linux: type-checked only, by a cross `cargo clippy --all-targets --target x86_64-unknown-linux-gnu` from Windows
+      with stand-in `pkg-config`, C compiler and `ar`; nothing was linked or run (the WSL distribution here has no
+      Rust or build packages). That run also shows three older Linux-only warnings in `oxitide-local`'s `tag_write`
+      (two dead items in `replace.rs`, an unused import in `tests/tag_write.rs`), which `-D warnings` would fail on.
+    - S16 in all three runs (the owner's): the driver was not run against an app, the pinned tracks were not fetched,
+      and the sampler's own cost in a run is unmeasured. A reader thread shorter than 500 ms can be missed.
+    - A track the job deferred because its drive had just left waits out its 10 min even if the drive returns sooner
+      (T43's rule, unchanged).
+    - Translations are machine drafts.
 - **As landed (T43), 2026-11-25:** `oxitide-local` (`index/schema.rs` version **4**, `analysis.rs`), `oxitide-app`
   (`analysis/`: `rules.rs`, `watch.rs`, `cache.rs`, `service.rs`, `power.rs`, `e2e.rs`, `testing.rs`; `background.rs`;
   wiring in `sources/local.rs`, `commands.rs` `build_player`), one engine test in `oxitide-audio` (no engine code
