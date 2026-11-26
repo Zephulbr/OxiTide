@@ -217,6 +217,84 @@
     forced colours, Rack, Linux); the `local_mixes_changed` event through a real Tauri window (the test fires a mocked
     listener); Save as playlist through the real backend (the test checks the dialog's call and the snapshots through the
     actions double); the phone page on a real phone; translations are machine drafts.
+- **As landed (T46), 2026-11-26:** `oxitide-local` (`analysis.rs` `for_each_stored`), `oxitide-app/src/mixes/`
+  (`features.rs`, `flow.rs`, `sound.rs`, `clock.rs`, new; `rules.rs` `day_of`, `service.rs`, `mod.rs`), `config.rs`,
+  `commands.rs` / `main.rs`, `remote/rpc.rs`, `sources/local.rs` (`LocalMixHost`), `Cargo.toml` (one `windows`
+  feature), `ui/src/lib/api.ts` (mirrors only), `docs/agents/app-shell.md` ("Feature-based mixes"). For **T48**:
+  - **Commands.** The async reads are in the phone's `ALLOWLIST`; no new event.
+    - `api.localSoundMixes()` → `LocalSoundMixes { shelves: LocalSoundMixShelf[], analysed, needed }`. `analysed` is the
+      current-version analyses **now** (not the count the shelves were made with); `needed` is 100. `shelves` is empty
+      while fewer than 100 tracks of the library are analysed, and with Local off (`analysed` 0). Re-read it on
+      `local_analysis_changed` (it recomputes itself once the count moved 25 or crossed 100, waiting up to 10 s for
+      that pass) and on `local_mixes_changed`.
+    - `api.localSimilarMix(trackRef, page)` → `LocalSoundMixPage` (the same as `localMix("similar:<id>")`). A non-local
+      ref is refused; a seed no longer in the library is `that mix is not in the library any more`.
+    - `api.localMix(id, page, order?)`: `order` is `"mix"` (the default; left out of the call when not given, so T45's
+      calls are unchanged) or `"flow"`: the whole mix flow-ordered, then paged, stable across pages and re-reads the same
+      day. A `similar` or `flow` mix is already in flow order, so both orders page it the same. The remote's `local_mix`
+      takes `order` too (optional); `ui/src/remote/api.ts` was **not** changed.
+    - `api.localMixesDayStart(hour)` (0–23; a sync config writer, `SYNC_COMMANDS`, `NOT_EXPOSED`): saves, then a pass
+      re-makes the shelves for the day as it now falls and **always** sends `local_mixes_changed`. 24 and up are refused.
+      Config: `Config.local.mixes_day_start_hour` (default 4).
+  - **DTOs** (snake_case). `LocalMixPage` gains `reason: null | "seed_not_analysed" | "too_few" | "analysis_off"`
+    (always sent; optional in `api.ts` so older literals type). `seed_not_analysed`: the seed has no analysis and
+    *Analyse library* is on; `analysis_off`: the same with it off; `too_few`: under 10 tracks within the distance cap.
+    An empty similar page has `mix.track_count` 0, empty `items` and `covers`, and still its `parts.track`. T45's gone
+    rule (`track_count == 0`) stays right for a null reason (an artist mix with too few tracks is still null).
+  - **Kinds, ids, parts** (`LocalSoundMixKind`, kept out of `LocalMixKind` for T48 to merge):
+    - `similar`, id `similar:<local track id>`, parts `{ track: { ref, title, artist } }` (`artist` is the summary's
+      one-line display string; both strings are empty if the row could not be read). Home lists at most 2, best seed
+      first.
+    - `flow`, ids `flow:calm`, `flow:steady`, `flow:lively` (in Home's order), parts `{ band }`. A band not listed
+      today is refused like a gone genre.
+    - `shelves` order: the similar shelves, then the flow ones. `track_count` ≤ 50, `covers` ≤ 4.
+  - **Thresholds and weights** (constants in `features.rs`, `flow.rs`, `sound.rs`):
+    - Features: tempo only at confidence ≥ 0.35 (T42's floor); energy blocks floored at −60 dB; level = their mean;
+      shape = 16 points (each the mean of its share of the blocks) minus their mean; brightness = `ln(max(Hz, 20))`.
+    - Distance: each term over the library's standard deviation (tempo: the RMS folded distance to the circular mean of
+      `log2(bpm) mod 1`; shape: pooled over all points; a spread under 1e-6 compares unscaled); weights tempo 1.0,
+      level 1.0, shape 0.5, brightness 1.0, low end 0.75; the root of the weighted mean of squares over the terms both
+      tracks have. Tempo is octave-folded and drops out when either side has none.
+    - Similar: cap 1.0 (two random tracks are about 1.4 apart), ≤ 50 tracks with the seed, ≤ 2 per album, ≤ 4 per
+      credited artist (the seed counts), ≥ 10 neighbours. Home's seeds: completed plays in the last 14 days, most first,
+      ties by the day's shuffle of `"similar"`, one per first credited artist; a seed whose mix is empty is passed over
+      (at most 8 tried).
+    - Flow bands: score = the mean of the level's and `log2(bpm)`'s z-scores (the level's alone without a tempo; the
+      tempo is **not** folded here, a faster track is livelier), sorted, cut at positions n/3 and 2n/3 (the library's
+      own terciles, so a quiet library still gets three bands). A band under 25 is left out; with ≥ 100 analysed every
+      band has ≥ 33, so in practice all three show. Each mix: ≤ 50 by the day's shuffle of `flow:<band>`, flow-ordered
+      from the first pick.
+    - Flow cost: folded octaves / 0.1 (weight 1); |end `body_db` − start `body_db`| / 6 dB (weight 1), **un-gained**
+      (ReplayGain is a playback setting, off by default, and the order must not move when it is toggled; many files
+      have no gain tags); plus `KIND_COST` (rows hard stop, ring-out, fade, long fade = `decline_s` ≥ 8 s, sparse;
+      columns cold open, plain, long intro = `intro_s + lead_silence_s` ≥ 8 s): `[0, .25, .75] [.25, 0, .25]
+      [.5, 0, .5] [.75, .25, 1.5] [.5, 0, .5]`; 0.25 when a side has no summary. Order: greedy from the first analysed
+      track (ties to the earlier input), then 2-opt with asymmetric deltas, ≤ 50 passes; unanalysed tracks last.
+  - **Day boundary.** `rules::day_of(now, utc_offset_s, start_hour)` = floor((now + offset − hour × 3600) / 86400): the
+    date of the local wall clock `hour` hours earlier, with the offset in force at `now`. A DST day is 23 or 25 hours
+    long; the tests pin a spring and an autumn change in Central Europe, an hour inside the skipped hour (the day then
+    starts at 03:00) and step every 15 minutes through them. The offset is the OS's (`mixes/clock.rs`).
+  - **Decided against the brief.**
+    - (1) `oxitide-local` got `analysis::for_each_stored`: `stored` binds one SQL variable per id (past SQLite's limit
+      on a large library) and holds every row's JSON at once.
+    - (2) `sources/local.rs` (`LocalMixHost`) and `Cargo.toml` are outside the scope list. The host is where the app's
+      mix reads live (five new methods: the analyses, the analysed count, *Analyse library*, the offset, the hour). The
+      offset needs `Win32_System_Time` on the existing `windows` dependency (no new crate; Linux uses `libc`).
+    - (3) The similarity leaves out the ends (`ending`, the opening): they say how a track starts and stops, not what it
+      sounds like. The flow order uses them.
+    - (4) `day_of` takes the offset at `now` and subtracts the hour on the wall clock: "the date of now − hour" read as
+      an instant would start the day an hour late after a spring change.
+    - (5) "Each shown only when its mix reaches 10 tracks": a Home similar shelf shows when its mix is not empty (≥ 10
+      neighbours, so ≥ 11 tracks), the page's own rule; a seed that fails is passed over for the next.
+    - (6) `local_mixes_day_start` does not recompute on the main thread: it asks the mixes thread for a pass, and that
+      pass always sends the event.
+    - (7) `LocalMixPage.reason` is optional in `api.ts` (the backend always sends it), so T45's fixtures still type.
+    - (8) A flow page of a `similar` or `flow` mix is the mix's own order (already flow): re-ordering cannot move it.
+  - **Untested.** Real music and real libraries (the fixtures are synthesized; no timing on 10,000 analyses: a pass
+    parses every row, about 5–8 KB each); the real `LocalMixHost` (the tests use a host over the same index reads, so
+    its config reads of the hour and *Analyse library* are not exercised); the OS offset beyond "a whole quarter-hour
+    within ±14 h" on this Windows machine (the Linux `localtime_r` path was not compiled here); the event reaching a
+    window; the phone's `local_mix` with `order` end to end (the parse test covers its params).
 - **As landed (T43), 2026-11-25:** `oxitide-local` (`index/schema.rs` version **4**, `analysis.rs`), `oxitide-app`
   (`analysis/`: `rules.rs`, `watch.rs`, `cache.rs`, `service.rs`, `power.rs`, `e2e.rs`, `testing.rs`; `background.rs`;
   wiring in `sources/local.rs`, `commands.rs` `build_player`), one engine test in `oxitide-audio` (no engine code
