@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Kemajuan analisis",
   "sources.local.analysisProgress": "{done, number} dari {total, number} dianalisis",
   "sources.local.analysisFailed": "{count, plural, other {# lagu tidak dapat dianalisis}}",
+  "sources.local.analysisAway": "{count, plural, other {# lagu menunggu drive yang tidak terhubung}}",
   "sources.local.analysisEmpty": "Belum ada lagu untuk dianalisis.",
   "sources.local.analysisState.running": "Menganalisis…",
   "sources.local.analysisState.off": "Analisis dimatikan. Lagu yang sudah dianalisis tetap dipakai.",

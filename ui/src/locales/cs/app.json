@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Průběh analýzy",
   "sources.local.analysisProgress": "Analyzováno {done, number} z {total, number}",
   "sources.local.analysisFailed": "{count, plural, one {# skladbu se nepodařilo analyzovat} few {# skladby se nepodařilo analyzovat} many {# skladby se nepodařilo analyzovat} other {# skladeb se nepodařilo analyzovat}}",
+  "sources.local.analysisAway": "{count, plural, one {# skladba čeká na disk, který není připojen} few {# skladby čekají na disk, který není připojen} many {# skladby čeká na disk, který není připojen} other {# skladeb čeká na disk, který není připojen}}",
   "sources.local.analysisEmpty": "Zatím nejsou žádné skladby k analýze.",
   "sources.local.analysisState.running": "Probíhá analýza…",
   "sources.local.analysisState.off": "Analýza je vypnutá. Již analyzované skladby se dál používají.",

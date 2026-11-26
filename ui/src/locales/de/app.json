@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Analysefortschritt",
   "sources.local.analysisProgress": "{done, number} von {total, number} analysiert",
   "sources.local.analysisFailed": "{count, plural, one {# Titel konnte nicht analysiert werden} other {# Titel konnten nicht analysiert werden}}",
+  "sources.local.analysisAway": "{count, plural, one {# Titel wartet auf ein Laufwerk, das nicht angeschlossen ist} other {# Titel warten auf ein Laufwerk, das nicht angeschlossen ist}}",
   "sources.local.analysisEmpty": "Noch keine Titel zum Analysieren.",
   "sources.local.analysisState.running": "Wird analysiert…",
   "sources.local.analysisState.off": "Die Analyse ist aus. Bereits analysierte Titel werden weiter genutzt.",

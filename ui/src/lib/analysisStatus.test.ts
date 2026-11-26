@@ -5,7 +5,7 @@ import { createAnalysisStatus, type AnalysisStatusDeps } from "./analysisStatus.
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function status(overrides: Partial<AnalysisStatus> = {}): AnalysisStatus {
-  return { analysed: 0, failed: 0, total: 10, running: false, paused_reason: null, ...overrides };
+  return { analysed: 0, failed: 0, total: 10, away: 0, running: false, paused_reason: null, ...overrides };
 }
 
 /// A store whose first read answers `first` (after `release` when given) and whose event the

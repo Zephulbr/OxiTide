@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Progression de l’analyse",
   "sources.local.analysisProgress": "{done, number} sur {total, number} analysés",
   "sources.local.analysisFailed": "{count, plural, one {# titre n’a pas pu être analysé} many {# de titres n’ont pas pu être analysés} other {# titres n’ont pas pu être analysés}}",
+  "sources.local.analysisAway": "{count, plural, one {# titre attend un lecteur qui n’est pas connecté} many {# de titres attendent un lecteur qui n’est pas connecté} other {# titres attendent un lecteur qui n’est pas connecté}}",
   "sources.local.analysisEmpty": "Aucun titre à analyser pour l’instant.",
   "sources.local.analysisState.running": "Analyse en cours…",
   "sources.local.analysisState.off": "L’analyse est désactivée. Les titres déjà analysés restent utilisés.",

@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Avanzamento dell’analisi",
   "sources.local.analysisProgress": "{done, number} di {total, number} analizzati",
   "sources.local.analysisFailed": "{count, plural, one {# brano non è stato analizzato} many {# di brani non sono stati analizzati} other {# brani non sono stati analizzati}}",
+  "sources.local.analysisAway": "{count, plural, one {# brano attende un’unità non collegata} many {# di brani attendono un’unità non collegata} other {# brani attendono un’unità non collegata}}",
   "sources.local.analysisEmpty": "Ancora nessun brano da analizzare.",
   "sources.local.analysisState.running": "Analisi in corso…",
   "sources.local.analysisState.off": "L’analisi è disattivata. I brani già analizzati restano in uso.",

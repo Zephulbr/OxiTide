@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Progresso da análise",
   "sources.local.analysisProgress": "{done, number} de {total, number} analisadas",
   "sources.local.analysisFailed": "{count, plural, one {# faixa não pôde ser analisada} many {# de faixas não puderam ser analisadas} other {# faixas não puderam ser analisadas}}",
+  "sources.local.analysisAway": "{count, plural, one {# faixa aguarda uma unidade que não está conectada} many {# de faixas aguardam uma unidade que não está conectada} other {# faixas aguardam uma unidade que não está conectada}}",
   "sources.local.analysisEmpty": "Ainda não há faixas para analisar.",
   "sources.local.analysisState.running": "Analisando…",
   "sources.local.analysisState.off": "A análise está desligada. As faixas já analisadas continuam sendo usadas.",

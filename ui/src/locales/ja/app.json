@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "解析の進行状況",
   "sources.local.analysisProgress": "{total, number} 曲中 {done, number} 曲を解析済み",
   "sources.local.analysisFailed": "{count, plural, other {# 曲を解析できませんでした}}",
+  "sources.local.analysisAway": "{count, plural, other {# 曲が、接続されていないドライブを待っています}}",
   "sources.local.analysisEmpty": "解析する曲はまだありません。",
   "sources.local.analysisState.running": "解析中…",
   "sources.local.analysisState.off": "解析はオフです。解析済みの曲は引き続き使われます。",

@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Analysens fremdrift",
   "sources.local.analysisProgress": "{done, number} av {total, number} analysert",
   "sources.local.analysisFailed": "{count, plural, one {# spor kunne ikke analyseres} other {# spor kunne ikke analyseres}}",
+  "sources.local.analysisAway": "{count, plural, one {# spor venter på en stasjon som ikke er tilkoblet} other {# spor venter på en stasjon som ikke er tilkoblet}}",
   "sources.local.analysisEmpty": "Ingen spor å analysere ennå.",
   "sources.local.analysisState.running": "Analyserer…",
   "sources.local.analysisState.off": "Analysen er av. Spor som allerede er analysert, brukes fortsatt.",

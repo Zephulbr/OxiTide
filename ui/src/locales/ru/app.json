@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Ход анализа",
   "sources.local.analysisProgress": "Проанализировано {done, number} из {total, number}",
   "sources.local.analysisFailed": "{count, plural, one {Не удалось проанализировать # трек} few {Не удалось проанализировать # трека} many {Не удалось проанализировать # треков} other {Не удалось проанализировать # трека}}",
+  "sources.local.analysisAway": "{count, plural, one {# трек ждёт диск, который не подключён} few {# трека ждут диск, который не подключён} many {# треков ждут диск, который не подключён} other {# трека ждут диск, который не подключён}}",
   "sources.local.analysisEmpty": "Пока нет треков для анализа.",
   "sources.local.analysisState.running": "Идёт анализ…",
   "sources.local.analysisState.off": "Анализ выключен. Уже проанализированные треки продолжают использоваться.",

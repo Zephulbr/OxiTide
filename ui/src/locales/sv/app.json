@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Analysens förlopp",
   "sources.local.analysisProgress": "{done, number} av {total, number} analyserade",
   "sources.local.analysisFailed": "{count, plural, one {# låt kunde inte analyseras} other {# låtar kunde inte analyseras}}",
+  "sources.local.analysisAway": "{count, plural, one {# låt väntar på en enhet som inte är ansluten} other {# låtar väntar på en enhet som inte är ansluten}}",
   "sources.local.analysisEmpty": "Inga låtar att analysera ännu.",
   "sources.local.analysisState.running": "Analyserar…",
   "sources.local.analysisState.off": "Analysen är av. Låtar som redan analyserats används fortfarande.",

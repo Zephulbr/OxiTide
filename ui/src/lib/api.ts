@@ -492,6 +492,8 @@ export interface TransitionReport {
   stored_end?: boolean;
   /** The incoming track's start was planned from its stored analysis. */
   stored_start?: boolean;
+  /** The outgoing track's stored length minus where its tail ended (ms, signed), when a stored end was looked at, used or not (T47). */
+  stored_length_diff_ms?: number | null;
 }
 /** A transition re-rendered by the AutoMix replay lab (`automix_render`). */
 export interface TransitionReplay {
@@ -1037,13 +1039,15 @@ export interface AnalysisStatus {
   failed: number;
   /** Tracks in the Local library. */
   total: number;
+  /** Tracks still to analyse whose file is on a drive that is away. */
+  away: number;
   /** A track is being analysed now. */
   running: boolean;
   /** Why nothing is analysed now; null while running and when everything is done. */
   paused_reason: AnalysisPauseReason | null;
 }
 
-/** The analysis status changed (payload: `AnalysisStatus`), at most once a second. */
+/** The analysis status changed (payload: `AnalysisStatus`), at most once a second; held while the window is hidden to the tray. */
 export const LOCAL_ANALYSIS_CHANGED_EVENT = "local_analysis_changed";
 
 /* Library notices and backups (V2-D31, V2-D36). These mirror

@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Progresul analizei",
   "sources.local.analysisProgress": "Analizate {done, number} din {total, number}",
   "sources.local.analysisFailed": "{count, plural, one {# piesă nu a putut fi analizată} few {# piese nu au putut fi analizate} other {# de piese nu au putut fi analizate}}",
+  "sources.local.analysisAway": "{count, plural, one {# piesă așteaptă o unitate care nu este conectată} few {# piese așteaptă o unitate care nu este conectată} other {# de piese așteaptă o unitate care nu este conectată}}",
   "sources.local.analysisEmpty": "Încă nu sunt piese de analizat.",
   "sources.local.analysisState.running": "Se analizează…",
   "sources.local.analysisState.off": "Analiza este oprită. Piesele deja analizate se folosesc în continuare.",
