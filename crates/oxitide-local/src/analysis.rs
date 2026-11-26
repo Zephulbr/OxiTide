@@ -290,6 +290,49 @@ pub fn stored(index: &Index, version: u32, ids: &[String]) -> Result<Vec<StoredR
     Ok(out)
 }
 
+/// Hands every stored analysis of `version` whose track is in the index to `visit` (the
+/// track id, then the JSON), ordered by track id, one row at a time, and returns how many
+/// it visited. The mixes read the whole library this way: [`stored`] binds one variable
+/// per id and returns every row's JSON at once, which a library of tens of thousands of
+/// tracks would turn into tens of MB held together. Here each row's text is borrowed for
+/// the call only. Blocking; see the module doc.
+pub fn for_each_stored(
+    index: &Index,
+    version: u32,
+    mut visit: impl FnMut(&str, &str),
+) -> Result<u64, Error> {
+    let mut connection = open_reader(index.path())?;
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
+    let mut visited: u64 = 0;
+    {
+        let mut statement = transaction.prepare(
+            "SELECT a.track_id, a.features FROM analysis a JOIN tracks t ON t.id = a.track_id
+             WHERE a.version = :version
+             ORDER BY a.track_id",
+        )?;
+        let mut rows = statement.query(named_params! { ":version": version })?;
+        while let Some(row) = rows.next()? {
+            let track = text(row, 0)?;
+            let features = text(row, 1)?;
+            visit(track, features);
+            visited += 1;
+        }
+    }
+    transaction.finish()?;
+    Ok(visited)
+}
+
+/// A text column borrowed from the row, without copying it.
+fn text<'a>(row: &'a rusqlite::Row<'_>, column: usize) -> rusqlite::Result<&'a str> {
+    row.get_ref(column)?.as_str().map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(
+            column,
+            rusqlite::types::Type::Text,
+            Box::new(error),
+        )
+    })
+}
+
 /// The volume of a track's primary location, `None` for a track the index does not know.
 /// Blocking; see the module doc.
 pub fn primary_volume(index: &Index, track: &str) -> Result<Option<VolumeId>, Error> {
