@@ -182,6 +182,56 @@ export function pageMetrics(rows) {
   return out;
 }
 
+/// The engine's waits for bytes (`buffering` rows) in the measured window, from the
+/// first audio on: how often it began waiting and for how long. The wait a track's own
+/// start may take before its first PCM write is not playback running dry.
+export function bufferingMetrics(lines, from = -Infinity) {
+  const first = lines.find((l) => l.kind === "audio" && l.event === "first_pcm" && l.t_ms >= from);
+  if (!first) return null;
+  const end = Math.max(...lines.map((l) => (typeof l.t_ms === "number" ? l.t_ms : -Infinity)));
+  let count = 0;
+  let total = 0;
+  let since = null;
+  for (const line of lines) {
+    if (line.kind !== "buffering") continue;
+    if (line.on && line.t_ms >= first.t_ms) {
+      count += 1;
+      since = line.t_ms;
+    } else if (!line.on && since !== null) {
+      total += line.t_ms - since;
+      since = null;
+    }
+  }
+  // Still waiting when the run ended.
+  if (since !== null) total += end - since;
+  return { buffering_count: count, buffering_ms: total };
+}
+
+/// The priorities the S16 runs read for the threads that read analysed and played files
+/// (`oxitide-readahead`; both kinds carry the name) and for the analysis job's own. The
+/// numbers are the OS's (Windows I/O: 0 very low, 2 normal), see `thread_priority.rs`.
+/// A thread lives across `measure_start`, so every row of the run counts.
+export function threadMetrics(rows) {
+  const out = {};
+  const groups = [
+    // The Linux kernel cuts the name to 15 bytes.
+    ["reader", (name) => name.startsWith("oxitide-readahe")],
+    ["analysis_job", (name) => name === "oxitide-analysis"],
+  ];
+  for (const [group, matches] of groups) {
+    const found = rows.filter((r) => matches(r.name ?? ""));
+    if (found.length === 0) continue;
+    out[`${group}_threads`] = new Set(found.map((r) => r.tid)).size;
+    for (const key of ["io_priority", "cpu_priority"]) {
+      const values = found.map((r) => r[key]).filter((v) => typeof v === "number");
+      if (values.length === 0) continue;
+      out[`${group}_${key}_min`] = Math.min(...values);
+      out[`${group}_${key}_max`] = Math.max(...values);
+    }
+  }
+  return out;
+}
+
 export function metricsFor(run) {
   const metrics = { scenario: run.scenario, cache_hits: 0, cache_misses: 0 };
   const frames = new Map(); // mode -> number[]
@@ -242,6 +292,9 @@ export function metricsFor(run) {
     }
     if (line.kind === "ui_metrics" && line.metrics?.page) {
       pageRows.push({ t_ms: line.t_ms, ...line.metrics.page });
+    }
+    if (line.kind === "ui_metrics" && typeof line.metrics?.s16?.analysed === "number") {
+      metrics.s16_analysed_tracks = line.metrics.s16.analysed;
     }
     if (line.kind === "ui_metrics") {
       const mode = line.metrics?.mode ?? "instrument";
@@ -311,6 +364,11 @@ export function metricsFor(run) {
   const idle = idleEvents(ipcWindow, trackStarts);
   if (idle !== null) metrics.ipc_idle_events = idle;
   Object.assign(metrics, pageMetrics(pageRows.filter((r) => r.t_ms >= from)));
+  Object.assign(metrics, threadMetrics(run.lines.filter((l) => l.kind === "thread")));
+  // Only a run whose app said it records buffering can report none.
+  if (run.lines.some((l) => l.kind === "probe" && l.name === "buffering")) {
+    Object.assign(metrics, bufferingMetrics(run.lines, from));
+  }
   // Any run that played reports a count, so a 0 budget can pass.
   if (played || underruns.length > 0) {
     metrics.underrun_count = underruns

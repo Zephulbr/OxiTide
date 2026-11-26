@@ -67,9 +67,10 @@ $plan = @{
     "S6" = @($Runs, 15); "S7" = @($Runs, 15)
     "S8" = @(1, 120); "S9" = @(1, 150)
     "S11" = @($Runs, 50); "S12" = @($Runs, 75); "S13" = @($Runs, 30); "S14" = @($Runs, 15)
-    # Not in the default list: S16 needs a Local library with tracks left to analyse
-    # (docs/agents/perf.md); pass it with -Scenarios S16.
-    "S16" = @($Runs, 90)
+    # Not in the default list: the S16 runs need a prepared Local library
+    # (docs/agents/perf.md); pass them with -Scenarios. A run plays two tracks of over
+    # 4 min, and S16 / S16-local need tracks left to analyse at each run's start.
+    "S16" = @($Runs, 120); "S16-local" = @($Runs, 120); "S16-local-off" = @($Runs, 120)
 }
 
 New-Item -ItemType Directory -Force -Path $outDir, $backupDir, $runsDir | Out-Null

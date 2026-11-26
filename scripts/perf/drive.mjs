@@ -2,6 +2,7 @@
 // Drives a scripted perf scenario through the WebView2 CDP endpoint.
 // Requires Node 22+ (global WebSocket). Exits non-zero on failure.
 import { setTimeout as delay } from "node:timers/promises";
+import { analysisOutcome, localQueueItem, longRows, requireLongTracks, s16Plan } from "./s16.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -149,9 +150,10 @@ const getFavoriteTracks = () => invoke("get_favorite_tracks");
 const PINNED_TRACKS = {
   // The three shortest favourites then (49 s, 50 s, 66 s).
   S4: [41352612, 458258760, 458258761],
-  // S16 is S4 with the Local analysis running beside it: the same tracks, so its gaps
-  // compare with S4's.
-  S16: [41352612, 458258760, 458258761],
+  // Playback beside the Local analysis: tracks over 4 min, so the job gets real time
+  // between its yields (T47; each played its full length, 254 s or more, in the
+  // 2026-11 corpora's natural advances). The first two play out, the third starts.
+  S16: [67231275, 146345183, 393610],
   // Four play inside the 10 min window; the fifth is the prefetch.
   S12: [31848667, 273827986, 31848669, 171907446, 3524513],
   S13: [31848667],
@@ -205,6 +207,81 @@ const requireTracks = (tracks, count) => {
     throw new Error(`need ${count} favorite track(s), got ${Array.isArray(tracks) ? tracks.length : 0}`);
   }
   return tracks;
+};
+
+/// The first `count` tracks over S16's minimum in the Local library, by title: the same
+/// files in the job-on and the job-off run of one library.
+const longLocalTracks = async (scenario, count) => {
+  const found = [];
+  const limit = 200;
+  for (let offset = 0; found.length < count; offset += limit) {
+    const page = await invoke("library_tracks", {
+      source: "local",
+      query: { sort: "title", direction: "ascending", page: { offset, limit } },
+    });
+    found.push(...longRows(page.items, count - found.length));
+    if (offset + limit >= page.total) break;
+  }
+  if (found.length < count) {
+    throw new Error(`${scenario}: the Local library needs ${count} tracks over 4 minutes, found ${found.length}`);
+  }
+  return found.map(localQueueItem);
+};
+
+/// S16, S16-local and S16-local-off (V2-D42, T47): two natural transitions while the
+/// Local analysis works through a library, or (job off) with it idle.
+const s16 = async (id) => {
+  const plan = s16Plan(id);
+  if (!plan.local) await awaitLoggedIn();
+  await until("!!window.__TAURI_INTERNALS__", "app page");
+  // A rebuilt local.db scans first, and the job waits for the scan: start once it has.
+  await until(
+    `(async () => {
+      const invoke = window.__TAURI_INTERNALS__.invoke;
+      const local = (await invoke("get_sources")).find((s) => s.key === "local");
+      const status = await invoke("local_analysis_status");
+      return local?.activity?.kind === "none" && status.total > 0 &&
+        status.paused_reason !== "scan" && status.paused_reason !== "unavailable";
+    })()`,
+    `${id} a scanned Local library`,
+    600_000,
+  );
+  const before = await invoke("local_analysis_status");
+  console.log(`${id}: analysis before ${JSON.stringify(before)}`);
+  if (plan.analysing && before.analysed + before.failed >= before.total) {
+    throw new Error(`${id}: every Local track is already analysed; prepare the library again (docs/agents/perf.md, S16)`);
+  }
+  await invoke("set_repeat", { mode: "off" });
+  const tracks = plan.local
+    ? await longLocalTracks(id, 3)
+    : requireTracks(await scenarioTracks("S16"), 3).map(trackToQueueItem);
+  const items = requireLongTracks(id, tracks)
+    .slice()
+    .sort((a, b) => a.duration_secs - b.duration_secs)
+    .slice(0, 3);
+  const boundSecs = items[0].duration_secs + items[1].duration_secs + 90;
+  console.log(
+    `${id}: tracks=[${items.map((i) => `${i.track_id}:${i.duration_secs}s`).join(", ")}] two-transition bound=${boundSecs}s`,
+  );
+  await until("!!window.__perf", "__perf bridge");
+  await measureStart();
+  await playItems(items);
+  await until(
+    `(async () => { const s = await window.__TAURI_INTERNALS__.invoke("get_playback_state"); return s.playing && !!s.current && s.current.track_id === ${JSON.stringify(items[0].track_id)}; })()`,
+    `${id} start track ${items[0].track_id}`,
+    30000,
+  );
+  await awaitCurrentTrack(
+    items[2].track_id,
+    `${id} two natural transitions to track ${items[2].track_id}`,
+    boundSecs * 1000,
+  );
+  await delay(1500);
+  const after = await invoke("local_analysis_status");
+  console.log(`${id}: analysis after ${JSON.stringify(after)}`);
+  const analysed = analysisOutcome(id, before, after);
+  await invoke("perf_submit_ui_metrics", { metrics: { s16: { analysed } } });
+  if (plan.analysing) await invoke("perf_mark", { name: "s16_analysed" });
 };
 
 /// Waits until a play that missed the cache has committed its entry. The old
@@ -535,52 +612,8 @@ const scenarioFallback = async (id) => {
         boundSecs * 1000,
       );
       await delay(1500);
-    } else if (id === "S16") {
-      // V2-D42: S4's two natural transitions while the Local analysis job works through a
-      // library (the app turns the job on under S16 and off under every other scenario).
-      // The run fails unless the job had tracks left and analysed some while it played.
-      await awaitLoggedIn();
-      // A rebuilt local.db scans first, and the job waits for the scan: start once it has.
-      await until(
-        `window.__TAURI_INTERNALS__.invoke("local_analysis_status").then(
-          (s) => s.total > 0 && s.paused_reason !== "scan" && s.paused_reason !== "unavailable")`,
-        "S16 a scanned Local library",
-        600_000,
-      );
-      const before = await invoke("local_analysis_status");
-      console.log(`S16: analysis before ${JSON.stringify(before)}`);
-      if (before.analysed + before.failed >= before.total) {
-        throw new Error(
-          "S16: every Local track is already analysed; prepare the library again (docs/agents/perf.md, S16)",
-        );
-      }
-      await invoke("set_repeat", { mode: "off" });
-      const items = requireTracks(await scenarioTracks("S16"), 3)
-        .slice()
-        .sort((a, b) => (a.duration ?? 0) - (b.duration ?? 0))
-        .slice(0, 3)
-        .map(trackToQueueItem);
-      const boundSecs = items[0].duration_secs + items[1].duration_secs + 90;
-      await until("!!window.__perf", "__perf bridge");
-      await measureStart();
-      await playItems(items);
-      await until(
-        `(async () => { const s = await window.__TAURI_INTERNALS__.invoke("get_playback_state"); return s.playing && !!s.current && s.current.track_id === ${JSON.stringify(items[0].track_id)}; })()`,
-        `S16 start track ${items[0].track_id}`,
-        30000,
-      );
-      await awaitCurrentTrack(
-        items[2].track_id,
-        `S16 two natural transitions to track ${items[2].track_id}`,
-        boundSecs * 1000,
-      );
-      await delay(1500);
-      const after = await invoke("local_analysis_status");
-      console.log(`S16: analysis after ${JSON.stringify(after)}`);
-      if (after.analysed + after.failed <= before.analysed + before.failed) {
-        throw new Error("S16: the analysis job analysed nothing while playback ran");
-      }
-      await invoke("perf_mark", { name: "s16_analysed" });
+    } else if (s16Plan(id)) {
+      await s16(id);
     } else if (id.startsWith("S8")) {
       await awaitLoggedIn();
       await applySoakLook();

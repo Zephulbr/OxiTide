@@ -2296,6 +2296,11 @@ pub(crate) fn build_player(
             *last = Some(key);
         }
     }));
+    // A perf run also records when playback waits for bytes (S16's read-ahead health).
+    if let Some(session) = crate::perf::session() {
+        session.buffering_watched();
+        engine.subscribe(Arc::new(move |event| session.engine_event(&event)));
+    }
     engine.set_perf_hook(std::sync::Arc::new(crate::perf::audio_event));
     crate::perf::mark("player_built");
     Ok(Player { engine })

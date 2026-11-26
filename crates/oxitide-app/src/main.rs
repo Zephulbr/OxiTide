@@ -34,6 +34,7 @@ mod session;
 mod shell_text;
 mod sources;
 mod state;
+mod thread_priority;
 mod thumbbar;
 mod titlebar;
 mod track_flags;

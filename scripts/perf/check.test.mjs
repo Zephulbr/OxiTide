@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   aggregate,
+  bufferingMetrics,
   cpuPercent,
   evaluate,
   idleEvents,
@@ -10,9 +11,19 @@ import {
   pageMetrics,
   perMinute,
   readRuns,
+  threadMetrics,
   unmatchedScenarios,
 } from "./check.mjs";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import {
+  analysisOutcome,
+  localQueueItem,
+  longRows,
+  requireLongTracks,
+  S16_MIN_TRACK_SECS,
+  S16_SCENARIOS,
+  s16Plan,
+} from "./s16.mjs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -616,4 +627,110 @@ test("metricsTable lists median and worst per metric", () => {
   assert.equal(lines[0], "S11 (3 run(s))  median / worst");
   assert.ok(lines.some((l) => /^\s+memory_max_mb\s+520 \/ 530$/.test(l)), lines.join("\n"));
   assert.ok(!lines.some((l) => l.includes("_median ")), "no derived keys");
+});
+test("S16's three runs: which play the library and which run the job", () => {
+  assert.deepEqual(s16Plan("S16"), { local: false, analysing: true });
+  assert.deepEqual(s16Plan("S16-local"), { local: true, analysing: true });
+  assert.deepEqual(s16Plan("S16-local-off"), { local: true, analysing: false });
+  assert.equal(s16Plan("S4"), null);
+  assert.equal(S16_MIN_TRACK_SECS, 240);
+});
+
+test("S16's budgets are the same for its three runs", () => {
+  const budgets = JSON.parse(readFileSync(new URL("./budgets.json", import.meta.url), "utf8"));
+  const expected = [
+    { metric: "advance_max_gap_ms", max: 100 },
+    { metric: "underrun_count", max: 0, required: true },
+    { metric: "long_task_max_ms", max: 100 },
+  ];
+  for (const scenario of S16_SCENARIOS) assert.deepEqual(budgets[scenario], expected, scenario);
+});
+
+test("S16 refuses short tracks and takes the library's first long playable ones", () => {
+  const row = (track, duration_secs, extra = {}) => ({ track, title: track, artist: "A", duration_secs, ...extra });
+  const rows = [row("local:a", 100), row("local:b", 240), row("local:c", 500, { available: false }), row("local:d", 300), row("local:e", 250)];
+  assert.deepEqual(longRows(rows, 2).map((r) => r.track), ["local:b", "local:d"]);
+  assert.deepEqual(longRows(rows, 5).map((r) => r.track), ["local:b", "local:d", "local:e"]);
+  const long = [{ track_id: "tidal:1", duration_secs: 254 }];
+  assert.equal(requireLongTracks("S16", long), long);
+  assert.throws(() => requireLongTracks("S16", [...long, { track_id: "tidal:2", duration_secs: 239 }]), /tidal:2 \(239 s\)/);
+  assert.throws(() => requireLongTracks("S16", [{ track_id: "tidal:3" }]), /tidal:3/);
+  assert.deepEqual(localQueueItem(row("local:b", 240, { album: "B", art: "local:x", artists: [{ ref: "local:r", name: "A" }], album_ref: "local:al" })), {
+    track_id: "local:b",
+    title: "local:b",
+    artist: "A",
+    album: "B",
+    duration_secs: 240,
+    cover: "local:x",
+    artist_refs: [{ ref: "local:r", name: "A" }],
+    album_id: "local:al",
+  });
+  assert.deepEqual(localQueueItem(row("local:z", 241)).artist_refs, []);
+});
+
+test("an S16 run counts only when the job did what the run is for", () => {
+  const status = (analysed, failed, total, paused_reason = null) => ({ analysed, failed, total, paused_reason });
+  assert.equal(analysisOutcome("S16", status(10, 1, 500), status(60, 1, 500)), 50);
+  assert.equal(analysisOutcome("S16-local", status(0, 0, 500), status(0, 3, 500)), 3);
+  assert.throws(() => analysisOutcome("S16", status(10, 0, 500), status(10, 0, 500)), /analysed nothing/);
+  assert.throws(() => analysisOutcome("S16-local", status(0, 0, 500), status(0, 0, 500, "drive")), /built-in drive/);
+  assert.throws(() => analysisOutcome("S16", status(10, 0, 60), status(58, 2, 60)), /ran out/);
+  assert.equal(analysisOutcome("S16-local-off", status(4, 0, 500), status(4, 0, 500, "perf")), 0);
+  assert.throws(() => analysisOutcome("S16-local-off", status(4, 0, 500), status(5, 0, 500)), /job-off/);
+});
+
+test("buffering is counted from the first audio on, and only where the app records it", () => {
+  const lines = [
+    { kind: "session", run_id: "S16-local-1", scenario: "S16-local" },
+    { kind: "probe", name: "buffering", t_ms: 100 },
+    { kind: "mark", name: "measure_start", t_ms: 1000, unix_ms: 1 },
+    { kind: "buffering", on: true, t_ms: 1100 },
+    { kind: "buffering", on: false, t_ms: 1140 },
+    { kind: "audio", event: "first_pcm", track_id: "local:a", t_ms: 1150 },
+    { kind: "buffering", on: true, t_ms: 5000 },
+    { kind: "buffering", on: false, t_ms: 5600 },
+    { kind: "buffering", on: true, t_ms: 9000 },
+    { kind: "memory", mb: 300, t_ms: 9500 },
+  ];
+  const metrics = metricsFor(readRuns([runFile(lines)])[0]);
+  // The wait before the first audio is the start; the last one is still open at the end.
+  assert.equal(metrics.buffering_count, 2);
+  assert.equal(metrics.buffering_ms, 1100);
+  const clean = metricsFor(readRuns([runFile(lines.filter((l) => l.kind !== "buffering"))])[0]);
+  assert.equal(clean.buffering_count, 0);
+  const unrecorded = metricsFor(readRuns([runFile(lines.filter((l) => l.kind !== "probe"))])[0]);
+  assert.equal(unrecorded.buffering_count, undefined);
+  assert.equal(bufferingMetrics([{ kind: "mark", name: "first_paint", t_ms: 1 }]), null);
+});
+
+test("thread priorities are summed up for the read-ahead threads and the analysis job", () => {
+  const thread = (tid, name, io_priority, cpu_priority = 0) => ({ kind: "thread", tid, name, io_priority, cpu_priority, t_ms: 10 });
+  const rows = [
+    thread(1, "oxitide-readahead", 2),
+    thread(2, "oxitide-readahead", 2),
+    thread(2, "oxitide-readahead", null, -1),
+    thread(3, "oxitide-analysis", 0, 0),
+    thread(4, "oxitide-analysis-helper", 2),
+  ];
+  assert.deepEqual(threadMetrics(rows), {
+    reader_threads: 2,
+    reader_io_priority_min: 2,
+    reader_io_priority_max: 2,
+    reader_cpu_priority_min: -1,
+    reader_cpu_priority_max: 0,
+    analysis_job_threads: 1,
+    analysis_job_io_priority_min: 0,
+    analysis_job_io_priority_max: 0,
+    analysis_job_cpu_priority_min: 0,
+    analysis_job_cpu_priority_max: 0,
+  });
+  assert.deepEqual(threadMetrics([]), {});
+  const run = metricsFor(readRuns([runFile([
+    { kind: "session", run_id: "S16-1", scenario: "S16" },
+    ...rows,
+    { kind: "mark", name: "measure_start", t_ms: 1000, unix_ms: 1 },
+    { kind: "ui_metrics", t_ms: 2000, metrics: { s16: { analysed: 42 } } },
+  ])])[0]);
+  assert.equal(run.reader_io_priority_max, 2, "a row before measure_start counts");
+  assert.equal(run.s16_analysed_tracks, 42);
 });
