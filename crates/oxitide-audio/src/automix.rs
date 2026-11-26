@@ -700,6 +700,12 @@ pub struct TransitionReport {
     /// The incoming track's start was planned from its stored analysis.
     #[serde(default)]
     pub stored_start: bool,
+    /// The outgoing track's stored length minus where its tail ended, in ms
+    /// (positive: the stored track is longer), whenever the engine looked at
+    /// a stored end, used or not; null otherwise. For tuning the tolerance
+    /// from real plays (T47).
+    #[serde(default)]
+    pub stored_length_diff_ms: Option<i32>,
 }
 
 /// How to cross from the held-back tail into the next track. Tail frames are
@@ -1301,6 +1307,7 @@ fn base_report(
         features: None,
         stored_end: false,
         stored_start: false,
+        stored_length_diff_ms: None,
     }
 }
 
@@ -2511,13 +2518,18 @@ pub(crate) mod tests {
         assert_eq!(new.ride_frames, old.ride_frames, "{what}: ride frames");
         let mut report = serde_json::to_value(&new.report).unwrap();
         let fields = report.as_object_mut().unwrap();
-        // Fields added after the split (which side was stored) are not in
-        // the old report; they must say "live".
+        // Fields added after the split (which side was stored, and by how much
+        // its length differed) are not in the old report; they must say "live".
         for added in ["stored_end", "stored_start"] {
             if let Some(value) = fields.remove(added) {
                 assert_eq!(value, serde_json::Value::Bool(false), "{what}: {added}");
             }
         }
+        assert_eq!(
+            fields.remove("stored_length_diff_ms"),
+            Some(serde_json::Value::Null),
+            "{what}: stored_length_diff_ms"
+        );
         assert_eq!(
             report,
             serde_json::to_value(&old.report).unwrap(),
