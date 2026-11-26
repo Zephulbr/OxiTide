@@ -1041,8 +1041,14 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   are one tall left cell and two stacked; four make a 2×2. Cells are 1px apart on `--line`. No cover
   draws `Cover`'s placeholder. Under it, the title (500 weight, one line, ellipsis) and the track
   count in `--text-muted` 12.5px. The cover is the card's tab stop and opens the mix; the 40px accent
-  play button rises from the cover's bottom-right corner on hover or focus, like MediaCard's. The hover
-  wash is the accent (a mix has no cover colour of its own). In forced colours the button is ButtonFace.
+  play button rises from the cover's bottom-right corner on hover or focus, like MediaCard's.
+- **The mix card's tint** (T47): the hover wash is MediaCard's (`--card-tint` at 34% fading to 15% and
+  out), and its colour is the **most common colour of the mosaic's covers**. Each of the up-to-four
+  covers goes through `coverTint` (its cache and queue, prefetched as the card scrolls into view;
+  `local:` covers are analysed for this card), and `commonTint` groups the answers: colours within
+  ΔE 0.08 of each other in OKLab count as one, the largest group wins, a tie goes to the first cover.
+  The accent stays until every cover has answered, and when none can be read. The card only: the mix
+  page header takes no tint. In forced colours the wash is gone and the button is ButtonFace.
 - **The compact rows** (TIDAL signed out; Local on with no shelf yet) are one line in a bordered
   `--surface-1` box (`--radius-card`, 12px/16px padding): a `--text-muted` sentence and, after it, a
   `--surface-2` button (sign in) or a `.view-all` text link (browse albums). They take no shelf height.
@@ -1065,13 +1071,15 @@ before *Tag health*. It is the shared rows in the semantic tokens; no mode chang
   runs, about 10 MB of memory for the track it is on, a few KB per track in the local library
   database, paused on battery on a laptop) and *Pause analysis while playing* (off by default). Both
   are ordinary `ToggleRow`s, found by the settings search.
-- **Progress**: a plain *Analysis progress* row (no control) whose `below` holds up to three 12.5px
+- **Progress**: a plain *Analysis progress* row (no control) whose `below` holds up to four 12.5px
   lines: "Analysed N of M" in `--text` (failed tracks count as done), "N tracks couldn't be analysed"
-  when there are any, and the state in `--text-muted` ("Analysing…", or why it waits: a scan, playback
-  settling, an AutoMix transition, battery, *Pause analysis while playing*, the playing drive, off).
-  Nothing is said once every track is done; an empty library reads "No tracks to analyse yet." The
-  row is absent until the first status arrives, and it follows the backend's change event (at most one
-  a second), so it never animates or counts up on its own.
+  when there are any, "N tracks wait for a drive that's away" in the same `--text` when there are any
+  (T47), and the state in `--text-muted` ("Analysing…", or why it waits: a scan, playback settling, an
+  AutoMix transition, battery, *Pause analysis while playing*, the playing drive, off). No state is
+  said once every track that can be analysed is done; an empty library reads "No tracks to analyse
+  yet." The row is absent until the first status arrives, and it follows the backend's change event
+  (at most one a second, held while the window is hidden to the tray), so it never animates or counts
+  up on its own.
 
 ## 3. Where things live
 
