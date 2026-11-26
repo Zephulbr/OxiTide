@@ -1,19 +1,27 @@
 //! The service over a fake host: the debounce, which passes re-read the index, the
 //! day roll and the pause. No database, no clock.
 
-use std::sync::atomic::{AtomicI64, AtomicUsize};
+use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, AtomicUsize};
 
 use oxitide_core::TrackRef;
 
 use super::*;
+use crate::mixes::features::tests::features;
 
 const NOW: i64 = 1_800_000_000;
 
 struct Fake {
     now: AtomicI64,
+    offset: AtomicI64,
+    hour: AtomicU32,
     tracks: Mutex<Vec<MixTrack>>,
     plays: Mutex<Vec<Play>>,
+    /// The tracks (of `tracks`, by position) that have an analysis.
+    analysed: AtomicUsize,
+    /// What `analysed_count` answers; `u64::MAX` = the number in `analysed`.
+    count: AtomicU64,
     reads: AtomicUsize,
+    analysis_reads: AtomicUsize,
     play_reads: AtomicUsize,
     changes: AtomicUsize,
     /// Set while `library` runs, so a test can hold a pass in flight.
@@ -24,9 +32,14 @@ impl Fake {
     fn new(count: usize) -> Arc<Self> {
         Arc::new(Self {
             now: AtomicI64::new(NOW),
+            offset: AtomicI64::new(0),
+            hour: AtomicU32::new(0),
             tracks: Mutex::new(tracks(count)),
             plays: Mutex::new(Vec::new()),
+            analysed: AtomicUsize::new(0),
+            count: AtomicU64::new(u64::MAX),
             reads: AtomicUsize::new(0),
+            analysis_reads: AtomicUsize::new(0),
             play_reads: AtomicUsize::new(0),
             changes: AtomicUsize::new(0),
             gate: Mutex::new(()),
@@ -57,6 +70,38 @@ impl MixHost for Fake {
         Ok(Some(self.tracks.lock().unwrap().clone()))
     }
 
+    fn analyses(&self) -> Result<Option<Analyses>, String> {
+        self.analysis_reads.fetch_add(1, Ordering::SeqCst);
+        let analysed = self.analysed.load(Ordering::SeqCst);
+        let features: Vec<(String, MixFeatures)> = self
+            .tracks
+            .lock()
+            .unwrap()
+            .iter()
+            .take(analysed)
+            .enumerate()
+            .map(|(n, track)| {
+                let x = n as f64 / analysed.max(1) as f64;
+                (
+                    track.track.clone(),
+                    features(Some(80.0 + 80.0 * x), -35.0 + 30.0 * x, 2_000.0),
+                )
+            })
+            .collect();
+        Ok(Some((features.len() as u64, features)))
+    }
+
+    fn analysed_count(&self) -> Option<u64> {
+        match self.count.load(Ordering::SeqCst) {
+            u64::MAX => Some(self.analysed.load(Ordering::SeqCst) as u64),
+            count => Some(count),
+        }
+    }
+
+    fn analysis_on(&self) -> bool {
+        true
+    }
+
     fn plays(&self) -> Vec<Play> {
         self.play_reads.fetch_add(1, Ordering::SeqCst);
         self.plays.lock().unwrap().clone()
@@ -64,6 +109,14 @@ impl MixHost for Fake {
 
     fn now(&self) -> i64 {
         self.now.load(Ordering::SeqCst)
+    }
+
+    fn utc_offset(&self, _now: i64) -> i64 {
+        self.offset.load(Ordering::SeqCst)
+    }
+
+    fn day_start_hour(&self) -> u32 {
+        self.hour.load(Ordering::SeqCst)
     }
 
     fn changed(&self) {
@@ -87,7 +140,7 @@ fn wait_for(condition: impl Fn() -> bool) {
 }
 
 fn ids(snapshot: &MixSnapshot, id: &str) -> Vec<String> {
-    snapshot.mix(id).expect("the mix").tracks
+    snapshot.mix(id, true).expect("the mix").shelf.tracks
 }
 
 #[test]
@@ -247,6 +300,119 @@ fn a_pass_in_flight_during_a_clear_is_dropped() {
 }
 
 #[test]
+fn the_sound_shelves_recompute_as_the_library_is_analysed() {
+    let host = Fake::new(200);
+    let service = MixService::start(host.clone(), timing()).unwrap();
+    let wait = Duration::from_secs(5);
+    let sound_reads = || host.analysis_reads.load(Ordering::SeqCst);
+    let analysed = |count: usize| host.analysed.store(count, Ordering::SeqCst);
+
+    let (first, count) = service.sound(wait).unwrap();
+    assert_eq!((count, first.sound().rows), (0, 0));
+    assert!(first.sound_shelves().is_empty());
+    assert_eq!(sound_reads(), 1, "the first pass reads the analyses");
+
+    // Below the step: the cached pass answers, with the count as it is now.
+    analysed(24);
+    let (snapshot, count) = service.sound(wait).unwrap();
+    assert_eq!(count, 24);
+    assert_eq!(snapshot.sound().rows, 0);
+    assert_eq!(sound_reads(), 1, "a cache hit");
+
+    // Past it: one pass that re-reads the analyses (not the index), and its answer.
+    analysed(25);
+    let (snapshot, count) = service.sound(wait).unwrap();
+    assert_eq!((count, snapshot.sound().rows), (25, 25));
+    assert_eq!(sound_reads(), 2);
+    assert_eq!(
+        host.reads.load(Ordering::SeqCst),
+        1,
+        "the rows were not re-read"
+    );
+
+    analysed(40);
+    service.sound(wait).unwrap();
+    assert_eq!(sound_reads(), 2, "15 more is below the step");
+    analysed(99);
+    let (snapshot, _) = service.sound(wait).unwrap();
+    assert_eq!(snapshot.sound().rows, 99);
+    assert!(
+        snapshot.sound_shelves().is_empty(),
+        "99 is under the minimum"
+    );
+    assert_eq!(sound_reads(), 3);
+
+    // Crossing the minimum recomputes, whatever the step: the shelves appear.
+    analysed(100);
+    let (snapshot, count) = service.sound(wait).unwrap();
+    assert_eq!(count, 100);
+    assert_eq!(sound_reads(), 4);
+    let ids: Vec<&str> = snapshot
+        .sound_shelves()
+        .iter()
+        .map(|shelf| shelf.id.as_str())
+        .collect();
+    assert_eq!(ids, ["flow:calm", "flow:steady", "flow:lively"]);
+    wait_for(|| host.changes.load(Ordering::SeqCst) >= 2);
+
+    analysed(101);
+    service.sound(wait).unwrap();
+    assert_eq!(sound_reads(), 4);
+
+    // A scan re-reads the analyses with the rows; a play reads neither.
+    let play_reads = host.play_reads.load(Ordering::SeqCst);
+    service.note_plays();
+    wait_for(|| host.play_reads.load(Ordering::SeqCst) > play_reads);
+    assert_eq!(sound_reads(), 4);
+    service.note_index();
+    wait_for(|| sound_reads() == 5);
+    assert_eq!(host.reads.load(Ordering::SeqCst), 2);
+
+    // A flow mix and a similar mix are asked by id like the rule shelves.
+    let (calm, _) = service.mix("flow:calm", wait).unwrap();
+    assert!(calm.shelf.tracks.len() >= sound::MIN_BAND_TRACKS);
+    let (similar, _) = service.mix("similar:t050", wait).unwrap();
+    assert_eq!(similar.shelf.tracks[0], "t050");
+    assert_eq!(similar.reason, None);
+    let (later, _) = service.mix("similar:t150", wait).unwrap();
+    assert_eq!(later.reason, Some(EmptyReason::SeedNotAnalysed));
+    assert!(service.mix("similar:nope", wait).is_none());
+}
+
+#[test]
+fn the_day_starts_at_the_hosts_hour_and_offset() {
+    let host = Fake::new(60);
+    let service = MixService::start(host.clone(), timing()).unwrap();
+    let wait = Duration::from_secs(5);
+    // NOW is 08:00 UTC: with the day starting at 00:00 UTC it is day D.
+    let today = service.current(wait).unwrap();
+    let day = today.day();
+    assert_eq!(day, rules::day_of(NOW, 0, 0));
+
+    // Starting at 09:00, 08:00 is still the day before: the same rows, its shuffle.
+    host.hour.store(9, Ordering::SeqCst);
+    let earlier = service.current(wait).unwrap();
+    assert_eq!(earlier.day(), day - 1);
+    assert_ne!(ids(&earlier, "genre:rock"), ids(&today, "genre:rock"));
+    // At UTC+2 it is 10:00 local: today again.
+    host.offset.store(2 * 3_600, Ordering::SeqCst);
+    assert_eq!(service.current(wait).unwrap().day(), day);
+    assert_eq!(
+        host.reads.load(Ordering::SeqCst),
+        1,
+        "never re-read for a day"
+    );
+
+    // Changing the hour tells the UI even when the day stays the same.
+    wait_for(|| host.changes.load(Ordering::SeqCst) >= 1);
+    thread::sleep(Duration::from_millis(100));
+    let changes = host.changes.load(Ordering::SeqCst);
+    service.note_day();
+    wait_for(|| host.changes.load(Ordering::SeqCst) == changes + 1);
+    assert_eq!(host.reads.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn an_artist_mix_is_made_on_demand_from_the_cached_rows() {
     let host = Fake::new(10);
     {
@@ -259,10 +425,11 @@ fn an_artist_mix_is_made_on_demand_from_the_cached_rows() {
         }
     }
     let service = MixService::start(host.clone(), timing()).unwrap();
-    let mix = service
+    let (mix, _) = service
         .mix("artist:ann", Duration::from_secs(5))
         .expect("a mix");
-    assert_eq!(mix.tracks.len(), 4);
+    assert_eq!(mix.shelf.tracks.len(), 4);
+    assert_eq!(mix.reason, None);
     assert!(service
         .mix("artist:nobody", Duration::from_secs(5))
         .is_none());

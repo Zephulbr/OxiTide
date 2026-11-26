@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use oxitide_audio::analysis::ANALYSIS_VERSION;
 use oxitide_core::{ArtistRef, Page};
 use oxitide_local::audio_key::AudioKey;
 use oxitide_local::index::{KeyedLocation, LocationKey, NewLocation};
@@ -23,6 +24,7 @@ const NOW: i64 = 1_800_000_000;
 struct Host {
     source: Arc<LocalSource>,
     plays: Vec<Play>,
+    analysis_on: bool,
 }
 
 impl MixHost for Host {
@@ -35,12 +37,38 @@ impl MixHost for Host {
             .map_err(|error| error.to_string())
     }
 
+    fn analyses(&self) -> Result<Option<Analyses>, String> {
+        let Some(index) = self.source.host().and_then(|host| host.index()) else {
+            return Ok(None);
+        };
+        features::read(&index).map(Some)
+    }
+
+    fn analysed_count(&self) -> Option<u64> {
+        let index = self.source.host().and_then(|host| host.index())?;
+        oxitide_local::analysis::counts(&index, ANALYSIS_VERSION)
+            .ok()
+            .map(|counts| counts.analysed)
+    }
+
+    fn analysis_on(&self) -> bool {
+        self.analysis_on
+    }
+
     fn plays(&self) -> Vec<Play> {
         self.plays.clone()
     }
 
     fn now(&self) -> i64 {
         NOW
+    }
+
+    fn utc_offset(&self, _now: i64) -> i64 {
+        0
+    }
+
+    fn day_start_hour(&self) -> u32 {
+        0
     }
 
     fn changed(&self) {}
@@ -57,6 +85,20 @@ fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
 /// A state whose Local source is open over `count` tracks of one genre, three of them by
 /// one artist, and has its mixes attached over `plays`.
 fn state_with(name: &str, count: usize, plays: Vec<Play>) -> AppState {
+    state_analysed(name, count, plays, 0, true)
+}
+
+/// [`state_with`], with the first `analysed` tracks analysed (levels and tempos spread
+/// evenly) and *Analyse library* as `analysis_on`. With any analysed, every track is on
+/// an album of its own by an artist of its own (`Artist 007`), so the *Similar vibe* caps
+/// do not decide.
+fn state_analysed(
+    name: &str,
+    count: usize,
+    plays: Vec<Play>,
+    analysed: usize,
+    analysis_on: bool,
+) -> AppState {
     let dir = temp_dir(name);
     let state = AppState::default();
     let local = state.sources.local().expect("the Local source");
@@ -68,13 +110,19 @@ fn state_with(name: &str, count: usize, plays: Vec<Play>) -> AppState {
         .expect("an open index");
     for n in 0..count {
         let path = format!("a/{n:03}.flac");
-        let artist = if n < 3 { "Ann" } else { "Bob" };
+        let (artist, album) = if analysed > 0 {
+            (format!("Artist {n:03}"), format!("Album {n:03}"))
+        } else if n < 3 {
+            ("Ann".to_owned(), "Album".to_owned())
+        } else {
+            ("Bob".to_owned(), "Album".to_owned())
+        };
         let tags = FileTags {
             title: Some(format!("Title {n:03}")),
-            artist: Some(artist.to_owned()),
-            artists: vec![artist.to_owned()],
-            album: Some("Album".to_owned()),
-            album_artist: Some(artist.to_owned()),
+            artist: Some(artist.clone()),
+            artists: vec![artist.clone()],
+            album: Some(album),
+            album_artist: Some(artist.clone()),
             genres: vec!["Rock".to_owned()],
             year: Some(1994),
             duration: Duration::from_secs(200),
@@ -100,12 +148,23 @@ fn state_with(name: &str, count: usize, plays: Vec<Play>) -> AppState {
                 tags,
             })
             .unwrap();
+        if n < analysed {
+            let x = n as f64 / analysed as f64;
+            let energy = vec![(-35.0 + 30.0 * x) as f32; 60];
+            let stored =
+                features::tests::analysis(Some((80.0 + 80.0 * x, 0.9)), energy, 2_000.0, -12.0);
+            let id = AudioKey::Packets(n as u128 + 1).track_ref().id().to_owned();
+            assert!(index
+                .store_analysis(&id, ANALYSIS_VERSION, stored.to_json())
+                .unwrap());
+        }
     }
     local
         .attach_mixes_timed(
             Arc::new(Host {
                 source: Arc::clone(&local),
                 plays,
+                analysis_on,
             }),
             Timing {
                 quiet: Duration::from_millis(20),
@@ -114,6 +173,29 @@ fn state_with(name: &str, count: usize, plays: Vec<Play>) -> AppState {
         )
         .unwrap();
     state
+}
+
+/// A page in the mix's own order.
+async fn mix_page(state: &AppState, id: String, page: Page) -> Result<MixPageDto, String> {
+    super::page(state, id, page, MixOrder::Mix).await
+}
+
+fn page_of(state: &AppState, id: &str, offset: u32, limit: u32, order: MixOrder) -> MixPageDto {
+    block_on(super::page(
+        state,
+        id.to_owned(),
+        Page { offset, limit },
+        order,
+    ))
+    .unwrap()
+}
+
+fn refs(page: &MixPageDto) -> Vec<TrackRef> {
+    page.items
+        .items
+        .iter()
+        .map(|row| row.track.clone())
+        .collect()
 }
 
 fn local_play(n: u128, at: i64) -> Play {
@@ -173,7 +255,7 @@ fn the_shelves_come_from_the_index_and_a_shelf_below_its_minimum_is_left_out() {
 fn a_mix_pages_its_tracks_as_local_rows_and_keeps_its_order_for_the_day() {
     let state = state_with("mixes-page", 40, vec![local_play(5, NOW - 100)]);
     let page_of = |offset: u32, limit: u32| {
-        block_on(page(
+        block_on(mix_page(
             &state,
             "genre:rock".to_owned(),
             Page { offset, limit },
@@ -216,7 +298,7 @@ fn a_mix_pages_its_tracks_as_local_rows_and_keeps_its_order_for_the_day() {
     assert!(first.mix.covers.len() <= 4);
 
     // The played track is not "never played".
-    let never = block_on(page(
+    let never = block_on(mix_page(
         &state,
         "never_played".to_owned(),
         Page {
@@ -231,7 +313,7 @@ fn a_mix_pages_its_tracks_as_local_rows_and_keeps_its_order_for_the_day() {
 #[test]
 fn a_mix_is_at_most_the_mix_length() {
     let state = state_with("mixes-long", MIX_LENGTH + 30, Vec::new());
-    let page = block_on(page(
+    let page = block_on(mix_page(
         &state,
         "genre:rock".to_owned(),
         Page {
@@ -268,7 +350,7 @@ fn the_artist_mix_is_asked_by_ref_and_an_unknown_id_is_refused() {
     let id = artist_mix_id(&artist_ref).unwrap();
     assert_eq!(id, format!("artist:{}", artists[0].id));
 
-    let mix = block_on(page(
+    let mix = block_on(mix_page(
         &state,
         id.clone(),
         Page {
@@ -296,7 +378,7 @@ fn the_artist_mix_is_asked_by_ref_and_an_unknown_id_is_refused() {
         .artists[0]
         .id
         .clone();
-    let few = block_on(page(
+    let few = block_on(mix_page(
         &state_with("mixes-few", 4, Vec::new()),
         format!("artist:{bob}"),
         Page {
@@ -309,7 +391,7 @@ fn the_artist_mix_is_asked_by_ref_and_an_unknown_id_is_refused() {
 
     // Not a mix today, a mix id past the bound, and another source's artist.
     let missing = |id: &str| {
-        block_on(page(
+        block_on(mix_page(
             &state,
             id.to_owned(),
             Page {
@@ -329,7 +411,7 @@ fn with_local_off_or_not_open_there_are_no_shelves_and_no_mix() {
     // No library folder and no index: the source needs setup, then is still opening.
     let state = AppState::default();
     assert!(block_on(shelves(&state)).unwrap().is_empty());
-    let error = block_on(page(
+    let error = block_on(mix_page(
         &state,
         "recent".to_owned(),
         Page {
@@ -339,6 +421,223 @@ fn with_local_off_or_not_open_there_are_no_shelves_and_no_mix() {
     ))
     .unwrap_err();
     assert_eq!(error, unknown_mix());
+    let sound = block_on(sound_shelves(&state)).unwrap();
+    assert!(sound.shelves.is_empty());
+    assert_eq!((sound.analysed, sound.needed), (0, 100));
+}
+
+/// The id of the `n`th track `state_analysed` wrote.
+fn track_id(n: u128) -> String {
+    AudioKey::Packets(n + 1).track_ref().id().to_owned()
+}
+
+#[test]
+fn the_sound_shelves_come_from_the_stored_analyses() {
+    // Under the minimum: no shelf, and the count for the "N of M" line.
+    let few = state_analysed("mixes-sound-few", 120, Vec::new(), 60, true);
+    let answer = block_on(sound_shelves(&few)).unwrap();
+    assert!(answer.shelves.is_empty());
+    assert_eq!((answer.analysed, answer.needed), (60, 100));
+
+    // A played seed and 120 analysed tracks: a Similar vibe shelf, then three flow mixes.
+    let played = vec![local_play(11, NOW - 100), local_play(11, NOW - 200)];
+    let state = state_analysed("mixes-sound", 130, played, 120, true);
+    let answer = block_on(sound_shelves(&state)).unwrap();
+    assert_eq!(answer.analysed, 120);
+    let ids: Vec<&str> = answer
+        .shelves
+        .iter()
+        .map(|shelf| shelf.id.as_str())
+        .collect();
+    let seed = track_id(10);
+    assert_eq!(
+        ids,
+        [
+            format!("similar:{seed}").as_str(),
+            "flow:calm",
+            "flow:steady",
+            "flow:lively"
+        ]
+    );
+    let similar = &answer.shelves[0];
+    assert_eq!(similar.kind, "similar");
+    let part = similar.parts.track.as_ref().expect("the seed");
+    assert_eq!(part.track, AudioKey::Packets(11).track_ref());
+    assert_eq!(part.title, "Title 010");
+    assert_eq!(part.artist, "Artist 010");
+    assert!(similar.track_count as usize > sound::SIMILAR_MIN_NEIGHBOURS);
+    assert!(similar.track_count as usize <= sound::SIMILAR_LENGTH);
+    let calm = &answer.shelves[1];
+    assert_eq!(calm.kind, "flow");
+    assert_eq!(calm.parts.band, Some("calm"));
+    assert_eq!(calm.track_count, 40);
+
+    // The wire shape the UI reads: parts as data, snake_case.
+    let wire = serde_json::to_value(&answer).unwrap();
+    assert_eq!(wire["needed"], 100);
+    assert_eq!(
+        wire["shelves"][1]["parts"],
+        serde_json::json!({"band": "calm"})
+    );
+    assert_eq!(
+        wire["shelves"][0]["parts"]["track"],
+        serde_json::json!({
+            "ref": AudioKey::Packets(11).track_ref().to_string(),
+            "title": "Title 010",
+            "artist": "Artist 010"
+        })
+    );
+
+    // Each listed shelf opens as a page.
+    let page = page_of(&state, "flow:calm", 0, 100, MixOrder::Mix);
+    assert_eq!(page.items.total, 40);
+    assert_eq!(page.reason, None);
+    let wire = serde_json::to_value(&page).unwrap();
+    assert_eq!(wire["reason"], serde_json::Value::Null, "null, not missing");
+}
+
+#[test]
+fn similar_vibe_pages_from_its_seed_and_says_why_it_is_empty() {
+    let state = state_analysed("mixes-similar", 80, Vec::new(), 60, true);
+    let similar = |n: u128| {
+        block_on(super::page(
+            &state,
+            sound::similar_id(&track_id(n)),
+            Page {
+                offset: 0,
+                limit: 100,
+            },
+            MixOrder::Mix,
+        ))
+    };
+    let page = similar(30).unwrap();
+    assert_eq!(page.mix.kind, "similar");
+    assert_eq!(page.items.items[0].track, AudioKey::Packets(31).track_ref());
+    assert_eq!(page.reason, None);
+    assert_eq!(page.mix.parts.track.as_ref().unwrap().title, "Title 030");
+    // The command's id: a local ref; another source's track is refused.
+    assert_eq!(
+        similar_mix_id(&AudioKey::Packets(31).track_ref()).unwrap(),
+        page.mix.id
+    );
+    assert!(similar_mix_id(&TrackRef::tidal(7)).is_err());
+
+    // A seed with no analysis yet: an empty page with the reason, not an error.
+    let waiting = similar(70).unwrap();
+    assert_eq!(waiting.reason, Some("seed_not_analysed"));
+    assert_eq!(waiting.mix.track_count, 0);
+    assert!(waiting.items.items.is_empty());
+    assert_eq!(waiting.mix.parts.track.as_ref().unwrap().title, "Title 070");
+
+    let off = state_analysed("mixes-similar-off", 20, Vec::new(), 10, false);
+    let page = block_on(super::page(
+        &off,
+        sound::similar_id(&track_id(15)),
+        Page {
+            offset: 0,
+            limit: 10,
+        },
+        MixOrder::Mix,
+    ))
+    .unwrap();
+    assert_eq!(page.reason, Some("analysis_off"));
+    // Ten analysed tracks are nine neighbours: too few.
+    let few = block_on(super::page(
+        &off,
+        sound::similar_id(&track_id(3)),
+        Page {
+            offset: 0,
+            limit: 10,
+        },
+        MixOrder::Mix,
+    ))
+    .unwrap();
+    assert_eq!(few.reason, Some("too_few"));
+
+    // A seed no longer in the library is not a mix.
+    assert_eq!(
+        block_on(mix_page(
+            &state,
+            "similar:nothing".to_owned(),
+            Page {
+                offset: 0,
+                limit: 10
+            }
+        ))
+        .unwrap_err(),
+        unknown_mix()
+    );
+}
+
+#[test]
+fn a_flow_ordered_mix_pages_the_same_order_across_pages() {
+    let state = state_analysed("mixes-flow", 40, Vec::new(), 30, true);
+    let whole = page_of(&state, "genre:rock", 0, 200, MixOrder::Flow);
+    assert_eq!(whole.items.total, 40);
+    let first = page_of(&state, "genre:rock", 0, 25, MixOrder::Flow);
+    let second = page_of(&state, "genre:rock", 25, 25, MixOrder::Flow);
+    let mut paged = refs(&first);
+    paged.extend(refs(&second));
+    assert_eq!(paged, refs(&whole), "stable across pages");
+    assert_eq!(
+        refs(&page_of(&state, "genre:rock", 0, 200, MixOrder::Flow)),
+        refs(&whole)
+    );
+
+    // The same tracks as the mix's own order, rearranged, the unanalysed ones last in
+    // the mix's order.
+    let own = page_of(&state, "genre:rock", 0, 200, MixOrder::Mix);
+    assert_ne!(refs(&own), refs(&whole));
+    let mut a = refs(&own);
+    let mut b = refs(&whole);
+    a.sort();
+    b.sort();
+    assert_eq!(a, b);
+    let analysed: HashSet<TrackRef> = (0..30)
+        .map(|n| AudioKey::Packets(n + 1).track_ref())
+        .collect();
+    let tail: Vec<TrackRef> = refs(&whole)[30..].to_vec();
+    assert!(tail.iter().all(|track| !analysed.contains(track)));
+    let own_tail: Vec<TrackRef> = refs(&own)
+        .into_iter()
+        .filter(|track| !analysed.contains(track))
+        .collect();
+    assert_eq!(tail, own_tail);
+    let start = refs(&own)
+        .into_iter()
+        .find(|track| analysed.contains(track))
+        .unwrap();
+    assert_eq!(
+        refs(&whole)[0],
+        start,
+        "the mix's first analysed track starts"
+    );
+
+    // The order parameter reads as the UI sends it, and defaults to the mix's order.
+    let parsed: MixOrder = serde_json::from_value(serde_json::json!("flow")).unwrap();
+    assert_eq!(parsed, MixOrder::Flow);
+    assert_eq!(MixOrder::default(), MixOrder::Mix);
+    assert!(serde_json::from_value::<MixOrder>(serde_json::json!("shuffle")).is_err());
+}
+
+#[test]
+fn the_day_start_hour_is_saved_and_checked() {
+    let state = state_with("mixes-day-start", 20, Vec::new());
+    assert_eq!(state.config().local.mixes_day_start_hour, 4);
+    let mut saved = None;
+    set_day_start_with(&state, 6, |config| {
+        saved = Some(config.local.mixes_day_start_hour);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(saved, Some(6));
+    assert_eq!(state.config().local.mixes_day_start_hour, 6);
+    let refused = set_day_start_with(&state, 24, |_| panic!("not saved"));
+    assert!(refused.is_err());
+    assert_eq!(state.config().local.mixes_day_start_hour, 6);
+    // A failed save changes nothing.
+    assert!(set_day_start_with(&state, 9, |_| Err("disk full".to_owned())).is_err());
+    assert_eq!(state.config().local.mixes_day_start_hour, 6);
 }
 
 #[test]

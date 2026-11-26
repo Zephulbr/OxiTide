@@ -78,6 +78,10 @@ pub const ALLOWLIST: &[&str] = &[
     "local_mixes",
     "local_mix",
     "local_artist_mix",
+    // The feature-based mixes (V2-D15, M6 T46): reads over the stored analyses, bounded the
+    // same way; nothing leaves the computer.
+    "local_similar_mix",
+    "local_sound_mixes",
     // OxiTide playlists (V2-D21, V2-D26): the reads mirror TIDAL's `get_user_playlists` and
     // `get_playlist_tracks_page` (the page is clamped like a library read's), and the add
     // mirrors `add_playlist_tracks`, with `queue_add`'s guards on the items it carries. The
@@ -233,11 +237,17 @@ pub enum RemoteCommand {
     LocalMix {
         id: String,
         page: Page,
+        order: Option<crate::mixes::MixOrder>,
     },
     LocalArtistMix {
         artist_ref: ArtistRef,
         page: Page,
     },
+    LocalSimilarMix {
+        track_ref: TrackRef,
+        page: Page,
+    },
+    LocalSoundMixes,
     OxitidePlaylists,
     OxitidePlaylist {
         id: PlaylistRef,
@@ -668,7 +678,9 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
         },
         "local_mixes" => C::LocalMixes,
         "local_mix" => {
-            let (id, page) = args!(params, { id: String, page: Page });
+            let (id, page, order) = args!(params, {
+                id: String, page: Page, order: Option<crate::mixes::MixOrder>
+            });
             if id.len() > crate::mixes::MIX_ID_MAX_BYTES {
                 return Err(RpcError::bad_params(format!(
                     "mix id must be at most {} bytes",
@@ -678,6 +690,7 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
             C::LocalMix {
                 id,
                 page: commands::library_page(page),
+                order,
             }
         }
         "local_artist_mix" => {
@@ -687,6 +700,14 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
                 page: commands::library_page(page),
             }
         }
+        "local_similar_mix" => {
+            let (track_ref, page) = args!(params, { track_ref: TrackRef, page: Page });
+            C::LocalSimilarMix {
+                track_ref,
+                page: commands::library_page(page),
+            }
+        }
+        "local_sound_mixes" => C::LocalSoundMixes,
         "oxitide_playlists" => C::OxitidePlaylists,
         "oxitide_playlist" => {
             let (id, page) = args!(params, { id: PlaylistRef, page: Page });
@@ -932,10 +953,14 @@ pub async fn execute<R: Runtime>(
         C::LibraryAlbum { album } => json(commands::library_album(state, album).await),
         C::LibraryArtist { artist } => json(commands::library_artist(state, artist).await),
         C::LocalMixes => json(commands::local_mixes(state).await),
-        C::LocalMix { id, page } => json(commands::local_mix(state, id, page).await),
+        C::LocalMix { id, page, order } => json(commands::local_mix(state, id, page, order).await),
         C::LocalArtistMix { artist_ref, page } => {
             json(commands::local_artist_mix(state, artist_ref, page).await)
         }
+        C::LocalSimilarMix { track_ref, page } => {
+            json(commands::local_similar_mix(state, track_ref, page).await)
+        }
+        C::LocalSoundMixes => json(commands::local_sound_mixes(state).await),
         C::OxitidePlaylists => json(commands::oxitide_playlists(state).await),
         C::OxitidePlaylist { id, page } => json(commands::oxitide_playlist(state, id, page).await),
         C::OxitidePlaylistAdd {
@@ -1203,6 +1228,9 @@ mod tests {
         "local_analysis_status",
         "local_analysis",
         "local_analysis_pause_while_playing",
+        // The mixes' day start hour decides when this computer's mixes reshuffle, a
+        // setting: desktop only.
+        "local_mixes_day_start",
         // A local track's file and its reveal in the file manager (V2-D41): desktop only.
         "local_track_file",
         "local_show_in_folder",
@@ -1310,6 +1338,9 @@ mod tests {
             "local_mix" => json!({"id": "genre:rock", "page": {"offset": 0, "limit": 50}}),
             "local_artist_mix" => json!({
                 "artistRef": "local:1", "page": {"offset": 0, "limit": 50}
+            }),
+            "local_similar_mix" => json!({
+                "trackRef": "local:1", "page": {"offset": 0, "limit": 50}
             }),
             "oxitide_playlist" => json!({
                 "id": "oxitide:6f1c2f2e-5d0b-4e6a-9d3c-2b8a1f4c7e90",

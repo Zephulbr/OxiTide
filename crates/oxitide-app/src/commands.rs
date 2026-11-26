@@ -786,15 +786,19 @@ pub async fn local_mixes(
 }
 
 /// One mix and a page of its tracks (`items`: the rows `library_tracks` returns, 1..=200 a
-/// page). The order is the day's: the same until tomorrow. An id that is not a mix today is
-/// refused. Allowlisted for the phone.
+/// page). `order` is `"mix"` (the default: the day's order, the same until tomorrow) or
+/// `"flow"` (the whole mix flow-ordered from its first analysed track, then paged; stable
+/// across pages the same day). Also answers `similar:<track id>` and `flow:<band>`. An id
+/// that is not a mix today is refused; a *Similar vibe* mix that cannot be made is an empty
+/// page with a `reason`. Allowlisted for the phone.
 #[tauri::command]
 pub async fn local_mix(
     state: State<'_, AppState>,
     id: String,
     page: Page,
+    order: Option<crate::mixes::MixOrder>,
 ) -> Result<crate::mixes::MixPageDto, String> {
-    crate::mixes::page(&state, id, library_page(page)).await
+    crate::mixes::page(&state, id, library_page(page), order.unwrap_or_default()).await
 }
 
 /// "More from this artist": the artist's tracks the user has played least first. An artist
@@ -807,7 +811,40 @@ pub async fn local_artist_mix(
     page: Page,
 ) -> Result<crate::mixes::MixPageDto, String> {
     let id = crate::mixes::artist_mix_id(&artist_ref)?;
-    crate::mixes::page(&state, id, library_page(page)).await
+    crate::mixes::page(&state, id, library_page(page), crate::mixes::MixOrder::Mix).await
+}
+
+/// *Similar vibe* (V2-D15): the seed, then its nearest analysed tracks by the stored
+/// analyses (at most 50, two per album, four per artist), flow-ordered from the seed. A
+/// seed not analysed yet, or with too few close tracks, is an empty page with a `reason`
+/// (`seed_not_analysed`, `analysis_off`, `too_few`); a seed no longer in the library is
+/// refused. A ref of another source is refused. Reads only the index and its analyses;
+/// nothing leaves the computer. Allowlisted for the phone.
+#[tauri::command]
+pub async fn local_similar_mix(
+    state: State<'_, AppState>,
+    track_ref: TrackRef,
+    page: Page,
+) -> Result<crate::mixes::MixPageDto, String> {
+    let id = crate::mixes::similar_mix_id(&track_ref)?;
+    crate::mixes::page(&state, id, library_page(page), crate::mixes::MixOrder::Mix).await
+}
+
+/// Home's sound shelves (V2-D15): *Similar vibe* from the recent listening and the flow
+/// mixes (`calm`, `steady`, `lively`), with how many tracks are analysed and how many the
+/// shelves need. Recomputed as the library is analysed. Allowlisted for the phone.
+#[tauri::command]
+pub async fn local_sound_mixes(
+    state: State<'_, AppState>,
+) -> Result<crate::mixes::SoundMixesDto, String> {
+    crate::mixes::sound_shelves(&state).await
+}
+
+/// The hour (0 to 23, local time) the local mixes' day starts at; they reshuffle then. A
+/// config writer: re-makes the shelves and sends `local_mixes_changed`. `NOT_EXPOSED`.
+#[tauri::command]
+pub fn local_mixes_day_start(state: State<'_, AppState>, hour: u32) -> Result<(), String> {
+    crate::mixes::set_day_start(&state, hour)
 }
 
 /// The index and catalog the tag editor reads through.
@@ -5354,6 +5391,9 @@ mod tests {
         // config) that then wake the job, one short lock.
         "local_analysis",
         "local_analysis_pause_while_playing",
+        // The mixes' day start hour (V2-D15): a config writer (read-modify-write of the
+        // whole config) that then asks the mixes thread for a pass, one short lock.
+        "local_mixes_day_start",
         // Source config writers: read-modify-write of the whole config, like
         // every other setting.
         "set_source_enabled",

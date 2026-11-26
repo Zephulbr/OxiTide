@@ -1294,6 +1294,41 @@ impl MixHost for LocalMixHost {
             .map_err(|error| error.to_string())
     }
 
+    /// The parsed analyses of the open index, held as `library` holds the index.
+    fn analyses(&self) -> Result<Option<crate::mixes::Analyses>, String> {
+        let Some(source) = self.source.upgrade() else {
+            return Ok(None);
+        };
+        let Some(index) = source.host().and_then(|host| host.index()) else {
+            return Ok(None);
+        };
+        crate::mixes::features::read(&index).map(Some)
+    }
+
+    fn analysed_count(&self) -> Option<u64> {
+        let source = self.source.upgrade()?;
+        let index = source.host().and_then(|host| host.index())?;
+        oxitide_local::analysis::counts(&index, oxitide_audio::analysis::ANALYSIS_VERSION)
+            .ok()
+            .map(|counts| counts.analysed)
+    }
+
+    fn analysis_on(&self) -> bool {
+        self.app.state::<AppState>().config().local.analysis
+    }
+
+    fn utc_offset(&self, now: i64) -> i64 {
+        crate::mixes::local_utc_offset(now)
+    }
+
+    fn day_start_hour(&self) -> u32 {
+        self.app
+            .state::<AppState>()
+            .config()
+            .local
+            .mixes_day_start_hour
+    }
+
     fn plays(&self) -> Vec<crate::mixes::rules::Play> {
         self.app
             .state::<AppState>()
