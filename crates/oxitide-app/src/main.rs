@@ -764,9 +764,7 @@ fn main() {
                 save_window_state(app_handle);
                 if app_handle.state::<AppState>().config().ui.close_to_tray {
                     api.prevent_close();
-                    if let Some(window) = app_handle.get_webview_window("main") {
-                        let _ = window.hide();
-                    }
+                    window::hide_main(app_handle);
                 }
             }
             tauri::RunEvent::WindowEvent {

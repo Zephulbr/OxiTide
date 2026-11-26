@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use oxitide_core::{Source, SourceActivity, TrackRef};
 use oxitide_local::index::Index;
-use oxitide_local::volume::{VolumeKind, VolumeLookup};
+use oxitide_local::volume::{VolumeId, VolumeKind, VolumeLookup};
 
 use super::service::{AnalysisHost, HostInputs, Timing};
 use super::AnalysisStatus;
@@ -186,6 +186,8 @@ pub struct TestHost {
     /// Inputs read so far (each decision reads them once).
     pub reads: std::sync::atomic::AtomicUsize,
     pub index_gone: AtomicBool,
+    /// The main window is hidden to the tray.
+    pub hidden: AtomicBool,
 }
 
 impl TestHost {
@@ -200,6 +202,7 @@ impl TestHost {
             statuses: Mutex::new(Vec::new()),
             reads: std::sync::atomic::AtomicUsize::new(0),
             index_gone: AtomicBool::new(false),
+            hidden: AtomicBool::new(false),
         })
     }
 
@@ -243,6 +246,17 @@ impl AnalysisHost for TestHost {
             .unwrap()
             .push((Instant::now(), status.clone()));
     }
+
+    fn away_volumes(&self) -> Vec<VolumeId> {
+        self.source
+            .upgrade()
+            .map(|source| source.away_volumes())
+            .unwrap_or_default()
+    }
+
+    fn window_hidden(&self) -> bool {
+        self.hidden.load(Ordering::SeqCst)
+    }
 }
 
 /// Fast clocks for tests, at normal priority.
@@ -274,10 +288,16 @@ pub struct Library {
     pub dir: PathBuf,
     pub source: Arc<LocalSource>,
     pub lookup: Arc<FakeLookup>,
+    kind: VolumeKind,
 }
 
 impl Library {
     pub fn new(name: &str, files: &[FileWriter<'_>]) -> Self {
+        Self::on_drive(name, VolumeKind::Removable, files)
+    }
+
+    /// [`new`](Self::new) with the drive's kind (and so its class).
+    pub fn on_drive(name: &str, kind: VolumeKind, files: &[FileWriter<'_>]) -> Self {
         let dir = temp_dir(&format!("analysis-{name}"));
         let mount = dir.join("drive");
         let music = mount.join("Music");
@@ -285,11 +305,7 @@ impl Library {
         for (file, write) in files {
             write(&music.join(file));
         }
-        let lookup = FakeLookup::with(vec![drive(
-            USB,
-            &mount.display().to_string(),
-            VolumeKind::Removable,
-        )]);
+        let lookup = FakeLookup::with(vec![drive(USB, &mount.display().to_string(), kind)]);
         let source = Arc::new(LocalSource::new(lookup.clone()));
         source.set_roots(vec![folder(USB, "Music")]);
         crate::sources::local::open_library(
@@ -303,6 +319,7 @@ impl Library {
             dir,
             source,
             lookup,
+            kind,
         };
         let names: Vec<String> = files.iter().map(|(name, _)| (*name).to_owned()).collect();
         wait_until(Duration::from_secs(60), "the first scan", || {
@@ -326,7 +343,7 @@ impl Library {
         self.lookup.attach(drive(
             USB,
             &self.dir.join("drive").display().to_string(),
-            VolumeKind::Removable,
+            self.kind,
         ));
     }
 

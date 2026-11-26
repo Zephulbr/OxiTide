@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use oxitide_local::volume::VolumeId;
+use oxitide_local::volume::{DriveClass, VolumeId};
 use serde::Serialize;
 
 /// How long the job keeps waiting after it last saw a scan running.
@@ -20,10 +20,11 @@ pub const TRANSITION_WINDOW_MS: u64 = 30_000;
 pub enum PerfMode {
     /// No perf run: the settings decide.
     None,
-    /// S16 measures playback while the job analyses: the job is on whatever the settings
-    /// say, and *Pause analysis while playing* does not apply.
+    /// S16 and S16-local measure playback while the job analyses: the job is on whatever
+    /// the settings say, and *Pause analysis while playing* does not apply.
     S16,
-    /// Any other scenario: the job is off, so it cannot move that scenario's numbers.
+    /// Any other scenario, S16's job-off run (`S16-local-off`) included: the job is off,
+    /// so it cannot move that scenario's numbers.
     Other,
 }
 
@@ -32,7 +33,11 @@ impl PerfMode {
     pub fn of(scenario: Option<&str>) -> Self {
         match scenario.map(str::trim) {
             None | Some("") => PerfMode::None,
-            Some(name) if name.eq_ignore_ascii_case("S16") => PerfMode::S16,
+            Some(name)
+                if name.eq_ignore_ascii_case("S16") || name.eq_ignore_ascii_case("S16-local") =>
+            {
+                PerfMode::S16
+            }
             Some(_) => PerfMode::Other,
         }
     }
@@ -86,14 +91,32 @@ pub struct Inputs {
     /// What is left of the playing track, when known.
     pub remaining_ms: Option<u64>,
     /// The drive of the playing file, when a local track plays.
-    pub playing_volume: Option<VolumeId>,
+    pub playing_drive: Option<PlayingDrive>,
+}
+
+/// The volume of the playing file and what its disk is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayingDrive {
+    pub volume: VolumeId,
+    pub class: DriveClass,
+}
+
+/// Whether the files on the playing file's drive wait while it plays. A drive built into
+/// the computer is read beside playback (owner, 2026-11-26: a one-drive library would
+/// otherwise be analysed only while nothing plays); a removable, external or network
+/// drive is left to playback, and so is one that could not be classified.
+pub fn same_drive_yields(class: DriveClass) -> bool {
+    match class {
+        DriveClass::Internal => false,
+        DriveClass::External | DriveClass::Network | DriveClass::Unknown => true,
+    }
 }
 
 /// What the job does now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
-    /// Analyse the next track, leaving the files on `skip` (the playing file's drive) for
-    /// later.
+    /// Analyse the next track, leaving the files on `skip` (the playing file's drive,
+    /// when it yields: [`same_drive_yields`]) for later.
     Run {
         skip: Option<VolumeId>,
     },
@@ -135,11 +158,11 @@ pub fn decide(inputs: &Inputs) -> Decision {
         }
     }
     Decision::Run {
-        skip: if inputs.playing {
-            inputs.playing_volume.clone()
-        } else {
-            None
-        },
+        skip: inputs
+            .playing_drive
+            .as_ref()
+            .filter(|drive| inputs.playing && same_drive_yields(drive.class))
+            .map(|drive| drive.volume.clone()),
     }
 }
 
@@ -148,7 +171,8 @@ pub fn decide(inputs: &Inputs) -> Decision {
 /// (or forced off), Local gone, *Pause analysis while playing* with playback on, or a
 /// local file now playing from the same drive. A scan, a recent start, the AutoMix window
 /// or battery only gate the **next** file: analysing one file takes seconds, and an
-/// abandoned one is decoded again from its start.
+/// abandoned one is decoded again from its start. A file on an internal drive is not
+/// abandoned for what plays from it.
 pub fn interrupts(decision: &Decision, analysing: &VolumeId) -> bool {
     match decision {
         Decision::Wait(
@@ -180,17 +204,24 @@ mod tests {
             since_start: None,
             automix: false,
             remaining_ms: None,
-            playing_volume: None,
+            playing_drive: None,
         }
     }
 
-    /// Playing a local file from `DRIVE`, well into it.
+    fn drive(class: DriveClass) -> Option<PlayingDrive> {
+        Some(PlayingDrive {
+            volume: VolumeId::from_stored(DRIVE),
+            class,
+        })
+    }
+
+    /// Playing a local file from `DRIVE`, an external drive, well into it.
     fn playing() -> Inputs {
         Inputs {
             playing: true,
             since_start: Some(Duration::from_secs(60)),
             remaining_ms: Some(120_000),
-            playing_volume: Some(VolumeId::from_stored(DRIVE)),
+            playing_drive: drive(DriveClass::External),
             ..idle()
         }
     }
@@ -301,6 +332,50 @@ mod tests {
     }
 
     #[test]
+    fn an_internal_drive_is_analysed_while_it_plays_and_every_other_one_waits() {
+        let internal = Inputs {
+            playing_drive: drive(DriveClass::Internal),
+            ..playing()
+        };
+        assert_eq!(decide(&internal), run());
+        // The file in flight on that drive goes on.
+        assert!(!interrupts(
+            &decide(&internal),
+            &VolumeId::from_stored(DRIVE)
+        ));
+        for class in [
+            DriveClass::External,
+            DriveClass::Network,
+            DriveClass::Unknown,
+        ] {
+            let other = Inputs {
+                playing_drive: drive(class),
+                ..playing()
+            };
+            let decision = decide(&other);
+            assert_eq!(
+                decision,
+                Decision::Run {
+                    skip: Some(VolumeId::from_stored(DRIVE))
+                },
+                "{class:?}"
+            );
+            assert!(
+                interrupts(&decision, &VolumeId::from_stored(DRIVE)),
+                "{class:?}"
+            );
+        }
+        // The other yields still hold the job on an internal drive.
+        assert_eq!(
+            decide(&Inputs {
+                pause_while_playing: true,
+                ..internal
+            }),
+            Decision::Wait(PauseReason::Playing)
+        );
+    }
+
+    #[test]
     fn while_a_local_file_plays_its_drive_is_left_for_later() {
         assert_eq!(
             decide(&playing()),
@@ -311,7 +386,7 @@ mod tests {
         // A TIDAL track (no local volume) skips nothing; so does a stopped player.
         assert_eq!(
             decide(&Inputs {
-                playing_volume: None,
+                playing_drive: None,
                 ..playing()
             }),
             run()
@@ -362,6 +437,8 @@ mod tests {
         assert_eq!(PerfMode::of(None), PerfMode::None);
         assert_eq!(PerfMode::of(Some("")), PerfMode::None);
         assert_eq!(PerfMode::of(Some("s16")), PerfMode::S16);
+        assert_eq!(PerfMode::of(Some("S16-local")), PerfMode::S16);
+        assert_eq!(PerfMode::of(Some("S16-local-off")), PerfMode::Other);
         assert_eq!(PerfMode::of(Some("S4")), PerfMode::Other);
         assert_eq!(
             decide(&Inputs {

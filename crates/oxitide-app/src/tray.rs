@@ -158,7 +158,7 @@ pub fn toggle_window(app: &AppHandle) {
         return;
     };
     if window.is_visible().unwrap_or(false) {
-        let _ = window.hide();
+        crate::window::hide_main(app);
     } else {
         crate::window::show_main(app);
     }
