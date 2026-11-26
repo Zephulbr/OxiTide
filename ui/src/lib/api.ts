@@ -594,6 +594,8 @@ export interface Config {
     analysis: boolean;
     /** *Pause analysis while playing* (off by default). */
     analysis_pause_while_playing: boolean;
+    /** The hour (0 to 23, local time) the local mixes' day starts at; 4 by default. */
+    mixes_day_start_hour: number;
   };
   integrations: {
     smtc: boolean;
@@ -1006,14 +1008,65 @@ export interface LocalMixShelf {
   /** Up to four distinct local covers, in track order. */
   covers: ArtRef[];
 }
+/** Why a mix page has no tracks (a *Similar vibe* mix that cannot be made). Data: the UI
+ *  words it. `seed_not_analysed`: the seed waits for the analysis; `analysis_off`: it is not
+ *  analysed and *Analyse library* is off; `too_few`: fewer than ten tracks are close enough. */
+export type LocalMixEmptyReason = "seed_not_analysed" | "too_few" | "analysis_off";
 /** One page of a mix: `items` are the rows `libraryTracks` returns (`TrackSummary`). */
 export interface LocalMixPage {
   mix: LocalMixShelf;
   items: Paged<TrackSummary>;
+  /** Always sent (null unless a *Similar vibe* mix cannot be made); optional here so pages
+   *  built before it still type. A null reason with `track_count` 0 is T45's "gone" state. */
+  reason?: LocalMixEmptyReason | null;
 }
-/** Sent after the shelves changed (a scan, a finished local play, a new day); no payload.
- *  Ask `localMixes` again. */
+/** The order `localMix` pages a mix in: `mix` (the day's, the default) or `flow` (the whole
+ *  mix flow-ordered, then paged; stable across pages the same day). */
+export type LocalMixOrder = "mix" | "flow";
+/** Sent after the shelves changed (a scan, a finished local play, a new day, the day's start
+ *  hour changed); no payload. Ask `localMixes` (and `localSoundMixes`) again. */
 export const LOCAL_MIXES_CHANGED_EVENT = "local_mixes_changed";
+
+/* The feature-based mixes (V2-D15, M6 T46), over the stored analyses. Kept apart from
+   `LocalMixKind` until T48 words their titles (`mixTitle`'s switch has no case for them). */
+/** `similar`: *Similar vibe* from a seed track (`similar:<track id>`); `flow`: one band of the
+ *  analysed library, flow-ordered (`flow:calm`, `flow:steady`, `flow:lively`). */
+export type LocalSoundMixKind = "similar" | "flow";
+/** A flow mix's band, by the level and tempo of its tracks (the library's terciles). */
+export type LocalSoundMixBand = "calm" | "steady" | "lively";
+/** What a sound mix's title is made of (only the part its kind has is present). */
+export interface LocalSoundMixParts {
+  /** A `similar` mix: its seed. `title` and `artist` (the one-line display string) are empty
+   *  when the track's row could not be read. */
+  track?: { ref: TrackRef; title: string; artist: string };
+  /** A `flow` mix: its band. */
+  band?: LocalSoundMixBand;
+}
+/** One sound mix, as Home lists it and as its page's header reads. */
+export interface LocalSoundMixShelf {
+  /** `similar:<track id>` or `flow:<band>`; pass it to `localMix` like any mix id. */
+  id: string;
+  kind: LocalSoundMixKind;
+  parts: LocalSoundMixParts;
+  /** The tracks the mix plays (at most 50); 0 on an empty page. */
+  track_count: number;
+  /** Up to four distinct local covers, in track order. */
+  covers: ArtRef[];
+}
+/** A page of a sound mix (`localSimilarMix`, or `localMix` with a sound mix id). */
+export interface LocalSoundMixPage {
+  mix: LocalSoundMixShelf;
+  items: Paged<TrackSummary>;
+  reason: LocalMixEmptyReason | null;
+}
+/** Home's sound shelves: *Similar vibe* (best seed first, at most two), then the flow mixes in
+ *  band order. Empty until `needed` tracks are analysed; `analysed` is the count now, for the
+ *  "N of M" line. */
+export interface LocalSoundMixes {
+  shelves: LocalSoundMixShelf[];
+  analysed: number;
+  needed: number;
+}
 
 /* The Local analysis (V2-D28, M6 T43). Mirrors `crates/oxitide-app/src/analysis/mod.rs`,
    which serializes snake_case. */
@@ -1723,13 +1776,27 @@ export const api = {
   /** The shelves the Local library and play history earn today, in Home's order. Empty with
    *  Local off or not set up; a shelf below its minimum is not listed. Also on the phone. */
   localMixes: () => invoke<LocalMixShelf[]>("local_mixes"),
-  /** One mix and a page of its tracks (limit clamped to 1..=200). The order is the day's. A
-   *  string that is not a mix today is refused. Also on the phone. */
-  localMix: (id: string, page: Page) => invoke<LocalMixPage>("local_mix", { id, page }),
+  /** One mix and a page of its tracks (limit clamped to 1..=200). `order` defaults to the day's;
+   *  `"flow"` flow-orders the whole mix, then pages it. A string that is not a mix today is
+   *  refused. A sound mix id (`similar:…`, `flow:…`) answers a sound kind at runtime; T48 merges
+   *  the kinds. Also on the phone. */
+  localMix: (id: string, page: Page, order?: LocalMixOrder) =>
+    invoke<LocalMixPage>("local_mix", order === undefined ? { id, page } : { id, page, order }),
   /** "More from this artist" (least played first). An artist with fewer than three tracks
    *  has `mix.track_count` 0. Also on the phone. */
   localArtistMix: (artistRef: ArtistRef, page: Page) =>
     invoke<LocalMixPage>("local_artist_mix", { artistRef, page }),
+  /** *Similar vibe* of a local track: the seed first, then its nearest analysed tracks in flow
+   *  order (at most 50). An empty page carries a `reason`; a seed no longer in the library, or
+   *  a ref of another source, is refused. Also on the phone. */
+  localSimilarMix: (trackRef: TrackRef, page: Page) =>
+    invoke<LocalSoundMixPage>("local_similar_mix", { trackRef, page }),
+  /** Home's sound shelves and the analysed count. Re-read on `local_analysis_changed` and
+   *  `local_mixes_changed`. Also on the phone. */
+  localSoundMixes: () => invoke<LocalSoundMixes>("local_sound_mixes"),
+  /** Saves the hour (0 to 23, local time) the local mixes' day starts at; the shelves are
+   *  re-made and `local_mixes_changed` follows. */
+  localMixesDayStart: (hour: number) => invoke<void>("local_mixes_day_start", { hour }),
   setAllowFallback: (enabled: boolean) => invoke<void>("set_allow_fallback", { enabled }),
   setQualityDisplay: (mode: "compact" | "detailed") =>
     invoke<void>("set_quality_display", { mode }),
