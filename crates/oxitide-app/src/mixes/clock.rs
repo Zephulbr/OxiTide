@@ -96,7 +96,9 @@ mod platform {
 #[cfg(target_os = "linux")]
 mod platform {
     pub fn offset(now: i64) -> Option<i64> {
-        let time = libc::time_t::try_from(now).ok()?;
+        // Casts through the aliases: both are `i64` on the 64-bit targets the app
+        // builds for, where a `From` would be a same-type conversion.
+        let time = now as libc::time_t;
         // SAFETY: `tm` is plain data, fully written by `localtime_r` on success; both
         // pointers are to live locals for the call.
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };
@@ -104,7 +106,7 @@ mod platform {
         if done.is_null() {
             return None;
         }
-        let offset = i64::from(tm.tm_gmtoff);
+        let offset = tm.tm_gmtoff as i64;
         (offset.abs() <= 14 * 3_600).then_some(offset)
     }
 }
