@@ -1,10 +1,9 @@
 # V2 M6: audio analysis, AutoMix stored features, local mixes (plan)
 
 - **Date:** 2026-11-24
-- **Status:** In progress. Wave 1 landed (T42, T44: 2026-11-25); wave 2 (T43, T45) running (T43's branch ready for
-  review, 2026-11-25). T42–T45
-  are written in full; later tasks are outlines, written in full when each starts, from the "As landed" notes of
-  the ones before it (as M4 and M5 did). Two agents at a time.
+- **Status:** In progress. Waves 1 and 2 landed on the integration branch (T42, T44, T43, T45: 2026-11-25); wave 3
+  (T46, T47) starts 2026-11-26. T42–T47 are written in full; T48 is an outline, written in full when it starts, from
+  T46's "As landed" note (as M4 and M5 did). Two agents at a time.
 - **Spec:** `docs/superpowers/specs/2026-10-17-oxitide-v2-modular-sources-design.md`, milestone M6:
   "Audio analysis + AutoMix stored features; local mixes — visible change: mixes and smoother local
   transitions". Decisions: V2-D14 (analysis), V2-D28 (its scope, scheduling, toggles, costs),
@@ -339,10 +338,14 @@
 | T44 | local + app | Rule-based local mixes (backend): "added" time in the index, shelves over the index and history | — |
 | T43 | local + app + ui | The background analysis job, stored analyses, the engine using them, Settings toggles, S16 | T42 |
 | T45 | ui | The combined Home (shared, Local shelves + TIDAL's) and the mix page | T44 |
-| T46 | app + ui | Feature-based mixes: "similar vibe" from a seed, flow-ordered mixes | T43, T45 |
+| T46 | app | Feature-based mixes (backend): "similar vibe" from a seed, flow mixes and flow order; the reshuffle time | T43, T45 |
+| T47 | app + audio + ui | The owner's follow-ups on T42–T45 (2026-11-26): drives, away count, hidden window, S16, length difference, mix card tint | T43, T45 |
+| T48 | ui | Feature-based mixes (UI): the seed's menu entry, Home's sound shelves and the analysing row, flow order, the reshuffle setting | T46 |
 
 Waves: **1** T42 + T44 (disjoint: `oxitide-audio` vs `oxitide-local` index + `oxitide-app` mixes).
-**2** T43 + T45. **3** T46.
+**2** T43 + T45. **3** T46 + T47 (`mixes/` vs `analysis/`; both touch `api.ts`, `commands.rs` and the
+locales, merged by hand). **4** T48. T46 was one app + ui task in the first outline; it is split as T44/T45
+were, because the backend alone is T44's size.
 
 ---
 
@@ -678,11 +681,188 @@ slipped in, run the Rust gates too.)
 
 ---
 
-## Wave 2–3 outlines
+## T46 — feature-based mixes, backend (app)
 
-- **T43** and **T45** are written in full above.
-- **T46 app + ui — feature-based mixes (V2-D15):** "Similar vibe" from a seed track (distance over
-  tempo, energy curve shape, brightness / low-end; only analysed tracks; the seed's row menu
-  entry), and flow-ordered mixes (a mix reordered so consecutive tracks suit AutoMix: tempo and
-  energy continuity, ending/opening kinds). Shelves on Home when enough tracks are analysed; a
-  shelf explains itself while analysis is still running.
+**Scope:** `crates/oxitide-app/src/mixes/` (new rules over stored analyses, the flow ordering, the commands, the day
+boundary), `crates/oxitide-app/src/config.rs` (one `[local]` field), `commands.rs` / `main.rs` (new commands),
+`remote/rpc.rs` (classification), `crates/oxitide-local/` **only** for a bulk read of stored analyses if
+`analysis::stored` does not fit (say why), `ui/src/lib/api.ts` (DTO mirrors and `api.*` only; **no UI**: T48 builds
+it), `docs/agents/app-shell.md` ("Local mixes"). **Not** `analysis/`, `engine.rs` or `LocalSourceBody.svelte`
+(T47 runs in parallel and owns them). Spec: V2-D15 (feature-based mixes), V2-D14/D28 (analysis), V2-D11 (Home).
+
+**Read first:** this plan's "As landed (T42)" (the JSON: `tempo`, `energy_db`, `brightness_hz`, `low_end_db`,
+`end.summary.ending`, `start.summary`), "(T43)" (`analysis::stored`, `ANALYSIS_VERSION`, `AnalysisStatus`, the
+`local_analysis_changed` event), "(T44)" (`mixes/rules.rs`: kinds, ids, parts, thresholds, `day_of` / `seed`,
+`mixes/service.rs`: the cache, the debounce, `local_mixes_changed`), "(T45)" (how the UI reads shelves: a new kind
+needs a `mixTitle` case, which T48 adds), and the owner's decisions of 2026-11-26 above. Code: `mixes/`,
+`oxitide-local/src/analysis.rs`, `oxitide-audio`'s `analysis` (`TrackAnalysis::from_json`; do not change it).
+
+### What to build
+
+- **Features for mixes.** Read every current-version stored analysis once per recompute (a bulk read on the
+  mixes' own read-only connection; ~5–8 KB a row, so 10,000 tracks is tens of MB of JSON: parse each row into a
+  small `MixFeatures` struct and drop the JSON). `MixFeatures`: tempo (bpm and confidence; a confidence under
+  T42's 0.35 counts as no tempo), level (mean of `energy_db`), the energy curve's **shape** (resampled to a fixed
+  number of points, mean removed), brightness (log of `brightness_hz`), `low_end_db`, the `ending` kind and the
+  start's `cold_open` / `intro_s` / `lead_silence_s`. Pure functions, tested on hand-built inputs.
+- **Similarity.** A distance between two tracks over those features, each term standardised over the library's
+  analysed tracks (z-scores, so no feature dominates by its units). Tempo compares octave-folded (a half or
+  double tempo is close: the log₂ ratio's distance to the nearest integer) and drops out when either side has
+  none. Weights are named constants, stated in the report and in `app-shell.md`. Never a network call, never a
+  track id sent anywhere.
+- **"Similar vibe" mix** (`similar:<local track id>`, kind `similar`, parts `{ track: {ref, title, artist} }`):
+  the seed first, then its nearest analysed tracks, at most 50, with at most 2 per album and 4 per artist
+  (constants), ordered by the flow order below starting from the seed. Asked by
+  `local_similar_mix(track_ref, page)` and by `local_mix("similar:<id>", page)`. A seed that is not analysed
+  yet, or has fewer than 10 neighbours within a distance cap, answers an empty page with a **reason** (below),
+  not an error. A seed no longer in the library is T44's "not in the library any more" error.
+- **Home's sound shelves**, listed by a read of their own, `local_sound_mixes() -> LocalSoundMixes { shelves,
+  analysed, needed }`. `analysed` is the number of current-version analyses; `needed` is the threshold below,
+  so T48's row can say "N of M" without a constant of its own. `local_mixes` does not change, so T45's Home and
+  the phone are untouched until T48. The shelves:
+  - **Similar vibe** shelves seeded from the user's own listening: up to 2, from the most played analysed local
+    tracks of the last 14 days (completed plays; one seed per artist; the day's seed breaks ties), each shown
+    only when its mix reaches 10 tracks.
+  - **Flow** mixes (kind `flow`, parts `{ band }`): the analysed library split into up to three bands of
+    level and tempo (`calm`, `steady`, `lively`; state how the cut points are chosen: library quantiles, so a
+    quiet library still gets three bands), each a mix of up to 50 tracks from its band, picked with T44's
+    daily seed, then flow-ordered. A band under 25 analysed tracks is left out.
+  - None of them shows until at least 100 tracks are analysed (constant).
+- **Flow order.** A transition cost between a track's end and the next one's start: tempo distance (octave
+  folded, skipped without tempo), level step (end body vs start body; say whether you add ReplayGain from the
+  index or use the un-gained levels, and why), and a small table of ending × opening kinds (for example a
+  `hard_stop` into a `cold_open` is fine, a long `fade_out` into a long quiet intro is not; constants, stated).
+  Order: greedy nearest neighbour from the given start, then 2-opt passes until no gain or a bound; at most 100
+  tracks, so it runs in milliseconds; deterministic for the same input. Tracks without an analysis keep their
+  place relative to each other and go after the analysed ones.
+  - `local_mix(id, page, order)`: `order` is `"mix"` (today's order, the default, so T45's calls are unchanged)
+    or `"flow"` (the whole mix flow-ordered, then paged). A flow-ordered page of the same mix on the same day
+    is stable across pages.
+- **Why a mix is empty, as data.** `LocalMixPage` gains `reason`: null, `"seed_not_analysed"`, `"too_few"` or
+  `"analysis_off"`, so the UI can say why instead of "this mix is gone". T45's rule for the gone state
+  (`track_count == 0`) keeps working for a null reason.
+- **The reshuffle time** (owner, 2026-11-26): the mixes' day starts at a time the user picks, in **local
+  time**, instead of 00:00 UTC. Config `[local] mixes_day_start_hour` (0–23, default 4, also for a `[local]`
+  written before it) and a sync config writer `local_mixes_day_start(hour)` (`SYNC_COMMANDS`, `NOT_EXPOSED`)
+  that recomputes and sends `local_mixes_changed`. `day_of` takes the local UTC offset at that instant (from
+  the OS; a dependency only if the existing ones cannot give it, said in the report) and the hour, as plain
+  inputs, so tests pin both. DST: the day is the local calendar date of `now − hour`; test a DST change.
+- **Recompute.** The sound shelves recompute with the rule shelves (T44's debounce: scans, finished plays,
+  the day), and also as the library is analysed: `local_sound_mixes` reads the current-version count
+  (`analysis::counts`, one cheap query) and recomputes when it has grown by a stated step since the last
+  compute (for example 25 tracks, or crossing `needed`), else answers from the cache. **No hook into
+  `analysis/`** (T47 owns it) and no backend listener on `local_analysis_changed` (T47 holds that event while
+  the window is hidden). T48's Home re-reads on that event, so shelves appear as the analysis runs.
+- **Commands:** `local_similar_mix(track_ref, page)` and `local_sound_mixes()` (async, reads off tokio
+  workers, `ALLOWLIST` like the other mix reads), `local_mix` gains `order` (the remote's `local_mix` mapping takes it too, optional),
+  `local_mixes_day_start` (above). Every new command in `generate_handler!` and classified.
+- **`api.ts`:** mirror `reason`, `order`, `LocalSoundMixes`, `api.localSimilarMix`, `api.localSoundMixes`,
+  `api.localMixesDayStart` and `Config.local.mixes_day_start_hour`, so T48 only builds UI. Keep the new kinds
+  (`similar`, `flow`) and their parts **out of** `LocalMixKind`: mirror them as `LocalSoundMixKind` (and the
+  shelf type that carries it). Adding them to `LocalMixKind` would leave `mixTitle`'s literal-key switch
+  without cases and fail `npm --prefix ui run check`. T48 merges the two and words the titles.
+
+### Tests
+
+The features from hand-built `TrackAnalysis` JSON (no tempo under the confidence floor, the shape's mean removed,
+brightness on a log scale); the distance (octave folding: 60 vs 120 BPM close, 90 vs 120 not; a missing tempo
+drops its term; standardisation over a fixture library; symmetric, zero for a track and itself); the similar mix
+(seed first, album and artist caps, the 10-neighbour floor and the distance cap, each `reason`); the flow bands
+(quantile cuts, a band under 25 left out, nothing under 100 analysed); the flow order (a hand-built set whose best
+chain is known; deterministic; unanalysed tracks after the analysed in their own order; 100 tracks under a stated
+time); `local_mix` with `order: "flow"` paged across two pages; the day boundary (hour and offset as inputs, the
+default 4, a DST change, the next day differs); the recompute on read (a cache hit below the step, a recompute
+past it or across `needed`); the remote
+classification test and the `SYNC_COMMANDS` test.
+
+### Gates
+
+`cargo metadata --locked`, `cargo fmt --all -- --check`, `cargo test --workspace --no-fail-fast`,
+`cargo clippy --workspace --all-targets -- -D warnings` (and the app crate's with
+`--features release-identity`), `npm --prefix ui run check`, `npm --prefix ui test`.
+
+---
+
+## T47 — the owner's follow-ups on T42–T45 (app + audio + ui)
+
+**Scope:** `crates/oxitide-app/src/analysis/` (the drive rule, the away count, holding the event while hidden),
+`crates/oxitide-app/src/` where the window's visibility is known (`window.rs`, `tray.rs`, `main.rs`'s window
+events), `crates/oxitide-audio/src/engine.rs` (one `TransitionReport` field) and the analysis read-ahead **only
+to measure it** (below), `scripts/perf/` (S16), `ui/src/lib/components/settings/LocalSourceBody.svelte` and
+`analysisStatus.svelte.ts` (the away line), `ui/src/lib/components/{LocalMixShelf,MixMosaic}.svelte` and
+`ui/src/lib/coverTint.ts` (the tint), `api.ts` mirrors, locales and notes, `ui/design/DESIGN.md`,
+`docs/agents/{app-shell,audio,perf}.md`. **Not** `mixes/` or `config.rs`'s mix fields (T46 runs in parallel).
+Spec: V2-D28, V2-D42; the owner's decisions of 2026-11-26 above.
+
+**Read first:** this plan's "As landed (T43)" (the yields, `paused_reason`, the helper thread, the event
+throttle, S16, "Untested") and "(T45)" (the mix card, the mosaic); the owner's decisions above;
+`background.rs` (`lower_priority`: `THREAD_MODE_BACKGROUND_BEGIN` on Windows, which lowers that thread's CPU
+**and I/O** priority; nice 19 and idle ioprio on Linux); `oxitide-audio`'s local decoder (`local::open`, the
+reader thread it starts: it is that thread, not the job's own, that reads the file); `MediaCard.svelte` and
+`coverTint.ts` (how a card's tint is read, cached and queued).
+
+### What to build
+
+- **Internal drives skip the same-drive yield.** Classify the playing file's volume: internal (keeps
+  analysing while it plays), or removable / external / network (keeps T43's yield). On Windows, a USB or
+  FireWire hard disk often reports `DRIVE_FIXED`, so `GetDriveTypeW` alone is not enough: use the storage
+  bus type (`IOCTL_STORAGE_QUERY_PROPERTY` → `BusType`: USB, 1394, SD, MMC = external; `DRIVE_REMOTE` =
+  network) or say what you used instead and why. On Linux, `/sys/block/<dev>/removable` and whether the
+  device sits under a USB path; network filesystems are external. Unknown → external (the safe side). A pure
+  decision function over the classification, plus the platform reads behind a small trait so tests do not
+  touch real disks. Linux code must compile: say whether you could build it (WSL, `docs/linux-build.md`).
+- **The away count.** `AnalysisStatus` gains `away` (tracks waiting only on a drive that is away). The
+  progress row adds one line, "N tracks wait for a drive that's away", only when N > 0 (ICU plural).
+- **Hold the event while hidden.** While the main window is hidden to the tray, `local_analysis_changed` is
+  not sent; the latest status is sent once when the window shows (any path that shows it: tray click, the
+  single-instance relaunch, a hotkey). Find where visibility changes today and add one hook; do not poll.
+  Minimised (taskbar) is not hidden: keep sending.
+- **S16 on longer tracks.** Pin longer tracks in S16 (at least 4 minutes, so the job gets real time between
+  AutoMix tails); state the corpus change in `perf.md`. Keep S16's budgets.
+- **Measure the read-ahead's disk priority.** In S16, record whether the analysis's file reads compete with
+  playback's: the decoder's reader thread priority as the OS reports it, and playback's read-ahead health with
+  the job on vs off (whatever the engine already counts: buffer level, late reads, underruns). Report the
+  numbers' meaning and a short pros and cons of lowering that thread's I/O priority (it is in `oxitide-audio`,
+  shared with playback's reader). **Do not change the priority**: the owner decides after S16.
+- **The length difference in the transition report** (owner, on T42's 0.5 s tolerance): `TransitionReport`
+  gains `stored_length_diff_ms` (null when no stored end was looked at; else the difference between the
+  stored `duration_s` and where the tail ends, signed, whether or not it was within the tolerance). Mirror it
+  in `api.ts`. The tolerance itself does not change.
+- **The mix card's tint** (owner): the hover tint is the covers' most common colour. Each of the up-to-four
+  covers goes through `coverTint` (its cache and queue, as `MediaCard`), similar colours are grouped (a pure
+  function: say the colour space and the threshold, e.g. ΔE in OKLab), the largest group wins, a tie goes to
+  the first cover in order, and the accent stays while the tints load or when none can be read. Card only; the
+  mix page header does not change. Forced colours drop it, as `MediaCard`'s does.
+- **i18n / design:** the new line through `t()` with a note, added to every locale (machine drafts, as M5);
+  `check.mjs` at 0 errors and at most 219 warnings. `DESIGN.md` §2.14 (the tint) and §2.15 (the away line).
+
+### Tests
+
+The drive decision (internal while playing → analyse; removable, external bus, network and unknown → yield) and
+the classification's parsing from recorded inputs (Windows bus types; Linux sysfs fixtures); the away count
+(counts only tracks that wait on an away drive; the line's wording and plural); the hold (hidden → no event; shown
+→ one event with the latest status; minimised → events as before); `stored_length_diff_ms` (null without a stored
+end, signed, set outside the tolerance too) through the engine's existing transition tests; the tint grouping
+(four similar → that colour; two pairs → the pair with the first cover; all different → the first; none → accent)
+and the card (a component test with mocked tints); `node --test scripts/perf/check.test.mjs` for S16's changes.
+
+### Gates
+
+`cargo metadata --locked`, `cargo fmt --all -- --check`, `cargo test --workspace --no-fail-fast`,
+`cargo clippy --workspace --all-targets -- -D warnings` (and the app crate's with
+`--features release-identity`), `npm --prefix ui run check`, `npm --prefix ui test`,
+`npm --prefix ui run build`, `node scripts/i18n/check.mjs`, `node --test scripts/i18n/i18n.test.mjs`,
+`node --test scripts/perf/check.test.mjs`.
+
+---
+
+## Wave 4 outline
+
+- **T48 ui — feature-based mixes (V2-D15):** written in full from T46's "As landed" note. The seed's
+  *Similar vibe* entry in local track row menus (and the now-playing menu); `mixTitle` and the remote's titles
+  for `similar` and `flow` (merging `LocalSoundMixKind` into `LocalMixKind`); Home's sound shelves
+  (`local_sound_mixes`) as their own carousel after Local's other shelves; a compact
+  row that explains itself while analysis is still running ("More mixes appear as your library is analysed: N
+  of M", from `analysed` and `needed`), or, with *Analyse library* off, offers to open that setting through `settingsJump`; the mix page's
+  *Flow order* (mix / flow) and its empty states from `reason`; the reshuffle hour in Local's Settings card
+  (searchable); locales, `DESIGN.md`, the phone's titles.
