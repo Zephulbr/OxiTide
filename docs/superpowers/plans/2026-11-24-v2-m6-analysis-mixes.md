@@ -196,9 +196,9 @@
       push rows down); the editorial part still shows its own spinner and error state.
     - (3) `startRouteFor` ignores its argument (always Home), so a Local-default user lands on Home, whose empty state
       links to the Local albums.
-    - (4) "Sign in" on the invitation row opens Settings (`{ name: "settings" }`; the route takes no section, so it
-      lands at the top, not on Sources, where TIDAL's card has the sign-in form), not a new form. Open question for
-      the owner: open the inline sign-in panel instead.
+    - (4) "Sign in" on the invitation row opens Settings (`{ name: "settings" }`), which opens on its first tab,
+      Sources, where TIDAL's card has the sign-in form. The route names no card, so nothing scrolls to TIDAL's card
+      or focuses its button (it can sit below Local's card when the window is narrow or Local is first).
     - (5) Local counts as "on" for `ready` and `unavailable` (the phone's `localBrowsable` rule); an unreadable source
       list is treated as TIDAL-only, as before sources existed.
     - (6) The mix card is its own component, not a `MediaCard`: `MediaCard`'s targets are album/playlist/mix-by-TIDAL-id.
@@ -305,8 +305,8 @@
     full plays in 30 days, Rediscover ≥ 3 plays with the last over 60 days ago). To be tuned later, on a real
     library.
   - **Still open:** whether a signed-out TIDAL-only Home shows the full sign-in page again (T45 1); where the
-    invitation's *Sign in* lands (T45 2: the owner proposes one Settings place for every platform and
-    integration, TIDAL's sign-in included).
+    invitation's *Sign in* lands (T45 2: it opens the Sources tab already; whether to scroll to TIDAL's card and
+    focus its button, and whether Last.fm and ListenBrainz move from *Connections* beside the sources).
 
 ## What is on `main` for M6
 
