@@ -5,7 +5,19 @@ import type { LocalMixShelf as MixDto } from "../api";
 import type { ArtRef } from "../refs";
 import LocalMixShelf from "./LocalMixShelf.svelte";
 
-afterEach(cleanup);
+/// The covers' colours as the backend would answer them; a test sets them per cover.
+const tints = vi.hoisted(() => ({ coverTint: vi.fn() }));
+
+vi.mock("../coverTint", async (original) => ({
+  ...(await original<typeof import("../coverTint")>()),
+  coverTint: tints.coverTint,
+}));
+
+afterEach(() => {
+  cleanup();
+  tints.coverTint.mockReset();
+});
+tints.coverTint.mockResolvedValue(null);
 
 const ART = (n: number) => `tidal:11111111-2222-3333-4444-55555555555${n}` as ArtRef;
 
@@ -80,6 +92,87 @@ describe("the mix card's cover mosaic", () => {
     expect(cells(container).length).toBe(1);
     expect(container.querySelectorAll(".mosaic img").length).toBe(0);
     expect(container.querySelector(".mosaic .cover.fallback")).toBeTruthy();
+  });
+});
+
+describe("the mix card's hover tint", () => {
+  const BLUE = "#3d7bd9";
+  const ORANGE = "#e08a2e";
+  const card = () => screen.getByRole("group", { name: "Recently added" });
+  const tintOf = () => card().style.getPropertyValue("--card-tint");
+  const answer = (colors: (string | null)[]) =>
+    tints.coverTint.mockImplementation(async (art: ArtRef) => colors[Number(art.slice(-1)) - 1] ?? null);
+  const four = [ART(1), ART(2), ART(3), ART(4)];
+
+  it("is the covers' most common colour, asked urgently on hover", async () => {
+    answer([ORANGE, BLUE, BLUE, ORANGE]);
+    show(mix({ covers: [...four, ART(5)] }));
+    // The accent until a tint is known: nothing is set on the card.
+    expect(tintOf()).toBe("");
+    await fireEvent.pointerEnter(card());
+    await vi.waitFor(() => expect(tintOf()).toBe(ORANGE));
+    expect(tints.coverTint.mock.calls.map((call) => call[0])).toEqual(four);
+    expect(tints.coverTint.mock.calls[0][2]).toEqual({ urgent: true, local: true });
+    // Known for these covers: another hover does not ask again.
+    await fireEvent.pointerEnter(card());
+    expect(tints.coverTint).toHaveBeenCalledTimes(4);
+  });
+
+  it("waits for every cover, and keeps the accent when none can be read", async () => {
+    let release: (color: string) => void = () => {};
+    tints.coverTint.mockImplementation((art: ArtRef) =>
+      art === ART(1) ? new Promise<string>((resolve) => (release = resolve)) : Promise.resolve(BLUE),
+    );
+    show(mix({ covers: [ART(1), ART(2)] }));
+    await fireEvent.focusIn(card());
+    await Promise.resolve();
+    expect(tintOf()).toBe("");
+    release(ORANGE);
+    await vi.waitFor(() => expect(tintOf()).toBe(ORANGE));
+    cleanup();
+
+    tints.coverTint.mockReset();
+    tints.coverTint.mockResolvedValue(null);
+    show(mix({ covers: [ART(1), ART(2)] }));
+    await fireEvent.pointerEnter(card());
+    await vi.waitFor(() => expect(tints.coverTint).toHaveBeenCalledTimes(2));
+    await Promise.resolve();
+    expect(tintOf()).toBe("");
+    // A cover that could not be read is asked again on the next hover.
+    await fireEvent.pointerEnter(card());
+    expect(tints.coverTint).toHaveBeenCalledTimes(4);
+  });
+
+  it("is prefetched when the card scrolls into view, and follows new covers", async () => {
+    const seen: (() => void)[] = [];
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(private notify: (entries: { isIntersecting: boolean }[]) => void) {}
+        observe() {
+          seen.push(() => this.notify([{ isIntersecting: true }]));
+        }
+        disconnect() {}
+      },
+    );
+    try {
+      answer([BLUE, ORANGE]);
+      const { rerender } = show(mix({ covers: [ART(1)] }));
+      expect(tints.coverTint).not.toHaveBeenCalled();
+      seen.forEach((enter) => enter());
+      await vi.waitFor(() => expect(tintOf()).toBe(BLUE));
+      expect(tints.coverTint.mock.calls[0][2]).toEqual({ urgent: false, local: true });
+      await rerender({ shelf: mix({ covers: [ART(2)] }) });
+      await vi.waitFor(() => expect(tintOf()).toBe(ORANGE));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("asks nothing for a mix without covers", async () => {
+    show(mix({ covers: [] }));
+    await fireEvent.pointerEnter(card());
+    expect(tints.coverTint).not.toHaveBeenCalled();
   });
 });
 
