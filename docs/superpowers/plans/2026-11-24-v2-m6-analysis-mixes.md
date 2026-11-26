@@ -304,9 +304,13 @@
   - **Mix thresholds (T44):** kept as landed (shelf minimums 10 and 25, 100 tracks, ≤ 12 genres, On repeat ≥ 2
     full plays in 30 days, Rediscover ≥ 3 plays with the last over 60 days ago). To be tuned later, on a real
     library.
-  - **Still open:** whether a signed-out TIDAL-only Home shows the full sign-in page again (T45 1); where the
-    invitation's *Sign in* lands (T45 2: it opens the Sources tab already; whether to scroll to TIDAL's card and
-    focus its button, and whether Last.fm and ListenBrainz move from *Connections* beside the sources).
+  - **Sign in from Home (T45):** done on the integration branch. The invitation asks `settingsJump` for
+    `TIDAL_SIGN_IN_ROW` (`tidal-sign-in`, the TIDAL card's sign-in row). Settings then scrolls to that row, rings
+    it and focuses the form's first control. The row is a *jump-only* row (`JUMP_ROWS` in
+    `lib/settingsJump.svelte.ts`), not a search entry: it shows only while TIDAL is on and signed out, and a
+    search result must never land on a missing row. Last.fm and ListenBrainz stay on *Connections*: the owner
+    chose the link fix over regrouping.
+  - **Still open:** whether a signed-out TIDAL-only Home shows the full sign-in page again (T45 1).
 
 ## What is on `main` for M6
 

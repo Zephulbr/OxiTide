@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SETTINGS_TABS } from "./settingsTabs";
 import { SETTINGS_INDEX, searchSettings, type SettingEntry } from "./settingsIndex";
 import { LOCAL_SETUP_ROW } from "./localLibrary";
+import { JUMP_ROWS, TIDAL_SIGN_IN_ROW } from "./settingsJump.svelte";
 import { i18n } from "./i18n.svelte";
 import settingsView from "../views/Settings.svelte?raw";
 import remote from "./components/RemoteSettings.svelte?raw";
@@ -33,6 +34,18 @@ describe("settings index", () => {
     ).map((entry) => entry.id);
     expect(missing).toEqual([]);
     expect(sources).toContain("id={`hotkey-${entry.id}`}");
+  });
+
+  // Rows only a jump opens (not searchable): each is on a real tab, rendered with a
+  // literal id, and not also a search entry (the jump would then have two targets).
+  it("gives every jump-only row a real tab and a rendered id", () => {
+    const sources = [settingsView, tidalBody, localBody, libraryBackups].join("\n");
+    for (const row of JUMP_ROWS) {
+      expect(SETTINGS_TABS).toContain(row.tab);
+      expect(sources).toContain(`id="${row.id}"`);
+      expect(SETTINGS_INDEX.some((entry) => entry.id === row.id)).toBe(false);
+    }
+    expect(JUMP_ROWS).toContainEqual({ id: TIDAL_SIGN_IN_ROW, tab: "sources" });
   });
 });
 

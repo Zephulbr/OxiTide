@@ -86,7 +86,7 @@
   import { optimistic } from "../lib/optimistic";
   import type { QualityDisplay } from "../lib/quality";
   import { SETTINGS_INDEX, type SettingEntry } from "../lib/settingsIndex";
-  import { settingsJump } from "../lib/settingsJump.svelte";
+  import { JUMP_ROWS, settingsJump } from "../lib/settingsJump.svelte";
   import { outputDevices } from "../lib/outputDeviceStore.svelte";
   import { SETTINGS_TABS, nextTab, type SettingsTab } from "../lib/settingsTabs";
   import { TAB_META, formatSize, usageFraction } from "../lib/settingsView";
@@ -394,7 +394,7 @@
   /// Jump from a search result: open its tab, scroll the row to the middle of
   /// the page, ring it briefly and put focus on its control. When the tab
   /// changes the cards are still rising in, so the scroll waits for them.
-  async function jumpTo(entry: SettingEntry) {
+  async function jumpTo(entry: Pick<SettingEntry, "id" | "tab">) {
     const changed = tab !== entry.tab;
     tab = entry.tab;
     await tick();
@@ -652,7 +652,7 @@
     if (!id || !config) return;
     untrack(() => {
       settingsJump.take();
-      const entry = SETTINGS_INDEX.find((e) => e.id === id);
+      const entry = SETTINGS_INDEX.find((e) => e.id === id) ?? JUMP_ROWS.find((row) => row.id === id);
       if (entry) void jumpTo(entry);
     });
   });

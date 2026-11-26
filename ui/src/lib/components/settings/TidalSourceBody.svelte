@@ -70,7 +70,7 @@
   {/if}
 </SettingRow>
 {#if !tidalSignedIn && on}
-  <SettingRow label={t("sources.tidal.signIn")} stacked>
+  <SettingRow id="tidal-sign-in" label={t("sources.tidal.signIn")} stacked>
     <TidalSignInForm onLogin={onSignedIn} />
   </SettingRow>
 {/if}

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/sv
 import type { LocalMixShelf, PageSection, SourceInfo } from "../lib/api";
 import { LOCAL_MIXES_CHANGED_EVENT } from "../lib/api";
 import type { Nav } from "../lib/nav.svelte";
+import { settingsJump, TIDAL_SIGN_IN_ROW } from "../lib/settingsJump.svelte";
 import { sources } from "../lib/sources.svelte";
 import type { Toasts } from "../lib/toasts.svelte";
 import { fakePlayer } from "../lib/test/fakes";
@@ -188,6 +189,8 @@ describe("Home with TIDAL signed out", () => {
     }
     await fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(n.goto).toHaveBeenCalledWith({ name: "settings" });
+    // Settings opens scrolled to TIDAL's sign-in form, which takes focus.
+    expect(settingsJump.take()).toBe(TIDAL_SIGN_IN_ROW);
   });
 });
 

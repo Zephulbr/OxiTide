@@ -21,6 +21,7 @@
   import { playlistRecency } from "../lib/playlistRecency.svelte";
   import type { Player } from "../lib/player.svelte";
   import { playArtistRadio, playTrackRadio } from "../lib/radio";
+  import { settingsJump, TIDAL_SIGN_IN_ROW } from "../lib/settingsJump.svelte";
   import { sources as sourceList } from "../lib/sources.svelte";
   import type { Toasts } from "../lib/toasts.svelte";
   import { invalidate, load as loadCached, peek, type Source } from "../lib/viewCache";
@@ -266,6 +267,13 @@
     };
   });
 
+  /// The invitation's Sign in: Settings, scrolled to TIDAL's sign-in form with focus on it
+  /// (Settings opens on Sources, but TIDAL's card can sit below Local's).
+  function openTidalSignIn() {
+    settingsJump.request(TIDAL_SIGN_IN_ROW);
+    nav.goto({ name: "settings" });
+  }
+
   function blockKey(block: HomeBlock): string {
     return block.kind === "local-shelves" ? `local-shelves:${block.part}` : block.kind;
   }
@@ -462,7 +470,7 @@
       {:else if block.kind === "tidal-invite"}
         <section class="block invite">
           <p class="muted">{t("home.tidalInvite")}</p>
-          <button type="button" class="invite-action" onclick={() => nav.goto({ name: "settings" })}>
+          <button type="button" class="invite-action" onclick={openTidalSignIn}>
             {t("sources.tidal.signIn")}
           </button>
         </section>
