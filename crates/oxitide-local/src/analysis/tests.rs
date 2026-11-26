@@ -360,6 +360,45 @@ fn a_track_that_leaves_the_index_takes_its_analysis_and_failure_with_it() {
 }
 
 #[test]
+fn the_due_tracks_are_counted_per_drive_whether_or_not_it_is_there() {
+    let (index, _dir) = open("due");
+    let disk = root(DISK);
+    let usb = root(USB);
+    let done = track(&index, &usb, "done.flac", 1, SECOND);
+    let failed = track(&index, &usb, "failed.flac", 2, SECOND);
+    let _due = track(&index, &usb, "due.flac", 3, SECOND);
+    let old = track(&index, &usb, "old.flac", 4, SECOND);
+    let _here = track(&index, &disk, "here.flac", 5, SECOND);
+    index.store_analysis(&done, V, "{}".to_owned()).unwrap();
+    index.store_analysis(&old, V - 1, "{}".to_owned()).unwrap();
+    index
+        .record_analysis_failure(failure(&failed, V, 100, SECOND))
+        .unwrap();
+
+    let expected = vec![
+        (VolumeId::from_stored(DISK), 1),
+        (VolumeId::from_stored(USB), 2),
+    ];
+    let mut counted = due_by_volume(&index, V).unwrap();
+    counted.sort();
+    assert_eq!(counted, expected, "analysed and failed tracks are not due");
+
+    // The scan host marked the drive's files unavailable: they still wait for it.
+    index.set_root_available(&usb, false).unwrap();
+    let mut counted = due_by_volume(&index, V).unwrap();
+    counted.sort();
+    assert_eq!(counted, expected);
+
+    // The failed file changed, so it is due again.
+    file(&index, &usb, "failed.flac", 120, SECOND);
+    let counted = due_by_volume(&index, V).unwrap();
+    assert!(
+        counted.contains(&(VolumeId::from_stored(USB), 3)),
+        "{counted:?}"
+    );
+}
+
+#[test]
 fn the_primary_volume_names_the_drive_of_the_copy_playback_prefers() {
     let (index, _dir) = open("volume");
     let usb = root(USB);

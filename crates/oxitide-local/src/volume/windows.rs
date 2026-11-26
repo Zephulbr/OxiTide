@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use super::{VolumeError, VolumeId, VolumeKind};
+use super::{DriveClass, VolumeError, VolumeId, VolumeKind};
 
 pub(crate) const GUID_SCHEME: &str = "win-guid:";
 pub(crate) const SERIAL_SCHEME: &str = "win-serial:";
@@ -134,14 +134,74 @@ const DRIVE_FIXED: u32 = 3;
 const DRIVE_REMOTE: u32 = 4;
 const DRIVE_CDROM: u32 = 5;
 
-/// A bus whose disks can be unplugged, as far as a library root cares.
+/// The storage bus, as far as a library root and the analysis care.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BusType {
     Usb,
     Sd,
     Mmc,
     FireWire,
+    Ata,
+    Sata,
+    Scsi,
+    Sas,
+    Raid,
+    Nvme,
+    Iscsi,
+    /// Everything else: virtual and file-backed disks, Storage Spaces, Fibre Channel,
+    /// a bus this build does not know.
     Other,
+}
+
+/// `STORAGE_BUS_TYPE` (`winioctl.h`) → [`BusType`].
+pub(crate) fn bus_from_raw(raw: i32) -> BusType {
+    match raw {
+        0x01 => BusType::Scsi,
+        // ATAPI and ATA.
+        0x02 | 0x03 => BusType::Ata,
+        0x04 => BusType::FireWire,
+        0x07 => BusType::Usb,
+        0x08 => BusType::Raid,
+        0x09 => BusType::Iscsi,
+        0x0a => BusType::Sas,
+        0x0b => BusType::Sata,
+        0x0c => BusType::Sd,
+        0x0d => BusType::Mmc,
+        0x11 => BusType::Nvme,
+        _ => BusType::Other,
+    }
+}
+
+/// Drive type and the storage query's answer → the strict class: `Internal` only for a
+/// fixed disk on a bus that is built into the computer. `storage` is `None` when the query
+/// failed. A Thunderbolt or eSATA disk reports an internal bus and reads as internal.
+pub(crate) fn drive_class_of(drive_type: u32, storage: Option<(BusType, bool)>) -> DriveClass {
+    match drive_type {
+        DRIVE_REMOTE => return DriveClass::Network,
+        DRIVE_REMOVABLE | DRIVE_CDROM => return DriveClass::External,
+        _ => {}
+    }
+    let Some((bus, removable_media)) = storage else {
+        return DriveClass::Unknown;
+    };
+    if removable_media {
+        return DriveClass::External;
+    }
+    match bus {
+        BusType::Usb | BusType::Sd | BusType::Mmc | BusType::FireWire => DriveClass::External,
+        BusType::Iscsi => DriveClass::Network,
+        BusType::Ata
+        | BusType::Sata
+        | BusType::Scsi
+        | BusType::Sas
+        | BusType::Raid
+        | BusType::Nvme
+            if drive_type == DRIVE_FIXED =>
+        {
+            DriveClass::Internal
+        }
+        _ => DriveClass::Unknown,
+    }
 }
 
 /// The plain `GetDriveTypeW` answer, for when the storage query fails.
@@ -227,11 +287,10 @@ mod win32 {
     use windows::core::{HRESULT, PCWSTR};
     use windows::Win32::Foundation::{CloseHandle, ERROR_MORE_DATA, ERROR_NO_MORE_FILES, HANDLE};
     use windows::Win32::Storage::FileSystem::{
-        BusType1394, BusTypeMmc, BusTypeSd, BusTypeUsb, CreateFileW, FindFirstVolumeW,
-        FindNextVolumeW, FindVolumeClose, GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
-        GetVolumeNameForVolumeMountPointW, GetVolumePathNameW, GetVolumePathNamesForVolumeNameW,
-        FILE_ATTRIBUTE_NORMAL, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
-        STORAGE_BUS_TYPE,
+        CreateFileW, FindFirstVolumeW, FindNextVolumeW, FindVolumeClose, GetDriveTypeW,
+        GetLogicalDrives, GetVolumeInformationW, GetVolumeNameForVolumeMountPointW,
+        GetVolumePathNameW, GetVolumePathNamesForVolumeNameW, FILE_ATTRIBUTE_NORMAL,
+        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
     use windows::Win32::System::Ioctl::{
         PropertyStandardQuery, StorageDeviceProperty, IOCTL_STORAGE_QUERY_PROPERTY,
@@ -404,23 +463,36 @@ mod win32 {
         // and long enough for it.
         let descriptor = unsafe { &*(buffer.as_ptr() as *const STORAGE_DEVICE_DESCRIPTOR) };
         Some((
-            windows_bus_type(descriptor.BusType),
+            bus_from_raw(descriptor.BusType.0),
             descriptor.RemovableMedia,
         ))
     }
 
-    fn windows_bus_type(bus: STORAGE_BUS_TYPE) -> BusType {
-        if bus == BusTypeUsb {
-            BusType::Usb
-        } else if bus == BusTypeSd {
-            BusType::Sd
-        } else if bus == BusTypeMmc {
-            BusType::Mmc
-        } else if bus == BusType1394 {
-            BusType::FireWire
-        } else {
-            BusType::Other
+    /// The storage query of the volume `id` names, for the strict class.
+    pub(crate) fn drive_class(id: &VolumeId) -> DriveClass {
+        let Some(volume) = volume_path_of(id) else {
+            return DriveClass::Unknown;
+        };
+        let drive = drive_type(&volume);
+        if drive == DRIVE_REMOTE {
+            return DriveClass::Network;
         }
+        drive_class_of(drive, storage_properties(&volume))
+    }
+
+    /// The volume GUID path of a mounted volume.
+    fn volume_path_of(id: &VolumeId) -> Option<String> {
+        if let Some(guid) = id.as_str().strip_prefix(GUID_SCHEME) {
+            let raw = format!(r"\\?\{guid}\");
+            let mounted = mount_points(&raw).is_ok_and(|mounts| !mounts.is_empty());
+            return mounted.then_some(raw);
+        }
+        let wanted = serial_from_id(id)?;
+        enumerate_volumes()
+            .ok()?
+            .into_iter()
+            .find(|entry| volume_information(&entry.raw).map(|(_, serial)| serial) == Some(wanted))
+            .map(|entry| entry.raw)
     }
 
     fn enumerate_volumes() -> Result<Vec<VolumeEntry>, VolumeError> {
@@ -640,7 +712,7 @@ mod win32 {
 }
 
 #[cfg(target_os = "windows")]
-pub(crate) use win32::{find, locate, volumes};
+pub(crate) use win32::{drive_class, find, locate, volumes};
 
 #[cfg(test)]
 mod tests {
@@ -796,6 +868,96 @@ mod tests {
             classify(0, Some(BusType::Other), false),
             VolumeKind::Unknown
         );
+    }
+
+    /// The `BusType` field of a `STORAGE_DEVICE_DESCRIPTOR` as `winioctl.h` numbers it.
+    #[test]
+    fn storage_bus_numbers_are_named() {
+        for (raw, bus) in [
+            (0x00, BusType::Other),
+            (0x01, BusType::Scsi),
+            (0x02, BusType::Ata),
+            (0x03, BusType::Ata),
+            (0x04, BusType::FireWire),
+            (0x06, BusType::Other),
+            (0x07, BusType::Usb),
+            (0x08, BusType::Raid),
+            (0x09, BusType::Iscsi),
+            (0x0a, BusType::Sas),
+            (0x0b, BusType::Sata),
+            (0x0c, BusType::Sd),
+            (0x0d, BusType::Mmc),
+            (0x0e, BusType::Other),
+            (0x0f, BusType::Other),
+            (0x10, BusType::Other),
+            (0x11, BusType::Nvme),
+            (0x7f, BusType::Other),
+            (-1, BusType::Other),
+        ] {
+            assert_eq!(bus_from_raw(raw), bus, "bus {raw:#x}");
+        }
+    }
+
+    /// The numbers above are the ones the `windows` crate's headers give.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn the_bus_numbers_match_the_system_headers() {
+        use ::windows::Win32::Storage::FileSystem as fs;
+        for (constant, bus) in [
+            (fs::BusTypeScsi, BusType::Scsi),
+            (fs::BusTypeAtapi, BusType::Ata),
+            (fs::BusTypeAta, BusType::Ata),
+            (fs::BusType1394, BusType::FireWire),
+            (fs::BusTypeUsb, BusType::Usb),
+            (fs::BusTypeRAID, BusType::Raid),
+            (fs::BusTypeiScsi, BusType::Iscsi),
+            (fs::BusTypeSas, BusType::Sas),
+            (fs::BusTypeSata, BusType::Sata),
+            (fs::BusTypeSd, BusType::Sd),
+            (fs::BusTypeMmc, BusType::Mmc),
+            (fs::BusTypeNvme, BusType::Nvme),
+            (fs::BusTypeVirtual, BusType::Other),
+            (fs::BusTypeSpaces, BusType::Other),
+        ] {
+            assert_eq!(bus_from_raw(constant.0), bus, "{constant:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_fixed_disk_on_a_built_in_bus_is_internal() {
+        let fixed = |bus, removable| drive_class_of(3, Some((bus, removable)));
+        for bus in [
+            BusType::Ata,
+            BusType::Sata,
+            BusType::Scsi,
+            BusType::Sas,
+            BusType::Raid,
+            BusType::Nvme,
+        ] {
+            assert_eq!(fixed(bus, false), DriveClass::Internal, "{bus:?}");
+            assert_eq!(fixed(bus, true), DriveClass::External, "{bus:?} removable");
+        }
+        // Windows calls most USB and FireWire hard disks fixed.
+        for bus in [BusType::Usb, BusType::Sd, BusType::Mmc, BusType::FireWire] {
+            assert_eq!(fixed(bus, false), DriveClass::External, "{bus:?}");
+        }
+        assert_eq!(fixed(BusType::Iscsi, false), DriveClass::Network);
+        assert_eq!(fixed(BusType::Other, false), DriveClass::Unknown);
+        // A failed storage query is not taken for an internal disk (the badge's
+        // `classify` takes it for one).
+        assert_eq!(drive_class_of(3, None), DriveClass::Unknown);
+        assert_eq!(drive_class_of(4, None), DriveClass::Network);
+        assert_eq!(drive_class_of(2, None), DriveClass::External);
+        assert_eq!(
+            drive_class_of(5, Some((BusType::Sata, false))),
+            DriveClass::External
+        );
+        // RAM disks and drives of unknown type.
+        assert_eq!(
+            drive_class_of(6, Some((BusType::Sata, false))),
+            DriveClass::Unknown
+        );
+        assert_eq!(drive_class_of(0, None), DriveClass::Unknown);
     }
 
     #[test]
