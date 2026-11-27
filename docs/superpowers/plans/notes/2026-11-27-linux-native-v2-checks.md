@@ -21,7 +21,8 @@ style of `2026-11-05-linux-v1-final-run.md`, and tick each item here with what w
 - [ ] `cargo fmt --all -- --check`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D
       warnings`, the UI gates, `npm --prefix ui run app:build`.
 - [ ] Clippy: T47 saw three Linux-only warnings in `oxitide-local`'s `tag_write` (two dead items in `replace.rs`,
-      an unused import in `tests/tag_write.rs`) in a cross type-check. `-D warnings` fails on them: fix them.
+      an unused import in `tests/tag_write.rs`) in a cross type-check, and T50's cross check of the app crate saw
+      `civil_from_days` in `mixes/clock.rs` (T46). `-D warnings` fails on them: fix them.
 
 ## M6 code never compiled or run on Linux
 
@@ -44,4 +45,8 @@ style of `2026-11-05-linux-v1-final-run.md`, and tick each item here with what w
       plays from it (S16's `drive_class` is `external_disk`, `drive_seek_penalty` is `none`); a USB hard disk
       reads `1` and yields. Note any bridge that reports `1` for an SSD. LUKS on a USB SSD: the class comes
       from the disk underneath, not from the dm device's own queue.
+- [ ] **T50, the system clock** (`system_clock.rs`; its tests run natively): on KDE, switch Region settings between
+      12 and 24 hours and refocus the app; on GNOME, the clock format at its default, then 12h and 24h; from the
+      AppImage, `dconf` runs in its environment. In WebKitGTK, History's times, the stats' hours and a backup
+      timestamp follow the choice, also in Chinese.
 - [ ] `S16-local` and `S16-local-off` on the native install.
