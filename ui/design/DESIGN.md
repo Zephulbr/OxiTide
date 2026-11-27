@@ -343,7 +343,8 @@ Full-length albums (release type `ALBUM`, `media.isAlbumRelease`) have fully squ
 (radius 0) everywhere they show as albums: cards, the album page header, search rows. EPs,
 singles and albums of unknown type keep the card radius.
 Hover: the card's own cover colour (`--card-tint`, a registered colour, from
-`lib/coverTint.ts` → `analyze_cover`, prefetched as cards scroll into view) spreads from
+`lib/coverTint.ts` → `analyze_cover`, prefetched as cards scroll into view; Local's album and
+artist cards too, from their `local:` cover, V2 M6 T48) spreads from
 the cover and blends into whatever the card sits on; the cover lifts 3px with a deeper
 shadow; tracks and cards that start playback (`playButton`) show an accent play button at
 the cover's bottom-right. **Collection cards** (albums, playlists, mixes, inside a routed
@@ -1060,7 +1061,30 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
 - **Modes:** nothing here branches on mode. Atmosphere, Studio and Rack all take the page and the
   cards through the semantic tokens above; the Rack shell shows Home in its display unmodified.
 - **Phone:** *Local mixes* is a Library entry (sparkles) and a tile grid of the shelves (one cover, not the
-  mosaic); the mix page is `DetailHead` plus the shared track list.
+  mosaic), the mixes by sound after the others; the mix page is `DetailHead` plus the shared track list. A
+  *Similar vibe* mix that cannot be made is the head (title) and one centred `--text-muted` sentence saying
+  why; the phone has no order switch and no row menu entry.
+- **Mixes by sound** (T48) are their own carousel, headed "Mixes by sound", the same mix cards: the *Similar
+  vibe* ones first, then the flow mixes (Calm, Steady, Lively), in the order the PC sends. It sits after
+  Local's other shelves and before TIDAL's editorial rows (or the sign-in row).
+- **The analysing row** stands where that carousel would while there is no mix by sound yet and fewer tracks
+  are analysed than the mixes need: the compact row (bordered `--surface-1`, as above) with "More mixes
+  appear as your library is analysed: N of M", updating with the analysis (at most every five seconds). With
+  *Analyse library* off it says the mixes by sound need it and carries a `--surface-2` button, *Open the
+  setting*, which jumps to that row in Settings. Once enough is analysed and there is still no such mix, or
+  with Local off, nothing stands there.
+- **The flow order switch** (T48): on a mix page, left of *Save as playlist* in the header's actions, the
+  shared `Segmented` control "Mix order | Flow order" (Rack's light-bar keys come with its `.segmented`
+  hook). Similar and flow mixes are made in flow order, so they have none. The rows stay while the other
+  order loads and swap in whole; choosing an order clears a column sort. The choice is kept per mix until
+  the app closes.
+- **A similar mix's empty states** (T48): the page keeps its header (mosaic placeholder, "Similar to …",
+  no count, Play, Shuffle and *Save as playlist* off) and under it an `EmptyState` sentence: not analysed
+  yet; *Analyse library* off, with the *Open the setting* button; or too few tracks that sound like it. No
+  reason and no tracks stays the gone state.
+- **Similar vibe** (T48) is a menu item with the sparkles icon on every local track's menu (rows, the
+  playing track, the queue, Home's resume tiles, History), where Track radio sits for a TIDAL track. It
+  is never disabled.
 
 ### 2.15 Library analysis (V2 M6, T43)
 
@@ -1071,6 +1095,8 @@ before *Tag health*. It is the shared rows in the semantic tokens; no mode chang
   runs, about 10 MB of memory for the track it is on, a few KB per track in the local library
   database, paused on battery on a laptop) and *Pause analysis while playing* (off by default). Both
   are ordinary `ToggleRow`s, found by the settings search.
+- **Reshuffle time** (T48): after the progress row, *Mixes reshuffle at* is a `SettingRow` with the shared
+  `Select` (140px) of the 24 hours, written as the interface language writes a time of day.
 - **Progress**: a plain *Analysis progress* row (no control) whose `below` holds up to four 12.5px
   lines: "Analysed N of M" in `--text` (failed tracks count as done), "N tracks couldn't be analysed"
   when there are any, "N tracks wait for a drive that's away" in the same `--text` when there are any
