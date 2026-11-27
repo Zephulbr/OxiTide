@@ -598,6 +598,16 @@
     set it), and GNOME's own clock-format when the user has set it. Unreadable: the language's default, as now.
     Dates stay as they are (they spell the month).
   - **T49 starts** beside T50.
+- **Owner decisions, 2026-11-27, evening** (on the T49 and T50 questions; **T51**):
+  - **Missing files (T50 1):** yes. The backend counts the tracks that cannot be analysed because their file is
+    gone, so Home's unreachable row also covers a library with deleted files, without *Forget missing* first.
+  - **GNOME's clock setting (T50 2):** it counts only in a GNOME session, so a value left from an old GNOME
+    install cannot override KDE's Region settings.
+  - **12-hour hour marks (T50 3):** "12 AM … 12 AM" is fine; no change.
+  - **Read an external disk beside playback by hand (T49 1):** yes. Not every enclosure passes on the seek
+    penalty, so the user can mark an external disk that does not say it is an SSD (or says it seeks) as one to
+    read beside playback.
+  - **Virtual volumes over several disks (T49 2):** as landed: one slow or unreadable disk under it decides.
 - **As landed (T43), 2026-11-25:** `oxitide-local` (`index/schema.rs` version **4**, `analysis.rs`), `oxitide-app`
   (`analysis/`: `rules.rs`, `watch.rs`, `cache.rs`, `service.rs`, `power.rs`, `e2e.rs`, `testing.rs`; `background.rs`;
   wiring in `sources/local.rs`, `commands.rs` `build_player`), one engine test in `oxitide-audio` (no engine code
@@ -724,11 +734,12 @@
 | T48 | ui | Feature-based mixes (UI): the seed's menu entry, Home's sound shelves and the analysing row, flow order, the reshuffle setting; local card tints | T46, T47 |
 | T49 | local + app | External SSDs beside playback: the seek penalty in the strict drive class (owner, 2026-11-27) | T47 |
 | T50 | ui + app | The owner's follow-ups on T48 (2026-11-27): the unreachable count, Play in the chosen order, the similar page's re-read, the system's 12/24-hour clock | T48 |
+| T51 | app + ui | The owner's follow-ups on T49 and T50 (2026-11-27, evening): missing files in the count, GNOME's clock in GNOME only, an external disk read beside playback by hand | T49, T50 |
 
 Waves: **1** T42 + T44 (disjoint: `oxitide-audio` vs `oxitide-local` index + `oxitide-app` mixes).
 **2** T43 + T45. **3** T46 + T47 (`mixes/` vs `analysis/`; both touch `api.ts`, `commands.rs` and the
 locales, merged by hand). **4** T48. **5** T49 + T50 (`oxitide-local` `volume/` and `analysis/` vs `ui/` and
-one app command; both may touch `docs/agents/app-shell.md` and this plan, merged by hand). T46 was one app + ui
+one app command; both may touch `docs/agents/app-shell.md` and this plan, merged by hand). **6** T51 alone. T46 was one app + ui
 task in the first outline; it is split as T44/T45 were, because the backend alone is T44's size.
 
 ---
@@ -1459,3 +1470,84 @@ garbage); the helper (en with 24-hour → `16:00`, midnight `00:00`; en-GB with 
 `cargo clippy --workspace --all-targets -- -D warnings` (and the app crate's with
 `--features release-identity`), `npm --prefix ui run check`, `npm --prefix ui test`, `npm --prefix ui run build`,
 `node scripts/i18n/check.mjs`, `node --test scripts/i18n/i18n.test.mjs`.
+
+---
+
+## T51 — the owner's follow-ups on T49 and T50 (app + ui)
+
+**Scope:** `crates/oxitide-app`: `analysis/` (the status, the rule, the drive lookup), `system_clock.rs`, the config
+(`[local]`), `sources/local.rs` (`LocalRootDto`, the local roots command), `commands.rs`, `main.rs`, `remote/rpc.rs`
+(`NOT_EXPOSED`), `perf.rs` and `scripts/perf/` (the `drive` row); `crates/oxitide-local` only for a read the job
+needs (say why); `ui/`: `lib/homeCompose.ts` / `lib/follow.ts` (the unreachable row), `analysisStatus.svelte.ts`,
+`settings/LocalSourceBody.svelte` and `LocalFolderList.svelte` (the progress line, the per-drive switch),
+`settingsIndex.ts` if the switch should be found by Settings search, `api.ts`, locales and notes,
+`ui/design/DESIGN.md`; `docs/agents/{app-shell,ui,perf}.md`. Do not edit
+`notes/2026-11-27-linux-native-v2-checks.md`: list what belongs there in the report.
+Spec: V2-D28, V2-D15; the owner's decisions of 2026-11-27, evening, above.
+
+**Read first:** this plan's "As landed (T49)" and "As landed (T50)" (both in full), "As landed (T47)" (the strict
+drive class, the away count) and "As landed (T43)" (decided (4): a file error on a connected drive vs a gone
+file, deferred 10 min; decided (7) and (9): what "N of M" counts). Code: `analysis/rules.rs`, `analysis/service.rs`
+(`look_up_drive`, `away_count`, `status`), `system_clock.rs`, `lib/follow.ts` (`nothingLeftToAnalyse`),
+`LocalSourceBody.svelte`, `LocalFolderList.svelte`, the config's `[local]` section and how its sync writers work
+(`docs/agents/app-shell.md`, sync vs async commands; settings read-modify-write the whole config).
+
+### What to build
+
+- **Missing files count.** A track whose file is gone (no file on a connected drive, or no location left at
+  all) can never be analysed until it is rescanned or forgotten, yet it is neither analysed, failed nor away, so
+  Home's unreachable row never shows. `AnalysisStatus` gains `missing`: the tracks still due whose file is not
+  there although their drive is connected (or that have no location). Find out how the job and the index see
+  such a track today (the 10-minute deferral, what a rescan does to its location, *Forget missing*) and base the
+  count on that; say what you based it on. It is cheap: read with the other counts, not per file on every tick.
+  - `nothingLeftToAnalyse` counts `analysed + failed + missing >= total` (with `away == 0` and the rest as now).
+  - Settings' progress shows the number as it shows `away` ("{count} tracks' files are missing", whole
+    sentence, ICU plural, better wording welcome), and points at *Forget missing* or a rescan.
+  - A file that comes back (a rescan finds it) leaves the count on the next read.
+- **GNOME's clock only in GNOME.** `dconf`'s `clock-format` is asked only when `XDG_CURRENT_DESKTOP` (a
+  colon-separated list, e.g. `ubuntu:GNOME`) names GNOME, case-insensitively; otherwise the locale's format
+  decides. A pure function over the variable's value, tested (`GNOME`, `ubuntu:GNOME`, `KDE`, unset, empty).
+- **Read an external disk beside playback by hand.** Some USB bridges do not pass on the seek penalty, or call an
+  SSD rotational, so an external SSD can yield for nothing.
+  - **Which drives:** only `ExternalDisk(Incurs)` and `ExternalDisk(Unknown)`. `ExternalDisk(None)` and `Internal`
+    are already read beside playback; `Removable` (cards, sticks), `Network` and `Unknown` stay as they are and get
+    no switch.
+  - **Stored:** in `[local]`, the stored `VolumeId`s of the drives the user marked (default empty; a `[local]`
+    written before it reads as empty). One mark per drive, not per folder: two folders on one drive share it. A
+    drive that is away keeps its mark.
+  - **The rule:** `same_drive_yields` takes the mark: a marked `ExternalDisk(_)` does not yield; a mark on any other
+    class changes nothing. Still a pure function, with a test per case. The job reads the marks where it looks the
+    playing drive up, without a config read per tick beyond what it does now.
+  - **Command:** a sync config writer (in `SYNC_COMMANDS` with its reason, `NOT_EXPOSED`) that sets or clears the
+    mark of one volume; it refuses a volume whose class is not `ExternalDisk(Incurs | Unknown)` only if that can be
+    checked cheaply, else it stores it (the rule ignores it). Changing a mark takes effect from the next pick (say
+    whether a file in flight is affected).
+  - **The folders' DTO:** each local root says whether its drive can take the mark and whether it has it (the class
+    is a blocking storage query: keep it off the main thread and off runtime workers, as the roots command does
+    today; say what it costs per folder). Away drives: no switch shown, mark kept.
+  - **UI:** in the folder list on Local's Sources card, a folder on such a drive gets a control to read it while
+    music plays from it, with a short explanation (the drive does not say it is an SSD; turn it on if it is one).
+    Toggling it on one folder updates every folder on that drive. Semantic tokens only, `t()` with notes, every
+    locale (machine drafts), `DESIGN.md`.
+  - **S16:** the `drive` row says whether the mark was set (`marked`), and `same_drive_yields` reflects it;
+    `check.mjs` lists it beside `drive_class`.
+- **No change** to the stats' 12-hour hour marks, or to the rule for virtual volumes over several disks.
+
+### Tests
+
+The missing count (a track whose file was deleted from a connected drive; one whose location a rescan removed;
+a file that comes back; an away drive's tracks counted as away, not missing); `nothingLeftToAnalyse` with missing
+tracks; Settings' line; the desktop check (the five values); the rule with and without the mark for every class;
+the config's default and an old `[local]`; the command (set, clear, two folders on one drive); the DTO's two
+fields; the switch (shown for an external disk that seeks or does not say, not for an SSD that says so, a card, an
+internal drive or an away drive; toggling calls the command and updates both folders on one drive); the `drive`
+row's `marked`; `node --test scripts/perf/check.test.mjs`. Linux: type-check as T49 and T50 did if the stand-ins
+are available; say what ran.
+
+### Gates
+
+`cargo metadata --locked`, `cargo fmt --all -- --check`, `cargo test --workspace --no-fail-fast`,
+`cargo clippy --workspace --all-targets -- -D warnings` (and the app crate's with
+`--features release-identity`), `npm --prefix ui run check`, `npm --prefix ui test`, `npm --prefix ui run build`,
+`node scripts/i18n/check.mjs` (0 errors, at most 219 warnings), `node --test scripts/i18n/i18n.test.mjs`,
+`node --test scripts/perf/check.test.mjs`.
