@@ -188,9 +188,15 @@ Spec V2-D15, V2-D11, V2-D23. The rows are `oxitide-local/src/mixes.rs`; the rule
   older than 60 days; an artist mix needs 3 tracks. Only `local:` history records count and a dangling ref is skipped
   (the rules start from the library's tracks). Genres are grouped by `normalize_name`, shown as the commonest spelling.
 - **Order.** *Recently added* keeps its meaning (newest first, an album together in disc/track order). Every other mix
-  is a seeded shuffle: SHA-256 of the UTC day and the mix id seeds an FNV/splitmix rank per track, so the same day shows
-  the same list and tomorrow's differs; the seed never leaves the process. The artist mix is least played first, ties by
-  the same shuffle. A read on a new day re-runs the rules over the cached rows.
+  is a seeded shuffle: SHA-256 of the mixes' day and the mix id seeds an FNV/splitmix rank per track, so the same day
+  shows the same list and tomorrow's differs; the seed never leaves the process. The artist mix is least played first,
+  ties by the same shuffle. A read on a new day re-runs the rules over the cached rows.
+- **The day** (T46). `rules::day_of(now, utc_offset_s, start_hour)` = the date of the local wall clock `start_hour`
+  hours earlier, with the offset in force **at `now`** (so a daylight-saving day is 23 or 25 hours, never skipped or
+  repeated). The hour is `[local] mixes_day_start_hour` (0–23, default 4, also for an older `[local]`), written by the
+  sync `local_mixes_day_start(hour)` (`SYNC_COMMANDS`, `NOT_EXPOSED`), which asks a pass that always sends
+  `local_mixes_changed`. The offset is the OS's (`mixes/clock.rs`: `SystemTimeToTzSpecificLocalTime` on Windows,
+  feature `Win32_System_Time`; `localtime_r`'s `tm_gmtoff` on Linux; 0 elsewhere or on failure).
 - **Threads and recompute.** One plain thread (`oxitide-mixes`) reads the index on its own read-only connection
   (`oxitide_local::mixes::read`) and runs the rules. `note_index` (scan that changed something, first scan of a run,
   tag job, folder removal, forget missing) re-reads the index; `note_plays` (a finished play of a local track, via
@@ -201,6 +207,34 @@ Spec V2-D15, V2-D11, V2-D23. The rows are `oxitide-local/src/mixes.rs`; the rule
   phone's `ALLOWLIST` (reads, like `library_*`; the mix id is bounded to 256 bytes, the page clamped to 200). Rows are
   `TrackSummary` from `Metadata::track_summaries` on the Local source, so availability and the explicit flags (content
   blocking) are the Local lists'. **Never log a mix id or title part: a genre or artist name is a tag value.**
+
+### Feature-based mixes (V2 M6, T46)
+
+`mixes/features.rs` (what a mix reads from an analysis, the distance), `flow.rs` (the transition cost, the order),
+`sound.rs` (*Similar vibe*, the seeds, the bands, the shelves), all pure; the service caches them with the rule shelves.
+
+- **Reading.** A pass that re-reads the index also re-reads every current-version analysis with
+  `oxitide_local::analysis::for_each_stored` (own read-only connection, one row borrowed at a time; `stored` binds a
+  variable per id and holds every JSON at once) and keeps only `MixFeatures` (a few hundred bytes a track).
+  `local_sound_mixes` also compares `analysis::counts` with the count the shelves were made with and asks a pass that
+  re-reads only the analyses once it moved 25 (`ANALYSED_STEP`) or crossed 100 (`SOUND_MIN_ANALYSED`), waiting up to
+  10 s for it. There is **no hook into `analysis/` and no backend listener on `local_analysis_changed`**: the UI re-reads.
+- **Features.** Tempo only at confidence ≥ 0.35; level = mean of `energy_db` floored at −60 dB; shape = the floored
+  curve at 16 points minus its mean; brightness = `ln(max(brightness_hz, 20))`; `low_end_db`; the end and start
+  summaries. **Distance**: each term divided by the library's standard deviation (tempo: the RMS folded distance to the
+  circular mean of `log2(bpm) mod 1`; shape: pooled over all points), weighted tempo 1, level 1, shape 0.5,
+  brightness 1, low end 0.75, root-mean-square over the terms both tracks have. Tempo is octave-folded (60 ≈ 120).
+- **Flow order.** Cost = tempo step (folded octaves / 0.1) + level step (|end body − start body| / 6 dB, the stored
+  **un-gained** levels: ReplayGain is a playback setting, off by default) + `KIND_COST[ending][opening]`; long fade =
+  `fade_out` with `decline_s` ≥ 8, long intro = `intro_s + lead_silence_s` ≥ 8. Greedy nearest neighbour from the first
+  analysed track, then 2-opt (asymmetric deltas from prefix sums), ≤ 50 passes; unanalysed tracks last, in order.
+- **Mixes.** `similar:<id>`: seed + nearest within distance 1.0, ≤ 50, ≤ 2 per album, ≤ 4 per artist, ≥ 10 neighbours
+  else an empty page with `reason` (`seed_not_analysed`, `analysis_off`, `too_few`); a seed not in the library is
+  `unknown_mix`. Home: up to 2 from the most played analysed tracks of 14 days (completed; one per artist; ties by the
+  day's shuffle; at most 8 seeds tried), then `flow:calm|steady|lively` (terciles of the mean of the level's and
+  `log2(bpm)`'s z-scores; a band < 25 left out; ≤ 50 by the day's shuffle, flow-ordered). Nothing under 100 analysed.
+- Commands (async, `ALLOWLIST`): `local_similar_mix(track_ref, page)`, `local_sound_mixes()` → `{shelves, analysed,
+  needed}`; `local_mix(id, page, order?)` with `order` `"mix"` (default) or `"flow"`, and its page gains `reason`.
 
 ## Local analysis and AutoMix's stored measures (V2 M6, T43)
 

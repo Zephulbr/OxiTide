@@ -70,6 +70,11 @@ fn play(id: &str, at: i64, completed: bool) -> Play {
     }
 }
 
+/// The UTC day (offset 0, the day starting at midnight).
+fn utc(now: i64) -> i64 {
+    day_of(now, 0, 0)
+}
+
 fn ids(tracks: &[&MixTrack]) -> Vec<String> {
     tracks.iter().map(|track| track.track.clone()).collect()
 }
@@ -356,18 +361,14 @@ fn a_mix_keeps_its_order_for_the_day_and_changes_with_the_next() {
         tracks.iter().collect()
     }
 
-    let today = ids(&daily(candidates(&tracks), day_of(NOW), "genre:rock"));
-    let again = ids(&daily(
-        candidates(&tracks),
-        day_of(NOW + 3_600),
-        "genre:rock",
-    ));
+    let today = ids(&daily(candidates(&tracks), utc(NOW), "genre:rock"));
+    let again = ids(&daily(candidates(&tracks), utc(NOW + 3_600), "genre:rock"));
     let tomorrow = ids(&daily(
         candidates(&tracks),
-        day_of(NOW + DAY_SECS),
+        utc(NOW + DAY_SECS),
         "genre:rock",
     ));
-    let other_mix = ids(&daily(candidates(&tracks), day_of(NOW), "genre:jazz"));
+    let other_mix = ids(&daily(candidates(&tracks), utc(NOW), "genre:jazz"));
     assert_eq!(today, again, "the same day, the same order");
     assert_ne!(today, tomorrow, "tomorrow's differs");
     assert_ne!(today, other_mix, "and so does another mix's");
@@ -377,23 +378,96 @@ fn a_mix_keeps_its_order_for_the_day_and_changes_with_the_next() {
     assert_eq!(sorted, ids(&candidates(&tracks)));
     let mut backwards = tracks.iter().collect::<Vec<_>>();
     backwards.reverse();
-    assert_eq!(today, ids(&daily(backwards, day_of(NOW), "genre:rock")));
+    assert_eq!(today, ids(&daily(backwards, utc(NOW), "genre:rock")));
 }
 
 #[test]
 fn the_seed_and_the_rank_are_pinned() {
     // The same on every platform and run: a mix a user knows keeps its order across
     // versions. A change here is a deliberate one.
-    assert_eq!(day_of(0), 0);
-    assert_eq!(day_of(DAY_SECS - 1), 0);
-    assert_eq!(day_of(DAY_SECS), 1);
-    assert_eq!(day_of(-1), -1);
+    assert_eq!(utc(0), 0);
+    assert_eq!(utc(DAY_SECS - 1), 0);
+    assert_eq!(utc(DAY_SECS), 1);
+    assert_eq!(utc(-1), -1);
     assert_eq!(seed(20_000, "recent"), seed(20_000, "recent"));
     assert_ne!(seed(20_000, "recent"), seed(20_001, "recent"));
     assert_ne!(seed(20_000, "recent"), seed(20_000, "genre:rock"));
     assert_eq!(rank(1, "a"), rank(1, "a"));
     assert_ne!(rank(1, "a"), rank(2, "a"));
     assert_ne!(rank(1, "a"), rank(1, "b"));
+}
+
+/// Hours, for reading the day-boundary tests.
+const HOUR: i64 = 3_600;
+
+#[test]
+fn the_day_starts_at_the_chosen_hour_on_the_local_clock() {
+    // 2027-01-15 00:00 UTC.
+    let midnight = 1_799_971_200;
+    assert_eq!(midnight % DAY_SECS, 0);
+    let today = utc(midnight);
+
+    // The default: 04:00. At UTC+0, 03:59 is still yesterday and 04:00 is today.
+    let at = |hour: i64, minute: i64| midnight + hour * HOUR + minute * 60;
+    assert_eq!(DEFAULT_DAY_START_HOUR, 4);
+    assert_eq!(day_of(at(3, 59), 0, DEFAULT_DAY_START_HOUR), today - 1);
+    assert_eq!(day_of(at(4, 0), 0, DEFAULT_DAY_START_HOUR), today);
+    assert_eq!(day_of(at(23, 59), 0, DEFAULT_DAY_START_HOUR), today);
+    // The next day differs from 04:00 the next morning.
+    assert_eq!(day_of(at(24 + 3, 59), 0, DEFAULT_DAY_START_HOUR), today);
+    assert_eq!(day_of(at(24 + 4, 0), 0, DEFAULT_DAY_START_HOUR), today + 1);
+
+    // The offset moves the boundary: at UTC+2, 04:00 local is 02:00 UTC.
+    assert_eq!(day_of(at(1, 59), 2 * HOUR, 4), today - 1);
+    assert_eq!(day_of(at(2, 0), 2 * HOUR, 4), today);
+    // West of UTC: at UTC−5, 04:00 local is 09:00 UTC.
+    assert_eq!(day_of(at(8, 59), -5 * HOUR, 4), today - 1);
+    assert_eq!(day_of(at(9, 0), -5 * HOUR, 4), today);
+    // Hour 0 is local midnight; hour 23 is 23:00; an hour past 23 is 23.
+    assert_eq!(day_of(at(0, 0), 0, 0), today);
+    assert_eq!(day_of(at(22, 59), 0, 23), today - 1);
+    assert_eq!(day_of(at(23, 0), 0, 23), today);
+    assert_eq!(day_of(at(23, 0), 0, 99), today);
+}
+
+#[test]
+fn a_daylight_saving_change_neither_skips_nor_repeats_a_day() {
+    // Central Europe, spring 2027: on 28 March at 01:00 UTC the clocks go from 02:00 CET
+    // (UTC+1) to 03:00 CEST (UTC+2). The OS reports the offset in force at each instant.
+    let change = 1_806_195_600_i64; // 2027-03-28 01:00:00 UTC
+    let offset = |at: i64| if at < change { HOUR } else { 2 * HOUR };
+    let day = |at: i64, hour: u32| day_of(at, offset(at), hour);
+    // 2027-03-27 00:00 UTC.
+    let saturday = change - 25 * HOUR;
+    let before = day(saturday + 12 * HOUR, 4);
+
+    // The change day starts at 04:00 CEST (02:00 UTC), on the wall clock.
+    assert_eq!(day(change + HOUR - 1, 4), before, "03:59 CEST");
+    assert_eq!(day(change + HOUR, 4), before + 1, "04:00 CEST");
+    // And the next one at 04:00 CEST again, 24 hours later.
+    assert_eq!(day(change + 25 * HOUR - 1, 4), before + 1);
+    assert_eq!(day(change + 25 * HOUR, 4), before + 2);
+    // Day by day through the change, every 15 minutes, the day only ever steps by one.
+    let mut last = day(saturday, 4);
+    for step in 0..(4 * 24 * 3) {
+        let now = day(saturday + step * 15 * 60, 4);
+        assert!(now == last || now == last + 1, "step {step}");
+        last = now;
+    }
+    // A start hour inside the skipped hour (02:00) starts the day at 03:00 CEST.
+    assert_eq!(day(change - 1, 2), before, "01:59 CET");
+    assert_eq!(day(change, 2), before + 1, "03:00 CEST");
+
+    // Autumn 2027: on 31 October at 01:00 UTC the clocks go from 03:00 CEST back to
+    // 02:00 CET. With the day starting at 02:00, the repeated hour stays in the new day.
+    let back = 1_824_944_400_i64; // 2027-10-31 01:00:00 UTC
+    let offset = |at: i64| if at < back { 2 * HOUR } else { HOUR };
+    let day = |at: i64| day_of(at, offset(at), 2);
+    let sunday = day(back - HOUR + 1);
+    assert_eq!(day(back - HOUR - 1), sunday - 1, "01:59 CEST");
+    assert_eq!(day(back - HOUR), sunday, "02:00 CEST");
+    assert_eq!(day(back), sunday, "02:00 CET, the repeated hour");
+    assert_eq!(day(back + HOUR - 1), sunday, "02:59 CET");
 }
 
 #[test]
@@ -435,7 +509,7 @@ fn compute_lists_the_shelves_in_order_and_leaves_out_the_ones_below_their_minimu
             plays.push(play(&id, NOW - 90 * DAY_SECS + k, true));
         }
     }
-    let shelves = compute(&tracks, &plays, NOW);
+    let shelves = compute(&tracks, &plays, NOW, utc(NOW));
     let listed: Vec<&str> = shelves.iter().map(|shelf| shelf.id.as_str()).collect();
     // Never played: 60 - 12 - 10 = 38. Jazz (20 tracks) and 2011 (30 tracks)...
     assert_eq!(
@@ -466,9 +540,9 @@ fn compute_lists_the_shelves_in_order_and_leaves_out_the_ones_below_their_minimu
     assert_eq!(distinct.len(), COVER_COUNT, "the covers are distinct");
 
     // Today's order is today's, and a day later it is another.
-    let again = compute(&tracks, &plays, NOW + 60);
+    let again = compute(&tracks, &plays, NOW + 60, utc(NOW + 60));
     assert_eq!(again, shelves);
-    let tomorrow = compute(&tracks, &plays, NOW + DAY_SECS);
+    let tomorrow = compute(&tracks, &plays, NOW + DAY_SECS, utc(NOW + DAY_SECS));
     assert_ne!(
         tomorrow
             .iter()
@@ -487,11 +561,11 @@ fn compute_lists_the_shelves_in_order_and_leaves_out_the_ones_below_their_minimu
 #[test]
 fn a_small_library_has_no_shelves() {
     let tracks = many("t", MIN_SHELF_TRACKS - 1, track);
-    assert!(compute(&tracks, &[], NOW).is_empty());
-    assert!(compute(&[], &[], NOW).is_empty());
+    assert!(compute(&tracks, &[], NOW, utc(NOW)).is_empty());
+    assert!(compute(&[], &[], NOW, utc(NOW)).is_empty());
     // Exactly the minimum earns Recently added and Never played.
     let tracks = many("t", MIN_SHELF_TRACKS, track);
-    let listed: Vec<String> = compute(&tracks, &[], NOW)
+    let listed: Vec<String> = compute(&tracks, &[], NOW, utc(NOW))
         .into_iter()
         .map(|shelf| shelf.id)
         .collect();
@@ -517,7 +591,7 @@ fn the_artist_mix_puts_the_least_played_tracks_first() {
         // Other artists' plays and TIDAL records change nothing.
         play("other", NOW - 1, true),
     ];
-    let mix = artist_mix(&tracks, &plays, "ann", NOW).expect("four tracks is enough");
+    let mix = artist_mix(&tracks, &plays, "ann", NOW, utc(NOW)).expect("four tracks is enough");
     assert_eq!(mix.id, "artist:ann");
     assert_eq!(mix.kind, MixKind::Artist);
     assert_eq!(mix.parts.artist, Some(("ann".to_owned(), "Ann".to_owned())));
@@ -531,13 +605,13 @@ fn the_artist_mix_puts_the_least_played_tracks_first() {
     unplayed.sort();
     assert_eq!(unplayed, ["c", "d"], "the tie is the day's shuffle");
 
-    let again = artist_mix(&tracks, &plays, "ann", NOW + 100).unwrap();
+    let again = artist_mix(&tracks, &plays, "ann", NOW + 100, utc(NOW + 100)).unwrap();
     assert_eq!(again, mix);
 }
 
 #[test]
 fn an_artist_with_few_tracks_has_no_mix() {
     let tracks = vec![by("a", "ann", "Ann"), by("b", "ann", "Ann")];
-    assert!(artist_mix(&tracks, &[], "ann", NOW).is_none());
-    assert!(artist_mix(&tracks, &[], "nobody", NOW).is_none());
+    assert!(artist_mix(&tracks, &[], "ann", NOW, utc(NOW)).is_none());
+    assert!(artist_mix(&tracks, &[], "nobody", NOW, utc(NOW)).is_none());
 }

@@ -78,6 +78,10 @@ pub struct LocalConfig {
     pub analysis: bool,
     /// *Pause analysis while playing* (off by default).
     pub analysis_pause_while_playing: bool,
+    /// The hour (0 to 23, local time) the local mixes' day starts at: they reshuffle
+    /// then (V2-D15). 4 by default, also for a `[local]` written before it; a value past
+    /// 23 reads as 23.
+    pub mixes_day_start_hour: u32,
 }
 
 impl Default for LocalConfig {
@@ -87,6 +91,7 @@ impl Default for LocalConfig {
             prefer_folder_art: false,
             analysis: true,
             analysis_pause_while_playing: false,
+            mixes_day_start_hour: crate::mixes::rules::DEFAULT_DAY_START_HOUR,
         }
     }
 }
@@ -1194,6 +1199,7 @@ mod tests {
                 prefer_folder_art: true,
                 analysis: false,
                 analysis_pause_while_playing: true,
+                mixes_day_start_hour: 7,
             },
         };
         config.save_to(&path).unwrap();
@@ -1219,6 +1225,8 @@ mod tests {
         // `[local]` written before it.
         assert!(without.local.analysis);
         assert!(!without.local.analysis_pause_while_playing);
+        // The mixes' day starts at 04:00 (M6 T46), also for a `[local]` written before it.
+        assert_eq!(without.local.mixes_day_start_hour, 4);
 
         fs::write(
             &path,
@@ -1232,6 +1240,10 @@ mod tests {
         assert!(
             config.local.analysis,
             "a [local] from before the analysis reads as on"
+        );
+        assert_eq!(
+            config.local.mixes_day_start_hour, 4,
+            "a [local] from before the day's start hour starts at 04:00"
         );
         assert_eq!(config.local.roots.len(), 1);
         assert_eq!(config.local.roots[0].path_in_volume, "Music");

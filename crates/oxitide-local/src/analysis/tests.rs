@@ -226,6 +226,37 @@ fn a_stored_analysis_of_this_version_is_done_and_another_version_is_analysed_aga
 }
 
 #[test]
+fn the_bulk_read_visits_every_row_of_this_version_in_track_order() {
+    let (index, _dir) = open("bulk");
+    let disk = root(DISK);
+    let mut made: Vec<String> = (1..=5)
+        .map(|n| track(&index, &disk, &format!("{n}.flac"), n, SECOND))
+        .collect();
+    let json = |id: &str| format!("{{\"id\":\"{id}\"}}");
+    for (n, id) in made.iter().enumerate() {
+        let version = if n == 2 { V - 1 } else { V };
+        assert!(index.store_analysis(id, version, json(id)).unwrap());
+    }
+    let mut seen: Vec<(String, String)> = Vec::new();
+    let visited = for_each_stored(&index, V, |track, features| {
+        seen.push((track.to_owned(), features.to_owned()));
+    })
+    .unwrap();
+    assert_eq!(visited, 4, "the row of another version is left out");
+    made.remove(2);
+    made.sort();
+    let expected: Vec<(String, String)> = made.iter().map(|id| (id.clone(), json(id))).collect();
+    assert_eq!(seen, expected);
+
+    // An empty index visits nothing.
+    let (empty, _dir) = open("bulk-empty");
+    assert_eq!(
+        for_each_stored(&empty, V, |_, _| panic!("no row")).unwrap(),
+        0
+    );
+}
+
+#[test]
 fn a_failure_is_not_retried_until_its_file_changes_or_the_version_moves_on() {
     let (index, _dir) = open("failures");
     let disk = root(DISK);

@@ -21,7 +21,8 @@
 //! **Recently added** keeps its meaning in its order (newest first, an album's tracks
 //! together in album order). Every other mix is *stable, not frozen*: its members and
 //! their order come from a seeded shuffle of the day and the mix id ([`seed`]), so
-//! reopening a mix today shows the same list and tomorrow's is another. The seed is
+//! reopening a mix today shows the same list and tomorrow's is another. The day starts at
+//! an hour the user picks, on the local wall clock ([`day_of`]). The seed is
 //! computed here and never leaves the process. **The artist mix** is ordered the way the
 //! brief words it: the tracks the user has played least come first, ties broken by the
 //! same seeded shuffle.
@@ -127,6 +128,10 @@ pub enum MixKind {
     Genre,
     Decade,
     Artist,
+    /// *Similar vibe*: a seed track and its nearest analysed tracks (`sound.rs`).
+    Similar,
+    /// A flow mix: one band of the analysed library, flow-ordered (`sound.rs`).
+    Flow,
 }
 
 impl MixKind {
@@ -140,6 +145,29 @@ impl MixKind {
             MixKind::Genre => "genre",
             MixKind::Decade => "decade",
             MixKind::Artist => "artist",
+            MixKind::Similar => "similar",
+            MixKind::Flow => "flow",
+        }
+    }
+}
+
+/// One band of a flow mix, by the level and tempo of its tracks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Band {
+    Calm,
+    Steady,
+    Lively,
+}
+
+impl Band {
+    pub const ALL: [Band; 3] = [Band::Calm, Band::Steady, Band::Lively];
+
+    /// The identifier the DTO carries, also the part of the mix id after `flow:`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Band::Calm => "calm",
+            Band::Steady => "steady",
+            Band::Lively => "lively",
         }
     }
 }
@@ -153,6 +181,10 @@ pub struct Parts {
     pub decade: Option<u32>,
     /// An artist mix: the artist's id and name.
     pub artist: Option<(String, String)>,
+    /// A *Similar vibe* mix: its seed's track id.
+    pub track: Option<String>,
+    /// A flow mix: its band.
+    pub band: Option<Band>,
 }
 
 /// One mix, ready to list or to open.
@@ -171,9 +203,21 @@ pub struct Shelf {
 
 // --- the seed ---------------------------------------------------------------
 
-/// The day a "now" falls on, as a count of UTC days.
-pub fn day_of(now: i64) -> i64 {
-    now.div_euclid(DAY_SECS)
+/// The hour the mixes' day starts at when the config does not say (`[local]
+/// mixes_day_start_hour`): late enough that a night's listening is still "today".
+pub const DEFAULT_DAY_START_HOUR: u32 = 4;
+
+/// The mixes' day a "now" falls on, as a count of days: the local calendar date of the
+/// wall clock `start_hour` hours earlier. `utc_offset_s` is the local offset from UTC in
+/// force **at `now`** (seconds east of UTC, so +3600 for Central European winter time),
+/// so the day starts at `start_hour` on the wall clock on either side of a daylight-saving
+/// change: the day that holds the change is an hour shorter or longer, never skipped or
+/// repeated. `day_of(now, 0, 0)` is the UTC day. An hour past 23 is read as 23.
+pub fn day_of(now: i64, utc_offset_s: i64, start_hour: u32) -> i64 {
+    let start = i64::from(start_hour.min(23)) * 3_600;
+    now.saturating_add(utc_offset_s)
+        .saturating_sub(start)
+        .div_euclid(DAY_SECS)
 }
 
 /// The seed of one mix on one day: the SHA-256 of both, its first eight bytes. It is
@@ -191,7 +235,7 @@ pub fn seed(day: i64, mix_id: &str) -> u64 {
 
 /// A track's place in the day's shuffle: FNV-1a of its id, mixed with the seed. The same
 /// on every platform and run.
-fn rank(seed: u64, track: &str) -> u64 {
+pub(crate) fn rank(seed: u64, track: &str) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in track.as_bytes() {
         hash ^= u64::from(*byte);
@@ -205,7 +249,7 @@ fn rank(seed: u64, track: &str) -> u64 {
 }
 
 /// `tracks` in the order the seed gives (ties, which are rare, by id).
-fn shuffled(mut tracks: Vec<&MixTrack>, seed: u64) -> Vec<&MixTrack> {
+pub(crate) fn shuffled(mut tracks: Vec<&MixTrack>, seed: u64) -> Vec<&MixTrack> {
     tracks.sort_by(|a, b| {
         rank(seed, &a.track)
             .cmp(&rank(seed, &b.track))
@@ -407,7 +451,7 @@ pub fn tracks_of_artist<'a>(tracks: &'a [MixTrack], artist: &str) -> Vec<&'a Mix
 // --- assembling the shelves ---------------------------------------------------
 
 /// A shelf from its ordered tracks.
-fn shelf(id: String, kind: MixKind, parts: Parts, ordered: &[&MixTrack]) -> Shelf {
+pub(crate) fn shelf(id: String, kind: MixKind, parts: Parts, ordered: &[&MixTrack]) -> Shelf {
     let mut covers: Vec<String> = Vec::new();
     for track in ordered {
         if covers.len() >= COVER_COUNT {
@@ -437,10 +481,9 @@ fn daily<'a>(candidates: Vec<&'a MixTrack>, day: i64, id: &str) -> Vec<&'a MixTr
 
 /// Every shelf the library earns on this day, in the order Home lists them: *Recently
 /// added*, *On repeat*, *Rediscover*, *Never played*, the decades (newest first), the
-/// genres (largest first).
-pub fn compute(tracks: &[MixTrack], plays: &[Play], now: i64) -> Vec<Shelf> {
+/// genres (largest first). `day` is the mixes' day of `now` ([`day_of`]).
+pub fn compute(tracks: &[MixTrack], plays: &[Play], now: i64, day: i64) -> Vec<Shelf> {
     let stats = PlayStats::new(plays, now);
-    let day = day_of(now);
     let mut shelves = Vec::new();
 
     let recent = recently_added(tracks);
@@ -509,14 +552,20 @@ pub fn compute(tracks: &[MixTrack], plays: &[Play], now: i64) -> Vec<Shelf> {
 /// *More from this artist*: the artist's tracks the user has played least first, ties by
 /// the day's shuffle, at most [`MIX_LENGTH`]. `None` when the artist has fewer than
 /// [`MIN_ARTIST_TRACKS`] tracks.
-pub fn artist_mix(tracks: &[MixTrack], plays: &[Play], artist: &str, now: i64) -> Option<Shelf> {
+pub fn artist_mix(
+    tracks: &[MixTrack],
+    plays: &[Play],
+    artist: &str,
+    now: i64,
+    day: i64,
+) -> Option<Shelf> {
     let members = tracks_of_artist(tracks, artist);
     if members.len() < MIN_ARTIST_TRACKS {
         return None;
     }
     let stats = PlayStats::new(plays, now);
     let id = format!("artist:{artist}");
-    let seed = seed(day_of(now), &id);
+    let seed = seed(day, &id);
     let mut ordered = members;
     ordered.sort_by(|a, b| {
         stats
