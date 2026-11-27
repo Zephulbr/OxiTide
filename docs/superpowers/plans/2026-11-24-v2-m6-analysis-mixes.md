@@ -438,6 +438,66 @@
     album grid; the queue's, resume tiles' and History's wiring (their menu builder and the helper are tested,
     those three components' call is not); a similar page does not re-read when its seed gets analysed (open it
     again); the phone on a real phone; translations are machine drafts.
+- **As landed (T49), 2026-11-27:** no `ui/`, `commands.rs`, `main.rs` or `remote/` change; no new dependency or
+  `windows` feature. Guides: `docs/agents/app-shell.md` ("Drive classes", "The seek penalty", "The same-drive rule"),
+  `docs/agents/perf.md` (S16).
+  - **Files.** `oxitide-local`: `volume/{mod,windows,linux}.rs` (+tests). `oxitide-app`: `analysis/rules.rs` (+tests),
+    `analysis/service.rs` (the perf call), `analysis/mod.rs` (doc), `perf.rs` (+tests). `scripts/perf/`: `check.mjs`,
+    `check.test.mjs`, `s16.mjs`.
+  - **The class** (a variant). `DriveClass::External` is split: `ExternalDisk(SeekPenalty)` is a fixed disk on USB or
+    1394, and `Removable` is removable media, SD and MMC cards (also in a USB reader), optical and removable drive types.
+    `SeekPenalty` is `None`, `Incurs` or `Unknown`. A variant, not a field: the seek penalty changes the rule for an
+    external disk only (an internal drive is read beside playback whatever it says, a card yields whatever it says), so
+    only that disk is asked (one more IOCTL per playing track), and the `match` in `same_drive_yields` stays exhaustive.
+    `VolumeKind`, `classify` and the folder badge are unchanged; `From<VolumeKind>` maps `Removable` to `Removable`.
+  - **Windows.** `IOCTL_STORAGE_QUERY_PROPERTY` with `StorageDeviceSeekPenaltyProperty` (7) / `PropertyStandardQuery`
+    on the same handle as the bus query, opened with no access rights: it needs nothing more (the probe below ran
+    unelevated). The returned bytes are parsed by `seek_penalty_from`: `Version` and `Size` must both be 12, the
+    `BOOLEAN` at offset 8 must be 0 (`None`) or 1 (`Incurs`); a failed call, fewer than 12 bytes, another version or
+    size, or another `BOOLEAN` value is `Unknown`. A test checks the property id, the size and the offsets against the
+    `windows` crate's headers. The query runs only for `DRIVE_FIXED` on USB or 1394 (`drive_class_of` takes it as a
+    closure; a test fails if it is asked for any other class).
+  - **Linux.** `BlockDevice` gains `rotational`, read beside `removable` (the device's own `queue/rotational`, else its
+    parent disk's): `0` → `None`, `1` → `Incurs`; a missing or unreadable file, any other text, or a missing
+    `removable` flag → `Unknown`. A USB or FireWire path is an external disk; an MMC path or `removable = 1` is removable
+    first. A virtual device takes the slowest class of the disks under it (`slowness`: internal, external disk with
+    none, unknown, incurs, then `Unknown`, `Removable`, `Network`), `Unknown` with none; its own `queue/rotational` is
+    not read.
+  - **The rule** (`same_drive_yields`, one test per case, plus the `decide`/`interrupts` table). Read beside playback:
+    `Internal`; `ExternalDisk(None)` (a USB or 1394 SSD with fixed media). Yield: `ExternalDisk(Incurs)`,
+    `ExternalDisk(Unknown)`, `Removable` (removable media, SD, MMC, optical), `Network`, `Unknown`. A file in flight on
+    a drive read beside playback is not abandoned.
+  - **S16.** The analysis's once-per-track drive lookup (`service.rs` `look_up_drive`) calls `perf::playing_drive`,
+    which in a perf session writes `{"kind":"drive","track_id","class","seek_penalty","same_drive_yields","t_ms"}`
+    (`class` `internal`, `external_disk`, `removable`, `network`, `unknown`, or null for a track with no volume;
+    `seek_penalty` for `external_disk` only). `check.mjs` `driveMetrics`: `drive_class` and `drive_seek_penalty` (the
+    distinct answers, `+` between them), `drive_tracks`, `drive_yield_tracks`. The aggregate keeps a named answer as the
+    distinct values over the runs (`a | b`) and `--metrics` lists them after the numbers. No new budget. The job-on
+    run's "analysed nothing" message now points at `drive_class`.
+  - **Probe** (one-off, uncommitted, unelevated, this Windows 11 machine): `C:` (Samsung 970 EVO Plus, NVMe) and `D:`
+    (Crucial T705, NVMe) → `Internal`; `E:` (a WD Blue M.2 SATA SSD, `WDS100T2B0B`, in a USB enclosure, which
+    `Get-PhysicalDisk` calls USB / SSD) → `ExternalDisk(None)`, so it is now read beside playback. The internal disks'
+    seek penalty is not asked, so it was not read.
+  - **Decided against the brief.**
+    - (1) `analysis/service.rs` and `analysis/mod.rs` are outside the scope list: the perf row is written where the
+      class is looked up, and the module doc words the rule.
+    - (2) The record is a new `drive` row, written in every perf session that plays a local file (not S16 only): one
+      row per playing track, and the lookup does not know the scenario. Both analysis threads can look one track up,
+      so a track may have two rows; `drive_tracks` counts tracks.
+    - (3) A USB or 1394 device of an odd drive type (neither fixed, removable nor optical) is `Removable`, not an
+      external disk, so it is never asked.
+    - (4) On Linux a USB disk with no `removable` flag is `ExternalDisk(Unknown)` even when its queue reads `0`: that
+      its media is fixed is not known.
+  - **Untested.**
+    - Real USB hard disks (`Incurs`), bridges that do not answer, FireWire, a USB card reader, Thunderbolt and eSATA
+      (still internal), Storage Spaces and VHDs; only the probe's three drives were read.
+    - The analysis beside playback from the external SSD in the app (no run), and S16 in any form (the owner's): the
+      `drive` row has not been seen in a real run.
+    - Linux: type-checked only, `cargo clippy -p oxitide-local --all-targets --target x86_64-unknown-linux-gnu` from
+      Windows with a stand-in C compiler and `ar` (they write empty outputs; nothing was linked or run). It found one
+      new warning (the property id, dead off Windows; fixed) and T47's three `tag_write` warnings, which `-D warnings`
+      still fails on. The app crate was not cross-checked (its Linux code is unchanged). No `queue/rotational` was read
+      on real hardware.
 - **Owner decisions, 2026-11-27** (on the T46 and T47 questions):
   - **Mix tuning (T46 1–3):** the Similar vibe distance cap (1.0), passing over a seed whose mix is empty for the
     next one, and the un-gained flow order stay as landed. They are **provisional defaults**, not settled numbers:
