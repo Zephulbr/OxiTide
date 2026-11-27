@@ -88,6 +88,8 @@ windows = { version = "0.62", features = [
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
+    # The S16 perf runs read each thread's I/O priority (`thread_priority.rs`).
+    "Wdk_System_Threading",
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

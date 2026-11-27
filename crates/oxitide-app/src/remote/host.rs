@@ -196,7 +196,7 @@ impl<R: Runtime> RemoteEvents for TauriEvents<R> {
         // in the tray (the user started pairing moments ago).
         if let Some(window) = self.app.get_webview_window("main") {
             if !window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(false) {
-                let _ = window.show();
+                crate::window::show(&window);
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             }

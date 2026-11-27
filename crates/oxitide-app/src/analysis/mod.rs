@@ -25,10 +25,16 @@
 //!
 //! See [`rules`]: a scan (and 5 s after it), a track start, resume or seek (10 s), the
 //! AutoMix tail (the last 30 s with AutoMix on), battery, *Pause analysis while playing*,
-//! and a perf scenario other than S16. While a local file plays, the files on its drive
-//! are left for later. Only a stop, *Analyse library* turned off, Local going, *Pause
-//! analysis while playing* or a same-drive clash abandons the file in flight; the rest
-//! wait for it to finish.
+//! and a perf scenario other than S16. While a local file plays from a drive that is not
+//! built into the computer, the files on that drive are left for later
+//! ([`rules::same_drive_yields`]). Only a stop, *Analyse library* turned off, Local
+//! going, *Pause analysis while playing* or a same-drive clash abandons the file in
+//! flight; the rest wait for it to finish.
+//!
+//! # The event
+//!
+//! While the main window is hidden to the tray the status is kept and not sent; the
+//! latest one goes out when the window shows (`window::main_hidden`).
 //!
 //! Nothing here logs a tag value or a path.
 
@@ -49,7 +55,7 @@ use std::time::{Duration, Instant};
 use oxitide_core::SourceActivity;
 use oxitide_local::audio_key::LOCAL_SOURCE_KEY;
 use oxitide_local::index::Index;
-use oxitide_local::volume::VolumeLookup;
+use oxitide_local::volume::{VolumeId, VolumeLookup};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
@@ -77,6 +83,8 @@ pub struct AnalysisStatus {
     pub failed: u64,
     /// Tracks in the Local library.
     pub total: u64,
+    /// Tracks still to analyse whose file is on a drive that is away.
+    pub away: u64,
     /// A track is being analysed now.
     pub running: bool,
     /// Why nothing is analysed now; `null` while running, and when everything is done.
@@ -179,6 +187,17 @@ impl AnalysisHost for LocalAnalysisHost {
     fn changed(&self, status: &AnalysisStatus) {
         use tauri::Emitter;
         let _ = self.app.emit(LOCAL_ANALYSIS_CHANGED_EVENT, status);
+    }
+
+    fn away_volumes(&self) -> Vec<VolumeId> {
+        self.source
+            .upgrade()
+            .map(|source| source.away_volumes())
+            .unwrap_or_default()
+    }
+
+    fn window_hidden(&self) -> bool {
+        crate::window::main_hidden()
     }
 }
 

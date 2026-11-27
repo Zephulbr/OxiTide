@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Postęp analizy",
   "sources.local.analysisProgress": "Przeanalizowano {done, number} z {total, number}",
   "sources.local.analysisFailed": "{count, plural, one {Nie udało się przeanalizować # utworu} few {Nie udało się przeanalizować # utworów} many {Nie udało się przeanalizować # utworów} other {Nie udało się przeanalizować # utworu}}",
+  "sources.local.analysisAway": "{count, plural, one {# utwór czeka na dysk, który nie jest podłączony} few {# utwory czekają na dysk, który nie jest podłączony} many {# utworów czeka na dysk, który nie jest podłączony} other {# utworu czeka na dysk, który nie jest podłączony}}",
   "sources.local.analysisEmpty": "Nie ma jeszcze utworów do analizy.",
   "sources.local.analysisState.running": "Analizowanie…",
   "sources.local.analysisState.off": "Analiza jest wyłączona. Już przeanalizowane utwory są nadal używane.",

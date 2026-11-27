@@ -1,7 +1,11 @@
 //! Window geometry persistence: capture size/position/maximized state into
 //! `config.toml` and restore it with an on-screen check.
 
-use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Size, WebviewWindow};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use tauri::{
+    AppHandle, LogicalSize, Manager, PhysicalPosition, PhysicalSize, Runtime, Size, WebviewWindow,
+};
 
 use crate::config::Config;
 use crate::state::AppState;
@@ -18,12 +22,72 @@ pub fn show_main(app: &AppHandle) {
     if was_hidden {
         mark_shown();
     }
-    let _ = window.show();
+    show(&window);
     let _ = window.unminimize();
     if was_hidden {
         restore_last_size(app, &window);
     }
     let _ = window.set_focus();
+}
+
+/// Hides the main window (close to tray, the tray's and the hotkey's Show/Hide).
+pub fn hide_main(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    match window.hide() {
+        Ok(()) => note_hidden(app, true),
+        Err(e) => tracing::warn!("failed to hide the main window: {e}"),
+    }
+}
+
+/// Shows a window from wherever it is. Every show and hide of the main window goes
+/// through this module, so what holds work while it is hidden hears about each
+/// (`hides_and_shows_stay_in_this_module` checks it).
+pub fn show<R: Runtime>(window: &WebviewWindow<R>) {
+    match window.show() {
+        Ok(()) => note_hidden(window.app_handle(), false),
+        Err(e) => tracing::warn!("failed to show the main window: {e}"),
+    }
+}
+
+/// Whether the main window is hidden (to the tray). A minimised window is not.
+pub fn main_hidden() -> bool {
+    MAIN.hidden()
+}
+
+/// The main window's hidden state, as the hides and shows above set it.
+struct MainVisibility(AtomicBool);
+
+impl MainVisibility {
+    const fn new() -> Self {
+        Self(AtomicBool::new(false))
+    }
+
+    fn hidden(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    /// Records the state; `true` when it changed.
+    fn set(&self, hidden: bool) -> bool {
+        self.0.swap(hidden, Ordering::SeqCst) != hidden
+    }
+}
+
+static MAIN: MainVisibility = MainVisibility::new();
+
+/// The one hook for the main window going out of the tray or into it: the Local
+/// analysis holds its status event while hidden.
+fn note_hidden<R: Runtime>(app: &AppHandle<R>, hidden: bool) {
+    if !MAIN.set(hidden) {
+        return;
+    }
+    let local = app
+        .try_state::<AppState>()
+        .and_then(|state| state.sources.local());
+    if let Some(analysis) = local.as_ref().and_then(|local| local.analysis()) {
+        analysis.window_changed();
+    }
 }
 
 /// When the window was last shown from hidden. The compositor's configure
@@ -115,9 +179,7 @@ pub fn first_show_gate(app: &AppHandle, gate: u8) {
         return;
     }
     if let Some(window) = app.get_webview_window("main") {
-        if let Err(e) = window.show() {
-            tracing::warn!("failed to show the main window: {e}");
-        }
+        show(&window);
     }
     crate::perf::mark("window_shown");
 }
@@ -397,6 +459,53 @@ pub fn capture(window: &WebviewWindow, config: &mut Config) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_starts_visible_and_reports_each_change_once() {
+        let visibility = MainVisibility::new();
+        assert!(!visibility.hidden());
+        assert!(!visibility.set(false), "showing a visible window");
+        assert!(visibility.set(true), "hidden to the tray");
+        assert!(visibility.hidden());
+        assert!(!visibility.set(true), "hidden twice");
+        assert!(visibility.set(false), "shown again");
+        assert!(!visibility.hidden());
+    }
+
+    /// A hide or a show anywhere else would not reach [`note_hidden`]. Minimising is
+    /// neither, so a minimised window stays "visible".
+    #[test]
+    fn hides_and_shows_stay_in_this_module() {
+        fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    sources(&path, out);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        sources(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+        assert!(files.len() > 20, "the sources are listed");
+        for file in files {
+            if file.file_name().is_some_and(|name| name == "window.rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&file).unwrap();
+            for call in [".hide()", ".show()"] {
+                assert!(
+                    !text.contains(call),
+                    "{} calls {call}: use window::hide_main or window::show",
+                    file.display()
+                );
+            }
+        }
+    }
 
     #[test]
     fn first_show_fires_once_when_both_gates_are_in() {

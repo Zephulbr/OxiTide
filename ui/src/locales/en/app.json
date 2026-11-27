@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Analysis progress",
   "sources.local.analysisProgress": "Analysed {done, number} of {total, number}",
   "sources.local.analysisFailed": "{count, plural, one {# track couldn't be analysed} other {# tracks couldn't be analysed}}",
+  "sources.local.analysisAway": "{count, plural, one {# track waits for a drive that's away} other {# tracks wait for a drive that's away}}",
   "sources.local.analysisEmpty": "No tracks to analyse yet.",
   "sources.local.analysisState.running": "Analysing…",
   "sources.local.analysisState.off": "Analysis is off. Tracks already analysed are still used.",

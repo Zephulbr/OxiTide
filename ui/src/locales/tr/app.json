@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Analiz ilerlemesi",
   "sources.local.analysisProgress": "{total, number} parçadan {done, number} tanesi analiz edildi",
   "sources.local.analysisFailed": "{count, plural, one {# parça analiz edilemedi} other {# parça analiz edilemedi}}",
+  "sources.local.analysisAway": "{count, plural, one {# parça bağlı olmayan bir sürücüyü bekliyor} other {# parça bağlı olmayan bir sürücüyü bekliyor}}",
   "sources.local.analysisEmpty": "Henüz analiz edilecek parça yok.",
   "sources.local.analysisState.running": "Analiz ediliyor…",
   "sources.local.analysisState.off": "Analiz kapalı. Önceden analiz edilen parçalar kullanılmaya devam eder.",

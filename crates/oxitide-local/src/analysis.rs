@@ -118,16 +118,17 @@ pub struct StoredRow {
     pub features: String,
 }
 
-/// The rows a track needs analysing by: its primary location is available, it has no
-/// analysis of version `?1`, and no failure of version `?1` on the same file. Every
-/// statement built on it binds the version first; its later plain `?`s number from 2.
-const NEEDS: &str = "FROM tracks t
+/// Every track with its primary location, its analysis and its failure.
+const TRACKS: &str = "FROM tracks t
      JOIN locations l ON l.id = t.primary_location
      LEFT JOIN analysis a ON a.track_id = t.id
      LEFT JOIN analysis_failures f ON f.track_id = t.id
-     LEFT JOIN track_added ta ON ta.track_id = t.id
-     WHERE l.available = 1
-       AND (a.track_id IS NULL OR a.version <> ?1)
+     LEFT JOIN track_added ta ON ta.track_id = t.id";
+
+/// A track is due: no analysis of version `?1`, and no failure of version `?1` on the
+/// same file. Every statement built on it binds the version first; its later plain `?`s
+/// number from 2.
+const DUE: &str = "(a.track_id IS NULL OR a.version <> ?1)
        AND (f.track_id IS NULL OR f.version <> ?1
             OR f.size <> l.size OR f.mtime <> l.mtime)";
 
@@ -145,8 +146,10 @@ pub fn candidates(index: &Index, pick: &Pick<'_>) -> Result<Vec<Candidate>, Erro
     let mut connection = open_reader(index.path())?;
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Deferred)?;
     let skip = skip_clause(pick.skip_volumes.len(), pick.skip_tracks.len());
+    // What can be analysed now: due, and the file is available.
+    let needs = format!("{TRACKS} WHERE l.available = 1 AND {DUE}");
     {
-        let sql = format!("{COLUMNS}{NEEDS} AND t.id = ? {skip}");
+        let sql = format!("{COLUMNS}{needs} AND t.id = ? {skip}");
         let mut statement = transaction.prepare(&sql)?;
         for id in pick.first {
             if out.len() >= pick.limit {
@@ -166,7 +169,7 @@ pub fn candidates(index: &Index, pick: &Pick<'_>) -> Result<Vec<Candidate>, Erro
     }
     if out.len() < pick.limit {
         let sql = format!(
-            "{COLUMNS}{NEEDS} {skip}
+            "{COLUMNS}{needs} {skip}
              ORDER BY COALESCE(ta.added_at, l.added_at, l.mtime / 1000000000) DESC, t.id
              LIMIT ?"
         );
@@ -191,7 +194,29 @@ pub fn candidates(index: &Index, pick: &Pick<'_>) -> Result<Vec<Candidate>, Erro
     Ok(out)
 }
 
-/// The value bound to [`NEEDS`]'s `?1`.
+/// The tracks due at `version`, counted per volume of their primary location, whether or
+/// not the index has that location available (the scan host marks a drive that left
+/// unavailable). The caller knows which of the volumes are away. Blocking; see the module
+/// doc.
+pub fn due_by_volume(index: &Index, version: u32) -> Result<Vec<(VolumeId, u64)>, Error> {
+    let connection = open_reader(index.path())?;
+    let sql = format!("SELECT l.volume_id, count(*) {TRACKS} WHERE {DUE} GROUP BY l.volume_id");
+    let mut statement = connection.prepare(&sql)?;
+    let rows = statement.query_map([version_value(version)], |row| {
+        let count: i64 = row.get(1)?;
+        Ok((
+            VolumeId::from_stored(row.get::<_, String>(0)?),
+            u64::try_from(count).unwrap_or(0),
+        ))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+/// The value bound to [`DUE`]'s `?1`.
 fn version_value(version: u32) -> Value {
     Value::Integer(i64::from(version))
 }

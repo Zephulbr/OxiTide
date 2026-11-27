@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Analyysin edistyminen",
   "sources.local.analysisProgress": "{done, number}/{total, number} analysoitu",
   "sources.local.analysisFailed": "{count, plural, one {# kappaletta ei voitu analysoida} other {# kappaletta ei voitu analysoida}}",
+  "sources.local.analysisAway": "{count, plural, one {# kappale odottaa asemaa, joka ei ole kytkettynä} other {# kappaletta odottaa asemaa, joka ei ole kytkettynä}}",
   "sources.local.analysisEmpty": "Ei vielä analysoitavia kappaleita.",
   "sources.local.analysisState.running": "Analysoidaan…",
   "sources.local.analysisState.off": "Analyysi on pois päältä. Jo analysoituja kappaleita käytetään edelleen.",

@@ -672,7 +672,7 @@ impl Engine {
         let tail: Vec<f64> = capture.tail.iter().map(|&s| s as f64).collect();
         let head: Vec<f64> = capture.head.iter().map(|&s| s as f64).collect();
         let (end, start) = capture.sides.gained();
-        Some(automix::render_from_measures(
+        let mut rendered = automix::render_from_measures(
             end,
             start,
             &Clip {
@@ -686,7 +686,9 @@ impl Engine {
                 rate: capture.head_rate,
             },
             settings,
-        ))
+        );
+        rendered.report.stored_length_diff_ms = capture.sides.end_length_diff_ms;
+        Some(rendered)
     }
 
     /// Where AutoMix gets stored measures (V2 T42): asked at each AutoMix
@@ -2585,6 +2587,7 @@ fn plain_plan(
             features: None,
             stored_end: false,
             stored_start: false,
+            stored_length_diff_ms: None,
         },
     }
 }
@@ -2622,7 +2625,9 @@ fn plan_with(
         rate: info.sample_rate,
     });
     let (end, start) = sides.gained();
-    automix::plan_from_measures(end, start, &tail, head.as_ref(), settings)
+    let mut plan = automix::plan_from_measures(end, start, &tail, head.as_ref(), settings);
+    plan.report.stored_length_diff_ms = sides.end_length_diff_ms;
+    plan
 }
 
 /// The stored measures a transition plans with (V2 T42), each with the
@@ -2631,6 +2636,9 @@ fn plan_with(
 struct Sides {
     end: Option<(Arc<StoredMeasures>, f64)>,
     start: Option<(Arc<StoredMeasures>, f64)>,
+    /// `TransitionReport::stored_length_diff_ms`: set when a stored end was
+    /// looked at, also when its length put it aside.
+    end_length_diff_ms: Option<i32>,
 }
 
 impl Sides {
@@ -2662,6 +2670,12 @@ impl Sides {
 /// that track's end (a different decode, a file changed under the index):
 /// its end is measured live.
 const STORED_LENGTH_TOLERANCE_S: f64 = 0.5;
+
+/// A stored track's length minus where its tail ended, in whole ms.
+fn length_diff_ms(stored_s: f64, tail_end_s: f64) -> i32 {
+    // A float-to-int cast saturates.
+    ((stored_s - tail_end_s) * 1000.0).round() as i32
+}
 
 /// A linear ReplayGain factor in dB.
 fn gain_db(linear: f64) -> f64 {
@@ -3126,6 +3140,9 @@ fn run_session(
                 beats = ?report.beats,
                 note = ?report.note,
                 auto = ?report.auto_reason,
+                stored_end = report.stored_end,
+                stored_start = report.stored_start,
+                stored_length_diff_ms = ?report.stored_length_diff_ms,
                 "transition into track {}",
                 stream.item.track_id
             );
@@ -3598,23 +3615,26 @@ fn run_session(
                     // its opening was pre-read.
                     let sides = if automix::active(&crossfade) {
                         let end_at_s = (frames + fifo_frames) as f64 / rate.max(1) as f64;
-                        let end = if failed {
+                        let looked_at = if failed {
                             None
                         } else {
-                            stored_measures(inner, &stream.item.track_id).filter(|m| {
-                                let fits =
-                                    (m.duration_s - end_at_s).abs() <= STORED_LENGTH_TOLERANCE_S;
-                                if !fits {
-                                    tracing::debug!(
-                                        "stored end of {} is for {:.2} s, the tail ends at \
-                                         {end_at_s:.2} s: measuring live",
-                                        stream.item.track_id,
-                                        m.duration_s
-                                    );
-                                }
-                                fits
-                            })
+                            stored_measures(inner, &stream.item.track_id)
                         };
+                        let end_length_diff_ms = looked_at
+                            .as_ref()
+                            .map(|m| length_diff_ms(m.duration_s, end_at_s));
+                        let end = looked_at.filter(|m| {
+                            let fits = (m.duration_s - end_at_s).abs() <= STORED_LENGTH_TOLERANCE_S;
+                            if !fits {
+                                tracing::debug!(
+                                    "stored end of {} is for {:.2} s, the tail ends at \
+                                     {end_at_s:.2} s: measuring live",
+                                    stream.item.track_id,
+                                    m.duration_s
+                                );
+                            }
+                            fits
+                        });
                         let start = head
                             .as_ref()
                             .and(head_track.as_ref())
@@ -3623,6 +3643,7 @@ fn run_session(
                         Sides {
                             end: end.map(|m| (m, gain_db(gain))),
                             start: start.map(|m| (m, gain_db(head_gain))),
+                            end_length_diff_ms,
                         }
                     } else {
                         Sides::default()
@@ -11053,6 +11074,9 @@ mod tests {
             .expect("capture");
         assert!(replay.report.stored_start, "{:?}", replay.report);
         assert!(replay.report.trimmed_in_ms.abs_diff(300) <= 5);
+        // No stored end was looked at.
+        assert_eq!(report.stored_length_diff_ms, None);
+        assert_eq!(replay.report.stored_length_diff_ms, None);
     }
 
     /// The outgoing track's stored end plans the transition when the tail
@@ -11066,6 +11090,49 @@ mod tests {
         );
         assert!(report.stored_end && !report.stored_start, "{report:?}");
         assert!(report.trimmed_out_ms.abs_diff(500) <= 5, "{report:?}");
+        // The claimed length is the fixture's.
+        let diff = report.stored_length_diff_ms.expect("looked at");
+        assert!(diff.abs() <= 5, "{report:?}");
+    }
+
+    /// The report says by how much the stored length differs from where the
+    /// tail ended, signed, within the tolerance (the end is used) and outside
+    /// it (it is not).
+    #[test]
+    fn the_report_gives_the_stored_length_difference() {
+        let (_, fits) = transition_with(
+            automix(1000, true, false, false),
+            source(|t| (*t == tid(1)).then(|| claimed(2.0, 0, 0))),
+        );
+        let base = fits.stored_length_diff_ms.expect("looked at");
+        for (length_s, used) in [(2.3, true), (1.7, true), (5.0, false), (1.0, false)] {
+            let stored = claimed(length_s, 0, 0);
+            let (engine, report) = transition_with(
+                automix(1000, true, false, false),
+                source(move |t| (*t == tid(1)).then(|| stored.clone())),
+            );
+            assert_eq!(report.stored_end, used, "{length_s}: {report:?}");
+            let expected = base + ((length_s - 2.0) * 1000.0).round() as i32;
+            let diff = report.stored_length_diff_ms.expect("looked at");
+            assert!((diff - expected).abs() <= 1, "{length_s}: {report:?}");
+            let replay = engine
+                .render_last_transition(&automix(1000, true, false, false).crossfade)
+                .expect("capture");
+            assert_eq!(replay.report.stored_length_diff_ms, Some(diff));
+        }
+        // No source, and AutoMix off: nothing was looked at.
+        let (_, none) = transition_with(automix(1000, true, false, false), None);
+        assert_eq!(none.stored_length_diff_ms, None);
+        let (_, plain) =
+            transition_with(crossfade(1000, true), source(|_| Some(claimed(5.0, 0, 0))));
+        assert_eq!(plain.stored_length_diff_ms, None);
+    }
+
+    #[test]
+    fn a_length_difference_is_signed_whole_milliseconds() {
+        assert_eq!(length_diff_ms(200.0, 200.0), 0);
+        assert_eq!(length_diff_ms(200.7504, 200.0), 750);
+        assert_eq!(length_diff_ms(199.0, 200.0), -1000);
     }
 
     /// Both sides stored, beat matching on: no live analysis is needed, so

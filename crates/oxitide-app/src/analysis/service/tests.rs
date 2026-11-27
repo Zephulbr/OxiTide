@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use oxitide_audio::analysis::MeasureSource;
 use oxitide_local::analysis::{counts, stored};
+use oxitide_local::volume::VolumeKind;
 
 use super::super::testing::{quick, tone, wait_until, write_wav, FileWriter, Library, TestHost};
 use super::*;
@@ -218,6 +219,139 @@ fn while_a_local_file_plays_its_drive_waits_and_comes_back_afterwards() {
     wait_until(LONG, "both analysed once playback stopped", || {
         status_is(&host, |s| s.analysed == 2)
     });
+}
+
+/// The owner's one-drive library: on a built-in drive, playing from it no longer holds
+/// the analysis back.
+#[test]
+fn a_built_in_drive_is_analysed_while_a_file_on_it_plays() {
+    let (a, b) = (wav(4.0, 220.0), wav(4.0, 330.0));
+    let library = Library::on_drive(
+        "internal",
+        VolumeKind::Internal,
+        &[("a.wav", &a), ("b.wav", &b)],
+    );
+    let playing = library.track("a.wav");
+    let host = TestHost::new(&library.source);
+    host.set(|inputs| {
+        inputs.seen = Seen {
+            playing: true,
+            since_start: Some(Duration::from_secs(60)),
+            remaining_ms: Some(120_000),
+            current: Some(playing.clone()),
+            window: Arc::default(),
+        };
+    });
+    start(&library, &host);
+    wait_until(LONG, "both analysed during playback", || {
+        status_is(&host, |s| s.analysed == 2)
+    });
+}
+
+/// "N tracks wait for a drive that's away": only the tracks still due whose drive is
+/// away, from the moment the folders' poll notices until it is back.
+#[test]
+fn the_away_count_is_the_tracks_that_wait_for_a_drive_that_is_away() {
+    let (a, b, short) = (wav(4.0, 220.0), wav(4.0, 330.0), wav(1.0, 440.0));
+    let library = Library::new(
+        "waits",
+        &[("a.wav", &a), ("b.wav", &b), ("short.wav", &short)],
+    );
+    let host = TestHost::new(&library.source);
+    // On battery: nothing is analysed while the counts are looked at.
+    host.set(|inputs| inputs.on_battery = true);
+    start(&library, &host);
+    wait_until(LONG, "the first counts", || {
+        status_is(&host, |s| s.total == 3 && s.away == 0)
+    });
+    // One analysed and one failed before the drive leaves: neither waits.
+    let index = library.index();
+    index
+        .store_analysis(library.track("a.wav").id(), VERSION, "{}".to_owned())
+        .unwrap();
+    let short_track = library.track("short.wav").id().to_owned();
+    let candidate = oxitide_local::analysis::candidates(
+        &index,
+        &Pick {
+            version: VERSION,
+            first: std::slice::from_ref(&short_track),
+            skip_volumes: &[],
+            skip_tracks: &[],
+            limit: 1,
+        },
+    )
+    .unwrap()
+    .remove(0);
+    index
+        .record_analysis_failure(Failure {
+            track: short_track,
+            version: VERSION,
+            reason: FailureReason::TooShort,
+            size: candidate.size,
+            mtime: candidate.mtime,
+        })
+        .unwrap();
+    drop(index);
+
+    library.unplug();
+    library.source.refresh_presence();
+    wait_until(LONG, "one track waiting for the drive", || {
+        status_is(&host, |s| {
+            s.away == 1 && s.analysed == 1 && s.failed == 1 && s.total == 3
+        })
+    });
+
+    library.plug();
+    library.source.refresh_presence();
+    wait_until(LONG, "nothing waiting once it is back", || {
+        status_is(&host, |s| s.away == 0 && s.analysed == 1)
+    });
+}
+
+/// Hidden to the tray nothing is sent; showing the window sends the latest status once.
+/// A minimised window is not hidden (`window::main_hidden` stays false), so its events
+/// go out as before.
+#[test]
+fn a_hidden_window_holds_the_status_and_gets_the_latest_once_it_shows() {
+    let (a, b, c) = (wav(4.0, 220.0), wav(4.0, 330.0), wav(4.0, 440.0));
+    let library = Library::new("hidden", &[("a.wav", &a), ("b.wav", &b), ("c.wav", &c)]);
+    let host = TestHost::new(&library.source);
+    // Visible (or minimised): events go out.
+    host.set(|inputs| inputs.on_battery = true);
+    start(&library, &host);
+    wait_until(LONG, "an event with the window showing", || {
+        status_is(&host, |s| {
+            s.total == 3 && s.paused_reason == Some(PauseReason::Battery)
+        })
+    });
+
+    host.hidden.store(true, Ordering::SeqCst);
+    service(&library).window_changed();
+    let sent = host.statuses.lock().unwrap().len();
+    host.set(|inputs| inputs.on_battery = false);
+    service(&library).wake();
+    wait_until(LONG, "all analysed behind the hidden window", || {
+        let status = service(&library).status();
+        status.analysed == 3 && !status.running
+    });
+    // Several gaps and ticks pass.
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(
+        host.statuses.lock().unwrap().len(),
+        sent,
+        "nothing is sent while hidden"
+    );
+
+    host.hidden.store(false, Ordering::SeqCst);
+    service(&library).window_changed();
+    wait_until(LONG, "the held status", || {
+        host.statuses.lock().unwrap().len() > sent
+    });
+    std::thread::sleep(Duration::from_millis(600));
+    let statuses = host.statuses.lock().unwrap();
+    assert_eq!(statuses.len(), sent + 1, "one event");
+    assert_eq!(statuses[sent].1, service(&library).status());
+    assert_eq!(statuses[sent].1.analysed, 3);
 }
 
 #[test]

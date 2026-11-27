@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Voortgang van de analyse",
   "sources.local.analysisProgress": "{done, number} van {total, number} geanalyseerd",
   "sources.local.analysisFailed": "{count, plural, one {# nummer kon niet worden geanalyseerd} other {# nummers konden niet worden geanalyseerd}}",
+  "sources.local.analysisAway": "{count, plural, one {# nummer wacht op een station dat niet is aangesloten} other {# nummers wachten op een station dat niet is aangesloten}}",
   "sources.local.analysisEmpty": "Nog geen nummers om te analyseren.",
   "sources.local.analysisState.running": "Bezig met analyseren…",
   "sources.local.analysisState.off": "De analyse staat uit. Al geanalyseerde nummers blijven in gebruik.",

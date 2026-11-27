@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Πρόοδος ανάλυσης",
   "sources.local.analysisProgress": "Αναλύθηκαν {done, number} από {total, number}",
   "sources.local.analysisFailed": "{count, plural, one {# κομμάτι δεν ήταν δυνατό να αναλυθεί} other {# κομμάτια δεν ήταν δυνατό να αναλυθούν}}",
+  "sources.local.analysisAway": "{count, plural, one {# κομμάτι περιμένει μια μονάδα δίσκου που δεν είναι συνδεδεμένη} other {# κομμάτια περιμένουν μια μονάδα δίσκου που δεν είναι συνδεδεμένη}}",
   "sources.local.analysisEmpty": "Δεν υπάρχουν ακόμη κομμάτια για ανάλυση.",
   "sources.local.analysisState.running": "Ανάλυση σε εξέλιξη…",
   "sources.local.analysisState.off": "Η ανάλυση είναι απενεργοποιημένη. Τα κομμάτια που έχουν ήδη αναλυθεί εξακολουθούν να χρησιμοποιούνται.",

@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Az elemzés állapota",
   "sources.local.analysisProgress": "{done, number} / {total, number} elemezve",
   "sources.local.analysisFailed": "{count, plural, one {# számot nem sikerült elemezni} other {# számot nem sikerült elemezni}}",
+  "sources.local.analysisAway": "{count, plural, one {# szám egy nem csatlakoztatott meghajtóra vár} other {# szám egy nem csatlakoztatott meghajtóra vár}}",
   "sources.local.analysisEmpty": "Még nincs elemezhető szám.",
   "sources.local.analysisState.running": "Elemzés folyamatban…",
   "sources.local.analysisState.off": "Az elemzés ki van kapcsolva. A már elemzett számok továbbra is használatban maradnak.",

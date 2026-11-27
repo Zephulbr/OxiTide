@@ -253,11 +253,28 @@ Spec V2-D14, V2-D28, V2-D42. The reads and writes are `oxitide-local/src/analysi
   the playing file's drive, drives found away and deferred tracks left out), then `analyze_file` with **no index held**,
   then store or record. `Cancelled` is never a failure; a file error whose file is gone or whose drive left is deferred
   (10 min), not failed; a drive whose root does not resolve is skipped as away (10 min). Memory is one track's analyser.
-- **Yields** (`rules.rs`, pure): perf scenario other than S16 (off), *Analyse library* off, Local not open, a scan and
-  5 s after, battery, *Pause analysis while playing* while playing, 10 s after a start, resume or seek, the last 30 s
-  of a track with AutoMix on, and the playing local file's drive. Only off, perf, Local gone, pause-while-playing and a
-  same-drive clash **abandon the file in flight** (`rules::interrupts`, applied by the helper's watchdog); the rest gate
-  the next file. A long file abandoned again and again is decoded from its start each time (no partial result is kept).
+- **Yields** (`rules.rs`, pure): perf scenario other than S16 / S16-local (off), *Analyse library* off, Local not open,
+  a scan and 5 s after, battery, *Pause analysis while playing* while playing, 10 s after a start, resume or seek, the
+  last 30 s of a track with AutoMix on, and the playing local file's drive **unless it is built in**
+  (`rules::same_drive_yields`). Only off, perf, Local gone, pause-while-playing and a same-drive clash **abandon the
+  file in flight** (`rules::interrupts`, applied by the helper's watchdog); the rest gate the next file. A long file
+  abandoned again and again is decoded from its start each time (no partial result is kept).
+- **Drive classes** (T47; owner, 2026-11-26). `VolumeLookup::drive_class` (`oxitide-local/src/volume/`) says
+  `Internal`, `External`, `Network` or `Unknown`; only `Internal` skips the same-drive yield. It is stricter than
+  `VolumeKind`, which words the folder badge and may guess. Windows (`drive_class_of`): `GetDriveTypeW`, then
+  `IOCTL_STORAGE_QUERY_PROPERTY`'s `BusType` and `RemovableMedia`; internal is a fixed disk on ATA, SATA, SCSI, SAS,
+  RAID or NVMe; USB, 1394, SD, MMC and removable media are external; iSCSI and remote drives are network; a failed
+  query, virtual and file-backed disks, Storage Spaces and unknown buses are unknown. Linux (`drive_class_for`): the
+  mount's `/sys/dev/block/<major:minor>` path and `removable` flag; a USB, MMC or FireWire path or `removable = 1` is
+  external; an iSCSI session or a network filesystem is network; a virtual device (LVM, dm-crypt, md) is internal only
+  when every disk under it (`slaves/`) is; **btrfs and FUSE mounts with no sysfs block entry are unknown**. A
+  Thunderbolt or eSATA disk reports an internal bus and reads as internal. The class is asked once per playing track on
+  an analysis thread, with no lock held.
+- **Away tracks** (T47). `AnalysisStatus.away` counts the tracks still due (`oxitide_local::analysis::due_by_volume`:
+  available or not) whose primary file is on a volume a library folder was last seen away from
+  (`LocalSource::away_volumes`, memory). `note_volume` (the scan host's 15 s poll, a scan, `refresh_presence`) tells
+  the service when a folder's drive leaves or returns (`drives_changed`): the count is read again and a drive the job
+  had found away is looked for afresh.
 - **The engine's provider.** `LocalSource` owns `MeasureCache` from its construction; `build_player` sets it with
   `Engine::set_measure_source` and subscribes `LocalSource::playback_event`, which only records the event in
   `PlaybackWatch` (one short lock) and wakes the threads. The cache is an `Arc<HashMap>` swapped whole: a question
@@ -268,19 +285,26 @@ Spec V2-D14, V2-D28, V2-D42. The reads and writes are `oxitide-local/src/analysi
 - **Done.** A pick that finds nothing with nothing skipped marks the library done until `note_index` (a scan, a tag
   job, a folder change): the job then sleeps, and the status stays "done" (null reason) whatever plays, so no event goes
   out per track. Something left on the playing file's drive is `drive`; what only waits on a drive that is away or a
-  deferred track has no reason shown.
-- **Status.** `local_analysis_status` (async, memory) → `{analysed, failed, total, running, paused_reason}`;
+  deferred track has no reason shown (the away ones are counted in `away`).
+- **Status.** `local_analysis_status` (async, memory) → `{analysed, failed, total, away, running, paused_reason}`;
   `local_analysis_changed` carries the same, at most once a second and only on a change (counts re-read then). Not
   forwarded to the phone. Config: `[local] analysis` (default **true**, also for a `[local]` written before it) and
   `analysis_pause_while_playing` (false), written by the sync `local_analysis` / `local_analysis_pause_while_playing`
   (they wake the job). All three commands are `NOT_EXPOSED`.
+- **Held while hidden** (T47). While the main window is hidden to the tray the event is not sent; the counts are still
+  read (the command answers them), and the latest status goes out once when the window shows, if anything changed.
+  Minimised is not hidden. The hook is `window.rs`: **every hide and show of the main window goes through
+  `window::hide_main` / `window::show`** (close to tray, the tray and hotkey toggle, `show_main` for the tray,
+  single-instance relaunch and MPRIS, the first show, a phone's pairing request); a test fails on `.hide()` or
+  `.show()` anywhere else. It works on Windows and Linux, unlike `webview_idle`.
 - **Lifetime.** Attached in `open_at_startup` before the index opens (it waits). Exit: `LocalSource::shutdown` stops it
   (1 s; a decode stops at its next buffer). Removing Local: `stop_and_release` pauses it with tag health and the mixes
   (both threads let go of the index) and clears the cache; a removal that does not happen resumes it.
-- **Not done:** `analyze_file` reads through `local::open`'s read-ahead thread, which the job starts. On Linux a new
-  thread inherits nice and the I/O class; on Windows background mode is per thread, so that reader most likely runs at
-  normal disk priority (not measured; changing it is in `oxitide-audio`). A hidden window still gets the status event
-  while the job runs (one per track, at most one a second).
+- **The reader's priority.** `analyze_file` reads through `local::open`'s read-ahead thread, which the job starts. On
+  Linux a new thread inherits nice and the I/O class. On Windows background mode is per thread: measured (T47,
+  `thread_priority.rs`), the job's thread reads CPU −4 and I/O very low, and the `oxitide-readahead` thread that reads
+  the file reads CPU normal and **I/O normal**, as playback's reader does. Not changed: the owner decides after S16
+  (changing it is in `oxitide-audio`).
 
 ## Local integrations (V2 M5, T41)
 

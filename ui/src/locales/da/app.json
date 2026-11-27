@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "Analysens fremskridt",
   "sources.local.analysisProgress": "{done, number} af {total, number} analyseret",
   "sources.local.analysisFailed": "{count, plural, one {# nummer kunne ikke analyseres} other {# numre kunne ikke analyseres}}",
+  "sources.local.analysisAway": "{count, plural, one {# nummer venter på et drev, der ikke er tilsluttet} other {# numre venter på et drev, der ikke er tilsluttet}}",
   "sources.local.analysisEmpty": "Ingen numre at analysere endnu.",
   "sources.local.analysisState.running": "Analyserer…",
   "sources.local.analysisState.off": "Analysen er slået fra. Numre, der allerede er analyseret, bruges stadig.",

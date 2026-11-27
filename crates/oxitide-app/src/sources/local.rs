@@ -25,7 +25,9 @@ use oxitide_local::catalog::LocalCatalog;
 use oxitide_local::index::{
     ForgetReport, Index, LocalLocation, LocalTrack, OpenStatus, DATABASE_FILE_NAME,
 };
-use oxitide_local::volume::{LibraryRoot, VolumeError, VolumeInfo, VolumeKind, VolumeLookup};
+use oxitide_local::volume::{
+    LibraryRoot, VolumeError, VolumeId, VolumeInfo, VolumeKind, VolumeLookup,
+};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
@@ -560,8 +562,10 @@ impl LocalSource {
     /// and, when it is, its kind and label. The badge keeps the last kind seen
     /// while the volume is gone.
     pub fn note_volume(&self, root: &LibraryRoot, found: Option<&VolumeInfo>) {
+        let mut moved = false;
         for folder in write(&self.folders).iter_mut() {
             if root_key(&folder.root) == root_key(root) {
+                moved |= (folder.present == Some(false)) != found.is_none();
                 folder.present = Some(found.is_some());
                 if let Some(volume) = found {
                     folder.last_kind = Some(volume.kind);
@@ -569,6 +573,24 @@ impl LocalSource {
                 }
             }
         }
+        // With the folders' lock released: the analysis counts what waits for the drive.
+        if moved {
+            if let Some(analysis) = self.analysis.get() {
+                analysis.drives_changed();
+            }
+        }
+    }
+
+    /// The volumes of the folders last seen away. Memory only.
+    pub fn away_volumes(&self) -> Vec<VolumeId> {
+        let mut away: Vec<VolumeId> = read(&self.folders)
+            .iter()
+            .filter(|folder| folder.present == Some(false))
+            .map(|folder| folder.root.volume.clone())
+            .collect();
+        away.sort();
+        away.dedup();
+        away
     }
 
     /// Asks the OS which folders' volumes are mounted and notes the answers. It

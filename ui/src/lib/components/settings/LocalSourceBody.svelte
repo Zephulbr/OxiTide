@@ -240,6 +240,9 @@
           {#if progress.failed > 0}
             <p>{t("sources.local.analysisFailed", { count: progress.failed })}</p>
           {/if}
+          {#if status.away > 0}
+            <p>{t("sources.local.analysisAway", { count: status.away })}</p>
+          {/if}
         {/if}
         {#if state !== null}<p class="state">{state}</p>{/if}
       </div>

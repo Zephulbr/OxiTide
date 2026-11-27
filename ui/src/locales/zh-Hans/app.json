@@ -1333,6 +1333,7 @@
   "settings.localAnalysisProgress.label": "分析进度",
   "sources.local.analysisProgress": "已分析 {done, number} / {total, number}",
   "sources.local.analysisFailed": "{count, plural, other {# 首曲目无法分析}}",
+  "sources.local.analysisAway": "{count, plural, other {# 首曲目正在等待未连接的驱动器}}",
   "sources.local.analysisEmpty": "还没有可分析的曲目。",
   "sources.local.analysisState.running": "正在分析…",
   "sources.local.analysisState.off": "分析已关闭。已分析的曲目仍会使用。",

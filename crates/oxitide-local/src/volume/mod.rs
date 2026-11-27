@@ -23,7 +23,11 @@ mod windows;
 mod unsupported {
     use std::path::Path;
 
-    use super::{VolumeError, VolumeId, VolumeInfo, VolumeLocation};
+    use super::{DriveClass, VolumeError, VolumeId, VolumeInfo, VolumeLocation};
+
+    pub(crate) fn drive_class(_id: &VolumeId) -> DriveClass {
+        DriveClass::Unknown
+    }
 
     pub(crate) fn volumes() -> Result<Vec<VolumeInfo>, VolumeError> {
         Ok(Vec::new())
@@ -108,6 +112,32 @@ impl VolumeKind {
     }
 }
 
+/// Whether a volume's disk is known to be built into the computer (V2 M6 T47: the analysis
+/// reads such a drive while a file on it plays).
+///
+/// Stricter than [`VolumeKind`], which words a badge and may guess: `Internal` is said only
+/// when the storage stack says so. A query that fails, an unrecognised bus or a virtual disk
+/// whose backing disks cannot be followed is `Unknown`, which callers treat as external.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DriveClass {
+    Internal,
+    /// Removable media, or a disk on a bus that can be unplugged (USB, FireWire, SD, MMC).
+    External,
+    Network,
+    Unknown,
+}
+
+impl From<VolumeKind> for DriveClass {
+    fn from(kind: VolumeKind) -> Self {
+        match kind {
+            VolumeKind::Internal => Self::Internal,
+            VolumeKind::Removable => Self::External,
+            VolumeKind::Network => Self::Network,
+            VolumeKind::Unknown => Self::Unknown,
+        }
+    }
+}
+
 /// A mounted volume as the OS reports it today.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VolumeInfo {
@@ -146,6 +176,15 @@ pub trait VolumeLookup {
             .into_iter()
             .find(|volume| volume.id.as_ref() == Some(id)))
     }
+
+    /// What the disk under a mounted volume is; `Unknown` when it is not mounted or
+    /// cannot be asked. Asks the OS: never on the main thread or under a lock.
+    fn drive_class(&self, id: &VolumeId) -> DriveClass {
+        match self.find(id) {
+            Ok(Some(volume)) => volume.kind.into(),
+            Ok(None) | Err(_) => DriveClass::Unknown,
+        }
+    }
 }
 
 /// The real operating system.
@@ -163,6 +202,10 @@ impl VolumeLookup for OsVolumeLookup {
 
     fn find(&self, id: &VolumeId) -> Result<Option<VolumeInfo>, VolumeError> {
         platform::find(id)
+    }
+
+    fn drive_class(&self, id: &VolumeId) -> DriveClass {
+        platform::drive_class(id)
     }
 }
 
@@ -518,6 +561,27 @@ mod tests {
         for bad in ["..\\Music", "C:\\Music"] {
             root.path_in_volume = bad.to_owned();
             assert_eq!(root.resolve(&lookup), None, "for {bad}");
+        }
+    }
+
+    /// A lookup that cannot ask the storage stack answers from the volume's kind, and a
+    /// volume that is not mounted is not taken for an internal drive.
+    #[test]
+    fn a_drive_class_follows_the_kind_and_an_absent_volume_is_unknown() {
+        for (kind, class) in [
+            (VolumeKind::Internal, DriveClass::Internal),
+            (VolumeKind::Removable, DriveClass::External),
+            (VolumeKind::Network, DriveClass::Network),
+            (VolumeKind::Unknown, DriveClass::Unknown),
+        ] {
+            let lookup = FakeLookup::new(
+                Separators::Windows,
+                vec![volume("win-serial:00000001", "E:\\", kind)],
+            );
+            let id = VolumeId::from_stored("win-serial:00000001");
+            assert_eq!(lookup.drive_class(&id), class, "{kind:?}");
+            lookup.detach(&id);
+            assert_eq!(lookup.drive_class(&id), DriveClass::Unknown, "{kind:?}");
         }
     }
 

@@ -17,7 +17,7 @@ use oxitide_local::index::Index;
 use oxitide_local::volume::{VolumeId, VolumeLookup};
 
 use super::cache::{MeasureCache, VERSION};
-use super::rules::{decide, interrupts, Decision, Inputs, PauseReason, PerfMode};
+use super::rules::{decide, interrupts, Decision, Inputs, PauseReason, PerfMode, PlayingDrive};
 use super::watch::Seen;
 use super::AnalysisStatus;
 
@@ -49,8 +49,13 @@ pub trait AnalysisHost: Send + Sync + 'static {
     /// The inputs now. Called by both threads, about once a second and around each
     /// track: memory reads and at most a cheap OS query.
     fn inputs(&self, now: Instant) -> HostInputs;
-    /// The status changed (at most once per [`Timing::emit_gap`]).
+    /// The status changed (at most once per [`Timing::emit_gap`], never while the window
+    /// is hidden).
     fn changed(&self, status: &AnalysisStatus);
+    /// The volumes of library folders last seen away. Memory only.
+    fn away_volumes(&self) -> Vec<VolumeId>;
+    /// Whether the main window is hidden to the tray (minimised is not).
+    fn window_hidden(&self) -> bool;
 }
 
 /// The service's clock.
@@ -110,7 +115,7 @@ struct State {
     scan_seen: Option<Instant>,
     scan_was_running: bool,
     /// The playing track and its drive, once looked up.
-    playing_volume: Option<(TrackRef, Option<VolumeId>)>,
+    playing_drive: Option<(TrackRef, Option<PlayingDrive>)>,
     /// The cache generation last loaded.
     loaded: Option<u64>,
     away: Vec<(VolumeId, Instant)>,
@@ -198,6 +203,22 @@ impl AnalysisService {
     pub fn wake(&self) {
         lock(&self.shared.state).nudged = true;
         self.shared.job_wake.notify_all();
+        self.shared.helper_wake.notify_all();
+    }
+
+    /// A drive left or came back: the away count is read again, and a drive the job found
+    /// away is looked for afresh. One short lock.
+    pub fn drives_changed(&self) {
+        {
+            let mut state = lock(&self.shared.state);
+            state.counts_dirty = true;
+            state.away.clear();
+        }
+        self.wake();
+    }
+
+    /// The main window was hidden or shown: a status held while it was hidden goes out.
+    pub fn window_changed(&self) {
         self.shared.helper_wake.notify_all();
     }
 
@@ -346,7 +367,7 @@ impl Shared {
             .current
             .clone()
             .filter(|track| track.is_source(LOCAL_SOURCE_KEY));
-        let (since_scan, known_volume) = {
+        let (since_scan, known_drive) = {
             let mut state = lock(&self.state);
             if host.scan_running {
                 state.scan_seen = Some(now);
@@ -355,8 +376,8 @@ impl Shared {
                 state.counts_dirty = true;
             }
             state.scan_was_running = host.scan_running;
-            let known = match (&current, &state.playing_volume) {
-                (Some(track), Some((seen, volume))) if seen == track => Some(volume.clone()),
+            let known = match (&current, &state.playing_drive) {
+                (Some(track), Some((seen, drive))) if seen == track => Some(drive.clone()),
                 _ => None,
             };
             (
@@ -366,18 +387,10 @@ impl Shared {
                 known,
             )
         };
-        let playing_volume = match (&current, known_volume) {
+        let playing_drive = match (&current, known_drive) {
             (None, _) => None,
-            (Some(_), Some(volume)) => volume,
-            (Some(track), None) => {
-                let found = self
-                    .with_index(role, |index| {
-                        stored::primary_volume(index, track.id()).ok().flatten()
-                    })
-                    .flatten();
-                lock(&self.state).playing_volume = Some((track.clone(), found.clone()));
-                found
-            }
+            (Some(_), Some(drive)) => drive,
+            (Some(track), None) => self.look_up_drive(track, role),
         };
         let inputs = Inputs {
             enabled: host.enabled,
@@ -391,9 +404,24 @@ impl Shared {
             since_start: host.seen.since_start,
             automix: host.automix,
             remaining_ms: host.seen.remaining_ms,
-            playing_volume,
+            playing_drive,
         };
         (inputs, host.seen.window)
+    }
+
+    /// The drive of `track`'s file and its class, asked once per playing track. The OS
+    /// query runs on the calling analysis thread with no lock held. An index that cannot
+    /// be asked now is not remembered.
+    fn look_up_drive(&self, track: &TrackRef, role: Role) -> Option<PlayingDrive> {
+        let volume = self.with_index(role, |index| {
+            stored::primary_volume(index, track.id()).ok().flatten()
+        })?;
+        let drive = volume.map(|volume| PlayingDrive {
+            class: self.host.lookup().drive_class(&volume),
+            volume,
+        });
+        lock(&self.state).playing_drive = Some((track.clone(), drive.clone()));
+        drive
     }
 
     /// Records the status; the helper sends it.
@@ -727,24 +755,54 @@ fn run_helper(shared: &Shared) {
     }
 }
 
-/// Reads the counts if they moved, and sends the status if it changed. The gap counts from
-/// the moment the event goes out, after the counts read, so a slow read cannot bunch two
-/// events together.
+/// The tracks that wait for a drive in `away`: due, and their file is on it. No query
+/// while every drive is there.
+fn away_count(index: &Index, away: &[VolumeId]) -> Result<u64, oxitide_local::index::Error> {
+    if away.is_empty() {
+        return Ok(0);
+    }
+    Ok(stored::due_by_volume(index, VERSION)?
+        .iter()
+        .filter(|(volume, _)| away.contains(volume))
+        .map(|(_, count)| count)
+        .sum())
+}
+
+/// Reads the counts if they moved, and sends the status if it changed and the window can
+/// show it: while the window is hidden the change is kept, and the latest status goes
+/// out once it shows. The gap counts from the moment the event goes out, after the counts
+/// read, so a slow read cannot bunch two events together.
 fn emit(shared: &Shared) {
-    if lock(&shared.state).counts_dirty {
-        if let Some(Ok(counts)) =
-            shared.with_index(Role::Helper, |index| stored::counts(index, VERSION))
-        {
-            let mut state = lock(&shared.state);
-            state.counts_dirty = false;
-            let changed = state.status.analysed != counts.analysed
-                || state.status.failed != counts.failed
-                || state.status.total != counts.total;
-            state.status.analysed = counts.analysed;
-            state.status.failed = counts.failed;
-            state.status.total = counts.total;
-            state.status_dirty |= changed;
+    // Taken before the read: a change that arrives during it is read again.
+    let read = std::mem::take(&mut lock(&shared.state).counts_dirty);
+    if read {
+        let away = shared.host.away_volumes();
+        let found = shared.with_index(Role::Helper, |index| {
+            Ok::<_, oxitide_local::index::Error>((
+                stored::counts(index, VERSION)?,
+                away_count(index, &away)?,
+            ))
+        });
+        let mut state = lock(&shared.state);
+        match found {
+            Some(Ok((counts, away))) => {
+                let status = &mut state.status;
+                let changed = status.analysed != counts.analysed
+                    || status.failed != counts.failed
+                    || status.total != counts.total
+                    || status.away != away;
+                status.analysed = counts.analysed;
+                status.failed = counts.failed;
+                status.total = counts.total;
+                status.away = away;
+                state.status_dirty |= changed;
+            }
+            // No index, or it cannot be read: asked again on a later tick.
+            _ => state.counts_dirty = true,
         }
+    }
+    if shared.host.window_hidden() {
+        return;
     }
     let status = {
         let mut state = lock(&shared.state);

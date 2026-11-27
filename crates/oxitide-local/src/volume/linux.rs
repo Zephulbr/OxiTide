@@ -12,7 +12,7 @@ use std::path::Path;
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
 
-use super::{relative_to_mount, Separators, VolumeError, VolumeId, VolumeKind};
+use super::{relative_to_mount, DriveClass, Separators, VolumeError, VolumeId, VolumeKind};
 #[cfg(target_os = "linux")]
 use super::{VolumeInfo, VolumeLocation};
 
@@ -218,6 +218,123 @@ pub(crate) fn kind_for(fstype: &str, removable: Option<bool>) -> VolumeKind {
     }
 }
 
+/// The sysfs reads behind [`drive_class_for`]; tests answer from recorded trees.
+pub(crate) trait Sysfs {
+    /// The resolved path a sysfs link points to.
+    fn resolve(&self, path: &str) -> Option<String>;
+    fn read(&self, path: &str) -> Option<String>;
+    /// The names in a directory; empty when there is none.
+    fn list(&self, path: &str) -> Vec<String>;
+}
+
+/// A block device as sysfs shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BlockDevice {
+    /// The resolved path under `/sys/devices`.
+    path: String,
+    /// The disk's `removable` flag, where it has one.
+    removable: Option<bool>,
+    /// The devices a virtual one (LVM, dm-crypt, md) is built from.
+    slaves: Vec<BlockDevice>,
+}
+
+/// How deep a stack of virtual devices is followed.
+const MAX_STACK: u32 = 8;
+
+/// The block device a sysfs link names, with what it is built from.
+pub(crate) fn block_device(sysfs: &dyn Sysfs, link: &str) -> Option<BlockDevice> {
+    device_at(sysfs, link, 0)
+}
+
+fn device_at(sysfs: &dyn Sysfs, link: &str, depth: u32) -> Option<BlockDevice> {
+    let path = sysfs.resolve(link)?;
+    // A partition's flag and slaves are its disk's, directly above it in sysfs.
+    let parent = path.rsplit_once('/').map(|(parent, _)| parent.to_owned());
+    let both = [Some(path.clone()), parent];
+    let removable = both
+        .iter()
+        .flatten()
+        .find_map(|dir| sysfs.read(&format!("{dir}/removable")))
+        .map(|text| parse_removable(&text));
+    let mut slaves = Vec::new();
+    if depth < MAX_STACK {
+        for dir in both.iter().flatten() {
+            let names = sysfs.list(&format!("{dir}/slaves"));
+            if names.is_empty() {
+                continue;
+            }
+            for name in names {
+                // A slave that cannot be read must not let the others answer for it.
+                slaves.push(
+                    device_at(sysfs, &format!("{dir}/slaves/{name}"), depth + 1).unwrap_or_else(
+                        || BlockDevice {
+                            path: String::new(),
+                            removable: None,
+                            slaves: Vec::new(),
+                        },
+                    ),
+                );
+            }
+            break;
+        }
+    }
+    Some(BlockDevice {
+        path,
+        removable,
+        slaves,
+    })
+}
+
+/// A path component `<prefix><digits>`.
+fn numbered_component(path: &str, prefix: &str) -> bool {
+    path.split('/').any(|component| {
+        component
+            .strip_prefix(prefix)
+            .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit()))
+    })
+}
+
+/// The strict class of the filesystem `fstype` on `device` (`None`: no block device in
+/// sysfs, as for btrfs's anonymous device numbers or a FUSE mount).
+pub(crate) fn drive_class_for(fstype: &str, device: Option<&BlockDevice>) -> DriveClass {
+    if is_network_fstype(fstype) {
+        return DriveClass::Network;
+    }
+    device.map_or(DriveClass::Unknown, device_class)
+}
+
+fn device_class(device: &BlockDevice) -> DriveClass {
+    let path = device.path.as_str();
+    // An iSCSI disk sits under its session.
+    if numbered_component(path, "session") {
+        return DriveClass::Network;
+    }
+    if removable_bus_path(path) || numbered_component(path, "fw") || device.removable == Some(true)
+    {
+        return DriveClass::External;
+    }
+    if path.contains("/devices/virtual/") {
+        // Built from other disks: internal only when every one of them is.
+        let classes: Vec<DriveClass> = device.slaves.iter().map(device_class).collect();
+        return [
+            DriveClass::Network,
+            DriveClass::External,
+            DriveClass::Unknown,
+        ]
+        .into_iter()
+        .find(|worst| classes.contains(worst))
+        .unwrap_or(if classes.is_empty() {
+            DriveClass::Unknown
+        } else {
+            DriveClass::Internal
+        });
+    }
+    match device.removable {
+        Some(false) => DriveClass::Internal,
+        _ => DriveClass::Unknown,
+    }
+}
+
 /// The first name (UUID or label) that udev links to `device`.
 pub(crate) fn name_for_device(device: u64, entries: &[(u64, String)]) -> Option<&str> {
     entries
@@ -354,6 +471,48 @@ pub(crate) fn find(id: &VolumeId) -> Result<Option<VolumeInfo>, VolumeError> {
         }
     }
     Ok(None)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn drive_class(id: &VolumeId) -> DriveClass {
+    let Ok(mounts) = mountinfo() else {
+        return DriveClass::Unknown;
+    };
+    let uuids = by_device("/dev/disk/by-uuid");
+    let labels = by_device("/dev/disk/by-label");
+    let Some(entry) = mounts
+        .iter()
+        .find(|entry| info(entry, &uuids, &labels).id.as_ref() == Some(id))
+    else {
+        return DriveClass::Unknown;
+    };
+    let link = format!("/sys/dev/block/{}:{}", entry.major, entry.minor);
+    drive_class_for(&entry.fstype, block_device(&OsSysfs, &link).as_ref())
+}
+
+#[cfg(target_os = "linux")]
+struct OsSysfs;
+
+#[cfg(target_os = "linux")]
+impl Sysfs for OsSysfs {
+    fn resolve(&self, path: &str) -> Option<String> {
+        let resolved = std::fs::canonicalize(path).ok()?;
+        Some(resolved.to_string_lossy().into_owned())
+    }
+
+    fn read(&self, path: &str) -> Option<String> {
+        std::fs::read_to_string(path).ok()
+    }
+
+    fn list(&self, path: &str) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(path) else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .collect()
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -694,6 +853,179 @@ garbage line
         assert_eq!(
             kind_for("ext4", Some(removable_from(Some(false), sata))),
             VolumeKind::Internal
+        );
+    }
+
+    /// A recorded sysfs tree: where each link resolves to, the files' contents and the
+    /// directories' names.
+    #[derive(Default)]
+    struct Tree {
+        links: Vec<(&'static str, &'static str)>,
+        files: Vec<(&'static str, &'static str)>,
+        dirs: Vec<(&'static str, &'static [&'static str])>,
+    }
+
+    impl Sysfs for Tree {
+        fn resolve(&self, path: &str) -> Option<String> {
+            let found = self.links.iter().find(|(from, _)| *from == path)?;
+            Some(found.1.to_owned())
+        }
+
+        fn read(&self, path: &str) -> Option<String> {
+            let found = self.files.iter().find(|(name, _)| *name == path)?;
+            Some(found.1.to_owned())
+        }
+
+        fn list(&self, path: &str) -> Vec<String> {
+            self.dirs
+                .iter()
+                .find(|(name, _)| *name == path)
+                .map(|(_, names)| names.iter().map(|name| (*name).to_owned()).collect())
+                .unwrap_or_default()
+        }
+    }
+
+    const NVME_PART: &str =
+        "/sys/devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme0/nvme0n1/nvme0n1p3";
+    const NVME_DISK_FLAG: &str =
+        "/sys/devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme0/nvme0n1/removable";
+    const USB_PART: &str = "/sys/devices/pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0/host4/target4:0:0/4:0:0:0/block/sdb/sdb1";
+    const USB_DISK_FLAG: &str = "/sys/devices/pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0/host4/target4:0:0/4:0:0:0/block/sdb/removable";
+    const DM: &str = "/sys/devices/virtual/block/dm-0";
+
+    fn class(tree: &Tree, fstype: &str, link: &str) -> DriveClass {
+        drive_class_for(fstype, block_device(tree, link).as_ref())
+    }
+
+    /// One disk or partition: its link resolves to `path`, its disk's flag reads `flag`.
+    fn disk(path: &'static str, flag_file: &'static str, flag: &'static str) -> Tree {
+        Tree {
+            links: vec![("/sys/dev/block/8:1", path)],
+            files: vec![(flag_file, flag)],
+            dirs: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_internal_disk_is_internal_and_a_usb_one_is_external() {
+        let nvme = disk(NVME_PART, NVME_DISK_FLAG, "0\n");
+        assert_eq!(
+            class(&nvme, "ext4", "/sys/dev/block/8:1"),
+            DriveClass::Internal
+        );
+        // A USB hard disk's flag is 0: the bus says it can be unplugged.
+        let usb = disk(USB_PART, USB_DISK_FLAG, "0\n");
+        assert_eq!(
+            class(&usb, "exfat", "/sys/dev/block/8:1"),
+            DriveClass::External
+        );
+        // The flag alone is enough.
+        let flagged = disk(NVME_PART, NVME_DISK_FLAG, "1\n");
+        assert_eq!(
+            class(&flagged, "ext4", "/sys/dev/block/8:1"),
+            DriveClass::External
+        );
+    }
+
+    #[test]
+    fn sd_firewire_and_iscsi_disks_are_not_internal() {
+        for (path, expected) in [
+            (
+                "/sys/devices/platform/soc/mmc_host/mmc0/mmc0:0001/block/mmcblk0",
+                DriveClass::External,
+            ),
+            (
+                "/sys/devices/pci0000:00/0000:00:1c.0/0000:03:00.0/fw1/fw1.0/host6/target6:0:0/6:0:0:0/block/sdc",
+                DriveClass::External,
+            ),
+            (
+                "/sys/devices/platform/host7/session1/target7:0:0/7:0:0:0/block/sdd",
+                DriveClass::Network,
+            ),
+        ] {
+            let tree = Tree {
+                links: vec![("/sys/dev/block/8:1", path)],
+                ..Tree::default()
+            };
+            assert_eq!(class(&tree, "ext4", "/sys/dev/block/8:1"), expected, "{path}");
+        }
+    }
+
+    #[test]
+    fn network_filesystems_and_what_sysfs_cannot_name_are_not_internal() {
+        let nvme = disk(NVME_PART, NVME_DISK_FLAG, "0\n");
+        assert_eq!(
+            class(&nvme, "nfs4", "/sys/dev/block/8:1"),
+            DriveClass::Network
+        );
+        // btrfs's anonymous device number has no sysfs entry.
+        assert_eq!(
+            class(&nvme, "btrfs", "/sys/dev/block/0:45"),
+            DriveClass::Unknown
+        );
+        // No `removable` flag anywhere.
+        let unflagged = Tree {
+            links: vec![("/sys/dev/block/8:1", NVME_PART)],
+            ..Tree::default()
+        };
+        assert_eq!(
+            class(&unflagged, "ext4", "/sys/dev/block/8:1"),
+            DriveClass::Unknown
+        );
+    }
+
+    /// LUKS or LVM on a disk: the virtual device's own flag is 0, its disks decide.
+    fn stacked(slave_path: &'static str, slave_flag: &'static str) -> Tree {
+        Tree {
+            links: vec![
+                ("/sys/dev/block/253:0", DM),
+                ("/sys/devices/virtual/block/dm-0/slaves/under", slave_path),
+            ],
+            files: vec![
+                ("/sys/devices/virtual/block/dm-0/removable", "0\n"),
+                (slave_flag, "0\n"),
+            ],
+            dirs: vec![("/sys/devices/virtual/block/dm-0/slaves", &["under"])],
+        }
+    }
+
+    #[test]
+    fn a_virtual_device_is_what_its_disks_are() {
+        let internal = stacked(NVME_PART, NVME_DISK_FLAG);
+        assert_eq!(
+            class(&internal, "ext4", "/sys/dev/block/253:0"),
+            DriveClass::Internal
+        );
+        let usb = stacked(USB_PART, USB_DISK_FLAG);
+        assert_eq!(
+            class(&usb, "ext4", "/sys/dev/block/253:0"),
+            DriveClass::External
+        );
+
+        // One internal and one USB disk under it.
+        let mut mixed = stacked(NVME_PART, NVME_DISK_FLAG);
+        mixed
+            .links
+            .push(("/sys/devices/virtual/block/dm-0/slaves/usb", USB_PART));
+        mixed.dirs = vec![("/sys/devices/virtual/block/dm-0/slaves", &["under", "usb"])];
+        assert_eq!(
+            class(&mixed, "ext4", "/sys/dev/block/253:0"),
+            DriveClass::External
+        );
+
+        // A slave that cannot be read, and a virtual device with none (a loop or
+        // network block device).
+        let mut broken = stacked(NVME_PART, NVME_DISK_FLAG);
+        broken.dirs = vec![("/sys/devices/virtual/block/dm-0/slaves", &["under", "gone"])];
+        assert_eq!(
+            class(&broken, "ext4", "/sys/dev/block/253:0"),
+            DriveClass::Unknown
+        );
+        let mut bare = stacked(NVME_PART, NVME_DISK_FLAG);
+        bare.dirs.clear();
+        assert_eq!(
+            class(&bare, "ext4", "/sys/dev/block/253:0"),
+            DriveClass::Unknown
         );
     }
 

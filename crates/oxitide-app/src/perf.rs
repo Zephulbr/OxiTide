@@ -4,14 +4,18 @@
 //! Inactive unless `OXITIDE_PERF_SCENARIO` is set at launch. In normal runs
 //! nothing is written and the per-event cost is a single `OnceLock` read.
 
+use std::collections::HashSet;
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use oxitide_audio::engine::EngineEvent;
 use oxitide_audio::perf::AudioPerfEvent;
 use serde::Serialize;
+
+use crate::thread_priority::{self, ThreadPriority};
 
 pub const SCENARIO_ENV: &str = "OXITIDE_PERF_SCENARIO";
 pub const DIR_ENV: &str = "OXITIDE_PERF_DIR";
@@ -62,6 +66,8 @@ pub struct PerfSession {
     play_pending: Mutex<Option<Instant>>,
     /// Cumulative desktop `playback_event` traffic, written with each sample.
     ipc: Mutex<IpcCounters>,
+    /// The engine's last published `buffering`.
+    buffering: Mutex<bool>,
 }
 
 #[derive(Default, Clone, Copy)]
@@ -101,6 +107,7 @@ impl PerfSession {
             counters: Mutex::new(Counters::default()),
             play_pending: Mutex::new(None),
             ipc: Mutex::new(IpcCounters::default()),
+            buffering: Mutex::new(false),
         });
         session.write(serde_json::json!({
             "kind": "session",
@@ -213,6 +220,53 @@ impl PerfSession {
         self.write(row);
     }
 
+    /// Says that this run records the engine's buffering, so a run without a
+    /// buffering row measured none.
+    pub fn buffering_watched(&self) {
+        self.write(serde_json::json!({
+            "kind": "probe",
+            "name": "buffering",
+            "t_ms": self.elapsed_ms(),
+        }));
+    }
+
+    /// One row each time the engine starts or stops waiting for a track's bytes (a
+    /// local file's read-ahead on the disk, or a download).
+    pub fn engine_event(&self, event: &EngineEvent) {
+        let EngineEvent::State(state) = event else {
+            return;
+        };
+        // Written under the lock, so the rows keep the order of the changes.
+        let mut last = self.buffering.lock().unwrap();
+        if *last == state.buffering {
+            return;
+        }
+        *last = state.buffering;
+        self.write(serde_json::json!({
+            "kind": "buffering",
+            "on": state.buffering,
+            "t_ms": self.elapsed_ms(),
+        }));
+    }
+
+    /// One `thread` row for each thread seen for the first time, or seen with another
+    /// priority; `seen` holds what was written.
+    fn write_threads(&self, threads: Vec<ThreadPriority>, seen: &mut HashSet<ThreadPriority>) {
+        for thread in threads {
+            if !seen.insert(thread.clone()) {
+                continue;
+            }
+            self.write(serde_json::json!({
+                "kind": "thread",
+                "tid": thread.tid,
+                "name": thread.name,
+                "cpu_priority": thread.cpu,
+                "io_priority": thread.io,
+                "t_ms": self.elapsed_ms(),
+            }));
+        }
+    }
+
     pub fn ui_metrics(&self, metrics: serde_json::Value) {
         self.write(serde_json::json!({
             "kind": "ui_metrics",
@@ -305,6 +359,21 @@ pub fn install() -> Option<Arc<PerfSession>> {
                     }
                 })
                 .ok();
+            if samples_threads(&scenario) {
+                std::thread::Builder::new()
+                    .name("oxitide-perf-thr".into())
+                    .spawn({
+                        let session = session.clone();
+                        move || {
+                            let mut seen = HashSet::new();
+                            loop {
+                                std::thread::sleep(THREAD_SAMPLE_EVERY);
+                                session.write_threads(thread_priority::app_threads(), &mut seen);
+                            }
+                        }
+                    })
+                    .ok();
+            }
             let _ = SESSION.set(session.clone());
             Some(session)
         }
@@ -313,6 +382,17 @@ pub fn install() -> Option<Arc<PerfSession>> {
             None
         }
     }
+}
+
+/// How often the S16 runs look at the threads: the read-ahead thread of an analysed
+/// file lives only as long as its decode.
+const THREAD_SAMPLE_EVERY: Duration = Duration::from_millis(500);
+
+/// The S16 scenarios record their threads' priorities (`thread_priority`); the others
+/// do not pay for it.
+fn samples_threads(scenario: &str) -> bool {
+    let scenario = scenario.trim().to_ascii_lowercase();
+    scenario == "s16" || scenario.starts_with("s16-")
 }
 
 pub fn session() -> Option<&'static Arc<PerfSession>> {
@@ -1006,6 +1086,66 @@ mod tests {
         assert_eq!(row["kind"], "audio");
         assert_eq!(row["track_id"], "tidal:9");
         assert_eq!(row["count"], 2);
+    }
+
+    fn rows(session: &PerfSession, kind: &str) -> Vec<serde_json::Value> {
+        std::fs::read_to_string(session.jsonl_path())
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .filter(|row| row["kind"] == kind)
+            .collect()
+    }
+
+    #[test]
+    fn buffering_is_written_only_when_it_changes() {
+        let session = PerfSession::create_in(&temp_dir("buffering"), "S16-local").unwrap();
+        let state = |buffering: bool| {
+            let mut state = crate::remote::events::tests::playback(Vec::new(), None);
+            state.buffering = buffering;
+            EngineEvent::State(state)
+        };
+        session.buffering_watched();
+        for buffering in [false, true, true, false, false] {
+            session.engine_event(&state(buffering));
+        }
+        session.engine_event(&EngineEvent::NowPlaying(None));
+        let on: Vec<bool> = rows(&session, "buffering")
+            .iter()
+            .map(|row| row["on"].as_bool().unwrap())
+            .collect();
+        assert_eq!(on, [true, false]);
+        assert_eq!(rows(&session, "probe")[0]["name"], "buffering");
+    }
+
+    #[test]
+    fn a_thread_is_written_once_for_each_priority_it_is_seen_with() {
+        let session = PerfSession::create_in(&temp_dir("threads"), "S16").unwrap();
+        let thread = |tid: u32, io: u32| ThreadPriority {
+            tid,
+            name: "oxitide-readahead".to_owned(),
+            cpu: Some(0),
+            io: Some(io),
+        };
+        let mut seen = HashSet::new();
+        session.write_threads(vec![thread(1, 2), thread(2, 2)], &mut seen);
+        session.write_threads(vec![thread(1, 2), thread(2, 0)], &mut seen);
+        let written = rows(&session, "thread");
+        assert_eq!(written.len(), 3);
+        assert_eq!(written[2]["tid"], 2);
+        assert_eq!(written[2]["io_priority"], 0);
+        assert_eq!(written[2]["cpu_priority"], 0);
+        assert_eq!(written[2]["name"], "oxitide-readahead");
+    }
+
+    #[test]
+    fn only_the_s16_runs_sample_thread_priorities() {
+        for scenario in ["S16", "s16", "S16-local", "S16-local-off"] {
+            assert!(samples_threads(scenario), "{scenario}");
+        }
+        for scenario in ["S1", "S4", "S12", "S160", "S6"] {
+            assert!(!samples_threads(scenario), "{scenario}");
+        }
     }
 
     #[test]
