@@ -569,6 +569,87 @@
     - The real `LocalMixHost::is_analysed` (it needs an `AppHandle`; the test hosts read the same way), and the
       cost of the `too_few` re-reads on a large library.
     - Translations are machine drafts.
+- **As landed (T51), 2026-11-27:** guides: `docs/agents/app-shell.md` ("The user's mark", "Missing tracks", the job's
+  file errors, "The system clock"), `docs/agents/ui.md`, `docs/agents/perf.md` (S16), `ui/design/DESIGN.md` (§2.9's
+  drive switch, §2.14's unreachable row, §2.15's progress).
+  - **Files.** `oxitide-local`: `analysis.rs` (`missing`, +tests). `oxitide-app`: `analysis/` (`mod.rs`, `rules.rs`,
+    `service.rs`, `service/tests.rs`), `system_clock.rs`, `config.rs`, `sources/local.rs` (`LocalRootDto`,
+    `root_rows`, the test `FakeLookup`'s classes), `commands.rs`, `main.rs`, `remote/rpc.rs`, `perf.rs`. `scripts/perf/`:
+    `check.mjs`, `check.test.mjs`, `s16.mjs`. `ui/`: `lib/api.ts`, `lib/analysisStatus.svelte.ts`,
+    `components/LocalFolderList.svelte`, `components/settings/LocalSourceBody.svelte`, their tests and four other
+    test files' fixtures; four app keys with notes, machine drafts in all 23 languages. No new dependency or feature.
+  - **The missing count.** How a gone file was seen before: the job's `analyze_file` failed, `readable_now` said no,
+    and the track was deferred 10 min in memory, then tried again, forever; the index still had the location
+    available; a rescan removes a gone file's location (and the track with its last one, `prune_track`); *Forget
+    missing* removes unavailable locations. Now a failed file is looked at again (`service::file_now`: the root
+    resolved afresh, the same path, then `metadata`): nothing, or a folder, at its path on a connected drive marks
+    the location unavailable (`Index::set_location_available`, as playback does, V2-D35), so it is not picked again
+    and the library can be done. `oxitide_local::analysis::missing(index, version, away)` counts the tracks neither
+    analysed nor failed at this version whose primary location is unavailable on a volume not in `away_volumes`, or
+    that have no primary location: one count, read with the other counts whenever they are read (a store, a failure,
+    a mark, `note_index`, `drives_changed`). `AnalysisStatus.missing`; disjoint from `away`, `analysed` and `failed`.
+    It drops when a rescan lists the folder again (`set_root_available(true)`, then `note_index`) or removes the
+    location, or *Forget missing* runs. `nothingLeftToAnalyse` counts analysed + failed + missing. Settings' progress
+    line: "N tracks' files are missing, so they can't be analysed. Rescan to find them again, or use “Forget missing”
+    to remove them." (ICU plural), after the away line; "Analysed N of M" does not count them as done.
+  - **The desktop check.** `in_gnome(XDG_CURRENT_DESKTOP)`: any entry of the colon-separated list equal to `GNOME`,
+    case-insensitively (`GNOME`, `ubuntu:GNOME`, `gnome`, `Pop:GNOME` yes; `KDE`, `X-Cinnamon`, a lone
+    `GNOME-Flashback`, empty, unset no). Outside it `dconf` is not started and the locale decides.
+  - **The mark.**
+    - *Storage:* `[local] read_beside_playback`, a sorted list of stored volume ids, one per drive, empty by default
+      and for an older `[local]`; kept while the drive is away.
+    - *Rule:* `same_drive_yields(class, marked)`: only `ExternalDisk(Incurs | Unknown)` changes (marked → read beside
+      playback); every other class answers as T49 landed it, marked or not (`rules::can_be_marked`, tests per class
+      with and without the mark). `PlayingDrive.marked` is set from `HostInputs::marked_drives`, cloned under the
+      config lock `LocalAnalysisHost::inputs` already takes on each decision; the class is still asked once per
+      playing track. A mark counts from the next pick; a cleared mark abandons a file in flight on that drive at the
+      helper's next look (≤ 1 s), as a same-drive clash; a set mark affects no file in flight (that drive was skipped).
+    - *Command:* `local_read_beside_playback(volume_id, on)`: sync config writer through `write_analysis` (save, then
+      wake), in `SYNC_COMMANDS` with its reason, `NOT_EXPOSED`. Setting needs a library folder on the drive (the
+      config's roots, memory); clearing always works; the class is not checked (a storage query).
+    - *DTO:* `LocalRootDto.volume_id`, `drive_markable` (connected and `can_be_marked`), `drive_marked`.
+      `root_rows` (blocking pool, in `local_roots` and `local_add_folder`) asks `drive_class` once per connected
+      drive per call, shared by its folders, never for an away drive: on Windows `GetDriveTypeW`, a handle with no
+      access rights and one or two property queries; on Linux the mount table and a sysfs walk. Not timed.
+    - *UI:* under a markable folder's row, a `Toggle` with "Analyse while music plays from this drive" and "This
+      drive doesn't say it's an SSD, so the analysis waits while music plays from it. Turn this on if it is one."; its
+      accessible name carries the folder's name. `LocalSourceBody` flips every row with that `volume_id` and the
+      config list at once, calls the command, and flips both back on a refusal.
+  - **S16's `marked`.** The `drive` row gains `marked` (null with no volume), and its `same_drive_yields` counts the
+    mark. `check.mjs` `drive_marked` (`yes`, `no`, `no+yes`; absent for older rows), listed after `drive_class`;
+    `perf.md` says to mark an SSD whose bridge does not answer before its `S16-local` / `S16-local-off` pair.
+  - **Decided against the brief.**
+    - (1) `oxitide-local` gained `analysis::missing`: the count joins `tracks`, `locations`, `analysis` and
+      `analysis_failures`, which only that crate reads.
+    - (2) The job now writes to the index: a gone file's location is marked unavailable. Without it the index says the
+      file is there, the count could come only from the job's in-memory deferrals (lost at restart, refilled one pick
+      at a time), and the job retried the file every 10 min. Such a track now shows as unavailable in Local's lists, as
+      after a failed play.
+    - (3) A gone file that was marked is not also deferred (only when the write fails), so a rescan that finds it
+      brings it back at once; the first test caught the 10-minute wait.
+    - (4) "Missing" also covers a track whose primary copy is gone while another copy is there (the job reads the
+      primary only) until a rescan, and files a scan marked unavailable because their folder on a connected drive
+      could not be listed.
+    - (5) The command takes the row's new `volume_id`, not the folder id, and refuses to set a mark on a drive no
+      library folder is on.
+    - (6) Removing a drive's last folder drops its mark (`keep_marks_of_folders`), so adding a folder there later
+      starts unmarked.
+    - (7) The switch is not in `settingsIndex.ts`: search finds the folders row it sits in.
+    - (8) The label says "Analyse" (the app's verb) where the brief says "read".
+  - **Untested.**
+    - The app itself: the switch in the real Settings (narrow window, Rack, 150 % zoom, forced colours), the missing
+      line, Home's unreachable row with deleted files, toggling a real external disk, the real `LocalAnalysisHost`
+      marks (it needs an `AppHandle`; the tests set `HostInputs` directly), and `root_rows`' cost on real drives.
+    - Playback's own mark of a vanished file does not wake the service: it shows in `missing` at the next count read.
+    - At startup with a drive unplugged, before the folders' first presence look, that drive's unavailable files
+      count as missing rather than away (one poll; the startup scan holds Home's row meanwhile). Not observed.
+    - S16 with `marked` (the owner's).
+    - Linux: type-checked only, `cargo clippy -p oxitide-app -p oxitide-local --all-targets --target
+      x86_64-unknown-linux-gnu` from Windows with stand-in `pkg-config`, C compiler and `ar` rebuilt for this run
+      (they write empty outputs; nothing linked or run). No warning in T51's code; T46's `civil_from_days` and T47's
+      three `tag_write` warnings remain, which `-D warnings` would fail on. `in_gnome` under a real session, `dconf`,
+      and the class reads behind the switch on real USB disks are untried.
+    - Translations are machine drafts.
 - **Owner decisions, 2026-11-27** (on the T46 and T47 questions):
   - **Mix tuning (T46 1–3):** the Similar vibe distance cap (1.0), passing over a seed whose mix is empty for the
     next one, and the un-gained flow order stay as landed. They are **provisional defaults**, not settled numbers:
