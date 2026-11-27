@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-24
 - **Status:** In progress. Waves 1 and 2 landed on the integration branch (T42, T44, T43, T45: 2026-11-25); wave 3
-  (T46, T47) landed 2026-11-27. T42–T48 are written in full; T49 is an outline, written in full when it starts.
+  (T46, T47) landed 2026-11-27, and T48 the same day. T42–T50 are written in full.
   Two agents at a time.
 - **Spec:** `docs/superpowers/specs/2026-10-17-oxitide-v2-modular-sources-design.md`, milestone M6:
   "Audio analysis + AutoMix stored features; local mixes — visible change: mixes and smoother local
@@ -454,6 +454,19 @@
     Windows work, together with the KDE/Wayland and GTK/Qt theme integration the owner is unhappy with. The
     btrfs classification is worth fixing and is done then. The list is in
     `notes/2026-11-27-linux-native-v2-checks.md`.
+- **Owner decisions, 2026-11-27, later** (on the T48 questions; **T50**):
+  - **Unreachable count (T48 1):** when the library cannot reach `needed` (nothing is left to analyse and
+    `analysed < needed`), the row says sound mixes need a library of at least that many analysed tracks
+    instead of an "N of M" that never moves.
+  - **Play on a Home card (T48 2):** follows the order chosen on that mix's page for the session, as the page does.
+  - **Similar page (T48 3):** an empty similar page re-reads as analysis progresses (the 5 s limit Home uses),
+    so it fills without being opened again.
+  - **12/24-hour clock (T48 4):** every clock time in the app follows the operating system's 12/24-hour
+    choice, not the app language's default: the reshuffle hour, History's times, notice and backup timestamps.
+    Windows: the user's short time format. Linux: the locale's `LC_TIME` time format (KDE's Region settings
+    set it), and GNOME's own clock-format when the user has set it. Unreadable: the language's default, as now.
+    Dates stay as they are (they spell the month).
+  - **T49 starts** beside T50.
 - **As landed (T43), 2026-11-25:** `oxitide-local` (`index/schema.rs` version **4**, `analysis.rs`), `oxitide-app`
   (`analysis/`: `rules.rs`, `watch.rs`, `cache.rs`, `service.rs`, `power.rs`, `e2e.rs`, `testing.rs`; `background.rs`;
   wiring in `sources/local.rs`, `commands.rs` `build_player`), one engine test in `oxitide-audio` (no engine code
@@ -579,11 +592,13 @@
 | T47 | app + audio + ui | The owner's follow-ups on T42–T45 (2026-11-26): drives, away count, hidden window, S16, length difference, mix card tint | T43, T45 |
 | T48 | ui | Feature-based mixes (UI): the seed's menu entry, Home's sound shelves and the analysing row, flow order, the reshuffle setting; local card tints | T46, T47 |
 | T49 | local + app | External SSDs beside playback: the seek penalty in the strict drive class (owner, 2026-11-27) | T47 |
+| T50 | ui + app | The owner's follow-ups on T48 (2026-11-27): the unreachable count, Play in the chosen order, the similar page's re-read, the system's 12/24-hour clock | T48 |
 
 Waves: **1** T42 + T44 (disjoint: `oxitide-audio` vs `oxitide-local` index + `oxitide-app` mixes).
 **2** T43 + T45. **3** T46 + T47 (`mixes/` vs `analysis/`; both touch `api.ts`, `commands.rs` and the
-locales, merged by hand). **4** T48 + T49 (`ui/` vs `oxitide-local` `volume/` and `analysis/`; disjoint). T46 was one app + ui task in the first outline; it is split as T44/T45
-were, because the backend alone is T44's size.
+locales, merged by hand). **4** T48. **5** T49 + T50 (`oxitide-local` `volume/` and `analysis/` vs `ui/` and
+one app command; both may touch `docs/agents/app-shell.md` and this plan, merged by hand). T46 was one app + ui
+task in the first outline; it is split as T44/T45 were, because the backend alone is T44's size.
 
 ---
 
@@ -1185,21 +1200,131 @@ Rust gates too.)
 
 ---
 
-## Wave 4 outline
+## T49 — external SSDs beside playback (local + app)
 
-- **T48 ui — feature-based mixes (V2-D15):** written in full above. The seed's
-  *Similar vibe* entry in local track row menus (and the now-playing menu); `mixTitle` and the remote's titles
-  for `similar` and `flow` (merging `LocalSoundMixKind` into `LocalMixKind`); Home's sound shelves
-  (`local_sound_mixes`) as their own carousel after Local's other shelves; a compact
-  row that explains itself while analysis is still running ("More mixes appear as your library is analysed: N
-  of M", from `analysed` and `needed`), or, with *Analyse library* off, offers to open that setting through `settingsJump`; the mix page's
-  *Flow order* (mix / flow) and its empty states from `reason`; the reshuffle hour in Local's Settings card
-  (searchable); locales, `DESIGN.md`, the phone's titles. Also (owner, 2026-11-27): local album and artist cards
-  take their cover's colour on hover (`MediaCard` passes `local: true` to `coverTint`, as T47's mix card does).
-- **T49 app — external SSDs beside playback (owner, 2026-11-27):** the same-drive yield is about speed, so a drive
-  without a seek penalty should not hold the analysis back wherever it is plugged in. Add the disk's seek penalty to
-  the strict class (Windows: `IOCTL_STORAGE_QUERY_PROPERTY` with `StorageDeviceSeekPenaltyProperty`,
-  `IncursSeekPenalty`; Linux: `queue/rotational` of the disk, read in the native Linux run). A USB, FireWire or SD disk
-  reporting no seek penalty is read beside playback; a hard disk on those buses, a failed query, a network drive and
-  removable media still yield. Note that some USB bridges misreport the property, so an answer the bridge cannot give
-  is "unknown", which yields. Measured with `S16-local` on an external SSD.
+**Scope:** `crates/oxitide-local/src/volume/` (`mod.rs`, `windows.rs`, `linux.rs`: the strict class and its
+reads), `crates/oxitide-app/src/analysis/rules.rs` (`same_drive_yields`) and its tests, `crates/oxitide-app/src/perf.rs`
+and `scripts/perf/` (one recorded field, below), `crates/oxitide-local/Cargo.toml` only if a `windows` feature is
+missing, `docs/agents/{app-shell,perf}.md`. **Not** `ui/`, `commands.rs`, `main.rs` or `remote/` (T50 runs in
+parallel). `VolumeKind` and the folder badge stay as they are. Do not edit
+`notes/2026-11-27-linux-native-v2-checks.md`: list what belongs there in the report and it is added on merge.
+Spec: V2-D28; the owner's decisions of 2026-11-27 above ("Thunderbolt and eSATA").
+
+**Read first:** this plan's "As landed (T47)" (the drive classification, the yield, S16's three runs, "Untested")
+and "As landed (T43)" (decided (2) and (3): which yields abandon the file in flight, the same-drive rule);
+`volume/windows.rs` (how `BusType` is read today, on a handle opened with no access rights), `volume/linux.rs` (the
+sysfs walk, the `Sysfs` trait, virtual devices over their disks), `analysis/rules.rs`; `docs/agents/app-shell.md`
+"Local analysis and AutoMix's stored measures"; `docs/agents/perf.md` S16.
+
+### What to build
+
+- **Why.** The same-drive yield exists so a second reader does not starve playback's read-ahead on a slow disk.
+  An external SSD is not slow: a USB or FireWire disk with no seek penalty is read beside playback, as an internal
+  one is.
+- **The strict class learns the seek penalty.** Beside the bus, read whether the disk incurs a seek penalty.
+  - Windows: `IOCTL_STORAGE_QUERY_PROPERTY` with `StorageDeviceSeekPenaltyProperty` / `PropertyStandardQuery` →
+    `DEVICE_SEEK_PENALTY_DESCRIPTOR.IncursSeekPenalty`, on the same no-access handle (say if it needs more, and
+    what). A query that fails or returns a short or mismatched descriptor is "unknown".
+  - Linux: the disk's `queue/rotational` (`0` = no seek penalty), found through the same walk as `removable`
+    (a partition's parent disk; a virtual device only when every disk under it reads `0`). Missing or unreadable
+    is "unknown". Many USB bridges report `1` for an SSD; that yields, the safe side.
+- **The rule.** Read beside playback (no same-drive yield): `Internal` as now, and an external disk on **USB or
+  1394** whose media is not removable and which reports **no seek penalty**. Still yields: a USB/1394 disk with a
+  seek penalty or an unknown answer; SD and MMC (their cards report no seek penalty and are slow at a second
+  reader); removable media, optical, network and `Unknown`. Model it in the class (a variant or a field, your
+  choice; say which and why), and keep `same_drive_yields` a pure function over it with a test per case.
+- **S16 records the class.** The S16 runs record the playing files' drive class (and the seek penalty answer)
+  in the run's output, so an `S16-local` run on an external SSD says it was one. No new budget.
+- **Docs.** `app-shell.md` (the rule, the bridges that cannot answer), `perf.md` (the recorded field, and how to run
+  `S16-local` / `S16-local-off` from an external SSD for the owner's comparison).
+
+### Tests
+
+The rule (internal; USB/1394 fixed with no seek penalty → read; with a seek penalty, unknown, removable media, SD,
+MMC, network, unknown class → yield); the Windows descriptor's parsing from recorded bytes (no penalty, penalty,
+short buffer, wrong version/size) and a test that checks the property id and descriptor layout against the system
+headers, as T47's bus test does; the Linux reads over `Sysfs` fixtures (a USB partition on a `0` disk, a `1` disk, a
+missing file, dm over two disks one of which is rotational); `node --test scripts/perf/check.test.mjs` for the
+recorded field. Linux: type-check it as T47 did (a cross `cargo clippy --all-targets --target
+x86_64-unknown-linux-gnu`) if the stand-ins are still available; say what ran.
+
+### Gates
+
+`cargo metadata --locked`, `cargo fmt --all -- --check`, `cargo test --workspace --no-fail-fast`,
+`cargo clippy --workspace --all-targets -- -D warnings` (and the app crate's with
+`--features release-identity`), `node --test scripts/perf/check.test.mjs`. No UI change: if any slipped in, run the
+UI gates too.
+
+---
+
+## T50 — the owner's follow-ups on T48 (ui + app)
+
+**Scope:** `ui/`: `views/Home.svelte` and `lib/homeCompose.ts` (the analysing row), `lib/localMixes.ts` and
+wherever a mix card's Play loads a mix (the order), `views/LocalMix.svelte` (the re-read), a new clock helper in
+`lib/`, every `Intl.DateTimeFormat` / `toLocaleTimeString` that shows a clock time (today
+`settings/LocalSourceBody.svelte`, `historyTime.ts`, `NoticeArea.svelte`, `settings/LibraryBackups.svelte`; find any
+other), `api.ts`, locales and notes, `ui/design/DESIGN.md`, `docs/agents/ui.md`. `crates/oxitide-app`: one command
+for the system clock (a module of its own, `commands.rs`, `main.rs`, `remote/rpc.rs`'s `NOT_EXPOSED`), `Cargo.toml`
+for a `windows` feature if needed, `docs/agents/app-shell.md`. **Not** `oxitide-local` or `analysis/` (T49 runs in
+parallel). Do not edit `notes/2026-11-27-linux-native-v2-checks.md`: list what belongs there in the report.
+Spec: V2-D15; the owner's decisions of 2026-11-27 ("later") above.
+
+**Read first:** this plan's "As landed (T48)" (Home's row, `createThrottledRead`, `mixOrder.ts`, the empty states,
+the reshuffle hour, "Untested") and "As landed (T46)" (`local_sound_mixes`' `analysed` and `needed`, `reason`);
+`docs/agents/ui.md` (Home, page data cache); `docs/agents/app-shell.md` (sync vs async commands, the remote's
+classification). Code: `lib/analysisStatus.svelte.ts`, `lib/throttledRead.ts`, `lib/mixOrder.ts`,
+`lib/localMixes.ts`, `views/LocalMix.svelte`, `views/Home.svelte`.
+
+### What to build
+
+- **The unreachable count.** When nothing is left to analyse and `analysed < needed`, the "N of M" row is replaced
+  by one that does not wait: "Mixes by sound need at least {needed} analysed tracks." with the count the library
+  reached (or better wording; whole sentences, ICU plural). "Nothing left": the analysis status
+  (`analysisStatus`) has no track still due: every track analysed or failed, and none waiting on an away drive (a
+  drive that comes back can still add tracks; keep "N of M" then). Check that `local_sound_mixes`' `analysed` and
+  the status's counts measure the same thing, and say what you based the condition on. *Analyse library* off is
+  unchanged. `needed` stays from the DTO, never a constant.
+- **Play in the chosen order.** A mix card's Play (Home's shelves, the sound carousel, anywhere `localMixes.ts`
+  loads a mix to play) uses `mixOrderFor(id)`, so a mix set to flow order on its page plays in flow order from its
+  card too, for the session. Mixes without two orders (`hasMixOrders`) are unchanged. The phone keeps mix order
+  (the choice lives in the desktop's memory); say so in `ui.md`.
+- **The similar page fills itself.** An empty sound mix page (`similar` or `flow`, with a non-null `reason`) re-reads
+  on `local_analysis_changed` through `createThrottledRead` (at most one read in flight, at most every 5 s, the
+  last event not lost), and on `local_mixes_changed`. Once the page has rows it stops: a filled page is never
+  reordered under the user. Unsubscribe when the page goes.
+- **The system clock.** A command (async; `NOT_EXPOSED`: the phone shows its own clock) answers the OS's 12- or
+  24-hour choice, or null when it cannot be read. Pure parsers over recorded strings, the OS reads behind them:
+  - Windows: `GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_SSHORTTIME)` (the user's short time, what the
+    taskbar clock shows): `H` → 24-hour, `h` → 12-hour, text inside `'…'` quotes ignored.
+  - Linux: `newlocale(LC_TIME_MASK, "", …)` + `nl_langinfo_l(T_FMT, …)` (no `setlocale`: the process is
+    threaded): `%H`, `%k`, `%R`, `%T` → 24-hour; `%I`, `%l`, `%r`, `%p` → 12-hour. Then GNOME's own setting:
+    `dconf read /org/gnome/desktop/interface/clock-format` answers `'12h'` / `'24h'` only when the user set it
+    (empty at the default), and then wins. A missing `dconf` or no answer within a second is skipped, off the
+    async runtime's workers.
+  - The UI reads it at startup and again when the main window gains focus (a Windows setting changed meanwhile);
+    no polling. Until it answers, and when it is null, times use the language's default as now.
+- **One helper for clock times.** A `lib/` helper adds the choice to a format's options (24-hour:
+  `hourCycle: "h23"`; 12-hour: `hour12: true`, so a locale keeps its own 12-hour style, e.g. Japanese `h11`), and
+  every place that shows a clock time uses it: the reshuffle hour, History's times, notice and backup timestamps,
+  and any other you find. The language still decides the words, the separators and the AM/PM text. Dates are
+  unchanged.
+- **Rules:** semantic tokens only; strings through `t()` with notes, in every locale (machine drafts);
+  `check.mjs` at 0 errors and at most 219 warnings; `api.ts` mirrors the command; `DESIGN.md` for the new row.
+
+### Tests
+
+The row's states (under `needed` with tracks still due → "N of M"; nothing left and under `needed` → the new row;
+tracks waiting on an away drive → "N of M"; off → unchanged; enough → none); Play from a card with flow order chosen
+(loads with `order: "flow"`), without (mix order), and a `similar` card (unchanged); the empty page's re-read
+(throttled, both events, stops once it has rows, unsubscribed on leave); the parsers (Windows `HH:mm`, `H:mm`,
+`h:mm tt`, a quoted `'h'`; glibc `%r`, `%T`, `%H:%M:%S`, `%I:%M:%S %p`, `%l`, empty; dconf `'12h'`, `'24h'`, empty,
+garbage); the helper (en with 24-hour → `16:00`, midnight `00:00`; en-GB with 12-hour → `4:00 pm`-style; ja with
+12-hour keeps its style; null → the locale default) and each call site using it; the command classified in
+`NOT_EXPOSED`. Linux: type-check as T47 did if the stand-ins are available; say what ran.
+
+### Gates
+
+`cargo metadata --locked`, `cargo fmt --all -- --check`, `cargo test --workspace --no-fail-fast`,
+`cargo clippy --workspace --all-targets -- -D warnings` (and the app crate's with
+`--features release-identity`), `npm --prefix ui run check`, `npm --prefix ui test`, `npm --prefix ui run build`,
+`node scripts/i18n/check.mjs`, `node --test scripts/i18n/i18n.test.mjs`.
