@@ -3,10 +3,12 @@
   import { untrack } from "svelte";
   import {
     api,
+    LOCAL_ANALYSIS_CHANGED_EVENT,
     LOCAL_MIXES_CHANGED_EVENT,
     type Artist,
     type FeedActivity,
     type LocalMixShelf as MixShelfDto,
+    type LocalSoundMixes,
     type PageItem,
     type PageSection,
   } from "../lib/api";
@@ -16,16 +18,24 @@
   import { buildSuggestions, type HomeSuggestions, type RadioSeed } from "../lib/homeSuggest";
   import { shortcutEntries, type ShortcutEntry } from "../lib/homeShortcuts";
   import { cardRowFromPageItem, type CardRow } from "../lib/cardRows";
-  import { playMix } from "../lib/localMixes";
+  import { openAnalysisSetting, playMix } from "../lib/localMixes";
   import type { Nav } from "../lib/nav.svelte";
   import { playlistRecency } from "../lib/playlistRecency.svelte";
   import type { Player } from "../lib/player.svelte";
   import { playArtistRadio, playTrackRadio } from "../lib/radio";
   import { settingsJump, TIDAL_SIGN_IN_ROW } from "../lib/settingsJump.svelte";
   import { sources as sourceList } from "../lib/sources.svelte";
+  import { createThrottledRead } from "../lib/throttledRead";
   import type { Toasts } from "../lib/toasts.svelte";
   import { invalidate, load as loadCached, peek, type Source } from "../lib/viewCache";
-  import { feedSource, forYouSource, LOCAL_MIXES_KEY, localMixesSource } from "../lib/viewData";
+  import {
+    feedSource,
+    forYouSource,
+    LOCAL_MIXES_KEY,
+    LOCAL_SOUND_MIXES_KEY,
+    localMixesSource,
+    localSoundMixesSource,
+  } from "../lib/viewData";
   import Carousel from "../lib/components/Carousel.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import HomeHero from "../lib/components/HomeHero.svelte";
@@ -112,10 +122,15 @@
   const trimmed = $derived(editorialSections(homeSplit.editorial));
 
   const mixesSource = localMixesSource();
+  const soundSource = localSoundMixesSource();
   let shelves = $state<MixShelfDto[]>([]);
   /// Local's shelves have been read once, so "no shelves yet" is true and not early.
   let shelvesLoaded = $state(false);
-  const blocks = $derived(composeHome({ local, tidal, shelves, shelvesLoaded }));
+  let sound = $state<LocalSoundMixes | null>(null);
+  /// *Analyse library*, read when Home asks Local: it is changed on the Settings page only,
+  /// and Home is mounted again on the way back.
+  let analysisOn = $state<boolean | null>(null);
+  const blocks = $derived(composeHome({ local, tidal, shelves, shelvesLoaded, sound, analysisOn }));
 
   /// Recently played albums, as album cards.
   const albumItems = $derived<PageItem[]>(
@@ -167,10 +182,11 @@
   const tidalSources = [sources.editorial, sources.shortcuts, sources.forYou, sources.feed, sources.suggestions];
   let tidalSettled = $state(false);
   let localSettled = $state(false);
+  let soundSettled = $state(false);
   // svelte-ignore state_referenced_locally
   let capped = $state(
     sourceList.list.length > 0 &&
-      [...(tidal === "live" ? tidalSources : []), ...(local === "on" ? [mixesSource] : [])].every(
+      [...(tidal === "live" ? tidalSources : []), ...(local === "on" ? [mixesSource, soundSource] : [])].every(
         (source) => peek(source as Source<unknown>) !== undefined,
       ),
   );
@@ -181,7 +197,8 @@
   /// never asked and no block shows only to give way to the spinner again.
   const answered = $derived(sourceList.list.length > 0 || capped);
   const ready = $derived(
-    answered && (((tidal !== "live" || tidalSettled) && (local !== "on" || localSettled)) || capped),
+    answered &&
+      (((tidal !== "live" || tidalSettled) && (local !== "on" || (localSettled && soundSettled))) || capped),
   );
 
   /// One personal source: settles on its first value (cached or fetched) or
@@ -228,6 +245,47 @@
     }
   }
 
+  /// An event said the cached sound mixes are out of date; the next read drops them.
+  let soundStale = false;
+
+  /// Local's sound mixes and the analysed count. A failed read leaves what is shown. The
+  /// answer can take a while (the PC re-reads the analyses when their count has moved), so the
+  /// reveal takes the first value it gets, cached or fetched.
+  async function loadSound() {
+    if (soundStale) {
+      soundStale = false;
+      invalidate(LOCAL_SOUND_MIXES_KEY);
+    }
+    try {
+      await loadCached(soundSource, (value) => {
+        sound = value;
+        soundSettled = true;
+      });
+    } catch {
+      // Hidden, as the other shelves.
+    } finally {
+      soundSettled = true;
+    }
+  }
+
+  async function loadAnalysisSetting() {
+    try {
+      analysisOn = (await api.getConfig()).local.analysis;
+    } catch {
+      // Unknown: no row that would depend on it.
+    }
+  }
+
+  /// While the library is analysed the backend reports about once a second; one read every
+  /// five is enough for the "N of M" row and for shelves to appear.
+  const SOUND_REREAD_MS = 5000;
+  const soundReads = createThrottledRead(loadSound, SOUND_REREAD_MS);
+  function rereadSound(now: boolean) {
+    soundStale = true;
+    soundReads.request({ now });
+  }
+  $effect(() => () => soundReads.dispose());
+
   // The reveal cap runs once, from mount; a source changing state does not restart it.
   $effect(() => {
     const timer = setTimeout(() => (capped = true), REVEAL_CAP_MS);
@@ -244,27 +302,41 @@
   });
   $effect(() => {
     if (!answered || local !== "on") return;
-    untrack(() => void loadLocal());
+    untrack(() => {
+      void loadLocal();
+      void loadAnalysisSetting();
+      soundReads.request({ now: true });
+    });
   });
 
-  // The shelves changed (a scan, a finished local play, a new day): ask again. The source
-  // is `freshMs: 0`, so a Home opened after an event it missed asks again on its own.
-  $effect(() => {
-    if (local !== "on") return;
+  /// Calls `run` on a backend event until the returned stop is called.
+  function follow(event: string, run: () => void): () => void {
     let unlisten: Promise<(() => void) | undefined> | undefined;
     try {
-      unlisten = listen(LOCAL_MIXES_CHANGED_EVENT, () => {
-        untrack(() => {
-          invalidate(LOCAL_MIXES_KEY);
-          void loadLocal();
-        });
-      }).catch(() => undefined);
+      unlisten = listen(event, () => untrack(run)).catch(() => undefined);
     } catch {
       // No desktop runtime (a test, the browser): nothing to follow.
     }
     return () => {
       void unlisten?.then((off) => off?.());
     };
+  }
+
+  // The shelves changed (a scan, a finished local play, a new day): ask again. The sources
+  // are `freshMs: 0`, so a Home opened after an event it missed asks again on its own. The
+  // sound mixes also appear as the library is analysed, which the backend does not announce
+  // as a change of the shelves.
+  $effect(() => {
+    if (local !== "on") return;
+    const stops = [
+      follow(LOCAL_MIXES_CHANGED_EVENT, () => {
+        invalidate(LOCAL_MIXES_KEY);
+        void loadLocal();
+        rereadSound(true);
+      }),
+      follow(LOCAL_ANALYSIS_CHANGED_EVENT, () => rereadSound(false)),
+    ];
+    return () => stops.forEach((stop) => stop());
   });
 
   /// The invitation's Sign in: Settings, scrolled to TIDAL's sign-in form with focus on it
@@ -272,6 +344,10 @@
   function openTidalSignIn() {
     settingsJump.request(TIDAL_SIGN_IN_ROW);
     nav.goto({ name: "settings" });
+  }
+
+  function openMix(shelf: MixShelfDto) {
+    nav.goto({ name: "local-mix", id: shelf.id });
   }
 
   function blockKey(block: HomeBlock): string {
@@ -440,6 +516,18 @@
   </svelte:boundary>
   {/snippet}
 
+  {#snippet mixShelf(title: string, mixShelves: MixShelfDto[])}
+    <svelte:boundary onerror={shelfFailed}>
+      <section class="block">
+        <Carousel {title}>
+          {#each mixShelves as shelf (shelf.id)}
+            <LocalMixShelf {shelf} onopen={() => openMix(shelf)} onplay={() => void playMix(shelf, toasts)} />
+          {/each}
+        </Carousel>
+      </section>
+    </svelte:boundary>
+  {/snippet}
+
   {#if !ready}
     <div class="pending"><Loading /></div>
   {:else}
@@ -452,25 +540,26 @@
           </button>
         </section>
       {:else if block.kind === "local-shelves"}
-        <svelte:boundary onerror={shelfFailed}>
-          <section class="block">
-            <Carousel title={block.part === "fresh" ? t("home.localFresh") : t("home.localMore")}>
-              {#each block.shelves as shelf (shelf.id)}
-                <LocalMixShelf
-                  {shelf}
-                  onopen={() => nav.goto({ name: "local-mix", id: shelf.id })}
-                  onplay={() => void playMix(shelf, toasts)}
-                />
-              {/each}
-            </Carousel>
-          </section>
-        </svelte:boundary>
+        {@render mixShelf(block.part === "fresh" ? t("home.localFresh") : t("home.localMore"), block.shelves)}
+      {:else if block.kind === "local-sound"}
+        {@render mixShelf(t("home.soundMixes"), block.shelves)}
+      {:else if block.kind === "local-analysing"}
+        <section class="block note">
+          <p class="muted">{t("home.soundAnalysing", { analysed: block.analysed, needed: block.needed })}</p>
+        </section>
+      {:else if block.kind === "local-analysis-off"}
+        <section class="block note">
+          <p class="muted">{t("home.soundAnalysisOff")}</p>
+          <button type="button" class="note-action" onclick={() => openAnalysisSetting(nav)}>
+            {t("local.mix.openAnalysis")}
+          </button>
+        </section>
       {:else if block.kind === "tidal-personal"}
         {@render tidalPersonal()}
       {:else if block.kind === "tidal-invite"}
-        <section class="block invite">
+        <section class="block note invite">
           <p class="muted">{t("home.tidalInvite")}</p>
-          <button type="button" class="invite-action" onclick={openTidalSignIn}>
+          <button type="button" class="note-action" onclick={openTidalSignIn}>
             {t("sources.tidal.signIn")}
           </button>
         </section>
@@ -639,10 +728,11 @@
   .editorial {
     margin-top: 10px;
   }
-  /* Local on, no shelf yet: a short line and a link; TIDAL signed out: one compact
-     row. Neither is a card, so neither takes a shelf's height. */
+  /* Local on, no shelf yet: a short line and a link; the sound mixes waiting for the
+     analysis, or TIDAL signed out: one compact row. None is a card, so none takes a
+     shelf's height. */
   .local-empty,
-  .invite {
+  .note {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -653,14 +743,14 @@
     background: var(--surface-1);
   }
   .local-empty p,
-  .invite p {
+  .note p {
     margin: 0;
     flex: 1 1 280px;
   }
   .local-empty .view-all {
     margin-left: 0;
   }
-  .invite-action {
+  .note-action {
     height: 34px;
     padding: 0 16px;
     border-radius: var(--radius-control);
@@ -668,7 +758,7 @@
     border: 1px solid var(--line);
     font-weight: 600;
   }
-  .invite-action:hover {
+  .note-action:hover {
     background: var(--surface-3);
   }
   .eyebrow {

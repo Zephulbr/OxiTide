@@ -1,7 +1,7 @@
-import { api, type ArtistDiscography, type LocalMixShelf } from "./api";
+import { api, type ArtistDiscography, type LocalMixShelf, type LocalSoundMixes } from "./api";
 import type { Route } from "./nav.svelte";
 import { isOxitidePlaylistRef, tidalId } from "./refs";
-import { prefetch, type Source } from "./viewCache";
+import { invalidate, prefetch, type Source } from "./viewCache";
 
 /// Page data sources, shared by the pages that read them and the hover
 /// prefetch, so both hit the same cache key (lib/viewCache.ts).
@@ -16,6 +16,21 @@ export const localMixesSource = (): Source<LocalMixShelf[]> => ({
   fetch: () => api.localMixes(),
   freshMs: 0,
 });
+
+/// Local's sound mixes and the analysed count (M6 T48). They also change as the library is
+/// analysed (`local_analysis_changed`), so they always revalidate too.
+export const LOCAL_SOUND_MIXES_KEY = "home:local-sound-mixes";
+export const localSoundMixesSource = (): Source<LocalSoundMixes> => ({
+  key: LOCAL_SOUND_MIXES_KEY,
+  fetch: () => api.localSoundMixes(),
+  freshMs: 0,
+});
+
+/// Forgets both mix reads: after a write that changes them, or a page that found its mix gone.
+export function invalidateLocalMixes() {
+  invalidate(LOCAL_MIXES_KEY);
+  invalidate(LOCAL_SOUND_MIXES_KEY);
+}
 
 export const albumSource = (id: number) => ({
   key: `album:${id}`,

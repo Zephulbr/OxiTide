@@ -4,12 +4,12 @@ import { t } from "./i18n.svelte";
 import { LIBRARY_PAGE } from "./libraryPager.svelte";
 import { playLocalRows } from "./localPlayback";
 import { mixTitle } from "./mixTitle";
-import type { Route } from "./nav.svelte";
+import type { Nav, Route } from "./nav.svelte";
 import type { PlayFrom } from "./playSource.svelte";
 import { isLocalRef, refId, type TrackRef } from "./refs";
+import { settingsJump } from "./settingsJump.svelte";
 import type { Toasts } from "./toasts.svelte";
-import { invalidate } from "./viewCache";
-import { LOCAL_MIXES_KEY } from "./viewData";
+import { invalidateLocalMixes } from "./viewData";
 
 /// Local's mixes as the pages use them (V2-D15, M6 T45): the "From mix" line, the gone-mix
 /// test, and playing a whole mix from a card.
@@ -29,6 +29,13 @@ export function isMixGone(message: string): boolean {
 export function openSimilarVibe(ref: TrackRef, go: ((route: Route) => void) | undefined): (() => void) | undefined {
   if (!go || !isLocalRef(ref)) return undefined;
   return () => go({ name: "local-mix", id: `similar:${refId(ref)}` });
+}
+
+/// Settings at *Analyse library*, which the sound mixes need (Home's row, a mix page's empty
+/// state).
+export function openAnalysisSetting(nav: Pick<Nav, "goto">) {
+  settingsJump.request("local-analysis");
+  nav.goto({ name: "settings" });
 }
 
 /// The player bar's "From mix …" line for a mix, which opens the mix's page.
@@ -54,7 +61,7 @@ export async function playMix(mix: LocalMixShelf, toasts: Toasts, shuffle = fals
     playLocalRows(mixOrigin(mix), rows, 0, toasts, shuffle);
   } catch (e) {
     if (isMixGone(String(e))) {
-      invalidate(LOCAL_MIXES_KEY);
+      invalidateLocalMixes();
       toasts.show(t("local.mix.gone"), { severity: "info" });
     } else {
       toasts.show(errorMessage(e), { severity: "error" });
