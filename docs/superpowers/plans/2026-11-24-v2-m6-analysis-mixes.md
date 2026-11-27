@@ -438,6 +438,77 @@
     album grid; the queue's, resume tiles' and History's wiring (their menu builder and the helper are tested,
     those three components' call is not); a similar page does not re-read when its seed gets analysed (open it
     again); the phone on a real phone; translations are machine drafts.
+- **As landed (T50), 2026-11-27:** guides: `docs/agents/{app-shell,ui}.md` ("The system clock", "Feature-based
+  mixes", "Clock times"), `ui/design/DESIGN.md` §2.14 and §2.15.
+  - **Files.** `oxitide-app`: new `system_clock.rs`, `commands.rs`, `main.rs`, `remote/rpc.rs`, `Cargo.toml` (the
+    `Win32_Globalization` feature of the `windows` dependency; no new crate), `mixes/service.rs` (+ both test files),
+    `sources/local.rs` (`LocalMixHost`). `ui/lib/`: new `clock.svelte.ts` and `follow.ts`, `api.ts`,
+    `analysisStatus.svelte.ts`, `homeCompose.ts`, `localMixes.ts`, `historyTime.ts`, `historyChart.ts`;
+    `components/{HistoryStats,NoticeArea}.svelte`, `settings/{LibraryBackups,LocalSourceBody}.svelte`; `App.svelte`;
+    `views/{Home,LocalMix}.svelte`. Locales: one app key (`home.soundUnreachable`) with its note, machine drafts in
+    all 23 languages. Tests beside them.
+  - **The unreachable row** stands in place of "N of M" when *Analyse library* is on, no sound shelf exists,
+    `analysed < needed` and `nothingLeftToAnalyse(status)`: `total > 0`, `analysed + failed >= total`, `away == 0`,
+    not `running`, `paused_reason` not `scan`. Wording: "Mixes by sound need at least {needed} analysed tracks. Your
+    library has {analysed}." (ICU plural on `needed`).
+    - **Basis.** `LocalSoundMixes.analysed` and `AnalysisStatus.analysed` are the same read (`analysis::counts`, the
+      current `ANALYSIS_VERSION`, joined with the index's tracks). The row takes its number from the status (the
+      newer of the two: Home's sound answer can be cached or 5 s old) and `needed` from the DTO. A status that has
+      reached `needed` before the sound answer has keeps "N of M" until the re-read.
+    - `total > 0` leaves out the status before its first count read (all zeros) and an empty library.
+    - **Not covered:** a track whose file is gone from a connected drive is neither analysed, failed nor away, so a
+      library with one keeps "N of M" until *Forget missing*. The status cannot tell it from a track still due.
+  - **Play in the chosen order.** `playMix` (the only card Play: Home's rule shelves and the sound carousel) loads
+    with `mixOrderFor(id)` for `hasMixOrders` kinds, every page of it; `loadMixRows(id, order)` passes only `"flow"`.
+    `similar` and `flow` cards, and the phone, are unchanged.
+  - **The empty page's re-read** (`views/LocalMix.svelte`): while a `similar` or `flow` page shows a `reason`, it
+    follows `local_analysis_changed` and `local_mixes_changed` through one `createThrottledRead` (5 s, one in flight,
+    the last event kept), and reads once more as soon as the listeners are registered. A read swaps in only a complete
+    answer; a failed one leaves the empty state; a gone seed shows the gone state. With rows (or on leave) it
+    unsubscribes, so a filled page is never reordered.
+    - **Backend** (needed for it, see below): `MixService::mix` re-reads the analyses (the T46 pass, waiting up to
+      10 s) for an empty similar mix when the current count differs from the pass's and the seed has an analysis now
+      (`MixHost::is_analysed`, one row). `seed_not_analysed` / `analysis_off` cost the count and that row per read;
+      `too_few` re-reads every stored analysis each time the count has moved, at most every 5 s while its page is open.
+  - **The clock command** `system_clock()` → `"h12" | "h24" | null` (async, the read on the blocking pool,
+    `NOT_EXPOSED`). Windows: `GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_SSHORTTIME)`, the first `H` / `h`
+    outside quotes. Linux: `dconf read /org/gnome/desktop/interface/clock-format` (1 s, then killed), else
+    `newlocale(LC_TIME_MASK, "")` + `nl_langinfo_l(T_FMT)`, no `setlocale`; null for an unset, `C`, `POSIX` or `C.*`
+    locale. Else null. The UI (`systemClock`) asks at boot and on each window `focus` event; the latest read wins; a
+    failed call keeps the last answer; no polling.
+  - **The helper** (`lib/clock.svelte.ts`): `clockOptions(options)` adds `hourCycle: "h23"` or `hour12: true`;
+    `TIME_OF_DAY`; `formatStamp(locale, date)` for medium date + short time. Call sites: History's rows
+    (`clockTime`), the stats' peak hour and bar tooltips (`hourLabel`), the hour chart's marks (`hourTicks`), the
+    reshuffle hour picker (`LocalSourceBody`), the restored-library notice (`NoticeArea`), the backup list and its
+    restore dialog (`LibraryBackups`). No other desktop UI code formats a time of day (searched `Intl`,
+    `toLocale*`, `getHours`, `padStart`); relative times, countdowns and durations are not clock times.
+  - **Decided against the brief.**
+    - (1) A backend change beyond the one command, in `mixes/` and `sources/local.rs`: `local_mix` answered from the
+      cached analyses, refreshed only by an index change or by `local_sound_mixes` after 25 more tracks, so a UI
+      re-read alone could never fill the page (and not at all for the last tracks of a library).
+    - (2) On the empty page both events share the 5 s limit (Home lets `local_mixes_changed` skip it): a `too_few`
+      re-read can itself move the shelves, whose event would at once ask for the next.
+    - (3) The one extra read after subscribing: an analysis that ends while the page loads sends no further event.
+    - (4) "Nothing left" also needs `total > 0`, no file in flight and no scan.
+    - (5) Dates with times are not given new options: asked for another clock, `Intl` writes `zh-Hans` / `zh-Hant`
+      dates in digits and pads the hour ("04:00 pm"). `formatStamp` leaves the language's own format when the clocks
+      agree and otherwise replaces only the time.
+    - (6) The stats' hours showed "22:00" without `Intl`; they follow the choice too. While it is unknown they stay
+      as before in every language ("22:00", "00 … 24").
+    - (7) Linux's C locale is treated as unreadable: its 24-hour format is nobody's choice.
+  - **Untested.**
+    - The app itself: the new row, a similar page filling during a real analysis, Play from a card, the focus
+      re-read in the real webview, times in Rack and at 150 % zoom, the wider 12-hour hour marks in a narrow window.
+    - Windows: one uncommitted probe on this machine read a 24-hour short time on an `en-US` profile (16 ms);
+      changing the setting while the app runs, and a 12-hour setting, were not tried.
+    - Linux: type-checked only (a cross `cargo clippy -p oxitide-app --all-targets --target x86_64-unknown-linux-gnu`
+      with T47's stand-in tools rebuilt from their source; nothing linked or run). `newlocale` / `nl_langinfo_l`,
+      `dconf` (also from the AppImage's environment) and WebKitGTK's `Intl` with these options are untried. The run
+      shows no warning in T50's code; older ones would fail `-D warnings` (`mixes/clock.rs` `civil_from_days`, T46;
+      `oxitide-local`'s `tag_write`, T47). The shell-command test ran with PowerShell only.
+    - The real `LocalMixHost::is_analysed` (it needs an `AppHandle`; the test hosts read the same way), and the
+      cost of the `too_few` re-reads on a large library.
+    - Translations are machine drafts.
 - **Owner decisions, 2026-11-27** (on the T46 and T47 questions):
   - **Mix tuning (T46 1–3):** the Similar vibe distance cap (1.0), passing over a seed whose mix is empty for the
     next one, and the un-gained flow order stay as landed. They are **provisional defaults**, not settled numbers:
