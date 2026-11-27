@@ -1231,6 +1231,8 @@ mod tests {
         // The mixes' day start hour decides when this computer's mixes reshuffle, a
         // setting: desktop only.
         "local_mixes_day_start",
+        // This computer's 12- or 24-hour clock: a phone shows its own.
+        "system_clock",
         // A local track's file and its reveal in the file manager (V2-D41): desktop only.
         "local_track_file",
         "local_show_in_folder",

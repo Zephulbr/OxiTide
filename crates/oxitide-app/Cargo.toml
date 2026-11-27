@@ -80,6 +80,8 @@ windows = { version = "0.62", features = [
     "Win32_System_Power",
     # The local mixes' day: the local offset from UTC at an instant (`mixes/clock.rs`).
     "Win32_System_Time",
+    # The user's 12- or 24-hour clock (`system_clock.rs`).
+    "Win32_Globalization",
     "Win32_System_WindowsProgramming",
     "Win32_System_ProcessStatus",
     "Win32_System_Diagnostics_ToolHelp",
