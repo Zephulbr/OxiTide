@@ -853,6 +853,16 @@ are a Storage section. Nothing here branches on mode; each element reads the sem
 - **Folder rows, detailed** (`LocalFolderList` with `detailed`): the folder row of §2.8, with the
   track count in 12px `--text-muted` and tabular figures. A folder whose drive is away shows a "Not
   connected" badge in `--warning` on the `--surface-3` pill, and its name in `--text-muted`.
+- **The drive switch** (V2 M6 T51): a folder on a connected external disk that does not say it is an
+  SSD (USB or FireWire, seeking or silent about it) gets a second line inside its row, under a `--line`
+  rule and lined up with the folder's name: the shared `Toggle`, then "Analyse while music plays from
+  this drive" (13px `--text`) over one sentence of why in 12px `--text-muted` ("This drive doesn't say
+  it's an SSD, so the analysis waits while music plays from it. Turn this on if it is one."). The whole
+  line is the switch's label; its accessible name carries the folder's name. The mark belongs to the
+  drive, so toggling it on one folder flips every folder on that drive at once, and a refusal flips them
+  back. No switch for an SSD that says so, a card or stick, an internal, network or unknown drive, or a
+  drive that is away (its mark is kept). Rows without the switch keep their one-line shape. Onboarding's
+  list never shows it.
 - **Backups list** (`settings/LibraryBackups.svelte`): one row per set, 13px by 18px padding, split
   by `--line`. The date is weight 550, the reason `--text` at 13px, and the counts and app version
   12.5px `--text-muted`. An unreadable set's problem is 12.5px `--warning`, with no *Restore…*.
@@ -1074,8 +1084,8 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   setting*, which jumps to that row in Settings. Once enough is analysed and there is still no such mix, or
   with Local off, nothing stands there.
 - **The unreachable row** (T50) is the same compact row, with no button, in place of the counting line once
-  nothing is left to analyse (every track analysed or failed, none waiting on a drive that is away) and the
-  library is still short: "Mixes by sound need at least N analysed tracks. Your library has M." It turns
+  nothing is left to analyse (every track analysed, failed or missing its file (T51), none waiting on a drive
+  that is away) and the library is still short: "Mixes by sound need at least N analysed tracks. Your library has M." It turns
   back into the counting line when there is work again.
 - **The flow order switch** (T48): on a mix page, left of *Save as playlist* in the header's actions, the
   shared `Segmented` control "Mix order | Flow order" (Rack's light-bar keys come with its `.segmented`
@@ -1107,10 +1117,12 @@ before *Tag health*. It is the shared rows in the semantic tokens; no mode chang
   marks, notice and backup dates), follow the operating system's 12- or 24-hour choice; the language still
   words them. While the choice cannot be read they are the language's own (the stats' hours stay 24-hour).
   A date beside a time is written as before.
-- **Progress**: a plain *Analysis progress* row (no control) whose `below` holds up to four 12.5px
+- **Progress**: a plain *Analysis progress* row (no control) whose `below` holds up to five 12.5px
   lines: "Analysed N of M" in `--text` (failed tracks count as done), "N tracks couldn't be analysed"
   when there are any, "N tracks wait for a drive that's away" in the same `--text` when there are any
-  (T47), and the state in `--text-muted` ("Analysing…", or why it waits: a scan, playback settling, an
+  (T47), "N tracks' files are missing, so they can't be analysed. Rescan to find them again, or use
+  “Forget missing” to remove them." in the same `--text` when there are any (T51: deleted or moved from a
+  connected drive; missing tracks are not counted as done), and the state in `--text-muted` ("Analysing…", or why it waits: a scan, playback settling, an
   AutoMix transition, battery, *Pause analysis while playing*, the playing drive, off). No state is
   said once every track that can be analysed is done; an empty library reads "No tracks to analyse
   yet." The row is absent until the first status arrives, and it follows the backend's change event

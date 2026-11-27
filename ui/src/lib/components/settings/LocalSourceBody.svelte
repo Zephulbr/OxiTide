@@ -19,7 +19,8 @@
   import ToggleRow from "./ToggleRow.svelte";
 
   /// Local's rows on its Sources card (V2-D38): the music folders (connected or missing,
-  /// track counts, *Remove*), *Add folder*, *Rescan*, *Forget missing…* and the folder-art
+  /// track counts, *Remove*, and the switch to read an external disk that does not say it is
+  /// an SSD while music plays from it), *Add folder*, *Rescan*, *Forget missing…* and the folder-art
   /// preference, the analysis toggles and progress (V2-D28), the hour the mixes reshuffle at
   /// (V2-D15), and the Tag health link.
   let {
@@ -100,6 +101,23 @@
     } catch (e) {
       onError(e);
     }
+  }
+
+  /// The mark of one drive (T51): every folder on it shows the change at once; a refusal
+  /// puts the folders back as they were.
+  function setDriveMark(root: LocalRootDto, on: boolean) {
+    const volume = root.volume_id;
+    const mark = (value: boolean) => {
+      roots = roots.map((each) => (each.volume_id === volume ? { ...each, drive_marked: value } : each));
+      const others = config.local.read_beside_playback.filter((known) => known !== volume);
+      const marks = value ? [...others, volume].sort() : others;
+      onConfig({ ...config, local: { ...config.local, read_beside_playback: marks } });
+    };
+    mark(on);
+    api.localReadBesidePlayback(volume, on).catch((e) => {
+      mark(!on);
+      onError(e);
+    });
   }
 
   function setFolderArt(on: boolean) {
@@ -219,7 +237,7 @@
         onclick={() => removeFolder(root)}
       >{t("sources.local.removeFolder")}</Button>
     {/snippet}
-    <LocalFolderList roots={roots} detailed row={folderAction} />
+    <LocalFolderList roots={roots} detailed row={folderAction} onMarkDrive={setDriveMark} />
   {/snippet}
 </SettingRow>
 

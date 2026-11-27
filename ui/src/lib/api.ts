@@ -598,6 +598,8 @@ export interface Config {
     analysis_pause_while_playing: boolean;
     /** The hour (0 to 23, local time) the local mixes' day starts at; 4 by default. */
     mixes_day_start_hour: number;
+    /** The drives (stored volume ids) the user marked to be read beside playback; empty by default. */
+    read_beside_playback: string[];
   };
   integrations: {
     smtc: boolean;
@@ -756,6 +758,12 @@ export interface LocalRootDto {
   badge: LocalBadge;
   available: boolean;
   track_count: number;
+  /** The folder's drive: folders with the same one share it, and so its mark. What `localReadBesidePlayback` takes. */
+  volume_id: string;
+  /** The drive is connected and is an external disk that seeks or does not say it is an SSD: the folder list offers to read it beside playback. False while it is away. */
+  drive_markable: boolean;
+  /** The user marked the drive to be read beside playback, connected or not. */
+  drive_marked: boolean;
 }
 /** What "Forget missing tracks" removed (`local_forget_missing`). `favorites` and
  *  `playlist_entries` count the dangling Local favorites and OxiTide playlist entries removed,
@@ -1737,6 +1745,9 @@ export const api = {
   /** Saves *Pause analysis while playing*. */
   localAnalysisPauseWhilePlaying: (on: boolean) =>
     invoke<void>("local_analysis_pause_while_playing", { on }),
+  /** Marks a folder row's drive (`volume_id`) to be read beside playback, or clears the mark. Setting it needs a library folder on that drive. Desktop only. */
+  localReadBesidePlayback: (volumeId: string, on: boolean) =>
+    invoke<void>("local_read_beside_playback", { volumeId, on }),
   /** A local track's file: its path while its drive is connected, the drive's label and badge,
    *  and the format, size, duration and copies from the index. */
   localTrackFile: (track: TrackRef) => invoke<LocalTrackFile>("local_track_file", { track }),

@@ -43,6 +43,9 @@ function root(overrides: Partial<LocalRootDto> = {}): LocalRootDto {
     badge: "usb",
     available: true,
     track_count: 0,
+    volume_id: "win-guid:Volume{1}",
+    drive_markable: false,
+    drive_marked: false,
     ...overrides,
   };
 }

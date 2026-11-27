@@ -91,7 +91,7 @@ The engine is the app's, not TIDAL's (V2-D2). `AppState::player` is built once p
 - **`local.db`** lives in the data root (`config::data_root()`), never on a library volume (V2-D23). `open_at_startup` opens it with `Index::open` on the startup background thread, off the S1 path, and attaches a `LocalCatalog` over it. The open outcome is logged and kept (`LocalSource::open_status`) for M4's notice. Until the index is attached, reads answer `unavailable` with "the local library is still opening"; a failed open is `error` with its message, and reads repeat it.
 - **`LocalSource`** (`sources/local.rs`; key `local`, kind `local`, name "Local files") is always registered after TIDAL, so a `[sources]` section that predates it gets it appended and enabled. Its state comes from memory only, so the registry's lock and `get_sources` never wait on a volume: `needs_setup` with no folder; `unavailable` when every folder's volume was last seen absent; `error` after a failed open; else `ready`. A folder whose volume has not been looked at yet counts as present. Activity is `scanning {done, total}` during the walk, `indexing {count}` during the key pass (`count` is the keys done so far), else `none`. Presence is noted by the scan host's poll and scan starts, and by `refresh_presence` in `local_roots` and the add command. Its caps report `search`, `library` and `favorites`; the favorites live in `library.db` (see Library).
 - **Scan host** (`sources/scan_host.rs`): one thread (`oxitide-local-scan`) for the process. Lowest priority: on Windows `SetThreadPriority(THREAD_MODE_BACKGROUND_BEGIN)`, which lowers this thread's CPU, disk and memory priority; on Linux `setpriority(PRIO_PROCESS, tid, 19)` and `ioprio_set(IOPRIO_WHO_PROCESS, tid, IOPRIO_CLASS_IDLE)`, both on this thread only. It scans every folder after the index opens, on `local_rescan`, after a folder is added, and one folder when its volume returns. A request that arrives during a scan merges into exactly one follow-up. Removing a folder cancels a scan that covers it at the next file. The volume poll runs every 15 s, between files and while idle: it reads volumes only, marks an absent folder's locations unavailable, and queues one scan per returning folder. Announcements (`source_changed`) go out at most four a second; a held announcement is sent when its gap ends, so the last change is never lost. Shutdown runs on `RunEvent::Exit` after the session and history flushes: it cancels the scan and waits at most `SHUTDOWN_WAIT` (1 s); a thread stuck in a disk read is left to the process exit.
-- **Commands** (`commands.rs`; all `NOT_EXPOSED` in `remote/rpc.rs`, V2-D26): `local_add_folder` (async; the native folder picker runs in Rust through `tauri-plugin-dialog`, parented to the main window; the webview never names a path, and no capability grants a dialog; the volume queries of a chosen path and its clash check run on the blocking pool, `local::blocking`, because a sleeping drive can make them wait. Async commands are not the blocking pool: `#[tauri::command(async)]` on a sync fn runs its body on a runtime worker. Only the config writes run on the main thread, and they ask the OS nothing: the clash check there names folders from the config), `local_roots` (`LocalRootDto`: `id` is the JSON pair `[volume, path_in_volume]`, `path`, `volume_label`, `badge` as `usb` / `this_pc` / `unknown`, `available`, `track_count`), `local_remove_root(id)` (async; the folder leaves the sources in memory first, keeping its place; then its rows are forgotten; then the config drops it on the main thread. A crash between the last two steps leaves the folder configured, and its rows come back at the next start. A failure in the rows step puts the folder back in memory and leaves the config alone; a failed save puts it back and queues a scan of it, so its rows return), `local_rescan`, `local_forget_missing(also_dangling)` (`LocalForgetDto`; see "Library administration"). The config writes of the add and remove commands run on the main thread through `on_main_thread`, beside the other settings commands (AGENTS.md: config writers stay on the main thread). A command that changes the folders or the index refuses while the library is not open, so a folder is never saved that cannot be scanned. One folder change runs at a time (`LocalSource::begin_folder_change`), so an add and a removal never interleave; the change ends when its guard drops.
+- **Commands** (`commands.rs`; all `NOT_EXPOSED` in `remote/rpc.rs`, V2-D26): `local_add_folder` (async; the native folder picker runs in Rust through `tauri-plugin-dialog`, parented to the main window; the webview never names a path, and no capability grants a dialog; the volume queries of a chosen path and its clash check run on the blocking pool, `local::blocking`, because a sleeping drive can make them wait. Async commands are not the blocking pool: `#[tauri::command(async)]` on a sync fn runs its body on a runtime worker. Only the config writes run on the main thread, and they ask the OS nothing: the clash check there names folders from the config), `local_roots` (`LocalRootDto`: `id` is the JSON pair `[volume, path_in_volume]`, `path`, `volume_label`, `badge` as `usb` / `this_pc` / `unknown`, `available`, `track_count`, and since T51 `volume_id`, `drive_markable`, `drive_marked`: see "The user's mark"), `local_remove_root(id)` (async; the folder leaves the sources in memory first, keeping its place; then its rows are forgotten; then the config drops it on the main thread. A crash between the last two steps leaves the folder configured, and its rows come back at the next start. A failure in the rows step puts the folder back in memory and leaves the config alone; a failed save puts it back and queues a scan of it, so its rows return), `local_rescan`, `local_forget_missing(also_dangling)` (`LocalForgetDto`; see "Library administration"). The config writes of the add and remove commands run on the main thread through `on_main_thread`, beside the other settings commands (AGENTS.md: config writers stay on the main thread). A command that changes the folders or the index refuses while the library is not open, so a folder is never saved that cannot be scanned. One folder change runs at a time (`LocalSource::begin_folder_change`), so an add and a removal never interleave; the change ends when its guard drops.
 - **Index side**: `Index::forget_root(&LibraryRoot)` (`oxitide-local`, `index/write.rs`) removes one root's locations and the tracks, albums, artists and art left with none; it matches the root's volume and path exactly.
 
 ## Local artwork (V2 M3, T22)
@@ -255,13 +255,17 @@ Spec V2-D14, V2-D28, V2-D42. The reads and writes are `oxitide-local/src/analysi
 - **The job** (`oxitide-analysis`, `background::lower_priority`, which the scan thread shares). One track at a time:
   `rules::decide`, then `analysis::candidates(limit 1)` (the upcoming window first, then the newest added, then by id;
   the playing file's drive, drives found away and deferred tracks left out), then `analyze_file` with **no index held**,
-  then store or record. `Cancelled` is never a failure; a file error whose file is gone or whose drive left is deferred
-  (10 min), not failed; a drive whose root does not resolve is skipped as away (10 min). Memory is one track's analyser.
+  then store or record. `Cancelled` is never a failure. A file error is looked at again (`service::file_now`, the root
+  resolved afresh): still there is `file` failed; **gone from a drive that is there** (nothing, or a folder, at its path)
+  marks the location unavailable (`Index::set_location_available`, as playback does, V2-D35), so it is not picked again
+  and counts as missing (below); its drive left or moved, or the OS would not say, is deferred (10 min). A drive whose
+  root does not resolve is skipped as away (10 min). Memory is one track's analyser.
 - **Yields** (`rules.rs`, pure): perf scenario other than S16 / S16-local (off), *Analyse library* off, Local not open,
   a scan and 5 s after, battery, *Pause analysis while playing* while playing, 10 s after a start, resume or seek, the
-  last 30 s of a track with AutoMix on, and the playing local file's drive **unless it is built in or an external
-  disk with no seek penalty** (`rules::same_drive_yields`). Only off, perf, Local gone, pause-while-playing and a same-drive clash **abandon the
-  file in flight** (`rules::interrupts`, applied by the helper's watchdog); the rest gate the next file. A long file
+  last 30 s of a track with AutoMix on, and the playing local file's drive **unless it is built in, an external disk
+  with no seek penalty, or an external disk the user marked** (`rules::same_drive_yields`). Only off, perf, Local gone,
+  pause-while-playing and a same-drive clash **abandon the file in flight** (`rules::interrupts`, applied by the
+  helper's watchdog); the rest gate the next file. A long file
   abandoned again and again is decoded from its start each time (no partial result is kept).
 - **Drive classes** (T47, T49; owner, 2026-11-26 and 2026-11-27). `VolumeLookup::drive_class`
   (`oxitide-local/src/volume/`) says `Internal`, `ExternalDisk(SeekPenalty)`, `Removable`, `Network` or `Unknown`. It is
@@ -285,7 +289,31 @@ Spec V2-D14, V2-D28, V2-D42. The reads and writes are `oxitide-local/src/analysi
   or does not say, `Removable` (SD and MMC cards report no seek penalty and are still slow at a second reader),
   `Network` and `Unknown`. **Bridges that cannot answer:** many USB–SATA bridges pass no seek-penalty answer on, or
   report a rotational disk for an SSD (on Linux `rotational` stays `1` when the bridge passes on no rotation rate, unless
-  a udev rule sets it); those SSDs keep the yield, the safe side. A perf session writes a `drive` row per lookup (`perf.md`, S16).
+  a udev rule sets it); those SSDs keep the yield, the safe side, unless the user marks the drive (next). A perf session
+  writes a `drive` row per lookup (`perf.md`, S16).
+- **The user's mark** (T51; owner, 2026-11-27, evening). `[local] read_beside_playback` lists the stored `VolumeId`s of
+  the drives the user marked (default empty, also for an older `[local]`; one per drive, shared by its folders; kept
+  while the drive is away; removing a drive's last folder drops it, `LocalConfig::keep_marks_of_folders`).
+  `same_drive_yields(class, marked)`: a marked `ExternalDisk(Incurs | Unknown)` is read beside playback; **a mark on any
+  other class changes nothing**. `rules::can_be_marked` names those two classes. The job takes the marks from
+  `HostInputs::marked_drives`, read under the config lock `inputs` already takes on every decision (no read of its
+  own); the class is still asked once per playing track, the mark on every decision. A changed mark counts from the
+  next pick; a cleared one abandons the file in flight on that drive at the helper's next look (a same-drive clash).
+  `local_read_beside_playback(volume_id, on)`: a sync config writer (`SYNC_COMMANDS`; read-modify-write of the whole
+  config, then a wake), `NOT_EXPOSED`; setting needs a library folder on the drive (memory), clearing always works; the
+  class is not checked (a storage query), so a mark on another class is stored and ignored. `LocalRootDto` gains
+  `volume_id`, `drive_markable` (connected and `can_be_marked`) and `drive_marked`: `sources::local::root_rows`, in
+  `local_roots` and `local_add_folder` on the blocking pool, asks the class once per connected drive per call (shared by
+  its folders; Windows: `GetDriveTypeW`, a handle with no access rights and one or two property queries; Linux: the
+  mount table and the sysfs walk), never for an away drive.
+- **Missing tracks** (T51). `AnalysisStatus.missing` (`oxitide_local::analysis::missing`, one count read with the
+  others): tracks neither analysed nor failed whose primary location is unavailable on a volume not in `away_volumes`
+  (the job or playback found the file gone, or a scan could not list its folder), or that have no primary location.
+  Disjoint from `away` and from `analysed` / `failed`. The job reads the primary copy only, so a track whose primary is
+  gone and whose other copy is there is missing too until a rescan. A rescan of the folder sets its locations available
+  again (`set_root_available`) and removes those whose file is still gone (a track with no other copy leaves the
+  index, `prune_track`); `note_index` then re-reads the counts. *Forget missing* removes them. Playback's own mark of a
+  vanished file shows in the count at the next count read (it does not wake the service).
 - **Away tracks** (T47). `AnalysisStatus.away` counts the tracks still due (`oxitide_local::analysis::due_by_volume`:
   available or not) whose primary file is on a volume a library folder was last seen away from
   (`LocalSource::away_volumes`, memory). `note_volume` (the scan host's 15 s poll, a scan, `refresh_presence`) tells
@@ -302,7 +330,8 @@ Spec V2-D14, V2-D28, V2-D42. The reads and writes are `oxitide-local/src/analysi
   job, a folder change): the job then sleeps, and the status stays "done" (null reason) whatever plays, so no event goes
   out per track. Something left on the playing file's drive is `drive`; what only waits on a drive that is away or a
   deferred track has no reason shown (the away ones are counted in `away`).
-- **Status.** `local_analysis_status` (async, memory) → `{analysed, failed, total, away, running, paused_reason}`;
+- **Status.** `local_analysis_status` (async, memory) → `{analysed, failed, total, away, missing, running,
+  paused_reason}`;
   `local_analysis_changed` carries the same, at most once a second and only on a change (counts re-read then). Not
   forwarded to the phone. Config: `[local] analysis` (default **true**, also for a `[local]` written before it) and
   `analysis_pause_while_playing` (false), written by the sync `local_analysis` / `local_analysis_pause_while_playing`
@@ -375,8 +404,10 @@ Spec V2-D22, V2-D31, V2-D23; code `library/m3u8.rs` (the format: pure, text in a
 
 - **Windows**: `GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_SSHORTTIME)`, the user's short time format (what the
   taskbar clock shows). Its first `H` or `h` outside `'…'` decides.
-- **Linux**: `dconf read /org/gnome/desktop/interface/clock-format` first (`'12h'` / `'24h'` only when the user set it;
-  killed after 1 s; a missing `dconf` is skipped), else the first hour conversion of
+- **Linux**: in a GNOME session only (`XDG_CURRENT_DESKTOP`, a colon-separated list, names `GNOME` in any case:
+  `in_gnome`, T51; so a value left from an old GNOME install cannot override KDE's Region settings),
+  `dconf read /org/gnome/desktop/interface/clock-format` first (`'12h'` / `'24h'` only when the user set it;
+  killed after 1 s; a missing `dconf` is skipped), else, and on every other desktop, the first hour conversion of
   `nl_langinfo_l(T_FMT)` on a `newlocale(LC_TIME_MASK, "")` object (**never `setlocale`**: the process is threaded).
   With no locale chosen (`LC_ALL` / `LC_TIME` / `LANG` unset, or `C` / `POSIX` / `C.*`) the locale says nothing.
 - Anywhere else, and on any failure: `null`, and the UI formats times as the language does. Nothing is cached in the
