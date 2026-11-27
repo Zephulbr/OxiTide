@@ -213,7 +213,9 @@ pub(crate) fn drive_class_of(
     }
 }
 
-/// `STORAGE_PROPERTY_ID` of the seek-penalty query (`winioctl.h`).
+/// `STORAGE_PROPERTY_ID` of the seek-penalty query (`winioctl.h`). Only the Windows build
+/// asks; the other builds compile this module for its tests.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(crate) const SEEK_PENALTY_PROPERTY: i32 = 7;
 
 /// `sizeof(DEVICE_SEEK_PENALTY_DESCRIPTOR)`: `Version` and `Size` (both `DWORD`, both this

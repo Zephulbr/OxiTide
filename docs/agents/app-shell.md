@@ -255,21 +255,33 @@ Spec V2-D14, V2-D28, V2-D42. The reads and writes are `oxitide-local/src/analysi
   (10 min), not failed; a drive whose root does not resolve is skipped as away (10 min). Memory is one track's analyser.
 - **Yields** (`rules.rs`, pure): perf scenario other than S16 / S16-local (off), *Analyse library* off, Local not open,
   a scan and 5 s after, battery, *Pause analysis while playing* while playing, 10 s after a start, resume or seek, the
-  last 30 s of a track with AutoMix on, and the playing local file's drive **unless it is built in**
-  (`rules::same_drive_yields`). Only off, perf, Local gone, pause-while-playing and a same-drive clash **abandon the
+  last 30 s of a track with AutoMix on, and the playing local file's drive **unless it is built in or an external
+  disk with no seek penalty** (`rules::same_drive_yields`). Only off, perf, Local gone, pause-while-playing and a same-drive clash **abandon the
   file in flight** (`rules::interrupts`, applied by the helper's watchdog); the rest gate the next file. A long file
   abandoned again and again is decoded from its start each time (no partial result is kept).
-- **Drive classes** (T47; owner, 2026-11-26). `VolumeLookup::drive_class` (`oxitide-local/src/volume/`) says
-  `Internal`, `External`, `Network` or `Unknown`; only `Internal` skips the same-drive yield. It is stricter than
-  `VolumeKind`, which words the folder badge and may guess. Windows (`drive_class_of`): `GetDriveTypeW`, then
-  `IOCTL_STORAGE_QUERY_PROPERTY`'s `BusType` and `RemovableMedia`; internal is a fixed disk on ATA, SATA, SCSI, SAS,
-  RAID or NVMe; USB, 1394, SD, MMC and removable media are external; iSCSI and remote drives are network; a failed
+- **Drive classes** (T47, T49; owner, 2026-11-26 and 2026-11-27). `VolumeLookup::drive_class`
+  (`oxitide-local/src/volume/`) says `Internal`, `ExternalDisk(SeekPenalty)`, `Removable`, `Network` or `Unknown`. It is
+  stricter than `VolumeKind`, which words the folder badge and may guess (the badge is unchanged). Windows
+  (`drive_class_of`): `GetDriveTypeW`, then `IOCTL_STORAGE_QUERY_PROPERTY`'s `BusType` and `RemovableMedia`; internal is
+  a fixed disk on ATA, SATA, SCSI, SAS, RAID or NVMe; a fixed disk on USB or 1394 is an external disk; SD, MMC,
+  removable media and removable or optical drive types are removable; iSCSI and remote drives are network; a failed
   query, virtual and file-backed disks, Storage Spaces and unknown buses are unknown. Linux (`drive_class_for`): the
-  mount's `/sys/dev/block/<major:minor>` path and `removable` flag; a USB, MMC or FireWire path or `removable = 1` is
-  external; an iSCSI session or a network filesystem is network; a virtual device (LVM, dm-crypt, md) is internal only
-  when every disk under it (`slaves/`) is; **btrfs and FUSE mounts with no sysfs block entry are unknown**. A
-  Thunderbolt or eSATA disk reports an internal bus and reads as internal. The class is asked once per playing track on
-  an analysis thread, with no lock held.
+  mount's `/sys/dev/block/<major:minor>` path and `removable` flag; an MMC path or `removable = 1` is removable; a USB
+  or FireWire path is an external disk; an iSCSI session or a network filesystem is network; a virtual device (LVM,
+  dm-crypt, md) takes the slowest class of the disks under it (`slaves/`), unknown with none; **btrfs and FUSE mounts
+  with no sysfs block entry are unknown**. A Thunderbolt or eSATA disk reports an internal bus and reads as internal.
+  The class is asked once per playing track on an analysis thread, with no lock held.
+- **The seek penalty** (T49), asked of an external disk only. Windows: `StorageDeviceSeekPenaltyProperty` on the same
+  handle, opened with no access rights (no elevation), parsed from its bytes (`seek_penalty_from`); a failed call, fewer
+  than 12 bytes, a `Version` or `Size` other than 12 or an `IncursSeekPenalty` other than 0 or 1 is `Unknown`. Linux: the
+  disk's `queue/rotational` (a partition's parent disk), `0` none and `1` incurs; missing, unreadable, any other text, or
+  a missing `removable` flag is `Unknown`.
+- **The same-drive rule** (`rules::same_drive_yields`, one test per case). Read beside playback: `Internal`, and
+  `ExternalDisk(SeekPenalty::None)` (a USB or FireWire SSD). Still yield: an external disk that incurs a seek penalty
+  or does not say, `Removable` (SD and MMC cards report no seek penalty and are still slow at a second reader),
+  `Network` and `Unknown`. **Bridges that cannot answer:** many USB–SATA bridges pass no seek-penalty answer on, or
+  report a rotational disk for an SSD (on Linux `rotational` stays `1` when the bridge passes on no rotation rate, unless
+  a udev rule sets it); those SSDs keep the yield, the safe side. A perf session writes a `drive` row per lookup (`perf.md`, S16).
 - **Away tracks** (T47). `AnalysisStatus.away` counts the tracks still due (`oxitide_local::analysis::due_by_volume`:
   available or not) whose primary file is on a volume a library folder was last seen away from
   (`LocalSource::away_volumes`, memory). `note_volume` (the scan host's 15 s poll, a scan, `refresh_presence`) tells
