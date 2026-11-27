@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
     localPreferFolderArt: vi.fn(),
     localAnalysis: vi.fn(),
     localAnalysisPauseWhilePlaying: vi.fn(),
+    localMixesDayStart: vi.fn(),
     localTagHealth: vi.fn(),
     setPreferredQuality: vi.fn(),
     setAllowFallback: vi.fn(),
@@ -65,7 +66,13 @@ function config(): Config {
   return {
     sources: { order: ["tidal", "local"], disabled: [], default: "tidal" },
     streaming: { quality: "lossless", allow_fallback: true },
-    local: { roots: [], prefer_folder_art: false, analysis: true, analysis_pause_while_playing: false },
+    local: {
+      roots: [],
+      prefer_folder_art: false,
+      analysis: true,
+      analysis_pause_while_playing: false,
+      mixes_day_start_hour: 4,
+    },
   } as unknown as Config;
 }
 
@@ -111,6 +118,7 @@ beforeEach(() => {
   mocks.api.localPreferFolderArt.mockResolvedValue(undefined);
   mocks.api.localAnalysis.mockResolvedValue(undefined);
   mocks.api.localAnalysisPauseWhilePlaying.mockResolvedValue(undefined);
+  mocks.api.localMixesDayStart.mockResolvedValue(undefined);
   mocks.analysis.status = null;
   mocks.api.localRescan.mockResolvedValue(undefined);
   mocks.api.localRemoveRoot.mockResolvedValue(undefined);
@@ -185,9 +193,28 @@ describe("the Sources cards", () => {
     for (const id of ["logout", "quality", "allow-fallback"]) {
       expect(tidal.querySelector(`[data-setting="${id}"]`)).not.toBeNull();
     }
-    for (const id of ["local-folders", "local-folder-art", "local-analysis", "local-analysis-pause", "local-tag-health"]) {
+    const rows = ["local-folders", "local-folder-art", "local-analysis", "local-analysis-pause", "local-mixes-hour"];
+    for (const id of [...rows, "local-tag-health"]) {
       expect(local.querySelector(`[data-setting="${id}"]`)).not.toBeNull();
     }
+  });
+
+  it("reads the mixes' reshuffle hour from the config and writes the picked one", async () => {
+    // jsdom has none; the open dropdown brings its selected row into view.
+    Element.prototype.scrollIntoView ??= () => {};
+    const { props } = renderPanel();
+    const picker = screen.getByRole("button", { name: "Mixes reshuffle at" });
+    expect(picker.textContent).toContain("4:00 AM");
+    await fireEvent.click(picker);
+    const options = within(screen.getByRole("listbox", { name: "Mixes reshuffle at" })).getAllByRole("option");
+    expect(options).toHaveLength(24);
+    expect(options[0].textContent).toContain("12:00 AM");
+    expect(options[23].textContent).toContain("11:00 PM");
+    await fireEvent.click(options[17]);
+    expect(mocks.api.localMixesDayStart).toHaveBeenCalledWith(17);
+    expect(props.onConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ local: expect.objectContaining({ mixes_day_start_hour: 17, analysis: true }) }),
+    );
   });
 
   it("turns a source off through the API, re-reads the default and order, and keeps the rest", async () => {

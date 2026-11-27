@@ -65,6 +65,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   e("local-folder-art", "sources", "settings.section.sources", "settings.localFolderArt.label", "settings.keywords.localFolderArt"),
   e("local-analysis", "sources", "settings.section.sources", "settings.localAnalysis.label", "settings.keywords.localAnalysis"),
   e("local-analysis-pause", "sources", "settings.section.sources", "settings.localAnalysisPause.label", "settings.keywords.localAnalysisPause"),
+  e("local-mixes-hour", "sources", "settings.section.sources", "settings.localMixesHour.label", "settings.keywords.localMixesHour"),
   e("local-tag-health", "sources", "settings.section.sources", "tagHealth.settings.label", "settings.keywords.tagHealth"),
   e("quality", "sources", "settings.section.streaming", "settings.quality.label", "settings.keywords.quality"),
   e("allow-fallback", "sources", "settings.section.streaming", "settings.allowFallback.label", "settings.keywords.allowFallback"),

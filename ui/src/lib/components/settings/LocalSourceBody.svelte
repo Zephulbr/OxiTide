@@ -3,21 +3,24 @@
   import { api, type AnalysisStatus, type Config, type LocalRootDto } from "../../api";
   import { analysisStatus as analysis } from "../../analysisStatus.svelte";
   import { errorMessage } from "../../errors";
-  import { t } from "../../i18n.svelte";
+  import { i18n, t } from "../../i18n.svelte";
   import { libraryErrorMessage } from "../../localLibrary";
   import { sources, type SourceEntry } from "../../sources.svelte";
   import { tagHealth } from "../../tagHealth.svelte";
   import type { Toasts } from "../../toasts.svelte";
+  import { invalidateLocalMixes } from "../../viewData";
   import ConfirmDialog from "../ConfirmDialog.svelte";
   import LocalFolderList from "../LocalFolderList.svelte";
   import Button from "./Button.svelte";
   import Notice from "./Notice.svelte";
+  import Select from "./Select.svelte";
   import SettingRow from "./SettingRow.svelte";
   import ToggleRow from "./ToggleRow.svelte";
 
   /// Local's rows on its Sources card (V2-D38): the music folders (connected or missing,
   /// track counts, *Remove*), *Add folder*, *Rescan*, *Forget missing…* and the folder-art
-  /// preference, the analysis toggles and progress (V2-D28), and the Tag health link.
+  /// preference, the analysis toggles and progress (V2-D28), the hour the mixes reshuffle at
+  /// (V2-D15), and the Tag health link.
   let {
     entry,
     config,
@@ -111,6 +114,22 @@
   function setAnalysisPause(on: boolean) {
     onConfig({ ...config, local: { ...config.local, analysis_pause_while_playing: on } });
     api.localAnalysisPauseWhilePlaying(on).catch(onError);
+  }
+
+  /// The hours as the language writes a time of day (and with its 12- or 24-hour clock).
+  const hours = $derived.by(() => {
+    const clock = new Intl.DateTimeFormat(i18n.locale, { hour: "numeric", minute: "2-digit" });
+    return Array.from({ length: 24 }, (_, hour) => ({
+      value: String(hour),
+      // Any day without a clock change: every hour of it exists.
+      label: clock.format(new Date(2001, 0, 1, hour)),
+    }));
+  });
+
+  function setMixesHour(value: string) {
+    const hour = Number(value);
+    onConfig({ ...config, local: { ...config.local, mixes_day_start_hour: hour } });
+    api.localMixesDayStart(hour).then(invalidateLocalMixes).catch(onError);
   }
 
   $effect(() => {
@@ -249,6 +268,20 @@
     {/snippet}
   </SettingRow>
 {/if}
+
+<SettingRow
+  id="local-mixes-hour"
+  label={t("settings.localMixesHour.label")}
+  description={t("settings.localMixesHour.description")}
+>
+  <Select
+    value={String(config.local.mixes_day_start_hour)}
+    options={hours}
+    label={t("settings.localMixesHour.label")}
+    width={140}
+    onchange={setMixesHour}
+  />
+</SettingRow>
 
 <SettingRow
   id="local-tag-health"
