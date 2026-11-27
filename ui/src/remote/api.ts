@@ -14,6 +14,7 @@ import type {
   HistoryPage,
   LocalMixPage,
   LocalMixShelf,
+  LocalSoundMixes,
   LyricsDto,
   Mix,
   MixDetail,
@@ -67,6 +68,8 @@ export function remoteApi(call: Call) {
     /// Local's mixes (V2-D15): the shelves, and one mix's rows (the PC clamps a page to 200).
     localMixes: () => call<LocalMixShelf[]>("local_mixes"),
     localMix: (id: string, page: Page) => call<LocalMixPage>("local_mix", { id, page }),
+    /// The mixes made from how the library sounds (*Similar vibe* and the flow mixes).
+    localSoundMixes: () => call<LocalSoundMixes>("local_sound_mixes"),
     queueAdd: (items: QueueItem[]) => call<void>("queue_add", { items }),
     queueRemove: (index: number) => call<void>("queue_remove", { index }),
     queueReorder: (from: number, to: number) => call<void>("queue_reorder", { from, to }),

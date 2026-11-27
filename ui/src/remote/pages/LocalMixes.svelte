@@ -6,8 +6,21 @@
   import { localMixTile } from "../convert";
   import { t } from "../i18n.svelte";
 
-  /// Local's mixes (V2-D15): one tile per shelf the PC lists, each opening the mix.
+  /// Local's mixes (V2-D15): one tile per shelf the PC lists, the mixes by sound after the
+  /// others, each opening the mix.
   const { api } = useRemote();
+
+  async function load() {
+    const [shelves, sound] = await Promise.all([
+      api.localMixes(),
+      // The page still lists the others when the mixes by sound cannot be read.
+      api.localSoundMixes().then(
+        (answer) => answer.shelves,
+        () => [],
+      ),
+    ]);
+    return [...shelves, ...sound];
+  }
 </script>
 
 <div class="page">
@@ -17,7 +30,7 @@
     </button>
     <h1>{t("library.localMixes")}</h1>
   </header>
-  <Loader load={() => api.localMixes()} key="local-mixes">
+  <Loader {load} key="local-mixes">
     {#snippet children(mixes)}
       {#if mixes.length === 0}
         <p class="muted">{t("common.empty")}</p>

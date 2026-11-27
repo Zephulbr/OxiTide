@@ -29,6 +29,8 @@ function track(n: number, patch: Partial<TrackSummary> = {}): TrackSummary {
   };
 }
 
+const noSound = () => vi.fn(async () => ({ shelves: [], analysed: 0, needed: 7 }));
+
 function mount(component: Parameters<typeof render>[0], api: Partial<Record<keyof RemoteApi, unknown>>, props = {}) {
   const full = api as unknown as RemoteApi;
   const fake: Remote = { api: full, store: { state: { current: null } } as never, actions: new RemoteActions(full) };
@@ -77,7 +79,7 @@ describe("Local mixes", () => {
       shelf("genre", "genre:drum and bass", { genre: "Drum and Bass" }),
       shelf("decade", "decade:1990", { decade: 1990 }),
     ]);
-    mount(LocalMixes, { localMixes });
+    mount(LocalMixes, { localMixes, localSoundMixes: noSound() });
     expect(await screen.findByText("Recently added")).toBeTruthy();
     expect(screen.getByText("Drum and Bass mix")).toBeTruthy();
     expect(screen.getByText("The 1990s")).toBeTruthy();
@@ -89,8 +91,33 @@ describe("Local mixes", () => {
   });
 
   it("says so when there is no shelf", async () => {
-    mount(LocalMixes, { localMixes: vi.fn(async () => []) });
+    mount(LocalMixes, { localMixes: vi.fn(async () => []), localSoundMixes: noSound() });
     expect(await screen.findByText("Nothing here yet.")).toBeTruthy();
+  });
+
+  it("lists the mixes by sound after the others, in the order sent", async () => {
+    const localSoundMixes = vi.fn(async () => ({
+      shelves: [
+        shelf("similar", "similar:t9", { track: { ref: "local:t9", title: "Blue in Green", artist: "Band" } }),
+        shelf("flow", "flow:calm", { band: "calm" }),
+      ],
+      analysed: 7,
+      needed: 7,
+    }));
+    mount(LocalMixes, { localMixes: vi.fn(async () => [shelf("recent", "recent")]), localSoundMixes });
+    expect(await screen.findByText("Similar to Blue in Green")).toBeTruthy();
+    expect(screen.getByText("Calm flow")).toBeTruthy();
+    const links = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(links).toEqual(["#/local/mix/recent", "#/local/mix/similar%3At9", "#/local/mix/flow%3Acalm"]);
+  });
+
+  it("still lists the others when the mixes by sound cannot be read", async () => {
+    mount(LocalMixes, {
+      localMixes: vi.fn(async () => [shelf("recent", "recent")]),
+      localSoundMixes: vi.fn(async () => Promise.reject(new Error("timeout: no answer"))),
+    });
+    expect(await screen.findByText("Recently added")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
   });
 });
 
@@ -98,6 +125,35 @@ describe("A Local mix", () => {
   const detail = (rows: TrackSummary[], total = rows.length) => ({
     mix: shelf("genre", "genre:jazz", { genre: "Jazz" }),
     items: { items: rows, total },
+    reason: null,
+  });
+
+  it.each([
+    ["seed_not_analysed", "This track hasn't been analysed yet. Its mix appears once it has."],
+    [
+      "analysis_off",
+      "This track hasn't been analysed yet. Turn on “Analyse library” on the computer, and its mix appears once it has.",
+    ],
+    ["too_few", "Not enough tracks sound like this one yet."],
+  ])("says why a similar mix is empty, under its title: %s", async (reason, message) => {
+    const track = { ref: "local:t9", title: "Blue in Green", artist: "Band" } as const;
+    const localMix = vi.fn(async () => ({
+      mix: { ...shelf("similar", "similar:t9", { track }), track_count: 0, covers: [] },
+      items: { items: [], total: 0 },
+      reason,
+    }));
+    mount(LocalMix, { localMix }, { id: "similar:t9" });
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Similar to Blue in Green" })).toBeTruthy();
+    expect(screen.queryByText(/This mix is gone/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Play$/ })).toBeNull();
+  });
+
+  it("treats a mix with no tracks and no reason as gone", async () => {
+    mount(LocalMix, { localMix: vi.fn(async () => ({ ...detail([]), mix: { ...detail([]).mix, track_count: 0 } })) }, {
+      id: "genre:jazz",
+    });
+    expect(await screen.findByText(/This mix is gone/)).toBeTruthy();
   });
 
   it("shows the rows in the mix's order and plays them by ref, without the unavailable one", async () => {
