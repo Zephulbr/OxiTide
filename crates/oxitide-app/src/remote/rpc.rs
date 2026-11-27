@@ -1228,6 +1228,9 @@ mod tests {
         "local_analysis_status",
         "local_analysis",
         "local_analysis_pause_while_playing",
+        // Marking a drive to be read beside playback is a setting of this computer's
+        // drives and background work: desktop only.
+        "local_read_beside_playback",
         // The mixes' day start hour decides when this computer's mixes reshuffle, a
         // setting: desktop only.
         "local_mixes_day_start",

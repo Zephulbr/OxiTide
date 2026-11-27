@@ -94,11 +94,13 @@ pub struct Inputs {
     pub playing_drive: Option<PlayingDrive>,
 }
 
-/// The volume of the playing file and what its disk is.
+/// The volume of the playing file, what its disk is, and whether the user marked the drive
+/// to be read beside playback (`[local] read_beside_playback`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlayingDrive {
     pub volume: VolumeId,
     pub class: DriveClass,
+    pub marked: bool,
 }
 
 /// Whether the files on the playing file's drive wait while it plays. The yield exists so
@@ -111,14 +113,27 @@ pub struct PlayingDrive {
 /// nothing, or call an SSD rotational), removable media and memory cards (which report no
 /// seek penalty and are still slow at a second reader), network drives, and a drive that
 /// could not be classified.
-pub fn same_drive_yields(class: DriveClass) -> bool {
+///
+/// `marked`: the user said this drive is an SSD (owner, 2026-11-27, evening, T51). It
+/// changes the answer for an external disk that seeks or does not say only
+/// ([`can_be_marked`]); on any other class it changes nothing, so the safe side stays
+/// the default.
+pub fn same_drive_yields(class: DriveClass, marked: bool) -> bool {
     match class {
         DriveClass::Internal | DriveClass::ExternalDisk(SeekPenalty::None) => false,
-        DriveClass::ExternalDisk(SeekPenalty::Incurs | SeekPenalty::Unknown)
-        | DriveClass::Removable
-        | DriveClass::Network
-        | DriveClass::Unknown => true,
+        DriveClass::ExternalDisk(SeekPenalty::Incurs | SeekPenalty::Unknown) => !marked,
+        DriveClass::Removable | DriveClass::Network | DriveClass::Unknown => true,
     }
+}
+
+/// Whether the user's mark can change [`same_drive_yields`] for a drive of `class`: an
+/// external USB or FireWire disk that says it seeks or does not say. The folder list offers
+/// the switch for these only.
+pub fn can_be_marked(class: DriveClass) -> bool {
+    matches!(
+        class,
+        DriveClass::ExternalDisk(SeekPenalty::Incurs | SeekPenalty::Unknown)
+    )
 }
 
 /// What the job does now.
@@ -170,7 +185,7 @@ pub fn decide(inputs: &Inputs) -> Decision {
         skip: inputs
             .playing_drive
             .as_ref()
-            .filter(|drive| inputs.playing && same_drive_yields(drive.class))
+            .filter(|drive| inputs.playing && same_drive_yields(drive.class, drive.marked))
             .map(|drive| drive.volume.clone()),
     }
 }
@@ -221,6 +236,14 @@ mod tests {
         Some(PlayingDrive {
             volume: VolumeId::from_stored(DRIVE),
             class,
+            marked: false,
+        })
+    }
+
+    fn marked(class: DriveClass) -> Option<PlayingDrive> {
+        Some(PlayingDrive {
+            marked: true,
+            ..drive(class).unwrap()
         })
     }
 
@@ -237,45 +260,113 @@ mod tests {
 
     #[test]
     fn an_internal_drive_is_read_beside_playback() {
-        assert!(!same_drive_yields(DriveClass::Internal));
+        assert!(!same_drive_yields(DriveClass::Internal, false));
     }
 
     #[test]
     fn an_external_disk_with_no_seek_penalty_is_read_beside_playback() {
-        assert!(!same_drive_yields(DriveClass::ExternalDisk(
-            SeekPenalty::None
-        )));
+        assert!(!same_drive_yields(
+            DriveClass::ExternalDisk(SeekPenalty::None),
+            false
+        ));
     }
 
     #[test]
     fn an_external_disk_that_seeks_yields() {
-        assert!(same_drive_yields(DriveClass::ExternalDisk(
-            SeekPenalty::Incurs
-        )));
+        assert!(same_drive_yields(
+            DriveClass::ExternalDisk(SeekPenalty::Incurs),
+            false
+        ));
     }
 
     /// A bridge that passes on no answer, or a malformed one.
     #[test]
     fn an_external_disk_that_does_not_say_yields() {
-        assert!(same_drive_yields(DriveClass::ExternalDisk(
-            SeekPenalty::Unknown
-        )));
+        assert!(same_drive_yields(
+            DriveClass::ExternalDisk(SeekPenalty::Unknown),
+            false
+        ));
     }
 
     /// Removable media, SD and MMC cards (which report no seek penalty), optical drives.
     #[test]
     fn removable_media_and_memory_cards_yield() {
-        assert!(same_drive_yields(DriveClass::Removable));
+        assert!(same_drive_yields(DriveClass::Removable, false));
     }
 
     #[test]
     fn a_network_drive_yields() {
-        assert!(same_drive_yields(DriveClass::Network));
+        assert!(same_drive_yields(DriveClass::Network, false));
     }
 
     #[test]
     fn a_drive_that_could_not_be_classified_yields() {
-        assert!(same_drive_yields(DriveClass::Unknown));
+        assert!(same_drive_yields(DriveClass::Unknown, false));
+    }
+
+    /// The user's mark (T51): the user says an external disk that seeks or does not say is
+    /// an SSD. It is read beside playback then.
+    #[test]
+    fn a_marked_external_disk_that_seeks_or_does_not_say_is_read_beside_playback() {
+        for penalty in [SeekPenalty::Incurs, SeekPenalty::Unknown] {
+            let class = DriveClass::ExternalDisk(penalty);
+            assert!(!same_drive_yields(class, true), "{class:?}");
+            assert!(can_be_marked(class), "{class:?}");
+        }
+    }
+
+    /// The safe side: a mark on any other class changes nothing.
+    #[test]
+    fn a_mark_on_any_other_class_changes_nothing() {
+        for class in [
+            DriveClass::Internal,
+            DriveClass::ExternalDisk(SeekPenalty::None),
+            DriveClass::Removable,
+            DriveClass::Network,
+            DriveClass::Unknown,
+        ] {
+            assert_eq!(
+                same_drive_yields(class, true),
+                same_drive_yields(class, false),
+                "{class:?}"
+            );
+            assert!(!can_be_marked(class), "{class:?}");
+        }
+        // Spelled out: a marked card or network drive still yields.
+        assert!(same_drive_yields(DriveClass::Removable, true));
+        assert!(same_drive_yields(DriveClass::Network, true));
+        assert!(same_drive_yields(DriveClass::Unknown, true));
+    }
+
+    #[test]
+    fn a_marked_external_disk_is_analysed_while_it_plays_and_unmarking_it_abandons_the_file() {
+        let volume = VolumeId::from_stored(DRIVE);
+        for penalty in [SeekPenalty::Incurs, SeekPenalty::Unknown] {
+            let on = Inputs {
+                playing_drive: marked(DriveClass::ExternalDisk(penalty)),
+                ..playing()
+            };
+            assert_eq!(decide(&on), run(), "{penalty:?}");
+            assert!(!interrupts(&decide(&on), &volume), "{penalty:?}");
+            // The mark cleared while a file on that drive is in flight: the next look
+            // abandons it, as any same-drive clash does.
+            let off = Inputs {
+                playing_drive: drive(DriveClass::ExternalDisk(penalty)),
+                ..playing()
+            };
+            assert!(interrupts(&decide(&off), &volume), "{penalty:?}");
+        }
+        // A marked card still waits.
+        let card = Inputs {
+            playing_drive: marked(DriveClass::Removable),
+            ..playing()
+        };
+        assert_eq!(
+            decide(&card),
+            Decision::Run {
+                skip: Some(volume.clone())
+            }
+        );
     }
 
     fn run() -> Decision {

@@ -249,6 +249,52 @@ fn a_built_in_drive_is_analysed_while_a_file_on_it_plays() {
     });
 }
 
+/// T51: an external disk that does not say it is an SSD waits while a file on it plays,
+/// until the user marks it; the mark counts from the next pick, with no new lookup.
+#[test]
+fn a_marked_external_disk_is_analysed_while_a_file_on_it_plays() {
+    use oxitide_local::volume::{DriveClass, SeekPenalty};
+    let (a, b) = (wav(4.0, 220.0), wav(4.0, 330.0));
+    let library = Library::new("marked", &[("a.wav", &a), ("b.wav", &b)]);
+    library
+        .lookup
+        .set_class(USB, DriveClass::ExternalDisk(SeekPenalty::Unknown));
+    let playing = library.track("a.wav");
+    let host = TestHost::new(&library.source);
+    host.set(|inputs| {
+        inputs.seen = Seen {
+            playing: true,
+            since_start: Some(Duration::from_secs(60)),
+            remaining_ms: Some(120_000),
+            current: Some(playing.clone()),
+            window: Arc::default(),
+        };
+    });
+    start(&library, &host);
+    wait_until(LONG, "the drive wait", || {
+        service(&library).status().paused_reason == Some(PauseReason::Drive)
+    });
+    let looked_up = library
+        .lookup
+        .class_queries
+        .load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(counts(&library.index(), VERSION).unwrap().analysed, 0);
+
+    host.set(|inputs| inputs.marked_drives = vec![VolumeId::from_stored(USB)]);
+    service(&library).wake();
+    wait_until(LONG, "both analysed while it plays", || {
+        status_is(&host, |s| s.analysed == 2)
+    });
+    assert_eq!(
+        library
+            .lookup
+            .class_queries
+            .load(std::sync::atomic::Ordering::SeqCst),
+        looked_up,
+        "the class is not asked again for the same track"
+    );
+}
+
 /// "N tracks wait for a drive that's away": only the tracks still due whose drive is
 /// away, from the moment the folders' poll notices until it is back.
 #[test]

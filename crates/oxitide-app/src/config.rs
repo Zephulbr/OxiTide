@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use oxitide_audio::dsp::DspSettings;
 use oxitide_audio::output::{ExclusiveFallback, OutputMode};
-use oxitide_local::volume::LibraryRoot;
+use oxitide_local::volume::{LibraryRoot, VolumeId};
 use serde::{Deserialize, Serialize};
 
 use crate::player::QualityDto;
@@ -82,6 +82,13 @@ pub struct LocalConfig {
     /// then (V2-D15). 4 by default, also for a `[local]` written before it; a value past
     /// 23 reads as 23.
     pub mixes_day_start_hour: u32,
+    /// The drives the user marked to be read beside playback (M6 T51): external disks
+    /// that do not say they have no seek penalty, which the analysis would otherwise leave
+    /// to playback while a file on them plays. Stored volume ids, one per drive (two
+    /// folders on one drive share it), kept while the drive is away. Empty by default, also
+    /// for a `[local]` written before it. A mark on a drive of another class changes
+    /// nothing (`analysis::rules::same_drive_yields`).
+    pub read_beside_playback: Vec<VolumeId>,
 }
 
 impl Default for LocalConfig {
@@ -92,7 +99,26 @@ impl Default for LocalConfig {
             analysis: true,
             analysis_pause_while_playing: false,
             mixes_day_start_hour: crate::mixes::rules::DEFAULT_DAY_START_HOUR,
+            read_beside_playback: Vec::new(),
         }
+    }
+}
+
+impl LocalConfig {
+    /// Sets or clears the mark of `volume` (one entry per drive, kept sorted).
+    pub fn mark_read_beside_playback(&mut self, volume: &VolumeId, on: bool) {
+        self.read_beside_playback.retain(|known| known != volume);
+        if on {
+            self.read_beside_playback.push(volume.clone());
+            self.read_beside_playback.sort();
+        }
+    }
+
+    /// Drops the marks of drives no library folder is on any more (a folder removed).
+    pub fn keep_marks_of_folders(&mut self) {
+        let roots = &self.roots;
+        self.read_beside_playback
+            .retain(|volume| roots.iter().any(|root| &root.volume == volume));
     }
 }
 
@@ -1200,6 +1226,9 @@ mod tests {
                 analysis: false,
                 analysis_pause_while_playing: true,
                 mixes_day_start_hour: 7,
+                read_beside_playback: vec![oxitide_local::volume::VolumeId::from_stored(
+                    "win-guid:Volume{00000000-0000-0000-0000-000000000001}",
+                )],
             },
         };
         config.save_to(&path).unwrap();
@@ -1227,6 +1256,8 @@ mod tests {
         assert!(!without.local.analysis_pause_while_playing);
         // The mixes' day starts at 04:00 (M6 T46), also for a `[local]` written before it.
         assert_eq!(without.local.mixes_day_start_hour, 4);
+        // No drive is marked to be read beside playback (M6 T51).
+        assert!(without.local.read_beside_playback.is_empty());
 
         fs::write(
             &path,
@@ -1245,6 +1276,10 @@ mod tests {
             config.local.mixes_day_start_hour, 4,
             "a [local] from before the day's start hour starts at 04:00"
         );
+        assert!(
+            config.local.read_beside_playback.is_empty(),
+            "a [local] from before the drive marks marks none"
+        );
         assert_eq!(config.local.roots.len(), 1);
         assert_eq!(config.local.roots[0].path_in_volume, "Music");
         assert_eq!(config.local.roots[0].label, None);
@@ -1255,6 +1290,39 @@ mod tests {
         assert!(text.contains("[[local.roots]]"), "{text}");
         assert_eq!(Config::load_from(&path), config);
         let _ = fs::remove_dir_all(dir);
+    }
+
+    /// One mark per drive; clearing one leaves the others; a removed folder's drive loses
+    /// its mark only once no folder is on it.
+    #[test]
+    fn a_drive_mark_is_kept_once_per_drive_and_goes_with_its_last_folder() {
+        let volume = |id: &str| VolumeId::from_stored(id);
+        let root = |id: &str, path: &str| LibraryRoot {
+            volume: volume(id),
+            path_in_volume: path.into(),
+            label: None,
+        };
+        let mut local = LocalConfig {
+            roots: vec![root("b", "Music"), root("b", "Jazz"), root("a", "")],
+            ..LocalConfig::default()
+        };
+        local.mark_read_beside_playback(&volume("b"), true);
+        local.mark_read_beside_playback(&volume("b"), true);
+        local.mark_read_beside_playback(&volume("a"), true);
+        assert_eq!(local.read_beside_playback, [volume("a"), volume("b")]);
+        local.mark_read_beside_playback(&volume("a"), false);
+        assert_eq!(local.read_beside_playback, [volume("b")]);
+
+        local.roots.retain(|r| r.path_in_volume != "Music");
+        local.keep_marks_of_folders();
+        assert_eq!(
+            local.read_beside_playback,
+            [volume("b")],
+            "Jazz is still on it"
+        );
+        local.roots.retain(|r| r.path_in_volume != "Jazz");
+        local.keep_marks_of_folders();
+        assert!(local.read_beside_playback.is_empty());
     }
 
     /// Configs written before Autoplay get it on, like TIDAL.

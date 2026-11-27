@@ -791,3 +791,57 @@ test("an S16 run records the class and seek penalty of the drives it played from
   // A budget check is not moved by the named answers.
   assert.deepEqual(evaluate(aggregated, { "S16-local": [] }), { ok: true, results: [] });
 });
+
+test("an S16 run records whether the user marked the drive to be read beside playback (T51)", () => {
+  const drive = (track_id, cls, seek_penalty, marked, same_drive_yields) => ({
+    kind: "drive",
+    track_id,
+    class: cls,
+    seek_penalty,
+    marked,
+    same_drive_yields,
+    t_ms: 2000,
+  });
+  // A bridge that does not answer, marked by the user: read beside playback.
+  assert.deepEqual(driveMetrics([drive("local:a", "external_disk", "unknown", true, false)]), {
+    drive_class: "external_disk",
+    drive_marked: "yes",
+    drive_seek_penalty: "unknown",
+    drive_tracks: 1,
+    drive_yield_tracks: 0,
+  });
+  // Unmarked, then marked mid-run; a track with no volume says nothing about a mark.
+  assert.deepEqual(
+    driveMetrics([
+      drive("local:a", "external_disk", "incurs", false, true),
+      drive("local:b", "external_disk", "incurs", true, false),
+      drive("local:c", null, null, null, null),
+    ]),
+    {
+      drive_class: "external_disk+none",
+      drive_marked: "no+yes",
+      drive_seek_penalty: "incurs",
+      drive_tracks: 3,
+      drive_yield_tracks: 1,
+    },
+  );
+  // Rows from before T51 carry no mark: none is made up.
+  const older = { kind: "drive", track_id: "local:a", class: "internal", seek_penalty: null, same_drive_yields: false };
+  assert.equal(driveMetrics([older]).drive_marked, undefined);
+
+  // Listed beside drive_class in the --metrics table.
+  const runs = [true, false].map((marked, i) => ({
+    id: `S16-local-${i}`,
+    scenario: "S16-local",
+    lines: [
+      { kind: "session", run_id: `S16-local-${i}`, scenario: "S16-local" },
+      { kind: "mark", name: "measure_start", t_ms: 1000, unix_ms: 1 },
+      drive("local:a", "external_disk", "unknown", marked, !marked),
+    ],
+  }));
+  const aggregated = [...aggregate(runs).values()].map((m) => ({ scenario: m.scenario, metrics: m }));
+  assert.equal(aggregated[0].metrics.drive_marked, "yes | no");
+  const lines = metricsTable(aggregated);
+  const at = (pattern) => lines.findIndex((l) => pattern.test(l));
+  assert.equal(at(/^\s+drive_marked\s+yes \| no$/), at(/^\s+drive_class\s/) + 1, lines.join("\n"));
+});

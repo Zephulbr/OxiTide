@@ -37,6 +37,9 @@ pub struct HostInputs {
     pub on_battery: bool,
     /// AutoMix is on.
     pub automix: bool,
+    /// The drives the user marked to be read beside playback (`[local]
+    /// read_beside_playback`), read with the other settings. Usually empty.
+    pub marked_drives: Vec<VolumeId>,
     /// What the engine's events said.
     pub seen: Seen,
 }
@@ -387,11 +390,16 @@ impl Shared {
                 known,
             )
         };
-        let playing_drive = match (&current, known_drive) {
+        let mut playing_drive = match (&current, known_drive) {
             (None, _) => None,
             (Some(_), Some(drive)) => drive,
-            (Some(track), None) => self.look_up_drive(track, role),
+            (Some(track), None) => self.look_up_drive(track, role, &host.marked_drives),
         };
+        // The mark is read on every decision, not with the once-per-track class: a change
+        // counts from the next pick (and the helper's next look at the file in flight).
+        if let Some(drive) = playing_drive.as_mut() {
+            drive.marked = host.marked_drives.contains(&drive.volume);
+        }
         let inputs = Inputs {
             enabled: host.enabled,
             pause_while_playing: host.pause_while_playing,
@@ -412,16 +420,26 @@ impl Shared {
     /// The drive of `track`'s file and its class, asked once per playing track. The OS
     /// query runs on the calling analysis thread with no lock held. An index that cannot
     /// be asked now is not remembered.
-    fn look_up_drive(&self, track: &TrackRef, role: Role) -> Option<PlayingDrive> {
+    fn look_up_drive(
+        &self,
+        track: &TrackRef,
+        role: Role,
+        marked_drives: &[VolumeId],
+    ) -> Option<PlayingDrive> {
         let volume = self.with_index(role, |index| {
             stored::primary_volume(index, track.id()).ok().flatten()
         })?;
         let drive = volume.map(|volume| PlayingDrive {
             class: self.host.lookup().drive_class(&volume),
+            marked: marked_drives.contains(&volume),
             volume,
         });
-        // S16 says which kind of drive it played from (T49); nothing outside a perf run.
-        crate::perf::playing_drive(track, drive.as_ref().map(|drive| drive.class));
+        // S16 says which kind of drive it played from (T49) and whether the user marked it
+        // (T51); nothing outside a perf run.
+        crate::perf::playing_drive(
+            track,
+            drive.as_ref().map(|drive| (drive.class, drive.marked)),
+        );
         lock(&self.state).playing_drive = Some((track.clone(), drive.clone()));
         drive
     }
