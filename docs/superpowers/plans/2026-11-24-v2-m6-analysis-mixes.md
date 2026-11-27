@@ -378,6 +378,22 @@
     - A track the job deferred because its drive had just left waits out its 10 min even if the drive returns sooner
       (T43's rule, unchanged).
     - Translations are machine drafts.
+- **Owner decisions, 2026-11-27** (on the T46 and T47 questions):
+  - **Mix tuning (T46 1–3):** the Similar vibe distance cap (1.0), passing over a seed whose mix is empty for the
+    next one, and the un-gained flow order stay as landed. They are **provisional defaults**, not settled numbers:
+    the cap, the weights, the band cut and the flow costs are to be checked by listening on a real library and
+    tuned from it. Keep them as named constants in one place each, so a tuning pass changes numbers, not code.
+  - **Read-ahead disk priority (T47 1):** left as is unless the owner's `S16-local` run plays worse than
+    `S16-local-off`; then lowering it is weighed again.
+  - **Local card tints (T47 2):** yes. Local album and artist cards take their cover's colour on hover, as the
+    mix card does (**T48**).
+  - **Thunderbolt and eSATA (T47 4):** accepted as internal. The same-drive yield exists for speed (a second
+    reader must not starve playback's read-ahead on a slow disk), so the owner asks to look into reading
+    **external SSDs** beside playback too (**T49**).
+  - **Linux (T47 3, T46 4):** nothing now. Every Linux check waits for the owner's native install after the
+    Windows work, together with the KDE/Wayland and GTK/Qt theme integration the owner is unhappy with. The
+    btrfs classification is worth fixing and is done then. The list is in
+    `notes/2026-11-27-linux-native-v2-checks.md`.
 - **As landed (T43), 2026-11-25:** `oxitide-local` (`index/schema.rs` version **4**, `analysis.rs`), `oxitide-app`
   (`analysis/`: `rules.rs`, `watch.rs`, `cache.rs`, `service.rs`, `power.rs`, `e2e.rs`, `testing.rs`; `background.rs`;
   wiring in `sources/local.rs`, `commands.rs` `build_player`), one engine test in `oxitide-audio` (no engine code
@@ -501,11 +517,12 @@
 | T45 | ui | The combined Home (shared, Local shelves + TIDAL's) and the mix page | T44 |
 | T46 | app | Feature-based mixes (backend): "similar vibe" from a seed, flow mixes and flow order; the reshuffle time | T43, T45 |
 | T47 | app + audio + ui | The owner's follow-ups on T42–T45 (2026-11-26): drives, away count, hidden window, S16, length difference, mix card tint | T43, T45 |
-| T48 | ui | Feature-based mixes (UI): the seed's menu entry, Home's sound shelves and the analysing row, flow order, the reshuffle setting | T46 |
+| T48 | ui | Feature-based mixes (UI): the seed's menu entry, Home's sound shelves and the analysing row, flow order, the reshuffle setting; local card tints | T46, T47 |
+| T49 | local + app | External SSDs beside playback: the seek penalty in the strict drive class (owner, 2026-11-27) | T47 |
 
 Waves: **1** T42 + T44 (disjoint: `oxitide-audio` vs `oxitide-local` index + `oxitide-app` mixes).
 **2** T43 + T45. **3** T46 + T47 (`mixes/` vs `analysis/`; both touch `api.ts`, `commands.rs` and the
-locales, merged by hand). **4** T48. T46 was one app + ui task in the first outline; it is split as T44/T45
+locales, merged by hand). **4** T48 + T49 (`ui/` vs `oxitide-local` `volume/` and `analysis/`; disjoint). T46 was one app + ui task in the first outline; it is split as T44/T45
 were, because the backend alone is T44's size.
 
 ---
@@ -1026,4 +1043,12 @@ and the card (a component test with mocked tints); `node --test scripts/perf/che
   row that explains itself while analysis is still running ("More mixes appear as your library is analysed: N
   of M", from `analysed` and `needed`), or, with *Analyse library* off, offers to open that setting through `settingsJump`; the mix page's
   *Flow order* (mix / flow) and its empty states from `reason`; the reshuffle hour in Local's Settings card
-  (searchable); locales, `DESIGN.md`, the phone's titles.
+  (searchable); locales, `DESIGN.md`, the phone's titles. Also (owner, 2026-11-27): local album and artist cards
+  take their cover's colour on hover (`MediaCard` passes `local: true` to `coverTint`, as T47's mix card does).
+- **T49 app — external SSDs beside playback (owner, 2026-11-27):** the same-drive yield is about speed, so a drive
+  without a seek penalty should not hold the analysis back wherever it is plugged in. Add the disk's seek penalty to
+  the strict class (Windows: `IOCTL_STORAGE_QUERY_PROPERTY` with `StorageDeviceSeekPenaltyProperty`,
+  `IncursSeekPenalty`; Linux: `queue/rotational` of the disk, read in the native Linux run). A USB, FireWire or SD disk
+  reporting no seek penalty is read beside playback; a hard disk on those buses, a failed query, a network drive and
+  removable media still yield. Note that some USB bridges misreport the property, so an answer the bridge cannot give
+  is "unknown", which yields. Measured with `S16-local` on an external SSD.
