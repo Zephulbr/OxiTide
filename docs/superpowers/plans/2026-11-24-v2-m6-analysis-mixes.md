@@ -2,8 +2,8 @@
 
 - **Date:** 2026-11-24
 - **Status:** In progress. Waves 1 and 2 landed on the integration branch (T42, T44, T43, T45: 2026-11-25); wave 3
-  (T46, T47) starts 2026-11-26. T42–T47 are written in full; T48 is an outline, written in full when it starts, from
-  T46's "As landed" note (as M4 and M5 did). Two agents at a time.
+  (T46, T47) landed 2026-11-27. T42–T48 are written in full; T49 is an outline, written in full when it starts.
+  Two agents at a time.
 - **Spec:** `docs/superpowers/specs/2026-10-17-oxitide-v2-modular-sources-design.md`, milestone M6:
   "Audio analysis + AutoMix stored features; local mixes — visible change: mixes and smoother local
   transitions". Decisions: V2-D14 (analysis), V2-D28 (its scope, scheduling, toggles, costs),
@@ -1034,9 +1034,100 @@ and the card (a component test with mocked tints); `node --test scripts/perf/che
 
 ---
 
+## T48 — feature-based mixes, UI (ui)
+
+**Scope:** `ui/` only: `lib/api.ts` (merging the kinds), `lib/mixTitle.ts`, `lib/localMixes.ts`, `lib/menus.ts` /
+`lib/rowActions.ts` (the row menu entry), `lib/components/PlayerBar.svelte` (the now-playing menu),
+`views/Home.svelte` (and components under `lib/components/`), `views/LocalMix.svelte`,
+`lib/components/settings/LocalSourceBody.svelte` and `lib/settingsIndex.ts` (the reshuffle hour),
+`lib/components/MediaCard.svelte` and the local views that use it (the local card tints), the phone remote
+(`ui/src/remote/`: `mixTitle.ts`, `convert.ts`, its Local mix pages), locales and notes, `ui/design/DESIGN.md`,
+`docs/agents/ui.md`. **No Rust**: T46 and T47 left no backend to do; if something is missing, stop and say so in
+the report instead of adding it. Spec: V2-D15, V2-D11.
+
+**Read first:** this plan's "As landed (T46)" (commands, DTOs, kinds, ids, parts, `reason`, `order`, the
+thresholds, the day start), "(T45)" (Home's composition, `LocalMixShelf`, the mix page, the gone state, the phone's
+Mixes pages), "(T47)" (the mix card's tint, `commonTint`, `coverTint`'s `local` option, the `away` line), the owner's
+decisions of 2026-11-26 and 2026-11-27 above; `docs/agents/ui.md` (Home, page data cache, name links, drag and
+drop); `docs/agents/app-shell.md` "Feature-based mixes". Code: `views/Home.svelte`, `lib/localMixes.ts`,
+`views/LocalMix.svelte`, `lib/mixTitle.ts` and `remote/mixTitle.ts`, `lib/menus.ts`, `lib/settingsJump.svelte.ts`,
+`lib/settingsIndex.ts`, `lib/components/MediaCard.svelte`.
+
+### What to build
+
+- **One kind type.** Merge `LocalSoundMixKind` into `LocalMixKind` (and the sound shelf type into
+  `LocalMixShelf`), so every mix goes through the same card, page and title code. Make `LocalMixPage.reason`
+  required (the backend always sends it; update T45's fixtures).
+- **Titles** (`mixTitle`, both the desktop's and the remote's), through `t()` as whole sentences:
+  - `similar`: "Similar to {title}" from `parts.track.title`; when the title is empty (the row could not be read),
+    a title that does not need it ("Similar vibe").
+  - `flow`: one title per band ("Calm flow", "Steady flow", "Lively flow" or better wording, with translator notes
+    saying these are moods of a mix, not tempo terms).
+- **The seed's entry.** *Similar vibe* in the row menu of every **local** track (Local lists, the mix page, local
+  rows in search and in playlists, wherever `menus.ts` builds a local track's menu) and in the now-playing menu
+  when a local track plays. It opens `local-mix` with `similar:<id>` (`api.localSimilarMix` is the same read). Not
+  shown for TIDAL tracks. No disabled state: the page explains an empty mix (below).
+- **Home's sound shelves.** `api.localSoundMixes()` loaded like Local's other shelves (through `viewCache`, inside
+  `untrack`), shown as their own carousel after Local's other shelves and before TIDAL's editorial rows, with a
+  heading ("Mixes by sound" or better). The similar shelves come first, then the flow ones, in the order sent.
+  Re-read on `local_analysis_changed` (throttled: at most one read in flight, and not more often than every 5 s)
+  and on `local_mixes_changed`; invalidate the cache entry, no polling.
+- **The analysing row.** With Local on, while `shelves` is empty:
+  - *Analyse library* on and `analysed < needed`: a compact row that explains itself, "More mixes appear as your
+    library is analysed: {analysed} of {needed}" (ICU plural where needed). It updates with the re-reads above.
+  - *Analyse library* off: a compact row saying the sound mixes need it, with a button that opens that setting
+    through `settingsJump`.
+  - Local off, or no library: nothing.
+  - `analysed >= needed` and still no shelves (a library where no band reaches 25 and no seed works): nothing.
+- **The mix page.**
+  - A *Flow order* control (mix order / flow order; a two-state segmented control or a menu, whichever fits the
+    header) for every mix except `similar` and `flow`, which are already in flow order (no control). It reloads
+    the pages with `order: "flow"`. Kept for the session per mix id; not a setting.
+  - Empty states from `reason`: `seed_not_analysed` ("This track hasn't been analysed yet. Its mix appears once it
+    has."), `analysis_off` (the same need, with the `settingsJump` button to *Analyse library*), `too_few` ("Not
+    enough tracks sound like this one yet."). Keep T45's gone state for a null reason with `track_count == 0` and
+    for the gone error. An empty similar page still has its header (the title from `parts.track`).
+  - *Save as playlist* names a similar or flow mix from its title, as the other kinds.
+- **The reshuffle hour** in Local's Settings card (`LocalSourceBody.svelte`): "Mixes reshuffle at" with an hour
+  picker (0–23, shown in the user's locale and clock style through `Intl` with `i18n.locale`), writing through
+  `api.localMixesDayStart` and reading `Config.local.mixes_day_start_hour`. Add it to `settingsIndex.ts` so search
+  finds it (reshuffle, daily, mixes).
+- **Local card tints** (owner, 2026-11-27): local album and artist cards (`LocalAlbums`, `LocalArtists`,
+  `LocalArtist` and anywhere else a `MediaCard` shows local art) take their cover's colour on hover, as TIDAL's do:
+  `MediaCard` passes `local: true` to `coverTint` for `local:` art. TIDAL cards are unchanged; forced colours still
+  remove the tint.
+- **Phone remote:** the sound shelves listed with the other mixes on its *Mixes* page (`local_sound_mixes` is
+  allowlisted), their titles from the remote's `mixTitle`, and the same empty-state wording on its mix page. No
+  flow-order control and no row menu entry on the phone.
+- **Rules:** semantic tokens only, no mode branching; width-driven layout in CSS; `viewCache` loads inside
+  `untrack`, and writes invalidate what they change; every string through `t()` with notes, added to every locale as
+  M5 did (machine drafts), `check.mjs` at 0 errors and no more than 219 warnings; icons as inlined Lucide paths;
+  `DESIGN.md` updated (the sound carousel, the analysing row, the flow control, the empty states).
+- **Provisional numbers** (owner, 2026-11-27): the backend's thresholds are defaults to be tuned. The UI must
+  not repeat them as constants of its own: take `needed` from the DTO, never write "100".
+
+### Tests
+
+The merged kinds (`mixTitle` for `similar` with and without a title and for each band, both copies); the row menu
+entry (local tracks only, opens `similar:<id>`) and the now-playing entry; Home's composition with sound shelves
+(their place, the heading, the order sent), the analysing row in each state (on and under `needed`, off with the
+jump, Local off, `analysed >= needed` with none) and its re-read on `local_analysis_changed` (throttled) and
+`local_mixes_changed`; the mix page's flow control (absent for `similar` and `flow`, reloads with `order: "flow"`,
+kept per id), each `reason`'s empty state and T45's gone state still working; the reshuffle hour (reads the config,
+writes through `api.localMixesDayStart`, found by settings search); `MediaCard` asking `coverTint` with
+`local: true` for local art and not for TIDAL's; the remote's titles and Mixes page.
+
+### Gates
+
+`npm --prefix ui run check`, `npm --prefix ui test`, `npm --prefix ui run build`,
+`node scripts/i18n/check.mjs`, `node --test scripts/i18n/i18n.test.mjs`. (No Rust changes; if any slipped in, run the
+Rust gates too.)
+
+---
+
 ## Wave 4 outline
 
-- **T48 ui — feature-based mixes (V2-D15):** written in full from T46's "As landed" note. The seed's
+- **T48 ui — feature-based mixes (V2-D15):** written in full above. The seed's
   *Similar vibe* entry in local track row menus (and the now-playing menu); `mixTitle` and the remote's titles
   for `similar` and `flow` (merging `LocalSoundMixKind` into `LocalMixKind`); Home's sound shelves
   (`local_sound_mixes`) as their own carousel after Local's other shelves; a compact
