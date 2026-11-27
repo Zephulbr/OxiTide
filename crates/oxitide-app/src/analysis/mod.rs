@@ -25,9 +25,9 @@
 //!
 //! See [`rules`]: a scan (and 5 s after it), a track start, resume or seek (10 s), the
 //! AutoMix tail (the last 30 s with AutoMix on), battery, *Pause analysis while playing*,
-//! and a perf scenario other than S16. While a local file plays from a drive that is not
-//! built into the computer, the files on that drive are left for later
-//! ([`rules::same_drive_yields`]). Only a stop, *Analyse library* turned off, Local
+//! and a perf scenario other than S16. While a local file plays from a drive that is
+//! neither built into the computer nor an external disk with no seek penalty (an SSD), the
+//! files on that drive are left for later ([`rules::same_drive_yields`]). Only a stop, *Analyse library* turned off, Local
 //! going, *Pause analysis while playing* or a same-drive clash abandons the file in
 //! flight; the rest wait for it to finish.
 //!

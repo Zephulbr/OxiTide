@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use oxitide_local::volume::{DriveClass, VolumeId};
+use oxitide_local::volume::{DriveClass, SeekPenalty, VolumeId};
 use serde::Serialize;
 
 /// How long the job keeps waiting after it last saw a scan running.
@@ -101,14 +101,23 @@ pub struct PlayingDrive {
     pub class: DriveClass,
 }
 
-/// Whether the files on the playing file's drive wait while it plays. A drive built into
-/// the computer is read beside playback (owner, 2026-11-26: a one-drive library would
-/// otherwise be analysed only while nothing plays); a removable, external or network
-/// drive is left to playback, and so is one that could not be classified.
+/// Whether the files on the playing file's drive wait while it plays. The yield exists so
+/// a second reader does not starve playback's read-ahead on a slow disk.
+///
+/// Read beside playback: a drive built into the computer (owner, 2026-11-26: a one-drive
+/// library would otherwise be analysed only while nothing plays) and an external USB or
+/// FireWire disk that says it has no seek penalty, an SSD (owner, 2026-11-27, T49). Left
+/// to playback: an external disk that seeks or does not say (many USB bridges answer
+/// nothing, or call an SSD rotational), removable media and memory cards (which report no
+/// seek penalty and are still slow at a second reader), network drives, and a drive that
+/// could not be classified.
 pub fn same_drive_yields(class: DriveClass) -> bool {
     match class {
-        DriveClass::Internal => false,
-        DriveClass::External | DriveClass::Network | DriveClass::Unknown => true,
+        DriveClass::Internal | DriveClass::ExternalDisk(SeekPenalty::None) => false,
+        DriveClass::ExternalDisk(SeekPenalty::Incurs | SeekPenalty::Unknown)
+        | DriveClass::Removable
+        | DriveClass::Network
+        | DriveClass::Unknown => true,
     }
 }
 
@@ -171,8 +180,8 @@ pub fn decide(inputs: &Inputs) -> Decision {
 /// (or forced off), Local gone, *Pause analysis while playing* with playback on, or a
 /// local file now playing from the same drive. A scan, a recent start, the AutoMix window
 /// or battery only gate the **next** file: analysing one file takes seconds, and an
-/// abandoned one is decoded again from its start. A file on an internal drive is not
-/// abandoned for what plays from it.
+/// abandoned one is decoded again from its start. A file on a drive read beside playback
+/// (an internal one, an external SSD) is not abandoned for what plays from it.
 pub fn interrupts(decision: &Decision, analysing: &VolumeId) -> bool {
     match decision {
         Decision::Wait(
@@ -215,15 +224,58 @@ mod tests {
         })
     }
 
-    /// Playing a local file from `DRIVE`, an external drive, well into it.
+    /// Playing a local file from `DRIVE`, a removable drive, well into it.
     fn playing() -> Inputs {
         Inputs {
             playing: true,
             since_start: Some(Duration::from_secs(60)),
             remaining_ms: Some(120_000),
-            playing_drive: drive(DriveClass::External),
+            playing_drive: drive(DriveClass::Removable),
             ..idle()
         }
+    }
+
+    #[test]
+    fn an_internal_drive_is_read_beside_playback() {
+        assert!(!same_drive_yields(DriveClass::Internal));
+    }
+
+    #[test]
+    fn an_external_disk_with_no_seek_penalty_is_read_beside_playback() {
+        assert!(!same_drive_yields(DriveClass::ExternalDisk(
+            SeekPenalty::None
+        )));
+    }
+
+    #[test]
+    fn an_external_disk_that_seeks_yields() {
+        assert!(same_drive_yields(DriveClass::ExternalDisk(
+            SeekPenalty::Incurs
+        )));
+    }
+
+    /// A bridge that passes on no answer, or a malformed one.
+    #[test]
+    fn an_external_disk_that_does_not_say_yields() {
+        assert!(same_drive_yields(DriveClass::ExternalDisk(
+            SeekPenalty::Unknown
+        )));
+    }
+
+    /// Removable media, SD and MMC cards (which report no seek penalty), optical drives.
+    #[test]
+    fn removable_media_and_memory_cards_yield() {
+        assert!(same_drive_yields(DriveClass::Removable));
+    }
+
+    #[test]
+    fn a_network_drive_yields() {
+        assert!(same_drive_yields(DriveClass::Network));
+    }
+
+    #[test]
+    fn a_drive_that_could_not_be_classified_yields() {
+        assert!(same_drive_yields(DriveClass::Unknown));
     }
 
     fn run() -> Decision {
@@ -332,19 +384,30 @@ mod tests {
     }
 
     #[test]
-    fn an_internal_drive_is_analysed_while_it_plays_and_every_other_one_waits() {
+    fn an_internal_drive_or_external_ssd_is_analysed_while_it_plays_and_every_other_one_waits() {
+        for beside in [
+            DriveClass::Internal,
+            DriveClass::ExternalDisk(SeekPenalty::None),
+        ] {
+            let inputs = Inputs {
+                playing_drive: drive(beside),
+                ..playing()
+            };
+            assert_eq!(decide(&inputs), run(), "{beside:?}");
+            // The file in flight on that drive goes on.
+            assert!(
+                !interrupts(&decide(&inputs), &VolumeId::from_stored(DRIVE)),
+                "{beside:?}"
+            );
+        }
         let internal = Inputs {
             playing_drive: drive(DriveClass::Internal),
             ..playing()
         };
-        assert_eq!(decide(&internal), run());
-        // The file in flight on that drive goes on.
-        assert!(!interrupts(
-            &decide(&internal),
-            &VolumeId::from_stored(DRIVE)
-        ));
         for class in [
-            DriveClass::External,
+            DriveClass::ExternalDisk(SeekPenalty::Incurs),
+            DriveClass::ExternalDisk(SeekPenalty::Unknown),
+            DriveClass::Removable,
             DriveClass::Network,
             DriveClass::Unknown,
         ] {

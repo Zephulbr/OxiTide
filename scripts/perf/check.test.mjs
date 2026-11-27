@@ -4,6 +4,7 @@ import {
   aggregate,
   bufferingMetrics,
   cpuPercent,
+  driveMetrics,
   evaluate,
   idleEvents,
   metricsFor,
@@ -673,7 +674,7 @@ test("an S16 run counts only when the job did what the run is for", () => {
   assert.equal(analysisOutcome("S16", status(10, 1, 500), status(60, 1, 500)), 50);
   assert.equal(analysisOutcome("S16-local", status(0, 0, 500), status(0, 3, 500)), 3);
   assert.throws(() => analysisOutcome("S16", status(10, 0, 500), status(10, 0, 500)), /analysed nothing/);
-  assert.throws(() => analysisOutcome("S16-local", status(0, 0, 500), status(0, 0, 500, "drive")), /built-in drive/);
+  assert.throws(() => analysisOutcome("S16-local", status(0, 0, 500), status(0, 0, 500, "drive")), /leaves to playback.*drive_class/);
   assert.throws(() => analysisOutcome("S16", status(10, 0, 60), status(58, 2, 60)), /ran out/);
   assert.equal(analysisOutcome("S16-local-off", status(4, 0, 500), status(4, 0, 500, "perf")), 0);
   assert.throws(() => analysisOutcome("S16-local-off", status(4, 0, 500), status(5, 0, 500)), /job-off/);
@@ -733,4 +734,60 @@ test("thread priorities are summed up for the read-ahead threads and the analysi
   ])])[0]);
   assert.equal(run.reader_io_priority_max, 2, "a row before measure_start counts");
   assert.equal(run.s16_analysed_tracks, 42);
+});
+
+test("an S16 run records the class and seek penalty of the drives it played from", () => {
+  const drive = (track_id, cls, seek_penalty, same_drive_yields) => ({
+    kind: "drive",
+    track_id,
+    class: cls,
+    seek_penalty,
+    same_drive_yields,
+    t_ms: 2000,
+  });
+  // An external SSD: read beside playback. The two threads may both look one track up.
+  assert.deepEqual(
+    driveMetrics([
+      drive("local:a", "external_disk", "none", false),
+      drive("local:a", "external_disk", "none", false),
+      drive("local:b", "external_disk", "none", false),
+    ]),
+    { drive_class: "external_disk", drive_seek_penalty: "none", drive_tracks: 2, drive_yield_tracks: 0 },
+  );
+  // A bridge that does not answer, and a track with no volume.
+  assert.deepEqual(
+    driveMetrics([drive("local:a", "external_disk", "unknown", true), drive("local:b", null, null, null)]),
+    { drive_class: "external_disk+none", drive_seek_penalty: "unknown", drive_tracks: 2, drive_yield_tracks: 1 },
+  );
+  // An internal drive carries no seek penalty.
+  assert.deepEqual(driveMetrics([drive("local:a", "internal", null, false)]), {
+    drive_class: "internal",
+    drive_tracks: 1,
+    drive_yield_tracks: 0,
+  });
+  assert.deepEqual(driveMetrics([]), {});
+
+  // Through metricsFor, the aggregate and the --metrics table.
+  const runs = ["none", "none", "unknown"].map((penalty, i) => ({
+    id: `S16-local-${i}`,
+    scenario: "S16-local",
+    lines: [
+      { kind: "session", run_id: `S16-local-${i}`, scenario: "S16-local" },
+      { kind: "mark", name: "measure_start", t_ms: 1000, unix_ms: 1 },
+      drive("local:a", "external_disk", penalty, penalty !== "none"),
+    ],
+  }));
+  assert.equal(metricsFor(runs[0]).drive_class, "external_disk");
+  assert.equal(metricsFor(runs[0]).drive_seek_penalty, "none");
+  const aggregated = [...aggregate(runs).values()].map((m) => ({ scenario: m.scenario, metrics: m }));
+  assert.equal(aggregated[0].metrics.drive_class, "external_disk");
+  assert.equal(aggregated[0].metrics.drive_seek_penalty, "none | unknown");
+  assert.equal(aggregated[0].metrics.drive_yield_tracks, 1, "the worst run");
+  const lines = metricsTable(aggregated);
+  assert.ok(lines.some((l) => /^\s+drive_class\s+external_disk$/.test(l)), lines.join("\n"));
+  assert.ok(lines.some((l) => /^\s+drive_seek_penalty\s+none \| unknown$/.test(l)), lines.join("\n"));
+  assert.ok(lines.some((l) => /^\s+drive_yield_tracks\s+0 \/ 1$/.test(l)), lines.join("\n"));
+  assert.ok(!lines.some((l) => /^\s+scenario\s/.test(l)), lines.join("\n"));
+  // A budget check is not moved by the named answers.
+  assert.deepEqual(evaluate(aggregated, { "S16-local": [] }), { ok: true, results: [] });
 });

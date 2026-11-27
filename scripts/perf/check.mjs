@@ -232,6 +232,24 @@ export function threadMetrics(rows) {
   return out;
 }
 
+/// What the app's `drive` rows say about the drives the played local files were on (T49):
+/// the analysis looks each playing track's drive up once. `drive_class` and
+/// `drive_seek_penalty` are the distinct answers (`+` between several; a class of `null`,
+/// no volume, is `none`), `drive_tracks` the tracks looked up, and `drive_yield_tracks`
+/// those whose drive the analysis left to playback (`0`: every one was read beside it).
+export function driveMetrics(rows) {
+  if (rows.length === 0) return {};
+  const distinct = (values) => [...new Set(values)].join("+");
+  const out = {
+    drive_class: distinct(rows.map((r) => r.class ?? "none")),
+    drive_tracks: new Set(rows.map((r) => r.track_id)).size,
+    drive_yield_tracks: new Set(rows.filter((r) => r.same_drive_yields === true).map((r) => r.track_id)).size,
+  };
+  const penalties = rows.map((r) => r.seek_penalty).filter((p) => typeof p === "string");
+  if (penalties.length > 0) out.drive_seek_penalty = distinct(penalties);
+  return out;
+}
+
 export function metricsFor(run) {
   const metrics = { scenario: run.scenario, cache_hits: 0, cache_misses: 0 };
   const frames = new Map(); // mode -> number[]
@@ -365,6 +383,8 @@ export function metricsFor(run) {
   if (idle !== null) metrics.ipc_idle_events = idle;
   Object.assign(metrics, pageMetrics(pageRows.filter((r) => r.t_ms >= from)));
   Object.assign(metrics, threadMetrics(run.lines.filter((l) => l.kind === "thread")));
+  // A drive is looked up when its track starts, after `measure_start`; every row counts.
+  Object.assign(metrics, driveMetrics(run.lines.filter((l) => l.kind === "drive")));
   // Only a run whose app said it records buffering can report none.
   if (run.lines.some((l) => l.kind === "probe" && l.name === "buffering")) {
     Object.assign(metrics, bufferingMetrics(run.lines, from));
@@ -427,6 +447,12 @@ export function aggregate(runs) {
     const keys = new Set(samples.flatMap((s) => Object.keys(s)));
     for (const key of keys) {
       if (key === "scenario") continue;
+      // A named answer (the S16 drive class): the distinct ones over the runs.
+      const words = samples.map((s) => s[key]).filter((v) => typeof v === "string");
+      if (words.length > 0) {
+        out[key] = [...new Set(words)].join(" | ");
+        continue;
+      }
       const values = samples.map((s) => s[key]).filter((v) => typeof v === "number");
       if (values.length === 0) continue;
       out[key] = p95(values);
@@ -490,6 +516,10 @@ export function metricsTable(aggregatedRuns) {
     for (const key of keys) {
       lines.push(`  ${key.padEnd(30)} ${fmt(metrics[`${key}_median`])} / ${fmt(metrics[key])}`);
     }
+    const named = Object.keys(metrics)
+      .filter((k) => k !== "scenario" && typeof metrics[k] === "string")
+      .sort();
+    for (const key of named) lines.push(`  ${key.padEnd(30)} ${metrics[key]}`);
   }
   return lines;
 }
