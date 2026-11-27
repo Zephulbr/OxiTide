@@ -28,9 +28,9 @@ style of `2026-11-05-linux-v1-final-run.md`, and tick each item here with what w
 - [ ] **T46, the mixes' day:** `mixes/clock.rs`'s `localtime_r` offset. Check the reshuffle hour on the local
       clock, and across a time zone change (`TZ=`).
 - [ ] **T47, the strict drive class** (`volume/linux.rs`, `drive_class`): an internal NVMe or SATA disk is
-      `Internal`, a USB stick and a USB hard disk are `External`, an SD card is `External`, NFS or SMB is
-      `Network`, LUKS and LVM on an internal disk follow their disks. Check with the analysis running beside a
-      local track on each.
+      `Internal`, a USB stick and an SD card are `Removable`, a USB hard disk is `ExternalDisk(Incurs)` or
+      `ExternalDisk(Unknown)` (T49's names), NFS or SMB is `Network`, LUKS and LVM on an internal disk follow
+      their disks. Check with the analysis running beside a local track on each.
 - [ ] **btrfs (owner: fix it then):** a btrfs mount has an anonymous device number with no `/sys/dev/block`
       entry, so it classifies as `Unknown` and the analysis waits for playback on it. Resolve the filesystem's
       backing device through the mount's source (the mountinfo source field, or the filesystem's devices under
@@ -40,5 +40,8 @@ style of `2026-11-05-linux-v1-final-run.md`, and tick each item here with what w
       from `ioprio_get`); its test asserts that the analysis reader inherits the job's nice 19 and idle class.
 - [ ] **T47, the hidden-window hold:** hide to the tray and show again under KDE; the analysis event goes out
       once on show.
-- [ ] **T49, external SSDs** (once it lands): `queue/rotational` of a USB SSD and a USB hard disk.
+- [ ] **T49, external SSDs:** a USB SSD's `queue/rotational` reads `0` and the drive is analysed while a track
+      plays from it (S16's `drive_class` is `external_disk`, `drive_seek_penalty` is `none`); a USB hard disk
+      reads `1` and yields. Note any bridge that reports `1` for an SSD. LUKS on a USB SSD: the class comes
+      from the disk underneath, not from the dm device's own queue.
 - [ ] `S16-local` and `S16-local-off` on the native install.
