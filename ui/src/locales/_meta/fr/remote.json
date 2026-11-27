@@ -574,6 +574,46 @@
     "source": "3e3b7187",
     "draft": "92df8665"
   },
+  "mix.title.similarTo": {
+    "status": "machine",
+    "source": "ee384bc9",
+    "draft": "49c8d59f"
+  },
+  "mix.title.similarVibe": {
+    "status": "machine",
+    "source": "f161f912",
+    "draft": "107c331c"
+  },
+  "mix.title.flowCalm": {
+    "status": "machine",
+    "source": "ae577888",
+    "draft": "01f72bb9"
+  },
+  "mix.title.flowSteady": {
+    "status": "machine",
+    "source": "4b9e4365",
+    "draft": "0d06960e"
+  },
+  "mix.title.flowLively": {
+    "status": "machine",
+    "source": "c89991bb",
+    "draft": "539d9cf2"
+  },
+  "mix.empty.seedNotAnalysed": {
+    "status": "machine",
+    "source": "b34d7173",
+    "draft": "202669d9"
+  },
+  "mix.empty.analysisOff": {
+    "status": "machine",
+    "source": "045db151",
+    "draft": "fedc6a8a"
+  },
+  "mix.empty.tooFew": {
+    "status": "machine",
+    "source": "c35ce08b",
+    "draft": "326ffcf8"
+  },
   "mix.gone": {
     "status": "machine",
     "source": "4e055e88",
