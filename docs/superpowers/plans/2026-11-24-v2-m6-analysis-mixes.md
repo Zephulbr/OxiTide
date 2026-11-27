@@ -378,6 +378,66 @@
     - A track the job deferred because its drive had just left waits out its 10 min even if the drive returns sooner
       (T43's rule, unchanged).
     - Translations are machine drafts.
+- **As landed (T48), 2026-11-27:** `ui/` only, no Rust; nothing was missing from the backend. Guides:
+  `ui/design/DESIGN.md` (the media cards, §2.14, §2.15), `docs/agents/ui.md` ("Feature-based mixes").
+  - **Files.** `lib/`: `api.ts`, `mixTitle.ts`, `localMixes.ts`, `menus.ts`, `rowActions.ts`, `homeCompose.ts`,
+    `viewData.ts`, `settingsIndex.ts`, `coverTint.ts` (comment), new `throttledRead.ts` and `mixOrder.ts`.
+    `lib/components/`: `MediaCard`, `PlayerBar`, `TrackTable`, `QueueRail`, `HomeHero`, `HistoryStats`,
+    `settings/LocalSourceBody`. `views/`: `Home`, `LocalMix`, `History`. `remote/`: `api.ts`, `mixTitle.ts`,
+    `pages/LocalMixes`, `pages/LocalMix`. Locales: 19 app and 8 phone keys, with notes, machine drafts in all 23
+    languages. Tests beside them.
+  - **One kind type.** `similar` and `flow` joined `LocalMixKind`, their parts `LocalMixParts`;
+    `LocalSoundMixKind`, `…Parts`, `…Shelf` and `…Page` are gone (`LocalSoundMixes.shelves` is `LocalMixShelf[]`,
+    `localSimilarMix` answers a `LocalMixPage`). `LocalMixPage.reason` is required.
+  - **Titles** (both `mixTitle`s): "Similar to {title}", "Similar vibe" when the title is empty; "Calm flow",
+    "Steady flow", "Lively flow", with notes saying these are moods of a mix, not tempo markings.
+  - ***Similar vibe*** (sparkles, where Track radio sits, never disabled): every `TrackTable` row that is local
+    (through `rowActions`: the Local lists, folders, search, OxiTide playlists, mixes), the now-playing menu, the
+    queue rail, Home's resume tiles, and History's recent rows and top tracks. All run `openSimilarVibe`, which
+    opens `local-mix` with `similar:<id>`; a surface that cannot navigate (the mini player's queue) leaves it out.
+  - **Home.** "Mixes by sound" is its own carousel after Local's other shelves and before TIDAL's editorial rows
+    (or the invitation), in the order sent. Instead of it: "More mixes appear as your library is analysed: N of M"
+    (*Analyse library* on, `analysed < needed`); or, with it off and `analysed < needed`, a line and *Open the
+    setting* (`settingsJump` to `local-analysis`); or nothing (Local off, `analysed >= needed`, not yet read).
+    Re-reads through `createThrottledRead`: at most one in flight, `local_analysis_changed` at most every 5 s
+    (the last event is not lost), `local_mixes_changed` at once; each invalidates the cache entry.
+  - **Flow order.** A *Mix order | Flow order* segmented control left of *Save as playlist*, on every mix but
+    `similar` and `flow`; the choice is kept per mix id until the app closes. The rows stay while the other order
+    loads; Play, Shuffle and Save wait for it; a failed load toasts and keeps the shown order.
+  - **Empty states.** From `reason`, under the mix's header (title, no count, buttons off): the brief's sentences
+    for `seed_not_analysed` and `too_few`; `analysis_off` reads "This track hasn't been analysed yet. Turn on
+    “Analyse library”, and its mix appears once it has." with *Open the setting*. A null reason with
+    `track_count` 0, and the gone error, stay the gone state.
+  - **Reshuffle hour.** *Mixes reshuffle at*, after the progress row: the 24 hours through `Intl` with
+    `i18n.locale`, read from `mixes_day_start_hour`, written with `api.localMixesDayStart` (the mix reads are
+    then invalidated); settings search finds it.
+  - **Card tints.** `MediaCard` passes `local: true` to `coverTint` for a `local:` cover only, so every local
+    card tints; TIDAL's call is unchanged. Forced colours drop the gradient as before.
+  - **Phone.** The sound mixes follow the others on *Local mixes*; the mix page shows a reason under the title
+    (`analysis_off` adds "on the computer"). No order switch, no row entry.
+  - **Decided against the brief.**
+    - (1) Outside the scope list: `TrackTable`, `QueueRail`, `HomeHero`, `HistoryStats`, `History`, `viewData`,
+      `homeCompose`, `coverTint` (comment). The menu entry and Home's composition live there.
+    - (2) The entry is also in the queue's, the resume tiles' and History's menus ("wherever `menus.ts` builds a
+      local track's menu").
+    - (3) `analysed >= needed` with no shelf shows nothing even with *Analyse library* off (turning it on is not
+      what is missing).
+    - (4) The "mixes appear as your library grows" line goes when a sound mix exists, and can stand beside the
+      analysing row.
+    - (5) Home's reveal also waits for the first sound read (cached or fetched), within its 2.5 s cap.
+    - (6) The 5 s limit is for the analysis event only; `local_mixes_changed` skips it.
+    - (7) *Analyse library* is read with `getConfig` when Home mounts (it changes on the Settings page only).
+    - (8) *Save as playlist* saves the order shown (T45: "the mix's own order"); picking an order clears a column
+      sort, which would hide it. A card's Play on Home still plays the mix order.
+    - (9) An empty similar page shows no track count.
+    - (10) A local card asks for its tint again when its cover changes under it (a tag edit).
+    - (11) The phone leaves the sound mixes out, silently, when their read fails.
+  - **Untested.** The app itself: Home's new row and lines, the switch in a narrow header, Rack, 150 % zoom and
+    forced colours; the real events and the real `local_sound_mixes` (which can take up to 10 s) behind Home;
+    the jump landing on the Settings row; tints on real local covers, and `analyze_cover` over a large local
+    album grid; the queue's, resume tiles' and History's wiring (their menu builder and the helper are tested,
+    those three components' call is not); a similar page does not re-read when its seed gets analysed (open it
+    again); the phone on a real phone; translations are machine drafts.
 - **Owner decisions, 2026-11-27** (on the T46 and T47 questions):
   - **Mix tuning (T46 1–3):** the Similar vibe distance cap (1.0), passing over a seed whose mix is empty for the
     next one, and the un-gained flow order stay as landed. They are **provisional defaults**, not settled numbers:
