@@ -3,8 +3,9 @@
 //! picked in the system settings.
 //!
 //! Windows: the user's short time format (`LOCALE_SSHORTTIME`, what the taskbar clock
-//! shows). Linux: GNOME's `clock-format` when the user has set it, else the time format of
-//! the `LC_TIME` locale. Elsewhere, and whenever the OS cannot say, the answer is `None`
+//! shows). Linux: in a GNOME session (`XDG_CURRENT_DESKTOP` names GNOME, M6 T51), GNOME's
+//! `clock-format` when the user has set it; else, and on every other desktop, the time
+//! format of the `LC_TIME` locale. Elsewhere, and whenever the OS cannot say, the answer is `None`
 //! and the UI keeps the language's default.
 //!
 //! The parsers are pure and run on every platform's tests; only the reads are per OS.
@@ -76,6 +77,19 @@ fn gnome_clock(answer: &str) -> Option<HourClock> {
         "'24h'" => Some(HourClock::TwentyFour),
         _ => None,
     }
+}
+
+/// Whether `XDG_CURRENT_DESKTOP` (a colon-separated list, `ubuntu:GNOME`) names GNOME, in
+/// any case. GNOME's `clock-format` is asked only then (owner, 2026-11-27): a value left
+/// from an old GNOME install must not override KDE's Region settings or another desktop's
+/// locale.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn in_gnome(current_desktop: Option<&str>) -> bool {
+    current_desktop.is_some_and(|desktops| {
+        desktops
+            .split(':')
+            .any(|desktop| desktop.trim().eq_ignore_ascii_case("GNOME"))
+    })
 }
 
 /// Whether the environment names a locale for times: the first of `LC_ALL`, `LC_TIME` and
@@ -154,17 +168,24 @@ mod platform {
     use std::process::Command;
     use std::time::Duration;
 
-    use super::{answer_within, chose_a_time_locale, gnome_clock, posix_clock, HourClock};
+    use super::{
+        answer_within, chose_a_time_locale, gnome_clock, in_gnome, posix_clock, HourClock,
+    };
 
     const DCONF_LIMIT: Duration = Duration::from_secs(1);
 
     pub fn read() -> Option<HourClock> {
-        // GNOME's own setting wins when the user has set it; the locale says otherwise.
+        // In a GNOME session GNOME's own setting wins when the user has set it; the locale
+        // says otherwise, and always outside GNOME.
         gnome().or_else(locale)
     }
 
-    /// `None` without `dconf`, at the key's default, and past [`DCONF_LIMIT`].
+    /// `None` outside a GNOME session (`dconf` is not started then), without `dconf`, at
+    /// the key's default, and past [`DCONF_LIMIT`].
     fn gnome() -> Option<HourClock> {
+        if !in_gnome(std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref()) {
+            return None;
+        }
         let mut command = Command::new("dconf");
         command.args(["read", "/org/gnome/desktop/interface/clock-format"]);
         gnome_clock(&answer_within(&mut command, DCONF_LIMIT)?)
@@ -274,6 +295,25 @@ mod tests {
             ("error: Key path must begin with '/'", None),
         ] {
             assert_eq!(gnome_clock(answer), clock, "{answer:?}");
+        }
+    }
+
+    #[test]
+    fn gnomes_setting_is_asked_only_in_a_gnome_session() {
+        for (desktop, gnome) in [
+            (Some("GNOME"), true),
+            (Some("ubuntu:GNOME"), true),
+            (Some("gnome"), true),
+            (Some("GNOME-Classic:GNOME"), true),
+            (Some("Pop:GNOME"), true),
+            (Some("KDE"), false),
+            (Some("X-Cinnamon"), false),
+            // A desktop whose name only contains GNOME's is not GNOME.
+            (Some("GNOME-Flashback"), false),
+            (Some(""), false),
+            (None, false),
+        ] {
+            assert_eq!(in_gnome(desktop), gnome, "{desktop:?}");
         }
     }
 

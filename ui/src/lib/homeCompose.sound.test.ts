@@ -35,6 +35,7 @@ const status = (patch: Partial<AnalysisStatus> = {}): AnalysisStatus => ({
   failed: 5,
   total: 10,
   away: 0,
+  missing: 0,
   running: false,
   paused_reason: null,
   ...patch,
@@ -105,12 +106,21 @@ describe("the sound mixes on Home", () => {
     });
     // A finished library says so whatever else holds the job back.
     expect(row({ paused_reason: "battery" }).kind).toBe("local-sound-unreachable");
+    // Deleted files (gone from a connected drive) can never be analysed either (T51).
+    expect(row({ failed: 2, missing: 3 })).toEqual({ kind: "local-sound-unreachable", analysed: 5, needed: 7 });
+    expect(row({ analysed: 0, failed: 0, missing: 10 }, 0)).toEqual({
+      kind: "local-sound-unreachable",
+      analysed: 0,
+      needed: 7,
+    });
   });
 
   it.each([
     ["tracks are still due", { failed: 4 }],
     ["tracks wait on a drive that is away", { failed: 4, away: 1 }],
     ["a drive is away even with every counted track done", { away: 1 }],
+    ["missing tracks do not cover the ones still due", { failed: 2, missing: 2 }],
+    ["missing files sit beside a drive that is away", { failed: 2, missing: 3, away: 1 }],
     ["a track is being analysed", { running: true }],
     ["a scan may be adding tracks", { paused_reason: "scan" }],
     ["nothing is counted yet", { analysed: 0, failed: 0, total: 0, paused_reason: "unavailable" }],

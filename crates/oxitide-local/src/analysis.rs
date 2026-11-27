@@ -216,6 +216,43 @@ pub fn due_by_volume(index: &Index, version: u32) -> Result<Vec<(VolumeId, u64)>
     Ok(out)
 }
 
+/// The tracks the job cannot reach although their drive is there (M6 T51): neither analysed
+/// nor failed at `version`, and their primary location is marked unavailable on a volume
+/// that is not in `away` (the file vanished: playback or the job found it gone, or the scan
+/// could not list its folder), or they have no primary location at all. The job only
+/// analyses the primary location's file, and only while it is available, so these wait
+/// until a rescan finds the file again (or removes it, which takes a track with no other
+/// copy out of the index) or *Forget missing* removes them. A track on a drive in `away` is
+/// the away count's, never this one's. Disjoint from [`AnalysisCounts`]' `analysed` and
+/// `failed`. One count on its own read-only connection. Blocking; see the module doc.
+pub fn missing(index: &Index, version: u32, away: &[VolumeId]) -> Result<u64, Error> {
+    let connection = open_reader(index.path())?;
+    let away_clause = if away.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "AND l.volume_id NOT IN ({})",
+            vec!["?"; away.len()].join(", ")
+        )
+    };
+    let sql = format!(
+        "SELECT count(*) FROM tracks t
+         LEFT JOIN locations l ON l.id = t.primary_location
+         WHERE NOT EXISTS (SELECT 1 FROM analysis a
+                           WHERE a.track_id = t.id AND a.version = ?1)
+           AND NOT EXISTS (SELECT 1 FROM analysis_failures f
+                           WHERE f.track_id = t.id AND f.version = ?1)
+           AND (l.id IS NULL OR (l.available = 0 {away_clause}))"
+    );
+    let mut values = vec![version_value(version)];
+    values.extend(
+        away.iter()
+            .map(|volume| Value::Text(volume.as_str().to_owned())),
+    );
+    let count: i64 = connection.query_row(&sql, params_from_iter(values), |row| row.get(0))?;
+    Ok(u64::try_from(count).unwrap_or(0))
+}
+
 /// The value bound to [`DUE`]'s `?1`.
 fn version_value(version: u32) -> Value {
     Value::Integer(i64::from(version))

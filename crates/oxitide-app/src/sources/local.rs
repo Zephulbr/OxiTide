@@ -146,9 +146,20 @@ pub struct LocalRootDto {
     pub available: bool,
     /// Indexed files under the folder (a file counts once per folder).
     pub track_count: u64,
+    /// The stored id of the folder's drive: folders with the same one share a drive, and
+    /// so its mark. What `local_read_beside_playback` takes.
+    pub volume_id: String,
+    /// The drive is connected and is an external disk that seeks or does not say it is
+    /// an SSD (`analysis::rules::can_be_marked`): the folder list offers to read it beside
+    /// playback. `false` while it is away (its mark is kept).
+    pub drive_markable: bool,
+    /// The user marked the drive to be read beside playback (`[local]
+    /// read_beside_playback`), whether or not it is connected now.
+    pub drive_marked: bool,
 }
 
 impl From<FolderView> for LocalRootDto {
+    /// Without the drive's class or mark: [`root_rows`] adds them.
     fn from(view: FolderView) -> Self {
         Self {
             id: root_id(&view.root),
@@ -157,8 +168,46 @@ impl From<FolderView> for LocalRootDto {
             badge: LocalBadge::of(view.kind),
             available: view.present,
             track_count: view.files,
+            volume_id: view.root.volume.as_str().to_owned(),
+            drive_markable: false,
+            drive_marked: false,
         }
     }
+}
+
+/// The folders as `local_roots` reports them, with their drive's mark (M6 T51). The class
+/// of each connected folder's drive is asked once per call, shared by the folders on it: a
+/// storage query (on Windows the drive type, a handle opened with no access rights and one
+/// or two property queries; on Linux the mount table and a sysfs walk). An away drive is
+/// not asked. Blocking: call it on the blocking pool, never on an async worker or the main
+/// thread.
+pub fn root_rows(
+    views: Vec<FolderView>,
+    lookup: &dyn VolumeLookup,
+    marked: &[VolumeId],
+) -> Vec<LocalRootDto> {
+    let mut classes: Vec<(VolumeId, oxitide_local::volume::DriveClass)> = Vec::new();
+    views
+        .into_iter()
+        .map(|view| {
+            let volume = view.root.volume.clone();
+            let present = view.present;
+            let mut row = LocalRootDto::from(view);
+            row.drive_marked = marked.contains(&volume);
+            if present {
+                let class = match classes.iter().find(|(known, _)| *known == volume) {
+                    Some((_, class)) => *class,
+                    None => {
+                        let class = lookup.drive_class(&volume);
+                        classes.push((volume, class));
+                        class
+                    }
+                };
+                row.drive_markable = crate::analysis::rules::can_be_marked(class);
+            }
+            row
+        })
+        .collect()
 }
 
 /// What "Forget missing tracks" took out: the index's locations and tracks, and the
@@ -1871,7 +1920,7 @@ pub(crate) mod testing {
     use std::sync::Mutex;
 
     use oxitide_local::volume::{
-        VolumeError, VolumeId, VolumeInfo, VolumeKind, VolumeLocation, VolumeLookup,
+        DriveClass, VolumeError, VolumeId, VolumeInfo, VolumeKind, VolumeLocation, VolumeLookup,
     };
 
     use super::{FolderPicker, LibraryRoot};
@@ -1883,13 +1932,26 @@ pub(crate) mod testing {
     #[derive(Default)]
     pub struct FakeLookup {
         volumes: Mutex<Vec<VolumeInfo>>,
+        /// Drive classes that differ from what the volume's kind gives.
+        classes: Mutex<Vec<(VolumeId, DriveClass)>>,
+        /// `drive_class` calls so far.
+        pub class_queries: std::sync::atomic::AtomicUsize,
     }
 
     impl FakeLookup {
         pub fn with(volumes: Vec<VolumeInfo>) -> std::sync::Arc<Self> {
             std::sync::Arc::new(Self {
                 volumes: Mutex::new(volumes),
+                ..Self::default()
             })
+        }
+
+        /// Answers `class` for the volume `id` (an external disk, which no kind gives).
+        pub fn set_class(&self, id: &str, class: DriveClass) {
+            let id = VolumeId::from_stored(id);
+            let mut classes = self.classes.lock().unwrap();
+            classes.retain(|(known, _)| *known != id);
+            classes.push((id, class));
         }
 
         pub fn attach(&self, volume: VolumeInfo) {
@@ -1907,6 +1969,23 @@ pub(crate) mod testing {
     impl VolumeLookup for FakeLookup {
         fn volumes(&self) -> Result<Vec<VolumeInfo>, VolumeError> {
             Ok(self.volumes.lock().unwrap().clone())
+        }
+
+        fn drive_class(&self, id: &VolumeId) -> DriveClass {
+            self.class_queries
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let set = self
+                .classes
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(known, _)| known == id)
+                .map(|(_, class)| *class);
+            match (set, self.find(id)) {
+                (_, Ok(None) | Err(_)) => DriveClass::Unknown,
+                (Some(class), Ok(Some(_))) => class,
+                (None, Ok(Some(volume))) => volume.kind.into(),
+            }
         }
 
         fn locate(&self, path: &Path) -> Result<VolumeLocation, VolumeError> {
@@ -2606,6 +2685,9 @@ mod tests {
             badge: LocalBadge::Usb,
             available: true,
             track_count: 3,
+            volume_id: USB.to_owned(),
+            drive_markable: true,
+            drive_marked: false,
         };
         assert_eq!(
             serde_json::to_value(&dto).unwrap(),
@@ -2616,6 +2698,9 @@ mod tests {
                 "badge": "usb",
                 "available": true,
                 "track_count": 3,
+                "volume_id": USB,
+                "drive_markable": true,
+                "drive_marked": false,
             })
         );
         assert_eq!(
@@ -2627,6 +2712,76 @@ mod tests {
             LocalBadge::Unknown
         );
         assert_eq!(LocalBadge::of(None), LocalBadge::Unknown);
+    }
+
+    /// T51: which folders offer the drive mark, and which have it. The class is asked once
+    /// per connected drive, never for one that is away.
+    #[test]
+    fn folder_rows_say_whether_their_drive_can_take_the_mark_and_has_it() {
+        use oxitide_local::volume::{DriveClass, SeekPenalty};
+        const SEEKS: &str = "win-guid:Volume{00000000-0000-0000-0000-0000000000e1}";
+        const SILENT: &str = "win-guid:Volume{00000000-0000-0000-0000-0000000000e2}";
+        const SSD: &str = "win-guid:Volume{00000000-0000-0000-0000-0000000000e3}";
+        const CARD: &str = "win-guid:Volume{00000000-0000-0000-0000-0000000000e4}";
+        const AWAY: &str = "win-guid:Volume{00000000-0000-0000-0000-0000000000e5}";
+        let lookup = FakeLookup::with(vec![
+            drive(SEEKS, "E:/", VolumeKind::Removable),
+            drive(SILENT, "F:/", VolumeKind::Removable),
+            drive(SSD, "G:/", VolumeKind::Removable),
+            drive(CARD, "H:/", VolumeKind::Removable),
+            drive(DISK, "C:/", VolumeKind::Internal),
+            drive(AWAY, "I:/", VolumeKind::Removable),
+        ]);
+        lookup.set_class(SEEKS, DriveClass::ExternalDisk(SeekPenalty::Incurs));
+        lookup.set_class(SILENT, DriveClass::ExternalDisk(SeekPenalty::Unknown));
+        lookup.set_class(SSD, DriveClass::ExternalDisk(SeekPenalty::None));
+        lookup.set_class(AWAY, DriveClass::ExternalDisk(SeekPenalty::Unknown));
+        let source = source_with(&lookup);
+        source.set_roots(vec![
+            folder(SEEKS, "Music"),
+            folder(SEEKS, "Jazz"),
+            folder(SILENT, "Music"),
+            folder(SSD, "Music"),
+            folder(CARD, "Music"),
+            folder(DISK, "Music"),
+            folder(AWAY, "Music"),
+        ]);
+        source.refresh_presence();
+        lookup.detach(AWAY);
+        source.refresh_presence();
+        let queries = || {
+            lookup
+                .class_queries
+                .load(std::sync::atomic::Ordering::SeqCst)
+        };
+        let before = queries();
+        let marked = vec![VolumeId::from_stored(SEEKS), VolumeId::from_stored(AWAY)];
+        let rows = root_rows(source.folder_views(), lookup.as_ref(), &marked);
+        let fields: Vec<(&str, bool, bool)> = rows
+            .iter()
+            .map(|row| (row.volume_id.as_str(), row.drive_markable, row.drive_marked))
+            .collect();
+        assert_eq!(
+            fields,
+            [
+                // A disk that seeks: offered, and marked on both of its folders.
+                (SEEKS, true, true),
+                (SEEKS, true, true),
+                // One that does not say: offered.
+                (SILENT, true, false),
+                // An SSD that says so, a card, an internal drive: no switch.
+                (SSD, false, false),
+                (CARD, false, false),
+                (DISK, false, false),
+                // Away: no switch, the mark kept.
+                (AWAY, false, true),
+            ]
+        );
+        assert_eq!(
+            queries() - before,
+            5,
+            "one query per connected drive, none for the away one"
+        );
     }
 
     #[test]

@@ -430,6 +430,108 @@ fn the_due_tracks_are_counted_per_drive_whether_or_not_it_is_there() {
 }
 
 #[test]
+fn a_track_whose_file_is_gone_from_a_connected_drive_is_missing_until_a_rescan() {
+    let (index, _dir) = open("missing");
+    let disk = root(DISK);
+    let usb = root(USB);
+    let gone = track(&index, &disk, "gone.flac", 1, SECOND);
+    let done = track(&index, &disk, "done.flac", 2, SECOND);
+    let failed = track(&index, &disk, "failed.flac", 3, SECOND);
+    let _due = track(&index, &disk, "due.flac", 4, SECOND);
+    let _away = track(&index, &usb, "away.flac", 5, SECOND);
+    let none: &[VolumeId] = &[];
+    assert_eq!(missing(&index, V, none).unwrap(), 0, "every file is there");
+
+    // Playback or the job found the file gone: its location is unavailable.
+    assert!(index
+        .set_location_available(&key(&disk, "gone.flac"), false)
+        .unwrap());
+    assert_eq!(missing(&index, V, none).unwrap(), 1);
+    // Analysed and failed tracks are counted there, never here.
+    for relative in ["done.flac", "failed.flac"] {
+        index
+            .set_location_available(&key(&disk, relative), false)
+            .unwrap();
+    }
+    index.store_analysis(&done, V, "{}".to_owned()).unwrap();
+    index
+        .record_analysis_failure(failure(&failed, V, 100, SECOND))
+        .unwrap();
+    assert_eq!(missing(&index, V, none).unwrap(), 1);
+    // An analysis of an older version does not make a missing track done.
+    index.store_analysis(&gone, V - 1, "{}".to_owned()).unwrap();
+    assert_eq!(missing(&index, V, none).unwrap(), 1);
+
+    // A drive that left: its tracks wait for it (the away count), they are not missing.
+    index.set_root_available(&usb, false).unwrap();
+    let away = vec![VolumeId::from_stored(USB)];
+    assert_eq!(missing(&index, V, &away).unwrap(), 1);
+    // Unavailable on a drive the folders do not know as away: a folder that cannot be
+    // listed, so the files are not reachable either.
+    assert_eq!(missing(&index, V, none).unwrap(), 2);
+
+    // A rescan that lists the folder again makes its files available, and the count drops.
+    index.set_root_available(&disk, true).unwrap();
+    assert_eq!(missing(&index, V, &away).unwrap(), 0);
+}
+
+#[test]
+fn a_rescan_that_removes_the_gone_copy_ends_the_missing_count() {
+    let (index, _dir) = open("missing-rescan");
+    let disk = root(DISK);
+    let usb = root(USB);
+    // One track, two copies: the primary is the first in volume order (DISK).
+    let id = track(&index, &disk, "song.flac", 1, SECOND);
+    file(&index, &usb, "song.flac", 100, SECOND);
+    index
+        .attach_audio_key(KeyedLocation {
+            location: key(&usb, "song.flac"),
+            key: AudioKey::Packets(1),
+            tags: tags(),
+        })
+        .unwrap();
+    let lonely = track(&index, &disk, "lonely.flac", 2, SECOND);
+    index
+        .set_location_available(&key(&disk, "song.flac"), false)
+        .unwrap();
+    index
+        .set_location_available(&key(&disk, "lonely.flac"), false)
+        .unwrap();
+    // The job reads the primary only, so the track with a copy waits too.
+    assert_eq!(missing(&index, V, &[]).unwrap(), 2);
+    assert!(candidates(&index, &pick(&[], &[])).unwrap().is_empty());
+
+    // The rescan removes both gone locations: the copy becomes the primary and is due,
+    // and the track with no other copy leaves the index.
+    assert!(index.remove_location(key(&disk, "song.flac")).unwrap());
+    assert!(index.remove_location(key(&disk, "lonely.flac")).unwrap());
+    assert_eq!(missing(&index, V, &[]).unwrap(), 0);
+    assert_eq!(
+        ids(&candidates(&index, &pick(&[], &[])).unwrap()),
+        [id.as_str()]
+    );
+    assert_eq!(counts(&index, V).unwrap().total, 1);
+    assert_eq!(primary_volume(&index, &lonely).unwrap(), None);
+}
+
+#[test]
+fn a_track_with_no_primary_location_is_missing() {
+    let (index, _dir) = open("missing-none");
+    let disk = root(DISK);
+    let id = track(&index, &disk, "a.flac", 1, SECOND);
+    let connection = rusqlite::Connection::open(index.path()).unwrap();
+    connection
+        .execute(
+            "UPDATE tracks SET primary_location = NULL WHERE id = ?1",
+            [&id],
+        )
+        .unwrap();
+    assert_eq!(missing(&index, V, &[]).unwrap(), 1);
+    index.store_analysis(&id, V, "{}".to_owned()).unwrap();
+    assert_eq!(missing(&index, V, &[]).unwrap(), 0);
+}
+
+#[test]
 fn the_primary_volume_names_the_drive_of_the_copy_playback_prefers() {
     let (index, _dir) = open("volume");
     let usb = root(USB);

@@ -48,13 +48,14 @@ export function createAnalysisStatus(deps: AnalysisStatusDeps = defaultDeps): An
   };
 }
 
-/// No track of the library is still due: every one is analysed or failed, and none waits
-/// on a drive that is away (it can still come back and add some). An empty or not yet
-/// counted library (`total` 0) and a scan, which may be adding tracks, are not that.
+/// No track of the library is still due: every one is analysed, failed or missing (its file
+/// is gone from a connected drive: only a rescan or *Forget missing* changes that), and
+/// none waits on a drive that is away (it can still come back and add some). An empty or
+/// not yet counted library (`total` 0) and a scan, which may be adding tracks, are not that.
 export function nothingLeftToAnalyse(status: AnalysisStatus): boolean {
   return (
     status.total > 0 &&
-    status.analysed + status.failed >= status.total &&
+    status.analysed + status.failed + status.missing >= status.total &&
     status.away === 0 &&
     !status.running &&
     status.paused_reason !== "scan"

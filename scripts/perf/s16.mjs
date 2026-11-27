@@ -58,7 +58,7 @@ export function analysisOutcome(scenario, before, after) {
   } else if (analysed <= 0) {
     const why =
       after.paused_reason === "drive"
-        ? " (the library is on a drive the job leaves to playback: neither built in nor an external disk with no seek penalty; see the run's drive_class)"
+        ? " (the library is on a drive the job leaves to playback: neither built in nor an external disk with no seek penalty, and not marked to be read beside playback; see the run's drive_class and drive_marked)"
         : "";
     throw new Error(`${scenario}: the analysis job analysed nothing while playback ran${why}`);
   } else if (done(after) >= after.total) {

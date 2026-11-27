@@ -254,10 +254,12 @@ impl PerfSession {
 
     /// One `drive` row each time the analysis looks up the drive of a local file that
     /// plays (once per playing track): its class, its seek penalty where the class carries
-    /// one, and whether the files on it wait while it plays. `class` is `None` when the
-    /// track has no volume in the index. Says which kind of drive an `S16-local` run read.
-    pub fn playing_drive(&self, track: &TrackRef, class: Option<DriveClass>) {
-        let (name, seek_penalty) = class.map_or((None, None), |class| {
+    /// one, whether the user marked it to be read beside playback (`marked`, T51), and
+    /// whether the files on it wait while it plays (the mark counted). `drive` is `None`
+    /// when the track has no volume in the index (`marked` is then null). Says which kind
+    /// of drive an `S16-local` run read.
+    pub fn playing_drive(&self, track: &TrackRef, drive: Option<(DriveClass, bool)>) {
+        let (name, seek_penalty) = drive.map_or((None, None), |(class, _)| {
             let (name, penalty) = drive_class_names(class);
             (Some(name), penalty)
         });
@@ -266,7 +268,8 @@ impl PerfSession {
             "track_id": track,
             "class": name,
             "seek_penalty": seek_penalty,
-            "same_drive_yields": class.map(same_drive_yields),
+            "marked": drive.map(|(_, marked)| marked),
+            "same_drive_yields": drive.map(|(class, marked)| same_drive_yields(class, marked)),
             "t_ms": self.elapsed_ms(),
         }));
     }
@@ -464,9 +467,9 @@ pub fn ui_metrics(metrics: serde_json::Value) {
 }
 
 /// See [`PerfSession::playing_drive`]; nothing without a perf session.
-pub fn playing_drive(track: &TrackRef, class: Option<DriveClass>) {
+pub fn playing_drive(track: &TrackRef, drive: Option<(DriveClass, bool)>) {
     if let Some(session) = session() {
-        session.playing_drive(track, class);
+        session.playing_drive(track, drive);
     }
 }
 
@@ -1184,21 +1187,36 @@ mod tests {
     }
 
     #[test]
-    fn a_playing_drive_row_names_its_class_seek_penalty_and_yield() {
+    fn a_playing_drive_row_names_its_class_seek_penalty_mark_and_yield() {
         let session = PerfSession::create_in(&temp_dir("drive"), "S16-local").unwrap();
         let track = oxitide_core::TrackRef::new("local", "t1").unwrap();
-        session.playing_drive(&track, Some(DriveClass::ExternalDisk(SeekPenalty::None)));
-        session.playing_drive(&track, Some(DriveClass::ExternalDisk(SeekPenalty::Unknown)));
-        session.playing_drive(&track, Some(DriveClass::Internal));
-        session.playing_drive(&track, Some(DriveClass::Removable));
+        let unknown = DriveClass::ExternalDisk(SeekPenalty::Unknown);
+        session.playing_drive(
+            &track,
+            Some((DriveClass::ExternalDisk(SeekPenalty::None), false)),
+        );
+        session.playing_drive(&track, Some((unknown, false)));
+        // Marked by the user (T51): read beside playback.
+        session.playing_drive(&track, Some((unknown, true)));
+        session.playing_drive(&track, Some((DriveClass::Internal, false)));
+        session.playing_drive(&track, Some((DriveClass::Removable, false)));
+        // A mark on a card changes nothing.
+        session.playing_drive(&track, Some((DriveClass::Removable, true)));
         session.playing_drive(&track, None);
         let written = rows(&session, "drive");
-        let fields: Vec<(serde_json::Value, serde_json::Value, serde_json::Value)> = written
+        type Fields = (
+            serde_json::Value,
+            serde_json::Value,
+            serde_json::Value,
+            serde_json::Value,
+        );
+        let fields: Vec<Fields> = written
             .iter()
             .map(|row| {
                 (
                     row["class"].clone(),
                     row["seek_penalty"].clone(),
+                    row["marked"].clone(),
                     row["same_drive_yields"].clone(),
                 )
             })
@@ -1207,11 +1225,28 @@ mod tests {
         assert_eq!(
             fields,
             [
-                (json!("external_disk"), json!("none"), json!(false)),
-                (json!("external_disk"), json!("unknown"), json!(true)),
-                (json!("internal"), json!(null), json!(false)),
-                (json!("removable"), json!(null), json!(true)),
-                (json!(null), json!(null), json!(null)),
+                (
+                    json!("external_disk"),
+                    json!("none"),
+                    json!(false),
+                    json!(false)
+                ),
+                (
+                    json!("external_disk"),
+                    json!("unknown"),
+                    json!(false),
+                    json!(true)
+                ),
+                (
+                    json!("external_disk"),
+                    json!("unknown"),
+                    json!(true),
+                    json!(false)
+                ),
+                (json!("internal"), json!(null), json!(false), json!(false)),
+                (json!("removable"), json!(null), json!(false), json!(true)),
+                (json!("removable"), json!(null), json!(true), json!(true)),
+                (json!(null), json!(null), json!(null), json!(null)),
             ]
         );
         assert_eq!(written[0]["track_id"], "local:t1");

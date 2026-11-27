@@ -13,7 +13,7 @@ use oxitide_audio::analysis::{analyze_file, AnalysisError, FileAnalysisError};
 use oxitide_core::TrackRef;
 use oxitide_local::analysis::{self as stored, Candidate, Failure, FailureReason, Pick};
 use oxitide_local::audio_key::LOCAL_SOURCE_KEY;
-use oxitide_local::index::Index;
+use oxitide_local::index::{Index, LocationKey};
 use oxitide_local::volume::{VolumeId, VolumeLookup};
 
 use super::cache::{MeasureCache, VERSION};
@@ -37,6 +37,9 @@ pub struct HostInputs {
     pub on_battery: bool,
     /// AutoMix is on.
     pub automix: bool,
+    /// The drives the user marked to be read beside playback (`[local]
+    /// read_beside_playback`), read with the other settings. Usually empty.
+    pub marked_drives: Vec<VolumeId>,
     /// What the engine's events said.
     pub seen: Seen,
 }
@@ -387,11 +390,16 @@ impl Shared {
                 known,
             )
         };
-        let playing_drive = match (&current, known_drive) {
+        let mut playing_drive = match (&current, known_drive) {
             (None, _) => None,
             (Some(_), Some(drive)) => drive,
-            (Some(track), None) => self.look_up_drive(track, role),
+            (Some(track), None) => self.look_up_drive(track, role, &host.marked_drives),
         };
+        // The mark is read on every decision, not with the once-per-track class: a change
+        // counts from the next pick (and the helper's next look at the file in flight).
+        if let Some(drive) = playing_drive.as_mut() {
+            drive.marked = host.marked_drives.contains(&drive.volume);
+        }
         let inputs = Inputs {
             enabled: host.enabled,
             pause_while_playing: host.pause_while_playing,
@@ -412,16 +420,26 @@ impl Shared {
     /// The drive of `track`'s file and its class, asked once per playing track. The OS
     /// query runs on the calling analysis thread with no lock held. An index that cannot
     /// be asked now is not remembered.
-    fn look_up_drive(&self, track: &TrackRef, role: Role) -> Option<PlayingDrive> {
+    fn look_up_drive(
+        &self,
+        track: &TrackRef,
+        role: Role,
+        marked_drives: &[VolumeId],
+    ) -> Option<PlayingDrive> {
         let volume = self.with_index(role, |index| {
             stored::primary_volume(index, track.id()).ok().flatten()
         })?;
         let drive = volume.map(|volume| PlayingDrive {
             class: self.host.lookup().drive_class(&volume),
+            marked: marked_drives.contains(&volume),
             volume,
         });
-        // S16 says which kind of drive it played from (T49); nothing outside a perf run.
-        crate::perf::playing_drive(track, drive.as_ref().map(|drive| drive.class));
+        // S16 says which kind of drive it played from (T49) and whether the user marked it
+        // (T51); nothing outside a perf run.
+        crate::perf::playing_drive(
+            track,
+            drive.as_ref().map(|drive| (drive.class, drive.marked)),
+        );
         lock(&self.state).playing_drive = Some((track.clone(), drive.clone()));
         drive
     }
@@ -640,14 +658,25 @@ fn analyse(shared: &Shared, candidate: Candidate, now: Instant) {
         Ok(Err(FileAnalysisError::Analysis(AnalysisError::Cancelled))) => return,
         Ok(Err(FileAnalysisError::Analysis(AnalysisError::TooShort))) => FailureReason::TooShort,
         Ok(Err(FileAnalysisError::Analysis(AnalysisError::BadFormat))) => FailureReason::BadFormat,
-        Ok(Err(FileAnalysisError::File(_))) => {
-            if !readable_now(&path, &candidate, lookup.as_ref()) {
-                // Gone, or its drive went: not the file's fault. Later.
+        Ok(Err(FileAnalysisError::File(_))) => match file_now(&path, &candidate, lookup.as_ref()) {
+            FileNow::There => FailureReason::File,
+            FileNow::Gone => {
+                // Gone from a drive that is there: the index is told, as playback tells it
+                // (V2-D35), so the track counts as missing and is not picked again until a
+                // rescan finds the file (or removes it) or *Forget missing* does. Not
+                // deferred as well: a rescan that finds it brings it back at once. Only a
+                // mark that could not be written defers it, so it is not tried in a loop.
+                if !mark_vanished(shared, &candidate) {
+                    shared.defer(candidate.track, now);
+                }
+                return;
+            }
+            // Its drive went, or the OS would not say: not the file's fault. Later.
+            FileNow::Unknown => {
                 shared.defer(candidate.track, now);
                 return;
             }
-            FailureReason::File
-        }
+        },
         Err(_) => {
             tracing::warn!("the analysis of a local track panicked; it is tried again later");
             shared.defer(candidate.track, now);
@@ -672,10 +701,50 @@ fn analyse(shared: &Shared, candidate: Candidate, now: Instant) {
     shared.helper_wake.notify_all();
 }
 
-/// Whether a file that failed to decode is still there on a connected drive (so the
-/// failure is the file's, not a drive pulled out mid-read).
-fn readable_now(path: &Path, candidate: &Candidate, lookup: &dyn VolumeLookup) -> bool {
-    path.is_file() && matches!(lookup.find(&candidate.root.volume), Ok(Some(_)))
+/// What a file that failed to open or decode is, looked at again after the failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FileNow {
+    /// Still there, at the same path on a connected drive: the failure is the file's.
+    There,
+    /// Its drive is connected (at the same place) and nothing is at its path, or a folder
+    /// is.
+    Gone,
+    /// Its drive went or moved, or the OS would not say.
+    Unknown,
+}
+
+/// Looks at a failed file again: the root is resolved afresh (a drive pulled out mid-read
+/// does not resolve; one back under another mount point gives another path), and only a
+/// file the OS says is not there is gone, as playback decides (`catalog::resolve`).
+fn file_now(path: &Path, candidate: &Candidate, lookup: &dyn VolumeLookup) -> FileNow {
+    match candidate.path(lookup) {
+        Some(fresh) if fresh == path => {}
+        _ => return FileNow::Unknown,
+    }
+    match std::fs::metadata(path) {
+        Ok(metadata) if metadata.is_file() => FileNow::There,
+        Ok(_) => FileNow::Gone,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => FileNow::Gone,
+        Err(_) => FileNow::Unknown,
+    }
+}
+
+/// Marks the candidate's location unavailable, one write, and says whether it was. Best
+/// effort, as playback's: the next scan of its root sets the flag right either way.
+fn mark_vanished(shared: &Shared, candidate: &Candidate) -> bool {
+    let key = LocationKey {
+        root: candidate.root.clone(),
+        relative_path: candidate.relative_path.clone(),
+    };
+    let marked = matches!(
+        shared.with_index(Role::Job, |index| index.set_location_available(&key, false)),
+        Some(Ok(true))
+    );
+    if marked {
+        lock(&shared.state).counts_dirty = true;
+        shared.helper_wake.notify_all();
+    }
+    marked
 }
 
 /// The helper: the cache loads, the watchdog over the file in flight, the counts, and the
@@ -783,20 +852,23 @@ fn emit(shared: &Shared) {
             Ok::<_, oxitide_local::index::Error>((
                 stored::counts(index, VERSION)?,
                 away_count(index, &away)?,
+                stored::missing(index, VERSION, &away)?,
             ))
         });
         let mut state = lock(&shared.state);
         match found {
-            Some(Ok((counts, away))) => {
+            Some(Ok((counts, away, missing))) => {
                 let status = &mut state.status;
                 let changed = status.analysed != counts.analysed
                     || status.failed != counts.failed
                     || status.total != counts.total
-                    || status.away != away;
+                    || status.away != away
+                    || status.missing != missing;
                 status.analysed = counts.analysed;
                 status.failed = counts.failed;
                 status.total = counts.total;
                 status.away = away;
+                status.missing = missing;
                 state.status_dirty |= changed;
             }
             // No index, or it cannot be read: asked again on a later tick.

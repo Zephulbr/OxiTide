@@ -517,33 +517,77 @@ pub async fn local_add_folder(
     if let Err(error) = source.scan_folder(&root) {
         tracing::warn!("the new library folder is scanned at the next start: {error}");
     }
-    // The presence lookup and the view's paths ask the OS: the blocking pool.
+    // The presence lookup, the view's paths and the drive's class ask the OS: the
+    // blocking pool.
     let view_source = Arc::clone(&source);
+    let marked = state.config().local.read_beside_playback;
     blocking(move || {
         view_source.refresh_presence();
-        view_source
+        let views: Vec<_> = view_source
             .folder_views()
             .into_iter()
-            .find(|view| view.root == root)
-            .map(LocalRootDto::from)
+            .filter(|view| view.root == root)
+            .collect();
+        crate::sources::local::root_rows(views, view_source.lookup().as_ref(), &marked)
+            .into_iter()
+            .next()
     })
     .await
 }
 
-/// The library folders with their state and indexed file counts (V2-D38). The
-/// presence lookup asks the OS, so it runs on the blocking pool.
+/// The library folders with their state, indexed file counts (V2-D38) and drive marks
+/// (M6 T51). The presence lookup and the drives' classes ask the OS, so they run on the
+/// blocking pool.
 #[tauri::command]
 pub async fn local_roots(state: State<'_, AppState>) -> Result<Vec<LocalRootDto>, String> {
     let source = local_source(&state)?;
+    let marked = state.config().local.read_beside_playback;
     blocking(move || {
         source.refresh_presence();
-        source
-            .folder_views()
-            .into_iter()
-            .map(LocalRootDto::from)
-            .collect()
+        crate::sources::local::root_rows(source.folder_views(), source.lookup().as_ref(), &marked)
     })
     .await
+}
+
+/// Marks one drive to be read beside playback, or clears its mark (M6 T51): the analysis
+/// then reads the files on an external disk that seeks or does not say it is an SSD while
+/// one of them plays (`analysis::rules::same_drive_yields`). `volume_id` is a folder row's
+/// `volume_id`; setting a mark needs a library folder on that drive (memory, no OS query),
+/// clearing one always works. The drive's class is not checked here (a storage query): a
+/// mark on another class is stored and changes nothing. It counts from the job's next
+/// pick; a file in flight on a drive whose mark is cleared is abandoned at the helper's
+/// next look, as any same-drive clash. A config writer. `NOT_EXPOSED`.
+#[tauri::command]
+pub fn local_read_beside_playback(
+    state: State<'_, AppState>,
+    volume_id: String,
+    on: bool,
+) -> Result<(), String> {
+    write_read_beside_playback(&state, &volume_id, on, |config| config.save())
+}
+
+fn write_read_beside_playback(
+    state: &AppState,
+    volume_id: &str,
+    on: bool,
+    save: impl FnOnce(&Config) -> Result<(), String>,
+) -> Result<(), String> {
+    let volume = oxitide_local::volume::VolumeId::from_stored(volume_id);
+    if on
+        && !state
+            .config()
+            .local
+            .roots
+            .iter()
+            .any(|root| root.volume == volume)
+    {
+        return Err(format!("no library folder is on the drive {volume_id}"));
+    }
+    write_analysis(
+        state,
+        |local| local.mark_read_beside_playback(&volume, on),
+        save,
+    )
 }
 
 /// Removes a library folder (V2-D38). The folder leaves the sources first, its
@@ -568,6 +612,8 @@ pub async fn local_remove_root(
                     .local
                     .roots
                     .retain(|existing| root_id(existing) != root_id(&root));
+                // A drive no folder is on any more loses its mark (M6 T51).
+                config.local.keep_marks_of_folders();
                 config.save()?;
                 let changed = state.set_config(config);
                 state.sources_changed(changed);
@@ -5403,6 +5449,10 @@ mod tests {
         // config) that then wake the job, one short lock.
         "local_analysis",
         "local_analysis_pause_while_playing",
+        // A drive's mark to be read beside playback (M6 T51): a config writer
+        // (read-modify-write of the whole config, beside the other `[local]` writers) that
+        // checks the folders in memory and then wakes the job, one short lock. No OS query.
+        "local_read_beside_playback",
         // The mixes' day start hour (V2-D15): a config writer (read-modify-write of the
         // whole config) that then asks the mixes thread for a pass, one short lock.
         "local_mixes_day_start",
@@ -5784,6 +5834,58 @@ mod tests {
             crate::analysis::status(&state),
             crate::analysis::unavailable()
         );
+    }
+
+    #[test]
+    fn a_drive_mark_is_set_and_cleared_once_per_drive_and_needs_a_folder_on_it() {
+        use oxitide_local::volume::{LibraryRoot, VolumeId};
+        const DRIVE: &str = "win-guid:Volume{00000000-0000-0000-0000-0000000000d1}";
+        const OTHER: &str = "win-guid:Volume{00000000-0000-0000-0000-0000000000d2}";
+        let state = AppState::default();
+        let mut config = state.config();
+        // Two folders on one drive.
+        for path in ["Music", "Jazz"] {
+            config.local.roots.push(LibraryRoot {
+                volume: VolumeId::from_stored(DRIVE),
+                path_in_volume: path.to_owned(),
+                label: None,
+            });
+        }
+        state.set_config(config);
+        let marks = || state.config().local.read_beside_playback;
+
+        write_read_beside_playback(&state, DRIVE, true, |config| {
+            assert_eq!(
+                config.local.read_beside_playback,
+                [VolumeId::from_stored(DRIVE)],
+                "the saved config carries it"
+            );
+            Ok(())
+        })
+        .expect("saved");
+        // The second folder's switch is the same drive: still one mark.
+        write_read_beside_playback(&state, DRIVE, true, |_| Ok(())).expect("saved");
+        assert_eq!(marks(), [VolumeId::from_stored(DRIVE)]);
+
+        // No folder on that drive: refused, nothing saved.
+        let refused = write_read_beside_playback(&state, OTHER, true, |_| {
+            panic!("a refused mark is not saved")
+        });
+        assert!(refused.unwrap_err().contains("no library folder"));
+        assert_eq!(marks(), [VolumeId::from_stored(DRIVE)]);
+
+        // A failed save changes nothing.
+        assert!(
+            write_read_beside_playback(&state, DRIVE, false, |_| Err("disk full".to_owned()))
+                .is_err()
+        );
+        assert_eq!(marks(), [VolumeId::from_stored(DRIVE)]);
+
+        write_read_beside_playback(&state, DRIVE, false, |_| Ok(())).expect("saved");
+        assert!(marks().is_empty());
+        // Clearing a mark that is not there, or one on a drive with no folder, is fine.
+        write_read_beside_playback(&state, OTHER, false, |_| Ok(())).expect("saved");
+        assert!(marks().is_empty());
     }
 
     #[test]

@@ -235,8 +235,11 @@ export function threadMetrics(rows) {
 /// What the app's `drive` rows say about the drives the played local files were on (T49):
 /// the analysis looks each playing track's drive up once. `drive_class` and
 /// `drive_seek_penalty` are the distinct answers (`+` between several; a class of `null`,
-/// no volume, is `none`), `drive_tracks` the tracks looked up, and `drive_yield_tracks`
-/// those whose drive the analysis left to playback (`0`: every one was read beside it).
+/// no volume, is `none`), `drive_marked` whether the user had marked the drive to be read
+/// beside playback (T51: `yes`, `no`, both with `+`; absent for rows from before it and
+/// for tracks with no volume), `drive_tracks` the tracks looked up, and
+/// `drive_yield_tracks` those whose drive the analysis left to playback, the mark counted
+/// (`0`: every one was read beside it).
 export function driveMetrics(rows) {
   if (rows.length === 0) return {};
   const distinct = (values) => [...new Set(values)].join("+");
@@ -245,6 +248,8 @@ export function driveMetrics(rows) {
     drive_tracks: new Set(rows.map((r) => r.track_id)).size,
     drive_yield_tracks: new Set(rows.filter((r) => r.same_drive_yields === true).map((r) => r.track_id)).size,
   };
+  const marks = rows.map((r) => r.marked).filter((m) => typeof m === "boolean");
+  if (marks.length > 0) out.drive_marked = distinct(marks.map((m) => (m ? "yes" : "no")));
   const penalties = rows.map((r) => r.seek_penalty).filter((p) => typeof p === "string");
   if (penalties.length > 0) out.drive_seek_penalty = distinct(penalties);
   return out;

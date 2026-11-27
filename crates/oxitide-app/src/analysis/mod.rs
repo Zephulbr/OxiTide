@@ -26,10 +26,19 @@
 //! See [`rules`]: a scan (and 5 s after it), a track start, resume or seek (10 s), the
 //! AutoMix tail (the last 30 s with AutoMix on), battery, *Pause analysis while playing*,
 //! and a perf scenario other than S16. While a local file plays from a drive that is
-//! neither built into the computer nor an external disk with no seek penalty (an SSD), the
-//! files on that drive are left for later ([`rules::same_drive_yields`]). Only a stop, *Analyse library* turned off, Local
-//! going, *Pause analysis while playing* or a same-drive clash abandons the file in
-//! flight; the rest wait for it to finish.
+//! neither built into the computer nor an external disk with no seek penalty (an SSD), nor
+//! an external disk the user marked to be read beside playback (`[local]
+//! read_beside_playback`, read with the other settings on every decision), the files on
+//! that drive are left for later ([`rules::same_drive_yields`]). Only a stop, *Analyse
+//! library* turned off, Local going, *Pause analysis while playing* or a same-drive clash
+//! (a mark cleared included) abandons the file in flight; the rest wait for it to finish.
+//!
+//! # Missing files
+//!
+//! A file that fails and is then not there, on a drive that is, has its location marked
+//! unavailable (as playback does, V2-D35): it is not picked again, and the status counts
+//! it as `missing` until a rescan finds the file again (or removes it) or *Forget missing*
+//! does.
 //!
 //! # The event
 //!
@@ -85,6 +94,11 @@ pub struct AnalysisStatus {
     pub total: u64,
     /// Tracks still to analyse whose file is on a drive that is away.
     pub away: u64,
+    /// Tracks neither analysed nor failed whose file is gone although its drive is there
+    /// (the index marks the location unavailable), or that have no location: they wait for
+    /// a rescan or *Forget missing* (`oxitide_local::analysis::missing`). Never counted in
+    /// `away`.
+    pub missing: u64,
     /// A track is being analysed now.
     pub running: bool,
     /// Why nothing is analysed now; `null` while running, and when everything is done.
@@ -153,13 +167,15 @@ impl AnalysisHost for LocalAnalysisHost {
             return HostInputs::default();
         };
         let state = self.app.state::<AppState>();
-        let (enabled, pause_while_playing, automix) = {
+        let (enabled, pause_while_playing, automix, marked_drives) = {
             let config = state.config.lock().unwrap_or_else(|p| p.into_inner());
             let crossfade = &config.dsp.crossfade;
             (
                 config.local.analysis,
                 config.local.analysis_pause_while_playing,
                 crossfade.duration_ms > 0 && oxitide_audio::automix::active(crossfade),
+                // Under the same lock: no read of its own (an empty list allocates nothing).
+                config.local.read_beside_playback.clone(),
             )
         };
         let local_ready = source.host().is_some()
@@ -180,6 +196,7 @@ impl AnalysisHost for LocalAnalysisHost {
             ),
             on_battery: self.on_battery(now),
             automix,
+            marked_drives,
             seen: source.watch().seen(now),
         }
     }

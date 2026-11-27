@@ -66,6 +66,7 @@ const progress = (patch: Partial<AnalysisStatus> = {}): AnalysisStatus => ({
   failed: 0,
   total: 10_000,
   away: 0,
+  missing: 0,
   running: true,
   paused_reason: null,
   ...patch,
