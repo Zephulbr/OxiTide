@@ -85,6 +85,11 @@ pub struct AnalysisStatus {
     pub total: u64,
     /// Tracks still to analyse whose file is on a drive that is away.
     pub away: u64,
+    /// Tracks neither analysed nor failed whose file is gone although its drive is there
+    /// (the index marks the location unavailable), or that have no location: they wait for
+    /// a rescan or *Forget missing* (`oxitide_local::analysis::missing`). Never counted in
+    /// `away`.
+    pub missing: u64,
     /// A track is being analysed now.
     pub running: bool,
     /// Why nothing is analysed now; `null` while running, and when everything is done.

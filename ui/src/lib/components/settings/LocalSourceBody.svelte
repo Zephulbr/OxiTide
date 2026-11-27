@@ -263,6 +263,9 @@
           {#if status.away > 0}
             <p>{t("sources.local.analysisAway", { count: status.away })}</p>
           {/if}
+          {#if status.missing > 0}
+            <p>{t("sources.local.analysisMissing", { count: status.missing })}</p>
+          {/if}
         {/if}
         {#if state !== null}<p class="state">{state}</p>{/if}
       </div>

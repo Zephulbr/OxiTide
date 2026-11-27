@@ -9,6 +9,7 @@ use oxitide_local::volume::VolumeKind;
 
 use super::super::testing::{quick, tone, wait_until, write_wav, FileWriter, Library, TestHost};
 use super::*;
+use crate::sources::local::testing::USB;
 
 const LONG: Duration = Duration::from_secs(60);
 
@@ -297,14 +298,120 @@ fn the_away_count_is_the_tracks_that_wait_for_a_drive_that_is_away() {
     library.source.refresh_presence();
     wait_until(LONG, "one track waiting for the drive", || {
         status_is(&host, |s| {
-            s.away == 1 && s.analysed == 1 && s.failed == 1 && s.total == 3
+            s.away == 1 && s.analysed == 1 && s.failed == 1 && s.total == 3 && s.missing == 0
         })
     });
+    // The scan host marks the files of a drive that left unavailable: they are still away,
+    // not missing.
+    library
+        .index()
+        .set_root_available(&crate::sources::local::testing::folder(USB, "Music"), false)
+        .unwrap();
+    service(&library).note_index();
+    std::thread::sleep(Duration::from_millis(400));
+    let status = service(&library).status();
+    assert_eq!((status.away, status.missing), (1, 0), "{status:?}");
 
     library.plug();
     library.source.refresh_presence();
     wait_until(LONG, "nothing waiting once it is back", || {
         status_is(&host, |s| s.away == 0 && s.analysed == 1)
+    });
+}
+
+/// A file deleted from a connected drive: the job finds it gone, the index marks it, and
+/// the track counts as missing (not due, so the library is done) until a rescan finds the
+/// file again.
+#[test]
+fn a_file_gone_from_a_connected_drive_counts_as_missing_until_a_rescan_finds_it() {
+    let (a, b) = (wav(4.0, 220.0), wav(4.0, 330.0));
+    let library = Library::new("missing", &[("a.wav", &a), ("b.wav", &b)]);
+    let gone = library.dir.join("drive").join("Music").join("b.wav");
+    std::fs::remove_file(&gone).unwrap();
+    let host = TestHost::new(&library.source);
+    start(&library, &host);
+    wait_until(LONG, "one analysed, one missing, done", || {
+        status_is(&host, |s| {
+            s.analysed == 1
+                && s.missing == 1
+                && s.failed == 0
+                && s.away == 0
+                && s.total == 2
+                && !s.running
+                && s.paused_reason.is_none()
+        })
+    });
+    // Marked as playback marks a vanished copy: the next pick does not try it again.
+    let candidates = oxitide_local::analysis::candidates(
+        &library.index(),
+        &Pick {
+            version: VERSION,
+            first: &[],
+            skip_volumes: &[],
+            skip_tracks: &[],
+            limit: 10,
+        },
+    )
+    .unwrap();
+    assert!(candidates.is_empty(), "{candidates:?}");
+    assert_eq!(counts(&library.index(), VERSION).unwrap().failed, 0);
+
+    // It comes back, and a rescan finds it.
+    wav(4.0, 330.0)(&gone);
+    library.source.rescan_all().unwrap();
+    wait_until(LONG, "both analysed, nothing missing", || {
+        status_is(&host, |s| s.analysed == 2 && s.missing == 0)
+    });
+}
+
+/// What a failed file is, looked at again: only nothing (or a folder) at its path on a
+/// drive that is there is gone.
+#[test]
+fn a_failed_file_is_gone_only_when_its_drive_is_there_and_its_path_is_empty() {
+    let (a, b) = (wav(4.0, 220.0), wav(4.0, 330.0));
+    let library = Library::new("file-now", &[("a.wav", &a), ("b.wav", &b)]);
+    let lookup = library.source.lookup();
+    let candidate = |name: &str| Candidate {
+        track: library.track(name).id().to_owned(),
+        root: crate::sources::local::testing::folder(USB, "Music"),
+        relative_path: name.to_owned(),
+        size: 0,
+        mtime: 0,
+    };
+    let (a, b) = (candidate("a.wav"), candidate("b.wav"));
+    let path_a = a.path(lookup.as_ref()).unwrap();
+    let path_b = b.path(lookup.as_ref()).unwrap();
+    assert_eq!(file_now(&path_a, &a, lookup.as_ref()), FileNow::There);
+    std::fs::remove_file(&path_b).unwrap();
+    assert_eq!(file_now(&path_b, &b, lookup.as_ref()), FileNow::Gone);
+    // A folder where the file was is the file being gone, as playback says.
+    std::fs::create_dir(&path_b).unwrap();
+    assert_eq!(file_now(&path_b, &b, lookup.as_ref()), FileNow::Gone);
+    // The drive was pulled out mid-read: not known.
+    library.unplug();
+    assert_eq!(file_now(&path_a, &a, lookup.as_ref()), FileNow::Unknown);
+    assert_eq!(file_now(&path_b, &b, lookup.as_ref()), FileNow::Unknown);
+    // Back under another mount point: the old path is not the file's now.
+    library.lookup.attach(crate::sources::local::testing::drive(
+        USB,
+        &library.dir.join("elsewhere").display().to_string(),
+        VolumeKind::Removable,
+    ));
+    assert_eq!(file_now(&path_b, &b, lookup.as_ref()), FileNow::Unknown);
+}
+
+/// A rescan that finds the file still gone removes its location, and the track with it.
+#[test]
+fn a_rescan_takes_a_missing_track_out_of_the_count_and_the_library() {
+    let (a, b) = (wav(4.0, 220.0), wav(4.0, 330.0));
+    let library = Library::new("missing-gone", &[("a.wav", &a), ("b.wav", &b)]);
+    std::fs::remove_file(library.dir.join("drive").join("Music").join("b.wav")).unwrap();
+    let host = TestHost::new(&library.source);
+    start(&library, &host);
+    wait_until(LONG, "one missing", || status_is(&host, |s| s.missing == 1));
+    library.source.rescan_all().unwrap();
+    wait_until(LONG, "the track gone from the count", || {
+        status_is(&host, |s| s.missing == 0 && s.total == 1 && s.analysed == 1)
     });
 }
 

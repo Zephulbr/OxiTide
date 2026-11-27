@@ -500,7 +500,7 @@ describe("Local's card", () => {
   }
 
   it("says how many tracks wait for a drive that is away, only when some do", () => {
-    const status = { analysed: 4, failed: 0, total: 10, running: false, paused_reason: null };
+    const status = { analysed: 4, failed: 0, total: 10, missing: 0, running: false, paused_reason: null };
     mocks.analysis.status = { ...status, away: 1 };
     renderPanel();
     expect(progressText()).toContain("1 track waits for a drive that's away");
@@ -514,8 +514,27 @@ describe("Local's card", () => {
     expect(progressText()).not.toContain("away");
   });
 
+  it("says how many tracks' files are missing, points at a rescan or Forget missing, only when some are", () => {
+    const status = { analysed: 4, failed: 0, total: 10, away: 0, missing: 0, running: false, paused_reason: null };
+    mocks.analysis.status = { ...status, missing: 1 };
+    renderPanel();
+    expect(progressText()).toContain(t("sources.local.analysisMissing", { count: 1 }));
+    expect(progressText()).toContain("1 track's file is missing");
+    expect(progressText()).toContain("Forget missing");
+    cleanup();
+    mocks.analysis.status = { ...status, missing: 3, away: 2 };
+    renderPanel();
+    expect(progressText()).toContain("3 tracks' files are missing");
+    // Beside the away line, each its own count.
+    expect(progressText()).toContain("2 tracks wait for a drive that's away");
+    cleanup();
+    mocks.analysis.status = { ...status, missing: 0 };
+    renderPanel();
+    expect(progressText()).not.toContain("missing");
+  });
+
   it("words the progress as N of M, failed tracks counted as done and said", () => {
-    mocks.analysis.status = { analysed: 40, failed: 2, total: 50, away: 0, running: true, paused_reason: null };
+    mocks.analysis.status = { analysed: 40, failed: 2, total: 50, away: 0, missing: 0, running: true, paused_reason: null };
     renderPanel();
     const text = progressText();
     expect(text).toContain(t("sources.local.analysisProgress", { done: 42, total: 50 }));
@@ -525,7 +544,7 @@ describe("Local's card", () => {
   });
 
   it("says why the analysis waits, and nothing about failures when there are none", () => {
-    mocks.analysis.status = { analysed: 5, failed: 0, total: 50, away: 0, running: false, paused_reason: "battery" };
+    mocks.analysis.status = { analysed: 5, failed: 0, total: 50, away: 0, missing: 0, running: false, paused_reason: "battery" };
     renderPanel();
     const text = progressText();
     expect(text).toContain("Analysed 5 of 50");
@@ -534,13 +553,13 @@ describe("Local's card", () => {
   });
 
   it("shows one failure in the singular, no state once all is done, and an empty library", () => {
-    mocks.analysis.status = { analysed: 9, failed: 1, total: 10, away: 0, running: false, paused_reason: null };
+    mocks.analysis.status = { analysed: 9, failed: 1, total: 10, away: 0, missing: 0, running: false, paused_reason: null };
     renderPanel();
     expect(progressText()).toContain("Analysed 10 of 10");
     expect(progressText()).toContain("1 track couldn't be analysed");
     expect(progressText()).not.toContain("Paused");
     cleanup();
-    mocks.analysis.status = { analysed: 0, failed: 0, total: 0, away: 0, running: false, paused_reason: "unavailable" };
+    mocks.analysis.status = { analysed: 0, failed: 0, total: 0, away: 0, missing: 0, running: false, paused_reason: "unavailable" };
     renderPanel();
     expect(progressText()).toContain(t("sources.local.analysisEmpty"));
     expect(progressText()).toContain(t("sources.local.analysisState.unavailable"));

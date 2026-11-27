@@ -1353,6 +1353,7 @@
   "sources.local.analysisProgress": "Analysed {done, number} of {total, number}",
   "sources.local.analysisFailed": "{count, plural, one {# track couldn't be analysed} other {# tracks couldn't be analysed}}",
   "sources.local.analysisAway": "{count, plural, one {# track waits for a drive that's away} other {# tracks wait for a drive that's away}}",
+  "sources.local.analysisMissing": "{count, plural, one {# track's file is missing, so it can't be analysed. Rescan to find it again, or use “Forget missing” to remove it.} other {# tracks' files are missing, so they can't be analysed. Rescan to find them again, or use “Forget missing” to remove them.}}",
   "sources.local.analysisEmpty": "No tracks to analyse yet.",
   "sources.local.analysisState.running": "Analysing…",
   "sources.local.analysisState.off": "Analysis is off. Tracks already analysed are still used.",

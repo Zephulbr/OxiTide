@@ -1353,6 +1353,7 @@
   "sources.local.analysisProgress": "Progress of the analysis: {done} tracks are done (analysed, or failed) out of {total} tracks in the library. Both are formatted numbers.",
   "sources.local.analysisFailed": "How many tracks could not be analysed (too short, damaged or unreadable files). Plural by {count}.",
   "sources.local.analysisAway": "A line under the analysis progress, shown only above zero: tracks that still need analysing but whose drive (for example an unplugged USB disk) is not connected now. Plural by {count}.",
+  "sources.local.analysisMissing": "A line under the analysis progress, shown only above zero: tracks whose music file was deleted or moved although its drive is connected, so they can never be analysed as they are. “Rescan” and “Forget missing” are the names of buttons on the same card (sources.local.rescan, sources.local.forgetAction): use the same words as those translations. Plural by {count}.",
   "sources.local.analysisEmpty": "Shown instead of the progress when the local library has no tracks yet.",
   "sources.local.analysisState.running": "State line: a track is being analysed right now. Ends with an ellipsis (…).",
   "sources.local.analysisState.off": "State line: the 'Analyse library' setting is off; the analyses already made keep being used by AutoMix.",

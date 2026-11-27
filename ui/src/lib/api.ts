@@ -1076,6 +1076,8 @@ export interface AnalysisStatus {
   total: number;
   /** Tracks still to analyse whose file is on a drive that is away. */
   away: number;
+  /** Tracks neither analysed nor failed whose file is gone although its drive is connected (or that have no location): they wait for a rescan or *Forget missing*. Never counted in `away`. */
+  missing: number;
   /** A track is being analysed now. */
   running: boolean;
   /** Why nothing is analysed now; null while running and when everything is done. */
