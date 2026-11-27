@@ -98,6 +98,16 @@ impl MixHost for Fake {
         }
     }
 
+    fn is_analysed(&self, track: &str) -> bool {
+        let analysed = self.analysed.load(Ordering::SeqCst);
+        self.tracks
+            .lock()
+            .unwrap()
+            .iter()
+            .take(analysed)
+            .any(|row| row.track == track)
+    }
+
     fn analysis_on(&self) -> bool {
         true
     }
@@ -377,6 +387,49 @@ fn the_sound_shelves_recompute_as_the_library_is_analysed() {
     let (later, _) = service.mix("similar:t150", wait).unwrap();
     assert_eq!(later.reason, Some(EmptyReason::SeedNotAnalysed));
     assert!(service.mix("similar:nope", wait).is_none());
+}
+
+#[test]
+fn an_empty_similar_mix_reads_the_analyses_again_only_when_they_could_fill_it() {
+    let host = Fake::new(200);
+    let service = MixService::start(host.clone(), timing()).unwrap();
+    let wait = Duration::from_secs(5);
+    let sound_reads = || host.analysis_reads.load(Ordering::SeqCst);
+    let analysed = |count: usize| host.analysed.store(count, Ordering::SeqCst);
+    let reason = |id: &str| service.mix(id, wait).expect("the mix").0.reason;
+
+    analysed(60);
+    assert_eq!(reason("similar:t150"), Some(EmptyReason::SeedNotAnalysed));
+    assert_eq!(sound_reads(), 1, "the first pass");
+
+    // Other tracks were analysed, not the seed: nothing to read again for.
+    analysed(140);
+    assert_eq!(reason("similar:t150"), Some(EmptyReason::SeedNotAnalysed));
+    assert_eq!(sound_reads(), 1);
+
+    // The seed too: read again, and the mix is made from what is there now.
+    analysed(151);
+    assert_eq!(reason("similar:t150"), None);
+    assert_eq!(sound_reads(), 2);
+    // A mix with tracks is answered from the pass, however far the count moves.
+    analysed(160);
+    assert_eq!(reason("similar:t150"), None);
+    assert_eq!(sound_reads(), 2);
+
+    // Too few neighbours: read again when the count moved, not while it stands.
+    analysed(5);
+    service.note_index();
+    wait_for(|| service.cached().unwrap().sound().rows == 5);
+    let reads = sound_reads();
+    assert_eq!(reason("similar:t000"), Some(EmptyReason::TooFew));
+    assert_eq!(sound_reads(), reads);
+    analysed(60);
+    assert_eq!(reason("similar:t000"), None);
+    assert_eq!(sound_reads(), reads + 1);
+    // Only a similar mix does this: an unknown artist's mix stays what it was.
+    analysed(70);
+    assert!(service.mix("artist:nobody", wait).is_none());
+    assert_eq!(sound_reads(), reads + 1);
 }
 
 #[test]
