@@ -54,7 +54,7 @@ function header(patch: Partial<LocalMixShelf> = {}): LocalMixShelf {
 }
 
 function page(rows: TrackSummary[], total: number, patch: Partial<LocalMixShelf> = {}): LocalMixPage {
-  return { mix: header(patch), items: { items: rows, total } };
+  return { mix: header(patch), items: { items: rows, total }, reason: null };
 }
 
 function fakeNav() {

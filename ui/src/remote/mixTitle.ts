@@ -1,4 +1,4 @@
-import type { LocalMixShelf } from "../lib/api";
+import type { LocalMixShelf, LocalSoundMixBand } from "../lib/api";
 import { t } from "./i18n.svelte";
 
 /// A Local mix's title in the phone's words (V2-D15). The PC sends the kind and its parts,
@@ -21,5 +21,23 @@ export function mixTitle(mix: Pick<LocalMixShelf, "kind" | "parts">): string {
       return t("mix.title.decade", { decade: String(mix.parts.decade ?? "") });
     case "artist":
       return t("mix.title.artist", { artist: mix.parts.artist?.name ?? "" });
+    case "similar": {
+      // The seed's title is empty when its row could not be read.
+      const title = mix.parts.track?.title ?? "";
+      return title === "" ? t("mix.title.similarVibe") : t("mix.title.similarTo", { title });
+    }
+    case "flow":
+      return flowTitle(mix.parts.band ?? "steady");
+  }
+}
+
+function flowTitle(band: LocalSoundMixBand): string {
+  switch (band) {
+    case "calm":
+      return t("mix.title.flowCalm");
+    case "steady":
+      return t("mix.title.flowSteady");
+    case "lively":
+      return t("mix.title.flowLively");
   }
 }

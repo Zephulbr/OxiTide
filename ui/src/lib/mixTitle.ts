@@ -1,4 +1,4 @@
-import type { LocalMixShelf } from "./api";
+import type { LocalMixShelf, LocalSoundMixBand } from "./api";
 import { t } from "./i18n.svelte";
 
 /// A mix's title as the UI words it (V2-D15). The backend sends data, not a sentence:
@@ -24,5 +24,23 @@ export function mixTitle(mix: Pick<LocalMixShelf, "kind" | "parts">): string {
       const artist = mix.parts.artist?.name ?? "";
       return artist === "" ? t("local.mix.moreFromArtist") : t("local.mix.title.artist", { artist });
     }
+    case "similar": {
+      // The seed's title is empty when its row could not be read.
+      const title = mix.parts.track?.title ?? "";
+      return title === "" ? t("local.mix.title.similarVibe") : t("local.mix.title.similarTo", { title });
+    }
+    case "flow":
+      return flowTitle(mix.parts.band ?? "steady");
+  }
+}
+
+function flowTitle(band: LocalSoundMixBand): string {
+  switch (band) {
+    case "calm":
+      return t("local.mix.title.flowCalm");
+    case "steady":
+      return t("local.mix.title.flowSteady");
+    case "lively":
+      return t("local.mix.title.flowLively");
   }
 }

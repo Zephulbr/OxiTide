@@ -985,9 +985,14 @@ export const LOCAL_TAG_HEALTH_CHANGED_EVENT = "local_tag_health_changed";
 
 /* Local mixes (V2-D15, M6 T44). These mirror `crates/oxitide-app/src/mixes/mod.rs`, which
    serializes snake_case. The title is data: the UI words it. */
-/** Which rule made a mix. */
+/** Which rule made a mix. `similar` (*Similar vibe* from a seed track) and `flow` (one band
+ *  of the analysed library, flow-ordered) are the feature-based ones (M6 T46), over the stored
+ *  analyses. */
 export type LocalMixKind =
-  | "recent" | "on_repeat" | "rediscover" | "never_played" | "genre" | "decade" | "artist";
+  | "recent" | "on_repeat" | "rediscover" | "never_played" | "genre" | "decade" | "artist"
+  | "similar" | "flow";
+/** A flow mix's band, by the level and tempo of its tracks (the library's terciles). */
+export type LocalSoundMixBand = "calm" | "steady" | "lively";
 /** What a mix's title is made of (only the part its kind has is present). */
 export interface LocalMixParts {
   /** A `genre` mix: the genre as most of its files spell it. */
@@ -996,16 +1001,22 @@ export interface LocalMixParts {
   decade?: number;
   /** An `artist` mix: the artist, linkable. `name` is empty for an artist with no mix. */
   artist?: ArtistLink;
+  /** A `similar` mix: its seed. `title` and `artist` (the one-line display string) are empty
+   *  when the track's row could not be read. */
+  track?: { ref: TrackRef; title: string; artist: string };
+  /** A `flow` mix: its band. */
+  band?: LocalSoundMixBand;
 }
 /** One mix, as Home lists it and as its page's header reads. */
 export interface LocalMixShelf {
   /** `recent`, `on_repeat`, `rediscover`, `never_played`, `genre:<normalised genre>`,
-   *  `decade:<first year>`, `artist:<artist id>`. Stable for the same mix; pass it to
-   *  `localMix`. */
+   *  `decade:<first year>`, `artist:<artist id>`, `similar:<track id>`, `flow:<band>`.
+   *  Stable for the same mix; pass it to `localMix`. */
   id: string;
   kind: LocalMixKind;
   parts: LocalMixParts;
-  /** The tracks the mix plays (at most 100); also the `total` of its page. */
+  /** The tracks the mix plays (at most 100, a sound mix at most 50); also the `total` of its
+   *  page, and 0 on an empty one. */
   track_count: number;
   /** Up to four distinct local covers, in track order. */
   covers: ArtRef[];
@@ -1018,9 +1029,9 @@ export type LocalMixEmptyReason = "seed_not_analysed" | "too_few" | "analysis_of
 export interface LocalMixPage {
   mix: LocalMixShelf;
   items: Paged<TrackSummary>;
-  /** Always sent (null unless a *Similar vibe* mix cannot be made); optional here so pages
-   *  built before it still type. A null reason with `track_count` 0 is T45's "gone" state. */
-  reason?: LocalMixEmptyReason | null;
+  /** Null unless a *Similar vibe* mix cannot be made. A null reason with `track_count` 0
+   *  is the "gone" state. */
+  reason: LocalMixEmptyReason | null;
 }
 /** The order `localMix` pages a mix in: `mix` (the day's, the default) or `flow` (the whole
  *  mix flow-ordered, then paged; stable across pages the same day). */
@@ -1029,43 +1040,11 @@ export type LocalMixOrder = "mix" | "flow";
  *  hour changed); no payload. Ask `localMixes` (and `localSoundMixes`) again. */
 export const LOCAL_MIXES_CHANGED_EVENT = "local_mixes_changed";
 
-/* The feature-based mixes (V2-D15, M6 T46), over the stored analyses. Kept apart from
-   `LocalMixKind` until T48 words their titles (`mixTitle`'s switch has no case for them). */
-/** `similar`: *Similar vibe* from a seed track (`similar:<track id>`); `flow`: one band of the
- *  analysed library, flow-ordered (`flow:calm`, `flow:steady`, `flow:lively`). */
-export type LocalSoundMixKind = "similar" | "flow";
-/** A flow mix's band, by the level and tempo of its tracks (the library's terciles). */
-export type LocalSoundMixBand = "calm" | "steady" | "lively";
-/** What a sound mix's title is made of (only the part its kind has is present). */
-export interface LocalSoundMixParts {
-  /** A `similar` mix: its seed. `title` and `artist` (the one-line display string) are empty
-   *  when the track's row could not be read. */
-  track?: { ref: TrackRef; title: string; artist: string };
-  /** A `flow` mix: its band. */
-  band?: LocalSoundMixBand;
-}
-/** One sound mix, as Home lists it and as its page's header reads. */
-export interface LocalSoundMixShelf {
-  /** `similar:<track id>` or `flow:<band>`; pass it to `localMix` like any mix id. */
-  id: string;
-  kind: LocalSoundMixKind;
-  parts: LocalSoundMixParts;
-  /** The tracks the mix plays (at most 50); 0 on an empty page. */
-  track_count: number;
-  /** Up to four distinct local covers, in track order. */
-  covers: ArtRef[];
-}
-/** A page of a sound mix (`localSimilarMix`, or `localMix` with a sound mix id). */
-export interface LocalSoundMixPage {
-  mix: LocalSoundMixShelf;
-  items: Paged<TrackSummary>;
-  reason: LocalMixEmptyReason | null;
-}
 /** Home's sound shelves: *Similar vibe* (best seed first, at most two), then the flow mixes in
  *  band order. Empty until `needed` tracks are analysed; `analysed` is the count now, for the
  *  "N of M" line. */
 export interface LocalSoundMixes {
-  shelves: LocalSoundMixShelf[];
+  shelves: LocalMixShelf[];
   analysed: number;
   needed: number;
 }
@@ -1794,7 +1773,7 @@ export const api = {
    *  order (at most 50). An empty page carries a `reason`; a seed no longer in the library, or
    *  a ref of another source, is refused. Also on the phone. */
   localSimilarMix: (trackRef: TrackRef, page: Page) =>
-    invoke<LocalSoundMixPage>("local_similar_mix", { trackRef, page }),
+    invoke<LocalMixPage>("local_similar_mix", { trackRef, page }),
   /** Home's sound shelves and the analysed count. Re-read on `local_analysis_changed` and
    *  `local_mixes_changed`. Also on the phone. */
   localSoundMixes: () => invoke<LocalSoundMixes>("local_sound_mixes"),

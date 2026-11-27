@@ -37,8 +37,8 @@ describe("local mixes' helpers", () => {
   it("reads every page until the total", async () => {
     vi.mocked(api.localMix).mockImplementation(async (_id, page) =>
       page.offset === 0
-        ? { mix, items: { items: [row(1)], total: 2 } }
-        : { mix, items: { items: [row(2)], total: 2 } },
+        ? { mix, items: { items: [row(1)], total: 2 }, reason: null }
+        : { mix, items: { items: [row(2)], total: 2 }, reason: null },
     );
     expect((await loadMixRows("decade:1990")).map((r) => r.track)).toEqual(["local:t1", "local:t2"]);
   });
