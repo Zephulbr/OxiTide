@@ -49,4 +49,12 @@ style of `2026-11-05-linux-v1-final-run.md`, and tick each item here with what w
       12 and 24 hours and refocus the app; on GNOME, the clock format at its default, then 12h and 24h; from the
       AppImage, `dconf` runs in its environment. In WebKitGTK, History's times, the stats' hours and a backup
       timestamp follow the choice, also in Chinese.
+- [ ] **T51, GNOME only in GNOME:** in a GNOME session (`ubuntu:GNOME`) with `clock-format` at 12h on a 24-hour
+      locale, the app follows GNOME; on KDE with an old `clock-format` left in `dconf`, it follows the Region
+      settings.
+- [ ] **T51, the drive mark:** on Local's folder rows, the switch shows for a USB disk with `rotational=1` and is
+      hidden for one with `rotational=0`. A marked USB SSD that reports rotational: `S16-local` shows
+      `drive_marked` yes and `drive_yield_tracks` 0.
+- [ ] **T51, missing files:** delete a file on a mounted ext4 (and btrfs) drive: Settings shows the missing line,
+      Home the unreachable row when under the threshold; a rescan clears both.
 - [ ] `S16-local` and `S16-local-off` on the native install.
