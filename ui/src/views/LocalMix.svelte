@@ -2,8 +2,11 @@
   import { untrack } from "svelte";
   import {
     api,
+    LOCAL_ANALYSIS_CHANGED_EVENT,
+    LOCAL_MIXES_CHANGED_EVENT,
     type LocalMixEmptyReason,
     type LocalMixOrder,
+    type LocalMixPage,
     type LocalMixShelf,
     type TrackSummary,
   } from "../lib/api";
@@ -16,6 +19,7 @@
   import Segmented from "../lib/components/settings/Segmented.svelte";
   import TrackTable from "../lib/components/TrackTable.svelte";
   import type { Favorites } from "../lib/favorites.svelte";
+  import { follow } from "../lib/follow";
   import { createPagedList } from "../lib/libraryPager.svelte";
   import { libraryErrorMessage } from "../lib/localLibrary";
   import { isMixGone, mixOrigin, openAnalysisSetting } from "../lib/localMixes";
@@ -26,6 +30,7 @@
   import type { Player } from "../lib/player.svelte";
   import type { PlaylistActions } from "../lib/playlists.svelte";
   import type { TrackRow } from "../lib/rows";
+  import { createThrottledRead } from "../lib/throttledRead";
   import type { Toasts } from "../lib/toasts.svelte";
   import { createTrackView, visibleIndexOf } from "../lib/trackView.svelte";
   import { invalidateLocalMixes } from "../lib/viewData";
@@ -65,13 +70,18 @@
   // svelte-ignore state_referenced_locally
   const mixId = id;
 
+  /// The header and the empty state, as a page of the mix answers them.
+  function show(page: LocalMixPage) {
+    mix = page.mix;
+    reason = page.reason;
+  }
+
   /// The mix's rows in one order.
-  function pager(order: LocalMixOrder) {
+  function pager(order: LocalMixOrder, answered: (page: LocalMixPage) => void = show) {
     return createPagedList<TrackSummary>(async (offset, limit) => {
       const range = { offset, limit };
       const page = await (order === "flow" ? api.localMix(mixId, range, order) : api.localMix(mixId, range));
-      mix = page.mix;
-      reason = page.reason;
+      answered(page);
       return page.items;
     });
   }
@@ -165,6 +175,53 @@
     untrack(() => {
       void load();
     });
+  });
+
+  /// An empty sound mix waits for the analysis. It reads itself again as that goes on and
+  /// stops for good once it has rows: a filled page is never reordered under the user.
+  const waiting = $derived(!loading && !gone && mix !== null && reason !== null && !hasMixOrders(mix.kind));
+  const REREAD_MS = 5000;
+
+  /// The waiting page's own read. Nothing changes on screen until the whole answer is in,
+  /// so the empty state never gives way to a half-loaded table.
+  async function reread(wanted: () => boolean) {
+    let answer: LocalMixPage | undefined;
+    let landed = false;
+    const fresh = pager(listOrder, (page) => {
+      if (landed) show(page);
+      else answer = page;
+    });
+    await fresh.ensureAll();
+    if (!wanted()) return;
+    if (isMixGone(fresh.error)) {
+      showGone();
+      return;
+    }
+    // Any other failure leaves the empty state; the next event asks again.
+    if (fresh.error !== "" || answer === undefined) return;
+    landed = true;
+    list = fresh;
+    show(answer);
+  }
+
+  $effect(() => {
+    if (!waiting) return;
+    let wanted = true;
+    // Both events share the 5 s limit: a re-read that fills nothing can itself move the
+    // shelves, whose event must not ask again at once.
+    const reads = createThrottledRead(() => reread(() => wanted), REREAD_MS);
+    const request = () => reads.request();
+    const follows = [follow(LOCAL_ANALYSIS_CHANGED_EVENT, request), follow(LOCAL_MIXES_CHANGED_EVENT, request)];
+    // An analysis that ended while the page loaded sends no further event: read once more
+    // as soon as the listeners are in place.
+    void Promise.all(follows.map((each) => each.listening)).then(() => {
+      if (wanted) request();
+    });
+    return () => {
+      wanted = false;
+      reads.dispose();
+      follows.forEach((each) => each.stop());
+    };
   });
 
   async function playFrom(index: number) {
