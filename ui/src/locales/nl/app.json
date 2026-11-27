@@ -849,6 +849,7 @@
   "home.localEmptyLink": "Albums bekijken",
   "home.soundMixes": "Mixen op klank",
   "home.soundAnalysing": "Er verschijnen meer mixen terwijl je bibliotheek wordt geanalyseerd: {analysed, number} van {needed, number}",
+  "home.soundUnreachable": "Voor mixen op klank zijn minstens {needed, plural, one {# geanalyseerd nummer} other {# geanalyseerde nummers}} nodig. Je bibliotheek heeft er {analysed, number}.",
   "home.soundAnalysisOff": "Voor mixen op klank moet je bibliotheek worden geanalyseerd. ‘Bibliotheek analyseren’ staat uit.",
   "home.tidalInvite": "TIDAL is uitgelogd. Log in om hier je TIDAL-mixen en nieuwe releases te zien.",
   "local.mix.title.recent": "Onlangs toegevoegd",

@@ -219,6 +219,10 @@ Spec V2-D15, V2-D11, V2-D23. The rows are `oxitide-local/src/mixes.rs`; the rule
   `local_sound_mixes` also compares `analysis::counts` with the count the shelves were made with and asks a pass that
   re-reads only the analyses once it moved 25 (`ANALYSED_STEP`) or crossed 100 (`SOUND_MIN_ANALYSED`), waiting up to
   10 s for it. There is **no hook into `analysis/` and no backend listener on `local_analysis_changed`**: the UI re-reads.
+  A *Similar vibe* mix the cached pass leaves empty (T50) asks for that same pass in `local_mix` /
+  `local_similar_mix` before it answers, when the count differs from the pass's **and its seed has an analysis now**
+  (`MixHost::is_analysed`, one row), so its page fills within one analysed track, not 25. A seed still waiting costs
+  the count and that row per read.
 - **Features.** Tempo only at confidence ≥ 0.35; level = mean of `energy_db` floored at −60 dB; shape = the floored
   curve at 16 points minus its mean; brightness = `ln(max(brightness_hz, 20))`; `low_end_db`; the end and start
   summaries. **Distance**: each term divided by the library's standard deviation (tempo: the RMS folded distance to the
@@ -363,6 +367,20 @@ Spec V2-D22, V2-D31, V2-D23; code `library/m3u8.rs` (the format: pure, text in a
 - **Import** reads at most 10 MB and 20,000 entries (both refuse before anything else), UTF-8 with a BOM dropped. `#PLAYLIST:` names the playlist (else the file's stem, cut to 200 characters), `#EXTINF` labels the next entry and does not survive a plain `#` comment (it survives other `#EXT…` lines), relative paths are taken from the file's folder, `.`/`..` are folded lexically (no `canonicalize`), `file:` URLs are percent-decoded, `http(s)` and other URLs are kept as misses. A path resolves **by location** (the volume it is on and its place in a configured root, `LocalCatalog::locations_of`, one OS query per folder; exact spelling), then **by audio key** (the file exists, is one of the indexed types, and `audio_key` reads it; a moved file is found; non-FLAC files are hashed whole, on the blocking pool). Only a track the index holds counts; snapshots come from `track_summaries` through the source (so explicit flags are noted). A file whose audio cannot be read to the end (`AudioKeyError::Incomplete`) is a miss, because the scan's tag-made key is not available here.
 - **Order**: everything that can refuse comes before the backup (read, bounds, parse, resolve). With nothing resolved no playlist and no backup are made and the report says so. Otherwise the `m3u-import` set (the existing `Reason::M3uImport`) is taken on a plain thread, a refused set creates nothing, and then `playlists::create` runs.
 - Reasons for a miss are stable codes: `remote`, `url`, `path`, `not_found`, `unsupported`, `unreadable`, `not_in_library`.
+
+## The system clock (V2 M6, T50)
+
+`system_clock()` (`system_clock.rs`; async, `NOT_EXPOSED`: a phone shows its own clock) answers `"h12"`, `"h24"` or
+`null` for the UI's clock times (`ui.md`, "Clock times"). The parsers are pure; the reads run on the blocking pool.
+
+- **Windows**: `GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_SSHORTTIME)`, the user's short time format (what the
+  taskbar clock shows). Its first `H` or `h` outside `'…'` decides.
+- **Linux**: `dconf read /org/gnome/desktop/interface/clock-format` first (`'12h'` / `'24h'` only when the user set it;
+  killed after 1 s; a missing `dconf` is skipped), else the first hour conversion of
+  `nl_langinfo_l(T_FMT)` on a `newlocale(LC_TIME_MASK, "")` object (**never `setlocale`**: the process is threaded).
+  With no locale chosen (`LC_ALL` / `LC_TIME` / `LANG` unset, or `C` / `POSIX` / `C.*`) the locale says nothing.
+- Anywhere else, and on any failure: `null`, and the UI formats times as the language does. Nothing is cached in the
+  app; the UI asks at startup and on window focus.
 
 ## Preview identity
 

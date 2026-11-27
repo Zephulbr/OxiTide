@@ -79,6 +79,7 @@
   import { oxitidePlaylists } from "./lib/oxitidePlaylists.svelte";
   import { tagHealth } from "./lib/tagHealth.svelte";
   import { sources } from "./lib/sources.svelte";
+  import { systemClock } from "./lib/clock.svelte";
   import { isTidalPage, leavesMini, startRouteFor } from "./lib/sourceGate";
   import { createDynamicColor } from "./lib/dynamicColor.svelte";
   import { createFavorites } from "./lib/favorites.svelte";
@@ -729,6 +730,8 @@
     // The tag health count (the sidebar entry and Settings' card) is read from the start; the
     // backend answers empty while Local is off or not set up.
     tagHealth.start();
+    // The OS's 12- or 24-hour clock, read now and whenever the window regains focus.
+    systemClock.start();
     error = await startSourceGate(gate, {
       authRestore: () => api.authRestore(),
       getAppGate: () => api.getAppGate(),

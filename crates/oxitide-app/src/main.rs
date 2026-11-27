@@ -34,6 +34,7 @@ mod session;
 mod shell_text;
 mod sources;
 mod state;
+mod system_clock;
 mod thread_priority;
 mod thumbbar;
 mod titlebar;
@@ -551,6 +552,7 @@ fn main() {
             commands::local_similar_mix,
             commands::local_sound_mixes,
             commands::local_mixes_day_start,
+            commands::system_clock,
             commands::remove_source,
             commands::oxitide_playlists,
             commands::oxitide_playlist,

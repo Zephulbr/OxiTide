@@ -1,6 +1,7 @@
 /// Local-day grouping and relative timestamps for the History view. `nowMs`
 /// is injected so the logic is testable in any timezone.
 
+import { clockOptions, TIME_OF_DAY } from "./clock.svelte";
 import { i18n, t } from "./i18n.svelte";
 
 const MINUTE = 60_000;
@@ -16,11 +17,9 @@ export function relativeTime(startedAtSecs: number, nowMs: number): string {
   return t("history.daysAgo", { count: Math.floor(age / DAY) });
 }
 
-/// Local clock time of a play, e.g. "14:32" (or "2:32 PM" in 12-hour locales).
+/// Local clock time of a play, e.g. "14:32" or "2:32 PM", on the system's clock.
 export function clockTime(startedAtSecs: number): string {
-  return new Intl.DateTimeFormat(i18n.locale, { hour: "numeric", minute: "2-digit" }).format(
-    new Date(startedAtSecs * 1000),
-  );
+  return new Intl.DateTimeFormat(i18n.locale, clockOptions(TIME_OF_DAY)).format(new Date(startedAtSecs * 1000));
 }
 
 function startOfLocalDay(ms: number): number {

@@ -1049,6 +1049,9 @@ export interface LocalSoundMixes {
   needed: number;
 }
 
+/** The operating system's clock. Mirrors `crates/oxitide-app/src/system_clock.rs`. */
+export type SystemClock = "h12" | "h24";
+
 /* The Local analysis (V2-D28, M6 T43). Mirrors `crates/oxitide-app/src/analysis/mod.rs`,
    which serializes snake_case. */
 
@@ -1780,6 +1783,9 @@ export const api = {
   /** Saves the hour (0 to 23, local time) the local mixes' day starts at; the shelves are
    *  re-made and `local_mixes_changed` follows. */
   localMixesDayStart: (hour: number) => invoke<void>("local_mixes_day_start", { hour }),
+  /** The operating system's 12- or 24-hour choice; null when it cannot be read
+   *  (`lib/clock.svelte.ts` keeps it for every clock time shown). */
+  systemClock: () => invoke<SystemClock | null>("system_clock"),
   setAllowFallback: (enabled: boolean) => invoke<void>("set_allow_fallback", { enabled }),
   setQualityDisplay: (mode: "compact" | "detailed") =>
     invoke<void>("set_quality_display", { mode }),

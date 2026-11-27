@@ -51,6 +51,14 @@ impl MixHost for Host {
             .map(|counts| counts.analysed)
     }
 
+    fn is_analysed(&self, track: &str) -> bool {
+        let Some(index) = self.source.host().and_then(|host| host.index()) else {
+            return false;
+        };
+        oxitide_local::analysis::stored(&index, ANALYSIS_VERSION, &[track.to_owned()])
+            .is_ok_and(|rows| !rows.is_empty())
+    }
+
     fn analysis_on(&self) -> bool {
         self.analysis_on
     }
@@ -566,6 +574,35 @@ fn similar_vibe_pages_from_its_seed_and_says_why_it_is_empty() {
         ))
         .unwrap_err(),
         unknown_mix()
+    );
+}
+
+/// What the empty page's re-read relies on: the analysis job stores the seed's analysis,
+/// tells nobody, and the next read of the mix has its tracks.
+#[test]
+fn a_similar_mix_fills_on_the_next_read_once_its_seed_is_analysed() {
+    let state = state_analysed("mixes-similar-fills", 80, Vec::new(), 60, true);
+    let id = sound::similar_id(&track_id(70));
+    let first = page_of(&state, &id, 0, 100, MixOrder::Mix);
+    assert_eq!(first.reason, Some("seed_not_analysed"));
+
+    let index = state
+        .sources
+        .local()
+        .and_then(|local| local.host().and_then(|host| host.index()))
+        .expect("the open index");
+    // The levels and tempo of the track in the middle of the analysed ones, so it has
+    // neighbours.
+    let stored = features::tests::analysis(Some((120.0, 0.9)), vec![-20.0_f32; 60], 2_000.0, -12.0);
+    assert!(index
+        .store_analysis(&track_id(70), ANALYSIS_VERSION, stored.to_json())
+        .unwrap());
+
+    let filled = page_of(&state, &id, 0, 100, MixOrder::Mix);
+    assert_eq!(filled.reason, None);
+    assert_eq!(
+        filled.items.items[0].track,
+        AudioKey::Packets(71).track_ref()
     );
 }
 

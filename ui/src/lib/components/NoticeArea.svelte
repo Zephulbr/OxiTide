@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { api, SOURCE_CHANGED_EVENT, type NoticesDto, type SourceInfo, type SourceState } from "../api";
+  import { formatStamp } from "../clock.svelte";
   import { errorMessage } from "../errors";
   import { i18n, t } from "../i18n.svelte";
   import { noticeDismissals as sessionDismissals } from "../noticeDismissals.svelte";
@@ -81,7 +82,7 @@
   function formatWhen(rfc3339: string): string {
     const date = new Date(rfc3339);
     if (Number.isNaN(date.getTime())) return rfc3339;
-    return new Intl.DateTimeFormat(i18n.locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
+    return formatStamp(i18n.locale, date);
   }
 
   function dismiss(view: NoticeView) {

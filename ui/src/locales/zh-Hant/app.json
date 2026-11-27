@@ -849,6 +849,7 @@
   "home.localEmptyLink": "瀏覽專輯",
   "home.soundMixes": "依聲音分類的合輯",
   "home.soundAnalysing": "隨著音樂庫的分析，會出現更多合輯：{analysed, number} / {needed, number}",
+  "home.soundUnreachable": "依聲音分類的合輯至少需要 {needed, plural, other {# 首已分析的曲目}}。你的音樂庫中有 {analysed, number} 首。",
   "home.soundAnalysisOff": "依聲音分類的合輯需要先分析音樂庫。「分析音樂庫」已關閉。",
   "home.tidalInvite": "TIDAL 已登出。登入後即可在此查看你的 TIDAL 合輯和新發行。",
   "local.mix.title.recent": "最近加入",

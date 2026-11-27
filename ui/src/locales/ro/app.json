@@ -849,6 +849,7 @@
   "home.localEmptyLink": "Răsfoiește albumele",
   "home.soundMixes": "Mixuri după sunet",
   "home.soundAnalysing": "Apar mai multe mixuri pe măsură ce biblioteca ta este analizată: {analysed, number} din {needed, number}",
+  "home.soundUnreachable": "Mixurile după sunet au nevoie de cel puțin {needed, plural, one {# piesă analizată} few {# piese analizate} other {# de piese analizate}}. Biblioteca ta are {analysed, number}.",
   "home.soundAnalysisOff": "Mixurile după sunet au nevoie ca biblioteca ta să fie analizată. „Analizează biblioteca” este dezactivată.",
   "home.tidalInvite": "TIDAL este deconectat. Conectează-te ca să vezi aici mixurile TIDAL și noile apariții.",
   "local.mix.title.recent": "Adăugate recent",

@@ -39,6 +39,9 @@ pub trait MixHost: Send + Sync + 'static {
     /// How many current-version analyses the index holds now (`analysis::counts`, one
     /// cheap read); `None` without an index. Blocking, on the reader's plain thread.
     fn analysed_count(&self) -> Option<u64>;
+    /// Whether `track` has a current-version analysis in the index now (one row);
+    /// false without an index. Blocking, on the reader's plain thread.
+    fn is_analysed(&self, track: &str) -> bool;
     /// *Analyse library* is on.
     fn analysis_on(&self) -> bool;
     /// The history's plays of local tracks. Blocking.
@@ -316,11 +319,34 @@ impl MixService {
     }
 
     /// One mix by id (see [`MixSnapshot::mix`]), and the snapshot it came from (its
-    /// analyses order a flow page).
+    /// analyses order a flow page). A *Similar vibe* mix the cached pass leaves empty asks
+    /// for the analyses again first when they could fill it (`waiting_on_analyses`), so
+    /// its page fills as the library is analysed. Blocking: a plain thread.
     pub fn mix(&self, id: &str, wait: Duration) -> Option<(MixAnswer, Arc<MixSnapshot>)> {
         let snapshot = self.current(wait)?;
-        let answer = snapshot.mix(id, self.shared.host.analysis_on())?;
+        let analysis_on = self.shared.host.analysis_on();
+        let answer = snapshot.mix(id, analysis_on)?;
+        if answer.reason.is_some() && self.waiting_on_analyses(id, &snapshot) {
+            let refreshed = self.reread_analyses(SOUND_PASS_WAIT).unwrap_or(snapshot);
+            let answer = refreshed.mix(id, analysis_on)?;
+            return Some((answer, refreshed));
+        }
         Some((answer, snapshot))
+    }
+
+    /// Whether the analyses have moved on from `snapshot` in a way the empty *Similar
+    /// vibe* mix `id` can use: its seed is analysed and the count differs. Without the
+    /// seed's analysis no number of other tracks fills it, so nothing is re-read for
+    /// them.
+    fn waiting_on_analyses(&self, id: &str, snapshot: &MixSnapshot) -> bool {
+        let Some(seed) = sound::similar_seed(id) else {
+            return false;
+        };
+        self.shared
+            .host
+            .analysed_count()
+            .is_some_and(|count| count != snapshot.sound().rows)
+            && self.shared.host.is_analysed(seed)
     }
 
     /// The pass for the sound shelves, and the analysed count now: the cached pass,

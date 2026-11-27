@@ -849,6 +849,7 @@
   "home.localEmptyLink": "Bläddra bland dina album",
   "home.soundMixes": "Mixar efter ljud",
   "home.soundAnalysing": "Fler mixar visas medan biblioteket analyseras: {analysed, number} av {needed, number}",
+  "home.soundUnreachable": "Mixar efter ljud kräver minst {needed, plural, one {# analyserad låt} other {# analyserade låtar}}. Ditt bibliotek har {analysed, number}.",
   "home.soundAnalysisOff": "Mixar efter ljud kräver att biblioteket analyseras. ”Analysera biblioteket” är avstängt.",
   "home.tidalInvite": "TIDAL är utloggat. Logga in för att se dina TIDAL-mixar och nya släpp här.",
   "local.mix.title.recent": "Nyligen tillagda",

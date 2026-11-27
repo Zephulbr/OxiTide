@@ -338,6 +338,13 @@ pub fn auth_deep_link_available() -> bool {
     crate::identity::REGISTERS_TIDAL_SCHEME
 }
 
+/// The operating system's 12- or 24-hour choice, for the UI's clock times; `None` when it
+/// cannot be read. `NOT_EXPOSED`: a phone shows its own clock.
+#[tauri::command]
+pub async fn system_clock() -> Option<crate::system_clock::HourClock> {
+    crate::system_clock::read().await
+}
+
 /// What the window shows at start (V2-D2, V2-D36, V2-D37). Read it after
 /// `auth_restore` has returned: TIDAL's state is set there.
 #[tauri::command]

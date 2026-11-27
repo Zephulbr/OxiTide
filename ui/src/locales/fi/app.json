@@ -849,6 +849,7 @@
   "home.localEmptyLink": "Selaa albumeitasi",
   "home.soundMixes": "Mixit soinnin mukaan",
   "home.soundAnalysing": "Lisää mixejä ilmestyy, kun kirjastoa analysoidaan: {analysed, number}/{needed, number}",
+  "home.soundUnreachable": "Soinnin mukaiset mixit edellyttävät vähintään {needed, plural, one {# analysoidun kappaleen} other {# analysoitua kappaletta}}. Kirjastossasi niitä on {analysed, number}.",
   "home.soundAnalysisOff": "Soinnin mukaiset mixit edellyttävät, että kirjastosi analysoidaan. ”Analysoi kirjasto” on pois päältä.",
   "home.tidalInvite": "TIDALista on kirjauduttu ulos. Kirjaudu sisään nähdäksesi TIDAL-mixisi ja uudet julkaisut täällä.",
   "local.mix.title.recent": "Äskettäin lisätyt",

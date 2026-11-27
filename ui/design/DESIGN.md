@@ -1073,6 +1073,10 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   *Analyse library* off it says the mixes by sound need it and carries a `--surface-2` button, *Open the
   setting*, which jumps to that row in Settings. Once enough is analysed and there is still no such mix, or
   with Local off, nothing stands there.
+- **The unreachable row** (T50) is the same compact row, with no button, in place of the counting line once
+  nothing is left to analyse (every track analysed or failed, none waiting on a drive that is away) and the
+  library is still short: "Mixes by sound need at least N analysed tracks. Your library has M." It turns
+  back into the counting line when there is work again.
 - **The flow order switch** (T48): on a mix page, left of *Save as playlist* in the header's actions, the
   shared `Segmented` control "Mix order | Flow order" (Rack's light-bar keys come with its `.segmented`
   hook). Similar and flow mixes are made in flow order, so they have none. The rows stay while the other
@@ -1081,7 +1085,8 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
 - **A similar mix's empty states** (T48): the page keeps its header (mosaic placeholder, "Similar to …",
   no count, Play, Shuffle and *Save as playlist* off) and under it an `EmptyState` sentence: not analysed
   yet; *Analyse library* off, with the *Open the setting* button; or too few tracks that sound like it. No
-  reason and no tracks stays the gone state.
+  reason and no tracks stays the gone state. The page fills itself as the analysis goes on (T50): the
+  sentence changes or gives way to the rows in place, with no spinner; filled rows then stay as they are.
 - **Similar vibe** (T48) is a menu item with the sparkles icon on every local track's menu (rows, the
   playing track, the queue, Home's resume tiles, History), where Track radio sits for a TIDAL track. It
   is never disabled.
@@ -1096,7 +1101,12 @@ before *Tag health*. It is the shared rows in the semantic tokens; no mode chang
   database, paused on battery on a laptop) and *Pause analysis while playing* (off by default). Both
   are ordinary `ToggleRow`s, found by the settings search.
 - **Reshuffle time** (T48): after the progress row, *Mixes reshuffle at* is a `SettingRow` with the shared
-  `Select` (140px) of the 24 hours, written as the interface language writes a time of day.
+  `Select` (140px) of the 24 hours, written as the interface language writes a time of day on the
+  system's 12- or 24-hour clock.
+- **Clock times** (T50), everywhere (this picker, History's rows, the stats' peak hour, tooltips and hour
+  marks, notice and backup dates), follow the operating system's 12- or 24-hour choice; the language still
+  words them. While the choice cannot be read they are the language's own (the stats' hours stay 24-hour).
+  A date beside a time is written as before.
 - **Progress**: a plain *Analysis progress* row (no control) whose `below` holds up to four 12.5px
   lines: "Analysed N of M" in `--text` (failed tracks count as done), "N tracks couldn't be analysed"
   when there are any, "N tracks wait for a drive that's away" in the same `--text` when there are any

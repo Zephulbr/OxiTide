@@ -849,6 +849,7 @@
   "home.localEmptyLink": "Alben durchsuchen",
   "home.soundMixes": "Mixe nach Klang",
   "home.soundAnalysing": "Weitere Mixe erscheinen, während deine Bibliothek analysiert wird: {analysed, number} von {needed, number}",
+  "home.soundUnreachable": "Für Mixe nach Klang braucht es mindestens {needed, plural, one {# analysierten Titel} other {# analysierte Titel}}. Deine Bibliothek hat {analysed, number}.",
   "home.soundAnalysisOff": "Für Mixe nach Klang muss deine Bibliothek analysiert werden. „Bibliothek analysieren“ ist aus.",
   "home.tidalInvite": "TIDAL ist abgemeldet. Melde dich an, um hier deine TIDAL-Mixe und Neuerscheinungen zu sehen.",
   "local.mix.title.recent": "Zuletzt hinzugefügt",

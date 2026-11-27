@@ -8,6 +8,7 @@
     dayPart,
     dayTick,
     hourLabel,
+    hourTicks,
     peakIndex,
     percentOf,
     weekdayName,
@@ -389,7 +390,7 @@
         {/each}
       </div>
       <div class="axis hours-axis muted tnum" aria-hidden="true">
-        <span>00</span><span>06</span><span>12</span><span>18</span><span>24</span>
+        {#each hourTicks() as tick, i (i)}<span>{tick}</span>{/each}
       </div>
       <div class="week">
         {#each stats.weekdays as plays, day (day)}

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import type { NoticesDto } from "../api";
+import { systemClock } from "../clock.svelte";
 import { createNoticeDismissals } from "../noticeDismissals.svelte";
 
 const mocks = vi.hoisted(() => {
@@ -75,6 +76,28 @@ describe("the notice area", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(mocks.api.libraryDismissWarning).toHaveBeenCalledOnce());
     expect(screen.queryByText(/Your library was restored/)).toBeNull();
+  });
+
+  it.each([
+    ["h24", /, 16:30\b/],
+    ["h12", /, 4:30\sPM/],
+    [null, /, 4:30\sPM/],
+  ] as const)("writes the backup's time on the system's clock: %s", async (choice, time) => {
+    const clock = vi.spyOn(systemClock, "choice", "get").mockReturnValue(choice);
+    try {
+      // 16:30 local time, whatever the machine's zone.
+      const taken = new Date(2026, 10, 10, 16, 30).toISOString();
+      mocks.api.getNotices.mockResolvedValue({
+        ...none,
+        library: { kind: "restored", reason: "startup", backup_at: taken, set: "s" },
+      });
+      renderArea();
+      const text = await screen.findByText(/Your library was restored from a backup taken/);
+      expect(text.textContent).toMatch(time);
+      expect(text.textContent).toContain("Nov 10, 2026");
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("warns as an alert for a library the app could not open, with its backups to look at", async () => {

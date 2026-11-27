@@ -1,8 +1,9 @@
-import { api, type LocalMixShelf, type TrackSummary } from "./api";
+import { api, type LocalMixOrder, type LocalMixShelf, type TrackSummary } from "./api";
 import { errorMessage } from "./errors";
 import { t } from "./i18n.svelte";
 import { LIBRARY_PAGE } from "./libraryPager.svelte";
 import { playLocalRows } from "./localPlayback";
+import { hasMixOrders, mixOrderFor } from "./mixOrder";
 import { mixTitle } from "./mixTitle";
 import type { Nav, Route } from "./nav.svelte";
 import type { PlayFrom } from "./playSource.svelte";
@@ -43,21 +44,24 @@ export function mixOrigin(mix: Pick<LocalMixShelf, "id" | "kind" | "parts">): Pl
   return { kind: "mix", name: mixTitle(mix), route: { name: "local-mix", id: mix.id } };
 }
 
-/// A mix is at most 100 tracks, so this is one page; the loop stays in case it grows.
-export async function loadMixRows(id: string): Promise<TrackSummary[]> {
+/// A mix's rows in one order. Only "flow" is passed on, so a default read is the plain
+/// call. A mix is at most 100 tracks, so this is one page; the loop stays in case it grows.
+export async function loadMixRows(id: string, order: LocalMixOrder = "mix"): Promise<TrackSummary[]> {
   const rows: TrackSummary[] = [];
   for (;;) {
-    const page = await api.localMix(id, { offset: rows.length, limit: LIBRARY_PAGE });
+    const range = { offset: rows.length, limit: LIBRARY_PAGE };
+    const page = await (order === "flow" ? api.localMix(id, range, order) : api.localMix(id, range));
     rows.push(...page.items.items);
     if (page.items.items.length === 0 || rows.length >= page.items.total) return rows;
   }
 }
 
-/// Plays a mix from a card on Home. A mix that has gone says so, and the shelves are asked
-/// again; any other failure is a toast.
+/// Plays a mix from a card on Home, in the order last chosen on its page for this run
+/// (`mixOrder.ts`). A mix that has gone says so, and the shelves are asked again; any
+/// other failure is a toast.
 export async function playMix(mix: LocalMixShelf, toasts: Toasts, shuffle = false): Promise<void> {
   try {
-    const rows = await loadMixRows(mix.id);
+    const rows = await loadMixRows(mix.id, hasMixOrders(mix.kind) ? mixOrderFor(mix.id) : "mix");
     playLocalRows(mixOrigin(mix), rows, 0, toasts, shuffle);
   } catch (e) {
     if (isMixGone(String(e))) {

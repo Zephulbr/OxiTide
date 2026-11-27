@@ -1335,6 +1335,21 @@ impl MixHost for LocalMixHost {
             .map(|counts| counts.analysed)
     }
 
+    fn is_analysed(&self, track: &str) -> bool {
+        let Some(source) = self.source.upgrade() else {
+            return false;
+        };
+        let Some(index) = source.host().and_then(|host| host.index()) else {
+            return false;
+        };
+        oxitide_local::analysis::stored(
+            &index,
+            oxitide_audio::analysis::ANALYSIS_VERSION,
+            &[track.to_owned()],
+        )
+        .is_ok_and(|rows| !rows.is_empty())
+    }
+
     fn analysis_on(&self) -> bool {
         self.app.state::<AppState>().config().local.analysis
     }

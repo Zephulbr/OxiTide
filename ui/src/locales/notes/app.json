@@ -859,6 +859,7 @@
   "home.localEmptyLink": "Link under that message: opens the Local albums page.",
   "home.soundMixes": "Heading of a row on the Home page: generated mixes made from how the local library's tracks sound (their loudness, tempo and tone), not from genre or play history.",
   "home.soundAnalysing": "One compact line on the Home page, while there is no mix made from the music's sound yet: the app analyses the local library in the background. {analysed} is how many tracks are done, {needed} how many it takes before these mixes appear (both numbers; add a plural around a count if the language needs one).",
+  "home.soundUnreachable": "One compact line on the Home page, in place of the counting line, when the whole local library has been analysed and that is still too few tracks for mixes made from the music's sound. {needed} is how many analysed tracks such mixes take; {analysed} is how many the library has (it can be 0). Nothing is in progress, so do not word it as waiting.",
   "home.soundAnalysisOff": "One compact line on the Home page: the mixes made from the music's sound need the background analysis of the local library, which is switched off. 'Analyse library' is the name of that setting; use the same words as settings.localAnalysis.label.",
   "home.tidalInvite": "One line on Home when the TIDAL source is switched on but signed out; a Sign in button follows it. TIDAL is a streaming service's name, not translated.",
   "local.mix.title.recent": "Title of a generated mix: the newest files added to the library. A heading, not a sentence.",

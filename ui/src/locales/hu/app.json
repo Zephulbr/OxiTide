@@ -849,6 +849,7 @@
   "home.localEmptyLink": "Albumok böngészése",
   "home.soundMixes": "Mixek hangzás szerint",
   "home.soundAnalysing": "A könyvtár elemzése közben újabb mixek jelennek meg: {analysed, number} / {needed, number}",
+  "home.soundUnreachable": "A hangzás szerinti mixekhez legalább {needed, plural, one {# elemzett szám} other {# elemzett szám}} kell. A könyvtárban {analysed, number} van.",
   "home.soundAnalysisOff": "A hangzás szerinti mixekhez elemezni kell a könyvtárat. A „Könyvtár elemzése” ki van kapcsolva.",
   "home.tidalInvite": "A TIDAL ki van jelentkezve. Jelentkezz be, hogy itt lásd a TIDAL-mixeidet és az új kiadványokat.",
   "local.mix.title.recent": "Nemrég hozzáadott",

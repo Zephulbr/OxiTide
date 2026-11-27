@@ -849,6 +849,7 @@
   "home.localEmptyLink": "Explorar seus álbuns",
   "home.soundMixes": "Mixes por som",
   "home.soundAnalysing": "Mais mixes aparecem conforme sua biblioteca é analisada: {analysed, number} de {needed, number}",
+  "home.soundUnreachable": "Os mixes por som precisam de pelo menos {needed, plural, one {# faixa analisada} many {# de faixas analisadas} other {# faixas analisadas}}. Sua biblioteca tem {analysed, number}.",
   "home.soundAnalysisOff": "Os mixes por som precisam que sua biblioteca seja analisada. “Analisar a biblioteca” está desativado.",
   "home.tidalInvite": "O TIDAL está desconectado. Entre para ver aqui seus mixes do TIDAL e os novos lançamentos.",
   "local.mix.title.recent": "Adicionadas recentemente",
