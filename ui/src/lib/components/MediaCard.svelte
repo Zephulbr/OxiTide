@@ -6,7 +6,7 @@
   import type { DragPayload } from "../dragPayload";
   import { coverTint } from "../coverTint";
   import { menuFor } from "../menu.svelte";
-  import { artRefFromLegacy } from "../refs";
+  import { artRefFromLegacy, isLocalRef, type ArtRef } from "../refs";
   import { PREFETCH_DWELL_MS, prefetchRoute } from "../viewData";
   import { playlistCovers } from "../playlistArt.svelte";
   import ArtistLinks from "./ArtistLinks.svelte";
@@ -71,10 +71,21 @@
     artRefFromLegacy(collage ? (playlistCovers(card.id)?.[0] ?? card.art) : card.art),
   );
 
+  /// The art the tint was read from.
+  let tinted: ArtRef | null = null;
+
   function warm(urgent: boolean) {
-    if (tint !== null || !tintArt) return;
-    void coverTint(tintArt, appearance.resolvedTheme, { urgent }).then((color) => {
-      if (color) tint = color;
+    const art = tintArt;
+    if (!art) return;
+    // A local album's cover can change under a mounted card (the tag editor writes it).
+    const local = isLocalRef(art);
+    if (tint !== null && (!local || tinted === art)) return;
+    // Local art is analysed only when asked for (`coverTint`).
+    const options = local ? { urgent, local } : { urgent };
+    void coverTint(art, appearance.resolvedTheme, options).then((color) => {
+      if (!color) return;
+      tinted = art;
+      tint = color;
     });
   }
 
