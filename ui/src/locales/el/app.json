@@ -849,6 +849,7 @@
   "home.localEmptyLink": "Περιήγηση στα άλμπουμ",
   "home.soundMixes": "Mix κατά ήχο",
   "home.soundAnalysing": "Περισσότερα mix εμφανίζονται καθώς αναλύεται η βιβλιοθήκη σας: {analysed, number} από {needed, number}",
+  "home.soundUnreachable": "Τα mix κατά ήχο χρειάζονται τουλάχιστον {needed, plural, one {# αναλυμένο κομμάτι} other {# αναλυμένα κομμάτια}}. Η βιβλιοθήκη σας έχει {analysed, number}.",
   "home.soundAnalysisOff": "Τα mix κατά ήχο χρειάζονται ανάλυση της βιβλιοθήκης σας. Η «Ανάλυση βιβλιοθήκης» είναι ανενεργή.",
   "home.tidalInvite": "Το TIDAL είναι αποσυνδεδεμένο. Συνδεθείτε για να δείτε εδώ τα mix του TIDAL και τις νέες κυκλοφορίες.",
   "local.mix.title.recent": "Προστέθηκαν πρόσφατα",

@@ -849,6 +849,7 @@
   "home.localEmptyLink": "Gennemse dine album",
   "home.soundMixes": "Mix efter lyd",
   "home.soundAnalysing": "Flere mix vises, efterhånden som dit bibliotek analyseres: {analysed, number} af {needed, number}",
+  "home.soundUnreachable": "Mix efter lyd kræver mindst {needed, plural, one {# analyseret nummer} other {# analyserede numre}}. Dit bibliotek har {analysed, number}.",
   "home.soundAnalysisOff": "Mix efter lyd kræver, at dit bibliotek analyseres. “Analysér biblioteket” er slået fra.",
   "home.tidalInvite": "TIDAL er logget ud. Log ind for at se dine TIDAL-mix og nye udgivelser her.",
   "local.mix.title.recent": "Senest tilføjet",

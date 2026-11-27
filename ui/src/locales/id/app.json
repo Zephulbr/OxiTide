@@ -849,6 +849,7 @@
   "home.localEmptyLink": "Jelajahi album Anda",
   "home.soundMixes": "Mix menurut bunyi",
   "home.soundAnalysing": "Mix lain muncul seiring pustaka Anda dianalisis: {analysed, number} dari {needed, number}",
+  "home.soundUnreachable": "Mix menurut bunyi memerlukan setidaknya {needed, plural, other {# lagu yang dianalisis}}. Pustaka Anda memiliki {analysed, number}.",
   "home.soundAnalysisOff": "Mix menurut bunyi memerlukan pustaka Anda dianalisis. “Analisis pustaka” nonaktif.",
   "home.tidalInvite": "TIDAL belum masuk. Masuk untuk melihat mix TIDAL dan rilisan baru di sini.",
   "local.mix.title.recent": "Baru ditambahkan",

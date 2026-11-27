@@ -849,6 +849,7 @@
   "home.localEmptyLink": "Albümlere göz at",
   "home.soundMixes": "Sese göre Mix’ler",
   "home.soundAnalysing": "Kitaplığınız analiz edildikçe daha fazla Mix görünür: {analysed, number} / {needed, number}",
+  "home.soundUnreachable": "Sese göre Mix’ler için en az {needed, plural, one {# analiz edilmiş parça} other {# analiz edilmiş parça}} gerekir. Kitaplığınızda {analysed, number} tane var.",
   "home.soundAnalysisOff": "Sese göre Mix’ler için kitaplığınızın analiz edilmesi gerekir. “Kitaplığı analiz et” kapalı.",
   "home.tidalInvite": "TIDAL oturumu kapalı. TIDAL Mix’lerinizi ve yeni çıkanları burada görmek için oturum açın.",
   "local.mix.title.recent": "Yakın zamanda eklenenler",

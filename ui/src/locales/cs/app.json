@@ -849,6 +849,7 @@
   "home.localEmptyLink": "Procházet alba",
   "home.soundMixes": "Mixy podle zvuku",
   "home.soundAnalysing": "Další mixy se objeví, jak se vaše knihovna analyzuje: {analysed, number} z {needed, number}",
+  "home.soundUnreachable": "Mixy podle zvuku potřebují alespoň {needed, plural, one {# analyzovanou skladbu} few {# analyzované skladby} many {# analyzované skladby} other {# analyzovaných skladeb}}. Ve vaší knihovně jich je {analysed, number}.",
   "home.soundAnalysisOff": "Mixy podle zvuku potřebují analyzovanou knihovnu. „Analyzovat knihovnu“ je vypnuto.",
   "home.tidalInvite": "TIDAL je odhlášený. Přihlaste se a uvidíte zde své mixy TIDAL a nové nahrávky.",
   "local.mix.title.recent": "Nedávno přidané",

@@ -849,6 +849,7 @@
   "home.localEmptyLink": "Przeglądaj albumy",
   "home.soundMixes": "Miksy według brzmienia",
   "home.soundAnalysing": "Kolejne miksy pojawiają się w miarę analizowania biblioteki: {analysed, number} z {needed, number}",
+  "home.soundUnreachable": "Miksy według brzmienia wymagają co najmniej {needed, plural, one {# przeanalizowanego utworu} few {# przeanalizowanych utworów} many {# przeanalizowanych utworów} other {# przeanalizowanego utworu}}. W Twojej bibliotece jest ich {analysed, number}.",
   "home.soundAnalysisOff": "Miksy według brzmienia wymagają analizy biblioteki. Opcja „Analizuj bibliotekę” jest wyłączona.",
   "home.tidalInvite": "TIDAL jest wylogowany. Zaloguj się, aby zobaczyć tutaj swoje miksy TIDAL i nowe wydania.",
   "local.mix.title.recent": "Ostatnio dodane",

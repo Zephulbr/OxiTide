@@ -849,6 +849,7 @@
   "home.localEmptyLink": "アルバムを見る",
   "home.soundMixes": "サウンド別ミックス",
   "home.soundAnalysing": "ライブラリの解析が進むとミックスが増えます：{needed, number} 曲中 {analysed, number} 曲",
+  "home.soundUnreachable": "サウンド別ミックスには解析済みの曲が{needed, plural, other {# 曲}}以上必要です。ライブラリには {analysed, number} 曲あります。",
   "home.soundAnalysisOff": "サウンド別ミックスにはライブラリの解析が必要です。「ライブラリを解析」がオフになっています。",
   "home.tidalInvite": "TIDAL はサインアウトしています。サインインすると、TIDAL のミックスや新作がここに表示されます。",
   "local.mix.title.recent": "最近追加した曲",

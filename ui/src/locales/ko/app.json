@@ -849,6 +849,7 @@
   "home.localEmptyLink": "앨범 둘러보기",
   "home.soundMixes": "사운드별 믹스",
   "home.soundAnalysing": "라이브러리가 분석되면서 믹스가 더 나타납니다: {needed, number}곡 중 {analysed, number}곡",
+  "home.soundUnreachable": "사운드별 믹스를 만들려면 분석된 곡이 {needed, plural, other {#곡}} 이상 필요합니다. 라이브러리에는 {analysed, number}곡이 있습니다.",
   "home.soundAnalysisOff": "사운드별 믹스를 만들려면 라이브러리를 분석해야 합니다. ‘라이브러리 분석’이 꺼져 있습니다.",
   "home.tidalInvite": "TIDAL에서 로그아웃되어 있습니다. 로그인하면 TIDAL 믹스와 신작을 여기에서 볼 수 있습니다.",
   "local.mix.title.recent": "최근 추가",

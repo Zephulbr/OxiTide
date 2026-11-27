@@ -4249,6 +4249,11 @@
     "source": "bf302981",
     "draft": "7758032e"
   },
+  "home.soundUnreachable": {
+    "status": "machine",
+    "source": "5ca54d8a",
+    "draft": "c2a35fa7"
+  },
   "home.soundAnalysisOff": {
     "status": "machine",
     "source": "8b8f3c54",
