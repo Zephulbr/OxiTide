@@ -26,6 +26,7 @@
   import { errorMessage } from "../errors";
   import type { Favorites } from "../favorites.svelte";
   import { later } from "../later.svelte";
+  import { openSimilarVibe } from "../localMixes";
   import type { PlaylistActions } from "../playlists.svelte";
   import { glideActive } from "../queueTransition";
   import { tidalId, type TrackRef } from "../refs";
@@ -70,6 +71,7 @@
       index,
       playNow: () => jump(index),
       startRadio: open && tidal !== null ? () => open({ name: "radio", id }) : undefined,
+      similarVibe: openSimilarVibe(id, open),
       playNext: to === null ? undefined : () => reorder(index, to),
       // An OxiTide playlist takes any track (V2-D21); the picker offers TIDAL's only for a TIDAL one.
       addToPlaylist: picker ? () => picker.openPicker([queueItemToRow(item)]) : undefined,

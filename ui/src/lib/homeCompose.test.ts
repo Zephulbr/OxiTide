@@ -32,7 +32,15 @@ const HOME_ORDER = [
 ];
 
 function compose(patch: Partial<HomeInput>): HomeBlock[] {
-  return composeHome({ local: "on", tidal: "live", shelves: HOME_ORDER, shelvesLoaded: true, ...patch });
+  return composeHome({
+    local: "on",
+    tidal: "live",
+    shelves: HOME_ORDER,
+    shelvesLoaded: true,
+    sound: null,
+    analysisOn: null,
+    ...patch,
+  });
 }
 
 /// The blocks as one readable line: `local:fresh(2)` is a shelf row with two cards.

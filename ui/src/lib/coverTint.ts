@@ -7,9 +7,9 @@ import { refSource, type ArtRef } from "./refs";
 /// prefetch it as they scroll into view (a few at a time, so a page full of
 /// covers never floods the backend); a hover that beats the prefetch is
 /// `urgent` and skips the queue. TIDAL CDN art is analysed, and a `local:`
-/// cover when the caller asks for it (`local`, the mix card): anything else,
-/// full-URL artwork (some mix images) included, resolves to `null` and the card
-/// falls back to the accent tint.
+/// cover when the caller asks for it (`local`, the mix card and `MediaCard`):
+/// anything else, full-URL artwork (some mix images) included, resolves to
+/// `null` and the card falls back to the accent tint.
 
 type Analyze = (art: ArtRef, theme: "dark" | "light") => Promise<{ primary: string }>;
 

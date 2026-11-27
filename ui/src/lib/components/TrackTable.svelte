@@ -802,6 +802,7 @@
                   : undefined,
                 playlist: playlistActions,
                 startRadio: extras.startRadio,
+                similarVibe: extras.similarVibe,
                 later: extras.later,
                 trackInfo: extras.trackInfo,
                 showInFolder: extras.showInFolder,

@@ -4239,6 +4239,21 @@
     "source": "90794eb0",
     "draft": "e4cee5cf"
   },
+  "home.soundMixes": {
+    "status": "machine",
+    "source": "166b84b3",
+    "draft": "f8497842"
+  },
+  "home.soundAnalysing": {
+    "status": "machine",
+    "source": "bf302981",
+    "draft": "3446e1c9"
+  },
+  "home.soundAnalysisOff": {
+    "status": "machine",
+    "source": "8b8f3c54",
+    "draft": "322442d9"
+  },
   "home.tidalInvite": {
     "status": "machine",
     "source": "727e0243",
@@ -4279,6 +4294,31 @@
     "source": "3e3b7187",
     "draft": "6139f2ca"
   },
+  "local.mix.title.similarTo": {
+    "status": "machine",
+    "source": "ee384bc9",
+    "draft": "27a17a92"
+  },
+  "local.mix.title.similarVibe": {
+    "status": "machine",
+    "source": "f161f912",
+    "draft": "d89defd0"
+  },
+  "local.mix.title.flowCalm": {
+    "status": "machine",
+    "source": "ae577888",
+    "draft": "5e81abaf"
+  },
+  "local.mix.title.flowSteady": {
+    "status": "machine",
+    "source": "4b9e4365",
+    "draft": "ce9e57e6"
+  },
+  "local.mix.title.flowLively": {
+    "status": "machine",
+    "source": "c89991bb",
+    "draft": "251c046f"
+  },
   "local.mix.moreFromArtist": {
     "status": "machine",
     "source": "7108a214",
@@ -4298,6 +4338,41 @@
     "status": "machine",
     "source": "eec78426",
     "draft": "ff5fe6c9"
+  },
+  "local.mix.openAnalysis": {
+    "status": "machine",
+    "source": "5cb125cf",
+    "draft": "6e14804e"
+  },
+  "local.mix.order.label": {
+    "status": "machine",
+    "source": "f0648b2a",
+    "draft": "18322cbb"
+  },
+  "local.mix.order.mix": {
+    "status": "machine",
+    "source": "9dff3b28",
+    "draft": "471cb1c3"
+  },
+  "local.mix.order.flow": {
+    "status": "machine",
+    "source": "5db3db44",
+    "draft": "de2bd33e"
+  },
+  "local.mix.empty.seedNotAnalysed": {
+    "status": "machine",
+    "source": "b34d7173",
+    "draft": "81523b93"
+  },
+  "local.mix.empty.analysisOff": {
+    "status": "machine",
+    "source": "cff04dea",
+    "draft": "bec283b6"
+  },
+  "local.mix.empty.tooFew": {
+    "status": "machine",
+    "source": "c35ce08b",
+    "draft": "b05bff37"
   },
   "profile.yours": {
     "status": "machine",
@@ -6659,6 +6734,21 @@
     "source": "cf1b0ab7",
     "draft": "a9202465"
   },
+  "settings.localMixesHour.label": {
+    "status": "machine",
+    "source": "1cea5aeb",
+    "draft": "9d5d636f"
+  },
+  "settings.localMixesHour.description": {
+    "status": "machine",
+    "source": "951c2c54",
+    "draft": "ff7c93f4"
+  },
+  "settings.keywords.localMixesHour": {
+    "status": "machine",
+    "source": "06658611",
+    "draft": "fe8b5b6b"
+  },
   "sources.local.analysisProgress": {
     "status": "machine",
     "source": "e191d83f",
@@ -7093,6 +7183,11 @@
     "status": "machine",
     "source": "ca536ed0",
     "draft": "984592aa"
+  },
+  "menu.similarVibe": {
+    "status": "machine",
+    "source": "f161f912",
+    "draft": "d89defd0"
   },
   "menu.editAlbumTags": {
     "status": "machine",

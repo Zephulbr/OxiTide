@@ -107,6 +107,12 @@ describe("searchSettings", () => {
     expect(searchSettings("restore backup", ctx)[0]).toMatchObject({ id: "library-backups", tab: "storage" });
   });
 
+  it("finds the mixes' reshuffle hour by what it does", () => {
+    for (const query of ["reshuffle", "daily mixes", "mixes reshuffle"]) {
+      expect(searchSettings(query, ctx)[0], query).toMatchObject({ id: "local-mixes-hour", tab: "sources" });
+    }
+  });
+
   it("gives the Local setup jump a row on the Sources tab", () => {
     const row = SETTINGS_INDEX.find((entry) => entry.id === LOCAL_SETUP_ROW);
     expect(row?.tab).toBe("sources");

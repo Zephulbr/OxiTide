@@ -16,6 +16,7 @@
   import { getCardActions } from "../cardActions";
   import { cardRowFromPageItem } from "../cardRows";
   import { menuFor, type MenuItem } from "../menu.svelte";
+  import { openSimilarVibe } from "../localMixes";
   import { historyMenuItems } from "../menus";
   import type { Nav, Route } from "../nav.svelte";
   import { playSource } from "../playSource.svelte";
@@ -149,6 +150,7 @@
     const playable = tidalId(track.track_id) !== null;
     const items = historyMenuItems({
       ...(playable ? { play: () => void playTop(i) } : {}),
+      similarVibe: openSimilarVibe(track.track_id, go),
       ...goToTargets(track, go, api.getTrack),
     });
     if (playable) {

@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import type { LocalMixPage, LocalMixShelf, TrackSummary } from "../lib/api";
 import { t } from "../lib/i18n.svelte";
 import type { Favorites } from "../lib/favorites.svelte";
+import { forgetMixOrders } from "../lib/mixOrder";
 import type { Nav } from "../lib/nav.svelte";
 import type { PlaylistActions } from "../lib/playlists.svelte";
+import { settingsJump } from "../lib/settingsJump.svelte";
 import { fakePlayer } from "../lib/test/fakes";
 import { load as loadCached, peek } from "../lib/viewCache";
 import { localMixesSource } from "../lib/viewData";
@@ -38,7 +40,10 @@ beforeAll(() => {
   };
 });
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  forgetMixOrders();
+});
 afterEach(cleanup);
 
 const track = (n: number, available = true): TrackSummary => ({
@@ -54,7 +59,7 @@ function header(patch: Partial<LocalMixShelf> = {}): LocalMixShelf {
 }
 
 function page(rows: TrackSummary[], total: number, patch: Partial<LocalMixShelf> = {}): LocalMixPage {
-  return { mix: header(patch), items: { items: rows, total } };
+  return { mix: header(patch), items: { items: rows, total }, reason: null };
 }
 
 function fakeNav() {
@@ -202,5 +207,160 @@ describe("a mix that is gone", () => {
     expect(screen.queryByText(t("local.mix.gone"))).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: /retry/i }));
     await waitFor(() => expect(screen.getByText("Song 1")).toBeTruthy());
+  });
+
+  it("says a similar mix whose seed left the library is gone", async () => {
+    api.localMix.mockRejectedValue("that mix is not in the library any more");
+    mount({ id: "similar:t9" });
+    await waitFor(() => expect(screen.getByText(t("local.mix.gone"))).toBeTruthy());
+  });
+});
+
+describe("a similar mix that cannot be made", () => {
+  const seed = { ref: "local:t9", title: "Blue in Green", artist: "Band" } as const;
+  const empty = (reason: LocalMixPage["reason"]): LocalMixPage => ({
+    mix: header({ id: "similar:t9", kind: "similar", parts: { track: seed }, track_count: 0 }),
+    items: { items: [], total: 0 },
+    reason,
+  });
+
+  it.each([
+    ["seed_not_analysed", "This track hasn't been analysed yet. Its mix appears once it has."],
+    ["analysis_off", "This track hasn't been analysed yet. Turn on “Analyse library”, and its mix appears once it has."],
+    ["too_few", "Not enough tracks sound like this one yet."],
+  ] as const)("keeps its header and says why: %s", async (reason, message) => {
+    api.localMix.mockResolvedValue(empty(reason));
+    const { nav } = mount({ id: "similar:t9" });
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Similar to Blue in Green" })).toBeTruthy();
+    expect(screen.queryByText(t("local.mix.gone"))).toBeNull();
+    expect(screen.queryByText("0 tracks")).toBeNull();
+    expect((document.querySelector(".btn-play") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: t("local.mix.saveAsPlaylist") }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(screen.queryByRole("group", { name: "Track order" })).toBeNull();
+    const jump = screen.queryByRole("button", { name: "Open the setting" });
+    if (reason !== "analysis_off") {
+      expect(jump).toBeNull();
+      return;
+    }
+    await fireEvent.click(jump as HTMLElement);
+    expect(nav.goto).toHaveBeenCalledWith({ name: "settings" });
+    expect(settingsJump.take()).toBe("local-analysis");
+  });
+});
+
+describe("the flow order control", () => {
+  const flowRows = [track(3), track(1), track(2)];
+  const answer = async (_id: string, _page: unknown, order?: string) =>
+    page(order === "flow" ? flowRows : [track(1), track(2), track(3)], 3);
+  const titles = () => [...document.querySelectorAll("tr[data-row-index] .title-text")].map((el) => el.textContent?.trim());
+
+  it("reloads the mix in flow order, plays and saves it so, and remembers the choice for that mix", async () => {
+    api.localMix.mockImplementation(answer);
+    const { playlistActions } = mount();
+    await waitFor(() => expect(screen.getByText("Song 1")).toBeTruthy());
+    expect(api.localMix.mock.calls[0]).toEqual(["genre:jazz", { offset: 0, limit: 200 }]);
+    const group = screen.getByRole("group", { name: "Track order" });
+    expect(within(group).getByRole("button", { name: "Mix order" }).getAttribute("aria-pressed")).toBe("true");
+
+    await fireEvent.click(within(group).getByRole("button", { name: "Flow order" }));
+    await waitFor(() => expect(titles()).toEqual(["Song 3", "Song 1", "Song 2"]));
+    expect(api.localMix.mock.calls[1]).toEqual(["genre:jazz", { offset: 0, limit: 200 }, "flow"]);
+    expect(within(group).getByRole("button", { name: "Flow order" }).getAttribute("aria-pressed")).toBe("true");
+
+    await fireEvent.click(document.querySelector(".btn-play") as HTMLElement);
+    await waitFor(() => expect(api.playTracks).toHaveBeenCalledTimes(1));
+    expect(api.playTracks.mock.calls[0][0].map((item: { track_id: string }) => item.track_id)).toEqual([
+      "local:t3",
+      "local:t1",
+      "local:t2",
+    ]);
+    await fireEvent.click(screen.getByRole("button", { name: t("local.mix.saveAsPlaylist") }));
+    const actions = playlistActions as unknown as { openCreateOxitide: ReturnType<typeof vi.fn> };
+    await waitFor(() => expect(actions.openCreateOxitide).toHaveBeenCalled());
+    expect(actions.openCreateOxitide.mock.calls[0][0].map((row: { track: string }) => row.track)).toEqual([
+      "local:t3",
+      "local:t1",
+      "local:t2",
+    ]);
+
+    // Another visit of the same mix starts in flow order; another mix does not.
+    cleanup();
+    api.localMix.mockClear();
+    mount();
+    await waitFor(() => expect(titles()).toEqual(["Song 3", "Song 1", "Song 2"]));
+    expect(api.localMix.mock.calls[0][2]).toBe("flow");
+    cleanup();
+    api.localMix.mockClear();
+    mount({ id: "decade:1990" });
+    await waitFor(() => expect(screen.getByText("Song 1")).toBeTruthy());
+    expect(api.localMix.mock.calls[0]).toHaveLength(2);
+  });
+
+  it("waits for the other order before it plays, and keeps the rows meanwhile", async () => {
+    let finish = () => {};
+    api.localMix.mockImplementation((id: string, p: unknown, order?: string) =>
+      order === "flow"
+        ? new Promise((resolve) => (finish = () => resolve(page(flowRows, 3))))
+        : answer(id, p, order),
+    );
+    mount();
+    await waitFor(() => expect(screen.getByText("Song 1")).toBeTruthy());
+    await fireEvent.click(screen.getByRole("button", { name: "Flow order" }));
+    expect(titles()).toEqual(["Song 1", "Song 2", "Song 3"]);
+    await fireEvent.click(document.querySelector(".btn-play") as HTMLElement);
+    expect(api.playTracks).not.toHaveBeenCalled();
+    finish();
+    await waitFor(() => expect(api.playTracks).toHaveBeenCalledTimes(1));
+    expect(api.playTracks.mock.calls[0][0][0].track_id).toBe("local:t3");
+  });
+
+  it("plays at once when the user goes back before the other order has loaded, and drops its answer", async () => {
+    let finish = () => {};
+    api.localMix.mockImplementation((id: string, p: unknown, order?: string) =>
+      order === "flow"
+        ? new Promise((resolve) => (finish = () => resolve(page(flowRows, 3))))
+        : answer(id, p, order),
+    );
+    mount();
+    await waitFor(() => expect(screen.getByText("Song 1")).toBeTruthy());
+    await fireEvent.click(screen.getByRole("button", { name: "Flow order" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Mix order" }));
+    await fireEvent.click(document.querySelector(".btn-play") as HTMLElement);
+    await waitFor(() => expect(api.playTracks).toHaveBeenCalledTimes(1));
+    expect(api.playTracks.mock.calls[0][0][0].track_id).toBe("local:t1");
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(titles()).toEqual(["Song 1", "Song 2", "Song 3"]);
+    expect(screen.getByRole("button", { name: "Mix order" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("goes back to the order it shows when the other cannot be read", async () => {
+    api.localMix.mockImplementation((id: string, p: unknown, order?: string) =>
+      order === "flow" ? Promise.reject("the library is still opening") : answer(id, p, order),
+    );
+    mount();
+    await waitFor(() => expect(screen.getByText("Song 1")).toBeTruthy());
+    await fireEvent.click(screen.getByRole("button", { name: "Flow order" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Mix order" }).getAttribute("aria-pressed")).toBe("true"),
+    );
+    expect(titles()).toEqual(["Song 1", "Song 2", "Song 3"]);
+    expect((toasts as unknown as { show: ReturnType<typeof vi.fn> }).show).toHaveBeenCalledWith(
+      t("local.error.opening"),
+      { severity: "error" },
+    );
+  });
+
+  it.each([
+    ["similar", "similar:t9"],
+    ["flow", "flow:calm"],
+  ] as const)("is not offered for a %s mix, which is in flow order already", async (kind, id) => {
+    api.localMix.mockResolvedValue(page([track(1)], 1, { id, kind, parts: { band: "calm" } }));
+    mount({ id });
+    await waitFor(() => expect(screen.getByText("Song 1")).toBeTruthy());
+    expect(screen.queryByRole("group", { name: "Track order" })).toBeNull();
   });
 });

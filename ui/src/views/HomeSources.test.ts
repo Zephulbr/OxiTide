@@ -2,7 +2,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import type { LocalMixShelf, PageSection, SourceInfo } from "../lib/api";
-import { LOCAL_MIXES_CHANGED_EVENT } from "../lib/api";
+import { LOCAL_ANALYSIS_CHANGED_EVENT, LOCAL_MIXES_CHANGED_EVENT } from "../lib/api";
 import type { Nav } from "../lib/nav.svelte";
 import { settingsJump, TIDAL_SIGN_IN_ROW } from "../lib/settingsJump.svelte";
 import { sources } from "../lib/sources.svelte";
@@ -19,6 +19,8 @@ const api = vi.hoisted(() => ({
   getFeed: vi.fn(),
   getHistoryPage: vi.fn(),
   localMixes: vi.fn(),
+  localSoundMixes: vi.fn(),
+  getConfig: vi.fn(),
   localMix: vi.fn(),
   playTracks: vi.fn(),
 }));
@@ -98,6 +100,8 @@ beforeEach(() => {
   events.handlers.clear();
   clearViewCache();
   api.localMixes.mockResolvedValue(SHELVES);
+  api.localSoundMixes.mockResolvedValue({ shelves: [], analysed: 7, needed: 7 });
+  api.getConfig.mockResolvedValue({ local: { analysis: true } });
   api.getHome.mockResolvedValue([
     row("Your mix list", "MIX_LIST", "MIX", "hm"),
     row("Editorial picks", "ALBUM_LIST", "ALBUM", "ea"),
@@ -215,6 +219,125 @@ describe("Home with Local off or not set up", () => {
     expect(screen.queryByText("Fresh from your library")).toBeNull();
     expect(screen.queryByText(/Mixes appear here/)).toBeNull();
     expect(api.localMixes).not.toHaveBeenCalled();
+    expect(api.localSoundMixes).not.toHaveBeenCalled();
+  });
+});
+
+describe("Home's mixes by sound", () => {
+  const SOUND = [
+    shelf("similar", "similar:t9", { track: { ref: "local:t9", title: "Blue in Green", artist: "Band" } }),
+    shelf("flow", "flow:calm", { band: "calm" }),
+    shelf("flow", "flow:lively", { band: "lively" }),
+  ];
+  const localOnly = () => sources.apply([info("tidal", "disabled"), info("local", "ready")]);
+  const withTidal = () => sources.apply([info("tidal", "ready"), info("local", "ready")]);
+
+  it("has its own headed row after Local's other shelves and before TIDAL's editorial rows", async () => {
+    withTidal();
+    api.localSoundMixes.mockResolvedValue({ shelves: SOUND, analysed: 7, needed: 7 });
+    api.localMix.mockResolvedValue({
+      mix: SOUND[0],
+      items: { items: [{ track: "local:t9", title: "S", artist: "A", duration_secs: 60, available: true }], total: 1 },
+      reason: null,
+    });
+    const n = mount();
+    const more = await screen.findByText("More from your library");
+    const heading = await screen.findByText("Mixes by sound");
+    const editorial = await screen.findByText("From TIDAL");
+    expect(before(more, heading)).toBe(true);
+    expect(before(heading, editorial)).toBe(true);
+    const titles = ["Similar to Blue in Green", "Calm flow", "Lively flow"].map((title) => screen.getByText(title));
+    expect(before(heading, titles[0])).toBe(true);
+    expect(before(titles[0], titles[1])).toBe(true);
+    expect(before(titles[1], titles[2])).toBe(true);
+    expect(before(titles[2], editorial)).toBe(true);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Open Similar to Blue in Green" }));
+    expect(n.goto).toHaveBeenCalledWith({ name: "local-mix", id: "similar:t9" });
+    await fireEvent.click(screen.getByRole("button", { name: "Play Calm flow" }));
+    await waitFor(() => expect(api.localMix).toHaveBeenCalledWith("flow:calm", { offset: 0, limit: 200 }));
+  });
+
+  it("explains itself while the library is analysed, with the numbers the PC sends", async () => {
+    localOnly();
+    api.localSoundMixes.mockResolvedValue({ shelves: [], analysed: 1234, needed: 4321 });
+    mount();
+    expect(
+      await screen.findByText("More mixes appear as your library is analysed: 1,234 of 4,321"),
+    ).toBeTruthy();
+    expect(screen.queryByText("Mixes by sound")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open the setting" })).toBeNull();
+  });
+
+  it("with Analyse library off, says so and jumps to that setting", async () => {
+    localOnly();
+    api.localSoundMixes.mockResolvedValue({ shelves: [], analysed: 0, needed: 7 });
+    api.getConfig.mockResolvedValue({ local: { analysis: false } });
+    const n = mount();
+    await screen.findByText(/Mixes by sound need your library to be analysed/);
+    expect(screen.queryByText(/appear as your library is analysed/)).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Open the setting" }));
+    expect(n.goto).toHaveBeenCalledWith({ name: "settings" });
+    expect(settingsJump.take()).toBe("local-analysis");
+  });
+
+  it("says nothing once enough is analysed and there is still no sound mix", async () => {
+    localOnly();
+    api.getConfig.mockResolvedValue({ local: { analysis: false } });
+    mount();
+    await screen.findByText("Fresh from your library");
+    await waitFor(() => expect(api.getConfig).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText(/analysed/)).toBeNull();
+    expect(screen.queryByText("Mixes by sound")).toBeNull();
+  });
+
+  it("re-reads on local_analysis_changed, at most once in five seconds", async () => {
+    localOnly();
+    api.localSoundMixes.mockResolvedValue({ shelves: [], analysed: 1, needed: 7 });
+    mount();
+    await screen.findByText(/1 of 7/);
+    await waitFor(() => expect(events.handlers.has(LOCAL_ANALYSIS_CHANGED_EVENT)).toBe(true));
+    expect(api.localSoundMixes).toHaveBeenCalledTimes(1);
+
+    vi.useFakeTimers();
+    try {
+      // The first read was just made, so events wait out the interval and then share one read.
+      api.localSoundMixes.mockResolvedValue({ shelves: [], analysed: 5, needed: 7 });
+      for (let i = 0; i < 4; i++) events.handlers.get(LOCAL_ANALYSIS_CHANGED_EVENT)?.();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(api.localSoundMixes).toHaveBeenCalledTimes(2);
+      expect(screen.getByText(/5 of 7/)).toBeTruthy();
+
+      api.localSoundMixes.mockResolvedValue({ shelves: SOUND, analysed: 7, needed: 7 });
+      events.handlers.get(LOCAL_ANALYSIS_CHANGED_EVENT)?.();
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(api.localSoundMixes).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(api.localSoundMixes).toHaveBeenCalledTimes(3);
+      expect(screen.getByText("Mixes by sound")).toBeTruthy();
+      expect(screen.queryByText(/of 7/)).toBeNull();
+
+      // No polling.
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(api.localSoundMixes).toHaveBeenCalledTimes(3);
+      // The analysis does not change the rule shelves.
+      expect(api.localMixes).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("re-reads at once on local_mixes_changed", async () => {
+    localOnly();
+    api.localSoundMixes.mockResolvedValue({ shelves: [], analysed: 1, needed: 7 });
+    mount();
+    await screen.findByText(/1 of 7/);
+    await waitFor(() => expect(events.handlers.has(LOCAL_MIXES_CHANGED_EVENT)).toBe(true));
+    api.localSoundMixes.mockResolvedValue({ shelves: [SOUND[1]], analysed: 7, needed: 7 });
+    events.handlers.get(LOCAL_MIXES_CHANGED_EVENT)?.();
+    await screen.findByText("Calm flow");
+    expect(api.localSoundMixes).toHaveBeenCalledTimes(2);
   });
 });
 

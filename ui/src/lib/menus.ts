@@ -27,6 +27,12 @@ function editTagsItem(run: () => void): MenuItem {
   return { id: "edit-tags", label: t("menu.editTags"), icon: "pencil", run: () => run() };
 }
 
+/// *Similar vibe* for a local track (V2-D15): opens the mix seeded by it, where radio sits for
+/// a TIDAL track. Never disabled: the page itself says why a mix is empty.
+function similarVibeItem(run: () => void): MenuItem {
+  return { id: "similar-vibe", label: t("menu.similarVibe"), icon: "sparkles", run: () => run() };
+}
+
 export interface TrackMenuContext {
   track: TrackRow;
   index: number;
@@ -35,6 +41,8 @@ export interface TrackMenuContext {
   /// Opens the track's radio page (a table without navigation plays it). Absent
   /// where the track has no radio: another source's track.
   startRadio?: () => void;
+  /// Opens the *Similar vibe* mix seeded by the track; a local track only.
+  similarVibe?: () => void;
   /// Inserts the track right after the playing one.
   playNext(): void;
   addToQueue(): void;
@@ -90,6 +98,7 @@ export function trackMenuItems(ctx: TrackMenuContext): MenuItem[] {
       run: () => startRadio(),
     });
   }
+  if (ctx.similarVibe) items.push(similarVibeItem(ctx.similarVibe));
   items.push(
     {
       id: "play-next",
@@ -255,6 +264,8 @@ export function nowPlayingMenuItems(ctx: GoToTargets & {
   toggleFavorite?: () => void;
   /// Opens the track's radio page.
   startRadio?: () => void;
+  /// Opens the *Similar vibe* mix seeded by the track; a local track only.
+  similarVibe?: () => void;
   /// Absent where the bar has no playlist picker.
   addToPlaylist?: () => void;
   later?: LaterToggle;
@@ -269,6 +280,7 @@ export function nowPlayingMenuItems(ctx: GoToTargets & {
   const items: MenuItem[] = [];
   const startRadio = ctx.startRadio;
   if (startRadio) items.push({ id: "radio", label: t("menu.trackRadio"), icon: "radio", run: () => startRadio() });
+  if (ctx.similarVibe) items.push(similarVibeItem(ctx.similarVibe));
   const addToPlaylist = ctx.addToPlaylist;
   if (addToPlaylist) {
     items.push({ id: "add-playlist", label: t("menu.addToPlaylist"), icon: "list-plus", run: () => addToPlaylist() });
@@ -306,6 +318,9 @@ export function queueMenuItems(ctx: GoToTargets & {
   playNow(): void;
   /// Opens the track's radio page; absent where the rail cannot navigate.
   startRadio?: () => void;
+  /// Opens the *Similar vibe* mix seeded by the track; a local track where the surface can
+  /// navigate.
+  similarVibe?: () => void;
   /// Move the row to right after the current track; absent when it is the
   /// current or already the next track.
   playNext?: () => void;
@@ -321,6 +336,7 @@ export function queueMenuItems(ctx: GoToTargets & {
   ];
   const startRadio = ctx.startRadio;
   if (startRadio) items.push({ id: "radio", label: t("menu.trackRadio"), icon: "radio", run: () => startRadio() });
+  if (ctx.similarVibe) items.push(similarVibeItem(ctx.similarVibe));
   const playNext = ctx.playNext;
   if (playNext) {
     items.push({ id: "play-next", label: t("menu.playNext"), icon: "skip-forward", run: () => playNext() });
@@ -401,11 +417,14 @@ export function collectionCardMenuItems(ctx: GoToTargets & {
 /// History rows: play plus the "Go to" group, the keyboard path to the row's
 /// nested name links (name-links spec NL-D10). `play` is absent where the row
 /// cannot be played yet (a stats row from another source has no duration).
-export function historyMenuItems(ctx: GoToTargets & { play?: () => void }): MenuItem[] {
+export function historyMenuItems(
+  ctx: GoToTargets & { play?: () => void; similarVibe?: () => void },
+): MenuItem[] {
   const play = ctx.play;
   const items: MenuItem[] = play
     ? [{ id: "play", label: t("menu.play"), icon: "play", run: () => play() }]
     : [];
+  if (ctx.similarVibe) items.push(similarVibeItem(ctx.similarVibe));
   return [...items, ...goToItems(ctx)];
 }
 

@@ -160,6 +160,37 @@ describe("trackMenuItems", () => {
     expect(trackMenuItems(baseCtx()).some((entry) => entry.id === "edit-tags")).toBe(false);
   });
 
+  it("offers Similar vibe where radio sits, never disabled, and only where the context has it", () => {
+    const similarVibe = vi.fn();
+    // A local row has no radio; blocked rows disable playback actions but not this one.
+    const items = trackMenuItems({ ...baseCtx({ blocked: true }), startRadio: undefined, similarVibe });
+    expect(items.map((entry) => entry.id).slice(0, 2)).toEqual(["play", "similar-vibe"]);
+    const item = items.find((entry) => entry.id === "similar-vibe");
+    expect(item?.label).toBe("Similar vibe");
+    expect(item?.disabled).toBeFalsy();
+    item?.run();
+    expect(similarVibe).toHaveBeenCalledTimes(1);
+    expect(trackMenuItems(baseCtx()).some((entry) => entry.id === "similar-vibe")).toBe(false);
+  });
+
+  it("offers Similar vibe in the now-playing, queue and history menus when given it", () => {
+    const similarVibe = vi.fn();
+    const menus = [
+      nowPlayingMenuItems({ favorited: false, copyTitle: vi.fn(), similarVibe }),
+      queueMenuItems({ index: 0, playNow: vi.fn(), copyTitle: vi.fn(), remove: vi.fn(), similarVibe }),
+      historyMenuItems({ play: vi.fn(), similarVibe }),
+    ];
+    for (const menu of menus) menu.find((entry) => entry.id === "similar-vibe")?.run();
+    expect(similarVibe).toHaveBeenCalledTimes(3);
+    for (const menu of [
+      nowPlayingMenuItems({ favorited: false, copyTitle: vi.fn() }),
+      queueMenuItems({ index: 0, playNow: vi.fn(), copyTitle: vi.fn(), remove: vi.fn() }),
+      historyMenuItems({ play: vi.fn() }),
+    ]) {
+      expect(menu.some((entry) => entry.id === "similar-vibe")).toBe(false);
+    }
+  });
+
   it("labels favorite according to state", () => {
     const favorite = (fav: boolean) =>
       trackMenuItems(baseCtx({ favorites: favorites(fav) })).find((i) => i.id === "favorite");

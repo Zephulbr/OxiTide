@@ -7,6 +7,7 @@ import type { TrackRow } from "./rows";
 import { t } from "./i18n.svelte";
 import { LOCAL_SOURCE } from "./localLibrary";
 import { showLocalFile } from "./localFile";
+import { openSimilarVibe } from "./localMixes";
 import type { Toasts } from "./toasts.svelte";
 import { tagEditor } from "./tagEditor.svelte";
 import { trackInfo } from "./trackInfo.svelte";
@@ -19,6 +20,9 @@ import { trackInfo } from "./trackInfo.svelte";
 export interface TrackRowActions {
   /// Opens the radio's page; a table without navigation plays the radio.
   startRadio?: () => void;
+  /// Opens the *Similar vibe* mix seeded by the row (V2-D15); a local row only, with
+  /// navigation.
+  similarVibe?: () => void;
   later?: LaterToggle;
   trackInfo?: () => void;
   /// Reveals a local track's file; absent for other sources' tracks.
@@ -34,6 +38,7 @@ export function trackRowActions(row: TrackRow, nav: Nav | undefined, toasts: Toa
   if (id === null) {
     if (refSource(row.track) !== LOCAL_SOURCE) return { canAddToPlaylist: true };
     return {
+      similarVibe: openSimilarVibe(row.track, nav ? (route) => nav.goto(route) : undefined),
       trackInfo: () => trackInfo.open(row),
       showInFolder: {
         run: () => void showLocalFile(row.track, toasts),
