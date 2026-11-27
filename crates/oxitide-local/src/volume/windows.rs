@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use super::{DriveClass, VolumeError, VolumeId, VolumeKind};
+use super::{DriveClass, SeekPenalty, VolumeError, VolumeId, VolumeKind};
 
 pub(crate) const GUID_SCHEME: &str = "win-guid:";
 pub(crate) const SERIAL_SCHEME: &str = "win-serial:";
@@ -175,20 +175,29 @@ pub(crate) fn bus_from_raw(raw: i32) -> BusType {
 /// Drive type and the storage query's answer → the strict class: `Internal` only for a
 /// fixed disk on a bus that is built into the computer. `storage` is `None` when the query
 /// failed. A Thunderbolt or eSATA disk reports an internal bus and reads as internal.
-pub(crate) fn drive_class_of(drive_type: u32, storage: Option<(BusType, bool)>) -> DriveClass {
+/// `seek_penalty` asks the disk, and is called only for a fixed disk on USB or FireWire.
+pub(crate) fn drive_class_of(
+    drive_type: u32,
+    storage: Option<(BusType, bool)>,
+    seek_penalty: impl FnOnce() -> SeekPenalty,
+) -> DriveClass {
     match drive_type {
         DRIVE_REMOTE => return DriveClass::Network,
-        DRIVE_REMOVABLE | DRIVE_CDROM => return DriveClass::External,
+        DRIVE_REMOVABLE | DRIVE_CDROM => return DriveClass::Removable,
         _ => {}
     }
     let Some((bus, removable_media)) = storage else {
         return DriveClass::Unknown;
     };
     if removable_media {
-        return DriveClass::External;
+        return DriveClass::Removable;
     }
     match bus {
-        BusType::Usb | BusType::Sd | BusType::Mmc | BusType::FireWire => DriveClass::External,
+        BusType::Usb | BusType::FireWire if drive_type == DRIVE_FIXED => {
+            DriveClass::ExternalDisk(seek_penalty())
+        }
+        // A card, or a USB or FireWire device of an odd drive type (a RAM disk, none).
+        BusType::Usb | BusType::Sd | BusType::Mmc | BusType::FireWire => DriveClass::Removable,
         BusType::Iscsi => DriveClass::Network,
         BusType::Ata
         | BusType::Sata
@@ -201,6 +210,39 @@ pub(crate) fn drive_class_of(drive_type: u32, storage: Option<(BusType, bool)>) 
             DriveClass::Internal
         }
         _ => DriveClass::Unknown,
+    }
+}
+
+/// `STORAGE_PROPERTY_ID` of the seek-penalty query (`winioctl.h`).
+pub(crate) const SEEK_PENALTY_PROPERTY: i32 = 7;
+
+/// `sizeof(DEVICE_SEEK_PENALTY_DESCRIPTOR)`: `Version` and `Size` (both `DWORD`, both this
+/// size), `IncursSeekPenalty` (`BOOLEAN`) at offset 8, padded to 12.
+pub(crate) const SEEK_PENALTY_DESCRIPTOR_LEN: usize = 12;
+
+/// The bytes a seek-penalty query returned → its answer. Anything short, of another
+/// version or size, or with a `BOOLEAN` that is neither 0 nor 1 is `Unknown`: a USB bridge
+/// that passes on no answer must not be taken for an SSD.
+pub(crate) fn seek_penalty_from(returned: &[u8]) -> SeekPenalty {
+    let Some(descriptor) = returned.get(..SEEK_PENALTY_DESCRIPTOR_LEN) else {
+        return SeekPenalty::Unknown;
+    };
+    let word = |at: usize| {
+        u32::from_le_bytes([
+            descriptor[at],
+            descriptor[at + 1],
+            descriptor[at + 2],
+            descriptor[at + 3],
+        ])
+    };
+    let expected = SEEK_PENALTY_DESCRIPTOR_LEN as u32;
+    if word(0) != expected || word(4) != expected {
+        return SeekPenalty::Unknown;
+    }
+    match descriptor[8] {
+        0 => SeekPenalty::None,
+        1 => SeekPenalty::Incurs,
+        _ => SeekPenalty::Unknown,
     }
 }
 
@@ -294,7 +336,7 @@ mod win32 {
     };
     use windows::Win32::System::Ioctl::{
         PropertyStandardQuery, StorageDeviceProperty, IOCTL_STORAGE_QUERY_PROPERTY,
-        STORAGE_DEVICE_DESCRIPTOR, STORAGE_PROPERTY_QUERY,
+        STORAGE_DEVICE_DESCRIPTOR, STORAGE_PROPERTY_ID, STORAGE_PROPERTY_QUERY,
     };
     use windows::Win32::System::IO::DeviceIoControl;
 
@@ -406,14 +448,15 @@ mod win32 {
         if drive_kind(drive) == VolumeKind::Network {
             return VolumeKind::Network;
         }
-        let (bus, removable_media) =
-            storage_properties(volume).map_or((None, false), |(bus, media)| (Some(bus), media));
+        let (bus, removable_media) = open_device(volume)
+            .and_then(|device| storage_properties(&device))
+            .map_or((None, false), |(bus, media)| (Some(bus), media));
         classify(drive, bus, removable_media)
     }
 
-    /// The bus type and removable-media flag from the storage stack, or `None`
-    /// when the volume cannot be opened (an empty optical drive, for example).
-    fn storage_properties(volume: &str) -> Option<(BusType, bool)> {
+    /// The volume's device, opened with no access rights: the storage queries need none,
+    /// so no elevation either. `None` when it cannot be opened (an empty optical drive).
+    fn open_device(volume: &str) -> Option<FileHandle> {
         let device = device_path(volume);
         let wide = wide(&device);
         // SAFETY: `wide` is NUL-terminated; the handle is closed by `FileHandle`.
@@ -429,33 +472,52 @@ mod win32 {
             )
         }
         .ok()?;
-        let handle = FileHandle(handle);
+        Some(FileHandle(handle))
+    }
 
+    /// One `IOCTL_STORAGE_QUERY_PROPERTY` standard query into `out`; the number of bytes
+    /// written, or `None` when the call failed.
+    fn query_property(
+        device: &FileHandle,
+        property: STORAGE_PROPERTY_ID,
+        out: *mut c_void,
+        length: u32,
+    ) -> Option<usize> {
         let query = STORAGE_PROPERTY_QUERY {
-            PropertyId: StorageDeviceProperty,
+            PropertyId: property,
             QueryType: PropertyStandardQuery,
             AdditionalParameters: [0],
         };
-        let mut buffer = [0u64; 128];
         let mut returned = 0u32;
-        let length = std::mem::size_of_val(&buffer) as u32;
-        // SAFETY: `query` is a valid STORAGE_PROPERTY_QUERY, `buffer` is writable
-        // for `length` bytes and 8-byte aligned, and `returned` receives the
-        // number of bytes written.
+        // SAFETY: `query` is a valid STORAGE_PROPERTY_QUERY, the caller's `out` is writable
+        // for `length` bytes, and `returned` receives the number of bytes written.
         unsafe {
             DeviceIoControl(
-                handle.0,
+                device.0,
                 IOCTL_STORAGE_QUERY_PROPERTY,
                 Some(&query as *const STORAGE_PROPERTY_QUERY as *const c_void),
                 std::mem::size_of_val(&query) as u32,
-                Some(buffer.as_mut_ptr() as *mut c_void),
+                Some(out),
                 length,
                 Some(&mut returned),
                 None,
             )
         }
         .ok()?;
-        if returned < std::mem::size_of::<STORAGE_DEVICE_DESCRIPTOR>() as u32 {
+        Some((returned as usize).min(length as usize))
+    }
+
+    /// The bus type and removable-media flag from the storage stack.
+    fn storage_properties(device: &FileHandle) -> Option<(BusType, bool)> {
+        let mut buffer = [0u64; 128];
+        let length = std::mem::size_of_val(&buffer) as u32;
+        let returned = query_property(
+            device,
+            StorageDeviceProperty,
+            buffer.as_mut_ptr() as *mut c_void,
+            length,
+        )?;
+        if returned < std::mem::size_of::<STORAGE_DEVICE_DESCRIPTOR>() {
             return None;
         }
         // SAFETY: the call succeeded and wrote at least one whole
@@ -468,7 +530,23 @@ mod win32 {
         ))
     }
 
-    /// The storage query of the volume `id` names, for the strict class.
+    /// What the disk says about its seek penalty, parsed from the bytes it returned (a
+    /// failed call is `Unknown`, like a malformed answer).
+    fn seek_penalty(device: &FileHandle) -> SeekPenalty {
+        let mut buffer = [0u8; 2 * SEEK_PENALTY_DESCRIPTOR_LEN];
+        let length = buffer.len() as u32;
+        match query_property(
+            device,
+            STORAGE_PROPERTY_ID(SEEK_PENALTY_PROPERTY),
+            buffer.as_mut_ptr() as *mut c_void,
+            length,
+        ) {
+            Some(returned) => seek_penalty_from(&buffer[..returned]),
+            None => SeekPenalty::Unknown,
+        }
+    }
+
+    /// The storage queries of the volume `id` names, for the strict class.
     pub(crate) fn drive_class(id: &VolumeId) -> DriveClass {
         let Some(volume) = volume_path_of(id) else {
             return DriveClass::Unknown;
@@ -477,7 +555,11 @@ mod win32 {
         if drive == DRIVE_REMOTE {
             return DriveClass::Network;
         }
-        drive_class_of(drive, storage_properties(&volume))
+        let device = open_device(&volume);
+        let storage = device.as_ref().and_then(storage_properties);
+        drive_class_of(drive, storage, || {
+            device.as_ref().map_or(SeekPenalty::Unknown, seek_penalty)
+        })
     }
 
     /// The volume GUID path of a mounted volume.
@@ -923,9 +1005,16 @@ mod tests {
         }
     }
 
+    /// `drive_class_of` with a seek-penalty question that must not be asked.
+    fn class_unasked(drive_type: u32, storage: Option<(BusType, bool)>) -> DriveClass {
+        drive_class_of(drive_type, storage, || {
+            panic!("the seek penalty was asked for {drive_type} {storage:?}")
+        })
+    }
+
     #[test]
     fn only_a_fixed_disk_on_a_built_in_bus_is_internal() {
-        let fixed = |bus, removable| drive_class_of(3, Some((bus, removable)));
+        let fixed = |bus, removable| class_unasked(3, Some((bus, removable)));
         for bus in [
             BusType::Ata,
             BusType::Sata,
@@ -935,29 +1024,137 @@ mod tests {
             BusType::Nvme,
         ] {
             assert_eq!(fixed(bus, false), DriveClass::Internal, "{bus:?}");
-            assert_eq!(fixed(bus, true), DriveClass::External, "{bus:?} removable");
+            assert_eq!(fixed(bus, true), DriveClass::Removable, "{bus:?} removable");
         }
-        // Windows calls most USB and FireWire hard disks fixed.
-        for bus in [BusType::Usb, BusType::Sd, BusType::Mmc, BusType::FireWire] {
-            assert_eq!(fixed(bus, false), DriveClass::External, "{bus:?}");
+        // Cards are removable whatever they say about seeking.
+        for bus in [BusType::Sd, BusType::Mmc] {
+            assert_eq!(fixed(bus, false), DriveClass::Removable, "{bus:?}");
         }
+        // A USB card reader or stick that reports removable media.
+        assert_eq!(fixed(BusType::Usb, true), DriveClass::Removable);
+        assert_eq!(fixed(BusType::FireWire, true), DriveClass::Removable);
         assert_eq!(fixed(BusType::Iscsi, false), DriveClass::Network);
         assert_eq!(fixed(BusType::Other, false), DriveClass::Unknown);
         // A failed storage query is not taken for an internal disk (the badge's
         // `classify` takes it for one).
-        assert_eq!(drive_class_of(3, None), DriveClass::Unknown);
-        assert_eq!(drive_class_of(4, None), DriveClass::Network);
-        assert_eq!(drive_class_of(2, None), DriveClass::External);
+        assert_eq!(class_unasked(3, None), DriveClass::Unknown);
+        assert_eq!(class_unasked(4, None), DriveClass::Network);
+        assert_eq!(class_unasked(2, None), DriveClass::Removable);
         assert_eq!(
-            drive_class_of(5, Some((BusType::Sata, false))),
-            DriveClass::External
+            class_unasked(5, Some((BusType::Sata, false))),
+            DriveClass::Removable
+        );
+        assert_eq!(
+            class_unasked(2, Some((BusType::Usb, false))),
+            DriveClass::Removable
         );
         // RAM disks and drives of unknown type.
         assert_eq!(
-            drive_class_of(6, Some((BusType::Sata, false))),
+            class_unasked(6, Some((BusType::Sata, false))),
             DriveClass::Unknown
         );
-        assert_eq!(drive_class_of(0, None), DriveClass::Unknown);
+        assert_eq!(
+            class_unasked(6, Some((BusType::Usb, false))),
+            DriveClass::Removable
+        );
+        assert_eq!(class_unasked(0, None), DriveClass::Unknown);
+    }
+
+    /// Windows calls most USB and FireWire hard disks and SSDs fixed: their class carries
+    /// what the disk says about seeking.
+    #[test]
+    fn a_fixed_usb_or_firewire_disk_carries_its_seek_penalty() {
+        for bus in [BusType::Usb, BusType::FireWire] {
+            for penalty in [SeekPenalty::None, SeekPenalty::Incurs, SeekPenalty::Unknown] {
+                assert_eq!(
+                    drive_class_of(3, Some((bus, false)), || penalty),
+                    DriveClass::ExternalDisk(penalty),
+                    "{bus:?} {penalty:?}"
+                );
+            }
+        }
+    }
+
+    /// A descriptor as the storage stack writes it: `Version`, `Size`, `IncursSeekPenalty`,
+    /// three padding bytes.
+    fn descriptor(version: u32, size: u32, incurs: u8) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&version.to_le_bytes());
+        bytes.extend_from_slice(&size.to_le_bytes());
+        bytes.extend_from_slice(&[incurs, 0, 0, 0]);
+        bytes
+    }
+
+    #[test]
+    fn the_seek_penalty_descriptor_is_read_from_its_bytes() {
+        assert_eq!(seek_penalty_from(&descriptor(12, 12, 0)), SeekPenalty::None);
+        assert_eq!(
+            seek_penalty_from(&descriptor(12, 12, 1)),
+            SeekPenalty::Incurs
+        );
+        // Trailing bytes beyond the descriptor are ignored.
+        let mut longer = descriptor(12, 12, 0);
+        longer.extend_from_slice(&[0xff; 4]);
+        assert_eq!(seek_penalty_from(&longer), SeekPenalty::None);
+    }
+
+    #[test]
+    fn a_short_or_mismatched_seek_penalty_descriptor_is_unknown() {
+        let whole = descriptor(12, 12, 0);
+        for cut in [0, 4, 8, 9, 11] {
+            assert_eq!(
+                seek_penalty_from(&whole[..cut]),
+                SeekPenalty::Unknown,
+                "{cut} bytes"
+            );
+        }
+        for (version, size) in [(0, 12), (8, 12), (16, 12), (12, 0), (12, 8), (12, 16)] {
+            assert_eq!(
+                seek_penalty_from(&descriptor(version, size, 0)),
+                SeekPenalty::Unknown,
+                "version {version} size {size}"
+            );
+        }
+        // A BOOLEAN that is neither FALSE nor TRUE.
+        assert_eq!(
+            seek_penalty_from(&descriptor(12, 12, 2)),
+            SeekPenalty::Unknown
+        );
+        assert_eq!(
+            seek_penalty_from(&descriptor(12, 12, 0xff)),
+            SeekPenalty::Unknown
+        );
+    }
+
+    /// The property id and the descriptor layout above are the ones the `windows` crate's
+    /// headers give.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn the_seek_penalty_query_matches_the_system_headers() {
+        use ::windows::Win32::System::Ioctl::{
+            StorageDeviceSeekPenaltyProperty, DEVICE_SEEK_PENALTY_DESCRIPTOR,
+        };
+        assert_eq!(StorageDeviceSeekPenaltyProperty.0, SEEK_PENALTY_PROPERTY);
+        assert_eq!(
+            std::mem::size_of::<DEVICE_SEEK_PENALTY_DESCRIPTOR>(),
+            SEEK_PENALTY_DESCRIPTOR_LEN
+        );
+        assert_eq!(
+            std::mem::offset_of!(DEVICE_SEEK_PENALTY_DESCRIPTOR, Version),
+            0
+        );
+        assert_eq!(
+            std::mem::offset_of!(DEVICE_SEEK_PENALTY_DESCRIPTOR, Size),
+            4
+        );
+        assert_eq!(
+            std::mem::offset_of!(DEVICE_SEEK_PENALTY_DESCRIPTOR, IncursSeekPenalty),
+            8
+        );
+        assert_eq!(
+            std::mem::size_of_val(&DEVICE_SEEK_PENALTY_DESCRIPTOR::default().IncursSeekPenalty),
+            1
+        );
     }
 
     #[test]

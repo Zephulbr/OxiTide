@@ -12,7 +12,9 @@ use std::path::Path;
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
 
-use super::{relative_to_mount, DriveClass, Separators, VolumeError, VolumeId, VolumeKind};
+use super::{
+    relative_to_mount, DriveClass, SeekPenalty, Separators, VolumeError, VolumeId, VolumeKind,
+};
 #[cfg(target_os = "linux")]
 use super::{VolumeInfo, VolumeLocation};
 
@@ -234,8 +236,19 @@ pub(crate) struct BlockDevice {
     path: String,
     /// The disk's `removable` flag, where it has one.
     removable: Option<bool>,
+    /// The disk's `queue/rotational`, where it has one and reads `0` or `1`.
+    rotational: Option<bool>,
     /// The devices a virtual one (LVM, dm-crypt, md) is built from.
     slaves: Vec<BlockDevice>,
+}
+
+/// A `queue/rotational` file: `0` no seek penalty, `1` a spinning disk, else unread.
+pub(crate) fn parse_rotational(text: &str) -> Option<bool> {
+    match text.trim() {
+        "0" => Some(false),
+        "1" => Some(true),
+        _ => None,
+    }
 }
 
 /// How deep a stack of virtual devices is followed.
@@ -248,14 +261,16 @@ pub(crate) fn block_device(sysfs: &dyn Sysfs, link: &str) -> Option<BlockDevice>
 
 fn device_at(sysfs: &dyn Sysfs, link: &str, depth: u32) -> Option<BlockDevice> {
     let path = sysfs.resolve(link)?;
-    // A partition's flag and slaves are its disk's, directly above it in sysfs.
+    // A partition's flag, queue and slaves are its disk's, directly above it in sysfs.
     let parent = path.rsplit_once('/').map(|(parent, _)| parent.to_owned());
     let both = [Some(path.clone()), parent];
-    let removable = both
-        .iter()
-        .flatten()
-        .find_map(|dir| sysfs.read(&format!("{dir}/removable")))
-        .map(|text| parse_removable(&text));
+    let read_first = |file: &str| {
+        both.iter()
+            .flatten()
+            .find_map(|dir| sysfs.read(&format!("{dir}/{file}")))
+    };
+    let removable = read_first("removable").map(|text| parse_removable(&text));
+    let rotational = read_first("queue/rotational").and_then(|text| parse_rotational(&text));
     let mut slaves = Vec::new();
     if depth < MAX_STACK {
         for dir in both.iter().flatten() {
@@ -270,6 +285,7 @@ fn device_at(sysfs: &dyn Sysfs, link: &str, depth: u32) -> Option<BlockDevice> {
                         || BlockDevice {
                             path: String::new(),
                             removable: None,
+                            rotational: None,
                             slaves: Vec::new(),
                         },
                     ),
@@ -281,6 +297,7 @@ fn device_at(sysfs: &dyn Sysfs, link: &str, depth: u32) -> Option<BlockDevice> {
     Some(BlockDevice {
         path,
         removable,
+        rotational,
         slaves,
     })
 }
@@ -309,29 +326,45 @@ fn device_class(device: &BlockDevice) -> DriveClass {
     if numbered_component(path, "session") {
         return DriveClass::Network;
     }
-    if removable_bus_path(path) || numbered_component(path, "fw") || device.removable == Some(true)
-    {
-        return DriveClass::External;
+    // A card (in a built-in reader; one in a USB reader has `removable = 1`).
+    if path.split('/').any(|component| component == "mmc_host") || device.removable == Some(true) {
+        return DriveClass::Removable;
+    }
+    if numbered_component(path, "usb") || numbered_component(path, "fw") {
+        // Fixed media whose disk answers `0` or `1`; a missing flag or queue is unknown.
+        let penalty = match (device.removable, device.rotational) {
+            (Some(false), Some(false)) => SeekPenalty::None,
+            (Some(false), Some(true)) => SeekPenalty::Incurs,
+            _ => SeekPenalty::Unknown,
+        };
+        return DriveClass::ExternalDisk(penalty);
     }
     if path.contains("/devices/virtual/") {
-        // Built from other disks: internal only when every one of them is.
-        let classes: Vec<DriveClass> = device.slaves.iter().map(device_class).collect();
-        return [
-            DriveClass::Network,
-            DriveClass::External,
-            DriveClass::Unknown,
-        ]
-        .into_iter()
-        .find(|worst| classes.contains(worst))
-        .unwrap_or(if classes.is_empty() {
-            DriveClass::Unknown
-        } else {
-            DriveClass::Internal
-        });
+        // Built from other disks: as slow as the slowest of them, and unknown with none.
+        return device
+            .slaves
+            .iter()
+            .map(device_class)
+            .max_by_key(|class| slowness(*class))
+            .unwrap_or(DriveClass::Unknown);
     }
     match device.removable {
         Some(false) => DriveClass::Internal,
         _ => DriveClass::Unknown,
+    }
+}
+
+/// Which class a virtual device built from several disks takes: the one furthest from
+/// being read beside playback, so one slow or unreadable disk under it decides.
+fn slowness(class: DriveClass) -> u8 {
+    match class {
+        DriveClass::Internal => 0,
+        DriveClass::ExternalDisk(SeekPenalty::None) => 1,
+        DriveClass::ExternalDisk(SeekPenalty::Unknown) => 2,
+        DriveClass::ExternalDisk(SeekPenalty::Incurs) => 3,
+        DriveClass::Unknown => 4,
+        DriveClass::Removable => 5,
+        DriveClass::Network => 6,
     }
 }
 
@@ -907,37 +940,103 @@ garbage line
     }
 
     #[test]
-    fn an_internal_disk_is_internal_and_a_usb_one_is_external() {
+    fn an_internal_disk_is_internal_and_a_usb_one_is_an_external_disk() {
         let nvme = disk(NVME_PART, NVME_DISK_FLAG, "0\n");
         assert_eq!(
             class(&nvme, "ext4", "/sys/dev/block/8:1"),
             DriveClass::Internal
         );
-        // A USB hard disk's flag is 0: the bus says it can be unplugged.
+        // A USB hard disk's flag is 0: the bus says it can be unplugged, and with no
+        // `queue/rotational` its seek penalty is unknown.
         let usb = disk(USB_PART, USB_DISK_FLAG, "0\n");
         assert_eq!(
             class(&usb, "exfat", "/sys/dev/block/8:1"),
-            DriveClass::External
+            DriveClass::ExternalDisk(SeekPenalty::Unknown)
         );
-        // The flag alone is enough.
+        // The flag alone is enough for removable media, whatever the disk says.
         let flagged = disk(NVME_PART, NVME_DISK_FLAG, "1\n");
         assert_eq!(
             class(&flagged, "ext4", "/sys/dev/block/8:1"),
-            DriveClass::External
+            DriveClass::Removable
+        );
+        let mut stick = disk(USB_PART, USB_DISK_FLAG, "1\n");
+        stick.files.push((USB_DISK_QUEUE, "0\n"));
+        assert_eq!(
+            class(&stick, "vfat", "/sys/dev/block/8:1"),
+            DriveClass::Removable
+        );
+    }
+
+    const USB_DISK_QUEUE: &str = "/sys/devices/pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0/host4/target4:0:0/4:0:0:0/block/sdb/queue/rotational";
+
+    /// A USB partition whose disk's `queue/rotational` reads `rotational`.
+    fn usb_disk(rotational: &'static str) -> Tree {
+        let mut tree = disk(USB_PART, USB_DISK_FLAG, "0\n");
+        tree.files.push((USB_DISK_QUEUE, rotational));
+        tree
+    }
+
+    #[test]
+    fn a_usb_disk_takes_its_seek_penalty_from_its_disks_queue() {
+        assert_eq!(
+            class(&usb_disk("0\n"), "exfat", "/sys/dev/block/8:1"),
+            DriveClass::ExternalDisk(SeekPenalty::None)
+        );
+        // Many USB bridges report 1 for an SSD: it yields, the safe side.
+        assert_eq!(
+            class(&usb_disk("1\n"), "exfat", "/sys/dev/block/8:1"),
+            DriveClass::ExternalDisk(SeekPenalty::Incurs)
+        );
+        for unread in ["", "2\n", "yes"] {
+            assert_eq!(
+                class(&usb_disk(unread), "exfat", "/sys/dev/block/8:1"),
+                DriveClass::ExternalDisk(SeekPenalty::Unknown),
+                "{unread:?}"
+            );
+        }
+        // The whole disk mounted, no partition: its own queue answers.
+        let whole = Tree {
+            links: vec![(
+                "/sys/dev/block/8:16",
+                "/sys/devices/pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0/host4/target4:0:0/4:0:0:0/block/sdb",
+            )],
+            files: vec![(USB_DISK_FLAG, "0\n"), (USB_DISK_QUEUE, "0\n")],
+            dirs: Vec::new(),
+        };
+        assert_eq!(
+            class(&whole, "ext4", "/sys/dev/block/8:16"),
+            DriveClass::ExternalDisk(SeekPenalty::None)
+        );
+        // A queue that reads 0 with no `removable` flag: whether the media is fixed is not
+        // known.
+        let unflagged = Tree {
+            links: vec![("/sys/dev/block/8:1", USB_PART)],
+            files: vec![(USB_DISK_QUEUE, "0\n")],
+            dirs: Vec::new(),
+        };
+        assert_eq!(
+            class(&unflagged, "exfat", "/sys/dev/block/8:1"),
+            DriveClass::ExternalDisk(SeekPenalty::Unknown)
         );
     }
 
     #[test]
+    fn rotational_files_are_read_as_flags() {
+        assert_eq!(parse_rotational("0\n"), Some(false));
+        assert_eq!(parse_rotational("1\n"), Some(true));
+        assert_eq!(parse_rotational(""), None);
+        assert_eq!(parse_rotational("01"), None);
+    }
+
+    #[test]
     fn sd_firewire_and_iscsi_disks_are_not_internal() {
+        const FW_DISK: &str = "/sys/devices/pci0000:00/0000:00:1c.0/0000:03:00.0/fw1/fw1.0/host6/target6:0:0/6:0:0:0/block/sdc";
         for (path, expected) in [
             (
                 "/sys/devices/platform/soc/mmc_host/mmc0/mmc0:0001/block/mmcblk0",
-                DriveClass::External,
+                DriveClass::Removable,
             ),
-            (
-                "/sys/devices/pci0000:00/0000:00:1c.0/0000:03:00.0/fw1/fw1.0/host6/target6:0:0/6:0:0:0/block/sdc",
-                DriveClass::External,
-            ),
+            (FW_DISK, DriveClass::ExternalDisk(SeekPenalty::Unknown)),
             (
                 "/sys/devices/platform/host7/session1/target7:0:0/7:0:0:0/block/sdd",
                 DriveClass::Network,
@@ -947,8 +1046,51 @@ garbage line
                 links: vec![("/sys/dev/block/8:1", path)],
                 ..Tree::default()
             };
-            assert_eq!(class(&tree, "ext4", "/sys/dev/block/8:1"), expected, "{path}");
+            assert_eq!(
+                class(&tree, "ext4", "/sys/dev/block/8:1"),
+                expected,
+                "{path}"
+            );
         }
+        // An SD card says it does not seek, and is still a card.
+        const SD: &str = "/sys/devices/platform/soc/mmc_host/mmc0/mmc0:0001/block/mmcblk0";
+        let card = Tree {
+            links: vec![("/sys/dev/block/179:0", SD)],
+            files: vec![
+                (
+                    "/sys/devices/platform/soc/mmc_host/mmc0/mmc0:0001/block/mmcblk0/removable",
+                    "0\n",
+                ),
+                (
+                    "/sys/devices/platform/soc/mmc_host/mmc0/mmc0:0001/block/mmcblk0/queue/rotational",
+                    "0\n",
+                ),
+            ],
+            dirs: Vec::new(),
+        };
+        assert_eq!(
+            class(&card, "exfat", "/sys/dev/block/179:0"),
+            DriveClass::Removable
+        );
+        // A FireWire SSD.
+        let fw_ssd = Tree {
+            links: vec![("/sys/dev/block/8:32", FW_DISK)],
+            files: vec![
+                (
+                    "/sys/devices/pci0000:00/0000:00:1c.0/0000:03:00.0/fw1/fw1.0/host6/target6:0:0/6:0:0:0/block/sdc/removable",
+                    "0\n",
+                ),
+                (
+                    "/sys/devices/pci0000:00/0000:00:1c.0/0000:03:00.0/fw1/fw1.0/host6/target6:0:0/6:0:0:0/block/sdc/queue/rotational",
+                    "0\n",
+                ),
+            ],
+            dirs: Vec::new(),
+        };
+        assert_eq!(
+            class(&fw_ssd, "hfsplus", "/sys/dev/block/8:32"),
+            DriveClass::ExternalDisk(SeekPenalty::None)
+        );
     }
 
     #[test]
@@ -999,7 +1141,17 @@ garbage line
         let usb = stacked(USB_PART, USB_DISK_FLAG);
         assert_eq!(
             class(&usb, "ext4", "/sys/dev/block/253:0"),
-            DriveClass::External
+            DriveClass::ExternalDisk(SeekPenalty::Unknown)
+        );
+        // LUKS on a USB SSD: the disk's queue answers, not the dm device's own.
+        let mut usb_ssd = stacked(USB_PART, USB_DISK_FLAG);
+        usb_ssd.files.push((USB_DISK_QUEUE, "0\n"));
+        usb_ssd
+            .files
+            .push(("/sys/devices/virtual/block/dm-0/queue/rotational", "1\n"));
+        assert_eq!(
+            class(&usb_ssd, "ext4", "/sys/dev/block/253:0"),
+            DriveClass::ExternalDisk(SeekPenalty::None)
         );
 
         // One internal and one USB disk under it.
@@ -1010,7 +1162,7 @@ garbage line
         mixed.dirs = vec![("/sys/devices/virtual/block/dm-0/slaves", &["under", "usb"])];
         assert_eq!(
             class(&mixed, "ext4", "/sys/dev/block/253:0"),
-            DriveClass::External
+            DriveClass::ExternalDisk(SeekPenalty::Unknown)
         );
 
         // A slave that cannot be read, and a virtual device with none (a loop or
@@ -1026,6 +1178,51 @@ garbage line
         assert_eq!(
             class(&bare, "ext4", "/sys/dev/block/253:0"),
             DriveClass::Unknown
+        );
+    }
+
+    /// md or LVM over two USB disks: no seek penalty only when both disks say so.
+    #[test]
+    fn a_virtual_device_over_two_usb_disks_is_as_slow_as_the_slower() {
+        const SECOND: &str = "/sys/devices/pci0000:00/0000:00:14.0/usb3/3-1/3-1:1.0/host5/target5:0:0/5:0:0:0/block/sdc/sdc1";
+        const SECOND_FLAG: &str = "/sys/devices/pci0000:00/0000:00:14.0/usb3/3-1/3-1:1.0/host5/target5:0:0/5:0:0:0/block/sdc/removable";
+        const SECOND_QUEUE: &str = "/sys/devices/pci0000:00/0000:00:14.0/usb3/3-1/3-1:1.0/host5/target5:0:0/5:0:0:0/block/sdc/queue/rotational";
+        let pair = |second: &'static str| {
+            let mut tree = stacked(USB_PART, USB_DISK_FLAG);
+            tree.files.push((USB_DISK_QUEUE, "0\n"));
+            tree.links
+                .push(("/sys/devices/virtual/block/dm-0/slaves/second", SECOND));
+            tree.files.push((SECOND_FLAG, "0\n"));
+            tree.files.push((SECOND_QUEUE, second));
+            tree.dirs = vec![(
+                "/sys/devices/virtual/block/dm-0/slaves",
+                &["under", "second"],
+            )];
+            tree
+        };
+        assert_eq!(
+            class(&pair("0\n"), "ext4", "/sys/dev/block/253:0"),
+            DriveClass::ExternalDisk(SeekPenalty::None)
+        );
+        assert_eq!(
+            class(&pair("1\n"), "ext4", "/sys/dev/block/253:0"),
+            DriveClass::ExternalDisk(SeekPenalty::Incurs)
+        );
+        assert_eq!(
+            class(&pair(""), "ext4", "/sys/dev/block/253:0"),
+            DriveClass::ExternalDisk(SeekPenalty::Unknown)
+        );
+        // An internal disk under it with the USB SSD: the external one decides.
+        let mut with_nvme = stacked(NVME_PART, NVME_DISK_FLAG);
+        with_nvme
+            .links
+            .push(("/sys/devices/virtual/block/dm-0/slaves/usb", USB_PART));
+        with_nvme.files.push((USB_DISK_FLAG, "0\n"));
+        with_nvme.files.push((USB_DISK_QUEUE, "0\n"));
+        with_nvme.dirs = vec![("/sys/devices/virtual/block/dm-0/slaves", &["under", "usb"])];
+        assert_eq!(
+            class(&with_nvme, "ext4", "/sys/dev/block/253:0"),
+            DriveClass::ExternalDisk(SeekPenalty::None)
         );
     }
 

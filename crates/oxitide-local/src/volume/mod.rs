@@ -112,18 +112,38 @@ impl VolumeKind {
     }
 }
 
-/// Whether a volume's disk is known to be built into the computer (V2 M6 T47: the analysis
-/// reads such a drive while a file on it plays).
+/// What the disk under a volume is, as far as reading it beside playback goes (V2 M6 T47,
+/// T49: the analysis reads an internal drive, and an external disk with no seek penalty,
+/// while a file on it plays).
 ///
-/// Stricter than [`VolumeKind`], which words a badge and may guess: `Internal` is said only
-/// when the storage stack says so. A query that fails, an unrecognised bus or a virtual disk
-/// whose backing disks cannot be followed is `Unknown`, which callers treat as external.
+/// Stricter than [`VolumeKind`], which words a badge and may guess: every answer comes from
+/// the storage stack. A query that fails, an unrecognised bus or a virtual disk whose
+/// backing disks cannot be followed is `Unknown`, which callers treat as the slowest kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DriveClass {
+    /// A fixed disk on a bus built into the computer (ATA, SATA, SCSI, SAS, RAID, NVMe).
+    /// Thunderbolt and eSATA enclosures report such a bus and land here.
     Internal,
-    /// Removable media, or a disk on a bus that can be unplugged (USB, FireWire, SD, MMC).
-    External,
+    /// A disk on USB or FireWire (1394) whose media is not removable: an external hard disk
+    /// or SSD in its enclosure, with what it says about its seek penalty. The seek penalty
+    /// is asked for this class only: it is the one whose yield depends on it.
+    ExternalDisk(SeekPenalty),
+    /// Removable media, a memory card (SD, MMC, also in a USB reader), an optical drive or a
+    /// removable drive type. Cards report no seek penalty and are still slow at a second
+    /// reader, so none is asked.
+    Removable,
     Network,
+    Unknown,
+}
+
+/// Whether a disk says it incurs a seek penalty (a spinning disk) or not (an SSD).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SeekPenalty {
+    /// The disk says reads in different places cost no seek: solid state.
+    None,
+    /// The disk says it seeks: a spinning disk.
+    Incurs,
+    /// The question failed, the answer was malformed, or the bridge does not pass it on.
     Unknown,
 }
 
@@ -131,7 +151,8 @@ impl From<VolumeKind> for DriveClass {
     fn from(kind: VolumeKind) -> Self {
         match kind {
             VolumeKind::Internal => Self::Internal,
-            VolumeKind::Removable => Self::External,
+            // The badge's kind does not say which bus or what seek penalty.
+            VolumeKind::Removable => Self::Removable,
             VolumeKind::Network => Self::Network,
             VolumeKind::Unknown => Self::Unknown,
         }
@@ -570,7 +591,7 @@ mod tests {
     fn a_drive_class_follows_the_kind_and_an_absent_volume_is_unknown() {
         for (kind, class) in [
             (VolumeKind::Internal, DriveClass::Internal),
-            (VolumeKind::Removable, DriveClass::External),
+            (VolumeKind::Removable, DriveClass::Removable),
             (VolumeKind::Network, DriveClass::Network),
             (VolumeKind::Unknown, DriveClass::Unknown),
         ] {
