@@ -420,6 +420,8 @@ impl Shared {
             class: self.host.lookup().drive_class(&volume),
             volume,
         });
+        // S16 says which kind of drive it played from (T49); nothing outside a perf run.
+        crate::perf::playing_drive(track, drive.as_ref().map(|drive| drive.class));
         lock(&self.state).playing_drive = Some((track.clone(), drive.clone()));
         drive
     }

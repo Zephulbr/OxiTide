@@ -56,7 +56,10 @@ export function analysisOutcome(scenario, before, after) {
   if (!s16Plan(scenario).analysing) {
     if (analysed !== 0) throw new Error(`${scenario}: the analysis job ran (${analysed} tracks) in the job-off run`);
   } else if (analysed <= 0) {
-    const why = after.paused_reason === "drive" ? " (the library is not on a built-in drive, so the job left it to playback)" : "";
+    const why =
+      after.paused_reason === "drive"
+        ? " (the library is on a drive the job leaves to playback: neither built in nor an external disk with no seek penalty; see the run's drive_class)"
+        : "";
     throw new Error(`${scenario}: the analysis job analysed nothing while playback ran${why}`);
   } else if (done(after) >= after.total) {
     throw new Error(`${scenario}: the library ran out before playback ended; add more tracks (docs/agents/perf.md, S16)`);

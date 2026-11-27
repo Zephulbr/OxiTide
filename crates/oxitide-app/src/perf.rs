@@ -13,8 +13,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use oxitide_audio::engine::EngineEvent;
 use oxitide_audio::perf::AudioPerfEvent;
+use oxitide_core::TrackRef;
+use oxitide_local::volume::{DriveClass, SeekPenalty};
 use serde::Serialize;
 
+use crate::analysis::rules::same_drive_yields;
 use crate::thread_priority::{self, ThreadPriority};
 
 pub const SCENARIO_ENV: &str = "OXITIDE_PERF_SCENARIO";
@@ -249,6 +252,25 @@ impl PerfSession {
         }));
     }
 
+    /// One `drive` row each time the analysis looks up the drive of a local file that
+    /// plays (once per playing track): its class, its seek penalty where the class carries
+    /// one, and whether the files on it wait while it plays. `class` is `None` when the
+    /// track has no volume in the index. Says which kind of drive an `S16-local` run read.
+    pub fn playing_drive(&self, track: &TrackRef, class: Option<DriveClass>) {
+        let (name, seek_penalty) = class.map_or((None, None), |class| {
+            let (name, penalty) = drive_class_names(class);
+            (Some(name), penalty)
+        });
+        self.write(serde_json::json!({
+            "kind": "drive",
+            "track_id": track,
+            "class": name,
+            "seek_penalty": seek_penalty,
+            "same_drive_yields": class.map(same_drive_yields),
+            "t_ms": self.elapsed_ms(),
+        }));
+    }
+
     /// One `thread` row for each thread seen for the first time, or seen with another
     /// priority; `seen` holds what was written.
     fn write_threads(&self, threads: Vec<ThreadPriority>, seen: &mut HashSet<ThreadPriority>) {
@@ -438,6 +460,29 @@ pub fn emit_counted<S: Serialize + Clone>(app: &tauri::AppHandle, event: &str, p
 pub fn ui_metrics(metrics: serde_json::Value) {
     if let Some(session) = session() {
         session.ui_metrics(metrics);
+    }
+}
+
+/// See [`PerfSession::playing_drive`]; nothing without a perf session.
+pub fn playing_drive(track: &TrackRef, class: Option<DriveClass>) {
+    if let Some(session) = session() {
+        session.playing_drive(track, class);
+    }
+}
+
+/// A drive class and its seek penalty as the `drive` rows name them.
+fn drive_class_names(class: DriveClass) -> (&'static str, Option<&'static str>) {
+    let penalty = |penalty: SeekPenalty| match penalty {
+        SeekPenalty::None => "none",
+        SeekPenalty::Incurs => "incurs",
+        SeekPenalty::Unknown => "unknown",
+    };
+    match class {
+        DriveClass::Internal => ("internal", None),
+        DriveClass::ExternalDisk(seek) => ("external_disk", Some(penalty(seek))),
+        DriveClass::Removable => ("removable", None),
+        DriveClass::Network => ("network", None),
+        DriveClass::Unknown => ("unknown", None),
     }
 }
 
@@ -1136,6 +1181,68 @@ mod tests {
         assert_eq!(written[2]["io_priority"], 0);
         assert_eq!(written[2]["cpu_priority"], 0);
         assert_eq!(written[2]["name"], "oxitide-readahead");
+    }
+
+    #[test]
+    fn a_playing_drive_row_names_its_class_seek_penalty_and_yield() {
+        let session = PerfSession::create_in(&temp_dir("drive"), "S16-local").unwrap();
+        let track = oxitide_core::TrackRef::new("local", "t1").unwrap();
+        session.playing_drive(&track, Some(DriveClass::ExternalDisk(SeekPenalty::None)));
+        session.playing_drive(&track, Some(DriveClass::ExternalDisk(SeekPenalty::Unknown)));
+        session.playing_drive(&track, Some(DriveClass::Internal));
+        session.playing_drive(&track, Some(DriveClass::Removable));
+        session.playing_drive(&track, None);
+        let written = rows(&session, "drive");
+        let fields: Vec<(serde_json::Value, serde_json::Value, serde_json::Value)> = written
+            .iter()
+            .map(|row| {
+                (
+                    row["class"].clone(),
+                    row["seek_penalty"].clone(),
+                    row["same_drive_yields"].clone(),
+                )
+            })
+            .collect();
+        use serde_json::json;
+        assert_eq!(
+            fields,
+            [
+                (json!("external_disk"), json!("none"), json!(false)),
+                (json!("external_disk"), json!("unknown"), json!(true)),
+                (json!("internal"), json!(null), json!(false)),
+                (json!("removable"), json!(null), json!(true)),
+                (json!(null), json!(null), json!(null)),
+            ]
+        );
+        assert_eq!(written[0]["track_id"], "local:t1");
+        assert!(written[0]["t_ms"].as_u64().is_some());
+    }
+
+    #[test]
+    fn every_drive_class_has_a_row_name() {
+        for (class, name, penalty) in [
+            (DriveClass::Internal, "internal", None),
+            (
+                DriveClass::ExternalDisk(SeekPenalty::None),
+                "external_disk",
+                Some("none"),
+            ),
+            (
+                DriveClass::ExternalDisk(SeekPenalty::Incurs),
+                "external_disk",
+                Some("incurs"),
+            ),
+            (
+                DriveClass::ExternalDisk(SeekPenalty::Unknown),
+                "external_disk",
+                Some("unknown"),
+            ),
+            (DriveClass::Removable, "removable", None),
+            (DriveClass::Network, "network", None),
+            (DriveClass::Unknown, "unknown", None),
+        ] {
+            assert_eq!(drive_class_names(class), (name, penalty), "{class:?}");
+        }
     }
 
     #[test]
