@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import type { ComponentProps } from "svelte";
 import type { AnalysisStatus, Config, LocalRootDto, SourceInfo, SourceState } from "../../api";
+import { systemClock } from "../../clock.svelte";
 import type { Toasts } from "../../toasts.svelte";
 import { sources } from "../../sources.svelte";
 import { tagHealth } from "../../tagHealth.svelte";
@@ -26,6 +27,7 @@ const mocks = vi.hoisted(() => ({
     localAnalysis: vi.fn(),
     localAnalysisPauseWhilePlaying: vi.fn(),
     localMixesDayStart: vi.fn(),
+    systemClock: vi.fn(),
     localTagHealth: vi.fn(),
     setPreferredQuality: vi.fn(),
     setAllowFallback: vi.fn(),
@@ -215,6 +217,32 @@ describe("the Sources cards", () => {
     expect(props.onConfig).toHaveBeenCalledWith(
       expect.objectContaining({ local: expect.objectContaining({ mixes_day_start_hour: 17, analysis: true }) }),
     );
+  });
+
+  it("writes the reshuffle hours on the system's clock, read again when the window regains focus", async () => {
+    Element.prototype.scrollIntoView ??= () => {};
+    mocks.api.systemClock.mockResolvedValue("h24");
+    systemClock.start();
+    try {
+      renderPanel();
+      const picker = screen.getByRole("button", { name: "Mixes reshuffle at" });
+      await waitFor(() => expect(picker.textContent).toContain("04:00"));
+      expect(picker.textContent).not.toContain("AM");
+      await fireEvent.click(picker);
+      const options = within(screen.getByRole("listbox", { name: "Mixes reshuffle at" })).getAllByRole("option");
+      expect(options[0].textContent).toContain("00:00");
+      expect(options[17].textContent).toContain("17:00");
+
+      // Changed in the system's settings meanwhile.
+      mocks.api.systemClock.mockResolvedValue("h12");
+      window.dispatchEvent(new Event("focus"));
+      await waitFor(() => expect(picker.textContent).toContain("4:00 AM"));
+    } finally {
+      // The store is the app's one: leave it as unread for the other tests.
+      mocks.api.systemClock.mockResolvedValue(null);
+      window.dispatchEvent(new Event("focus"));
+      await waitFor(() => expect(systemClock.choice).toBeNull());
+    }
   });
 
   it("turns a source off through the API, re-reads the default and order, and keeps the rest", async () => {

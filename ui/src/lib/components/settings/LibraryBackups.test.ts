@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import type { BackupSetDto } from "../../api";
+import { systemClock } from "../../clock.svelte";
 
 const mocks = vi.hoisted(() => ({
   api: {
@@ -52,6 +53,27 @@ describe("the library backups list", () => {
     expect(screen.getByText("2 favorites · 1 playlist · 5 playlist entries")).toBeTruthy();
     expect(screen.getByText("Made by OxiTide 1.1.3")).toBeTruthy();
     expect(screen.getByText("Before a library upgrade")).toBeTruthy();
+  });
+
+  it.each([
+    ["h24", "Nov 10, 2026, 16:30"],
+    ["h12", "Nov 10, 2026, 4:30 PM"],
+    [null, "Nov 10, 2026, 4:30 PM"],
+  ] as const)("writes each set's time on the system's clock, and the restore dialog's: %s", async (choice, shown) => {
+    const clock = vi.spyOn(systemClock, "choice", "get").mockReturnValue(choice);
+    try {
+      // 16:30 local time, whatever the machine's zone.
+      const created_at = new Date(2026, 10, 10, 16, 30).toISOString();
+      mocks.api.libraryBackups.mockResolvedValue([{ ...readable, created_at }]);
+      render(LibraryBackups);
+      await screen.findByText("Daily backup");
+      const plain = (text: string | null | undefined) => text?.replace(/\s/g, " ") ?? "";
+      expect(plain(document.querySelector(".when")?.textContent)).toBe(shown);
+      await fireEvent.click(screen.getByRole("button", { name: "Restore…" }));
+      expect(plain(screen.getByRole("dialog").textContent)).toContain(shown);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("offers Restore only for a set that can be read, and says why the other cannot", async () => {

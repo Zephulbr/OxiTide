@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api, type BackupSetDto } from "../../api";
+  import { formatStamp } from "../../clock.svelte";
   import { errorMessage } from "../../errors";
   import { i18n, t } from "../../i18n.svelte";
   import { libraryErrorMessage } from "../../localLibrary";
@@ -38,7 +39,7 @@
     if (value === null) return t("settings.backups.unknownWhen");
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return value;
-    return new Intl.DateTimeFormat(i18n.locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
+    return formatStamp(i18n.locale, date);
   }
 
   function openRestore(set: BackupSetDto) {

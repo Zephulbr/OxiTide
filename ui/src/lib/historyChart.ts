@@ -1,3 +1,4 @@
+import { clockOptions, systemClock, TIME_OF_DAY } from "./clock.svelte";
 import { i18n } from "./i18n.svelte";
 
 /// A weekday's name in the stats' order (0 = Monday), in the UI language.
@@ -31,10 +32,24 @@ export function peakIndex(values: number[]): number {
   return best;
 }
 
-/// "22:00" for an hour of the day.
+/// "22:00" or "10:00 PM" for an hour of the day, on the system's clock. While that is not
+/// known it is the 24-hour "22:00" in every language.
 export function hourLabel(hour: number): string {
-  return `${String(hour).padStart(2, "0")}:00`;
+  if (systemClock.choice === null) return `${String(hour).padStart(2, "0")}:00`;
+  return new Intl.DateTimeFormat(i18n.locale, clockOptions(TIME_OF_DAY)).format(atHour(hour));
 }
+
+/// The marks under the hour chart, every six hours from one midnight to the next: "00" to
+/// "24", or the hours as a 12-hour clock names them.
+export function hourTicks(): string[] {
+  const hours = [0, 6, 12, 18, 24];
+  if (systemClock.choice !== "h12") return hours.map((hour) => String(hour).padStart(2, "0"));
+  const format = new Intl.DateTimeFormat(i18n.locale, clockOptions({ hour: "numeric" }));
+  return hours.map((hour) => format.format(atHour(hour % 24)));
+}
+
+/// A day without a clock change, so every hour of it exists.
+const atHour = (hour: number) => new Date(2001, 0, 1, hour);
 
 export type DayPart = "lateNight" | "morning" | "afternoon" | "evening" | "night";
 

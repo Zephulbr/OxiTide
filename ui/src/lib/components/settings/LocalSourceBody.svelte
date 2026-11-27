@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { api, type AnalysisStatus, type Config, type LocalRootDto } from "../../api";
   import { analysisStatus as analysis } from "../../analysisStatus.svelte";
+  import { clockOptions, TIME_OF_DAY } from "../../clock.svelte";
   import { errorMessage } from "../../errors";
   import { i18n, t } from "../../i18n.svelte";
   import { libraryErrorMessage } from "../../localLibrary";
@@ -116,9 +117,9 @@
     api.localAnalysisPauseWhilePlaying(on).catch(onError);
   }
 
-  /// The hours as the language writes a time of day (and with its 12- or 24-hour clock).
+  /// The hours as the language writes a time of day, on the system's 12- or 24-hour clock.
   const hours = $derived.by(() => {
-    const clock = new Intl.DateTimeFormat(i18n.locale, { hour: "numeric", minute: "2-digit" });
+    const clock = new Intl.DateTimeFormat(i18n.locale, clockOptions(TIME_OF_DAY));
     return Array.from({ length: 24 }, (_, hour) => ({
       value: String(hour),
       // Any day without a clock change: every hour of it exists.
