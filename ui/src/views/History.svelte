@@ -4,6 +4,7 @@
   import { errorMessage } from "../lib/errors";
   import { formatDuration, formatListenTime } from "../lib/format";
   import type { HistoryTab, Nav, Route } from "../lib/nav.svelte";
+  import { openSimilarVibe } from "../lib/localMixes";
   import { menuFor } from "../lib/menu.svelte";
   import { historyMenuItems } from "../lib/menus";
   import { albumLinkable, albumRoute, goToTargets } from "../lib/queueLinks";
@@ -161,7 +162,11 @@
                   onclick={() => playEntry(entry)}
                   title={t("history.playEntry", { title: entry.title, when: relativeTime(entry.started_at, Date.now()) })}
                   use:menuFor={() =>
-                    historyMenuItems({ play: () => void playEntry(entry), ...goToTargets(entry, go, api.getTrack) })}
+                    historyMenuItems({
+                      play: () => void playEntry(entry),
+                      similarVibe: openSimilarVibe(entry.track_id, go),
+                      ...goToTargets(entry, go, api.getTrack),
+                    })}
                 >
                   <span class="muted tnum when">{clockTime(entry.started_at)}</span>
                   <span class="thumb"><Cover uuid={entry.cover} size={160} radius={6} alt="" /></span>

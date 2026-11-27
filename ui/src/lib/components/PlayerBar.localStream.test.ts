@@ -55,7 +55,29 @@ function setup(state: Parameters<typeof fakePlayer>[0]) {
     mini: { enter: vi.fn() } as unknown as Mini,
     sleepTimer: { mode: "off", remainingMs: null, totalMinutes: null } as unknown as SleepTimer,
   });
+  return nav;
 }
+
+describe("PlayerBar: the playing track's menu (V2-D15)", () => {
+  const openMenu = () => fireEvent.contextMenu(document.querySelector(".now") as HTMLElement);
+
+  it("offers Similar vibe for a local file, opening its mix", async () => {
+    const nav = setup({ current: { ...queueItem(1), track_id: "local:f3k9a" }, stream: localFlac });
+    await openMenu();
+    const item = menu.open?.items.find((entry) => entry.id === "similar-vibe");
+    expect(item?.label).toBe("Similar vibe");
+    item?.run();
+    expect(nav.closeNowPlaying).toHaveBeenCalled();
+    expect(nav.goto).toHaveBeenCalledWith({ name: "local-mix", id: "similar:f3k9a" });
+  });
+
+  it("offers no Similar vibe for a TIDAL track", async () => {
+    setup({ stream: tidalLossless });
+    await openMenu();
+    expect(menu.open?.items.length).toBeGreaterThan(0);
+    expect(menu.open?.items.some((entry) => entry.id === "similar-vibe")).toBe(false);
+  });
+});
 
 /** The quality menu opens after the output list loads (a microtask or two). */
 async function settle() {

@@ -4,7 +4,9 @@ import { t } from "./i18n.svelte";
 import { LIBRARY_PAGE } from "./libraryPager.svelte";
 import { playLocalRows } from "./localPlayback";
 import { mixTitle } from "./mixTitle";
+import type { Route } from "./nav.svelte";
 import type { PlayFrom } from "./playSource.svelte";
+import { isLocalRef, refId, type TrackRef } from "./refs";
 import type { Toasts } from "./toasts.svelte";
 import { invalidate } from "./viewCache";
 import { LOCAL_MIXES_KEY } from "./viewData";
@@ -19,6 +21,14 @@ const GONE = "not in the library any more";
 
 export function isMixGone(message: string): boolean {
   return message.includes(GONE);
+}
+
+/// What a local track's *Similar vibe* menu entry runs: opening the mix seeded by it (V2-D15,
+/// the PC's `similar:<track id>`). `undefined`, so no entry, for another source's track and
+/// where the surface cannot open a page.
+export function openSimilarVibe(ref: TrackRef, go: ((route: Route) => void) | undefined): (() => void) | undefined {
+  if (!go || !isLocalRef(ref)) return undefined;
+  return () => go({ name: "local-mix", id: `similar:${refId(ref)}` });
 }
 
 /// The player bar's "From mix …" line for a mix, which opens the mix's page.

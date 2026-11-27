@@ -1423,6 +1423,7 @@
   "local.folder.missing": "Not connected",
   "local.folder.tracks": "{count, plural, one {# track} other {# tracks}}",
   "menu.editTags": "Edit tags…",
+  "menu.similarVibe": "Similar vibe",
   "menu.editAlbumTags": "Edit album tags…",
   "tagEditor.title": "Edit tags",
   "tagEditor.titleAlbum": "Edit album tags",

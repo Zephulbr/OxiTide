@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, type QueueItem } from "../api";
   import { formatDuration } from "../format";
+  import { openSimilarVibe } from "../localMixes";
   import type { Route } from "../nav.svelte";
   import type { Player } from "../player.svelte";
   import { copyText } from "../clipboard";
@@ -66,6 +67,7 @@
     return queueMenuItems({
       index: at,
       playNow: () => playAt(at),
+      similarVibe: openSimilarVibe(item.track_id, go),
       copyTitle: () => void copyText(item.title),
       remove: () => void Promise.resolve(player.remove(at)).catch((e) => onerror?.(e)),
       ...(go ? goToTargets(item, go, api.getTrack) : { goToArtists: [] }),

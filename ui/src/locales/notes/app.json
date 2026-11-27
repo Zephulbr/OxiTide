@@ -1423,6 +1423,7 @@
   "local.folder.missing": "Badge on a music folder whose drive is not connected right now.",
   "local.folder.tracks": "A music folder's track count, shown on its row. Each plural form keeps the {count} placeholder.",
   "menu.editTags": "Menu item for a local file (a track row, the playing track, a selection of local rows): opens the tag editor, which writes into the audio file itself. Not shown for TIDAL tracks. 'Tags' are the metadata fields stored inside the file (title, artist, album…).",
+  "menu.similarVibe": "Menu item for a local track (a track row, the playing track): opens a generated mix of tracks that sound like it (a similar sound and mood, not necessarily the same genre). Not shown for TIDAL tracks. Short, as a menu entry; use the same words as the mix title 'Similar vibe'.",
   "menu.editAlbumTags": "Tooltip of the Edit button on a local album's page: opens the tag editor for every file of the album. 'Album' is the glossary term.",
   "tagEditor.title": "Title of the tag editor dialog for one or several local files. 'Tags' are the metadata fields stored inside an audio file.",
   "tagEditor.titleAlbum": "Title of the tag editor dialog when it was opened for a whole album. 'Album' is the glossary term.",

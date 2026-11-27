@@ -18,6 +18,7 @@
   import { QUALITY_TIERS, qualityPlate, streamReadout, type QualityDisplay } from "../quality";
   import { localQualityPlate, localStreamNote } from "../localFormat";
   import { showLocalFile } from "../localFile";
+  import { openSimilarVibe } from "../localMixes";
   import { outputDevices } from "../outputDeviceStore.svelte";
   import { deviceIcon, displayName, modeLabel, pinnedDevices } from "../outputDevices";
   import { settingsJump } from "../settingsJump.svelte";
@@ -170,6 +171,7 @@
       favorited,
       toggleFavorite: () => toggleFavorite(item.track_id, favorited),
       startRadio: tidal === null ? undefined : () => go({ name: "radio", id: item.track_id }),
+      similarVibe: openSimilarVibe(item.track_id, go),
       // An OxiTide playlist takes any track (V2-D21); the picker offers TIDAL's only for a TIDAL one.
       addToPlaylist: picker ? () => picker.openPicker([queueItemToRow(item)]) : undefined,
       later:

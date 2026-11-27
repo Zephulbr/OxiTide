@@ -58,6 +58,18 @@ describe("trackRowActions", () => {
     expect(actions.showInFolder?.unavailable).toBeNull();
   });
 
+  it("offers Similar vibe for a local row only, opening the mix seeded by it", () => {
+    const nav = { goto: vi.fn() } as unknown as Nav;
+    trackRowActions(localRow, nav, toasts).similarVibe?.();
+    expect(nav.goto).toHaveBeenCalledWith({ name: "local-mix", id: "similar:f3k9a" });
+    // An unavailable row offers it too: the mix is made from the stored analysis.
+    expect(trackRowActions({ ...localRow, available: false }, nav, toasts).similarVibe).toBeDefined();
+    expect(trackRowActions(tidalRow, nav, toasts).similarVibe).toBeUndefined();
+    expect(trackRowActions({ ...localRow, track: "jellyfin:abc" }, nav, toasts).similarVibe).toBeUndefined();
+    // A table without navigation has nowhere to open the mix.
+    expect(trackRowActions(localRow, undefined, toasts).similarVibe).toBeUndefined();
+  });
+
   it("offers Edit tags for a local row only, and it opens the editor on that row", () => {
     const open = vi.spyOn(tagEditor, "open").mockResolvedValue();
     trackRowActions(localRow, undefined, toasts).editTags?.();
