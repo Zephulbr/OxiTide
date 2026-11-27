@@ -849,6 +849,7 @@
   "home.localEmptyLink": "Browse your albums",
   "home.soundMixes": "Mixes by sound",
   "home.soundAnalysing": "More mixes appear as your library is analysed: {analysed, number} of {needed, number}",
+  "home.soundUnreachable": "Mixes by sound need at least {needed, plural, one {# analysed track} other {# analysed tracks}}. Your library has {analysed, number}.",
   "home.soundAnalysisOff": "Mixes by sound need your library to be analysed. “Analyse library” is off.",
   "home.tidalInvite": "TIDAL is signed out. Sign in to see your TIDAL mixes and new releases here.",
   "local.mix.title.recent": "Recently added",

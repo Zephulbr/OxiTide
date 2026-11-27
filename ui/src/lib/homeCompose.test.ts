@@ -39,6 +39,7 @@ function compose(patch: Partial<HomeInput>): HomeBlock[] {
     shelvesLoaded: true,
     sound: null,
     analysisOn: null,
+    analysis: null,
     ...patch,
   });
 }

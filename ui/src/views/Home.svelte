@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { listen } from "@tauri-apps/api/event";
   import { untrack } from "svelte";
+  import { analysisStatus } from "../lib/analysisStatus.svelte";
   import {
     api,
     LOCAL_ANALYSIS_CHANGED_EVENT,
@@ -18,6 +18,7 @@
   import { buildSuggestions, type HomeSuggestions, type RadioSeed } from "../lib/homeSuggest";
   import { shortcutEntries, type ShortcutEntry } from "../lib/homeShortcuts";
   import { cardRowFromPageItem, type CardRow } from "../lib/cardRows";
+  import { follow } from "../lib/follow";
   import { openAnalysisSetting, playMix } from "../lib/localMixes";
   import type { Nav } from "../lib/nav.svelte";
   import { playlistRecency } from "../lib/playlistRecency.svelte";
@@ -130,7 +131,9 @@
   /// *Analyse library*, read when Home asks Local: it is changed on the Settings page only,
   /// and Home is mounted again on the way back.
   let analysisOn = $state<boolean | null>(null);
-  const blocks = $derived(composeHome({ local, tidal, shelves, shelvesLoaded, sound, analysisOn }));
+  const blocks = $derived(
+    composeHome({ local, tidal, shelves, shelvesLoaded, sound, analysisOn, analysis: analysisStatus.status }),
+  );
 
   /// Recently played albums, as album cards.
   const albumItems = $derived<PageItem[]>(
@@ -305,22 +308,12 @@
     untrack(() => {
       void loadLocal();
       void loadAnalysisSetting();
+      // Read once, then kept by the backend's events: it says when the count can no
+      // longer move.
+      analysisStatus.start();
       soundReads.request({ now: true });
     });
   });
-
-  /// Calls `run` on a backend event until the returned stop is called.
-  function follow(event: string, run: () => void): () => void {
-    let unlisten: Promise<(() => void) | undefined> | undefined;
-    try {
-      unlisten = listen(event, () => untrack(run)).catch(() => undefined);
-    } catch {
-      // No desktop runtime (a test, the browser): nothing to follow.
-    }
-    return () => {
-      void unlisten?.then((off) => off?.());
-    };
-  }
 
   // The shelves changed (a scan, a finished local play, a new day): ask again. The sources
   // are `freshMs: 0`, so a Home opened after an event it missed asks again on its own. The
@@ -328,7 +321,7 @@
   // as a change of the shelves.
   $effect(() => {
     if (local !== "on") return;
-    const stops = [
+    const follows = [
       follow(LOCAL_MIXES_CHANGED_EVENT, () => {
         invalidate(LOCAL_MIXES_KEY);
         void loadLocal();
@@ -336,7 +329,7 @@
       }),
       follow(LOCAL_ANALYSIS_CHANGED_EVENT, () => rereadSound(false)),
     ];
-    return () => stops.forEach((stop) => stop());
+    return () => follows.forEach(({ stop }) => stop());
   });
 
   /// The invitation's Sign in: Settings, scrolled to TIDAL's sign-in form with focus on it
@@ -546,6 +539,10 @@
       {:else if block.kind === "local-analysing"}
         <section class="block note">
           <p class="muted">{t("home.soundAnalysing", { analysed: block.analysed, needed: block.needed })}</p>
+        </section>
+      {:else if block.kind === "local-sound-unreachable"}
+        <section class="block note">
+          <p class="muted">{t("home.soundUnreachable", { analysed: block.analysed, needed: block.needed })}</p>
         </section>
       {:else if block.kind === "local-analysis-off"}
         <section class="block note">

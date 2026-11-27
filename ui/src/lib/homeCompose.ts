@@ -1,4 +1,5 @@
-import type { LocalMixShelf, LocalSoundMixes, PageSection, SourceInfo } from "./api";
+import { nothingLeftToAnalyse } from "./analysisStatus.svelte";
+import type { AnalysisStatus, LocalMixShelf, LocalSoundMixes, PageSection, SourceInfo } from "./api";
 import { shapeForItemType } from "./media";
 import { tidalEnabled } from "./sourceGate";
 
@@ -35,6 +36,9 @@ export type HomeBlock =
   | { kind: "local-sound"; shelves: LocalMixShelf[] }
   /// No sound mix yet: the library is still being analysed (`analysed` of `needed`).
   | { kind: "local-analysing"; analysed: number; needed: number }
+  /// No sound mix, and the library as it is cannot make one: nothing is left to analyse
+  /// and `analysed` is under `needed`.
+  | { kind: "local-sound-unreachable"; analysed: number; needed: number }
   /// No sound mix yet, and *Analyse library*, which they need, is off.
   | { kind: "local-analysis-off" }
   /// TIDAL's personal rows: Jump back in, Recently played, Made for you, the feed, radios
@@ -61,18 +65,25 @@ export interface HomeInput {
   sound: LocalSoundMixes | null;
   /// *Analyse library* is on; `null` while the setting is not known.
   analysisOn: boolean | null;
+  /// The analysis's progress (`local_analysis_status`); `null` until it has been read.
+  analysis: AnalysisStatus | null;
 }
 
 /// What stands where the sound mixes go: their carousel, a row saying why there is none yet,
 /// or nothing. `needed` is the backend's number; a library that has reached it and still has no
 /// sound mix gets no row, since neither more analysis nor the setting would be the reason.
-function soundBlock(sound: LocalSoundMixes | null, analysisOn: boolean | null): HomeBlock | null {
+/// The row that counts up stands only while the count can still move: with nothing left to
+/// analyse it says what the mixes need instead. The status counts what `analysed` counts
+/// (this version's analyses) and is the newer of the two reads.
+function soundBlock({ sound, analysisOn, analysis }: HomeInput): HomeBlock | null {
   if (sound === null) return null;
   if (sound.shelves.length > 0) return { kind: "local-sound", shelves: sound.shelves };
   if (sound.analysed >= sound.needed || analysisOn === null) return null;
-  return analysisOn
-    ? { kind: "local-analysing", analysed: sound.analysed, needed: sound.needed }
-    : { kind: "local-analysis-off" };
+  if (!analysisOn) return { kind: "local-analysis-off" };
+  if (analysis !== null && nothingLeftToAnalyse(analysis) && analysis.analysed < sound.needed) {
+    return { kind: "local-sound-unreachable", analysed: analysis.analysed, needed: sound.needed };
+  }
+  return { kind: "local-analysing", analysed: sound.analysed, needed: sound.needed };
 }
 
 export function composeHome(input: HomeInput): HomeBlock[] {
@@ -81,7 +92,7 @@ export function composeHome(input: HomeInput): HomeBlock[] {
   if (input.local === "on") {
     const fresh = input.shelves.filter((shelf) => FRESH_KINDS.includes(shelf.kind));
     const more = input.shelves.filter((shelf) => !FRESH_KINDS.includes(shelf.kind));
-    const sound = soundBlock(input.sound, input.analysisOn);
+    const sound = soundBlock(input);
     if (input.shelves.length === 0 && input.shelvesLoaded && sound?.kind !== "local-sound") {
       blocks.push({ kind: "local-empty" });
     }

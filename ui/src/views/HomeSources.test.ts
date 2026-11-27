@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
-import type { LocalMixShelf, PageSection, SourceInfo } from "../lib/api";
+import type { AnalysisStatus, LocalMixShelf, PageSection, SourceInfo } from "../lib/api";
 import { LOCAL_ANALYSIS_CHANGED_EVENT, LOCAL_MIXES_CHANGED_EVENT } from "../lib/api";
+import { createAnalysisStatus, type AnalysisStatusStore } from "../lib/analysisStatus.svelte";
+import { forgetMixOrders, rememberMixOrder } from "../lib/mixOrder";
 import type { Nav } from "../lib/nav.svelte";
 import { settingsJump, TIDAL_SIGN_IN_ROW } from "../lib/settingsJump.svelte";
 import { sources } from "../lib/sources.svelte";
@@ -22,9 +24,13 @@ const api = vi.hoisted(() => ({
   localSoundMixes: vi.fn(),
   getConfig: vi.fn(),
   localMix: vi.fn(),
+  localAnalysisStatus: vi.fn(),
   playTracks: vi.fn(),
 }));
-const events = vi.hoisted(() => ({ handlers: new Map<string, () => void>() }));
+type Handler = (event: { payload: unknown }) => void;
+const events = vi.hoisted(() => ({ handlers: new Map<string, Set<Handler>>() }));
+/// The app has one analysis status for its whole run; each test gets its own.
+const analysis = vi.hoisted(() => ({ store: null as AnalysisStatusStore | null }));
 
 vi.mock("../lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/api")>();
@@ -37,11 +43,37 @@ vi.mock("../lib/api", async (importOriginal) => {
 });
 
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: vi.fn(async (name: string, handler: () => void) => {
-    events.handlers.set(name, handler);
-    return () => events.handlers.delete(name);
+  listen: vi.fn(async (name: string, handler: Handler) => {
+    const set = events.handlers.get(name) ?? new Set<Handler>();
+    events.handlers.set(name, set.add(handler));
+    return () => set.delete(handler);
   }),
 }));
+
+vi.mock("../lib/analysisStatus.svelte", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/analysisStatus.svelte")>()),
+  analysisStatus: {
+    get status() {
+      return analysis.store?.status ?? null;
+    },
+    start: () => analysis.store?.start(),
+  },
+}));
+
+/// A library of 10,000 tracks with work to do.
+const progress = (patch: Partial<AnalysisStatus> = {}): AnalysisStatus => ({
+  analysed: 1,
+  failed: 0,
+  total: 10_000,
+  away: 0,
+  running: true,
+  paused_reason: null,
+  ...patch,
+});
+
+function emit(name: string, payload: unknown = progress()) {
+  events.handlers.get(name)?.forEach((handler) => handler({ payload }));
+}
 
 beforeAll(() => {
   const store = new Map<string, string>();
@@ -98,6 +130,8 @@ function row(title: string, kind: string, type: string, id: string): PageSection
 beforeEach(() => {
   vi.clearAllMocks();
   events.handlers.clear();
+  analysis.store = createAnalysisStatus();
+  api.localAnalysisStatus.mockResolvedValue(progress());
   clearViewCache();
   api.localMixes.mockResolvedValue(SHELVES);
   api.localSoundMixes.mockResolvedValue({ shelves: [], analysed: 7, needed: 7 });
@@ -258,6 +292,32 @@ describe("Home's mixes by sound", () => {
     await waitFor(() => expect(api.localMix).toHaveBeenCalledWith("flow:calm", { offset: 0, limit: 200 }));
   });
 
+  it("plays a card in the order chosen on its mix's page, and a similar card as it is", async () => {
+    forgetMixOrders();
+    // As the pages remember a choice. A similar mix has no choice to make.
+    rememberMixOrder("decade:1990", "flow");
+    rememberMixOrder("similar:t9", "flow");
+    localOnly();
+    api.localSoundMixes.mockResolvedValue({ shelves: SOUND, analysed: 7, needed: 7 });
+    api.localMix.mockResolvedValue({
+      mix: SHELVES[0],
+      items: { items: [{ track: "local:t1", title: "S", artist: "A", duration_secs: 60, available: true }], total: 1 },
+      reason: null,
+    });
+    mount();
+    const range = { offset: 0, limit: 200 };
+    await fireEvent.click(await screen.findByRole("button", { name: "Play The 1990s" }));
+    await waitFor(() => expect(api.localMix).toHaveBeenLastCalledWith("decade:1990", range, "flow"));
+    await fireEvent.click(screen.getByRole("button", { name: "Play Recently added" }));
+    const lastCall = () => api.localMix.mock.calls[api.localMix.mock.calls.length - 1];
+    await waitFor(() => expect(api.localMix).toHaveBeenLastCalledWith("recent", range));
+    expect(lastCall()).toHaveLength(2);
+    await fireEvent.click(await screen.findByRole("button", { name: "Play Similar to Blue in Green" }));
+    await waitFor(() => expect(api.localMix).toHaveBeenLastCalledWith("similar:t9", range));
+    expect(lastCall()).toHaveLength(2);
+    forgetMixOrders();
+  });
+
   it("explains itself while the library is analysed, with the numbers the PC sends", async () => {
     localOnly();
     api.localSoundMixes.mockResolvedValue({ shelves: [], analysed: 1234, needed: 4321 });
@@ -304,13 +364,13 @@ describe("Home's mixes by sound", () => {
     try {
       // The first read was just made, so events wait out the interval and then share one read.
       api.localSoundMixes.mockResolvedValue({ shelves: [], analysed: 5, needed: 7 });
-      for (let i = 0; i < 4; i++) events.handlers.get(LOCAL_ANALYSIS_CHANGED_EVENT)?.();
+      for (let i = 0; i < 4; i++) emit(LOCAL_ANALYSIS_CHANGED_EVENT);
       await vi.advanceTimersByTimeAsync(5000);
       expect(api.localSoundMixes).toHaveBeenCalledTimes(2);
       expect(screen.getByText(/5 of 7/)).toBeTruthy();
 
       api.localSoundMixes.mockResolvedValue({ shelves: SOUND, analysed: 7, needed: 7 });
-      events.handlers.get(LOCAL_ANALYSIS_CHANGED_EVENT)?.();
+      emit(LOCAL_ANALYSIS_CHANGED_EVENT);
       await vi.advanceTimersByTimeAsync(4000);
       expect(api.localSoundMixes).toHaveBeenCalledTimes(2);
       await vi.advanceTimersByTimeAsync(1000);
@@ -335,9 +395,36 @@ describe("Home's mixes by sound", () => {
     await screen.findByText(/1 of 7/);
     await waitFor(() => expect(events.handlers.has(LOCAL_MIXES_CHANGED_EVENT)).toBe(true));
     api.localSoundMixes.mockResolvedValue({ shelves: [SOUND[1]], analysed: 7, needed: 7 });
-    events.handlers.get(LOCAL_MIXES_CHANGED_EVENT)?.();
+    emit(LOCAL_MIXES_CHANGED_EVENT);
     await screen.findByText("Calm flow");
     expect(api.localSoundMixes).toHaveBeenCalledTimes(2);
+  });
+
+  const NEEDS = "Mixes by sound need at least 4,321 analysed tracks. Your library has 1,234.";
+  /// Everything analysed or failed, short of the 4,321 the PC asks for.
+  const finished = progress({ analysed: 1234, failed: 6, total: 1240, running: false });
+
+  it("says what the mixes need once the library has nothing left to analyse", async () => {
+    localOnly();
+    api.localSoundMixes.mockResolvedValue({ shelves: [], analysed: 1234, needed: 4321 });
+    api.localAnalysisStatus.mockResolvedValue(finished);
+    mount();
+    expect(await screen.findByText(NEEDS)).toBeTruthy();
+    expect(screen.queryByText(/appear as your library is analysed/)).toBeNull();
+  });
+
+  it("changes from the counting line when the last track is done, and back when a drive's tracks wait", async () => {
+    localOnly();
+    api.localSoundMixes.mockResolvedValue({ shelves: [], analysed: 1234, needed: 4321 });
+    mount();
+    await screen.findByText(/1,234 of 4,321/);
+    await waitFor(() => expect(events.handlers.get(LOCAL_ANALYSIS_CHANGED_EVENT)?.size).toBe(2));
+    emit(LOCAL_ANALYSIS_CHANGED_EVENT, finished);
+    expect(await screen.findByText(NEEDS)).toBeTruthy();
+    expect(screen.queryByText(/1,234 of 4,321/)).toBeNull();
+    emit(LOCAL_ANALYSIS_CHANGED_EVENT, progress({ analysed: 1234, total: 1300, away: 60, running: false }));
+    expect(await screen.findByText(/1,234 of 4,321/)).toBeTruthy();
+    expect(screen.queryByText(NEEDS)).toBeNull();
   });
 });
 
@@ -412,7 +499,7 @@ describe("Home follows local_mixes_changed", () => {
     const calls = api.localMixes.mock.calls.length;
 
     api.localMixes.mockResolvedValue([SHELVES[0], SHELVES[1]]);
-    events.handlers.get(LOCAL_MIXES_CHANGED_EVENT)?.();
+    emit(LOCAL_MIXES_CHANGED_EVENT);
     await screen.findByText("On repeat");
     expect(api.localMixes.mock.calls.length).toBe(calls + 1);
   });
