@@ -317,6 +317,26 @@ describe("the flow order control", () => {
     expect(api.playTracks.mock.calls[0][0][0].track_id).toBe("local:t3");
   });
 
+  it("plays at once when the user goes back before the other order has loaded, and drops its answer", async () => {
+    let finish = () => {};
+    api.localMix.mockImplementation((id: string, p: unknown, order?: string) =>
+      order === "flow"
+        ? new Promise((resolve) => (finish = () => resolve(page(flowRows, 3))))
+        : answer(id, p, order),
+    );
+    mount();
+    await waitFor(() => expect(screen.getByText("Song 1")).toBeTruthy());
+    await fireEvent.click(screen.getByRole("button", { name: "Flow order" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Mix order" }));
+    await fireEvent.click(document.querySelector(".btn-play") as HTMLElement);
+    await waitFor(() => expect(api.playTracks).toHaveBeenCalledTimes(1));
+    expect(api.playTracks.mock.calls[0][0][0].track_id).toBe("local:t1");
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(titles()).toEqual(["Song 1", "Song 2", "Song 3"]);
+    expect(screen.getByRole("button", { name: "Mix order" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("goes back to the order it shows when the other cannot be read", async () => {
     api.localMix.mockImplementation((id: string, p: unknown, order?: string) =>
       order === "flow" ? Promise.reject("the library is still opening") : answer(id, p, order),

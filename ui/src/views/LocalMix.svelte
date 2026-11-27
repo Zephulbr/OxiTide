@@ -83,8 +83,10 @@
   let listOrder = order;
   // svelte-ignore state_referenced_locally
   let list = $state.raw(pager(order));
-  /// The change of order in flight; Play waits for it, so it never plays the order just left.
+  /// The change of order in flight; Play, Shuffle and Save wait for it, so they never take
+  /// the order just left. `switches` numbers the changes: only the latest one lands.
   let switching: Promise<void> = Promise.resolve();
+  let switches = 0;
 
   const rows = $derived<TrackRow[]>([...list.items]);
   const view = createTrackView(
@@ -122,14 +124,17 @@
   function setOrder(next: LocalMixOrder) {
     if (next === order) return;
     order = next;
+    const mine = ++switches;
+    // Back to the order the rows are still in: nothing to load.
     if (next === listOrder) {
       rememberMixOrder(mixId, next);
+      switching = Promise.resolve();
       return;
     }
     const fresh = pager(next);
     switching = fresh.ensureAll().then(() => {
       // Changed again while it loaded.
-      if (order !== next) return;
+      if (mine !== switches) return;
       if (isMixGone(fresh.error)) {
         showGone();
       } else if (fresh.error !== "") {
@@ -163,8 +168,8 @@
   });
 
   async function playFrom(index: number) {
+    // A row plays in the order it was clicked in, even while the other order loads.
     const clicked = view.items[index];
-    await switching;
     await list.ensureAll();
     if (list.error !== "") return;
     const start = visibleIndexOf(view.items, clicked, index);
