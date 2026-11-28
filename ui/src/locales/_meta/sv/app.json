@@ -6874,6 +6874,36 @@
     "source": "e0bd6020",
     "draft": "07808e04"
   },
+  "notices.migrated": {
+    "status": "machine",
+    "source": "f0af48fb",
+    "draft": "a1b6d106"
+  },
+  "notices.adopted": {
+    "status": "machine",
+    "source": "b14559d0",
+    "draft": "572a030a"
+  },
+  "notices.adoptedUndated": {
+    "status": "machine",
+    "source": "e2e5042e",
+    "draft": "7f7d46b7"
+  },
+  "notices.migrationFailed": {
+    "status": "machine",
+    "source": "5781b790",
+    "draft": "3466a73a"
+  },
+  "notices.migrationCopy": {
+    "status": "machine",
+    "source": "609cd321",
+    "draft": "8beefaa5"
+  },
+  "notices.migrationSkipped": {
+    "status": "machine",
+    "source": "2e4ac186",
+    "draft": "05d4677e"
+  },
   "settings.tab.sources": {
     "status": "machine",
     "source": "caf85b08",

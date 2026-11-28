@@ -1158,6 +1158,19 @@ export interface NoticesDto {
   /** TIDAL is signed out while another source is enabled (V2-D36). */
   tidal_signed_out: boolean;
 }
+
+/* The release build's first run (V2 M7, M7-D7). Mirrors `migrate.rs`, which
+   serializes snake_case. */
+/** What the first run did with the 1.x data, shown once (`get_migration_notice`). */
+export interface MigrationNoticeDto {
+  outcome: "adopted" | "migrated" | "failed";
+  /** Full path of `config.v1-backup-<date>`; null only for a failure before the backup completed. */
+  backup_dir: string | null;
+  /** The preview's `imported_at` (RFC 3339 UTC); only for `adopted`. */
+  since: string | null;
+  /** Files left as they were, relative to the data root with `/`. */
+  skipped: string[];
+}
 /** A backup set's row counts, from its manifest. */
 export interface BackupCounts {
   favorites: number;
@@ -1752,6 +1765,10 @@ export const api = {
   getNotices: () => invoke<NoticesDto>("get_notices"),
   /** Accepts the `library.db` warning: its marker goes, and the notice stays hidden this session. */
   libraryDismissWarning: () => invoke<void>("library_dismiss_warning"),
+  /** The first run's notice (M7-D7); null for a fresh install, no first run yet, or one already dismissed. */
+  getMigrationNotice: () => invoke<MigrationNoticeDto | null>("get_migration_notice"),
+  /** Records the notice as dismissed in `migration.json` (a failure's notice can come back next start). */
+  dismissMigrationNotice: () => invoke<void>("dismiss_migration_notice"),
   /** Every backup set, newest first; an unreadable one is listed with `readable: false`. */
   libraryBackups: () => invoke<BackupSetDto[]>("library_backups"),
   /** Restores `set` and restarts the app; the promise does not settle once the restart happens. */

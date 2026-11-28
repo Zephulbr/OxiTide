@@ -867,6 +867,13 @@ shell around them. Nothing here branches on mode; every surface reads the semant
   information, `--warning` for a problem. Its links are `--accent` text, underlined, and its
   dismiss button is a 24px icon button. It is hidden in the mini player and during onboarding
   and the login.
+- **First-run notice** (V2 M7, M7-D7; `lib/migrationNotice.svelte.ts`): the release build's one-time
+  word on the 1.x data is the first row of the notice area, in the same row style (information
+  tone, or warning when the move failed). The backup folder sits on its own line under its sentence
+  as a selectable path, styled as Settings' cache folder: a `--surface-1` block on a `--line` border
+  with `--radius-control`, 12.5px `--text-muted`, wrapping anywhere, `user-select: all` (one click
+  selects the whole path). There is no *Open folder* button: the app has no command that opens a
+  folder.
 
 ### 2.9 Sources and backups (V2 M4, T30)
 

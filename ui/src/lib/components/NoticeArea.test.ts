@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
-import type { NoticesDto } from "../api";
+import type { MigrationNoticeDto, NoticesDto } from "../api";
 import { systemClock } from "../clock.svelte";
 import { createNoticeDismissals } from "../noticeDismissals.svelte";
 
@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => {
       getKeyringStatus: vi.fn(),
       authBegin: vi.fn(),
       authComplete: vi.fn(),
+      getMigrationNotice: vi.fn(),
+      dismissMigrationNotice: vi.fn(),
     },
   };
 });
@@ -30,21 +32,35 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: mocks.openUrl }));
 vi.mock("../api", () => ({ api: mocks.api, SOURCE_CHANGED_EVENT: "source_changed" }));
 
 import NoticeArea from "./NoticeArea.svelte";
+import { createMigrationNotice, type MigrationNotice } from "../migrationNotice.svelte";
 
 const none: NoticesDto = { library: null, local_db: null, tidal_signed_out: false };
 
-function renderArea(overrides: { tidalSignedIn?: boolean; onSignedIn?: () => void } = {}) {
+/// A store over the mocked `invoke` wrappers, as the app's singleton is over the real ones.
+function migrationStore(): MigrationNotice {
+  return createMigrationNotice({
+    get: () => mocks.api.getMigrationNotice(),
+    dismiss: () => mocks.api.dismissMigrationNotice(),
+  });
+}
+
+function renderArea(
+  overrides: { tidalSignedIn?: boolean; onSignedIn?: () => void; migration?: MigrationNotice } = {},
+) {
   const props = {
     tidalSignedIn: false,
     onSignedIn: vi.fn(),
     onOpenBackups: vi.fn(),
     dismissals: createNoticeDismissals(),
+    migration: migrationStore(),
     ...overrides,
   };
   return { props, ...render(NoticeArea, { props }) };
 }
 
 beforeEach(() => {
+  mocks.api.getMigrationNotice.mockResolvedValue(null);
+  mocks.api.dismissMigrationNotice.mockResolvedValue(undefined);
   mocks.api.getNotices.mockResolvedValue(none);
   mocks.api.libraryDismissWarning.mockResolvedValue(undefined);
   mocks.api.setSourceEnabled.mockResolvedValue([]);
@@ -175,5 +191,120 @@ describe("the notice area", () => {
     expect(mocks.api.getNotices).toHaveBeenCalledTimes(2);
     onChange?.({ payload: { key: "local", state: "error", activity: { kind: "none" } } });
     await waitFor(() => expect(mocks.api.getNotices).toHaveBeenCalledTimes(3));
+  });
+});
+
+describe("the first-run notice (M7-D7)", () => {
+  const backup = String.raw`C:\Users\someone\AppData\Roaming\OxiTide\config.v1-backup-2026-11-29`;
+  const migrated: MigrationNoticeDto = { outcome: "migrated", backup_dir: backup, since: null, skipped: [] };
+
+  it("shows nothing when there is nothing to say", async () => {
+    renderArea();
+    await waitFor(() => expect(mocks.api.getMigrationNotice).toHaveBeenCalledOnce());
+    await waitFor(() => expect(mocks.api.getNotices).toHaveBeenCalledOnce());
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says the data now uses 2.0, with the backup folder as selectable text", async () => {
+    mocks.api.getMigrationNotice.mockResolvedValue(migrated);
+    renderArea();
+    const notice = await screen.findByRole("status");
+    expect(within(notice).getByText("Your OxiTide data now uses 2.0.")).toBeTruthy();
+    expect(within(notice).getByText("A copy of the 1.x data is in this folder:")).toBeTruthy();
+    const path = within(notice).getByText(backup);
+    expect(path.tagName).toBe("CODE");
+    expect(path.classList.contains("path")).toBe(true);
+    expect(within(notice).queryByText(/left as they were/)).toBeNull();
+  });
+
+  it("says the preview's data was taken over, with the import's date alone", async () => {
+    mocks.api.getMigrationNotice.mockResolvedValue({
+      outcome: "adopted",
+      backup_dir: backup,
+      // Noon UTC, so the date is the same in every zone the tests run in.
+      since: "2026-11-20T12:00:00Z",
+      skipped: [],
+    } satisfies MigrationNoticeDto);
+    renderArea();
+    const text = await screen.findByText(/OxiTide 2\.0 took over your OxiTide Preview data\./);
+    expect(text.textContent).toContain("changes made in 1.x after Nov 20, 2026 were not carried over.");
+    expect(text.textContent).toContain("You can remove the preview's folder once you are happy.");
+    expect(text.textContent).not.toMatch(/\d:\d\d/);
+    expect(screen.getByText(backup)).toBeTruthy();
+  });
+
+  it.each([null, "not a date"])("words the preview's takeover without a date it cannot read: %s", async (since) => {
+    mocks.api.getMigrationNotice.mockResolvedValue({ outcome: "adopted", backup_dir: backup, since, skipped: [] });
+    renderArea();
+    const text = await screen.findByText(/OxiTide 2\.0 took over your OxiTide Preview data\./);
+    expect(text.textContent).toContain("changes made in 1.x after the preview first started were not carried over.");
+  });
+
+  it("warns as an alert when the move failed, with the copy's folder when there is one", async () => {
+    mocks.api.getMigrationNotice.mockResolvedValue({ outcome: "failed", backup_dir: backup, since: null, skipped: [] });
+    renderArea();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "OxiTide couldn't finish moving your data to 2.0 and is using the 1.x data as it was. It will try again next time it starts.",
+    );
+    expect(within(alert).getByText(backup)).toBeTruthy();
+  });
+
+  it("shows no folder for a failure before the backup completed", async () => {
+    mocks.api.getMigrationNotice.mockResolvedValue({ outcome: "failed", backup_dir: null, since: null, skipped: [] });
+    renderArea();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("OxiTide couldn't finish moving your data to 2.0");
+    expect(within(alert).queryByText("A copy of the 1.x data is in this folder:")).toBeNull();
+    expect(alert.querySelector("code")).toBeNull();
+  });
+
+  it("lists the files that were left as they were", async () => {
+    mocks.api.getMigrationNotice.mockResolvedValue({ ...migrated, skipped: ["history.json", "cache/home.json"] });
+    renderArea();
+    expect(await screen.findByText("These files were left as they were: history.json and cache/home.json.")).toBeTruthy();
+  });
+
+  it("Dismiss records the dismissal and hides the notice", async () => {
+    mocks.api.getMigrationNotice.mockResolvedValue(migrated);
+    renderArea();
+    const notice = await screen.findByRole("status");
+    await fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(mocks.api.dismissMigrationNotice).toHaveBeenCalledOnce());
+    expect(screen.queryByText("Your OxiTide data now uses 2.0.")).toBeNull();
+    expect(mocks.api.libraryDismissWarning).not.toHaveBeenCalled();
+  });
+
+  it("says so when the dismissal could not be recorded", async () => {
+    mocks.api.getMigrationNotice.mockResolvedValue(migrated);
+    mocks.api.dismissMigrationNotice.mockRejectedValue("io: disk full");
+    renderArea();
+    await fireEvent.click(within(await screen.findByRole("status")).getByRole("button", { name: "Dismiss" }));
+    const error = await screen.findByRole("alert");
+    expect(error.textContent).toContain("disk full");
+    expect(screen.queryByText("Your OxiTide data now uses 2.0.")).toBeNull();
+  });
+
+  it("is asked for once per start, so a remount (mini mode) does not ask again", async () => {
+    mocks.api.getMigrationNotice.mockResolvedValue(migrated);
+    const migration = migrationStore();
+    const first = renderArea({ migration });
+    await screen.findByText("Your OxiTide data now uses 2.0.");
+    first.unmount();
+    renderArea({ migration });
+    expect(await screen.findByText("Your OxiTide data now uses 2.0.")).toBeTruthy();
+    expect(mocks.api.getMigrationNotice).toHaveBeenCalledOnce();
+    expect(mocks.api.getNotices).toHaveBeenCalledTimes(2);
+  });
+
+  it("comes before the other notices", async () => {
+    mocks.api.getMigrationNotice.mockResolvedValue(migrated);
+    mocks.api.getNotices.mockResolvedValue({ ...none, tidal_signed_out: true });
+    renderArea();
+    await screen.findByText("TIDAL is signed out.");
+    const rows = await screen.findAllByRole("status");
+    expect(rows[0].textContent).toContain("Your OxiTide data now uses 2.0.");
+    expect(rows[1].textContent).toContain("TIDAL is signed out.");
   });
 });

@@ -5,24 +5,34 @@
   import { formatStamp } from "../clock.svelte";
   import { errorMessage } from "../errors";
   import { i18n, t } from "../i18n.svelte";
+  import {
+    formatMigrationDate,
+    joinFileNames,
+    migrationNotice,
+    migrationView,
+    type MigrationNotice,
+  } from "../migrationNotice.svelte";
   import { noticeDismissals as sessionDismissals } from "../noticeDismissals.svelte";
   import { noticeViews, type NoticeView } from "../notices";
   import Icon from "./Icon.svelte";
   import Modal from "./Modal.svelte";
   import TidalSignInForm from "./TidalSignInForm.svelte";
   /// The notices at the top of the window (V2-D31, V2-D36): fetched at the start and when a
-  /// source's state changes, one quiet row each, dismissible.
+  /// source's state changes, one quiet row each, dismissible. The release build's first-run
+  /// notice (M7-D7) comes first, asked for once per start.
   let {
     tidalSignedIn,
     onSignedIn,
     onOpenBackups,
     dismissals = sessionDismissals,
+    migration = migrationNotice,
   }: {
     tidalSignedIn: boolean;
     onSignedIn: () => void;
     /// The library notice's button: Settings → Storage, at the library's backups (T30).
     onOpenBackups: () => void;
     dismissals?: { readonly ids: ReadonlySet<NoticeView["id"]>; dismiss(id: NoticeView["id"]): void };
+    migration?: Pick<MigrationNotice, "notice" | "start" | "dismiss">;
   } = $props();
 
   let notices = $state<NoticesDto | null>(null);
@@ -30,6 +40,27 @@
   let actionError = $state("");
 
   const views = $derived(notices ? noticeViews(notices, dismissals.ids, formatWhen) : []);
+  const migrationShown = $derived(
+    migration.notice
+      ? migrationView(
+          migration.notice,
+          (since) => formatMigrationDate(i18n.locale, since),
+          (files) => joinFileNames(i18n.locale, files),
+        )
+      : null,
+  );
+
+  // Once per start: the store ignores a second call, so a remount does not ask again.
+  $effect(() => {
+    untrack(() => migration.start());
+  });
+
+  function dismissMigration() {
+    actionError = "";
+    migration.dismiss().catch((e) => {
+      actionError = errorMessage(e);
+    });
+  }
 
   // A change can arrive several times in a second (a scan reports progress), so one
   // fetch runs at a time and a change during it is answered by one more fetch.
@@ -103,8 +134,27 @@
   }
 </script>
 
-{#if views.length > 0}
+{#if migrationShown || views.length > 0 || actionError}
   <section class="notices">
+    {#if migrationShown}
+      {@const view = migrationShown}
+      <div class="notice {view.tone}" role={view.tone === "warning" ? "alert" : "status"}>
+        <Icon name={view.tone === "warning" ? "alert-triangle" : "info"} size={16} />
+        <div class="body">
+          <p>{t(view.key, view.params)}</p>
+          {#if view.folder}
+            <p>{t("notices.migrationCopy")}</p>
+            <code class="path">{view.folder}</code>
+          {/if}
+          {#if view.skipped}
+            <p>{t("notices.migrationSkipped", { files: view.skipped })}</p>
+          {/if}
+        </div>
+        <button class="dismiss" aria-label={t("notices.dismiss")} onclick={dismissMigration}>
+          <Icon name="x" size={14} />
+        </button>
+      </div>
+    {/if}
     {#each views as view (view.id)}
       <div class="notice {view.tone}" role={view.tone === "warning" ? "alert" : "status"}>
         <Icon name={view.tone === "warning" ? "alert-triangle" : "info"} size={16} />
@@ -190,6 +240,19 @@
   }
   .body p {
     margin: 0;
+  }
+  /* The first-run notice's backup folder: selectable, as Settings shows the cache folder.
+     There is no command to open a folder, so the path is the way to find it. */
+  .path {
+    display: block;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    background: var(--surface-1);
+    color: var(--text-muted);
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+    user-select: all;
   }
   .actions {
     display: flex;
