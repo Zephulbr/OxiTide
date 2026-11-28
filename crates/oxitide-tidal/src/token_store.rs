@@ -36,6 +36,31 @@ fn default_token_type() -> String {
     "Bearer".to_string()
 }
 
+/// The current access token, handed out for TIDAL Connect's server infos
+/// (spec `2026-11-25-oxitide-tidal-connect-design.md` TC-D2: only the access
+/// token ever leaves the PC). `Debug` is redacted and there is no `Display`,
+/// so a token cannot reach a log or a message by formatting; the only way to
+/// the text is [`AccessToken::expose`], called where it is sent.
+#[derive(Clone, PartialEq, Eq)]
+pub struct AccessToken(String);
+
+impl AccessToken {
+    pub fn new(token: impl Into<String>) -> Self {
+        Self(token.into())
+    }
+
+    /// The token itself, for the one place that sends it.
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for AccessToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AccessToken(<redacted>)")
+    }
+}
+
 pub trait TokenStore: Send + Sync {
     fn save(&self, tokens: &TokenSet) -> Result<()>;
     fn load(&self) -> Result<Option<TokenSet>>;
@@ -244,6 +269,16 @@ pub fn select_token_store_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn access_token_debug_is_redacted_and_expose_gives_the_text() {
+        let token = AccessToken::new("eyJhbGciOiJIUzI1NiJ9.fake.sig");
+        let shown = format!("{token:?} {:?}", Some(token.clone()));
+        assert!(!shown.contains("eyJ"), "{shown}");
+        assert!(!shown.contains("fake"), "{shown}");
+        assert!(shown.contains("redacted"), "{shown}");
+        assert_eq!(token.expose(), "eyJhbGciOiJIUzI1NiJ9.fake.sig");
+    }
 
     fn sample() -> TokenSet {
         TokenSet {
