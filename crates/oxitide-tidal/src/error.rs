@@ -29,6 +29,14 @@ pub enum Error {
     Task(String),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
+    /// The Connect cloud queue refused a write (`412`): its `If-Match` ETag
+    /// is stale because the queue changed since. The cast re-creates it.
+    #[error("connect queue changed since its last etag")]
+    QueueStale,
+    /// The Connect cloud-queue API answered `404` / `410` for a route rather
+    /// than for a missing queue or item: TIDAL changed or retired it.
+    #[error("tidal connect queue api unavailable (status {status})")]
+    ConnectChanged { status: u16 },
 }
 
 impl Error {
@@ -135,6 +143,21 @@ mod tests {
     }
 
     #[test]
+    fn connect_queue_errors_have_stable_messages_and_are_not_transient() {
+        assert_eq!(
+            Error::QueueStale.to_string(),
+            "connect queue changed since its last etag"
+        );
+        let changed = Error::ConnectChanged { status: 404 };
+        assert_eq!(
+            changed.to_string(),
+            "tidal connect queue api unavailable (status 404)"
+        );
+        assert!(!Error::QueueStale.is_transient());
+        assert!(!changed.is_transient());
+    }
+
+    #[test]
     fn auth_and_lookup_errors_are_not_transient() {
         assert!(!Error::Unauthorized.is_transient());
         assert!(!Error::Forbidden.is_transient());
@@ -186,6 +209,8 @@ mod tests {
             Error::Auth("expired".into()),
             Error::Json(serde_json::from_str::<u8>("x").unwrap_err()),
             Error::Io(std::io::Error::other("disk")),
+            Error::QueueStale,
+            Error::ConnectChanged { status: 410 },
         ] {
             assert!(
                 matches!(mapped(error), SourceError::Other(_)),

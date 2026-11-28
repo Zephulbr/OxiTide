@@ -2,7 +2,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
-use tokio::sync::Mutex;
+use tokio::sync::{watch, Mutex};
 
 use crate::auth::{self, SessionInfo};
 use crate::error::{display_chain, is_transport, Error, Result};
@@ -78,6 +78,25 @@ enum Body<'a> {
     Form(&'a [(&'a str, String)]),
     /// A JSON:API document and the `Idempotency-Key` every resend repeats.
     JsonApi(&'a serde_json::Value, &'a str),
+    /// A plain `application/json` body (the Connect cloud queue).
+    Json(&'a serde_json::Value),
+}
+
+/// A write's conditional header: playlist writes send their ETag in
+/// `If-None-Match`, the Connect cloud queue in `If-Match`.
+#[derive(Clone, Copy)]
+enum Precondition<'a> {
+    IfNoneMatch(&'a str),
+    IfMatch(&'a str),
+}
+
+/// Whether a token expiring at `expires_at` (Unix seconds) is due for a
+/// refresh `margin` ahead of `now`. An unknown expiry is always due.
+fn refresh_due(expires_at: Option<i64>, margin: Duration, now: i64) -> bool {
+    match expires_at {
+        None => true,
+        Some(at) => at.saturating_sub(now) <= i64::try_from(margin.as_secs()).unwrap_or(i64::MAX),
+    }
 }
 
 /// A random version-4 UUID for the OpenAPI `Idempotency-Key` header.
@@ -103,11 +122,14 @@ pub struct TidalClient {
     base_url: String,
     v2_base_url: String,
     openapi_base_url: String,
+    connect_queue_base_url: String,
     token_url: String,
     session: SessionInfo,
     tokens: Arc<RwLock<TokenSet>>,
     store: Arc<dyn TokenStore>,
     refresh_lock: Arc<Mutex<()>>,
+    /// Bumped by every successful refresh; see [`TidalClient::token_changes`].
+    token_generation: Arc<watch::Sender<u64>>,
 }
 
 impl TidalClient {
@@ -133,16 +155,25 @@ impl TidalClient {
         } else {
             format!("{trimmed}/openapi/v2")
         };
+        // TIDAL Connect's cloud queue (`connect_queue.rs`), on its own host;
+        // tests get a sibling path as for the OpenAPI base.
+        let connect_queue_base_url = if trimmed == "https://api.tidal.com/v1" {
+            "https://connectqueue.tidal.com/v1".to_string()
+        } else {
+            format!("{trimmed}/connectqueue/v1")
+        };
         Self {
             http,
             base_url,
             v2_base_url,
             openapi_base_url,
+            connect_queue_base_url,
             token_url: token_url.into(),
             session,
             tokens: Arc::new(RwLock::new(tokens)),
             store,
             refresh_lock: Arc::new(Mutex::new(())),
+            token_generation: Arc::new(watch::channel(0).0),
         }
     }
 
@@ -152,6 +183,83 @@ impl TidalClient {
 
     fn access_token(&self) -> String {
         self.tokens.read().unwrap().access_token.clone()
+    }
+
+    /// Refresh the access token now if it expires within `margin` of now,
+    /// has already expired, or has no known expiry (`expires_at: None`).
+    /// Returns `Ok(true)` when this call refreshed.
+    ///
+    /// Shares the 401 path's single-flight lock and store save: a caller that
+    /// waited while another refresh (from here or from a 401) completed sees
+    /// the new token and returns `Ok(false)` without refreshing again. A
+    /// failed refresh is the 401 path's error: `Unauthorized` when the
+    /// session is gone, the transport error when the network failed.
+    pub async fn ensure_fresh(&self, margin: Duration) -> Result<bool> {
+        let checked = {
+            let tokens = self.tokens.read().unwrap();
+            if !refresh_due(tokens.expires_at, margin, auth::now_unix()) {
+                return Ok(false);
+            }
+            tokens.access_token.clone()
+        };
+        let _guard = self.refresh_lock.lock().await;
+        if self.access_token() != checked {
+            return Ok(false);
+        }
+        self.refresh_locked().await?;
+        Ok(true)
+    }
+
+    /// A generation counter that every successful token refresh bumps,
+    /// whatever caused it (a 401, [`ensure_fresh`](Self::ensure_fresh)).
+    /// Shared by every clone of this client. It carries no token: a holder
+    /// that needs the new one asks the client for it.
+    pub fn token_changes(&self) -> watch::Receiver<u64> {
+        self.token_generation.subscribe()
+    }
+
+    /// A raw GET on the Connect cloud-queue base, with `get`'s retries and
+    /// refresh-on-401; `connect_queue.rs` maps the statuses itself.
+    pub(crate) async fn connect_queue_get(
+        &self,
+        path: &str,
+        params: &[(&str, String)],
+    ) -> Result<reqwest::Response> {
+        self.get_raw_at(&self.connect_queue_base_url, path, params)
+            .await
+    }
+
+    /// A raw write on the Connect cloud-queue base: a JSON body and an
+    /// optional `If-Match`, with the write path's refresh-on-401, 429 retry
+    /// and connect-only resend; `connect_queue.rs` maps the statuses itself.
+    pub(crate) async fn connect_queue_write(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        params: &[(&str, String)],
+        json: Option<&serde_json::Value>,
+        if_match: Option<&str>,
+    ) -> Result<reqwest::Response> {
+        let body = json.map_or(Body::Empty, Body::Json);
+        self.mutate_raw(
+            method,
+            &self.connect_queue_base_url,
+            path,
+            params,
+            body,
+            if_match.map(Precondition::IfMatch),
+        )
+        .await
+    }
+
+    /// The path as retry warnings show it: Connect cloud-queue paths carry
+    /// queue and item ids, which logs never contain (spec §5.7).
+    fn log_path<'a>(&self, base: &str, path: &'a str) -> &'a str {
+        if base == self.connect_queue_base_url {
+            "(connect queue)"
+        } else {
+            path
+        }
     }
 
     pub async fn get<T: DeserializeOwned>(
@@ -172,17 +280,7 @@ impl TidalClient {
         path: &str,
         params: &[(&str, String)],
     ) -> Result<(T, Option<String>)> {
-        let token = self.access_token();
-        let mut resp = self.send_get(path, params, &token).await?;
-        let mut refreshed = false;
-        if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
-            self.try_refresh(&token).await?;
-            refreshed = true;
-            resp = self.send_get(path, params, &self.access_token()).await?;
-        }
-        if refreshed && resp.status() == reqwest::StatusCode::UNAUTHORIZED {
-            return Err(Error::Forbidden);
-        }
+        let resp = self.get_raw_at(&self.base_url, path, params).await?;
         let etag = resp
             .headers()
             .get(reqwest::header::ETAG)
@@ -210,7 +308,7 @@ impl TidalClient {
             path,
             &[],
             Body::Form(form),
-            etag,
+            etag.map(Precondition::IfNoneMatch),
         )
         .await
         .map(|_| ())
@@ -230,7 +328,7 @@ impl TidalClient {
             path,
             &[],
             Body::Empty,
-            etag,
+            etag.map(Precondition::IfNoneMatch),
         )
         .await
         .map(|_| ())
@@ -397,7 +495,7 @@ impl TidalClient {
                 path,
                 params,
                 Body::Form(form),
-                etag,
+                etag.map(Precondition::IfNoneMatch),
             )
             .await?;
         decode_json(resp).await
@@ -469,15 +567,6 @@ impl TidalClient {
         Ok(all)
     }
 
-    async fn send_get(
-        &self,
-        path: &str,
-        params: &[(&str, String)],
-        token: &str,
-    ) -> Result<reqwest::Response> {
-        self.send_get_at(&self.base_url, path, params, token).await
-    }
-
     async fn send_get_at(
         &self,
         base: &str,
@@ -515,8 +604,9 @@ impl TidalClient {
                 return Ok(result?);
             }
             let wait = get_backoff(attempt);
+            let shown = self.log_path(base, path);
             tracing::warn!(
-                "GET {path} failed ({reason}); retrying in {wait:?} ({attempt}/{GET_ATTEMPTS})"
+                "GET {shown} failed ({reason}); retrying in {wait:?} ({attempt}/{GET_ATTEMPTS})"
             );
             tokio::time::sleep(wait).await;
             attempt += 1;
@@ -549,6 +639,18 @@ impl TidalClient {
         path: &str,
         params: &[(&str, String)],
     ) -> Result<T> {
+        let resp = self.get_raw_at(base, path, params).await?;
+        Self::decode(resp).await
+    }
+
+    /// Shared GET on any base: retries (`send_get_at`), then refresh-on-401.
+    /// The status is left to the caller.
+    async fn get_raw_at(
+        &self,
+        base: &str,
+        path: &str,
+        params: &[(&str, String)],
+    ) -> Result<reqwest::Response> {
         let token = self.access_token();
         let mut resp = self.send_get_at(base, path, params, &token).await?;
         let mut refreshed = false;
@@ -562,7 +664,7 @@ impl TidalClient {
         if refreshed && resp.status() == reqwest::StatusCode::UNAUTHORIZED {
             return Err(Error::Forbidden);
         }
-        Self::decode(resp).await
+        Ok(resp)
     }
 
     /// Shared write path: v1 bases get the `countryCode` query, 401 refreshes
@@ -575,7 +677,23 @@ impl TidalClient {
         path: &str,
         params: &[(&str, String)],
         body: Body<'_>,
-        etag: Option<&str>,
+        etag: Option<Precondition<'_>>,
+    ) -> Result<reqwest::Response> {
+        let resp = self
+            .mutate_raw(method, base, path, params, body, etag)
+            .await?;
+        Self::decode_status(resp).await
+    }
+
+    /// `mutate` without the final status mapping.
+    async fn mutate_raw(
+        &self,
+        method: reqwest::Method,
+        base: &str,
+        path: &str,
+        params: &[(&str, String)],
+        body: Body<'_>,
+        etag: Option<Precondition<'_>>,
     ) -> Result<reqwest::Response> {
         let country_code = base == self.base_url.as_str();
         let token = self.access_token();
@@ -628,7 +746,7 @@ impl TidalClient {
                 )
                 .await?;
         }
-        Self::decode_status(resp).await
+        Ok(resp)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -641,7 +759,7 @@ impl TidalClient {
         body: Body<'_>,
         token: &str,
         country_code: bool,
-        etag: Option<&str>,
+        etag: Option<Precondition<'_>>,
     ) -> Result<reqwest::Response> {
         let mut query: Vec<(&str, String)> = if country_code {
             vec![("countryCode", self.session.country_code.clone())]
@@ -670,9 +788,16 @@ impl TidalClient {
                         .header("Idempotency-Key", key)
                         .body(doc.to_string());
                 }
+                Body::Json(doc) => request = request.json(doc),
             }
-            if let Some(value) = etag {
-                request = request.header(reqwest::header::IF_NONE_MATCH, value);
+            match etag {
+                Some(Precondition::IfNoneMatch(value)) => {
+                    request = request.header(reqwest::header::IF_NONE_MATCH, value);
+                }
+                Some(Precondition::IfMatch(value)) => {
+                    request = request.header(reqwest::header::IF_MATCH, value);
+                }
+                None => {}
             }
             request.send()
         };
@@ -681,8 +806,9 @@ impl TidalClient {
             // opened, so the server cannot have seen the request.
             Err(e) if e.is_connect() => {
                 let wait = get_backoff(1);
+                let shown = self.log_path(base, path);
                 tracing::warn!(
-                    "{method} {path} could not connect ({}); retrying in {wait:?}",
+                    "{method} {shown} could not connect ({}); retrying in {wait:?}",
                     display_chain(&e)
                 );
                 tokio::time::sleep(wait).await;
@@ -712,16 +838,25 @@ impl TidalClient {
         if self.access_token() != stale_access_token {
             return Ok(());
         }
-        let (refresh_token, previous_refresh) = {
-            let tokens = self.tokens.read().unwrap();
-            let rt = tokens.refresh_token.clone().ok_or(Error::Unauthorized)?;
-            (rt.clone(), rt)
-        };
+        self.refresh_locked().await
+    }
+
+    /// The refresh itself; the caller holds `refresh_lock`. Bumps the token
+    /// generation as soon as the new tokens are in use, before the store
+    /// save, so a failed save still tells holders the token changed.
+    async fn refresh_locked(&self) -> Result<()> {
+        let refresh_token = self
+            .tokens
+            .read()
+            .unwrap()
+            .refresh_token
+            .clone()
+            .ok_or(Error::Unauthorized)?;
         let new_tokens = match auth::refresh(
             &self.http,
             &self.token_url,
             &refresh_token,
-            Some(previous_refresh.as_str()),
+            Some(refresh_token.as_str()),
         )
         .await
         {
@@ -735,6 +870,8 @@ impl TidalClient {
             Err(_) => return Err(Error::Unauthorized),
         };
         *self.tokens.write().unwrap() = new_tokens.clone();
+        self.token_generation
+            .send_modify(|generation| *generation = generation.wrapping_add(1));
         self.store.save(&new_tokens)?;
         Ok(())
     }
@@ -744,7 +881,7 @@ impl TidalClient {
     }
 
     /// Map a non-success status to an error, returning the response otherwise.
-    async fn decode_status(resp: reqwest::Response) -> Result<reqwest::Response> {
+    pub(crate) async fn decode_status(resp: reqwest::Response) -> Result<reqwest::Response> {
         match resp.status() {
             s if s.is_success() => Ok(resp),
             reqwest::StatusCode::UNAUTHORIZED => Err(Error::Unauthorized),
@@ -1812,6 +1949,229 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, Error::Api { status: 500, .. }), "got {err:?}");
+    }
+
+    fn tokens_expiring_at(expires_at: Option<i64>) -> TokenSet {
+        TokenSet {
+            expires_at,
+            ..tokens()
+        }
+    }
+
+    fn client_with(server: &MockServer, tokens: TokenSet) -> (TidalClient, Arc<MemoryStore>) {
+        let store = Arc::new(MemoryStore::default());
+        let client = TidalClient::new(
+            reqwest::Client::new(),
+            server.uri(),
+            format!("{}/token", server.uri()),
+            session(),
+            tokens,
+            store.clone(),
+        );
+        (client, store)
+    }
+
+    async fn mount_token(server: &MockServer, expect: u64) {
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_delay(Duration::from_millis(50))
+                    .set_body_json(serde_json::json!({
+                        "access_token": "new", "refresh_token": "rt2", "token_type": "Bearer", "expires_in": 3600
+                    })),
+            )
+            .expect(expect)
+            .mount(server)
+            .await;
+    }
+
+    const MARGIN: Duration = Duration::from_secs(300);
+
+    #[test]
+    fn refresh_due_covers_the_margin_the_past_and_an_unknown_expiry() {
+        let now = 1_000_000;
+        assert!(refresh_due(None, MARGIN, now));
+        assert!(refresh_due(Some(now - 10), MARGIN, now));
+        assert!(refresh_due(Some(now + 300), MARGIN, now));
+        assert!(!refresh_due(Some(now + 301), MARGIN, now));
+        assert!(refresh_due(Some(i64::MIN), Duration::MAX, now));
+    }
+
+    #[tokio::test]
+    async fn ensure_fresh_refreshes_inside_the_margin() {
+        let server = MockServer::start().await;
+        mount_token(&server, 1).await;
+        let soon = auth::now_unix() + 60;
+        let (client, store) = client_with(&server, tokens_expiring_at(Some(soon)));
+        let changes = client.token_changes();
+        assert!(client.ensure_fresh(MARGIN).await.unwrap());
+        assert_eq!(client.access_token(), "new");
+        assert_eq!(store.load().unwrap().unwrap().access_token, "new");
+        assert_eq!(*changes.borrow(), 1);
+    }
+
+    #[tokio::test]
+    async fn ensure_fresh_refreshes_an_expired_token() {
+        let server = MockServer::start().await;
+        mount_token(&server, 1).await;
+        let past = auth::now_unix() - 60;
+        let (client, _) = client_with(&server, tokens_expiring_at(Some(past)));
+        assert!(client.ensure_fresh(MARGIN).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn ensure_fresh_outside_the_margin_is_a_no_op() {
+        let server = MockServer::start().await;
+        mount_token(&server, 0).await;
+        let later = auth::now_unix() + 3600;
+        let (client, _) = client_with(&server, tokens_expiring_at(Some(later)));
+        let mut changes = client.token_changes();
+        assert!(!client.ensure_fresh(MARGIN).await.unwrap());
+        assert_eq!(client.access_token(), "old");
+        assert!(!changes.has_changed().unwrap(), "a no-op must not bump");
+        assert_eq!(*changes.borrow_and_update(), 0);
+    }
+
+    #[tokio::test]
+    async fn ensure_fresh_refreshes_an_unknown_expiry() {
+        let server = MockServer::start().await;
+        mount_token(&server, 1).await;
+        let (client, _) = client_with(&server, tokens_expiring_at(None));
+        assert!(client.ensure_fresh(MARGIN).await.unwrap());
+        assert_eq!(client.access_token(), "new");
+    }
+
+    #[tokio::test]
+    async fn concurrent_ensure_fresh_callers_refresh_once() {
+        let server = MockServer::start().await;
+        mount_token(&server, 1).await;
+        // No expiry: the waiter must not refresh again even though the new
+        // token's expiry would also count as due under a huge margin.
+        let (client, _) = client_with(&server, tokens_expiring_at(None));
+        let changes = client.token_changes();
+        let (c1, c2) = (client.clone(), client.clone());
+        let (a, b) = tokio::join!(
+            async move { c1.ensure_fresh(Duration::MAX).await },
+            async move { c2.ensure_fresh(Duration::MAX).await }
+        );
+        let mut results = [a.unwrap(), b.unwrap()];
+        results.sort();
+        assert_eq!(results, [false, true], "exactly one caller refreshed");
+        assert_eq!(*changes.borrow(), 1);
+    }
+
+    #[tokio::test]
+    async fn ensure_fresh_after_a_401_refresh_does_not_refresh_again() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/tracks/1"))
+            .and(header("authorization", "Bearer old"))
+            .respond_with(ResponseTemplate::new(401))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/tracks/1"))
+            .and(header("authorization", "Bearer new"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"value": 1})))
+            .mount(&server)
+            .await;
+        mount_token(&server, 1).await;
+        let (client, _) = client_with(&server, tokens_expiring_at(None));
+        let (c1, c2) = (client.clone(), client.clone());
+        let server_ref = &server;
+        let (got, fresh) = tokio::join!(
+            async move { c1.get::<Thing>("tracks/1", &[]).await },
+            async move {
+                // Start only once the 401 path's refresh is in flight (the
+                // token answer is delayed), so it holds the lock.
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+                loop {
+                    let requests = server_ref.received_requests().await.unwrap();
+                    if requests.iter().any(|r| r.url.path() == "/token") {
+                        break;
+                    }
+                    assert!(tokio::time::Instant::now() < deadline, "no refresh started");
+                    tokio::time::sleep(Duration::from_millis(2)).await;
+                }
+                c2.ensure_fresh(MARGIN).await
+            }
+        );
+        assert_eq!(got.unwrap().value, 1);
+        assert!(!fresh.unwrap(), "the waiter saw the 401 path's new token");
+    }
+
+    #[tokio::test]
+    async fn ensure_fresh_with_a_rejected_refresh_is_unauthorized_and_does_not_bump() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+                "error": "invalid_grant"
+            })))
+            .mount(&server)
+            .await;
+        let (client, _) = client_with(&server, tokens_expiring_at(None));
+        let changes = client.token_changes();
+        let err = client.ensure_fresh(MARGIN).await.unwrap_err();
+        assert!(matches!(err, Error::Unauthorized), "got {err:?}");
+        assert!(!changes.has_changed().unwrap());
+
+        let no_refresh = TokenSet {
+            refresh_token: None,
+            ..tokens_expiring_at(None)
+        };
+        let (client, _) = client_with(&server, no_refresh);
+        let err = client.ensure_fresh(MARGIN).await.unwrap_err();
+        assert!(matches!(err, Error::Unauthorized), "got {err:?}");
+    }
+
+    #[tokio::test]
+    async fn token_changes_bumps_on_a_401_refresh_and_is_shared_by_clones() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/tracks/1"))
+            .and(header("authorization", "Bearer old"))
+            .respond_with(ResponseTemplate::new(401))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/tracks/1"))
+            .and(header("authorization", "Bearer new"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"value": 1})))
+            .mount(&server)
+            .await;
+        mount_token(&server, 1).await;
+        let (client, _) = client_with(&server, tokens());
+        let mut changes = client.clone().token_changes();
+        assert_eq!(*changes.borrow_and_update(), 0);
+        client.get::<Thing>("tracks/1", &[]).await.unwrap();
+        assert!(changes.has_changed().unwrap());
+        assert_eq!(*changes.borrow_and_update(), 1);
+        // A later plain request changes nothing.
+        client.get::<Thing>("tracks/1", &[]).await.unwrap();
+        assert!(!changes.has_changed().unwrap());
+    }
+
+    #[test]
+    fn the_live_base_maps_the_connect_queue_to_its_own_host() {
+        let live = TidalClient::new(
+            reqwest::Client::new(),
+            "https://api.tidal.com/v1/",
+            "https://auth.tidal.com/v1/oauth2/token",
+            session(),
+            tokens(),
+            Arc::new(MemoryStore::default()),
+        );
+        assert_eq!(
+            live.connect_queue_base_url,
+            "https://connectqueue.tidal.com/v1"
+        );
+        let test = client_at("http://127.0.0.1:9".into());
+        assert_eq!(
+            test.connect_queue_base_url,
+            "http://127.0.0.1:9/connectqueue/v1"
+        );
     }
 
     #[tokio::test]
