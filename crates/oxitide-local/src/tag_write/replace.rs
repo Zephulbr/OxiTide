@@ -20,6 +20,7 @@
 //!   attributes are not carried (V2-D33). This path is not compiled on
 //!   Windows; the Linux gates are an open item.
 
+#[cfg(windows)]
 use std::time::Duration;
 
 #[cfg(any(windows, unix))]
@@ -29,7 +30,9 @@ use super::{ReplaceMethod, WritePolicy};
 #[derive(Debug)]
 pub(super) enum ReplaceFailure {
     /// Another program holds the file open without allowing it to be replaced,
-    /// and the retries ran out.
+    /// and the retries ran out. Only the Windows path detects this; a Unix
+    /// rename does not wait on other programs' handles.
+    #[cfg_attr(not(windows), allow(dead_code))]
     InUse,
     Other {
         code: Option<i32>,
@@ -37,7 +40,8 @@ pub(super) enum ReplaceFailure {
     },
 }
 
-/// The longest wait between two attempts.
+/// The longest wait between two attempts (the Windows in-use retries).
+#[cfg(windows)]
 const MAX_DELAY: Duration = Duration::from_secs(2);
 
 #[cfg(windows)]
