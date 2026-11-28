@@ -61,7 +61,9 @@ on 2026-11-28. The rule:
   reaches `main` before then. It is what GitHub shows by default and what installed copies
   were built from.
 - **All 2.0 work goes on `release/2.x`** (its integration branches, such as
-  `v2/t9-integration`, merge from it), as do new features.
+  `v2/t9-integration`, merge from it), as do new features. It is pushed to both Codeberg and
+  GitHub (on GitHub since 2026-11-28), so CI runs on it; the integration branches stay on
+  Codeberg.
 - **When 2.0 is ready, `release/2.x` becomes `main`** (see the last bullet).
 
 How changes move between them:
@@ -69,9 +71,9 @@ How changes move between them:
 - A 1.x fix goes on `release/1.x` (branch from it, or commit there directly). Bump the version
   there and tag `v1.Y.z` on that branch; the release workflow runs on any `v*` tag.
 - The workflow enforces this: `scripts/release/check-branch.mjs` fails a `vN.*` tag whose commit
-  is not on GitHub's `release/N.x`, so push the branch before the tag. A major with no release
-  branch on GitHub yet (a `v0.0.0-test` tag; 2.0 until `release/2.x` is pushed there) is not
-  checked. The version check cannot catch a wrong branch: a forward merge gives `release/2.x`
+  is not on GitHub's `release/N.x`, so push the branch before the tag; a `v2.*` tag (prereleases
+  included) must be on `release/2.x`. A major with no release branch on GitHub (a `v0.0.0-test`
+  tag) is not checked. The version check cannot catch a wrong branch: a forward merge gives `release/2.x`
   the same `Cargo.toml` version.
 - Then **merge `release/1.x` into `main`** (a PR on GitHub) **and forward into `release/2.x`**,
   never the other way: `release/2.x` carries V2 work that 1.x must not get, so it is merged into
@@ -90,7 +92,7 @@ How changes move between them:
   1.x installs are never offered them (V2-D3). The workflow marks any suffixed tag
   (`v2.0.0-beta.1`, `-rc.1`) as a prerelease itself; only a plain `vX.Y.Z` can become Latest.
 - **Making 2.0 `main`.** When 2.0 is ready: merge `release/1.x` into `release/2.x` one last time,
-  push `release/2.x` to GitHub, tag `v2.0.0` on it and release as above (`check-branch.mjs` then
+  push `release/2.x` to GitHub, tag `v2.0.0` on it and release as above (`check-branch.mjs`
   requires the tag to be on `release/2.x`). Then merge `release/2.x` into `main` by PR. From then
   on `main` is 2.x, it follows `release/2.x` the way it followed `release/1.x`, and any later 1.x
   fix still lands on `release/1.x` and merges forward into `release/2.x`, no longer into `main`
