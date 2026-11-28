@@ -275,7 +275,7 @@ device's address. They may name the device (its `fn`), and its TXT `id` appears 
 - **Tokens:** only access tokens leave the PC (TC-D2), only over a TLS socket whose chain verifies against TIDAL's Connect CA (TC-D7). The CA bundle is in the binary; `disableTls` has no equivalent.
 - **Credential:** `sessionCredential` is the user id, as TIDAL desktop sends it [code]. It is never logged.
 - **Device messages:** parsed into typed structs. Unknown fields are ignored and unknown commands dropped. Text from the device (names, titles) is shown as text only, never as HTML. Each message is capped at 256 KiB.
-- **Discovery:** only private, link-local and CGNAT IPv4 addresses are accepted as cast targets, the same ranges the phone remote's accept rule uses.
+- **Discovery:** only private, link-local and CGNAT IPv4 addresses are accepted as cast targets, the same ranges the phone remote's accept rule uses. That rule also accepts loopback, ranked last, which keeps the owner's bench on `127.0.0.1` working; a local process still has to present a TIDAL-CA certificate (T56).
 - **Phone remote:** a phone can start a cast only to a known device, one the owner first cast to from the desktop, and cannot discover devices (TC-D12). The PC checks the id against the known list itself; the phone's word is never enough. The certificate check (TC-D7) runs on every cast, whoever started it.
 - **New dependencies:** `mdns-sd` and `tokio-tungstenite`, with no default features and on the workspace's rustls. Each is checked with `cargo audit` and the `cargo tree -d` duplicate check, and listed in `THIRD_PARTY_NOTICES.md`.
 
