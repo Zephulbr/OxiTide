@@ -1057,6 +1057,7 @@ mod tests {
             ended: false,
             queue: std::sync::Arc::new(items),
             stream: None,
+            cast: None,
         }
     }
 

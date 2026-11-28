@@ -26,11 +26,14 @@ use crate::output::{
 use crate::perf::{AudioPerfEvent, PerfHook};
 use crate::queue::{same_track, Queue, QueueItem, RepeatMode};
 use crate::readahead::ReadAheadControl;
+use crate::render::CastInfo;
 use crate::retry::{self, Backoff};
 use crate::seek::{self, Discarder, SourceStart};
 use oxitide_core::{
     Playback, Quality, ReplayGain, Resolved, SourceError, StreamPlan, StreamSource, TrackRef,
 };
+
+mod render_mode;
 
 /// The stream that was actually served and decoded for the current track.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -93,6 +96,14 @@ pub struct PlaybackState {
     /// The queue stopped because its last track played out (not a pause or
     /// an error); cleared when anything starts playing or replaces the queue.
     pub ended: bool,
+    /// The device the queue plays on while casting (`Engine::start_render`);
+    /// `None` plays on the PC. While casting, `stream` is `None`,
+    /// `bit_perfect` and `dsp_active` are false, `dsp_stages` is empty,
+    /// `volume` is the device's and `volume_fixed` false. Not serialized
+    /// while `None`, so a state that is not casting is unchanged on the wire.
+    /// Boxed so the state event stays small.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cast: Option<Box<CastInfo>>,
 }
 
 impl PlaybackState {
@@ -332,6 +343,16 @@ struct Inner {
     wake_lock: Mutex<()>,
     wake: Condvar,
     shutdown: AtomicBool,
+    /// Renderer mode (casting, `render_mode`): the attached renderer and
+    /// what the engine tracks of the device. Lock order: `render` before
+    /// `playback_lock` and `queue`; no engine code holding either of those
+    /// takes it.
+    render: Mutex<Option<render_mode::RenderState>>,
+    /// `render` is `Some`, for the worker's and `emit`'s cheap checks.
+    rendering: AtomicBool,
+    /// What `build_state` shows while casting. A leaf lock: nothing is taken
+    /// while it is held.
+    cast_view: Mutex<Option<render_mode::CastView>>,
 }
 
 impl Inner {
@@ -369,6 +390,14 @@ fn seek_in_range(item: &QueueItem, position_ms: u64) -> bool {
 }
 
 fn build_state(inner: &Inner) -> PlaybackState {
+    let state = build_local_state(inner);
+    match inner.cast_view.lock().unwrap().as_ref() {
+        Some(view) => view.apply(state),
+        None => state,
+    }
+}
+
+fn build_local_state(inner: &Inner) -> PlaybackState {
     let (status, dsp_stages) = effective_status(inner);
     let fixed = volume_fixed(inner);
     let q = inner.queue.lock().unwrap();
@@ -399,6 +428,7 @@ fn build_state(inner: &Inner) -> PlaybackState {
         queue_rev: q.rev(),
         stream: inner.stream_meta.lock().unwrap().clone(),
         ended: inner.ended.load(Ordering::SeqCst),
+        cast: None,
     }
 }
 
@@ -465,6 +495,11 @@ fn publish_open_status(inner: &Inner, output: &dyn AudioOutput) {
 }
 
 fn emit(inner: &Arc<Inner>, event: EngineEvent) {
+    // Nothing plays on the PC while casting, so there is no beat to show
+    // (a clock still being analyzed when the cast started included).
+    if matches!(event, EngineEvent::Beat(_)) && inner.rendering.load(Ordering::SeqCst) {
+        return;
+    }
     if let EngineEvent::Error { code, message } = &event {
         tracing::error!("playback error ({code}): {message}");
     }
@@ -543,6 +578,9 @@ impl Engine {
             wake_lock: Mutex::new(()),
             wake: Condvar::new(),
             shutdown: AtomicBool::new(false),
+            render: Mutex::new(None),
+            rendering: AtomicBool::new(false),
+            cast_view: Mutex::new(None),
         });
         let worker_inner = inner.clone();
         let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<()>(1);
@@ -573,6 +611,10 @@ impl Engine {
         self.inner.listeners.lock().unwrap().clear();
         self.inner.notify_worker();
         self.inner.beat_jobs.cond.notify_all();
+        // A worker in renderer mode waits on its report channel instead. The
+        // cast itself is the app's to end (`stop_render`) before this; the
+        // renderer is dropped with the engine.
+        render_mode::wake_report_loop(&self.inner);
     }
 
     pub fn set_quality(&self, quality: Quality) {
@@ -743,6 +785,9 @@ impl Engine {
     /// error, a device-loss pause, or a queue stopped at the end of a track.
     /// A no-op without a current item.
     pub fn retry(&self) -> Result<()> {
+        if let render_mode::Routed::Done(_) = self.route_to_renderer(EngineCmd::Retry)? {
+            return Ok(());
+        }
         {
             // Under `playback_lock`, generation first, like the other
             // transport commands: a session ending its track at the same
@@ -862,6 +907,10 @@ impl Engine {
     /// (`PlayTracks`, `PlayContext`, `PlayShuffled`) the one it started, for
     /// `EngineCmd::ExtendContext` to add the rest of that list to.
     pub fn play(&self, cmd: EngineCmd) -> Result<u64> {
+        let cmd = match self.route_to_renderer(cmd)? {
+            render_mode::Routed::Done(context) => return Ok(context),
+            render_mode::Routed::Local(cmd) => cmd,
+        };
         match cmd {
             EngineCmd::PlayTracks { items, start } => {
                 Ok(self.start_context(|q| q.play_context(items, start)))
@@ -882,6 +931,10 @@ impl Engine {
     /// `EngineCmd::ExtendContext`, reporting whether the items joined the
     /// queue (false once another play replaced `context`).
     pub fn extend_context(&self, items: Vec<QueueItem>, context: u64) -> bool {
+        let (items, context) = match self.route_extend_context(items, context) {
+            Ok(applied) => return applied,
+            Err(local) => local,
+        };
         let applied = self
             .inner
             .queue
@@ -895,6 +948,12 @@ impl Engine {
     }
 
     pub fn handle(&self, cmd: EngineCmd) -> Result<()> {
+        // While casting, the renderer takes the command (`render_mode`);
+        // otherwise it runs here exactly as before.
+        let cmd = match self.route_to_renderer(cmd)? {
+            render_mode::Routed::Done(_) => return Ok(()),
+            render_mode::Routed::Local(cmd) => cmd,
+        };
         match cmd {
             cmd @ (EngineCmd::PlayTracks { .. }
             | EngineCmd::PlayContext { .. }
@@ -4125,13 +4184,38 @@ fn worker_main(
             let _ = output.stop();
             return;
         }
+        if inner.rendering.load(Ordering::SeqCst) {
+            // Casting: release the output as a long pause does, and follow
+            // the device's reports until the cast ends. No session, decode,
+            // fetch or prefetch runs meanwhile.
+            if open_spec.is_some() {
+                if let Err(e) = output.fade_out() {
+                    tracing::debug!("cast fade-out failed: {e}");
+                }
+                let _ = output.stop();
+                open_spec = None;
+            }
+            inner.worker_busy.store(false, Ordering::SeqCst);
+            if !render_mode::run_report_loop(&inner) {
+                // The cast ended before the loop took its reports.
+                let guard = inner.wake_lock.lock().unwrap();
+                let _ = inner
+                    .wake
+                    .wait_timeout(guard, Duration::from_millis(200))
+                    .unwrap();
+            }
+            continue;
+        }
         let gen_now = inner.generation.load(Ordering::SeqCst);
         let ready = {
             let q = inner.queue.lock().unwrap();
             let seeking = inner.seek_target.lock().unwrap().as_ref().is_some_and(|t| {
                 t.auto_start && q.current().is_some_and(|i| i.track_id == t.track_id)
             });
-            gen_now != handled_gen && q.current().is_some() && (q.is_playing() || seeking)
+            gen_now != handled_gen
+                && q.current().is_some()
+                && (q.is_playing() || seeking)
+                && !inner.rendering.load(Ordering::SeqCst)
         };
         if !ready {
             if open_spec.is_some() {

@@ -32,6 +32,10 @@ pub enum Error {
     File(String),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
+    /// A cast command the engine refused (`Engine::start_render` /
+    /// `stop_render`).
+    #[error(transparent)]
+    Cast(#[from] crate::render::CastError),
 }
 
 impl Error {

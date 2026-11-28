@@ -348,6 +348,7 @@ mod tests {
             queue_rev: 0,
             ended: false,
             stream: None,
+            cast: None,
         }
     }
 }
