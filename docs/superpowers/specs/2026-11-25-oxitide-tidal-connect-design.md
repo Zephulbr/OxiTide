@@ -64,6 +64,7 @@ remote. Stopping the cast brings playback back to the PC at the same track and p
   - The dialog has *Stop playback on <device>* (default), *Leave it playing* and *Cancel*, plus a "Don't ask again" box (TC-D9) that sets the Settings choice.
   - Exits that cannot ask use the safe default (TC-D10).
   - *Leave it playing* sends no `endSession` and does not delete the cloud queue. The device keeps the session [bench: a dropped controller did not end it].
+  - Until the preview's cast log answers it (§9, changed 2026-11-28), the option says the device "may stop after a while".
   - How long the device then keeps playing is unknown. It swapped OxiTide's token for one of its own (`switch_client`), whose lifetime and refresh nobody has seen, so it may be hours or until the queue ends [untested; probe 2 P5].
   - The next start offers to reconnect (TC-D11).
 - **TC-D4 — Skip Local tracks on the device.**
@@ -309,6 +310,7 @@ edits, which must stay within the UI `long_task_max_ms` budget, and no new budge
 - **UI:** the Connect section, the banner and the quit dialog in jsdom, plus i18n checks.
 - **Owner bench (manual):** TIDAL desktop's `tidal_connect_application.exe` on `127.0.0.1` with the probe's `bench-host`, as in the spike. The owner has no Connect hardware; this is the owner's smoke.
 - **Device smoke (manual):** a V2 preview build run by issue #11's author on the WiiM, from a checklist note in `plans/notes/`. The M7 release gate needs both smokes with their evidence: the bench log, and the author's report with build id and firmware.
+- **Preview cast log** (owner, 2026-11-28): the tester uses casting in normal listening on the M6b preview build, and reports problems before the release. A preview build keeps a cast log beside its other logs, scrubbed as §5.7 requires (no tokens, user, session or queue ids, no device address; the device's name only). It records per cast: start and stop and who started it, every `resultCode` other than 0, server errors, socket losses and reconnects, each token renewal and the device's next status, and, after *Leave it playing* or a quit, what the next start's reattach found (still playing, its progress, or stopped, with the time since the quit). Settings → Playback → TIDAL Connect has *Copy cast report*: the last 7 days of that log, summarised, for the tester to paste into the issue. Release builds keep the log off unless the user turns it on.
 
 ## 9. Probe 2: a gate before the M6b plan
 
@@ -331,6 +333,17 @@ fresh token, and there are two ways to get one. The owner picks before probe 2 i
 
 P5 needs a run of at least the token's remaining lifetime, about 4 h or more. Like the first run,
 the log is scrubbed, and the tester sends it.
+
+**Changed by the owner, 2026-11-28: a short probe 2, the long questions answered in a preview.**
+Five hours is too much to ask of a volunteer. The probe 2 the tester runs takes about 15 minutes and needs
+nothing from them: P1, P2, P3, a short P5 (the device on its own for 8 minutes, checked at 4 and 8), then P4
+on the **same** access token (it checks that the device accepts `updateServerInfo` at all, not a renewal).
+Neither "Refreshing in P4" option is needed. The questions this leaves open (does the device play past
+OxiTide's token expiry, does `updateServerInfo` with a renewed token keep it streaming) are answered during
+the tester's normal listening on the M6b preview build, through its cast log (§8, "Preview cast log"). Until
+then the design assumes the unknown answer: TC-D2's upkeep runs on every cast, and *Leave it playing* says the
+device "may stop after a while" (TC-D3). The full P5 survives as the probe's opt-in long mode, for anyone who
+wants to run it.
 
 ## 10. Risks
 
