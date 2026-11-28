@@ -31,7 +31,9 @@
 
   // The account's own profile leads the page: it is never a favorite (TIDAL
   // has no following yourself), so the favorites list alone never shows it.
-  // Optional: the page shows the favorites while it loads or if it fails.
+  // Each half waits on nothing but itself: the favorites show while the
+  // profile loads or if it fails, and the own card shows while the favorites
+  // load or if they fail (issue #10).
   const meSource = myProfileSource();
   let me = $state<OwnProfile | null>(peek(meSource) ?? null);
   // A picture just changed in the editor shows before TIDAL's record follows.
@@ -42,9 +44,13 @@
         : me,
     ),
   );
+  // Each artist once: the grid is keyed by id, and a repeated row (TIDAL's
+  // windows can repeat one; the backend drops them too) made it throw and
+  // stay on "Loading…" (issue #10).
   const others = $derived.by(() => {
-    const ownId = mine?.artistId ?? null;
-    return ownId === null ? artists : artists.filter((artist) => artist.id !== ownId);
+    const seen = new Set<number>();
+    if (mine?.artistId != null) seen.add(mine.artistId);
+    return artists.filter((artist) => !seen.has(artist.id) && seen.add(artist.id));
   });
   const mineShown = $derived(
     mine && mine.name.toLowerCase().includes(query.trim().toLowerCase()) ? mine : null,
@@ -143,7 +149,7 @@
       >{t("profiles.count", { count: others.length })}</span>
     </div>
     <input
-      class="search-input filter"
+      class="search-input page-filter"
       placeholder={t("profiles.search")}
       value={query}
       oninput={(event) => (query = event.currentTarget.value)}
@@ -161,10 +167,20 @@
     />
   </header>
 
-  {#if loading}
-    <Loading />
-  {:else if error}
-    <ErrorState message={error} onRetry={load} />
+  <!-- The own card does not wait on the favorites: it holds its place (first,
+       top left) over the loading or error line, and the grid fills in around
+       it. -->
+  {#if loading || error}
+    {#if mineShown}
+      <div class="grid pane own-row">{@render own(mineShown)}</div>
+    {/if}
+    <div class="status">
+      {#if loading}
+        <Loading />
+      {:else}
+        <ErrorState message={error} onRetry={load} />
+      {/if}
+    </div>
   {:else if others.length === 0 && !mine}
     <EmptyState message={t("profiles.empty")} />
   {:else if shown.length === 0 && !mineShown}
@@ -209,13 +225,6 @@
   .summary {
     color: color-mix(in srgb, var(--text) 62%, transparent);
     font-size: 14px;
-  }
-  /* The shared page head, scrolling with the page as on Albums and
-     Playlists, so the search and sort fields always sit on the page
-     background, never over the portraits. */
-  .filter {
-    flex: 0 1 240px;
-    min-width: 140px;
   }
   .empty {
     margin-top: 48px;
@@ -422,5 +431,9 @@
   /* Name order: the own card on its own row above the crate dividers. */
   .own-row + .divider {
     margin-top: 28px;
+  }
+  /* The loading or error line under the own card while the favorites load. */
+  .own-row + .status {
+    margin-top: 18px;
   }
 </style>

@@ -302,6 +302,7 @@ fn fallback_item(track: TrackRef) -> QueueItem {
         artist_refs: Vec::new(),
         album_id: None,
         autoplay: false,
+        ordinal: None,
     }
 }
 
@@ -801,6 +802,7 @@ mod tests {
             }],
             album_id: Some(AlbumRef::tidal(9)),
             autoplay: false,
+            ordinal: None,
         }
     }
 

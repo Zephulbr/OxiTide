@@ -1901,7 +1901,16 @@ async fn restore_tokens(
     // login must still lead to the sign-in screen.
     let offline = |e: &Error, tokens: TokenSet| {
         if e.is_transient() || matches!(e, Error::Io(_)) {
-            tracing::warn!("TIDAL unreachable at startup ({e}); starting offline");
+            if matches!(e, Error::Tls(_)) {
+                // Issue #10: name the likely culprit, not just the error.
+                tracing::warn!(
+                    "TIDAL unreachable at startup: the secure connection failed, so something \
+                     on this network may be intercepting it (antivirus HTTPS scanning, a \
+                     proxy or VPN, a captive portal) ({e}); starting offline"
+                );
+            } else {
+                tracing::warn!("TIDAL unreachable at startup ({e}); starting offline");
+            }
             saved
                 .clone()
                 .map(|session| Restored::Offline(session, tokens))
@@ -3189,6 +3198,7 @@ impl PageTrackDto {
             artist_refs: Vec::new(),
             album_id: None,
             autoplay: false,
+            ordinal: None,
         })
     }
 }
@@ -3258,6 +3268,7 @@ pub(crate) fn queue_item_from_track(track: &Track) -> QueueItem {
             .collect(),
         album_id: track.album.as_ref().map(|a| AlbumRef::tidal(a.id)),
         autoplay: false,
+        ordinal: None,
     }
 }
 
@@ -3385,7 +3396,7 @@ pub async fn play_track_ids(
     let cmd = if shuffle.unwrap_or(false) {
         EngineCmd::PlayShuffled { items }
     } else {
-        EngineCmd::PlayTracks { items, start }
+        EngineCmd::PlayContext { items, start }
     };
     crate::perf::note_play_command();
     player.engine.handle(cmd).map_err(|e| e.to_string())
@@ -3422,7 +3433,7 @@ pub async fn play_page_items(
     let cmd = if shuffle.unwrap_or(false) {
         EngineCmd::PlayShuffled { items: queue }
     } else {
-        EngineCmd::PlayTracks {
+        EngineCmd::PlayContext {
             items: queue,
             start,
         }
@@ -3431,22 +3442,46 @@ pub async fn play_page_items(
     player.engine.handle(cmd).map_err(|e| e.to_string())
 }
 
+/// Start playing `items` at `start`. `shuffle` starts a fully shuffled
+/// context; otherwise a new context honours the shuffle flag (the picked track
+/// first, the rest shuffled). `keep_order` is a queue jump: the items are the
+/// queue itself and keep their order.
+///
+/// Returns the context the play started, for `queue_extend_context`.
 #[tauri::command]
 pub fn play_tracks(
     state: State<'_, AppState>,
     items: Vec<QueueItem>,
     start: usize,
     shuffle: Option<bool>,
-) -> Result<(), String> {
+    keep_order: Option<bool>,
+) -> Result<u64, String> {
     let (items, start) = unblocked_items(&state, items, start)?;
     let player = require_player(&state)?;
     let cmd = if shuffle.unwrap_or(false) {
         EngineCmd::PlayShuffled { items }
-    } else {
+    } else if keep_order.unwrap_or(false) {
         EngineCmd::PlayTracks { items, start }
+    } else {
+        EngineCmd::PlayContext { items, start }
     };
     crate::perf::note_play_command();
-    player.engine.handle(cmd).map_err(|e| e.to_string())
+    player.engine.play(cmd).map_err(|e| e.to_string())
+}
+
+/// Add the rest of a context a play started from the rows it had loaded (a
+/// search play's artist tracks, a Tracks play's favorites), only while
+/// `context`, the one `play_tracks` returned, is still queued; with shuffle on
+/// they are shuffled in. Returns whether they joined the queue.
+#[tauri::command]
+pub fn queue_extend_context(
+    state: State<'_, AppState>,
+    items: Vec<QueueItem>,
+    context: u64,
+) -> Result<bool, String> {
+    let (items, _) = unblocked_items(&state, items, 0)?;
+    let player = require_player(&state)?;
+    Ok(player.engine.extend_context(items, context))
 }
 
 #[tauri::command]
@@ -3896,6 +3931,9 @@ pub(crate) fn unblocked_items(
     Ok((kept, start))
 }
 
+/// "Add to queue": after the tracks added earlier that are still to play, else
+/// right after the current track (`Queue::push`). Use `queue_insert` with the
+/// queue length to append at the very end.
 #[tauri::command]
 pub fn queue_add(state: State<'_, AppState>, items: Vec<QueueItem>) -> Result<(), String> {
     let (items, _) = unblocked_items(&state, items, 0)?;
@@ -5126,6 +5164,18 @@ pub fn open_logs_folder(app: tauri::AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// A page that failed to draw (`RoutedPage`'s boundary) writes the error to
+/// the log, where Copy diagnostics' "Recent problems" picks it up: a webview
+/// exception otherwise leaves no trace in a report (issue #10).
+#[tauri::command(async)]
+pub fn log_page_error(page: String, message: String) {
+    // One bounded line: "Recent problems" reads the log line by line.
+    let page: String = page.chars().take(80).collect();
+    let message: String = message.chars().take(2000).collect();
+    let message = message.replace(['\r', '\n'], " | ");
+    tracing::error!("page {page} failed to draw: {message}");
+}
+
 /// Settings → Troubleshooting → Copy diagnostics: a redacted plain-text report
 /// (`diagnostics.rs`). Async: it reads the log and runs `ver` on Windows.
 #[tauri::command(async)]
@@ -5275,6 +5325,8 @@ mod tests {
         "queue_clear",
         "retry",
         "queue_add",
+        // Queue edit: ordered after the play whose revision it checks.
+        "queue_extend_context",
         "queue_play_next",
         "queue_insert",
         "restore_session",
@@ -5640,6 +5692,7 @@ mod tests {
             artist_refs: Vec::new(),
             album_id: None,
             autoplay: false,
+            ordinal: None,
         };
         let mixed = Session {
             queue: vec![
@@ -6171,6 +6224,7 @@ mod tests {
             artist_refs: Vec::new(),
             album_id: None,
             autoplay: false,
+            ordinal: None,
         }];
         let result = perf_queue_build_items(items, 0);
         assert!(
@@ -6330,6 +6384,7 @@ mod tests {
             artist_refs: Vec::new(),
             album_id: None,
             autoplay: false,
+            ordinal: None,
         }
     }
 
@@ -6478,6 +6533,7 @@ mod tests {
             artist_refs: Vec::new(),
             album_id: None,
             autoplay: false,
+            ordinal: None,
         }
     }
 

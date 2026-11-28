@@ -6,7 +6,7 @@
   import { cardRowFromPageItem, type CardRow } from "../cardRows";
   import type { PlaylistActions } from "../playlists.svelte";
   import type { Player } from "../player.svelte";
-  import { playSearchTracks } from "../searchPlay";
+  import { playSearchFrom } from "../searchPlay";
   import type { SearchPages } from "../searchPages.svelte";
   import {
     albumCard,
@@ -79,11 +79,11 @@
         : pages.items("playlists").map((playlist) => cardRowFromPageItem(playlistCard(playlist))),
   );
 
-  /// The queue is every loaded result track, starting at the clicked one, so
-  /// playing from the short preview keeps going past it.
+  /// A clicked song plays first, then every other track of its artist (as
+  /// TIDAL does, issue #3). Play all / Shuffle, or a song whose artist list
+  /// cannot load, queue every loaded result track instead.
   function playFrom(track: TrackRow | undefined, shuffle = false) {
-    const start = track ? Math.max(0, allTracks.indexOf(track)) : 0;
-    return playSearchTracks(allTracks, start, query, toasts, shuffle);
+    return playSearchFrom(allTracks, track, query, toasts, shuffle);
   }
 
   function open(card: CardRow): (() => void) | undefined {

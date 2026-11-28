@@ -3,7 +3,7 @@ import type { Track } from "./api";
 import { tidalId } from "./refs";
 import { trackRowFromTidal, trackRows, type TrackRow } from "./rows";
 import { createTrackPager } from "./pager.svelte";
-import { createTrackView, visibleIndexOf, warmTrackSearch } from "./trackView.svelte";
+import { createTrackView, matchesThenRest, visibleIndexOf, warmTrackSearch } from "./trackView.svelte";
 
 /// A TIDAL track as the API returns it (what a pager loads).
 function dto(id: number, title: string, duration = 100, artist = "A"): Track {
@@ -162,11 +162,43 @@ describe("track view filter", () => {
     expect(ids(view.items)).toEqual([1, 3]);
   });
 
+  it("keeps the whole list in view order as unfiltered (issue #3)", () => {
+    const view = createTrackView(() => SOURCE);
+    view.toggleSort("duration");
+
+    view.setFilter("mus");
+
+    expect(ids(view.items)).toEqual([3, 1]);
+    expect(ids(view.unfiltered)).toEqual([2, 3, 1]);
+  });
+
+  it("queues the matches first, then the rest of the list (issue #3)", () => {
+    const view = createTrackView(() => SOURCE);
+    view.toggleSort("duration");
+    expect(ids(matchesThenRest(view))).toEqual([2, 3, 1]);
+
+    view.setFilter("mus");
+
+    expect(ids(matchesThenRest(view))).toEqual([3, 1, 2]);
+  });
+
   it("matches the title too", () => {
     const view = createTrackView(() => SOURCE);
 
     view.setFilter("alp");
 
+    expect(ids(view.items)).toEqual([2]);
+  });
+
+  it("folds punctuation and accents: AC DC finds AC/DC", () => {
+    const list = [track(1, "Thunderstruck", 100, "AC/DC"), track(2, "Halo", 100, "Beyoncé"), track(3, "Accept")];
+    const view = createTrackView(() => list);
+
+    view.setFilter("AC DC");
+    expect(ids(view.items)).toEqual([1]);
+    view.setFilter("acdc");
+    expect(ids(view.items)).toEqual([1]);
+    view.setFilter("beyonce");
     expect(ids(view.items)).toEqual([2]);
   });
 
@@ -397,7 +429,8 @@ describe("track view live updates", () => {
 describe("warmTrackSearch", () => {
   it("fills the caches in chunks so a later filter does not rebuild them", async () => {
     const tracks = [track(1, "Alpha"), track(2, "Beta"), track(3, "Gamma")];
-    const spy = vi.spyOn(String.prototype, "toLowerCase");
+    // Folding (`lib/searchText.ts`) normalizes each field once, and the query.
+    const spy = vi.spyOn(String.prototype, "normalize");
     const warm = warmTrackSearch(tracks, 2);
     await warm.done;
     const warmCalls = spy.mock.calls.length;
@@ -415,7 +448,7 @@ describe("warmTrackSearch", () => {
 
   it("stops warming when cancelled", async () => {
     const tracks = [track(1, "Alpha"), track(2, "Beta"), track(3, "Gamma")];
-    const spy = vi.spyOn(String.prototype, "toLowerCase");
+    const spy = vi.spyOn(String.prototype, "normalize");
     const warm = warmTrackSearch(tracks, 1);
     warm.cancel();
     await warm.done;

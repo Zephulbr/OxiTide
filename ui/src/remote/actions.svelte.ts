@@ -8,7 +8,7 @@ import { t } from "./i18n.svelte";
 
 export interface SheetItem {
   label: string;
-  icon: "list-plus" | "plus" | "heart" | "disc-3" | "music" | "radio" | "x";
+  icon: "skip-forward" | "list-plus" | "plus" | "heart" | "disc-3" | "music" | "radio" | "x";
   run: () => void | Promise<void>;
 }
 
@@ -100,9 +100,13 @@ export class RemoteActions {
     return this.toggle(this.favArtists, ref, (id, f) => this.api.setFavoriteArtist(id, f));
   }
 
+  /// The PC takes at most `MAX_TRACKS` per call. A start past them moves the
+  /// window to hold it, so the tapped track is still the one that plays.
   async play(rows: RowTrack[], start = 0, shuffle = false) {
     if (rows.length === 0) return;
-    const window = rows.slice(0, MAX_TRACKS);
+    const from = start < MAX_TRACKS ? 0 : Math.min(start, rows.length - MAX_TRACKS);
+    const window = rows.slice(from, from + MAX_TRACKS);
+    start -= from;
     // Another source's rows (a Local list) have no TIDAL payload: they go to the PC as
     // queue items, by ref, and the PC's own content filters apply there.
     if (window.some((row) => row.input === undefined && tidalId(row.trackId) === null)) {
@@ -161,6 +165,21 @@ export class RemoteActions {
     }
   }
 
+  /// Right after the current track, in order (`queue_play_next`).
+  async playNext(rows: RowTrack[]) {
+    const queued = rows.slice(0, MAX_TRACKS).filter((row) => row.available !== false);
+    if (queued.length === 0) {
+      this.notify(t("toast.noneAvailable"));
+      return;
+    }
+    try {
+      await this.api.queuePlayNext(queued.map(toQueueItem));
+      this.notify(t("toast.playsNext", { count: queued.length }));
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
   async radio(row: RowTrack) {
     const id = tidalId(row.trackId);
     if (id === null) return;
@@ -172,12 +191,13 @@ export class RemoteActions {
     }
   }
 
-  /// The per-row menu (spec §6.5): queue, playlist, favorite, go to. The
-  /// TIDAL-only entries are left out for another source's row.
+  /// The per-row menu (spec §6.5): play next, queue, playlist, favorite, go
+  /// to. The TIDAL-only entries are left out for another source's row.
   openTrack(row: RowTrack) {
     void this.ensureFavorites();
     const tidal = tidalId(row.trackId);
     const items: SheetItem[] = [
+      { label: t("menu.playNext"), icon: "skip-forward", run: () => this.playNext([row]) },
       { label: t("menu.addToQueue"), icon: "list-plus", run: () => this.enqueue([row]) },
     ];
     if (tidal !== null) {
@@ -204,8 +224,10 @@ export class RemoteActions {
     this.sheet = { title: row.title, subtitle: row.artist, items };
   }
 
-  /// Owned playlists, then "add" (duplicates skipped by the PC).
-  async pickPlaylist(rows: RowTrack[]) {
+  /// Owned playlists, then "add" (duplicates skipped by the PC). One call
+  /// carries at most `MAX_TRACKS` ids (the PC refuses more).
+  async pickPlaylist(all: RowTrack[]) {
+    const rows = all.slice(0, MAX_TRACKS);
     const trackIds: number[] = [];
     for (const row of rows) {
       const id = tidalId(row.trackId);

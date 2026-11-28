@@ -62,6 +62,7 @@ export function remoteApi(call: Call) {
     libraryAlbum: (album: AlbumRef) => call<AlbumDetail>("library_album", { album }),
     libraryArtist: (artist: ArtistRef) => call<ArtistDetail>("library_artist", { artist }),
     queueAdd: (items: QueueItem[]) => call<void>("queue_add", { items }),
+    queuePlayNext: (items: QueueItem[]) => call<void>("queue_play_next", { items }),
     queueRemove: (index: number) => call<void>("queue_remove", { index }),
     queueReorder: (from: number, to: number) => call<void>("queue_reorder", { from, to }),
     queueClear: () => call<void>("queue_clear"),

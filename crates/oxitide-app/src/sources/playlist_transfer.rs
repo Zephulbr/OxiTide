@@ -327,6 +327,7 @@ fn item_of(summary: TrackSummary) -> QueueItem {
         artist_refs: summary.artists,
         album_id: summary.album_ref,
         autoplay: false,
+        ordinal: None,
     }
 }
 

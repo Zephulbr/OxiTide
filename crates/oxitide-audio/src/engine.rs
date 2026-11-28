@@ -127,9 +127,24 @@ pub enum EngineEvent {
 
 #[derive(Debug, Clone)]
 pub enum EngineCmd {
+    /// Replace the queue keeping the given order exactly (queue jumps, a
+    /// pruned queue): the shuffle flag does not reorder it.
     PlayTracks {
         items: Vec<QueueItem>,
         start: usize,
+    },
+    /// Start a new context the user picked (a row, Play all). With shuffle
+    /// on, the start item plays first and the rest is shuffled.
+    PlayContext {
+        items: Vec<QueueItem>,
+        start: usize,
+    },
+    /// Add the rest of a context started from its loaded rows, only while
+    /// `context` (from `Engine::play`) is still queued (see
+    /// `Queue::extend_context`).
+    ExtendContext {
+        items: Vec<QueueItem>,
+        context: u64,
     },
     /// Replace the queue with a fully shuffled context (header Shuffle).
     PlayShuffled {
@@ -157,6 +172,9 @@ pub enum EngineCmd {
         to: usize,
     },
     Remove(usize),
+    /// "Add to queue": after the user-added tracks still to play, else right
+    /// after the current track (`Queue::push`); Autoplay's items append. Like
+    /// any queue edit, the prefetch re-targets at the new next track.
     Enqueue {
         items: Vec<QueueItem>,
     },
@@ -792,12 +810,13 @@ impl Engine {
     }
 
     /// Replace the playback context via `mutate` and announce the new queue
-    /// and current track to listeners.
-    fn start_context(&self, mutate: impl FnOnce(&mut Queue)) {
+    /// and current track to listeners. Returns the context it started, read
+    /// under the same lock as the change.
+    fn start_context(&self, mutate: impl FnOnce(&mut Queue)) -> u64 {
         // Starting a new context is an explicit user action; end any fade.
         self.cancel_fade();
         *self.inner.stream_meta.lock().unwrap() = None;
-        let item = self.mutate_playing_queue(|q| {
+        let (item, context) = self.mutate_playing_queue(|q| {
             mutate(q);
             // A new context plays from the start, unpaused. Both are set
             // here (under the playback lock the worker reads them with), not
@@ -809,20 +828,56 @@ impl Engine {
             *self.inner.seek_target.lock().unwrap() = None;
             self.inner.paused.store(false, Ordering::SeqCst);
             self.inner.ended.store(false, Ordering::SeqCst);
-            q.current().cloned()
+            (q.current().cloned(), q.context())
         });
         self.inner.notify_worker();
         self.emit(EngineEvent::NowPlaying(item.clone()));
         self.emit(EngineEvent::State(self.state()));
+        context
+    }
+
+    /// Run `cmd` and return the queue's context afterwards: for a play
+    /// (`PlayTracks`, `PlayContext`, `PlayShuffled`) the one it started, for
+    /// `EngineCmd::ExtendContext` to add the rest of that list to.
+    pub fn play(&self, cmd: EngineCmd) -> Result<u64> {
+        match cmd {
+            EngineCmd::PlayTracks { items, start } => {
+                Ok(self.start_context(|q| q.play_context(items, start)))
+            }
+            EngineCmd::PlayContext { items, start } => {
+                Ok(self.start_context(|q| q.play_new_context(items, start)))
+            }
+            EngineCmd::PlayShuffled { items } => {
+                Ok(self.start_context(|q| q.play_context_shuffled(items)))
+            }
+            other => {
+                self.handle(other)?;
+                Ok(self.inner.queue.lock().unwrap().context())
+            }
+        }
+    }
+
+    /// `EngineCmd::ExtendContext`, reporting whether the items joined the
+    /// queue (false once another play replaced `context`).
+    pub fn extend_context(&self, items: Vec<QueueItem>, context: u64) -> bool {
+        let applied = self
+            .inner
+            .queue
+            .lock()
+            .unwrap()
+            .extend_context(items, context);
+        if applied {
+            self.emit(EngineEvent::State(self.state()));
+        }
+        applied
     }
 
     pub fn handle(&self, cmd: EngineCmd) -> Result<()> {
         match cmd {
-            EngineCmd::PlayTracks { items, start } => {
-                self.start_context(|q| q.play_context(items, start));
-            }
-            EngineCmd::PlayShuffled { items } => {
-                self.start_context(|q| q.play_context_shuffled(items));
+            cmd @ (EngineCmd::PlayTracks { .. }
+            | EngineCmd::PlayContext { .. }
+            | EngineCmd::PlayShuffled { .. }) => {
+                self.play(cmd)?;
             }
             EngineCmd::RestoreSession {
                 items,
@@ -980,6 +1035,9 @@ impl Engine {
             EngineCmd::Remove(index) => {
                 self.inner.queue.lock().unwrap().remove(index);
                 self.emit(EngineEvent::State(self.state()));
+            }
+            EngineCmd::ExtendContext { items, context } => {
+                self.extend_context(items, context);
             }
             EngineCmd::Enqueue { items } => {
                 if !items.is_empty() {
@@ -4315,6 +4373,7 @@ mod tests {
             artist_refs: Vec::new(),
             album_id: None,
             autoplay: false,
+            ordinal: None,
         }
     }
 
@@ -7180,6 +7239,50 @@ mod tests {
         assert!(output.samples().is_empty());
     }
 
+    /// Issue #3: with shuffle on, `PlayContext` plays the picked track and
+    /// shuffles the rest; `PlayTracks` (a queue jump) keeps the order.
+    #[test]
+    fn play_context_honours_shuffle_and_play_tracks_keeps_the_order() {
+        let (plan, files) = fixture_plan();
+        let (engine, _output) = engine_with(plan, files);
+        engine.handle(EngineCmd::SetShuffle(true)).unwrap();
+        engine
+            .handle(EngineCmd::PlayContext {
+                items: vec![item(1), item(2), item(3)],
+                start: 1,
+            })
+            .unwrap();
+        // Unpaced: the fixture may play on, so check the order, not `current`.
+        let state = engine.state();
+        assert!(state.shuffle);
+        assert_eq!(
+            state.queue[0].track_id.tidal_id().unwrap(),
+            2,
+            "the picked track goes first"
+        );
+        let mut ids: Vec<u64> = state
+            .queue
+            .iter()
+            .map(|i| i.track_id.tidal_id().unwrap())
+            .collect();
+        ids.sort_unstable();
+        assert_eq!(ids, vec![1, 2, 3], "the queue must keep every item");
+
+        engine
+            .handle(EngineCmd::PlayTracks {
+                items: vec![item(1), item(2), item(3)],
+                start: 2,
+            })
+            .unwrap();
+        let state = engine.state();
+        let ids: Vec<u64> = state
+            .queue
+            .iter()
+            .map(|i| i.track_id.tidal_id().unwrap())
+            .collect();
+        assert_eq!(ids, vec![1, 2, 3], "a jump must not reorder the queue");
+    }
+
     /// `PlayShuffled` must load every item, turn the shuffle flag on, and
     /// start at the top of the shuffled order.
     #[test]
@@ -9158,6 +9261,96 @@ mod tests {
         assert_eq!(output.samples().len(), 3 * 176_400);
     }
 
+    /// "Add to queue" now lands right after the current track when nothing
+    /// was added before, so it replaces the prefetched next track like Play
+    /// next does: 1 → 3 → 2, gapless.
+    #[test]
+    fn add_to_queue_retargets_a_stale_prefetch() {
+        let (engine, output, order) = queue_edit_engine(&[1, 2, 3], 10);
+        engine
+            .handle(EngineCmd::PlayTracks {
+                items: vec![item(1), item(2)],
+                start: 0,
+            })
+            .unwrap();
+        wait_for(|| order.lock().unwrap().contains(&2));
+        engine
+            .handle(EngineCmd::Enqueue {
+                items: vec![item(3)],
+            })
+            .unwrap();
+        let ids: Vec<u64> = engine
+            .state()
+            .queue
+            .iter()
+            .map(|i| i.track_id.tidal_id().unwrap())
+            .collect();
+        assert_eq!(ids, vec![1, 3, 2]);
+        wait_for(|| order.lock().unwrap().contains(&3));
+        assert!(
+            output.samples().len() < 176_400,
+            "the added track must be prefetched while track 1 still plays"
+        );
+        wait_for(|| !engine.state().playing && output.samples().len() >= 3 * 176_400);
+        assert_eq!(output.samples().len(), 3 * 176_400);
+    }
+
+    /// Shuffle off (issue #7) changes the next track under a prefetch: the
+    /// original successor plays, gapless.
+    #[test]
+    fn shuffle_off_retargets_a_stale_prefetch() {
+        let (engine, output, order) = queue_edit_engine(&[1, 2, 3], 10);
+        let played = Arc::new(Mutex::new(Vec::new()));
+        let played_ref = played.clone();
+        engine.subscribe(Arc::new(move |e| {
+            if let EngineEvent::NowPlaying(Some(item)) = e {
+                played_ref
+                    .lock()
+                    .unwrap()
+                    .push(item.track_id.tidal_id().unwrap());
+            }
+        }));
+        engine
+            .handle(EngineCmd::PlayTracks {
+                items: vec![item(1), item(2), item(3)],
+                start: 0,
+            })
+            .unwrap();
+        wait_for(|| order.lock().unwrap().contains(&2));
+        engine.handle(EngineCmd::SetShuffle(true)).unwrap();
+        // Make the shuffled order 1 3 2, so 3 is prefetched.
+        let at = engine
+            .state()
+            .queue
+            .iter()
+            .position(|i| i.track_id == TrackRef::tidal(3))
+            .unwrap();
+        if at != 1 {
+            engine
+                .handle(EngineCmd::Reorder { from: at, to: 1 })
+                .unwrap();
+        }
+        wait_for(|| order.lock().unwrap().contains(&3));
+        engine.handle(EngineCmd::SetShuffle(false)).unwrap();
+        let ids: Vec<u64> = engine
+            .state()
+            .queue
+            .iter()
+            .map(|i| i.track_id.tidal_id().unwrap())
+            .collect();
+        assert_eq!(ids, vec![1, 2, 3]);
+        assert!(
+            output.samples().len() < 176_400,
+            "the order must come back while track 1 still plays"
+        );
+        wait_for(|| !engine.state().playing && output.samples().len() >= 3 * 176_400);
+        assert_eq!(output.samples().len(), 3 * 176_400);
+        let played: Vec<u64> = played.lock().unwrap().clone();
+        let mut runs = played.clone();
+        runs.dedup();
+        assert_eq!(runs, vec![1, 2, 3], "{played:?}");
+    }
+
     /// With crossfade on, a track appended mid-track is crossed into like
     /// any other next track.
     #[test]
@@ -10939,6 +11132,7 @@ mod tests {
             artist_refs: Vec::new(),
             album_id: None,
             autoplay: false,
+            ordinal: None,
         }
     }
 

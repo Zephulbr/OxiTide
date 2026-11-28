@@ -494,6 +494,16 @@
     "source": "6eb5d838",
     "draft": "b2c7c15d"
   },
+  "settings.homeSearch.label": {
+    "status": "machine",
+    "source": "fd7ea46a",
+    "draft": "8092f44b"
+  },
+  "settings.homeSearch.description": {
+    "status": "machine",
+    "source": "fb380519",
+    "draft": "edb8442a"
+  },
   "settings.coverShape.label": {
     "status": "machine",
     "source": "9fe3e459",
@@ -1884,6 +1894,11 @@
     "source": "46bfd7cb",
     "draft": "692ab9b9"
   },
+  "settings.keywords.homeSearch": {
+    "status": "machine",
+    "source": "72bf2f2b",
+    "draft": "a84e103c"
+  },
   "settings.keywords.coverShape": {
     "status": "machine",
     "source": "fbf6cd25",
@@ -2378,6 +2393,11 @@
     "status": "machine",
     "source": "6d7337ee",
     "draft": "fb9b129f"
+  },
+  "nav.exploreHint": {
+    "status": "machine",
+    "source": "8a639f53",
+    "draft": "1d0c7fd4"
   },
   "nav.forwardHint": {
     "status": "machine",
@@ -3388,6 +3408,31 @@
     "status": "machine",
     "source": "dc37b9ac",
     "draft": "23a8891f"
+  },
+  "playlists.search": {
+    "status": "machine",
+    "source": "86a82e61",
+    "draft": "edb9cde2"
+  },
+  "playlists.noMatch": {
+    "status": "machine",
+    "source": "1ca0709b",
+    "draft": "fb25d668"
+  },
+  "playlists.inFolder": {
+    "status": "machine",
+    "source": "43b91ad6",
+    "draft": "ad413327"
+  },
+  "playlists.searchingFolders": {
+    "status": "machine",
+    "source": "04739075",
+    "draft": "98879096"
+  },
+  "playlists.searchIncomplete": {
+    "status": "machine",
+    "source": "81b577b2",
+    "draft": "9df196e3"
   },
   "table.label": {
     "status": "machine",
@@ -4653,6 +4698,16 @@
     "status": "machine",
     "source": "2433b876",
     "draft": "46c6dbc5"
+  },
+  "albums.search": {
+    "status": "machine",
+    "source": "c42893de",
+    "draft": "61eddca4"
+  },
+  "albums.noMatch": {
+    "status": "machine",
+    "source": "926a8695",
+    "draft": "1604800c"
   },
   "mixes.empty": {
     "status": "machine",
@@ -6418,6 +6473,11 @@
     "status": "machine",
     "source": "890d9955",
     "draft": "78faad7e"
+  },
+  "error.secureConnection": {
+    "status": "machine",
+    "source": "d7345607",
+    "draft": "2adcc363"
   },
   "error.detail": {
     "status": "machine",
