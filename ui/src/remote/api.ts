@@ -71,6 +71,7 @@ export function remoteApi(call: Call) {
     /// The mixes made from how the library sounds (*Similar vibe* and the flow mixes).
     localSoundMixes: () => call<LocalSoundMixes>("local_sound_mixes"),
     queueAdd: (items: QueueItem[]) => call<void>("queue_add", { items }),
+    queuePlayNext: (items: QueueItem[]) => call<void>("queue_play_next", { items }),
     queueRemove: (index: number) => call<void>("queue_remove", { index }),
     queueReorder: (from: number, to: number) => call<void>("queue_reorder", { from, to }),
     queueClear: () => call<void>("queue_clear"),

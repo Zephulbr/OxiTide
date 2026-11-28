@@ -904,7 +904,7 @@ pub async fn execute<R: Runtime>(
             items,
             start,
             shuffle,
-        } => json(commands::play_tracks(state, items, start, shuffle)),
+        } => json(commands::play_tracks(state, items, start, shuffle, None)),
         C::QueueAdd { items } => json(commands::queue_add(state, items)),
         C::QueuePlayNext { items } => json(commands::queue_play_next(state, items)),
         C::QueueRemove { index } => json(commands::queue_remove(state, index)),
@@ -920,7 +920,7 @@ pub async fn execute<R: Runtime>(
             }
             let items =
                 std::sync::Arc::try_unwrap(queue).unwrap_or_else(|shared| (*shared).clone());
-            json(commands::play_tracks(state, items, index, None))
+            json(commands::play_tracks(state, items, index, None, Some(true)))
         }
         C::GetQueuePage { .. } | C::GetRemoteState => Err("answered by the event hub".to_string()),
         C::GetSources => {
@@ -1076,6 +1076,10 @@ mod tests {
         "search_type",
         // Slot drops from the desktop queue rail; the phone has no drag UI.
         "queue_insert",
+        // The second half of a desktop play started from loaded rows (a
+        // search play's later artist tracks, the rest of Tracks); the
+        // phone's plays send whole lists.
+        "queue_extend_context",
         // A desktop setting; the phone has no settings page.
         "set_autoplay",
         // Save for Later and playlist collaboration have no phone UI.
@@ -1179,6 +1183,8 @@ mod tests {
         "set_cache_clear_on_exit",
         "get_logs_dir",
         "open_logs_folder",
+        // The desktop pages' render-failure report; the phone has its own UI.
+        "log_page_error",
         "get_diagnostics",
         "perf_mark",
         "perf_quit",

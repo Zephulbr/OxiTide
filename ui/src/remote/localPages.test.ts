@@ -178,7 +178,10 @@ describe("A Local album", () => {
     expect(start).toBe(1);
     expect(shuffle).toBe(false);
 
-    await fireEvent.click(screen.getByRole("button", { name: /^Play$/ }));
+    // A row play holds the header actions until it is sent (TrackList's `preparing`).
+    const play = screen.getByRole("button", { name: /^Play$/ }) as HTMLButtonElement;
+    await waitFor(() => expect(play.disabled).toBe(false));
+    await fireEvent.click(play);
     await waitFor(() => expect(playTracks).toHaveBeenCalledTimes(2));
     expect((playTracks.mock.calls[1] as unknown as [unknown, number])[1]).toBe(0);
   });

@@ -82,6 +82,7 @@ fn item(track: &TrackRef, album: &str) -> QueueItem {
         artist_refs: Vec::new(),
         album_id: None,
         autoplay: false,
+        ordinal: None,
     }
 }
 

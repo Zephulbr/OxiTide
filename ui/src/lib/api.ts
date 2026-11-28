@@ -11,7 +11,15 @@ import {
   type TrackRef,
 } from "./refs";
 export type { AlbumRef, ArtRef, ArtistRef, PlaylistRef, TrackRef } from "./refs";
+import { claimPlay } from "./playClaims";
 import { userTrackChange } from "./trackIntent";
+
+/// A play the user asked for: announced (A-4), and the newest play, so a
+/// page's play still waiting for its list gives way to it (`playClaims.ts`).
+function userPlay<T>(run: () => Promise<T>): Promise<T> {
+  claimPlay();
+  return userTrackChange(run);
+}
 
 /// The maximize button's box in CSS px; `right` is measured from the window's
 /// right edge to the button's left edge (mirrors `titlebar::SnapTarget`).
@@ -1566,12 +1574,26 @@ export const api = {
   setFavoriteArtist: (artistId: number, favorite: boolean) =>
     invoke<void>("set_favorite_artist", { artistId, favorite }),
   // Track changes the user asks for are announced to screen readers (A-4).
+  /// A new context: with shuffle on, the start track plays first and the
+  /// rest is shuffled. A jump within the current queue is `queueJump`.
+  /// Resolves to the context the play started (for `queueExtendContext`).
   playTracks: (items: QueueItem[], start: number, shuffle = false) =>
-    userTrackChange(() => invoke<void>("play_tracks", { items, start, shuffle })),
+    userPlay(() => invoke<number>("play_tracks", { items, start, shuffle })),
+  /// Add the rest of a context a play started from the rows it had loaded.
+  /// Resolves to false when another play, a restore or a clear had replaced
+  /// `context` (queue edits keep it).
+  queueExtendContext: (items: QueueItem[], context: number) =>
+    invoke<boolean>("queue_extend_context", { items, context }),
+  /// Play the queue's own item at `start`, keeping the queue's order even
+  /// with shuffle on (the queue rail, Up next, the changer slots).
+  queueJump: (queue: QueueItem[], start: number) =>
+    userPlay(() =>
+      invoke<number>("play_tracks", { items: queue, start, shuffle: false, keepOrder: true }),
+    ),
   playTrackIds: (ids: number[], start: number, shuffle = false) =>
-    userTrackChange(() => invoke<void>("play_track_ids", { ids, start, shuffle })),
+    userPlay(() => invoke<void>("play_track_ids", { ids, start, shuffle })),
   playPageItems: (items: PageTrackInput[], start: number, shuffle = false) =>
-    userTrackChange(() => invoke<void>("play_page_items", { items, start, shuffle })),
+    userPlay(() => invoke<void>("play_page_items", { items, start, shuffle })),
   playPause: () => invoke<void>("play_pause"),
   retry: () => invoke<void>("retry"),
   next: () => userTrackChange(() => invoke<void>("next")),
@@ -1850,6 +1872,8 @@ export const api = {
   setSnapTarget: (target: SnapTarget | null) => invoke<void>("set_snap_target", { target }),
   getLogsDir: () => invoke<string>("get_logs_dir"),
   openLogsFolder: () => invoke<void>("open_logs_folder"),
+  /// Write a page's render failure to the app log (RoutedPage's boundary).
+  logPageError: (page: string, message: string) => invoke<void>("log_page_error", { page, message }),
   /// A redacted plain-text report for bug reports (Settings → Troubleshooting).
   getDiagnostics: () => invoke<string>("get_diagnostics"),
   analyzeCover: (art: ArtRef, theme: "dark" | "light") =>

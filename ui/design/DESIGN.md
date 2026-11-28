@@ -69,7 +69,16 @@ new section containers so they join the Rack's look for free.
 (Playlists, Profiles, History, Feed) open with `header.page-head`: the `h2` title on the
 left; a muted `.count` and the tools on the right, all 38px tall. Tools come from the field
 family — `.search-input` for search/filter, `SortSelect` for sort, `.tool-btn` (icon +
-label) for actions — never mixed with round icon buttons in the same row. Rack skins
+label) for actions — never mixed with round icon buttons in the same row. In-list filters
+(track lists, Artists, Albums, Playlists) fold case, accents and punctuation
+(`lib/searchText.ts`): "ac dc" finds AC/DC. The collection grids (Albums, Playlists,
+Profiles) put their filter box (`.search-input.page-filter`, 240px, giving way first down to
+140px) just before the sort menu; the count under the title stays the collection's, and a
+query that matches nothing shows a muted line in the grid's place. Albums match title or
+any artist (issue #14). Playlists match playlist and folder names in the page's folder and
+every folder below it (`lib/collectionSearch.ts`): a match from a deeper folder names that
+folder in its subtitle ("Gym · 12 tracks"), and a muted line under the grid says when the
+folders are still being searched or one failed to load. Rack skins
 `.page-head > h2` as a printed label and `.tool-btn` as a light-bar key.
 
 **List edges** (`.edge-fade` in app.css, lengths from `lib/edgeFade.ts`). Scrolling lists never
@@ -104,6 +113,12 @@ to `--surface-2`, adds the `--line` border, lifts the text to `--text` and turns
 (label "Following", `aria-pressed`, styled like the primary sort chip: accent border 55%,
 accent 16% fill) and re-centres it on every track change until double-clicked again.
 
+**Track table plays.** Rows never go disabled while a play waits for its list (2026-11-20,
+issue #7): in Tracks, a playlist and an artist's All tracks, a click plays the loaded rows at
+once and the rest joins the queue as it loads; a Shuffle or a filtered or sorted order waits for
+the whole list, and any desktop play started meanwhile wins (a play from the phone remote does
+not count yet). If the load fails, the list's Retry also adds the rest to the queue.
+
 **Track table columns.** Every column but the number, cover and actions takes a share of the
 width (title 21%, artist 19%, album 18%, optional columns 14%, time and quality 8%), so the
 date, time and quality spread across the row instead of packing at the right edge (time is
@@ -126,7 +141,8 @@ another (40ms apart) while its plus pops to 1.3. The heart is the player bar's (
 on hover it takes the accent and beats twice (640ms), favoriting pops it, and
 unfavoriting breaks it. Only the row toggled animates; a row scrolled back into view
 doesn't replay it. A press sinks the glyph to 0.86. All of it is static under reduced motion. The playing row's number gives way to a 20px
-now-playing mark. The Tracks count line ends in a refresh icon
+now-playing mark; compact lists (search's track preview), which have no number column,
+show it on the row's cover over the same dim as the hover play glyph. The Tracks count line ends in a refresh icon
 (spins while loading) and, when TIDAL counts favorites it no longer serves, an
 "N unavailable" info button whose tooltip and toast explain them (they can't be listed).
 
@@ -363,7 +379,9 @@ tile padding and caption type) and draw each artist as a round portrait; in Rack
 and underlines the name like a `NameLink` (no card wash or lift). In name order, letter groups are crate dividers.
 The account's **own profile** leads the page: the same record, captioned with the name over
 a muted 12px "Your profile" line. It is first in the grid in date order and on its own row
-above the dividers in name order. It opens the artist that is the profile's page. TIDAL
+above the dividers in name order. It does not wait on the favorites: while they load, or
+if they fail, it stands in that same first place with the `Loading` line or the error 18px
+below it. It opens the artist that is the profile's page. TIDAL
 keeps no separate user page, so an account without one gets a static card that does not
 react to hover. That artist page's hero kicker reads "Your profile". An "Edit profile"
 action (pencil) takes the place of the Favorite heart and opens the **profile editor**
@@ -439,6 +457,16 @@ the page's centred hero (48px, `min(680px, 100%)`, panel shadow), then one centr
 pill chips the same width (recent searches with the history icon, top artists from
 listening history with the user icon); chips that would wrap are clipped by the row's
 fixed height. Untitled quick-link rows (New, Top, HiRes, …) follow "New to you".
+
+**Search entry points** (spec `2026-11-17-oxitide-search-discoverability-design.md`): the
+sidebar's Explore item uses the `search` (magnifier) icon, tooltip "Explore and search
+(Ctrl+F)". Home shows the same field (`SearchField.svelte`, `compact`: 40px, 14px text,
+up to 560px) opposite the greeting: the greeting on the content's left edge, the field
+on its right edge, both centred on the title's line (the prompt stays under the title). A
+page under 760px wide (container query on `.home`) stacks it under the greeting. It has
+no panel of its own and no chips. Submitting opens Explore's results. Settings →
+Typography & layout → "Search bar on Home" hides it (on by default). Every mode styles
+both fields through `.search-input`.
 
 **Search results** (`SearchResultsView.svelte`) replace the old all-in-one lists. While a
 search shows results, the suggestion chips give way to type chips (All · Tracks · Albums ·
@@ -1143,6 +1171,7 @@ before *Tag health*. It is the shared rows in the semantic tokens; no mode chang
 | Covers | `ui/src/lib/components/Cover.svelte`, `ui/src/lib/artwork.ts` |
 | Source gate, onboarding, notices | `ui/src/lib/sourceGate.svelte.ts` (the view), `ui/src/views/Onboarding.svelte`, `ui/src/lib/components/{NoticeArea,TidalSignInForm,TidalSignInPanel,LocalFolderList}.svelte` |
 | Source state chip, local Info panel, format line | `ui/src/lib/components/{SourceStateChip,LocalInfoPanel}.svelte` (the chip takes `state`, `message`, `activity`), `ui/src/lib/localFormat.ts` (the format line, the plate, the row badge, the size) |
+| Page that fails to draw | `ui/src/lib/RoutedPage.svelte`'s `svelte:boundary`: the shared `ErrorState` (message + Retry) in the page's place, padded 32px × 24px; Retry redraws the page. Every mode, no mode branch. |
 | Drag and drop | `ui/src/lib/dragDrop.svelte.ts` (controller, `dragSource` / `dropZone`), `ui/src/lib/components/DragGhost.svelte`, `ui/src/lib/playlistDrop.ts` |
 | Save for Later / Collaborators | `ui/src/views/SaveForLater.svelte`, `ui/src/lib/{later.svelte,saveForLater}.ts`, `ui/src/lib/components/CollaboratorsDialog.svelte` (+ `lib/collaborators.svelte.ts`) |
 | Rack reference mockup | `ui/design/rack/reference-mockup.html` (open via any static server at the repo root) |
@@ -1167,7 +1196,28 @@ The phone page served by the LAN remote is a separate entry, not a fourth mode.
 - **Layout:** mobile-first single column, 16px gutter (`--remote-gutter`), fixed bottom dock
   (mini bar `--remote-minibar` + five-tab bar `--remote-tabbar` with an accent pill behind
   the active tab), safe-area insets respected; feeds render as horizontal shelves, track
-  lists as 60px rows. Long lists load the next page as the end scrolls into view.
+  lists as 60px rows. Long lists load the next page as the end scrolls into view; a tapped
+  row, Play, Shuffle and both Add-all buttons first load the rest of the list (the header
+  buttons are disabled and "Loading the whole list…" shows meanwhile). Unavailable TIDAL tracks are counted
+  but never sent, so a list ends at its reported total, not at a page with no rows.
+- **List filter** (2026-11-18, issue #4): long lists put a pill filter box
+  (`remote/components/FilterBox.svelte`: the Search box's look, not sticky, 44px) above the
+  list, once it has 20 items (`FILTER_MIN`; shorter lists show none). Track lists (Playlist,
+  Library → Tracks, Mix, Album, Recently played) match title or artist like the desktop filter,
+  load the rest of the list first, and the Play/Shuffle/Add-all header then acts on the matches
+  (Play queues matches, then the rest; Shuffle only the matches); album rows keep their track
+  numbers. Library → Albums / Artists / My Mixes (`TileGrid.svelte`) match the tile title and,
+  for albums and mixes, the subtitle; Playlists matches names within the open folder. Row menus
+  lead with **Play next** (`skip-forward`). Matching folds case, accents and punctuation on both
+  sides (`lib/searchText.ts`, shared with the desktop's track and artist filters): "ac dc",
+  "acdc" and "ac/dc" all find AC/DC, "beyonce" finds Beyoncé.
+- **Queue** (`remote/pages/Queue.svelte`, 2026-11-20): opens scrolled to the playing row (one row
+  of context above it), and follows it to the next track only while that row was on screen, as
+  the desktop rail does; a listener who scrolled away is left there. The playing row has a
+  `--surface-2` wash, a 3px accent bar on its left edge, an accent title and the `disc-3` mark
+  over its cover on a `--bg` scrim (turning in 60 steps a turn while the PC plays, still when
+  paused or with reduced motion). Played rows fade to 50% (cover, text, time), like the desktop
+  rail's played rows.
 - **Volume:** phone hardware keys cannot reach a web page, so Now Playing has no volume bar.
   Swiping up/down on the artwork changes the PC's volume (full cover height = 100%,
   6px dead zone so taps never change it) with a level overlay; the artwork is a keyboard /

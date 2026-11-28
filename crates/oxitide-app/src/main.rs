@@ -190,12 +190,12 @@ fn main() {
     perf::mark("cache_ready");
     // One client (one connection pool and TLS setup) for the side services:
     // cover palettes, lyrics and scrobbling (Track 13). Clones share it.
-    let services_http = reqwest::Client::builder()
-        .connect_timeout(std::time::Duration::from_secs(10))
-        .timeout(std::time::Duration::from_secs(15))
-        .pool_idle_timeout(std::time::Duration::from_secs(30))
-        .build()
-        .unwrap_or_else(|_| reqwest::Client::new());
+    let services_http = oxitide_tidal::build_client(|builder| {
+        builder
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(15))
+            .pool_idle_timeout(std::time::Duration::from_secs(30))
+    });
     // Local covers (V2-D30): their thumbnails live under the cache directory and are made
     // from the Local library. The protocol and the startup trim share this one service.
     let local_covers = match (state.sources.local(), config::default_cache_dir()) {
@@ -650,6 +650,7 @@ fn main() {
             commands::move_playlist_items,
             commands::retry,
             commands::play_tracks,
+            commands::queue_extend_context,
             commands::play_track_ids,
             commands::play_page_items,
             commands::play_pause,
@@ -742,6 +743,7 @@ fn main() {
             commands::set_snap_target,
             commands::get_logs_dir,
             commands::open_logs_folder,
+            commands::log_page_error,
             commands::get_diagnostics,
             commands::perf_mark,
             commands::perf_quit,

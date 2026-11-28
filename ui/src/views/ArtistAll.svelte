@@ -6,7 +6,7 @@
     type Artist,
     type PageItem,
   } from "../lib/api";
-  import { rowToQueueItem, trackRows } from "../lib/rows";
+  import { trackRows } from "../lib/rows";
   import { albumCard, playlistsFromSections } from "../lib/artistPage";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
@@ -18,9 +18,9 @@
   import type { ArtistTab, Nav } from "../lib/nav.svelte";
   import { cardRowFromPageItem, type CardRow } from "../lib/cardRows";
   import { createTrackPager } from "../lib/pager.svelte";
-  import { playSource, type PlayFrom } from "../lib/playSource.svelte";
+  import type { PlayFrom } from "../lib/playSource.svelte";
   import { tidalId, type ArtistRef } from "../lib/refs";
-  import { trackFlags } from "../lib/trackFlags.svelte";
+  import { claimPlay, createEarlyPlays, startPlay, startsEarly, type StartResult } from "../lib/contextPlay";
   import { playArtistRadio } from "../lib/radio";
   import { createTrackView, visibleIndexOf } from "../lib/trackView.svelte";
   import type { Favorites } from "../lib/favorites.svelte";
@@ -112,7 +112,8 @@
   }
 
   // `{#key id}` in App resets this store when the artist changes, so the
-  // initial id is captured once on purpose.
+  // initial id is captured once on purpose. The key is `artistTracksPager`'s,
+  // so a list a search play loaded is this tab's too.
   const pager = untrack(() =>
     createTrackPager(`artist:${artistId ?? id}:tracks`, (offset, limit) =>
       api.getArtistTopTracksPage(numericId, offset, limit),
@@ -210,31 +211,38 @@
     void loadPlaylists();
   });
 
+  function report(result: StartResult) {
+    if (result === "hidden") toasts.show(t("queue.dropHidden"), { severity: "info" });
+  }
+
+  /// While the list loads in its own order, a play starts from the rows
+  /// loaded so far and the rest joins once loaded (issue #7). A filter, a
+  /// sort or Shuffle waits for the whole list; any play made meanwhile wins.
+  const early = createEarlyPlays();
+
   async function playFrom(index: number) {
-    const clicked = view.items[index];
-    await pager.ensureAll();
-    if (pager.error) return;
-    const start = visibleIndexOf(view.items, clicked, index);
-    if (start < 0) return;
-    const prepared = await trackFlags.filterPlayable(view.items, start);
-    if (!prepared) {
-      toasts.show(t("queue.dropHidden"), { severity: "info" });
+    const isLatest = claimPlay();
+    if (startsEarly(pager, view)) {
+      report(await early.play(pager, origin, view.items, index, isLatest));
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => t.track));
-    void api.playTracks(prepared.items.map(rowToQueueItem), prepared.start);
+    const clicked = view.items[index];
+    await pager.ensureAll();
+    if (pager.error || !isLatest()) return;
+    const start = visibleIndexOf(view.items, clicked, index);
+    if (start < 0) return;
+    report(await startPlay(origin, view.items, start, { isLatest }));
   }
 
   async function playAll(shuffle = false) {
-    await pager.ensureAll();
-    if (pager.error) return;
-    const prepared = await trackFlags.filterPlayable(view.items, 0);
-    if (!prepared) {
-      toasts.show(t("queue.dropHidden"), { severity: "info" });
+    const isLatest = claimPlay();
+    if (!shuffle && startsEarly(pager, view)) {
+      report(await early.play(pager, origin, view.items, 0, isLatest));
       return;
     }
-    playSource.set(origin, prepared.items.map((t) => t.track));
-    void api.playTracks(prepared.items.map(rowToQueueItem), 0, shuffle);
+    await pager.ensureAll();
+    if (pager.error || !isLatest()) return;
+    report(await startPlay(origin, view.items, 0, { shuffle, isLatest }));
   }
 </script>
 
@@ -283,7 +291,7 @@
     ><Icon name="play" size={16} /></button>
   </div>
   {#if pager.error}
-    <ErrorState message={pager.error} onRetry={() => pager.loadMore()} />
+    <ErrorState message={pager.error} onRetry={() => early.retry(pager)} />
   {:else if pager.items.length === 0 && pager.loading}
     <Loading />
   {:else if pager.items.length === 0 && pager.done}

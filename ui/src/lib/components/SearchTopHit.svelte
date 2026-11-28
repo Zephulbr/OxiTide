@@ -6,8 +6,10 @@
   import { errorMessage } from "../errors";
   import { isAlbumRelease } from "../media";
   import type { Nav, Route } from "../nav.svelte";
-  import { playSource, type PlayFrom } from "../playSource.svelte";
+  import { playArtistTracks, type TidalArtist } from "../artistTracks";
+  import { playSource } from "../playSource.svelte";
   import { artRefFromLegacy, tidalArtistLinks, tidalDtoRef } from "../refs";
+  import { trackRowFromTidal } from "../rows";
   import type { Toasts } from "../toasts.svelte";
   import { trackFlags } from "../trackFlags.svelte";
   import ArtistLinks from "./ArtistLinks.svelte";
@@ -61,29 +63,33 @@
     }
   });
 
-  async function playTracks(tracks: Track[], from: PlayFrom | null) {
-    const prepared = await trackFlags.filterPlayable(tracks, 0);
+  /// A track with no credited artist (rare) has no list to continue into.
+  async function playAlone(track: Track) {
+    const prepared = await trackFlags.filterPlayable([track], 0);
     if (!prepared) {
       toasts.show(t("queue.dropHidden"), { severity: "info" });
       return;
     }
-    playSource.set(from, prepared.items.map((t) => tidalDtoRef(t.id)));
+    playSource.set(null, prepared.items.map((t) => tidalDtoRef(t.id)));
     await api.playTracks(prepared.items.map(trackToQueueItem), prepared.start);
   }
 
-  /// An artist plays their top tracks (as on their page); an album or
-  /// playlist plays through the shared card actions; a track plays alone.
+  async function playArtist(artist: TidalArtist, first?: Track) {
+    const row = first ? trackRowFromTidal(first) : undefined;
+    if (!(await playArtistTracks(artist, row))) toasts.show(t("queue.dropHidden"), { severity: "info" });
+  }
+
+  /// An artist plays all their tracks (their page's Tracks tab); a track
+  /// plays first, then the rest of its artist's tracks (issue #3); an album
+  /// or playlist plays through the shared card actions.
   async function play() {
     try {
-      if (hit.kind === "artist") {
-        const { id, name } = hit.item;
-        await playTracks(await api.getArtistTopTracks(id, 50), {
-          kind: "artist",
-          name,
-          route: { name: "artist", id: tidalDtoRef(id) },
-        });
-      } else if (hit.kind === "track") await playTracks([hit.item], null);
-      else if (hit.kind === "album")
+      if (hit.kind === "artist") await playArtist({ id: hit.item.id, name: hit.item.name });
+      else if (hit.kind === "track") {
+        const artist = hit.item.artists[0];
+        if (artist) await playArtist(artist, hit.item);
+        else await playAlone(hit.item);
+      } else if (hit.kind === "album")
         await cardActions?.play({ kind: "album", id: tidalDtoRef(hit.item.id), title: hit.item.title });
       else await cardActions?.play({ kind: "playlist", id: hit.item.uuid, title: hit.item.title });
     } catch (e) {

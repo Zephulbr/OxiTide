@@ -138,6 +138,22 @@ describe("TrackTable semantics", () => {
     expect(cells[1].querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("Now playing");
   });
 
+  it("marks the playing row on its cover in a compact list (no number column)", () => {
+    const view = {
+      filter: "", levels: [], engaged: false, preparing: false, error: "",
+      items: [track(1), track(2)], setFilter: vi.fn(), toggleSort: vi.fn(), clearSort: vi.fn(),
+      retry: vi.fn(), sourceIndex: (index: number) => index,
+    } as unknown as TrackView;
+    const favorites = { hasTrack: () => false, toggleTrack: vi.fn() } as unknown as Favorites;
+    const toasts = { show: vi.fn() } as unknown as Toasts;
+    render(TrackTable, { view, favorites, toasts, compact: true, onPlay: vi.fn(), playingTrackId: "tidal:2", playbackRunning: false });
+
+    expect(document.querySelector("td.num-cell")).toBeNull();
+    const thumbs = document.querySelectorAll("tbody tr.row button.thumb");
+    expect(thumbs[0].querySelector(".thumb-mark")).toBeNull();
+    expect(thumbs[1].querySelector('.thumb-mark [role="img"]')?.getAttribute("aria-label")).toBe("Paused");
+  });
+
   it("offers 'Now playing' only when the playing track is listed and scrolls to it", async () => {
     const view = {
       filter: "", levels: [], engaged: false, preparing: false, error: "",
@@ -222,6 +238,23 @@ describe("TrackTable semantics", () => {
 
     await fireEvent.keyDown(rows[2], { key: "Home" });
     await waitFor(() => expect(document.activeElement).toBe(rows[0]));
+  });
+
+  /// Issue #7: a play waiting for its list (Tracks loading) used to disable
+  /// every row until it started.
+  it("keeps the rows playable while a play waits", async () => {
+    const { onPlay } = setup();
+    onPlay.mockImplementation(() => new Promise(() => {}));
+    const thumbs = document.querySelectorAll<HTMLButtonElement>("tbody button.thumb");
+
+    await fireEvent.click(thumbs[0]);
+    expect(thumbs[1].disabled).toBe(false);
+    await fireEvent.click(thumbs[1]);
+    const rows = document.querySelectorAll<HTMLTableRowElement>("tbody tr.row");
+    rows[2].focus();
+    await fireEvent.keyDown(rows[2], { key: "Enter" });
+
+    expect(onPlay.mock.calls.map(([index]) => index)).toEqual([0, 1, 2]);
   });
 
   it("plays the focused row on Enter but leaves keys on row buttons alone", async () => {

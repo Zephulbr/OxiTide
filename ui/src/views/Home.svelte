@@ -44,6 +44,8 @@
   import LocalMixShelf from "../lib/components/LocalMixShelf.svelte";
   import MediaCard from "../lib/components/MediaCard.svelte";
   import PageSections from "../lib/components/PageSections.svelte";
+  import SearchField from "../lib/components/SearchField.svelte";
+  import { homeSearch } from "../lib/homeSearch.svelte";
   import { t } from "../lib/i18n.svelte";
 
   let {
@@ -65,6 +67,9 @@
   /// a TIDAL-only Home is today's.
   const local = $derived(localHome(sourceList.list));
   const tidal = $derived(tidalHome(sourceList.list, tidalSignedIn));
+
+  const searchShown = homeSearch();
+  let query = $state("");
 
   // Every source reads through the page cache (lib/viewCache.ts). The
   // personal ones change with each play, so they always revalidate in the
@@ -378,9 +383,24 @@
 </script>
 
 <div class="home">
-  <header class="masthead">
+  <header class="masthead" class:with-search={searchShown.shown}>
     <h2>{hello}</h2>
     {#if !current}<p class="muted">{prompt}</p>{/if}
+    {#if searchShown.shown}
+      <!-- A launcher: a submitted search opens Explore with the results
+           (spec 2026-11-17 SD-D2); Home never shows results itself. -->
+      <div class="home-search">
+        <SearchField
+          compact
+          value={query}
+          oninput={(value) => (query = value)}
+          onsearch={(value) => {
+            const q = value.trim();
+            if (q) nav.goto({ name: "explore", q });
+          }}
+        />
+      </div>
+    {/if}
   </header>
 
   <!-- Jump back in shows at once when there is a track to resume (its tiles
@@ -594,6 +614,41 @@
   }
   .masthead p {
     margin: 4px 0 0;
+  }
+  /* The search field mirrors the greeting: the greeting on the content's
+     left edge, the field on its right edge, both centred on the title's
+     line (the prompt stays under the title). The page is the size
+     container, so a narrow page stacks the field under the greeting in the
+     same layout pass (CSS, not a measured width: the queue glide). */
+  .home {
+    container: home / inline-size;
+  }
+  .masthead.with-search {
+    display: grid;
+    grid-template-columns: auto minmax(0, 560px);
+    justify-content: space-between;
+    align-items: center;
+    column-gap: 32px;
+  }
+  .with-search h2 {
+    grid-area: 1 / 1;
+  }
+  .with-search p {
+    grid-area: 2 / 1;
+  }
+  .home-search {
+    grid-area: 1 / 2;
+    min-width: 0;
+  }
+  @container home (width < 760px) {
+    .masthead.with-search {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .home-search {
+      grid-area: auto;
+      width: min(560px, 100%);
+      margin-top: 14px;
+    }
   }
   .block {
     margin-bottom: 18px;

@@ -8,14 +8,12 @@
   "common.trackCount": "A number of tracks.",
   "common.itemCount": "A number of items in a folder.",
   "common.playNamed": "Accessible name of a play button.",
-
   "tab.playing": "Phone remote tab: now playing.",
   "tab.home": "Phone remote tab.",
   "tab.search": "Phone remote tab / link.",
   "tab.library": "Phone remote tab: the user's collection.",
   "tab.queue": "Phone remote tab: the play queue.",
   "tab.sections": "Accessible name of the tab bar.",
-
   "pair.failed": "Heading.",
   "pair.newCode": "Help text.",
   "pair.pairing": "Heading while pairing.",
@@ -23,16 +21,13 @@
   "pair.title": "Heading.",
   "pair.howTo": "{button} is pair.button (shown bold). Use the names the desktop app shows in your language for Settings and Connections.",
   "pair.button": "The desktop app's button name (its Settings → Connections page).",
-
   "connect.title": "Heading while connecting.",
   "connect.hint": "Help text.",
   "connect.signIn": "Heading: TIDAL is signed out on the PC.",
   "connect.reconnecting": "Banner.",
-
   "session.loggedOut": "Status.",
   "session.expired": "Status.",
   "session.signIn": "Status.",
-
   "error.unauthorized": "Error.",
   "error.forbidden": "Error.",
   "error.timeout": "Error.",
@@ -41,7 +36,6 @@
   "error.busy": "Error.",
   "error.offline": "Error.",
   "error.failed": "Error. {status} is an HTTP status number.",
-
   "toast.addedToCollection": "Notification after favoriting.",
   "toast.removedFromCollection": "Notification.",
   "toast.queued": "Notification.",
@@ -51,14 +45,14 @@
   "toast.noneAvailable": "Notification: every track in the list lives on a drive that is not plugged in or reachable right now, so none can play. \"Drive\" means a USB stick, external disk or network share holding music files.",
   "toast.cantFavorite": "Notification: the heart button does not work for this kind of item from the phone yet.",
   "toast.tidalOnlyPlaylist": "Notification: the user tried to put a non-TIDAL track (for example a local file) into a TIDAL playlist. Keep \"TIDAL\" as it is.",
-
+  "toast.playsNext": "Notification after Play next: the tracks were put right after the current one. Same wording as the desktop app's table.manyPlayNext.",
+  "menu.playNext": "Menu item: puts the track right after the current one in the queue. Same wording as the desktop app's menu.playNext.",
   "menu.addToQueue": "Menu item.",
   "menu.addToPlaylist": "Menu item: opens the playlist list.",
   "menu.addToPlaylistTitle": "Sheet title.",
   "menu.trackRadio": "Menu item: a radio station from this track.",
   "menu.goToAlbum": "Menu item.",
   "menu.goToArtist": "Menu item.",
-
   "np.label": "Accessible name of the now-playing page.",
   "np.nothing": "Now playing when idle.",
   "np.browse": "Link to Home.",
@@ -89,11 +83,8 @@
   "np.fadePause": "Button.",
   "np.lyrics": "Button.",
   "np.more": "Button: more actions.",
-
   "volume.fixed": "Shown when the PC's output locks the volume. DAC is a digital-to-analog converter.",
-
   "mini.open": "Mini bar link.",
-
   "queue.clearTitle": "Sheet title.",
   "queue.clearSubtitle": "Sheet subtitle.",
   "queue.clear": "Sheet action.",
@@ -104,13 +95,11 @@
   "queue.reorderN": "Same, before the title loads.",
   "queue.autoplay": "Marks tracks TIDAL added automatically.",
   "queue.remove": "Accessible name.",
-
   "search.placeholder": "Search box placeholder.",
   "search.label": "Search box accessible name.",
   "search.clear": "Button.",
   "search.searching": "Status.",
   "search.noResults": "Empty search.",
-
   "library.tracks": "Library entry / heading.",
   "library.albums": "Library entry / heading.",
   "library.artists": "Library entry / heading.",
@@ -136,40 +125,40 @@
   "mix.empty.analysisOff": "The same page when the track is not analysed and the computer's background analysis is switched off. 'Analyse library' is the name of that setting on the computer; use the same words as its label in the desktop app.",
   "mix.empty.tooFew": "Shown on the page of a mix of tracks that sound like one track, when the library has too few tracks close to it to make a mix.",
   "mix.gone": "Shown on a mix page when that mix no longer exists. Mixes are generated and can disappear as the library changes.",
-
   "list.queueAll": "Button.",
   "list.playlistAll": "Button.",
   "list.loadingAll": "Status.",
   "list.retry": "Button.",
   "list.loadingMore": "Status.",
-
+  "filter.tracks": "Placeholder and accessible name of the box that filters a playlist's (or the Tracks list's) own tracks by title or artist. Same wording as the desktop app.",
+  "filter.clear": "Button. Same wording as the desktop app.",
+  "filter.loadingAll": "Status while the rest of the list loads so the filter covers every track. Same wording as the desktop app.",
+  "filter.noMatch": "Empty filtered list. {filter} is the text typed. Same wording as the desktop app's table.noMatch.",
+  "filter.albums": "Placeholder and accessible name of the box that filters Library → Albums by title or artist. Word it like filter.tracks.",
+  "filter.artists": "Placeholder and accessible name of the box that filters Library → Artists by name. Word it like filter.tracks.",
+  "filter.playlists": "Placeholder and accessible name of the box that filters the Playlists list (playlists and folders) by name. Word it like filter.tracks.",
+  "filter.mixes": "Placeholder and accessible name of the box that filters My Mixes by name. Mix is TIDAL's term (kind.mix). Word it like filter.tracks.",
+  "filter.noItems": "Empty filtered Library list (albums, artists, playlists or mixes). {filter} is the text typed. Word it like filter.noMatch.",
   "artist.radio": "Button: the artist's radio.",
   "artist.topTracks": "Heading.",
   "artist.singles": "Shelf heading.",
   "artist.fansAlsoLike": "Shelf heading: similar artists (TIDAL's term).",
-
   "kind.album": "Kind label above a title.",
   "kind.artist": "Kind label / tile subtitle.",
   "kind.mix": "Kind label / tile subtitle.",
   "kind.playlist": "Kind label.",
-
   "feed.forYou": "Browse chip (TIDAL's term).",
   "feed.explore": "Browse chip.",
   "feed.browse": "Accessible name of the chips.",
-
   "favorites.noTracks": "Empty list.",
   "favorites.noAlbums": "Empty list.",
   "favorites.noArtists": "Empty list.",
-
   "lyrics.loading": "Status.",
   "lyrics.none": "Empty lyrics.",
   "lyrics.unavailable": "Error.",
-
   "row.play": "Accessible name of a track row.",
   "row.more": "Accessible name of a row's menu button.",
   "row.unavailable": "Small label on a track row: the file is on a drive that is not connected, so the track cannot play now.",
-
   "history.empty": "Empty history.",
-
   "mixes.empty": "Empty list."
 }
