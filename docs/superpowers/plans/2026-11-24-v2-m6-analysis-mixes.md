@@ -1,9 +1,10 @@
 # V2 M6: audio analysis, AutoMix stored features, local mixes (plan)
 
 - **Date:** 2026-11-24
-- **Status:** In progress. Waves 1 and 2 landed on the integration branch (T42, T44, T43, T45: 2026-11-25); wave 3
-  (T46, T47) landed 2026-11-27, and T48 the same day. T42–T50 are written in full.
-  Two agents at a time.
+- **Status:** Code complete; owner smokes open. Waves 1 and 2 landed on the integration branch (T42, T44, T43, T45:
+  2026-11-25); wave 3 (T46, T47) landed 2026-11-27, and T48 the same day; T49–T51 on 2026-11-27, T52 on 2026-11-28
+  (with the Linux-only clippy warnings fixed). Open: the smokes in `notes/2026-11-28-v2-m6-smoke.md` (S16 included)
+  and the T45 1 question; Linux waits for `notes/2026-11-27-linux-native-v2-checks.md`.
 - **Spec:** `docs/superpowers/specs/2026-10-17-oxitide-v2-modular-sources-design.md`, milestone M6:
   "Audio analysis + AutoMix stored features; local mixes — visible change: mixes and smoother local
   transitions". Decisions: V2-D14 (analysis), V2-D28 (its scope, scheduling, toggles, costs),
@@ -830,6 +831,7 @@
 | T49 | local + app | External SSDs beside playback: the seek penalty in the strict drive class (owner, 2026-11-27) | T47 |
 | T50 | ui + app | The owner's follow-ups on T48 (2026-11-27): the unreachable count, Play in the chosen order, the similar page's re-read, the system's 12/24-hour clock | T48 |
 | T51 | app + ui | The owner's follow-ups on T49 and T50 (2026-11-27, evening): missing files in the count, GNOME's clock in GNOME only, an external disk read beside playback by hand | T49, T50 |
+| T52 | ui | The owner's answers on T51 (2026-11-28): missing files count as done in "Analysed N of M", "ssd" finds the folders row (in the session, no delegate) | T51 |
 
 Waves: **1** T42 + T44 (disjoint: `oxitide-audio` vs `oxitide-local` index + `oxitide-app` mixes).
 **2** T43 + T45. **3** T46 + T47 (`mixes/` vs `analysis/`; both touch `api.ts`, `commands.rs` and the

@@ -20,9 +20,11 @@ style of `2026-11-05-linux-v1-final-run.md`, and tick each item here with what w
 
 - [ ] `cargo fmt --all -- --check`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D
       warnings`, the UI gates, `npm --prefix ui run app:build`.
-- [ ] Clippy: T47 saw three Linux-only warnings in `oxitide-local`'s `tag_write` (two dead items in `replace.rs`,
+- [x] Clippy: T47 saw three Linux-only warnings in `oxitide-local`'s `tag_write` (two dead items in `replace.rs`,
       an unused import in `tests/tag_write.rs`) in a cross type-check, and T50's cross check of the app crate saw
-      `civil_from_days` in `mixes/clock.rs` (T46). `-D warnings` fails on them: fix them.
+      `civil_from_days` in `mixes/clock.rs` (T46). Fixed 2026-11-28: a cross `cargo clippy --workspace
+      --all-targets --target x86_64-unknown-linux-gnu -- -D warnings` from Windows (stand-in `pkg-config`, C compiler
+      and `ar`; nothing linked) exits 0. The native run of the gates above still decides.
 
 ## M6 code never compiled or run on Linux
 
