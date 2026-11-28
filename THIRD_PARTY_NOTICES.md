@@ -197,6 +197,18 @@ Since 1.1.9 (2026-11-23) the HTTP client also trusts the system certificate
 store through `rustls-native-certs` 0.8 (Apache-2.0 OR ISC OR MIT), with
 `schannel` (MIT) on Windows and `openssl-probe` (MIT OR Apache-2.0) on Linux.
 All three were already in `Cargo.lock` through the updater; no new package.
+Since 2.0 (M6b, 2026-11-28) `crates/oxitide-connect` (TIDAL Connect casting) adds
+`mdns-sd` 0.22 (Apache-2.0 OR MIT; mDNS discovery, no default features) with
+`flume` 0.12 (Apache-2.0/MIT), `spin` 0.9 (MIT) and `socket-pktinfo` 0.4 (MIT);
+and `tokio-tungstenite` 0.30 (MIT) with `tungstenite` 0.30 (MIT OR Apache-2.0;
+the WebSocket protocol only, none of their TLS or root-store features), whose
+handshake brings `sha1` 0.11 with `digest` 0.11, `block-buffer` 0.12,
+`crypto-common` 0.2, `hybrid-array` 0.4 and `const-oid` 0.10 (all MIT OR
+Apache-2.0). TLS to a device is the existing `rustls` / `tokio-rustls` /
+`rustls-webpki`, trusting only TIDAL's Connect CA bundle (TIDAL's certificates,
+embedded as `crates/oxitide-connect/src/tidal_connect_ca.pem` so the verifier can
+check a device's chain). Test-only, not shipped: `rcgen` 0.14 and `yasna` 0.6
+(MIT OR Apache-2.0), which generate the tests' certificates.
 
 HE-AAC test media is self-generated mathematical audio; provenance and encoder
 regeneration instructions are in `crates/oxitide-audio/tests/fixtures/README.md`.

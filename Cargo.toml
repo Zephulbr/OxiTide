@@ -5,6 +5,7 @@ members = [
     "crates/oxitide-tidal",
     "crates/oxitide-audio",
     "crates/oxitide-local",
+    "crates/oxitide-connect",
     "crates/oxitide-app",
 ]
 
