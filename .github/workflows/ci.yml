@@ -140,3 +140,17 @@ jobs:
         run: node --test scripts/release/release.test.mjs
       - name: Perf checker
         run: node --test scripts/perf/check.test.mjs
+
+  # main is the released line: a PR into it must carry a final version, so
+  # release/2.x (a 2.0.0-N prerelease until 2.0 ships) cannot be merged into it
+  # early (docs/release.md, "Branches"). Skipped on pushes and release runs.
+  main-version:
+    name: Main takes released versions
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: node scripts/release/check-main.mjs
