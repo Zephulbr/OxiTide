@@ -173,11 +173,26 @@ pub fn track_flags_path() -> Option<PathBuf> {
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
-struct DiskCache {
+pub(crate) struct DiskCache {
     #[serde(default)]
     version: u32,
     #[serde(default)]
     tracks: HashMap<TrackRef, TrackFlagEntry>,
+}
+
+/// `track_flags.json`'s reader: the 1.x bare-number keys read as `tidal:<n>`
+/// (V2-D34); another version does not read.
+pub(crate) fn parse_file(text: &str) -> Result<DiskCache, String> {
+    let cache = serde_json::from_str::<DiskCache>(text).map_err(|error| error.to_string())?;
+    if cache.version != TRACK_FLAGS_VERSION {
+        return Err(format!("unsupported version {}", cache.version));
+    }
+    Ok(cache)
+}
+
+/// The text the store writes for `cache`.
+pub(crate) fn encode_file(cache: &DiskCache) -> Result<String, String> {
+    serde_json::to_string(cache).map_err(|error| error.to_string())
 }
 
 /// Flag cache with a lazy, version-gated disk file. Reads are cheap; writes
@@ -255,12 +270,9 @@ impl TrackFlagsStore {
         let Ok(text) = std::fs::read_to_string(path) else {
             return;
         };
-        let Ok(cache) = serde_json::from_str::<DiskCache>(&text) else {
+        let Ok(cache) = parse_file(&text) else {
             return;
         };
-        if cache.version != TRACK_FLAGS_VERSION {
-            return;
-        }
         let mut memory = self.memory.write().unwrap();
         for (track, entry) in cache.tracks {
             // TIDAL's own flag data; other sources get no flags until V2-D25's
@@ -400,7 +412,7 @@ impl TrackFlagsStore {
             version: TRACK_FLAGS_VERSION,
             tracks: memory.clone(),
         };
-        let Ok(text) = serde_json::to_string(&cache) else {
+        let Ok(text) = encode_file(&cache) else {
             return;
         };
         if let Some(parent) = path.parent() {

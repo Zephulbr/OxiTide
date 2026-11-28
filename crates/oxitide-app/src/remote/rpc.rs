@@ -1242,6 +1242,10 @@ mod tests {
         "local_mixes_day_start",
         // This computer's 12- or 24-hour clock: a phone shows its own.
         "system_clock",
+        // The release build's first-run notice (M7-D7) names a folder on this
+        // computer, and dismissing it writes `migration.json`: desktop only.
+        "get_migration_notice",
+        "dismiss_migration_notice",
         // A local track's file and its reveal in the file manager (V2-D41): desktop only.
         "local_track_file",
         "local_show_in_folder",

@@ -90,6 +90,9 @@ pub const SELECTED: &Identity = &PREVIEW;
 /// Name of the 1.x data root, which the preview imports a copy of. Always the
 /// release name, whatever this build is.
 pub const RELEASE_PROJECT_DIRS_NAME: &str = RELEASE.project_dirs_name;
+/// Name of the preview's data root, which the release build's first run looks
+/// for (V2-D4 carry-over). Always the preview name, whatever this build is.
+pub const PREVIEW_PROJECT_DIRS_NAME: &str = PREVIEW.project_dirs_name;
 
 pub const PRODUCT_NAME: &str = SELECTED.product_name;
 pub const IDENTIFIER: &str = SELECTED.identifier;

@@ -1012,12 +1012,8 @@ impl Config {
         let Ok(text) = fs::read_to_string(path) else {
             return Self::default();
         };
-        match toml::from_str::<Config>(&text) {
-            Ok(mut config) => {
-                config.audio.migrate_volume();
-                config.audio.migrate_devices();
-                config
-            }
+        match Self::parse(&text) {
+            Ok(config) => config,
             Err(e) => {
                 tracing::warn!("malformed config at {}: {e}", path.display());
                 let backup = path.with_extension("toml.bak");
@@ -1025,6 +1021,22 @@ impl Config {
                 Self::default()
             }
         }
+    }
+
+    /// The tolerant reader without the file around it: the text parsed and the
+    /// load-time migrations applied. `load_from` adds the `.bak` fallback; the
+    /// release build's first run (`migrate.rs`) reads 1.x files through this
+    /// and never renames them.
+    pub fn parse(text: &str) -> Result<Self, toml::de::Error> {
+        let mut config = toml::from_str::<Config>(text)?;
+        config.audio.migrate_volume();
+        config.audio.migrate_devices();
+        Ok(config)
+    }
+
+    /// The text `save_to` writes.
+    pub fn to_toml(&self) -> Result<String, String> {
+        toml::to_string_pretty(self).map_err(|e| e.to_string())
     }
 
     /// Atomic write (temp file + rename).
@@ -1036,7 +1048,7 @@ impl Config {
     }
 
     pub fn save_to(&self, path: &Path) -> Result<(), String> {
-        let text = toml::to_string_pretty(self).map_err(|e| e.to_string())?;
+        let text = self.to_toml()?;
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
@@ -1081,6 +1093,12 @@ pub fn data_root() -> Option<PathBuf> {
 /// The 1.x data root, read by the first-run import.
 pub fn release_data_root() -> Option<PathBuf> {
     project_data_root(crate::identity::RELEASE_PROJECT_DIRS_NAME)
+}
+
+/// The preview build's data root, which the release build's first run looks
+/// for (V2-D4 carry-over, `migrate.rs`). Only read, never written.
+pub fn preview_data_root() -> Option<PathBuf> {
+    project_data_root(crate::identity::PREVIEW_PROJECT_DIRS_NAME)
 }
 
 #[cfg(windows)]

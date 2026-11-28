@@ -131,6 +131,36 @@ fn from_line(line: &str) -> Result<HistoryRecord, String> {
     Ok(HistoryRecord::from(stored))
 }
 
+/// A whole `history.jsonl` through the line reader, in file order (oldest
+/// first). Unlike the store's load, one line that does not read fails the whole
+/// file, and nothing is trimmed: the release build's first run (`migrate.rs`)
+/// rewrites a file only when every record in it survives. The error names the
+/// line number only, never its text (a line holds titles).
+pub(crate) fn parse_file(text: &str) -> Result<Vec<HistoryRecord>, String> {
+    let mut records = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        match from_line(line) {
+            Ok(record) => records.push(record),
+            Err(_) => return Err(format!("line {} did not read", index + 1)),
+        }
+    }
+    Ok(records)
+}
+
+/// The text a rewrite writes for `records` in file order: one line each.
+pub(crate) fn encode_file(records: &[HistoryRecord]) -> Result<String, String> {
+    let mut text = String::new();
+    for record in records {
+        text.push_str(&to_line(record).map_err(|error| error.to_string())?);
+        text.push('\n');
+    }
+    Ok(text)
+}
+
 /// The play currently accumulating, if playback has started.
 #[derive(Debug)]
 struct ActivePlay {

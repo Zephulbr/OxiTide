@@ -325,6 +325,21 @@ pub fn get_keyring_status(state: State<'_, AppState>) -> Result<KeyringStatus, S
     Ok(state.keyring_status())
 }
 
+/// The release build's one-time first-run notice (M7-D7), or `None` when there
+/// is nothing to say. Reads `migration.json`. `NOT_EXPOSED`.
+#[tauri::command(async)]
+pub fn get_migration_notice() -> Option<crate::migrate::MigrationNoticeDto> {
+    crate::migrate::notice()
+}
+
+/// Dismisses the first-run notice: stored in `migration.json`, except a failure,
+/// which is forgotten for this start only (the next start tries again).
+/// `NOT_EXPOSED`.
+#[tauri::command]
+pub fn dismiss_migration_notice() -> Result<(), String> {
+    crate::migrate::dismiss_notice(std::time::SystemTime::now())
+}
+
 /// The sources this build has, in `[sources]` order (V2-D25).
 #[tauri::command]
 pub fn get_sources(state: State<'_, AppState>) -> Vec<SourceInfo> {
@@ -5559,6 +5574,10 @@ mod tests {
         "auth_status",
         "auth_logout",
         "get_keyring_status",
+        // Writes `migration.json` (read-modify-write of one small file): kept in
+        // call order like the config writers, so a dismissal is never lost to a
+        // concurrent one.
+        "dismiss_migration_notice",
         // A memory read of the source registry (no I/O).
         "get_sources",
         // A memory read of the registry and the onboarding marker (no I/O).

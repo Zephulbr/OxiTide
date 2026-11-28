@@ -83,8 +83,19 @@ struct LocalText {
 }
 
 #[derive(Default, Serialize, Deserialize)]
-struct DiskCache {
+pub(crate) struct DiskCache {
     tracks: HashMap<TrackRef, CacheEntry>,
+}
+
+/// `lyrics.json`'s reader: the 1.x bare-number keys and DTO ids read as
+/// `tidal:<n>` (V2-D34).
+pub(crate) fn parse_file(text: &str) -> Result<DiskCache, String> {
+    serde_json::from_str::<DiskCache>(text).map_err(|error| error.to_string())
+}
+
+/// The text the service writes for `cache`.
+pub(crate) fn encode_file(cache: &DiskCache) -> Result<String, String> {
+    serde_json::to_string(cache).map_err(|error| error.to_string())
 }
 
 /// The lrclib record fields this feature reads.
@@ -131,7 +142,7 @@ impl LyricsService {
         self.memory.get_or_init(|| {
             let memory = std::fs::read_to_string(&self.disk_path)
                 .ok()
-                .and_then(|text| serde_json::from_str::<DiskCache>(&text).ok())
+                .and_then(|text| parse_file(&text).ok())
                 .map(|cache| cache.tracks)
                 .unwrap_or_default();
             Mutex::new(memory)
@@ -361,7 +372,7 @@ impl LyricsService {
                 tracks: memory.clone(),
             }
         };
-        let Ok(text) = serde_json::to_string(&cache) else {
+        let Ok(text) = encode_file(&cache) else {
             return;
         };
         let tmp = self.disk_path.with_extension("json.tmp");
