@@ -590,6 +590,14 @@ describe("Local's card", () => {
     expect(text).toContain(t("sources.local.analysisState.running"));
   });
 
+  it("counts the tracks whose file is missing as done, so the line can reach its total", () => {
+    mocks.analysis.status = { analysed: 45, failed: 2, total: 50, away: 0, missing: 3, running: false, paused_reason: null };
+    renderPanel();
+    const text = progressText();
+    expect(text).toContain("Analysed 50 of 50");
+    expect(text).toContain("3 tracks' files are missing");
+  });
+
   it("says why the analysis waits, and nothing about failures when there are none", () => {
     mocks.analysis.status = { analysed: 5, failed: 0, total: 50, away: 0, missing: 0, running: false, paused_reason: "battery" };
     renderPanel();

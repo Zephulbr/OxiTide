@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Apri i backup",
   "settings.tab.sources": "Sorgenti",
   "settings.section.sources": "Sorgenti",
-  "settings.keywords.localFolders": "locale cartella aggiungi riscansiona dimentica mancante usb disco libreria musica",
+  "settings.keywords.localFolders": "locale cartella aggiungi riscansiona dimentica mancante usb disco libreria musica ssd esterno analisi riproduzione",
   "settings.localFolders.label": "Cartelle musicali",
   "settings.localFolderArt.label": "Preferisci l’immagine della cartella",
   "settings.localFolderArt.description": "Usa un’immagine di copertina nella cartella dell’album (cover.jpg, folder.png) al posto di quella incorporata nei file. La prossima scansione applica la modifica.",

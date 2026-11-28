@@ -1335,7 +1335,7 @@
   "notices.openBackups": "打开备份",
   "settings.tab.sources": "音源",
   "settings.section.sources": "音源",
-  "settings.keywords.localFolders": "本地 文件夹 添加 重新扫描 忘记 缺失 usb 驱动器 音乐库 音乐",
+  "settings.keywords.localFolders": "本地 文件夹 添加 重新扫描 忘记 缺失 usb 驱动器 音乐库 音乐 ssd 外置 分析 播放",
   "settings.localFolders.label": "音乐文件夹",
   "settings.localFolderArt.label": "优先使用文件夹图片",
   "settings.localFolderArt.description": "使用专辑文件夹中的封面图片（cover.jpg、folder.png），而不是文件中嵌入的图片。下次扫描时生效。",

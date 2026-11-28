@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Avaa varmuuskopiot",
   "settings.tab.sources": "Lähteet",
   "settings.section.sources": "Lähteet",
-  "settings.keywords.localFolders": "paikallinen kansio lisää skannaa uudelleen unohda puuttuva usb levy kirjasto musiikki",
+  "settings.keywords.localFolders": "paikallinen kansio lisää skannaa uudelleen unohda puuttuva usb levy kirjasto musiikki ssd ulkoinen analyysi toisto",
   "settings.localFolders.label": "Musiikkikansiot",
   "settings.localFolderArt.label": "Suosi kansion kuvaa",
   "settings.localFolderArt.description": "Käytä albumin kansion kansikuvaa (cover.jpg, folder.png) tiedostoihin upotetun kuvan sijaan. Seuraava skannaus ottaa muutoksen käyttöön.",

@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Open backups",
   "settings.tab.sources": "Sources",
   "settings.section.sources": "Sources",
-  "settings.keywords.localFolders": "local folder add rescan forget missing usb drive library scan music",
+  "settings.keywords.localFolders": "local folder add rescan forget missing usb drive library scan music ssd external disk analyse analyze playing",
   "settings.localFolders.label": "Music folders",
   "settings.localFolderArt.label": "Prefer folder image",
   "settings.localFolderArt.description": "Use a cover image in an album's folder (cover.jpg, folder.png) over the one embedded in its files. The next scan applies the change.",

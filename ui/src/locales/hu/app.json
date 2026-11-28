@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Biztonsági mentések megnyitása",
   "settings.tab.sources": "Források",
   "settings.section.sources": "Források",
-  "settings.keywords.localFolders": "helyi mappa hozzáadás újraolvasás elfelejt hiányzó usb lemez könyvtár zene",
+  "settings.keywords.localFolders": "helyi mappa hozzáadás újraolvasás elfelejt hiányzó usb lemez könyvtár zene ssd külső elemzés lejátszás",
   "settings.localFolders.label": "Zenei mappák",
   "settings.localFolderArt.label": "Mappakép előnyben részesítése",
   "settings.localFolderArt.description": "Az album mappájában lévő borítókép (cover.jpg, folder.png) használata a fájlokba ágyazott kép helyett. A következő újraolvasás alkalmazza a módosítást.",

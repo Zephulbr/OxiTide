@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Back-ups openen",
   "settings.tab.sources": "Bronnen",
   "settings.section.sources": "Bronnen",
-  "settings.keywords.localFolders": "lokaal map toevoegen opnieuw scannen vergeten ontbrekend usb schijf bibliotheek muziek",
+  "settings.keywords.localFolders": "lokaal map toevoegen opnieuw scannen vergeten ontbrekend usb schijf bibliotheek muziek ssd extern analyseren afspelen",
   "settings.localFolders.label": "Muziekmappen",
   "settings.localFolderArt.label": "Mapafbeelding voorkeur",
   "settings.localFolderArt.description": "Gebruik een hoesafbeelding in de albummap (cover.jpg, folder.png) in plaats van de afbeelding in de bestanden. De volgende scan past de wijziging toe.",

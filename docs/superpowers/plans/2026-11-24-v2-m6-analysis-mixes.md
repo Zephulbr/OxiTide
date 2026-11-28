@@ -689,6 +689,20 @@
     penalty, so the user can mark an external disk that does not say it is an SSD (or says it seeks) as one to
     read beside playback.
   - **Virtual volumes over several disks (T49 2):** as landed: one slow or unreadable disk under it decides.
+- **Owner decisions, 2026-11-28** (on the T51 questions; **T52**, done in the session, no delegate):
+  - **Gone files marked unavailable by the job (T51 1):** accepted, as playback does.
+  - **"Analysed N of M" (T51 2):** missing tracks count as done, so the line can reach M; they keep their own line.
+  - **A drive's mark (T51 3):** dropped with its last folder, as landed.
+  - **Settings search (T51 4):** "ssd" (and "external", "analyse", "playing") find the Music folders row, where the
+    switch is.
+  - **Another copy (T51 5):** not now; a rescan fixes it.
+- **As landed (T52), 2026-11-28:** `LocalSourceBody.svelte`'s progress counts `analysed + failed + missing` as done
+  (`SourcesPanel.test.ts`: "Analysed 50 of 50" with 3 missing). `settings.keywords.localFolders` gains `ssd external
+  disk analyse analyze playing` (its note says why), machine drafts in all 23 languages through
+  `apply-draft.mjs` (`ssd` plus each language's words for external, analysis and playback); `settingsIndex.test.ts`
+  finds `local-folders` by "ssd". Gates: `npm --prefix ui run check` 0 errors, `npm --prefix ui test` 2285 passed,
+  `node scripts/i18n/check.mjs` 0 errors / 219 warnings, `node --test scripts/i18n/i18n.test.mjs` 12 passed. No
+  Rust change.
 - **As landed (T43), 2026-11-25:** `oxitide-local` (`index/schema.rs` version **4**, `analysis.rs`), `oxitide-app`
   (`analysis/`: `rules.rs`, `watch.rs`, `cache.rs`, `service.rs`, `power.rs`, `e2e.rs`, `testing.rs`; `background.rs`;
   wiring in `sources/local.rs`, `commands.rs` `build_player`), one engine test in `oxitide-audio` (no engine code

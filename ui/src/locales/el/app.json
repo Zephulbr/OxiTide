@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Άνοιγμα αντιγράφων ασφαλείας",
   "settings.tab.sources": "Πηγές",
   "settings.section.sources": "Πηγές",
-  "settings.keywords.localFolders": "τοπικός φάκελος προσθήκη σάρωση ξανά ξέχασε λείπει usb δίσκος βιβλιοθήκη μουσική",
+  "settings.keywords.localFolders": "τοπικός φάκελος προσθήκη σάρωση ξανά ξέχασε λείπει usb δίσκος βιβλιοθήκη μουσική ssd εξωτερικός ανάλυση αναπαραγωγή",
   "settings.localFolders.label": "Φάκελοι μουσικής",
   "settings.localFolderArt.label": "Προτίμηση εικόνας φακέλου",
   "settings.localFolderArt.description": "Χρήση εικόνας εξωφύλλου από τον φάκελο του άλμπουμ (cover.jpg, folder.png) αντί της εικόνας που είναι ενσωματωμένη στα αρχεία. Η επόμενη σάρωση εφαρμόζει την αλλαγή.",

@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Otevřít zálohy",
   "settings.tab.sources": "Zdroje",
   "settings.section.sources": "Zdroje",
-  "settings.keywords.localFolders": "místní složka přidat znovu prohledat zapomenout chybějící usb disk knihovna hudba",
+  "settings.keywords.localFolders": "místní složka přidat znovu prohledat zapomenout chybějící usb disk knihovna hudba ssd externí analýza přehrávání",
   "settings.localFolders.label": "Hudební složky",
   "settings.localFolderArt.label": "Upřednostnit obrázek složky",
   "settings.localFolderArt.description": "Použít obal ze složky alba (cover.jpg, folder.png) místo obrázku vloženého v souborech. Změnu použije příští prohledání.",

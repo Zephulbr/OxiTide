@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Abrir backups",
   "settings.tab.sources": "Fontes",
   "settings.section.sources": "Fontes",
-  "settings.keywords.localFolders": "local pasta adicionar escanear novamente esquecer ausente usb disco biblioteca música",
+  "settings.keywords.localFolders": "local pasta adicionar escanear novamente esquecer ausente usb disco biblioteca música ssd externo analisar reprodução",
   "settings.localFolders.label": "Pastas de música",
   "settings.localFolderArt.label": "Preferir imagem da pasta",
   "settings.localFolderArt.description": "Usar uma imagem de capa na pasta do álbum (cover.jpg, folder.png) em vez da incorporada nos arquivos. A próxima varredura aplica a mudança.",

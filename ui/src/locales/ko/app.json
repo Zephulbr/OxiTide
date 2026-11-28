@@ -1335,7 +1335,7 @@
   "notices.openBackups": "백업 열기",
   "settings.tab.sources": "소스",
   "settings.section.sources": "소스",
-  "settings.keywords.localFolders": "로컬 폴더 추가 다시 스캔 잊기 누락 usb 드라이브 라이브러리 음악",
+  "settings.keywords.localFolders": "로컬 폴더 추가 다시 스캔 잊기 누락 usb 드라이브 라이브러리 음악 ssd 외장 분석 재생",
   "settings.localFolders.label": "음악 폴더",
   "settings.localFolderArt.label": "폴더 이미지 우선 사용",
   "settings.localFolderArt.description": "앨범 폴더의 표지 이미지(cover.jpg, folder.png)를 파일에 포함된 이미지 대신 사용합니다. 다음 스캔부터 적용됩니다.",

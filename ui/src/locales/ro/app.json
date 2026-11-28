@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Deschide copiile de rezervă",
   "settings.tab.sources": "Surse",
   "settings.section.sources": "Surse",
-  "settings.keywords.localFolders": "local dosar adaugă rescanează uită lipsă usb disc bibliotecă muzică",
+  "settings.keywords.localFolders": "local dosar adaugă rescanează uită lipsă usb disc bibliotecă muzică ssd extern analiză redare",
   "settings.localFolders.label": "Dosare de muzică",
   "settings.localFolderArt.label": "Preferă imaginea dosarului",
   "settings.localFolderArt.description": "Folosește o copertă din dosarul albumului (cover.jpg, folder.png) în locul celei încorporate în fișiere. Următoarea scanare aplică schimbarea.",

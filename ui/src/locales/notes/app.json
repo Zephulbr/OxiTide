@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Notice action (the library warning): opens Settings → Storage at the library's backups. Short, a verb phrase.",
   "settings.tab.sources": "Settings tab label, the first tab: the music sources (TIDAL, Local). A noun, as in 'sources of music'. Keep TIDAL as a brand name.",
   "settings.section.sources": "Settings section name for the Sources tab (also a search keyword section). Same word as the tab.",
-  "settings.keywords.localFolders": "Search keywords (space-separated, lowercase, English) for the Music folders row. Translate the words a user would type to find adding, rescanning or forgetting folders; keep 'usb' and 'drive' as ordinary words.",
+  "settings.keywords.localFolders": "Search keywords (space-separated, lowercase, English) for the Music folders row. Translate the words a user would type to find adding, rescanning or forgetting folders, or the per-drive switch that analyses an external SSD while music plays from it; keep 'usb', 'drive' and 'ssd' as ordinary words.",
   "settings.localFolders.label": "Settings row label (also a search result): the list of folders Local scans for music.",
   "settings.localFolderArt.label": "Settings toggle label: prefer a folder image (cover.jpg, folder.png) over the cover embedded in the audio files.",
   "settings.localFolderArt.description": "Help text under the folder image toggle. 'cover.jpg' and 'folder.png' are file names: keep them as they are.",

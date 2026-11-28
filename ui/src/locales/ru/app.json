@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Открыть резервные копии",
   "settings.tab.sources": "Источники",
   "settings.section.sources": "Источники",
-  "settings.keywords.localFolders": "локальная папка добавить пересканировать забыть отсутствующие usb диск библиотека музыка",
+  "settings.keywords.localFolders": "локальная папка добавить пересканировать забыть отсутствующие usb диск библиотека музыка ssd внешний анализ воспроизведение",
   "settings.localFolders.label": "Музыкальные папки",
   "settings.localFolderArt.label": "Предпочитать изображение папки",
   "settings.localFolderArt.description": "Использовать обложку из папки альбома (cover.jpg, folder.png) вместо изображения, встроенного в файлы. Изменение применит следующее сканирование.",

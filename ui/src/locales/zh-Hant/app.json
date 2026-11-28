@@ -1335,7 +1335,7 @@
   "notices.openBackups": "開啟備份",
   "settings.tab.sources": "音源",
   "settings.section.sources": "音源",
-  "settings.keywords.localFolders": "本機 資料夾 新增 重新掃描 忘記 遺失 usb 磁碟 資料庫 音樂",
+  "settings.keywords.localFolders": "本機 資料夾 新增 重新掃描 忘記 遺失 usb 磁碟 資料庫 音樂 ssd 外接 分析 播放",
   "settings.localFolders.label": "音樂資料夾",
   "settings.localFolderArt.label": "優先使用資料夾圖片",
   "settings.localFolderArt.description": "使用專輯資料夾中的封面圖片（cover.jpg、folder.png），而非檔案中嵌入的圖片。下次掃描時套用。",

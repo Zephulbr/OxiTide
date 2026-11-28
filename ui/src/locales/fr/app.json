@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Ouvrir les sauvegardes",
   "settings.tab.sources": "Sources",
   "settings.section.sources": "Sources",
-  "settings.keywords.localFolders": "local dossier ajouter réanalyser oublier manquant usb disque bibliothèque musique",
+  "settings.keywords.localFolders": "local dossier ajouter réanalyser oublier manquant usb disque bibliothèque musique ssd externe analyser lecture",
   "settings.localFolders.label": "Dossiers de musique",
   "settings.localFolderArt.label": "Préférer l’image du dossier",
   "settings.localFolderArt.description": "Utiliser une image de couverture dans le dossier de l’album (cover.jpg, folder.png) plutôt que celle intégrée aux fichiers. Le prochain scan applique le changement.",

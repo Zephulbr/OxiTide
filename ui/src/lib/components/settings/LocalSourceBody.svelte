@@ -155,12 +155,14 @@
     untrack(() => analysis.start());
   });
 
-  /// The progress line's numbers: failed tracks count as done.
+  /// The progress line's numbers: failed tracks and tracks whose file is missing count as
+  /// done (owner, 2026-11-28: the line can reach its total; the missing ones have a line of
+  /// their own below it).
   const progress = $derived.by(() => {
     const status = analysis.status;
     if (status === null) return null;
     return {
-      done: Math.min(status.total, status.analysed + status.failed),
+      done: Math.min(status.total, status.analysed + status.failed + status.missing),
       total: status.total,
       failed: status.failed,
     };

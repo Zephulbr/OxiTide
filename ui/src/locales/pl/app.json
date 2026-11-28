@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Otwórz kopie zapasowe",
   "settings.tab.sources": "Źródła",
   "settings.section.sources": "Źródła",
-  "settings.keywords.localFolders": "lokalne folder dodaj ponownie przeskanuj zapomnij brakujące usb dysk biblioteka muzyka",
+  "settings.keywords.localFolders": "lokalne folder dodaj ponownie przeskanuj zapomnij brakujące usb dysk biblioteka muzyka ssd zewnętrzny analiza odtwarzanie",
   "settings.localFolders.label": "Foldery z muzyką",
   "settings.localFolderArt.label": "Preferuj obraz z folderu",
   "settings.localFolderArt.description": "Używaj obrazu okładki z folderu albumu (cover.jpg, folder.png) zamiast obrazu osadzonego w plikach. Następne skanowanie zastosuje zmianę.",

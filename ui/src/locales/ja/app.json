@@ -1335,7 +1335,7 @@
   "notices.openBackups": "バックアップを開く",
   "settings.tab.sources": "ソース",
   "settings.section.sources": "ソース",
-  "settings.keywords.localFolders": "ローカル フォルダー 追加 再スキャン 忘れる 見つからない usb ドライブ ライブラリ 音楽",
+  "settings.keywords.localFolders": "ローカル フォルダー 追加 再スキャン 忘れる 見つからない usb ドライブ ライブラリ 音楽 ssd 外付け 解析 再生",
   "settings.localFolders.label": "音楽フォルダー",
   "settings.localFolderArt.label": "フォルダーの画像を優先",
   "settings.localFolderArt.description": "アルバムのフォルダーにある画像（cover.jpg、folder.png）を、ファイルに埋め込まれた画像より優先して使います。次のスキャンで反映されます。",

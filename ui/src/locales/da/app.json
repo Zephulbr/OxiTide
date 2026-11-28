@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Åbn sikkerhedskopier",
   "settings.tab.sources": "Kilder",
   "settings.section.sources": "Kilder",
-  "settings.keywords.localFolders": "lokal mappe tilføj scan igen glem manglende usb disk bibliotek musik",
+  "settings.keywords.localFolders": "lokal mappe tilføj scan igen glem manglende usb disk bibliotek musik ssd ekstern analyse afspilning",
   "settings.localFolders.label": "Musikmapper",
   "settings.localFolderArt.label": "Foretræk mappebillede",
   "settings.localFolderArt.description": "Brug et coverbillede i albummets mappe (cover.jpg, folder.png) i stedet for det billede, der er indlejret i filerne. Næste scanning anvender ændringen.",

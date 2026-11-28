@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Öppna säkerhetskopior",
   "settings.tab.sources": "Källor",
   "settings.section.sources": "Källor",
-  "settings.keywords.localFolders": "lokal mapp lägg till skanna om glöm saknad usb disk bibliotek musik",
+  "settings.keywords.localFolders": "lokal mapp lägg till skanna om glöm saknad usb disk bibliotek musik ssd extern analys uppspelning",
   "settings.localFolders.label": "Musikmappar",
   "settings.localFolderArt.label": "Föredra mappbild",
   "settings.localFolderArt.description": "Använd en omslagsbild i albumets mapp (cover.jpg, folder.png) i stället för den som är inbäddad i filerna. Nästa skanning tillämpar ändringen.",

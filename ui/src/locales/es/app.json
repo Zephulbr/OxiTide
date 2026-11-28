@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Abrir copias de seguridad",
   "settings.tab.sources": "Fuentes",
   "settings.section.sources": "Fuentes",
-  "settings.keywords.localFolders": "local carpeta añadir reescanear olvidar faltante usb disco biblioteca música",
+  "settings.keywords.localFolders": "local carpeta añadir reescanear olvidar faltante usb disco biblioteca música ssd externo analizar reproducción",
   "settings.localFolders.label": "Carpetas de música",
   "settings.localFolderArt.label": "Preferir imagen de la carpeta",
   "settings.localFolderArt.description": "Usar una imagen de portada de la carpeta del álbum (cover.jpg, folder.png) en lugar de la incrustada en sus archivos. El siguiente escaneo aplica el cambio.",

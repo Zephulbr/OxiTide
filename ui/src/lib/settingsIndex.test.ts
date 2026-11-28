@@ -103,6 +103,8 @@ describe("searchSettings", () => {
 
   it("finds Local's folders and the library backups, each on its own tab", () => {
     expect(searchSettings("rescan folder", ctx)[0]).toMatchObject({ id: "local-folders", tab: "sources" });
+    // The per-drive switch on its folder rows (T51) is found through the row.
+    expect(searchSettings("ssd", ctx)[0]).toMatchObject({ id: "local-folders", tab: "sources" });
     expect(searchSettings("folder image", ctx)[0]).toMatchObject({ id: "local-folder-art", tab: "sources" });
     expect(searchSettings("restore backup", ctx)[0]).toMatchObject({ id: "library-backups", tab: "storage" });
   });

@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Yedeklemeleri aç",
   "settings.tab.sources": "Kaynaklar",
   "settings.section.sources": "Kaynaklar",
-  "settings.keywords.localFolders": "yerel klasör ekle yeniden tara unut eksik usb disk kitaplık müzik",
+  "settings.keywords.localFolders": "yerel klasör ekle yeniden tara unut eksik usb disk kitaplık müzik ssd harici analiz çalma",
   "settings.localFolders.label": "Müzik klasörleri",
   "settings.localFolderArt.label": "Klasör görselini tercih et",
   "settings.localFolderArt.description": "Albüm klasöründeki kapak görselini (cover.jpg, folder.png) dosyalara gömülü görsel yerine kullan. Bir sonraki tarama değişikliği uygular.",

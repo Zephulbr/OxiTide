@@ -1335,7 +1335,7 @@
   "notices.openBackups": "Sicherungen öffnen",
   "settings.tab.sources": "Quellen",
   "settings.section.sources": "Quellen",
-  "settings.keywords.localFolders": "lokal ordner hinzufügen neu scannen vergessen fehlend usb laufwerk bibliothek musik",
+  "settings.keywords.localFolders": "lokal ordner hinzufügen neu scannen vergessen fehlend usb laufwerk bibliothek musik ssd extern analyse wiedergabe",
   "settings.localFolders.label": "Musikordner",
   "settings.localFolderArt.label": "Ordnerbild bevorzugen",
   "settings.localFolderArt.description": "Ein Coverbild im Albumordner (cover.jpg, folder.png) statt des Bildes in den Audiodateien verwenden. Der nächste Scan übernimmt die Änderung.",
