@@ -36,6 +36,10 @@ pub struct Identity {
     pub updates_disabled_reason: Option<&'static str>,
     /// Whether the first run imports a copy of the release data.
     pub imports_release_data: bool,
+    /// Whether the TIDAL Connect cast log is kept while `[connect] cast_log` is
+    /// unset (spec `2026-11-25-oxitide-tidal-connect-design.md` §8: on in a
+    /// preview build, off in a release build unless the user turns it on).
+    pub cast_log_default: bool,
 }
 
 const PREVIEW_DESKTOP_ENTRIES: &[&str] =
@@ -59,6 +63,7 @@ pub const PREVIEW: Identity = Identity {
         "Preview builds do not update themselves; updates arrive with the 2.0 release.",
     ),
     imports_release_data: true,
+    cast_log_default: true,
 };
 
 #[cfg_attr(not(feature = "release-identity"), allow(dead_code))]
@@ -74,6 +79,7 @@ pub const RELEASE: Identity = Identity {
     desktop_entries: RELEASE_DESKTOP_ENTRIES,
     updates_disabled_reason: None,
     imports_release_data: false,
+    cast_log_default: false,
 };
 
 #[cfg(feature = "release-identity")]
@@ -98,6 +104,7 @@ pub const MPRIS_BUS_SUFFIX: &str = SELECTED.mpris_bus_suffix;
 pub const DESKTOP_ENTRIES: &[&str] = SELECTED.desktop_entries;
 pub const UPDATES_DISABLED_REASON: Option<&str> = SELECTED.updates_disabled_reason;
 pub const IMPORTS_RELEASE_DATA: bool = SELECTED.imports_release_data;
+pub const CAST_LOG_DEFAULT: bool = SELECTED.cast_log_default;
 
 #[cfg(test)]
 mod tests {
@@ -130,6 +137,8 @@ mod tests {
             (false, true)
         );
         assert!(PREVIEW.updates_disabled_reason.is_some());
+        // The preview keeps a cast log (spec §8).
+        const { assert!(PREVIEW.cast_log_default) };
         assert!(!PREVIEW.product_name.is_empty());
         assert!(PREVIEW.identifier.ends_with(".preview"));
         assert!(!PREVIEW.mpris_bus_suffix.contains(' '));
@@ -152,6 +161,8 @@ mod tests {
             (true, false)
         );
         assert!(RELEASE.updates_disabled_reason.is_none());
+        // A release build keeps no cast log unless the user turns it on.
+        const { assert!(!RELEASE.cast_log_default) };
     }
 
     /// The build switch has two halves: the Rust constants and the Tauri

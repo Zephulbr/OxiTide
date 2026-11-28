@@ -3344,6 +3344,7 @@ dependencies = [
  "md-5",
  "mpris-server",
  "oxitide-audio",
+ "oxitide-connect",
  "oxitide-core",
  "oxitide-local",
  "oxitide-tidal",

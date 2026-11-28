@@ -21,6 +21,8 @@ oxitide-audio = { path = "../oxitide-audio" }
 # The Local source (V2-D24): nothing but this crate depends on `oxitide-local`. `library.db`
 # (V2-D23) also uses its `db` helpers, so both databases share one SQLite build.
 oxitide-local = { path = "../oxitide-local" }
+# TIDAL Connect's device side (M6b): discovery now; the session with the adapter.
+oxitide-connect = { path = "../oxitide-connect" }
 # The source traits (`Metadata`) use async-trait; core already depends on it.
 async-trait = "0.1"
 tauri = { version = "2", features = ["tray-icon"] }

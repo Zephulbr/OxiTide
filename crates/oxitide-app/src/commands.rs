@@ -5447,6 +5447,82 @@ pub fn get_diagnostics(state: State<'_, AppState>) -> Result<String, String> {
     Ok(diagnostics::report(&inputs))
 }
 
+/// Settings → Playback → TIDAL Connect (TC-D9). `cast_log` is the effective value.
+/// `NOT_EXPOSED`.
+#[tauri::command]
+pub fn get_connect_settings(
+    state: State<'_, AppState>,
+) -> Result<crate::cast::ConnectSettingsDto, String> {
+    Ok(crate::cast::ConnectSettingsDto::from_config(
+        &state.config().connect,
+    ))
+}
+
+/// A config writer for the whole `[connect]` section (setting the log stores the choice).
+/// Turning *Show Connect devices* off ends a running browse; the log's switch applies at
+/// once. `NOT_EXPOSED`.
+#[tauri::command]
+pub fn set_connect_settings(
+    state: State<'_, AppState>,
+    settings: crate::cast::ConnectSettingsDto,
+) -> Result<(), String> {
+    let mut config = state.config();
+    settings.apply(&mut config.connect);
+    config.save()?;
+    let cast_log = config.connect.cast_log_enabled();
+    state.set_config(config);
+    state.cast.log.set_enabled(cast_log);
+    if !settings.show_devices {
+        state.cast.discovery.stop();
+    }
+    Ok(())
+}
+
+/// The known devices (TC-D8), newest use first. Async: the first call reads
+/// `cast_devices.json`. `NOT_EXPOSED`.
+#[tauri::command(async)]
+pub fn get_known_cast_devices(
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::cast::KnownCastDeviceDto>, String> {
+    Ok(state.cast.known.dtos())
+}
+
+/// Settings' *Forget* on a known device: a config writer (`cast_devices.json`), ordered
+/// with the other settings. `NOT_EXPOSED`.
+#[tauri::command]
+pub fn forget_cast_device(state: State<'_, AppState>, device_id: String) -> Result<(), String> {
+    state.cast.known.forget(&device_id)
+}
+
+/// *Copy cast report*: the last 7 days of the cast log as plain text (spec §8). Async:
+/// it reads the log and runs `ver` on Windows. `NOT_EXPOSED`.
+#[tauri::command(async)]
+pub fn get_cast_report(state: State<'_, AppState>) -> Result<String, String> {
+    Ok(state.cast.log.report())
+}
+
+/// The Connect devices on the LAN (TC-D8). With *Show Connect devices* off: `[]` at once
+/// and no socket. Otherwise starts a browse of up to 5 s (or joins the running one) and
+/// returns the list so far; `cast_devices_changed` carries the whole list on each
+/// change while it runs. No UI caller yet (the output menus come with the adapter).
+/// `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn get_cast_devices(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::cast::CastDeviceDto>, String> {
+    let show_devices = state.config().connect.show_devices;
+    crate::cast::cast_devices(show_devices, &state.cast.discovery, move |list| {
+        let _ = app.emit(crate::cast::DEVICES_CHANGED_EVENT, list);
+    })
+}
+
+/// The picker closed: end the running browse and its socket. `NOT_EXPOSED`.
+#[tauri::command]
+pub fn stop_cast_discovery(state: State<'_, AppState>) {
+    state.cast.discovery.stop();
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
@@ -5618,6 +5694,15 @@ mod tests {
         "set_update_check_on_start",
         "get_logs_dir",
         "open_logs_folder",
+        // TIDAL Connect (M6b T57). A memory read of `[connect]`, like `get_config`.
+        "get_connect_settings",
+        // Config writers: a read-modify-write of the whole config, and of
+        // `cast_devices.json` (a few hundred bytes), ordered with the other settings.
+        "set_connect_settings",
+        "forget_cast_device",
+        // One short lock that ends the browse task (no I/O); the picker's close is
+        // ordered after its open.
+        "stop_cast_discovery",
     ];
 
     /// Names of the plain (main-thread) `#[tauri::command] pub fn`s in `source`.

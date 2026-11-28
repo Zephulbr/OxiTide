@@ -688,6 +688,32 @@ mod tests {
         assert_eq!(edited["queue"].as_array().map(Vec::len), Some(2));
     }
 
+    /// M6b T57: `cast` reaches the desktop state event and `get_playback_state`
+    /// (`StateDto::full`) as `{device_name, device_id}`, and is absent while not casting.
+    #[test]
+    fn the_cast_device_reaches_the_state_dto_only_while_casting() {
+        let local = state_with(&[1], 1.0, 1);
+        let gate = QueueGate::default();
+        let event = serde_json::to_value(gate.dto(EngineEvent::State(local.clone()))).unwrap();
+        assert!(event.get("cast").is_none(), "{event}");
+        assert!(serde_json::to_value(StateDto::full(local.clone()))
+            .unwrap()
+            .get("cast")
+            .is_none());
+
+        let mut casting = local;
+        casting.cast = Some(Box::new(oxitide_audio::render::CastInfo {
+            device_name: "Living room".into(),
+            device_id: "fake-device-0001".into(),
+        }));
+        let expected =
+            serde_json::json!({"device_name": "Living room", "device_id": "fake-device-0001"});
+        let event = serde_json::to_value(gate.dto(EngineEvent::State(casting.clone()))).unwrap();
+        assert_eq!(event["cast"], expected);
+        let full = serde_json::to_value(StateDto::full(casting)).unwrap();
+        assert_eq!(full["cast"], expected);
+    }
+
     #[test]
     fn a_full_state_always_carries_the_queue() {
         let value = serde_json::to_value(StateDto::full(state_with(&[7], 1.0, 9))).unwrap();

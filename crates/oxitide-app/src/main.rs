@@ -5,6 +5,7 @@ mod analysis;
 mod artwork;
 mod autoplay;
 mod background;
+mod cast;
 mod commands;
 mod config;
 mod device_caps;
@@ -81,14 +82,39 @@ fn file_writer() -> Option<tracing_appender::non_blocking::NonBlocking> {
     Some(writer)
 }
 
+/// Log targets that are never let past `info`, whatever `RUST_LOG` says: at debug
+/// and trace tungstenite logs whole WebSocket frames (a Connect device's
+/// `loadCloudQueue` and `updateServerInfo` carry the access token) and the
+/// `Host:` header, the device's address (spec
+/// `2026-11-25-oxitide-tidal-connect-design.md` §5.7; T56). Their `log` records
+/// reach tracing with the record's own target, so this covers them too.
+const FRAME_LOGGERS: &[&str] = &["tungstenite", "tokio_tungstenite"];
+
+/// Whether `metadata` may pass the frame loggers' pin (see [`FRAME_LOGGERS`]).
+fn frame_loggers_quiet(metadata: &tracing::Metadata<'_>) -> bool {
+    let target = metadata.target();
+    let pinned = FRAME_LOGGERS.iter().any(|logger| {
+        target
+            .strip_prefix(logger)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
+    });
+    !pinned || *metadata.level() <= tracing::Level::INFO
+}
+
+/// The pin as a global filter, layered beside the `EnvFilter`: an event must pass both.
+fn frame_logger_pin<S: tracing::Subscriber>() -> impl tracing_subscriber::Layer<S> {
+    tracing_subscriber::filter::filter_fn(frame_loggers_quiet)
+}
+
 /// The console layer plus a daily-rotated file log; `RUST_LOG` overrides the
-/// `info` default. The console layer keeps its previous destination (`fmt`
-/// defaults to stdout).
+/// `info` default, except for the frame loggers' pin. The console layer keeps
+/// its previous destination (`fmt` defaults to stdout).
 fn init_logging() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     let registry = tracing_subscriber::registry()
         .with(filter)
+        .with(frame_logger_pin())
         .with(tracing_subscriber::fmt::layer());
     match file_writer() {
         Some(writer) => registry
@@ -240,6 +266,11 @@ fn main() {
     state.set_scrobbler(scrobbler.clone());
     perf::mark("services_ready");
     state.autoplay.set_enabled(config.playback.autoplay);
+    // The cast log's switch only; its writer thread starts with the first event.
+    state
+        .cast
+        .log
+        .set_enabled(config.connect.cast_log_enabled());
     // The library folders are known before the first `get_sources`, so a
     // configured library never reads as `needs_setup` while it opens.
     if let Some(local) = state.sources.local() {
@@ -761,6 +792,13 @@ fn main() {
             commands::rename_remote_device,
             commands::revoke_remote_device,
             commands::resolve_remote_pair_request,
+            commands::get_connect_settings,
+            commands::set_connect_settings,
+            commands::get_known_cast_devices,
+            commands::forget_cast_device,
+            commands::get_cast_report,
+            commands::get_cast_devices,
+            commands::stop_cast_discovery,
         ])
         .build(context)
         .unwrap_or_else(|e| panic!("error while building {}: {e}", identity::PRODUCT_NAME))
@@ -816,5 +854,80 @@ fn run_exit_work(app_handle: &tauri::AppHandle) {
     // Last: a scan stops within a second, and the flushes above must not wait for it.
     if let Some(local) = state.sources.local() {
         local.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use tracing_subscriber::layer::SubscriberExt;
+
+    /// Records `<target> <level>` for every event that reaches it.
+    struct Seen(Arc<Mutex<Vec<String>>>);
+
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Seen {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            let meta = event.metadata();
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("{} {}", meta.target(), meta.level()));
+        }
+    }
+
+    /// T56: `RUST_LOG=trace` must not let tungstenite's frame logging (the token, the
+    /// device's address) through; everything else follows the filter as before.
+    #[test]
+    fn rust_log_trace_still_drops_the_frame_loggers_debug_and_trace() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = tracing_subscriber::registry()
+            .with(tracing_subscriber::EnvFilter::new(
+                "trace,tungstenite=trace,tokio_tungstenite::compat=trace",
+            ))
+            .with(super::frame_logger_pin())
+            .with(Seen(seen.clone()));
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::trace!(target: "tungstenite::protocol", "frame");
+            tracing::debug!(target: "tungstenite", "frame");
+            tracing::trace!(target: "tokio_tungstenite::compat", "frame");
+            tracing::debug!(target: "tokio_tungstenite", "frame");
+            tracing::info!(target: "tungstenite::handshake", "kept");
+            tracing::warn!(target: "tokio_tungstenite", "kept");
+            tracing::trace!(target: "oxitide_app::cast", "kept");
+            tracing::debug!(target: "tungstenite_other", "kept");
+        });
+        let seen = seen.lock().unwrap().clone();
+        assert_eq!(
+            seen,
+            vec![
+                "tungstenite::handshake INFO",
+                "tokio_tungstenite WARN",
+                "oxitide_app::cast TRACE",
+                "tungstenite_other DEBUG",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_default_filter_keeps_its_info_level_with_the_pin() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let subscriber = tracing_subscriber::registry()
+            .with(tracing_subscriber::EnvFilter::new("info"))
+            .with(super::frame_logger_pin())
+            .with(Seen(seen.clone()));
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::debug!(target: "oxitide_app", "dropped");
+            tracing::info!(target: "oxitide_app", "kept");
+            tracing::info!(target: "tungstenite", "kept");
+        });
+        assert_eq!(
+            seen.lock().unwrap().clone(),
+            vec!["oxitide_app INFO", "tungstenite INFO"]
+        );
     }
 }

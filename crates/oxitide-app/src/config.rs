@@ -35,6 +35,51 @@ pub struct Config {
     /// Local library folders and folder art (V2-D7, V2-D30). A config without
     /// the section has none.
     pub local: LocalConfig,
+    /// TIDAL Connect casting (M6b, TC-D3, TC-D9). A config without the section
+    /// (every 1.x config) reads as the defaults.
+    pub connect: ConnectConfig,
+}
+
+/// What *When I quit while casting* does (TC-D3, TC-D9).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectOnQuit {
+    /// Ask with the quit dialog (the default).
+    #[default]
+    Ask,
+    /// Stop the device (`endSession {stopCasting: true}`).
+    Stop,
+    /// Leave the device playing (no `endSession`, the cloud queue kept).
+    Leave,
+}
+
+/// `[connect]`: TIDAL Connect casting (spec `2026-11-25-oxitide-tidal-connect-design.md`,
+/// TC-D3, TC-D9, §8). Known devices live in `cast_devices.json` and a running cast in
+/// `cast.json`, never here.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ConnectConfig {
+    pub on_quit: ConnectOnQuit,
+    /// *Show Connect devices*: off by default (owner, 2026-11-28), and off opens no mDNS
+    /// socket.
+    pub show_devices: bool,
+    /// *Keep a cast log*: `None` (the default) is the build's default, on in a preview
+    /// build and off in a release build ([`crate::identity::CAST_LOG_DEFAULT`]); a choice
+    /// in Settings stores `Some`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cast_log: Option<bool>,
+}
+
+impl ConnectConfig {
+    /// Whether the cast log is kept: the stored choice, else the build's default.
+    pub fn cast_log_enabled(&self) -> bool {
+        self.cast_log_enabled_with(crate::identity::CAST_LOG_DEFAULT)
+    }
+
+    /// [`Self::cast_log_enabled`] for a given build default (tests check both builds).
+    pub fn cast_log_enabled_with(&self, build_default: bool) -> bool {
+        self.cast_log.unwrap_or(build_default)
+    }
 }
 
 /// `[sources]`: which sources run, their order and the start-up default
@@ -1230,6 +1275,11 @@ mod tests {
                     "win-guid:Volume{00000000-0000-0000-0000-000000000001}",
                 )],
             },
+            connect: ConnectConfig {
+                on_quit: ConnectOnQuit::Leave,
+                show_devices: true,
+                cast_log: Some(false),
+            },
         };
         config.save_to(&path).unwrap();
         assert_eq!(Config::load_from(&path), config);
@@ -1237,6 +1287,61 @@ mod tests {
             !dir.join("config.toml.tmp").exists(),
             "temp file left behind"
         );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// `[connect]` (M6b T57) is optional: a 1.x config reads as *Ask*, no device
+    /// browsing and the build's own cast-log default; each value reads back by hand.
+    #[test]
+    fn connect_section_defaults_and_reads_by_hand() {
+        let dir = temp_dir();
+        let path = dir.join("config.toml");
+        fs::write(&path, "[ui]\nzoom = 100\n").unwrap();
+        let without = Config::load_from(&path);
+        assert_eq!(without.connect, ConnectConfig::default());
+        assert_eq!(without.connect.on_quit, ConnectOnQuit::Ask);
+        assert!(!without.connect.show_devices, "off by default (TC-D9)");
+        assert_eq!(without.connect.cast_log, None);
+        // `None` is the build's default: on in a preview, off in a release build.
+        assert!(without
+            .connect
+            .cast_log_enabled_with(crate::identity::PREVIEW.cast_log_default));
+        assert!(!without
+            .connect
+            .cast_log_enabled_with(crate::identity::RELEASE.cast_log_default));
+        assert_eq!(
+            without.connect.cast_log_enabled(),
+            crate::identity::CAST_LOG_DEFAULT
+        );
+        // An unset choice is not written, so it keeps following the build.
+        without.save_to(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("cast_log"), "{text}");
+
+        for (on_quit, expected) in [
+            ("ask", ConnectOnQuit::Ask),
+            ("stop", ConnectOnQuit::Stop),
+            ("leave", ConnectOnQuit::Leave),
+        ] {
+            fs::write(
+                &path,
+                format!(
+                    "[connect]\non_quit = \"{on_quit}\"\nshow_devices = true\ncast_log = true\n"
+                ),
+            )
+            .unwrap();
+            let read = Config::load_from(&path).connect;
+            assert_eq!(read.on_quit, expected);
+            assert!(read.show_devices);
+            assert_eq!(read.cast_log, Some(true));
+            // A stored choice wins over either build's default.
+            assert!(read.cast_log_enabled_with(false));
+        }
+        let off = ConnectConfig {
+            cast_log: Some(false),
+            ..ConnectConfig::default()
+        };
+        assert!(!off.cast_log_enabled_with(true));
         let _ = fs::remove_dir_all(dir);
     }
 
