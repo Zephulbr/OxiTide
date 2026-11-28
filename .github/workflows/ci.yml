@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    # release/** is the 1.x maintenance line once V2 work starts on main.
+    # main is the released line; release/1.x and release/2.x (V2) are the
+    # working lines.
     branches: [main, "release/**"]
   pull_request:
   # The release workflow runs these same gates on the tagged commit before it

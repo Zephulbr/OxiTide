@@ -54,21 +54,34 @@ built by `.github/workflows/release.yml` from a version tag; nothing is uploaded
 
 ## Branches (from v1.0.1)
 
-`release/1.x` was cut at `v1.0.1` (V2 spec, V2-D3); `main` is V2 from there.
+`release/1.x` was cut at `v1.0.1` (V2 spec, V2-D3). V2 work moved off `main` onto `release/2.x`
+on 2026-11-28. The rule:
+
+- **`main` stays 1.x until 2.0 is ready for release**, and 1.x takes fixes only: no V2 work
+  reaches `main` before then. It is what GitHub shows by default and what installed copies
+  were built from.
+- **All 2.0 work goes on `release/2.x`** (its integration branches, such as
+  `v2/t9-integration`, merge from it), as do new features.
+- **When 2.0 is ready, `release/2.x` becomes `main`** (see the last bullet).
+
+How changes move between them:
 
 - A 1.x fix goes on `release/1.x` (branch from it, or commit there directly). Bump the version
-  there and tag `v1.0.x` on that branch; the release workflow runs on any `v*` tag.
+  there and tag `v1.Y.z` on that branch; the release workflow runs on any `v*` tag.
 - The workflow enforces this: `scripts/release/check-branch.mjs` fails a `vN.*` tag whose commit
   is not on GitHub's `release/N.x`, so push the branch before the tag. A major with no release
-  branch yet (2.0 prereleases from `main`, a `v0.0.0-test` tag) is not checked. The version check
-  cannot catch a wrong branch: a forward merge gives `main` the same `Cargo.toml` version.
-- Then **merge `release/1.x` forward into `main`**, never the other way: `main` carries V2 work
-  that 1.x must not get. Bookkeeping for a 1.x release (its gate note, retro entries) is also
-  committed on `release/1.x` and reaches `main` through the merge.
-- A 1.x **feature** release (a minor bump, `1.Y.0`; v1.1.0 was the first) follows the same path:
+  branch on GitHub yet (a `v0.0.0-test` tag; 2.0 until `release/2.x` is pushed there) is not
+  checked. The version check cannot catch a wrong branch: a forward merge gives `release/2.x`
+  the same `Cargo.toml` version.
+- Then **merge `release/1.x` into `main`** (a PR on GitHub) **and forward into `release/2.x`**,
+  never the other way: `release/2.x` carries V2 work that 1.x must not get, so it is merged into
+  `main` only when 2.0 ships. Bookkeeping for a 1.x release (its gate note, retro entries) is
+  also committed on `release/1.x` and reaches the other branches through those merges.
+- A 1.x **feature** release (a minor bump, `1.Y.0`; v1.1.0 was the first), if one is still made
+  despite the fixes-only rule, follows the same path:
   the work lands on `release/1.x`, the version is bumped and tagged `v1.Y.0` there, and the
   branch is merged forward. Merge forward early and often while it is in progress (after each
-  plan phase), so V2 work on `main` picks up the new rules (for 1.1, the `t()` rule) before it
+  plan phase), so V2 work on `release/2.x` picks up the new rules (for 1.1, the `t()` rule) before it
   adds more code that breaks them. A feature release also gets release notes
   (`docs/release-notes/v1.Y.0.md`) and a gate note in `plans/notes/` that indexes what is
   open; patch releases on top of it are `v1.Y.z`.
@@ -76,6 +89,12 @@ built by `.github/workflows/release.yml` from a version tag; nothing is uploaded
 - 2.0 pre-releases are published as GitHub **prereleases**, which the updater endpoint ignores, so
   1.x installs are never offered them (V2-D3). The workflow marks any suffixed tag
   (`v2.0.0-beta.1`, `-rc.1`) as a prerelease itself; only a plain `vX.Y.Z` can become Latest.
+- **Making 2.0 `main`.** When 2.0 is ready: merge `release/1.x` into `release/2.x` one last time,
+  push `release/2.x` to GitHub, tag `v2.0.0` on it and release as above (`check-branch.mjs` then
+  requires the tag to be on `release/2.x`). Then merge `release/2.x` into `main` by PR. From then
+  on `main` is 2.x, it follows `release/2.x` the way it followed `release/1.x`, and any later 1.x
+  fix still lands on `release/1.x` and merges forward into `release/2.x`, no longer into `main`
+  directly. Update this section and `AGENTS.md` (Workflow) in the same PR.
 
 ## Notes
 
