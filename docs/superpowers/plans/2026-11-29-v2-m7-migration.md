@@ -1,8 +1,8 @@
 # V2 M7: the release build's first run (preview adoption and 1.x migration)
 
 - **Date:** 2026-11-29
-- **Status:** Draft for the owner's review: the proposed decisions M7-D1 to M7-D7 below. No task starts
-  until they are agreed. The rest of M7 (the parity gate V2-D5, the perf runs, the smokes, the 2.0 release
+- **Status:** M7-D1 to M7-D7 agreed with the owner as proposed (2026-11-29). T59 and T61 started the same day;
+  T60 follows T59. The rest of M7 (the parity gate V2-D5, the perf runs, the smokes, the 2.0 release
   identity switch-over) is the owner's or comes after M6b, and is planned separately.
 - **Spec:** `docs/superpowers/specs/2026-10-17-oxitide-v2-modular-sources-design.md`, V2-D4 ("Preview →
   release carry-over", agreed 2026-10-17), V2-D16 (migration), §7 ("carry-over", "legacy reads"), the
@@ -22,7 +22,7 @@
   phone remote (off, preview port), hotkeys, Last.fm / ListenBrainz, Discord, the output device, exclusive
   mode and every per-device mode.
 
-## Proposed decisions (owner)
+## Decisions (agreed with the owner, 2026-11-29)
 
 - **M7-D1 — A full backup comes first, and nothing is deleted.** V2-D4 says "the 1.x root is left
   untouched", but the release build lives in that root, so its files must change. Instead, before anything
@@ -73,7 +73,22 @@
 | T60 | app | Preview adoption on T59's frame: the file plan of M7-D2 to M7-D6, the history merge, the flags and capabilities unions, the settings rule of M7-D3 | T59 |
 | T61 | ui | The one-time notice (M7-D7) from `get_migration_notice` / `dismiss_migration_notice` | T59's command shapes |
 
-T59 first; T60 and T61 in parallel after it.
+T59 and T61 in parallel against the notice's shapes below; T60 after T59.
+
+### The notice's shapes (T59 builds, T61 consumes)
+
+| Command | Kind | Returns | Remote |
+|---|---|---|---|
+| `get_migration_notice` | async | `MigrationNoticeDto \| null` | `NOT_EXPOSED` |
+| `dismiss_migration_notice` | sync (writes `migration.json`) | `()` | `NOT_EXPOSED` |
+
+`MigrationNoticeDto { outcome: "adopted" | "migrated" | "failed", backup_dir: Option<String>, since:
+Option<String>, skipped: Vec<String> }` (serde's snake_case). `null` when there is nothing to say: a fresh
+install, no first run yet, or a notice already dismissed. `backup_dir` is the full path of
+`config.v1-backup-<date>` (absent only when `failed` happened before the backup completed); `since` is the
+preview's `imported_at` (RFC 3339 UTC), present only for `adopted`; `skipped` lists files left as they were,
+relative to the data root with `/`. A `failed` notice is not stored as dismissed for good: the next start
+tries again and may replace it.
 
 ## T59 — the first-run frame and the in-place migration (oxitide-app)
 
@@ -98,9 +113,10 @@ backup sets); the spec's V2-D4, V2-D16, §7; this plan's decisions; `import.rs` 
 - **In-place migration:** every later step reads **from the backup** and writes into the root, so a crash at
   any point re-runs to the same result. Each module's tolerant reader, then its V2 writer, through `.tmp` and a
   rename. A file that does not read is left and recorded. `migration.json` is written last.
-- **The notice's data:** `get_migration_notice() -> Option<MigrationNoticeDto { outcome, backup_dir, since:
-  Option<String>, skipped: Vec<String>, failed: bool }>` (async) and `dismiss_migration_notice()` (sync), both
-  `NOT_EXPOSED`, the dismissal stored in `migration.json`.
+- **The notice's data:** the two commands exactly as "The notice's shapes" above, in `generate_handler!`,
+  `SYNC_COMMANDS` for the sync one, `NOT_EXPOSED`; the dismissal stored in `migration.json`. A failure that
+  stopped the run is kept where the command can report it (not in `migration.json`, whose presence means
+  done).
 
 ### Tests
 
@@ -115,3 +131,33 @@ copied; the preview identity never runs it.
 
 `cargo fmt --all -- --check`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`.
 No new dependency (`sha2` is already in the workspace).
+
+## T61 — the one-time notice (ui)
+
+Read first: `AGENTS.md`; `docs/agents/ui.md`; M7-D7 and "The notice's shapes" above; how the app already shows
+a startup warning that stays until dismissed (the library's degraded-library warning is one) and how it shows
+a local path or opens a folder, if it does.
+
+### What to build
+
+- `api.ts`: `MigrationNoticeDto` and the two wrappers, exactly as the shapes table.
+- At startup, once, `get_migration_notice`; when it is not `null`, a dismissable notice in the app's existing
+  style for startup warnings (not a toast that vanishes on its own):
+  - `migrated`: "Your OxiTide data now uses 2.0. A copy of the 1.x data is in {folder}."
+  - `adopted`: "OxiTide 2.0 took over your OxiTide Preview data. A copy of the 1.x data is in {folder}.
+    Settings come from the preview; changes made in 1.x after {date} were not carried over. You can remove the
+    preview's folder once you are happy." `{date}` through `Intl` with `i18n.locale`, date only.
+  - `failed`: "OxiTide couldn't finish moving your data to 2.0 and is using the 1.x data as it was. It will try
+    again next time it starts." With `backup_dir`, also where the copy is.
+  - `skipped` not empty: one more line, "These files were left as they were: {files}."
+  - If the app can open a folder already, an *Open folder* action for `backup_dir`; otherwise the path as
+    selectable text.
+  - *Dismiss* calls `dismiss_migration_notice` and hides it.
+- Text through `t()` in `app.json` with translator notes, machine drafts for the shipped languages as T58 did
+  (the i18n gate needs them); semantic tokens only; `ui/design/DESIGN.md` if the notice adds anything visual.
+
+### Tests and gates
+
+jsdom against a mocked `invoke`: nothing shown for `null`; each outcome's text; the `since` date formatted;
+`skipped` listed; *Dismiss* calls the command and hides the notice; asked once per start. Gates:
+`npm --prefix ui run check`, `npm --prefix ui test`, `node scripts/i18n/check.mjs`.
