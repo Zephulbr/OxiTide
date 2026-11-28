@@ -226,20 +226,20 @@ fn named(path: &Path, error: io::Error) -> String {
 /// where `ProjectDirs::config_dir()` appends `config`, and the root itself on
 /// Linux.
 #[cfg(windows)]
-fn config_dir(root: &Path) -> PathBuf {
+pub(crate) fn config_dir(root: &Path) -> PathBuf {
     root.join("config")
 }
 
 #[cfg(not(windows))]
-fn config_dir(root: &Path) -> PathBuf {
+pub(crate) fn config_dir(root: &Path) -> PathBuf {
     root.to_path_buf()
 }
 
-fn cache_dir(root: &Path) -> PathBuf {
+pub(crate) fn cache_dir(root: &Path) -> PathBuf {
     config_dir(root).join("cache")
 }
 
-fn relative(root: &Path, path: &Path) -> String {
+pub(crate) fn relative(root: &Path, path: &Path) -> String {
     let path = path.strip_prefix(root).unwrap_or(path);
     path.to_string_lossy().replace('\\', "/")
 }
@@ -269,7 +269,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// RFC 3339 UTC (`YYYY-MM-DDTHH:MM:SSZ`), without a date crate.
-fn rfc3339_utc(time: SystemTime) -> String {
+pub(crate) fn rfc3339_utc(time: SystemTime) -> String {
     let secs = time
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -285,7 +285,7 @@ fn rfc3339_utc(time: SystemTime) -> String {
 }
 
 /// Howard Hinnant's `civil_from_days`: days since 1970-01-01 to y/m/d.
-fn civil_from_days(days: i64) -> (i64, u32, u32) {
+pub(crate) fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let doe = z - era * 146_097;

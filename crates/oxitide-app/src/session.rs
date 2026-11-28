@@ -173,22 +173,14 @@ pub fn session_path() -> Option<PathBuf> {
 /// ids read like refs) and is rewritten in the current form on the next save.
 pub fn load(path: &Path) -> Option<Session> {
     let text = fs::read_to_string(path).ok()?;
-    match serde_json::from_str::<Session>(&text) {
-        Ok(mut session)
-            if (OLDEST_SESSION_VERSION..=SESSION_VERSION).contains(&session.version) =>
-        {
-            session.version = SESSION_VERSION;
-            Some(session)
-        }
-        Ok(session) => {
-            tracing::warn!(
-                "unsupported session version {}; backing up",
-                session.version
-            );
+    match parse(&text) {
+        Ok(session) => Some(session),
+        Err(SessionReadError::Unsupported(version)) => {
+            tracing::warn!("unsupported session version {version}; backing up");
             backup(path);
             None
         }
-        Err(e) => {
+        Err(SessionReadError::Malformed(e)) => {
             tracing::warn!(
                 "malformed session at {} ({:?} at line {}, column {})",
                 path.display(),
@@ -202,10 +194,36 @@ pub fn load(path: &Path) -> Option<Session> {
     }
 }
 
+/// Why a session file's text did not read.
+#[derive(Debug)]
+pub enum SessionReadError {
+    /// A version this build does not read (a newer build wrote it).
+    Unsupported(u32),
+    Malformed(serde_json::Error),
+}
+
+/// The tolerant reader without the file around it: a supported version (its
+/// bare-number ids read like refs) comes back in the current version. `load`
+/// adds the `.bak` fallback; the release build's first run (`migrate.rs`)
+/// reads 1.x files through this and never renames them.
+pub fn parse(text: &str) -> Result<Session, SessionReadError> {
+    let mut session = serde_json::from_str::<Session>(text).map_err(SessionReadError::Malformed)?;
+    if !(OLDEST_SESSION_VERSION..=SESSION_VERSION).contains(&session.version) {
+        return Err(SessionReadError::Unsupported(session.version));
+    }
+    session.version = SESSION_VERSION;
+    Ok(session)
+}
+
+/// The text `save` writes.
+pub fn encode(session: &Session) -> Result<String, String> {
+    serde_json::to_string(session).map_err(|e| e.to_string())
+}
+
 /// Atomic write (temp file + rename), the `config.rs` pattern. Compact JSON:
 /// the file holds the whole queue and is rewritten while playing.
 pub fn save(path: &Path, session: &Session) -> Result<(), String> {
-    let text = serde_json::to_string(session).map_err(|e| e.to_string())?;
+    let text = encode(session)?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }

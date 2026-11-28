@@ -21,6 +21,7 @@ mod lrc;
 mod lyrics;
 mod media_controls;
 mod meter;
+mod migrate;
 mod mixes;
 mod palette;
 mod panic_log;
@@ -195,8 +196,11 @@ fn main() {
     panic_log::install();
     perf::mark("logging_ready");
     // Before anything reads the config: the preview root starts as a copy of
-    // the 1.x data (V2-D4).
+    // the 1.x data (V2-D4), and the release build's first run backs up and
+    // migrates the 1.x data in place (V2-D16, M7). Each returns at once in the
+    // other identity.
     import::run_at_startup();
+    migrate::run_at_startup();
     let config = config::Config::load();
     perf::mark("config_loaded");
     let state = AppState::default();
@@ -548,6 +552,8 @@ fn main() {
             commands::auth_status,
             commands::auth_logout,
             commands::get_keyring_status,
+            commands::get_migration_notice,
+            commands::dismiss_migration_notice,
             commands::get_sources,
             commands::get_app_gate,
             commands::auth_deep_link_available,

@@ -25,10 +25,39 @@ const PALETTE_MAX_ENTRIES: usize = 2_000;
 const CACHE_VERSION: u32 = 6; // 5 → 6: palettes are keyed by room now
 
 #[derive(Default, Serialize, Deserialize)]
-struct DiskCache {
+pub(crate) struct DiskCache {
     #[serde(default)]
     version: u32,
     palettes: HashMap<String, PaletteDto>,
+}
+
+/// `palettes.json`'s reader: another version does not read, and the keys come
+/// back as `<room>|<ArtRef>` (1.x's `<room>|<uuid>` included; an entry whose art
+/// id does not read is dropped, this is only a cache).
+pub(crate) fn parse_file(text: &str) -> Result<DiskCache, String> {
+    let cache = serde_json::from_str::<DiskCache>(text).map_err(|error| error.to_string())?;
+    if cache.version != CACHE_VERSION {
+        return Err(format!("unsupported version {}", cache.version));
+    }
+    Ok(DiskCache {
+        version: cache.version,
+        palettes: read_palettes(cache.palettes),
+    })
+}
+
+/// The text the service writes for `palettes`.
+pub(crate) fn encode_file(palettes: &HashMap<String, PaletteDto>) -> Result<String, String> {
+    serde_json::to_string_pretty(&DiskCacheRef {
+        version: CACHE_VERSION,
+        palettes,
+    })
+    .map_err(|error| error.to_string())
+}
+
+impl DiskCache {
+    pub(crate) fn palettes(&self) -> &HashMap<String, PaletteDto> {
+        &self.palettes
+    }
 }
 
 /// Borrowed view for serialization, so `save_disk` never clones the map.
@@ -149,9 +178,8 @@ impl ArtworkService {
         self.memory.get_or_init(|| {
             let memory = std::fs::read_to_string(&self.disk_path)
                 .ok()
-                .and_then(|text| serde_json::from_str::<DiskCache>(&text).ok())
-                .filter(|cache| cache.version == CACHE_VERSION)
-                .map(|cache| read_palettes(cache.palettes))
+                .and_then(|text| parse_file(&text).ok())
+                .map(|cache| cache.palettes)
                 .unwrap_or_default();
             Mutex::new(memory)
         })
@@ -238,10 +266,7 @@ impl ArtworkService {
             entries.truncate(PALETTE_MAX_ENTRIES);
             memory.extend(entries);
         }
-        let Ok(text) = serde_json::to_string_pretty(&DiskCacheRef {
-            version: CACHE_VERSION,
-            palettes: &memory,
-        }) else {
+        let Ok(text) = encode_file(&memory) else {
             return;
         };
         let tmp = self.disk_path.with_extension("json.tmp");
