@@ -1,0 +1,17 @@
+{
+  "_about": "Device -> controller messages in the shapes the bench receiver (tidal_connect_application.exe, TIDAL 2.47/2.48) and the WiiM Pro (firmware 4.8.833748) sent the connect probe (spike note 2026-11-23; probe sources at 9a16e549). Scrubbed: every id is a made-up placeholder, titles are fake, no token or user id appears.",
+  "session_started_new": {"command": "notifySessionStarted", "sessionId": "00000000-0000-4000-8000-00000000a001", "joined": false},
+  "session_started_joined": {"command": "notifySessionStarted", "sessionId": "00000000-0000-4000-8000-00000000a001", "joined": true},
+  "queue_changed": {"command": "notifyQueueChanged", "queueInfo": {"queueId": "00000000-0000-4000-8000-0000000c0001", "repeatMode": "all", "shuffled": false, "maxAfterSize": 10, "maxBeforeSize": 10, "customData": "{\"note\":\"unread\"}"}},
+  "queue_items_changed": {"command": "notifyQueueItemsChanged", "queueInfo": {"queueId": "00000000-0000-4000-8000-0000000c0001", "items": [{"id": "00000000-0000-4000-8000-0000000b0001"}]}},
+  "media_changed": {"command": "notifyMediaChanged", "mediaInfo": {"itemId": "00000000-0000-4000-8000-0000000b0002", "mediaId": "1002", "mediaType": 0, "metadata": {"title": "Fake Song Two", "artists": ["Fake Artist"], "albumTitle": "Fake Album", "duration": 201000}, "customData": "{\"note\":\"unread\"}"}},
+  "status_buffering": {"command": "notifyPlayerStatusChanged", "playerState": "BUFFERING", "progress": 0},
+  "status_playing": {"command": "notifyPlayerStatusChanged", "playerState": "PLAYING", "progress": 12345, "hasNextMedia": true},
+  "status_paused": {"command": "notifyPlayerStatusChanged", "playerState": "PAUSED", "progress": 15000},
+  "device_status": {"command": "notifyDeviceStatusChanged", "volume": {"level": 0.2, "mute": false, "owner": "unread"}},
+  "request_result_ok": {"command": "notifyRequestResult", "requestId": 4, "resultCode": 0},
+  "request_result_error": {"command": "notifyRequestResult", "requestId": 5, "resultCode": "3"},
+  "content_server_error": {"command": "notifyContentServerError", "errorCode": 3, "details": {"code": 401, "description": "{\"status\":401,\"subStatus\":11003,\"userMessage\":\"Token could not be switched\"}"}},
+  "queue_server_error": {"command": "notifyQueueServerError", "errorCode": 2, "details": {"description": "{\"status\":404,\"subStatus\":0}"}},
+  "session_ended": {"command": "notifySessionEnded", "sessionId": "00000000-0000-4000-8000-00000000a001", "suspended": false}
+}
