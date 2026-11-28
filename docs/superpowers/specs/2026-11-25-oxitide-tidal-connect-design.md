@@ -2,9 +2,10 @@
 
 - **Date:** 2026-11-25
 - **Owner:** V
-- **Status:** Draft for owner review. TC-D1–TC-D4 were agreed with the owner on 2026-11-25. The rest
-  is proposed. Probe 2 (§9) gates the M6b plan: TC-D1, TC-D2 and TC-D3 rest on device calls no one
-  has run yet, and each has a fallback in §9.
+- **Status:** Agreed with the owner except §11's open points. TC-D1–TC-D4 were agreed on 2026-11-25;
+  TC-D5–TC-D13 on 2026-11-28, with TC-D12 changed (the phone may start a cast to a device the PC has
+  cast to before). Probe 2 (§9, published as `connect-probe-2` on 2026-11-28) gates the M6b plan:
+  TC-D1, TC-D2 and TC-D3 rest on device calls no one has run yet, and each has a fallback in §9.
 - **Parents:** V2 spec `2026-10-17-oxitide-v2-modular-sources-design.md` (§2 item 10, V2-D43,
   milestone M6b, §9 item 11).
 - **Research:** `plans/notes/2026-11-23-tidal-connect-sender-spike.md` (protocol, cloud queue API,
@@ -45,7 +46,7 @@ remote. Stopping the cast brings playback back to the PC at the same track and p
 - Casting videos.
 - Group or multi-room casting.
 - Casting Local tracks: the device only plays TIDAL ids.
-- Starting or stopping a cast from the phone remote (TC-D12).
+- Starting a cast from the phone remote to a device the PC has never cast to, and finding new devices from the phone (TC-D12).
 - Device settings such as inputs, EQ and firmware.
 
 ## 3. Decisions
@@ -71,7 +72,10 @@ remote. Stopping the cast brings playback back to the PC at the same track and p
   - Stopping the cast resumes on the PC at the device's track. Skipped Local items before it are not replayed.
   - A queue with no TIDAL items cannot be cast. The picker entry explains why.
 
-### Proposed
+### Agreed with the owner (2026-11-28)
+
+TC-D5–TC-D11 and TC-D13 as first proposed; TC-D12 changed by the owner to let the phone start a cast
+to a known device.
 
 - **TC-D5 — Casting is an engine mode, not a second player.**
   - The engine gains a *remote renderer* mode. It keeps the queue, the current index, shuffle and repeat, and it keeps emitting `State`, `NowPlaying` and `Position`. Transport goes to a `Renderer` trait instead of the decode/output worker, and the renderer's reports become those events.
@@ -90,9 +94,10 @@ remote. Stopping the cast brings playback back to the PC at the same track and p
   - mDNS browses while a picker with the Connect section is open, and for up to 5 s when a cast starts or reconnects. No socket is open otherwise, so idle cost is zero.
   - Devices are keyed by TXT `id`, shown by `fn`, and merged across addresses; the probe's rules apply, preferring a private LAN IPv4.
   - The last device is remembered by `id` and name so the picker can show it at once as "looking…".
+  - Every device a cast **started from the desktop** reached is also kept as a *known device* (`id` and name, at most 8, the oldest used dropped first) in `config\cast_devices.json`. Settings → Playback → TIDAL Connect lists them with *Forget*. This is the list the phone may cast to (TC-D12).
 - **TC-D9 — Settings → Playback → TIDAL Connect.**
   - "When I quit while casting": *Ask* (default), *Stop the device*, *Leave it playing*.
-  - "Show Connect devices", on by default; off hides the section and never opens the mDNS socket.
+  - "Show Connect devices", **off by default** (owner, 2026-11-28: no firewall prompt for anyone without a Connect device); off hides the section, shows a one-line way to turn it on in the output menus instead, and never opens the mDNS socket.
 - **TC-D10 — Exits that cannot ask stop the cast.** These are the updater's install path, an OS shutdown or log-off, and a second instance's exit request.
   - `run_exit_work` sends `endSession {stopCasting: true}` with a 300 ms send budget, inside its one-second limit.
   - The queue `DELETE` is best effort in the same budget. A queue it misses is listed in `cast.json` and deleted at the next start.
@@ -101,10 +106,15 @@ remote. Stopping the cast brings playback back to the PC at the same track and p
   - At the next start, after `startup_background_done`, a file left by *Leave it playing* or a crash leads to one 5 s browse for that `id`. If the device is found, a banner reads "Still playing on <device>?" with *Reconnect* or *Stop it*.
   - *Reconnect* sends `startSession`, which came back `joined: true` on the bench and is [untested] on the WiiM. It reads the device's status, then restores the mirror: re-read the cloud queue and map it back onto the restored OxiTide queue (§5.3).
   - A device that is gone, or a session that does not rejoin, leads to the queue `DELETE` and the file's removal.
-- **TC-D12 — Phone remote.**
+- **TC-D12 — Phone remote** (changed by the owner, 2026-11-28; first proposed as no cast control from the phone).
   - The phone sees cast state, and its transport, queue and volume work while casting, through the same commands as on the desktop.
-  - The phone cannot start or stop a cast in M6b: the new commands are `NOT_EXPOSED`. This keeps a paired phone from sending a login to a LAN device, and it can be revisited in 2.1.
-  - `RemoteState` gains `castDevice: string | null`.
+  - **The phone may start a cast, but only to a known device** (TC-D8): one a cast started from the desktop has reached before. The desktop's own first cast to a device is what approves it, so a paired phone can never send the login to a device the owner has not chosen at the PC.
+    - The phone's player shows *Play on* with the known devices. Opening it makes the PC browse for those ids for up to 5 s (the TC-D8 rule) and marks each found or not found. The phone never starts a general browse and never sees devices that are not known.
+    - Choosing one sends `remote_cast_to { deviceId }`. The PC refuses an id that is not in the known list (`forbidden`), then runs the desktop's own path: browse for that id, TC-D7's CA check, session, queue, handover (TC-D13). A device whose TXT `id` is now answered from another address is the same device; one whose certificate fails is refused as on the desktop.
+    - With "Show Connect devices" off, the phone's *Play on* is hidden and the command is refused: no mDNS socket opens because of the phone.
+  - **The phone may stop a cast** (`remote_stop_cast`): the handback of TC-D13, leaving the PC paused at the device's track and position. *Leave it playing* stays a desktop choice (the quit dialog).
+  - Finding new devices, forgetting known ones and the Connect settings stay on the desktop.
+  - `RemoteState` gains `castDevice: string | null`; the phone's device list is `RemoteCastDevice { id, name, found }` (camelCase, mirrored in `api.ts`).
 - **TC-D13 — Handover.**
   - **Start:** the engine stops its local session at once and releases the output as a pause does. It records the current index and position, and the renderer loads from that item at that position with `autoplay` equal to whether it was playing. The bench showed `autoplay` is unreliable, so an explicit `play` follows after 3 s without PLAYING; the WiiM started by itself [WiiM].
   - **Stop:** take the device's current item and progress, `endSession`, delete the cloud queue, and leave the engine paused on that item at that position. Nothing starts sounding from the PC's speakers by surprise, and *Play* resumes there.
@@ -223,6 +233,10 @@ move the slider. The PC's local volume is kept and restored on handback.
 | `stop_cast { keepPlaying }` | async | `NOT_EXPOSED` |
 | `cast_reattach { reconnect }` (the startup banner's answer) | async | `NOT_EXPOSED` |
 | `set_connect_settings` | sync (config writer) | `NOT_EXPOSED` |
+| `forget_cast_device { deviceId }` (Settings' known-device list) | sync (config writer) | `NOT_EXPOSED` |
+| `remote_cast_devices` → `RemoteCastDevice[]` (the known devices, after a ≤ 5 s browse for their ids) | async | `ALLOWLIST` (phone only) |
+| `remote_cast_to { deviceId }` (a known device only; else `forbidden`) | async; the same handover as `cast_to` | `ALLOWLIST` (phone only) |
+| `remote_stop_cast` (stops and hands back, as `stop_cast { keepPlaying: false }`) | async | `ALLOWLIST` (phone only) |
 
 - Events: `cast_devices_changed`, `cast_changed` (`CastInfo` or null, a phase such as `connecting`, `casting` or `reconnecting`, and the last notice), and the reattach banner's `cast_reattach_offer`.
 - Transport and queue commands do not change. The engine routes them.
@@ -261,7 +275,7 @@ device's address. They may name the device (its `fn`), and its TXT `id` appears 
 - **Credential:** `sessionCredential` is the user id, as TIDAL desktop sends it [code]. It is never logged.
 - **Device messages:** parsed into typed structs. Unknown fields are ignored and unknown commands dropped. Text from the device (names, titles) is shown as text only, never as HTML. Each message is capped at 256 KiB.
 - **Discovery:** only private, link-local and CGNAT IPv4 addresses are accepted as cast targets, the same ranges the phone remote's accept rule uses.
-- **Phone remote:** a phone cannot start a cast (TC-D12).
+- **Phone remote:** a phone can start a cast only to a known device, one the owner first cast to from the desktop, and cannot discover devices (TC-D12). The PC checks the id against the known list itself; the phone's word is never enough. The certificate check (TC-D7) runs on every cast, whoever started it.
 - **New dependencies:** `mdns-sd` and `tokio-tungstenite`, with no default features and on the workspace's rustls. Each is checked with `cargo audit` and the `cargo tree -d` duplicate check, and listed in `THIRD_PARTY_NOTICES.md`.
 
 ## 7. Performance (PM-D1)
@@ -291,7 +305,7 @@ edits, which must stay within the UI `long_task_max_ms` budget, and no new budge
   - renderer mode with a fake `Renderer`: handover both ways, index following, repeat and next/prev rules, shuffle as a reorder, the sleep-timer fade, Local items skipped;
   - the state fields subscribers rely on (`queue_rev`, `ended`, `NowPlaying` on each device move).
 - **Sync property test:** random edit sequences applied to the mirror must leave the cloud copy equal to the TIDAL items of the engine queue, in order.
-- **App:** the commands are in `generate_handler!` and in `ALLOWLIST` or `NOT_EXPOSED`. Reading and writing `cast.json` is tested, and the exit path's 300 ms budget is tested against a stalled fake.
+- **App:** the commands are in `generate_handler!` and in `ALLOWLIST` or `NOT_EXPOSED`. `remote_cast_to` refuses an id outside the known list and does nothing with "Show Connect devices" off; only a cast started from the desktop adds a known device; the list keeps 8. Reading and writing `cast.json` is tested, and the exit path's 300 ms budget is tested against a stalled fake.
 - **UI:** the Connect section, the banner and the quit dialog in jsdom, plus i18n checks.
 - **Owner bench (manual):** TIDAL desktop's `tidal_connect_application.exe` on `127.0.0.1` with the probe's `bench-host`, as in the spike. The owner has no Connect hardware; this is the owner's smoke.
 - **Device smoke (manual):** a V2 preview build run by issue #11's author on the WiiM, from a checklist note in `plans/notes/`. The M7 release gate needs both smokes with their evidence: the bench log, and the author's report with build id and firmware.
@@ -328,5 +342,5 @@ the log is scrubbed, and the tester sends it.
 ## 11. Open points
 
 1. Probe 2 results (P1–P5) and the fallbacks they trigger. Owner, after the run.
-2. The default for "Show Connect devices": on, as proposed, or off until first enabled, which avoids any firewall prompt for users without Connect devices. Owner.
+2. ~~The default for "Show Connect devices".~~ Decided 2026-11-28: off until turned on (TC-D9).
 3. Whether the casting banner is enough, or the player bar's quality line should also read "<device> · TIDAL" in place of the stream line. Owner, at UI review.
