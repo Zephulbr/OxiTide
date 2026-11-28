@@ -415,6 +415,27 @@ impl Queue {
         }
     }
 
+    /// Make `index` current without touching the playing flag: casting, where
+    /// the engine follows the device's own moves and hands back at its item.
+    /// A move forward settles the added run as an advance does; a move back
+    /// (the device's Repeat All wrap) drops it, as `on_track_ended`'s wrap
+    /// does; the last track prepares the next shuffled pass. False for an
+    /// index out of range.
+    pub(crate) fn follow(&mut self, index: usize) -> bool {
+        if index >= self.items.len() {
+            return false;
+        }
+        let wrapped = self.current.is_some_and(|cur| index < cur);
+        self.current = Some(index);
+        if wrapped {
+            self.added_end = None;
+        } else {
+            self.settle_added();
+        }
+        self.prepare_next_pass();
+        true
+    }
+
     pub fn reorder(&mut self, from: usize, to: usize) -> bool {
         if from >= self.items.len() || to >= self.items.len() || from == to {
             return false;

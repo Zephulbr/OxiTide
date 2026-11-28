@@ -641,6 +641,7 @@ pub(crate) mod tests {
             queue_rev: 1,
             ended: false,
             stream: None,
+            cast: None,
         }
     }
 

@@ -26,6 +26,7 @@ pub mod output;
 pub mod perf;
 pub mod queue;
 pub(crate) mod readahead;
+pub mod render;
 pub mod retry;
 #[cfg(any(windows, test))]
 pub(crate) mod ring;
