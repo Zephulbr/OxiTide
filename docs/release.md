@@ -54,21 +54,25 @@ built by `.github/workflows/release.yml` from a version tag; nothing is uploaded
 
 ## Branches (from v1.0.1)
 
-`release/1.x` was cut at `v1.0.1` (V2 spec, V2-D3); `main` is V2 from there.
+`release/1.x` was cut at `v1.0.1` (V2 spec, V2-D3). V2 work lives on `release/2.x` (moved off
+`main` on 2026-11-28); `main` is the released line, 1.x until 2.0 ships, and is what GitHub
+shows by default.
 
 - A 1.x fix goes on `release/1.x` (branch from it, or commit there directly). Bump the version
-  there and tag `v1.0.x` on that branch; the release workflow runs on any `v*` tag.
+  there and tag `v1.Y.z` on that branch; the release workflow runs on any `v*` tag.
 - The workflow enforces this: `scripts/release/check-branch.mjs` fails a `vN.*` tag whose commit
   is not on GitHub's `release/N.x`, so push the branch before the tag. A major with no release
-  branch yet (2.0 prereleases from `main`, a `v0.0.0-test` tag) is not checked. The version check
-  cannot catch a wrong branch: a forward merge gives `main` the same `Cargo.toml` version.
-- Then **merge `release/1.x` forward into `main`**, never the other way: `main` carries V2 work
-  that 1.x must not get. Bookkeeping for a 1.x release (its gate note, retro entries) is also
-  committed on `release/1.x` and reaches `main` through the merge.
+  branch on GitHub yet (a `v0.0.0-test` tag; 2.0 until `release/2.x` is pushed there) is not
+  checked. The version check cannot catch a wrong branch: a forward merge gives `release/2.x`
+  the same `Cargo.toml` version.
+- Then **merge `release/1.x` into `main`** (a PR on GitHub) **and forward into `release/2.x`**,
+  never the other way: `release/2.x` carries V2 work that 1.x must not get, so it is merged into
+  `main` only when 2.0 ships. Bookkeeping for a 1.x release (its gate note, retro entries) is
+  also committed on `release/1.x` and reaches the other branches through those merges.
 - A 1.x **feature** release (a minor bump, `1.Y.0`; v1.1.0 was the first) follows the same path:
   the work lands on `release/1.x`, the version is bumped and tagged `v1.Y.0` there, and the
   branch is merged forward. Merge forward early and often while it is in progress (after each
-  plan phase), so V2 work on `main` picks up the new rules (for 1.1, the `t()` rule) before it
+  plan phase), so V2 work on `release/2.x` picks up the new rules (for 1.1, the `t()` rule) before it
   adds more code that breaks them. A feature release also gets release notes
   (`docs/release-notes/v1.Y.0.md`) and a gate note in `plans/notes/` that indexes what is
   open; patch releases on top of it are `v1.Y.z`.
