@@ -104,6 +104,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   e("rg-preamp", "playback", "settings.section.volumeLeveling", "settings.rgPreamp.label", "settings.keywords.rgPreamp"),
   e("rg-untagged", "playback", "settings.section.volumeLeveling", "settings.rgUntagged.label", "settings.keywords.rgUntagged"),
   e("rg-clipping", "playback", "settings.section.volumeLeveling", "settings.rgClipping.label", "settings.keywords.rgClipping"),
+  // TIDAL Connect (M6b T58), `components/settings/ConnectSettings.svelte`.
+  e("connect-devices", "playback", "settings.section.tidalConnect", "settings.connectDevices.label", "settings.keywords.connectDevices"),
+  e("connect-on-quit", "playback", "settings.section.tidalConnect", "settings.connectOnQuit.label", "settings.keywords.connectOnQuit"),
+  e("connect-known", "playback", "settings.section.tidalConnect", "settings.connectKnown.label", "settings.keywords.connectKnown"),
+  e("connect-log", "playback", "settings.section.tidalConnect", "settings.connectLog.label", "settings.keywords.connectLog"),
+  e("connect-report", "playback", "settings.section.tidalConnect", "settings.connectReport.label", "settings.keywords.connectReport"),
   e("crossfade", "playback", "settings.section.crossfade", "settings.crossfade.label", "settings.keywords.crossfade"),
   e("gapless", "playback", "settings.section.crossfade", "settings.gapless.label", "settings.keywords.gapless"),
   e("eq-preset", "playback", "settings.section.equalizer", "settings.section.equalizer", "settings.keywords.eqPreset"),

@@ -363,6 +363,8 @@ export interface PlaybackState {
   /** The last track played out (not a pause or an error). Always sent by
    *  Rust; optional so hand-built states in tests may omit it. */
   ended?: boolean;
+  /** The TIDAL Connect device playing the queue; absent while not casting. */
+  cast?: CastInfo;
 }
 /** A `state` event: `queue` is omitted when `queue_rev` did not move since the
  *  previous event, and the UI keeps the copy it has. */
@@ -697,6 +699,40 @@ export interface RemoteDevice {
 }
 export const REMOTE_STATUS_EVENT = "remote_status";
 export const REMOTE_PAIR_REQUEST_EVENT = "remote_pair_request";
+
+/* TIDAL Connect (V2 M6b; spec `2026-11-25-oxitide-tidal-connect-design.md`, plan
+   `2026-11-28-v2-m6b-connect.md`, "T57 and T58: the shapes they share"). snake_case,
+   serde's default; the Rust DTOs are the source of truth. */
+/** `[connect] on_quit`: what quitting while casting does (TC-D3, TC-D9). */
+export type ConnectOnQuit = "ask" | "stop" | "leave";
+/** `get_connect_settings` / `set_connect_settings`. `cast_log` is the effective value
+ *  (an unset config is on in a preview build, off in a release); setting it stores it. */
+export interface ConnectSettingsDto {
+  on_quit: ConnectOnQuit;
+  show_devices: boolean;
+  cast_log: boolean;
+}
+/** `get_known_cast_devices`, newest use first (TC-D8). `id` is the device's TXT `id`;
+ *  only `name` is shown. `last_used` is unix seconds. */
+export interface KnownCastDeviceDto {
+  id: string;
+  name: string;
+  last_used: number;
+}
+/** `get_cast_devices` and the `cast_devices_changed` event's list. */
+export interface CastDeviceDto {
+  id: string;
+  name: string;
+  model: string | null;
+}
+/** `PlaybackState.cast` while a cast runs. */
+export interface CastInfo {
+  device_name: string;
+  device_id: string;
+}
+/** Carries the full device list on each change while a `get_cast_devices` browse runs. */
+export const CAST_DEVICES_CHANGED_EVENT = "cast_devices_changed";
+export type CastDevicesChangedPayload = CastDeviceDto[];
 /** A favorite changed anywhere (desktop or a paired phone). `id` is the ref
  *  of the named kind (V2-D20). */
 export interface FavoriteChange { kind: "track" | "album" | "artist"; id: Ref; favorite: boolean }
@@ -1899,4 +1935,15 @@ export const api = {
   revokeRemoteDevice: (id: string) => invoke<void>("revoke_remote_device", { id }),
   resolveRemotePairRequest: (id: string, approve: boolean) =>
     invoke<boolean>("resolve_remote_pair_request", { id, approve }),
+  // TIDAL Connect (M6b T57/T58). Settings → Playback → TIDAL Connect uses the first five;
+  // the output menus' Connect section (with the adapter) uses the browse pair.
+  getConnectSettings: () => invoke<ConnectSettingsDto>("get_connect_settings"),
+  setConnectSettings: (settings: ConnectSettingsDto) => invoke<void>("set_connect_settings", { settings }),
+  getKnownCastDevices: () => invoke<KnownCastDeviceDto[]>("get_known_cast_devices"),
+  forgetCastDevice: (deviceId: string) => invoke<void>("forget_cast_device", { deviceId }),
+  /// The *Copy cast report* text: the last 7 days of the cast log, scrubbed.
+  getCastReport: () => invoke<string>("get_cast_report"),
+  /// Starts a browse (5 s or until `stopCastDiscovery`); `[]` with "Show Connect devices" off.
+  getCastDevices: () => invoke<CastDeviceDto[]>("get_cast_devices"),
+  stopCastDiscovery: () => invoke<void>("stop_cast_discovery"),
 };

@@ -13,6 +13,7 @@ import languagePicker from "./components/settings/LanguagePicker.svelte?raw";
 import tidalBody from "./components/settings/TidalSourceBody.svelte?raw";
 import localBody from "./components/settings/LocalSourceBody.svelte?raw";
 import libraryBackups from "./components/settings/LibraryBackups.svelte?raw";
+import connectSettings from "./components/settings/ConnectSettings.svelte?raw";
 
 const ctx = { rack: false, studio: false, exclusive: false };
 
@@ -26,9 +27,17 @@ describe("settings index", () => {
   // Every result must point at an element the page really renders: the id is
   // a literal `id="…"` on a row/card (hotkey rows build theirs from the action).
   it("only points at ids present in the page sources", () => {
-    const sources = [settingsView, remote, updates, autoMix, languagePicker, tidalBody, localBody, libraryBackups].join(
-      "\n",
-    );
+    const sources = [
+      settingsView,
+      remote,
+      updates,
+      autoMix,
+      languagePicker,
+      tidalBody,
+      localBody,
+      libraryBackups,
+      connectSettings,
+    ].join("\n");
     const missing = SETTINGS_INDEX.filter(
       (entry) => !entry.id.startsWith("hotkey-") && !sources.includes(`id="${entry.id}"`),
     ).map((entry) => entry.id);
@@ -112,6 +121,20 @@ describe("searchSettings", () => {
   it("finds the mixes' reshuffle hour by what it does", () => {
     for (const query of ["reshuffle", "daily mixes", "mixes reshuffle"]) {
       expect(searchSettings(query, ctx)[0], query).toMatchObject({ id: "local-mixes-hour", tab: "sources" });
+    }
+  });
+
+  it("finds the TIDAL Connect rows on the Playback tab", () => {
+    const first = (query: string) => searchSettings(query, ctx)[0];
+    expect(first("show connect devices")).toMatchObject({ id: "connect-devices", tab: "playback" });
+    expect(first("firewall")).toMatchObject({ id: "connect-devices", tab: "playback" });
+    expect(first("quit while casting")).toMatchObject({ id: "connect-on-quit", tab: "playback" });
+    expect(first("forget device")).toMatchObject({ id: "connect-known", tab: "playback" });
+    expect(first("cast log")).toMatchObject({ id: "connect-log", tab: "playback" });
+    expect(first("cast report")).toMatchObject({ id: "connect-report", tab: "playback" });
+    const cast = searchSettings("cast", ctx).map((entry) => entry.id);
+    for (const id of ["connect-devices", "connect-on-quit", "connect-known", "connect-log", "connect-report"]) {
+      expect(cast).toContain(id);
     }
   });
 

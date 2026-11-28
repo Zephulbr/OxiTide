@@ -193,8 +193,8 @@ whole row toggles), `Segmented` (2–4 short choices; keeps the `.segmented`/`.a
 upward near the window bottom), `Slider` (filled track, `origin="center"` for gains, vertical
 for the EQ bank), `NumberField` (clamps and writes back), `Button` (the `.tool-btn` recipe plus
 primary/danger), `Notice` (info/warning/success callout). Order within a tab is by how often a
-setting is touched: Playback runs Streaming → Output → Volume leveling → Equalizer → Crossfade
-→ AutoMix. Sections hide controls that do not apply (fallback only while a device plays exclusive or ASIO, Dynamic
+setting is touched: Playback runs Streaming → Output → Volume leveling → TIDAL Connect (the end of
+the first stack, the shorter one) → Equalizer → Crossfade → AutoMix. Sections hide controls that do not apply (fallback only while a device plays exclusive or ASIO, Dynamic
 color not in Rack, AutoMix needs a crossfade). Rack skins the switch as a square lamp key in
 `rack.css`.
 
@@ -205,6 +205,17 @@ rows names the firewall, says why a phone needs the TCP port, and shows the comm
 port, the footer's firewall line says so instead of the generic hint. Audio device picker:
 `sysdefault:` entries read "<card> (ALSA default, may resample)", apart from the
 "(direct hardware)" entry for the same card.
+
+TIDAL Connect card (Settings → Playback, V2 M6b T58; `settings/ConnectSettings.svelte`, Lucide `cast`
+chip): existing rows only — *Show Connect devices* (`ToggleRow`; on Windows a muted 12.5px line under
+it, "Allow OxiTide on private networks if Windows asks", until a device is known), *When I quit while
+casting* (`Segmented`, three choices; the help line turns into the "may stop after a while" warning
+while *Leave it playing* is chosen), *Known devices* (a stacked row: the phone remote's paired-phones
+list recipe, hairline-bordered with `--radius-control`, a muted Lucide `speaker` and the name in 600,
+a secondary *Forget* button; muted 13px text when empty), *Keep a cast log* and *Copy cast report*
+(`Button` with `copy`, confirmed by the usual success toast). A hairline footer in muted 12.5px, the
+Phone remote card's recipe, says what does not apply while casting. Until the first read answers, the
+controls show the defaults, disabled. No new tokens, no mode branches.
 
 Streaming quality restores **Low** with the hint **HE-AAC 96 kbps** in the existing
 Select, alongside High, Lossless (still the default), and Max. Saved `low` preferences
