@@ -57,10 +57,15 @@ pub fn read_login(service: &str) -> Result<Login> {
 
 /// [`read_login`], refusing a login with less than 15 minutes left.
 pub fn load_login(service: &str) -> Result<Login> {
+    load_login_for(service, MIN_TOKEN_SECONDS)
+}
+
+/// [`read_login`], refusing a login with less than `min_s` seconds left.
+pub fn load_login_for(service: &str, min_s: i64) -> Result<Login> {
     let login = read_login(service)?;
     if let Some(at) = login.expires_at {
         let left = at - unix_now();
-        if left < MIN_TOKEN_SECONDS {
+        if left < min_s {
             bail!(
                 "OxiTide's saved login expires too soon ({} min left). Open OxiTide and let it \
                  load (it renews the login on start), close it again, then rerun.",

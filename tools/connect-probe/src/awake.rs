@@ -1,4 +1,5 @@
-//! Probe 2 runs for hours: ask Windows not to put the PC to sleep while it
+//! Probe 2 runs for about 15 minutes (hours with `--long`), mostly waiting:
+//! ask Windows not to put the PC to sleep while it
 //! does. This only stops idle sleep; closing a laptop lid or choosing Sleep
 //! still sleeps the PC, so the tester is told to turn sleep off as well.
 

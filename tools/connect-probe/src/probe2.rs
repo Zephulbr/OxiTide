@@ -1,11 +1,14 @@
 //! Probe 2 (spec `2026-11-25-oxitide-tidal-connect-design.md` §9; plan
 //! `2026-11-28-v2-m6b-connect.md` T54): the device calls the M6b design rests
-//! on, in the order P1, P2, P3, P5, a restart of OxiTide, P4.
+//! on. The default run takes about 15 minutes and asks nothing of the tester:
+//! P1, P2, P3, an 8-minute P5, then P4 on the run's own login. `--long` is
+//! the original run: P5 until 30 minutes past the login's expiry, a restart
+//! of OxiTide, then P4 on the renewed login.
 //!
 //! The promises of the first probe hold: OxiTide's login is only read (the
-//! restart step lets OxiTide renew it), the device is trusted only through
-//! TIDAL's Connect CA, `endSession` and the cloud-queue `DELETE` run on every
-//! exit path, and the log is scrubbed.
+//! long run's restart step lets OxiTide renew it), the device is trusted only
+//! through TIDAL's Connect CA, `endSession` and the cloud-queue `DELETE` run
+//! on every exit path, and the log is scrubbed.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -19,7 +22,7 @@ use crate::console;
 use crate::device::{self, ConnectError, Device, Endpoint, View};
 use crate::interrupt;
 use crate::log::Log;
-use crate::plan::{self, Check, Edit, Outcome, Report, Seen, Stage};
+use crate::plan::{self, Check, Edit, Mode, Outcome, Report, Seen, Stage};
 use crate::tidal::{self, CloudQueue, Login, Session, Track};
 
 pub struct Probe2Options {
@@ -28,9 +31,12 @@ pub struct Probe2Options {
     pub keyring_service: String,
     pub quality: String,
     pub discover_seconds: u64,
-    /// Developer options for a bench run: P5's check interval and length,
-    /// and accepting an unchanged login at the restart.
-    pub p5_every_s: i64,
+    /// The quick default run, or `--long`.
+    pub mode: Mode,
+    /// Developer overrides for a bench run: P5's check interval and length
+    /// (`--p5-every`, `--p5-minutes`), and accepting an unchanged login at
+    /// the long run's restart (`--p4-same-login`).
+    pub p5_every_s: Option<i64>,
     pub p5_length_s: Option<i64>,
     pub same_login_ok: bool,
 }
@@ -90,9 +96,12 @@ struct Ctx<'a> {
     log: &'a Log,
     opts: &'a Probe2Options,
     http: reqwest::Client,
-    /// The login in use: the first one until the restart, then OxiTide's
-    /// renewed one.
+    /// The login in use: the first one until the long run's restart (or a
+    /// renewal OxiTide happened to make before the quick run's P4), then
+    /// OxiTide's renewed one.
     login: Login,
+    /// Which login P4 hands the device, for its verdict.
+    p4_login_note: String,
     /// The token the device was handed in P1 (P5 runs on it).
     first_token: String,
     /// Every token read so far (scrubbed as `token`, `token-2`, …).
@@ -118,11 +127,11 @@ struct Ctx<'a> {
 }
 
 pub async fn run(log: &Log, opts: &Probe2Options, report: &mut Report) -> Result<()> {
-    let login = tidal::load_login(&opts.keyring_service)?;
+    let login = tidal::load_login_for(&opts.keyring_service, plan::PROBE2_MIN_LOGIN_S)?;
     log.scrubber.add(&login.access_token, "token");
     let now = tidal::unix_now();
-    let p5_estimate = plan::p5_length(now, login.expires_at, opts.p5_length_s);
-    intro(log, &login, p5_estimate);
+    let p5_estimate = plan::p5_length(opts.mode, now, login.expires_at, opts.p5_length_s);
+    intro(log, opts, &login, p5_estimate);
 
     let http = tidal::http();
     let session = tidal::fetch_session(&http, &login.access_token).await?;
@@ -170,6 +179,7 @@ pub async fn run(log: &Log, opts: &Probe2Options, report: &mut Report) -> Result
         first_token: login.access_token.clone(),
         known_tokens: vec![login.access_token.clone()],
         login,
+        p4_login_note: "same login (no renewal)".into(),
         session,
         endpoint,
         tracks,
@@ -182,7 +192,7 @@ pub async fn run(log: &Log, opts: &Probe2Options, report: &mut Report) -> Result
         queues: Vec::new(),
         start_volume: None,
         p5_login_changed: false,
-        report: Report::default(),
+        report: Report::new(opts.mode),
     };
     let result = ctx.stages().await;
     let interrupted = interrupt::is_set() || result.as_ref().is_err_and(|e| e.is::<Interrupted>());
@@ -203,7 +213,30 @@ pub async fn run(log: &Log, opts: &Probe2Options, report: &mut Report) -> Result
     }
 }
 
-fn intro(log: &Log, login: &Login, p5_s: i64) {
+fn intro(log: &Log, opts: &Probe2Options, login: &Login, p5_s: i64) {
+    if opts.mode == Mode::Quick {
+        let checks = plan::p5_checkpoints(p5_s, plan::p5_every(opts.mode, opts.p5_every_s));
+        let total = plan::fmt_min(plan::run_estimate(p5_s));
+        log.plain(format!(
+            "\n===== Probe 2 =====\n\
+             This checks the TIDAL Connect calls OxiTide's casting will rely on. It takes about\n\
+             {total}, plays quietly (10 % volume or lower) and needs nothing from you while it runs:\n\
+             \x20 P1-P3 (about 5 minutes): queue edits, skipping and seeking, repeat, volume and mute.\n\
+             \x20 P5 ({p5}): the device is left playing on its own; the probe looks in on it after\n\
+             \x20    {checks}.\n\
+             \x20 P4 (about 1 minute): the device is handed OxiTide's login again and skips a track.\n\
+             Before you leave it running:\n\
+             \x20 - Don't let this PC sleep for the next {total} (Settings > System > Power: sleep\n\
+             \x20   \"Never\"). The probe asks Windows to stay awake, but closing a laptop lid or\n\
+             \x20   choosing Sleep still sleeps it.\n\
+             \x20 - Keep OxiTide closed while the probe runs.\n\
+             \x20 - Leave the device on.\n\
+             Ctrl+C or closing this window stops the test and cleans up on the device.\n",
+            p5 = plan::fmt_min(p5_s),
+            checks = plan::list_times(&checks),
+        ));
+        return;
+    }
     let expiry = match login.minutes_left {
         Some(m) => format!("OxiTide's login expires in about {}", plan::fmt_dur(m * 60)),
         None => "OxiTide's login has no expiry time saved".into(),
@@ -214,7 +247,7 @@ fn intro(log: &Log, login: &Login, p5_s: i64) {
          It takes about {total} in all:\n\
          \x20 P1-P3 (about 5 minutes): queue edits, skipping and seeking, repeat, volume and mute.\n\
          \x20 P5 (about {p5}): the device is left playing quietly on its own, and the probe\n\
-         \x20    looks in on it every 30 minutes, until 30 minutes after the login has expired.\n\
+         \x20    looks in on it every {every}, until 30 minutes after the login has expired.\n\
          \x20 Then this window asks you to start OxiTide once (that renews the login) and press Enter.\n\
          \x20 P4 (about 1 minute): the renewed login is handed to the device.\n\
          Before you leave it running:\n\
@@ -223,14 +256,15 @@ fn intro(log: &Log, login: &Login, p5_s: i64) {
          \x20 - Keep OxiTide closed until this window asks you to start it.\n\
          \x20 - Leave the device on, at a volume you can live with: the probe plays at 10 % or lower.\n\
          Ctrl+C or closing this window stops the test and cleans up on the device.\n",
-        total = plan::fmt_dur(p5_s + 7 * 60),
+        total = plan::fmt_dur(plan::run_estimate(p5_s)),
         p5 = plan::fmt_dur(p5_s),
+        every = plan::fmt_min(plan::p5_every(opts.mode, opts.p5_every_s)),
     ));
 }
 
 impl<'a> Ctx<'a> {
     async fn stages(&mut self) -> Result<()> {
-        for stage in plan::STAGES {
+        for &stage in plan::stages(self.opts.mode) {
             self.check()?;
             self.log.plain(format!("\n----- {stage:?} -----"));
             match stage {
@@ -243,7 +277,13 @@ impl<'a> Ctx<'a> {
                         return Ok(());
                     }
                 }
-                Stage::P4 => self.p4().await?,
+                Stage::P4 => {
+                    if self.opts.mode == Mode::Quick {
+                        self.p4_current_login().await;
+                        self.check()?;
+                    }
+                    self.p4().await?
+                }
             }
         }
         Ok(())
@@ -1130,14 +1170,26 @@ impl<'a> Ctx<'a> {
             )),
         );
 
+        let mode = self.opts.mode;
         let start_wall = tidal::unix_now();
-        let length = plan::p5_length(start_wall, self.login.expires_at, self.opts.p5_length_s);
-        let offsets = plan::p5_checkpoints(length, self.opts.p5_every_s);
+        let length = plan::p5_length(
+            mode,
+            start_wall,
+            self.login.expires_at,
+            self.opts.p5_length_s,
+        );
+        let offsets = plan::p5_checkpoints(length, plan::p5_every(mode, self.opts.p5_every_s));
+        let about = match mode {
+            Mode::Quick => format!("checks after {}", plan::list_times(&offsets)),
+            Mode::Long => format!(
+                "{}, {} checks",
+                plan::expiry_note(self.login.expires_at.map(|e| start_wall - e)),
+                offsets.len()
+            ),
+        };
         self.log.line(format!(
-            "P5 runs {} ({}, {} checks). Leaving the device on its own now.",
+            "P5 runs {} ({about}). Leaving the device on its own now.",
             plan::fmt_dur(length),
-            plan::expiry_note(self.login.expires_at.map(|e| start_wall - e)),
-            offsets.len()
         ));
         self.drop_connection(
             "Dropped the connection without endSession; the device is on its own.",
@@ -1185,7 +1237,7 @@ impl<'a> Ctx<'a> {
             let check = self
                 .p5_check(next + 1, offsets.len(), offsets[next])
                 .await?;
-            let outcome = plan::check_outcome(&check, &last_seen_playing);
+            let outcome = plan::check_outcome(mode, &check, &last_seen_playing);
             if let (Outcome::Ok(_), Ok(seen)) = (&outcome, &check.reached) {
                 last_seen_playing = seen.clone();
             }
@@ -1193,7 +1245,7 @@ impl<'a> Ctx<'a> {
             checks.push(check);
             next += 1;
         }
-        let verdict = plan::p5_verdict(&start, &checks);
+        let verdict = plan::p5_verdict(mode, &start, &checks);
         let verdict = if self.p5_login_changed {
             match verdict {
                 Outcome::Ok(d) => Outcome::Ok(format!(
@@ -1215,11 +1267,19 @@ impl<'a> Ctx<'a> {
     /// drop again. Sends nothing else.
     async fn p5_check(&mut self, n: usize, total: usize, at_s: i64) -> Result<Check> {
         let now = tidal::unix_now();
-        let since_expiry_s = self.login.expires_at.map(|e| now - e);
+        let since_expiry_s = match self.opts.mode {
+            Mode::Quick => None,
+            Mode::Long => self.login.expires_at.map(|e| now - e),
+        };
+        let check = Check {
+            n,
+            at_s,
+            since_expiry_s,
+            reached: Err(String::new()),
+        };
         self.log.line(format!(
-            "P5 check {n}/{total} (+{}, {})",
-            plan::fmt_dur(at_s),
-            plan::expiry_note(since_expiry_s)
+            "P5 check {n}/{total} ({})",
+            plan::when(self.opts.mode, &check)
         ));
         // Read-only, to notice whether OxiTide renewed the login meanwhile.
         match tidal::read_login(&self.opts.keyring_service) {
@@ -1274,12 +1334,7 @@ impl<'a> Ctx<'a> {
             self.log.line(self.status_line());
         }
         self.drop_connection("Dropped the connection again (no endSession).");
-        Ok(Check {
-            n,
-            at_s,
-            since_expiry_s,
-            reached,
-        })
+        Ok(Check { reached, ..check })
     }
 
     /// Scrubs a token read from the keyring as `<token-N>`, before anything
@@ -1363,13 +1418,60 @@ impl<'a> Ctx<'a> {
             } else {
                 format!("unchanged login accepted by --p4-same-login ({left})")
             };
+            self.p4_login_note = if changed {
+                "renewed login".into()
+            } else {
+                "same login (no renewal; --p4-same-login)".into()
+            };
             self.login = renewed;
             self.verdict("Restart (login renewed)", Outcome::Ok(what));
             return Ok(true);
         }
     }
 
-    // ----- P4: the renewed token ------------------------------------------
+    // ----- P4: updateServerInfo -------------------------------------------
+
+    /// The quick run's P4 hands the device the run's own login again. The
+    /// keyring is re-read first (read-only): if OxiTide happened to renew the
+    /// login meanwhile, P4 uses the newer token, and its verdict says so.
+    async fn p4_current_login(&mut self) {
+        let note = match tidal::read_login(&self.opts.keyring_service) {
+            Err(e) => {
+                self.log
+                    .line(format!("Could not re-read the saved login: {e:#}"));
+                "same login (no renewal; the saved login could not be re-read)".to_string()
+            }
+            Ok(saved) if saved.access_token == self.login.access_token => {
+                "same login (no renewal)".to_string()
+            }
+            Ok(saved) => {
+                self.note_token(&saved.access_token);
+                self.log
+                    .line("OxiTide's saved login changed during the run (was OxiTide opened?).");
+                match tidal::fetch_session(&self.http, &saved.access_token).await {
+                    Ok(s) if s.user_id == self.session.user_id => {
+                        self.log.scrubber.add(&s.session_id, "session-id-2");
+                        self.login = saved;
+                        "OxiTide renewed the login during the run; P4 used the newer token"
+                            .to_string()
+                    }
+                    Ok(s) => {
+                        self.log.scrubber.add(&s.session_id, "session-id-2");
+                        "same login (no renewal); OxiTide's saved login is now another \
+                         account's, so it was not used"
+                            .to_string()
+                    }
+                    Err(e) => format!(
+                        "same login (no renewal); OxiTide's newer saved login did not work, \
+                         so it was not used: {}",
+                        short(&e)
+                    ),
+                }
+            }
+        };
+        self.log.line(format!("P4 uses: {note}."));
+        self.p4_login_note = note;
+    }
 
     async fn p4(&mut self) -> Result<()> {
         match self.connect(secs(10)).await {
@@ -1395,6 +1497,7 @@ impl<'a> Ctx<'a> {
         self.verdict("P4 reconnect", Outcome::Ok(self.seen().describe()));
 
         let errors_before = self.view.server_errors.len();
+        let note = self.p4_login_note.clone();
         let (content, queue) = cast::server_infos(&self.login.access_token, &self.opts.quality);
         let (_, code) = self
             .request(
@@ -1403,7 +1506,9 @@ impl<'a> Ctx<'a> {
                     "contentServerInfo": content,
                     "queueServerInfo": queue,
                 }),
-                "updateServerInfo (both server infos, renewed access token, no refresh token)",
+                &format!(
+                    "updateServerInfo (both server infos, access token only, no refresh token; {note})"
+                ),
                 secs(10),
             )
             .await?;
@@ -1412,11 +1517,11 @@ impl<'a> Ctx<'a> {
         let new_errors = self.view.server_errors[errors_before..].to_vec();
         let effect = if new_errors.is_empty() {
             Ok(format!(
-                "no server error in 10 s; {}",
+                "{note}; no server error in 10 s; {}",
                 self.seen().describe()
             ))
         } else {
-            Err(new_errors.join(" | "))
+            Err(format!("{note}; {}", new_errors.join(" | ")))
         };
         self.verdict("P4 updateServerInfo", judge(code, effect));
 
@@ -1569,8 +1674,8 @@ impl<'a> Ctx<'a> {
         self.dev = None;
         self.verdict("End session", end);
 
-        // The freshest login OxiTide has saved (read-only): after P5 the first
-        // token has expired, and the tester may have started OxiTide since.
+        // The freshest login OxiTide has saved (read-only): after the long
+        // P5 the first token has expired, and OxiTide may have renewed it.
         let mut token = self.login.access_token.clone();
         if let Ok(saved) = tidal::read_login(&self.opts.keyring_service) {
             let newer = match (saved.expires_at, self.login.expires_at) {

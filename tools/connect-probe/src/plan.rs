@@ -2,9 +2,18 @@
 //! model, the volume plan, the verdicts and the summary table. No I/O here,
 //! so all of it is unit-tested.
 
-/// The stages in the order they run (the owner's decision of 2026-11-28):
-/// P5 runs before P4 because it outlasts OxiTide's login, which the restart
-/// then renews for P4.
+/// Which probe-2 run. The default is the quick one (about 15 minutes, nothing
+/// asked of the tester; the owner's decision of 2026-11-28, since 5 hours was
+/// too much to ask). `--long` is the original run: P5 until 30 min past the
+/// login's expiry, a restart of OxiTide, then P4 on the renewed login.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mode {
+    #[default]
+    Quick,
+    Long,
+}
+
+/// The stages a run goes through, in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
     P1,
@@ -15,7 +24,13 @@ pub enum Stage {
     P4,
 }
 
-pub const STAGES: [Stage; 6] = [
+/// The quick run: P5 (short) before P4, which hands the device the run's own
+/// login again; no restart and no prompt.
+pub const QUICK_STAGES: [Stage; 5] = [Stage::P1, Stage::P2, Stage::P3, Stage::P5, Stage::P4];
+
+/// The long run: P5 outlasts OxiTide's login, which the restart then renews
+/// for P4.
+pub const LONG_STAGES: [Stage; 6] = [
     Stage::P1,
     Stage::P2,
     Stage::P3,
@@ -23,6 +38,13 @@ pub const STAGES: [Stage; 6] = [
     Stage::Restart,
     Stage::P4,
 ];
+
+pub fn stages(mode: Mode) -> &'static [Stage] {
+    match mode {
+        Mode::Quick => &QUICK_STAGES,
+        Mode::Long => &LONG_STAGES,
+    }
+}
 
 /// The rows every run's summary has, after the stages' own.
 pub const END_STEPS: [&str; 2] = ["End session", "Cloud queues deleted"];
@@ -64,8 +86,8 @@ impl Stage {
 }
 
 /// Every summary row name, in run order.
-pub fn expected_steps() -> Vec<&'static str> {
-    STAGES
+pub fn expected_steps(mode: Mode) -> Vec<&'static str> {
+    stages(mode)
         .iter()
         .flat_map(|s| s.steps().iter().copied())
         .chain(END_STEPS)
@@ -211,18 +233,50 @@ pub fn volume_steps(start: Option<f64>) -> Vec<f64> {
 
 // ----- P5: the schedule ----------------------------------------------------
 
-pub const P5_EVERY_S: i64 = 30 * 60;
-/// P5 lasts until this long after the login's `expires_at`.
+/// The quick run's P5: 8 minutes, with checks at 4 and 8.
+pub const QUICK_P5_S: i64 = 8 * 60;
+pub const QUICK_P5_EVERY_S: i64 = 4 * 60;
+/// The long run's P5 checks every 30 minutes...
+pub const LONG_P5_EVERY_S: i64 = 30 * 60;
+/// ...until this long after the login's `expires_at`.
 pub const P5_PAST_EXPIRY_S: i64 = 30 * 60;
-/// P5's length when the saved login has no `expires_at`.
+/// The long P5's length when the saved login has no `expires_at`.
 pub const P5_FALLBACK_S: i64 = 4 * 3600 + 30 * 60;
 
-/// How long P5 runs from `now` (Unix seconds): until 30 min past the login's
-/// expiry, or `override_s` (a developer option).
-pub fn p5_length(now: i64, expires_at: Option<i64>, override_s: Option<i64>) -> i64 {
+/// Everything but P5 (discovery, P1-P3, P4, cleanup), roughly.
+pub const NOT_P5_S: i64 = 7 * 60;
+
+/// Probe 2's minimum lifetime left on the saved login: it must outlast a
+/// quick run with room to spare, so P4 hands the device a token that still
+/// works and cleanup can delete the queues with it.
+pub const PROBE2_MIN_LOGIN_S: i64 = 30 * 60;
+
+/// How long P5 runs from `now` (Unix seconds): 8 minutes in the quick run,
+/// until 30 min past the login's expiry in the long one, or `override_s`
+/// (`--p5-minutes`).
+pub fn p5_length(mode: Mode, now: i64, expires_at: Option<i64>, override_s: Option<i64>) -> i64 {
     override_s
-        .unwrap_or_else(|| expires_at.map_or(P5_FALLBACK_S, |e| e + P5_PAST_EXPIRY_S - now))
+        .unwrap_or_else(|| match mode {
+            Mode::Quick => QUICK_P5_S,
+            Mode::Long => expires_at.map_or(P5_FALLBACK_S, |e| e + P5_PAST_EXPIRY_S - now),
+        })
         .max(0)
+}
+
+/// Seconds between P5 checks: 4 min (quick) or 30 min (long), or
+/// `override_s` (`--p5-every`).
+pub fn p5_every(mode: Mode, override_s: Option<i64>) -> i64 {
+    override_s
+        .unwrap_or(match mode {
+            Mode::Quick => QUICK_P5_EVERY_S,
+            Mode::Long => LONG_P5_EVERY_S,
+        })
+        .max(1)
+}
+
+/// The whole run's rough length, for the intro.
+pub fn run_estimate(p5_s: i64) -> i64 {
+    p5_s + NOT_P5_S
 }
 
 /// Seconds after P5's start at which it reconnects: every `every_s`, and at
@@ -339,6 +393,30 @@ pub fn fmt_dur(secs: i64) -> String {
     }
 }
 
+/// Spelled out for the tester: `8 min`, `1 h 05 min`, `45 s`.
+pub fn fmt_min(secs: i64) -> String {
+    let s = secs.max(0);
+    if s >= 3600 {
+        format!("{} h {:02} min", s / 3600, (s % 3600) / 60)
+    } else if s >= 60 {
+        format!("{} min", s / 60)
+    } else {
+        format!("{s} s")
+    }
+}
+
+/// P5's check times for the tester: `4 min and 8 min`, or a count when
+/// there are many.
+pub fn list_times(offsets: &[i64]) -> String {
+    let times: Vec<String> = offsets.iter().map(|&s| fmt_min(s)).collect();
+    match times.as_slice() {
+        [] => "no check".into(),
+        [one] => one.clone(),
+        [rest @ .., last] if times.len() <= 4 => format!("{} and {last}", rest.join(", ")),
+        [first, .., last] => format!("{} times, from {first} to {last}", times.len()),
+    }
+}
+
 /// `h:mm:ss`, for the console countdown.
 pub fn fmt_clock(secs: i64) -> String {
     let s = secs.max(0);
@@ -353,18 +431,22 @@ pub fn expiry_note(since: Option<i64>) -> String {
     }
 }
 
-fn when(check: &Check) -> String {
-    format!(
-        "+{}, {}",
-        fmt_dur(check.at_s),
-        expiry_note(check.since_expiry_s)
-    )
+/// When a check ran: `+4m` (quick), with the login's expiry in the long run.
+pub fn when(mode: Mode, check: &Check) -> String {
+    match mode {
+        Mode::Quick => format!("+{}", fmt_dur(check.at_s)),
+        Mode::Long => format!(
+            "+{}, {}",
+            fmt_dur(check.at_s),
+            expiry_note(check.since_expiry_s)
+        ),
+    }
 }
 
 /// The row for one P5 check; `prev` is the last time the device was seen
 /// playing (P5's start for the first check).
-pub fn check_outcome(check: &Check, prev: &Seen) -> Outcome {
-    let when = when(check);
+pub fn check_outcome(mode: Mode, check: &Check, prev: &Seen) -> Outcome {
+    let when = when(mode, check);
     let what = check
         .reached
         .as_ref()
@@ -377,16 +459,18 @@ pub fn check_outcome(check: &Check, prev: &Seen) -> Outcome {
     }
 }
 
-/// P5's verdict: did the device play on, unattended, past the login's
-/// expiry? The spec's failure is the device stopping early or erroring; a
-/// check that could not see the device is noted, and fails P5 only when no
-/// later check saw it playing.
-pub fn p5_verdict(start: &Seen, checks: &[Check]) -> Outcome {
+/// P5's verdict: did the device play on, unattended, for P5's length (the
+/// quick run) or past the login's expiry (the long run)? The spec's failure
+/// is the device stopping early or erroring; a check that could not see the
+/// device is noted, and fails P5 only when no later check saw it playing.
+pub fn p5_verdict(mode: Mode, start: &Seen, checks: &[Check]) -> Outcome {
     if checks.is_empty() {
         return Outcome::Fail("no check ran".into());
     }
+    let at = |c: &Check| when(mode, c);
     let mut prev = start;
     let mut last_good: Option<&Check> = None;
+    let mut playing = 0;
     let mut blind = Vec::new();
     for check in checks {
         match look(check, prev) {
@@ -395,16 +479,17 @@ pub fn p5_verdict(start: &Seen, checks: &[Check]) -> Outcome {
                     prev = seen;
                 }
                 last_good = Some(check);
+                playing += 1;
             }
             Look::Stopped(why) => {
                 let since = match last_good {
-                    Some(g) => format!("last seen playing at check {} ({})", g.n, when(g)),
+                    Some(g) => format!("last seen playing at check {} ({})", g.n, at(g)),
                     None => "not seen playing at any check before".into(),
                 };
                 return Outcome::Fail(format!(
                     "stopped at check {} ({}): {why}; {since}",
                     check.n,
-                    when(check)
+                    at(check)
                 ));
             }
             Look::Blind(why) => blind.push(format!("check {}: {why}", check.n)),
@@ -422,10 +507,16 @@ pub fn p5_verdict(start: &Seen, checks: &[Check]) -> Outcome {
         return Outcome::Fail(format!(
             "last seen playing at check {} ({}); the checks after it could not see the device{notes}",
             good.n,
-            when(good)
+            at(good)
         ));
     }
     let n = checks.len();
+    if mode == Mode::Quick {
+        return Outcome::Ok(format!(
+            "played on unattended for {} ({playing} of {n} checks playing){notes}",
+            fmt_min(good.at_s)
+        ));
+    }
     Outcome::Ok(match good.since_expiry_s {
         Some(s) if s >= 0 => format!(
             "played on unattended {} past the login's expiry ({n} checks){notes}",
@@ -473,9 +564,18 @@ pub struct Row {
 pub struct Report {
     rows: Vec<Row>,
     pub interrupted: bool,
+    /// Which run's steps the summary lists.
+    pub mode: Mode,
 }
 
 impl Report {
+    pub fn new(mode: Mode) -> Self {
+        Self {
+            mode,
+            ..Self::default()
+        }
+    }
+
     /// Records a step's verdict and returns its one-line form.
     pub fn record(&mut self, step: impl Into<String>, outcome: Outcome) -> String {
         let row = Row {
@@ -490,7 +590,7 @@ impl Report {
     /// All rows in run order: each expected step (the last verdict recorded
     /// for it, or "not reached"), P5's checks before "P5", then anything else.
     pub fn complete(&self) -> Vec<Row> {
-        let expected = expected_steps();
+        let expected = expected_steps(self.mode);
         let mut out = Vec::new();
         for step in &expected {
             if *step == "P5" {
@@ -541,10 +641,34 @@ pub fn render_summary(rows: &[Row]) -> String {
 mod tests {
     use super::*;
 
+    fn assert_unique(steps: &[&str]) {
+        let mut unique = steps.to_vec();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), steps.len(), "step names are unique");
+    }
+
     #[test]
-    fn stages_run_p1_p2_p3_then_p5_the_restart_and_p4_last() {
+    fn the_default_run_is_p1_p2_p3_p5_then_p4_with_no_restart() {
+        assert_eq!(Mode::default(), Mode::Quick);
         assert_eq!(
-            STAGES,
+            stages(Mode::Quick),
+            [Stage::P1, Stage::P2, Stage::P3, Stage::P5, Stage::P4]
+        );
+        let steps = expected_steps(Mode::Quick);
+        let at = |name: &str| steps.iter().position(|s| *s == name).unwrap();
+        assert!(at("P3 restore volume") < at("P5 long queue"));
+        assert!(at("P5") < at("P4 reconnect"));
+        assert!(at("P4 next after update") < at("End session"));
+        assert!(!steps.contains(&"Restart (login renewed)"));
+        assert_eq!(steps.last(), Some(&"Cloud queues deleted"));
+        assert_unique(&steps);
+    }
+
+    #[test]
+    fn the_long_run_keeps_the_restart_between_p5_and_p4() {
+        assert_eq!(
+            stages(Mode::Long),
             [
                 Stage::P1,
                 Stage::P2,
@@ -554,17 +678,12 @@ mod tests {
                 Stage::P4
             ]
         );
-        let steps = expected_steps();
+        let steps = expected_steps(Mode::Long);
         let at = |name: &str| steps.iter().position(|s| *s == name).unwrap();
-        assert!(at("P3 restore volume") < at("P5 long queue"));
         assert!(at("P5") < at("Restart (login renewed)"));
         assert!(at("Restart (login renewed)") < at("P4 reconnect"));
-        assert!(at("P4 next after update") < at("End session"));
         assert_eq!(steps.last(), Some(&"Cloud queues deleted"));
-        let mut unique = steps.clone();
-        unique.sort();
-        unique.dedup();
-        assert_eq!(unique.len(), steps.len(), "step names are unique");
+        assert_unique(&steps);
     }
 
     #[test]
@@ -662,12 +781,41 @@ mod tests {
     }
 
     #[test]
-    fn p5_runs_until_thirty_minutes_past_expiry() {
+    fn the_quick_p5_lasts_eight_minutes_with_checks_at_four_and_eight() {
         let now = 1_000_000;
-        assert_eq!(p5_length(now, Some(now + 4 * 3600), None), 4 * 3600 + 1800);
-        assert_eq!(p5_length(now, None, None), P5_FALLBACK_S);
-        assert_eq!(p5_length(now, Some(now + 3600), Some(600)), 600);
-        assert_eq!(p5_length(now, Some(now - 7200), None), 0);
+        let m = 60;
+        // The login's expiry plays no part in the quick run.
+        assert_eq!(
+            p5_length(Mode::Quick, now, Some(now + 4 * 3600), None),
+            8 * m
+        );
+        assert_eq!(p5_length(Mode::Quick, now, None, None), 8 * m);
+        assert_eq!(p5_every(Mode::Quick, None), 4 * m);
+        let length = p5_length(Mode::Quick, now, Some(now + 3600), None);
+        assert_eq!(
+            p5_checkpoints(length, p5_every(Mode::Quick, None)),
+            [4 * m, 8 * m]
+        );
+        // The developer overrides still apply.
+        assert_eq!(p5_length(Mode::Quick, now, None, Some(180)), 180);
+        assert_eq!(p5_every(Mode::Quick, Some(60)), 60);
+        // About 15 minutes in all, and the login must outlast it.
+        assert_eq!(run_estimate(QUICK_P5_S), 15 * m);
+        assert!(PROBE2_MIN_LOGIN_S >= 2 * run_estimate(QUICK_P5_S));
+    }
+
+    #[test]
+    fn the_long_p5_runs_until_thirty_minutes_past_expiry() {
+        let now = 1_000_000;
+        let long = Mode::Long;
+        assert_eq!(
+            p5_length(long, now, Some(now + 4 * 3600), None),
+            4 * 3600 + 1800
+        );
+        assert_eq!(p5_length(long, now, None, None), P5_FALLBACK_S);
+        assert_eq!(p5_length(long, now, Some(now + 3600), Some(600)), 600);
+        assert_eq!(p5_length(long, now, Some(now - 7200), None), 0);
+        assert_eq!(p5_every(long, None), 30 * 60);
     }
 
     #[test]
@@ -718,6 +866,52 @@ mod tests {
     }
 
     #[test]
+    fn the_quick_p5_says_how_long_the_device_played_and_nothing_of_expiry() {
+        let start = seen("PLAYING", "q2:T1", 1000);
+        let quick = |n, at_s, reached| Check {
+            n,
+            at_s,
+            since_expiry_s: None,
+            reached,
+        };
+        let checks = [
+            quick(1, 240, Ok(seen("PLAYING", "q2:T2", 20_000))),
+            quick(2, 480, Ok(seen("PLAYING", "q2:T4", 5_000))),
+        ];
+        assert_eq!(
+            p5_verdict(Mode::Quick, &start, &checks),
+            Outcome::Ok("played on unattended for 8 min (2 of 2 checks playing)".into())
+        );
+        let row = check_outcome(Mode::Quick, &checks[0], &start).text();
+        assert!(row.starts_with("ok (+4m: "), "{row}");
+        let blind_first = [
+            quick(1, 240, Err("timed out".into())),
+            quick(2, 480, Ok(seen("PLAYING", "q2:T4", 5_000))),
+        ];
+        match p5_verdict(Mode::Quick, &start, &blind_first) {
+            Outcome::Ok(d) => assert!(d.contains("(1 of 2 checks playing)"), "{d}"),
+            other => panic!("{other:?}"),
+        }
+        let stopped = [
+            quick(1, 240, Ok(seen("PLAYING", "q2:T2", 20_000))),
+            quick(2, 480, Ok(seen("IDLE", "q2:T3", 0))),
+        ];
+        match p5_verdict(Mode::Quick, &start, &stopped) {
+            Outcome::Fail(d) => assert!(d.contains("stopped at check 2 (+8m)"), "{d}"),
+            other => panic!("{other:?}"),
+        }
+        for outcome in [
+            p5_verdict(Mode::Quick, &start, &checks),
+            p5_verdict(Mode::Quick, &start, &stopped),
+            check_outcome(Mode::Quick, &checks[1], &start),
+        ] {
+            let text = outcome.text();
+            assert!(!text.contains("login"), "{text}");
+            assert!(!text.contains("expir"), "{text}");
+        }
+    }
+
+    #[test]
     fn p5_passes_when_the_device_plays_past_expiry() {
         let start = seen("PLAYING", "q2:T1", 1000);
         let checks = [
@@ -725,7 +919,7 @@ mod tests {
             check(2, 3600, -1800, Ok(seen("PLAYING", "q2:T17", 5_000))),
             check(3, 7200, 1800, Ok(seen("PLAYING", "q2:T30", 90_000))),
         ];
-        match p5_verdict(&start, &checks) {
+        match p5_verdict(Mode::Long, &start, &checks) {
             Outcome::Ok(d) => assert!(d.contains("30m past the login's expiry"), "{d}"),
             other => panic!("{other:?}"),
         }
@@ -738,7 +932,7 @@ mod tests {
             check(1, 1800, -1800, Ok(seen("PLAYING", "q2:T9", 20_000))),
             check(2, 3600, 0, Ok(seen("IDLE", "q2:T12", 0))),
         ];
-        match p5_verdict(&start, &checks) {
+        match p5_verdict(Mode::Long, &start, &checks) {
             Outcome::Fail(d) => {
                 assert!(d.contains("check 2"), "{d}");
                 assert!(d.contains("state IDLE"), "{d}");
@@ -755,15 +949,25 @@ mod tests {
             check(1, 1800, -60, Ok(seen("PLAYING", "q2:T4", 42_000))),
             check(2, 3600, 1740, Ok(seen("PLAYING", "q2:T4", 42_000))),
         ];
-        assert!(matches!(p5_verdict(&start, &frozen), Outcome::Fail(d) if d.contains("stalled")));
+        assert!(
+            matches!(p5_verdict(Mode::Long, &start, &frozen), Outcome::Fail(d) if d.contains("stalled"))
+        );
         let gone = [check(1, 1800, -60, Err("timed out".into()))];
-        assert!(matches!(p5_verdict(&start, &gone), Outcome::Fail(d) if d.contains("timed out")));
-        assert!(matches!(p5_verdict(&start, &[]), Outcome::Fail(_)));
+        assert!(
+            matches!(p5_verdict(Mode::Long, &start, &gone), Outcome::Fail(d) if d.contains("timed out"))
+        );
         assert!(matches!(
-            check_outcome(&frozen[1], frozen[0].reached.as_ref().unwrap()),
+            p5_verdict(Mode::Long, &start, &[]),
             Outcome::Fail(_)
         ));
-        assert!(matches!(check_outcome(&frozen[0], &start), Outcome::Ok(_)));
+        assert!(matches!(
+            check_outcome(Mode::Long, &frozen[1], frozen[0].reached.as_ref().unwrap()),
+            Outcome::Fail(_)
+        ));
+        assert!(matches!(
+            check_outcome(Mode::Long, &frozen[0], &start),
+            Outcome::Ok(_)
+        ));
     }
 
     #[test]
@@ -778,7 +982,7 @@ mod tests {
             check(2, 3600, 0, Ok(no_status.clone())),
             check(3, 5400, 1800, Ok(seen("PLAYING", "q2:T30", 9_000))),
         ];
-        match p5_verdict(&start, &blind_then_playing) {
+        match p5_verdict(Mode::Long, &start, &blind_then_playing) {
             Outcome::Ok(d) => {
                 assert!(d.contains("30m past"), "{d}");
                 assert!(d.contains("check 1: could not reach"), "{d}");
@@ -791,11 +995,11 @@ mod tests {
             check(2, 3600, 1800, Err("timed out".into())),
         ];
         assert!(matches!(
-            p5_verdict(&start, &playing_then_blind),
+            p5_verdict(Mode::Long, &start, &playing_then_blind),
             Outcome::Fail(d) if d.contains("last seen playing at check 1")
         ));
         assert!(matches!(
-            check_outcome(&blind_then_playing[1], &start),
+            check_outcome(Mode::Long, &blind_then_playing[1], &start),
             Outcome::Fail(d) if d.contains("no status")
         ));
     }
@@ -812,7 +1016,12 @@ mod tests {
         r.record("P5", Outcome::Fail("stopped".into()));
         r.record("Cloud queues deleted", Outcome::Ok("2 of 2".into()));
         let rows = r.complete();
-        assert_eq!(rows.len(), expected_steps().len() + 1);
+        assert_eq!(rows.len(), expected_steps(Mode::Quick).len() + 1);
+        assert!(rows.iter().all(|r| r.step != "Restart (login renewed)"));
+        let long = Report::new(Mode::Long).complete();
+        assert!(long
+            .iter()
+            .any(|r| r.step == "Restart (login renewed)" && r.outcome == Outcome::NotReached));
         assert_eq!(rows[0].step, "P1 load");
         assert_eq!(rows[1].step, "P1 append");
         assert_eq!(rows[2].outcome, Outcome::NotReached);
@@ -841,5 +1050,14 @@ mod tests {
         assert_eq!(fmt_dur(4 * 3600 + 5 * 60), "4h05m");
         assert_eq!(fmt_dur(-90), "-1m");
         assert_eq!(fmt_clock(3725), "1:02:05");
+        assert_eq!(fmt_min(480), "8 min");
+        assert_eq!(fmt_min(3900), "1 h 05 min");
+        assert_eq!(fmt_min(45), "45 s");
+        assert_eq!(list_times(&[240, 480]), "4 min and 8 min");
+        assert_eq!(list_times(&[60, 120, 180]), "1 min, 2 min and 3 min");
+        assert_eq!(
+            list_times(&[60, 120, 180, 240, 300]),
+            "5 times, from 1 min to 5 min"
+        );
     }
 }

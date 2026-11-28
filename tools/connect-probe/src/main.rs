@@ -4,7 +4,9 @@
 //! using OxiTide's saved login, then tries pause, play and skip, ends the
 //! session and deletes the cloud queue it created. `probe2` checks the calls
 //! the casting design rests on (queue edits, transport, volume, a device left
-//! on its own past the login's expiry, a renewed token). The logs leave out
+//! on its own, `updateServerInfo`) in about 15 minutes; `probe2 --long` leaves
+//! the device on its own past the login's expiry and then hands it a renewed
+//! token. The logs leave out
 //! the login token, the account id, session and queue ids and the country,
 //! so they can be pasted into a GitHub issue.
 
@@ -37,9 +39,13 @@ Usage:
   oxitide-connect-probe                 asks which test to run (double-click)
   oxitide-connect-probe cast [options]  the first probe: play 3 tracks, pause, play, skip, stop
   oxitide-connect-probe probe2 [options]
-                                        probe 2, several hours: queue edits, transport, volume,
-                                        the device left on its own until the login has expired,
-                                        then a login OxiTide renewed
+                                        probe 2, about 15 minutes, nothing to do: queue edits,
+                                        transport, volume, the device left on its own for
+                                        8 minutes, then updateServerInfo with the same login
+  oxitide-connect-probe probe2 --long [options]
+                                        the long probe 2, several hours: the device is left on
+                                        its own until 30 min past the login's expiry, then you
+                                        start OxiTide once and the renewed login is handed over
   oxitide-connect-probe discover        only list TIDAL Connect devices on the network
   oxitide-connect-probe tls-check HOST:PORT
                                         only check the device's TLS certificate (sends nothing)
@@ -70,13 +76,27 @@ struct Args {
     port: u16,
     service_type: Option<String>,
     interactive: bool,
-    p5_every_min: f64,
+    long: bool,
+    p5_every_min: Option<f64>,
     p5_minutes: Option<f64>,
     p4_same_login: bool,
 }
 
+impl Args {
+    fn probe2_mode(&self) -> plan::Mode {
+        if self.long {
+            plan::Mode::Long
+        } else {
+            plan::Mode::Quick
+        }
+    }
+}
+
 fn parse_args() -> Result<Args> {
-    let raw: Vec<String> = std::env::args().skip(1).collect();
+    parse(std::env::args().skip(1).collect())
+}
+
+fn parse(raw: Vec<String>) -> Result<Args> {
     let interactive = raw.is_empty();
     let mut args = Args {
         command: "cast".into(),
@@ -90,7 +110,8 @@ fn parse_args() -> Result<Args> {
         port: 9000,
         service_type: None,
         interactive,
-        p5_every_min: plan::P5_EVERY_S as f64 / 60.0,
+        long: false,
+        p5_every_min: None,
         p5_minutes: None,
         p4_same_login: false,
     };
@@ -119,9 +140,11 @@ fn parse_args() -> Result<Args> {
             "--log" => args.log = Some(PathBuf::from(value("--log")?)),
             "--port" => args.port = value("--port")?.parse()?,
             "--service-type" => args.service_type = Some(value("--service-type")?),
-            // Developer-only (bench runs of probe 2): a short P5 and P4 on
-            // the same login.
-            "--p5-every" => args.p5_every_min = value("--p5-every")?.parse()?,
+            // The original, hours-long probe 2 (opt-in).
+            "--long" => args.long = true,
+            // Developer-only (bench runs of probe 2): P5's length and check
+            // interval, and (with --long) P4 on the same login.
+            "--p5-every" => args.p5_every_min = Some(value("--p5-every")?.parse()?),
             "--p5-minutes" => args.p5_minutes = Some(value("--p5-minutes")?.parse()?),
             "--p4-same-login" => args.p4_same_login = true,
             other if other.starts_with("--") => bail!("unknown option {other}\n\n{HELP}"),
@@ -129,6 +152,9 @@ fn parse_args() -> Result<Args> {
             other => args.positional.push(other.to_string()),
         }
         first = false;
+    }
+    if args.p4_same_login && !args.long {
+        bail!("--p4-same-login only applies with --long (the default probe 2 already uses the same login)");
     }
     Ok(args)
 }
@@ -152,8 +178,8 @@ async fn ask_command() -> Option<&'static str> {
     println!(
         "Which test do you want to run?\n\
          \x20 1  Quick test (about 1 minute): play, pause, skip, stop. This is the first probe.\n\
-         \x20 2  Probe 2 (several hours): queue edits, skipping, volume; then the device is left\n\
-         \x20    playing on its own until OxiTide's login has expired, and you start OxiTide once.\n"
+         \x20 2  Probe 2 (about 15 minutes): queue edits, skipping, volume; then the device is left\n\
+         \x20    playing quietly on its own for 8 minutes. Nothing to do while it runs.\n"
     );
     loop {
         println!("Type 1 or 2 and press Enter (Enter alone runs probe 2):");
@@ -254,17 +280,21 @@ async fn run(args: &Args, log: &Log) -> Result<()> {
             result
         }
         "probe2" => {
+            let mode = args.probe2_mode();
             let opts = Probe2Options {
                 device: args.device.clone(),
                 tracks: args.tracks.clone(),
                 keyring_service: args.keyring_service.clone(),
                 quality: args.quality.clone(),
                 discover_seconds: args.seconds,
-                p5_every_s: (args.p5_every_min * 60.0).round().max(1.0) as i64,
+                mode,
+                p5_every_s: args
+                    .p5_every_min
+                    .map(|m| (m * 60.0).round().max(1.0) as i64),
                 p5_length_s: args.p5_minutes.map(|m| (m * 60.0).round().max(0.0) as i64),
                 same_login_ok: args.p4_same_login,
             };
-            let mut report = plan::Report::default();
+            let mut report = plan::Report::new(mode);
             let result = probe2::run(log, &opts, &mut report).await;
             probe2_summary(log, &report);
             result
@@ -322,7 +352,7 @@ fn probe2_summary(log: &Log, report: &plan::Report) {
         log.plain("(The run was interrupted before it finished.)");
     }
     log.plain(
-        "Please also tell us: did the device keep playing while you were away, did anything\n\
+        "Please also tell us: did the device keep playing the whole time, did anything\n\
          look odd in the WiiM Home app, and does OxiTide still play normally now?\n\
          The log contains no login, account id, session or queue ids, or country, but it does\n\
          show the device's name and its address on your home network; edit those out before\n\
@@ -419,5 +449,33 @@ fn summary(log: &Log, f: &Findings) {
     );
     if f.interrupted {
         log.plain("(The run was interrupted before it finished.)");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(v: &[&str]) -> Result<Args> {
+        parse(v.iter().map(|s| s.to_string()).collect())
+    }
+
+    #[test]
+    fn probe2_is_quick_unless_long_is_asked_for() {
+        let quick = args(&["probe2"]).unwrap();
+        assert_eq!(quick.probe2_mode(), plan::Mode::Quick);
+        assert_eq!((quick.p5_minutes, quick.p5_every_min), (None, None));
+        let long = args(&["probe2", "--long", "--p4-same-login"]).unwrap();
+        assert_eq!(long.probe2_mode(), plan::Mode::Long);
+        assert!(long.p4_same_login);
+        // The double-click default (no arguments) is the quick run too.
+        assert_eq!(args(&[]).unwrap().probe2_mode(), plan::Mode::Quick);
+    }
+
+    #[test]
+    fn p5_overrides_parse_and_same_login_needs_long() {
+        let a = args(&["probe2", "--p5-minutes", "3", "--p5-every", "1"]).unwrap();
+        assert_eq!((a.p5_minutes, a.p5_every_min), (Some(3.0), Some(1.0)));
+        assert!(args(&["probe2", "--p4-same-login"]).is_err());
     }
 }
