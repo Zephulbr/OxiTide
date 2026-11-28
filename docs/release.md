@@ -73,8 +73,25 @@ How changes move between them:
 - The workflow enforces this: `scripts/release/check-branch.mjs` fails a `vN.*` tag whose commit
   is not on GitHub's `release/N.x`, so push the branch before the tag; a `v2.*` tag (prereleases
   included) must be on `release/2.x`. A major with no release branch on GitHub (a `v0.0.0-test`
-  tag) is not checked. The version check cannot catch a wrong branch: a forward merge gives `release/2.x`
-  the same `Cargo.toml` version.
+  tag) is not checked.
+- **`release/2.x` has its own version**, a numeric prerelease of 2.0.0 (`2.0.0-0` from
+  2026-11-28), so a V2 build never reports a 1.x version: the updater compares versions, and a
+  V2 build reporting `1.1.11` would be offered `1.1.12`, putting 1.x over a library and session
+  V2 has already migrated to refs. `2.0.0-N` sorts above every 1.x and below `2.0.0`. A forward
+  merge of a 1.x version bump conflicts on the `version` line of `Cargo.toml` (and the
+  `oxitide-*` entries in `Cargo.lock`): keep the 2.x version, then run `cargo check` to settle
+  the lockfile.
+- **Prerelease suffixes are numeric** (`2.0.0-1`, `2.0.0-2`): the MSI builder rejects anything
+  else ("optional pre-release identifier in app version must be numeric-only and cannot be
+  greater than 65535 for msi target"), so `-beta.1` or `-rc.1` would fail the Windows build.
+- **`main` takes released versions only.** CI's `main-version` job
+  (`scripts/release/check-main.mjs`) fails a PR into `main` whose `Cargo.toml` version has a
+  suffix, so `release/2.x` cannot be merged into `main` before 2.0 ships. On GitHub, `main`
+  takes changes only by PR, and neither it nor the `release/*` branches can be force-pushed
+  or deleted (branch protection, admins included). Codeberg's `main` and `release/*` refuse
+  force-pushes too.
+- The site (`pages.yml`) and the README that GitHub shows deploy from `main`: an edit meant
+  to go live before 2.0 belongs on `release/1.x`.
 - Then **merge `release/1.x` into `main`** (a PR on GitHub) **and forward into `release/2.x`**,
   never the other way: `release/2.x` carries V2 work that 1.x must not get, so it is merged into
   `main` only when 2.0 ships. Bookkeeping for a 1.x release (its gate note, retro entries) is
@@ -90,10 +107,11 @@ How changes move between them:
 - CI runs on pushes to `release/**`, the same as on `main`.
 - 2.0 pre-releases are published as GitHub **prereleases**, which the updater endpoint ignores, so
   1.x installs are never offered them (V2-D3). The workflow marks any suffixed tag
-  (`v2.0.0-beta.1`, `-rc.1`) as a prerelease itself; only a plain `vX.Y.Z` can become Latest.
+  (`v2.0.0-1`) as a prerelease itself; only a plain `vX.Y.Z` can become Latest.
 - **Making 2.0 `main`.** When 2.0 is ready: merge `release/1.x` into `release/2.x` one last time,
-  push `release/2.x` to GitHub, tag `v2.0.0` on it and release as above (`check-branch.mjs`
-  requires the tag to be on `release/2.x`). Then merge `release/2.x` into `main` by PR. From then
+  set the version to `2.0.0`, tag `v2.0.0` on `release/2.x` and release as above
+  (`check-branch.mjs` requires the tag to be on `release/2.x`). Then merge `release/2.x` into
+  `main` by PR (a final `2.0.0` passes `main-version`). From then
   on `main` is 2.x, it follows `release/2.x` the way it followed `release/1.x`, and any later 1.x
   fix still lands on `release/1.x` and merges forward into `release/2.x`, no longer into `main`
   directly. Update this section and `AGENTS.md` (Workflow) in the same PR.

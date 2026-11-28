@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { buildManifest, checksumLines } from "./make-manifest.mjs";
 import { versionProblems, workspaceVersion } from "./check-version.mjs";
 import { branchProblem, releaseBranch } from "./check-branch.mjs";
+import { mainProblem } from "./check-main.mjs";
 import { archPkgver, renderPkgbuild } from "./make-pkgbuild.mjs";
 import { readFileSync } from "node:fs";
 
@@ -143,4 +144,11 @@ test("branch check rejects a tag off its existing release branch", () => {
   assert.match(branchProblem("v1.1.1", true, false), /not on release\/1\.x; 1\.x releases/);
   assert.equal(branchProblem("v2.0.0", false, false), null);
   assert.match(branchProblem("main", false, false), /not of the form/);
+});
+
+test("main takes released versions only", () => {
+  assert.equal(mainProblem("1.1.12"), null);
+  assert.equal(mainProblem("2.0.0"), null, "the 2.0 release itself");
+  assert.match(mainProblem("2.0.0-0"), /not a released version/, "V2 before it ships");
+  assert.match(mainProblem("1.2.0-1"), /not a released version/);
 });
