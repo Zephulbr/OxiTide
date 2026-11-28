@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use oxitide_core::TrackRef;
-use oxitide_local::audio_key::{audio_key, AudioKey};
+use oxitide_local::audio_key::audio_key;
 use oxitide_local::index::{self, Index, LocationKey, OpenStatus};
 use oxitide_local::scan::{scan, NoopObserver, ScanOptions, ScanReport};
 use oxitide_local::tag_write::{
@@ -434,7 +434,7 @@ mod playing {
     use std::os::windows::fs::OpenOptionsExt;
 
     use super::*;
-    use oxitide_local::audio_key::audio_key_from_source;
+    use oxitide_local::audio_key::{audio_key_from_source, AudioKey};
     use oxitide_local::tag_write::ReplaceMethod;
 
     const FILE_SHARE_READ: u32 = 1;
