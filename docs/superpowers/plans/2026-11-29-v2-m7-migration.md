@@ -1,8 +1,9 @@
 # V2 M7: the release build's first run (preview adoption and 1.x migration)
 
 - **Date:** 2026-11-29
-- **Status:** M7-D1 to M7-D7 agreed with the owner as proposed (2026-11-29). T59 and T61 started the same day;
-  T60 follows T59. The rest of M7 (the parity gate V2-D5, the perf runs, the smokes, the 2.0 release
+- **Status:** M7-D1 to M7-D7 agreed with the owner as proposed (2026-11-29). T59 and T61 merged the same day
+  (`55c0cf06`, `75e492f3`); T60 started. **No release build before T60 lands** (T59 alone would never adopt a
+  preview root). The rest of M7 (the parity gate V2-D5, the perf runs, the smokes, the 2.0 release
   identity switch-over) is the owner's or comes after M6b, and is planned separately.
 - **Spec:** `docs/superpowers/specs/2026-10-17-oxitide-v2-modular-sources-design.md`, V2-D4 ("Preview →
   release carry-over", agreed 2026-10-17), V2-D16 (migration), §7 ("carry-over", "legacy reads"), the
@@ -132,6 +133,55 @@ copied; the preview identity never runs it.
 `cargo fmt --all -- --check`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`.
 No new dependency (`sha2` is already in the workspace).
 
+- **As landed (T59), 2026-11-29:** commit `b525e877` on `v2/t59-first-run-migration` (base `e4a5d962`), merged as
+  `55c0cf06`; reviewed in the session (the deletions, the retry rule, the startup gate). On the merge: clippy 0,
+  the 19 migrate tests pass in both identities, Linux cross-clippy 0 in both identities (the agent's WSL had no
+  toolchain).
+  - **Files:** new `migrate.rs` and `migrate/tests.rs`; hooks in `main.rs` (`migrate::run_at_startup()` right after
+    `import::run_at_startup()`, before `Config::load`), `commands.rs`, `remote/rpc.rs`; side-effect-free readers and
+    writers the runtime now calls too: `Config::parse` / `to_toml`, `session::parse` / `encode`
+    (`SessionReadError`), `history::parse_file` / `encode_file` (all or nothing), `track_flags`, `lyrics`,
+    `artwork` `parse_file` / `encode_file`; `config::preview_data_root()`, `identity::PREVIEW_PROJECT_DIRS_NAME`;
+    `import.rs` helpers made `pub(crate)`; `docs/agents/app-shell.md` "Release first run (V2 M7, T59)".
+  - **1.x inventory** (from `release/1.x` at `4f73c6a2`): rewritten in the 2.0 shape `config.toml`,
+    `session.json`, `session.parked.json` (version 2, refs), `history.jsonl` (`version: 1`, refs),
+    `cache/track_flags.json`, `cache/lyrics.json` (`tidal:<n>` keys), `cache/palettes.json` (`<room>|tidal:<uuid>`);
+    kept as they are (2.0 reads them unchanged) `device_caps.json`, `remote.json`, `tidal_session.json`,
+    `cache/album_dates.json`, `tidal-scheme.reg`, the modules' `.bak` files; not copied: the audio cache and logs;
+    the keyring untouched. The pending-scrobble queue is memory-only in 1.x, so there is nothing to carry.
+  - **API:** `run_if_needed(root, preview_root, now) -> Result<Option<MigrationReport>, MigrationError { message,
+    backup_dir }>`, `run_at_startup()`, `notice()`, `dismiss_notice(now)`; commands exactly as the shapes table
+    (`Option` fields go out as `null`, matching T61).
+  - **`migration.json`:** `{version: 1, outcome: "migrated" | "fresh" | "adopted", at, app_version, backup_dir,
+    since, preview_root, files, kept, skipped: [{file, reason}], dismissed_at}`; reasons are fixed text that never
+    quotes a file. Present means done, even when it does not read. **Backup:** `config.v1-backup-<UTC date>[-n]/`
+    with `manifest.json` `{version: 1, created_at, app_version, from, files: [{path, size, sha256}], excluded}`.
+  - **Crash safety:** an OS lock (`migration.lock`) for the run; the backup built in `.partial`, every copy synced
+    and read back against the manifest, then renamed; the migration reads only the backup (hashed again before
+    use) and writes through `<name>.migrate.tmp`, fsync, rename; `migration.json` last. The only deletions are the
+    run's own `.partial` folders and `.migrate.tmp` files.
+  - **Against the brief, accepted in review:**
+    1. **A backup is reused only while the root still matches it** (same bytes, or the same data through the
+       module's reader); otherwise a new `-2` backup is taken from the current root. As written ("reuse the same
+       day"), a retry after a failed run would have undone what the app wrote since: plays, the queue, settings.
+    2. `MigrationError` carries `backup_dir`, so a `failed` notice can name a completed backup.
+    3. On Linux the backup sits inside the config folder (which is the data root there) and is left out of its
+       own copy; the date in the name is UTC, as the library's backup sets are (kept).
+    4. Also left out of the backup: `cache/art/` and the run's own files.
+    5. `config.toml`, `lyrics.json` and `device_caps.json` get no version field (their 2.0 writers write none).
+    6. History is all or nothing: one unreadable line leaves the file as it was, listed in `skipped`.
+    7. The rewritten `config.toml` carries every 2.0 default (1.x comments survive only in the backup); palette
+       entries whose art id does not read are dropped (they remain in the backup).
+    8. Windows renames retry up to five times on access-denied or sharing violations.
+    9. No `library.db` pre-operation set: 1.x has no library; the 1.x backup covers everything.
+  - **Seam for T60:** a preview root (found by its `import.json`) is recorded in `migration.json` and never written;
+    adoption replaces the in-place step at the two `T60:` comments in `run_with`.
+  - **Must not ship alone:** with T59 only, a release build on a machine with a preview root would migrate in place
+    and never adopt (the marker says done). No release build is made from this branch before T60 lands.
+  - **Tests:** 16 (19 counting helpers) on temporary roots, including a crash after every step, a root changed after
+    a failure, a damaged backup, a held lock and the preview identity never running it. Gates fmt 0, `cargo test
+    --workspace` 0, clippy 0, plus `--features release-identity` clippy and tests.
+
 ## T61 — the one-time notice (ui)
 
 Read first: `AGENTS.md`; `docs/agents/ui.md`; M7-D7 and "The notice's shapes" above; how the app already shows
@@ -161,3 +211,74 @@ a local path or opens a folder, if it does.
 jsdom against a mocked `invoke`: nothing shown for `null`; each outcome's text; the `since` date formatted;
 `skipped` listed; *Dismiss* calls the command and hides the notice; asked once per start. Gates:
 `npm --prefix ui run check`, `npm --prefix ui test`, `node scripts/i18n/check.mjs`.
+
+- **As landed (T61), 2026-11-29:** commits `8735e5a5` (UI) and `e03ead69` (machine drafts, 23 languages) on
+  `v2/t61-migration-notice` (base `e4a5d962`), merged as `75e492f3` after T59; reviewed in the session. On the
+  merge: svelte-check 0, `NoticeArea.test.ts` 23 passed.
+  - **Files:** new `ui/src/lib/migrationNotice.svelte.ts` (`migrationView`, `formatMigrationDate` with
+    `dateStyle: "medium"`, `joinFileNames` with `Intl.ListFormat`, `createMigrationNotice`, the app's
+    `migrationNotice` store); `api.ts` (`MigrationNoticeDto` with `backup_dir` / `since` as `string | null`, matching
+    T59's `null`s; `getMigrationNotice`, `dismissMigrationNotice`); `NoticeArea.svelte` and its test; `app.json`,
+    notes, drafts; `ui/design/DESIGN.md` §2.8; `docs/agents/ui.md` (added at merge).
+  - **Where:** the notice area's first row, so it is hidden in mini, onboarding and the login like the others;
+    `migrated` / `adopted` in the info tone (`role="status"`), `failed` as a warning (`role="alert"`). The backup
+    path is a selectable `<code class="path">` block (Settings' cache-folder style).
+  - **Keys:** `notices.migrated`, `notices.adopted` (`{date}`), `notices.adoptedUndated`, `notices.migrationFailed`,
+    `notices.migrationCopy`, `notices.migrationSkipped` (`{files}`).
+  - **Against the brief, accepted in review:** no *Open folder* (the app has no command that opens an arbitrary
+    folder; a small follow-up if wanted); the folder sentence is its own line shared by every outcome, so a missing
+    `backup_dir` never leaves an empty placeholder; `adoptedUndated` when `since` is missing or does not parse; the
+    area now also shows when only an action error remains (a failed dismissal was silent before).
+  - **Tests:** 11 jsdom against a mocked `invoke`; gates svelte-check 0, `npm --prefix ui test` 0 (2436), i18n 0.
+
+## T60 — preview adoption (oxitide-app)
+
+Read first: `AGENTS.md`; `docs/agents/app-shell.md` ("Preview identity", "Release first run (V2 M7, T59)", the
+library and its backup sets); decisions M7-D2 to M7-D7 above; T59's "As landed" note; `migrate.rs` (the two
+`T60:` seams, the backup and its manifest, `write_atomic` and the lock), `import.rs` (`reset_imported_settings`:
+exactly which fields the preview import set, and to what), `identity.rs`, `history.rs`, `track_flags.rs`,
+`device_caps.rs`, `library/backup.rs` (`VACUUM INTO` and `quick_check`), `sources/local.rs` (`local.db`).
+
+### What to build
+
+At the seams, with a preview root that has `import.json`: **adopt** instead of migrating in place. The 1.x side is
+read from T59's backup, the preview side from the preview root, which is **only read, never written** (the
+preview build may be running at the same time, as a separate app). Everything lands in the release root through
+T59's atomic writes, and `migration.json` (`outcome: "adopted"`, `since` = the preview's `imported_at`) is last.
+
+- **Settings (M7-D3):** start from the preview's `config.toml`. For each field `reset_imported_settings` sets
+  (the audio cache folder, `[remote] enabled` and `port`, `[hotkeys]`, Last.fm and ListenBrainz enabled, Discord,
+  the output device, exclusive mode, each device's mode), take 1.x's value when the preview's still equals what
+  the import set; otherwise keep the preview's. Compare against the **preview identity's** values (its remote
+  port), not the release build's, and per device for the modes. A preview `config.toml` that does not parse falls
+  back to 1.x's (migrated as T59 does), listed in `skipped`.
+- **Queue (M7-D4):** `session.json` and `session.parked.json` each from whichever side wrote it last. 1.x's time is
+  the original file's modification time, not the backup copy's: record it in the backup manifest (a `mtime` field;
+  older manifests without it count as "1.x is older") so a re-run after a crash decides the same way.
+- **History (M7-D2):** the preview's records plus 1.x's records that started after `imported_at`, de-duplicated by
+  track ref and start time, in time order; complete lines only from the preview (it may be appending). Both sides
+  read through `history::parse_file`; a side that does not read is kept as it is and listed (never half-merged).
+- **Unions:** track flags (both sides); `device_caps.json` per device, the newer entry; the JSON caches (lyrics,
+  palettes, album dates) the preview's, plus 1.x's entries it lacks.
+- **Kept from 1.x (M7-D5):** `remote.json`, `tidal_session.json`, `tidal-scheme.reg`, the audio cache (through the
+  settings rule above), the keyring. **From the preview:** `library.db` and `local.db` copied **through SQLite**
+  (`VACUUM INTO`, then `quick_check`, as `library/backup.rs` does; never a raw copy, since the preview may be
+  running), the library's `backups/` sets (complete sets only), `cast_devices.json`, and any other V2-only state
+  file the preview root holds (list them from the code; leave out `import.json`, `cast.json`, logs and the audio
+  cache).
+- **The preview root and keyring (M7-D6):** untouched.
+- **A failure** at any step leaves what T59 leaves (the 1.x files, migrated or as they were, never half-adopted)
+  and a `failed` notice; the next start retries. A `failed` notice after a caught panic keeps `backup_dir` when the
+  backup had completed (T59's open point).
+
+### Tests
+
+On temporary roots only, with preview roots shaped like a real preview (an `import.json`, V2 files, a
+`library.db` and `local.db` with rows): adoption end to end; each M7-D3 field taken from 1.x when unchanged in the
+preview and kept when changed, the remote port compared with the preview's default, per-device modes; the
+session from the newer side, decided the same way on a re-run; history merged without duplicates and in order,
+with records before `imported_at` from 1.x left out; flags and capabilities unions; the SQLite copies pass
+`quick_check` and hold the rows, including while the source is open by another connection; the preview root
+byte-identical afterwards; a crash after every step re-runs to the same root; a preview `config.toml` that does
+not parse; a preview root without `import.json` is not adopted. Gates as T59, plus `--features release-identity`
+clippy and the migrate tests.
