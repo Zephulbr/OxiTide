@@ -1079,6 +1079,126 @@
     "source": "0d6d3bd1",
     "draft": "fd1f6e4c"
   },
+  "settings.section.tidalConnect": {
+    "status": "machine",
+    "source": "9950e307",
+    "draft": "9950e307"
+  },
+  "settings.section.tidalConnect.description": {
+    "status": "machine",
+    "source": "7f8e896a",
+    "draft": "451c64e0"
+  },
+  "settings.connectDevices.label": {
+    "status": "machine",
+    "source": "929b6590",
+    "draft": "e9d31d17"
+  },
+  "settings.connectDevices.description": {
+    "status": "machine",
+    "source": "e269019d",
+    "draft": "9c46aff4"
+  },
+  "settings.connectDevices.firewall": {
+    "status": "machine",
+    "source": "a8b37c61",
+    "draft": "b20f5af1"
+  },
+  "settings.connectOnQuit.label": {
+    "status": "machine",
+    "source": "627b7354",
+    "draft": "a197214c"
+  },
+  "settings.connectOnQuit.description": {
+    "status": "machine",
+    "source": "3a237e32",
+    "draft": "06d6c81f"
+  },
+  "settings.connectOnQuit.leaveHelp": {
+    "status": "machine",
+    "source": "04330e2a",
+    "draft": "a5ac67f3"
+  },
+  "settings.connectOnQuit.ask": {
+    "status": "machine",
+    "source": "b8c209cd",
+    "draft": "39b09d78"
+  },
+  "settings.connectOnQuit.stop": {
+    "status": "machine",
+    "source": "244d298b",
+    "draft": "16ef2e3b"
+  },
+  "settings.connectOnQuit.leave": {
+    "status": "machine",
+    "source": "5935060f",
+    "draft": "2d88f752"
+  },
+  "settings.connectKnown.label": {
+    "status": "machine",
+    "source": "0a73a346",
+    "draft": "fff3badd"
+  },
+  "settings.connectKnown.description": {
+    "status": "machine",
+    "source": "c78a1760",
+    "draft": "fec48957"
+  },
+  "settings.connectKnown.empty": {
+    "status": "machine",
+    "source": "af96874a",
+    "draft": "0ad2b80f"
+  },
+  "settings.connectKnown.forget": {
+    "status": "machine",
+    "source": "a6bd489d",
+    "draft": "64ea7f1e"
+  },
+  "settings.connectKnown.forgetNamed": {
+    "status": "machine",
+    "source": "aa553b08",
+    "draft": "96d4a190"
+  },
+  "settings.connectLog.label": {
+    "status": "machine",
+    "source": "ed15a3e7",
+    "draft": "ab86b9fb"
+  },
+  "settings.connectLog.description": {
+    "status": "machine",
+    "source": "ff4b4d09",
+    "draft": "f8c0459a"
+  },
+  "settings.connectReport.label": {
+    "status": "machine",
+    "source": "b90c2cce",
+    "draft": "9cb24c88"
+  },
+  "settings.connectReport.description": {
+    "status": "machine",
+    "source": "b4a745ba",
+    "draft": "87671f9f"
+  },
+  "settings.connectReport.copy": {
+    "status": "machine",
+    "source": "ae4843e6",
+    "draft": "23058144"
+  },
+  "settings.connectReport.copied": {
+    "status": "machine",
+    "source": "80c6d14f",
+    "draft": "636adac1"
+  },
+  "settings.connectReport.copyFailed": {
+    "status": "machine",
+    "source": "45f521c4",
+    "draft": "43c29e46"
+  },
+  "settings.connect.explainer": {
+    "status": "machine",
+    "source": "670b3152",
+    "draft": "20967f9a"
+  },
   "settings.section.phoneRemote": {
     "status": "machine",
     "source": "8cb73afe",
@@ -2083,6 +2203,31 @@
     "status": "machine",
     "source": "202bd8a8",
     "draft": "e61ef3fa"
+  },
+  "settings.keywords.connectDevices": {
+    "status": "machine",
+    "source": "20fc31eb",
+    "draft": "e597eeb5"
+  },
+  "settings.keywords.connectOnQuit": {
+    "status": "machine",
+    "source": "6e9efef5",
+    "draft": "cb3fdf08"
+  },
+  "settings.keywords.connectKnown": {
+    "status": "machine",
+    "source": "3204b4bb",
+    "draft": "6b336489"
+  },
+  "settings.keywords.connectLog": {
+    "status": "machine",
+    "source": "cab9dc3e",
+    "draft": "2f6f525d"
+  },
+  "settings.keywords.connectReport": {
+    "status": "machine",
+    "source": "4e266957",
+    "draft": "3a593032"
   },
   "settings.keywords.blockExplicit": {
     "status": "machine",

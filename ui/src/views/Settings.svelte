@@ -32,6 +32,7 @@
   import UpdatesSection from "../lib/components/UpdatesSection.svelte";
   import Loading from "../lib/components/Loading.svelte";
   import AutoMixPanel from "../lib/components/settings/AutoMixPanel.svelte";
+  import ConnectSettings from "../lib/components/settings/ConnectSettings.svelte";
   import LibraryBackups from "../lib/components/settings/LibraryBackups.svelte";
   import SourcesPanel from "../lib/components/settings/SourcesPanel.svelte";
   import Button from "../lib/components/settings/Button.svelte";
@@ -1422,6 +1423,8 @@
                 onchange={(prevent_clipping) => setReplayGain({ prevent_clipping })}
               />
             </SettingsSection>
+
+            <ConnectSettings {toasts} />
             </div>
             <div class="col">
             <SettingsSection
