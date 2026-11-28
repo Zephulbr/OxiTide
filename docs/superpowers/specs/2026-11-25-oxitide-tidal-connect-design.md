@@ -197,7 +197,7 @@ pub enum RenderReport {
 
 | Consumer | While casting |
 |---|---|
-| Player bar / UI (`position_feed`) | Same `state` / `position` events. `PlaybackState.cast` (new: `Option<CastInfo { device_name, device_id }>`) shows "Playing on <device>". `stream` is `None`, `dsp_active` false, `bit_perfect` false, with no quality line and no BP badge. Volume is the device's (below), so `volume_fixed` stays false. |
+| Player bar / UI (`position_feed`) | Same `state` / `position` events. `PlaybackState.cast` (new: `Option<CastInfo { device_name, device_id }>`) shows "Playing on <device>". The song, artist and artwork show as usual (from the device's `notifyMediaChanged` item id, matched to the queue). `stream` is `None`, `dsp_active` false, `bit_perfect` false, with no BP badge. The quality line reads "<device> · <tier>" (§11 point 3): the tier is the track's TIDAL tier capped by the quality sent in `loadCloudQueue`, because the device fetches its own stream and does not report what it plays; it never shows a sample rate or bit depth. Volume is the device's (below), so `volume_fixed` stays false. |
 | Queue view | Unchanged, plus a "Not on <device>" label on Local items (TC-D4). |
 | Tray, thumbbar, SMTC/MPRIS, Discord | Unchanged: driven by `State` and `NowPlaying`. Discord says what it says today. |
 | History, scrobbling | Unchanged: a play counts from `NowPlaying` and the position ticks, which now come from the device's progress. |
@@ -310,7 +310,7 @@ edits, which must stay within the UI `long_task_max_ms` budget, and no new budge
 - **UI:** the Connect section, the banner and the quit dialog in jsdom, plus i18n checks.
 - **Owner bench (manual):** TIDAL desktop's `tidal_connect_application.exe` on `127.0.0.1` with the probe's `bench-host`, as in the spike. The owner has no Connect hardware; this is the owner's smoke.
 - **Device smoke (manual):** a V2 preview build run by issue #11's author on the WiiM, from a checklist note in `plans/notes/`. The M7 release gate needs both smokes with their evidence: the bench log, and the author's report with build id and firmware.
-- **Preview cast log** (owner, 2026-11-28): the tester uses casting in normal listening on the M6b preview build, and reports problems before the release. A preview build keeps a cast log beside its other logs, scrubbed as §5.7 requires (no tokens, user, session or queue ids, no device address; the device's name only). It records per cast: start and stop and who started it, every `resultCode` other than 0, server errors, socket losses and reconnects, each token renewal and the device's next status, and, after *Leave it playing* or a quit, what the next start's reattach found (still playing, its progress, or stopped, with the time since the quit). Settings → Playback → TIDAL Connect has *Copy cast report*: the last 7 days of that log, summarised, for the tester to paste into the issue. Release builds keep the log off unless the user turns it on.
+- **Preview cast log** (owner, 2026-11-28): the tester uses casting in normal listening on the M6b preview build, and reports problems before the release. A preview build keeps a cast log beside its other logs, scrubbed as §5.7 requires (no tokens, user, session or queue ids, no device address; the device's name only). It records per cast: start and stop and who started it, every `resultCode` other than 0, server errors, socket losses and reconnects, each token renewal and the device's next status, and, after *Leave it playing* or a quit, what the next start's reattach found (still playing, its progress, or stopped, with the time since the quit). Settings → Playback → TIDAL Connect has *Copy cast report*: the last 7 days of that log, summarised, for the tester to paste into the issue. Release builds keep the log off unless the user turns it on (owner, 2026-11-28).
 
 ## 9. Probe 2: a gate before the M6b plan
 
@@ -356,4 +356,4 @@ wants to run it.
 
 1. Probe 2 results (P1–P5) and the fallbacks they trigger. Owner, after the run.
 2. ~~The default for "Show Connect devices".~~ Decided 2026-11-28: off until turned on (TC-D9).
-3. Whether the casting banner is enough, or the player bar's quality line should also read "<device> · TIDAL" in place of the stream line. Owner, at UI review.
+3. ~~Whether the casting banner is enough, or the player bar's quality line should also read "<device> · TIDAL".~~ Decided 2026-11-28: the bar keeps the song and shows "<device> · <tier>" (§5.4's table). The exact look is settled at UI review, next to a screenshot of TIDAL's own app while it casts (asked of the tester).
