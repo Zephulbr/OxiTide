@@ -3,23 +3,17 @@
 
 use std::time::{Duration, Instant};
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
-use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
 
-use crate::discover;
+use crate::device::{self, ConnectError, Endpoint, Ws, PING_EVERY};
 use crate::interrupt;
 use crate::log::Log;
 use crate::scrub::summarize;
 use crate::tidal::{self, CloudQueue, Session, Track};
-use crate::tls;
-
-/// TIDAL's controller pings every 15 s and gives up after 31 s of silence.
-const PING_EVERY: Duration = Duration::from_secs(15);
 
 pub struct CastOptions {
     pub device: Option<String>,
@@ -60,51 +54,6 @@ impl Findings {
     }
 }
 
-struct Endpoint {
-    host: String,
-    port: u16,
-    label: String,
-}
-
-async fn pick_device(log: &Log, opts: &CastOptions) -> Result<Endpoint> {
-    if let Some(spec) = &opts.device {
-        if let Some((host, port)) = spec.rsplit_once(':') {
-            if let Ok(port) = port.parse::<u16>() {
-                return Ok(Endpoint {
-                    host: host.to_string(),
-                    port,
-                    label: format!("{host}:{port}"),
-                });
-            }
-        }
-    }
-    let devices = discover::discover(log, opts.discover_seconds).await?;
-    let wanted = opts.device.as_deref().map(str::to_lowercase);
-    let matching: Vec<_> = devices
-        .iter()
-        .filter(|d| match &wanted {
-            Some(w) => d.name.to_lowercase().contains(w),
-            None => true,
-        })
-        .collect();
-    match matching.as_slice() {
-        [one] => Ok(Endpoint {
-            host: one.host.clone(),
-            port: one.port,
-            label: one.label(),
-        }),
-        [] if devices.is_empty() => bail!(
-            "no TIDAL Connect device found. Check that this PC is on the same network as the \
-             device (not a guest network), that the device is on, and that Windows Firewall \
-             allowed this program on private networks."
-        ),
-        [] => bail!("no device matches --device; see the list above"),
-        _ => {
-            bail!("more than one device found; rerun with --device \"<name>\" (see the list above)")
-        }
-    }
-}
-
 pub async fn run(log: &Log, opts: &CastOptions, findings: &mut Findings) -> Result<()> {
     let login = tidal::load_login(&opts.keyring_service)?;
     log.scrubber.add(&login.access_token, "token");
@@ -118,7 +67,7 @@ pub async fn run(log: &Log, opts: &CastOptions, findings: &mut Findings) -> Resu
     log.scrubber.add(&session.session_id, "session-id");
     log.line("TIDAL account session OK.");
 
-    let endpoint = pick_device(log, opts).await?;
+    let endpoint = device::pick_device(log, opts.device.as_deref(), opts.discover_seconds).await?;
     findings.device = Some(endpoint.label.clone());
 
     let tracks = tidal::pick_tracks(
@@ -126,6 +75,8 @@ pub async fn run(log: &Log, opts: &CastOptions, findings: &mut Findings) -> Resu
         &login.access_token,
         &session.country_code,
         &opts.tracks,
+        3,
+        3,
     )
     .await?;
     for t in &tracks {
@@ -136,8 +87,15 @@ pub async fn run(log: &Log, opts: &CastOptions, findings: &mut Findings) -> Resu
             t.artists.join(", ")
         ));
     }
-    let queue =
-        tidal::create_queue(&http, &login.access_token, &session.country_code, &tracks).await?;
+    let queue = tidal::create_queue(
+        &http,
+        &login.access_token,
+        &session.country_code,
+        &tracks,
+        "off",
+    )
+    .await?;
+    log.scrubber.add(&queue.id, "queue");
     findings.queue_created = true;
     let matches = queue.items.len() == tracks.len()
         && queue
@@ -184,8 +142,8 @@ pub async fn run(log: &Log, opts: &CastOptions, findings: &mut Findings) -> Resu
     outcome
 }
 
-type Sink = SplitSink<WebSocketStream<MaybeTlsStream<TcpStream>>, Message>;
-type Stream = SplitStream<WebSocketStream<MaybeTlsStream<TcpStream>>>;
+type Sink = SplitSink<Ws, Message>;
+type Stream = SplitStream<Ws>;
 
 struct Conn<'a> {
     log: &'a Log,
@@ -316,9 +274,9 @@ impl Conn<'_> {
     }
 }
 
-/// The `contentServerInfo` / `queueServerInfo` object of `loadCloudQueue`.
-/// No refresh token, as TIDAL desktop sends it.
-fn server_info(server_url: &str, token: &str, query: Value) -> Value {
+/// The `contentServerInfo` / `queueServerInfo` object of `loadCloudQueue`
+/// and `updateServerInfo`. No refresh token, as TIDAL desktop sends it.
+pub fn server_info(server_url: &str, token: &str, query: Value) -> Value {
     json!({
         "authInfo": {
             "oauthServerInfo": {
@@ -337,14 +295,56 @@ fn server_info(server_url: &str, token: &str, query: Value) -> Value {
     })
 }
 
+/// Both server infos for `token` (content with the stream quality).
+pub fn server_infos(token: &str, quality: &str) -> (Value, Value) {
+    (
+        server_info(
+            tidal::CONTENT_SERVER_URL,
+            token,
+            json!({"audiomode": "STEREO", "audioquality": quality}),
+        ),
+        server_info(tidal::QUEUE_SERVER_URL, token, json!({})),
+    )
+}
+
+/// `loadCloudQueue` for `queue`, starting at `first` (its item `item_id`).
+pub fn load_cloud_queue(
+    queue: &CloudQueue,
+    item_id: &str,
+    first: &Track,
+    token: &str,
+    quality: &str,
+) -> Value {
+    let (content, queue_server) = server_infos(token, quality);
+    json!({
+        "autoplay": true,
+        "command": "loadCloudQueue",
+        "contentServerInfo": content,
+        "currentMediaInfo": media_info(item_id, first),
+        "position": 0,
+        "queueInfo": {
+            "maxAfterSize": 10,
+            "maxBeforeSize": 10,
+            "queueId": queue.id,
+            "repeatMode": queue.repeat_mode,
+            "shuffled": queue.shuffled,
+        },
+        "queueServerInfo": queue_server,
+    })
+}
+
 fn current_media_info(queue: &CloudQueue, tracks: &[Track]) -> Value {
     let pos = queue.position.min(tracks.len().saturating_sub(1));
-    let track = &tracks[pos];
     let item_id = queue
         .items
         .get(pos)
         .map(|i| i.id.clone())
         .unwrap_or_default();
+    media_info(&item_id, &tracks[pos])
+}
+
+/// A `mediaInfo` object (`currentMediaInfo`, `selectQueueItem`).
+pub fn media_info(item_id: &str, track: &Track) -> Value {
     let mut metadata = json!({
         "albumTitle": track.album_title,
         "artists": track.artists,
@@ -374,39 +374,16 @@ async fn drive(
     opts: &CastOptions,
     findings: &mut Findings,
 ) -> Result<()> {
-    let (config, verifier) = tls::client_config()?;
-    let url = format!("wss://{}:{}", endpoint.host, endpoint.port);
-    log.line(format!(
-        "Connecting to {} (TLS, trusting only TIDAL's Connect CA)...",
-        endpoint.label
-    ));
-    let connect = tokio_tungstenite::connect_async_tls_with_config(
-        url.as_str(),
-        None,
-        false,
-        Some(Connector::Rustls(config)),
-    );
-    let ws = match tokio::time::timeout(Duration::from_secs(10), connect).await {
-        Err(_) => bail!("timed out connecting to the device"),
-        Ok(Err(e)) => {
-            if let Some(failure) = verifier.failure() {
+    let ws = match device::connect(log, endpoint, Duration::from_secs(10)).await {
+        Ok(ws) => ws,
+        Err(e) => {
+            if matches!(e, ConnectError::Tls) {
                 findings.tls_ok = Some(false);
-                log.line(failure);
-                log.line("The device presented this certificate chain:");
-                for cert in verifier.presented() {
-                    log.plain(tls::to_pem(&cert));
-                }
-                bail!("TLS verification failed; nothing was sent to the device");
             }
-            bail!("could not connect to the device: {e}");
+            return Err(e.into_anyhow());
         }
-        Ok(Ok((ws, _response))) => ws,
     };
     findings.tls_ok = Some(true);
-    log.line(format!(
-        "TLS OK: the device certificate chains to TIDAL's CA ({} certificate(s) presented).",
-        verifier.presented().len()
-    ));
     let (sink, stream) = ws.split();
     let mut conn = Conn {
         log,
@@ -487,26 +464,14 @@ async fn session_steps(
         .and_then(Value::as_str)
         .map(str::to_string);
     findings.second_track = tracks.get(1).map(|t| t.id.to_string());
+    let pos = queue.position.min(tracks.len().saturating_sub(1));
+    let item_id = queue
+        .items
+        .get(pos)
+        .map(|i| i.id.clone())
+        .unwrap_or_default();
     conn.send(
-        json!({
-            "autoplay": true,
-            "command": "loadCloudQueue",
-            "contentServerInfo": server_info(
-                tidal::CONTENT_SERVER_URL,
-                token,
-                json!({"audiomode": "STEREO", "audioquality": opts.quality}),
-            ),
-            "currentMediaInfo": first,
-            "position": 0,
-            "queueInfo": {
-                "maxAfterSize": 10,
-                "maxBeforeSize": 10,
-                "queueId": queue.id,
-                "repeatMode": queue.repeat_mode,
-                "shuffled": queue.shuffled,
-            },
-            "queueServerInfo": server_info(tidal::QUEUE_SERVER_URL, token, json!({})),
-        }),
+        load_cloud_queue(queue, &item_id, &tracks[pos], token, &opts.quality),
         &format!(
             "loadCloudQueue ({} tracks, first {}, quality {})",
             tracks.len(),

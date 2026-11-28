@@ -6,17 +6,18 @@ use std::sync::RwLock;
 
 use serde_json::{Map, Value};
 
-/// Replaces known secret values (token, user id, session ids) and anything
-/// that looks like a bearer token, a JWT or a country code parameter.
+/// Replaces known secret values (token, user id, session ids, queue ids) and
+/// anything that looks like a bearer token, a JWT or a country code parameter.
 #[derive(Default)]
 pub struct Scrubber {
-    secrets: RwLock<Vec<(String, &'static str)>>,
+    secrets: RwLock<Vec<(String, String)>>,
 }
 
 impl Scrubber {
     /// Registers a literal value to replace with `<label>`. Values shorter than
     /// four characters are ignored: replacing them would mangle ordinary text.
-    pub fn add(&self, value: &str, label: &'static str) {
+    /// A value already registered keeps its first label.
+    pub fn add(&self, value: &str, label: &str) {
         let value = value.trim();
         if value.len() < 4 {
             return;
@@ -25,7 +26,7 @@ impl Scrubber {
         if secrets.iter().any(|(v, _)| v == value) {
             return;
         }
-        secrets.push((value.to_string(), label));
+        secrets.push((value.to_string(), label.to_string()));
         // Longest first, so a value that contains another is replaced whole.
         secrets.sort_by_key(|(v, _)| std::cmp::Reverse(v.len()));
     }
@@ -108,6 +109,10 @@ const PLAIN_KEYS: &[&str] = &[
     "type",
     "result",
     "reason",
+    // Probe 2: `notifySessionEnded`, `refreshQueue` echoes, request results.
+    "suspended",
+    "queueId",
+    "itemId",
 ];
 
 /// An allowlisted view of a message from a device or the receiver binary.
@@ -130,7 +135,16 @@ pub fn summarize(msg: &Value) -> Value {
             "queueInfo" => {
                 out.insert(
                     key.clone(),
-                    pick(value, &["queueId", "repeatMode", "shuffled"]),
+                    pick(
+                        value,
+                        &[
+                            "queueId",
+                            "repeatMode",
+                            "shuffled",
+                            "maxAfterSize",
+                            "maxBeforeSize",
+                        ],
+                    ),
                 );
             }
             // Server errors are the evidence when a device rejects the
@@ -337,6 +351,105 @@ mod tests {
             s.scrub(r#"{\"countryCode\":\"ZZ\"}"#),
             r#"{\"countryCode\":\"<cc>\"}"#
         );
+    }
+
+    const QUEUE: &str = "3f2b9c1e-7a44-4d0e-9b1a-5c6d7e8f9a0b";
+    const ITEM: &str = "9e8d7c6b-5a49-4382-a1b0-c9d8e7f6a5b4";
+    const SESSION: &str = "a1b2c3d4-e5f6-4789-90ab-cdef01234567";
+
+    /// A scrubber set up as probe 2 sets it up mid-run.
+    fn probe2_scrubber() -> Scrubber {
+        let s = Scrubber::default();
+        s.add(JWT, "token");
+        s.add("123456789", "user-id");
+        s.add(QUEUE, "queue-1");
+        s.add(ITEM, "q1:T5");
+        s.add(SESSION, "connect-session");
+        s
+    }
+
+    fn logged(s: &Scrubber, msg: &Value) -> String {
+        s.scrub(&format!("<- {}", summarize(msg)))
+    }
+
+    #[test]
+    fn probe2_device_reports_keep_their_evidence_and_lose_their_ids() {
+        let s = probe2_scrubber();
+        let cases = [
+            json!({"command": "notifyDeviceStatusChanged", "volume": {"level": 0.15, "mute": false, "owner": "x"}}),
+            json!({"command": "notifyQueueChanged", "queueInfo": {"queueId": QUEUE, "repeatMode": "all", "shuffled": false, "maxAfterSize": 10, "maxBeforeSize": 10, "customData": "{\"userId\":123456789}"}}),
+            json!({"command": "notifyQueueItemsChanged", "queueInfo": {"queueId": QUEUE, "items": [{"id": ITEM}]}}),
+            json!({"command": "notifyRequestResult", "requestId": 7, "resultCode": 0, "queueId": QUEUE}),
+            json!({"command": "notifyMediaChanged", "mediaInfo": {"itemId": ITEM, "mediaId": "58990486", "metadata": {"title": "Song"}}}),
+            json!({"command": "notifySessionStarted", "sessionId": SESSION, "joined": true}),
+            json!({"command": "notifySessionEnded", "sessionId": SESSION, "suspended": false}),
+            json!({"command": "notifyPlayerStatusChanged", "playerState": "PLAYING", "progress": 12345, "itemId": ITEM}),
+        ];
+        for msg in &cases {
+            let line = logged(&s, msg);
+            for secret in [QUEUE, ITEM, SESSION, "123456789", "eyJ"] {
+                assert!(!line.contains(secret), "{secret} in {line}");
+            }
+        }
+        let volume = logged(&s, &cases[0]);
+        assert!(volume.contains("\"level\":0.15"), "{volume}");
+        assert!(volume.contains("\"mute\":false"), "{volume}");
+        assert!(!volume.contains("owner"), "{volume}");
+        let queue = logged(&s, &cases[1]);
+        assert!(queue.contains("\"queueId\":\"<queue-1>\""), "{queue}");
+        assert!(queue.contains("\"repeatMode\":\"all\""), "{queue}");
+        let result = logged(&s, &cases[3]);
+        assert!(result.contains("\"resultCode\":0"), "{result}");
+        let media = logged(&s, &cases[4]);
+        assert!(media.contains("\"itemId\":\"<q1:T5>\""), "{media}");
+        let ended = logged(&s, &cases[6]);
+        assert!(ended.contains("\"suspended\":false"), "{ended}");
+        assert!(ended.contains("<connect-session>"), "{ended}");
+    }
+
+    /// A device that echoed `updateServerInfo` (P4) would carry the new
+    /// token in two server infos; none of it may reach the log.
+    #[test]
+    fn an_echoed_update_server_info_does_not_leak_the_token() {
+        let s = probe2_scrubber();
+        let info = json!({"authInfo": {"oauthServerInfo": {"authInfo": {
+            "headerAuth": format!("Bearer {JWT}"),
+            "oauthParameters": {"accessToken": JWT, "refreshToken": ""}}}}});
+        let msg = json!({
+            "command": "updateServerInfo", "requestId": 40,
+            "contentServerInfo": info, "queueServerInfo": info,
+        });
+        let line = logged(&s, &msg);
+        assert!(!line.contains("eyJ"), "{line}");
+        assert!(!line.contains("Bearer"), "{line}");
+        assert!(line.contains("otherKeys"), "{line}");
+    }
+
+    /// Probe 2's own lines name items, queues and the session by value; the
+    /// scrubber turns them into their labels.
+    #[test]
+    fn probe2_status_and_http_lines_are_labelled() {
+        let s = probe2_scrubber();
+        let line = format!(
+            "PUT connectqueue /v1/queues/{QUEUE}/items?countryCode=ZZ (append after {ITEM}) -> HTTP 412: {{\"userId\":123456789}}"
+        );
+        assert_eq!(
+            s.scrub(&line),
+            "PUT connectqueue /v1/queues/<queue-1>/items?countryCode=<cc> (append after <q1:T5>) -> HTTP 412: {\"userId\":<user-id>}"
+        );
+        let end = format!("-> endSession {{\"sessionId\":\"{SESSION}\"}}");
+        assert_eq!(
+            s.scrub(&end),
+            "-> endSession {\"sessionId\":\"<connect-session>\"}"
+        );
+    }
+
+    #[test]
+    fn a_new_token_registered_mid_run_is_scrubbed_too() {
+        let s = probe2_scrubber();
+        let renewed = "not-a-jwt-renewed-access-token-value";
+        s.add(renewed, "token-2");
+        assert_eq!(s.scrub(&format!("token {renewed}")), "token <token-2>");
     }
 
     #[test]

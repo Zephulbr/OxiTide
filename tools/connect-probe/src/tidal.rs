@@ -26,14 +26,17 @@ struct SavedTokens {
     expires_at: Option<i64>,
 }
 
+#[derive(Clone)]
 pub struct Login {
     pub access_token: String,
     pub minutes_left: Option<i64>,
+    /// Unix seconds, as OxiTide saved it.
+    pub expires_at: Option<i64>,
 }
 
 /// Reads OxiTide's saved login from the OS keyring (service `oxitide`, user
-/// `tidal`, as OxiTide 1.x writes it). Never writes.
-pub fn load_login(service: &str) -> Result<Login> {
+/// `tidal`, as OxiTide 1.x writes it), whatever its lifetime. Never writes.
+pub fn read_login(service: &str) -> Result<Login> {
     let entry = keyring::Entry::new(service, "tidal").context("keyring unavailable")?;
     let json = match entry.get_password() {
         Ok(json) => json,
@@ -45,23 +48,30 @@ pub fn load_login(service: &str) -> Result<Login> {
     let saved: SavedTokens =
         serde_json::from_str(&json).context("OxiTide's saved login has an unexpected format")?;
     let now = unix_now();
-    let minutes_left = saved.expires_at.map(|at| (at - now) / 60);
-    if let Some(at) = saved.expires_at {
-        if at - now < MIN_TOKEN_SECONDS {
-            bail!(
-                "OxiTide's saved login expires too soon ({} min left). Open OxiTide and let it \
-                 load (it renews the login on start), close it again, then rerun.",
-                (at - now).max(0) / 60
-            );
-        }
-    }
     Ok(Login {
         access_token: saved.access_token,
-        minutes_left,
+        minutes_left: saved.expires_at.map(|at| (at - now) / 60),
+        expires_at: saved.expires_at,
     })
 }
 
-fn unix_now() -> i64 {
+/// [`read_login`], refusing a login with less than 15 minutes left.
+pub fn load_login(service: &str) -> Result<Login> {
+    let login = read_login(service)?;
+    if let Some(at) = login.expires_at {
+        let left = at - unix_now();
+        if left < MIN_TOKEN_SECONDS {
+            bail!(
+                "OxiTide's saved login expires too soon ({} min left). Open OxiTide and let it \
+                 load (it renews the login on start), close it again, then rerun.",
+                left.max(0) / 60
+            );
+        }
+    }
+    Ok(login)
+}
+
+pub fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -156,13 +166,20 @@ impl Track {
     }
 }
 
-/// Three streamable tracks: the ids given, or the first hits of a search.
+/// Streamable tracks: the ids given (at least `min`), or up to `want` hits of
+/// a search, one per title (a search can return the same song under several
+/// ids, which would make a queue's items hard to tell apart).
 pub async fn pick_tracks(
     http: &reqwest::Client,
     token: &str,
     country: &str,
     ids: &[u64],
+    want: usize,
+    min: usize,
 ) -> Result<Vec<Track>> {
+    if !ids.is_empty() && ids.len() < min {
+        bail!("--tracks needs at least {min} ids for this command");
+    }
     if !ids.is_empty() {
         let mut tracks = Vec::new();
         for id in ids {
@@ -177,31 +194,47 @@ pub async fn pick_tracks(
         }
         return Ok(tracks);
     }
+    let limit = want.clamp(20, 100).to_string();
     let resp = http
         .get(format!("{API}/search/tracks"))
         .query(&[
             ("query", "Daft Punk"),
-            ("limit", "20"),
+            ("limit", limit.as_str()),
             ("countryCode", country),
         ])
         .bearer_auth(token)
         .send()
         .await?;
     let body = expect_ok(resp, "GET /v1/search/tracks").await?;
-    let tracks: Vec<Track> = body
+    let mut tracks: Vec<Track> = Vec::new();
+    for v in body
         .get("items")
         .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter(|v| Track::streamable(v))
-                .filter_map(Track::from_json)
-                .take(3)
-                .collect()
-        })
-        .unwrap_or_default();
-    if tracks.len() < 3 {
-        bail!("search returned fewer than three streamable tracks; rerun with --tracks <id,id,id>");
+        .into_iter()
+        .flatten()
+    {
+        if !Track::streamable(v) {
+            continue;
+        }
+        let Some(t) = Track::from_json(v) else {
+            continue;
+        };
+        let title = t.title.to_lowercase();
+        if tracks
+            .iter()
+            .any(|k| k.id == t.id || k.title.to_lowercase() == title)
+        {
+            continue;
+        }
+        tracks.push(t);
+        if tracks.len() == want {
+            break;
+        }
+    }
+    if tracks.len() < min {
+        bail!(
+            "search returned fewer than {min} streamable tracks; rerun with --tracks <id,id,...>"
+        );
     }
     Ok(tracks)
 }
@@ -219,6 +252,8 @@ pub struct CloudQueue {
     pub position: usize,
     pub repeat_mode: String,
     pub shuffled: bool,
+    /// The last `ETag` the queue server returned: the next write's `If-Match`.
+    pub etag: Option<String>,
 }
 
 fn queue_params(country: &str) -> [(&'static str, String); 3] {
@@ -237,33 +272,51 @@ fn as_string(v: Option<&Value>) -> String {
     }
 }
 
-/// `POST /v1/queues`, with the body TIDAL's web player sends.
+/// One new queue item, as TIDAL's web player sends it.
+fn new_item(t: &Track, original_order: usize) -> Value {
+    json!({
+        "media_id": t.id.to_string(),
+        "properties": {
+            "active": "false",
+            "original_order": original_order.to_string(),
+            "source_id": t.album_id.to_string(),
+            "source_type": "ALBUM",
+        },
+        "type": "track",
+    })
+}
+
+fn etag_of(resp: &reqwest::Response) -> Option<String> {
+    resp.headers()
+        .get(reqwest::header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string)
+}
+
+/// TIDAL sends at most this many items per queue request.
+pub const MAX_ITEMS_PER_REQUEST: usize = 100;
+
+/// `POST /v1/queues`, with the body TIDAL's web player sends (at most 100
+/// items; `repeat` is `off`, `all` or `one`).
 pub async fn create_queue(
     http: &reqwest::Client,
     token: &str,
     country: &str,
     tracks: &[Track],
+    repeat: &str,
 ) -> Result<CloudQueue> {
+    if tracks.len() > MAX_ITEMS_PER_REQUEST {
+        bail!("a cloud queue is created with at most {MAX_ITEMS_PER_REQUEST} items");
+    }
     let items: Vec<Value> = tracks
         .iter()
         .enumerate()
-        .map(|(i, t)| {
-            json!({
-                "media_id": t.id.to_string(),
-                "properties": {
-                    "active": "false",
-                    "original_order": i.to_string(),
-                    "source_id": t.album_id.to_string(),
-                    "source_type": "ALBUM",
-                },
-                "type": "track",
-            })
-        })
+        .map(|(i, t)| new_item(t, i))
         .collect();
     let body = json!({
         "items": items,
         "properties": {"position": 0},
-        "repeat_mode": "off",
+        "repeat_mode": repeat,
         "shuffled": false,
     });
     let resp = http
@@ -273,23 +326,13 @@ pub async fn create_queue(
         .json(&body)
         .send()
         .await?;
+    let etag = etag_of(&resp);
     let v = expect_ok(resp, "POST connectqueue /v1/queues").await?;
     let id = as_string(v.get("id"));
     if id.is_empty() {
         bail!("cloud queue response has no id");
     }
-    let items = v
-        .get("items")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .map(|it| QueueItem {
-                    id: as_string(it.get("id")),
-                    media_id: as_string(it.get("media_id")),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let items = parse_items(&v);
     let position = as_string(v.pointer("/properties/position"))
         .parse()
         .unwrap_or(0);
@@ -303,7 +346,164 @@ pub async fn create_queue(
             .unwrap_or("off")
             .to_string(),
         shuffled: v.get("shuffled").and_then(Value::as_bool).unwrap_or(false),
+        etag,
     })
+}
+
+fn parse_items(v: &Value) -> Vec<QueueItem> {
+    v.get("items")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .map(|it| QueueItem {
+                    id: as_string(it.get("id")),
+                    media_id: as_string(it.get("media_id")),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `GET queues/{id}/items`, every page: the queue's order as the server
+/// holds it.
+pub async fn queue_items(
+    http: &reqwest::Client,
+    token: &str,
+    country: &str,
+    queue: &CloudQueue,
+) -> Result<Vec<QueueItem>> {
+    let url = format!("{QUEUE_API}/queues/{}/items", queue.id);
+    let mut items = Vec::new();
+    for _ in 0..20 {
+        let resp = http
+            .get(&url)
+            .query(&queue_params(country))
+            .query(&[("limit", "100"), ("offset", &items.len().to_string())])
+            .bearer_auth(token)
+            .send()
+            .await?;
+        let v = expect_ok(resp, "GET connectqueue queue items").await?;
+        let page = parse_items(&v);
+        let total = v.get("total").and_then(Value::as_u64).map(|t| t as usize);
+        let empty = page.is_empty();
+        items.extend(page);
+        if empty || total.is_none_or(|t| items.len() >= t) {
+            break;
+        }
+    }
+    Ok(items)
+}
+
+/// The queue's current `ETag`, from `GET queues/{id}`.
+async fn fetch_etag(
+    http: &reqwest::Client,
+    token: &str,
+    country: &str,
+    id: &str,
+) -> Result<Option<String>> {
+    let resp = http
+        .get(format!("{QUEUE_API}/queues/{id}"))
+        .query(&queue_params(country))
+        .bearer_auth(token)
+        .send()
+        .await?;
+    let etag = etag_of(&resp);
+    expect_ok(resp, "GET connectqueue queue").await?;
+    Ok(etag)
+}
+
+/// What a queue write did, for the log.
+pub struct Written {
+    pub status: u16,
+    /// The response carried the next `ETag` (otherwise it was read back with
+    /// a `GET`).
+    pub etag_in_response: bool,
+}
+
+/// Sends a queue write with `If-Match: <last ETag>` and keeps the `ETag` it
+/// returns for the next one. A `412` (stale ETag) is reported as such.
+async fn write(
+    req: reqwest::RequestBuilder,
+    http: &reqwest::Client,
+    token: &str,
+    country: &str,
+    queue: &mut CloudQueue,
+    what: &str,
+) -> Result<Written> {
+    let mut req = req.query(&queue_params(country)).bearer_auth(token);
+    if let Some(etag) = &queue.etag {
+        req = req.header(reqwest::header::IF_MATCH, etag);
+    }
+    let resp = req.send().await?;
+    let status = resp.status();
+    if status == reqwest::StatusCode::PRECONDITION_FAILED {
+        let text = resp.text().await.unwrap_or_default();
+        let snippet: String = text.chars().take(300).collect();
+        bail!("{what} -> HTTP 412 (stale ETag; If-Match was rejected): {snippet}");
+    }
+    let etag = etag_of(&resp);
+    expect_ok(resp, what).await?;
+    let etag_in_response = etag.is_some();
+    queue.etag = match etag {
+        Some(e) => Some(e),
+        None => fetch_etag(http, token, country, &queue.id).await?,
+    };
+    Ok(Written {
+        status: status.as_u16(),
+        etag_in_response,
+    })
+}
+
+/// `PUT queues/{id}/items {item_id?, items, mode}`: `mode` is `append`
+/// (after `item_id`, or at the end) or `prepend` (before it, or at the start).
+#[allow(clippy::too_many_arguments)]
+pub async fn add_items(
+    http: &reqwest::Client,
+    token: &str,
+    country: &str,
+    queue: &mut CloudQueue,
+    item_id: Option<&str>,
+    tracks: &[(usize, &Track)],
+    mode: &str,
+) -> Result<Written> {
+    let mut body = json!({
+        "items": tracks.iter().map(|(order, t)| new_item(t, *order)).collect::<Vec<_>>(),
+        "mode": mode,
+    });
+    if let Some(id) = item_id {
+        body["item_id"] = json!(id);
+    }
+    let req = http
+        .put(format!("{QUEUE_API}/queues/{}/items", queue.id))
+        .json(&body);
+    write(req, http, token, country, queue, "PUT connectqueue items").await
+}
+
+/// `PATCH queues/{id}/items {after, ids}`: moves `ids` after `after`.
+pub async fn move_items(
+    http: &reqwest::Client,
+    token: &str,
+    country: &str,
+    queue: &mut CloudQueue,
+    after: &str,
+    ids: &[&str],
+) -> Result<Written> {
+    let req = http
+        .patch(format!("{QUEUE_API}/queues/{}/items", queue.id))
+        .json(&json!({"after": after, "ids": ids}));
+    write(req, http, token, country, queue, "PATCH connectqueue items").await
+}
+
+/// `DELETE queues/{id}/items/{uid}`.
+pub async fn remove_item(
+    http: &reqwest::Client,
+    token: &str,
+    country: &str,
+    queue: &mut CloudQueue,
+    uid: &str,
+) -> Result<Written> {
+    let req = http.delete(format!("{QUEUE_API}/queues/{}/items/{uid}", queue.id));
+    write(req, http, token, country, queue, "DELETE connectqueue item").await
 }
 
 /// `GET` the queue for its ETag, then `DELETE` it with `If-Match`.

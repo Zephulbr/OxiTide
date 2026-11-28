@@ -1,15 +1,23 @@
 //! OxiTide TIDAL Connect probe (spike for issue #11).
 //!
-//! Plays three tracks on a TIDAL Connect device using OxiTide's saved login,
-//! then tries pause, play and skip, ends the session and deletes the cloud
-//! queue it created. The log it writes leaves out the login token, the
-//! account id and the country, so it can be pasted into a GitHub issue.
+//! `cast` (the first probe) plays three tracks on a TIDAL Connect device
+//! using OxiTide's saved login, then tries pause, play and skip, ends the
+//! session and deletes the cloud queue it created. `probe2` checks the calls
+//! the casting design rests on (queue edits, transport, volume, a device left
+//! on its own past the login's expiry, a renewed token). The logs leave out
+//! the login token, the account id, session and queue ids and the country,
+//! so they can be pasted into a GitHub issue.
 
+mod awake;
 mod bench;
 mod cast;
+mod console;
+mod device;
 mod discover;
 mod interrupt;
 mod log;
+mod plan;
+mod probe2;
 mod scrub;
 mod tidal;
 mod tls;
@@ -20,20 +28,26 @@ use anyhow::{bail, Result};
 
 use crate::cast::{CastOptions, Findings};
 use crate::log::Log;
+use crate::probe2::Probe2Options;
 
 const HELP: &str = "\
 oxitide-connect-probe: tests whether a TIDAL Connect device (e.g. a WiiM) accepts OxiTide.
 
 Usage:
-  oxitide-connect-probe                 same as `cast` (finds the device on its own)
-  oxitide-connect-probe cast [options]  play 3 tracks, pause, play, skip, stop
+  oxitide-connect-probe                 asks which test to run (double-click)
+  oxitide-connect-probe cast [options]  the first probe: play 3 tracks, pause, play, skip, stop
+  oxitide-connect-probe probe2 [options]
+                                        probe 2, several hours: queue edits, transport, volume,
+                                        the device left on its own until the login has expired,
+                                        then a login OxiTide renewed
   oxitide-connect-probe discover        only list TIDAL Connect devices on the network
   oxitide-connect-probe tls-check HOST:PORT
                                         only check the device's TLS certificate (sends nothing)
 
-Options for cast:
+Options for cast and probe2:
   --device NAME|HOST:PORT   pick a device by (part of) its name, or connect directly
-  --tracks ID,ID,ID         TIDAL track ids to queue (default: three search results)
+  --tracks ID,ID,...        TIDAL track ids to queue (cast: 3, probe2: at least 8;
+                            default: search results)
   --quality Q               LOW | HIGH | LOSSLESS | HI_RES_LOSSLESS (default LOSSLESS)
   --keyring-service NAME    OxiTide's keyring service (default: oxitide)
   --seconds N               longest wait for devices (default 20; ends 3 s after the first)
@@ -56,6 +70,9 @@ struct Args {
     port: u16,
     service_type: Option<String>,
     interactive: bool,
+    p5_every_min: f64,
+    p5_minutes: Option<f64>,
+    p4_same_login: bool,
 }
 
 fn parse_args() -> Result<Args> {
@@ -73,6 +90,9 @@ fn parse_args() -> Result<Args> {
         port: 9000,
         service_type: None,
         interactive,
+        p5_every_min: plan::P5_EVERY_S as f64 / 60.0,
+        p5_minutes: None,
+        p4_same_login: false,
     };
     let mut it = raw.into_iter();
     let mut first = true;
@@ -99,6 +119,11 @@ fn parse_args() -> Result<Args> {
             "--log" => args.log = Some(PathBuf::from(value("--log")?)),
             "--port" => args.port = value("--port")?.parse()?,
             "--service-type" => args.service_type = Some(value("--service-type")?),
+            // Developer-only (bench runs of probe 2): a short P5 and P4 on
+            // the same login.
+            "--p5-every" => args.p5_every_min = value("--p5-every")?.parse()?,
+            "--p5-minutes" => args.p5_minutes = Some(value("--p5-minutes")?.parse()?),
+            "--p4-same-login" => args.p4_same_login = true,
             other if other.starts_with("--") => bail!("unknown option {other}\n\n{HELP}"),
             other if first => args.command = other.to_string(),
             other => args.positional.push(other.to_string()),
@@ -108,17 +133,45 @@ fn parse_args() -> Result<Args> {
     Ok(args)
 }
 
-fn default_log_path() -> PathBuf {
+fn default_log_path(command: &str) -> PathBuf {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    PathBuf::from(format!("connect-probe-{secs}.log"))
+    let name = if command == "probe2" {
+        "connect-probe2"
+    } else {
+        "connect-probe"
+    };
+    PathBuf::from(format!("{name}-{secs}.log"))
+}
+
+/// The double-click default: ask which test to run. `None` on Ctrl+C or a
+/// closed console.
+async fn ask_command() -> Option<&'static str> {
+    println!(
+        "Which test do you want to run?\n\
+         \x20 1  Quick test (about 1 minute): play, pause, skip, stop. This is the first probe.\n\
+         \x20 2  Probe 2 (several hours): queue edits, skipping, volume; then the device is left\n\
+         \x20    playing on its own until OxiTide's login has expired, and you start OxiTide once.\n"
+    );
+    loop {
+        println!("Type 1 or 2 and press Enter (Enter alone runs probe 2):");
+        let line = tokio::select! {
+            l = console::read_line() => l?,
+            _ = interrupt::wait() => return None,
+        };
+        match line.trim() {
+            "1" => return Some("cast"),
+            "" | "2" => return Some("probe2"),
+            _ => {}
+        }
+    }
 }
 
 #[tokio::main]
 async fn main() {
-    let args = match parse_args() {
+    let mut args = match parse_args() {
         Ok(a) => a,
         Err(e) => {
             eprintln!("{e}");
@@ -132,7 +185,17 @@ async fn main() {
     if args.command != "bench-host" {
         interrupt::listen();
     }
-    let log = Log::new(Some(args.log.clone().unwrap_or_else(default_log_path)));
+    if args.interactive {
+        match ask_command().await {
+            Some(command) => args.command = command.to_string(),
+            None => std::process::exit(1),
+        }
+    }
+    let log = Log::new(Some(
+        args.log
+            .clone()
+            .unwrap_or_else(|| default_log_path(&args.command)),
+    ));
     log.plain(format!(
         "oxitide-connect-probe {} ({}, {})",
         env!("CARGO_PKG_VERSION"),
@@ -154,8 +217,7 @@ async fn main() {
     }
     if args.interactive {
         println!("Press Enter to close.");
-        let mut line = String::new();
-        let _ = std::io::stdin().read_line(&mut line);
+        let _ = console::read_line().await;
     }
     std::process::exit(code);
 }
@@ -189,6 +251,22 @@ async fn run(args: &Args, log: &Log) -> Result<()> {
             let mut findings = Findings::default();
             let result = cast::run(log, &opts, &mut findings).await;
             summary(log, &findings);
+            result
+        }
+        "probe2" => {
+            let opts = Probe2Options {
+                device: args.device.clone(),
+                tracks: args.tracks.clone(),
+                keyring_service: args.keyring_service.clone(),
+                quality: args.quality.clone(),
+                discover_seconds: args.seconds,
+                p5_every_s: (args.p5_every_min * 60.0).round().max(1.0) as i64,
+                p5_length_s: args.p5_minutes.map(|m| (m * 60.0).round().max(0.0) as i64),
+                same_login_ok: args.p4_same_login,
+            };
+            let mut report = plan::Report::default();
+            let result = probe2::run(log, &opts, &mut report).await;
+            probe2_summary(log, &report);
             result
         }
         other => bail!("unknown command {other}\n\n{HELP}"),
@@ -235,6 +313,21 @@ async fn tls_check(log: &Log, target: &str) -> Result<()> {
         }
         (Ok(Err(e)), None) => bail!("connection failed: {e}"),
     }
+}
+
+fn probe2_summary(log: &Log, report: &plan::Report) {
+    log.plain("\n===== Probe 2 summary (paste everything in this log into the issue) =====");
+    log.plain(plan::render_summary(&report.complete()));
+    if report.interrupted {
+        log.plain("(The run was interrupted before it finished.)");
+    }
+    log.plain(
+        "Please also tell us: did the device keep playing while you were away, did anything\n\
+         look odd in the WiiM Home app, and does OxiTide still play normally now?\n\
+         The log contains no login, account id, session or queue ids, or country, but it does\n\
+         show the device's name and its address on your home network; edit those out before\n\
+         posting if you like.",
+    );
 }
 
 fn yes(v: bool) -> &'static str {
