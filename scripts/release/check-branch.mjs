@@ -1,6 +1,6 @@
 // Verifies a release tag sits on its release branch: a vN.* tag must point at a
 // commit contained in origin/release/N.x, so a 1.x release can never be built
-// from V2 work on main (both carry the same Cargo.toml version after a forward
+// from V2 work on release/2.x (both carry the same Cargo.toml version after a forward
 // merge, so check-version.mjs alone does not catch a tag on the wrong branch).
 // A major with no release branch yet (V2 before release/2.x is cut, or a
 // v0.0.0-test pipeline tag) is not checked. Needs full history and tags
