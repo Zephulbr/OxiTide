@@ -1266,6 +1266,16 @@ mod tests {
         // (V2-D22): desktop only.
         "oxitide_playlist_export",
         "oxitide_playlist_import",
+        // TIDAL Connect (M6b, TC-D12): the settings, the known-device list, the cast
+        // report and discovery stay on the desktop. The phone's own cast commands
+        // (`remote_cast_*`) come with the adapter.
+        "get_connect_settings",
+        "set_connect_settings",
+        "get_known_cast_devices",
+        "forget_cast_device",
+        "get_cast_report",
+        "get_cast_devices",
+        "stop_cast_discovery",
     ];
 
     /// The command names inside `generate_handler![...]` in `main.rs`.

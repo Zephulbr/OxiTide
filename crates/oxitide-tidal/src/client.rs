@@ -7,7 +7,7 @@ use tokio::sync::{watch, Mutex};
 use crate::auth::{self, SessionInfo};
 use crate::error::{display_chain, is_tls, is_transport, Error, Result};
 use crate::models::ItemPage;
-use crate::token_store::{TokenSet, TokenStore};
+use crate::token_store::{AccessToken, TokenSet, TokenStore};
 
 /// Default page size used when transparently walking paginated endpoints.
 pub const DEFAULT_PAGE_SIZE: u32 = 100;
@@ -247,8 +247,18 @@ impl TidalClient {
         &self.session
     }
 
-    fn access_token(&self) -> String {
+    fn bearer_token(&self) -> String {
         self.tokens.read().unwrap().access_token.clone()
+    }
+
+    /// The access token in use now, for TIDAL Connect's server infos (TC-D2:
+    /// the device gets the access token only, never the refresh token).
+    /// `None` when the client holds no token. Read it again after a
+    /// [`token_changes`](Self::token_changes) bump; the value is redacted in
+    /// `Debug` and only [`AccessToken::expose`] gives its text.
+    pub fn access_token(&self) -> Option<AccessToken> {
+        let tokens = self.tokens.read().unwrap();
+        (!tokens.access_token.is_empty()).then(|| AccessToken::new(tokens.access_token.clone()))
     }
 
     /// Refresh the access token now if it expires within `margin` of now,
@@ -269,7 +279,7 @@ impl TidalClient {
             tokens.access_token.clone()
         };
         let _guard = self.refresh_lock.lock().await;
-        if self.access_token() != checked {
+        if self.bearer_token() != checked {
             return Ok(false);
         }
         self.refresh_locked().await?;
@@ -762,14 +772,14 @@ impl TidalClient {
         path: &str,
         params: &[(&str, String)],
     ) -> Result<reqwest::Response> {
-        let token = self.access_token();
+        let token = self.bearer_token();
         let mut resp = self.send_get_at(base, path, params, &token).await?;
         let mut refreshed = false;
         if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
             self.try_refresh(&token).await?;
             refreshed = true;
             resp = self
-                .send_get_at(base, path, params, &self.access_token())
+                .send_get_at(base, path, params, &self.bearer_token())
                 .await?;
         }
         if refreshed && resp.status() == reqwest::StatusCode::UNAUTHORIZED {
@@ -807,7 +817,7 @@ impl TidalClient {
         etag: Option<Precondition<'_>>,
     ) -> Result<reqwest::Response> {
         let country_code = base == self.base_url.as_str();
-        let token = self.access_token();
+        let token = self.bearer_token();
         let mut refreshed = false;
         let mut resp = self
             .send_mutation(
@@ -831,7 +841,7 @@ impl TidalClient {
                     path,
                     params,
                     body,
-                    &self.access_token(),
+                    &self.bearer_token(),
                     country_code,
                     etag,
                 )
@@ -851,7 +861,7 @@ impl TidalClient {
                     path,
                     params,
                     body,
-                    &self.access_token(),
+                    &self.bearer_token(),
                     country_code,
                     etag,
                 )
@@ -948,7 +958,7 @@ impl TidalClient {
     /// in-memory token will differ and we skip the redundant refresh.
     async fn try_refresh(&self, stale_access_token: &str) -> Result<()> {
         let _guard = self.refresh_lock.lock().await;
-        if self.access_token() != stale_access_token {
+        if self.bearer_token() != stale_access_token {
             return Ok(());
         }
         self.refresh_locked().await
@@ -2282,9 +2292,32 @@ mod tests {
         let (client, store) = client_with(&server, tokens_expiring_at(Some(soon)));
         let changes = client.token_changes();
         assert!(client.ensure_fresh(MARGIN).await.unwrap());
-        assert_eq!(client.access_token(), "new");
+        assert_eq!(client.bearer_token(), "new");
         assert_eq!(store.load().unwrap().unwrap().access_token, "new");
         assert_eq!(*changes.borrow(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_public_access_token_follows_a_refresh_and_stays_redacted() {
+        let server = MockServer::start().await;
+        mount_token(&server, 1).await;
+        let soon = auth::now_unix() + 60;
+        let (client, _) = client_with(&server, tokens_expiring_at(Some(soon)));
+        let before = client.access_token().expect("a token");
+        assert_eq!(before.expose(), "old");
+        assert!(client.ensure_fresh(MARGIN).await.unwrap());
+        let after = client.access_token().expect("a token");
+        assert_eq!(after.expose(), "new");
+        let shown = format!("{after:?}");
+        assert!(!shown.contains("new"), "{shown}");
+        assert!(shown.contains("redacted"), "{shown}");
+
+        let empty = TokenSet {
+            access_token: String::new(),
+            ..tokens_expiring_at(None)
+        };
+        let (client, _) = client_with(&server, empty);
+        assert!(client.access_token().is_none());
     }
 
     #[tokio::test]
@@ -2304,7 +2337,7 @@ mod tests {
         let (client, _) = client_with(&server, tokens_expiring_at(Some(later)));
         let mut changes = client.token_changes();
         assert!(!client.ensure_fresh(MARGIN).await.unwrap());
-        assert_eq!(client.access_token(), "old");
+        assert_eq!(client.bearer_token(), "old");
         assert!(!changes.has_changed().unwrap(), "a no-op must not bump");
         assert_eq!(*changes.borrow_and_update(), 0);
     }
@@ -2315,7 +2348,7 @@ mod tests {
         mount_token(&server, 1).await;
         let (client, _) = client_with(&server, tokens_expiring_at(None));
         assert!(client.ensure_fresh(MARGIN).await.unwrap());
-        assert_eq!(client.access_token(), "new");
+        assert_eq!(client.bearer_token(), "new");
     }
 
     #[tokio::test]

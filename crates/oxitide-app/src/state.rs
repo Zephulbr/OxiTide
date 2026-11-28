@@ -103,6 +103,9 @@ pub struct AppState {
     /// The devices the picker last listed, for remembering a selected or
     /// pinned device's name while it is unplugged.
     pub last_devices: Mutex<Vec<oxitide_audio::output::OutputDevice>>,
+    /// TIDAL Connect (M6b): known devices, `cast.json`, the cast log and the device
+    /// browse. Nothing in it runs until it is used.
+    pub cast: crate::cast::Cast,
     /// A library restore is replacing the state files and the app is about to
     /// restart: the exit flushes must not write over the restored copies.
     restoring: AtomicBool,
