@@ -261,6 +261,14 @@ impl TidalClient {
         (!tokens.access_token.is_empty()).then(|| AccessToken::new(tokens.access_token.clone()))
     }
 
+    /// When the access token in use expires (Unix seconds), `None` when
+    /// TIDAL's answer gave no expiry. Read-only: for a caller that wakes
+    /// itself before the expiry to call [`ensure_fresh`](Self::ensure_fresh)
+    /// (TIDAL Connect's token upkeep).
+    pub fn expires_at(&self) -> Option<i64> {
+        self.tokens.read().unwrap().expires_at
+    }
+
     /// Refresh the access token now if it expires within `margin` of now,
     /// has already expired, or has no known expiry (`expires_at: None`).
     /// Returns `Ok(true)` when this call refreshed.
