@@ -1479,6 +1479,54 @@ async fn a_token_change_sends_both_server_infos_and_notes_the_next_state() {
 }
 
 #[tokio::test]
+async fn a_quality_change_sends_both_server_infos_once_and_later_loads_keep_it() {
+    let rig = rig().await;
+    let renderer = rig.cast(&tracks([1, 2]), 0, true).await;
+    let quality_of = |message: &Value, info: &str| {
+        message[info]["queryParameters"]["audioquality"]
+            .as_str()
+            .unwrap_or("")
+            .to_string()
+    };
+    assert_eq!(
+        quality_of(
+            &rig.fake.last("loadCloudQueue").unwrap(),
+            "contentServerInfo"
+        ),
+        oxitide_tidal::stream::tidal_param(Quality::Lossless)
+    );
+    renderer.set_quality(Quality::Lossless);
+    renderer.set_quality(Quality::Max);
+    let fake = &rig.fake;
+    eventually("updateServerInfo", || fake.count("updateServerInfo") == 1).await;
+    let update = rig.fake.last("updateServerInfo").unwrap();
+    let max = oxitide_tidal::stream::tidal_param(Quality::Max);
+    assert_eq!(quality_of(&update, "contentServerInfo"), max);
+    assert_eq!(
+        update["contentServerInfo"]["authInfo"]["oauthServerInfo"]["authInfo"]["oauthParameters"]
+            ["accessToken"],
+        FAKE_TOKEN
+    );
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(
+        rig.fake.count("updateServerInfo"),
+        1,
+        "the unchanged quality sent nothing"
+    );
+    // A re-load carries it.
+    rig.cloud.set(|s| s.stale_next_write = true);
+    renderer.queue_changed(&rq(&tracks([1, 2, 3]), 2, Some(0)));
+    eventually("the re-load", || fake.count("loadCloudQueue") == 2).await;
+    assert_eq!(
+        quality_of(
+            &rig.fake.last("loadCloudQueue").unwrap(),
+            "contentServerInfo"
+        ),
+        max
+    );
+}
+
+#[tokio::test]
 async fn the_refresh_runs_ahead_of_the_expiry() {
     // 302 s left and a 300 s margin: not due at the start (even across a
     // second boundary), due within two seconds.

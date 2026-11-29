@@ -520,6 +520,14 @@ impl ConnectRenderer {
             .unwrap_or_else(|_| known())
     }
 
+    /// The streaming quality changed while casting: the device gets both
+    /// server infos again with it (`updateServerInfo`), so it applies from
+    /// the next track; later loads and reconnects use it too. Returns at
+    /// once, like the `Renderer` calls.
+    pub fn set_quality(&self, quality: Quality) {
+        self.send(Cmd::Quality(quality));
+    }
+
     /// The cloud queue and its ETag now (for the app's own records).
     pub fn queue(&self) -> Option<(String, Option<ETag>)> {
         self.view.lock().unwrap().queue()

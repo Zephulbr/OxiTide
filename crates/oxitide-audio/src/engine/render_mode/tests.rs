@@ -514,6 +514,47 @@ fn local_playback_hands_over_playing_and_nothing_decodes_or_fetches_while_castin
     assert!(rig.state().playing);
 }
 
+/// T63 (T64's review): a streaming-quality change while casting is saved for the
+/// PC, and its restart at the position starts nothing while casting or after the
+/// handback (the device gets the quality from the app, with `updateServerInfo`).
+#[test]
+fn a_quality_change_while_casting_restarts_nothing_on_the_pc() {
+    let rig = Rig::new();
+    rig.engine
+        .handle(EngineCmd::PlayTracks {
+            items: vec![short(1), short(2)],
+            start: 0,
+        })
+        .unwrap();
+    wait_for(|| !rig.output.samples().is_empty());
+    let stops = rig.output.stops();
+    let (_renderer, sender) = rig.cast();
+    wait_for(|| rig.output.stops() > stops);
+    sender.send(status(true, 500));
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(rig.state().playing);
+    let samples = rig.output.samples().len();
+    let resolves = rig.resolves.load(Ordering::SeqCst);
+    let opens = rig.output.opens();
+
+    rig.engine.set_quality(Quality::Max);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        rig.state().preferred_quality,
+        Quality::Max,
+        "kept for the PC"
+    );
+    assert_eq!(rig.resolves.load(Ordering::SeqCst), resolves, "resolved");
+    assert_eq!(rig.output.opens(), opens, "output opened");
+
+    rig.engine.stop_render(false).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!rig.state().playing, "the handback is paused");
+    assert_eq!(rig.resolves.load(Ordering::SeqCst), resolves, "resolved");
+    assert_eq!(rig.output.opens(), opens, "output opened");
+    assert_eq!(rig.output.samples().len(), samples, "audio written");
+}
+
 #[test]
 fn a_local_current_item_casts_from_the_next_tidal_item() {
     let rig = Rig::new();
