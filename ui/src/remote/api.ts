@@ -24,6 +24,7 @@ import type {
   Paged,
   Playlist,
   QueueItem,
+  RemoteCastDevice,
   RemoteQueuePage,
   RemoteState,
   RepeatMode,
@@ -49,6 +50,13 @@ export function remoteApi(call: Call) {
     setRepeat: (mode: RepeatMode) => call<void>("set_repeat", { mode }),
     fadeAndPause: (durationMs: number) => call<void>("fade_and_pause", { durationMs }),
     retry: () => call<void>("retry"),
+    /// TIDAL Connect (TC-D12). The devices the PC has cast to, after a browse of at most
+    /// 5 s that marks each found or not; empty with "Show Connect devices" off.
+    castDevices: () => call<RemoteCastDevice[]>("remote_cast_devices"),
+    /// Casts to a known device (the PC refuses any other as `forbidden`).
+    castTo: (deviceId: string) => call<void>("remote_cast_to", { deviceId }),
+    /// Ends the cast: the PC is left paused on the device's track.
+    stopCast: () => call<void>("remote_stop_cast"),
     playPageItems: (items: PageTrackInput[], start: number, shuffle = false) =>
       call<void>("play_page_items", { items, start, shuffle }),
     playTrackIds: (ids: number[], start: number, shuffle = false) =>

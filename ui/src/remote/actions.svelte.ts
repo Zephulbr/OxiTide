@@ -1,14 +1,18 @@
 import { SvelteSet } from "svelte/reactivity";
-import type { FavoriteChange, Playlist } from "../lib/api";
+import type { FavoriteChange, Playlist, RemoteCastDevice } from "../lib/api";
 import { tidalDtoRef, tidalId, type Ref, type TrackRef } from "../lib/refs";
 import type { RemoteApi } from "./api";
+import { castFailure } from "./castText";
 import { fromTrack, toPageInput, toQueueItem, type RowTrack } from "./convert";
 import { hrefFor, type RemoteRoute } from "./routes";
 import { t } from "./i18n.svelte";
 
 export interface SheetItem {
   label: string;
-  icon: "skip-forward" | "list-plus" | "plus" | "heart" | "disc-3" | "music" | "radio" | "x";
+  icon: "skip-forward" | "list-plus" | "plus" | "heart" | "disc-3" | "music" | "radio" | "x" | "speaker";
+  /// A second, muted line.
+  detail?: string;
+  disabled?: boolean;
   run: () => void | Promise<void>;
 }
 
@@ -19,6 +23,9 @@ export interface Sheet {
 }
 
 const MAX_TRACKS = 5000;
+/// How long an answer to `remote_cast_devices` serves *Play on*'s presence: each read
+/// makes the PC browse, so moving between tabs does not repeat it.
+export const CAST_CHECK_MS = 60_000;
 
 /// Shared row actions for every page: play, queue, favorites, playlists,
 /// the per-row sheet, and the toast line. Favorites are keyed by ref; the
@@ -29,6 +36,11 @@ export class RemoteActions {
   readonly favTracks = new SvelteSet<Ref>();
   readonly favAlbums = new SvelteSet<Ref>();
   readonly favArtists = new SvelteSet<Ref>();
+  /// The devices the PC may cast to for this phone; empty hides *Play on* (none known,
+  /// "Show Connect devices" off, or not yet asked).
+  castDevices = $state<RemoteCastDevice[]>([]);
+  private castCheckedAt: number | null = null;
+  private castCheck: Promise<RemoteCastDevice[]> | null = null;
   private favoritesLoaded = false;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private playlists: Playlist[] | null = null;
@@ -268,6 +280,80 @@ export class RemoteActions {
   async runSheet(item: SheetItem) {
     this.sheet = null;
     await item.run();
+  }
+
+  /// Asks the PC for the known devices, joining a question already out. `fresh` asks
+  /// even when a recent answer is held.
+  checkCast(fresh = false, now = Date.now()): Promise<RemoteCastDevice[]> {
+    if (this.castCheck) return this.castCheck;
+    if (!fresh && this.castCheckedAt !== null && now - this.castCheckedAt < CAST_CHECK_MS) {
+      return Promise.resolve(this.castDevices);
+    }
+    this.castCheck = (async () => {
+      try {
+        this.castDevices = await this.api.castDevices();
+        this.castCheckedAt = now;
+      } catch {
+        // Refused, or a PC without casting: no *Play on*.
+        this.castDevices = [];
+        this.castCheckedAt = null;
+      } finally {
+        this.castCheck = null;
+      }
+      return this.castDevices;
+    })();
+    return this.castCheck;
+  }
+
+  /// *Play on* (TC-D12): the known devices, "Looking…" while the PC browses for them, then
+  /// each found or not.
+  async playOn() {
+    const sheet = (items: SheetItem[]): Sheet => ({ title: t("cast.playOn"), subtitle: "TIDAL Connect", items });
+    const looking = sheet(
+      this.castDevices.map((device) => ({
+        label: device.name,
+        icon: "speaker",
+        detail: t("cast.looking"),
+        disabled: true,
+        run: () => {},
+      })),
+    );
+    this.sheet = looking;
+    // `this.sheet` is a proxy of `looking`; the proxy is what tells whether it still shows.
+    const shown = this.sheet;
+    const devices = await this.checkCast(true);
+    if (this.sheet !== shown) return;
+    if (devices.length === 0) {
+      this.sheet = null;
+      this.notify(t("cast.none"));
+      return;
+    }
+    this.sheet = sheet(
+      devices.map((device) => ({
+        label: device.name,
+        icon: "speaker",
+        detail: t(device.found ? "cast.found" : "cast.notFound"),
+        disabled: !device.found,
+        run: () => this.castTo(device),
+      })),
+    );
+  }
+
+  async castTo(device: Pick<RemoteCastDevice, "id" | "name">) {
+    this.notify(t("cast.connecting", { device: device.name }));
+    try {
+      await this.api.castTo(device.id);
+    } catch (e) {
+      this.notify(castFailure(e, device.name));
+    }
+  }
+
+  async stopCast() {
+    try {
+      await this.api.stopCast();
+    } catch {
+      this.notify(t("cast.stopFailed"));
+    }
   }
 }
 

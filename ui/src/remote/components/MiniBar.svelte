@@ -19,7 +19,14 @@
       <Art src={art(current.cover, 80)} size={44} />
       <span class="text">
         <span class="title ellipsis">{current.title}</span>
-        <span class="muted ellipsis">{current.artist}</span>
+        {#if store.state?.castDevice}
+          <span class="casting ellipsis">
+            <Icon name="cast" size={12} />
+            {t("cast.playingOn", { device: store.state.castDevice })}
+          </span>
+        {:else}
+          <span class="muted ellipsis">{current.artist}</span>
+        {/if}
       </span>
     </a>
     <button
@@ -74,6 +81,12 @@
   .title {
     font-weight: 600;
     font-size: 14px;
+  }
+  .casting {
+    color: var(--accent);
+  }
+  .casting :global(svg) {
+    vertical-align: -1px;
   }
   .icon-btn {
     color: var(--text);
