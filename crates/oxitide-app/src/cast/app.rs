@@ -2,6 +2,7 @@
 //! startup reattach (TC-D11). The decisions are the controller's (`controller.rs`); this
 //! file only reaches the window, the config and the app's exit.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,6 +23,9 @@ pub const CAST_QUIT_ASK_EVENT: &str = "cast_quit_ask";
 /// How long the startup reattach waits for TIDAL's session (`auth_restore`) before it
 /// leaves `cast.json` for the next start.
 const CLIENT_WAIT: Duration = Duration::from_secs(60);
+
+/// A quit's *Stop the device* is running; the app exits when it is done.
+static STOPPING_FOR_QUIT: AtomicBool = AtomicBool::new(false);
 
 /// The window as the controller's [`CastUi`].
 struct Window(AppHandle);
@@ -80,6 +84,11 @@ pub fn context(state: &AppState) -> CastContext {
 /// quit while casting*: *Ask* shows the window and the dialog (`cast_quit_ask`), *Stop*
 /// stops the device first and then quits by itself, *Leave* leaves it playing.
 pub fn may_quit(app: &AppHandle) -> bool {
+    // A quit already stopping the device quits by itself; a second one must not cut
+    // that stop short.
+    if STOPPING_FOR_QUIT.load(Ordering::SeqCst) {
+        return false;
+    }
     let state = app.state::<AppState>();
     let on_quit = state.config().connect.on_quit;
     let step = state.cast.controller.quit_step(on_quit);
@@ -99,6 +108,9 @@ pub fn answer(app: &AppHandle, choice: QuitChoice, remember: bool) -> Result<(),
     let Some(step) = state.cast.controller.quit_answer(choice) else {
         return Ok(());
     };
+    if STOPPING_FOR_QUIT.load(Ordering::SeqCst) {
+        return Ok(());
+    }
     if run(app, step) {
         crate::save_window_state(app);
         app.exit(0);
@@ -131,6 +143,9 @@ fn run(app: &AppHandle, step: QuitStep) -> bool {
         }
         QuitStep::Stop => {
             // `end_now` waits for the device: off the main thread, then the quit.
+            if STOPPING_FOR_QUIT.swap(true, Ordering::SeqCst) {
+                return false;
+            }
             let app = app.clone();
             let spawned = std::thread::Builder::new()
                 .name("oxitide-cast-quit".into())
@@ -142,7 +157,11 @@ fn run(app: &AppHandle, step: QuitStep) -> bool {
                     app.exit(0);
                 });
             // Without a thread, the exit's own stop (`run_exit_work`) does it.
-            spawned.is_err()
+            if spawned.is_err() {
+                STOPPING_FOR_QUIT.store(false, Ordering::SeqCst);
+                return true;
+            }
+            false
         }
     }
 }

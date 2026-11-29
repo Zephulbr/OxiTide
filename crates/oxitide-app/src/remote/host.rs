@@ -113,7 +113,7 @@ impl<R: Runtime> RemoteSession for TauriSession<R> {
 
     fn cast_available(&self) -> bool {
         let state = self.app.state::<AppState>();
-        let show_devices = state.config().connect.show_devices;
+        let show_devices = state.show_connect_devices();
         state.cast.controller.cast_available(show_devices)
     }
 

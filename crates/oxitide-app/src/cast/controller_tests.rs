@@ -1048,3 +1048,127 @@ async fn a_device_that_started_a_new_session_reads_as_stopped() {
     )));
     assert_eq!(rig.controller.status().phase, CastPhaseDto::Idle);
 }
+
+/// A failed *Reconnect* (the device answered the browse, the rejoin did not get through)
+/// keeps the offer and the device's queue, for another try.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_reconnect_keeps_the_offer_and_the_device_s_queue() {
+    let rig = rig().await;
+    rig.cloud.add("played", &[1, 2, 3]);
+    rig.store.write(&left_record("played")).unwrap();
+    rig.fake.state.joined_first.store(true, Ordering::SeqCst);
+    rig.controller
+        .startup(async { Some(rig.client.clone()) }, true)
+        .await;
+    rig.queue(tidal(&[1, 2, 3]));
+    rig.fake.state.refuse.store(true, Ordering::SeqCst);
+    let result = rig.controller.reattach(rig.ctx(), true).await;
+    assert!(result.is_err(), "{result:?}");
+    assert!(rig.engine.state().cast.is_none());
+    assert_eq!(
+        rig.controller.status().reattach_offer.as_deref(),
+        Some(NAME),
+        "kept"
+    );
+    assert_eq!(rig.cloud.queue_ids(), ["played".to_string()], "not deleted");
+    assert_eq!(
+        rig.store.read().unwrap().queue_id.as_deref(),
+        Some("played")
+    );
+    // The device answers again: the same offer rejoins.
+    rig.fake.state.refuse.store(false, Ordering::SeqCst);
+    rig.controller
+        .reattach(rig.ctx(), true)
+        .await
+        .expect("rejoined");
+    assert!(rig.engine.state().cast.is_some());
+    rig.controller.stop(false, StopReason::User);
+}
+
+/// A cast to the device that started while the startup waited for TIDAL answers the
+/// offer: none is raised, the cast goes on, and the old queue is deleted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cast_started_during_the_startup_wait_answers_the_offer() {
+    let rig = rig().await;
+    rig.cloud.add("played", &[1, 2]);
+    rig.store.write(&left_record("played")).unwrap();
+    rig.controller
+        .startup(
+            async {
+                rig.cast().await;
+                Some(rig.client.clone())
+            },
+            true,
+        )
+        .await;
+    assert!(rig.ui.offers.lock().unwrap().is_empty(), "no offer");
+    assert_eq!(rig.controller.status().reattach_offer, None);
+    assert_eq!(
+        rig.finder.browses.load(Ordering::SeqCst),
+        1,
+        "the cast's only"
+    );
+    assert_eq!(rig.controller.status().phase, CastPhaseDto::Casting);
+    assert!(rig.engine.state().cast.is_some(), "the cast goes on");
+    assert!(
+        !rig.cloud.queue_ids().contains(&"played".to_string()),
+        "the old queue is deleted"
+    );
+    let file = rig.store.read().unwrap();
+    assert!(file.queue_id.is_some_and(|q| q != "played"));
+    assert!(file.queues_to_delete.is_empty());
+    rig.controller.stop(false, StopReason::User);
+}
+
+/// An offer raised, then a cast to its device from the output menu: the offer goes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cast_to_the_offered_device_drops_the_offer() {
+    let rig = rig().await;
+    rig.cloud.add("played", &[1, 2]);
+    rig.store.write(&left_record("played")).unwrap();
+    rig.controller
+        .startup(async { Some(rig.client.clone()) }, true)
+        .await;
+    assert_eq!(*rig.ui.offers.lock().unwrap(), [NAME.to_string()]);
+    rig.cast().await;
+    assert_eq!(rig.controller.status().reattach_offer, None);
+    let last = rig.ui.last();
+    assert_eq!(last.phase, CastPhaseDto::Casting);
+    assert_eq!(last.reattach_offer, None, "the window hears it");
+    rig.controller.stop(false, StopReason::User);
+}
+
+/// A stop while the device loads the queue: `cast_to` answers at once, and the cast leaves
+/// no record, no known device and no start in the log.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_while_the_device_loads_answers_cast_to_and_leaves_nothing() {
+    let rig = rig().await;
+    rig.fake.set_silent("loadCloudQueue");
+    rig.queue(tidal(&[1, 2, 3]));
+    let stopped_at = Mutex::new(None::<Instant>);
+    let cast = rig
+        .controller
+        .cast_to(rig.ctx(), DEVICE.into(), None, StartedBy::Desktop);
+    let stop = async {
+        let fake = &rig.fake;
+        eventually("loadCloudQueue", || fake.count("loadCloudQueue") >= 1).await;
+        *stopped_at.lock().unwrap() = Some(Instant::now());
+        rig.controller.stop(false, StopReason::User);
+    };
+    let (result, ()) = tokio::join!(cast, stop);
+    let took = stopped_at.lock().unwrap().unwrap().elapsed();
+    result.expect("a stop is no failure");
+    assert!(
+        took < Duration::from_secs(2),
+        "answered {took:?} after the stop"
+    );
+    assert!(rig.engine.state().cast.is_none());
+    assert_eq!(rig.controller.status().phase, CastPhaseDto::Idle);
+    assert!(rig.known.list().is_empty(), "never reached the device");
+    let store = &rig.store;
+    eventually("no cast.json", || !store.exists()).await;
+    assert!(!rig
+        .events()
+        .iter()
+        .any(|e| matches!(e, CastEvent::CastStarted { .. })));
+}

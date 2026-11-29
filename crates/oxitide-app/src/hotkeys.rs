@@ -210,15 +210,21 @@ fn adjust_volume(app: &AppHandle, delta: f32) {
     };
     // Exclusive output with a fixed volume: the device sets the level, and
     // the saved slider must not drift for when shared mode applies it again.
-    if player.engine.state().volume_fixed {
+    let playback = player.engine.state();
+    if playback.volume_fixed {
         return;
     }
-    let mut config = state.config();
-    let volume = next_volume(config.audio.volume, delta);
+    // Step from the level in use: while casting that is the device's, and it
+    // is never saved as the PC's (spec §5.4).
+    let volume = next_volume(playback.volume, delta);
     if let Err(e) = player.engine.handle(EngineCmd::SetVolume(volume)) {
         tracing::warn!("global hotkey volume failed: {e}");
         return;
     }
+    if !crate::commands::saves_volume(&playback) {
+        return;
+    }
+    let mut config = state.config();
     config.audio.volume = volume;
     if let Err(e) = config.save() {
         tracing::warn!("failed to persist hotkey volume: {e}");

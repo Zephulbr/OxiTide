@@ -218,6 +218,12 @@ struct Stopping {
     keep: bool,
 }
 
+/// How `install`'s wait for the device's queue ended.
+enum Loaded {
+    Phase(CastPhase),
+    Stopped(Stopping),
+}
+
 struct Active {
     gen: u64,
     device: CastTargetDto,
@@ -452,26 +458,55 @@ impl Controller {
             });
         }
         // From here a stop goes through the engine.
-        let Some(stops) = shared.attach(gen, renderer.clone()) else {
+        let Some(mut stops) = shared.attach(gen, renderer.clone()) else {
             let _ = engine.stop_render(false);
             shared.abandon(gen);
             return Ok(());
         };
         let mut phase = renderer.phase();
-        let reached = match tokio::time::timeout(
-            LOAD_WAIT,
-            phase.wait_for(|p| !matches!(p, CastPhase::Loading)),
-        )
-        .await
-        {
-            Ok(Ok(phase)) => Some(*phase),
-            Ok(Err(_)) => Some(CastPhase::Ended(EndReason::Lost)),
+        let waited = tokio::time::timeout(LOAD_WAIT, async {
+            let mut stops_open = true;
+            loop {
+                tokio::select! {
+                    changed = phase.wait_for(|p| !matches!(p, CastPhase::Loading)) => {
+                        return Loaded::Phase(match changed {
+                            Ok(phase) => *phase,
+                            Err(_) => CastPhase::Ended(EndReason::Lost),
+                        });
+                    }
+                    stop = stops.recv(), if stops_open => match stop {
+                        Some(stop) => return Loaded::Stopped(stop),
+                        None => stops_open = false,
+                    },
+                }
+            }
+        })
+        .await;
+        let reached = match waited {
+            // Stopped while it loaded: `cast_to` answers now, and the watcher sees the
+            // stop's work through (its notes list a queue whose `DELETE` failed).
+            Ok(Loaded::Stopped(stop)) => {
+                tokio::spawn(watch(
+                    shared.clone(),
+                    gen,
+                    renderer,
+                    engine,
+                    stops,
+                    Some(stop),
+                ));
+                return Ok(());
+            }
+            Ok(Loaded::Phase(phase)) => Some(phase),
             Err(_) => None,
         };
         match reached {
             Some(CastPhase::Casting | CastPhase::Reconnecting { .. }) => {}
-            // Stopped while it loaded: the stop did the rest.
-            Some(CastPhase::Ended(EndReason::Stopped | EndReason::LeftPlaying)) => return Ok(()),
+            // Stopped while it loaded (the phase won the race with the stop's message,
+            // which the watcher reads).
+            Some(CastPhase::Ended(EndReason::Stopped | EndReason::LeftPlaying)) => {
+                tokio::spawn(watch(shared.clone(), gen, renderer, engine, stops, None));
+                return Ok(());
+            }
             Some(CastPhase::Ended(reason)) => {
                 let _ = engine.stop_render(false);
                 return Err(fail(reason.code(), "the cast did not start"));
@@ -480,6 +515,12 @@ impl Controller {
                 let _ = engine.stop_render(false);
                 return Err(fail("failed", "the device did not load the queue"));
             }
+        }
+        if !shared.live(gen) {
+            // Stopped just as it reached the device: no record, no known device; the
+            // watcher reads the stop's message and sees its work through.
+            tokio::spawn(watch(shared.clone(), gen, renderer, engine, stops, None));
+            return Ok(());
         }
         let record = record_from(&renderer.snapshot().borrow(), &device);
         let records = shared.records.clone();
@@ -495,8 +536,15 @@ impl Controller {
             by,
             device: device.name.clone(),
         });
-        tokio::spawn(watch(shared.clone(), gen, renderer, engine, stops));
+        tokio::spawn(watch(shared.clone(), gen, renderer, engine, stops, None));
+        // A startup offer for this device is answered by this cast (`Records::start`
+        // moved its queue to the leftovers).
+        let offer = shared.take_offer_for(&device.id);
         shared.set_phase(gen, CastPhaseDto::Casting);
+        if offer.is_some() {
+            drop(offer);
+            shared.emit(None);
+        }
         Ok(())
     }
 
@@ -664,6 +712,10 @@ impl Controller {
         if !has_cast(&record) {
             return;
         }
+        if shared.casting_to(&record.device_id) {
+            // Cast to again while this waited for TIDAL: that cast answers the offer.
+            return;
+        }
         let since = since_quit(&record);
         if !show_devices {
             // TC-D9: no socket. The device is not looked for, and its queue goes.
@@ -688,7 +740,19 @@ impl Controller {
             return;
         };
         let name = super::clean_name(&target.name);
-        shared.slot.lock().unwrap().offer = Some(Offer { record, target });
+        {
+            let mut slot = shared.slot.lock().unwrap();
+            // Cast to again while this waited: that cast answers the offer (its start
+            // moves the old queue to the leftovers).
+            if slot
+                .active
+                .as_ref()
+                .is_some_and(|a| a.device.id == record.device_id)
+            {
+                return;
+            }
+            slot.offer = Some(Offer { record, target });
+        }
         if let Some(ui) = shared.ui() {
             ui.reattach_offer(&name);
         }
@@ -705,6 +769,10 @@ impl Controller {
             shared.slot.lock().unwrap().offer = Some(offer);
             Err(error)
         };
+        if shared.casting_to(&offer.record.device_id) {
+            // A rejoin (even *Stop it*'s) would end the cast running on it now.
+            return put_back(offer, fail("already_casting", "a cast is running"));
+        }
         let Some(client) = ctx.client.clone() else {
             return put_back(offer, fail("signed_out", "not signed in to TIDAL"));
         };
@@ -801,8 +869,10 @@ impl Controller {
                 blocking(move || records.drop_startup(false)).await;
                 Err(fail("failed", "the cast's queue is gone"))
             }
+            // The device answered the browse moments ago and may still be playing the
+            // queue: the offer and the record stay, for another try or *Stop it*.
             Err(e) => {
-                self.drop_startup_cast(&client, &offer.record).await;
+                shared.slot.lock().unwrap().offer = Some(offer);
                 Err(fail(e.code(), &e))
             }
         }
@@ -1051,14 +1121,27 @@ impl Shared {
             .map(|a| a.device.name.clone())
     }
 
-    /// An end nobody asked for: hand back as a stop does, then the reason's notice.
-    fn end_unasked(&self, gen: u64, engine: &Engine, reason: EndReason) {
+    /// An end nobody asked for: hand back as a stop does, then the reason's notice. `false`
+    /// (and nothing done) when a stop or an exit already has cast `gen`: the engine may be
+    /// another cast's by now, and the stop says what happened.
+    fn end_unasked(&self, gen: u64, engine: &Engine, reason: EndReason) -> bool {
+        let removed = {
+            let mut slot = self.slot.lock().unwrap();
+            if slot
+                .active
+                .as_ref()
+                .is_some_and(|a| a.gen == gen && a.phase != CastPhaseDto::Stopping)
+            {
+                slot.active.take()
+            } else {
+                None
+            }
+        };
+        let Some(removed) = removed else {
+            return false;
+        };
         let _ = engine.stop_render(false);
-        let removed = self.end_active(gen);
-        let device_name = removed
-            .as_ref()
-            .map(|a| a.device.name.clone())
-            .unwrap_or_default();
+        let device_name = removed.device.name.clone();
         drop(removed);
         self.log.record(CastEvent::CastStopped {
             reason: stop_reason(reason),
@@ -1073,6 +1156,37 @@ impl Shared {
             if let Some(ui) = self.ui() {
                 ui.signed_out();
             }
+        }
+        true
+    }
+
+    /// Cast `gen` is still the slot's and nobody stopped it.
+    fn live(&self, gen: u64) -> bool {
+        let slot = self.slot.lock().unwrap();
+        slot.active
+            .as_ref()
+            .is_some_and(|a| a.gen == gen && !a.cancelled && a.phase != CastPhaseDto::Stopping)
+    }
+
+    /// Whether a cast to `device_id` is in the slot (connecting or casting).
+    fn casting_to(&self, device_id: &str) -> bool {
+        let slot = self.slot.lock().unwrap();
+        slot.active
+            .as_ref()
+            .is_some_and(|a| a.device.id == device_id && a.phase != CastPhaseDto::Stopping)
+    }
+
+    /// The startup offer, if it is for `device_id`; dropped by the caller, after the lock.
+    fn take_offer_for(&self, device_id: &str) -> Option<Offer> {
+        let mut slot = self.slot.lock().unwrap();
+        if slot
+            .offer
+            .as_ref()
+            .is_some_and(|offer| offer.record.device_id == device_id)
+        {
+            slot.offer.take()
+        } else {
+            None
         }
     }
 
@@ -1136,24 +1250,24 @@ async fn watch(
     renderer: Arc<ConnectRenderer>,
     engine: Engine,
     mut stops: mpsc::UnboundedReceiver<Stopping>,
+    first: Option<Stopping>,
 ) {
     let mut phase = renderer.phase();
     let mut snapshot = renderer.snapshot();
     let mut notes = renderer.take_notes();
-    let mut stopping: Option<Stopping> = None;
-    let mut stop_by: Option<Instant> = None;
+    let mut stop_by: Option<Instant> = first.as_ref().map(|_| Instant::now() + STOP_WAIT);
+    let mut stopping: Option<Stopping> = first;
     let mut dirty_at: Option<Instant> = None;
     let (mut phase_open, mut snapshot_open, mut stops_open) = (true, true, true);
     snapshot.borrow_and_update();
     // An end that came before the watcher did.
-    if let CastPhase::Ended(reason) = *phase.borrow_and_update() {
+    let early = *phase.borrow_and_update();
+    if let (None, CastPhase::Ended(reason)) = (&stopping, early) {
         if !matches!(reason, EndReason::Stopped | EndReason::LeftPlaying) {
-            if let Ok(stop) = stops.try_recv() {
-                stopping = Some(stop);
-            } else {
-                shared.end_unasked(gen, &engine, reason);
-                stopping = Some(Stopping { keep: false });
-            }
+            stopping = Some(match stops.try_recv() {
+                Ok(stop) => stop,
+                Err(_) => end_or_stop(&shared, gen, &engine, reason, &mut stops),
+            });
             stop_by = Some(Instant::now() + STOP_WAIT);
         }
     }
@@ -1183,8 +1297,7 @@ async fn watch(
                     // Only `stop` and `end_now` end this way; their message follows.
                     CastPhase::Ended(EndReason::Stopped | EndReason::LeftPlaying) => {}
                     CastPhase::Ended(reason) => {
-                        shared.end_unasked(gen, &engine, reason);
-                        stopping = Some(Stopping { keep: false });
+                        stopping = Some(end_or_stop(&shared, gen, &engine, reason, &mut stops));
                         stop_by = Some(Instant::now() + STOP_WAIT);
                     }
                 }
@@ -1232,6 +1345,21 @@ async fn watch(
     let records = shared.records.clone();
     blocking(move || records.finish(gen, keep, timed_out && !keep)).await;
     drop(renderer);
+}
+
+/// An end nobody asked for, unless a stop got there first: then the stop's own message
+/// (sent before it took the cast) says what it was.
+fn end_or_stop(
+    shared: &Shared,
+    gen: u64,
+    engine: &Engine,
+    reason: EndReason,
+    stops: &mut mpsc::UnboundedReceiver<Stopping>,
+) -> Stopping {
+    if shared.end_unasked(gen, engine, reason) {
+        return Stopping { keep: false };
+    }
+    stops.try_recv().unwrap_or(Stopping { keep: false })
 }
 
 async fn next_note(notes: &mut Option<mpsc::UnboundedReceiver<CastNote>>) -> Option<CastNote> {
