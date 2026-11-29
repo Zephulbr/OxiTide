@@ -27,9 +27,36 @@ fn caps_path() -> Option<PathBuf> {
 }
 
 #[derive(Default, Serialize, Deserialize)]
-struct CapsFile {
+pub(crate) struct CapsFile {
     #[serde(default)]
     played: BTreeMap<String, DeviceCaps>,
+}
+
+/// `device_caps.json`'s reader without the file around it, for the release
+/// build's first run (`migrate.rs`). The store takes a file that does not read
+/// as empty; this says so instead.
+pub(crate) fn parse_file(text: &str) -> Result<CapsFile, String> {
+    serde_json::from_str::<CapsFile>(text).map_err(|error| error.to_string())
+}
+
+/// The text the store writes for `file`.
+pub(crate) fn encode_file(file: &CapsFile) -> Result<String, String> {
+    serde_json::to_string_pretty(file).map_err(|error| error.to_string())
+}
+
+/// Both files' learned devices (M7-D5). A record only says what a playback
+/// proved, and carries no time, so a device both know gets the wider of the two.
+pub(crate) fn union(preview: CapsFile, other: CapsFile) -> CapsFile {
+    let mut played = preview.played;
+    for (id, caps) in other.played {
+        match played.get_mut(&id) {
+            Some(ours) => ours.widen(&caps),
+            None => {
+                played.insert(id, caps);
+            }
+        }
+    }
+    CapsFile { played }
 }
 
 pub struct DeviceCapsStore {

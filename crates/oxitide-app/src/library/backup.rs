@@ -30,7 +30,7 @@ use super::{ops_lock, refuse_on_async_runtime, with_suffix, Error, Layout, Prote
 /// The copy of `library.db` inside a set.
 pub(super) const LIBRARY_FILE: &str = "library.db";
 /// The manifest inside a set.
-pub(super) const MANIFEST_FILE: &str = "manifest.json";
+pub(crate) const MANIFEST_FILE: &str = "manifest.json";
 const MANIFEST_VERSION: u32 = 1;
 /// A set's name starts with its UTC stamp, `YYYYMMDDTHHMMSSZ`.
 const STAMP_LEN: usize = 16;
@@ -587,6 +587,19 @@ pub(super) fn create_set_locked(
 fn read_manifest(set: &Path) -> Option<Manifest> {
     let bytes = fs::read(set.join(MANIFEST_FILE)).ok()?;
     serde_json::from_slice(&bytes).ok()
+}
+
+/// One set folder as [`list_sets`] lists it.
+pub(super) fn read_set(path: &Path) -> Option<BackupSet> {
+    let name = path.file_name()?.to_str()?.to_owned();
+    let parsed = parse_set_name(&name);
+    Some(BackupSet {
+        manifest: read_manifest(path),
+        reason: parsed.map(|(_, reason)| reason),
+        created_at: parsed.map(|(time, _)| time),
+        name,
+        path: path.to_path_buf(),
+    })
 }
 
 /// Every backup set folder, newest first. A folder whose name does not read as

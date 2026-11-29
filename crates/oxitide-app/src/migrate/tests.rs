@@ -10,21 +10,28 @@ use std::time::Duration;
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
 /// 2026-11-29T22:13:20Z.
-const NOW_SECS: u64 = 1_795_990_400;
-const DATE: &str = "2026-11-29";
-const COVER: &str = "660f113b-e63f-4c2b-a021-33350ca6948b";
+pub(super) const NOW_SECS: u64 = 1_795_990_400;
+pub(super) const DATE: &str = "2026-11-29";
+pub(super) const COVER: &str = "660f113b-e63f-4c2b-a021-33350ca6948b";
 const PLAYLIST: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
-const ART: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
+pub(super) const ART: &str = "0f8fad5b-d9cb-469f-a165-70867728950e";
+/// Every 1.x fixture file's modification time (2026-09-21), so a manifest's
+/// `mtime` is the same in every root built from them.
+pub(super) const V1_MTIME_SECS: u64 = 1_790_000_000;
 
-fn now() -> SystemTime {
+pub(super) fn now() -> SystemTime {
     UNIX_EPOCH + Duration::from_secs(NOW_SECS)
 }
 
+pub(super) fn at(secs: u64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(secs)
+}
+
 /// A temporary folder, removed when the test ends.
-struct Temp(PathBuf);
+pub(super) struct Temp(PathBuf);
 
 impl Temp {
-    fn new(tag: &str) -> Self {
+    pub(super) fn new(tag: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
             "oxitide-migrate-{tag}-{}-{}",
             std::process::id(),
@@ -35,7 +42,7 @@ impl Temp {
         Self(dir)
     }
 
-    fn path(&self) -> &Path {
+    pub(super) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -46,7 +53,7 @@ impl Drop for Temp {
     }
 }
 
-const CONFIG_TOML: &str = "[remote]\nenabled = true\nport = 47820\n\n\
+pub(super) const CONFIG_TOML: &str = "[remote]\nenabled = true\nport = 47820\n\n\
      [hotkeys]\nplay_pause = \"Ctrl+Alt+KeyP\"\n\n\
      [cache]\ndir = \"D:\\\\oxitide-cache\"\nmax_size_mb = 4096\n\n\
      [integrations]\nsmtc = false\ndiscord = true\n\n\
@@ -58,7 +65,7 @@ const CONFIG_TOML: &str = "[remote]\nenabled = true\nport = 47820\n\n\
      [history]\nmax_entries = 42\n";
 
 /// A version 1 session as 0.4 wrote it: bare-number ids, `{ id, name }` links.
-fn session_v1() -> String {
+pub(super) fn session_v1() -> String {
     format!(
         r#"{{"version":1,"queue":[{{"track_id":101,"title":"T","artist":"A","album":"B","duration_secs":3,"cover":"{COVER}","artist_refs":[{{"id":7,"name":"A"}}],"album_id":8}},{{"track_id":102,"title":"U","artist":"A","album":"B","duration_secs":4,"cover":null}}],"current_index":1,"position_ms":4200,"shuffle":false,"repeat":"off","play_source":"{PLAYLIST}","play_from":{{"kind":"album","name":"B","route":null,"track_ids":[101,102]}},"saved_at":1700000000}}"#
     )
@@ -72,7 +79,7 @@ fn parked_v2() -> String {
 }
 
 /// A pre-versioning line (bare numbers, a URL cover) and a 1.0 line.
-fn history() -> String {
+pub(super) fn history() -> String {
     format!(
         "{}\n{}\n",
         r#"{"track_id":12,"title":"T12","artist":"A","album":"B","duration_secs":200,"cover":"https://images.tidal.com/x/y.jpg","started_at":1,"listened_ms":1000,"completed":true,"artist_refs":[{"id":56,"name":"A"}],"album_id":34}"#,
@@ -82,9 +89,10 @@ fn history() -> String {
     )
 }
 
-const FLAGS: &str = r#"{"version":1,"tracks":{"5":{"explicit":true,"ai":false,"fetched_at":9}}}"#;
+pub(super) const FLAGS: &str =
+    r#"{"version":1,"tracks":{"5":{"explicit":true,"ai":false,"fetched_at":9}}}"#;
 
-fn lyrics() -> String {
+pub(super) fn lyrics() -> String {
     serde_json::json!({
         "tracks": {
             "7": {
@@ -102,7 +110,7 @@ fn lyrics() -> String {
     .to_string()
 }
 
-fn palettes() -> String {
+pub(super) fn palettes() -> String {
     serde_json::json!({
         "version": 6,
         "palettes": {
@@ -116,7 +124,7 @@ fn palettes() -> String {
 }
 
 /// The 1.x config folder's files, relative to it.
-fn v1_files() -> Vec<(&'static str, String)> {
+pub(super) fn v1_files() -> Vec<(&'static str, String)> {
     vec![
         ("config.toml", CONFIG_TOML.to_string()),
         ("session.json", session_v1()),
@@ -145,41 +153,65 @@ fn v1_files() -> Vec<(&'static str, String)> {
 }
 
 /// The audio cache in its default place: never copied, never touched.
-const AUDIO: &[(&str, &str)] = &[
+pub(super) const AUDIO: &[(&str, &str)] = &[
     ("cache/77646170-lossless-0000000000009f3c.fmp4", "audio"),
     ("cache/77646170-lossless-0000000000009f3c.fmp4.meta", "plan"),
     ("cache/77646171-lossless-0000000000000001.fmp4.part", "part"),
 ];
 
-fn write(path: &Path, text: &str) {
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, text).unwrap();
+pub(super) fn write(path: &Path, text: &str) {
+    write_bytes(path, text.as_bytes());
 }
 
-fn v1_root(tag: &str) -> Temp {
-    let root = Temp::new(tag);
-    let config = config_dir(root.path());
+pub(super) fn write_bytes(path: &Path, bytes: &[u8]) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, bytes).unwrap();
+}
+
+/// `write`, then the file's modification time set to `secs`.
+pub(super) fn write_at(path: &Path, text: &str, secs: u64) {
+    write(path, text);
+    set_mtime(path, secs);
+}
+
+pub(super) fn set_mtime(path: &Path, secs: u64) {
+    File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(at(secs))
+        .unwrap();
+}
+
+/// The 1.x files, the audio cache and a log, as in a real 1.x data root.
+pub(super) fn fill_v1(root: &Path) {
+    let config = config_dir(root);
     for (name, text) in v1_files() {
-        write(&under(&config, name), &text);
+        write_at(&under(&config, name), &text, V1_MTIME_SECS);
     }
     for (name, text) in AUDIO {
         write(&under(&config, name), text);
     }
     // In the data root on both systems (Linux's is the config folder).
-    write(&root.path().join("logs/oxitide.2026-11-12.log"), "log");
+    write(&root.join("logs/oxitide.2026-11-12.log"), "log");
+}
+
+fn v1_root(tag: &str) -> Temp {
+    let root = Temp::new(tag);
+    fill_v1(root.path());
     root
 }
 
-fn backup_dir(root: &Path, suffix: &str) -> PathBuf {
+pub(super) fn backup_dir(root: &Path, suffix: &str) -> PathBuf {
     root.join(format!("{BACKUP_PREFIX}{DATE}{suffix}"))
 }
 
-fn shown(root: &Path, name: &str) -> String {
+pub(super) fn shown(root: &Path, name: &str) -> String {
     relative(root, &under(&config_dir(root), name))
 }
 
 /// Every file under `dir`, relative with `/`, and its bytes.
-fn snapshot(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+pub(super) fn snapshot(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     let mut found = BTreeMap::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(next) = stack.pop() {
@@ -204,37 +236,95 @@ fn snapshot(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 }
 
 /// A root's files as a run's result is judged: a migrated file by the data it
-/// reads as (the maps' order is not fixed), the marker and the manifests
-/// without their absolute paths, everything else by its bytes.
-fn normalized(root: &Path) -> BTreeMap<String, serde_json::Value> {
+/// reads as, another JSON file by its value (the maps' order is not fixed), a
+/// database by its rows, the marker and the manifests without their absolute
+/// paths, everything else by its bytes.
+pub(super) fn normalized(root: &Path) -> BTreeMap<String, serde_json::Value> {
     let migrated: BTreeMap<String, Kind> = MIGRATED
         .iter()
         .map(|(name, kind)| (shown(root, name), *kind))
         .collect();
+    let leaf = |dir: String| {
+        Path::new(&dir)
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned()
+    };
     snapshot(root)
         .into_iter()
         .map(|(path, bytes)| {
             let value = if path == MARKER_FILE {
                 let mut marker: Marker = serde_json::from_slice(&bytes).unwrap();
-                marker.backup_dir = marker.backup_dir.map(|dir| {
-                    Path::new(&dir)
-                        .file_name()
-                        .unwrap()
-                        .to_string_lossy()
-                        .into_owned()
-                });
+                marker.backup_dir = marker.backup_dir.map(leaf);
+                marker.preview_root = marker.preview_root.map(leaf);
                 serde_json::to_value(marker).unwrap()
             } else if path.starts_with(BACKUP_PREFIX) && path.ends_with(MANIFEST_FILE) {
                 let manifest: Manifest = serde_json::from_slice(&bytes).unwrap();
                 serde_json::to_value(manifest.files).unwrap()
             } else if let Some(kind) = migrated.get(&path) {
                 decode(*kind, &bytes).unwrap().data
+            } else if path.ends_with(".db") {
+                db_rows(&under(root, &path))
+            } else if path.ends_with(".json") {
+                serde_json::from_slice(&bytes)
+                    .unwrap_or_else(|_| serde_json::Value::String(hex(&Sha256::digest(&bytes))))
             } else {
                 serde_json::Value::String(hex(&Sha256::digest(&bytes)))
             };
             (path, value)
         })
         .collect()
+}
+
+/// Every table's rows (sorted) and the schema version, read through an
+/// `immutable` connection, which never writes beside the file.
+pub(super) fn db_rows(path: &Path) -> serde_json::Value {
+    use oxitide_local::db::rusqlite::{types::ValueRef, Connection, OpenFlags};
+    let uri = adopt::immutable_uri(path).unwrap();
+    let connection = Connection::open_with_flags(
+        &uri,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+    )
+    .unwrap();
+    let version: i64 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    let mut tables: Vec<String> = connection
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    tables.retain(|name| !name.starts_with("sqlite_"));
+    let mut out = serde_json::Map::new();
+    out.insert("user_version".into(), version.into());
+    for table in tables {
+        let mut statement = connection
+            .prepare(&format!("SELECT * FROM \"{table}\""))
+            .unwrap();
+        let columns = statement.column_count();
+        let mut rows: Vec<String> = statement
+            .query_map([], |row| {
+                let cells: Vec<String> = (0..columns)
+                    .map(|i| match row.get_ref(i).unwrap() {
+                        ValueRef::Null => "null".to_string(),
+                        ValueRef::Integer(n) => n.to_string(),
+                        ValueRef::Real(n) => n.to_string(),
+                        ValueRef::Text(text) => String::from_utf8_lossy(text).into_owned(),
+                        ValueRef::Blob(blob) => hex(blob),
+                    })
+                    .collect();
+                Ok(cells.join("|"))
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        rows.sort();
+        out.insert(table, rows.into());
+    }
+    serde_json::Value::Object(out)
 }
 
 /// A clean run's result, to compare re-runs against.
@@ -244,15 +334,15 @@ fn reference() -> BTreeMap<String, serde_json::Value> {
     normalized(root.path())
 }
 
-fn json_of(path: &Path) -> serde_json::Value {
+pub(super) fn json_of(path: &Path) -> serde_json::Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
 
-fn marker_of(root: &Path) -> Marker {
+pub(super) fn marker_of(root: &Path) -> Marker {
     serde_json::from_slice(&fs::read(root.join(MARKER_FILE)).unwrap()).unwrap()
 }
 
-fn backups(root: &Path) -> Vec<String> {
+pub(super) fn backups(root: &Path) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(root)
         .unwrap()
         .flatten()
@@ -267,7 +357,7 @@ fn sha_of(text: &str) -> String {
     hex(&Sha256::digest(text.as_bytes()))
 }
 
-fn io_error(text: &str) -> io::Error {
+pub(super) fn io_error(text: &str) -> io::Error {
     io::Error::other(text.to_string())
 }
 
@@ -363,6 +453,8 @@ fn a_full_1x_root_is_backed_up_and_migrated() {
             path: name.to_string(),
             size: text.len() as u64,
             sha256: sha_of(&text),
+            // The original's time, not the copy's (T60, M7-D4).
+            mtime: Some(V1_MTIME_SECS * 1000),
         })
         .collect();
     expected.sort_by(|a, b| a.path.cmp(&b.path));
@@ -811,14 +903,12 @@ fn the_preview_identity_never_runs_it() {
     assert_eq!(startup(false, || None, now()), None);
 }
 
+/// Without `import.json` a folder is not a preview root to adopt (startup only
+/// passes one that has it): it is recorded, never read or written.
 #[test]
-fn a_preview_root_is_recorded_and_left_alone() {
+fn a_preview_root_without_an_import_marker_is_recorded_and_left_alone() {
     let root = v1_root("with-preview");
     let preview = Temp::new("preview");
-    write(
-        &preview.path().join(crate::import::MARKER_FILE),
-        r#"{"version":1,"imported_at":"2026-11-12T00:00:00Z","from":"x","files":[]}"#,
-    );
     write(
         &config_dir(preview.path()).join("session.json"),
         "preview-session",
@@ -917,6 +1007,9 @@ fn the_backup_leaves_out_the_audio_cache_logs_and_its_own_files() {
     assert!(excluded(&[MARKER_FILE], false));
     assert!(excluded(&["migration.json.migrate.tmp"], false));
     assert!(excluded(&[LOCK_FILE], false));
+    // The adoption's journal and its staging (T60).
+    assert!(excluded(&["migration.adopt"], true));
+    assert!(excluded(&["migration.adopt.partial"], true));
     for (kept, is_dir) in [
         (&["config.toml"][..], false),
         (&["cache", "track_flags.json"], false),

@@ -195,6 +195,36 @@ pub(crate) fn encode_file(cache: &DiskCache) -> Result<String, String> {
     serde_json::to_string(cache).map_err(|error| error.to_string())
 }
 
+/// Both files' entries, for the release build's adoption of a preview root
+/// (`migrate.rs`, M7-D2). A track both know takes the entry fetched later
+/// (`preview`'s on a tie), and a flag that entry lacks comes from the other.
+pub(crate) fn union(preview: DiskCache, other: DiskCache) -> DiskCache {
+    let mut tracks = preview.tracks;
+    for (track, theirs) in other.tracks {
+        match tracks.get_mut(&track) {
+            None => {
+                tracks.insert(track, theirs);
+            }
+            Some(ours) => {
+                let (newer, older) = if theirs.fetched_at > ours.fetched_at {
+                    (theirs, *ours)
+                } else {
+                    (*ours, theirs)
+                };
+                *ours = TrackFlagEntry {
+                    explicit: newer.explicit.or(older.explicit),
+                    ai: newer.ai.or(older.ai),
+                    fetched_at: newer.fetched_at,
+                };
+            }
+        }
+    }
+    DiskCache {
+        version: TRACK_FLAGS_VERSION,
+        tracks,
+    }
+}
+
 /// Flag cache with a lazy, version-gated disk file. Reads are cheap; writes
 /// happen only after successful enrichment batches.
 pub struct TrackFlagsStore {

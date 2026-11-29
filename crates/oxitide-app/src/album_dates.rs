@@ -36,11 +36,38 @@ pub fn album_dates_path() -> Option<PathBuf> {
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
-struct DiskCache {
+pub(crate) struct DiskCache {
     #[serde(default)]
     version: u32,
     #[serde(default)]
     albums: HashMap<String, AlbumDateEntry>,
+}
+
+/// `album_dates.json`'s reader as the store reads it: another version does not
+/// read. For the release build's first run (`migrate.rs`), which never renames.
+pub(crate) fn parse_file(text: &str) -> Result<DiskCache, String> {
+    let cache = serde_json::from_str::<DiskCache>(text).map_err(|error| error.to_string())?;
+    if cache.version != ALBUM_DATES_VERSION {
+        return Err(format!("unsupported version {}", cache.version));
+    }
+    Ok(cache)
+}
+
+/// The text the store writes for `cache`.
+pub(crate) fn encode_file(cache: &DiskCache) -> Result<String, String> {
+    serde_json::to_string(cache).map_err(|error| error.to_string())
+}
+
+/// `preview`'s albums plus the ones only `other` has (M7-D5).
+pub(crate) fn fill_missing(preview: DiskCache, other: DiskCache) -> DiskCache {
+    let mut albums = preview.albums;
+    for (album, entry) in other.albums {
+        albums.entry(album).or_insert(entry);
+    }
+    DiskCache {
+        version: ALBUM_DATES_VERSION,
+        albums,
+    }
 }
 
 pub struct AlbumDatesStore {

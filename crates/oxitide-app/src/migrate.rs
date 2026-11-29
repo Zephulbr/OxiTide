@@ -24,10 +24,17 @@
 //! on the root, and it writes there). Nothing the app did not make here is ever
 //! deleted: no 1.x file, no backup, nothing in the preview root.
 //!
-//! **Preview adoption (T60)** is not built yet: with a preview root present the
-//! 1.x files are migrated in place, and `migration.json` names the preview root
-//! that was left as it was (`outcome: migrated`, `preview_root`).
+//! **Preview adoption (T60, `adopt.rs`).** With a preview root that has an
+//! `import.json`, step 4 is an adoption instead: the preview's data, plus what
+//! 1.x wrote since, staged beside the root, committed, then applied (M7-D2 to
+//! M7-D6). The backup still comes first when the root holds any 1.x file. The
+//! preview root is only ever read. A preview root without `import.json` is not
+//! one to adopt: the 1.x files are migrated in place, and `migration.json` names
+//! the preview root that was left as it was.
 
+mod adopt;
+
+use std::cell::RefCell;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -46,6 +53,8 @@ pub const MARKER_VERSION: u32 = 1;
 /// Held (an OS lock, released when the process ends) while a run changes
 /// files, so a second process started at the same time leaves them alone.
 const LOCK_FILE: &str = "migration.lock";
+/// Every file and folder a run makes in the data root starts with this.
+const RUN_FILE_PREFIX: &str = "migration.";
 /// The backup folders' names: `config.v1-backup-<YYYY-MM-DD>[-<n>]`.
 pub const BACKUP_PREFIX: &str = "config.v1-backup-";
 const PARTIAL_SUFFIX: &str = ".partial";
@@ -93,6 +102,10 @@ const KEPT: &[&str] = &[
     "cache/album_dates.json",
 ];
 
+/// `KEPT` files an adoption (T60) reads from the backup and merges: a backup is
+/// reused only while the root still holds them byte for byte too.
+const ADOPTION_READS: &[&str] = &["device_caps.json", "cache/album_dates.json"];
+
 /// `migration.json`'s outcome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -120,8 +133,9 @@ pub struct Marker {
     /// The preview's `imported_at` (`adopted` only, T60).
     #[serde(default)]
     pub since: Option<String>,
-    /// A preview data root that was present. With `migrated` it was left as it
-    /// was: adoption is T60's.
+    /// A preview data root that was present: adopted with `adopted`, left as
+    /// it was (it had no `import.json`) with `migrated`. Never written either
+    /// way.
     #[serde(default)]
     pub preview_root: Option<String>,
     /// Files rewritten in the 2.0 shape.
@@ -158,6 +172,11 @@ pub struct ManifestEntry {
     pub path: String,
     pub size: u64,
     pub sha256: String,
+    /// The original file's modification time when it was copied, in Unix
+    /// milliseconds (T60: which side wrote the queue last, M7-D4). Absent in a
+    /// manifest written before it, or when the OS did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mtime: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -196,7 +215,15 @@ enum Step {
     TempWritten(String),
     /// One file migrated (relative to the data root).
     Migrated(String),
-    /// Every file migrated, before `migration.json`.
+    /// Adoption: one file or folder staged (its target, relative to the root).
+    Staged(String),
+    /// Adoption: the plan written, before the journal is committed.
+    PlanWritten,
+    /// Adoption: the journal committed, before anything is applied.
+    Committed,
+    /// Adoption: one staged entry placed in the root.
+    Applied(String),
+    /// Every file migrated (or applied), before `migration.json`.
     BeforeMarker,
 }
 
@@ -208,7 +235,9 @@ fn no_hook(_: &Step) -> io::Result<()> {
 
 /// Run the first run when `root` has no `migration.json` yet. `Ok(None)` means
 /// nothing was done (an earlier run finished, or another process holds the
-/// lock). A preview root is not adopted yet (T60): its presence is recorded.
+/// lock). A preview root with an `import.json` is adopted (T60); one whose
+/// `import.json` does not read stops the run (the next start tries again); one
+/// without is recorded and left alone.
 pub fn run_if_needed(
     root: &Path,
     preview_root: Option<&Path>,
@@ -227,15 +256,24 @@ fn run_with(
         message,
         backup_dir: None,
     };
+    note_backup(None);
     let marker_path = root.join(MARKER_FILE);
     if exists(&marker_path).map_err(early)? {
+        adopt::remove_leftover_journal(root);
         return Ok(None);
     }
     let config = config_dir(root);
-    let preview_root = preview_root.map(|path| path.display().to_string());
-    if present_1x_files(&config).map_err(early)?.is_empty() {
-        // T60: a preview root with no 1.x files beside it is adopted here.
-        let marker = new_marker(Outcome::Fresh, now, None, preview_root);
+    // A committed adoption is finished from its own plan: the preview is not
+    // read again, so nothing there can keep it from finishing.
+    let committed = adopt::committed(root).map_err(early)?;
+    let adoptable = match preview_root {
+        Some(path) if !committed => adopt::Preview::read(path).map_err(early)?,
+        _ => None,
+    };
+    let shown_preview = preview_root.map(|path| path.display().to_string());
+    let has_1x = !present_1x_files(&config).map_err(early)?.is_empty();
+    if !has_1x && adoptable.is_none() && !committed {
+        let marker = new_marker(Outcome::Fresh, now, None, shown_preview);
         fs::create_dir_all(root).map_err(|e| early(named(root, e)))?;
         write_marker(root, &marker_path, &marker, hook).map_err(early)?;
         return Ok(Some(MigrationReport {
@@ -244,6 +282,7 @@ fn run_with(
         }));
     }
 
+    fs::create_dir_all(root).map_err(|e| early(named(root, e)))?;
     let Some(_lock) = try_lock(root).map_err(early)? else {
         tracing::info!("another OxiTide process is moving the data; left to it");
         return Ok(None);
@@ -251,28 +290,55 @@ fn run_with(
     if exists(&marker_path).map_err(early)? {
         return Ok(None);
     }
-    let (backup, manifest) = choose_backup(root, &config, now, hook).map_err(early)?;
+    adopt::remove_stale_partial(root).map_err(early)?;
+    // A run that stopped while applying an adoption: finish that plan, which
+    // no longer needs the preview root.
+    if adopt::committed(root).map_err(early)? {
+        return adopt::resume(root, now, hook).map(Some);
+    }
+    // The 1.x side, when there is one: backed up and checked first (M7-D1).
+    let backup = if has_1x {
+        let chosen = choose_backup(root, &config, now, hook).map_err(early)?;
+        note_backup(Some(&chosen.0));
+        Some(chosen)
+    } else {
+        None
+    };
     let failed = |message: String| MigrationError {
         message,
-        backup_dir: Some(backup.clone()),
+        backup_dir: backup.as_ref().map(|(dir, _)| dir.clone()),
     };
 
-    // T60: with a preview root, adoption (M7-D2 to M7-D6) replaces the
-    // in-place migration from here on, reading the 1.x side from `backup`.
-    if let Some(preview) = &preview_root {
-        tracing::info!(
-            preview = %preview,
-            "a preview data root is present; adoption is not built yet, so the 1.x data is migrated in place"
-        );
+    if let Some(preview) = &adoptable {
+        let report = adopt::adopt(
+            root,
+            backup
+                .as_ref()
+                .map(|(dir, manifest)| (dir.as_path(), manifest)),
+            preview,
+            now,
+            hook,
+        )
+        .map_err(failed)?;
+        return Ok(Some(report));
     }
 
-    let moved = migrate_in_place(root, &config, &backup, &manifest, hook).map_err(failed)?;
+    let Some((backup, manifest)) = &backup else {
+        return Err(early("no 1.x data to migrate".to_string()));
+    };
+    if let Some(preview) = &shown_preview {
+        tracing::info!(
+            preview = %preview,
+            "a preview data root without an import marker is left alone; the 1.x data is migrated in place"
+        );
+    }
+    let moved = migrate_in_place(root, &config, backup, manifest, hook).map_err(failed)?;
     hook(&Step::BeforeMarker).map_err(|e| failed(e.to_string()))?;
     let mut marker = new_marker(
         Outcome::Migrated,
         now,
         Some(backup.display().to_string()),
-        preview_root,
+        shown_preview,
     );
     marker.files = moved.files;
     marker.kept = moved.kept;
@@ -519,11 +585,11 @@ fn build_backup(
 fn excluded(components: &[&str], is_dir: bool) -> bool {
     let name = components.last().copied().unwrap_or_default();
     // The app's own run files and backups (the config folder is the data root
-    // on Linux), and the logs, which are not data and which this process is
+    // on Linux): the marker, the lock and the adoption journal are all
+    // `migration.*`. And the logs, which are not data and which this process is
     // writing (Windows keeps them outside the config folder).
     let run_file = matches!(components, [top] if top.starts_with(BACKUP_PREFIX)
-        || top.starts_with(MARKER_FILE)
-        || *top == LOCK_FILE
+        || top.starts_with(RUN_FILE_PREFIX)
         || (*top == "logs" && is_dir));
     // Local covers' thumbnails (2.0, disposable), present only when a failed
     // run let the app start.
@@ -585,6 +651,7 @@ fn copy_tree(
                     path: rel.clone(),
                     size,
                     sha256,
+                    mtime: meta.modified().ok().and_then(unix_millis),
                 });
                 hook(&Step::BackupFile(rel)).map_err(|e| e.to_string())?;
             } else {
@@ -672,6 +739,11 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+fn unix_millis(time: SystemTime) -> Option<u64> {
+    let since = time.duration_since(UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_millis()).ok()
+}
+
 /// Whether the root still holds what `backup` holds, for every file a run
 /// writes: absent in both, the same bytes, or (for a file that reads) the same
 /// data through its reader, which is what a migrated file holds. Anything else
@@ -693,6 +765,19 @@ fn consistent(config: &Path, backup: &Path, manifest: &Manifest) -> Result<bool,
             // Left as it was by a run: still the same bytes.
             Err(_) => hex(&Sha256::digest(&live)) == entry.sha256,
             Ok(saved) => decode(*kind, &live).is_ok_and(|live| live.data == saved.data),
+        };
+        if !same {
+            return Ok(false);
+        }
+    }
+    // Kept as they are in place, but read from the backup by an adoption.
+    for name in ADOPTION_READS {
+        let entry = manifest.files.iter().find(|entry| entry.path == *name);
+        let live = read_optional(&under(config, name))?;
+        let same = match (entry, live) {
+            (None, None) => true,
+            (Some(entry), Some(live)) => hex(&Sha256::digest(&live)) == entry.sha256,
+            _ => false,
         };
         if !same {
             return Ok(false);
@@ -947,6 +1032,20 @@ struct Failure {
 
 static FAILURE: Mutex<Option<Failure>> = Mutex::new(None);
 
+thread_local! {
+    /// The complete backup the run on this thread is using, so a `failed`
+    /// notice after a caught panic can still name it.
+    static RUN_BACKUP: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+fn note_backup(dir: Option<&Path>) {
+    RUN_BACKUP.with(|cell| *cell.borrow_mut() = dir.map(Path::to_path_buf));
+}
+
+fn noted_backup() -> Option<PathBuf> {
+    RUN_BACKUP.with(|cell| cell.borrow().clone())
+}
+
 /// Called before anything reads `config.toml`, in the release identity only
 /// (`!IMPORTS_RELEASE_DATA`). A failure (or a panic) is logged and kept for the
 /// notice; it never blocks startup: the app runs on the 1.x files as they are,
@@ -974,6 +1073,17 @@ fn startup(
     roots: impl FnOnce() -> Option<(PathBuf, Option<PathBuf>)>,
     now: SystemTime,
 ) -> Option<Failure> {
+    startup_with(imports_release_data, roots, |root, preview| {
+        run_if_needed(root, preview, now)
+    })
+}
+
+/// `startup` with the run as a parameter, for the tests' step hook.
+fn startup_with(
+    imports_release_data: bool,
+    roots: impl FnOnce() -> Option<(PathBuf, Option<PathBuf>)>,
+    run: impl FnOnce(&Path, Option<&Path>) -> Result<Option<MigrationReport>, MigrationError>,
+) -> Option<Failure> {
     // A preview build imports a copy instead (`import.rs`) and never runs this.
     if imports_release_data {
         return None;
@@ -983,8 +1093,17 @@ fn startup(
         return None;
     };
     let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run_if_needed(&root, preview.as_deref(), now)
+        run(&root, preview.as_deref())
     }));
+    if run.is_err() {
+        // The app goes on in this process: never on a half-adopted root.
+        let recovered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            adopt::recover_after_panic(&root)
+        }));
+        if recovered.is_err() {
+            tracing::error!("undoing the interrupted first run panicked too");
+        }
+    }
     match run {
         Ok(Ok(Some(report))) => {
             let marker = &report.marker;
@@ -1010,7 +1129,9 @@ fn startup(
         }
         Err(_) => {
             tracing::warn!("first-run migration panicked; running on the 1.x files as they are");
-            Some(Failure { backup_dir: None })
+            Some(Failure {
+                backup_dir: noted_backup().map(|dir| dir.display().to_string()),
+            })
         }
     }
 }
