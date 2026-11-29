@@ -134,7 +134,11 @@ pub fn run(app: &AppHandle, action: TrayAction) {
             // bypassed by app.exit; save geometry explicitly so a tray-only
             // quit keeps the current window placement.
             crate::save_window_state(app);
-            app.exit(0);
+            // Casting (TC-D3): the quit dialog, or the device's stop first (which then
+            // quits by itself).
+            if crate::cast::app::may_quit(app) {
+                app.exit(0);
+            }
         }
         TrayAction::PlayPause | TrayAction::Next | TrayAction::Prev => {
             let Some(player) = app.state::<crate::state::AppState>().player() else {

@@ -219,6 +219,30 @@ describe("the prompts", () => {
     ]);
   });
 
+  it("brings the banner back when the backend kept the offer after a failure", async () => {
+    await cast.start();
+    backend.fail.cast_reattach = "not_found: gone";
+    backend.emit("cast_reattach_offer", { device_name: "Den" });
+    backend.status = status({ phase: "idle", device: null, reattach_offer: "Den" });
+    await cast.reattach(true);
+    expect(cast.offer).toBe("Den");
+    // Dropped by the backend: it stays closed.
+    backend.status = status({ phase: "idle", device: null });
+    await cast.reattach(true);
+    expect(cast.offer).toBeNull();
+  });
+
+  it("drops the banner when a cast to the offered device starts", async () => {
+    await cast.start();
+    backend.emit("cast_reattach_offer", { device_name: "Den" });
+    backend.emit("cast_changed", status({ phase: "connecting", reattach_offer: "Den" }));
+    expect(cast.offer).toBe("Den");
+    backend.emit("cast_changed", status({ phase: "casting", reattach_offer: "Den" }));
+    expect(cast.offer).toBe("Den");
+    backend.emit("cast_changed", status({ phase: "casting" }));
+    expect(cast.offer).toBeNull();
+  });
+
   it.each([
     ["stop", false, false],
     ["leave", true, true],

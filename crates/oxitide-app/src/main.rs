@@ -374,6 +374,8 @@ fn main() {
                 }
             }
             app.state::<AppState>().set_handle(app.handle().clone());
+            // The cast's events go to the window (nothing runs until a cast does).
+            cast::app::install(app.handle());
             // An explicit saved language labels the tray from the start;
             // "system" waits for the UI's `set_shell_language`.
             shell_text::set_language(&app.state::<AppState>().config().ui.language);
@@ -481,6 +483,8 @@ fn main() {
                         scheme::arm_restore();
                     }
                     perf::mark("startup_background_done");
+                    // TC-D11: only when `cast.json` exists (one `stat` otherwise, spec §7).
+                    cast::app::spawn_startup(&bg);
                     // After the startup marks, so they never wait for `local.db`. Nothing
                     // on the first-frame path waits for it; its scans run on their own thread.
                     sources::local::open_at_startup(&bg);
@@ -805,6 +809,11 @@ fn main() {
             commands::get_cast_report,
             commands::get_cast_devices,
             commands::stop_cast_discovery,
+            commands::cast_to,
+            commands::stop_cast,
+            commands::get_cast_status,
+            commands::cast_reattach,
+            commands::answer_cast_quit,
         ])
         .build(context)
         .unwrap_or_else(|e| panic!("error while building {}: {e}", identity::PRODUCT_NAME))
@@ -818,6 +827,9 @@ fn main() {
                 if app_handle.state::<AppState>().config().ui.close_to_tray {
                     api.prevent_close();
                     window::hide_main(app_handle);
+                } else if !cast::app::may_quit(app_handle) {
+                    // Casting (TC-D3): the quit dialog, or the device's stop first.
+                    api.prevent_close();
                 }
             }
             tauri::RunEvent::WindowEvent {
@@ -836,6 +848,10 @@ fn run_exit_work(app_handle: &tauri::AppHandle) {
     scheme::restore_remembered();
     remote::host::stop_now(app_handle);
     let state = app_handle.state::<AppState>();
+    // TC-D10: a cast still running here met an exit that cannot ask (the updater's
+    // install, an OS shutdown or log-off, any exit past the quit's own stop): it stops
+    // within 300 ms, before the engine is shut down. Queues left go to `cast.json`.
+    cast::app::stop_for_exit(&state);
     // A restore has replaced these files and the app restarts from them: the flushes
     // would write the live state over the restored copies.
     if !state.restoring() {

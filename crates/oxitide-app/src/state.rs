@@ -204,6 +204,12 @@ impl AppState {
         self.config.lock().unwrap().clone()
     }
 
+    /// "Show Connect devices", without copying the whole config (the phone's state
+    /// events read it).
+    pub fn show_connect_devices(&self) -> bool {
+        self.config.lock().unwrap().connect.show_devices
+    }
+
     /// Store `config` and let the registry follow its `[sources]` section.
     /// Returns the source infos the section change has to announce (empty when
     /// nothing moved), so a command that writes the section can emit them.

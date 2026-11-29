@@ -1,22 +1,25 @@
 //! TIDAL Connect casting in the app (spec `2026-11-25-oxitide-tidal-connect-design.md`;
-//! plan `2026-11-28-v2-m6b-connect.md`, T57): the groundwork the adapter task builds on.
+//! plan `2026-11-28-v2-m6b-connect.md`, T57 and T63).
 //!
+//! - [`controller`]: the cast itself (`cast_to`, the stops, the quit's and the exit's
+//!   paths, the startup reattach, the phone's casts), over `oxitide-connect`'s adapter;
 //! - [`known`]: the known devices (TC-D8), `config\cast_devices.json`;
-//! - [`store`]: a running cast for the next start's reattach (TC-D11), `config\cast.json`;
+//! - [`store`] and [`records`]: a running cast for the next start's reattach (TC-D11) and
+//!   the cloud queues left to delete (TC-D10), `config\cast.json`;
 //! - [`log`]: the preview cast log and its *Copy cast report* (spec §8);
 //! - [`discovery`]: the on-demand device browse behind `get_cast_devices` (TC-D8).
 //!
-//! Nothing here runs at startup and nothing opens a socket unless *Show Connect devices*
-//! is on and a browse was asked for (spec §7). Logs and the cast log never carry a token,
-//! the user id, a session or queue id, or a device's address; device names may appear.
+//! At startup nothing runs unless `cast.json` exists, and nothing opens a socket unless
+//! *Show Connect devices* is on and a browse or a cast was asked for (spec §7). Logs and
+//! the cast log never carry a token, the user id, a session or queue id, or a device's
+//! address; device names may appear.
 
+pub mod app;
+pub mod controller;
 pub mod discovery;
 pub mod known;
-// No caller yet beyond the commands and the tests: the adapter task (M6b) records the
-// events and writes `cast.json`.
-#[cfg_attr(not(test), allow(dead_code))]
 pub mod log;
-#[cfg_attr(not(test), allow(dead_code))]
+pub mod records;
 pub mod store;
 
 use std::path::PathBuf;
@@ -88,23 +91,45 @@ impl CastDeviceDto {
 
 /// The app's Connect pieces, one per process (in `AppState`).
 pub struct Cast {
-    pub known: known::KnownDevices,
-    /// The adapter's (writes on a cast start, read by the startup reattach); tests use
-    /// their own stores.
-    #[allow(dead_code)]
-    pub store: store::CastStore,
-    pub log: log::CastLog,
+    pub known: Arc<known::KnownDevices>,
+    pub log: Arc<log::CastLog>,
     pub discovery: Arc<discovery::Discovery>,
+    /// The cast (it writes `cast.json`, `cast_devices.json` and the cast log's events).
+    pub controller: controller::Controller,
 }
 
 impl Default for Cast {
     fn default() -> Self {
+        let known = Arc::new(known::KnownDevices::with_path(config_file(
+            "cast_devices.json",
+        )));
+        let log = Arc::new(log::CastLog::with_path(log::cast_log_path()));
+        let store = Arc::new(store::CastStore::with_path(config_file("cast.json")));
         Self {
-            known: known::KnownDevices::with_path(config_file("cast_devices.json")),
-            store: store::CastStore::with_path(config_file("cast.json")),
-            log: log::CastLog::with_path(log::cast_log_path()),
+            controller: controller::Controller::new(known.clone(), log.clone(), store),
+            known,
+            log,
             discovery: Arc::new(discovery::Discovery::new(Arc::new(discovery::MdnsBrowser))),
         }
+    }
+}
+
+impl Cast {
+    /// A device's name as the app knows it (the known list, else the running browse), for
+    /// the connecting phase before the cast's own browse answers.
+    pub fn name_hint(&self, id: &str) -> Option<String> {
+        self.known
+            .list()
+            .into_iter()
+            .find(|device| device.id == id)
+            .map(|device| device.name)
+            .or_else(|| {
+                self.discovery
+                    .devices()
+                    .into_iter()
+                    .find(|device| device.id == id)
+                    .map(|device| device.name)
+            })
     }
 }
 

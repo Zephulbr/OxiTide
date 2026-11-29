@@ -2,13 +2,12 @@
 //!
 //! Written when a cast starts (and as its mirror moves), removed when it ends cleanly. A
 //! file left by *Leave it playing* or a crash is what the next start's reattach reads;
-//! startup reads it only when it exists (spec §7). No caller yet beyond the tests: the
-//! adapter task writes it and the reattach reads it.
+//! startup reads it only when it exists (spec §7). `records.rs` is its one writer.
 //!
 //! The file: `{ "version": 1, "device_id", "device_name", "session_id", "queue_id",
 //! "etag", "queue_rev", "queues_to_delete": [{ "id", "etag" }], "written_at" }`
 //! (`written_at` in Unix seconds, set by [`CastStore::write`]). Written through
-//! `<name>.tmp` and a rename.
+//! `<name>.tmp` and a rename. An empty `device_id` is a file with only queues to delete.
 
 use std::path::PathBuf;
 
@@ -90,6 +89,11 @@ impl CastStore {
     /// Whether a file is there (spec §7: the startup reattach looks only when it is).
     pub fn exists(&self) -> bool {
         self.path.as_ref().is_some_and(|path| path.is_file())
+    }
+
+    #[cfg(test)]
+    pub fn path_for_tests(&self) -> &std::path::Path {
+        self.path.as_deref().expect("a test store has a path")
     }
 
     /// The record, or `None` when there is no file or it does not read (logged without

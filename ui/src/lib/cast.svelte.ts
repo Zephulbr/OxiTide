@@ -166,6 +166,8 @@ export function createCast(deps: CastDeps = { listen: tauriListen }) {
     const was = status?.phase;
     status = next;
     if (next.notice) showNotice(next.notice);
+    // A cast to the offered device answers the offer; the backend has dropped it.
+    if (next.phase === "casting" && next.reattach_offer === null) offer = null;
     // A cast that reached its device may have added it to the known list.
     if (next.phase === "casting" && was !== "casting") void loadKnown().catch(() => {});
   }
@@ -230,6 +232,14 @@ export function createCast(deps: CastDeps = { listen: tauriListen }) {
       await api.castReattach(reconnect);
     } catch (e) {
       say(reconnect ? castErrorText(castErrorCode(e), device) : t("cast.error.stop", { device }));
+      // The backend keeps an offer it can still act on (a failed rejoin, a queue with no
+      // TIDAL track): the banner comes back for another try.
+      try {
+        const read = await api.getCastStatus();
+        if (read.reattach_offer) offer ??= read.reattach_offer;
+      } catch {
+        // No status: the banner stays closed.
+      }
     }
   }
 

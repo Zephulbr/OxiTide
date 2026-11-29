@@ -105,6 +105,9 @@ pub(crate) enum Cmd {
     Volume(f32),
     Repeat(EngineRepeat),
     Queue(RenderQueue),
+    /// The streaming quality changed: the device gets it with
+    /// `updateServerInfo` (from its next track).
+    Quality(Quality),
     Stop {
         keep_playing: bool,
         done: oneshot::Sender<()>,
@@ -434,6 +437,14 @@ impl Controller {
                 let _ = reply.send(left);
             }
             _ if self.dead => {}
+            Cmd::Quality(quality) => {
+                if quality != self.quality {
+                    self.quality = quality;
+                    // Reconnects and re-loads use it too; a socket that is
+                    // down gets it on rejoin (`token_stale`).
+                    self.send_server_info();
+                }
+            }
             Cmd::Load {
                 queue,
                 start,
@@ -593,7 +604,11 @@ impl Controller {
                     s.dispatch(messages::select_queue_item(&media))
                 });
             }
-            Cmd::Load { .. } | Cmd::Queue(_) | Cmd::Stop { .. } | Cmd::EndNow { .. } => {}
+            Cmd::Load { .. }
+            | Cmd::Queue(_)
+            | Cmd::Quality(_)
+            | Cmd::Stop { .. }
+            | Cmd::EndNow { .. } => {}
         }
     }
 

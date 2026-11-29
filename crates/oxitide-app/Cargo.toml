@@ -21,7 +21,7 @@ oxitide-audio = { path = "../oxitide-audio" }
 # The Local source (V2-D24): nothing but this crate depends on `oxitide-local`. `library.db`
 # (V2-D23) also uses its `db` helpers, so both databases share one SQLite build.
 oxitide-local = { path = "../oxitide-local" }
-# TIDAL Connect's device side (M6b): discovery now; the session with the adapter.
+# TIDAL Connect's device side (M6b): discovery, the session and the adapter.
 oxitide-connect = { path = "../oxitide-connect" }
 # The source traits (`Metadata`) use async-trait; core already depends on it.
 async-trait = "0.1"
@@ -65,6 +65,9 @@ tauri-plugin-updater = { version = "2", default-features = false, features = ["r
 wiremock = "0.6"
 # The lyrics tests tag a copy of a committed fixture (the same version oxitide-local reads with).
 lofty = "0.25"
+# The fake receiver and the test-CA trust for the cast tests (TC-D7: dev builds only; resolver 2
+# keeps the feature out of the app itself).
+oxitide-connect = { path = "../oxitide-connect", features = ["test-support"] }
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }

@@ -398,11 +398,13 @@ async fn dispatch(ctx: &Ctx, request: RpcRequest) -> Result<Value, RpcError> {
         RemoteCommand::GetQueuePage { offset, limit } => {
             to_value(serde_json::to_value(ctx.hub.queue_page(offset, limit)))
         }
-        command => ctx
-            .session
-            .command(command)
-            .await
-            .map_err(|message| RpcError::new("failed", message)),
+        command => {
+            let cast = command.is_cast();
+            ctx.session
+                .command(command)
+                .await
+                .map_err(|message| rpc::command_error(cast, message))
+        }
     }
 }
 
