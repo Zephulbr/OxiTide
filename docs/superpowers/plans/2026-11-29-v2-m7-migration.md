@@ -282,3 +282,62 @@ with records before `imported_at` from 1.x left out; flags and capabilities unio
 byte-identical afterwards; a crash after every step re-runs to the same root; a preview `config.toml` that does
 not parse; a preview root without `import.json` is not adopted. Gates as T59, plus `--features release-identity`
 clippy and the migrate tests.
+
+- **As landed (T60), 2026-11-29:** commits `bcb81625` (code) and `affe272d` (`app-shell.md`) on
+  `v2/t60-preview-adoption-2` (base `1151fa10`; rebuilt from the WIP `879fa659` of a run stopped at the usage limit,
+  which is not in the history), merged as `21522146`; reviewed in the session (the apply/undo, the SQLite copies,
+  the detection order, the panic recovery). On the merge: fmt 0, `cargo test --workspace` 0 (oxitide-app 1163), both
+  clippy runs 0, the 40 release-identity migrate tests green three times. Linux gates not run (no cross sysroot, and
+  WSL has no Rust toolchain).
+  - **Files:** new `migrate/adopt.rs` and `migrate/adopt/tests.rs`; `migrate.rs` (detection, `startup_with`,
+    `recover_after_panic`, the manifest's `mtime`, `ADOPTION_READS` in the backup-reuse check); path-free readers,
+    writers and unions in `track_flags`, `device_caps`, `lyrics`, `artwork`, `album_dates`; `import.rs`
+    (`parse_rfc3339_utc`); `library` (`is_set_name`, `check_set_folder`, `DEGRADED_MARKER_FILE`, `backup::read_set`);
+    `docs/agents/app-shell.md` "Preview adoption (V2 M7, T60)", which holds the full file plan.
+  - **Detection:** a preview root with `import.json` is adopted; without it, migrated in place (`preview_root`
+    recorded); an `import.json` that does not read stops the run (`failed`, nothing changed). A committed journal is
+    resumed before the preview is read at all.
+  - **File plan:** `config.toml` the preview's with M7-D3; the sessions from the side written last (preview mtime
+    against the manifest's original 1.x `mtime`; a tie or a manifest without it goes to the preview); history the
+    preview's complete lines plus 1.x's from `imported_at` on, de-duplicated, stably sorted; unions for track flags,
+    device capabilities and the three JSON caches; from the preview `library.db` (with its degraded marker only),
+    `local.db`, `cast_devices.json` and each complete backup set under a name the root lacks; 1.x's `remote.json`,
+    `tidal_session.json`, `tidal-scheme.reg`, `.bak` files, audio cache and keyring untouched.
+  - **SQLite copies:** a closed source through an `immutable=1` URI (re-copied if size, mtime or companions change);
+    an open one (`-wal` + `-shm`) through a plain read-only connection; any other state retried, then the run fails.
+    Each copy is `journal_mode=DELETE`, passes `quick_check`, is synced and has nothing beside it; a damaged source is
+    listed as "did not pass its check".
+  - **Formats:** manifest entries gain optional `mtime` (Unix ms; version stays 1); `migration.json` unchanged
+    (`adopted`, `since`, `preview_root`, `files` the targets, `kept` without merged files); new journal
+    `migration.adopt/plan.json` `{version: 1, created_at, backup_dir, marker, entries: [{target, kind:
+    file|database|folder, sha256, replaces?, aside}]}`.
+  - **Crash safety:** stage in `migration.adopt.partial/` (root untouched; a stale staging removed under the lock),
+    commit by renaming it `migration.adopt`, apply by renames: a target equal to the backup's copy is replaced,
+    anything else moved to `<target>.replaced-<stamp>[-n]` and kept; no rename lands on an existing name;
+    `migration.json` last, then the journal removed. A crash after the commit finishes the same plan without the
+    preview; a failure or panic while applying undoes every step from what is on disk; an undo that cannot finish
+    keeps the journal. The only deletions are the run's own staging, journal and temp files. This closes T59's
+    "must not ship alone".
+  - **Against the brief, accepted in review:**
+    1. `device_caps.json` takes both records for a device widened together, not "the newer entry": records carry no
+       time and only grow, as the store itself does.
+    2. An `import.json` that does not read stops the run instead of migrating in place (`migrated` would strand the
+       preview's data for good).
+    3. A preview with no 1.x files beside it is adopted with no backup (`backup_dir: null`; T61 handles it).
+    4. 1.x history is merged from `started_at >= imported_at`, not strictly after; de-duplication covers the overlap.
+    5. Skipped preview files are named from the folder both roots sit in (`OxiTide Preview/config/config.toml`); a
+       replaced 1.x file that did not read is listed by its backup path, which holds the only copy.
+    6. A 1.x config with the old global `exclusive = true` gets its selected device back as exclusive (the import
+       cleared the switch before `Config::parse` could move it onto the device).
+    7. No library pre-operation set: an existing `library.db` is always moved aside, never overwritten.
+    8. A live preview database is read through its `-shm` (SQLite's shared read lock, as the preview's own readers
+       take it): the only way to read un-checkpointed `-wal` rows without a raw copy. The database and `-wal` are
+       never written, and a read-only connection never checkpoints.
+  - **Open:** a source with odd companions (a `-wal` without `-shm`, a hot `-journal`) fails the run on every start
+    until the preview has opened and closed it once (safe; revisit if it shows up). Linux gates on the next CI or
+    WSL run.
+  - **Tests:** 22 in `adopt/tests.rs` (the migrate filter finds 41, 40 in the release identity): end to end with the
+    preview root byte-identical afterwards, the settings rule field by field, the queue decision and its re-run,
+    the history merge, unreadable sides, open and damaged databases, files moved aside, a crash after every step, a
+    committed plan finished without the preview, failure and panic undone, journal cleanup, URIs. Mutation checks
+    confirmed the key tests fail with the draft's bugs put back.
