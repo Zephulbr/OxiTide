@@ -28,9 +28,16 @@
     <ul>
       {#each sheet.items as item, i (`${item.label}-${i}`)}
         <li>
-          <button onclick={() => actions.runSheet(item)}>
+          <button disabled={item.disabled} onclick={() => actions.runSheet(item)}>
             <Icon name={item.icon} size={20} />
-            <span class="ellipsis">{item.label}</span>
+            {#if item.detail}
+              <span class="two">
+                <span class="ellipsis">{item.label}</span>
+                <span class="muted ellipsis">{item.detail}</span>
+              </span>
+            {:else}
+              <span class="ellipsis">{item.label}</span>
+            {/if}
           </button>
         </li>
       {/each}
@@ -87,6 +94,18 @@
     min-height: 48px;
     padding: 0 4px;
     text-align: left;
+  }
+  li button:disabled {
+    opacity: 0.55;
+  }
+  .two {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    font-size: 15px;
+  }
+  .two .muted {
+    font-size: 12px;
   }
   .cancel {
     width: 100%;

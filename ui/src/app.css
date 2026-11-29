@@ -292,6 +292,16 @@ body.dragging [data-drop-refused] * {
 .app[data-player="floating"] .queue {
   --queue-clear: 0px;
 }
+/* Casting (TIDAL Connect): the bar grows by the strip above its controls, and every
+   bottom clearance grows with it (--player-height). */
+.app[data-casting="true"] {
+  /* 80px + --cast-strip, written out: App.svelte's queue peek reads this property
+     as a number, which a calc() would not give. */
+  --player-height: 112px;
+}
+.app[data-casting="true"][data-player="floating"] {
+  --player-height: calc(76px + var(--cast-strip) + var(--float-gap));
+}
 
 /* Narrow window: the queue can no longer dock (spec §7.1) — it floats. */
 .queue-backdrop {

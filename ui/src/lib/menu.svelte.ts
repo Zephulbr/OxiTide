@@ -26,6 +26,9 @@ export interface MenuItem {
   /// A note's own body in place of label/detail (e.g. the quality menu's
   /// stream readout); `label` stays its plain-text name.
   content?: Snippet;
+  /// Running the item leaves the menu open (the Connect section: what follows
+  /// shows where the press was).
+  keepOpen?: boolean;
   run(): void;
 }
 
@@ -49,6 +52,8 @@ export interface MenuState {
   opener: HTMLElement | null;
   placement: MenuPlacement;
   align: MenuAlign;
+  /// Which `show` this is; `replace` keeps it, so the host keeps its highlight.
+  serial: number;
 }
 
 export interface Menu {
@@ -60,6 +65,9 @@ export interface Menu {
     opener?: HTMLElement | null,
     options?: MenuOptions,
   ): void;
+  /// Swap the open menu's items in place (a section that changes while open);
+  /// nothing when the menu is closed.
+  replace(items: MenuItem[]): void;
   /// Close; with `restoreFocus` (default) focus returns to a connected opener.
   close(restoreFocus?: boolean): void;
 }
@@ -67,12 +75,16 @@ export interface Menu {
 export function createMenu(): Menu {
   // Replaced whole, never mutated: raw keeps item and opener identity.
   let open = $state.raw<MenuState | null>(null);
+  let serial = 0;
   return {
     get open() {
       return open;
     },
     show(x, y, items, opener = null, { placement = "below", align = "start" } = {}) {
-      open = { x, y, items, opener, placement, align };
+      open = { x, y, items, opener, placement, align, serial: ++serial };
+    },
+    replace(items) {
+      if (open) open = { ...open, items };
     },
     close(restoreFocus = true) {
       const state = open;

@@ -808,5 +808,115 @@
     "status": "machine",
     "source": "92608292",
     "draft": "9923f88d"
+  },
+  "cast.playingOn": {
+    "status": "machine",
+    "source": "edbf66fb",
+    "draft": "449ac90a"
+  },
+  "cast.stop": {
+    "status": "machine",
+    "source": "cae7d57b",
+    "draft": "2f70fe16"
+  },
+  "cast.stopNamed": {
+    "status": "machine",
+    "source": "716c86dc",
+    "draft": "47b57be1"
+  },
+  "cast.playOn": {
+    "status": "machine",
+    "source": "b6496b59",
+    "draft": "2de8dbdc"
+  },
+  "cast.looking": {
+    "status": "machine",
+    "source": "2eaf1f9c",
+    "draft": "2d33ffa5"
+  },
+  "cast.found": {
+    "status": "machine",
+    "source": "e6744473",
+    "draft": "7961be83"
+  },
+  "cast.notFound": {
+    "status": "machine",
+    "source": "e3ebaa16",
+    "draft": "649c2813"
+  },
+  "cast.none": {
+    "status": "machine",
+    "source": "01b6dded",
+    "draft": "6c3ad04f"
+  },
+  "cast.connecting": {
+    "status": "machine",
+    "source": "f587df08",
+    "draft": "8f9ca65b"
+  },
+  "cast.stopFailed": {
+    "status": "machine",
+    "source": "2c5bae99",
+    "draft": "f8a57336"
+  },
+  "cast.error.nothingToCast": {
+    "status": "machine",
+    "source": "7e38c593",
+    "draft": "5d68db70"
+  },
+  "cast.error.devicesOff": {
+    "status": "machine",
+    "source": "dccb993b",
+    "draft": "8c181862"
+  },
+  "cast.error.signedOut": {
+    "status": "machine",
+    "source": "aa60899e",
+    "draft": "a7b44fd4"
+  },
+  "cast.error.notFound": {
+    "status": "machine",
+    "source": "2bf4e018",
+    "draft": "752a8d50"
+  },
+  "cast.error.certificateRejected": {
+    "status": "machine",
+    "source": "9ede0fd8",
+    "draft": "54e22e16"
+  },
+  "cast.error.alreadyCasting": {
+    "status": "machine",
+    "source": "fb3e3f86",
+    "draft": "f9b42ec4"
+  },
+  "cast.error.connectChanged": {
+    "status": "machine",
+    "source": "aefc5ef2",
+    "draft": "772a2042"
+  },
+  "cast.error.forbidden": {
+    "status": "machine",
+    "source": "26182e2d",
+    "draft": "4b01e02b"
+  },
+  "cast.error.failed": {
+    "status": "machine",
+    "source": "6341364b",
+    "draft": "98754410"
+  },
+  "cast.playback.lost": {
+    "status": "machine",
+    "source": "9b0c7aea",
+    "draft": "489db675"
+  },
+  "cast.playback.notResponding": {
+    "status": "machine",
+    "source": "405a8a0e",
+    "draft": "1873c442"
+  },
+  "cast.playback.stopped": {
+    "status": "machine",
+    "source": "32491522",
+    "draft": "d2a04935"
   }
 }

@@ -57,6 +57,12 @@
     void actions.ensureFavorites();
   });
 
+  /// The Connect device playing the PC's queue (TC-D12); null while the PC plays.
+  const castDevice = $derived(playback?.castDevice ?? null);
+  /// *Play on* is offered when the PC has a known device and devices on; the PC browses
+  /// only once the sheet opens (TC-D8).
+  const castAvailable = $derived(playback?.castAvailable === true && current !== null);
+
   const position = $derived(seeking ?? store.positionAt(now));
   const duration = $derived(playback?.durationMs ?? 0);
   /// Exclusive output on the PC plays at 100%; the level is set on its DAC.
@@ -184,6 +190,18 @@
       {#each playback?.dspStages ?? [] as stage (stage)}<span class="badge">{stage}</span>{/each}
     </div>
 
+    {#if castDevice !== null}
+      <div class="casting">
+        <Icon name="cast" size={18} />
+        <span class="ellipsis" role="status">{t("cast.playingOn", { device: castDevice })}</span>
+        <button
+          class="pill"
+          aria-label={t("cast.stopNamed", { device: castDevice })}
+          onclick={() => void actions.stopCast()}
+        >{t("cast.stop")}</button>
+      </div>
+    {/if}
+
     <div class="seek">
       <input
         type="range"
@@ -239,7 +257,9 @@
       <div class="error" role="alert">
         <Icon name="alert-triangle" size={18} />
         <span>{store.playbackError}</span>
-        <button class="pill" onclick={() => run(api.retry())}>{t("common.retry")}</button>
+        {#if store.retryable}
+          <button class="pill" onclick={() => run(api.retry())}>{t("common.retry")}</button>
+        {/if}
       </div>
     {/if}
 
@@ -272,6 +292,11 @@
       >
         <Icon name="music" size={20} />
       </button>
+      {#if castDevice === null && castAvailable}
+        <button class="icon-btn" aria-label={t("cast.playOn")} title={t("cast.playOn")} onclick={() => void actions.playOn()}>
+          <Icon name="cast" size={20} />
+        </button>
+      {/if}
       <button
         class="icon-btn"
         aria-label={t("np.more")}
@@ -335,6 +360,24 @@
     flex-wrap: wrap;
     gap: 6px;
     min-height: 20px;
+  }
+  .casting {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 6px 6px 12px;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    font-weight: 600;
+  }
+  .casting :global(svg) {
+    flex: none;
+    color: var(--accent);
+  }
+  .casting span {
+    flex: 1;
+    min-width: 0;
   }
   .seek input {
     width: 100%;

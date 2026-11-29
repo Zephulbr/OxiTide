@@ -733,6 +733,64 @@ export interface CastInfo {
 /** Carries the full device list on each change while a `get_cast_devices` browse runs. */
 export const CAST_DEVICES_CHANGED_EVENT = "cast_devices_changed";
 export type CastDevicesChangedPayload = CastDeviceDto[];
+/* The cast itself (plan 2026-11-28, "T63 and T64: the shapes they share"). Commands
+   fail as "<code>: <message>"; the UI words the code and never shows the message. */
+export type CastPhase = "idle" | "connecting" | "casting" | "reconnecting" | "stopping";
+export type CastNoticeCode =
+  | "lost"
+  | "certificate_rejected"
+  | "server_error"
+  | "signed_out"
+  | "load_failed"
+  | "connect_changed"
+  | "not_responding"
+  | "local_skipped"
+  | "left_playing";
+/** One-shot: only the `cast_changed` event that raises it carries it. */
+export interface CastNoticeDto {
+  code: CastNoticeCode;
+  device_name: string;
+  /** `local_skipped`: how many tracks were left out. */
+  count: number | null;
+}
+/** The device of a cast. `id` is the device's TXT `id`; only `name` is shown. */
+export interface CastTarget {
+  id: string;
+  name: string;
+}
+/** `get_cast_status` and the `cast_changed` event. `device` is set in every phase but `idle`. */
+export interface CastStatusDto {
+  phase: CastPhase;
+  device: CastTarget | null;
+  notice: CastNoticeDto | null;
+  /// The device a reattach offer (TC-D11) waits on, by name, until `cast_reattach`
+  /// answers it; lets a page that loads or reloads after `cast_reattach_offer` still ask.
+  reattach_offer: string | null;
+}
+export type CastErrorCode =
+  | "nothing_to_cast"
+  | "devices_off"
+  | "signed_out"
+  | "not_found"
+  | "certificate_rejected"
+  | "already_casting"
+  | "connect_changed"
+  | "failed";
+export type CastQuitChoice = "stop" | "leave" | "cancel";
+/** The payload of `cast_reattach_offer` and `cast_quit_ask`. */
+export interface CastPromptPayload {
+  device_name: string;
+}
+export const CAST_CHANGED_EVENT = "cast_changed";
+export const CAST_REATTACH_OFFER_EVENT = "cast_reattach_offer";
+export const CAST_QUIT_ASK_EVENT = "cast_quit_ask";
+/** `remote_cast_devices` (phone only; `remote/api.ts` calls it): a known device and
+ *  whether the PC's browse found it. */
+export interface RemoteCastDevice {
+  id: string;
+  name: string;
+  found: boolean;
+}
 /** A favorite changed anywhere (desktop or a paired phone). `id` is the ref
  *  of the named kind (V2-D20). */
 export interface FavoriteChange { kind: "track" | "album" | "artist"; id: Ref; favorite: boolean }
@@ -1419,6 +1477,12 @@ export interface RemoteState {
   stream: RemoteStream | null;
   bitPerfect: boolean;
   dspStages: string[];
+  /** The TIDAL Connect device playing the queue, by name; null (or absent from an
+   *  older PC) while not casting. */
+  castDevice?: string | null;
+  /// Whether *Play on* has anything to offer: "Show Connect devices" is on and the PC
+  /// knows a device. Answered without a browse; absent from an older PC.
+  castAvailable?: boolean;
 }
 export interface RemoteQueuePage {
   items: QueueItem[];
@@ -1952,8 +2016,9 @@ export const api = {
   revokeRemoteDevice: (id: string) => invoke<void>("revoke_remote_device", { id }),
   resolveRemotePairRequest: (id: string, approve: boolean) =>
     invoke<boolean>("resolve_remote_pair_request", { id, approve }),
-  // TIDAL Connect (M6b T57/T58). Settings → Playback → TIDAL Connect uses the first five;
-  // the output menus' Connect section (with the adapter) uses the browse pair.
+  // TIDAL Connect (M6b T57/T58, T63/T64). Settings → Playback → TIDAL Connect uses the first
+  // five; the output menus' Connect section uses the browse pair and the cast commands
+  // (`lib/cast.svelte.ts`).
   getConnectSettings: () => invoke<ConnectSettingsDto>("get_connect_settings"),
   setConnectSettings: (settings: ConnectSettingsDto) => invoke<void>("set_connect_settings", { settings }),
   getKnownCastDevices: () => invoke<KnownCastDeviceDto[]>("get_known_cast_devices"),
@@ -1963,4 +2028,16 @@ export const api = {
   /// Starts a browse (5 s or until `stopCastDiscovery`); `[]` with "Show Connect devices" off.
   getCastDevices: () => invoke<CastDeviceDto[]>("get_cast_devices"),
   stopCastDiscovery: () => invoke<void>("stop_cast_discovery"),
+  /// Resolves once the device is playing or paused at the handover. The handover may start
+  /// at another track (a Local one is skipped), so it is announced as the user's change.
+  castTo: (deviceId: string) => userTrackChange(() => invoke<void>("cast_to", { deviceId })),
+  /// Ends the cast and leaves the PC paused on the device's track; `keepPlaying` leaves
+  /// the device playing.
+  stopCast: (keepPlaying: boolean) => invoke<void>("stop_cast", { keepPlaying }),
+  getCastStatus: () => invoke<CastStatusDto>("get_cast_status"),
+  /// The reattach banner's answer.
+  castReattach: (reconnect: boolean) => invoke<void>("cast_reattach", { reconnect }),
+  /// The quit dialog's answer; `remember` makes it the Settings choice.
+  answerCastQuit: (choice: CastQuitChoice, remember: boolean) =>
+    invoke<void>("answer_cast_quit", { choice, remember }),
 };

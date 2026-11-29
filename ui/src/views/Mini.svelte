@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { RepeatMode } from "../lib/api";
+  import { cast } from "../lib/cast.svelte";
+  import CastStrip from "../lib/components/CastStrip.svelte";
   import type { Favorites } from "../lib/favorites.svelte";
   import type { Mini } from "../lib/mini.svelte";
   import type { Player } from "../lib/player.svelte";
@@ -23,6 +25,8 @@
   /// The heart's last toggle (FavoriteHeart pops or breaks it).
   let heartFx = $state<HeartFx | null>(null);
 
+  const castView = $derived(cast.view(player.state.cast));
+
   function nextRepeat(mode: RepeatMode): RepeatMode {
     if (mode === "off") return "all";
     if (mode === "all") return "one";
@@ -42,6 +46,9 @@
       <strong class="title">{current.title}</strong>
       <span class="muted artist">{current.artist}</span>
     </div>
+    {#if castView}
+      <div class="cast"><CastStrip view={castView} onstop={(device) => void cast.stop(device)} /></div>
+    {/if}
     <SeekBar {player} variant="inline" />
     <div class="transport">
       <button class="ibtn" onclick={() => player.prev()} aria-label={t("player.previous")}>
@@ -155,6 +162,17 @@
     width: 100%;
     min-width: 0;
     text-align: center;
+  }
+  /* "Playing on <device>" under the track, with its Stop. */
+  .cast {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    min-width: 0;
+  }
+  .cast :global(.cast-strip) {
+    max-width: 100%;
+    padding: 0;
   }
   .title {
     display: block;

@@ -1,4 +1,9 @@
 <script lang="ts">
+  import { untrack } from "svelte";
+  import { cast } from "../cast.svelte";
+  import { castLine } from "../castLine";
+  import { castTier } from "../castTier.svelte";
+  import { connectInput, connectMenuItems, connectModel } from "../connectSection";
   import { dspBadgeTitle } from "../dsp";
   import { dragSource } from "../dragDrop.svelte";
   import type { DragPayload } from "../dragPayload";
@@ -36,6 +41,7 @@
   import QueueArtistLinks from "./QueueArtistLinks.svelte";
   import type { Mini } from "../mini.svelte";
   import { appearance } from "../appearance.svelte";
+  import CastStrip from "./CastStrip.svelte";
   import CatJam from "./CatJam.svelte";
   import FavoriteHeart, { toggledFx, type HeartFx } from "./FavoriteHeart.svelte";
   import Cover from "./Cover.svelte";
@@ -201,6 +207,13 @@
 
   let plateButton = $state<HTMLButtonElement | null>(null);
 
+  /// Casting (spec §5.4): the strip's phase (it starts before the engine hands over),
+  /// and once it has, the device under the artist and on the plate.
+  const castView = $derived(cast.view(player.state.cast));
+  const castDevice = $derived(player.state.cast?.device_name ?? null);
+  const castText = $derived(castLine(player.state));
+  const castQuality = $derived(castTier.label(player.state));
+
   const readout = $derived(localNow ? localStreamNote(player.state.stream) : streamReadout(player.state.stream));
   const outputLabel = $derived(
     player.state.bit_perfect
@@ -211,8 +224,9 @@
   );
 
   /// The plate's menu: the streaming tiers (picking one restarts the track at
-  /// its position), the open stream (`nowPlaying` below), and a way to the
-  /// output settings.
+  /// its position), the open stream (`nowPlaying` below), the pinned outputs, TIDAL
+  /// Connect and a way to the output settings. A cast keeps the tier it was loaded
+  /// with, so the tiers rest while one runs.
   function qualityItems(): MenuItem[] {
     const preferred = player.state.preferred_quality;
     return [
@@ -224,6 +238,7 @@
           section: t("player.streamingQuality"),
           selected: tier.value === preferred,
           icon: tier.value === preferred ? "check" : undefined,
+          disabled: castDevice !== null,
           run: () => {
             if (tier.value !== preferred) void api.setPreferredQuality(tier.value).catch(() => {});
           },
@@ -231,15 +246,26 @@
       )),
       {
         id: "quality-now",
-        label: readout
-          ? [readout.codec, outputLabel, readout.spec].filter(Boolean).join(", ")
-          : t("player.nothingStreaming"),
+        label: castDevice !== null
+          ? t("cast.menuNote", { device: castDevice })
+          : readout
+            ? [readout.codec, outputLabel, readout.spec].filter(Boolean).join(", ")
+            : t("player.nothingStreaming"),
         note: true,
         divider: true,
         content: nowPlaying,
         run: () => {},
       },
       ...outputItems(),
+      ...connectMenuItems(connectModel(connectInput(cast, player.state)), {
+        turnOn: () =>
+          void cast
+            .saveSettings({ show_devices: true })
+            .catch((e) => toasts?.show(errorMessage(e), { severity: "error" })),
+        castTo: (device) => void cast.castTo(device),
+        stop: (device) => void cast.stop(device.name),
+        searchAgain: () => void cast.searchAgain(),
+      }),
       {
         id: "quality-settings",
         label: t("player.outputSettings"),
@@ -260,6 +286,8 @@
     if (!list) return [];
     return pinnedDevices(list).map((device, i) => {
       const current = device.id === list.selected;
+      // While casting the check is the Connect device's, not the PC output's.
+      const playing = current && castDevice === null;
       const icon = list.icons ? deviceIcon(device) : null;
       return {
         id: `output-${device.id}`,
@@ -267,9 +295,9 @@
         detail: device.connected ? modeLabel(device) : t("player.notConnected"),
         section: t("player.output"),
         divider: i === 0,
-        selected: current,
+        selected: playing,
         icon: icon ?? undefined,
-        trailing: current ? "check" : undefined,
+        trailing: playing ? "check" : undefined,
         disabled: !device.connected && !current,
         run: () => {
           if (current) return;
@@ -288,11 +316,28 @@
   /// Output section draws from the last known list (instant); a first open
   /// waits for it once, and every open refreshes it for the next.
   async function openQuality(button: HTMLElement) {
+    if (cast.settings === null) void cast.loadSettings().catch(() => {});
     if (!outputDevices.list) await outputDevices.refresh();
     else void outputDevices.refresh();
     const rect = button.getBoundingClientRect();
     menu.show(rect.right, rect.top - 8, qualityItems(), button, { placement: "above", align: "end" });
   }
+
+  const qualityOpen = $derived(plateButton !== null && menu.open !== null && menu.open.opener === plateButton);
+
+  // The open menu follows what changes under it (devices found, the cast's phase).
+  $effect(() => {
+    if (!qualityOpen) return;
+    const items = qualityItems();
+    untrack(() => menu.replace(items));
+  });
+
+  // The PC browses for Connect devices while the menu shows their section (TC-D8).
+  const browses = $derived(qualityOpen && cast.showDevices === true);
+  $effect(() => {
+    if (!browses) return;
+    return untrack(() => cast.openDiscovery());
+  });
 
   /// Hover light (AR-2): one glow per bar that rises from the bottom edge
   /// under the hovered control and glides between controls. It appears in
@@ -380,7 +425,9 @@
 <!-- The quality menu's "Now playing" note: file type and output path on one
      line, the stream's format under them. -->
 {#snippet nowPlaying()}
-  {#if readout}
+  {#if castDevice !== null}
+    <span class="np-idle np-cast">{t("cast.menuNote", { device: castDevice })}</span>
+  {:else if readout}
     <span class="np">
       <span class="np-head">
         <span class="np-codec">{readout.codec ?? plate.tier}</span>
@@ -399,7 +446,10 @@
   {/if}
 {/snippet}
 
-<div class="player" bind:this={barEl}>
+<div class="player" class:casting={castView !== null} bind:this={barEl}>
+  {#if castView}
+    <CastStrip view={castView} onstop={(device) => void cast.stop(device)} />
+  {/if}
   {#if player.state.current}
     {@const current = player.state.current}
     {@const fav = favorites.hasTrack(current.track_id)}
@@ -429,7 +479,10 @@
             <div class="now" use:marquee use:menuFor={nowMenuItems} use:dragSource={dragCurrent}>
               <strong class="title" data-marquee><span><NameLink label={current.title} onOpen={albumLinkable(current) ? () => void openAlbum(current) : undefined} /></span></strong>
               <span class="muted artist" data-marquee><span><QueueArtistLinks item={current} {go} /></span></span>
-              {#if from}
+              <!-- While casting the third line is the device's, under the artist. -->
+              {#if castText !== null}
+                <span class="from cast-line" data-marquee><span><Icon name="cast" size={11} /> {castText}</span></span>
+              {:else if from}
                 <span class="from" data-marquee><span><span class="from-label">{from.label}</span> <NameLink label={from.name} onOpen={from.open} /></span></span>
               {/if}
             </div>
@@ -512,20 +565,27 @@
              output path (BP = bit-perfect, or DSP). It opens the quality menu. -->
         <button
           class="plate"
+          class:casting={castDevice !== null}
           data-floor
           bind:this={plateButton}
           use:menuButton={openQuality}
           aria-haspopup="menu"
           aria-expanded={menu.open !== null && menu.open.opener === plateButton}
-          aria-label={t("player.qualityLabel", {
-            tier: plate.tier,
-            spec: plate.spec || "none",
-            path: player.state.bit_perfect ? "bitPerfect" : player.state.dsp_active ? "dsp" : "none",
-          })}
-          title={t(player.state.stream ? "player.streamingQuality" : "player.preferredQuality")}
+          aria-label={castDevice !== null
+            ? t("player.qualityLabelCast", { device: castDevice, tier: castQuality ?? "none" })
+            : t("player.qualityLabel", {
+                tier: plate.tier,
+                spec: plate.spec || "none",
+                path: player.state.bit_perfect ? "bitPerfect" : player.state.dsp_active ? "dsp" : "none",
+              })}
+          title={castDevice !== null
+            ? t("cast.strip.casting", { device: castDevice })
+            : t(player.state.stream ? "player.streamingQuality" : "player.preferredQuality")}
         >
-          <span class="tier">{plate.tier}</span>
-          {#if plate.spec}<span class="seg spec tnum">{plate.spec}</span>{/if}
+          <!-- A cast has no stream of its own to describe: the tier the device was
+               asked for, and the cast mark that says where it plays. -->
+          <span class="tier">{#if castDevice !== null}<Icon name="cast" size={13} />{castQuality ?? ""}{:else}{plate.tier}{/if}</span>
+          {#if castDevice === null && plate.spec}<span class="seg spec tnum">{plate.spec}</span>{/if}
           {#if player.state.bit_perfect}
             <span class="seg bp" title={t("player.bitPerfect")}><Icon name="check" size={11} />BP</span>
           {:else if player.state.dsp_active}
@@ -572,6 +632,11 @@
     container: bar / inline-size;
     display: grid;
     align-items: center;
+  }
+  /* A cast adds the strip's row above the controls (the bar grows by
+     --cast-strip, app.css). */
+  .player.casting {
+    grid-template-rows: var(--cast-strip) minmax(0, 1fr);
   }
   .row {
     display: grid;
@@ -779,6 +844,13 @@
   .from :global(.name-link:hover) {
     color: var(--text);
   }
+  .cast-line {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .cast-line :global(svg) {
+    vertical-align: -1px;
+  }
   button {
     display: inline-grid;
     place-items: center;
@@ -964,6 +1036,16 @@
   .plate .tier {
     color: var(--accent);
   }
+  /* The output button is marked while its output is a Connect device. */
+  .plate.casting {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, var(--surface-1));
+  }
+  @media (forced-colors: active) {
+    .plate.casting {
+      outline: 2px solid Highlight;
+    }
+  }
   .bp :global(svg) {
     color: var(--accent);
     stroke-width: 3;
@@ -1059,6 +1141,9 @@
   }
   .np-idle {
     color: var(--text-muted);
+  }
+  .np-cast {
+    max-width: 30ch;
   }
   .notice {
     display: inline-grid;

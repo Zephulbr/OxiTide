@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 
+import { cast } from "../../cast.svelte";
 import ConnectSettings from "./ConnectSettings.svelte";
 
 const DEFAULTS: ConnectSettingsDto = { on_quit: "ask", show_devices: false, cast_log: false };
@@ -63,6 +64,8 @@ async function mount() {
 }
 
 beforeEach(() => {
+  // The card reads the app's one cast store; each test starts it empty.
+  cast.reset();
   mocks.backend.settings = { ...DEFAULTS };
   mocks.backend.known = [];
   mocks.backend.report = "";
@@ -185,19 +188,9 @@ describe("known devices", () => {
     expect(screen.queryByRole("list")).toBeNull();
   });
 
-  it("shows the firewall line on Windows until a device is known", async () => {
+  // The line moved to the output menus' Connect section (T64; ConnectPicker.test.ts).
+  it("leaves the firewall line to the output menus, on Windows too", async () => {
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
-    await mount();
-    expect(await screen.findByText("Allow OxiTide on private networks if Windows asks.")).toBeTruthy();
-    cleanup();
-    mocks.backend.known = [LOUNGE];
-    await mount();
-    await screen.findByText("Lounge streamer");
-    expect(screen.queryByText("Allow OxiTide on private networks if Windows asks.")).toBeNull();
-  });
-
-  it("never shows the firewall line off Windows", async () => {
-    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
     await mount();
     await screen.findByText(/Devices you cast to from this PC/);
     expect(screen.queryByText("Allow OxiTide on private networks if Windows asks.")).toBeNull();

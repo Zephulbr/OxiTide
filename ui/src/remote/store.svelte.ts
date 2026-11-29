@@ -1,4 +1,5 @@
 import type { FavoriteChange, QueueItem, RemoteQueuePage, RemoteState } from "../lib/api";
+import { castPlaybackError } from "./castText";
 import { QUEUE_PAGE, QueueCache } from "./queueCache";
 import { RemoteError, type Call } from "./rpc";
 import { t } from "./i18n.svelte";
@@ -31,6 +32,8 @@ export class RemoteStore {
   session = $state("");
   /// Last playback error reported by the PC.
   playbackError = $state("");
+  /// Whether *Retry* answers it. A cast's error does not: retrying would play from the PC.
+  retryable = $state(true);
   /// Bumps whenever queue rows change, so views re-read the cache.
   queueVersion = $state(0);
   readonly queue = new QueueCache();
@@ -149,8 +152,10 @@ export class RemoteStore {
         this.applyPosition(payload as { positionMs: number; durationMs: number });
         break;
       case "error": {
-        const { message } = payload as { code: string; message: string };
-        this.playbackError = message;
+        const { code, message } = payload as { code: string; message: string };
+        const casting = code.startsWith("cast_");
+        this.playbackError = casting ? castPlaybackError(code) : message;
+        this.retryable = !casting;
         break;
       }
       case "session": {

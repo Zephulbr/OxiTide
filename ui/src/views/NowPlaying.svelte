@@ -23,6 +23,7 @@
   import type { Player } from "../lib/player.svelte";
   import { tiltFromPointer } from "../lib/tilt";
   import { i18n } from "../lib/i18n.svelte";
+  import { castLine } from "../lib/castLine";
 
   /// Cover morph (open and close): the artwork travels between the player
   /// bar's thumbnail and the stage, so Now Playing reads as the bar's cover
@@ -116,6 +117,7 @@
         ? formatQuality(player.state.stream, "detailed", player.state.preferred_quality)
         : "",
   );
+  const cast = $derived(castLine(player.state));
   const nextUp = $derived.by(() => {
     const current = track;
     if (!current) return [];
@@ -308,6 +310,8 @@
   <p class="byline"><QueueArtistLinks item={t} {go} />{#if t.album}{" — "}<NameLink label={t.album} onOpen={albumLinkable(t) ? () => void openAlbum(t) : undefined} />{/if}</p>
   <div class="badges">
     {#if quality}<span class="badge" class:max={quality === "MAX"}>{quality}</span>{/if}
+    <!-- Casting has no stream here: "<device> · <tier>" takes the quality's place. -->
+    {#if cast}<span class="badge cast"><Icon name="cast" size={11} />{cast}</span>{/if}
     {#if player.state.bit_perfect}<span class="badge">{i18n.t("player.bitPerfectBadge")}</span>{:else if player.state.dsp_active}<span class="badge" title={dspBadgeTitle(player.state.dsp_stages)}>DSP</span>{/if}
     {#if qualityDetail}<span class="badge muted">{qualityDetail}</span>{/if}
     {#if scrobbled.trackId === t.track_id}<span class="badge">{i18n.t("nowPlaying.scrobbled")}</span>{/if}
@@ -731,6 +735,13 @@
     padding: 2px 8px;
     border: 1px solid var(--line);
     border-radius: 6px;
+  }
+  .badge.cast {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    color: var(--accent);
   }
   .badge.max {
     border-color: var(--dyn-tertiary);

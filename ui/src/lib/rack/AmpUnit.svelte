@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { MeterStyle, ReplayGainMode } from "../api";
+  import { castTier } from "../castTier.svelte";
   import { dspBadgeTitle } from "../dsp";
   import { dspStore } from "../dspStore.svelte";
   import type { Player } from "../player.svelte";
@@ -30,9 +31,14 @@
 
   const dsp = $derived(dspStore.settings);
   const local = $derived(isLocalRef(player.state.current?.track_id));
+  /// While casting the lamp reads the tier the device was asked for, and the DSP keys
+  /// say they are not applied (they stay set, and usable, for the PC).
+  const casting = $derived(player.state.cast !== undefined);
   const quality = $derived(
-    localStreamLine(player.state.current?.track_id, player.state.stream) ??
-      formatQuality(player.state.stream, "compact", player.state.preferred_quality),
+    casting
+      ? (castTier.label(player.state) ?? "CAST")
+      : (localStreamLine(player.state.current?.track_id, player.state.stream) ??
+          formatQuality(player.state.stream, "compact", player.state.preferred_quality)),
   );
   /// A local stream's format line already carries its bit depth and rate, so the 24/96 badge is left out.
   const badge = $derived(local ? null : formatBadge(player.state.stream));
@@ -83,12 +89,17 @@
       <button class="rk-key sm" aria-pressed={(dsp?.crossfade.duration_ms ?? 0) > 0} disabled={!dsp} onclick={toggleCrossfade}>Crossfade</button>
     </div>
   </div>
+  {#if casting}<p class="rk-silk castoff">{t("cast.notApplied")}</p>{/if}
 </section>
 
 <style>
   .status {
     display: flex;
     gap: 12px;
+  }
+  .castoff {
+    margin: 10px 0 0;
+    text-align: center;
   }
   .body {
     display: grid;

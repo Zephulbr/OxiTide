@@ -2,6 +2,7 @@
   import { untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { api, SOURCE_CHANGED_EVENT, type NoticesDto, type SourceInfo, type SourceState } from "../api";
+  import { cast, type Cast } from "../cast.svelte";
   import { formatStamp } from "../clock.svelte";
   import { errorMessage } from "../errors";
   import { i18n, t } from "../i18n.svelte";
@@ -14,6 +15,7 @@
   } from "../migrationNotice.svelte";
   import { noticeDismissals as sessionDismissals } from "../noticeDismissals.svelte";
   import { noticeViews, type NoticeView } from "../notices";
+  import CastReattachBanner from "./CastReattachBanner.svelte";
   import Icon from "./Icon.svelte";
   import Modal from "./Modal.svelte";
   import TidalSignInForm from "./TidalSignInForm.svelte";
@@ -26,6 +28,7 @@
     onOpenBackups,
     dismissals = sessionDismissals,
     migration = migrationNotice,
+    casting = cast,
   }: {
     tidalSignedIn: boolean;
     onSignedIn: () => void;
@@ -33,6 +36,8 @@
     onOpenBackups: () => void;
     dismissals?: { readonly ids: ReadonlySet<NoticeView["id"]>; dismiss(id: NoticeView["id"]): void };
     migration?: Pick<MigrationNotice, "notice" | "start" | "dismiss">;
+    /// The reattach offer of a cast left playing (TC-D11).
+    casting?: Pick<Cast, "offer" | "reattach">;
   } = $props();
 
   let notices = $state<NoticesDto | null>(null);
@@ -134,8 +139,12 @@
   }
 </script>
 
-{#if migrationShown || views.length > 0 || actionError}
+{#if migrationShown || views.length > 0 || actionError || casting.offer !== null}
   <section class="notices">
+    <!-- A device left playing comes first: it is playing now. -->
+    {#if casting.offer !== null}
+      <CastReattachBanner device={casting.offer} onanswer={(reconnect) => void casting.reattach(reconnect)} />
+    {/if}
     {#if migrationShown}
       {@const view = migrationShown}
       <div class="notice {view.tone}" role={view.tone === "warning" ? "alert" : "status"}>

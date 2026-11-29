@@ -99,6 +99,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   e("autoplay", "playback", "settings.section.queue", "settings.autoplay.label", "settings.keywords.autoplay"),
   e("device", "playback", "settings.section.output", "settings.device.label", "settings.keywords.device"),
   e("exclusive-fallback", "playback", "settings.section.output", "settings.exclusiveFallback.label", "settings.keywords.exclusiveFallback", "exclusive"),
+  e("connect-output", "playback", "settings.section.output", "cast.section", "settings.keywords.connectOutput"),
   e("device-icons", "playback", "settings.section.output", "settings.deviceIcons.label", "settings.keywords.deviceIcons"),
   e("replaygain", "playback", "settings.section.volumeLeveling", "settings.replaygain.label", "settings.keywords.replaygain"),
   e("rg-preamp", "playback", "settings.section.volumeLeveling", "settings.rgPreamp.label", "settings.keywords.rgPreamp"),

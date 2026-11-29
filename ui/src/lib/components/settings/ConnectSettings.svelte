@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api, type ConnectOnQuit, type ConnectSettingsDto, type KnownCastDeviceDto } from "../../api";
+  import { cast, CONNECT_DEFAULTS } from "../../cast.svelte";
   import { copyText } from "../../clipboard";
   import { errorMessage } from "../../errors";
   import { t } from "../../i18n.svelte";
@@ -15,18 +16,15 @@
   /// Settings → Playback → TIDAL Connect (TC-D3, TC-D8, TC-D9; spec §5.8, §8). Every
   /// change writes the whole `[connect]` object (`set_connect_settings`), optimistically,
   /// and puts the previous value back if the write fails. Until the first read answers,
-  /// the controls show the defaults, disabled.
+  /// the controls show the defaults, disabled. The settings and the known devices live in
+  /// the cast store, which the output menus' Connect section reads too.
   let { toasts }: { toasts: Pick<Toasts, "show"> } = $props();
 
-  const DEFAULTS: ConnectSettingsDto = { on_quit: "ask", show_devices: false, cast_log: false };
-
-  /// Raw: replaced whole on every write, so a failed write can tell whether it is
-  /// still the value on screen before putting the previous one back.
-  let settings = $state.raw<ConnectSettingsDto | null>(null);
-  let known = $state<KnownCastDeviceDto[] | null>(null);
   let copying = $state(false);
 
-  const shown = $derived(settings ?? DEFAULTS);
+  const settings = $derived(cast.settings);
+  const known = $derived(cast.known);
+  const shown = $derived(settings ?? CONNECT_DEFAULTS);
 
   function fail(e: unknown) {
     toasts.show(errorMessage(e), { severity: "error" });
@@ -34,32 +32,19 @@
 
   $effect(() => {
     untrack(() => {
-      api.getConnectSettings().then((value) => (settings = value), fail);
-      api.getKnownCastDevices().then((list) => (known = list), fail);
+      cast.loadSettings().catch(fail);
+      cast.loadKnown().catch(fail);
     });
   });
 
   async function save(patch: Partial<ConnectSettingsDto>) {
     if (settings === null) return;
-    const previous = settings;
-    const next = { ...settings, ...patch };
-    settings = next;
-    try {
-      await api.setConnectSettings(next);
-    } catch (e) {
-      if (settings === next) settings = previous;
-      fail(e);
-    }
+    await cast.saveSettings(patch).catch(fail);
   }
 
   /// No confirm: forgetting is harmless, the next cast from this PC adds it back.
   async function forget(device: KnownCastDeviceDto) {
-    try {
-      await api.forgetCastDevice(device.id);
-      known = (known ?? []).filter((d) => d.id !== device.id);
-    } catch (e) {
-      fail(e);
-    }
+    await cast.forget(device.id).catch(fail);
   }
 
   async function copyReport() {
@@ -81,10 +66,6 @@
     { value: "stop", label: t("settings.connectOnQuit.stop") },
     { value: "leave", label: t("settings.connectOnQuit.leave"), hint: t("settings.connectOnQuit.leaveHelp") },
   ]);
-
-  /// The first browse may raise Windows Firewall's prompt for mDNS (spec §5.8, "First run").
-  /// A known device means a cast once reached one, so the prompt is past by then.
-  const firewallNote = $derived(/windows/i.test(navigator.userAgent) && known !== null && known.length === 0);
 </script>
 
 <SettingsSection
@@ -99,11 +80,7 @@
     checked={shown.show_devices}
     disabled={settings === null}
     onchange={(show_devices) => save({ show_devices })}
-  >
-    {#snippet below()}
-      {#if firewallNote}<span class="note">{t("settings.connectDevices.firewall")}</span>{/if}
-    {/snippet}
-  </ToggleRow>
+  />
 
   <SettingRow
     id="connect-on-quit"
@@ -167,13 +144,6 @@
 </SettingsSection>
 
 <style>
-  .note {
-    display: block;
-    max-width: 62ch;
-    color: var(--text-muted);
-    font-size: 12.5px;
-    line-height: 1.45;
-  }
   .empty {
     margin: 0;
     color: var(--text-muted);

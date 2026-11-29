@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { DeckFace } from "../api";
   import { appearance } from "../appearance.svelte";
+  import { castTier } from "../castTier.svelte";
   import { gatedSpin } from "../frameGate";
   import Cover from "../components/Cover.svelte";
   import Icon from "../components/Icon.svelte";
@@ -37,8 +38,12 @@
   const progress = $derived(state.duration_ms > 0 ? Math.min(1, position / state.duration_ms) : 0);
   const spinning = $derived(state.playing && !appearance.reducedMotion);
   const local = $derived(isLocalRef(current?.track_id));
+  /// While casting there is no stream here: the tier is the one the device was asked for.
   const quality = $derived(
-    localStreamLine(current?.track_id, state.stream) ?? formatQuality(state.stream, "compact", state.preferred_quality),
+    state.cast
+      ? (castTier.label(state) ?? "CAST")
+      : (localStreamLine(current?.track_id, state.stream) ??
+          formatQuality(state.stream, "compact", state.preferred_quality)),
   );
 
   // The Display face's bar meter needs the level feed only while shown.
@@ -128,7 +133,7 @@
   {#snippet displayTop()}
     <div class="vfdtop" aria-hidden="true">
       <div class="row">
-        <div class="rk-anno">{#each formatLine(state.stream, state.output_mode) as tag (tag)}<span class="on">{tag}</span>{/each}</div>
+        <div class="rk-anno">{#each state.cast ? ["CAST"] : formatLine(state.stream, state.output_mode) as tag (tag)}<span class="on">{tag}</span>{/each}</div>
         <div class="rk-anno"><span class="on">{local ? quality : `TIDAL ${quality}`}</span></div>
       </div>
       <BarMeter snapshot={levels.snapshot} header={false} />

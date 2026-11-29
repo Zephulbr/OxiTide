@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import type { Menu, MenuItem } from "../menu.svelte";
   import Icon from "./Icon.svelte";
 
@@ -61,17 +62,30 @@
 
   function run(item: MenuItem) {
     if (inert(item)) return;
-    menu.close();
+    if (!item.keepOpen) menu.close();
     item.run();
   }
 
-  // Cursor reset plus a viewport clamp after the panel has measurable size.
+  /// The menu the cursor was last set up for, and its items then.
+  let shown = { serial: -1, items: [] as MenuItem[] };
+
+  // Cursor reset plus a viewport clamp after the panel has measurable size. Items
+  // replaced in an open menu keep the highlight on the same row.
   $effect(() => {
     const state = menu.open;
     if (!state) return;
-    const enabled = enabledIndexes(state.items);
-    active = enabled.length > 0 ? enabled[0] : -1;
-    clampToViewport();
+    untrack(() => {
+      const enabled = enabledIndexes(state.items);
+      if (state.serial !== shown.serial) {
+        active = enabled.length > 0 ? enabled[0] : -1;
+      } else {
+        const id = shown.items[active]?.id;
+        const same = state.items.findIndex((item) => item.id === id);
+        active = enabled.includes(same) ? same : -1;
+      }
+      shown = { serial: state.serial, items: state.items };
+      clampToViewport();
+    });
   });
 
   // Focus the panel so arrows/Enter/Escape stay inside the menu.

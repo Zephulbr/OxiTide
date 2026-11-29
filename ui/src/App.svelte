@@ -85,6 +85,10 @@
   import { createDynamicColor } from "./lib/dynamicColor.svelte";
   import { createFavorites } from "./lib/favorites.svelte";
   import { later } from "./lib/later.svelte";
+  import { cast } from "./lib/cast.svelte";
+  import { castTier } from "./lib/castTier.svelte";
+  import CastQuitDialog from "./lib/components/CastQuitDialog.svelte";
+  import CastReattachBanner from "./lib/components/CastReattachBanner.svelte";
   import { collaboratorsDialog } from "./lib/collaborators.svelte";
   import CollaboratorsDialog from "./lib/components/CollaboratorsDialog.svelte";
   import TagEditor from "./lib/components/TagEditor.svelte";
@@ -138,6 +142,17 @@
   const tidalLive = $derived(gate.tidalLive);
   const inlineSignIn = $derived(appShown && !gate.tidalSignedIn && tidalEnabled && isTidalPage(nav.route));
   const favorites = createFavorites(toasts);
+  // TIDAL Connect: failed casts and the cast's notices are toasts.
+  cast.connect({ toasts });
+  // The strip makes the player bar taller while a cast runs, starts or stops.
+  const castShown = $derived(cast.view(player.state.cast) !== null);
+  $effect(() => {
+    cast.setSignedIn(gate.tidalSignedIn);
+  });
+  // The quality line's tier follows the cast's track.
+  $effect(() => {
+    castTier.observe(player.state);
+  });
   later.connect({ toasts, open: () => nav.goto({ name: "later" }) });
   const playlistActions = createPlaylistActions(toasts);
   // M3U8 import and export (V2-D22): the sidebar, the playlist page and the report dialog share it.
@@ -724,6 +739,8 @@
   /// The start: the restored session, the gate and the sources (`startSourceGate`), then the
   /// saved queue once the app shows. The full-screen login restores it after its sign-in.
   async function boot() {
+    // First, so the page listens when the backend offers a reattach (it offers once).
+    void cast.start();
     sources.start();
     // OxiTide's own playlists depend on no source: the sidebar and the picker read them
     // from the start, even with TIDAL signed out (its pages are replaced by a sign-in).
@@ -986,6 +1003,7 @@
     data-sidebar={sidebarRail ? "rail" : "full"}
     data-now-playing={nav.nowPlayingOpen}
     data-player={barFloats ? "floating" : "docked"}
+    data-casting={castShown}
     inert={dialogs.count > 0}
   >
     <a class="skip-link" href="#main">{t("app.skipToContent")}</a>
@@ -1086,6 +1104,11 @@
       onSignedIn={onLogin}
       onOpenBackups={openBackups}
     />
+  {:else if cast.offer !== null}
+    <!-- The mini player has no notice area; a reattach still needs an answer. -->
+    <div class="mini-reattach">
+      <CastReattachBanner device={cast.offer} onanswer={(reconnect) => void cast.reattach(reconnect)} />
+    </div>
   {/if}
   <div class="grain" aria-hidden="true"></div>
   {#if appearance.oneko && !appearance.reducedMotion}<Neko />{/if}
@@ -1099,6 +1122,10 @@
   }}
   onauxclick={onSideButton}
 />
+<!-- Over every view and shell: the backend waits for this answer before it quits. -->
+{#if cast.quit !== null}
+  <CastQuitDialog device={cast.quit} onanswer={(choice, remember) => void cast.answerQuit(choice, remember)} />
+{/if}
 <ToastHost {toasts} />
 <TrackAnnouncer />
 <DragGhost />
@@ -1107,6 +1134,13 @@
 <PerfHud />
 
 <style>
+  .mini-reattach {
+    position: fixed;
+    top: calc(var(--titlebar-h, 0px) + 8px);
+    left: 8px;
+    right: 8px;
+    z-index: 6;
+  }
   /* Rack's shell has no page area of its own for the sign-in, so the sign-in covers the layer
      while TIDAL's pages are open with TIDAL signed out. */
   .rack-signin {
