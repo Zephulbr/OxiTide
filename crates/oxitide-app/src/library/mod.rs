@@ -859,6 +859,24 @@ pub(super) fn refuse_on_async_runtime() -> Result<(), Error> {
     }
 }
 
+/// The degraded marker's file name, beside `library.db`.
+pub(crate) const DEGRADED_MARKER_FILE: &str = MARKER_FILE;
+
+/// Whether `name` reads as a backup set's folder name (`<stamp>-<reason>`).
+pub(crate) fn is_set_name(name: &str) -> bool {
+    backup::parse_set_name(name).is_some()
+}
+
+/// Whether the set folder at `path` is one a restore would accept
+/// (`restore::check_set`): its name and manifest read, every file the manifest
+/// lists matches it, and the library copy passes `quick_check` with a schema
+/// this build reads. The release build's first run (`migrate.rs`) checks its
+/// copy of a preview set with this before adopting it.
+pub(crate) fn check_set_folder(path: &Path) -> Result<(), String> {
+    let set = backup::read_set(path).ok_or_else(|| "the name is not a backup set's".to_owned())?;
+    restore::check_set(&set)
+}
+
 /// The real layout: `library.db` beside `session.json`, `backups/` in the data
 /// root, and the four state files a set copies (V2-D31). Only the startup
 /// wiring calls this; everything else takes a [`Layout`] as a parameter.

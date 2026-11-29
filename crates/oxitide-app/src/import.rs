@@ -175,7 +175,9 @@ pub fn run_at_startup() {
 /// reset in the copy; everything that only affects the preview's own files or
 /// window is kept. `Err` means the file must not be copied at all: leaving the
 /// 1.x text in place would keep exactly the settings this clears.
-fn reset_imported_settings(text: &[u8]) -> Result<Vec<u8>, &'static str> {
+/// The release build's first run (`migrate/adopt.rs`, M7-D3) undoes exactly
+/// these resets; its tests check against this function.
+pub(crate) fn reset_imported_settings(text: &[u8]) -> Result<Vec<u8>, &'static str> {
     let source = std::str::from_utf8(text).map_err(|_| SKIP_CONFIG_UNPARSEABLE)?;
     let Ok(mut config) = toml::from_str::<crate::config::Config>(source) else {
         return Err(SKIP_CONFIG_UNPARSEABLE);
@@ -282,6 +284,60 @@ pub(crate) fn rfc3339_utc(time: SystemTime) -> String {
         (rest % 3600) / 60,
         rest % 60
     )
+}
+
+/// The inverse of [`rfc3339_utc`]: `YYYY-MM-DDTHH:MM:SSZ` to Unix seconds, or
+/// `None` for any other text. The release build reads `import.json`'s
+/// `imported_at` with it (`migrate.rs`).
+pub(crate) fn parse_rfc3339_utc(text: &str) -> Option<i64> {
+    let bytes = text.as_bytes();
+    if bytes.len() != 20 {
+        return None;
+    }
+    for (at, expected) in [
+        (4, b'-'),
+        (7, b'-'),
+        (10, b'T'),
+        (13, b':'),
+        (16, b':'),
+        (19, b'Z'),
+    ] {
+        if bytes[at] != expected {
+            return None;
+        }
+    }
+    let number = |from: usize, to: usize| -> Option<i64> {
+        let part = text.get(from..to)?;
+        part.bytes()
+            .all(|byte| byte.is_ascii_digit())
+            .then(|| part.parse().ok())?
+    };
+    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+    let (hour, minute, second) = (number(11, 13)?, number(14, 16)?, number(17, 19)?);
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 59
+    {
+        return None;
+    }
+    let days = days_from_civil(year, month, day);
+    if civil_from_days(days) != (year, month as u32, day as u32) {
+        return None;
+    }
+    Some(days * 86_400 + hour * 3_600 + minute * 60 + second)
+}
+
+/// The inverse of [`civil_from_days`].
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year.rem_euclid(400);
+    let month_index = if month > 2 { month - 3 } else { month + 9 };
+    let day_of_year = (153 * month_index + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
 }
 
 /// Howard Hinnant's `civil_from_days`: days since 1970-01-01 to y/m/d.
@@ -730,5 +786,30 @@ mod tests {
             rfc3339_utc(UNIX_EPOCH + std::time::Duration::from_secs(951_782_400)),
             "2000-02-29T00:00:00Z"
         );
+    }
+
+    #[test]
+    fn rfc3339_reads_back_what_it_writes() {
+        for secs in [0_u64, 951_782_400, 1_700_000_000, 1_795_990_400] {
+            let time = UNIX_EPOCH + std::time::Duration::from_secs(secs);
+            assert_eq!(
+                parse_rfc3339_utc(&rfc3339_utc(time)),
+                Some(secs as i64),
+                "{secs}"
+            );
+        }
+        for bad in [
+            "",
+            "2026-11-29",
+            "2026-11-29T22:13:20",
+            "2026-11-29T22:13:20+01:00",
+            "2026-13-01T00:00:00Z",
+            "2026-02-30T00:00:00Z",
+            "2026-11-29T24:00:00Z",
+            "2026-11-29 22:13:20Z",
+            "+026-11-29T22:13:20Z",
+        ] {
+            assert_eq!(parse_rfc3339_utc(bad), None, "{bad}");
+        }
     }
 }

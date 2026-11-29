@@ -98,6 +98,16 @@ pub(crate) fn encode_file(cache: &DiskCache) -> Result<String, String> {
     serde_json::to_string(cache).map_err(|error| error.to_string())
 }
 
+/// `preview`'s entries plus the tracks only `other` has, for the release
+/// build's adoption of a preview root (`migrate.rs`, M7-D5).
+pub(crate) fn fill_missing(preview: DiskCache, other: DiskCache) -> DiskCache {
+    let mut tracks = preview.tracks;
+    for (track, entry) in other.tracks {
+        tracks.entry(track).or_insert(entry);
+    }
+    DiskCache { tracks }
+}
+
 /// The lrclib record fields this feature reads.
 #[derive(Debug, Deserialize)]
 struct LrclibRecord {

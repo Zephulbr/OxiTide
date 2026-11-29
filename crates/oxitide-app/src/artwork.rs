@@ -60,6 +60,19 @@ impl DiskCache {
     }
 }
 
+/// `preview`'s palettes plus the keys only `other` has, for the release build's
+/// adoption of a preview root (`migrate.rs`, M7-D5).
+pub(crate) fn fill_missing(preview: DiskCache, other: DiskCache) -> DiskCache {
+    let mut palettes = preview.palettes;
+    for (key, palette) in other.palettes {
+        palettes.entry(key).or_insert(palette);
+    }
+    DiskCache {
+        version: CACHE_VERSION,
+        palettes,
+    }
+}
+
 /// Borrowed view for serialization, so `save_disk` never clones the map.
 #[derive(Serialize)]
 struct DiskCacheRef<'a> {
