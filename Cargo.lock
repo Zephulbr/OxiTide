@@ -3404,9 +3404,11 @@ version = "2.0.0-0"
 dependencies = [
  "futures-util",
  "mdns-sd",
+ "oxitide-audio",
  "oxitide-core",
  "oxitide-tidal",
  "rcgen",
+ "reqwest 0.12.28",
  "rustls",
  "rustls-webpki",
  "serde",
@@ -3419,6 +3421,7 @@ dependencies = [
  "tracing",
  "tracing-log",
  "tracing-subscriber",
+ "wiremock",
 ]
 
 [[package]]

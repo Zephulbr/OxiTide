@@ -9,8 +9,18 @@ license.workspace = true
 # Connect CA verifier, the WebSocket session and its messages. No keyring, no
 # HTTP: the cloud queue lives in `oxitide-tidal`, the caller hands in the
 # credentials.
+[features]
+# The fake receiver, its test CA and a session that trusts it, for other
+# crates' tests (oxitide-app's cast tests). Enable it from `[dev-dependencies]`
+# only: with resolver 2 it never reaches a normal build, so no config or
+# release binary can trust another CA (TC-D7).
+test-support = ["dep:rcgen"]
+
 [dependencies]
 oxitide-core = { path = "../oxitide-core" }
+# The `Renderer` trait the cast implements (TC-D5). `oxitide-audio` does not
+# depend on this crate.
+oxitide-audio = { path = "../oxitide-audio" }
 # `connect_queue::RepeatMode` (one repeat type for the queue and the device)
 # and `stream::tidal_param` (the `audioquality` value).
 oxitide-tidal = { path = "../oxitide-tidal" }
@@ -32,9 +42,14 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 # The chain check without a name check (TC-D7), as the probe's verifier does.
 rustls-webpki = { version = "0.103", default-features = false, features = ["ring", "std"] }
+# `test-support` only (see above).
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"], optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["io-util"] }
+# The cloud queue in tests (never live TIDAL).
+wiremock = "0.6"
+reqwest.workspace = true
 # Test certificates for the fake receiver (DER only; ring, no aws-lc).
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "registry"] }

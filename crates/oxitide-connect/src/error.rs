@@ -37,6 +37,40 @@ pub enum Error {
     /// The TLS client configuration could not be built.
     #[error("tls configuration error: {0}")]
     TlsConfig(String),
+    /// The TIDAL login is gone: no access token, or its refresh was refused.
+    #[error("signed out of TIDAL")]
+    SignedOut,
+    /// The cloud-queue API answered 404 / 410 on its base (spec §5.7).
+    #[error("TIDAL changed Connect (HTTP {status})")]
+    ConnectChanged { status: u16 },
+    /// Another cloud-queue failure, described without ids or body text.
+    #[error("cloud queue error: {0}")]
+    CloudQueue(String),
+}
+
+impl Error {
+    /// A cloud-queue error as this crate's.
+    pub(crate) fn from_queue(e: &oxitide_tidal::Error) -> Self {
+        match e {
+            oxitide_tidal::Error::Unauthorized => Error::SignedOut,
+            oxitide_tidal::Error::ConnectChanged { status } => {
+                Error::ConnectChanged { status: *status }
+            }
+            other => Error::CloudQueue(crate::mirror::describe(other)),
+        }
+    }
+
+    /// The code the app's `cast_to` error and notices use (`<code>:
+    /// <message>`): `certificate_rejected`, `signed_out`,
+    /// `connect_changed`, else `failed`.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Error::CertificateRejected(_) => "certificate_rejected",
+            Error::SignedOut => "signed_out",
+            Error::ConnectChanged { .. } => "connect_changed",
+            _ => "failed",
+        }
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
