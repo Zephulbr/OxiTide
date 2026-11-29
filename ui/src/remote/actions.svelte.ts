@@ -23,9 +23,6 @@ export interface Sheet {
 }
 
 const MAX_TRACKS = 5000;
-/// How long an answer to `remote_cast_devices` serves *Play on*'s presence: each read
-/// makes the PC browse, so moving between tabs does not repeat it.
-export const CAST_CHECK_MS = 60_000;
 
 /// Shared row actions for every page: play, queue, favorites, playlists,
 /// the per-row sheet, and the toast line. Favorites are keyed by ref; the
@@ -36,10 +33,10 @@ export class RemoteActions {
   readonly favTracks = new SvelteSet<Ref>();
   readonly favAlbums = new SvelteSet<Ref>();
   readonly favArtists = new SvelteSet<Ref>();
-  /// The devices the PC may cast to for this phone; empty hides *Play on* (none known,
-  /// "Show Connect devices" off, or not yet asked).
+  /// The known devices from the last *Play on* (their names show while the PC looks
+  /// again). Whether *Play on* is offered at all is `RemoteState.castAvailable`, which
+  /// needs no browse (TC-D8: the PC browses only while the sheet asks).
   castDevices = $state<RemoteCastDevice[]>([]);
-  private castCheckedAt: number | null = null;
   private castCheck: Promise<RemoteCastDevice[]> | null = null;
   private favoritesLoaded = false;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -282,21 +279,16 @@ export class RemoteActions {
     await item.run();
   }
 
-  /// Asks the PC for the known devices, joining a question already out. `fresh` asks
-  /// even when a recent answer is held.
-  checkCast(fresh = false, now = Date.now()): Promise<RemoteCastDevice[]> {
+  /// Asks the PC for the known devices (it browses for them for up to 5 s), joining a
+  /// question already out.
+  checkCast(): Promise<RemoteCastDevice[]> {
     if (this.castCheck) return this.castCheck;
-    if (!fresh && this.castCheckedAt !== null && now - this.castCheckedAt < CAST_CHECK_MS) {
-      return Promise.resolve(this.castDevices);
-    }
     this.castCheck = (async () => {
       try {
         this.castDevices = await this.api.castDevices();
-        this.castCheckedAt = now;
       } catch {
-        // Refused, or a PC without casting: no *Play on*.
+        // Refused (devices turned off since), or a PC without casting.
         this.castDevices = [];
-        this.castCheckedAt = null;
       } finally {
         this.castCheck = null;
       }
@@ -310,18 +302,20 @@ export class RemoteActions {
   async playOn() {
     const sheet = (items: SheetItem[]): Sheet => ({ title: t("cast.playOn"), subtitle: "TIDAL Connect", items });
     const looking = sheet(
-      this.castDevices.map((device) => ({
-        label: device.name,
-        icon: "speaker",
-        detail: t("cast.looking"),
-        disabled: true,
-        run: () => {},
-      })),
+      this.castDevices.length > 0
+        ? this.castDevices.map((device) => ({
+            label: device.name,
+            icon: "speaker",
+            detail: t("cast.looking"),
+            disabled: true,
+            run: () => {},
+          }))
+        : [{ label: t("cast.looking"), icon: "speaker", disabled: true, run: () => {} }],
     );
     this.sheet = looking;
     // `this.sheet` is a proxy of `looking`; the proxy is what tells whether it still shows.
     const shown = this.sheet;
-    const devices = await this.checkCast(true);
+    const devices = await this.checkCast();
     if (this.sheet !== shown) return;
     if (devices.length === 0) {
       this.sheet = null;

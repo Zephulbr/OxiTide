@@ -17,7 +17,7 @@ export function createCastBackend() {
     known: [] as KnownCastDeviceDto[],
     /// What `get_cast_devices` answers with (the browse's list so far).
     devices: [] as CastDeviceDto[],
-    status: { phase: "idle", device: null, notice: null } as CastStatusDto,
+    status: { phase: "idle", device: null, notice: null, reattach_offer: null } as CastStatusDto,
     /// Commands that fail, with their `Err` string.
     fail: {} as Record<string, string>,
     /// Commands that never answer.

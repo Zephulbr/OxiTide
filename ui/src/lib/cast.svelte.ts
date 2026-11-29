@@ -192,6 +192,8 @@ export function createCast(deps: CastDeps = { listen: tauriListen }) {
       const read = await api.getCastStatus();
       // Its notice belongs to the event that raised it.
       if (statusEvents === before) status = { ...read, notice: null };
+      // An offer made before this page listened (a reload, a slow first load).
+      if (read.reattach_offer) offer ??= read.reattach_offer;
     } catch {
       // Without the status the player's `state.cast` still shows a cast.
     }

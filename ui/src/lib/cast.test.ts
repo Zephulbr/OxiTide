@@ -15,6 +15,7 @@ const status = (patch: Partial<CastStatusDto>): CastStatusDto => ({
   phase: "casting",
   device: DEN,
   notice: null,
+  reattach_offer: null,
   ...patch,
 });
 const found = (device: { id: string; name: string }) => ({ ...device, model: null });
@@ -80,6 +81,15 @@ describe("the cast's start and status", () => {
     }
     backend.emit("cast_changed", status({ phase: "idle", device: null }));
     expect(cast.view(undefined)).toBeNull();
+  });
+
+  it("takes a reattach offer made before the page listened from the status read", async () => {
+    backend.status = status({ phase: "idle", device: null, reattach_offer: "Den" });
+    await cast.start();
+    expect(cast.offer).toBe("Den");
+    await cast.reattach(true);
+    expect(backend.sent("cast_reattach")).toEqual([{ reconnect: true }]);
+    expect(cast.offer).toBeNull();
   });
 
   it("does not repeat the notice a status read carries", async () => {

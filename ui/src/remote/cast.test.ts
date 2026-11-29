@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RemoteCastDevice, RemoteState } from "../lib/api";
-import { CAST_CHECK_MS, RemoteActions } from "./actions.svelte";
+import { RemoteActions } from "./actions.svelte";
 import { remoteApi, type RemoteApi } from "./api";
 import MiniBar from "./components/MiniBar.svelte";
 import Sheet from "./components/Sheet.svelte";
@@ -79,57 +79,61 @@ describe("the phone's cast commands", () => {
 describe("Play on", () => {
   const playOn = () => screen.queryByRole("button", { name: "Play on" });
 
-  it("is offered when the PC lists a device", async () => {
+  it("is offered from the PC's state, with no browse until it is opened", async () => {
     const { store, context, api } = setup();
-    store.applyState(remoteState(), true);
+    store.applyState(remoteState({ castAvailable: true }), true);
     render(NowPlaying, { context });
     await waitFor(() => expect(playOn()).toBeTruthy());
-    // Later state events do not make the PC browse again.
-    store.applyState(remoteState({ playing: false }), false);
+    store.applyState(remoteState({ castAvailable: true, playing: false }), false);
     await sleep();
-    expect(api.castDevices).toHaveBeenCalledTimes(1);
+    expect(api.castDevices).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["the list is empty (none known, or devices off)", vi.fn(async () => [])],
-    [
-      "the PC refuses",
-      vi.fn(async () => {
-        throw new RemoteError("forbidden", "devices off", 403);
-      }),
-    ],
-  ])("is hidden when %s", async (_why, castDevices) => {
-    const { store, context } = setup({ castDevices });
-    store.applyState(remoteState(), true);
+    ["the PC has none to offer", { castAvailable: false }],
+    ["an older PC does not say", {}],
+  ])("is hidden when %s", async (_why, patch) => {
+    const { store, context, api } = setup();
+    store.applyState(remoteState(patch), true);
     render(NowPlaying, { context });
-    await waitFor(() => expect(castDevices).toHaveBeenCalled());
     await sleep();
     expect(playOn()).toBeNull();
+    expect(api.castDevices).not.toHaveBeenCalled();
   });
 
-  it("reuses a recent answer and asks again when it is old", async () => {
-    const { actions, api } = setup();
-    await actions.checkCast(false, 1000);
-    await actions.checkCast(false, 1000 + CAST_CHECK_MS - 1);
-    expect(api.castDevices).toHaveBeenCalledTimes(1);
-    await actions.checkCast(false, 1000 + CAST_CHECK_MS);
-    expect(api.castDevices).toHaveBeenCalledTimes(2);
+  it("closes with a line when the PC refuses or lists none", async () => {
+    const { actions } = setup({
+      castDevices: vi.fn(async () => {
+        throw new RemoteError("forbidden", "devices off", 403);
+      }),
+    });
+    await actions.playOn();
+    expect(actions.sheet).toBeNull();
+    expect(actions.toast).not.toBe("");
   });
 
   it("lists the known devices as looking, then found or not, and casts to a found one", async () => {
     let answer: (devices: RemoteCastDevice[]) => void = () => {};
     const castDevices = vi
       .fn<() => Promise<RemoteCastDevice[]>>()
-      .mockResolvedValueOnce(DEVICES)
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
       .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
     const { store, context, actions, api } = setup({ castDevices });
-    store.applyState(remoteState(), true);
+    store.applyState(remoteState({ castAvailable: true }), true);
     render(NowPlaying, { context });
     render(Sheet, { context });
     await waitFor(() => expect(playOn()).toBeTruthy());
 
+    // The first time, no names are known yet: one row while the PC looks.
     await fireEvent.click(playOn()!);
     expect(screen.getByRole("dialog", { name: "Play on" })).toBeTruthy();
+    expect(screen.getAllByText("Looking…")).toHaveLength(1);
+    answer(DEVICES);
+    await waitFor(() => expect(screen.getByText("Available")).toBeTruthy());
+    actions.sheet = null;
+
+    // Later, the last answer's names show while it looks again.
+    await fireEvent.click(playOn()!);
     expect(screen.getAllByText("Looking…")).toHaveLength(2);
     const choice = (name: RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
     expect(choice(/^Den/).disabled).toBe(true);
@@ -175,7 +179,7 @@ describe("Play on", () => {
 describe("the phone while the PC casts", () => {
   it("names the device and stops it, with no Play on and no browse", async () => {
     const { store, context, api } = setup();
-    store.applyState(remoteState({ castDevice: "Den" }), true);
+    store.applyState(remoteState({ castDevice: "Den", castAvailable: true }), true);
     render(NowPlaying, { context });
     expect(screen.getByText("Playing on Den")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Play on" })).toBeNull();

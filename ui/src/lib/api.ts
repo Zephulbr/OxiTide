@@ -763,6 +763,9 @@ export interface CastStatusDto {
   phase: CastPhase;
   device: CastTarget | null;
   notice: CastNoticeDto | null;
+  /// The device a reattach offer (TC-D11) waits on, by name, until `cast_reattach`
+  /// answers it; lets a page that loads or reloads after `cast_reattach_offer` still ask.
+  reattach_offer: string | null;
 }
 export type CastErrorCode =
   | "nothing_to_cast"
@@ -1477,6 +1480,9 @@ export interface RemoteState {
   /** The TIDAL Connect device playing the queue, by name; null (or absent from an
    *  older PC) while not casting. */
   castDevice?: string | null;
+  /// Whether *Play on* has anything to offer: "Show Connect devices" is on and the PC
+  /// knows a device. Answered without a browse; absent from an older PC.
+  castAvailable?: boolean;
 }
 export interface RemoteQueuePage {
   items: QueueItem[];

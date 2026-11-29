@@ -4,7 +4,6 @@
   import type { Track } from "../../lib/api";
   import { tidalId } from "../../lib/refs";
   import { t } from "../i18n.svelte";
-  import { untrack } from "svelte";
   import { fade } from "svelte/transition";
   import CoverStage from "../components/CoverStage.svelte";
   import Lyrics from "../components/Lyrics.svelte";
@@ -60,14 +59,9 @@
 
   /// The Connect device playing the PC's queue (TC-D12); null while the PC plays.
   const castDevice = $derived(playback?.castDevice ?? null);
-  const hasPlayback = $derived(current !== null);
-
-  // Whether there is anything to offer under *Play on*. Asked only here, on the player,
-  // and not while casting: each question makes the PC browse for its known devices.
-  $effect(() => {
-    if (!hasPlayback || castDevice !== null) return;
-    untrack(() => void actions.checkCast());
-  });
+  /// *Play on* is offered when the PC has a known device and devices on; the PC browses
+  /// only once the sheet opens (TC-D8).
+  const castAvailable = $derived(playback?.castAvailable === true && current !== null);
 
   const position = $derived(seeking ?? store.positionAt(now));
   const duration = $derived(playback?.durationMs ?? 0);
@@ -298,7 +292,7 @@
       >
         <Icon name="music" size={20} />
       </button>
-      {#if castDevice === null && actions.castDevices.length > 0}
+      {#if castDevice === null && castAvailable}
         <button class="icon-btn" aria-label={t("cast.playOn")} title={t("cast.playOn")} onclick={() => void actions.playOn()}>
           <Icon name="cast" size={20} />
         </button>
