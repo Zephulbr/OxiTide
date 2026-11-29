@@ -268,6 +268,12 @@ pub fn auth_logout(state: State<'_, AppState>) -> Result<(), String> {
 /// follows the parked-session rule (`sign_out_queue`), and TIDAL's client and resolver
 /// go (`AppState::logout`). Removing TIDAL signs out the same way.
 fn sign_out(state: &AppState, saved_session: Option<&std::path::Path>) -> Result<(), String> {
+    // A cast plays on this login's token (TC-D2): it ends first, handed back to the PC,
+    // while the client can still send `endSession` and delete its queue.
+    state
+        .cast
+        .controller
+        .stop(false, crate::cast::log::StopReason::SignedOut);
     let owner = state
         .client
         .read()
@@ -2324,6 +2330,13 @@ pub(crate) fn build_player(
         if let EngineEvent::Error { code, .. } = &event {
             if code == "auth" {
                 handle.state::<AppState>().engine_auth_failed();
+            } else if code.starts_with("cast_") {
+                // "<device> didn't respond" (§5.7); the ends come from the cast itself.
+                handle
+                    .state::<AppState>()
+                    .cast
+                    .controller
+                    .engine_error(code);
             }
         }
         match &event {
@@ -3752,14 +3765,20 @@ pub fn set_volume(state: State<'_, AppState>, volume: f32, persist: bool) -> Res
         .engine
         .handle(EngineCmd::SetVolume(volume))
         .map_err(|e| e.to_string())?;
-    // Ignored while volume is held at 100% (ASIO): keep the saved volume.
-    if persist && !player.engine.state().volume_fixed {
+    if persist && saves_volume(&player.engine.state()) {
         let mut config = state.config();
         config.audio.volume = volume.clamp(0.0, 1.0);
         config.save()?;
         state.set_config(config);
     }
     Ok(())
+}
+
+/// Whether a volume the user set is the PC's to keep: not while it is held at 100% (ASIO,
+/// fixed exclusive output), and not while casting, when it is the device's (spec §5.4; the
+/// PC's own volume comes back on the handback).
+pub(crate) fn saves_volume(state: &oxitide_audio::engine::PlaybackState) -> bool {
+    !state.volume_fixed && state.cast.is_none()
 }
 
 #[tauri::command]
@@ -4617,7 +4636,10 @@ pub fn set_preferred_quality(
     quality: QualityDto,
 ) -> Result<(), String> {
     let player = require_player(&state)?;
+    // While casting the engine restarts nothing (it is the device's stream); the device
+    // gets the new quality with `updateServerInfo`, from its next track.
     player.engine.set_quality(quality.to_quality());
+    state.cast.controller.set_quality(quality.to_quality());
     let mut config = state.config();
     config.streaming.quality = quality;
     config.save()?;
@@ -5538,6 +5560,73 @@ pub fn stop_cast_discovery(state: State<'_, AppState>) {
     state.cast.discovery.stop();
 }
 
+/// Cast the queue to a device (TC-D13): returns once the device plays (or holds, paused)
+/// the queue from the current item and position. Errors are `<code>: <message>` with the
+/// codes `nothing_to_cast`, `devices_off`, `signed_out`, `not_found`,
+/// `certificate_rejected`, `already_casting`, `connect_changed`, else `failed` (or the
+/// adapter's end reason); none of them is also raised as a notice. `NOT_EXPOSED` (the
+/// phone's is `remote_cast_to`).
+#[tauri::command]
+pub async fn cast_to(state: State<'_, AppState>, device_id: String) -> Result<(), String> {
+    let hint = state.cast.name_hint(&device_id);
+    state
+        .cast
+        .controller
+        .cast_to(
+            crate::cast::app::context(&state),
+            device_id,
+            hint,
+            crate::cast::log::StartedBy::Desktop,
+        )
+        .await
+}
+
+/// *Stop*: the PC takes the queue back, paused on the device's item and position
+/// (TC-D13); `keepPlaying` leaves the device playing instead (TC-D3). Async per the
+/// shapes; it returns without waiting for the device. `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn stop_cast(state: State<'_, AppState>, keep_playing: bool) -> Result<(), String> {
+    let reason = if keep_playing {
+        crate::cast::log::StopReason::LeftPlaying
+    } else {
+        crate::cast::log::StopReason::User
+    };
+    state.cast.controller.stop(keep_playing, reason);
+    Ok(())
+}
+
+/// The cast's status for a page that loads or reloads (with an unanswered reattach
+/// offer). `NOT_EXPOSED`.
+#[tauri::command(async)]
+pub fn get_cast_status(
+    state: State<'_, AppState>,
+) -> Result<crate::cast::controller::CastStatusDto, String> {
+    Ok(state.cast.controller.status())
+}
+
+/// The reattach banner's answer (TC-D11): *Reconnect* rejoins the device's session and
+/// follows it; *Stop it* ends that session and deletes its queue. `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn cast_reattach(state: State<'_, AppState>, reconnect: bool) -> Result<(), String> {
+    state
+        .cast
+        .controller
+        .reattach(crate::cast::app::context(&state), reconnect)
+        .await
+}
+
+/// The quit dialog's answer (TC-D3): `stop` / `leave` quit after doing so, `cancel`
+/// stays; `remember` ("Don't ask again") sets *When I quit while casting*. Sync: a config
+/// writer, ordered with the other settings. `NOT_EXPOSED`.
+#[tauri::command]
+pub fn answer_cast_quit(
+    app: tauri::AppHandle,
+    choice: crate::cast::controller::QuitChoice,
+    remember: bool,
+) -> Result<(), String> {
+    crate::cast::app::answer(&app, choice, remember)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
@@ -5722,6 +5811,9 @@ mod tests {
         // One short lock that ends the browse task (no I/O); the picker's close is
         // ordered after its open.
         "stop_cast_discovery",
+        // The quit dialog's answer (M6b T63): a config writer when "Don't ask again" is
+        // ticked, and the quit itself; the device's stop runs on its own thread.
+        "answer_cast_quit",
     ];
 
     /// Names of the plain (main-thread) `#[tauri::command] pub fn`s in `source`.

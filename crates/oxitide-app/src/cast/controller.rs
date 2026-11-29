@@ -299,14 +299,6 @@ impl Controller {
         self.shared.status(None)
     }
 
-    /// The device being cast to, by name (also while connecting).
-    pub fn casting_device(&self) -> Option<String> {
-        let slot = self.shared.slot.lock().unwrap();
-        slot.active
-            .as_ref()
-            .map(|active| active.device.name.clone())
-    }
-
     /// `RemoteState.castAvailable`: devices on and a known device (no browse, TC-D8).
     pub fn cast_available(&self, show_devices: bool) -> bool {
         show_devices && !self.shared.known.list().is_empty()
@@ -641,6 +633,11 @@ impl Controller {
 
     // ---- startup and reattach (TC-D10, TC-D11) ----
 
+    /// Whether `cast.json` exists (one `stat`; the startup's only cost without one).
+    pub fn has_saved_cast(&self) -> bool {
+        self.shared.records.store().exists()
+    }
+
     /// After `startup_background_done`, only when `cast.json` exists (spec §7: with no file
     /// nothing runs): the queues left to delete go, then one 5 s browse for the cast's
     /// device. Found: the reattach offer. Not found: its queue and the file go. `client`
@@ -916,12 +913,6 @@ impl Controller {
         }
         let records = self.shared.records.clone();
         blocking(move || records.deleted(&deleted)).await;
-    }
-
-    /// Tests: the records, to look at `cast.json`'s state.
-    #[cfg(test)]
-    pub(crate) fn records(&self) -> &Records {
-        &self.shared.records
     }
 }
 

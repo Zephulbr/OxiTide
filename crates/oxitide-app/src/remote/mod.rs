@@ -43,6 +43,11 @@ pub trait RemoteSession: Send + Sync + 'static {
     fn playback(&self) -> Option<PlaybackState>;
     /// The cached explicit flag for a track, if known.
     fn explicit(&self, track_id: &TrackRef) -> Option<bool>;
+    /// `RemoteState.castAvailable`: *Show Connect devices* on and a known device (TC-D12),
+    /// answered without a browse.
+    fn cast_available(&self) -> bool {
+        false
+    }
     fn command(&self, command: RemoteCommand) -> BoxFuture<'static, Result<Value, String>>;
     /// The JPEG cover of the Local image whose content hash is `id`, at one of
     /// the thumbnail `size`s (V2-D30). `id` and `size` are already validated by

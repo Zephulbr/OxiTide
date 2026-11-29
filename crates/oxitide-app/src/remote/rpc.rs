@@ -125,6 +125,25 @@ pub const ALLOWLIST: &[&str] = &[
     "set_favorite_album",
     "set_favorite_artist",
     "add_playlist_tracks",
+    // TIDAL Connect (TC-D12), phone only: the known devices (one ≤ 5 s browse for their
+    // ids), a cast to one of them (the PC checks the list itself) and its stop. Finding new
+    // devices and the settings stay on the desktop.
+    "remote_cast_devices",
+    "remote_cast_to",
+    "remote_stop_cast",
+];
+
+/// The error codes a cast command's failure keeps on its way to the phone (its *Play on*
+/// words them); any other failure is `failed`.
+const CAST_ERROR_CODES: &[&str] = &[
+    "forbidden",
+    "nothing_to_cast",
+    "devices_off",
+    "signed_out",
+    "not_found",
+    "certificate_rejected",
+    "already_casting",
+    "connect_changed",
 ];
 
 /// The session seam's command type (RM-D12): one variant per allowlisted
@@ -356,7 +375,38 @@ pub enum RemoteCommand {
         track_ids: Vec<u64>,
         allow_duplicates: bool,
     },
+    RemoteCastDevices,
+    RemoteCastTo {
+        device_id: String,
+    },
+    RemoteStopCast,
 }
+
+impl RemoteCommand {
+    /// The cast commands, whose failures keep their code (`command_error`).
+    pub fn is_cast(&self) -> bool {
+        matches!(
+            self,
+            Self::RemoteCastDevices | Self::RemoteCastTo { .. } | Self::RemoteStopCast
+        )
+    }
+}
+
+/// A command's failure for the wire. A cast command's `<code>: <message>` keeps its code
+/// when it is one the phone words ([`CAST_ERROR_CODES`]); everything else is `failed`.
+pub fn command_error(cast: bool, message: String) -> RpcError {
+    if cast {
+        if let Some((code, rest)) = message.split_once(": ") {
+            if let Some(code) = CAST_ERROR_CODES.iter().find(|known| **known == code) {
+                return RpcError::new(code, rest);
+            }
+        }
+    }
+    RpcError::new("failed", message)
+}
+
+/// The longest device id a phone may send (a TXT `id` is short).
+const MAX_DEVICE_ID_BYTES: usize = 256;
 
 /// A failed call, sent as `"<code>: <message>"`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -863,6 +913,15 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
                 allow_duplicates,
             }
         }
+        "remote_cast_devices" => C::RemoteCastDevices,
+        "remote_cast_to" => {
+            let device_id = args!(params, { device_id: String });
+            if device_id.is_empty() || device_id.len() > MAX_DEVICE_ID_BYTES {
+                return Err(RpcError::bad_params("not a device id"));
+            }
+            C::RemoteCastTo { device_id }
+        }
+        "remote_stop_cast" => C::RemoteStopCast,
         _ => return Err(RpcError::new("unknown_method", method.to_string())),
     })
 }
@@ -1033,6 +1092,25 @@ pub async fn execute<R: Runtime>(
             track_ids,
             allow_duplicates,
         } => json(commands::add_playlist_tracks(state, id, track_ids, allow_duplicates).await),
+        // TC-D12: the controller checks the known list and the setting itself.
+        C::RemoteCastDevices => {
+            let show_devices = state.config().connect.show_devices;
+            json(Ok(state.cast.controller.remote_devices(show_devices).await))
+        }
+        C::RemoteCastTo { device_id } => json(
+            state
+                .cast
+                .controller
+                .remote_cast_to(crate::cast::app::context(&state), device_id)
+                .await,
+        ),
+        C::RemoteStopCast => {
+            state
+                .cast
+                .controller
+                .stop(false, crate::cast::log::StopReason::Phone);
+            json(Ok(()))
+        }
     }
 }
 
@@ -1044,7 +1122,16 @@ mod tests {
     use serde_json::json;
 
     /// Allowlisted methods with no `#[tauri::command]` of the same name.
-    const REMOTE_ONLY: &[&str] = &["get_queue_page", "queue_jump", "get_remote_state"];
+    const REMOTE_ONLY: &[&str] = &[
+        "get_queue_page",
+        "queue_jump",
+        "get_remote_state",
+        // TIDAL Connect (TC-D12): the phone's own casts; the desktop's are `cast_to` and
+        // `stop_cast`.
+        "remote_cast_devices",
+        "remote_cast_to",
+        "remote_stop_cast",
+    ];
 
     /// Desktop commands deliberately unreachable from a phone (spec §6.3).
     /// A new `generate_handler!` entry must be added here or to `ALLOWLIST`,
@@ -1271,8 +1358,8 @@ mod tests {
         "oxitide_playlist_export",
         "oxitide_playlist_import",
         // TIDAL Connect (M6b, TC-D12): the settings, the known-device list, the cast
-        // report and discovery stay on the desktop. The phone's own cast commands
-        // (`remote_cast_*`) come with the adapter.
+        // report and discovery stay on the desktop. The phone casts through its own
+        // `remote_cast_*` (allowlisted, remote-only): known devices only.
         "get_connect_settings",
         "set_connect_settings",
         "get_known_cast_devices",
@@ -1280,6 +1367,13 @@ mod tests {
         "get_cast_report",
         "get_cast_devices",
         "stop_cast_discovery",
+        // The desktop's cast (any device found on the LAN), its status, the reattach
+        // banner and the quit dialog (TC-D3, TC-D11).
+        "cast_to",
+        "stop_cast",
+        "get_cast_status",
+        "cast_reattach",
+        "answer_cast_quit",
     ];
 
     /// The command names inside `generate_handler![...]` in `main.rs`.
@@ -1379,6 +1473,7 @@ mod tests {
             "add_playlist_tracks" => {
                 json!({"id": "abc", "trackIds": [1], "allowDuplicates": false})
             }
+            "remote_cast_to" => json!({"deviceId": "fake-device-0001"}),
             _ => Value::Null,
         }
     }
@@ -1389,6 +1484,33 @@ mod tests {
             let parsed = parse(method, sample_params(method));
             assert!(parsed.is_ok(), "{method}: {:?}", parsed.err());
         }
+    }
+
+    /// TC-D12: the phone words a cast failure by its code; any other command's error, or a
+    /// code it does not know, is `failed`.
+    #[test]
+    fn cast_failures_keep_their_code_and_nothing_else_does() {
+        let error = command_error(true, "forbidden: not a device this PC has cast to".into());
+        assert_eq!(error.code, "forbidden");
+        assert_eq!(error.message, "not a device this PC has cast to");
+        assert_eq!(
+            command_error(true, "nothing_to_cast: x".into()).code,
+            "nothing_to_cast"
+        );
+        assert_eq!(command_error(true, "load_failed: x".into()).code, "failed");
+        assert_eq!(command_error(true, "no code here".into()).code, "failed");
+        let other = command_error(false, "forbidden: x".into());
+        assert_eq!(other.code, "failed", "only the cast commands");
+        assert_eq!(other.message, "forbidden: x");
+        assert!(parse("remote_cast_to", json!({"deviceId": ""})).is_err());
+        assert!(parse("remote_cast_to", json!({"deviceId": "x".repeat(300)})).is_err());
+        assert!(parse("remote_cast_to", json!({})).is_err());
+        assert!(matches!(
+            parse("remote_cast_to", json!({"deviceId": "fake"})).unwrap(),
+            RemoteCommand::RemoteCastTo { device_id } if device_id == "fake"
+        ));
+        assert!(parse("remote_stop_cast", Value::Null).unwrap().is_cast());
+        assert!(!parse("next", Value::Null).unwrap().is_cast());
     }
 
     #[test]

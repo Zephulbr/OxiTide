@@ -70,6 +70,12 @@ pub struct RemoteState {
     pub stream: Option<RemoteStream>,
     pub bit_perfect: bool,
     pub dsp_stages: Vec<String>,
+    /// The TIDAL Connect device playing the queue, by name (TC-D12); `None` while not
+    /// casting.
+    pub cast_device: Option<String>,
+    /// Whether *Play on* has anything to offer: *Show Connect devices* on and a known
+    /// device. Answered without a browse (TC-D8).
+    pub cast_available: bool,
 }
 
 impl RemoteState {
@@ -92,6 +98,8 @@ impl RemoteState {
             stream: None,
             bit_perfect: false,
             dsp_stages: Vec::new(),
+            cast_device: None,
+            cast_available: false,
         }
     }
 }
@@ -118,7 +126,8 @@ fn track(item: &QueueItem, explicit: Option<bool>, audio_quality: Option<String>
 }
 
 /// Convert an engine snapshot; `explicit` is the cached flag for the current
-/// track (queue items carry none).
+/// track (queue items carry none). `cast_available` is the hub's to set
+/// (`RemoteSession::cast_available`).
 pub fn slim(state: &PlaybackState, explicit: Option<bool>, queue_rev: u64) -> RemoteState {
     RemoteState {
         logged_in: true,
@@ -145,6 +154,8 @@ pub fn slim(state: &PlaybackState, explicit: Option<bool>, queue_rev: u64) -> Re
         }),
         bit_perfect: state.bit_perfect,
         dsp_stages: state.dsp_stages.iter().map(|s| s.to_string()).collect(),
+        cast_device: state.cast.as_ref().map(|cast| cast.device_name.clone()),
+        cast_available: false,
     }
 }
 
@@ -351,9 +362,13 @@ impl Hub {
             .current
             .as_ref()
             .and_then(|c| self.session.explicit(&c.track_id));
+        let cast_available = self.session.cast_available();
         let mut inner = self.inner.lock().unwrap();
         let rev = inner.rev.observe(fingerprint(&playback.queue));
-        let state = slim(&playback, explicit, rev);
+        let state = RemoteState {
+            cast_available,
+            ..slim(&playback, explicit, rev)
+        };
         inner.latest = Some(state.clone());
         state
     }
@@ -387,9 +402,13 @@ impl Hub {
                     .current
                     .as_ref()
                     .and_then(|c| self.session.explicit(&c.track_id));
+                let cast_available = self.session.cast_available();
                 let mut inner = self.inner.lock().unwrap();
                 let rev = inner.rev.observe(fingerprint(&playback.queue));
-                inner.latest = Some(slim(playback, explicit, rev));
+                inner.latest = Some(RemoteState {
+                    cast_available,
+                    ..slim(playback, explicit, rev)
+                });
                 self.schedule_state(&mut inner);
             }
             EngineEvent::NowPlaying(item) => {

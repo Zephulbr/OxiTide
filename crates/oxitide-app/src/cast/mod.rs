@@ -14,6 +14,7 @@
 //! the cast log never carry a token, the user id, a session or queue id, or a device's
 //! address; device names may appear.
 
+pub mod app;
 pub mod controller;
 pub mod discovery;
 pub mod known;

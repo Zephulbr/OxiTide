@@ -70,6 +70,7 @@ impl Records {
     }
 
     /// The record of cast `gen`, if it is the current one.
+    #[cfg(test)]
     pub fn current(&self, gen: u64) -> Option<CastRecord> {
         let state = self.state.lock().unwrap();
         state

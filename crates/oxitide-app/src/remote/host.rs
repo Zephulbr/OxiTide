@@ -111,6 +111,12 @@ impl<R: Runtime> RemoteSession for TauriSession<R> {
             .explicit
     }
 
+    fn cast_available(&self) -> bool {
+        let state = self.app.state::<AppState>();
+        let show_devices = state.config().connect.show_devices;
+        state.cast.controller.cast_available(show_devices)
+    }
+
     fn command(&self, command: RemoteCommand) -> BoxFuture<'static, Result<Value, String>> {
         let app = self.app.clone();
         Box::pin(async move { rpc::execute(&app, command).await })

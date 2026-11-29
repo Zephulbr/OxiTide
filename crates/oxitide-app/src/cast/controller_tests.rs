@@ -534,7 +534,7 @@ async fn a_desktop_cast_starts_records_the_device_and_a_clean_stop_cleans_up() {
     let record = rig.store.read().expect("cast.json written on start");
     assert_eq!(record.device_id, DEVICE);
     let queue = record.queue_id.clone().expect("the cloud queue");
-    assert_eq!(rig.cloud.queue_ids(), [queue.clone()]);
+    assert_eq!(rig.cloud.queue_ids(), std::slice::from_ref(&queue));
     assert!(rig.events().contains(&CastEvent::CastStarted {
         by: StartedBy::Desktop,
         device: NAME.into()
@@ -713,6 +713,27 @@ async fn a_quality_change_while_casting_reaches_the_device() {
     let fake = &rig.fake;
     eventually("updateServerInfo", || fake.count("updateServerInfo") == 1).await;
     rig.controller.stop(false, StopReason::User);
+}
+
+/// Spec §5.4: the slider sets the device's volume while casting; it never becomes the PC's
+/// saved volume, and the PC's own comes back on the handback.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_device_s_volume_is_never_saved_as_the_pc_s() {
+    let rig = rig().await;
+    rig.engine.handle(EngineCmd::SetVolume(0.8)).unwrap();
+    assert!(crate::commands::saves_volume(&rig.engine.state()));
+    rig.cast().await;
+    rig.engine.handle(EngineCmd::SetVolume(0.2)).unwrap();
+    let fake = &rig.fake;
+    eventually("setVolume", || fake.count("setVolume") >= 1).await;
+    assert!(
+        !crate::commands::saves_volume(&rig.engine.state()),
+        "the device's level is not the PC's"
+    );
+    rig.controller.stop(false, StopReason::User);
+    let state = rig.engine.state();
+    assert!((state.volume - 0.8).abs() < 1e-6, "{}", state.volume);
+    assert!(crate::commands::saves_volume(&state));
 }
 
 // ---- quit and exit (TC-D3, TC-D10) ----
