@@ -354,6 +354,9 @@ wants to run it.
 
 ## 11. Open points
 
-1. Probe 2 results (P1–P5) and the fallbacks they trigger. Owner, after the run.
+1. ~~Probe 2 results (P1–P5) and the fallbacks they trigger.~~ Run on the WiiM 2026-11-29 (the M6b plan, "Probe 2
+   on the WiiM"): P1, P2, P4 and the short P5 passed; P3's `setVolume` / `setMute` were accepted and applied but not
+   reported back, so the slider stays optimistic and §5.4's "the device's reports move the slider" holds only for
+   the reports a device sends. No §9 fallback is triggered.
 2. ~~The default for "Show Connect devices".~~ Decided 2026-11-28: off until turned on (TC-D9).
 3. ~~Whether the casting banner is enough, or the player bar's quality line should also read "<device> · TIDAL".~~ Decided 2026-11-28: the bar keeps the song and shows "<device> · <tier>" (§5.4's table). The exact look is settled at UI review, next to a screenshot of TIDAL's own app while it casts (asked of the tester).
