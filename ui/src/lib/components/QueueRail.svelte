@@ -29,7 +29,7 @@
   import { openSimilarVibe } from "../localMixes";
   import type { PlaylistActions } from "../playlists.svelte";
   import { glideActive } from "../queueTransition";
-  import { tidalId, type TrackRef } from "../refs";
+  import { isLocalRef, tidalId, type TrackRef } from "../refs";
   import type { Toasts } from "../toasts.svelte";
   import { trackFlags } from "../trackFlags.svelte";
   import NameLink from "./NameLink.svelte";
@@ -84,6 +84,20 @@
       remove: () => player.remove(index),
       ...(go ? goToTargets(item, go, api.getTrack) : {}),
     });
+  }
+
+  /// The Connect device playing the queue. It plays only TIDAL tracks (TC-D4), so
+  /// Local rows say they are not on it.
+  const castDevice = $derived(player.state.cast?.device_name ?? null);
+
+  function notOnDevice(item: QueueItem): boolean {
+    return castDevice !== null && isLocalRef(item.track_id);
+  }
+
+  function rowName(item: QueueItem): string {
+    const params = { title: item.title, artist: item.artist };
+    if (castDevice !== null && notOnDevice(item)) return t("queue.rowNotOn", { ...params, device: castDevice });
+    return t(item.autoplay ? "queue.rowAutoplay" : "queue.row", params);
   }
 
   // ---- Save queue as a playlist (V2-D21) ----------------------------------
@@ -569,11 +583,19 @@
     {#if links && go}
       <!-- Nested links: the row is the play button (name-links spec NL-D10). -->
       <span class="title"><NameLink label={item.title} onOpen={albumLinkable(item) ? () => void openAlbum(item) : undefined} nested /></span>
-      <span class="artist"><QueueArtistLinks {item} go={openFromRow} nested /></span>
     {:else}
       <span class="title">{item.title}</span>
-      <span class="artist">{item.artist}</span>
     {/if}
+    <span class="under">
+      {#if castDevice !== null && notOnDevice(item)}
+        <span class="not-on">{t("queue.notOn", { device: castDevice })}</span>
+      {/if}
+      {#if links && go}
+        <span class="artist"><QueueArtistLinks {item} go={openFromRow} nested /></span>
+      {:else}
+        <span class="artist">{item.artist}</span>
+      {/if}
+    </span>
   </span>
 {/snippet}
 
@@ -655,6 +677,7 @@
               class:current={index === currentIndex}
               class:played={currentIndex !== null && index < currentIndex}
               class:placeholder={drag?.from === index}
+              class:off-device={notOnDevice(item)}
               role="listitem"
               data-q-index={index}
               aria-posinset={index + 1}
@@ -671,7 +694,7 @@
                 type="button"
                 class="row-main"
                 tabindex={index === tabIndex ? 0 : -1}
-                aria-label={t(item.autoplay ? "queue.rowAutoplay" : "queue.row", { title: item.title, artist: item.artist })}
+                aria-label={rowName(item)}
                 aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Delete"
                 title={t("menu.play")}
                 use:menuFor={() => rowMenu(item, index)}
@@ -992,6 +1015,36 @@
   }
   .q-row.current .title {
     color: var(--accent);
+  }
+  /* The second line: the artist, led by "Not on <device>" for a Local track during a
+     cast (the cover and title dim; the label stays full strength). */
+  .under {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
+  .under .artist {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .not-on {
+    flex: 0 1 auto;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0 5px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    color: var(--text);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .q-row.off-device .thumb,
+  .q-row.off-device .title,
+  .q-row.off-device .artist {
+    opacity: 0.5;
   }
   /* Windows contrast themes (A-3): the washes are gone, so the current row
      is framed and its title and the drop line take Highlight. */

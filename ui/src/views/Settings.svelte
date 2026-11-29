@@ -32,6 +32,8 @@
   import UpdatesSection from "../lib/components/UpdatesSection.svelte";
   import Loading from "../lib/components/Loading.svelte";
   import AutoMixPanel from "../lib/components/settings/AutoMixPanel.svelte";
+  import CastNotApplied from "../lib/components/settings/CastNotApplied.svelte";
+  import ConnectPicker from "../lib/components/settings/ConnectPicker.svelte";
   import ConnectSettings from "../lib/components/settings/ConnectSettings.svelte";
   import LibraryBackups from "../lib/components/settings/LibraryBackups.svelte";
   import SourcesPanel from "../lib/components/settings/SourcesPanel.svelte";
@@ -1322,6 +1324,9 @@
                   beforeExclusive={withVolumeWarning}
                 />
               </SettingRow>
+              <SettingRow id="connect-output" label={t("cast.section")} stacked>
+                <ConnectPicker {player} {toasts} />
+              </SettingRow>
               {#if anyExclusive}
                 <SettingRow
                   id="exclusive-fallback" label={t("settings.exclusiveFallback.label")}
@@ -1366,6 +1371,7 @@
               description={t("settings.section.volumeLeveling.description")}
               icon="volume-2"
             >
+              {#if player.state.cast}<CastNotApplied />{/if}
               <SettingRow
                 id="replaygain" label={t("settings.replaygain.label")}
                 description={dsp.replay_gain.mode === "album"
@@ -1435,6 +1441,7 @@
               {#snippet actions()}
                 <Toggle label={t("settings.section.equalizer")} checked={dsp.eq.enabled} onchange={(enabled) => setEq({ enabled })} />
               {/snippet}
+              {#if player.state.cast}<CastNotApplied />{/if}
               <SettingRow id="eq-preset" label={t("settings.eqPreset.label")} disabled={!dsp.eq.enabled}>
                 <Select
                   label={t("settings.eqPresetLabel")}
@@ -1481,6 +1488,7 @@
 
             <!-- Crossfade sits right above AutoMix, which builds on its length. -->
             <SettingsSection title={t("settings.section.crossfade")} icon="waves">
+              {#if player.state.cast}<CastNotApplied />{/if}
               <SettingRow
                 id="crossfade" label={t("settings.crossfade.label")}
                 description={t("settings.crossfade.description")}
@@ -1511,6 +1519,7 @@
                 : t("settings.automix.needsCrossfade")}
               icon="sparkles"
             >
+              {#if player.state.cast}<CastNotApplied />{/if}
               <AutoMixPanel
                 crossfade={dsp.crossfade}
                 {player}

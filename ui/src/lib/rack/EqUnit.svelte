@@ -9,7 +9,16 @@
   /// shared DSP store. Moving a fader while EQ is off turns it on.
   /// `embedded`: just presets and faders, for another unit's slot (Now
   /// Playing's extra unit) — no faceplate or head of its own.
-  let { toasts, embedded = false }: { toasts: Toasts; embedded?: boolean } = $props();
+  let {
+    toasts,
+    embedded = false,
+    casting = false,
+  }: {
+    toasts: Toasts;
+    embedded?: boolean;
+    /// A cast leaves the EQ out; the faders stay as they are, for the PC.
+    casting?: boolean;
+  } = $props();
 
   const PRESETS = [
     { id: "flat", label: "Flat" },
@@ -107,6 +116,7 @@
       </div>
     {/each}
   </div>
+  {#if casting}<p class="rk-silk castoff">{t("cast.notApplied")}</p>{/if}
 </section>
 
 <style>

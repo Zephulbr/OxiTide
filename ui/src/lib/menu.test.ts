@@ -19,7 +19,31 @@ describe("menu store", () => {
 
     menu.show(10, 20, items);
 
-    expect(menu.open).toEqual({ x: 10, y: 20, items, opener: null, placement: "below", align: "start" });
+    expect(menu.open).toEqual({
+      x: 10,
+      y: 20,
+      items,
+      opener: null,
+      placement: "below",
+      align: "start",
+      serial: 1,
+    });
+  });
+
+  it("swaps an open menu's items in place, and nothing when closed", () => {
+    const menu = createMenu();
+    menu.show(1, 2, [item("a")], null, { placement: "above" });
+    const first = menu.open;
+    const next = [item("b")];
+
+    menu.replace(next);
+
+    expect(menu.open).toEqual({ ...first, items: next });
+    menu.show(1, 2, [item("c")]);
+    expect(menu.open?.serial).not.toBe(first?.serial);
+    menu.close(false);
+    menu.replace(next);
+    expect(menu.open).toBeNull();
   });
 
   it("replaces the previous menu", () => {

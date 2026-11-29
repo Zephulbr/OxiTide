@@ -207,9 +207,8 @@ port, the footer's firewall line says so instead of the generic hint. Audio devi
 "(direct hardware)" entry for the same card.
 
 TIDAL Connect card (Settings → Playback, V2 M6b T58; `settings/ConnectSettings.svelte`, Lucide `cast`
-chip): existing rows only — *Show Connect devices* (`ToggleRow`; on Windows a muted 12.5px line under
-it, "Allow OxiTide on private networks if Windows asks", until a device is known), *When I quit while
-casting* (`Segmented`, three choices; the help line turns into the "may stop after a while" warning
+chip): existing rows only — *Show Connect devices* (`ToggleRow`; the Windows Firewall line moved to the
+output menus' Connect section, §2.16), *When I quit while casting* (`Segmented`, three choices; the help line turns into the "may stop after a while" warning
 while *Leave it playing* is chosen), *Known devices* (a stacked row: the phone remote's paired-phones
 list recipe, hairline-bordered with `--radius-control`, a muted Lucide `speaker` and the name in 600,
 a secondary *Forget* button; muted 13px text when empty), *Keep a cast log* and *Copy cast report*
@@ -1175,6 +1174,49 @@ before *Tag health*. It is the shared rows in the semantic tokens; no mode chang
   (at most one a second, held while the window is hidden to the tray), so it never animates or counts
   up on its own.
 
+### 2.16 Casting to TIDAL Connect (V2 M6b, T64)
+
+While a device plays the queue, every playback surface keeps the song, artist and artwork and says
+where it plays. The reference is TIDAL's own app while it casts: the song stays, the output is named
+under the artist, the output button is marked and the quality stays on the bar. Semantic tokens
+only; no mode branches. Icons: Lucide `cast` for casting and the section, `speaker` for a device.
+
+- **Output menus** (the player bar's quality menu, and Settings → Playback → Output), under the PC's
+  outputs: a "TIDAL Connect" section. With *Show Connect devices* off it is one line that turns it on
+  (a menu item with a muted second line; in Settings a muted 12.5px line and a `Button`). On, it
+  lists devices while the PC browses: the one used last at once, "Looking…" until found, "Not found"
+  when the 5 s browse ends without it. A device that cannot be chosen is disabled with its reason as
+  the second line. The playing device is first, accent-selected with a check (Settings: a 7% accent
+  wash, `check`, and a *Stop* button; menu: a *Stop casting to …* item under it). Below: "Looking for
+  devices…" / "No devices found", *Search again*, and on Windows the firewall line until a device is
+  known. In the menu, casting, turning the section on and searching keep it open. While casting, the
+  menu's tiers are disabled, its note says the device streams for itself, and no PC output is checked.
+- **Player bar** (`CastStrip.svelte`): the bar grows by a strip row (`--cast-strip`, 32px, at its
+  top) holding a centred 24px pill: 12% accent wash over `--surface-float`, 45% accent border,
+  `cast` in the accent, "Playing on <device>" in 12/600 with an ellipsis, and *Stop* (11/700 on
+  `--surface-3`, accent on hover). Connecting, reconnecting and stopping change the sentence and mute
+  the icon; connecting has no *Stop*, stopping disables it. `--player-height` grows with the bar, so
+  every bottom clearance follows. Only the pill takes the pointer, so the seek stays reachable.
+- **Under the artist**, in place of the "From …" line: `cast` + "<device> · <tier>" in 11/600 accent
+  (the device alone until the tier is known). The tier is the track's, capped by the quality the cast
+  began with; never a sample rate or bit depth.
+- **Quality plate:** accent border and 16% accent fill (a `Highlight` outline in contrast themes),
+  `cast` + the tier; no format, BP or DSP segment.
+- **Now Playing:** an accent-bordered badge, `cast` + "<device> · <tier>", in the quality badge's
+  place. **Mini player:** the strip's pill under the track.
+- **Queue:** a Local row carries a bordered 11/600 label "Not on <device>" before its artist, with its
+  cover, title and artist at 50%.
+- **Settings → Playback:** Volume leveling, Equalizer, Crossfade and AutoMix each start with a 12.5/600
+  line, "Not applied while casting" (`cast`, 7% accent wash, hairline under). Their controls stay live.
+- **Quit dialog** (`CastQuitDialog.svelte`, the shared modal): the sentence, two stacked full-width
+  choices (*Stop playback on <device>* in the accent and focused; *Leave it playing* on `--surface-2`
+  with "It may stop after a while" in 12px muted), then "Don't ask again" and *Cancel*.
+- **Reattach banner** (`CastReattachBanner.svelte`): the first row of the notice area, a notice row
+  with an accent `cast`, "Still playing on <device>?", *Reconnect* (accent) and *Stop it*. No dismiss.
+  In the mini player it sits at the window's top by itself.
+- **Notices** are the usual toasts: failures as errors, "didn't respond", the Local count and "still
+  playing" as info.
+
 ## 3. Where things live
 
 | Concern | Location |
@@ -1191,6 +1233,7 @@ before *Tag health*. It is the shared rows in the semantic tokens; no mode chang
 | Source state chip, local Info panel, format line | `ui/src/lib/components/{SourceStateChip,LocalInfoPanel}.svelte` (the chip takes `state`, `message`, `activity`), `ui/src/lib/localFormat.ts` (the format line, the plate, the row badge, the size) |
 | Page that fails to draw | `ui/src/lib/RoutedPage.svelte`'s `svelte:boundary`: the shared `ErrorState` (message + Retry) in the page's place, padded 32px × 24px; Retry redraws the page. Every mode, no mode branch. |
 | Drag and drop | `ui/src/lib/dragDrop.svelte.ts` (controller, `dragSource` / `dropZone`), `ui/src/lib/components/DragGhost.svelte`, `ui/src/lib/playlistDrop.ts` |
+| Casting | `ui/src/lib/{cast.svelte,castTier.svelte,connectSection}.ts`, `ui/src/lib/components/{CastStrip,CastQuitDialog,CastReattachBanner}.svelte`, `settings/{ConnectPicker,CastNotApplied,ConnectSettings}.svelte` |
 | Save for Later / Collaborators | `ui/src/views/SaveForLater.svelte`, `ui/src/lib/{later.svelte,saveForLater}.ts`, `ui/src/lib/components/CollaboratorsDialog.svelte` (+ `lib/collaborators.svelte.ts`) |
 | Rack reference mockup | `ui/design/rack/reference-mockup.html` (open via any static server at the repo root) |
 | Phone remote | `ui/remote.html`, `ui/src/remote/` (styles: `remote/remote.css` + component styles) |
@@ -1265,3 +1308,9 @@ The phone page served by the LAN remote is a separate entry, not a fourth mode.
   so `prefers-reduced-motion` removes them.
 - **Now-playing badge:** a TIDAL track's accent badge is its tier, with its detail beside it. A local
   file's accent badge is its format line, with no detail beside it (V2-D18).
+- **Casting (T64, §2.16):** while the PC casts, Now Playing shows a device line above the seek bar
+  (12% accent wash, 45% accent border, `cast`, "Playing on <device>" in 600, a *Stop* pill) and the
+  mini bar puts "Playing on <device>" in the accent in the artist's place. Otherwise, when the PC
+  lists devices it may cast to, Now Playing's bottom row gains a `cast` button, *Play on*: the shared
+  bottom sheet with a `speaker` row per device, "Looking…" while the PC browses, then "Available" or
+  "Not found" (disabled, 55%). A cast's playback error has no *Retry*.

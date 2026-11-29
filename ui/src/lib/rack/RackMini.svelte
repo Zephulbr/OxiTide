@@ -1,6 +1,7 @@
 <script lang="ts">
   import Cover from "../components/Cover.svelte";
   import Icon from "../components/Icon.svelte";
+  import { castTier } from "../castTier.svelte";
   import QueueRail from "../components/QueueRail.svelte";
   import type { Favorites } from "../favorites.svelte";
   import { focusTrap } from "../focusTrap";
@@ -25,8 +26,10 @@
   const current = $derived(player.state.current);
   const local = $derived(isLocalRef(current?.track_id));
   const quality = $derived(
-    localStreamLine(current?.track_id, player.state.stream) ??
-      formatQuality(player.state.stream, "compact", player.state.preferred_quality),
+    player.state.cast
+      ? (castTier.label(player.state) ?? "CAST")
+      : (localStreamLine(current?.track_id, player.state.stream) ??
+          formatQuality(player.state.stream, "compact", player.state.preferred_quality)),
   );
 
   $effect(() => levels.use());

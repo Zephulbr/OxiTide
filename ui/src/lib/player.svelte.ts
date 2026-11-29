@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { api, type EngineEvent, type PlaybackState, type Quality, type QueueItem, type RepeatMode, type StreamMeta, type TransitionReport } from "./api";
+import { api, type CastInfo, type EngineEvent, type PlaybackState, type Quality, type QueueItem, type RepeatMode, type StreamMeta, type TransitionReport } from "./api";
 import { errorMessage } from "./errors";
 import type { Toasts } from "./toasts.svelte";
 import { latestPerFrame } from "./latestPerFrame";
@@ -34,6 +34,14 @@ export interface PlayerState {
   /// Engine error code ("output", "playback", "auth"); drives how the error
   /// clears: output failures wait for the engine to report recovery.
   error_code: string;
+  /// The TIDAL Connect device playing the queue; absent while not casting.
+  cast?: CastInfo;
+}
+
+/// The engine's casting errors (`cast_lost`, `cast_<code>`). The cast's own notices
+/// (`cast_changed`) say what happened, so the player neither shows nor retries them.
+export function isCastError(code: string): boolean {
+  return code.startsWith("cast_");
 }
 
 export function emptyState(): PlayerState {
@@ -54,9 +62,14 @@ export function applyEvent(state: PlayerState, event: EngineEvent): PlayerState 
     case "state": {
       // `queue` arrives only when its revision moved (Track 13, EF-D1): a
       // volume or pause event must not replace (and re-proxy) a 10k list.
-      const { type, queue, ...rest } = event;
+      const { type, queue, cast, ...rest } = event;
       Object.assign(state, rest);
       if (queue !== undefined) state.queue = queue;
+      // `cast` is left off the wire while not casting, so absent clears it; an unchanged
+      // one keeps its object, as the readers of a long cast expect.
+      if (cast?.device_id !== state.cast?.device_id || cast?.device_name !== state.cast?.device_name) {
+        state.cast = cast;
+      }
       return state;
     }
     case "position":
@@ -68,6 +81,7 @@ export function applyEvent(state: PlayerState, event: EngineEvent): PlayerState 
       state.error_code = "";
       return state;
     case "error":
+      if (isCastError(event.code)) return state;
       state.error = event.message;
       state.error_code = event.code;
       return state;
@@ -131,6 +145,7 @@ export function createPlayer(toasts?: Toasts) {
       if (event.payload.type === "now_playing") announcer.trackStarted(event.payload.item);
       if (toasts === undefined) return;
       if (event.payload.type === "error") {
+        if (isCastError(event.payload.code)) return;
         dismissErrorToast();
         errorToastId = toasts.show(event.payload.message, {
           severity: "error",

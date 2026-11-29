@@ -6,6 +6,8 @@
   import type { AnalyzerStyle } from "../api";
   import Cover from "../components/Cover.svelte";
   import { formatQuality } from "../quality";
+  import { castLine } from "../castLine";
+  import { castTier } from "../castTier.svelte";
   import { isLocalRef } from "../refs";
   import { localStreamLine } from "../localFormat";
   import { clock, currentIndex, upNext } from "./deck";
@@ -110,9 +112,13 @@
   const libraryKey = $derived(libraryKeyOf(nav.route));
   /// A local file's signal path reads Local, and its quality is the format line (V2-D18).
   const localStream = $derived(isLocalRef(player.state.current?.track_id));
+  /// While casting the device decodes TIDAL's stream: the signal path ends there.
+  const castDevice = $derived(player.state.cast?.device_name ?? null);
   const compactQuality = $derived(
-    localStreamLine(player.state.current?.track_id, player.state.stream) ??
-      formatQuality(player.state.stream, "compact", player.state.preferred_quality),
+    castDevice !== null
+      ? (castTier.label(player.state) ?? "CAST")
+      : (localStreamLine(player.state.current?.track_id, player.state.stream) ??
+          formatQuality(player.state.stream, "compact", player.state.preferred_quality)),
   );
   /// The tray follows the sidebar's My Collection order (every key stays).
   const layout = collectionLayout();
@@ -220,7 +226,7 @@
                 artist={player.state.current?.artist ?? ""}
               />
             {:else if analyzer === "eq"}
-              <EqUnit {toasts} embedded />
+              <EqUnit {toasts} embedded casting={castDevice !== null} />
             {:else}
               <SpectrumMeter snapshot={levels.snapshot} count={28} />
             {/if}
@@ -248,7 +254,7 @@
               <dt>{t("table.column.album")}</dt><dd>{player.state.current?.album ?? "—"}</dd>
               <dt>{t("search.track")}</dt><dd>{queueIndex >= 0 ? t("rack.nOfTotal", { n: queueIndex + 1, total: player.state.queue.length }) : "—"}</dd>
                         <dt>{t("rack.length")}</dt><dd class="tnum">{player.state.duration_ms > 0 ? clock(player.state.duration_ms) : "—"}</dd>
-              <dt>{t("table.column.quality")}</dt><dd>{localStreamLine(player.state.current?.track_id, player.state.stream) ?? formatQuality(player.state.stream, "detailed", player.state.preferred_quality)}</dd>
+              <dt>{t("table.column.quality")}</dt><dd>{castLine(player.state) ?? localStreamLine(player.state.current?.track_id, player.state.stream) ?? formatQuality(player.state.stream, "detailed", player.state.preferred_quality)}</dd>
               {#if player.state.stream?.replay_gain_db != null}
                 <dt>ReplayGain</dt><dd class="tnum">{player.state.stream.replay_gain_db > 0 ? "+" : ""}{player.state.stream.replay_gain_db.toFixed(1)} dB</dd>
               {/if}
@@ -259,7 +265,7 @@
             <li><span class="rk-led on">{localStream ? "Local" : "TIDAL"}</span><small title={localStream ? compactQuality : undefined}>{compactQuality}</small></li>
             <li><span class="rk-led" class:on={!!player.state.stream?.codec}>Decoder</span><small>{player.state.stream?.codec?.toUpperCase() ?? "—"}</small></li>
             <li><span class="rk-led" class:on={player.state.dsp_active}>DSP</span><small>{player.state.dsp_active ? player.state.dsp_stages.join(", ") : t("rack.bypass")}</small></li>
-            <li><span class="rk-led on">Output</span><small>{player.state.output_mode === "exclusive" ? t("device.mode.exclusive") : t("device.mode.shared")}</small></li>
+            <li><span class="rk-led on">Output</span><small title={castDevice ?? undefined}>{castDevice ?? (player.state.output_mode === "exclusive" ? t("device.mode.exclusive") : t("device.mode.shared"))}</small></li>
             <li><span class="rk-led" class:on={player.state.bit_perfect} class:green={player.state.bit_perfect}>Bit-perfect</span><small>{player.state.bit_perfect ? t("rack.yes") : t("rack.no")}</small></li>
           </ol>
         </div>
@@ -285,7 +291,7 @@
         </ol>
       </section>
     {:else}
-      {#if appearance.rack.eq_unit}<EqUnit {toasts} />{/if}
+      {#if appearance.rack.eq_unit}<EqUnit {toasts} casting={castDevice !== null} />{/if}
       {#if nav.queueOpen}
         <ChangerUnit {player} {toasts} {favorites} {playlistActions} onClose={() => nav.toggleQueue()} {go} />
       {:else}

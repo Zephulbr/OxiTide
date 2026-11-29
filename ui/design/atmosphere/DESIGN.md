@@ -303,6 +303,14 @@ a quiet figure, not a badge, so no glow or tint is added. Rows rest on the page'
 `--surface-2` on hover with no shadow; the dialog is the shared modal on the glass of the other
 dialogs.
 
+### 4.11 Casting (V2 M6b, T64)
+
+Atmosphere takes casting through its tokens (foundation §2.16). The strip's pill and the marked
+quality plate take the track's accent, which follows the cover, over the bar's glass; the strip
+adds no glow, blur or motion of its own, and its *Stop* is a flat fill that takes the accent on
+hover. The floor light rises under the marked plate as under any control. The quit dialog is the
+shared modal on glass, and the reattach banner a notice row with the resting panel shadow.
+
 ## 5. Motion
 
 Backdrop + dynamic-colour crossfade 1200 ms (the colours in 36 steps); disc spin ~12 s/rev (now-playing mark
