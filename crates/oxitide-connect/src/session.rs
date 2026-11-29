@@ -21,6 +21,7 @@ use std::net::SocketAddrV4;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures_util::future::BoxFuture;
 use futures_util::{SinkExt, StreamExt};
 use oxitide_tidal::connect_queue::RepeatMode;
 use serde_json::{json, Value};
@@ -152,17 +153,27 @@ impl Default for Timing {
 #[derive(Debug, Clone, Default)]
 pub struct SessionOptions {
     pub timing: Timing,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) test_trust: Option<Trust>,
 }
 
 impl SessionOptions {
     fn trust(&self) -> Result<Trust> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(trust) = &self.test_trust {
             return Ok(trust.clone());
         }
         Trust::tidal()
+    }
+
+    /// Trusts a test CA (DER) instead of TIDAL's: for the fake receiver in
+    /// other crates' tests, behind the `test-support` feature only.
+    #[cfg(feature = "test-support")]
+    pub fn trusting_test_ca(timing: Timing, ca_der: &[u8]) -> Self {
+        Self {
+            timing,
+            test_trust: Some(Trust::from_ca_der(ca_der)),
+        }
     }
 }
 
@@ -293,24 +304,45 @@ impl Session {
     }
 
     async fn request(&self, out: Outgoing) -> Result<()> {
+        self.dispatch(out).await
+    }
+
+    /// Queues `out` for the device now, so commands go out in the order of
+    /// these calls, and returns a future for its result that borrows
+    /// nothing (the cast controller keeps several in flight).
+    pub(crate) fn dispatch(&self, out: Outgoing) -> BoxFuture<'static, Result<()>> {
         debug_assert!(out.request, "{} has no requestId", out.name);
         let command = out.name;
         let (reply, answer) = oneshot::channel();
-        self.ops
-            .send(Op::Request { out, reply })
-            .map_err(|_| Error::Disconnected)?;
-        match timeout(self.timing.command_timeout, answer).await {
-            Err(_) => Err(Error::NoResult { command }),
-            Ok(Err(_)) => Err(Error::Disconnected),
-            Ok(Ok(result)) => result,
-        }
+        let sent = self.ops.send(Op::Request { out, reply });
+        let limit = self.timing.command_timeout;
+        Box::pin(async move {
+            sent.map_err(|_| Error::Disconnected)?;
+            match timeout(limit, answer).await {
+                Err(_) => Err(Error::NoResult { command }),
+                Ok(Err(_)) => Err(Error::Disconnected),
+                Ok(Ok(result)) => result,
+            }
+        })
+    }
+
+    /// [`Session::load`], queued now.
+    pub(crate) fn dispatch_load(&self, load: &Load) -> BoxFuture<'static, Result<()>> {
+        let out = messages::load_cloud_queue(load, &self.auth.lock().unwrap());
+        self.dispatch(out)
+    }
+
+    /// [`Session::update_server_info`], queued now.
+    pub(crate) fn dispatch_server_info(&self, auth: ServerAuth) -> BoxFuture<'static, Result<()>> {
+        let out = messages::update_server_info(&auth);
+        *self.auth.lock().unwrap() = auth;
+        self.dispatch(out)
     }
 
     /// `loadCloudQueue` with both server infos built from the current
     /// credentials.
     pub async fn load(&self, load: &Load) -> Result<()> {
-        let out = messages::load_cloud_queue(load, &self.auth.lock().unwrap());
-        self.request(out).await
+        self.dispatch_load(load).await
     }
 
     pub async fn play(&self) -> Result<()> {
@@ -352,9 +384,7 @@ impl Session {
     /// Replaces the token (and quality) the server infos carry, here and on
     /// the device (`updateServerInfo`). Later loads use it too.
     pub async fn update_server_info(&self, auth: ServerAuth) -> Result<()> {
-        let out = messages::update_server_info(&auth);
-        *self.auth.lock().unwrap() = auth;
-        self.request(out).await
+        self.dispatch_server_info(auth).await
     }
 
     /// `endSession` (`stopCasting` stops the device's playback), then waits

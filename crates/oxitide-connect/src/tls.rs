@@ -53,8 +53,9 @@ impl Trust {
             .map_err(Error::TlsConfig)
     }
 
-    /// A test CA instead of TIDAL's. Test builds of this crate only.
-    #[cfg(test)]
+    /// A test CA instead of TIDAL's. Test builds of this crate, or the
+    /// `test-support` feature (other crates' tests) only.
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn from_ca_der(der: &[u8]) -> Self {
         let cert = CertificateDer::from(der.to_vec());
         let anchor = webpki::anchor_from_trusted_cert(&cert)

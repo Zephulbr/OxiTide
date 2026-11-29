@@ -1,12 +1,17 @@
 //! Test support: generated certificates, the recorded device messages, a
 //! fake receiver on `127.0.0.1` and a log capture. Nothing here is built
-//! outside this crate's tests. No real id or token appears.
+//! outside tests: this crate's own, or other crates' through the
+//! `test-support` feature (a dev-dependency feature; the log capture stays
+//! this crate's). No real id or token appears.
 
 use std::collections::{HashMap, HashSet};
+#[cfg(test)]
 use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(test)]
+use std::sync::OnceLock;
+use std::sync::{Arc, Mutex};
 
 use futures_util::{SinkExt, StreamExt};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
@@ -19,13 +24,12 @@ use tokio_tungstenite::tungstenite::Message;
 
 /// Placeholders, shaped like the real values (a JWT-like token, a numeric
 /// user id) so a leak check means something.
-pub(crate) const FAKE_TOKEN: &str =
-    "eyJmYWtlIjoidG9rZW4ifQ.eyJub3QiOiJyZWFsIn0.ZmFrZS1zaWduYXR1cmUtb25l";
-pub(crate) const FAKE_TOKEN_2: &str =
+pub const FAKE_TOKEN: &str = "eyJmYWtlIjoidG9rZW4ifQ.eyJub3QiOiJyZWFsIn0.ZmFrZS1zaWduYXR1cmUtb25l";
+pub const FAKE_TOKEN_2: &str =
     "eyJmYWtlIjoidG9rZW4ifQ.eyJyZW5ld2VkIjp0cnVlfQ.ZmFrZS1zaWduYXR1cmUtdHdv";
-pub(crate) const FAKE_USER: &str = "987654321";
-pub(crate) const FAKE_SESSION: &str = "00000000-0000-4000-8000-00000000a001";
-pub(crate) const FAKE_QUEUE: &str = "00000000-0000-4000-8000-0000000c0001";
+pub const FAKE_USER: &str = "987654321";
+pub const FAKE_SESSION: &str = "00000000-0000-4000-8000-00000000a001";
+pub const FAKE_QUEUE: &str = "00000000-0000-4000-8000-0000000c0001";
 
 const FIXTURES: &str = include_str!("../fixtures/device_messages.json");
 
@@ -37,7 +41,7 @@ fn fixture_map() -> serde_json::Map<String, Value> {
 }
 
 /// One recorded message as the device sends it (JSON text).
-pub(crate) fn fixture(name: &str) -> String {
+pub fn fixture(name: &str) -> String {
     fixture_map()
         .get(name)
         .unwrap_or_else(|| panic!("no fixture {name}"))
@@ -45,7 +49,7 @@ pub(crate) fn fixture(name: &str) -> String {
 }
 
 /// Every recorded message.
-pub(crate) fn fixtures() -> Vec<String> {
+pub fn fixtures() -> Vec<String> {
     fixture_map()
         .into_iter()
         .filter(|(k, _)| !k.starts_with('_'))
@@ -54,7 +58,7 @@ pub(crate) fn fixtures() -> Vec<String> {
 }
 
 /// A test CA and leaves, freshly generated (ECDSA P-256).
-pub(crate) struct Certs {
+pub struct Certs {
     /// The test CA's certificate (DER), the anchor a test session trusts.
     pub ca: Vec<u8>,
     /// Issued by the CA, serverAuth, with no CN and no subjectAltName (as a
@@ -70,7 +74,7 @@ pub(crate) struct Certs {
 }
 
 impl Certs {
-    pub(crate) fn generate() -> Self {
+    pub fn generate() -> Self {
         use rcgen::{
             BasicConstraints, CertificateParams, DistinguishedName, DnType,
             ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose,
@@ -129,7 +133,7 @@ enum Ctl {
 
 /// What the fake saw, and how it behaves.
 #[derive(Default)]
-pub(crate) struct FakeState {
+pub struct FakeState {
     /// Every text message received, parsed, in order.
     pub received: Mutex<Vec<Value>>,
     pub tcp_accepted: AtomicUsize,
@@ -147,6 +151,15 @@ pub(crate) struct FakeState {
     pub codes: Mutex<HashMap<String, i64>>,
     /// Commands that get no `notifyRequestResult`.
     pub silent: Mutex<HashSet<String>>,
+    /// As the WiiM (probe 2, P3): `setVolume` / `setMute` are applied but
+    /// not reported back.
+    pub no_volume_echo: AtomicBool,
+    /// As the bench receiver: a load with `autoplay` stays PAUSED until an
+    /// explicit `play`.
+    pub no_autoplay: AtomicBool,
+    /// Sent after every `notifySessionStarted` (a rejoining device telling
+    /// its state).
+    pub on_start: Mutex<Vec<Value>>,
     ctl: Mutex<Option<mpsc::UnboundedSender<Ctl>>>,
     acceptor: Mutex<Option<TlsAcceptor>>,
 }
@@ -168,7 +181,7 @@ fn acceptor(cert: &CertificateDer<'static>, key: &[u8]) -> TlsAcceptor {
 
 /// A TIDAL Connect receiver on `127.0.0.1`, speaking §4's messages from the
 /// recorded shapes.
-pub(crate) struct FakeReceiver {
+pub struct FakeReceiver {
     pub addr: SocketAddrV4,
     pub state: Arc<FakeState>,
     task: JoinHandle<()>,
@@ -182,7 +195,7 @@ impl Drop for FakeReceiver {
 
 impl FakeReceiver {
     /// Serves `cert` / `key` (PKCS#8 DER).
-    pub(crate) async fn start(cert: &CertificateDer<'static>, key: &[u8]) -> Self {
+    pub async fn start(cert: &CertificateDer<'static>, key: &[u8]) -> Self {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let addr = match listener.local_addr().unwrap() {
             std::net::SocketAddr::V4(a) => a,
@@ -212,7 +225,7 @@ impl FakeReceiver {
     }
 
     /// Serves another certificate from the next connection on.
-    pub(crate) fn swap_cert(&self, cert: &CertificateDer<'static>, key: &[u8]) {
+    pub fn swap_cert(&self, cert: &CertificateDer<'static>, key: &[u8]) {
         *self.state.acceptor.lock().unwrap() = Some(acceptor(cert, key));
     }
 
@@ -223,19 +236,19 @@ impl FakeReceiver {
     }
 
     /// Sends raw text on the current connection.
-    pub(crate) fn send(&self, text: impl Into<String>) {
+    pub fn send(&self, text: impl Into<String>) {
         self.ctl(Ctl::Send(text.into()));
     }
 
-    pub(crate) fn drop_connection(&self) {
+    pub fn drop_connection(&self) {
         self.ctl(Ctl::Drop);
     }
 
-    pub(crate) fn stall(&self) {
+    pub fn stall(&self) {
         self.ctl(Ctl::Stall);
     }
 
-    pub(crate) fn set_code(&self, command: &str, code: i64) {
+    pub fn set_code(&self, command: &str, code: i64) {
         self.state
             .codes
             .lock()
@@ -243,12 +256,12 @@ impl FakeReceiver {
             .insert(command.into(), code);
     }
 
-    pub(crate) fn set_silent(&self, command: &str) {
+    pub fn set_silent(&self, command: &str) {
         self.state.silent.lock().unwrap().insert(command.into());
     }
 
     /// The commands received so far, by name.
-    pub(crate) fn commands(&self) -> Vec<String> {
+    pub fn commands(&self) -> Vec<String> {
         self.state
             .received
             .lock()
@@ -259,7 +272,7 @@ impl FakeReceiver {
     }
 
     /// The last message received for `command`.
-    pub(crate) fn last(&self, command: &str) -> Option<Value> {
+    pub fn last(&self, command: &str) -> Option<Value> {
         self.state
             .received
             .lock()
@@ -270,7 +283,7 @@ impl FakeReceiver {
             .cloned()
     }
 
-    pub(crate) fn count(&self, command: &str) -> usize {
+    pub fn count(&self, command: &str) -> usize {
         self.commands().iter().filter(|c| *c == command).count()
     }
 }
@@ -291,6 +304,7 @@ fn answer(state: &FakeState, msg: &Value, first: bool) -> Vec<Value> {
                 state.joined_later.load(Ordering::SeqCst)
             };
             out.push(json!({"command": "notifySessionStarted", "sessionId": FAKE_SESSION, "joined": joined}));
+            out.extend(state.on_start.lock().unwrap().iter().cloned());
             return out;
         }
         "endSession" => {
@@ -325,7 +339,7 @@ fn answer(state: &FakeState, msg: &Value, first: bool) -> Vec<Value> {
                 json!({"command": "notifyMediaChanged", "mediaInfo": msg["currentMediaInfo"]}),
             );
             out.push(status("BUFFERING", msg["position"].as_u64().unwrap_or(0)));
-            if msg["autoplay"] == true {
+            if msg["autoplay"] == true && !state.no_autoplay.load(Ordering::SeqCst) {
                 out.push(status("PLAYING", msg["position"].as_u64().unwrap_or(0)));
             } else {
                 out.push(status("PAUSED", msg["position"].as_u64().unwrap_or(0)));
@@ -338,6 +352,7 @@ fn answer(state: &FakeState, msg: &Value, first: bool) -> Vec<Value> {
             out.push(json!({"command": "notifyMediaChanged", "mediaInfo": msg["mediaInfo"]}));
             out.push(status("PLAYING", 0));
         }
+        "setVolume" | "setMute" if state.no_volume_echo.load(Ordering::SeqCst) => {}
         "setVolume" => out.push(json!({"command": "notifyDeviceStatusChanged",
             "volume": {"level": msg["level"], "mute": false}})),
         "setMute" => out.push(json!({"command": "notifyDeviceStatusChanged",
@@ -411,21 +426,32 @@ async fn serve(tcp: TcpStream, acceptor: TlsAcceptor, state: Arc<FakeState>, fir
 /// events at TRACE, and dependencies' `log` records (tungstenite) at DEBUG,
 /// the most an app log is expected to show of them. Use it on a
 /// current-thread runtime, so the session's tasks log on the test thread.
+/// [`LogCapture::with_cast_threads`] also takes what the casts' own
+/// runtimes (`oxitide-cast` threads) log while it lives.
 ///
 /// One global subscriber writes to the capturing thread's buffer only. A
 /// thread-local default would race the other tests over tracing's cached
 /// per-callsite interest and lose events.
-pub(crate) struct LogCapture {
+#[cfg(test)]
+pub struct LogCapture {
     buffer: Arc<Mutex<Vec<u8>>>,
+    cast_threads: bool,
 }
 
+#[cfg(test)]
 thread_local! {
     static CAPTURE: std::cell::RefCell<Option<Arc<Mutex<Vec<u8>>>>> =
         const { std::cell::RefCell::new(None) };
 }
 
+/// The buffer `oxitide-cast` threads write to (one capture at a time; other
+/// tests' casts may add to it, which only makes a leak check stricter).
+#[cfg(test)]
+static CAST_CAPTURE: Mutex<Option<Arc<Mutex<Vec<u8>>>>> = Mutex::new(None);
+
+#[cfg(test)]
 impl LogCapture {
-    pub(crate) fn start() -> Self {
+    pub fn start() -> Self {
         use tracing_subscriber::layer::SubscriberExt;
         static GLOBAL: OnceLock<()> = OnceLock::new();
         GLOBAL.get_or_init(|| {
@@ -449,30 +475,58 @@ impl LogCapture {
         tracing::callsite::rebuild_interest_cache();
         let buffer = Arc::new(Mutex::new(Vec::new()));
         CAPTURE.with(|c| *c.borrow_mut() = Some(buffer.clone()));
-        Self { buffer }
+        Self {
+            buffer,
+            cast_threads: false,
+        }
     }
 
-    pub(crate) fn text(&self) -> String {
+    pub fn with_cast_threads() -> Self {
+        let mut capture = Self::start();
+        *CAST_CAPTURE.lock().unwrap() = Some(capture.buffer.clone());
+        capture.cast_threads = true;
+        capture
+    }
+
+    pub fn text(&self) -> String {
         String::from_utf8_lossy(&self.buffer.lock().unwrap()).into_owned()
     }
 }
 
+#[cfg(test)]
 impl Drop for LogCapture {
     fn drop(&mut self) {
         CAPTURE.with(|c| *c.borrow_mut() = None);
+        if self.cast_threads {
+            *CAST_CAPTURE.lock().unwrap() = None;
+        }
     }
 }
 
-/// Writes to the current thread's capture buffer, or nowhere.
+/// Writes to the current thread's capture buffer (or, on a cast runtime's
+/// thread, to the cast capture), or nowhere.
+#[cfg(test)]
 struct ThreadWriter;
 
+#[cfg(test)]
 impl Write for ThreadWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        CAPTURE.with(|c| {
-            if let Some(buffer) = c.borrow().as_ref() {
+        let written = CAPTURE.with(|c| match c.borrow().as_ref() {
+            Some(buffer) => {
+                buffer.lock().unwrap().extend_from_slice(buf);
+                true
+            }
+            None => false,
+        });
+        if !written
+            && std::thread::current()
+                .name()
+                .is_some_and(|n| n.starts_with("oxitide-cast"))
+        {
+            if let Some(buffer) = CAST_CAPTURE.lock().unwrap().as_ref() {
                 buffer.lock().unwrap().extend_from_slice(buf);
             }
-        });
+        }
         Ok(buf.len())
     }
 
