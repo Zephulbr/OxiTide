@@ -125,6 +125,8 @@ pub enum ReattachFound {
     Paused,
     Stopped,
     Gone,
+    /// The device rejoined but told nothing of its state in the adapter's wait.
+    Unknown,
 }
 
 /// One cast-log event. `C` is the failed command's name: a `&'static str` when an event
@@ -930,6 +932,7 @@ mod tests {
             ReattachFound::Playing,
             ReattachFound::Stopped,
             ReattachFound::Gone,
+            ReattachFound::Unknown,
         ] {
             log.record(CastEvent::Reattach {
                 found,

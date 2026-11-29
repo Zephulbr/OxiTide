@@ -96,6 +96,16 @@ impl Discovery {
         self.running.lock().unwrap().take().is_some()
     }
 
+    /// The running browse's list so far (empty when none runs).
+    pub fn devices(&self) -> Vec<CastDeviceDto> {
+        self.running
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|running| running.devices.clone())
+            .unwrap_or_default()
+    }
+
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn is_running(&self) -> bool {
         self.running.lock().unwrap().is_some()

@@ -72,13 +72,12 @@ impl KnownDevices {
     }
 
     /// A cast started from the desktop reached `id` (TC-D8): it becomes the newest use,
-    /// with its current name. Only the adapter calls this, and only for a desktop cast.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// with its current name. Only the cast controller calls this, and only for a desktop
+    /// cast.
     pub fn record(&self, id: &str, name: &str) -> Result<(), String> {
         self.record_at(id, name, super::now_unix())
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn record_at(&self, id: &str, name: &str, at: i64) -> Result<(), String> {
         if id.is_empty() || id.len() > ID_MAX_BYTES {
             return Err("not a device id".to_string());
