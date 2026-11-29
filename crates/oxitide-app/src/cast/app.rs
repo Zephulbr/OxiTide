@@ -90,18 +90,11 @@ pub fn may_quit(app: &AppHandle) -> bool {
 /// *When I quit while casting*.
 pub fn answer(app: &AppHandle, choice: QuitChoice, remember: bool) -> Result<(), String> {
     let state = app.state::<AppState>();
-    if remember {
-        let on_quit = match choice {
-            QuitChoice::Stop => Some(ConnectOnQuit::Stop),
-            QuitChoice::Leave => Some(ConnectOnQuit::Leave),
-            QuitChoice::Cancel => None,
-        };
-        if let Some(on_quit) = on_quit {
-            let mut config = state.config();
-            config.connect.on_quit = on_quit;
-            config.save()?;
-            state.set_config(config);
-        }
+    if let Some(on_quit) = remembered(choice, remember) {
+        let mut config = state.config();
+        config.connect.on_quit = on_quit;
+        config.save()?;
+        state.set_config(config);
     }
     let Some(step) = state.cast.controller.quit_answer(choice) else {
         return Ok(());
@@ -111,6 +104,16 @@ pub fn answer(app: &AppHandle, choice: QuitChoice, remember: bool) -> Result<(),
         app.exit(0);
     }
     Ok(())
+}
+
+/// The setting "Don't ask again" stores with an answer (`Cancel` stores nothing).
+fn remembered(choice: QuitChoice, remember: bool) -> Option<ConnectOnQuit> {
+    match choice {
+        _ if !remember => None,
+        QuitChoice::Stop => Some(ConnectOnQuit::Stop),
+        QuitChoice::Leave => Some(ConnectOnQuit::Leave),
+        QuitChoice::Cancel => None,
+    }
 }
 
 /// Runs a quit step; whether the caller quits now.
@@ -180,4 +183,79 @@ pub fn spawn_startup(app: &AppHandle) {
         let show_devices = state.config().connect.show_devices;
         state.cast.controller.startup(client, show_devices).await;
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dont_ask_again_stores_the_answer_but_never_cancel() {
+        assert_eq!(
+            remembered(QuitChoice::Stop, true),
+            Some(ConnectOnQuit::Stop)
+        );
+        assert_eq!(
+            remembered(QuitChoice::Leave, true),
+            Some(ConnectOnQuit::Leave)
+        );
+        assert_eq!(remembered(QuitChoice::Cancel, true), None);
+        for choice in [QuitChoice::Stop, QuitChoice::Leave, QuitChoice::Cancel] {
+            assert_eq!(remembered(choice, false), None);
+        }
+        // The wire's words.
+        for (text, choice) in [
+            ("stop", QuitChoice::Stop),
+            ("leave", QuitChoice::Leave),
+            ("cancel", QuitChoice::Cancel),
+        ] {
+            assert_eq!(
+                serde_json::from_value::<QuitChoice>(serde_json::json!(text)).unwrap(),
+                choice
+            );
+        }
+    }
+
+    #[test]
+    fn the_status_has_the_shared_wire_shape() {
+        use super::super::controller::{CastNoticeDto, CastPhaseDto, CastTargetDto};
+        let status = CastStatusDto {
+            phase: CastPhaseDto::Reconnecting,
+            device: Some(CastTargetDto {
+                id: "fake-device-0001".into(),
+                name: "Living room".into(),
+            }),
+            notice: Some(CastNoticeDto {
+                code: "local_skipped",
+                device_name: "Living room".into(),
+                count: Some(2),
+            }),
+            reattach_offer: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&status).unwrap(),
+            serde_json::json!({
+                "phase": "reconnecting",
+                "device": {"id": "fake-device-0001", "name": "Living room"},
+                "notice": {"code": "local_skipped", "device_name": "Living room", "count": 2},
+                "reattach_offer": null,
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(CastPromptDto {
+                device_name: "Living room".into()
+            })
+            .unwrap(),
+            serde_json::json!({"device_name": "Living room"})
+        );
+        assert_eq!(
+            serde_json::to_value(super::super::controller::RemoteCastDevice {
+                id: "a".into(),
+                name: "A".into(),
+                found: false,
+            })
+            .unwrap(),
+            serde_json::json!({"id": "a", "name": "A", "found": false})
+        );
+    }
 }

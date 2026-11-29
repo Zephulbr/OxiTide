@@ -738,6 +738,51 @@ pub(crate) mod tests {
         assert_eq!(value["loggedIn"], true);
     }
 
+    /// TC-D12: the phone sees the device by name while casting, and whether *Play on* has
+    /// anything to offer from the session (no browse).
+    #[test]
+    fn the_cast_device_and_play_on_reach_the_phone() {
+        struct Casting(Arc<FakeSession>);
+        impl RemoteSession for Casting {
+            fn logged_in(&self) -> bool {
+                true
+            }
+            fn playback(&self) -> Option<PlaybackState> {
+                self.0.playback()
+            }
+            fn explicit(&self, track_id: &TrackRef) -> Option<bool> {
+                self.0.explicit(track_id)
+            }
+            fn cast_available(&self) -> bool {
+                true
+            }
+            fn command(
+                &self,
+                command: RemoteCommand,
+            ) -> BoxFuture<'static, Result<serde_json::Value, String>> {
+                self.0.command(command)
+            }
+        }
+        let mut casting = playback(vec![item(1)], Some(0));
+        let idle = serde_json::to_value(slim(&casting, None, 0)).unwrap();
+        assert_eq!(idle["castDevice"], serde_json::Value::Null);
+        assert_eq!(idle["castAvailable"], false);
+        casting.cast = Some(Box::new(oxitide_audio::render::CastInfo {
+            device_name: "Living room".into(),
+            device_id: "fake-device-0001".into(),
+        }));
+        let value = serde_json::to_value(slim(&casting, None, 0)).unwrap();
+        assert_eq!(value["castDevice"], "Living room");
+        assert!(!value.to_string().contains("fake-device-0001"), "no id");
+
+        let hub = Hub::new(Arc::new(Casting(FakeSession::with(casting))), None);
+        let snapshot = serde_json::to_value(hub.snapshot()).unwrap();
+        assert_eq!(snapshot["castAvailable"], true);
+        assert_eq!(snapshot["castDevice"], "Living room");
+        let signed_out = serde_json::to_value(RemoteState::idle(false)).unwrap();
+        assert_eq!(signed_out["castAvailable"], false);
+    }
+
     #[test]
     fn a_fixed_volume_shows_full_and_locks_the_phone_control() {
         let mut playback = playback(vec![item(1)], Some(0));

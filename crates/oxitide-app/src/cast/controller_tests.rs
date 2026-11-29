@@ -670,6 +670,19 @@ async fn a_lost_device_hands_back_with_a_notice_and_cleans_up() {
     })
     .await;
     assert!(rig.events().contains(&CastEvent::SocketLost));
+    // Spec §5.7: the cast log names the device and nothing else of it or the account.
+    let file = std::fs::read_to_string(rig.dir.join("cast.jsonl")).unwrap();
+    assert!(file.contains(NAME), "{file}");
+    for secret in [
+        DEVICE,
+        FAKE_TOKEN,
+        FAKE_USER,
+        oxitide_connect::testing::FAKE_SESSION,
+        queue.as_str(),
+        "127.0.0.1",
+    ] {
+        assert!(!file.contains(secret), "{secret} in {file}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
