@@ -177,7 +177,8 @@ then closed. It takes about 15 minutes and needs nothing more: leave the
 device on and don't let the PC sleep until the summary appears, then paste
 the log into the issue.
 
-Developer-only: `bench-host [--port 9000]`, `mdns-selftest` (advertises and
+Developer-only: `bench-host [--port 9000] [--advertise [NAME] [--receiver-port
+2019]]` (below), `mdns-selftest` (advertises and
 finds a dummy service in-process) and `discover --service-type <type>` (checks
 that multicast from other hosts arrives, e.g. `_googlecast._tcp.local.`).
 For a bench run of probe 2: `--p5-minutes N` (P5's length instead of 8 min,
@@ -205,3 +206,39 @@ cargo run -- cast --device 127.0.0.1:2019         # the probe
 The binary crashes at the end of some sessions; restart it between runs, and
 stop it when done (it keeps the ports otherwise). It is TIDAL's proprietary
 software: use it for local testing only, never ship it.
+
+### Making the bench findable (`--advertise`)
+
+The binary does not announce itself over mDNS (that is its host's job), and
+OxiTide finds devices only by mDNS, so a plain bench is invisible to OxiTide's
+device list and to the phone's TIDAL app. `bench-host --advertise` announces
+it:
+
+```powershell
+cargo run -- bench-host --advertise                   # fn "OxiTide bench"
+cargo run -- bench-host --advertise "Desk bench"      # another friendly name
+```
+
+- It registers `_tidalconnect._tcp` for the binary's TLS port (2019, or
+  `--receiver-port N`), instance and `fn` the friendly name, host
+  `oxitide-bench.local.`, TXT `fn=<name> id=oxitide-bench-0001
+  mn=RemoteDesktop ca=0 ve=1` (TIDAL desktop's own record from the receiver
+  spike, with a made-up fixed `id`, so OxiTide's known-device list keeps one
+  entry across runs).
+- Addresses: this PC's IPv4 addresses that OxiTide casts to (private,
+  link-local, CGNAT and loopback, `oxitide-connect`'s `net.rs`), in OxiTide's
+  order, so its LAN address is picked first. The binary listens on
+  `[::]:2019`, so every one of them reaches it. The first log line lists them.
+- It advertises from the start, whether or not the binary runs (start the
+  binary first). While advertising, `bench-host` does not exit when the host
+  socket closes: it waits for the binary to come back and reconnects, so a
+  crashed or restarted binary keeps the same advertised device.
+- Ctrl+C, Ctrl+Break or closing its window withdraws the record (an mDNS
+  goodbye, `advertisement withdrawn` in the log); a killed `bench-host` leaves
+  it to expire from the browsers' caches.
+- If Windows Firewall asks about the probe's exe, allow private networks
+  (other devices, like a phone, query it over UDP 5353).
+- One receiver per PC: the binary's host port is fixed at 9000.
+
+Check it from another terminal: `cargo run -- discover` lists `"OxiTide bench"
+at <LAN address>:2019` with that TXT.

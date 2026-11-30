@@ -10,6 +10,7 @@
 //! the login token, the account id, session and queue ids and the country,
 //! so they can be pasted into a GitHub issue.
 
+mod advertise;
 mod awake;
 mod bench;
 mod cast;
@@ -80,6 +81,9 @@ struct Args {
     p5_every_min: Option<f64>,
     p5_minutes: Option<f64>,
     p4_same_login: bool,
+    /// `bench-host --advertise [NAME]`: the friendly name to announce.
+    advertise: Option<String>,
+    receiver_port: Option<u16>,
 }
 
 impl Args {
@@ -114,8 +118,10 @@ fn parse(raw: Vec<String>) -> Result<Args> {
         p5_every_min: None,
         p5_minutes: None,
         p4_same_login: false,
+        advertise: None,
+        receiver_port: None,
     };
-    let mut it = raw.into_iter();
+    let mut it = raw.into_iter().peekable();
     let mut first = true;
     while let Some(arg) = it.next() {
         let mut value = |name: &str| {
@@ -147,6 +153,17 @@ fn parse(raw: Vec<String>) -> Result<Args> {
             "--p5-every" => args.p5_every_min = Some(value("--p5-every")?.parse()?),
             "--p5-minutes" => args.p5_minutes = Some(value("--p5-minutes")?.parse()?),
             "--p4-same-login" => args.p4_same_login = true,
+            // Developer-only (bench-host): announce the receiver binary over
+            // mDNS, with an optional friendly name, for its TLS port.
+            "--advertise" => {
+                args.advertise = Some(
+                    it.next_if(|v| !v.starts_with("--"))
+                        .unwrap_or_else(|| advertise::DEFAULT_NAME.to_string()),
+                );
+            }
+            "--receiver-port" => {
+                args.receiver_port = Some(value("--receiver-port")?.parse()?);
+            }
             other if other.starts_with("--") => bail!("unknown option {other}\n\n{HELP}"),
             other if first => args.command = other.to_string(),
             other => args.positional.push(other.to_string()),
@@ -155,6 +172,15 @@ fn parse(raw: Vec<String>) -> Result<Args> {
     }
     if args.p4_same_login && !args.long {
         bail!("--p4-same-login only applies with --long (the default probe 2 already uses the same login)");
+    }
+    if args.advertise.is_some() && args.command != "bench-host" {
+        bail!("--advertise only applies to bench-host");
+    }
+    if args.receiver_port.is_some() && args.advertise.is_none() {
+        bail!("--receiver-port only applies with bench-host --advertise");
+    }
+    if let Some(name) = &args.advertise {
+        advertise::check_name(name)?;
     }
     Ok(args)
 }
@@ -264,7 +290,15 @@ async fn run(args: &Args, log: &Log) -> Result<()> {
             };
             tls_check(log, target).await
         }
-        "bench-host" => bench::run(log, args.port).await,
+        "bench-host" => {
+            let advertise = args.advertise.clone().map(|name| advertise::Options {
+                name,
+                port: args
+                    .receiver_port
+                    .unwrap_or(advertise::DEFAULT_RECEIVER_PORT),
+            });
+            bench::run(log, args.port, advertise).await
+        }
         "mdns-selftest" => discover::self_test(log).await,
         "cast" => {
             let opts = CastOptions {
@@ -477,5 +511,30 @@ mod tests {
         let a = args(&["probe2", "--p5-minutes", "3", "--p5-every", "1"]).unwrap();
         assert_eq!((a.p5_minutes, a.p5_every_min), (Some(3.0), Some(1.0)));
         assert!(args(&["probe2", "--p4-same-login"]).is_err());
+    }
+
+    #[test]
+    fn advertise_takes_an_optional_name_and_belongs_to_bench_host() {
+        let a = args(&["bench-host", "--advertise"]).unwrap();
+        assert_eq!(a.advertise.as_deref(), Some(advertise::DEFAULT_NAME));
+        assert_eq!((a.port, a.receiver_port), (9000, None));
+        let a = args(&["bench-host", "--advertise", "--port", "9001"]).unwrap();
+        assert_eq!(a.advertise.as_deref(), Some(advertise::DEFAULT_NAME));
+        assert_eq!(a.port, 9001);
+        let a = args(&[
+            "bench-host",
+            "--advertise",
+            "Desk bench",
+            "--receiver-port",
+            "2020",
+        ])
+        .unwrap();
+        assert_eq!(a.advertise.as_deref(), Some("Desk bench"));
+        assert_eq!(a.receiver_port, Some(2020));
+        assert!(a.positional.is_empty());
+        assert!(args(&["bench-host"]).unwrap().advertise.is_none());
+        assert!(args(&["cast", "--advertise"]).is_err());
+        assert!(args(&["bench-host", "--receiver-port", "2020"]).is_err());
+        assert!(args(&["bench-host", "--advertise", ""]).is_err());
     }
 }

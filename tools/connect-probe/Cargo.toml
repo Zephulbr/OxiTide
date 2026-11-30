@@ -14,6 +14,7 @@ description = "Throwaway TIDAL Connect controller probe (spike for issue #11)"
 anyhow = "1.0.105"
 base64 = "0.22"
 futures-util = "0.3.34"
+if-addrs = "0.15.0"
 keyring = { version = "3", features = ["windows-native"] }
 mdns-sd = "0.22.0"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
