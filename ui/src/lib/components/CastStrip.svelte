@@ -7,7 +7,14 @@
   /// around it. The player bar sets it in its controls row, right of the transport, in a
   /// `cast` size container that sheds it as the room goes (below); the mini player draws
   /// it whole under the track.
-  let { view, onstop }: { view: CastView; onstop: (device: string) => void } = $props();
+  /// `short` (the player bar): while casting the chip shows the device's name only, beside
+  /// the cast mark that already says "playing on"; the sentence stays the status and the
+  /// tooltip. The other phases keep their sentence, which says what is happening.
+  let {
+    view,
+    onstop,
+    short = false,
+  }: { view: CastView; onstop: (device: string) => void; short?: boolean } = $props();
 
   const LINES: Record<CastView["phase"], MessageKey> = {
     connecting: "cast.strip.connecting",
@@ -19,6 +26,7 @@
   const name = $derived(view.device.name);
   const line = $derived(t(LINES[view.phase], { device: name }));
   const stopLabel = $derived(t("cast.stopCasting", { device: name }));
+  const nameOnly = $derived(short && view.phase === "casting");
 </script>
 
 <div
@@ -28,7 +36,12 @@
   title={line}
 >
   <Icon name="cast" size={14} />
-  <span class="text" role="status">{line}</span>
+  {#if nameOnly}
+    <span class="text" aria-hidden="true">{name}</span>
+    <span class="sr" role="status">{line}</span>
+  {:else}
+    <span class="text" role="status">{line}</span>
+  {/if}
   {#if view.phase !== "connecting"}
     <button
       type="button"
@@ -81,6 +94,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
   .stop {
     display: inline-grid;
     flex: none;
@@ -105,10 +126,10 @@
   }
 
   /* Shedding, in the player bar's `cast` container (the room right of the transport):
-     the sentence ellipsizes first; below 168px it leaves the eye (it stays the status
-     and the tooltip) and *Stop* turns to its glyph, a 20px round key; below 56px even
-     that would not fit and the chip leaves the eye too: the quality plate still carries
-     the cast mark and its menu *Stop casting to …*. */
+     the text (the device's name while casting) ellipsizes first; below 168px it leaves
+     the eye (it stays the status and the tooltip) and *Stop* turns to its glyph, a 20px
+     round key. The bar holds the slot at 56px or more, so the compact chip is the
+     floor; the rule below 56px is only a guard. */
   @container cast (width < 168px) {
     .cast-strip {
       gap: 6px;

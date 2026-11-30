@@ -550,7 +550,7 @@
              transport holds where it is; the chip sheds as the slot narrows. -->
         {#if castView}
           <div class="cast-slot">
-            <CastStrip view={castView} onstop={(device) => void cast.stop(device)} />
+            <CastStrip view={castView} short onstop={(device) => void cast.stop(device)} />
           </div>
         {/if}
 
@@ -663,15 +663,17 @@
   .zone.right { justify-self: end; }
   /* Casting: the right zone spans its track and the cast chip's slot takes what its
      controls leave, centring the chip between them and the transport. The slot is a
-     size container (CastStrip sheds by its width), which also makes it add nothing to
-     the track's max-content: the transport stays where it is without a cast. */
+     size container (CastStrip sheds by its width). Its 56px floor keeps the compact
+     chip (cast mark and the round Stop key) on the bar at every width; where both
+     sides only just fit, the transport gives way to the left by that much instead of
+     the chip leaving. */
   .player.casting .zone.right { justify-self: stretch; }
   .cast-slot {
     container: cast / inline-size;
     display: flex;
     flex: 1 1 0;
     justify-content: center;
-    min-width: 0;
+    min-width: 56px;
   }
 
   /* Hover light (AR-1 site, AR-2 hover): accent light rising from the bottom

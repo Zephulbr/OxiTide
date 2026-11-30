@@ -225,6 +225,9 @@ describe("PlayerBar: while casting", () => {
     const bar = view.container.querySelector(".player")!;
     expect([...bar.children].some((child) => child.classList.contains("cast-strip"))).toBe(false);
     expect(chip.getAttribute("title")).toBe("Playing on Den");
+    // The bar shows the device's name beside the cast mark; the sentence is the status.
+    expect(chip.querySelector(".text")?.textContent?.trim()).toBe("Den");
+    expect(chip.querySelector(".text")?.getAttribute("aria-hidden")).toBe("true");
     const stop = screen.getByRole("button", { name: "Stop casting to Den" });
     expect(stop.getAttribute("title")).toBe("Stop casting to Den");
     expect(stop.textContent?.trim()).toBe("Stop");

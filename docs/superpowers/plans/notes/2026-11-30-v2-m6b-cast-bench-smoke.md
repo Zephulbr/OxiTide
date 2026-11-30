@@ -94,7 +94,7 @@ Ctrl+C in `bench-host` (it logs `advertisement withdrawn`), then `Stop-Process -
 - [ ] Playing on the PC, cast to the bench **from the quality menu**: the row shows "Connecting…"; `bench-host`
       logs `PREPARE track <id>` for the playing track, a `seek` to about the PC's position and `play` (on its own
       or on OxiTide's explicit `play` within about 3 s); the PC goes quiet. The cast chip in the player bar's controls row,
-      right of the transport, reads "Playing on OxiTide bench …" with *Stop*; the quality plate carries the cast mark; the position moves on
+      right of the transport, shows the cast mark, "OxiTide bench" and *Stop* (hover: "Playing on OxiTide bench"); the quality plate carries the cast mark; the position moves on
       from where the PC was.
 - [ ] Paused on the PC, cast **from Settings → Playback → Output**: the bench loads the track at the paused
       position (`PREPARE`, `seek`) and stays paused (no `bench <- play`).
@@ -109,9 +109,9 @@ Ctrl+C in `bench-host` (it logs `advertisement withdrawn`), then `Stop-Process -
       cast mark and tier), the mini player's chip; **Rack**: the display line with its *Stop* key and the CAST lamp,
       the info window's Quality row (the tier) and the Output lamp "TIDAL Connect" with the device in its tooltip.
       Note any view that names the device twice or not at all. The bar keeps its height while the chip shows. Narrow
-      the window: the chip's text ellipsizes, then it drops to the cast mark and a round *Stop* key, then (a bar
-      about 800–980px wide) out of sight while the marked plate's menu offers *Stop*, and below 800px the compact chip
-      comes back; it never overlaps the transport or the controls, and the transport stays centred down to 800px.
+      the window: the chip's text ellipsizes, then it drops to the cast mark and a round *Stop* key, which stays at
+      every width; it never overlaps the transport or the controls, and the transport stays centred while both
+      sides fit.
 
 ## 3. Transport and volume
 

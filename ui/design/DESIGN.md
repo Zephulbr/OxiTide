@@ -1199,15 +1199,17 @@ bar. Semantic tokens only; no mode branches. Icons: Lucide `cast` for casting an
 - **Player bar** (`CastStrip.svelte`; the owner, 2026-12-01): a chip in the controls row, right of
   the transport, centred in the room between it and the right-hand controls; the bar keeps its
   height. It is built like the quality plate (26px, 13px radius, hairline): 10% accent wash over
-  `--surface-1`, 45% accent border, `cast` in the accent, "Playing on <device>" in 12/600 with an
-  ellipsis, and *Stop* as a 20px key inside its right end (11/700 on `--surface-3`, accent on hover,
-  the floor light under it like any bar control). Connecting, reconnecting and stopping change the
-  sentence and mute the icon; connecting has no *Stop*, stopping disables it. Its slot is a `cast`
-  size container that adds nothing to the right track, so the transport holds dead-centre as without
-  a cast, and the chip sheds by the slot's width: the sentence ellipsizes; under 168px it leaves the
-  eye (still the status and the tooltip) and *Stop* becomes a round key with a filled `square`; under
-  56px the chip leaves the eye too (the marked plate and its menu's *Stop casting to …* remain). Under
-  the bar's 800px tier the slot holds the compact chip's 56px, taken from the title, so *Stop* stays
+  `--surface-1`, 45% accent border, `cast` in the accent, the device's name in 12/600 with an
+  ellipsis (the cast mark says "playing on"; the sentence "Playing on <device>" is the status and the
+  tooltip; the mini player shows the sentence), and *Stop* as a 20px key inside its right end (11/700
+  on `--surface-3`, accent on hover, the floor light under it like any bar control). Connecting,
+  reconnecting and stopping show their sentence and mute the icon; connecting has no *Stop*,
+  stopping disables it. Its slot is a `cast` size container with a 56px floor, so the transport
+  holds dead-centre as without a cast wherever both sides fit, and the chip sheds by the slot's
+  width: the text ellipsizes; under 168px it leaves the eye (still the status and the tooltip) and
+  *Stop* becomes a round key with a filled `square`. That compact chip (56px) is the floor at every
+  width: where the sides only just fit, the transport gives way to the left rather than the chip
+  leaving, and under the bar's 800px tier the slot holds 56px taken from the title, so *Stop* stays
   on the bar once the plate goes (640px).
 - **Under the artist** the third line stays what it is on the PC ("From …"); the chip names the
   device (T66: T64's "<device> · <tier>" line there named it twice).
