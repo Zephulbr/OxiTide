@@ -11,6 +11,15 @@
 //! gone re-creates the queue instead, and the controller re-loads the device
 //! at the current item (spec: audible, so for rare cases only).
 //!
+//! **A new list** is re-created too, however few its edits (T67c): a
+//! revision that removes the item the device plays, or whose current item
+//! the cloud queue does not hold yet (a new play: the engine sends the
+//! revision, then a select of its current item). Contiguous inserts are
+//! paged, so 4 items → 291 was 7 operations; written as edits, the bench
+//! receiver refused the `refreshQueue` that took its item away (`1003`) and
+//! then refused everything (2026-12-01). Edits that keep the device's item
+//! (*play next*, *add*, removing or moving another row, shuffle) stay edits.
+//!
 //! **Window.** Only TIDAL items go to the cloud (Local ones are skipped,
 //! TC-D4), at most [`WINDOW_CAP`] of them around the device's item
 //! ([`WINDOW_BEFORE`] before it); a new queue starts with one page of
@@ -36,6 +45,7 @@ use oxitide_tidal::connect_queue::{
 use tokio::sync::mpsc;
 use tokio::time::{sleep_until, Instant};
 
+use crate::controller::DeviceState;
 use crate::diff::{self, DiffOp, Key, Place, PAGE};
 use crate::messages::{MediaInfo, MediaType, Metadata};
 
@@ -291,6 +301,25 @@ fn resolve(queue: &RenderQueue, item: &RenderItem) -> Option<usize> {
         .map(|(index, _)| index)
 }
 
+/// Why a revision is a new list for the device rather than edits to its
+/// queue: `None` when the device's item stays and the revision's current
+/// item (`current`, given only for a revision not planned before) is
+/// already in the cloud queue.
+fn new_list(
+    cloud: &[Key],
+    wanted: &HashMap<Key, &Target>,
+    device: Option<Key>,
+    current: Option<Key>,
+) -> Option<&'static str> {
+    if device.is_some_and(|key| !wanted.contains_key(&key)) {
+        return Some("the device's item is removed");
+    }
+    if current.is_some_and(|key| !cloud.contains(&key)) {
+        return Some("the current item is new");
+    }
+    None
+}
+
 /// How an edit failed.
 enum Trouble {
     /// Stale ETag, or the queue is gone: re-create.
@@ -400,6 +429,9 @@ pub(crate) async fn delete_queue(
 pub(crate) struct Mirror {
     queues: ConnectQueues,
     view: Arc<Mutex<View>>,
+    /// Where the controller last saw the device (its cloud item). Read
+    /// alone, never with the view locked.
+    device: Arc<Mutex<DeviceState>>,
     events: mpsc::UnboundedSender<MirrorEvent>,
     commands: mpsc::UnboundedReceiver<MirrorCommand>,
     timing: MirrorTiming,
@@ -425,6 +457,7 @@ impl Mirror {
     pub(crate) fn new(
         queues: ConnectQueues,
         view: Arc<Mutex<View>>,
+        device: Arc<Mutex<DeviceState>>,
         events: mpsc::UnboundedSender<MirrorEvent>,
         commands: mpsc::UnboundedReceiver<MirrorCommand>,
         timing: MirrorTiming,
@@ -432,6 +465,7 @@ impl Mirror {
         Self {
             queues,
             view,
+            device,
             events,
             commands,
             timing,
@@ -591,8 +625,14 @@ impl Mirror {
         }
 
         let by_key: HashMap<Key, &Target> = wanted.iter().map(|t| (t.key, t)).collect();
-        let cloud: Vec<Key> = {
+        let device_item = self.device.lock().unwrap().cloud_item.clone();
+        let (cloud, device_key, new_rev) = {
             let mut view = self.view.lock().unwrap();
+            let new_rev = view.rev != Some(queue.rev);
+            let device_key = device_item
+                .as_deref()
+                .and_then(|id| view.by_id(id))
+                .map(|e| e.key);
             view.rev = Some(queue.rev);
             view.reaches_end = reaches_end;
             for entry in &mut view.entries {
@@ -601,9 +641,11 @@ impl Mirror {
                     entry.metadata = t.metadata.clone();
                 }
             }
-            view.entries.iter().map(|e| e.key).collect()
+            let cloud: Vec<Key> = view.entries.iter().map(|e| e.key).collect();
+            (cloud, device_key, new_rev)
         };
-        if std::mem::take(&mut self.adopting) {
+        let adopting = std::mem::take(&mut self.adopting);
+        if adopting {
             self.emit(MirrorEvent::Adopted);
         }
         let keys: Vec<Key> = wanted.iter().map(|t| t.key).collect();
@@ -611,6 +653,26 @@ impl Mirror {
         if ops.is_empty() {
             self.failures = 0;
             self.emit(MirrorEvent::Applied { changed: false });
+            return;
+        }
+        // The revision's own current item, for a revision not planned
+        // before (a window move or a retry keeps the earlier decision).
+        let current = queue
+            .current
+            .filter(|_| new_rev)
+            .and_then(|index| wanted.iter().find(|t| t.engine.index == index))
+            .map(|t| t.key);
+        // A reattach keeps the device where it is (TC-D11): no re-load.
+        let replaced = (!adopting)
+            .then(|| new_list(&cloud, &by_key, device_key, current))
+            .flatten();
+        if let Some(reason) = replaced {
+            tracing::info!(
+                reason,
+                operations = ops.len(),
+                "connect: a new list, re-creating the queue"
+            );
+            self.create(&wanted, focus, reaches_end, true).await;
             return;
         }
         if ops.len() > MAX_OPS {

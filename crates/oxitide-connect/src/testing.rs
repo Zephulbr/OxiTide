@@ -144,7 +144,8 @@ pub type CloudLookup = Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>;
 /// As the bench receiver (2026-12-01): the device holds its own copy of the
 /// cloud queue, which it reads `delay` after a `loadCloudQueue` or a
 /// `refreshQueue` arrives (it answers then), and refuses with `1003` a
-/// `selectQueueItem` that names an item its copy does not have.
+/// `selectQueueItem` that names an item its copy does not have, and a
+/// `refreshQueue` whose read lacks the item it plays (its copy unchanged).
 pub struct QueueModel {
     pub lookup: CloudLookup,
     pub delay: std::time::Duration,
@@ -197,6 +198,11 @@ pub struct FakeState {
     mute_next_sync: AtomicBool,
     /// Selects refused with [`UNKNOWN_ITEM`].
     pub refused_selects: AtomicUsize,
+    /// Refreshes refused with [`UNKNOWN_ITEM`] (the read lacked the item
+    /// the device plays).
+    pub refused_refreshes: AtomicUsize,
+    /// The cloud item the device plays (its last load's or select's).
+    playing: Mutex<Option<String>>,
     ctl: Mutex<Option<mpsc::UnboundedSender<Ctl>>>,
     acceptor: Mutex<Option<TlsAcceptor>>,
 }
@@ -307,6 +313,11 @@ impl FakeReceiver {
     pub fn model_queue(&self, model: QueueModel, held: Vec<String>) {
         *self.state.held.lock().unwrap() = held.into_iter().collect();
         *self.state.queue_model.lock().unwrap() = Some(model);
+    }
+
+    /// The device moved to cloud item `item` without telling (a notice lost).
+    pub fn set_playing(&self, item: &str) {
+        *self.state.playing.lock().unwrap() = Some(item.into());
     }
 
     /// The commands received so far, by name.
@@ -486,6 +497,18 @@ async fn serve(tcp: TcpStream, acceptor: TlsAcceptor, state: Arc<FakeState>, fir
                     }
                 }
                 Some(Ctl::Synced { msg, items }) => {
+                    let playing = state.playing.lock().unwrap().clone();
+                    let lost = msg["command"] == "refreshQueue"
+                        && playing.is_some_and(|p| !items.contains(&p));
+                    if lost {
+                        state.refused_refreshes.fetch_add(1, Ordering::SeqCst);
+                        let refusal = json!({"command": "notifyRequestResult",
+                            "requestId": msg["requestId"], "resultCode": UNKNOWN_ITEM});
+                        if ws.send(Message::text(refusal.to_string())).await.is_err() {
+                            break;
+                        }
+                        continue;
+                    }
                     *state.held.lock().unwrap() = items.into_iter().collect();
                     let mute = state.mute_next_sync.swap(false, Ordering::SeqCst);
                     for reply in answer(&state, &msg, first) {
@@ -512,6 +535,16 @@ async fn serve(tcp: TcpStream, acceptor: TlsAcceptor, state: Arc<FakeState>, fir
                         Some(replies) => replies,
                         None => answer(&state, &msg, first),
                     };
+                    // What it plays now: a load's item, or a select's it took.
+                    let refused = replies.iter().any(|r| r["resultCode"] == UNKNOWN_ITEM);
+                    let playing = match msg["command"].as_str() {
+                        Some("loadCloudQueue") => msg["currentMediaInfo"]["itemId"].as_str(),
+                        Some("selectQueueItem") if !refused => msg["mediaInfo"]["itemId"].as_str(),
+                        _ => None,
+                    };
+                    if let Some(item) = playing {
+                        *state.playing.lock().unwrap() = Some(item.to_string());
+                    }
                     for reply in replies {
                         if ws.send(Message::text(reply.to_string())).await.is_err() {
                             break;

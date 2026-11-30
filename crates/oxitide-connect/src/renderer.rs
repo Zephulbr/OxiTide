@@ -106,12 +106,16 @@ impl Drop for ConnectRenderer {
         };
         // `stop(false)`'s work runs on this runtime: let it finish on a
         // thread of its own (a failed spawn drops the closure, and with it
-        // the runtime, without blocking).
+        // the runtime, without blocking). The timer is made inside
+        // `block_on`: this thread has no runtime of its own, and a tokio
+        // timer built outside one panics ("no reactor running").
         let _ = std::thread::Builder::new()
             .name("oxitide-cast-stop".into())
             .spawn(move || {
                 if let Some(rt) = runtime.0.as_ref() {
-                    let _ = rt.block_on(tokio::time::timeout(STOP_GRACE, done));
+                    rt.block_on(async {
+                        let _ = tokio::time::timeout(STOP_GRACE, done).await;
+                    });
                 }
                 drop(runtime);
             });
@@ -427,6 +431,7 @@ fn assemble(
     let mirror = Mirror::new(
         client.connect_queues(),
         view.clone(),
+        device.clone(),
         mirror_events_tx,
         mirror_rx,
         MirrorTiming {
