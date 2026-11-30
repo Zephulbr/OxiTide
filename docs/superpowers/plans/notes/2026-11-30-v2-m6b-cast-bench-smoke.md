@@ -1,25 +1,74 @@
 # V2 M6b smoke checklist: casting on the owner's bench (TIDAL Connect)
 
 - **Date:** 2026-11-30
-- **Status:** Open (owner). Windows only. Needs the real app, a person, the PC, the WiiM, the paired phone and a
-  TIDAL account. The automated gates ran on every task (the plan's "As landed" notes) and S18 measures a cast
-  against a fake device (`docs/agents/perf.md`), but no T62–T66 code has cast to a real device yet. The tester's
-  own run on a device the owner does not have is `2026-11-30-v2-m6b-cast-device-smoke.md`.
+- **Status:** Open (owner). Windows only. Needs the real app, a person, the PC, the bench receiver, the paired phone
+  and a TIDAL account. The owner has no Connect hardware: the "device" here is the bench of the spec's §8, TIDAL
+  desktop's own receiver `tidal_connect_application.exe` with the connect probe's `bench-host` as its host, made
+  findable by `bench-host --advertise`. The automated gates ran on every task (the plan's "As landed" notes) and
+  S18 measures a cast against a fake device (`docs/agents/perf.md`). What only a real device shows (its audio, its
+  volume, its own controls, its power) is in the tester's note, `2026-11-30-v2-m6b-cast-device-smoke.md`, and
+  listed below as "not run on the bench".
 - **Plan:** `2026-11-28-v2-m6b-connect.md` (T57, T58, T62–T66; T65b). Spec:
   `2026-11-25-oxitide-tidal-connect-design.md` (TC-D1–TC-D13, §5–§8).
 
 Run the preview build of the integration branch (`npm --prefix ui run app:dev`, or the `app:build` installer). It
 is **OxiTide Preview**, with its own data folder (`%APPDATA%\OxiTide Preview`). The cast log is on by default in a
 preview (Settings → Playback → TIDAL Connect, *Keep a cast log*); it is
-`%APPDATA%\OxiTide Preview\logs\oxitide-preview-cast.jsonl` (Settings → *Open logs folder*). Keep it: it is this
-smoke's evidence, with *Copy cast report*'s text. Tick each item with one line on what was exercised (`AGENTS.md`,
-Workflow); a failure gets a line and a follow-up, not a tick.
+`%APPDATA%\OxiTide Preview\logs\oxitide-preview-cast.jsonl` (Settings → *Open logs folder*). Keep it, with *Copy
+cast report*'s text and `bench-host`'s log: they are this smoke's evidence. Tick each item with one line on what
+was exercised (`AGENTS.md`, Workflow); a failure gets a line and a follow-up, not a tick.
 
-You need: the WiiM on the same network as the PC, powered and idle; the phone remote paired; a queue that mixes
-TIDAL tracks with a few Local ones; **a second Connect device** for the switch items (§5): a second hardware
-device, or the bench receiver (TIDAL desktop's `tidal_connect_application.exe` with the probe's `bench-host`, as
-in the spike note's §Bench) if it shows in the device list. With only one device, write "not run: one device" on
-those items.
+## 0. The bench
+
+What it is and what it can show (spike note `2026-11-23-tidal-connect-sender-spike.md` §Bench, receiver spike
+`2026-10-09-tidal-connect-receiver-spike.md`, the probe's README "Local bench"):
+
+- The receiver holds a TIDAL-issued certificate and speaks the Connect protocol to OxiTide on `:2019`; its host
+  socket is `:9000`, fixed, so there is **one receiver per PC**. It does not advertise itself; `bench-host
+  --advertise` announces it as **"OxiTide bench"** (TXT `id=oxitide-bench-0001`, `mn=RemoteDesktop`) at this PC's
+  own addresses, LAN address first.
+- `bench-host` **plays no audio**: it answers like TIDAL desktop's host (status, a progress clock that ticks while
+  "playing") and logs what the receiver passed on. It **never reports volume back** (probe 2's P3 "bench gap"),
+  never finishes a track (its clock runs past a track's end; ignore that), and has no controls of its own.
+- The receiver's **autoplay is unreliable**: a cast may start only on OxiTide's explicit `play`, up to about 3 s
+  after the load.
+- It **may crash when a session ends** (Stop, quit, sign-out, another controller); restart it before the next item.
+
+`bench-host`'s console (and its log, `connect-probe-<time>.log` in the folder it runs from) is where to see what
+arrived: `bench <- play` / `pause` / `stop` / `seek` with the position, `bench: PREPARE track <id>` for each track
+the receiver loads (a skip, a Previous to another track, a queue row clicked), `bench <- setVolumeMute` with the
+level, `bench: host socket closed` when the receiver goes away.
+
+### Setup
+
+1. **Close TIDAL desktop** completely (tray icon too: it runs its own receiver on the same ports). Check that no
+   receiver is left: `Get-Process tidal_connect_application -ErrorAction SilentlyContinue` shows nothing.
+2. **Start the receiver** (probe README's recipe):
+
+   ```powershell
+   $exe = Get-ChildItem "$env:LOCALAPPDATA\TIDAL" -Recurse -Filter tidal_connect_application.exe | Select-Object -First 1 -ExpandProperty FullName
+   Start-Process $exe -WindowStyle Hidden
+   ```
+
+3. **Start `bench-host --advertise`** from a checkout of `spike/connect-bench-advertise` (the probe is not on the
+   integration branch; a separate worktree is simplest), in its own terminal:
+
+   ```powershell
+   cd tools\connect-probe
+   cargo run -- bench-host --advertise
+   ```
+
+   Its first line reads `bench: advertising "OxiTide bench" … at <LAN address>, …, 127.0.0.1 (TXT: …)`: write the
+   addresses down for §8's leak check. Then `bench: connected to the receiver binary's host socket`. If Windows
+   Firewall asks about the probe's exe, allow private networks (the phone's apps query it over mDNS). Optional
+   check from another terminal: `cargo run -- discover` lists "OxiTide bench" at the LAN address, port 2019.
+4. **Sign OxiTide Preview in** to TIDAL, and pair the phone remote. Queue a mix of TIDAL tracks and a few Local
+   ones.
+
+**Restarting the receiver between runs:** when it crashes or after a session ends, `bench-host` logs `host
+socket closed` and `waiting for the receiver to come back`, and keeps advertising. Run step 2's `Start-Process`
+again (check with `Get-Process` first that none is left); `bench-host` reconnects on its own. **To stop the bench:**
+Ctrl+C in `bench-host` (it logs `advertisement withdrawn`), then `Stop-Process -Name tidal_connect_application`.
 
 ## 1. First run, discovery and the device list (T57, T58, T64)
 
@@ -28,26 +77,30 @@ those items.
       no Windows Firewall prompt has appeared yet (nothing opened a socket).
 - [ ] Turn it on from the menu: the menu stays open, "Looking for devices…", and the line "Allow OxiTide on private
       networks if Windows asks." shows. Windows asks about the firewall now (or not at all): choose *Private
-      networks*. Write down whether it asked. The WiiM appears within about 5 s.
+      networks*. Write down whether it asked. "OxiTide bench" appears within about 5 s.
 - [ ] Close the menu while it looks, open it again: a new browse starts (no stale list); Settings → Playback →
       Output shows the same section.
-- [ ] After the first cast (§2) the WiiM is a known device: the next time the menu opens it shows at once as
-      "Looking…", then turns into a normal row when found. Unplug or power the WiiM off and open the menu: after
-      about 5 s the row reads "Not found" with *Search again*. The firewall line no longer shows (a device is known).
-- [ ] Settings → Playback → TIDAL Connect lists the WiiM under the known devices; *Forget* removes it (the menu
-      goes back to browsing only). Cast once more so it is known again.
+- [ ] After the first cast (§2) the bench is a known device: the next time the menu opens it shows at once as
+      "Looking…", then turns into a normal row when found. Stop `bench-host` (Ctrl+C: its goodbye) and open the
+      menu: after about 5 s the row reads "Not found" with *Search again*. Start `bench-host --advertise` again and
+      press *Search again*: the row comes back. The firewall line no longer shows (a device is known).
+- [ ] Settings → Playback → TIDAL Connect lists "OxiTide bench" under the known devices; *Forget* removes it (the
+      menu goes back to browsing only). Cast once more so it is known again.
 - [ ] Disabled reasons: signed out, a row reads "Sign in to TIDAL"; with a queue of Local tracks only, "This queue
       has no TIDAL tracks". Neither row casts.
 
 ## 2. Casting (T63, T64, T66)
 
-- [ ] Playing on the PC, cast to the WiiM **from the quality menu**: the row shows "Connecting…", the WiiM starts
-      at the same track and about the same position, the PC goes quiet without a gap of music on both. The strip
-      above the player bar reads "Playing on WiiM …" with *Stop*; the quality plate carries the cast mark.
-- [ ] Paused on the PC, cast **from Settings → Playback → Output**: the WiiM loads the track at the paused
-      position and stays paused.
-- [ ] A queue with Local tracks: a notice says how many Local tracks won't play on the WiiM; Local rows in the
-      queue read "Not on WiiM …"; the WiiM skips them.
+- [ ] Playing on the PC, cast to the bench **from the quality menu**: the row shows "Connecting…"; `bench-host`
+      logs `PREPARE track <id>` for the playing track, a `seek` to about the PC's position and `play` (on its own
+      or on OxiTide's explicit `play` within about 3 s); the PC goes quiet. The strip above the player bar reads
+      "Playing on OxiTide bench …" with *Stop*; the quality plate carries the cast mark; the position moves on
+      from where the PC was.
+- [ ] Paused on the PC, cast **from Settings → Playback → Output**: the bench loads the track at the paused
+      position (`PREPARE`, `seek`) and stays paused (no `bench <- play`).
+- [ ] A queue with Local tracks: a notice says how many Local tracks won't play on the bench; Local rows in the
+      queue read "Not on OxiTide bench …"; a skip from the TIDAL track before them goes straight to the TIDAL track
+      after them (`PREPARE` with that track).
 - [ ] While casting: "Not applied while casting" beside EQ, crossfade, AutoMix and ReplayGain in Settings (and on
       the rack's amp and EQ); the quality tiers are disabled in the quality menu, which explains that the device
       streams from TIDAL itself.
@@ -61,95 +114,129 @@ those items.
 ## 3. Transport and volume
 
 - [ ] From the desktop: pause, play, next, previous, a seek on the progress bar, a click on another queue row, repeat
-      one / all / off: the WiiM follows each within about a second, and the PC's position and state follow the
-      WiiM.
-- [ ] Volume from the desktop slider: the WiiM's level changes (it does not echo it back, so the slider must not
-      jump). The PC's own saved volume is unchanged after the cast (check after §7's stop: the PC plays at its old
-      level).
+      one / all / off: `bench-host` logs each within about a second (`pause` / `play`, `PREPARE` for a new track,
+      `seek` with the position), and the PC's position and state follow the bench's reports.
+- [ ] Volume from the desktop slider: `bench-host` logs `setVolumeMute` with the new level. The bench never reports
+      volume back, so the slider must not jump. The PC's own saved volume is unchanged after the cast (check after
+      §7's stop: the PC plays at its old level).
 - [ ] **Media keys** (keyboard play/pause, next, previous), the **taskbar** thumbnail buttons, the **global hotkeys**
-      (if bound; volume up/down steps the WiiM and is not saved as the PC's): each reaches the WiiM.
-- [ ] **The phone**: Now Playing shows the WiiM's name on its device line; play/pause, next, previous, seek and
-      volume from the phone reach the WiiM.
-- [ ] **Previous past and before 3 s** (T66): on the WiiM, Previous after 3 s restarts the track, within the first
-      3 s it goes to the previous track. **On the PC** (not casting), the same from the player bar, from the media
-      key and from the taskbar's previous button.
+      (if bound; volume up/down logs `setVolumeMute` and is not saved as the PC's): each reaches the bench's log.
+- [ ] **The phone remote**: Now Playing shows "OxiTide bench" on its device line; play/pause, next, previous, seek
+      and volume from the phone reach the bench's log.
+- [ ] **Previous past and before 3 s** (T66): casting, Previous after 3 s restarts the track (a `seek` to 0 or a
+      `PREPARE` of the same id, no other track), within the first 3 s it goes to the previous track (`PREPARE` of
+      its id). **On the PC** (not casting), the same from the player bar, from the media key and from the taskbar's
+      previous button.
 - [ ] Edits while casting: *Play next*, *Add to queue*, remove a row, drag a row to another place, clear the rest of
-      the queue: the WiiM's next track follows each edit (skip to check). A long queue (an album list of a few
-      hundred tracks) casts and edits without stalls.
+      the queue: after each, a skip plays the track the edited queue says is next (the player bar's title, and a
+      `PREPARE` in the bench's log). A long queue (an album list of a few hundred tracks) casts and edits without
+      stalls.
 
 ## 4. The phone starts and stops a cast (TC-D12)
 
-- [ ] On the phone, *Play on* lists the known devices (found / not found after a short look) and is hidden while
-      *Show Connect devices* is off or nothing is known. *Play on* → WiiM casts; the desktop shows the strip.
-- [ ] *Stop* on the phone's device line stops the cast; the PC holds the queue paused at the WiiM's track and
-      position. The phone cannot add a new device (only known ones are listed).
+- [ ] On the phone remote, *Play on* lists the known devices (found / not found after a short look) and is hidden
+      while *Show Connect devices* is off or nothing is known. *Play on* → OxiTide bench casts; the desktop shows
+      the strip and `bench-host` logs the load.
+- [ ] *Stop* on the phone's device line stops the cast; the PC holds the queue paused at the bench's track and
+      position. The phone cannot add a new device (only known ones are listed). Restart the receiver if it crashed.
 
 ## 5. Moving playback (T66)
 
-- [ ] **A switch, playing:** casting to the WiiM and playing, pick the second device: the WiiM stops, the second
-      device starts at the same track and about the same position, **playing**; the PC plays nothing in between.
-      The cast log's stop line says `switched`.
-- [ ] **A switch, paused:** the same while paused: the second device loads paused.
-- [ ] While a cast connects, the other device rows are held back ("Wait until … has connected").
+- [ ] **A switch between two devices, playing:** not run: one device (one receiver per PC). Covered by the
+      controller's tests and the tester's optional item.
+- [ ] **A switch, paused:** not run: one device; as above.
+- [ ] While a cast connects, other device rows are held back ("Wait until … has connected"): not run: one device;
+      as above.
 - [ ] **A PC output picked while casting, playing:** in the quality menu (or Settings → Output) pick a PC output
-      (the current one too): the cast stops and the PC plays on from the WiiM's point. **Paused:** the PC stays
-      paused there. The cast log's stop line says `to_pc`.
+      (the current one too): the cast stops (`bench-host` logs the session's end) and the PC plays on from the
+      bench's point, audibly. **Paused:** the PC stays paused there. The cast log's stop line says `to_pc`.
 
-## 6. The device ends it (T63, T66)
+## 6. The session ends without the desktop (T63, T66)
 
-- [ ] **A stop pressed at the WiiM** (its app or its remote; stop, not pause): the desktop shows "Casting to WiiM …
-      ended on the device. Playback is paused on this computer."; the phone shows its notice; the PC holds the queue
-      paused at that point. Copy the cast log's `cast_stopped` line: what does `suspended` read?
-- [ ] **Another app takes the WiiM over** (TIDAL's own app on the phone, or Spotify Connect / AirPlay to it): the
-      same notice. What does `suspended` read this time? If the two differ, write both values here: they decide
-      whether the two cases can get their own words.
-- [ ] **A network drop:** pull the PC's network (or turn Wi-Fi off) for about 10 s while casting: the strip reads
-      "Reconnecting to WiiM…"; back within the reconnects, the cast carries on (the log shows `socket_lost`, then
-      `reconnect` with `ok`). For a minute or more: "Lost connection to WiiM. Playback is paused on this computer.",
-      and the PC holds the queue at the last known point. (`scripts/smoke/` has the network toggle.)
-- [ ] The WiiM powered off while casting: the same lost notice after the reconnects.
+- [ ] **Another app takes the bench over:** if TIDAL's own app on the phone lists "OxiTide bench" in its device
+      picker (the receiver spike drove the receiver from it), pick it there while OxiTide casts. The desktop shows
+      "Casting to OxiTide bench … ended on the device. Playback is paused on this computer."; the phone remote shows
+      its notice; the PC holds the queue paused at that point. Copy the cast log's `cast_stopped` line
+      (`device_ended`): what does `suspended` read? Restart the receiver afterwards. If TIDAL's phone app does not
+      list the bench, write "not run: TIDAL's phone app does not list the bench" (the tester's note covers it).
+- [ ] **A lost socket, back in time:** casting, stop the receiver (`Stop-Process -Name tidal_connect_application`)
+      and start it again within about 5 s. The strip reads "Reconnecting to OxiTide bench…"; `bench-host`
+      reconnects to the new receiver; OxiTide's reconnect gets through (cast log: `socket_lost`, then `reconnect`
+      with `ok`). A restarted receiver has no session, so expect `joined: false` and a fresh load (`PREPARE`):
+      note whether the cast goes on at the same track and about the same position. This is a lost socket, not the
+      device ending the session: no "ended on the device" notice.
+- [ ] **A lost socket for good:** casting, stop the receiver and leave it stopped. After the reconnects (about
+      20 s): "Lost connection to OxiTide bench. Playback is paused on this computer.", and the PC holds the queue at
+      the last known point (cast log: `socket_lost`, `reconnect` lines with `ok: false`, a `lost` stop). Restart the
+      receiver.
+- [ ] Optional, the network itself: the bench's traffic stays inside the PC (OxiTide reaches it at the PC's own LAN
+      address), so pulling the network (`scripts/smoke/`'s toggle) may or may not break the socket. Try it once
+      for about 10 s while casting and write what happened.
 
 ## 7. Quit, leave and the next start (TC-D3, TC-D10, TC-D11)
 
 - [ ] *When I quit while casting* = *Ask*: the tray's Quit shows the window and "Quit while casting?" with *Stop
-      playback on WiiM* focused, *Leave it playing* ("It may stop after a while"), *Cancel* and "Don't ask again".
-      *Cancel* stays and casting goes on.
-- [ ] *Stop playback on WiiM*: the WiiM stops within a second and the app quits; the cast log has the stop.
-- [ ] Cast again and quit with *Leave it playing*: the app quits, the WiiM keeps playing. Start the app again
-      within a few minutes: "Still playing on WiiM?" with *Reconnect* / *Stop it*. *Reconnect*: the app follows the
-      WiiM's track and position without restarting it (the rejoin, T63's "needs a real run"). Write down how long
-      the WiiM had played on its own.
-- [ ] Again with *Leave it playing*, then *Stop it* at the next start: the WiiM stops; no banner the start after.
-- [ ] Again, but stop the WiiM yourself before starting the app: no banner (or it says the device stopped); the
-      cast log's `reattach` line says what it found.
+      playback on OxiTide bench* focused, *Leave it playing* ("It may stop after a while"), *Cancel* and "Don't
+      ask again". *Cancel* stays and casting goes on.
+- [ ] *Stop playback on OxiTide bench*: `bench-host` logs the session's end within a second and the app quits; the
+      cast log has the stop. Restart the receiver if it crashed.
+- [ ] Cast again and quit with *Leave it playing*: the app quits; the receiver keeps the session (`bench-host`'s
+      clock keeps running, no end in its log). Start the app again within a few minutes: "Still playing on OxiTide
+      bench?" with *Reconnect* / *Stop it*. *Reconnect*: the app follows the bench's track and position without
+      restarting it (no new `PREPARE`; the rejoin, T63's "needs a real run"). The bench streams nothing, so how
+      long a device plays on its own is the tester's item.
+- [ ] Again with *Leave it playing*, then *Stop it* at the next start: the session ends in `bench-host`'s log; no
+      banner the start after.
+- [ ] Again, but stop the receiver yourself (and start it again) before starting the app: no banner (or it says the
+      device stopped); the cast log's `reattach` line says what it found.
 - [ ] "Don't ask again" with *Stop* (then with *Leave*): the setting changes and the next quit does not ask.
 - [ ] A **window close** with close-to-tray **off** goes through the same choice as the tray's Quit; with *Leave*,
       the app exits cleanly and the tray icon goes away (T63's "needs a real run").
-- [ ] **Windows sign-out or shutdown while casting** (OS shutdown or log-off): after signing back in, the WiiM has
-      stopped (or the next start offers to reconnect if it did not); the cast log shows an `exit` stop. This is
-      whether `RunEvent::Exit` runs on Windows' log-off (T63's "needs a real run").
-- [ ] **Sign out of TIDAL while casting**: the cast stops first, then the sign-out; the WiiM stops.
+- [ ] **Windows sign-out or shutdown while casting** (OS shutdown or log-off): the receiver and `bench-host` end
+      with the session too, so the bench's own state says nothing here; the evidence is the cast log's `exit` stop
+      after signing back in. This is whether `RunEvent::Exit` runs on Windows' log-off (T63's "needs a real run").
+      Start the bench again (Setup 2 and 3).
+- [ ] **Sign out of TIDAL while casting**: the cast stops first (the session's end in `bench-host`'s log), then the
+      sign-out.
 
 ## 8. The cast report
 
 - [ ] Settings → Playback → TIDAL Connect → *Copy cast report*: "Cast report copied"; the text lists the app
       version, identity, Windows version, a count per kind and the events. Search it and the `.jsonl` for the
-      account's user id, the access token's first characters, any queue id and the WiiM's IP address: none
-      appears. Paste the report below.
+      account's user id, the access token's first characters, any queue id, the bench's id `oxitide-bench-0001`
+      and the addresses `bench-host` advertised (Setup 3): none appears; the device shows by its name only. Paste
+      the report below.
 
 ## 9. Open points this run answers (from T62's "Unverified on a device")
 
 Write what was seen; none of these blocks the tick of the items above.
 
-- [ ] The end of the queue with repeat off: the last track plays out and the app shows the queue ended (paused at
-      the end), not an error. What did the cast log show at the end?
-- [ ] Removing the WiiM's current track from the queue: what the WiiM does (the app selects the engine's current
-      one).
+- [ ] The end of the queue with repeat off: not run on the bench (`bench-host` never finishes a track). The
+      tester's note has it as an optional item.
+- [ ] Removing the bench's current track from the queue: what the receiver does (the app selects the engine's
+      current one; look for a `PREPARE` in `bench-host`'s log).
 - [ ] *Play next* at the front and moving a row to the very top (the queue API's `prepend` and a move with no
-      anchor): the WiiM plays them in the new order.
-- [ ] Mute on the WiiM itself: noted in the log, no change to the slider.
+      anchor): skips play them in the new order.
+- [ ] Mute on the device itself: not run on the bench (no device controls).
+
+## Not run on the bench
+
+What the bench cannot show, and where it is covered:
+
+| Item | Why not on the bench | Where |
+|---|---|---|
+| The device's audio (the music moves to it, no gap) | `bench-host` plays nothing | Tester's note, steps 2–5 |
+| The volume echo (the device's level, a change made at the device) | `bench-host` never reports volume (P3 bench gap) | Tester's note, step 6 |
+| A stop pressed at the device, and its `suspended` | `bench-host` has no controls | Tester's note, step 10 |
+| Another app taking the device over | Only if TIDAL's phone app lists the bench (§6) | Tester's note, step 11 |
+| The device powered off while casting | Killing the receiver is a lost socket (§6), not a device going away | Tester's note, step 12 |
+| The device's own autoplay | The receiver's is unreliable; OxiTide sends `play` | Tester's note, step 2 |
+| How long a device plays on after *Leave it playing* | The bench streams nothing (no token in use) | Tester's note, step 13 |
+| The end of the queue | `bench-host` never finishes a track | Tester's note, optional |
+| A switch between two devices (§5) | One receiver per PC: not run: one device | Controller tests; tester's note, optional |
 
 ## Results
 
-(Fill in: date, build and commit, WiiM firmware, second device, which items passed, the `suspended` values, the
-firewall prompt, the reattach's time on its own, the cast report.)
+(Fill in: date, build and commit, the receiver's TIDAL version, the probe commit `bench-host` ran from, which items
+passed, the firewall prompts, whether TIDAL's phone app listed the bench and the `suspended` value if so, the lost
+socket's `joined` value, the cast report.)
