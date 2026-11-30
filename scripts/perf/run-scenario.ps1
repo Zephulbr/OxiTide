@@ -27,9 +27,16 @@ if (-not $Exe) {
     $Exe = "target\$profile\$($identityInfo.ExeName)"
 }
 if (-not [IO.Path]::IsPathRooted($Exe)) { $Exe = Join-Path $root $Exe }
+. (Join-Path $PSScriptRoot "perf-cast.ps1")
+$isS18 = $Scenario -eq "S18"
 if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) {
-    $hint = if ($Release) { "npm --prefix ui run app:build:perf" } else { "cargo build -p oxitide-app" }
+    $hint = if ($isS18 -and $Release) { $PerfCastBuildHint } elseif ($isS18) { "cargo build -p oxitide-app --features perf-cast" } elseif ($Release) { "npm --prefix ui run app:build:perf" } else { "cargo build -p oxitide-app" }
     throw "app binary not found: $Exe (run $hint)"
+}
+# S18 casts to a fake device only a `perf-cast` build has.
+if ($isS18 -and -not (Test-PerfCastExe $Exe)) {
+    $hint = if ($Release) { $PerfCastBuildHint } else { "cargo build -p oxitide-app --features perf-cast" }
+    throw "S18 needs an exe built with the perf-cast feature; $Exe is not one (run $hint)"
 }
 
 # The app will read and write this identity's data root; refuse to launch it

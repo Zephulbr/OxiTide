@@ -21,10 +21,13 @@
 # - Each scenario runs in a child process with a timeout; a hung one is killed
 #   and the corpus goes on.
 # S12 hides the window to the tray itself (perf_close_window), so it runs unattended too.
+# S18 (the cast to a fake device) runs only with an exe built with the perf-cast
+# feature (npm --prefix ui run app:build:perf-cast); with any other exe it is left
+# out with a line saying so, so a plain corpus is what it was.
 param(
     [string[]]$Scenarios = @(
         "S1", "S2",
-        "S5-instrument", "S5-atmosphere", "S5-atmosphere-light", "S6", "S7", "S14", "S13",
+        "S5-instrument", "S5-atmosphere", "S5-atmosphere-light", "S6", "S7", "S14", "S18", "S13",
         "S3-miss", "S3-hit",
         "S11", "S12",
         "S4", "S8", "S9"
@@ -67,6 +70,8 @@ $plan = @{
     "S6" = @($Runs, 15); "S7" = @($Runs, 15)
     "S8" = @(1, 120); "S9" = @(1, 150)
     "S11" = @($Runs, 50); "S12" = @($Runs, 75); "S13" = @($Runs, 30); "S14" = @($Runs, 15)
+    # A perf-cast exe only (see the top of this file).
+    "S18" = @($Runs, 15)
     # Not in the default list: the S16 runs need a prepared Local library
     # (docs/agents/perf.md); pass them with -Scenarios. A run plays two tracks of over
     # 4 min, and S16 / S16-local need tracks left to analyse at each run's start.
@@ -97,6 +102,11 @@ $dirty = [bool](git -C $root status --porcelain --untracked-files=no)
 $exeInfo = Get-Item -LiteralPath $exe
 Log "corpus ${stamp}: identity $($identityInfo.Name) ($($identityInfo.ProductName)), commit $commit$(if ($dirty) { ' (tracked changes!)' }), exe built $($exeInfo.LastWriteTime)"
 Log "data root: $($target.DataRoot)"
+. (Join-Path $PSScriptRoot "perf-cast.ps1")
+if (($Scenarios -contains "S18") -and -not (Test-PerfCastExe $exe)) {
+    $Scenarios = @($Scenarios | Where-Object { $_ -ne "S18" })
+    Log "S18 skipped: the exe was built without the perf-cast feature (build it with $PerfCastBuildHint to run S18)"
+}
 Log "scenarios: $($Scenarios -join ', ')"
 
 # --- keep awake -------------------------------------------------------------

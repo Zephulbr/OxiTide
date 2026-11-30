@@ -110,6 +110,10 @@
     { "metric": "underrun_count", "max": 0, "required": true },
     { "metric": "long_task_max_ms", "max": 100 }
   ],
+  "S18": [
+    { "metric": "long_task_max_ms", "max": 100 },
+    { "metric": "cast_sync_ms", "required": true }
+  ],
   "S14": [
     { "metric": "cpu_app_pct", "max": 2.0, "of": "median" },
     { "metric": "cpu_webview_pct", "max": 16.7, "of": "median" },

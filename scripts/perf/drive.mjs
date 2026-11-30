@@ -3,6 +3,7 @@
 // Requires Node 22+ (global WebSocket). Exits non-zero on failure.
 import { setTimeout as delay } from "node:timers/promises";
 import { analysisOutcome, localQueueItem, longRows, requireLongTracks, s16Plan } from "./s16.mjs";
+import { S18_ITEMS, S18_SPACING_MS, s18Item, s18Plan, s18StatusProblem, s18SyncMs } from "./s18.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -284,6 +285,110 @@ const s16 = async (id) => {
   if (plan.analysing) await invoke("perf_mark", { name: "s16_analysed" });
 };
 
+/// S18's fake, as `perf_cast_status` reports it; a failed call (an exe older than the
+/// command) reads as no fake.
+const castFake = () => invoke("perf_cast_status").catch(() => null);
+
+/// Polls the fake until `check` holds.
+const untilFake = async (check, label, maxMs) => {
+  const deadline = Date.now() + maxMs;
+  while (Date.now() < deadline) {
+    const status = await castFake();
+    if (status && check(status)) return status;
+    await delay(100);
+  }
+  throw new Error(`timed out waiting for ${label}`);
+};
+
+/// S18 (M6b T65a): a cast of 1,000 synthetic items to the fake device of a `perf-cast`
+/// build, then 50 edits through the UI's own commands; measured from `measure_start`
+/// (the fake holds all 1,000) to the end. `cast_sync_ms` is the time from the last edit
+/// to the fake cloud queue matching the engine's queue again.
+const s18 = async () => {
+  const fake = await castFake();
+  const off = s18StatusProblem(fake);
+  if (off) throw new Error(`S18: ${off}`);
+  console.log(`S18: fake device "${fake.device_name}" on loopback`);
+  await invoke("set_repeat", { mode: "off" });
+  if (!(await evaluate(`window.__perf.measureQueueLoad(${S18_ITEMS})`))) {
+    throw new Error("S18: the synthetic queue did not load");
+  }
+  const started = Date.now();
+  await invoke("cast_to", { deviceId: fake.device_id });
+  await until(
+    '(async () => (await window.__TAURI_INTERNALS__.invoke("get_cast_status")).phase === "casting")()',
+    "S18 casting",
+    30_000,
+  );
+  const loaded = await untilFake(
+    (s) => s.in_sync && s.queue_len === S18_ITEMS,
+    `S18 ${S18_ITEMS} items in the fake cloud queue`,
+    60_000,
+  );
+  console.log(`S18: casting, ${loaded.queue_len} items in the cloud after ${Date.now() - started} ms (${loaded.requests} requests)`);
+  await delay(2000);
+  const before = await castFake();
+  await measureStart();
+  const plan = s18Plan();
+  let lastEditAt = null;
+  for (const [i, edit] of plan.entries()) {
+    if (edit.kind === "remove") {
+      await invoke("queue_remove", { index: edit.index });
+    } else if (edit.kind === "play_next") {
+      await invoke("queue_play_next", { items: [s18Item(edit.id)] });
+    } else if (edit.kind === "add") {
+      await invoke("queue_add", { items: [s18Item(edit.id)] });
+    } else if (edit.kind === "move") {
+      await invoke("queue_reorder", { from: edit.from, to: edit.to });
+    } else {
+      // The queue rail's click: the whole queue, kept in order, from that item.
+      const state = await invoke("get_playback_state");
+      if (state.queue.length !== plan[i - 1].length) {
+        throw new Error(`S18: the queue holds ${state.queue.length} items, the plan ${plan[i - 1].length}`);
+      }
+      await invoke("play_tracks", { items: state.queue, start: edit.start, shuffle: false, keepOrder: true });
+    }
+    lastEditAt = Date.now();
+    if (i < plan.length - 1) await delay(S18_SPACING_MS);
+  }
+  // In sync, and still so with no new write 1.5 s later (the mirror coalesces).
+  let synced = null;
+  const syncDeadline = Date.now() + 30_000;
+  while (!synced) {
+    const seen = await untilFake((s) => s.in_sync, "S18 the fake cloud queue in sync", Math.max(0, syncDeadline - Date.now()));
+    await delay(1500);
+    const again = await castFake();
+    if (again?.in_sync && again.last_write_unix_ms === seen.last_write_unix_ms) synced = again;
+  }
+  const problem = s18StatusProblem(synced);
+  if (problem) throw new Error(`S18: ${problem}`);
+  const last = plan[plan.length - 1];
+  if (synced.engine_len !== last.length) {
+    throw new Error(`S18: the engine holds ${synced.engine_len} items, the plan ${last.length}`);
+  }
+  const castSyncMs = s18SyncMs(lastEditAt, synced.last_write_unix_ms);
+  const s18Metrics = {
+    cast_sync_ms: castSyncMs,
+    requests: synced.requests,
+    edit_requests: synced.requests - before.requests,
+    device_commands: synced.device_commands,
+    stale: synced.stale,
+    edits: plan.length,
+    items: synced.queue_len,
+  };
+  console.log(`S18: ${JSON.stringify(s18Metrics)}`);
+  await invoke("perf_submit_ui_metrics", { metrics: { s18: s18Metrics } });
+  await invoke("stop_cast", { keepPlaying: false });
+  await until(
+    '(async () => (await window.__TAURI_INTERNALS__.invoke("get_cast_status")).phase === "idle")()',
+    "S18 cast stopped",
+    15_000,
+  );
+  await untilFake((s) => s.deletes >= 1, "S18 the cloud queue deleted", 15_000);
+  await invoke("queue_clear");
+  await delay(3000);
+};
+
 /// Waits until a play that missed the cache has committed its entry. The old
 /// "nothing pending and none seen" shortcut also held before the download
 /// had started, so the replay missed too (S3-hit's 0-hit runs after S3-miss
@@ -357,7 +462,7 @@ const scenarioFallback = async (id) => {
   // the now-playing mark): otherwise their ceilings move with the owner's
   // last look (2026-11-04: Studio in the morning, Atmosphere at night).
   const memorySoak = id.startsWith("S8") || id.startsWith("S9");
-  const targetMode = id.startsWith("S5-atmosphere") || id === "S14" || memorySoak
+  const targetMode = id.startsWith("S5-atmosphere") || id === "S14" || id === "S18" || memorySoak
     ? "atmosphere"
     : id.startsWith("S5") || id.startsWith("S6")
       ? "instrument"
@@ -569,6 +674,12 @@ const scenarioFallback = async (id) => {
       // the CPU/IPC samples (2 s apart) after the last sweep.
       await delay(Math.max(6000, 15_000 - (Date.now() - windowStart)));
       await invoke("queue_clear");
+    } else if (id === "S18") {
+      // A cast to S18's fake device (`perf-cast` builds); Atmosphere, as S14.
+      await awaitLoggedIn();
+      await until("!!window.__perf", "__perf bridge");
+      await applyScenarioMode();
+      await s18();
     } else if (id.startsWith("S3-miss")) {
       await awaitLoggedIn();
       await invoke("clear_cache");

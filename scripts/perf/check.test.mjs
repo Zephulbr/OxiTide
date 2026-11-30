@@ -12,9 +12,11 @@ import {
   pageMetrics,
   perMinute,
   readRuns,
+  s18Metrics,
   threadMetrics,
   unmatchedScenarios,
 } from "./check.mjs";
+import { S18_EDITS, S18_ITEMS, s18Item, s18Plan, s18StatusProblem, s18SyncMs } from "./s18.mjs";
 import {
   analysisOutcome,
   localQueueItem,
@@ -844,4 +846,98 @@ test("an S16 run records whether the user marked the drive to be read beside pla
   const lines = metricsTable(aggregated);
   const at = (pattern) => lines.findIndex((l) => pattern.test(l));
   assert.equal(at(/^\s+drive_marked\s+yes \| no$/), at(/^\s+drive_class\s/) + 1, lines.join("\n"));
+});
+
+test("S18's edits never grow the queue past its 1,000 items and only touch items past the current one", () => {
+  const plan = s18Plan();
+  assert.equal(plan.length, S18_EDITS);
+  const kinds = new Set(plan.map((e) => e.kind));
+  assert.deepEqual([...kinds].sort(), ["add", "jump", "move", "play_next", "remove"]);
+  let current = 0;
+  let length = S18_ITEMS;
+  for (const edit of plan) {
+    if (edit.kind === "remove") {
+      assert.ok(edit.index > current && edit.index < length, JSON.stringify(edit));
+      length -= 1;
+    } else if (edit.kind === "play_next" || edit.kind === "add") {
+      length += 1;
+    } else if (edit.kind === "move") {
+      assert.ok(edit.from > current && edit.from < length, JSON.stringify(edit));
+      assert.ok(edit.to > current && edit.to < length && edit.to !== edit.from, JSON.stringify(edit));
+    } else {
+      assert.ok(edit.start > current && edit.start < length, JSON.stringify(edit));
+      current = edit.start;
+    }
+    assert.ok(length <= S18_ITEMS, `the queue grew to ${length}`);
+    assert.equal(edit.length, length);
+    assert.equal(edit.current, current);
+  }
+  // The last edit changes the cloud queue, so the sync is timed from it.
+  assert.equal(plan.at(-1).kind, "move");
+  // Added items are TIDAL items the queue did not have.
+  const added = plan.filter((e) => e.id !== undefined).map((e) => s18Item(e.id).track_id);
+  assert.equal(new Set(added).size, added.length);
+  assert.ok(added.every((id) => /^tidal:9001\d{5}$/.test(id)));
+});
+
+test("S18's sync time and what makes a run worthless", () => {
+  assert.equal(s18SyncMs(1_000, 1_450), 450);
+  assert.equal(s18SyncMs(1_000, 900), 0);
+  assert.equal(s18SyncMs(null, 900), null);
+  assert.equal(s18SyncMs(1_000, null), null);
+  assert.match(s18StatusProblem(null), /perf-cast/);
+  const fine = { foreign_auth: 0, unexpected: 0 };
+  assert.equal(s18StatusProblem(fine), null);
+  assert.match(s18StatusProblem({ ...fine, foreign_auth: 1 }), /placeholder token/);
+  assert.match(s18StatusProblem({ ...fine, unexpected: 2 }), /route/);
+});
+
+test("an S18 run reports its sync and the fake's counts, and fails without them", () => {
+  const run = (extra) => ({
+    id: "S18-1",
+    scenario: "S18",
+    lines: [
+      { kind: "session", run_id: "S18-1", scenario: "S18" },
+      { kind: "probe", name: "cast_fake", marker: "m", t_ms: 500 },
+      { kind: "mark", name: "measure_start", t_ms: 1000, unix_ms: 1 },
+      { kind: "ui_metrics", t_ms: 2000, metrics: { long_tasks: { count: 1, max_ms: 60 } } },
+      ...extra,
+    ],
+  });
+  const synced = metricsFor(
+    run([
+      {
+        kind: "ui_metrics",
+        t_ms: 20_000,
+        metrics: { s18: { cast_sync_ms: 420, requests: 70, edit_requests: 45, device_commands: 80, stale: 0, edits: 50 } },
+      },
+    ]),
+  );
+  assert.equal(synced.cast_fake, 1);
+  assert.equal(synced.cast_sync_ms, 420);
+  assert.equal(synced.cast_requests, 70);
+  assert.equal(synced.cast_edit_requests, 45);
+  assert.equal(synced.cast_device_commands, 80);
+  assert.equal(synced.cast_stale_writes, 0);
+  assert.deepEqual(s18Metrics({ cast_sync_ms: null, requests: 3 }), { cast_requests: 3 });
+
+  const budgets = JSON.parse(readFileSync(new URL("./budgets.json", import.meta.url), "utf8"));
+  assert.deepEqual(budgets.S18, [
+    { metric: "long_task_max_ms", max: 100 },
+    { metric: "cast_sync_ms", required: true },
+  ]);
+  const check = (runs) =>
+    evaluate(
+      [...aggregate(runs).values()].map((m) => ({ scenario: m.scenario, metrics: m })),
+      budgets,
+    );
+  const ok = check([run([{ kind: "ui_metrics", t_ms: 20_000, metrics: { s18: { cast_sync_ms: 420 } } }])]);
+  assert.equal(ok.ok, true);
+  const presence = ok.results.find((r) => r.metric === "cast_sync_ms");
+  assert.equal(presence.bound, "measured");
+  assert.equal(presence.max, "");
+  // A run that never synced (or ran an exe without the fake) has no row: it fails.
+  const none = check([run([])]);
+  assert.equal(none.ok, false);
+  assert.equal(none.results.find((r) => r.metric === "cast_sync_ms").status, "fail");
 });
