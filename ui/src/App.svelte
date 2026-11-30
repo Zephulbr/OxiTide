@@ -144,8 +144,6 @@
   const favorites = createFavorites(toasts);
   // TIDAL Connect: failed casts and the cast's notices are toasts.
   cast.connect({ toasts });
-  // The strip makes the player bar taller while a cast runs, starts or stops.
-  const castShown = $derived(cast.view(player.state.cast) !== null);
   $effect(() => {
     cast.setSignedIn(gate.tidalSignedIn);
   });
@@ -1003,7 +1001,6 @@
     data-sidebar={sidebarRail ? "rail" : "full"}
     data-now-playing={nav.nowPlayingOpen}
     data-player={barFloats ? "floating" : "docked"}
-    data-casting={castShown}
     inert={dialogs.count > 0}
   >
     <a class="skip-link" href="#main">{t("app.skipToContent")}</a>

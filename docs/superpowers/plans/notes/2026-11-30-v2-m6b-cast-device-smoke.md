@@ -33,7 +33,7 @@ line is enough.
    click **Show Connect devices**. Windows may ask whether OxiTide may use the network: choose **Private
    networks**. Within a few seconds the WiiM should appear. *Did Windows ask? Did the WiiM appear, and how fast?*
 2. **Cast.** Start playing a track on the PC, then click the WiiM in that list. The music should move to the WiiM
-   at the same track and about the same place, and the PC should go quiet. A strip above the player bar says
+   at the same track and about the same place, and the PC should go quiet. In the player bar, right of the play buttons, a chip says
    "Playing on WiiM Pro" (or your WiiM's name). *Did it start, and did it start by itself within a couple of
    seconds? Any gap or error?*
 3. **Pause and play** with OxiTide's play button, twice. *Does the WiiM follow, within about a second?*
@@ -46,7 +46,7 @@ line is enough.
 7. **Change the queue** while it plays: right-click a track somewhere in OxiTide → **Play next**; then open the
    queue (the **Queue** button in the player bar) and drag a track to another place, and remove one. Skip to check.
    *Does the WiiM play the next tracks in the new order?*
-8. **Stop.** Click **Stop** in the strip. The WiiM should stop, and OxiTide keeps the queue paused where the WiiM
+8. **Stop.** Click **Stop** in that chip. The WiiM should stop, and OxiTide keeps the queue paused where the WiiM
    was. *Did it?*
 9. **Quit while casting.** Cast again (step 2), then quit OxiTide (right-click its tray icon → Quit). It asks what
    to do: choose **Stop playback on …**. *Did the WiiM stop, and did OxiTide close?*
@@ -69,7 +69,7 @@ us which is which. You don't need to read it; it is in the report you send back.
 13. **Leave it playing.** Cast again, quit OxiTide, and choose **Leave it playing**. Let the WiiM play for a few
     minutes (longer is better: tell us how long it kept playing, and whether it stopped by itself). Start OxiTide
     again: it should ask "Still playing on …?". Choose **Reconnect**. *Did OxiTide pick up the WiiM's track and
-    position without restarting it?* Then **Stop** in the strip.
+    position without restarting it?* Then **Stop** in the chip.
 
 ## Optional
 

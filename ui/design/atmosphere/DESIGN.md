@@ -305,11 +305,11 @@ dialogs.
 
 ### 4.11 Casting (V2 M6b, T64, T66)
 
-Atmosphere takes casting through its tokens (foundation §2.16). The strip alone names the device; the
-line under the artist stays "From …" (T66). The strip's pill and the marked
-quality plate take the track's accent, which follows the cover, over the bar's glass; the strip
+Atmosphere takes casting through its tokens (foundation §2.16). The cast chip alone names the device;
+the line under the artist stays "From …" (T66). The chip, right of the transport, and the marked
+quality plate take the track's accent, which follows the cover, over the bar's glass; the chip
 adds no glow, blur or motion of its own, and its *Stop* is a flat fill that takes the accent on
-hover. The floor light rises under the marked plate as under any control. The quit dialog is the
+hover. The floor light rises under the marked plate and the chip's *Stop* as under any control. The quit dialog is the
 shared modal on glass, and the reattach banner a notice row with the resting panel shadow.
 
 ## 5. Motion
