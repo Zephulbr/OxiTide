@@ -179,27 +179,7 @@ impl PerfSession {
             }
             _ => {}
         }
-        let (kind, track_id, gap_ms, count) = match &event {
-            AudioPerfEvent::ResolveStart { track_id } => {
-                ("resolve_start", track_id.clone(), None, None)
-            }
-            AudioPerfEvent::DecodeStart { track_id } => {
-                ("decode_start", track_id.clone(), None, None)
-            }
-            AudioPerfEvent::InfoReady { track_id } => ("info_ready", track_id.clone(), None, None),
-            AudioPerfEvent::OutputOpened { track_id } => {
-                ("output_opened", track_id.clone(), None, None)
-            }
-            AudioPerfEvent::CacheHit { track_id } => ("cache_hit", track_id.clone(), None, None),
-            AudioPerfEvent::CacheMiss { track_id } => ("cache_miss", track_id.clone(), None, None),
-            AudioPerfEvent::FirstPcm { track_id } => ("first_pcm", track_id.clone(), None, None),
-            AudioPerfEvent::Advance { track_id, gap_ms } => {
-                ("advance", track_id.clone(), Some(*gap_ms), None)
-            }
-            AudioPerfEvent::Underrun { track_id, count } => {
-                ("underrun", track_id.clone(), None, Some(*count))
-            }
-        };
+        let (kind, track_id, gap_ms, count) = audio_fields(&event);
         let mut row = serde_json::json!({
             "kind": "audio",
             "event": kind,
@@ -280,6 +260,29 @@ impl PerfSession {
     }
 }
 
+/// One audio milestone as `(event name, track, gap ms, underrun count)`: the
+/// row shape shared by the perf session and the field log.
+pub(crate) fn audio_fields(
+    event: &AudioPerfEvent,
+) -> (
+    &'static str,
+    &oxitide_core::TrackRef,
+    Option<u64>,
+    Option<u64>,
+) {
+    match event {
+        AudioPerfEvent::ResolveStart { track_id } => ("resolve_start", track_id, None, None),
+        AudioPerfEvent::DecodeStart { track_id } => ("decode_start", track_id, None, None),
+        AudioPerfEvent::InfoReady { track_id } => ("info_ready", track_id, None, None),
+        AudioPerfEvent::OutputOpened { track_id } => ("output_opened", track_id, None, None),
+        AudioPerfEvent::CacheHit { track_id } => ("cache_hit", track_id, None, None),
+        AudioPerfEvent::CacheMiss { track_id } => ("cache_miss", track_id, None, None),
+        AudioPerfEvent::FirstPcm { track_id } => ("first_pcm", track_id, None, None),
+        AudioPerfEvent::Advance { track_id, gap_ms } => ("advance", track_id, Some(*gap_ms), None),
+        AudioPerfEvent::Underrun { track_id, count } => ("underrun", track_id, None, Some(*count)),
+    }
+}
+
 /// Start the session from the environment. `None` (with no side effects) when
 /// `OXITIDE_PERF_SCENARIO` is unset; a warning and `None` when the directory is
 /// unusable.
@@ -319,34 +322,48 @@ pub fn session() -> Option<&'static Arc<PerfSession>> {
     SESSION.get()
 }
 
+// The free functions below also feed the preview's field log
+// (`field_log.rs`), which is never on during a perf session.
+
 pub fn mark(name: &str) {
     if let Some(session) = session() {
         session.mark(name);
+    } else {
+        crate::field_log::mark(name);
     }
 }
 
 pub fn note_play_command() {
     if let Some(session) = session() {
         session.note_play_command();
+    } else {
+        crate::field_log::note_play_command();
     }
 }
 
 pub fn audio_event(event: AudioPerfEvent) {
     if let Some(session) = session() {
         session.audio_event(event);
+    } else {
+        crate::field_log::audio_event(&event);
     }
 }
 
-/// Emit a desktop event; in a perf session it is serialized once here so its
-/// size can be counted (the emit then forwards the raw JSON unchanged).
+/// Emit a desktop event; in a perf session or with the field log on it is
+/// serialized once here so its size can be counted (the emit then forwards
+/// the raw JSON unchanged).
 pub fn emit_counted<S: Serialize + Clone>(app: &tauri::AppHandle, event: &str, payload: S) {
-    let Some(session) = session() else {
+    let session = session();
+    if session.is_none() && !crate::field_log::active() {
         let _ = tauri::Emitter::emit(app, event, payload);
         return;
-    };
+    }
     match serde_json::value::to_raw_value(&payload) {
         Ok(raw) => {
-            session.note_ipc_event(raw.get().len());
+            match session {
+                Some(session) => session.note_ipc_event(raw.get().len()),
+                None => crate::field_log::note_ipc_event(raw.get().len()),
+            }
             let _ = tauri::Emitter::emit(app, event, raw);
         }
         Err(_) => {
@@ -507,7 +524,7 @@ fn parse_comm(comm: &str) -> Option<String> {
 /// Windows: the process creation time in unix milliseconds from
 /// `GetProcessTimes`; `None` when unavailable.
 #[cfg(windows)]
-fn process_creation_unix_ms() -> Option<u128> {
+pub(crate) fn process_creation_unix_ms() -> Option<u128> {
     use windows::Win32::Foundation::FILETIME;
     use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 
@@ -538,7 +555,7 @@ fn process_creation_unix_ms() -> Option<u128> {
 /// `starttime` anchored to the wall clock by `CLOCK_BOOTTIME` (nanosecond
 /// precision, so back-to-back reads cancel exactly).
 #[cfg(target_os = "linux")]
-fn process_creation_unix_ms() -> Option<u128> {
+pub(crate) fn process_creation_unix_ms() -> Option<u128> {
     let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
     let starttime = parse_stat_starttime(&stat)?;
     let ticks_per_sec = clock_ticks_per_sec()?;
@@ -560,29 +577,29 @@ fn boottime_seconds() -> Option<f64> {
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn process_creation_unix_ms() -> Option<u128> {
+pub(crate) fn process_creation_unix_ms() -> Option<u128> {
     None
 }
 
 /// One process of the app's tree at one sample.
 #[derive(Debug, Clone, PartialEq)]
-struct ProcessSample {
+pub(crate) struct ProcessSample {
     pid: u32,
     name: String,
     /// Working set (Windows) / resident set (Linux), MiB.
-    mb: u64,
+    pub(crate) mb: u64,
     /// Private commit (Windows `PrivateUsage`), MiB; `None` where unavailable.
-    private_mb: Option<u64>,
+    pub(crate) private_mb: Option<u64>,
     /// Kernel + user CPU time consumed so far, ms (cumulative). On Windows
     /// this is sampled at the clock tick (15.6 ms) and charged to whichever
     /// thread is running then, so for short periodic bursts (frame work at
     /// 144 Hz) it can be off several-fold in either direction per launch.
-    cpu_ms: Option<u64>,
+    pub(crate) cpu_ms: Option<u64>,
     /// The same, from the scheduler's exact cycle accounting
     /// (`QueryProcessCycleTime`, invariant-TSC cycles) converted to ms with
     /// the measured TSC rate. Windows x86-64 only; `None` elsewhere.
-    cpu_cycle_ms: Option<u64>,
-    is_self: bool,
+    pub(crate) cpu_cycle_ms: Option<u64>,
+    pub(crate) is_self: bool,
 }
 
 /// TSC cycles per millisecond, measured once against the monotonic clock.
@@ -632,7 +649,7 @@ fn filetime_ticks(time: &windows::Win32::Foundation::FILETIME) -> u64 {
 /// Working set of this process plus all descendant processes (the WebView2
 /// helpers), in MiB, one row per process.
 #[cfg(windows)]
-fn process_memory_rows() -> Vec<ProcessSample> {
+pub(crate) fn process_memory_rows() -> Vec<ProcessSample> {
     use windows::Win32::Foundation::FILETIME;
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -861,7 +878,7 @@ fn read_process_cpu_ms(pid: u32) -> Option<u64> {
 /// Linux: resident memory of this process and every descendant, by walking
 /// `/proc/<pid>/task/*/children`; one row per process.
 #[cfg(target_os = "linux")]
-fn process_memory_rows() -> Vec<ProcessSample> {
+pub(crate) fn process_memory_rows() -> Vec<ProcessSample> {
     use std::collections::{BTreeSet, VecDeque};
 
     let self_pid = std::process::id();
@@ -895,7 +912,7 @@ fn process_memory_rows() -> Vec<ProcessSample> {
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn process_memory_rows() -> Vec<ProcessSample> {
+pub(crate) fn process_memory_rows() -> Vec<ProcessSample> {
     Vec::new()
 }
 

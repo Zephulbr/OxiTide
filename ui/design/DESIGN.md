@@ -886,6 +886,13 @@ are a Storage section. Nothing here branches on mode; each element reads the sem
 - **Restore dialog**: the shared `Modal`. Its checkbox is `--text-muted`; *Restore and restart* is the
   danger button. A refused restore shows the warning notice and *Retry* replaces the confirm label.
   While a restore runs its buttons are off and Escape does nothing.
+- **Mark a problem** (preview builds only; `MarkProblemDialog.svelte`, plan
+  `2026-11-30-v2-preview-field-log.md`): the shared `Modal`. A `--text-muted` line says the moment
+  is already marked, then a three-row textarea (`--surface-2`, 1px `--line`, `--radius-control`)
+  for the optional note. *Close* is the neutral button and *Save* the accent one (the
+  `ConfirmDialog` pair); both end with a "Problem marked" success toast. Settings →
+  Troubleshooting shows a *Field log* row with a *Mark a problem* button (`alert-triangle`) only
+  while the field log runs; release builds never show either.
 
 ### 2.10 OxiTide playlists (V2 M5, T35)
 

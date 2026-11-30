@@ -54,6 +54,8 @@
   import { routeTitle } from "./lib/titles";
   import { t } from "./lib/i18n.svelte";
   import { perf } from "./lib/perf.svelte";
+  import { fieldLog, isMarkProblemShortcut } from "./lib/fieldLog.svelte";
+  import MarkProblemDialog from "./lib/components/MarkProblemDialog.svelte";
   import { dismissBootScreen } from "./lib/bootScreen";
   import { perfHooks } from "./lib/perfHooks";
   import { makeSyntheticTracks } from "./lib/perfFixture";
@@ -99,7 +101,7 @@
   import { tidalDtoRef, type TrackRef } from "./lib/refs";
   import { scrobbled } from "./lib/scrobbled.svelte";
   import { trackFlags } from "./lib/trackFlags.svelte";
-  import { api, FAVORITE_CHANGED_EVENT, SCROBBLE_AUTH_ERROR_EVENT, SCROBBLE_SCROBBLED_EVENT, UPDATE_AVAILABLE_EVENT, trackToQueueItem, type AppGate, type FavoriteChange, type QueueItem, type RepeatMode, type SessionExpired, type StreamMeta, type UpdateInfo } from "./lib/api";
+  import { api, FAVORITE_CHANGED_EVENT, FIELD_MARK_REQUESTED_EVENT, SCROBBLE_AUTH_ERROR_EVENT, SCROBBLE_SCROBBLED_EVENT, UPDATE_AVAILABLE_EVENT, trackToQueueItem, type AppGate, type FavoriteChange, type QueueItem, type RepeatMode, type SessionExpired, type StreamMeta, type UpdateInfo } from "./lib/api";
   import type { QualityDisplay } from "./lib/quality";
 
   interface ExpiredSession {
@@ -462,8 +464,24 @@
       void appearance.init();
       void trackFlags.init();
       void perf.init();
+      void fieldLog.init();
       void mini.init();
     });
+  });
+
+  // The preview's field log (off in release builds): which page each UI row
+  // came from, and the tray's "Mark a problem".
+  $effect(() => {
+    fieldLog.setRoute(nav.route.name);
+  });
+
+  $effect(() => {
+    const unlisten = listen<number>(FIELD_MARK_REQUESTED_EVENT, (event) => {
+      fieldLog.trayMarker(event.payload);
+    });
+    return () => {
+      unlisten.then((off) => off());
+    };
   });
 
   $effect(() => {
@@ -844,6 +862,12 @@
     // A component already handled this key (slider, tabs, menu, row focus):
     // acting on it globally too would double-seek or double-step.
     if (event.defaultPrevented) return;
+    // Preview builds: "Mark a problem" works everywhere, sign-in and typing included.
+    if (fieldLog.active && isMarkProblemShortcut(event)) {
+      event.preventDefault();
+      void fieldLog.requestMarker("shortcut");
+      return;
+    }
     // Zoom also works on the sign-in screen and while typing.
     const zoom = matchZoomShortcut(event);
     if (zoom) {
@@ -1102,6 +1126,20 @@
 {#if customChrome}<WindowControls maximizable={!(appShown && mini.active)} />{/if}
 <ContextMenu {menu} />
 <PerfHud />
+{#if fieldLog.pendingMarker !== null}
+  <MarkProblemDialog
+    onsave={(note) => {
+      fieldLog
+        .saveNote(note)
+        .then(() => toasts.show(t("fieldLog.saved"), { severity: "success" }))
+        .catch((e) => toasts.show(errorMessage(e), { severity: "error" }));
+    }}
+    oncancel={() => {
+      fieldLog.dismissMarker();
+      toasts.show(t("fieldLog.saved"), { severity: "success" });
+    }}
+  />
+{/if}
 
 <style>
   /* Rack's shell has no page area of its own for the sign-in, so the sign-in covers the layer

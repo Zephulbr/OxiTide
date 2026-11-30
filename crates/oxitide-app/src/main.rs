@@ -8,6 +8,7 @@ mod config;
 mod device_caps;
 mod diagnostics;
 mod discord;
+mod field_log;
 mod history;
 mod hotkeys;
 mod identity;
@@ -59,7 +60,7 @@ fn file_writer() -> Option<tracing_appender::non_blocking::NonBlocking> {
         .rotation(tracing_appender::rolling::Rotation::DAILY)
         .filename_prefix(identity::LOG_PREFIX)
         .filename_suffix("log")
-        .max_log_files(5)
+        .max_log_files(identity::LOG_FILES_KEPT)
         .build(&dir)
     {
         Ok(appender) => appender,
@@ -78,12 +79,14 @@ fn file_writer() -> Option<tracing_appender::non_blocking::NonBlocking> {
 
 /// The console layer plus a daily-rotated file log; `RUST_LOG` overrides the
 /// `info` default. The console layer keeps its previous destination (`fmt`
-/// defaults to stdout).
+/// defaults to stdout). Warnings and errors also reach the field log (a no-op
+/// when it is off).
 fn init_logging() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     let registry = tracing_subscriber::registry()
         .with(filter)
+        .with(field_log::FieldLayer)
         .with(tracing_subscriber::fmt::layer());
     match file_writer() {
         Some(writer) => registry
@@ -158,10 +161,16 @@ fn handle_deep_link(app: &tauri::AppHandle, raw: &str) {
 
 fn main() {
     let _ = perf::install();
+    // After the perf session (which turns it off), before logging (whose
+    // warnings it records).
+    let field_log_on = field_log::install();
     #[cfg(target_os = "linux")]
     tray::set_application_name();
     init_logging();
     panic_log::install();
+    if field_log_on {
+        tracing::info!("field log -> {}", field_log::status().dir);
+    }
     perf::mark("logging_ready");
     // Before anything reads the config: the preview root starts as a copy of
     // the 1.x data (V2-D4).
@@ -334,6 +343,7 @@ fn main() {
                 }
             }
             app.state::<AppState>().set_handle(app.handle().clone());
+            field_log::set_app(app.handle());
             // An explicit saved language labels the tray from the start;
             // "system" waits for the UI's `set_shell_language`.
             shell_text::set_language(&app.state::<AppState>().config().ui.language);
@@ -728,6 +738,10 @@ fn main() {
             commands::get_logs_dir,
             commands::open_logs_folder,
             commands::log_page_error,
+            commands::field_log_status,
+            commands::field_ui_events,
+            commands::field_marker_begin,
+            commands::field_marker_note,
             commands::get_diagnostics,
             commands::perf_mark,
             commands::perf_quit,
@@ -803,4 +817,6 @@ fn run_exit_work(app_handle: &tauri::AppHandle) {
     if let Some(local) = state.sources.local() {
         local.shutdown();
     }
+    // After everything else, so its warnings are in the field log too.
+    field_log::finish();
 }

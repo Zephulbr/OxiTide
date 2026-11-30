@@ -114,6 +114,12 @@ pub fn set_window_visible(app: &tauri::AppHandle, visible: bool) {
     }
 }
 
+/// Whether the main window is out of sight (minimized or hidden to the tray),
+/// as last reported. Windows only; elsewhere always `false`.
+pub fn window_hidden() -> bool {
+    FEED.hidden.load(Ordering::SeqCst)
+}
+
 /// The UI needs every tick even while hidden (end-of-track sleep timer).
 pub fn set_live(app: &tauri::AppHandle, live: bool) {
     FEED.live.store(live, Ordering::SeqCst);

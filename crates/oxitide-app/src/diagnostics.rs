@@ -254,7 +254,7 @@ pub fn recent_problems_from_logs() -> Vec<String> {
     recent_problems(&log_tail(&path), home.as_deref(), RECENT_PROBLEMS)
 }
 
-fn home_dir() -> Option<String> {
+pub(crate) fn home_dir() -> Option<String> {
     let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     std::env::var(var).ok().filter(|h| !h.is_empty())
 }

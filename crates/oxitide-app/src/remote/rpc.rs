@@ -1120,6 +1120,11 @@ mod tests {
         "open_logs_folder",
         // The desktop pages' render-failure report; the phone has its own UI.
         "log_page_error",
+        // The preview's field log is the desktop's own record.
+        "field_log_status",
+        "field_ui_events",
+        "field_marker_begin",
+        "field_marker_note",
         "get_diagnostics",
         "perf_mark",
         "perf_quit",

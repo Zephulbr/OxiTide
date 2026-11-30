@@ -21,7 +21,7 @@ Prereqs: Rust 1.99.1 (`rust-toolchain.toml` pins the exact version, with clippy/
 Read the guide for the area you touch before changing it:
 
 - `docs/agents/audio.md` — `crates/oxitide-audio`: network resilience and offline cache, ASIO, DSP/crossfade/AutoMix, autoplay.
-- `docs/agents/app-shell.md` — `crates/oxitide-app`: efficiency rules (queue rev, paused idle, output ring/drain), phone remote, taskbar toolbar, persisted state files (session/history/flags/tray/hotkeys), output picker, Save for Later + collaborators, own-profile edits/uploads, distribution/updater.
+- `docs/agents/app-shell.md` — `crates/oxitide-app`: efficiency rules (queue rev, paused idle, output ring/drain), phone remote, taskbar toolbar, persisted state files (session/history/flags/tray/hotkeys), output picker, Save for Later + collaborators, own-profile edits/uploads, the preview field log (`field_log.rs`, `scripts/field/report.mjs`), distribution/updater.
 - `docs/agents/ui.md` — `ui/`: styling, tokens and modes, Hi-Fi Rack, Home/Explore/search, page data cache, name links, queue dock glide, window chrome, drag and drop, CatJam (beat tracking, output lead).
 - `docs/agents/perf.md` — the `scripts/perf/` harness, scenarios and budgets.
 

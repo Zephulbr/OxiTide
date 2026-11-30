@@ -40,6 +40,8 @@ pub enum ShellText {
     TrayNext,
     TrayPrevious,
     TrayQuit,
+    /// Preview builds only (the field log's "Mark a problem").
+    TrayMarkProblem,
     TaskbarPrevious,
     TaskbarPlay,
     TaskbarPause,
@@ -48,12 +50,13 @@ pub enum ShellText {
 
 impl ShellText {
     #[cfg(test)]
-    pub const ALL: [ShellText; 9] = [
+    pub const ALL: [ShellText; 10] = [
         ShellText::TrayShowHide,
         ShellText::TrayPlayPause,
         ShellText::TrayNext,
         ShellText::TrayPrevious,
         ShellText::TrayQuit,
+        ShellText::TrayMarkProblem,
         ShellText::TaskbarPrevious,
         ShellText::TaskbarPlay,
         ShellText::TaskbarPause,
@@ -67,6 +70,7 @@ impl ShellText {
             ShellText::TrayNext => "tray.next",
             ShellText::TrayPrevious => "tray.previous",
             ShellText::TrayQuit => "tray.quit",
+            ShellText::TrayMarkProblem => "tray.markProblem",
             ShellText::TaskbarPrevious => "taskbar.previous",
             ShellText::TaskbarPlay => "taskbar.play",
             ShellText::TaskbarPause => "taskbar.pause",

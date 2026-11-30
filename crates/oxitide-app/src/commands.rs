@@ -5176,6 +5176,33 @@ pub fn log_page_error(page: String, message: String) {
     tracing::error!("page {page} failed to draw: {message}");
 }
 
+/// The preview's field log (`field_log.rs`): whether it runs, and its folder.
+#[tauri::command(async)]
+pub fn field_log_status() -> crate::field_log::FieldLogStatus {
+    crate::field_log::status()
+}
+
+/// A batch of UI rows (long frames, script errors, slow or failed commands,
+/// route changes) for the field log; returns how many were kept. Unknown
+/// kinds and fields are dropped there, and text is redacted.
+#[tauri::command(async)]
+pub fn field_ui_events(events: Vec<serde_json::Value>) -> usize {
+    crate::field_log::ui_events(&events)
+}
+
+/// "Mark a problem" (shortcut or Settings): pins this moment in the field
+/// log and returns the marker's id for its note; `None` when the log is off.
+#[tauri::command(async)]
+pub fn field_marker_begin(source: String, route: Option<String>) -> Option<u64> {
+    crate::field_log::begin_marker(&source, route.as_deref())
+}
+
+/// The optional note for a marker `field_marker_begin` (or the tray) made.
+#[tauri::command(async)]
+pub fn field_marker_note(id: u64, note: String) {
+    crate::field_log::marker_note(id, &note);
+}
+
 /// Settings → Troubleshooting → Copy diagnostics: a redacted plain-text report
 /// (`diagnostics.rs`). Async: it reads the log and runs `ver` on Windows.
 #[tauri::command(async)]
