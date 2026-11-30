@@ -284,10 +284,12 @@ notice's information tone light in the lamp. Over the shell:
   it, because `RackShell` renders its pages itself. Putting the sign-in in place of the Rack page
   needs a change inside `RackShell`, which is still open.
 
-### 5.14 Casting (V2 M6b, T64)
+### 5.14 Casting (V2 M6b, T64, T66)
 
 The Rack has no player bar and no quality menu, so the deck is the faceplate that says where the
-queue plays, and a cast is started from Setup → Playback → Output (the shared Connect section).
+queue plays, and a cast is started from Setup → Playback → Output (the shared Connect section, where
+another device can be picked while one plays). The VFD's line is the one place that names the device
+(T66: once per view).
 
 - **VFD** (`DeckVfd.svelte`: deck, fold strip and mini alike): under the seek bar a sub line,
   "<device> · <tier>" (or the connecting / reconnecting / stopping sentence), with a small light-bar
@@ -298,8 +300,8 @@ queue plays, and a cast is started from Setup → Playback → Output (the share
   24/96.
 - **Not applied:** under the amp's DSP keys and under the EQ faders, a silk line "Not applied while
   casting". The keys and faders stay usable.
-- **Signal path** (expanded deck): the first lamp keeps TIDAL with the tier, Output reads the
-  device's name, and the info window's Quality row reads "<device> · <tier>".
+- **Signal path** (expanded deck): the first lamp keeps TIDAL with the tier, Output reads "TIDAL
+  Connect" (the device's name in its tooltip), and the info window's Quality row reads the tier.
 - CAST is a painted legend and stays English (I18N-D7); the sentences, the key and its name are
   translated. The queue changer's rows carry the shared "Not on …" label.
 
