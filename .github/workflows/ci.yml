@@ -135,6 +135,11 @@ jobs:
       - name: Clippy (release identity)
         run: cargo clippy -p oxitide-app --all-targets --features release-identity -- -D warnings
 
+      # Perf scenario S18's fake Connect device (M6b T65a) is built only for perf runs:
+      # keep it compiling so a corpus does not find it broken.
+      - name: Clippy (perf-cast)
+        run: cargo clippy -p oxitide-app --all-targets --features perf-cast -- -D warnings
+
   scripts:
     name: Node scripts
     runs-on: ubuntu-22.04

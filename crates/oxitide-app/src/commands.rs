@@ -4369,6 +4369,20 @@ pub fn perf_queue_build(items: Vec<QueueItem>, start: usize) -> Result<(), Strin
     perf_queue_build_items(items, start)
 }
 
+/// Perf scenario S18: what the fake device and cloud queue have seen, against the
+/// engine's queue (`crate::perf_cast`). `None` in every other run and in a build
+/// without `perf-cast`, which is how the driver tells such an exe apart. Async: a read
+/// with no ordering to keep.
+#[tauri::command(async)]
+pub fn perf_cast_status(state: State<'_, AppState>) -> Option<crate::perf_cast::PerfCastStatus> {
+    let fake = crate::perf_cast::active()?;
+    if !state.cast.is_perf_fake() {
+        return None;
+    }
+    let engine = state.player().map(|player| player.engine.clone());
+    Some(fake.status(engine.as_ref()))
+}
+
 fn perf_queue_build_items(items: Vec<QueueItem>, start: usize) -> Result<(), String> {
     if crate::perf::session().is_none() {
         return Err("no perf session".into());

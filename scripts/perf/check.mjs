@@ -255,6 +255,23 @@ export function driveMetrics(rows) {
   return out;
 }
 
+/// S18's driver row as metrics: `cast_sync_ms`, and the fake's request counts (the
+/// whole run's cloud-queue requests, those of the edits, the device's messages).
+export function s18Metrics(row) {
+  const out = {};
+  const names = {
+    cast_sync_ms: "cast_sync_ms",
+    requests: "cast_requests",
+    edit_requests: "cast_edit_requests",
+    device_commands: "cast_device_commands",
+    stale: "cast_stale_writes",
+  };
+  for (const [from, to] of Object.entries(names)) {
+    if (typeof row[from] === "number") out[to] = row[from];
+  }
+  return out;
+}
+
 export function metricsFor(run) {
   const metrics = { scenario: run.scenario, cache_hits: 0, cache_misses: 0 };
   const frames = new Map(); // mode -> number[]
@@ -318,6 +335,12 @@ export function metricsFor(run) {
     }
     if (line.kind === "ui_metrics" && typeof line.metrics?.s16?.analysed === "number") {
       metrics.s16_analysed_tracks = line.metrics.s16.analysed;
+    }
+    // S18: the app says its fake device is on; the driver reports the sync and the
+    // fake's counts once the fake's cloud queue matched the engine's after the edits.
+    if (line.kind === "probe" && line.name === "cast_fake") metrics.cast_fake = 1;
+    if (line.kind === "ui_metrics" && line.metrics?.s18) {
+      Object.assign(metrics, s18Metrics(line.metrics.s18));
     }
     if (line.kind === "ui_metrics") {
       const mode = line.metrics?.mode ?? "instrument";
@@ -495,12 +518,14 @@ export function evaluate(aggregatedRuns, config) {
           : maxOk && minOk
             ? "pass"
             : "fail";
+      // A required row with neither bound (S18's `cast_sync_ms`) only has to be there.
+      const presence = budget.max === undefined && budget.min === undefined;
       results.push({
         scenario: run.scenario,
         metric: budget.metric,
         value,
-        max: budget.max ?? budget.min,
-        bound: `${useMedian ? "median " : ""}${useMin ? "min" : "max"}`,
+        max: presence ? "" : (budget.max ?? budget.min),
+        bound: presence ? "measured" : `${useMedian ? "median " : ""}${useMin ? "min" : "max"}`,
         status,
       });
     }
@@ -575,7 +600,7 @@ function main() {
   for (const result of results) {
     const value = result.value === undefined ? "n/a" : result.value.toFixed(1);
     console.log(
-      `${result.status.toUpperCase().padEnd(10)} ${result.scenario.padEnd(16)} ${result.metric.padEnd(28)} ${value}  (${result.bound} ${result.max})`,
+      `${result.status.toUpperCase().padEnd(10)} ${result.scenario.padEnd(16)} ${result.metric.padEnd(28)} ${value}  (${`${result.bound} ${result.max}`.trim()})`,
     );
   }
   process.exit(ok ? 0 : 1);

@@ -289,7 +289,9 @@ device's address. They may name the device (its `fn`), and its TXT `id` appears 
 | Sessions with no cast | No change to S1–S17 budgets. |
 
 The M6b plan adds one scripted scenario against a fake receiver: a 1,000-item queue cast plus 50
-edits, which must stay within the UI `long_task_max_ms` budget, and no new budget for idle.
+edits, which must stay within the UI `long_task_max_ms` budget, and no new budget for idle. It is
+S18 (T65a), run from a `perf-cast` build whose fake receiver and fake cloud queue live inside the
+app (`docs/agents/perf.md`).
 
 ## 8. Testing
 

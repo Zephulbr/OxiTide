@@ -11,7 +11,8 @@
     "perf:check": "node ../scripts/perf/check.mjs",
     "app:dev": "cd .. && tauri dev",
     "app:build": "cd .. && tauri build",
-    "app:build:perf": "cd .. && tauri build --no-bundle"
+    "app:build:perf": "cd .. && tauri build --no-bundle",
+    "app:build:perf-cast": "cd .. && tauri build --no-bundle --features perf-cast"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
