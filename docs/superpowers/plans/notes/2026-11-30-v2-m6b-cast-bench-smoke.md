@@ -240,3 +240,59 @@ What the bench cannot show, and where it is covered:
 (Fill in: date, build and commit, the receiver's TIDAL version, the probe commit `bench-host` ran from, which items
 passed, the firewall prompts, whether TIDAL's phone app listed the bench and the `suspended` value if so, the lost
 socket's `joined` value, the cast report.)
+
+### Run 1 (2026-12-01, partial: stopped at a bug)
+
+- **Build:** `npm --prefix ui run app:dev` at `v2/t9-integration` `0dbfa24f` (OxiTide Preview 2.0.0-0, debug). Receiver:
+  TIDAL desktop 2.48.0's `tidal_connect_application.exe`. `bench-host --advertise` from `spike/connect-bench-advertise`
+  `41b906c6` (advertised at 192.168.1.189, 172.17.16.1, 127.0.0.1).
+- **§2, first cast (quality menu, playing):** the bench got `PREPARE` of the playing track, `seek` to the PC's
+  position (3:15) and `play` at once; the strip read "Playing on OxiTide bench" with *Stop* and the plate carried
+  the cast mark (owner's screenshot). Pass, bench side and strip.
+- **§3, transport (desktop, tray, phone remote):** pause/play, next (five quick ones too, ~0.5 s apart, each a
+  clean `PREPARE`), seeks, volume (`setVolumeMute` with the slider's level) all reached the bench within
+  milliseconds. Repeat was accepted (no `command_failed`; the receiver keeps repeat itself, so `bench-host` never
+  sees it). Shuffle, playing and paused, changed nothing on the bench, as it should. Volume levels were often sent
+  2–3 times ~100 ms apart (harmless; T67a dedupes them).
+- **§4, the phone:** *Stop* on the phone ended the session (`stop`, `releaseResources`, session state 0; cast log
+  `cast_stopped` reason `phone`); the receiver did not crash. *Play on* → OxiTide bench cast again (`cast_started`
+  by `phone`) at the stopped track and position (0:01), and stayed paused. Pass.
+- **Bug (T67a):** starting a **new album while casting** ended the cast with "OxiTide bench didn't respond":
+  `selectQueueItem` rejected with 1003, then `loadCloudQueue` with no result after 10 s, `cast_stopped` reason
+  `load_failed`, though the bench had loaded the new album's first track. An earlier queue replacement (22:18:50Z)
+  took the edit path: five selects rejected with 1003, the bench changed track three times in 200 ms, and a
+  `refreshQueue` got no result; the cast survived it. §3's edit items wait for T67a.
+- **UI change asked for (T67b):** the cast chip moves from its own row above the controls to beside the transport.
+- **§8, cast report:** *Copy cast report* worked. The report and the `.jsonl` name the device only ("OxiTide bench"):
+  no user id, token, queue or item id, the bench's `oxitide-bench-0001` or an advertised address. Pass. The report:
+
+  ```
+  Cast report: the last 7 days
+  App: OxiTide Preview 2.0.0-0 (preview identity, debug build)
+  OS: Microsoft Windows [Version 10.0.26300.9974] (windows x86_64)
+  Cast log: on
+
+  Events: 13
+    cast_started: 2
+    cast_stopped: 2
+    command_failed: 8
+    server_error: 0
+    socket_lost: 0
+    reconnect: 0
+    token_renewed: 1
+    reattach: 0
+
+  2026-11-30T22:01:11Z  cast_started  by desktop on "OxiTide bench"
+  2026-11-30T22:07:41Z  token_renewed  next state playing
+  2026-11-30T22:18:50Z  command_failed  selectQueueItem resultCode 1003
+  2026-11-30T22:18:50Z  command_failed  selectQueueItem resultCode 1003
+  2026-11-30T22:18:50Z  command_failed  selectQueueItem resultCode 1003
+  2026-11-30T22:18:51Z  command_failed  selectQueueItem resultCode 1003
+  2026-11-30T22:18:51Z  command_failed  selectQueueItem resultCode 1003
+  2026-11-30T22:19:00Z  command_failed  refreshQueue resultCode -1
+  2026-11-30T22:20:35Z  cast_stopped  reason phone
+  2026-11-30T22:20:39Z  cast_started  by phone on "OxiTide bench"
+  2026-11-30T22:27:03Z  command_failed  selectQueueItem resultCode 1003
+  2026-11-30T22:27:13Z  command_failed  loadCloudQueue resultCode -1
+  2026-11-30T22:27:13Z  cast_stopped  reason load_failed
+  ```
