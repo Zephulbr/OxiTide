@@ -1461,7 +1461,9 @@ async fn a_cast_to_the_offered_device_drops_the_offer() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stop_while_the_device_loads_answers_cast_to_and_leaves_nothing() {
     let rig = rig().await;
-    rig.fake.set_silent("loadCloudQueue");
+    // No answer and no notice: a device that shows the new queue has taken
+    // the load even without a result (T67a).
+    rig.fake.ignore("loadCloudQueue");
     rig.queue(tidal(&[1, 2, 3]));
     let stopped_at = Mutex::new(None::<Instant>);
     let cast = rig

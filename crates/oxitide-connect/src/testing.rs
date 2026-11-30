@@ -130,7 +130,32 @@ enum Ctl {
     Drop,
     /// Stop reading: pings go unanswered.
     Stall,
+    /// A deferred `loadCloudQueue` / `refreshQueue` is done: the device now
+    /// holds `items` (cloud item ids) and answers `msg`.
+    Synced {
+        msg: Value,
+        items: Vec<String>,
+    },
 }
+
+/// The cloud items of a queue (by queue id), as the device would read them.
+pub type CloudLookup = Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>;
+
+/// As the bench receiver (2026-12-01): the device holds its own copy of the
+/// cloud queue, which it reads `delay` after a `loadCloudQueue` or a
+/// `refreshQueue` arrives (it answers then), and refuses with `1003` a
+/// `selectQueueItem` that names an item its copy does not have.
+pub struct QueueModel {
+    pub lookup: CloudLookup,
+    pub delay: std::time::Duration,
+    /// After such a refusal the next load or refresh gets no
+    /// `notifyRequestResult`, though the device still takes the queue and
+    /// says so (`notifyQueueChanged`, `notifyMediaChanged`).
+    pub silent_after_refusal: bool,
+}
+
+/// The code the bench receiver refuses a select of an unknown item with.
+pub const UNKNOWN_ITEM: i64 = 1003;
 
 /// What the fake saw, and how it behaves.
 #[derive(Default)]
@@ -152,6 +177,8 @@ pub struct FakeState {
     pub codes: Mutex<HashMap<String, i64>>,
     /// Commands that get no `notifyRequestResult`.
     pub silent: Mutex<HashSet<String>>,
+    /// Commands that get no answer at all (no result, no notice).
+    pub ignored: Mutex<HashSet<String>>,
     /// As the WiiM (probe 2, P3): `setVolume` / `setMute` are applied but
     /// not reported back.
     pub no_volume_echo: AtomicBool,
@@ -161,6 +188,15 @@ pub struct FakeState {
     /// Sent after every `notifySessionStarted` (a rejoining device telling
     /// its state).
     pub on_start: Mutex<Vec<Value>>,
+    /// The device's own copy of the queue (off by default: every select is
+    /// taken).
+    pub queue_model: Mutex<Option<QueueModel>>,
+    /// The items the device holds, under `queue_model`.
+    held: Mutex<HashSet<String>>,
+    /// The next load or refresh goes unanswered (`silent_after_refusal`).
+    mute_next_sync: AtomicBool,
+    /// Selects refused with [`UNKNOWN_ITEM`].
+    pub refused_selects: AtomicUsize,
     ctl: Mutex<Option<mpsc::UnboundedSender<Ctl>>>,
     acceptor: Mutex<Option<TlsAcceptor>>,
 }
@@ -261,6 +297,18 @@ impl FakeReceiver {
         self.state.silent.lock().unwrap().insert(command.into());
     }
 
+    /// `command` gets no answer at all from now on.
+    pub fn ignore(&self, command: &str) {
+        self.state.ignored.lock().unwrap().insert(command.into());
+    }
+
+    /// The device keeps its own copy of the queue from now on
+    /// ([`QueueModel`]), starting with `held` (the items it has now).
+    pub fn model_queue(&self, model: QueueModel, held: Vec<String>) {
+        *self.state.held.lock().unwrap() = held.into_iter().collect();
+        *self.state.queue_model.lock().unwrap() = Some(model);
+    }
+
     /// The commands received so far, by name.
     pub fn commands(&self) -> Vec<String> {
         self.state
@@ -297,6 +345,9 @@ fn status(state: &str, progress: u64) -> Value {
 fn answer(state: &FakeState, msg: &Value, first: bool) -> Vec<Value> {
     let command = msg["command"].as_str().unwrap_or("");
     let mut out = Vec::new();
+    if state.ignored.lock().unwrap().contains(command) {
+        return out;
+    }
     match command {
         "startSession" => {
             let joined = if first {
@@ -367,6 +418,46 @@ fn answer(state: &FakeState, msg: &Value, first: bool) -> Vec<Value> {
     out
 }
 
+/// Under a [`QueueModel`]: a load or refresh is answered once its delay has
+/// passed (`Ctl::Synced`), and a select of an item the device's copy does not
+/// have is refused. `None`: answer as usual.
+fn modelled(state: &Arc<FakeState>, msg: &Value) -> Option<Vec<Value>> {
+    let model = state.queue_model.lock().unwrap();
+    let model = model.as_ref()?;
+    match msg["command"].as_str().unwrap_or("") {
+        "loadCloudQueue" | "refreshQueue" => {
+            let queue_id = msg["queueInfo"]["queueId"]
+                .as_str()
+                .or_else(|| msg["queueId"].as_str())
+                .unwrap_or("")
+                .to_string();
+            let lookup = model.lookup.clone();
+            let delay = model.delay;
+            let ctl = state.ctl.lock().unwrap().clone()?;
+            let msg = msg.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(delay).await;
+                let items = lookup(&queue_id);
+                let _ = ctl.send(Ctl::Synced { msg, items });
+            });
+            Some(Vec::new())
+        }
+        "selectQueueItem" => {
+            let item = msg["mediaInfo"]["itemId"].as_str().unwrap_or("");
+            if state.held.lock().unwrap().contains(item) {
+                return None;
+            }
+            state.refused_selects.fetch_add(1, Ordering::SeqCst);
+            if model.silent_after_refusal {
+                state.mute_next_sync.store(true, Ordering::SeqCst);
+            }
+            Some(vec![json!({"command": "notifyRequestResult",
+                "requestId": msg["requestId"], "resultCode": UNKNOWN_ITEM})])
+        }
+        _ => None,
+    }
+}
+
 async fn serve(tcp: TcpStream, acceptor: TlsAcceptor, state: Arc<FakeState>, first: bool) {
     let tls = match acceptor.accept(tcp).await {
         Ok(tls) => tls,
@@ -394,6 +485,18 @@ async fn serve(tcp: TcpStream, acceptor: TlsAcceptor, state: Arc<FakeState>, fir
                         break;
                     }
                 }
+                Some(Ctl::Synced { msg, items }) => {
+                    *state.held.lock().unwrap() = items.into_iter().collect();
+                    let mute = state.mute_next_sync.swap(false, Ordering::SeqCst);
+                    for reply in answer(&state, &msg, first) {
+                        if mute && reply["command"] == "notifyRequestResult" {
+                            continue;
+                        }
+                        if ws.send(Message::text(reply.to_string())).await.is_err() {
+                            break;
+                        }
+                    }
+                }
             },
             frame = ws.next(), if !stalled => match frame {
                 Some(Ok(Message::Text(text))) => {
@@ -405,7 +508,11 @@ async fn serve(tcp: TcpStream, acceptor: TlsAcceptor, state: Arc<FakeState>, fir
                         && state.silent.lock().unwrap().contains("endSession");
                     stalled = silent_end;
                     let ending = msg["command"] == "endSession" && !silent_end;
-                    for reply in answer(&state, &msg, first) {
+                    let replies = match modelled(&state, &msg) {
+                        Some(replies) => replies,
+                        None => answer(&state, &msg, first),
+                    };
+                    for reply in replies {
                         if ws.send(Message::text(reply.to_string())).await.is_err() {
                             break;
                         }
