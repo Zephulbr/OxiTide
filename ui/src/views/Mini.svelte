@@ -163,16 +163,13 @@
     min-width: 0;
     text-align: center;
   }
-  /* "Playing on <device>" under the track, with its Stop. */
+  /* "Playing on <device>" under the track, with its Stop: the whole chip (no `cast`
+     container here, so it never sheds), ellipsized to the window. */
   .cast {
     display: flex;
     justify-content: center;
     width: 100%;
     min-width: 0;
-  }
-  .cast :global(.cast-strip) {
-    max-width: 100%;
-    padding: 0;
   }
   .title {
     display: block;

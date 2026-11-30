@@ -1177,8 +1177,8 @@ before *Tag health*. It is the shared rows in the semantic tokens; no mode chang
 ### 2.16 Casting to TIDAL Connect (V2 M6b, T64, T66)
 
 While a device plays the queue, every playback surface keeps the song, artist and artwork and says
-where it plays, **naming the device once per view** (the owner, 2026-11-30): the strip carries the
-name and *Stop*; the other surfaces mark the cast with `cast` and the tier. The reference is TIDAL's
+where it plays, **naming the device once per view** (the owner, 2026-11-30): the cast chip carries
+the name and *Stop*; the other surfaces mark the cast with `cast` and the tier. The reference is TIDAL's
 own app while it casts: the song stays, the output button is marked and the quality stays on the
 bar. Semantic tokens only; no mode branches. Icons: Lucide `cast` for casting and the section,
 `speaker` for a device.
@@ -1196,20 +1196,29 @@ bar. Semantic tokens only; no mode branches. Icons: Lucide `cast` for casting an
   known. In the menu, casting, turning the section on and searching keep it open. While casting, the
   menu's tiers are disabled, its note says the device streams for itself, and no PC output is checked;
   picking a PC output (the one checked before the cast too) moves playback back to the PC.
-- **Player bar** (`CastStrip.svelte`): the bar grows by a strip row (`--cast-strip`, 32px, at its
-  top) holding a centred 24px pill: 12% accent wash over `--surface-float`, 45% accent border,
-  `cast` in the accent, "Playing on <device>" in 12/600 with an ellipsis, and *Stop* (11/700 on
-  `--surface-3`, accent on hover). Connecting, reconnecting and stopping change the sentence and mute
-  the icon; connecting has no *Stop*, stopping disables it. `--player-height` grows with the bar, so
-  every bottom clearance follows. Only the pill takes the pointer, so the seek stays reachable.
-- **Under the artist** the third line stays what it is on the PC ("From …"); the strip names the
+- **Player bar** (`CastStrip.svelte`; the owner, 2026-12-01): a chip in the controls row, right of
+  the transport, centred in the room between it and the right-hand controls; the bar keeps its
+  height. It is built like the quality plate (26px, 13px radius, hairline): 10% accent wash over
+  `--surface-1`, 45% accent border, `cast` in the accent, the device's name in 12/600 with an
+  ellipsis (the cast mark says "playing on"; the sentence "Playing on <device>" is the status and the
+  tooltip; the mini player shows the sentence), and *Stop* as a 20px key inside its right end (11/700
+  on `--surface-3`, accent on hover, the floor light under it like any bar control). Connecting,
+  reconnecting and stopping show their sentence and mute the icon; connecting has no *Stop*,
+  stopping disables it. Its slot is a `cast` size container with a 56px floor, so the transport
+  holds dead-centre as without a cast wherever both sides fit, and the chip sheds by the slot's
+  width: the text ellipsizes; under 168px it leaves the eye (still the status and the tooltip) and
+  *Stop* becomes a round key with a filled `square`. That compact chip (56px) is the floor at every
+  width: where the sides only just fit, the transport gives way to the left rather than the chip
+  leaving, and under the bar's 800px tier the slot holds 56px taken from the title, so *Stop* stays
+  on the bar once the plate goes (640px).
+- **Under the artist** the third line stays what it is on the PC ("From …"); the chip names the
   device (T66: T64's "<device> · <tier>" line there named it twice).
 - **Quality plate:** accent border and 16% accent fill (a `Highlight` outline in contrast themes),
   `cast` + the tier; no format, BP or DSP segment. The tier is the track's, capped by the quality the
   cast began with; never a sample rate or bit depth.
-- **Now Playing** (the strip shows under it): an accent-bordered badge, `cast` + the tier, in the
-  quality badge's place; the device's name is its tooltip only. **Mini player:** the strip's pill
-  under the track.
+- **Now Playing** (the bar's chip shows under it): an accent-bordered badge, `cast` + the tier, in
+  the quality badge's place; the device's name is its tooltip only. **Mini player:** the whole chip
+  under the track (no `cast` container there, so it never sheds).
 - **Queue:** a Local row carries a bordered 11/600 label "Not on <device>" before its artist, with its
   cover, title and artist at 50%.
 - **Settings → Playback:** Volume leveling, Equalizer, Crossfade and AutoMix each start with a 12.5/600

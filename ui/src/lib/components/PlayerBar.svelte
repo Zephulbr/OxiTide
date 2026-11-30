@@ -206,9 +206,9 @@
 
   let plateButton = $state<HTMLButtonElement | null>(null);
 
-  /// Casting (spec §5.4): the strip's phase (it starts before the engine hands over),
+  /// Casting (spec §5.4): the cast chip's phase (it starts before the engine hands over),
   /// and once it has, the cast mark and tier on the plate. The device is named in the
-  /// strip only (T66).
+  /// chip only (T66).
   const castView = $derived(cast.view(player.state.cast));
   const castDevice = $derived(player.state.cast?.device_name ?? null);
   const castQuality = $derived(castTier.label(player.state));
@@ -448,9 +448,6 @@
 {/snippet}
 
 <div class="player" class:casting={castView !== null} bind:this={barEl}>
-  {#if castView}
-    <CastStrip view={castView} onstop={(device) => void cast.stop(device)} />
-  {/if}
   {#if player.state.current}
     {@const current = player.state.current}
     {@const fav = favorites.hasTrack(current.track_id)}
@@ -480,8 +477,9 @@
             <div class="now" use:marquee use:menuFor={nowMenuItems} use:dragSource={dragCurrent}>
               <strong class="title" data-marquee><span><NameLink label={current.title} onOpen={albumLinkable(current) ? () => void openAlbum(current) : undefined} /></span></strong>
               <span class="muted artist" data-marquee><span><QueueArtistLinks item={current} {go} /></span></span>
-              <!-- The third line stays "From …" while casting: the strip above names
-                   the device (the owner, 2026-11-30: the device is named once). -->
+              <!-- The third line stays "From …" while casting: the cast chip right of
+                   the transport names the device (the owner, 2026-11-30: the device is
+                   named once). -->
               {#if from}
                 <span class="from" data-marquee><span><span class="from-label">{from.label}</span> <NameLink label={from.name} onOpen={from.open} /></span></span>
               {/if}
@@ -547,6 +545,15 @@
       </div>
 
       <div class="zone right">
+        <!-- Casting: the chip takes the room between the transport and the controls
+             here (spec §5.8). Its slot adds nothing to the zone's width, so the
+             transport holds where it is; the chip sheds as the slot narrows. -->
+        {#if castView}
+          <div class="cast-slot">
+            <CastStrip view={castView} short onstop={(device) => void cast.stop(device)} />
+          </div>
+        {/if}
+
         <button
           class="ibtn"
           data-floor
@@ -615,7 +622,11 @@
       </div>
     </div>
   {:else}
-    <span class="idle muted"><Icon name="music" size={16} /> {t("player.nothingPlaying")}</span>
+    <span class="idle muted">
+      <Icon name="music" size={16} /> {t("player.nothingPlaying")}
+      <!-- A cast with no track loaded here (rare): the chip keeps its Stop in reach. -->
+      {#if castView}<CastStrip view={castView} onstop={(device) => void cast.stop(device)} />{/if}
+    </span>
   {/if}
 </div>
 
@@ -632,11 +643,6 @@
     container: bar / inline-size;
     display: grid;
     align-items: center;
-  }
-  /* A cast adds the strip's row above the controls (the bar grows by
-     --cast-strip, app.css). */
-  .player.casting {
-    grid-template-rows: var(--cast-strip) minmax(0, 1fr);
   }
   .row {
     display: grid;
@@ -655,6 +661,20 @@
      the nowrap title's min-content would otherwise hold it wider. */
   .zone.center { justify-self: center; gap: 10px; }
   .zone.right { justify-self: end; }
+  /* Casting: the right zone spans its track and the cast chip's slot takes what its
+     controls leave, centring the chip between them and the transport. The slot is a
+     size container (CastStrip sheds by its width). Its 56px floor keeps the compact
+     chip (cast mark and the round Stop key) on the bar at every width; where both
+     sides only just fit, the transport gives way to the left by that much instead of
+     the chip leaving. */
+  .player.casting .zone.right { justify-self: stretch; }
+  .cast-slot {
+    container: cast / inline-size;
+    display: flex;
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 56px;
+  }
 
   /* Hover light (AR-1 site, AR-2 hover): accent light rising from the bottom
      edge. A faint wash runs along the whole edge and swells, on a bell curve,
@@ -1077,12 +1097,15 @@
     .plate > .chev { display: none; }
   }
   /* From here the transport stops holding dead-center, so the title takes
-     the room the trimmed right zone no longer needs. */
+     the room the trimmed right zone no longer needs. The cast chip's slot then
+     holds the chip's compact width (cast mark and the round Stop key, 52px),
+     taken from the title, so Stop stays on the bar (the plate goes at 640px). */
   @container bar (width < 800px) {
     .row { grid-template-columns: minmax(0, 1fr) auto auto; }
     .mini,
     .zone.right > :global(.moon:not(.on)),
     .plate > .seg { display: none; }
+    .cast-slot { flex: none; width: 56px; }
   }
   @container bar (width < 640px) {
     .plate { display: none; }

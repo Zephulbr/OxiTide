@@ -118,13 +118,18 @@ describe("the other surfaces", () => {
     expect(screen.getByText(NOT_APPLIED)).toBeTruthy();
   });
 
-  it("shows the strip and its Stop in the mini player", async () => {
-    render(Mini_, {
+  it("shows the cast chip and its Stop in the mini player, under the track", async () => {
+    const { container } = render(Mini_, {
       player: fakePlayer({ cast: CAST }),
       favorites: favorites(),
       mini: { queueOpen: false } as unknown as Mini,
     });
     expect(screen.getByText("Playing on Den")).toBeTruthy();
+    // Whole, in its own line between the track and the seek (no `cast` container to shed it).
+    const chip = container.querySelector(".cast-strip")!;
+    expect(chip.parentElement?.classList.contains("cast")).toBe(true);
+    expect(chip.parentElement?.previousElementSibling?.classList.contains("meta")).toBe(true);
+    expect(screen.getByRole("button", { name: "Stop casting to Den" }).textContent?.trim()).toBe("Stop");
     await fireEvent.click(screen.getByRole("button", { name: "Stop casting to Den" }));
     expect(backend.sent("stop_cast")).toEqual([{ keepPlaying: false }]);
   });

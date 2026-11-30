@@ -208,12 +208,43 @@ describe("PlayerBar: the quality menu's Connect section", () => {
 });
 
 describe("PlayerBar: while casting", () => {
-  it("shows the strip, keeps the third line and marks the plate", async () => {
+  // The owner, 2026-12-01: the chip sits in the controls row, right of the transport,
+  // and the bar keeps its height (no row of its own above the controls).
+  it("sets the chip in the controls row, right of the transport", () => {
+    const { view } = setup({ cast: CAST });
+    const chip = view.container.querySelector(".cast-strip")!;
+    const slot = chip.parentElement!;
+    expect(slot.classList.contains("cast-slot")).toBe(true);
+    const zone = slot.parentElement!;
+    expect(zone.classList.contains("right")).toBe(true);
+    // First in the right zone, so it sits between the transport and the queue button.
+    expect(zone.firstElementChild).toBe(slot);
+    expect(zone.previousElementSibling?.classList.contains("center")).toBe(true);
+    expect(zone.parentElement?.classList.contains("row")).toBe(true);
+    // Nothing of the cast's stands outside the row.
+    const bar = view.container.querySelector(".player")!;
+    expect([...bar.children].some((child) => child.classList.contains("cast-strip"))).toBe(false);
+    expect(chip.getAttribute("title")).toBe("Playing on Den");
+    // The bar shows the device's name beside the cast mark; the sentence is the status.
+    expect(chip.querySelector(".text")?.textContent?.trim()).toBe("Den");
+    expect(chip.querySelector(".text")?.getAttribute("aria-hidden")).toBe("true");
+    const stop = screen.getByRole("button", { name: "Stop casting to Den" });
+    expect(stop.getAttribute("title")).toBe("Stop casting to Den");
+    expect(stop.textContent?.trim()).toBe("Stop");
+  });
+
+  it("keeps the chip with nothing loaded on the PC", () => {
+    setup({ cast: CAST, current: null });
+    expect(screen.getByRole("status").textContent?.trim()).toBe("Playing on Den");
+    expect(screen.getByRole("button", { name: "Stop casting to Den" })).toBeTruthy();
+  });
+
+  it("shows the chip, keeps the third line and marks the plate", async () => {
     playSource.set({ kind: "playlist", name: "Road trip", route: { name: "playlist", id: "p1" } }, ["tidal:1"]);
     const state = { cast: CAST, preferred_quality: "max" as const, stream: null };
     const { view, player } = setup(state);
     expect(screen.getByRole("status").textContent?.trim()).toBe("Playing on Den");
-    // The song stays, and the third line is "From …" as on the PC: the strip alone names
+    // The song stays, and the third line is "From …" as on the PC: the chip alone names
     // the device (the owner, 2026-11-30; T66).
     expect(screen.getByText("Track 1")).toBeTruthy();
     expect(screen.getByText("Road trip")).toBeTruthy();
@@ -230,7 +261,7 @@ describe("PlayerBar: while casting", () => {
     expect(view.container.querySelector(".player")?.classList.contains("casting")).toBe(true);
   });
 
-  it("stops from the strip", async () => {
+  it("stops from the chip", async () => {
     setup({ cast: CAST });
     await fireEvent.click(screen.getByRole("button", { name: "Stop casting to Den" }));
     expect(backend.sent("stop_cast")).toEqual([{ keepPlaying: false }]);
@@ -263,7 +294,7 @@ describe("PlayerBar: while casting", () => {
     await waitFor(() => expect(view.container.querySelector(".cast-strip")).toBeNull());
   });
 
-  it("has no strip and no mark while the PC plays", () => {
+  it("has no chip and no mark while the PC plays", () => {
     const { view } = setup({ current: queueItem(2) });
     expect(view.container.querySelector(".cast-strip")).toBeNull();
     expect(plate(view.container).classList.contains("casting")).toBe(false);

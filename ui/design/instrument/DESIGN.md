@@ -92,12 +92,12 @@ semantic tokens as the Local pages (foundation §2.13), with no rule that depend
 open row's wash and the *Apply fix* button take the tone's `--accent`; the explanations, counts and
 file lists take its `--text-muted`.
 
-Casting (V2 M6b, T64): the player bar's strip, the marked quality plate, the output menus' Connect
-section, the queue's "Not on …" label, the settings line, the quit dialog and the reattach banner
-read the same semantic tokens (foundation §2.16), with no rule that depends on the tone. The accent
-marks are the tone's `--accent`; the strip sits on the opaque bar, and nothing in casting moves
-unless it is touched. The strip alone names the device; the line under the artist stays "From …"
-(T66).
+Casting (V2 M6b, T64): the player bar's cast chip, the marked quality plate, the output menus'
+Connect section, the queue's "Not on …" label, the settings line, the quit dialog and the reattach
+banner read the same semantic tokens (foundation §2.16), with no rule that depends on the tone. The
+accent marks are the tone's `--accent`; the chip sits in the opaque bar's controls row, right of the
+transport, and nothing in casting moves unless it is touched. The chip alone names the device; the
+line under the artist stays "From …" (T66).
 
 ## 6. Performance role
 
