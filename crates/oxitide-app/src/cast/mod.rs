@@ -96,10 +96,15 @@ pub struct Cast {
     pub discovery: Arc<discovery::Discovery>,
     /// The cast (it writes `cast.json`, `cast_devices.json` and the cast log's events).
     pub controller: controller::Controller,
+    /// Perf scenario S18's fake device and cloud queue are on (`crate::perf_cast`).
+    perf_fake: bool,
 }
 
 impl Default for Cast {
     fn default() -> Self {
+        if let Some(fake) = crate::perf_cast::active() {
+            return Self::for_perf(fake);
+        }
         let known = Arc::new(known::KnownDevices::with_path(config_file(
             "cast_devices.json",
         )));
@@ -110,11 +115,42 @@ impl Default for Cast {
             known,
             log,
             discovery: Arc::new(discovery::Discovery::new(Arc::new(discovery::MdnsBrowser))),
+            perf_fake: false,
         }
     }
 }
 
 impl Cast {
+    /// Perf scenario S18 (`perf-cast` builds only): the controller finds the fake device
+    /// and trusts its test CA; its files stay in the run's temporary folder, out of the
+    /// identity's config.
+    fn for_perf(fake: &crate::perf_cast::PerfCast) -> Self {
+        let dir = fake.dir();
+        let known = Arc::new(known::KnownDevices::with_path(Some(
+            dir.join("cast_devices.json"),
+        )));
+        let log = Arc::new(log::CastLog::with_path(Some(dir.join("cast.jsonl"))));
+        let store = Arc::new(store::CastStore::with_path(Some(dir.join("cast.json"))));
+        Self {
+            controller: controller::Controller::with_parts(
+                known.clone(),
+                log.clone(),
+                store,
+                fake.finder(),
+                fake.options(),
+            ),
+            known,
+            log,
+            discovery: Arc::new(discovery::Discovery::new(Arc::new(discovery::MdnsBrowser))),
+            perf_fake: true,
+        }
+    }
+
+    /// Whether this is S18's fake (`crate::perf_cast`).
+    pub fn is_perf_fake(&self) -> bool {
+        self.perf_fake
+    }
+
     /// A device's name as the app knows it (the known list, else the running browse), for
     /// the connecting phase before the cast's own browse answers.
     pub fn name_hint(&self, id: &str) -> Option<String> {

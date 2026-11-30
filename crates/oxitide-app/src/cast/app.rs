@@ -68,15 +68,21 @@ pub fn install(app: &AppHandle) {
         .set_ui(Arc::new(Window(app.clone())));
 }
 
-/// What a cast command needs of the app now.
+/// What a cast command needs of the app now. In perf scenario S18 (`perf-cast` builds
+/// only) the cast gets the fake's placeholder client instead of the account's, and
+/// devices on (`crate::perf_cast`).
 pub fn context(state: &AppState) -> CastContext {
     let config = state.config();
-    CastContext {
+    let mut ctx = CastContext {
         engine: state.player().map(|player| player.engine.clone()),
         client: state.client.read().unwrap().clone(),
         show_devices: config.connect.show_devices,
         quality: config.streaming.quality.to_quality(),
+    };
+    if let Some(fake) = crate::perf_cast::active() {
+        fake.apply(&mut ctx);
     }
+    ctx
 }
 
 /// One place for every quit the user starts (the tray's Quit, a window close with

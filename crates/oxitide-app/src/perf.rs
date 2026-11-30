@@ -233,6 +233,22 @@ impl PerfSession {
         }));
     }
 
+    /// A `probe` row: something this run has on (S18's fake device: `cast_fake`), with
+    /// `fields` beside its name.
+    pub fn probe(&self, name: &str, fields: serde_json::Value) {
+        let mut row = serde_json::json!({
+            "kind": "probe",
+            "name": name,
+            "t_ms": self.elapsed_ms(),
+        });
+        if let (Some(row), serde_json::Value::Object(fields)) = (row.as_object_mut(), fields) {
+            for (key, value) in fields {
+                row.entry(key).or_insert(value);
+            }
+        }
+        self.write(row);
+    }
+
     /// One row each time the engine starts or stops waiting for a track's bytes (a
     /// local file's read-ahead on the disk, or a download).
     pub fn engine_event(&self, event: &EngineEvent) {
@@ -463,6 +479,15 @@ pub fn emit_counted<S: Serialize + Clone>(app: &tauri::AppHandle, event: &str, p
 pub fn ui_metrics(metrics: serde_json::Value) {
     if let Some(session) = session() {
         session.ui_metrics(metrics);
+    }
+}
+
+/// See [`PerfSession::probe`]; nothing without a perf session.
+// Only S18's fake calls it, in a `perf-cast` build.
+#[cfg_attr(not(feature = "perf-cast"), allow(dead_code))]
+pub fn probe(name: &str, fields: serde_json::Value) {
+    if let Some(session) = session() {
+        session.probe(name, fields);
     }
 }
 
@@ -1164,6 +1189,20 @@ mod tests {
             .collect();
         assert_eq!(on, [true, false]);
         assert_eq!(rows(&session, "probe")[0]["name"], "buffering");
+    }
+
+    #[test]
+    fn a_probe_row_carries_its_fields_but_never_overwrites_its_own() {
+        let session = PerfSession::create_in(&temp_dir("probe"), "S18").unwrap();
+        session.probe(
+            "cast_fake",
+            serde_json::json!({"marker": "m", "device": "d", "kind": "other"}),
+        );
+        let row = &rows(&session, "probe")[0];
+        assert_eq!(row["name"], "cast_fake");
+        assert_eq!(row["marker"], "m");
+        assert_eq!(row["device"], "d");
+        assert!(row["t_ms"].as_u64().is_some());
     }
 
     #[test]

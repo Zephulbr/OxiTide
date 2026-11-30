@@ -10,6 +10,12 @@ license.workspace = true
 # default) is "OxiTide Preview", which shares none of them with the 1.x
 # install. Pair it with `tauri.identity-release.conf.json`.
 release-identity = []
+# Perf scenario S18 (M6b T65a): a fake TIDAL Connect device and cloud queue inside the
+# app, on loopback, behind a test CA (`src/perf_cast/`). Off by default and never in a
+# release: it brings `oxitide-connect`'s `test-support` into the binary. Build it with
+# `npm --prefix ui run app:build:perf-cast`; it does anything only when started with
+# `OXITIDE_PERF_SCENARIO=S18`.
+perf-cast = ["oxitide-connect/test-support"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

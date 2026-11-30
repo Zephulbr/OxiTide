@@ -1279,6 +1279,7 @@ mod tests {
         "get_perf_snapshot",
         "perf_submit_ui_metrics",
         "perf_queue_build",
+        "perf_cast_status",
         "get_remote_status",
         "set_remote_enabled",
         "set_remote_settings",

@@ -2,7 +2,8 @@
 //! fake receiver on `127.0.0.1` and a log capture. Nothing here is built
 //! outside tests: this crate's own, or other crates' through the
 //! `test-support` feature (a dev-dependency feature; the log capture stays
-//! this crate's). No real id or token appears.
+//! this crate's), and the app's off-by-default `perf-cast` measurement build
+//! (perf scenario S18). No real id or token appears.
 
 use std::collections::{HashMap, HashSet};
 #[cfg(test)]

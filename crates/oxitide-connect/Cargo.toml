@@ -13,7 +13,9 @@ license.workspace = true
 # The fake receiver, its test CA and a session that trusts it, for other
 # crates' tests (oxitide-app's cast tests). Enable it from `[dev-dependencies]`
 # only: with resolver 2 it never reaches a normal build, so no config or
-# release binary can trust another CA (TC-D7).
+# release binary can trust another CA (TC-D7). The one other way in is
+# oxitide-app's off-by-default `perf-cast` feature (perf scenario S18), a
+# measurement build that is never released.
 test-support = ["dep:rcgen"]
 
 [dependencies]

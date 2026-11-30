@@ -26,6 +26,7 @@ mod mixes;
 mod palette;
 mod panic_log;
 pub mod perf;
+mod perf_cast;
 mod player;
 mod position_feed;
 mod profile_art;
@@ -792,6 +793,7 @@ fn main() {
             commands::get_perf_snapshot,
             commands::perf_submit_ui_metrics,
             commands::perf_queue_build,
+            commands::perf_cast_status,
             commands::analyze_cover,
             commands::get_remote_status,
             commands::set_remote_enabled,
