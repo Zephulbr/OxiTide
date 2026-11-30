@@ -222,6 +222,10 @@ type BeatAnalyzer = Arc<dyn Fn(&BeatWindow) -> Option<BeatClock> + Send + Sync>;
 /// Beat clocks kept per track, so a replay or a seek back starts in time.
 const BEAT_CACHE: usize = 64;
 
+/// Previous restarts the current item once it has played longer than this,
+/// on the PC and while casting (`render_mode`); before it, Previous goes back.
+pub const PREV_RESTART_MS: u64 = 3000;
+
 /// The beat helper thread's job slot: only the newest window waits.
 #[derive(Default)]
 struct BeatJobs {
@@ -876,6 +880,23 @@ impl Engine {
         (queue.current().cloned(), changed)
     }
 
+    /// Whether a local `Prev` restarts the current item: it has played past
+    /// [`PREV_RESTART_MS`] (the position belongs to it).
+    fn prev_restarts(&self) -> bool {
+        let q = self.inner.queue.lock().unwrap();
+        let Some(current) = q.current() else {
+            return false;
+        };
+        let belongs = self
+            .inner
+            .position_track
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|track| same_track(track, &current.track_id));
+        belongs && self.inner.position_ms.load(Ordering::SeqCst) > PREV_RESTART_MS
+    }
+
     /// Replace the playback context via `mutate` and announce the new queue
     /// and current track to listeners. Returns the context it started, read
     /// under the same lock as the change.
@@ -1036,6 +1057,11 @@ impl Engine {
                 self.emit(EngineEvent::State(self.state()));
             }
             EngineCmd::Prev => {
+                // Past the first seconds, Previous starts the track over
+                // (keeping play / pause), as it does while casting.
+                if self.prev_restarts() {
+                    return self.handle(EngineCmd::Seek(0));
+                }
                 let (item, changed) = self.mutate_queue_if_changed(|q| {
                     q.prev();
                 });
@@ -8397,6 +8423,42 @@ mod tests {
         assert_eq!(output.samples().len(), before_samples);
         gate.release(1);
         gate.release(2);
+    }
+
+    /// Previous past `PREV_RESTART_MS` starts the current track over, keeping
+    /// it paused; before that it goes back a track (the owner, 2026-11-30).
+    #[test]
+    fn prev_restarts_the_track_past_three_seconds_else_goes_back() {
+        let (plan, files) = fixture_plan();
+        let (engine, _output) = engine_with(plan, files);
+        let long = |id| QueueItem {
+            duration_secs: 200,
+            ..item(id)
+        };
+        let restore = |position_ms| {
+            engine
+                .handle(EngineCmd::RestoreSession {
+                    items: vec![long(1), long(2)],
+                    start: 1,
+                    position_ms,
+                    shuffle: false,
+                    repeat: RepeatMode::Off,
+                })
+                .unwrap();
+        };
+
+        restore(PREV_RESTART_MS + 2_000);
+        engine.handle(EngineCmd::Prev).unwrap();
+        let state = engine.state();
+        assert_eq!(state.current.map(|i| i.track_id), Some(tid(2)), "kept");
+        assert_eq!(state.position_ms, 0, "from the start");
+        assert!(!state.playing, "still paused");
+
+        restore(PREV_RESTART_MS);
+        engine.handle(EngineCmd::Prev).unwrap();
+        let state = engine.state();
+        assert_eq!(state.current.map(|i| i.track_id), Some(tid(1)), "back");
+        engine.shutdown();
     }
 
     /// An output that records the spec passed to `open`.

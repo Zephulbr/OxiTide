@@ -555,6 +555,56 @@ fn a_quality_change_while_casting_restarts_nothing_on_the_pc() {
     assert_eq!(rig.output.samples().len(), samples, "audio written");
 }
 
+/// T66's switch: the handback says whether the device played, and the next
+/// device loads from that item and position playing as it did, with nothing
+/// played or opened on the PC in between.
+#[test]
+fn a_switch_hands_back_paused_and_the_next_device_loads_playing_as_the_last() {
+    let rig = Rig::new();
+    rig.restore(vec![item(1), item(2), item(3)], 0, 0);
+    let (first, sender) = rig.cast();
+    sender.send(current(&rig, 1));
+    sender.send(status(true, 61_000));
+    wait_for(|| rig.state().playing && rig.state().position_ms == 61_000);
+
+    assert!(rig.engine.stop_render(false).unwrap(), "it was playing");
+    assert!(first.calls().contains(&Call::Stop(false)));
+    let state = rig.state();
+    assert!(!state.playing, "paused on the PC");
+    assert_eq!(state.current_index, Some(1));
+    assert_eq!(state.position_ms, 61_000);
+
+    let next = Arc::new(FakeRenderer::default());
+    let (_next_sender, receiver) = report_channel();
+    rig.engine
+        .start_render_with(next.clone(), info(), receiver, Some(true))
+        .unwrap();
+    assert!(matches!(
+        next.calls().first(),
+        Some(Call::Load {
+            start: 1,
+            position_ms: 61_000,
+            play: true,
+            ..
+        })
+    ));
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(rig.output.opens(), 0, "nothing opened on the PC");
+    assert_eq!(rig.resolves.load(Ordering::SeqCst), 0, "nothing resolved");
+
+    // A paused device hands back `false`, and `None` follows the PC.
+    assert!(!rig.engine.stop_render(false).unwrap());
+    let third = Arc::new(FakeRenderer::default());
+    let (_third_sender, receiver) = report_channel();
+    rig.engine
+        .start_render_with(third.clone(), info(), receiver, None)
+        .unwrap();
+    assert!(matches!(
+        third.calls().first(),
+        Some(Call::Load { play: false, .. })
+    ));
+}
+
 #[test]
 fn a_local_current_item_casts_from_the_next_tidal_item() {
     let rig = Rig::new();
