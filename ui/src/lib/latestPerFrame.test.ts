@@ -38,13 +38,16 @@ describe("latestPerFrame", () => {
     expect(sent).toEqual([0.4, 0.5]);
   });
 
-  it("flush sends at once and a pending value never overtakes it", () => {
+  it("cancel drops a pending value and sends nothing itself", () => {
     const frames = manualFrames();
     const sent: number[] = [];
     const volume = latestPerFrame<number>((v) => sent.push(v), frames.schedule, frames.cancel);
     volume.push(0.2);
-    volume.flush(0.9);
+    volume.cancel();
     frames.run();
-    expect(sent).toEqual([0.9]);
+    expect(sent).toEqual([]);
+    volume.push(0.3);
+    frames.run();
+    expect(sent).toEqual([0.3]);
   });
 });

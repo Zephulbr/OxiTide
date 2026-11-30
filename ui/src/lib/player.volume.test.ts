@@ -31,4 +31,21 @@ describe("player volume while fixed (ASIO)", () => {
 
     expect(mocks.setVolume).toHaveBeenCalledWith(0.3, true);
   });
+
+  it("a release sends its level once, with nothing pending after it", async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.setVolume.mockReset().mockResolvedValue(undefined);
+      const player = createPlayer();
+      player.state.volume_fixed = false;
+
+      void player.setVolume(0.4); // a drag frame still pending
+      await player.setVolume(0.52, true); // the release
+      vi.advanceTimersByTime(100);
+
+      expect(mocks.setVolume.mock.calls).toEqual([[0.52, true]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
