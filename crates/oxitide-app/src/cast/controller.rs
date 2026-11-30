@@ -21,6 +21,13 @@
 //! playing*), `end_now` (the exits that cannot ask, and the quit's *Stop*: TC-D10's
 //! budget, from a thread outside the cast runtime).
 //!
+//! **Moving playback (T66).** `cast_to` another device while casting switches: the
+//! running cast stops as *Stop* does and the new one loads where it was, playing if it
+//! was (`Engine::start_render_with`'s `play`; the engine holds the queue paused in
+//! between). `to_pc` (a PC output picked while casting) stops the cast and resumes on the
+//! PC if the device was playing. `cast.json`'s records are per cast, so the old cast's
+//! background finish leaves the new one's alone.
+//!
 //! **Locks.** `slot` is a leaf: nothing is called and nothing is dropped under it (an old
 //! renderer is dropped after it is released, the `TidalResolver` rule). Events are
 //! emitted after it is released.
@@ -234,6 +241,20 @@ struct Active {
     watcher: Option<mpsc::UnboundedSender<Stopping>>,
     /// A stop that arrived while connecting: the cast is dropped once connected.
     cancelled: bool,
+    /// A switch from another device (T66): whether that one was playing, so the load
+    /// plays as it did. `None` for a cast from the PC (the load follows the PC).
+    play: Option<bool>,
+}
+
+/// What `Shared::begin` made of a new cast.
+enum Claim {
+    /// Nothing was casting: cast `gen` is connecting.
+    Fresh(u64),
+    /// The device being cast to: nothing to do.
+    Same,
+    /// Another device was casting: cast `gen` is connecting, and `old` (out of the slot)
+    /// is to be stopped by the caller.
+    Switch { gen: u64, old: Active },
 }
 
 /// TC-D11: a device found at startup, playing the cast `cast.json` describes.
@@ -348,6 +369,13 @@ impl Controller {
     /// `cast_to` (`by` desktop) and `remote_cast_to` (`by` phone; the caller checked the
     /// known list). `hint` is the device's name if the app knows it, for the connecting
     /// phase before the browse answers.
+    ///
+    /// **Switching (T66).** While another device is casting (or reconnecting), that cast
+    /// stops as *Stop* does (`StopReason::Switched`) and this one starts from the item and
+    /// position handed back, playing if the other device was. The engine holds the queue
+    /// paused in between, so the PC plays nothing; a cast that then fails leaves it there.
+    /// The device being cast to is `Ok` with nothing done; a cast still connecting or
+    /// stopping is `already_casting`.
     pub async fn cast_to(
         &self,
         ctx: CastContext,
@@ -376,9 +404,17 @@ impl Controller {
             id: device_id.clone(),
             name: hint.map(|n| super::clean_name(&n)).unwrap_or_default(),
         };
-        let gen = self.shared.begin(device, engine.clone())?;
+        let (gen, play) = match self.shared.begin(device, engine.clone(), true)? {
+            Claim::Same => return Ok(()),
+            Claim::Fresh(gen) => (gen, None),
+            Claim::Switch { gen, old } => {
+                let was_playing = self.shared.retire(old, StopReason::Switched);
+                self.shared.set_play(gen, was_playing);
+                (gen, Some(was_playing))
+            }
+        };
         let result = self
-            .connect_and_start(gen, ctx.quality, client, engine, device_id, by)
+            .connect_and_start(gen, ctx.quality, client, engine, device_id, by, play)
             .await;
         if result.is_err() {
             self.shared.abandon(gen);
@@ -386,6 +422,7 @@ impl Controller {
         result
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn connect_and_start(
         &self,
         gen: u64,
@@ -394,6 +431,7 @@ impl Controller {
         engine: Engine,
         device_id: String,
         by: StartedBy,
+        play: Option<bool>,
     ) -> Result<(), String> {
         let shared = &self.shared;
         let id = DeviceId::new(device_id.clone());
@@ -420,12 +458,14 @@ impl Controller {
             id: device_id,
             name,
         };
-        self.install(gen, Arc::new(renderer), engine, receiver, device, by)
+        self.install(gen, Arc::new(renderer), engine, receiver, device, by, play)
             .await
     }
 
     /// The handover: the engine casts to `renderer`, then `cast_to` waits for the device
-    /// to have the queue. Shared by a fresh cast and a reattach.
+    /// to have the queue. Shared by a fresh cast, a switch (`play`: whether the last
+    /// device was playing) and a reattach.
+    #[allow(clippy::too_many_arguments)]
     async fn install(
         &self,
         gen: u64,
@@ -434,6 +474,7 @@ impl Controller {
         receiver: oxitide_audio::render::ReportReceiver,
         device: CastTargetDto,
         by: StartedBy,
+        play: Option<bool>,
     ) -> Result<(), String> {
         let shared = &self.shared;
         if shared.cancelled(gen) {
@@ -445,7 +486,9 @@ impl Controller {
             device_name: device.name.clone(),
             device_id: device.id.clone(),
         };
-        if let Err(e) = engine.start_render(renderer.clone() as Arc<dyn Renderer>, info, receiver) {
+        if let Err(e) =
+            engine.start_render_with(renderer.clone() as Arc<dyn Renderer>, info, receiver, play)
+        {
             let _ = renderer.stop(false);
             return Err(match e {
                 oxitide_audio::Error::Cast(CastError::NothingToCast) => {
@@ -552,16 +595,18 @@ impl Controller {
     /// takes the queue back, paused on the device's item and position (TC-D13). With
     /// `keep` the device is left playing and `cast.json` kept for the next start.
     /// Returns at once; the adapter's `endSession` and `DELETE` follow in the background.
-    pub fn stop(&self, keep: bool, reason: StopReason) {
+    ///
+    /// The answer is whether the device was playing when it handed back (`None`: nothing
+    /// was casting). A cast still connecting is dropped once connected; while it is a
+    /// switch (T66), the answer is the last device's.
+    pub fn stop(&self, keep: bool, reason: StopReason) -> Option<bool> {
         let shared = &self.shared;
         let (gen, renderer, engine, watcher) = {
             let mut slot = shared.slot.lock().unwrap();
-            let Some(active) = slot.active.as_mut() else {
-                return;
-            };
+            let active = slot.active.as_mut()?;
             if active.renderer.is_none() {
                 active.cancelled = true;
-                return;
+                return active.play;
             }
             active.phase = CastPhaseDto::Stopping;
             (
@@ -575,15 +620,31 @@ impl Controller {
         if let Some(watcher) = &watcher {
             let _ = watcher.send(Stopping { keep });
         }
-        let _ = engine.stop_render(keep);
+        let was_playing = engine.stop_render(keep).unwrap_or(false);
         if keep {
             // Before a quit: written now, with the time since the quit starting here.
             shared.records.touch(gen);
         }
-        shared.log.record(CastEvent::CastStopped { reason });
+        shared.log.record(CastEvent::stopped(reason));
         let removed = shared.end_active(gen);
         drop((renderer, removed));
         shared.emit(None);
+        Some(was_playing)
+    }
+
+    /// A PC output picked while casting (T66; the pickers' `set_output_device`): the cast
+    /// stops as *Stop* does, `apply` switches the output, and the PC plays on from the
+    /// handed-back point only if the device was playing (paused if it was paused). Not
+    /// casting, `apply` is all it does.
+    pub fn to_pc(&self, engine: &Engine, apply: impl FnOnce()) {
+        let was_playing = self.stop(false, StopReason::ToPc);
+        apply();
+        // A switch cancelled as it handed over may hold the engine for an instant (its
+        // `install` hands back once it sees the cancel): Play must not reach that device.
+        let state = engine.state();
+        if was_playing == Some(true) && !state.playing && state.cast.is_none() {
+            let _ = engine.handle(oxitide_audio::engine::EngineCmd::PlayPause);
+        }
     }
 
     /// The exit path (TC-D10) and the quit's *Stop*: `endSession` and the queue `DELETE`
@@ -606,7 +667,7 @@ impl Controller {
             shared.records.add_leftover(left_queue(queue));
         }
         shared.records.finish(active.gen, false, false);
-        shared.log.record(CastEvent::CastStopped { reason });
+        shared.log.record(CastEvent::stopped(reason));
         drop((renderer, active));
         shared.emit(None);
         true
@@ -795,8 +856,12 @@ impl Controller {
             id: offer.record.device_id.clone(),
             name: super::clean_name(&offer.target.name),
         };
-        let gen = match shared.begin(device.clone(), engine.clone()) {
-            Ok(gen) => gen,
+        // A rejoin never switches: with another device casting it is refused.
+        let gen = match shared.begin(device.clone(), engine.clone(), false) {
+            Ok(Claim::Fresh(gen)) => gen,
+            Ok(Claim::Same | Claim::Switch { .. }) => {
+                return put_back(offer, fail("already_casting", "a cast is running"))
+            }
             Err(e) => return put_back(offer, e),
         };
         let result = self
@@ -847,6 +912,7 @@ impl Controller {
                     receiver,
                     device,
                     StartedBy::Desktop,
+                    None,
                 )
                 .await
             }
@@ -942,9 +1008,7 @@ impl Controller {
                 Err(fail(e.code(), &e))
             }
         };
-        shared.log.record(CastEvent::CastStopped {
-            reason: StopReason::User,
-        });
+        shared.log.record(CastEvent::stopped(StopReason::User));
         result
     }
 
@@ -1015,26 +1079,77 @@ impl Shared {
         }
     }
 
-    /// A new cast in the slot, connecting; `already_casting` while one runs.
-    fn begin(&self, device: CastTargetDto, engine: Engine) -> Result<u64, String> {
+    /// A new cast in the slot, connecting. While one runs: the same device is
+    /// [`Claim::Same`]; another device casting or reconnecting is a [`Claim::Switch`] when
+    /// `switch` allows it (the old cast is handed to the caller, out of the slot, so its
+    /// watcher's unasked ends no longer touch the engine); a cast connecting or stopping
+    /// (or any, without `switch`) is `already_casting`.
+    fn begin(&self, device: CastTargetDto, engine: Engine, switch: bool) -> Result<Claim, String> {
         let gen = self.next_gen.fetch_add(1, Ordering::SeqCst);
-        {
+        let new = |device, engine| Active {
+            gen,
+            device,
+            phase: CastPhaseDto::Connecting,
+            renderer: None,
+            engine,
+            watcher: None,
+            cancelled: false,
+            play: None,
+        };
+        let claim = {
             let mut slot = self.slot.lock().unwrap();
-            if slot.active.is_some() {
-                return Err(fail("already_casting", "a cast is running"));
+            match slot.active.as_ref() {
+                None => {
+                    slot.active = Some(new(device, engine));
+                    Claim::Fresh(gen)
+                }
+                Some(active)
+                    if switch
+                        && active.renderer.is_some()
+                        && !active.cancelled
+                        && matches!(
+                            active.phase,
+                            CastPhaseDto::Casting | CastPhaseDto::Reconnecting
+                        ) =>
+                {
+                    if active.device.id == device.id {
+                        return Ok(Claim::Same);
+                    }
+                    let old = slot.active.replace(new(device, engine));
+                    Claim::Switch {
+                        gen,
+                        old: old.expect("matched above"),
+                    }
+                }
+                Some(_) => return Err(fail("already_casting", "a cast is running")),
             }
-            slot.active = Some(Active {
-                gen,
-                device,
-                phase: CastPhaseDto::Connecting,
-                renderer: None,
-                engine,
-                watcher: None,
-                cancelled: false,
-            });
-        }
+        };
         self.emit(None);
-        Ok(gen)
+        Ok(claim)
+    }
+
+    /// A switch's old cast (out of the slot): stopped as *Stop* does, the engine paused
+    /// on its item and position. Whether the device was playing.
+    fn retire(&self, old: Active, reason: StopReason) -> bool {
+        if let Some(watcher) = &old.watcher {
+            let _ = watcher.send(Stopping { keep: false });
+        }
+        let was_playing = old.engine.stop_render(false).unwrap_or(false);
+        self.log.record(CastEvent::stopped(reason));
+        tracing::info!(
+            device = old.device.name.as_str(),
+            "connect: switching devices"
+        );
+        drop(old);
+        was_playing
+    }
+
+    /// Cast `gen` is a switch from a device that was playing (or not).
+    fn set_play(&self, gen: u64, play: bool) {
+        let mut slot = self.slot.lock().unwrap();
+        if let Some(active) = slot.active.as_mut().filter(|a| a.gen == gen) {
+            active.play = Some(play);
+        }
     }
 
     /// The browse answered with the device's own name.
@@ -1123,8 +1238,15 @@ impl Shared {
 
     /// An end nobody asked for: hand back as a stop does, then the reason's notice. `false`
     /// (and nothing done) when a stop or an exit already has cast `gen`: the engine may be
-    /// another cast's by now, and the stop says what happened.
-    fn end_unasked(&self, gen: u64, engine: &Engine, reason: EndReason) -> bool {
+    /// another cast's by now, and the stop says what happened. `suspended` is the device's
+    /// own end's key (`DeviceEnded`), for the cast log.
+    fn end_unasked(
+        &self,
+        gen: u64,
+        engine: &Engine,
+        reason: EndReason,
+        suspended: Option<bool>,
+    ) -> bool {
         let removed = {
             let mut slot = self.slot.lock().unwrap();
             if slot
@@ -1145,6 +1267,7 @@ impl Shared {
         drop(removed);
         self.log.record(CastEvent::CastStopped {
             reason: stop_reason(reason),
+            suspended: suspended.filter(|_| reason == EndReason::DeviceEnded),
         });
         tracing::info!(reason = reason.code(), "connect: the cast ended");
         self.emit(notice_code(reason).map(|code| CastNoticeDto {
@@ -1235,6 +1358,8 @@ impl Shared {
                 blocking(move || records.add_leftover(left_queue(queue))).await;
                 None
             }
+            // The watcher keeps it for the end's log line.
+            CastNote::DeviceEnded { .. } => None,
         };
         if let Some(event) = event {
             self.log.record(event);
@@ -1259,6 +1384,8 @@ async fn watch(
     let mut stopping: Option<Stopping> = first;
     let mut dirty_at: Option<Instant> = None;
     let (mut phase_open, mut snapshot_open, mut stops_open) = (true, true, true);
+    // The device's own end's `suspended` (its note comes just before the phase).
+    let mut suspended: Option<bool> = None;
     snapshot.borrow_and_update();
     // An end that came before the watcher did.
     let early = *phase.borrow_and_update();
@@ -1266,7 +1393,10 @@ async fn watch(
         if !matches!(reason, EndReason::Stopped | EndReason::LeftPlaying) {
             stopping = Some(match stops.try_recv() {
                 Ok(stop) => stop,
-                Err(_) => end_or_stop(&shared, gen, &engine, reason, &mut stops),
+                Err(_) => {
+                    pending_notes(&shared, gen, &mut notes, &mut suspended).await;
+                    end_or_stop(&shared, gen, &engine, reason, suspended, &mut stops)
+                }
             });
             stop_by = Some(Instant::now() + STOP_WAIT);
         }
@@ -1297,7 +1427,10 @@ async fn watch(
                     // Only `stop` and `end_now` end this way; their message follows.
                     CastPhase::Ended(EndReason::Stopped | EndReason::LeftPlaying) => {}
                     CastPhase::Ended(reason) => {
-                        stopping = Some(end_or_stop(&shared, gen, &engine, reason, &mut stops));
+                        pending_notes(&shared, gen, &mut notes, &mut suspended).await;
+                        stopping = Some(end_or_stop(
+                            &shared, gen, &engine, reason, suspended, &mut stops,
+                        ));
                         stop_by = Some(Instant::now() + STOP_WAIT);
                     }
                 }
@@ -1310,7 +1443,7 @@ async fn watch(
                 None => stops_open = false,
             },
             note = next_note(&mut notes), if notes.is_some() => match note {
-                Some(note) => shared.note(gen, note).await,
+                Some(note) => take_note(&shared, gen, note, &mut suspended).await,
                 // The adapter is done: its stop work too.
                 None => {
                     notes = None;
@@ -1354,12 +1487,35 @@ fn end_or_stop(
     gen: u64,
     engine: &Engine,
     reason: EndReason,
+    suspended: Option<bool>,
     stops: &mut mpsc::UnboundedReceiver<Stopping>,
 ) -> Stopping {
-    if shared.end_unasked(gen, engine, reason) {
+    if shared.end_unasked(gen, engine, reason, suspended) {
         return Stopping { keep: false };
     }
     stops.try_recv().unwrap_or(Stopping { keep: false })
+}
+
+/// One note of cast `gen`: the device's own end's `suspended` is kept for the end's log
+/// line, the rest go to [`Shared::note`].
+async fn take_note(shared: &Shared, gen: u64, note: CastNote, suspended: &mut Option<bool>) {
+    match note {
+        CastNote::DeviceEnded { suspended: value } => *suspended = value,
+        note => shared.note(gen, note).await,
+    }
+}
+
+/// The notes already sent when the phase ended (the adapter sends them first), so the
+/// end's log line has what they carry.
+async fn pending_notes(
+    shared: &Shared,
+    gen: u64,
+    notes: &mut Option<mpsc::UnboundedReceiver<CastNote>>,
+    suspended: &mut Option<bool>,
+) {
+    while let Some(Ok(note)) = notes.as_mut().map(|notes| notes.try_recv()) {
+        take_note(shared, gen, note, suspended).await;
+    }
 }
 
 async fn next_note(notes: &mut Option<mpsc::UnboundedReceiver<CastNote>>) -> Option<CastNote> {
@@ -1498,12 +1654,14 @@ fn stop_reason(reason: EndReason) -> StopReason {
     }
 }
 
-/// The notice an unasked end raises. The device ending the session itself (its own app
-/// or button) is a stop someone asked for at the device: no notice.
+/// The notice an unasked end raises. The device ending the session itself (a stop at the
+/// device, or another app taking it over: they cannot be told apart yet) is
+/// `device_ended` (the owner, 2026-11-30).
 fn notice_code(reason: EndReason) -> Option<&'static str> {
     match reason {
-        EndReason::Stopped | EndReason::LeftPlaying | EndReason::DeviceEnded => None,
-        EndReason::Lost
+        EndReason::Stopped | EndReason::LeftPlaying => None,
+        EndReason::DeviceEnded
+        | EndReason::Lost
         | EndReason::CertificateRejected
         | EndReason::SignedOut
         | EndReason::ServerError

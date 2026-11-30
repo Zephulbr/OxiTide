@@ -991,6 +991,38 @@ async fn a_server_error_is_retried_once_then_ends_the_cast() {
     assert_eq!(kinds[0], (crate::ServerErrorKind::Content, Some(401)));
 }
 
+/// T66: the device ending the session itself ends the cast as `device_ended`, and its
+/// `notifySessionEnded`'s `suspended` key (as sent, `None` when absent) is noted before
+/// the phase moves, so the app logs it with the end.
+#[tokio::test]
+async fn the_device_ending_the_session_notes_its_suspended_key_first() {
+    for (suspended, want) in [(json!(true), Some(true)), (Value::Null, None)] {
+        let rig = rig().await;
+        let renderer = rig.cast(&tracks([1, 2]), 0, true).await;
+        let mut notes = notes_of(&renderer);
+        let mut ended = json!({"command": "notifySessionEnded", "sessionId": FAKE_SESSION});
+        if !suspended.is_null() {
+            ended["suspended"] = suspended;
+        }
+        rig.fake.send(ended.to_string());
+        let failed = report(&rig.reports, |r| matches!(r, RenderReport::Error { .. })).await;
+        assert!(
+            matches!(failed, RenderReport::Error { ref code, .. } if code == "device_ended"),
+            "{failed:?}"
+        );
+        wait_phase(&renderer, CastPhase::Ended(EndReason::DeviceEnded)).await;
+        // Sent before the phase moved: already there once it has.
+        let noted: Vec<_> = drain_notes(&mut notes)
+            .into_iter()
+            .filter_map(|n| match n {
+                CastNote::DeviceEnded { suspended } => Some(suspended),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(noted, [want]);
+    }
+}
+
 // ---- the mirror ----
 
 #[tokio::test]

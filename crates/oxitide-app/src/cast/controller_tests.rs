@@ -165,6 +165,8 @@ impl Respond for Cloud {
 struct FakeFinder {
     devices: Mutex<Vec<Device>>,
     browses: AtomicUsize,
+    /// How long a browse takes (none: it answers at once).
+    delay: Mutex<Option<Duration>>,
 }
 
 impl Finder for FakeFinder {
@@ -178,7 +180,13 @@ impl Finder for FakeFinder {
             .filter(|d| ids.contains(&d.id))
             .cloned()
             .collect();
-        Box::pin(async move { seen })
+        let delay = *self.delay.lock().unwrap();
+        Box::pin(async move {
+            if let Some(delay) = delay {
+                tokio::time::sleep(delay).await;
+            }
+            seen
+        })
     }
 }
 
@@ -539,12 +547,16 @@ async fn a_desktop_cast_starts_records_the_device_and_a_clean_stop_cleans_up() {
         by: StartedBy::Desktop,
         device: NAME.into()
     }));
-    // A second cast while one runs.
-    let again = rig
-        .controller
+    // The device being cast to, again (T66: it was `already_casting`): nothing done.
+    let statuses = rig.ui.statuses.lock().unwrap().len();
+    rig.controller
         .cast_to(rig.ctx(), DEVICE.into(), None, StartedBy::Desktop)
-        .await;
-    assert_eq!(code(again), "already_casting");
+        .await
+        .expect("a no-op");
+    assert_eq!(rig.finder.browses.load(Ordering::SeqCst), 1, "no browse");
+    assert_eq!(rig.fake.count("loadCloudQueue"), 1);
+    assert_eq!(rig.ui.statuses.lock().unwrap().len(), statuses, "no status");
+    assert_eq!(rig.controller.status().phase, CastPhaseDto::Casting);
 
     rig.controller.stop(false, StopReason::User);
     assert!(rig.engine.state().cast.is_none(), "handed back");
@@ -558,9 +570,7 @@ async fn a_desktop_cast_starts_records_the_device_and_a_clean_stop_cleans_up() {
     eventually("the DELETE", || cloud.queue_ids().is_empty()).await;
     let store = &rig.store;
     eventually("cast.json removed", || !store.exists()).await;
-    assert!(rig.events().contains(&CastEvent::CastStopped {
-        reason: StopReason::User
-    }));
+    assert!(rig.events().contains(&CastEvent::stopped(StopReason::User)));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -661,12 +671,9 @@ async fn a_lost_device_hands_back_with_a_notice_and_cleans_up() {
     eventually("cast.json removed", || !store.exists()).await;
     let log = &rig.log;
     eventually("the log", || {
-        log.entries().iter().any(|e| {
-            e.event
-                == CastEvent::CastStopped {
-                    reason: StopReason::Lost,
-                }
-        })
+        log.entries()
+            .iter()
+            .any(|e| e.event == CastEvent::stopped(StopReason::Lost))
     })
     .await;
     assert!(rig.events().contains(&CastEvent::SocketLost));
@@ -685,19 +692,332 @@ async fn a_lost_device_hands_back_with_a_notice_and_cleans_up() {
     }
 }
 
+/// The owner, 2026-11-30 (T66): the device ending the session (a stop at the device, or
+/// another app taking it over) raises one `device_ended` notice, and its `suspended` key
+/// reaches the cast log with the end.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_device_ending_the_session_hands_back_without_a_notice() {
+async fn the_device_ending_the_session_hands_back_with_one_notice_and_logs_suspended() {
     let rig = rig().await;
     rig.cast().await;
     rig.fake.send(
-        json!({"command": "notifySessionEnded", "sessionId": oxitide_connect::testing::FAKE_SESSION, "suspended": false})
+        json!({"command": "notifySessionEnded", "sessionId": oxitide_connect::testing::FAKE_SESSION, "suspended": true})
             .to_string(),
     );
     let engine = rig.engine.clone();
     eventually("the handback", || engine.state().cast.is_none()).await;
     let ui = &rig.ui;
-    eventually("idle", || ui.last().phase == CastPhaseDto::Idle).await;
-    assert!(rig.ui.notices().is_empty());
+    eventually("the notice", || ui.notices() == ["device_ended"]).await;
+    let raised = rig
+        .ui
+        .statuses
+        .lock()
+        .unwrap()
+        .iter()
+        .find_map(|s| s.notice.clone())
+        .unwrap();
+    assert_eq!(raised.device_name, NAME);
+    assert_eq!(rig.ui.last().phase, CastPhaseDto::Idle);
+    assert!(!rig.engine.state().playing, "paused on the PC");
+    let log = &rig.log;
+    eventually("the log", || {
+        log.entries().iter().any(|e| {
+            e.event
+                == CastEvent::CastStopped {
+                    reason: StopReason::DeviceEnded,
+                    suspended: Some(true),
+                }
+        })
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(rig.ui.notices(), ["device_ended"], "one notice");
+}
+
+// ---- switching devices, and a PC output picked while casting (T66) ----
+
+const DEVICE_2: &str = "fake-device-0002";
+const NAME_2: &str = "Fake Kitchen";
+
+/// A second fake device the finder sees.
+async fn second_device(rig: &Rig) -> FakeReceiver {
+    let fake = FakeReceiver::start(&rig.certs.leaf, &rig.certs.leaf_key).await;
+    rig.finder.devices.lock().unwrap().push(Device {
+        id: DeviceId::new(DEVICE_2),
+        name: NAME_2.into(),
+        model: None,
+        version: None,
+        addrs: vec![*fake.addr.ip()],
+        port: fake.addr.port(),
+    });
+    fake
+}
+
+/// The engine's state events that play on the PC: each one's current track and position.
+/// One local play: the current track and the position.
+type LocalPlay = (Option<TrackRef>, u64);
+
+#[derive(Clone, Default)]
+struct LocalPlays(Arc<Mutex<Vec<LocalPlay>>>);
+
+impl LocalPlays {
+    fn count(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+
+    fn first(&self) -> Option<LocalPlay> {
+        self.0.lock().unwrap().first().cloned()
+    }
+}
+
+fn local_plays(engine: &Engine) -> LocalPlays {
+    let plays = LocalPlays::default();
+    let seen = plays.clone();
+    engine.subscribe(Arc::new(move |event| {
+        if let oxitide_audio::engine::EngineEvent::State(state) = event {
+            if state.playing && state.cast.is_none() {
+                seen.0.lock().unwrap().push((
+                    state.current.as_ref().map(|i| i.track_id.clone()),
+                    state.position_ms,
+                ));
+            }
+        }
+    }));
+    plays
+}
+
+impl Rig {
+    /// A cast at the queue's second item; `playing` has the device play it (its `play`
+    /// answers PLAYING at 1 s).
+    async fn cast_second_item(&self, playing: bool) {
+        self.engine
+            .handle(EngineCmd::RestoreSession {
+                items: tidal(&[1, 2, 3]),
+                start: 1,
+                position_ms: 0,
+                shuffle: false,
+                repeat: RepeatMode::Off,
+            })
+            .unwrap();
+        self.controller
+            .cast_to(self.ctx(), DEVICE.into(), None, StartedBy::Desktop)
+            .await
+            .expect("the cast starts");
+        if playing {
+            self.engine.handle(EngineCmd::PlayPause).unwrap();
+            let engine = self.engine.clone();
+            eventually("the device plays", || {
+                let state = engine.state();
+                state.playing && state.position_ms >= 1_000
+            })
+            .await;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn switching_devices_stops_the_first_and_plays_on_the_second_where_it_was() {
+    let rig = rig().await;
+    let kitchen = second_device(&rig).await;
+    rig.cast_second_item(true).await;
+    let first_queue = rig.store.read().unwrap().queue_id.unwrap();
+    let plays = local_plays(&rig.engine);
+
+    rig.controller
+        .cast_to(rig.ctx(), DEVICE_2.into(), None, StartedBy::Desktop)
+        .await
+        .expect("the switch");
+
+    // The second device loads the first's item, past its position, playing.
+    assert_eq!(kitchen.count("loadCloudQueue"), 1);
+    let load = kitchen.last("loadCloudQueue").unwrap();
+    assert_eq!(load["currentMediaInfo"]["mediaId"], "2", "{load}");
+    assert_eq!(load["autoplay"], true, "{load}");
+    let position = load["position"].as_u64().unwrap();
+    assert!((1_000..20_000).contains(&position), "{position}");
+    let state = rig.engine.state();
+    assert_eq!(state.cast.as_ref().unwrap().device_id, DEVICE_2);
+    assert_eq!(state.current_index, Some(1));
+    let status = rig.controller.status();
+    assert_eq!(status.phase, CastPhaseDto::Casting);
+    assert_eq!(status.device.unwrap().name, NAME_2);
+    assert_eq!(plays.count(), 0, "nothing played on the PC");
+    assert!(rig.ui.notices().is_empty(), "a switch asked for");
+
+    // The first is stopped as *Stop* stops it: `endSession` and its queue's `DELETE`.
+    let fake = &rig.fake;
+    eventually("endSession", || fake.count("endSession") == 1).await;
+    let cloud = &rig.cloud;
+    eventually("the DELETE", || cloud.deletes().contains(&first_queue)).await;
+    // cast.json is the second's; the first's finish neither removes it nor leaves its
+    // deleted queue listed.
+    let store = &rig.store;
+    eventually("the first cast's finish", || {
+        store
+            .read()
+            .is_some_and(|r| r.device_id == DEVICE_2 && r.queues_to_delete.is_empty())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let record = rig.store.read().expect("the second cast's record");
+    assert_eq!(record.device_id, DEVICE_2);
+    assert_ne!(record.queue_id.as_ref(), Some(&first_queue));
+    let events = rig.events();
+    assert!(events.contains(&CastEvent::stopped(StopReason::Switched)));
+    assert!(events.contains(&CastEvent::CastStarted {
+        by: StartedBy::Desktop,
+        device: NAME_2.into()
+    }));
+    assert_eq!(rig.known.list().len(), 2);
+
+    rig.controller.stop(false, StopReason::User);
+    eventually("the second's endSession", || {
+        kitchen.count("endSession") == 1
+    })
+    .await;
+}
+
+/// The phone's *Play on* switches too; a paused device's switch loads paused, and a
+/// first `DELETE` that fails stays listed beside the second cast's record.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_phone_switches_a_paused_cast_and_an_undeleted_queue_stays_listed() {
+    let rig = rig().await;
+    let kitchen = second_device(&rig).await;
+    rig.cast_second_item(false).await;
+    let first_queue = rig.store.read().unwrap().queue_id.unwrap();
+    rig.cloud
+        .0
+        .lock()
+        .unwrap()
+        .failing
+        .push(first_queue.clone());
+    rig.known
+        .record_at(DEVICE_2, NAME_2, 1_700_000_000)
+        .unwrap();
+    let plays = local_plays(&rig.engine);
+
+    rig.controller
+        .remote_cast_to(rig.ctx(), DEVICE_2.into())
+        .await
+        .expect("the phone's switch");
+    let load = kitchen.last("loadCloudQueue").unwrap();
+    assert_eq!(load["autoplay"], false, "{load}");
+    assert_eq!(load["currentMediaInfo"]["mediaId"], "2", "{load}");
+    assert!(!rig.engine.state().playing);
+    assert_eq!(plays.count(), 0);
+
+    let store = &rig.store;
+    eventually("the first's queue listed", || {
+        store.read().is_some_and(|r| {
+            r.device_id == DEVICE_2 && r.queues_to_delete.iter().any(|q| q.id == first_queue)
+        })
+    })
+    .await;
+    assert!(rig.events().contains(&CastEvent::CastStarted {
+        by: StartedBy::Phone,
+        device: NAME_2.into()
+    }));
+    rig.controller.stop(false, StopReason::Phone);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_switch_is_refused_while_a_cast_connects() {
+    let rig = rig().await;
+    let _kitchen = second_device(&rig).await;
+    rig.queue(tidal(&[1, 2]));
+    *rig.finder.delay.lock().unwrap() = Some(Duration::from_millis(400));
+    let first = rig
+        .controller
+        .cast_to(rig.ctx(), DEVICE.into(), None, StartedBy::Desktop);
+    let second = async {
+        let ui = &rig.ui;
+        eventually("connecting", || {
+            ui.statuses
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|s| s.phase == CastPhaseDto::Connecting)
+        })
+        .await;
+        rig.controller
+            .cast_to(rig.ctx(), DEVICE_2.into(), None, StartedBy::Desktop)
+            .await
+    };
+    let (first, second) = tokio::join!(first, second);
+    first.expect("the first cast starts");
+    assert_eq!(code(second), "already_casting");
+    assert_eq!(
+        rig.engine.state().cast.as_ref().unwrap().device_id,
+        DEVICE,
+        "the first goes on"
+    );
+    rig.controller.stop(false, StopReason::User);
+}
+
+/// A second cast that fails leaves the PC holding the queue, paused at the handback.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_switch_leaves_the_pc_paused_where_the_first_device_was() {
+    let rig = rig().await;
+    rig.cast_second_item(true).await;
+    let plays = local_plays(&rig.engine);
+    let result = rig
+        .controller
+        .cast_to(
+            rig.ctx(),
+            "fake-device-0003".into(),
+            None,
+            StartedBy::Desktop,
+        )
+        .await;
+    assert_eq!(code(result), "not_found");
+    let state = rig.engine.state();
+    assert!(state.cast.is_none(), "handed back");
+    assert!(!state.playing, "paused");
+    assert_eq!(state.current_index, Some(1));
+    assert!(state.position_ms >= 1_000, "{}", state.position_ms);
+    assert_eq!(plays.count(), 0);
+    assert_eq!(rig.controller.status().phase, CastPhaseDto::Idle);
+    assert!(rig.ui.notices().is_empty(), "the failure is the call's");
+    let fake = &rig.fake;
+    eventually("endSession", || fake.count("endSession") == 1).await;
+}
+
+/// A PC output picked while casting: the cast stops, the output applies, and the PC plays
+/// on only if the device was playing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pc_output_picked_while_casting_moves_playback_to_the_pc() {
+    // Paused on the device: paused on the PC.
+    let rig = rig().await;
+    rig.cast_second_item(false).await;
+    let plays = local_plays(&rig.engine);
+    let applied = AtomicUsize::new(0);
+    rig.controller.to_pc(&rig.engine, || {
+        assert!(rig.engine.state().cast.is_none(), "after the stop");
+        applied.fetch_add(1, Ordering::SeqCst);
+    });
+    assert_eq!(applied.load(Ordering::SeqCst), 1);
+    assert!(!rig.engine.state().playing);
+    assert_eq!(plays.count(), 0);
+    assert_eq!(rig.controller.status().phase, CastPhaseDto::Idle);
+    let fake = &rig.fake;
+    eventually("endSession", || fake.count("endSession") == 1).await;
+    assert!(rig.events().contains(&CastEvent::stopped(StopReason::ToPc)));
+    // Not casting: only the output.
+    rig.controller.to_pc(&rig.engine, || {
+        applied.fetch_add(1, Ordering::SeqCst);
+    });
+    assert_eq!(applied.load(Ordering::SeqCst), 2);
+    assert_eq!(plays.count(), 0);
+
+    // Playing on the device: plays on on the PC, from the handed-back item.
+    let rig = self::rig().await;
+    rig.cast_second_item(true).await;
+    let plays = local_plays(&rig.engine);
+    rig.controller.to_pc(&rig.engine, || {});
+    assert!(rig.engine.state().cast.is_none());
+    let (track, position) = plays.first().expect("the PC plays");
+    assert_eq!(track, Some(TrackRef::tidal(2)), "the handed-back item");
+    assert!(position >= 1_000, "{position}");
+    assert!(rig.events().contains(&CastEvent::stopped(StopReason::ToPc)));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -804,9 +1124,9 @@ async fn leave_it_playing_keeps_cast_json_and_sends_no_end() {
     assert_eq!(rig.fake.count("endSession"), 0);
     assert!(rig.cloud.deletes().is_empty());
     assert!(rig.store.exists(), "the watcher keeps it too");
-    assert!(rig.events().contains(&CastEvent::CastStopped {
-        reason: StopReason::LeftPlaying
-    }));
+    assert!(rig
+        .events()
+        .contains(&CastEvent::stopped(StopReason::LeftPlaying)));
 }
 
 /// TC-D10: the exit's stop within its 300 ms against a device and a queue API that never
@@ -844,9 +1164,7 @@ async fn end_now_keeps_its_budget_against_a_stalled_device() {
         !rig.controller.end_now(EXIT_BUDGET, StopReason::Exit),
         "once"
     );
-    assert!(rig.events().contains(&CastEvent::CastStopped {
-        reason: StopReason::Exit
-    }));
+    assert!(rig.events().contains(&CastEvent::stopped(StopReason::Exit)));
 }
 
 // ---- startup and reattach (TC-D11) ----

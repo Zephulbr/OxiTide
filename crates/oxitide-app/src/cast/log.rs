@@ -67,6 +67,11 @@ pub enum StopReason {
     Exit,
     /// The device ended the session (`notifySessionEnded`).
     DeviceEnded,
+    /// Another device was picked while casting (T66): this cast stopped as *Stop*
+    /// does and the next one starts where it was.
+    Switched,
+    /// A PC output was picked while casting (T66): playback moves back to the PC.
+    ToPc,
     /// Lost after the reconnects (TC-D13).
     Lost,
     /// A refresh failed: signed out of TIDAL (§5.5).
@@ -141,6 +146,11 @@ pub enum CastEvent<C = &'static str> {
     },
     CastStopped {
         reason: StopReason,
+        /// With `device_ended`: the `suspended` key of the device's
+        /// `notifySessionEnded`, as sent (its meaning is what the WiiM smoke finds
+        /// out). Absent otherwise, and in lines written before it existed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        suspended: Option<bool>,
     },
     /// A command whose `resultCode` was not 0.
     CommandFailed {
@@ -182,6 +192,14 @@ pub const KINDS: [&str; 8] = [
 ];
 
 impl<C> CastEvent<C> {
+    /// A cast's end, for every reason but the device's own (`suspended` unknown).
+    pub fn stopped(reason: StopReason) -> Self {
+        Self::CastStopped {
+            reason,
+            suspended: None,
+        }
+    }
+
     pub fn kind(&self) -> &'static str {
         match self {
             Self::CastStarted { .. } => KINDS[0],
@@ -539,7 +557,14 @@ fn describe(event: &CastEvent<String>) -> String {
         CastEvent::CastStarted { by, device } => {
             format!("by {} on {:?}", wire(by), super::clean_name(device))
         }
-        CastEvent::CastStopped { reason } => format!("reason {}", wire(reason)),
+        CastEvent::CastStopped {
+            reason,
+            suspended: None,
+        } => format!("reason {}", wire(reason)),
+        CastEvent::CastStopped {
+            reason,
+            suspended: Some(suspended),
+        } => format!("reason {} suspended {suspended}", wire(reason)),
         CastEvent::CommandFailed { command, code } => {
             // Only what a `&'static str` command name can hold.
             let command: String = command
@@ -639,9 +664,7 @@ mod tests {
             CastEvent::TokenRenewed {
                 next_state: NextState::Playing,
             },
-            CastEvent::CastStopped {
-                reason: StopReason::LeftPlaying,
-            },
+            CastEvent::stopped(StopReason::LeftPlaying),
             CastEvent::Reattach {
                 found: ReattachFound::Paused,
                 progress_ms: 61_000,
@@ -651,8 +674,10 @@ mod tests {
                 by: StartedBy::Phone,
                 device: "Kitchen".into(),
             },
+            CastEvent::stopped(StopReason::Lost),
             CastEvent::CastStopped {
-                reason: StopReason::Lost,
+                reason: StopReason::DeviceEnded,
+                suspended: Some(true),
             },
         ]
     }
@@ -718,6 +743,45 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// T66: the device's own end carries its `suspended` key; other ends and older lines
+    /// have none.
+    #[test]
+    fn a_device_end_carries_suspended_and_older_lines_still_read() {
+        let dir = temp_dir("log-suspended");
+        let path = dir.join("cast.jsonl");
+        let (log, _) = log_at(&path, NOW, MAX_BYTES);
+        log.record(CastEvent::CastStopped {
+            reason: StopReason::DeviceEnded,
+            suspended: Some(false),
+        });
+        log.record(CastEvent::stopped(StopReason::Switched));
+        log.entries();
+        let lines = read_lines(&path);
+        let parsed: Vec<serde_json::Value> = lines
+            .iter()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(
+            parsed[0],
+            serde_json::json!({"at": NOW, "event": "cast_stopped", "reason": "device_ended", "suspended": false})
+        );
+        assert_eq!(
+            parsed[1],
+            serde_json::json!({"at": NOW, "event": "cast_stopped", "reason": "switched"})
+        );
+        let report = log.report_with(&header());
+        assert!(
+            report.contains("reason device_ended suspended false"),
+            "{report}"
+        );
+        assert!(report.contains("reason switched\n"), "{report}");
+        let old: StoredEntry =
+            serde_json::from_str(r#"{"at": 1, "event": "cast_stopped", "reason": "device_ended"}"#)
+                .unwrap();
+        assert_eq!(old.event, CastEvent::stopped(StopReason::DeviceEnded));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn record_never_waits_for_the_writer() {
         let dir = temp_dir("log-nonblocking");
@@ -769,12 +833,7 @@ mod tests {
             &path,
             &[
                 (NOW - 20 * DAY_S, CastEvent::SocketLost),
-                (
-                    NOW - 15 * DAY_S,
-                    CastEvent::CastStopped {
-                        reason: StopReason::User,
-                    },
-                ),
+                (NOW - 15 * DAY_S, CastEvent::stopped(StopReason::User)),
                 (
                     NOW - 13 * DAY_S,
                     CastEvent::Reconnect {
@@ -865,12 +924,7 @@ mod tests {
                         joined: true,
                     },
                 ),
-                (
-                    NOW - 3600,
-                    CastEvent::CastStopped {
-                        reason: StopReason::LeftPlaying,
-                    },
-                ),
+                (NOW - 3600, CastEvent::stopped(StopReason::LeftPlaying)),
             ],
         );
         // The writer has not started: the report reads the file itself.
@@ -920,13 +974,15 @@ mod tests {
             StopReason::Quit,
             StopReason::Exit,
             StopReason::DeviceEnded,
+            StopReason::Switched,
+            StopReason::ToPc,
             StopReason::SignedOut,
             StopReason::ServerError,
             StopReason::LoadFailed,
             StopReason::CertificateRejected,
             StopReason::ConnectChanged,
         ] {
-            log.record(CastEvent::CastStopped { reason });
+            log.record(CastEvent::stopped(reason));
         }
         for found in [
             ReattachFound::Playing,

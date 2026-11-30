@@ -4463,7 +4463,10 @@ fn remember_device(state: &AppState, config: &mut Config, id: &str) {
 }
 
 /// Select the output device; it opens in its own Shared/Exclusive mode
-/// (spec DP-D13: one reopen at the position).
+/// (spec DP-D13: one reopen at the position). While casting, any pick (the
+/// current device too) moves playback back to the PC (T66): the cast stops as
+/// *Stop* does, the output applies, and the PC plays on only if the device was
+/// playing. Both pickers (the quality menu, Settings → Output) call this.
 #[tauri::command]
 pub fn set_output_device(state: State<'_, AppState>, device_id: String) -> Result<(), String> {
     let player = require_player(&state)?;
@@ -4473,9 +4476,11 @@ pub fn set_output_device(state: State<'_, AppState>, device_id: String) -> Resul
     } else {
         Some(device_id.clone())
     };
-    player
-        .engine
-        .set_output(device, config.audio.mode_for(&device_id));
+    let mode = config.audio.mode_for(&device_id);
+    state
+        .cast
+        .controller
+        .to_pc(&player.engine, || player.engine.set_output(device, mode));
     config.audio.output_device = device_id.clone();
     remember_device(&state, &mut config, &device_id);
     config.audio.prune_devices();
@@ -5564,8 +5569,10 @@ pub fn stop_cast_discovery(state: State<'_, AppState>) {
 /// the queue from the current item and position. Errors are `<code>: <message>` with the
 /// codes `nothing_to_cast`, `devices_off`, `signed_out`, `not_found`,
 /// `certificate_rejected`, `already_casting`, `connect_changed`, else `failed` (or the
-/// adapter's end reason); none of them is also raised as a notice. `NOT_EXPOSED` (the
-/// phone's is `remote_cast_to`).
+/// adapter's end reason); none of them is also raised as a notice. While another device
+/// casts, this switches (T66: that cast stops, this one starts where it was);
+/// `already_casting` only while a cast connects or stops; the device being cast to is a
+/// no-op. `NOT_EXPOSED` (the phone's is `remote_cast_to`).
 #[tauri::command]
 pub async fn cast_to(state: State<'_, AppState>, device_id: String) -> Result<(), String> {
     let hint = state.cast.name_hint(&device_id);

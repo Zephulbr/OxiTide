@@ -123,6 +123,11 @@ pub enum CastNote {
     /// A queue that could not be deleted (an old one after a re-create, or
     /// the cast's own at the end).
     QueueLeft(LeftQueue),
+    /// The device ended the session itself, just before the phase becomes
+    /// `Ended(DeviceEnded)`. `suspended` is its `notifySessionEnded` key as
+    /// sent (`None`: absent); its meaning is unknown (a stop at the device,
+    /// or another app taking it over?), so it is only logged.
+    DeviceEnded { suspended: Option<bool> },
 }
 
 /// What `cast.json` holds for a running cast (TC-D11). `Debug` shows the
