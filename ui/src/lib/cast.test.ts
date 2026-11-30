@@ -107,6 +107,8 @@ describe("notices", () => {
     ["signed_out", "TIDAL is signed out, so playback on Den ended.", "error"],
     ["load_failed", "Den couldn't load the queue. Playback is paused on this computer.", "error"],
     ["connect_changed", "TIDAL changed Connect, so playback on Den ended.", "error"],
+    // T66: a stop on the device, or another app taking it over.
+    ["device_ended", "Casting to Den ended on the device. Playback is paused on this computer.", "info"],
     ["not_responding", "Den didn't respond.", "info"],
     ["left_playing", "Den is still playing. It may stop after a while.", "info"],
   ];
@@ -167,7 +169,7 @@ describe("casting", () => {
     ["signed_out", "Sign in to TIDAL to cast to Den."],
     ["not_found", "Den didn't answer. Check that it is on and on the same network."],
     ["certificate_rejected", "Den's certificate isn't from TIDAL, so nothing was sent to it."],
-    ["already_casting", "Stop the current cast before playing on Den."],
+    ["already_casting", "Another cast is still starting. Try Den again in a moment."],
     ["connect_changed", "TIDAL changed Connect, so this version of OxiTide can't cast to Den."],
     ["failed", "Couldn't cast to Den."],
     ["something_new", "Couldn't cast to Den."],

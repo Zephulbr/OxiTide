@@ -131,8 +131,35 @@ describe("the Connect section", () => {
     await fireEvent.click(await screen.findByRole("button", { name: "Den" }));
     expect(backend.sent("cast_to")).toEqual([{ deviceId: "txt-den" }]);
     expect(screen.getByText("Connecting…")).toBeTruthy();
+    // While a cast connects, the others wait (T66).
     expect(row("Kitchen").disabled).toBe(true);
-    expect(screen.getByText("Stop casting to Den first")).toBeTruthy();
+    expect(screen.getByText("Wait until Den has connected")).toBeTruthy();
+  });
+
+  // T66: while a device plays, another is picked with no Stop first.
+  it("lets another device be picked while one plays, which switches to it", async () => {
+    await cast.start();
+    backend.emit("cast_changed", { phase: "casting", device: DEN, notice: null, reattach_offer: null });
+    mount({ cast: { device_id: DEN.id, device_name: DEN.name } });
+    await browsing();
+    backend.emit("cast_devices_changed", [found(DEN), found(KITCHEN)]);
+    await waitFor(() => expect(row("Kitchen").disabled).toBe(false));
+    expect(screen.queryByText("Wait until Den has connected")).toBeNull();
+    expect(screen.getByText("Playing now")).toBeTruthy();
+    await fireEvent.click(row("Kitchen"));
+    expect(backend.sent("cast_to")).toEqual([{ deviceId: "txt-kitchen" }]);
+  });
+
+  it("holds the other devices back while a switch connects", async () => {
+    await cast.start();
+    backend.emit("cast_changed", { phase: "connecting", device: KITCHEN, notice: null, reattach_offer: null });
+    mount({ cast: { device_id: DEN.id, device_name: DEN.name } });
+    await browsing();
+    backend.emit("cast_devices_changed", [found(DEN), found(KITCHEN)]);
+    await waitFor(() => expect(screen.getByText("Wait until Kitchen has connected")).toBeTruthy());
+    expect(row("Den").disabled).toBe(true);
+    expect(row("Kitchen").disabled).toBe(true);
+    expect(screen.getByText("Connecting…")).toBeTruthy();
   });
 
   it("toasts the translated code when casting fails", async () => {

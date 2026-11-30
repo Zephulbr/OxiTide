@@ -23,7 +23,7 @@
   import type { Player } from "../lib/player.svelte";
   import { tiltFromPointer } from "../lib/tilt";
   import { i18n } from "../lib/i18n.svelte";
-  import { castLine } from "../lib/castLine";
+  import { castTier } from "../lib/castTier.svelte";
 
   /// Cover morph (open and close): the artwork travels between the player
   /// bar's thumbnail and the stage, so Now Playing reads as the bar's cover
@@ -117,7 +117,10 @@
         ? formatQuality(player.state.stream, "detailed", player.state.preferred_quality)
         : "",
   );
-  const cast = $derived(castLine(player.state));
+  /// While casting: the tier the device was asked for, beside the cast mark. The player
+  /// bar's strip, shown under this view, names the device (T66: named once).
+  const castDevice = $derived(player.state.cast?.device_name ?? null);
+  const castQuality = $derived(castTier.label(player.state));
   const nextUp = $derived.by(() => {
     const current = track;
     if (!current) return [];
@@ -310,8 +313,9 @@
   <p class="byline"><QueueArtistLinks item={t} {go} />{#if t.album}{" — "}<NameLink label={t.album} onOpen={albumLinkable(t) ? () => void openAlbum(t) : undefined} />{/if}</p>
   <div class="badges">
     {#if quality}<span class="badge" class:max={quality === "MAX"}>{quality}</span>{/if}
-    <!-- Casting has no stream here: "<device> · <tier>" takes the quality's place. -->
-    {#if cast}<span class="badge cast"><Icon name="cast" size={11} />{cast}</span>{/if}
+    <!-- Casting has no stream here: the cast mark and the tier take the quality's
+         place; the device's name is the strip's (under this view). -->
+    {#if castDevice !== null}<span class="badge cast" title={i18n.t("cast.strip.casting", { device: castDevice })}><Icon name="cast" size={11} />{castQuality ?? ""}</span>{/if}
     {#if player.state.bit_perfect}<span class="badge">{i18n.t("player.bitPerfectBadge")}</span>{:else if player.state.dsp_active}<span class="badge" title={dspBadgeTitle(player.state.dsp_stages)}>DSP</span>{/if}
     {#if qualityDetail}<span class="badge muted">{qualityDetail}</span>{/if}
     {#if scrobbled.trackId === t.track_id}<span class="badge">{i18n.t("nowPlaying.scrobbled")}</span>{/if}

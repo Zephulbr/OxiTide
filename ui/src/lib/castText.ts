@@ -52,6 +52,9 @@ export function castNoticeText(notice: CastNoticeDto): CastNoticeText | null {
       return { text: t("cast.notice.loadFailed", params), severity: "error" };
     case "connect_changed":
       return { text: t("cast.notice.connectChanged", params), severity: "error" };
+    // A stop pressed on the device, or another app taking it over (not told apart yet).
+    case "device_ended":
+      return { text: t("cast.notice.deviceEnded", params), severity: "info" };
     case "not_responding":
       return { text: t("cast.notice.notResponding", params), severity: "info" };
     case "local_skipped": {

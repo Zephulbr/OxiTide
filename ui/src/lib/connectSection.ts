@@ -60,13 +60,18 @@ export function connectModel(input: ConnectInput): ConnectModel | null {
   const active = input.view;
   if (!input.showDevices && active === null) return { kind: "off" };
 
+  // While a device plays (or reconnects) another one can be picked: playback moves there
+  // (T66). A cast still connecting holds the others back. A stop lasts an instant (the
+  // backend hands back at once), and a pick that lands in it is refused there.
+  const connecting = active?.phase === "connecting" ? active : null;
+
   function idle(device: CastTarget, found: boolean): ConnectRow {
     const reason = !input.signedIn
       ? t("cast.reason.signedOut")
       : !input.castable
         ? t("cast.reason.noTidal")
-        : active
-          ? t("cast.reason.busy", { device: active.device.name })
+        : connecting
+          ? t("cast.reason.busy", { device: connecting.device.name })
           : null;
     if (reason !== null) return { device, state: "blocked", reason };
     if (found) return { device, state: "ready", reason: null };

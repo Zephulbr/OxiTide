@@ -169,6 +169,7 @@
   "cast.found": "Phone remote: second line of a device the computer found on the network.",
   "cast.notFound": "Phone remote: second line of a device the computer did not find.",
   "cast.none": "Phone remote: short message when the computer lists no device.",
+  "cast.noOther": "Phone remote: short message when, while casting, the computer lists no device besides the one playing.",
   "cast.connecting": "Phone remote: short message after choosing a device.",
   "cast.stopFailed": "Phone remote: error message after pressing Stop.",
   "cast.error.nothingToCast": "Phone remote: error after choosing a device. {device} is its own name.",
@@ -176,11 +177,12 @@
   "cast.error.signedOut": "Phone remote: error after choosing a device.",
   "cast.error.notFound": "Phone remote: error: the device could not be found on the network.",
   "cast.error.certificateRejected": "Phone remote: error: the device failed the security check.",
-  "cast.error.alreadyCasting": "Phone remote: error after choosing a device while another is playing.",
+  "cast.error.alreadyCasting": "Phone remote: error after choosing a device while casting to another device is still starting (connecting or stopping).",
   "cast.error.connectChanged": "Phone remote: error: TIDAL's casting service no longer works the way OxiTide expects.",
   "cast.error.forbidden": "Phone remote: error: the computer refused the device.",
   "cast.error.failed": "Phone remote: general error after choosing a device.",
   "cast.playback.lost": "Phone remote: playback error while casting.",
   "cast.playback.notResponding": "Phone remote: the TIDAL Connect device ignored a command.",
-  "cast.playback.stopped": "Phone remote: casting ended because of a problem."
+  "cast.playback.stopped": "Phone remote: casting ended because of a problem.",
+  "cast.playback.deviceEnded": "Phone remote: the device itself ended the cast, either because someone pressed stop on it or because another app took it over; the wording must fit both."
 }

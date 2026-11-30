@@ -111,6 +111,20 @@ describe("OutputDevicePicker", () => {
     expect(mocks.api.setOutputDevice).toHaveBeenCalledWith("spk");
   });
 
+  // T66: while casting, the selected device is picked too: playback moves back to the PC.
+  it("picks the selected device again only while casting", async () => {
+    setList();
+    await renderPicker();
+    await fireEvent.click(screen.getByRole("radio", { name: /Desk DAC/ }));
+    expect(mocks.api.setOutputDevice).not.toHaveBeenCalled();
+    cleanup();
+
+    render(OutputDevicePicker, { icons: true, casting: true, onerror: vi.fn() });
+    const dac = await screen.findByRole("radio", { name: /Desk DAC/ });
+    await fireEvent.click(dac);
+    expect(mocks.api.setOutputDevice).toHaveBeenCalledWith("dac");
+  });
+
   it("sets the selected device's own mode; ASIO has none", async () => {
     setList();
     await renderPicker();
