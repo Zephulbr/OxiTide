@@ -596,11 +596,28 @@ fn quick(certs: &Certs) -> CastOptions {
 /// The engine starting a new list while casting (`PlayTracks`): the new
 /// revision, then a select of its first item.
 fn play_new(renderer: &ConnectRenderer, items: &[QueueItem], rev: u64) {
+    play_new_at(renderer, items, rev, 0);
+}
+
+/// The same, starting at `at` (a shuffled play starts anywhere).
+fn play_new_at(renderer: &ConnectRenderer, items: &[QueueItem], rev: u64, at: usize) {
+    renderer.queue_changed(&rq(items, rev, Some(at)));
+    renderer.select(&RenderItem {
+        index: at,
+        rev,
+        track_id: items[at].track_id.clone(),
+    });
+}
+
+/// *Play next* of track `id` and a click on it at once: an edit that keeps
+/// the device's item (the first), then a select of the new one.
+fn play_next_now(renderer: &ConnectRenderer, items: &mut Vec<QueueItem>, id: u64, rev: u64) {
+    items.insert(1, track(id));
     renderer.queue_changed(&rq(items, rev, Some(0)));
     renderer.select(&RenderItem {
-        index: 0,
+        index: 1,
         rev,
-        track_id: items[0].track_id.clone(),
+        track_id: TrackRef::tidal(id),
     });
 }
 
@@ -1194,13 +1211,21 @@ async fn every_edit_kind_is_mirrored_and_followed_by_a_refresh() {
     push(&[], None);
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(writes(), w);
-    // A new play of a short list: inserts, then removals.
+    assert_eq!(rig.cloud.count("POST"), 1, "edits, not a new queue");
+    let refreshes = rig.fake.count("refreshQueue");
+    assert!(refreshes >= 7, "{refreshes}");
+    // A new play of a short list drops the device's item: a new queue, not
+    // edits and a refresh (T67c).
     let fresh = tracks([20, 21]);
     push(&fresh, Some(0));
     mirrored(&rig, &fresh).await;
-    assert_eq!(rig.cloud.count("POST"), 1, "edits, not a new queue");
-    let refreshes = rig.fake.count("refreshQueue");
-    assert!(refreshes >= 8, "{refreshes}");
+    assert_eq!(rig.cloud.count("POST"), 2, "a new queue");
+    eventually("the re-load", || fake.count("loadCloudQueue") == 2).await;
+    assert_eq!(
+        rig.fake.last("loadCloudQueue").unwrap()["currentMediaInfo"]["mediaId"],
+        "20"
+    );
+    assert_eq!(rig.fake.count("refreshQueue"), refreshes);
     // The map follows the newest revision.
     let map = renderer.map();
     assert_eq!(
@@ -1299,29 +1324,190 @@ async fn a_new_album_that_recreates_the_queue_is_loaded_at_its_first_item_with_n
     mirrored(&rig, &album).await;
 }
 
+/// The bench run of 2026-12-01 (T67c): a 4-track album casting, then a new
+/// list that is a few edits only (one page of inserts, four removals) but
+/// drops the item the device plays. As edits, the device refused the
+/// `refreshQueue` (1003), failed its own read and refused everything after.
 #[tokio::test]
-async fn a_new_album_by_edits_is_selected_once_the_device_took_the_refresh() {
+async fn a_new_list_that_drops_the_devices_item_recreates_the_queue_with_no_refresh() {
     let rig = rig().await;
     let renderer = rig
-        .cast_with(quick(&rig.certs), &tracks([1, 2, 3]), 0, true)
+        .cast_with(quick(&rig.certs), &tracks(1..=4), 0, true)
         .await;
     let mut notes = notes_of(&renderer);
+    rig.model_device(200, true, cloud_ids(&rig));
+    // Started with *Shuffle*: anywhere in the list.
+    let list = tracks(201..=260);
+    play_new_at(&renderer, &list, 2, 7);
+    let fake = &rig.fake;
+    eventually("the re-load", || fake.count("loadCloudQueue") == 2).await;
+    let load = rig.fake.last("loadCloudQueue").unwrap();
+    assert_eq!(load["currentMediaInfo"]["mediaId"], "208");
+    assert_eq!(load["position"], 0);
+    assert_eq!(load["autoplay"], true);
+    mirrored(&rig, &list).await;
+    // Past the command timeout: still casting, nothing refused or failed.
+    let later = reports_for(&rig.reports, Duration::from_millis(1_500)).await;
+    assert!(errors(&later).is_empty(), "{later:?}");
+    assert_eq!(*renderer.phase().borrow(), CastPhase::Casting);
+    assert_eq!(rig.cloud.count("POST"), 2, "a new queue");
+    assert_eq!(rig.cloud.count("DELETE item"), 0, "no edits");
+    assert_eq!(rig.fake.count("refreshQueue"), 0);
+    assert_eq!(
+        rig.fake.count("selectQueueItem"),
+        0,
+        "the load is the select"
+    );
+    assert_eq!(rig.fake.state.refused_refreshes.load(Ordering::SeqCst), 0);
+    assert_eq!(rig.fake.state.refused_selects.load(Ordering::SeqCst), 0);
+    assert_eq!(failures(&mut notes), vec![]);
+}
+
+/// The bench's own sizes: 4 tracks, then a 291-track playlist (three pages
+/// of inserts): a new queue from its first page at the current item, and
+/// the rest as inserts the device takes with a refresh.
+#[tokio::test]
+async fn a_long_new_list_is_loaded_from_a_new_queue_then_refreshed_with_its_rest() {
+    let rig = rig().await;
+    let renderer = rig
+        .cast_with(quick(&rig.certs), &tracks(1..=4), 0, true)
+        .await;
+    let mut notes = notes_of(&renderer);
+    rig.model_device(200, true, cloud_ids(&rig));
+    let list = tracks(1_001..=1_291);
+    play_new_at(&renderer, &list, 2, 150);
+    let fake = &rig.fake;
+    eventually("the re-load", || fake.count("loadCloudQueue") == 2).await;
+    assert_eq!(
+        rig.fake.last("loadCloudQueue").unwrap()["currentMediaInfo"]["mediaId"],
+        "1151"
+    );
+    mirrored(&rig, &list).await;
+    eventually("the refresh", || fake.count("refreshQueue") >= 1).await;
+    let later = reports_for(&rig.reports, Duration::from_millis(1_500)).await;
+    assert!(errors(&later).is_empty(), "{later:?}");
+    assert_eq!(*renderer.phase().borrow(), CastPhase::Casting);
+    assert_eq!(rig.cloud.count("POST"), 2, "a new queue");
+    assert_eq!(rig.fake.count("selectQueueItem"), 0);
+    assert_eq!(rig.fake.state.refused_refreshes.load(Ordering::SeqCst), 0);
+    assert_eq!(failures(&mut notes), vec![]);
+    let commands = rig.fake.commands();
+    let reload = commands
+        .iter()
+        .rposition(|c| c == "loadCloudQueue")
+        .unwrap();
+    let refresh = commands.iter().position(|c| c == "refreshQueue").unwrap();
+    assert!(reload < refresh, "{commands:?}");
+}
+
+/// What must stay edits under the bench's model: *play next*, *add*, a
+/// removal of another row, a move, shuffle on and off. One queue, one load,
+/// a refresh each, nothing refused.
+#[tokio::test]
+async fn edits_that_keep_the_devices_item_stay_edits_and_refreshes() {
+    let rig = rig().await;
+    let mut items = tracks(1..=4);
+    let renderer = rig.cast_with(quick(&rig.certs), &items, 0, true).await;
+    let mut notes = notes_of(&renderer);
+    rig.model_device(100, true, cloud_ids(&rig));
+    let mut rev = 1;
+    let mut refreshes = 0;
+    let mut step = |items: &[QueueItem], current: usize| {
+        rev += 1;
+        refreshes += 1;
+        renderer.queue_changed(&rq(items, rev, Some(current)));
+        refreshes
+    };
+    let fake = &rig.fake;
+    // Play next.
+    items.insert(1, track(9));
+    let n = step(&items, 0);
+    mirrored(&rig, &items).await;
+    eventually("a refresh", || fake.count("refreshQueue") == n).await;
+    // Add to the end.
+    items.push(track(10));
+    let n = step(&items, 0);
+    mirrored(&rig, &items).await;
+    eventually("a refresh", || fake.count("refreshQueue") == n).await;
+    // Remove another row.
+    items.remove(3);
+    let n = step(&items, 0);
+    mirrored(&rig, &items).await;
+    eventually("a refresh", || fake.count("refreshQueue") == n).await;
+    // Move.
+    let moved = items.remove(4);
+    items.insert(2, moved);
+    let n = step(&items, 0);
+    mirrored(&rig, &items).await;
+    eventually("a refresh", || fake.count("refreshQueue") == n).await;
+    // Shuffle on (the current item first, as the engine does), then off.
+    let before = items.clone();
+    let mut shuffled = items.clone();
+    shuffled[1..].reverse();
+    let n = step(&shuffled, 0);
+    mirrored(&rig, &shuffled).await;
+    eventually("a refresh", || fake.count("refreshQueue") == n).await;
+    let n = step(&before, 0);
+    mirrored(&rig, &before).await;
+    eventually("a refresh", || fake.count("refreshQueue") == n).await;
+    let later = reports_for(&rig.reports, Duration::from_millis(300)).await;
+    assert!(errors(&later).is_empty(), "{later:?}");
+    assert_eq!(rig.cloud.count("POST"), 1, "edits, not a new queue");
+    assert_eq!(rig.fake.count("loadCloudQueue"), 1);
+    assert_eq!(rig.fake.state.refused_refreshes.load(Ordering::SeqCst), 0);
+    assert_eq!(failures(&mut notes), vec![]);
+}
+
+/// A refresh the device refuses (1003: the item it plays is not in the
+/// queue it read) is no "didn't respond": the device answered, and is
+/// loaded again at its item so its copy is the cloud's.
+#[tokio::test]
+async fn a_refresh_refused_for_the_devices_item_reloads_it_without_an_error() {
+    let rig = rig().await;
+    let mut items = tracks([1, 2, 3]);
+    let renderer = rig.cast_with(quick(&rig.certs), &items, 0, true).await;
+    let mut notes = notes_of(&renderer);
+    let ids = cloud_ids(&rig);
+    rig.model_device(100, false, ids.clone());
+    // The device moved to the second item without saying so; the engine
+    // removes that row.
+    rig.fake.set_playing(&ids[1]);
+    items.remove(1);
+    renderer.queue_changed(&rq(&items, 2, Some(0)));
+    let fake = &rig.fake;
+    eventually("the re-load", || fake.count("loadCloudQueue") == 2).await;
+    assert_eq!(rig.fake.state.refused_refreshes.load(Ordering::SeqCst), 1);
+    let reload = rig.fake.last("loadCloudQueue").unwrap();
+    assert_eq!(reload["currentMediaInfo"]["itemId"], ids[0].as_str());
+    let later = reports_for(&rig.reports, Duration::from_millis(500)).await;
+    assert!(errors(&later).is_empty(), "{later:?}");
+    assert_eq!(*renderer.phase().borrow(), CastPhase::Casting);
+    assert_eq!(
+        failures(&mut notes),
+        vec![CastNote::CommandFailed {
+            command: "refreshQueue",
+            code: 1003
+        }]
+    );
+}
+
+#[tokio::test]
+async fn an_added_item_is_selected_once_the_device_took_the_refresh() {
+    let rig = rig().await;
+    let mut items = tracks([1, 2, 3]);
+    let renderer = rig.cast_with(quick(&rig.certs), &items, 0, true).await;
+    let mut notes = notes_of(&renderer);
     rig.model_device(300, true, cloud_ids(&rig));
-    let album = tracks([11, 12, 13]);
-    play_new(&renderer, &album, 2);
+    play_next_now(&renderer, &mut items, 7, 2);
     let fake = &rig.fake;
     eventually("the select", || fake.count("selectQueueItem") >= 1).await;
     let later = reports_for(&rig.reports, Duration::from_millis(1_500)).await;
     assert!(errors(&later).is_empty(), "{later:?}");
     assert_eq!(rig.fake.state.refused_selects.load(Ordering::SeqCst), 0);
     assert_eq!(failures(&mut notes), vec![]);
-    assert_eq!(
-        rig.fake.count("selectQueueItem"),
-        1,
-        "one select, not one more for the removed item"
-    );
+    assert_eq!(rig.fake.count("selectQueueItem"), 1);
     let select = rig.fake.last("selectQueueItem").unwrap();
-    assert_eq!(select["mediaInfo"]["mediaId"], "11");
+    assert_eq!(select["mediaInfo"]["mediaId"], "7");
     assert_eq!(rig.cloud.count("POST"), 1, "edits, not a new queue");
     let commands = rig.fake.commands();
     let at = |c: &str| commands.iter().position(|x| x == c).unwrap();
@@ -1332,12 +1518,11 @@ async fn a_new_album_by_edits_is_selected_once_the_device_took_the_refresh() {
 async fn an_unanswered_refresh_or_load_counts_once_the_device_shows_the_new_queue() {
     // A refresh: the device re-reads the items and says so, with no result.
     let rig = rig().await;
-    let renderer = rig
-        .cast_with(quick(&rig.certs), &tracks([1, 2, 3]), 0, true)
-        .await;
+    let mut items = tracks([1, 2, 3]);
+    let renderer = rig.cast_with(quick(&rig.certs), &items, 0, true).await;
     let mut notes = notes_of(&renderer);
     rig.fake.set_silent("refreshQueue");
-    play_new(&renderer, &tracks([11, 12, 13]), 2);
+    play_next_now(&renderer, &mut items, 7, 2);
     let fake = &rig.fake;
     eventually("the select", || fake.count("selectQueueItem") == 1).await;
     let later = reports_for(&rig.reports, Duration::from_millis(1_500)).await;
@@ -1364,12 +1549,11 @@ async fn an_unanswered_refresh_or_load_counts_once_the_device_shows_the_new_queu
 #[tokio::test]
 async fn an_unanswered_refresh_or_load_with_no_sign_still_fails() {
     let rig = rig().await;
-    let renderer = rig
-        .cast_with(quick(&rig.certs), &tracks([1, 2, 3]), 0, true)
-        .await;
+    let mut items = tracks([1, 2, 3]);
+    let renderer = rig.cast_with(quick(&rig.certs), &items, 0, true).await;
     let mut notes = notes_of(&renderer);
     rig.fake.ignore("refreshQueue");
-    play_new(&renderer, &tracks([11, 12, 13]), 2);
+    play_next_now(&renderer, &mut items, 7, 2);
     let failed = report(&rig.reports, |r| matches!(r, RenderReport::Error { .. })).await;
     assert!(
         matches!(failed, RenderReport::Error { ref code, .. } if code == "not_responding"),
@@ -1979,6 +2163,49 @@ async fn stop_hands_back_at_once_then_ends_the_session_and_deletes_the_queue() {
     wait_phase(&renderer, CastPhase::Ended(EndReason::Stopped)).await;
     // Dropped inside an async task, with the stop's work done.
     tokio::spawn(async move { drop(renderer) }).await.unwrap();
+}
+
+/// How many `oxitide-cast-stop` threads panicked in this test process (a
+/// hook that counts them, then passes every panic on as before).
+fn cast_stop_panics() -> usize {
+    static PANICS: AtomicUsize = AtomicUsize::new(0);
+    static HOOK: std::sync::Once = std::sync::Once::new();
+    HOOK.call_once(|| {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if std::thread::current().name() == Some("oxitide-cast-stop") {
+                PANICS.fetch_add(1, Ordering::SeqCst);
+            }
+            previous(info);
+        }));
+    });
+    PANICS.load(Ordering::SeqCst)
+}
+
+/// T67c: the renderer dropped right after `stop(false)`, on a thread with
+/// no runtime (the app drops it wherever the engine lets it go). The stop
+/// thread's grace wait used to be built outside the cast's runtime and
+/// panic ("no reactor running"), dropping the runtime with the stop's work.
+#[tokio::test]
+async fn a_renderer_dropped_mid_stop_off_any_runtime_lets_the_stop_finish() {
+    let panics = cast_stop_panics();
+    let rig = rig().await;
+    let renderer = rig.cast(&tracks([1, 2]), 0, true).await;
+    report(&rig.reports, is_status).await;
+    // The device goes quiet on `endSession`: the stop waits the session's
+    // end timeout (2 s) before the queue `DELETE`.
+    rig.fake.set_silent("endSession");
+    renderer.stop(false);
+    std::thread::spawn(move || drop(renderer)).join().unwrap();
+    let fake = &rig.fake;
+    eventually("endSession", || fake.count("endSession") == 1).await;
+    assert_eq!(rig.fake.last("endSession").unwrap()["stopCasting"], true);
+    let cloud = rig.cloud.clone();
+    eventually("the queue deleted", || {
+        cloud.count("DELETE") == 1 && cloud.queue_count() == 0
+    })
+    .await;
+    assert_eq!(cast_stop_panics(), panics, "the stop thread panicked");
 }
 
 #[tokio::test]

@@ -168,8 +168,8 @@ enum Kind {
 }
 
 /// The code the bench receiver refuses a `selectQueueItem` with while its copy
-/// of the queue lacks the item (2026-12-01; undocumented, the receiver spike's
-/// open questions).
+/// of the queue lacks the item, and a `refreshQueue` whose queue lacks the item
+/// it plays (2026-12-01; undocumented, the receiver spike's open questions).
 const UNKNOWN_ITEM: i64 = 1003;
 
 /// A `loadCloudQueue` or `refreshQueue` the device has not been seen to take
@@ -1531,6 +1531,23 @@ impl Controller {
         }
         match kind {
             Kind::Load(_) => self.fatal(EndReason::LoadFailed),
+            // The device refused to re-read the queue: the item it plays is
+            // not in it (T67c: the mirror re-creates such revisions, so the
+            // device moved where the copy did not follow). It answered, so
+            // no "didn't respond"; its own copy is stale and it would refuse
+            // the next select, so it is loaded again at its item (before the
+            // sync is dropped, so held selects wait for that load). Nothing
+            // when it already showed it took this refresh.
+            Kind::Refresh(id) if code == UNKNOWN_ITEM => {
+                if id > self.synced_through {
+                    tracing::info!(
+                        device = self.name(),
+                        "connect: the device refused the refresh, loading it again"
+                    );
+                    self.reload();
+                }
+                self.dropped(id);
+            }
             Kind::Refresh(id) => {
                 self.not_responding();
                 self.dropped(id);
