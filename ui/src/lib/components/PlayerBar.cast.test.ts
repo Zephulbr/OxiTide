@@ -162,7 +162,8 @@ describe("PlayerBar: the quality menu's Connect section", () => {
     await openMenu(view.container);
     await waitFor(() => expect(backend.listening("cast_devices_changed")).toBe(1));
     backend.emit("cast_devices_changed", [found(DEN), found(KITCHEN)]);
-    await waitFor(() => expect(item(/^Kitchen/).disabled).toBe(true));
+    // T66: another device can be picked while one plays (it was disabled).
+    await waitFor(() => expect(item(/^Kitchen/).disabled).toBe(false));
     expect(item(/^Den/).classList.contains("selected")).toBe(true);
     expect(item(/^Den/).textContent).toContain("Playing now");
     expect(item(/^USB DAC/).classList.contains("selected")).toBe(false);
@@ -174,23 +175,54 @@ describe("PlayerBar: the quality menu's Connect section", () => {
     expect(backend.sent("stop_cast")).toEqual([{ keepPlaying: false }]);
     expect(screen.queryByRole("menu")).toBeNull();
   });
+
+  it("switches to another device while one plays, with no Stop first", async () => {
+    await cast.loadSettings();
+    const { view } = setup({ cast: CAST });
+    await openMenu(view.container);
+    await waitFor(() => expect(backend.listening("cast_devices_changed")).toBe(1));
+    backend.emit("cast_devices_changed", [found(DEN), found(KITCHEN)]);
+    await waitFor(() => expect(item(/^Kitchen/).disabled).toBe(false));
+    await fireEvent.click(item(/^Kitchen/));
+    expect(backend.sent("cast_to")).toEqual([{ deviceId: "txt-kitchen" }]);
+    expect(backend.sent("stop_cast")).toEqual([]);
+  });
+
+  // T66: a PC output picked while casting moves playback back to the PC (the backend
+  // stops the cast); the output playing before the cast counts too.
+  it("picks the PC output while casting, the current one too", async () => {
+    await cast.loadSettings();
+    const { view } = setup({ cast: CAST });
+    await openMenu(view.container);
+    await fireEvent.click(item(/^USB DAC/));
+    expect(backend.sent("set_output_device")).toEqual([{ deviceId: "dac" }]);
+  });
+
+  it("leaves the current PC output alone while the PC plays", async () => {
+    await cast.loadSettings();
+    const { view } = setup();
+    await openMenu(view.container);
+    await fireEvent.click(item(/^USB DAC/));
+    expect(backend.sent("set_output_device")).toEqual([]);
+  });
 });
 
 describe("PlayerBar: while casting", () => {
-  it("shows the strip, the device under the artist and the marked plate", async () => {
+  it("shows the strip, keeps the third line and marks the plate", async () => {
     playSource.set({ kind: "playlist", name: "Road trip", route: { name: "playlist", id: "p1" } }, ["tidal:1"]);
     const state = { cast: CAST, preferred_quality: "max" as const, stream: null };
     const { view, player } = setup(state);
     expect(screen.getByRole("status").textContent?.trim()).toBe("Playing on Den");
-    // The song stays; the third line is the device's, in place of "From …".
+    // The song stays, and the third line is "From …" as on the PC: the strip alone names
+    // the device (the owner, 2026-11-30; T66).
     expect(screen.getByText("Track 1")).toBeTruthy();
-    expect(view.container.querySelector(".cast-line")?.textContent?.trim()).toBe("Den");
-    expect(screen.queryByText("Road trip")).toBeNull();
+    expect(screen.getByText("Road trip")).toBeTruthy();
+    expect(view.container.querySelector(".cast-line")).toBeNull();
+    expect(view.container.querySelector(".now")?.textContent).not.toContain("Den");
 
     castTier.observe(player.state);
-    await waitFor(() =>
-      expect(view.container.querySelector(".cast-line")?.textContent?.trim()).toBe("Den · LOSSLESS"),
-    );
+    await waitFor(() => expect(plate(view.container).textContent?.trim()).toBe("LOSSLESS"));
+    expect(view.container.querySelector(".now")?.textContent).not.toContain("Den");
     const button = plate(view.container);
     expect(button.classList.contains("casting")).toBe(true);
     expect(button.textContent?.trim()).toBe("LOSSLESS");

@@ -292,8 +292,9 @@
       >
         <Icon name="music" size={20} />
       </button>
-      {#if castDevice === null && castAvailable}
-        <button class="icon-btn" aria-label={t("cast.playOn")} title={t("cast.playOn")} onclick={() => void actions.playOn()}>
+      <!-- While casting too: another device takes playback over (T66). -->
+      {#if castAvailable}
+        <button class="icon-btn" aria-label={t("cast.playOn")} title={t("cast.playOn")} onclick={() => void actions.playOn(castDevice)}>
           <Icon name="cast" size={20} />
         </button>
       {/if}

@@ -298,12 +298,15 @@ export class RemoteActions {
   }
 
   /// *Play on* (TC-D12): the known devices, "Looking…" while the PC browses for them, then
-  /// each found or not.
-  async playOn() {
+  /// each found or not. While casting (`playing`: the device's name, as `castDevice`) the
+  /// others: picking one moves playback there (T66).
+  async playOn(playing: string | null = null) {
     const sheet = (items: SheetItem[]): Sheet => ({ title: t("cast.playOn"), subtitle: "TIDAL Connect", items });
+    const others = (devices: RemoteCastDevice[]) => devices.filter((device) => device.name !== playing);
+    const known = others(this.castDevices);
     const looking = sheet(
-      this.castDevices.length > 0
-        ? this.castDevices.map((device) => ({
+      known.length > 0
+        ? known.map((device) => ({
             label: device.name,
             icon: "speaker",
             detail: t("cast.looking"),
@@ -315,11 +318,12 @@ export class RemoteActions {
     this.sheet = looking;
     // `this.sheet` is a proxy of `looking`; the proxy is what tells whether it still shows.
     const shown = this.sheet;
-    const devices = await this.checkCast();
+    const all = await this.checkCast();
     if (this.sheet !== shown) return;
+    const devices = others(all);
     if (devices.length === 0) {
       this.sheet = null;
-      this.notify(t("cast.none"));
+      this.notify(t(all.length > 0 ? "cast.noOther" : "cast.none"));
       return;
     }
     this.sheet = sheet(

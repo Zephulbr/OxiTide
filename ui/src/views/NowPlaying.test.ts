@@ -55,6 +55,25 @@ async function renderView() {
   return screen.getByRole("tablist");
 }
 
+// T66: the player bar's strip, under this view, names the device; the badge does not.
+describe("NowPlaying while casting", () => {
+  it("marks the cast without naming the device again", async () => {
+    render(NowPlaying, {
+      player: fakePlayer({ cast: { device_id: "txt-den", device_name: "Den" }, stream: null }),
+      nav: nav(),
+      qualityDisplay: "compact",
+    });
+    const badge = await waitFor(() => {
+      const found = document.querySelector(".badge.cast");
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    expect(badge.textContent).not.toContain("Den");
+    expect(badge.getAttribute("title")).toBe("Playing on Den");
+    expect(document.querySelector(".details, .now-playing")?.textContent).not.toContain("Den");
+  });
+});
+
 describe("NowPlaying tabs", () => {
   it("wires tabs to panels with roving tabindex", async () => {
     await renderView();

@@ -169,6 +169,7 @@
   "cast.found": "利用可能",
   "cast.notFound": "見つかりません",
   "cast.none": "再生できるデバイスがありません。先にコンピューターからキャストしてください。",
+  "cast.noOther": "ほかに再生できるデバイスがありません。",
   "cast.connecting": "{device}に接続中…",
   "cast.stopFailed": "デバイスの再生を停止できませんでした。",
   "cast.error.nothingToCast": "キューには{device}で再生できるTIDALの曲がありません。",
@@ -176,11 +177,12 @@
   "cast.error.signedOut": "キャストするにはコンピューターでTIDALにサインインしてください。",
   "cast.error.notFound": "{device}が応答しませんでした。電源が入っているか確認してください。",
   "cast.error.certificateRejected": "{device}の証明書はTIDALのものではないため、何も送信していません。",
-  "cast.error.alreadyCasting": "先に現在のキャストを停止してください。",
+  "cast.error.alreadyCasting": "別のキャストを開始しています。しばらくしてからもう一度お試しください。",
   "cast.error.connectChanged": "TIDALがConnectを変更したため、このバージョンのOxiTideはキャストできません。",
   "cast.error.forbidden": "スマホからは、コンピューターでキャストしたことのあるデバイスにだけキャストできます。",
   "cast.error.failed": "{device}にキャストできませんでした。",
   "cast.playback.lost": "デバイスとの接続が切れました。コンピューターで再生を一時停止しています。",
   "cast.playback.notResponding": "デバイスが応答しませんでした。",
-  "cast.playback.stopped": "キャストが停止しました。コンピューターで再生を一時停止しています。"
+  "cast.playback.stopped": "キャストが停止しました。コンピューターで再生を一時停止しています。",
+  "cast.playback.deviceEnded": "デバイス側でキャストが終了しました。コンピューターで再生を一時停止しています。"
 }

@@ -96,7 +96,8 @@ Casting (V2 M6b, T64): the player bar's strip, the marked quality plate, the out
 section, the queue's "Not on …" label, the settings line, the quit dialog and the reattach banner
 read the same semantic tokens (foundation §2.16), with no rule that depends on the tone. The accent
 marks are the tone's `--accent`; the strip sits on the opaque bar, and nothing in casting moves
-unless it is touched.
+unless it is touched. The strip alone names the device; the line under the artist stays "From …"
+(T66).
 
 ## 6. Performance role
 

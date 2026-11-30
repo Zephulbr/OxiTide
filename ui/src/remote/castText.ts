@@ -30,5 +30,7 @@ export function castFailure(error: unknown, device: string): string {
 export function castPlaybackError(code: string): string {
   if (code === "cast_not_responding") return t("cast.playback.notResponding");
   if (code === "cast_lost") return t("cast.playback.lost");
+  // The device ended the session: a stop pressed on it, or another app taking it over.
+  if (code === "cast_device_ended") return t("cast.playback.deviceEnded");
   return t("cast.playback.stopped");
 }

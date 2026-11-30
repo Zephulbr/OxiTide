@@ -169,6 +169,7 @@
   "cast.found": "Available",
   "cast.notFound": "Not found",
   "cast.none": "No devices to play on. Cast to one from the computer first.",
+  "cast.noOther": "No other devices to play on.",
   "cast.connecting": "Connecting to {device}…",
   "cast.stopFailed": "Couldn't stop playback on the device.",
   "cast.error.nothingToCast": "The queue has no TIDAL tracks to play on {device}.",
@@ -176,11 +177,12 @@
   "cast.error.signedOut": "Sign in to TIDAL on the computer to cast.",
   "cast.error.notFound": "{device} didn't answer. Check that it is on.",
   "cast.error.certificateRejected": "{device}'s certificate isn't from TIDAL, so nothing was sent to it.",
-  "cast.error.alreadyCasting": "Stop the current cast first.",
+  "cast.error.alreadyCasting": "Another cast is still starting. Try again in a moment.",
   "cast.error.connectChanged": "TIDAL changed Connect, so this version of OxiTide can't cast.",
   "cast.error.forbidden": "From the phone you can cast only to devices you have cast to from the computer.",
   "cast.error.failed": "Couldn't cast to {device}.",
   "cast.playback.lost": "Lost the connection to the device. Playback is paused on the computer.",
   "cast.playback.notResponding": "The device didn't respond.",
-  "cast.playback.stopped": "Casting stopped. Playback is paused on the computer."
+  "cast.playback.stopped": "Casting stopped. Playback is paused on the computer.",
+  "cast.playback.deviceEnded": "Casting ended on the device. Playback is paused on the computer."
 }

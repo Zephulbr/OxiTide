@@ -25,8 +25,6 @@ const VOLUME_INTERVAL: Duration = Duration::from_millis(100);
 const FADE_STEP: Duration = Duration::from_millis(100);
 /// `Position` events while playing, as the local worker paces them.
 const POSITION_INTERVAL: Duration = Duration::from_millis(500);
-/// Previous restarts the current item once it has played longer than this.
-const PREV_RESTART_MS: u64 = 3000;
 
 /// Tells one cast's report loop from the next.
 static NEXT_EPOCH: AtomicU64 = AtomicU64::new(1);
@@ -277,6 +275,20 @@ impl Engine {
         info: CastInfo,
         reports: ReportReceiver,
     ) -> Result<()> {
+        self.start_render_with(renderer, info, reports, None)
+    }
+
+    /// `start_render`, with `play` deciding whether the device plays after the
+    /// load (`None`: as the PC does). A switch from one device to another
+    /// (T66) hands back paused, so the PC plays nothing in between, and loads
+    /// the next device playing if the last one was (`stop_render`'s answer).
+    pub fn start_render_with(
+        &self,
+        renderer: Arc<dyn Renderer>,
+        info: CastInfo,
+        reports: ReportReceiver,
+        play: Option<bool>,
+    ) -> Result<()> {
         let inner = &self.inner;
         let mut out = Vec::new();
         {
@@ -295,7 +307,7 @@ impl Engine {
             let Some(start) = cast_start(&q) else {
                 return Err(CastError::NothingToCast.into());
             };
-            let was_playing = q.is_playing();
+            let was_playing = play.unwrap_or_else(|| q.is_playing());
             let moved = q.current_index() != Some(start);
             let belongs = !moved
                 && inner
@@ -363,9 +375,13 @@ impl Engine {
     /// the engine stays **paused** on the item and at the progress it
     /// returns (else on its own last known ones), with the PC's volume; Play
     /// resumes there from the PC. Also the path for a `Lost` the app ends.
-    pub fn stop_render(&self, keep_playing: bool) -> Result<()> {
+    /// Returns whether the device was playing at the handback (an ended queue
+    /// was not), for a caller that moves playback on (to another device, or
+    /// to the PC).
+    pub fn stop_render(&self, keep_playing: bool) -> Result<bool> {
         let inner = &self.inner;
         let mut out = Vec::new();
+        let was_playing;
         let state = {
             let mut render = inner.render.lock().unwrap();
             let Some(mut state) = render.take() else {
@@ -381,6 +397,7 @@ impl Engine {
             let handback: Option<Handback> = state.renderer.stop(keep_playing);
             let _guard = inner.playback_lock.lock().unwrap();
             let mut q = inner.queue.lock().unwrap();
+            was_playing = q.is_playing() && !inner.ended.load(Ordering::SeqCst);
             let before = q.current_index();
             let mut position = inner.position_ms.load(Ordering::SeqCst);
             if let Some(handback) = handback {
@@ -421,7 +438,7 @@ impl Engine {
         // The renderer is dropped outside the engine's locks.
         drop(state);
         flush(inner, out);
-        Ok(())
+        Ok(was_playing)
     }
 
     /// Run `cmd` on the renderer while casting; `Routed::Local` otherwise.

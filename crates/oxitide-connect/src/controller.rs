@@ -243,6 +243,9 @@ pub(crate) struct Controller {
     retiring: Vec<LeftQueue>,
     /// A new token that has not reached the device yet.
     token_stale: bool,
+    /// The `suspended` key of the device's `notifySessionEnded` (for the
+    /// cast log's `DeviceEnded` note).
+    ended_suspended: Option<bool>,
 
     /// A fatal end: nothing more goes to the device until the app stops.
     dead: bool,
@@ -327,6 +330,7 @@ impl Controller {
             reconnect_attempt: 0,
             retiring: Vec::new(),
             token_stale: false,
+            ended_suspended: None,
             dead: false,
             finished: false,
         };
@@ -846,6 +850,11 @@ impl Controller {
             }
             SessionEvent::Ended => {
                 self.session = None;
+                if !self.dead {
+                    // Before the phase moves, so the app logs it with the end.
+                    let suspended = self.ended_suspended.take();
+                    self.note(CastNote::DeviceEnded { suspended });
+                }
                 self.fatal(EndReason::DeviceEnded);
             }
         }
@@ -937,11 +946,18 @@ impl Controller {
             DeviceMessage::QueueServerError(error) => {
                 self.on_server_error(ServerErrorKind::Queue, error)
             }
+            DeviceMessage::SessionEnded { suspended } => {
+                tracing::info!(
+                    device = self.name(),
+                    ?suspended,
+                    "connect: the device ended the session"
+                );
+                self.ended_suspended = suspended;
+            }
             DeviceMessage::QueueChanged(_)
             | DeviceMessage::QueueItemsChanged(_)
             | DeviceMessage::RequestResult { .. }
-            | DeviceMessage::SessionStarted { .. }
-            | DeviceMessage::SessionEnded { .. } => {}
+            | DeviceMessage::SessionStarted { .. } => {}
         }
     }
 

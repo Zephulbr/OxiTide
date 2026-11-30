@@ -169,6 +169,7 @@
   "cast.found": "Disponible",
   "cast.notFound": "Introuvable",
   "cast.none": "Aucun appareil disponible. Diffusez d’abord vers un appareil depuis l’ordinateur.",
+  "cast.noOther": "Aucun autre appareil disponible.",
   "cast.connecting": "Connexion à {device}…",
   "cast.stopFailed": "Impossible d’arrêter la lecture sur l’appareil.",
   "cast.error.nothingToCast": "La file d’attente ne contient aucun titre TIDAL à lire sur {device}.",
@@ -176,11 +177,12 @@
   "cast.error.signedOut": "Connectez-vous à TIDAL sur l’ordinateur pour diffuser.",
   "cast.error.notFound": "{device} n’a pas répondu. Vérifiez qu’il est allumé.",
   "cast.error.certificateRejected": "Le certificat de {device} ne vient pas de TIDAL : rien ne lui a été envoyé.",
-  "cast.error.alreadyCasting": "Arrêtez d’abord la diffusion en cours.",
+  "cast.error.alreadyCasting": "Une autre diffusion est en cours de démarrage. Réessayez dans un instant.",
   "cast.error.connectChanged": "TIDAL a modifié Connect : cette version d’OxiTide ne peut pas diffuser.",
   "cast.error.forbidden": "Depuis le téléphone, vous ne pouvez diffuser que vers les appareils utilisés depuis l’ordinateur.",
   "cast.error.failed": "Impossible de diffuser vers {device}.",
   "cast.playback.lost": "Connexion avec l’appareil perdue. La lecture est en pause sur l’ordinateur.",
   "cast.playback.notResponding": "L’appareil n’a pas répondu.",
-  "cast.playback.stopped": "La diffusion s’est arrêtée. La lecture est en pause sur l’ordinateur."
+  "cast.playback.stopped": "La diffusion s’est arrêtée. La lecture est en pause sur l’ordinateur.",
+  "cast.playback.deviceEnded": "La diffusion s’est terminée sur l’appareil. La lecture est en pause sur l’ordinateur."
 }

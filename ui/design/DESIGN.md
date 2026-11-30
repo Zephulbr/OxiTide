@@ -1174,12 +1174,14 @@ before *Tag health*. It is the shared rows in the semantic tokens; no mode chang
   (at most one a second, held while the window is hidden to the tray), so it never animates or counts
   up on its own.
 
-### 2.16 Casting to TIDAL Connect (V2 M6b, T64)
+### 2.16 Casting to TIDAL Connect (V2 M6b, T64, T66)
 
 While a device plays the queue, every playback surface keeps the song, artist and artwork and says
-where it plays. The reference is TIDAL's own app while it casts: the song stays, the output is named
-under the artist, the output button is marked and the quality stays on the bar. Semantic tokens
-only; no mode branches. Icons: Lucide `cast` for casting and the section, `speaker` for a device.
+where it plays, **naming the device once per view** (the owner, 2026-11-30): the strip carries the
+name and *Stop*; the other surfaces mark the cast with `cast` and the tier. The reference is TIDAL's
+own app while it casts: the song stays, the output button is marked and the quality stays on the
+bar. Semantic tokens only; no mode branches. Icons: Lucide `cast` for casting and the section,
+`speaker` for a device.
 
 - **Output menus** (the player bar's quality menu, and Settings → Playback → Output), under the PC's
   outputs: a "TIDAL Connect" section. With *Show Connect devices* off it is one line that turns it on
@@ -1187,23 +1189,27 @@ only; no mode branches. Icons: Lucide `cast` for casting and the section, `speak
   lists devices while the PC browses: the one used last at once, "Looking…" until found, "Not found"
   when the 5 s browse ends without it. A device that cannot be chosen is disabled with its reason as
   the second line. The playing device is first, accent-selected with a check (Settings: a 7% accent
-  wash, `check`, and a *Stop* button; menu: a *Stop casting to …* item under it). Below: "Looking for
+  wash, `check`, and a *Stop* button; menu: a *Stop casting to …* item under it). The other devices
+  stay choosable while one plays: picking one moves playback there with no *Stop* first (T66); only
+  while a cast connects are they disabled ("Wait until <device> has connected"). Below: "Looking for
   devices…" / "No devices found", *Search again*, and on Windows the firewall line until a device is
   known. In the menu, casting, turning the section on and searching keep it open. While casting, the
-  menu's tiers are disabled, its note says the device streams for itself, and no PC output is checked.
+  menu's tiers are disabled, its note says the device streams for itself, and no PC output is checked;
+  picking a PC output (the one checked before the cast too) moves playback back to the PC.
 - **Player bar** (`CastStrip.svelte`): the bar grows by a strip row (`--cast-strip`, 32px, at its
   top) holding a centred 24px pill: 12% accent wash over `--surface-float`, 45% accent border,
   `cast` in the accent, "Playing on <device>" in 12/600 with an ellipsis, and *Stop* (11/700 on
   `--surface-3`, accent on hover). Connecting, reconnecting and stopping change the sentence and mute
   the icon; connecting has no *Stop*, stopping disables it. `--player-height` grows with the bar, so
   every bottom clearance follows. Only the pill takes the pointer, so the seek stays reachable.
-- **Under the artist**, in place of the "From …" line: `cast` + "<device> · <tier>" in 11/600 accent
-  (the device alone until the tier is known). The tier is the track's, capped by the quality the cast
-  began with; never a sample rate or bit depth.
+- **Under the artist** the third line stays what it is on the PC ("From …"); the strip names the
+  device (T66: T64's "<device> · <tier>" line there named it twice).
 - **Quality plate:** accent border and 16% accent fill (a `Highlight` outline in contrast themes),
-  `cast` + the tier; no format, BP or DSP segment.
-- **Now Playing:** an accent-bordered badge, `cast` + "<device> · <tier>", in the quality badge's
-  place. **Mini player:** the strip's pill under the track.
+  `cast` + the tier; no format, BP or DSP segment. The tier is the track's, capped by the quality the
+  cast began with; never a sample rate or bit depth.
+- **Now Playing** (the strip shows under it): an accent-bordered badge, `cast` + the tier, in the
+  quality badge's place; the device's name is its tooltip only. **Mini player:** the strip's pill
+  under the track.
 - **Queue:** a Local row carries a bordered 11/600 label "Not on <device>" before its artist, with its
   cover, title and artist at 50%.
 - **Settings → Playback:** Volume leveling, Equalizer, Crossfade and AutoMix each start with a 12.5/600
@@ -1214,8 +1220,9 @@ only; no mode branches. Icons: Lucide `cast` for casting and the section, `speak
 - **Reattach banner** (`CastReattachBanner.svelte`): the first row of the notice area, a notice row
   with an accent `cast`, "Still playing on <device>?", *Reconnect* (accent) and *Stop it*. No dismiss.
   In the mini player it sits at the window's top by itself.
-- **Notices** are the usual toasts: failures as errors, "didn't respond", the Local count and "still
-  playing" as info.
+- **Notices** are the usual toasts: failures as errors, "didn't respond", the Local count, "still
+  playing" and the device ending the cast itself ("Casting to <device> ended on the device", worded
+  for both a stop on it and another app taking it over) as info.
 
 ## 3. Where things live
 
@@ -1308,9 +1315,10 @@ The phone page served by the LAN remote is a separate entry, not a fourth mode.
   so `prefers-reduced-motion` removes them.
 - **Now-playing badge:** a TIDAL track's accent badge is its tier, with its detail beside it. A local
   file's accent badge is its format line, with no detail beside it (V2-D18).
-- **Casting (T64, §2.16):** while the PC casts, Now Playing shows a device line above the seek bar
+- **Casting (T64, T66, §2.16):** while the PC casts, Now Playing shows a device line above the seek bar
   (12% accent wash, 45% accent border, `cast`, "Playing on <device>" in 600, a *Stop* pill) and the
-  mini bar puts "Playing on <device>" in the accent in the artist's place. Otherwise, when the PC
-  lists devices it may cast to, Now Playing's bottom row gains a `cast` button, *Play on*: the shared
-  bottom sheet with a `speaker` row per device, "Looking…" while the PC browses, then "Available" or
-  "Not found" (disabled, 55%). A cast's playback error has no *Retry*.
+  mini bar puts "Playing on <device>" in the accent in the artist's place. When the PC lists devices
+  it may cast to, Now Playing's bottom row has a `cast` button, *Play on*, casting or not: the shared
+  bottom sheet with a `speaker` row per device (while casting, the others: picking one moves playback
+  there), "Looking…" while the PC browses, then "Available" or "Not found" (disabled, 55%). A cast's
+  playback error has no *Retry*.

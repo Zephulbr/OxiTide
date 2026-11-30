@@ -163,7 +163,7 @@ describe("Play on", () => {
   it.each([
     ["forbidden", "From the phone you can cast only to devices you have cast to from the computer."],
     ["not_found", "Den didn't answer. Check that it is on."],
-    ["already_casting", "Stop the current cast first."],
+    ["already_casting", "Another cast is still starting. Try again in a moment."],
     ["failed", "Couldn't cast to Den."],
   ])("words the %s error from its code", async (code, text) => {
     const { actions } = setup({
@@ -177,18 +177,58 @@ describe("Play on", () => {
 });
 
 describe("the phone while the PC casts", () => {
-  it("names the device and stops it, with no Play on and no browse", async () => {
+  it("names the device and stops it, with no browse until Play on opens", async () => {
     const { store, context, api } = setup();
     store.applyState(remoteState({ castDevice: "Den", castAvailable: true }), true);
     render(NowPlaying, { context });
     expect(screen.getByText("Playing on Den")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Play on" })).toBeNull();
     expect(api.castDevices).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole("button", { name: "Stop playback on Den" }));
     expect(api.stopCast).toHaveBeenCalledTimes(1);
 
     store.applyState(remoteState({ castDevice: null }), false);
     await waitFor(() => expect(screen.queryByText("Playing on Den")).toBeNull());
+  });
+
+  // T66: another device takes playback over, with no Stop first.
+  it("offers Play on with the other known devices, and casts to one", async () => {
+    const both: RemoteCastDevice[] = [
+      { id: "txt-den", name: "Den", found: true },
+      { id: "txt-attic", name: "Attic", found: true },
+    ];
+    const { store, context, actions, api } = setup({ castDevices: vi.fn(async () => both) });
+    store.applyState(remoteState({ castDevice: "Den", castAvailable: true }), true);
+    render(NowPlaying, { context });
+    render(Sheet, { context });
+    const playOn = await waitFor(() => screen.getByRole("button", { name: "Play on" }));
+    await fireEvent.click(playOn);
+    await waitFor(() => expect(screen.getByText("Available")).toBeTruthy());
+    const sheet = screen.getByRole("dialog", { name: "Play on" });
+    expect(sheet.textContent).toContain("Attic");
+    expect(sheet.textContent).not.toContain("Den");
+    await fireEvent.click(screen.getByRole("button", { name: /^Attic/ }));
+    expect(api.castTo).toHaveBeenCalledWith("txt-attic");
+    expect(actions.toast).toBe("Connecting to Attic…");
+  });
+
+  it("says so when the device playing is the only one known", async () => {
+    const { actions } = setup({ castDevices: vi.fn(async () => [{ id: "txt-den", name: "Den", found: true }]) });
+    await actions.playOn("Den");
+    expect(actions.sheet).toBeNull();
+    expect(actions.toast).toBe("No other devices to play on.");
+  });
+
+  it("words the device ending the cast to fit a stop on it and another app", async () => {
+    const { store, context } = setup();
+    store.applyState(remoteState({ playing: false }), true);
+    render(NowPlaying, { context });
+    store.handle("error", JSON.stringify({ code: "cast_device_ended", message: "Den: device_ended" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Casting ended on the device. Playback is paused on the computer.",
+      ),
+    );
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   it("says when the stop fails", async () => {

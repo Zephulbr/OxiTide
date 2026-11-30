@@ -1319,6 +1319,7 @@
               >
                 <OutputDevicePicker
                   icons={config.ui.device_icons ?? true}
+                  casting={!!player.state.cast}
                   onlist={onDeviceList}
                   onerror={apply}
                   beforeExclusive={withVolumeWarning}

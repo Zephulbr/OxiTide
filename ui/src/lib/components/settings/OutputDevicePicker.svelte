@@ -30,12 +30,16 @@
   /// card stays close to its neighbours' height.
   let {
     icons,
+    casting = false,
     onlist,
     onerror,
     beforeExclusive,
   }: {
     /// `ui.device_icons`.
     icons: boolean;
+    /// Playing on a TIDAL Connect device: picking any row, the selected one too,
+    /// moves playback back to the PC (T66; the backend stops the cast first).
+    casting?: boolean;
     /// Every list the picker receives (Settings derives the fallback row from it).
     onlist?: (list: OutputDeviceList) => void;
     onerror: (error: unknown) => void;
@@ -114,13 +118,13 @@
   }
 
   function select(id: string) {
-    if (!list || id === list.selected) return;
+    if (!list || (id === list.selected && !casting)) return;
     const current = list;
     guarded(playsExclusive(current, id) && !playsExclusive(current, current.selected), () => switchTo(id));
   }
 
   function switchTo(id: string) {
-    if (!list || id === list.selected) return;
+    if (!list || (id === list.selected && !casting)) return;
     const device = list.devices.find((d) => d.id === id);
     const name = device ? displayName(device) : t("device.systemDefault");
     commit({ ...list, selected: id });

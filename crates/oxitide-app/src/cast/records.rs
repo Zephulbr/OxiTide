@@ -24,6 +24,17 @@ struct State {
     /// record read at startup.
     current: Option<(u64, CastRecord)>,
     leftovers: Vec<QueueToDelete>,
+    /// Records a newer cast's [`Records::start`] replaced before their own cast finished
+    /// (a switch to another device, T66): their queues are leftovers until that finish
+    /// says otherwise.
+    displaced: Vec<Displaced>,
+}
+
+struct Displaced {
+    gen: u64,
+    queue: String,
+    /// The queue was reported as not deleted (`add_leftover`): it stays a leftover.
+    reported: bool,
 }
 
 pub struct Records {
@@ -81,15 +92,24 @@ impl Records {
     }
 
     /// Cast `gen` reached its device with `record`. A record of another cast (one left
-    /// playing) whose queue is not this one's goes to the leftovers: its device has a new
-    /// session now.
+    /// playing, or one switched away from that is still stopping) whose queue is not this
+    /// one's goes to the leftovers: its device has a new session now, or its `DELETE` is
+    /// not confirmed yet. That cast's own [`Records::finish`] takes it off again once its
+    /// stop confirms the `DELETE`; it never touches this record.
     pub fn start(&self, gen: u64, record: CastRecord) {
         let mut state = self.state.lock().unwrap();
-        if let Some((_, old)) = state.current.take() {
+        if let Some((old_gen, old)) = state.current.take() {
             if let Some(queue) = old
                 .queue_id
                 .filter(|id| Some(id) != record.queue_id.as_ref())
             {
+                if old_gen != 0 {
+                    state.displaced.push(Displaced {
+                        gen: old_gen,
+                        queue: queue.clone(),
+                        reported: false,
+                    });
+                }
                 push_unique(
                     &mut state.leftovers,
                     QueueToDelete {
@@ -127,6 +147,9 @@ impl Records {
 
     pub fn add_leftover(&self, queue: QueueToDelete) {
         let mut state = self.state.lock().unwrap();
+        for displaced in state.displaced.iter_mut().filter(|d| d.queue == queue.id) {
+            displaced.reported = true;
+        }
         if push_unique(&mut state.leftovers, queue) {
             self.persist(&state);
         }
@@ -145,9 +168,21 @@ impl Records {
     /// Cast `gen` ended. `keep` (*Leave it playing*) keeps its record for the next
     /// start; otherwise it goes, and `queue_left` (its queue, when the stop could not
     /// confirm the `DELETE`) joins the leftovers.
+    ///
+    /// A cast whose record a newer one replaced changes only the leftovers: its queue
+    /// leaves them when its stop confirmed the `DELETE` (neither `keep`, `queue_left` nor
+    /// an `add_leftover` for it).
     pub fn finish(&self, gen: u64, keep: bool, queue_left: bool) {
         let mut state = self.state.lock().unwrap();
         if !state.current.as_ref().is_some_and(|(at, _)| *at == gen) {
+            let Some(at) = state.displaced.iter().position(|d| d.gen == gen) else {
+                return;
+            };
+            let displaced = state.displaced.remove(at);
+            if !keep && !queue_left && !displaced.reported {
+                state.leftovers.retain(|q| q.id != displaced.queue);
+                self.persist(&state);
+            }
             return;
         }
         if keep {
@@ -305,6 +340,50 @@ mod tests {
         assert_eq!(file.queues_to_delete.len(), 1);
         assert_eq!(file.queues_to_delete[0].id, "q2");
         assert_eq!(file.queues_to_delete[0].etag.as_deref(), Some("\"e1\""));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// T66: a switch starts the next cast's record before the last one's stop finished.
+    /// That finish never touches the new record; its queue leaves the leftovers only when
+    /// the `DELETE` was confirmed.
+    #[test]
+    fn a_switched_away_cast_s_finish_keeps_the_new_record() {
+        let ids = |records: &Records| -> Vec<String> {
+            records
+                .store()
+                .read()
+                .unwrap()
+                .queues_to_delete
+                .into_iter()
+                .map(|q| q.id)
+                .collect()
+        };
+        let (dir, records) = records("records-switch");
+        records.start(1, record("q1"));
+        records.start(2, record("q2"));
+        assert_eq!(ids(&records), ["q1"], "unconfirmed until its stop finishes");
+        records.update(1, |r| r.queue_rev = 99);
+        records.finish(1, false, false);
+        let file = records.store().read().unwrap();
+        assert_eq!(file.queue_id.as_deref(), Some("q2"), "the new record stays");
+        assert_eq!(file.queue_rev, 3);
+        assert!(file.queues_to_delete.is_empty(), "deleted: no leftover");
+        assert_eq!(records.current(2).unwrap().queue_id.as_deref(), Some("q2"));
+
+        // A `DELETE` that failed (its note) or timed out keeps the queue listed.
+        records.start(3, record("q3"));
+        records.add_leftover(QueueToDelete {
+            id: "q2".into(),
+            etag: None,
+        });
+        records.finish(2, false, false);
+        records.start(4, record("q4"));
+        records.finish(3, false, true);
+        assert_eq!(ids(&records), ["q2", "q3"]);
+        assert_eq!(
+            records.store().read().unwrap().queue_id.as_deref(),
+            Some("q4")
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

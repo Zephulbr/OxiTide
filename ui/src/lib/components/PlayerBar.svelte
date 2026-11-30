@@ -1,7 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { cast } from "../cast.svelte";
-  import { castLine } from "../castLine";
   import { castTier } from "../castTier.svelte";
   import { connectInput, connectMenuItems, connectModel } from "../connectSection";
   import { dspBadgeTitle } from "../dsp";
@@ -208,10 +207,10 @@
   let plateButton = $state<HTMLButtonElement | null>(null);
 
   /// Casting (spec §5.4): the strip's phase (it starts before the engine hands over),
-  /// and once it has, the device under the artist and on the plate.
+  /// and once it has, the cast mark and tier on the plate. The device is named in the
+  /// strip only (T66).
   const castView = $derived(cast.view(player.state.cast));
   const castDevice = $derived(player.state.cast?.device_name ?? null);
-  const castText = $derived(castLine(player.state));
   const castQuality = $derived(castTier.label(player.state));
 
   const readout = $derived(localNow ? localStreamNote(player.state.stream) : streamReadout(player.state.stream));
@@ -300,7 +299,9 @@
         trailing: playing ? "check" : undefined,
         disabled: !device.connected && !current,
         run: () => {
-          if (current) return;
+          // While casting any output, the current one too, moves playback back to
+          // the PC (T66; the backend stops the cast first).
+          if (current && castDevice === null) return;
           outputDevices.set({ ...list, selected: device.id });
           api.setOutputDevice(device.id).then(
             () => void outputDevices.refresh(),
@@ -479,10 +480,9 @@
             <div class="now" use:marquee use:menuFor={nowMenuItems} use:dragSource={dragCurrent}>
               <strong class="title" data-marquee><span><NameLink label={current.title} onOpen={albumLinkable(current) ? () => void openAlbum(current) : undefined} /></span></strong>
               <span class="muted artist" data-marquee><span><QueueArtistLinks item={current} {go} /></span></span>
-              <!-- While casting the third line is the device's, under the artist. -->
-              {#if castText !== null}
-                <span class="from cast-line" data-marquee><span><Icon name="cast" size={11} /> {castText}</span></span>
-              {:else if from}
+              <!-- The third line stays "From …" while casting: the strip above names
+                   the device (the owner, 2026-11-30: the device is named once). -->
+              {#if from}
                 <span class="from" data-marquee><span><span class="from-label">{from.label}</span> <NameLink label={from.name} onOpen={from.open} /></span></span>
               {/if}
             </div>
@@ -843,13 +843,6 @@
   }
   .from :global(.name-link:hover) {
     color: var(--text);
-  }
-  .cast-line {
-    color: var(--accent);
-    font-weight: 600;
-  }
-  .cast-line :global(svg) {
-    vertical-align: -1px;
   }
   button {
     display: inline-grid;

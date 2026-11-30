@@ -169,6 +169,7 @@
   "cast.found": "Dostupné",
   "cast.notFound": "Nenalezeno",
   "cast.none": "Není kam přehrát. Nejprve do zařízení odešlete z počítače.",
+  "cast.noOther": "Žádná další zařízení k přehrávání.",
   "cast.connecting": "Připojování k zařízení {device}…",
   "cast.stopFailed": "Přehrávání na zařízení se nepodařilo zastavit.",
   "cast.error.nothingToCast": "Ve frontě nejsou žádné skladby z TIDALu, které by šlo přehrát na zařízení {device}.",
@@ -176,11 +177,12 @@
   "cast.error.signedOut": "Chcete-li odesílat, přihlaste se k TIDALu na počítači.",
   "cast.error.notFound": "Zařízení {device} neodpovědělo. Zkontrolujte, že je zapnuté.",
   "cast.error.certificateRejected": "Certifikát zařízení {device} není od TIDALu, takže se do něj nic neodeslalo.",
-  "cast.error.alreadyCasting": "Nejprve ukončete současné odesílání.",
+  "cast.error.alreadyCasting": "Jiné odesílání se ještě spouští. Zkuste to za chvíli znovu.",
   "cast.error.connectChanged": "TIDAL změnil Connect, takže tato verze OxiTide nemůže odesílat.",
   "cast.error.forbidden": "Z telefonu lze odesílat jen do zařízení, do kterých jste už odesílali z počítače.",
   "cast.error.failed": "Do zařízení {device} se nepodařilo odeslat.",
   "cast.playback.lost": "Spojení se zařízením bylo ztraceno. Přehrávání je na počítači pozastaveno.",
   "cast.playback.notResponding": "Zařízení neodpovědělo.",
-  "cast.playback.stopped": "Odesílání skončilo. Přehrávání je na počítači pozastaveno."
+  "cast.playback.stopped": "Odesílání skončilo. Přehrávání je na počítači pozastaveno.",
+  "cast.playback.deviceEnded": "Zařízení ukončilo odesílání. Přehrávání je na počítači pozastaveno."
 }

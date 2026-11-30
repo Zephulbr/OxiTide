@@ -743,6 +743,8 @@ export type CastNoticeCode =
   | "signed_out"
   | "load_failed"
   | "connect_changed"
+  /** The device ended the session: a stop on it, or another app took it over (T66). */
+  | "device_ended"
   | "not_responding"
   | "local_skipped"
   | "left_playing";

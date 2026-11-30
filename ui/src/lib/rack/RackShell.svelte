@@ -6,7 +6,6 @@
   import type { AnalyzerStyle } from "../api";
   import Cover from "../components/Cover.svelte";
   import { formatQuality } from "../quality";
-  import { castLine } from "../castLine";
   import { castTier } from "../castTier.svelte";
   import { isLocalRef } from "../refs";
   import { localStreamLine } from "../localFormat";
@@ -112,7 +111,9 @@
   const libraryKey = $derived(libraryKeyOf(nav.route));
   /// A local file's signal path reads Local, and its quality is the format line (V2-D18).
   const localStream = $derived(isLocalRef(player.state.current?.track_id));
-  /// While casting the device decodes TIDAL's stream: the signal path ends there.
+  /// While casting the device decodes TIDAL's stream: the signal path ends there. The
+  /// deck's display names the device (with its Stop); this unit says "TIDAL Connect" and
+  /// the tier, so the rack names it once (T66).
   const castDevice = $derived(player.state.cast?.device_name ?? null);
   const compactQuality = $derived(
     castDevice !== null
@@ -254,7 +255,7 @@
               <dt>{t("table.column.album")}</dt><dd>{player.state.current?.album ?? "—"}</dd>
               <dt>{t("search.track")}</dt><dd>{queueIndex >= 0 ? t("rack.nOfTotal", { n: queueIndex + 1, total: player.state.queue.length }) : "—"}</dd>
                         <dt>{t("rack.length")}</dt><dd class="tnum">{player.state.duration_ms > 0 ? clock(player.state.duration_ms) : "—"}</dd>
-              <dt>{t("table.column.quality")}</dt><dd>{castLine(player.state) ?? localStreamLine(player.state.current?.track_id, player.state.stream) ?? formatQuality(player.state.stream, "detailed", player.state.preferred_quality)}</dd>
+              <dt>{t("table.column.quality")}</dt><dd>{castDevice !== null ? compactQuality : localStreamLine(player.state.current?.track_id, player.state.stream) ?? formatQuality(player.state.stream, "detailed", player.state.preferred_quality)}</dd>
               {#if player.state.stream?.replay_gain_db != null}
                 <dt>ReplayGain</dt><dd class="tnum">{player.state.stream.replay_gain_db > 0 ? "+" : ""}{player.state.stream.replay_gain_db.toFixed(1)} dB</dd>
               {/if}
@@ -265,7 +266,7 @@
             <li><span class="rk-led on">{localStream ? "Local" : "TIDAL"}</span><small title={localStream ? compactQuality : undefined}>{compactQuality}</small></li>
             <li><span class="rk-led" class:on={!!player.state.stream?.codec}>Decoder</span><small>{player.state.stream?.codec?.toUpperCase() ?? "—"}</small></li>
             <li><span class="rk-led" class:on={player.state.dsp_active}>DSP</span><small>{player.state.dsp_active ? player.state.dsp_stages.join(", ") : t("rack.bypass")}</small></li>
-            <li><span class="rk-led on">Output</span><small title={castDevice ?? undefined}>{castDevice ?? (player.state.output_mode === "exclusive" ? t("device.mode.exclusive") : t("device.mode.shared"))}</small></li>
+            <li><span class="rk-led on">Output</span><small title={castDevice ?? undefined}>{castDevice !== null ? t("cast.section") : (player.state.output_mode === "exclusive" ? t("device.mode.exclusive") : t("device.mode.shared"))}</small></li>
             <li><span class="rk-led" class:on={player.state.bit_perfect} class:green={player.state.bit_perfect}>Bit-perfect</span><small>{player.state.bit_perfect ? t("rack.yes") : t("rack.no")}</small></li>
           </ol>
         </div>

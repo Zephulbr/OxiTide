@@ -1281,8 +1281,8 @@
   },
   "cast.reason.busy": {
     "status": "machine",
-    "source": "b4ec6497",
-    "draft": "e49ebb46"
+    "source": "ac27fd66",
+    "draft": "7f1bbea8"
   },
   "cast.stop": {
     "status": "machine",
@@ -1401,8 +1401,8 @@
   },
   "cast.error.alreadyCasting": {
     "status": "machine",
-    "source": "df3d7008",
-    "draft": "c2f1c430"
+    "source": "451eb6a6",
+    "draft": "f405a2f5"
   },
   "cast.error.connectChanged": {
     "status": "machine",
@@ -1453,6 +1453,11 @@
     "status": "machine",
     "source": "cdc3ff7a",
     "draft": "f1365c1a"
+  },
+  "cast.notice.deviceEnded": {
+    "status": "machine",
+    "source": "0047df7f",
+    "draft": "9c80165c"
   },
   "cast.notice.notResponding": {
     "status": "machine",

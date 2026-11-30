@@ -169,6 +169,7 @@
   "cast.found": "Dostępne",
   "cast.notFound": "Nie znaleziono",
   "cast.none": "Brak urządzeń. Najpierw prześlij na któreś z komputera.",
+  "cast.noOther": "Brak innych urządzeń.",
   "cast.connecting": "Łączenie z urządzeniem {device}…",
   "cast.stopFailed": "Nie udało się zatrzymać odtwarzania na urządzeniu.",
   "cast.error.nothingToCast": "W kolejce nie ma utworów z TIDAL do odtworzenia na urządzeniu {device}.",
@@ -176,11 +177,12 @@
   "cast.error.signedOut": "Zaloguj się do TIDAL na komputerze, aby przesyłać.",
   "cast.error.notFound": "Urządzenie {device} nie odpowiedziało. Sprawdź, czy jest włączone.",
   "cast.error.certificateRejected": "Certyfikat urządzenia {device} nie pochodzi od TIDAL, więc nic do niego nie wysłano.",
-  "cast.error.alreadyCasting": "Najpierw zakończ bieżące przesyłanie.",
+  "cast.error.alreadyCasting": "Inne przesyłanie jeszcze się uruchamia. Spróbuj ponownie za chwilę.",
   "cast.error.connectChanged": "TIDAL zmienił Connect, więc ta wersja OxiTide nie może przesyłać.",
   "cast.error.forbidden": "Z telefonu możesz przesyłać tylko na urządzenia, na które przesyłano już z komputera.",
   "cast.error.failed": "Nie udało się przesłać na urządzenie {device}.",
   "cast.playback.lost": "Utracono połączenie z urządzeniem. Odtwarzanie na komputerze jest wstrzymane.",
   "cast.playback.notResponding": "Urządzenie nie odpowiedziało.",
-  "cast.playback.stopped": "Przesyłanie zostało zatrzymane. Odtwarzanie na komputerze jest wstrzymane."
+  "cast.playback.stopped": "Przesyłanie zostało zatrzymane. Odtwarzanie na komputerze jest wstrzymane.",
+  "cast.playback.deviceEnded": "Urządzenie zakończyło przesyłanie. Odtwarzanie na komputerze jest wstrzymane."
 }
