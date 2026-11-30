@@ -127,7 +127,8 @@ export function createPlayer(toasts?: Toasts) {
   let pendingSeek = $state<number | null>(null);
   let lastVolume = 0.5;
   let errorToastId: number | null = null;
-  // Drags send at most one volume per frame; a persisting call goes at once.
+  // Drags send at most one volume per frame; a persisting call goes at once
+  // and is the only call for its value (a cast device got each level twice).
   const liveVolume = latestPerFrame<number>((v) => void api.setVolume(v, false));
   let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -222,7 +223,7 @@ export function createPlayer(toasts?: Toasts) {
     if (persistTimer !== null) clearTimeout(persistTimer);
     persistTimer = null;
     if (persist && !debounce) {
-      liveVolume.flush(v);
+      liveVolume.cancel();
       return api.setVolume(v, true);
     }
     liveVolume.push(v);

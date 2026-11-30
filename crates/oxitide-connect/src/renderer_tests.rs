@@ -22,7 +22,8 @@ use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 use crate::controller::{unix_now, Reports};
 use crate::renderer::{connect_to, reattach_to};
 use crate::testing::{
-    fixture, Certs, FakeReceiver, LogCapture, FAKE_SESSION, FAKE_TOKEN, FAKE_TOKEN_2, FAKE_USER,
+    fixture, Certs, FakeReceiver, LogCapture, QueueModel, FAKE_SESSION, FAKE_TOKEN, FAKE_TOKEN_2,
+    FAKE_USER,
 };
 use crate::tls::Trust;
 use crate::{
@@ -542,12 +543,79 @@ impl Rig {
     /// Connects and loads `items` from `start`, as `Engine::start_render`
     /// does (load, then the repeat), until the device has the queue.
     async fn cast(&self, items: &[QueueItem], start: usize, play: bool) -> ConnectRenderer {
-        let renderer = self.connect().await;
+        self.cast_with(options(&self.certs), items, start, play)
+            .await
+    }
+
+    async fn cast_with(
+        &self,
+        options: CastOptions,
+        items: &[QueueItem],
+        start: usize,
+        play: bool,
+    ) -> ConnectRenderer {
+        let renderer = self.connect_with(options).await;
         renderer.load(&rq(items, 1, Some(start)), start, 0, play);
         renderer.set_repeat(EngineRepeat::Off);
         wait_phase(&renderer, CastPhase::Casting).await;
         renderer
     }
+
+    /// From now on the fake keeps its own copy of the cloud queue, as the
+    /// bench receiver does ([`QueueModel`]); it holds `held` now.
+    fn model_device(&self, delay_ms: u64, silent_after_refusal: bool, held: Vec<String>) {
+        let cloud = self.cloud.clone();
+        self.fake.model_queue(
+            QueueModel {
+                lookup: Arc::new(move |id: &str| {
+                    cloud
+                        .0
+                        .lock()
+                        .unwrap()
+                        .queues
+                        .get(id)
+                        .map(|q| q.items.iter().map(|(i, _)| i.clone()).collect())
+                        .unwrap_or_default()
+                }),
+                delay: Duration::from_millis(delay_ms),
+                silent_after_refusal,
+            },
+            held,
+        );
+    }
+}
+
+/// The rig's options with a 1 s command timeout, so an unanswered command
+/// fails within a test.
+fn quick(certs: &Certs) -> CastOptions {
+    let mut options = options(certs);
+    options.session.timing.command_timeout = Duration::from_secs(1);
+    options
+}
+
+/// The engine starting a new list while casting (`PlayTracks`): the new
+/// revision, then a select of its first item.
+fn play_new(renderer: &ConnectRenderer, items: &[QueueItem], rev: u64) {
+    renderer.queue_changed(&rq(items, rev, Some(0)));
+    renderer.select(&RenderItem {
+        index: 0,
+        rev,
+        track_id: items[0].track_id.clone(),
+    });
+}
+
+fn failures(notes: &mut tokio::sync::mpsc::UnboundedReceiver<CastNote>) -> Vec<CastNote> {
+    drain_notes(notes)
+        .into_iter()
+        .filter(|n| matches!(n, CastNote::CommandFailed { .. }))
+        .collect()
+}
+
+fn errors(reports: &[RenderReport]) -> Vec<&RenderReport> {
+    reports
+        .iter()
+        .filter(|r| matches!(r, RenderReport::Error { .. }))
+        .collect()
 }
 
 async fn wait_phase(renderer: &ConnectRenderer, phase: CastPhase) {
@@ -781,6 +849,40 @@ async fn each_call_sends_its_message_and_volume_is_never_echoed() {
         level: 0.2,
         mute: Some(false)
     }));
+}
+
+#[tokio::test]
+async fn a_level_the_device_has_is_not_sent_again() {
+    let rig = rig().await;
+    rig.fake.state.no_volume_echo.store(true, Ordering::SeqCst);
+    let renderer = rig.cast(&tracks([1, 2]), 0, true).await;
+    let levels = || -> Vec<f32> {
+        rig.fake
+            .state
+            .received
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|m| m["command"] == "setVolume")
+            .map(|m| m["level"].as_f64().unwrap() as f32)
+            .collect()
+    };
+    // The slider's release repeats the drag's last level (the bench: 0.52
+    // three times, 0.22 twice).
+    for level in [0.52, 0.52, 0.52, 0.22, 0.22] {
+        renderer.set_volume(level);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let fake = &rig.fake;
+    eventually("two levels", || fake.count("setVolume") == 2).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(levels(), vec![0.52, 0.22]);
+    // The device moved by itself (its own knob): the level goes again.
+    rig.fake.send(fixture("device_status"));
+    report(&rig.reports, |r| *r == RenderReport::Volume(0.2)).await;
+    renderer.set_volume(0.22);
+    eventually("the level again", || fake.count("setVolume") == 3).await;
+    assert_eq!(levels(), vec![0.52, 0.22, 0.22]);
 }
 
 #[tokio::test]
@@ -1153,6 +1255,204 @@ async fn a_select_waits_for_its_item_to_be_written() {
     let at = |c: &str| commands.iter().position(|x| x == c).unwrap();
     assert!(at("refreshQueue") < at("selectQueueItem"));
     assert!(at("selectQueueItem") < at("pause"), "{commands:?}");
+}
+
+// ---- a new list while casting (the bench, 2026-12-01) ----
+//
+// The bench receiver reads the cloud queue after a load or refresh arrives
+// and refuses (1003) a select of an item its copy does not have yet; after
+// such a refusal it once left the load (and once a refresh) unanswered while
+// it did take the new queue. `QueueModel` plays that device.
+
+/// The cloud item ids the device holds now (the one queue there is).
+fn cloud_ids(rig: &Rig) -> Vec<String> {
+    rig.cloud.items().into_iter().map(|(id, _)| id).collect()
+}
+
+#[tokio::test]
+async fn a_new_album_that_recreates_the_queue_is_loaded_at_its_first_item_with_no_select() {
+    let rig = rig().await;
+    let first = tracks(1..=60);
+    let renderer = rig.cast_with(quick(&rig.certs), &first, 0, true).await;
+    mirrored(&rig, &first).await;
+    let mut notes = notes_of(&renderer);
+    rig.model_device(200, true, cloud_ids(&rig));
+    let album = tracks(101..=112);
+    play_new(&renderer, &album, 2);
+    let fake = &rig.fake;
+    eventually("the re-load", || fake.count("loadCloudQueue") == 2).await;
+    let load = rig.fake.last("loadCloudQueue").unwrap();
+    assert_eq!(load["currentMediaInfo"]["mediaId"], "101");
+    assert_eq!(load["position"], 0);
+    assert_eq!(load["autoplay"], true);
+    // Past the command timeout: still casting, nothing refused or failed.
+    let later = reports_for(&rig.reports, Duration::from_millis(1_500)).await;
+    assert!(errors(&later).is_empty(), "{later:?}");
+    assert_eq!(*renderer.phase().borrow(), CastPhase::Casting);
+    assert_eq!(
+        rig.fake.count("selectQueueItem"),
+        0,
+        "the load is the select"
+    );
+    assert_eq!(rig.fake.state.refused_selects.load(Ordering::SeqCst), 0);
+    assert_eq!(failures(&mut notes), vec![]);
+    mirrored(&rig, &album).await;
+}
+
+#[tokio::test]
+async fn a_new_album_by_edits_is_selected_once_the_device_took_the_refresh() {
+    let rig = rig().await;
+    let renderer = rig
+        .cast_with(quick(&rig.certs), &tracks([1, 2, 3]), 0, true)
+        .await;
+    let mut notes = notes_of(&renderer);
+    rig.model_device(300, true, cloud_ids(&rig));
+    let album = tracks([11, 12, 13]);
+    play_new(&renderer, &album, 2);
+    let fake = &rig.fake;
+    eventually("the select", || fake.count("selectQueueItem") >= 1).await;
+    let later = reports_for(&rig.reports, Duration::from_millis(1_500)).await;
+    assert!(errors(&later).is_empty(), "{later:?}");
+    assert_eq!(rig.fake.state.refused_selects.load(Ordering::SeqCst), 0);
+    assert_eq!(failures(&mut notes), vec![]);
+    assert_eq!(
+        rig.fake.count("selectQueueItem"),
+        1,
+        "one select, not one more for the removed item"
+    );
+    let select = rig.fake.last("selectQueueItem").unwrap();
+    assert_eq!(select["mediaInfo"]["mediaId"], "11");
+    assert_eq!(rig.cloud.count("POST"), 1, "edits, not a new queue");
+    let commands = rig.fake.commands();
+    let at = |c: &str| commands.iter().position(|x| x == c).unwrap();
+    assert!(at("refreshQueue") < at("selectQueueItem"), "{commands:?}");
+}
+
+#[tokio::test]
+async fn an_unanswered_refresh_or_load_counts_once_the_device_shows_the_new_queue() {
+    // A refresh: the device re-reads the items and says so, with no result.
+    let rig = rig().await;
+    let renderer = rig
+        .cast_with(quick(&rig.certs), &tracks([1, 2, 3]), 0, true)
+        .await;
+    let mut notes = notes_of(&renderer);
+    rig.fake.set_silent("refreshQueue");
+    play_new(&renderer, &tracks([11, 12, 13]), 2);
+    let fake = &rig.fake;
+    eventually("the select", || fake.count("selectQueueItem") == 1).await;
+    let later = reports_for(&rig.reports, Duration::from_millis(1_500)).await;
+    assert!(errors(&later).is_empty(), "{later:?}");
+    assert_eq!(failures(&mut notes), vec![]);
+    drop(renderer);
+
+    // A load: the device plays the new queue, with no result.
+    let rig = rig_with(Some(unix_now() + 3_600)).await;
+    let first = tracks(1..=60);
+    let renderer = rig.cast_with(quick(&rig.certs), &first, 0, true).await;
+    mirrored(&rig, &first).await;
+    let mut notes = notes_of(&renderer);
+    rig.fake.set_silent("loadCloudQueue");
+    play_new(&renderer, &tracks(101..=112), 2);
+    let fake = &rig.fake;
+    eventually("the re-load", || fake.count("loadCloudQueue") == 2).await;
+    let later = reports_for(&rig.reports, Duration::from_millis(1_500)).await;
+    assert!(errors(&later).is_empty(), "{later:?}");
+    assert_eq!(*renderer.phase().borrow(), CastPhase::Casting);
+    assert_eq!(failures(&mut notes), vec![]);
+}
+
+#[tokio::test]
+async fn an_unanswered_refresh_or_load_with_no_sign_still_fails() {
+    let rig = rig().await;
+    let renderer = rig
+        .cast_with(quick(&rig.certs), &tracks([1, 2, 3]), 0, true)
+        .await;
+    let mut notes = notes_of(&renderer);
+    rig.fake.ignore("refreshQueue");
+    play_new(&renderer, &tracks([11, 12, 13]), 2);
+    let failed = report(&rig.reports, |r| matches!(r, RenderReport::Error { .. })).await;
+    assert!(
+        matches!(failed, RenderReport::Error { ref code, .. } if code == "not_responding"),
+        "{failed:?}"
+    );
+    // The select waited for the refresh, not for ever.
+    let fake = &rig.fake;
+    eventually("the select", || fake.count("selectQueueItem") == 1).await;
+    assert_eq!(
+        failures(&mut notes),
+        vec![CastNote::CommandFailed {
+            command: "refreshQueue",
+            code: -1
+        }]
+    );
+    drop(renderer);
+
+    let rig = rig_with(Some(unix_now() + 3_600)).await;
+    let first = tracks(1..=60);
+    let renderer = rig.cast_with(quick(&rig.certs), &first, 0, true).await;
+    mirrored(&rig, &first).await;
+    rig.fake.ignore("loadCloudQueue");
+    play_new(&renderer, &tracks(101..=112), 2);
+    wait_phase(&renderer, CastPhase::Ended(EndReason::LoadFailed)).await;
+}
+
+#[tokio::test]
+async fn a_select_refused_while_the_queue_syncs_is_sent_once_more_after() {
+    let rig = rig().await;
+    let mut items = tracks([1, 2, 3]);
+    let renderer = rig.cast_with(quick(&rig.certs), &items, 0, true).await;
+    let mut notes = notes_of(&renderer);
+    // The device's copy lags: it lacks the second item until its next read.
+    let second = cloud_ids(&rig)[1].clone();
+    let held = cloud_ids(&rig)
+        .into_iter()
+        .filter(|id| *id != second)
+        .collect();
+    rig.model_device(300, false, held);
+    // An enqueue (a refresh on its way), then a click on the second item.
+    items.push(track(4));
+    renderer.queue_changed(&rq(&items, 2, Some(0)));
+    let fake = &rig.fake;
+    eventually("the refresh", || fake.count("refreshQueue") == 1).await;
+    renderer.select(&RenderItem {
+        index: 1,
+        rev: 2,
+        track_id: TrackRef::tidal(2),
+    });
+    eventually("the retry", || fake.count("selectQueueItem") == 2).await;
+    let later = reports_for(&rig.reports, Duration::from_millis(500)).await;
+    assert!(errors(&later).is_empty(), "{later:?}");
+    assert_eq!(rig.fake.state.refused_selects.load(Ordering::SeqCst), 1);
+    let selects: Vec<Value> = rig
+        .fake
+        .state
+        .received
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|m| m["command"] == "selectQueueItem")
+        .cloned()
+        .collect();
+    assert!(selects
+        .iter()
+        .all(|s| s["mediaInfo"]["itemId"] == second.as_str()));
+    let commands = rig.fake.commands();
+    let retry = commands
+        .iter()
+        .rposition(|c| c == "selectQueueItem")
+        .unwrap();
+    assert!(
+        commands.iter().position(|c| c == "refreshQueue").unwrap() < retry,
+        "{commands:?}"
+    );
+    // The refusal is in the cast log; once retried it is no "didn't respond".
+    assert_eq!(
+        failures(&mut notes),
+        vec![CastNote::CommandFailed {
+            command: "selectQueueItem",
+            code: 1003
+        }]
+    );
 }
 
 #[tokio::test]

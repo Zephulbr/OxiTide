@@ -16,7 +16,7 @@
 //!   respond" throttle and the server-error retry (§5.7), and the browse
 //!   after a lost socket (TC-D13) are timers and futures of this loop.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -148,12 +148,43 @@ pub(crate) enum Mode {
     Reattach,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// What a dispatched command was, for its result.
+#[derive(Debug)]
 enum Kind {
     Transport,
-    Load,
+    Volume,
+    /// `selectQueueItem`: `retry` when it is the one retry after a `1003`,
+    /// `syncing` when a load or refresh was still unanswered as it went out.
+    Select {
+        item: RenderItem,
+        retry: bool,
+        syncing: bool,
+    },
+    /// A `loadCloudQueue` (its sync's id).
+    Load(u64),
     ServerInfo,
-    Refresh,
+    /// A `refreshQueue` (its sync's id).
+    Refresh(u64),
+}
+
+/// The code the bench receiver refuses a `selectQueueItem` with while its copy
+/// of the queue lacks the item (2026-12-01; undocumented, the receiver spike's
+/// open questions).
+const UNKNOWN_ITEM: i64 = 1003;
+
+/// A `loadCloudQueue` or `refreshQueue` the device has not been seen to take
+/// yet: by its result, or by a sign that it has the queue (a
+/// `notifyQueueChanged` / `notifyQueueItemsChanged` naming it, a
+/// `notifyMediaChanged` for one of its new items). The bench receiver takes
+/// the queue and sometimes never answers (2026-12-01).
+struct Sync {
+    id: u64,
+    load: bool,
+    queue_id: String,
+    /// The cloud items the device holds once it took it.
+    items: HashSet<String>,
+    /// Those it did not hold before.
+    fresh: HashSet<String>,
 }
 
 enum Done {
@@ -216,6 +247,20 @@ pub(crate) struct Controller {
     live: bool,
     held: VecDeque<Cmd>,
     held_since: Option<Instant>,
+    /// Loads and refreshes not taken yet, oldest first. While there are any,
+    /// a select waits unless the device already holds its item.
+    syncs: VecDeque<Sync>,
+    next_sync: u64,
+    /// The newest sync the device took (a load or refresh with no answer
+    /// up to it is not a failure).
+    synced_through: u64,
+    /// The cloud items the device holds, as of the last sync it took.
+    device_items: HashSet<String>,
+    /// A select refused with `1003` while the queue synced: sent once more
+    /// when the syncs are done.
+    select_retry: Option<RenderItem>,
+    /// The level last sent, while the device is not known to be elsewhere.
+    volume: Option<f32>,
     want_playing: bool,
     repeat: RepeatMode,
     load_position: u64,
@@ -308,6 +353,12 @@ impl Controller {
             live: false,
             held: VecDeque::new(),
             held_since: None,
+            syncs: VecDeque::new(),
+            next_sync: 0,
+            synced_through: 0,
+            device_items: HashSet::new(),
+            select_retry: None,
+            volume: None,
             want_playing: false,
             repeat: RepeatMode::Off,
             load_position: 0,
@@ -418,7 +469,7 @@ impl Controller {
     fn next_deadline(&self) -> Option<Instant> {
         let held = self
             .held_since
-            .filter(|_| matches!(self.held.front(), Some(Cmd::Select(_))))
+            .filter(|_| self.unwritten_select_waits())
             .map(|at| at + self.options.select_wait);
         [
             self.play_fallback_at,
@@ -508,12 +559,19 @@ impl Controller {
             return;
         }
         if let Cmd::Select(item) = &command {
-            if self.select_media(item).is_none() {
+            if self.select_ready(item).is_none() {
                 self.hold(command);
                 return;
             }
         }
         self.send(command);
+    }
+
+    /// Whether the held select first in line names an item the mirror has
+    /// not written yet (it waits at most `select_wait` for that; one that
+    /// only waits for the device to take the queue waits for the sync).
+    fn unwritten_select_waits(&self) -> bool {
+        matches!(self.held.front(), Some(Cmd::Select(item)) if self.select_media(item).is_none())
     }
 
     fn hold(&mut self, command: Cmd) {
@@ -524,14 +582,14 @@ impl Controller {
     }
 
     /// Sends what waited, in order, up to a select whose item is not
-    /// written yet.
+    /// written yet, or not on the device yet.
     fn flush_held(&mut self) {
         if !self.loaded || self.dead {
             return;
         }
         while let Some(command) = self.held.front() {
             if let Cmd::Select(item) = command {
-                if self.select_media(item).is_none() {
+                if self.select_ready(item).is_none() {
                     return;
                 }
             }
@@ -548,6 +606,117 @@ impl Controller {
             .unwrap()
             .for_engine(item)
             .map(|e| e.media())
+    }
+
+    /// The select's item once the device can be told to play it: written,
+    /// and, while a load or refresh is not taken yet, already on the device
+    /// (else the bench receiver refuses it, `1003`).
+    fn select_ready(&self, item: &RenderItem) -> Option<MediaInfo> {
+        let media = self.select_media(item)?;
+        let waits = !self.syncs.is_empty() && !self.device_items.contains(&media.item_id);
+        (!waits).then_some(media)
+    }
+
+    // ---- syncs: loads and refreshes the device has to take ----
+
+    /// A load or refresh of `queue_id` goes out now: what the device will
+    /// hold once it took it.
+    fn start_sync(&mut self, load: bool, queue_id: &str) -> u64 {
+        self.next_sync += 1;
+        let items: HashSet<String> = self
+            .view
+            .lock()
+            .unwrap()
+            .entries
+            .iter()
+            .map(|e| e.id.clone())
+            .collect();
+        let before = self.syncs.back().map_or(&self.device_items, |s| &s.items);
+        let fresh = items.difference(before).cloned().collect();
+        self.syncs.push_back(Sync {
+            id: self.next_sync,
+            load,
+            queue_id: queue_id.to_string(),
+            items,
+            fresh,
+        });
+        self.next_sync
+    }
+
+    /// The device took sync `id` (and every one before it: it handles them
+    /// in order).
+    fn took(&mut self, id: u64) {
+        let mut loaded = false;
+        while self.syncs.front().is_some_and(|s| s.id <= id) {
+            let sync = self.syncs.pop_front().expect("front exists");
+            loaded |= sync.load;
+            self.device_items = sync.items;
+        }
+        self.synced_through = self.synced_through.max(id);
+        if loaded {
+            self.set_phase(CastPhase::Casting);
+        }
+        self.after_sync();
+    }
+
+    /// Sync `id` failed or will never be answered: nothing waits for it.
+    fn dropped(&mut self, id: u64) {
+        while self.syncs.front().is_some_and(|s| s.id <= id) {
+            self.syncs.pop_front();
+        }
+        self.after_sync();
+    }
+
+    /// A select refused while the queue synced goes again once the syncs
+    /// are done (if the engine still wants that item), then what waited.
+    fn after_sync(&mut self) {
+        if self.dead {
+            return;
+        }
+        if self.syncs.is_empty() {
+            if let Some(item) = self.select_retry.take() {
+                let wanted = self
+                    .engine_current
+                    .as_ref()
+                    .and_then(|current| self.select_media(current))
+                    .map(|m| m.item_id);
+                let media = self.select_media(&item);
+                if let Some(media) = media.filter(|m| Some(&m.item_id) == wanted.as_ref()) {
+                    tracing::info!(
+                        device = self.name(),
+                        "connect: selecting the refused item again"
+                    );
+                    self.send_select(item, media, true);
+                }
+            }
+        }
+        self.flush_held();
+    }
+
+    /// A device message that shows it took a sync without answering it: a
+    /// queue notice naming the sync's queue, or a new item playing.
+    fn sync_sign(&mut self, message: &DeviceMessage) {
+        let took = match message {
+            DeviceMessage::QueueChanged(info) | DeviceMessage::QueueItemsChanged(info) => {
+                let Some(queue_id) = info.queue_id.as_deref() else {
+                    return;
+                };
+                self.syncs
+                    .iter()
+                    .find(|s| s.queue_id == queue_id)
+                    .map(|s| s.id)
+            }
+            DeviceMessage::MediaChanged(media) => self
+                .syncs
+                .iter()
+                .rev()
+                .find(|s| s.fresh.contains(&media.item_id))
+                .map(|s| s.id),
+            _ => None,
+        };
+        if let Some(id) = took {
+            self.took(id);
+        }
     }
 
     fn dispatch(
@@ -584,9 +753,15 @@ impl Controller {
                 self.dispatch(Kind::Transport, |s| s.dispatch(messages::seek(ms)));
             }
             Cmd::Volume(level) => {
+                // The desktop's slider repeats its last level on release
+                // (the persisting call): the device has it already.
+                if self.volume == Some(level) {
+                    return;
+                }
+                self.volume = Some(level);
                 // Never waited for: the WiiM applies the level but does not
                 // report it (probe 2, P3). The engine already shows it.
-                self.dispatch(Kind::Transport, |s| s.dispatch(messages::set_volume(level)));
+                self.dispatch(Kind::Volume, |s| s.dispatch(messages::set_volume(level)));
             }
             Cmd::Repeat(mode) => {
                 let mode = repeat_of(mode);
@@ -598,15 +773,7 @@ impl Controller {
                 let Some(media) = self.select_media(&item) else {
                     return;
                 };
-                self.want_playing = true;
-                self.ended_sent = false;
-                self.near_end = false;
-                // The device restarts the item (P2) and says so: let that
-                // `notifyMediaChanged` through even for the same item.
-                self.replay_armed = true;
-                self.dispatch(Kind::Transport, move |s| {
-                    s.dispatch(messages::select_queue_item(&media))
-                });
+                self.send_select(item, media, false);
             }
             Cmd::Load { .. }
             | Cmd::Queue(_)
@@ -614,6 +781,23 @@ impl Controller {
             | Cmd::Stop { .. }
             | Cmd::EndNow { .. } => {}
         }
+    }
+
+    fn send_select(&mut self, item: RenderItem, media: MediaInfo, retry: bool) {
+        self.want_playing = true;
+        self.ended_sent = false;
+        self.near_end = false;
+        // The device restarts the item (P2) and says so: let that
+        // `notifyMediaChanged` through even for the same item.
+        self.replay_armed = true;
+        let kind = Kind::Select {
+            item,
+            retry,
+            syncing: !self.syncs.is_empty(),
+        };
+        self.dispatch(kind, move |s| {
+            s.dispatch(messages::select_queue_item(&media))
+        });
     }
 
     // ---- the mirror ----
@@ -629,7 +813,22 @@ impl Controller {
                 item,
                 retired,
             } => {
+                // A select of the item the load starts at is the load itself
+                // (a new album): sent after it, the device would refuse it
+                // while it still reads the new queue (the bench's 1003).
+                let absorbed = matches!(
+                    self.held.front(),
+                    Some(Cmd::Select(selected))
+                        if self.select_media(selected).is_some_and(|m| m.item_id == current.item_id)
+                );
+                if absorbed {
+                    self.held.pop_front();
+                    self.held_since = (!self.held.is_empty()).then(Instant::now);
+                    // What the select would have done: play it from its start.
+                    self.want_playing = true;
+                }
                 let position = match &retired {
+                    _ if absorbed => 0,
                     None => self.load_position,
                     Some(_) => self.progress_on(&item),
                 };
@@ -642,6 +841,15 @@ impl Controller {
                 self.flush_held();
             }
             MirrorEvent::Adopted => {
+                // The device plays the cloud queue as it was read.
+                self.device_items = self
+                    .view
+                    .lock()
+                    .unwrap()
+                    .entries
+                    .iter()
+                    .map(|e| e.id.clone())
+                    .collect();
                 self.live = true;
                 self.set_phase(CastPhase::Casting);
                 if let Some(media) = self.last_media.clone() {
@@ -656,7 +864,8 @@ impl Controller {
             MirrorEvent::Applied { changed } => {
                 let queue_id = self.view.lock().unwrap().queue_id.clone();
                 if let Some(queue_id) = queue_id.filter(|_| changed && self.loaded) {
-                    self.dispatch(Kind::Refresh, move |s| {
+                    let sync = self.start_sync(false, &queue_id);
+                    self.dispatch(Kind::Refresh(sync), move |s| {
                         s.dispatch(messages::refresh_queue(&queue_id))
                     });
                 }
@@ -711,6 +920,7 @@ impl Controller {
         }
         self.reported_item = Some(current.item_id.clone());
         self.replay_armed = false;
+        let sync = self.start_sync(true, &queue_id);
         let load = Load {
             queue_id,
             current,
@@ -721,7 +931,7 @@ impl Controller {
         self.loaded = true;
         self.near_end = false;
         self.ended_sent = false;
-        self.dispatch(Kind::Load, move |s| s.dispatch_load(&load));
+        self.dispatch(Kind::Load(sync), move |s| s.dispatch_load(&load));
         self.play_fallback_at = self
             .want_playing
             .then(|| Instant::now() + self.options.play_fallback);
@@ -765,6 +975,11 @@ impl Controller {
             return;
         };
         if self.view.lock().unwrap().by_id(&cloud_item).is_some() {
+            return;
+        }
+        // The engine's own select (a new play) is on its way: one is enough
+        // (the bench restarted the item for each).
+        if self.held.iter().any(|c| matches!(c, Cmd::Select(_))) {
             return;
         }
         let Some(item) = self.engine_current.clone() else {
@@ -865,6 +1080,10 @@ impl Controller {
         if self.dead {
             return;
         }
+        if !joined {
+            // A device that started afresh may not keep its level.
+            self.volume = None;
+        }
         self.set_phase(if self.loaded || self.mode == Mode::Reattach {
             CastPhase::Casting
         } else {
@@ -912,6 +1131,9 @@ impl Controller {
     }
 
     fn on_message(&mut self, message: DeviceMessage) {
+        if !self.syncs.is_empty() && !self.dead {
+            self.sync_sign(&message);
+        }
         match message {
             DeviceMessage::PlayerStatus {
                 state,
@@ -934,6 +1156,11 @@ impl Controller {
             }
             DeviceMessage::DeviceStatus { level, mute } => {
                 if let Some(level) = level {
+                    // Another level than ours (the device's own knob, or a
+                    // late echo of an older one): the next level goes out.
+                    if self.volume != Some(level) {
+                        self.volume = None;
+                    }
                     self.note(CastNote::VolumeReported { level, mute });
                     if !self.dead {
                         self.report(RenderReport::Volume(level));
@@ -1254,18 +1481,37 @@ impl Controller {
     }
 
     fn on_result(&mut self, kind: Kind, result: Result<()>) {
+        let sync = match kind {
+            Kind::Load(id) | Kind::Refresh(id) => Some(id),
+            _ => None,
+        };
+        if result.is_err() && matches!(kind, Kind::Volume) {
+            // Whether the level arrived is unknown: send the next one.
+            self.volume = None;
+        }
         let (command, code) = match result {
             Ok(()) => {
-                if kind == Kind::Load {
-                    self.set_phase(CastPhase::Casting);
+                if let Some(id) = sync {
+                    self.took(id);
                 }
+                return;
+            }
+            // The device showed it has the queue (`sync_sign`): an answer
+            // that never came is no failure (the bench, 2026-12-01).
+            Err(Error::NoResult { .. }) if sync.is_some_and(|id| id <= self.synced_through) => {
+                tracing::info!(
+                    device = self.name(),
+                    "connect: the device took the queue without answering"
+                );
                 return;
             }
             // The socket is down: the reconnect (or its end) tells. A token
             // that did not reach the device goes again on the rejoin.
             Err(Error::Disconnected) => {
-                if kind == Kind::ServerInfo {
-                    self.token_stale = true;
+                match kind {
+                    Kind::ServerInfo => self.token_stale = true,
+                    Kind::Load(id) | Kind::Refresh(id) => self.dropped(id),
+                    _ => {}
                 }
                 return;
             }
@@ -1273,6 +1519,9 @@ impl Controller {
             Err(Error::NoResult { command }) => (command, -1),
             Err(e) => {
                 tracing::info!(device = self.name(), error = %e, "connect: a command failed");
+                if let Some(id) = sync {
+                    self.dropped(id);
+                }
                 return;
             }
         };
@@ -1281,8 +1530,26 @@ impl Controller {
             return;
         }
         match kind {
-            Kind::Load => self.fatal(EndReason::LoadFailed),
-            Kind::Transport | Kind::ServerInfo | Kind::Refresh => self.not_responding(),
+            Kind::Load(_) => self.fatal(EndReason::LoadFailed),
+            Kind::Refresh(id) => {
+                self.not_responding();
+                self.dropped(id);
+            }
+            // Refused while the device still read a new queue: once more,
+            // after it took it (or right away if it has since).
+            Kind::Select {
+                item,
+                retry: false,
+                syncing: true,
+            } if code == UNKNOWN_ITEM => {
+                self.select_retry = Some(item);
+                if self.syncs.is_empty() {
+                    self.after_sync();
+                }
+            }
+            Kind::Transport | Kind::Volume | Kind::Select { .. } | Kind::ServerInfo => {
+                self.not_responding()
+            }
         }
     }
 
@@ -1328,9 +1595,7 @@ impl Controller {
             self.note(CastNote::TokenRenewed { next_state: None });
         }
         if let Some(since) = self.held_since {
-            if matches!(self.held.front(), Some(Cmd::Select(_)))
-                && since + self.options.select_wait <= now
-            {
+            if self.unwritten_select_waits() && since + self.options.select_wait <= now {
                 tracing::info!(
                     device = self.name(),
                     "connect: a selected item never reached the cloud queue"

@@ -1,11 +1,11 @@
 /// Coalesces a stream of values to at most one `send` per frame, always with
 /// the latest value (Track 13, EF-D2: a volume drag fires `input` far faster
 /// than the engine needs, and each call publishes a playback state).
-/// `flush` sends a value now and drops anything pending, for a final value
-/// that must not be overtaken (a release that persists).
+/// `cancel` drops anything pending, for a final value the caller sends itself
+/// (a release that persists) and that must not be overtaken or repeated.
 export interface LatestPerFrame<T> {
   push(value: T): void;
-  flush(value: T): void;
+  cancel(): void;
 }
 
 type Schedule = (cb: () => void) => number;
@@ -36,11 +36,10 @@ export function latestPerFrame<T>(
         if (next) send(next.value);
       });
     },
-    flush(value) {
+    cancel() {
       if (frame !== null) cancel(frame);
       frame = null;
       pending = null;
-      send(value);
     },
   };
 }
