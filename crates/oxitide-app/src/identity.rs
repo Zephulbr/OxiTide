@@ -245,8 +245,25 @@ mod tests {
                 .expect("bundle is an object")
                 .keys()
                 .collect::<Vec<_>>(),
-            ["longDescription"]
+            ["icon", "longDescription"]
         );
+
+        // The preview has its own mark (colours swapped, built by
+        // scripts/icons/build-icons.mjs); the overlay lists the release set,
+        // file for file.
+        let base_icons = base["bundle"]["icon"].as_array().expect("base icons");
+        let overlay_icons = overlay["bundle"]["icon"].as_array().expect("overlay icons");
+        assert_eq!(overlay_icons.len(), base_icons.len());
+        for (base_icon, overlay_icon) in base_icons.iter().zip(overlay_icons) {
+            let base_icon = base_icon.as_str().expect("icon path");
+            let file = base_icon
+                .strip_prefix("icons/preview/")
+                .unwrap_or_else(|| panic!("preview icon outside icons/preview/: {base_icon}"));
+            assert_eq!(
+                overlay_icon.as_str(),
+                Some(format!("icons/{file}").as_str())
+            );
+        }
 
         let base_windows = base["app"]["windows"].as_array().expect("windows");
         let overlay_windows = overlay["app"]["windows"].as_array().expect("windows");

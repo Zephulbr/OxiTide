@@ -54,11 +54,11 @@
     "shortDescription": "Unofficial TIDAL desktop client",
     "longDescription": "OxiTide Preview is an unofficial TIDAL desktop client for Windows with bit-perfect playback, a streaming cache, and a native Tauri UI.",
     "icon": [
-      "icons/32x32.png",
-      "icons/128x128.png",
-      "icons/128x128@2x.png",
-      "icons/icon.png",
-      "icons/icon.ico"
+      "icons/preview/32x32.png",
+      "icons/preview/128x128.png",
+      "icons/preview/128x128@2x.png",
+      "icons/preview/icon.png",
+      "icons/preview/icon.ico"
     ],
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper" },

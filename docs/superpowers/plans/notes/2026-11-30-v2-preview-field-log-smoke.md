@@ -27,6 +27,8 @@ branch): **OxiTide Preview** NSIS and MSI under `target/release/bundle/`. Use th
       folder again into `oxitide-1x-after.txt` and compare
       (`Compare-Object (Get-Content "$env:TEMP\oxitide-1x-before.txt") (Get-Content "$env:TEMP\oxitide-1x-after.txt")`):
       no differences.
+- [ ] The preview's Start menu entry, taskbar button, window and tray icon show its own mark
+      (orange rings, teal wave); 1.x keeps teal rings and an orange wave.
 - [ ] Both open at once: each has its own window and tray icon ("OxiTide" / "OxiTide Preview");
       starting either again focuses its own window. Windows Credential Manager lists `oxitide` and
       `oxitide-preview` separately.
