@@ -169,6 +169,7 @@
   "cast.found": "Disponibile",
   "cast.notFound": "Non trovato",
   "cast.none": "Nessun dispositivo disponibile. Trasmetti prima a uno dal computer.",
+  "cast.noOther": "Nessun altro dispositivo disponibile.",
   "cast.connecting": "Connessione a {device}…",
   "cast.stopFailed": "Impossibile fermare la riproduzione sul dispositivo.",
   "cast.error.nothingToCast": "La coda non contiene brani TIDAL da riprodurre su {device}.",
@@ -176,11 +177,12 @@
   "cast.error.signedOut": "Accedi a TIDAL sul computer per trasmettere.",
   "cast.error.notFound": "{device} non ha risposto. Controlla che sia acceso.",
   "cast.error.certificateRejected": "Il certificato di {device} non è di TIDAL, quindi non gli è stato inviato nulla.",
-  "cast.error.alreadyCasting": "Interrompi prima la trasmissione in corso.",
+  "cast.error.alreadyCasting": "Un’altra trasmissione è ancora in avvio. Riprova tra un momento.",
   "cast.error.connectChanged": "TIDAL ha modificato Connect, quindi questa versione di OxiTide non può trasmettere.",
   "cast.error.forbidden": "Dal telefono puoi trasmettere solo ai dispositivi a cui hai già trasmesso dal computer.",
   "cast.error.failed": "Impossibile trasmettere a {device}.",
   "cast.playback.lost": "Connessione con il dispositivo persa. La riproduzione è in pausa sul computer.",
   "cast.playback.notResponding": "Il dispositivo non ha risposto.",
-  "cast.playback.stopped": "La trasmissione si è interrotta. La riproduzione è in pausa sul computer."
+  "cast.playback.stopped": "La trasmissione si è interrotta. La riproduzione è in pausa sul computer.",
+  "cast.playback.deviceEnded": "La trasmissione si è conclusa sul dispositivo. La riproduzione è in pausa sul computer."
 }

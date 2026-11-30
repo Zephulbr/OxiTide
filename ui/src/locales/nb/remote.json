@@ -169,6 +169,7 @@
   "cast.found": "Tilgjengelig",
   "cast.notFound": "Ikke funnet",
   "cast.none": "Ingen enheter å spille på. Cast til en fra datamaskinen først.",
+  "cast.noOther": "Ingen andre enheter å spille på.",
   "cast.connecting": "Kobler til {device}…",
   "cast.stopFailed": "Kunne ikke stoppe avspillingen på enheten.",
   "cast.error.nothingToCast": "Køen har ingen TIDAL-spor å spille på {device}.",
@@ -176,11 +177,12 @@
   "cast.error.signedOut": "Logg inn på TIDAL på datamaskinen for å caste.",
   "cast.error.notFound": "{device} svarte ikke. Sjekk at den er på.",
   "cast.error.certificateRejected": "Sertifikatet til {device} er ikke fra TIDAL, så ingenting ble sendt til den.",
-  "cast.error.alreadyCasting": "Stopp den pågående castingen først.",
+  "cast.error.alreadyCasting": "En annen casting starter fortsatt. Prøv igjen om litt.",
   "cast.error.connectChanged": "TIDAL har endret Connect, så denne versjonen av OxiTide kan ikke caste.",
   "cast.error.forbidden": "Fra mobilen kan du bare caste til enheter du har castet til fra datamaskinen.",
   "cast.error.failed": "Kunne ikke caste til {device}.",
   "cast.playback.lost": "Mistet forbindelsen til enheten. Avspillingen er satt på pause på datamaskinen.",
   "cast.playback.notResponding": "Enheten svarte ikke.",
-  "cast.playback.stopped": "Castingen stoppet. Avspillingen er satt på pause på datamaskinen."
+  "cast.playback.stopped": "Castingen stoppet. Avspillingen er satt på pause på datamaskinen.",
+  "cast.playback.deviceEnded": "Castingen ble avsluttet på enheten. Avspillingen er satt på pause på datamaskinen."
 }

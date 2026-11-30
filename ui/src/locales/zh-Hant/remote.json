@@ -169,6 +169,7 @@
   "cast.found": "可用",
   "cast.notFound": "找不到",
   "cast.none": "沒有可用的裝置。請先在電腦上投放到某台裝置。",
+  "cast.noOther": "沒有其他可用的裝置。",
   "cast.connecting": "正在連線到 {device}…",
   "cast.stopFailed": "無法停止裝置上的播放。",
   "cast.error.nothingToCast": "待播清單中沒有可在 {device} 上播放的 TIDAL 曲目。",
@@ -176,11 +177,12 @@
   "cast.error.signedOut": "請在電腦上登入 TIDAL 後再投放。",
   "cast.error.notFound": "{device} 沒有回應。請確認它已開機。",
   "cast.error.certificateRejected": "{device} 的憑證並非來自 TIDAL，因此未傳送任何內容給它。",
-  "cast.error.alreadyCasting": "請先停止目前的投放。",
+  "cast.error.alreadyCasting": "另一個投放仍在啟動。請稍後再試。",
   "cast.error.connectChanged": "TIDAL 變更了 Connect，此版本的 OxiTide 無法投放。",
   "cast.error.forbidden": "手機只能投放到在電腦上投放過的裝置。",
   "cast.error.failed": "無法投放到 {device}。",
   "cast.playback.lost": "與裝置的連線已中斷。電腦上的播放已暫停。",
   "cast.playback.notResponding": "裝置沒有回應。",
-  "cast.playback.stopped": "投放已停止。電腦上的播放已暫停。"
+  "cast.playback.stopped": "投放已停止。電腦上的播放已暫停。",
+  "cast.playback.deviceEnded": "投放已在裝置端結束。電腦上的播放已暫停。"
 }

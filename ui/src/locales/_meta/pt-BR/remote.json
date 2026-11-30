@@ -849,6 +849,11 @@
     "source": "01b6dded",
     "draft": "209c80c8"
   },
+  "cast.noOther": {
+    "status": "machine",
+    "source": "0eafb73a",
+    "draft": "fd0e1bf9"
+  },
   "cast.connecting": {
     "status": "machine",
     "source": "f587df08",
@@ -886,8 +891,8 @@
   },
   "cast.error.alreadyCasting": {
     "status": "machine",
-    "source": "fb3e3f86",
-    "draft": "cf9e0bd7"
+    "source": "8e8ae3a2",
+    "draft": "3e182df5"
   },
   "cast.error.connectChanged": {
     "status": "machine",
@@ -918,5 +923,10 @@
     "status": "machine",
     "source": "32491522",
     "draft": "a1629641"
+  },
+  "cast.playback.deviceEnded": {
+    "status": "machine",
+    "source": "d605ad1a",
+    "draft": "682cc352"
   }
 }

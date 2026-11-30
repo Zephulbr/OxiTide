@@ -169,6 +169,7 @@
   "cast.found": "Kullanılabilir",
   "cast.notFound": "Bulunamadı",
   "cast.none": "Çalınacak cihaz yok. Önce bilgisayardan birine yayın yap.",
+  "cast.noOther": "Çalınacak başka cihaz yok.",
   "cast.connecting": "{device} cihazına bağlanılıyor…",
   "cast.stopFailed": "Cihazda çalma durdurulamadı.",
   "cast.error.nothingToCast": "Sırada {device} cihazında çalınacak TIDAL parçası yok.",
@@ -176,11 +177,12 @@
   "cast.error.signedOut": "Yayın yapmak için bilgisayarda TIDAL’a giriş yap.",
   "cast.error.notFound": "{device} yanıt vermedi. Açık olduğunu kontrol et.",
   "cast.error.certificateRejected": "{device} cihazının sertifikası TIDAL’a ait değil, bu yüzden ona hiçbir şey gönderilmedi.",
-  "cast.error.alreadyCasting": "Önce mevcut yayını durdur.",
+  "cast.error.alreadyCasting": "Başka bir yayın hâlâ başlıyor. Biraz sonra yeniden dene.",
   "cast.error.connectChanged": "TIDAL Connect’i değiştirdi; OxiTide’ın bu sürümü yayın yapamıyor.",
   "cast.error.forbidden": "Telefondan yalnızca bilgisayardan yayın yaptığın cihazlara yayın yapabilirsin.",
   "cast.error.failed": "{device} cihazına yayın yapılamadı.",
   "cast.playback.lost": "Cihazla bağlantı koptu. Çalma bilgisayarda duraklatıldı.",
   "cast.playback.notResponding": "Cihaz yanıt vermedi.",
-  "cast.playback.stopped": "Yayın durdu. Çalma bilgisayarda duraklatıldı."
+  "cast.playback.stopped": "Yayın durdu. Çalma bilgisayarda duraklatıldı.",
+  "cast.playback.deviceEnded": "Cihaz yayını sonlandırdı. Çalma bilgisayarda duraklatıldı."
 }

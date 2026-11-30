@@ -169,6 +169,7 @@
   "cast.found": "Verfügbar",
   "cast.notFound": "Nicht gefunden",
   "cast.none": "Keine Geräte verfügbar. Übertrage zuerst vom Computer aus auf eines.",
+  "cast.noOther": "Keine weiteren Geräte verfügbar.",
   "cast.connecting": "Verbindung zu {device} wird hergestellt…",
   "cast.stopFailed": "Die Wiedergabe auf dem Gerät konnte nicht gestoppt werden.",
   "cast.error.nothingToCast": "Die Warteschlange enthält keine TIDAL-Titel für {device}.",
@@ -176,11 +177,12 @@
   "cast.error.signedOut": "Melde dich am Computer bei TIDAL an, um zu übertragen.",
   "cast.error.notFound": "{device} hat nicht geantwortet. Prüfe, ob das Gerät eingeschaltet ist.",
   "cast.error.certificateRejected": "Das Zertifikat von {device} stammt nicht von TIDAL, deshalb wurde nichts an das Gerät gesendet.",
-  "cast.error.alreadyCasting": "Beende zuerst die laufende Übertragung.",
+  "cast.error.alreadyCasting": "Eine andere Übertragung startet noch. Versuche es gleich noch einmal.",
   "cast.error.connectChanged": "TIDAL hat Connect geändert, deshalb kann diese OxiTide-Version nicht übertragen.",
   "cast.error.forbidden": "Vom Handy aus kannst du nur auf Geräte übertragen, auf die du vom Computer aus übertragen hast.",
   "cast.error.failed": "Übertragung auf {device} nicht möglich.",
   "cast.playback.lost": "Verbindung zum Gerät verloren. Die Wiedergabe ist am Computer pausiert.",
   "cast.playback.notResponding": "Das Gerät hat nicht geantwortet.",
-  "cast.playback.stopped": "Die Übertragung wurde beendet. Die Wiedergabe ist am Computer pausiert."
+  "cast.playback.stopped": "Die Übertragung wurde beendet. Die Wiedergabe ist am Computer pausiert.",
+  "cast.playback.deviceEnded": "Die Übertragung wurde am Gerät beendet. Die Wiedergabe ist am Computer pausiert."
 }

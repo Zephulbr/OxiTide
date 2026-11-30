@@ -169,6 +169,7 @@
   "cast.found": "Disponible",
   "cast.notFound": "No encontrado",
   "cast.none": "No hay dispositivos. Transmite primero a uno desde el ordenador.",
+  "cast.noOther": "No hay otros dispositivos.",
   "cast.connecting": "Conectando con {device}…",
   "cast.stopFailed": "No se pudo detener la reproducción en el dispositivo.",
   "cast.error.nothingToCast": "La cola no tiene canciones de TIDAL para reproducir en {device}.",
@@ -176,11 +177,12 @@
   "cast.error.signedOut": "Inicia sesión en TIDAL en el ordenador para transmitir.",
   "cast.error.notFound": "{device} no respondió. Comprueba que esté encendido.",
   "cast.error.certificateRejected": "El certificado de {device} no es de TIDAL, así que no se le envió nada.",
-  "cast.error.alreadyCasting": "Primero detén la transmisión actual.",
+  "cast.error.alreadyCasting": "Otra transmisión todavía se está iniciando. Vuelve a intentarlo en un momento.",
   "cast.error.connectChanged": "TIDAL ha cambiado Connect, así que esta versión de OxiTide no puede transmitir.",
   "cast.error.forbidden": "Desde el móvil solo puedes transmitir a dispositivos a los que ya has transmitido desde el ordenador.",
   "cast.error.failed": "No se pudo transmitir a {device}.",
   "cast.playback.lost": "Se perdió la conexión con el dispositivo. La reproducción está en pausa en el ordenador.",
   "cast.playback.notResponding": "El dispositivo no respondió.",
-  "cast.playback.stopped": "La transmisión se detuvo. La reproducción está en pausa en el ordenador."
+  "cast.playback.stopped": "La transmisión se detuvo. La reproducción está en pausa en el ordenador.",
+  "cast.playback.deviceEnded": "La transmisión terminó en el dispositivo. La reproducción está en pausa en el ordenador."
 }

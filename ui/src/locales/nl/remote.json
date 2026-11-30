@@ -169,6 +169,7 @@
   "cast.found": "Beschikbaar",
   "cast.notFound": "Niet gevonden",
   "cast.none": "Geen apparaten om op af te spelen. Cast er eerst naar een vanaf de computer.",
+  "cast.noOther": "Geen andere apparaten om op af te spelen.",
   "cast.connecting": "Verbinden met {device}…",
   "cast.stopFailed": "Afspelen op het apparaat kon niet worden gestopt.",
   "cast.error.nothingToCast": "De wachtrij bevat geen TIDAL-nummers om op {device} af te spelen.",
@@ -176,11 +177,12 @@
   "cast.error.signedOut": "Log op de computer in bij TIDAL om te casten.",
   "cast.error.notFound": "{device} reageerde niet. Controleer of het aanstaat.",
   "cast.error.certificateRejected": "Het certificaat van {device} is niet van TIDAL, dus er is niets naartoe gestuurd.",
-  "cast.error.alreadyCasting": "Stop eerst de huidige cast.",
+  "cast.error.alreadyCasting": "Een andere cast start nog. Probeer het zo opnieuw.",
   "cast.error.connectChanged": "TIDAL heeft Connect gewijzigd, dus deze versie van OxiTide kan niet casten.",
   "cast.error.forbidden": "Vanaf je telefoon kun je alleen casten naar apparaten waarnaar je vanaf de computer hebt gecast.",
   "cast.error.failed": "Casten naar {device} is niet gelukt.",
   "cast.playback.lost": "Verbinding met het apparaat verbroken. Het afspelen is gepauzeerd op de computer.",
   "cast.playback.notResponding": "Het apparaat reageerde niet.",
-  "cast.playback.stopped": "Het casten is gestopt. Het afspelen is gepauzeerd op de computer."
+  "cast.playback.stopped": "Het casten is gestopt. Het afspelen is gepauzeerd op de computer.",
+  "cast.playback.deviceEnded": "Het casten is op het apparaat beëindigd. Het afspelen is gepauzeerd op de computer."
 }
