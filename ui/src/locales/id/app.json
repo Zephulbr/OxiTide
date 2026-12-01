@@ -262,6 +262,8 @@
   "cast.strip.casting": "Memutar di {device}",
   "cast.strip.reconnecting": "Menyambung ulang ke {device}…",
   "cast.strip.stopping": "Menghentikan pemutaran di {device}…",
+  "cast.strip.starting": "Memulai di {device}…",
+  "cast.strip.buffering": "Buffering di {device}…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "Memutar di {device}. Perangkat melakukan streaming sendiri dari TIDAL; perubahan kualitas berlaku pada transmisi berikutnya.",
   "cast.notApplied": "Tidak berlaku selama transmisi",

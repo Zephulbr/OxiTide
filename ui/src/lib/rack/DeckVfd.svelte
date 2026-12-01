@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import { cast, type CastView } from "../cast.svelte";
   import { castLine } from "../castLine";
+  import { castStart } from "../castStart.svelte";
   import type { Player } from "../player.svelte";
   import { engineNotice } from "../engineNotices";
   import { clock, currentIndex, repeatAnnunciator } from "./deck";
@@ -38,7 +39,8 @@
     const view = castView;
     if (!view) return null;
     if (view.phase === "casting") {
-      return castLine(state) ?? t("cast.strip.casting", { device: view.device.name });
+      // The device starting or buffering (T68), then "<device> · <tier>".
+      return castStart.line(state) ?? castLine(state) ?? t("cast.strip.casting", { device: view.device.name });
     }
     return t(PHASES[view.phase], { device: view.device.name });
   });

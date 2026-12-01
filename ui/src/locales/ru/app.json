@@ -262,6 +262,8 @@
   "cast.strip.casting": "Играет на устройстве {device}",
   "cast.strip.reconnecting": "Повторное подключение к устройству {device}…",
   "cast.strip.stopping": "Остановка воспроизведения на устройстве {device}…",
+  "cast.strip.starting": "Запуск на устройстве {device}…",
+  "cast.strip.buffering": "Буферизация на устройстве {device}…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "Играет на устройстве {device}. Устройство само получает поток из TIDAL; смена качества подействует со следующей трансляции.",
   "cast.notApplied": "Не действует во время трансляции",

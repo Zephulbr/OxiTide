@@ -262,6 +262,8 @@
   "cast.strip.casting": "Παίζει στη συσκευή {device}",
   "cast.strip.reconnecting": "Επανασύνδεση με τη συσκευή {device}…",
   "cast.strip.stopping": "Διακοπή της αναπαραγωγής στη συσκευή {device}…",
+  "cast.strip.starting": "Έναρξη στη συσκευή {device}…",
+  "cast.strip.buffering": "Φόρτωση στη συσκευή {device}…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "Παίζει στη συσκευή {device}. Η συσκευή λαμβάνει τη ροή απευθείας από το TIDAL· η αλλαγή ποιότητας ισχύει από την επόμενη μετάδοση.",
   "cast.notApplied": "Δεν εφαρμόζεται κατά τη μετάδοση",

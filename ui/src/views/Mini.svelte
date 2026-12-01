@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { RepeatMode } from "../lib/api";
   import { cast } from "../lib/cast.svelte";
+  import { castStart } from "../lib/castStart.svelte";
   import CastStrip from "../lib/components/CastStrip.svelte";
   import type { Favorites } from "../lib/favorites.svelte";
   import type { Mini } from "../lib/mini.svelte";
@@ -47,7 +48,7 @@
       <span class="muted artist">{current.artist}</span>
     </div>
     {#if castView}
-      <div class="cast"><CastStrip view={castView} onstop={(device) => void cast.stop(device)} /></div>
+      <div class="cast"><CastStrip view={castView} waiting={castStart.line(player.state)} onstop={(device) => void cast.stop(device)} /></div>
     {/if}
     <SeekBar {player} variant="inline" />
     <div class="transport">

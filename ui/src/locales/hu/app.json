@@ -262,6 +262,8 @@
   "cast.strip.casting": "Lejátszás itt: {device}",
   "cast.strip.reconnecting": "Újracsatlakozás: {device}…",
   "cast.strip.stopping": "Lejátszás leállítása itt: {device}…",
+  "cast.strip.starting": "Indítás: {device}…",
+  "cast.strip.buffering": "Pufferelés: {device}…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "Lejátszás itt: {device}. Az eszköz közvetlenül a TIDAL-ról streamel; a minőség módosítása a következő átküldéstől érvényes.",
   "cast.notApplied": "Átküldés közben nem érvényes",

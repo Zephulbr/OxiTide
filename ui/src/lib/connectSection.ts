@@ -45,6 +45,9 @@ export type ConnectModel =
       /// The line shown when there is no row.
       empty: string | null;
       searchAgain: boolean;
+      /// Signed out of TIDAL: the devices stay listed and not castable, and the section
+      /// offers "Sign in to TIDAL", which goes to TIDAL's sign-in (T68).
+      signIn: boolean;
       /// The first-run line about Windows Firewall, until a device has been found once.
       firewall: boolean;
     };
@@ -66,9 +69,9 @@ export function connectModel(input: ConnectInput): ConnectModel | null {
   const connecting = active?.phase === "connecting" ? active : null;
 
   function idle(device: CastTarget, found: boolean): ConnectRow {
-    const reason = !input.signedIn
-      ? t("cast.reason.signedOut")
-      : !input.castable
+    // Signed out the row has no second line: the section's sign-in action says why.
+    if (!input.signedIn) return { device, state: "blocked", reason: null };
+    const reason = !input.castable
         ? t("cast.reason.noTidal")
         : connecting
           ? t("cast.reason.busy", { device: connecting.device.name })
@@ -102,6 +105,7 @@ export function connectModel(input: ConnectInput): ConnectModel | null {
             ? t("cast.browsing")
             : t("cast.none"),
     searchAgain: ended,
+    signIn: !input.signedIn,
     firewall: input.showDevices === true && input.windows && input.known !== null && input.known.length === 0,
   };
 }
@@ -155,6 +159,8 @@ export interface ConnectActions {
   castTo(device: CastTarget): void;
   stop(device: CastTarget): void;
   searchAgain(): void;
+  /// Goes to TIDAL's sign-in; the menu closes.
+  signIn(): void;
 }
 
 /// The section as quality-menu items. Turning the section on, casting and searching keep
@@ -201,6 +207,15 @@ export function connectMenuItems(model: ConnectModel | null, actions: ConnectAct
         run: () => actions.stop(row.device),
       });
     }
+  }
+  if (model.signIn) {
+    items.push({
+      id: "cast-sign-in",
+      label: t("cast.reason.signedOut"),
+      icon: "log-in",
+      section,
+      run: () => actions.signIn(),
+    });
   }
   if (model.empty !== null) {
     items.push({ id: "cast-empty", label: model.empty, note: true, section, run: () => {} });

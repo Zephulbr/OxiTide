@@ -1188,7 +1188,9 @@ bar. Semantic tokens only; no mode branches. Icons: Lucide `cast` for casting an
   (a menu item with a muted second line; in Settings a muted 12.5px line and a `Button`). On, it
   lists devices while the PC browses: the one used last at once, "Looking…" until found, "Not found"
   when the 5 s browse ends without it. A device that cannot be chosen is disabled with its reason as
-  the second line. The playing device is first, accent-selected with a check (Settings: a 7% accent
+  the second line. Signed out of TIDAL (T68) the devices stay listed, disabled with no second line,
+  and under them "Sign in to TIDAL" (`log-in`; a menu item that closes the menu, in Settings a
+  `Button`) opens Settings → Sources at TIDAL's sign-in form, as Home's invitation does. The playing device is first, accent-selected with a check (Settings: a 7% accent
   wash, `check`, and a *Stop* button; menu: a *Stop casting to …* item under it). The other devices
   stay choosable while one plays: picking one moves playback there with no *Stop* first (T66); only
   while a cast connects are they disabled ("Wait until <device> has connected"). Below: "Looking for
@@ -1198,22 +1200,30 @@ bar. Semantic tokens only; no mode branches. Icons: Lucide `cast` for casting an
   picking a PC output (the one checked before the cast too) moves playback back to the PC.
 - **Player bar** (`CastStrip.svelte`; the owner, 2026-12-01): a chip in the controls row, right of
   the transport, centred in the room between it and the right-hand controls; the bar keeps its
-  height. It is built like the quality plate (26px, 13px radius, hairline): 10% accent wash over
-  `--surface-1`, 45% accent border, `cast` in the accent, the device's name in 12/600 with an
-  ellipsis (the cast mark says "playing on"; the sentence "Playing on <device>" is the status and the
-  tooltip; the mini player shows the sentence), and *Stop* as a 20px key inside its right end (11/700
-  on `--surface-3`, accent on hover, the floor light under it like any bar control). Connecting,
-  reconnecting and stopping show their sentence and mute the icon; connecting has no *Stop*,
-  stopping disables it. Its slot is a `cast` size container with a 56px floor, so the transport
-  holds dead-centre as without a cast wherever both sides fit, and the chip sheds by the slot's
-  width: the text ellipsizes; under 168px it leaves the eye (still the status and the tooltip) and
-  *Stop* becomes a round key with a filled `square`. That compact chip (56px) is the floor at every
-  width: where the sides only just fit, the transport gives way to the left rather than the chip
-  leaving, and under the bar's 800px tier the slot holds 56px taken from the title, so *Stop* stays
-  on the bar once the plate goes (640px).
+  height. It is built like the quality plate and sized to sit with the transport's 32px glyph (T68:
+  26px read tiny in an 80px bar): 32px, 16px radius, hairline; 10% accent wash over `--surface-1`,
+  45% accent border, a 16px `cast` in the accent, the device's name in 13/600 with an ellipsis (the
+  cast mark says "playing on"; the sentence "Playing on <device>" is the status and the tooltip; the
+  mini player shows the sentence), and *Stop* as a 24px key inside its right end (12/700 on
+  `--surface-3`, 3px from the chip's edge, accent on hover, the floor light under it like any bar
+  control). Connecting, reconnecting and stopping show their sentence and mute the icon; connecting
+  has no *Stop*, stopping disables it. Its slot is a `cast` size container with a 64px floor, so the
+  transport holds dead-centre as without a cast wherever both sides fit, and the chip sheds by the
+  slot's width: the text ellipsizes; under 184px (the same 83px of text room as before) it leaves
+  the eye (still the status and the tooltip) and *Stop* becomes a 24px round key with a filled
+  `square`. That compact chip (62px) is the floor at every width: where the sides only just fit, the
+  transport gives way to the left rather than the chip leaving, and under the bar's 800px tier the
+  slot holds 64px taken from the title, so *Stop* stays on the bar once the plate goes (640px).
+- **While the device starts or buffers** (T68) the line beside the time, the PC's "waiting for
+  network…", says "Starting on <device>…" until the device has been heard playing the track, then
+  "Buffering on <device>…" (the engine reports both as buffering; `lib/castStart.svelte.ts` tells
+  them apart). The bar's chip keeps the name; the mini player's chip and the Rack's display line say
+  the sentence, the chip with its icon muted.
 - **Under the artist** the third line stays what it is on the PC ("From …"); the chip names the
   device (T66: T64's "<device> · <tier>" line there named it twice).
-- **Quality plate:** accent border and 16% accent fill (a `Highlight` outline in contrast themes),
+- **Quality plate:** 30px since T68 (up from 26px with the chip, so the two pills read as one family;
+  a 32px plate looked heavy among the right zone's 30px controls), its type a step up (11/800 tier,
+  12px format), a 14px `cast` while casting. Casting: accent border and 16% accent fill (a `Highlight` outline in contrast themes),
   `cast` + the tier; no format, BP or DSP segment. The tier is the track's, capped by the quality the
   cast began with; never a sample rate or bit depth.
 - **Now Playing** (the bar's chip shows under it): an accent-bordered badge, `cast` + the tier, in

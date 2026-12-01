@@ -262,6 +262,8 @@
   "cast.strip.casting": "{device} cihazında çalıyor",
   "cast.strip.reconnecting": "{device} cihazına yeniden bağlanılıyor…",
   "cast.strip.stopping": "{device} cihazında çalma durduruluyor…",
+  "cast.strip.starting": "{device} cihazında başlatılıyor…",
+  "cast.strip.buffering": "{device} cihazında arabelleğe alınıyor…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "{device} cihazında çalıyor. Cihaz akışı doğrudan TIDAL’dan alır; kalite değişikliği bir sonraki yayında geçerli olur.",
   "cast.notApplied": "Yayın sırasında uygulanmaz",

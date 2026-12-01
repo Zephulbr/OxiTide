@@ -262,6 +262,8 @@
   "cast.strip.casting": "{device}で再生中",
   "cast.strip.reconnecting": "{device}に再接続中…",
   "cast.strip.stopping": "{device}の再生を停止中…",
+  "cast.strip.starting": "{device}で開始中…",
+  "cast.strip.buffering": "{device}でバッファリング中…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "{device}で再生中です。デバイスがTIDALから直接ストリーミングします。音質の変更は次回のキャストから適用されます。",
   "cast.notApplied": "キャスト中は適用されません",

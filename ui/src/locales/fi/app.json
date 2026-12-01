@@ -262,6 +262,8 @@
   "cast.strip.casting": "Soi laitteella {device}",
   "cast.strip.reconnecting": "Yhdistetään uudelleen laitteeseen {device}…",
   "cast.strip.stopping": "Pysäytetään toisto laitteella {device}…",
+  "cast.strip.starting": "Käynnistetään laitteella {device}…",
+  "cast.strip.buffering": "Puskuroidaan laitteella {device}…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "Soi laitteella {device}. Laite suoratoistaa itse TIDALista; laadun muutos koskee seuraavaa lähetystä.",
   "cast.notApplied": "Ei käytössä lähetyksen aikana",

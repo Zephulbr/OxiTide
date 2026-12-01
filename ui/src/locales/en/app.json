@@ -262,6 +262,8 @@
   "cast.strip.casting": "Playing on {device}",
   "cast.strip.reconnecting": "Reconnecting to {device}…",
   "cast.strip.stopping": "Stopping playback on {device}…",
+  "cast.strip.starting": "Starting on {device}…",
+  "cast.strip.buffering": "Buffering on {device}…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "Playing on {device}. The device streams from TIDAL itself; a quality change applies to the next cast.",
   "cast.notApplied": "Not applied while casting",

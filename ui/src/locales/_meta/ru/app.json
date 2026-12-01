@@ -1314,6 +1314,16 @@
     "source": "ab44393d",
     "draft": "bee629d0"
   },
+  "cast.strip.starting": {
+    "status": "machine",
+    "source": "7577b888",
+    "draft": "643df874"
+  },
+  "cast.strip.buffering": {
+    "status": "machine",
+    "source": "c308c84b",
+    "draft": "9ffeffeb"
+  },
   "cast.line": {
     "status": "machine",
     "source": "5c854f10",

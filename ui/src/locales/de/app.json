@@ -262,6 +262,8 @@
   "cast.strip.casting": "Wiedergabe auf {device}",
   "cast.strip.reconnecting": "Verbindung zu {device} wird wiederhergestellt…",
   "cast.strip.stopping": "Wiedergabe auf {device} wird gestoppt…",
+  "cast.strip.starting": "Wiedergabe auf {device} startet…",
+  "cast.strip.buffering": "{device} puffert…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "Wiedergabe auf {device}. Das Gerät streamt selbst von TIDAL; eine geänderte Qualität gilt ab der nächsten Übertragung.",
   "cast.notApplied": "Gilt während der Übertragung nicht",

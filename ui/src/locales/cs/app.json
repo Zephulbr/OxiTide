@@ -262,6 +262,8 @@
   "cast.strip.casting": "Hraje na zařízení {device}",
   "cast.strip.reconnecting": "Opětovné připojování k zařízení {device}…",
   "cast.strip.stopping": "Zastavování přehrávání na zařízení {device}…",
+  "cast.strip.starting": "Spouštění na zařízení {device}…",
+  "cast.strip.buffering": "Načítání na zařízení {device}…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "Hraje na zařízení {device}. Zařízení streamuje přímo z TIDALu; změna kvality se projeví až při dalším odesílání.",
   "cast.notApplied": "Během odesílání se neuplatňuje",

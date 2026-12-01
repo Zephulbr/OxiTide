@@ -262,6 +262,8 @@
   "cast.strip.casting": "正在 {device} 上播放",
   "cast.strip.reconnecting": "正在重新连接 {device}…",
   "cast.strip.stopping": "正在停止 {device} 上的播放…",
+  "cast.strip.starting": "正在 {device} 上启动…",
+  "cast.strip.buffering": "正在 {device} 上缓冲…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "正在 {device} 上播放。设备直接从 TIDAL 获取音频流；音质更改从下一次投放起生效。",
   "cast.notApplied": "投放时不适用",

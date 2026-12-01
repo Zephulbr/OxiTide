@@ -16,6 +16,7 @@ vi.mock("./Cover.svelte", () => ({ default: () => {} }));
 vi.mock("../rack/levels.svelte", () => ({ levels: { use: () => () => {}, snapshot: {} } }));
 
 import { cast } from "../cast.svelte";
+import { castStart } from "../castStart.svelte";
 import AmpUnit from "../rack/AmpUnit.svelte";
 import DeckUnit from "../rack/DeckUnit.svelte";
 import DeckVfd from "../rack/DeckVfd.svelte";
@@ -45,6 +46,7 @@ beforeEach(() => {
   mocks.invoke.mockImplementation(backend.invoke);
   mocks.listen.mockImplementation(backend.listen);
   cast.reset();
+  castStart.reset();
 });
 
 afterEach(() => {
@@ -79,6 +81,12 @@ describe("the Rack's faceplate while casting", () => {
     expect(screen.queryByText("XFADE")).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Stop casting to Den" }));
     expect(backend.sent("stop_cast")).toEqual([{ keepPlaying: false }]);
+  });
+
+  // T68: the display line says the device is starting while the engine reports it waiting.
+  it("says the device is starting on the display", () => {
+    render(DeckVfd, { player: fakePlayer({ cast: CAST, buffering: true }) });
+    expect(screen.getByRole("status").textContent).toBe("Starting on Den…");
   });
 
   it("is as before while the PC plays", () => {
@@ -132,6 +140,36 @@ describe("the other surfaces", () => {
     expect(screen.getByRole("button", { name: "Stop casting to Den" }).textContent?.trim()).toBe("Stop");
     await fireEvent.click(screen.getByRole("button", { name: "Stop casting to Den" }));
     expect(backend.sent("stop_cast")).toEqual([{ keepPlaying: false }]);
+  });
+
+  it("says the device is starting in the mini player's chip", () => {
+    const { container } = render(Mini_, {
+      player: fakePlayer({ cast: CAST, buffering: true }),
+      favorites: favorites(),
+      mini: { queueOpen: false } as unknown as Mini,
+    });
+    expect(screen.getByText("Starting on Den…")).toBeTruthy();
+    expect(container.querySelector(".cast-strip")?.classList.contains("waiting")).toBe(true);
+    expect(screen.getByRole("button", { name: "Stop casting to Den" })).toBeTruthy();
+  });
+});
+
+// The bar's cast slot never goes below the compact chip, and the chip's guard (the rule
+// that hides it) sits at that same floor (T68: 64px for the 32px chip). jsdom has no
+// layout, so the sources are read; the widths were checked in a browser.
+describe("the player bar's cast slot", () => {
+  it("holds the compact chip's floor wherever the chip sheds", async () => {
+    const bar = (await import("./PlayerBar.svelte?raw")).default;
+    const strip = (await import("./CastStrip.svelte?raw")).default;
+    const floor = /\.cast-slot \{[^}]*min-width: (\d+)px/.exec(bar)?.[1];
+    const narrow = /\.cast-slot \{ flex: none; width: (\d+)px; \}/.exec(bar)?.[1];
+    const guard = /@container cast \(width < (\d+)px\) \{\s*\.cast-strip \{\s*position: absolute/.exec(strip)?.[1];
+    expect(floor).toBe("64");
+    expect(narrow).toBe(floor);
+    expect(guard).toBe(floor);
+    // The compact chip: padding 10 + 16px mark + 7 gap + 24px key + 3 + the 1px border twice.
+    expect(10 + 16 + 7 + 24 + 3 + 2).toBeLessThanOrEqual(Number(floor));
+    expect(strip).toContain("height: 32px;");
   });
 });
 

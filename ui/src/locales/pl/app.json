@@ -262,6 +262,8 @@
   "cast.strip.casting": "Odtwarzanie na urządzeniu {device}",
   "cast.strip.reconnecting": "Ponowne łączenie z urządzeniem {device}…",
   "cast.strip.stopping": "Zatrzymywanie odtwarzania na urządzeniu {device}…",
+  "cast.strip.starting": "Uruchamianie na urządzeniu {device}…",
+  "cast.strip.buffering": "Buforowanie na urządzeniu {device}…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "Odtwarzanie na urządzeniu {device}. Urządzenie samo pobiera strumień z TIDAL; zmiana jakości zadziała od następnego przesyłania.",
   "cast.notApplied": "Nie działa podczas przesyłania",

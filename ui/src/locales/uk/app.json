@@ -262,6 +262,8 @@
   "cast.strip.casting": "Грає на пристрої {device}",
   "cast.strip.reconnecting": "Повторне підключення до пристрою {device}…",
   "cast.strip.stopping": "Зупинення відтворення на пристрої {device}…",
+  "cast.strip.starting": "Запуск на пристрої {device}…",
+  "cast.strip.buffering": "Буферизація на пристрої {device}…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "Грає на пристрої {device}. Пристрій сам отримує потік із TIDAL; зміна якості подіє з наступної трансляції.",
   "cast.notApplied": "Не діє під час трансляції",

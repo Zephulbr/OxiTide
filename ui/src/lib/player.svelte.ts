@@ -94,14 +94,43 @@ export function reduce(state: PlayerState, event: EngineEvent): PlayerState {
   return applyEvent({ ...state }, event);
 }
 
-/** Keeps the slider pinned to the requested position until the engine catches up. */
-export function reconcileSeek(pending: number | null, event: EngineEvent): number | null {
+/** A seek the slider is pinned to: its target, the position shown when it was asked
+ *  for, and when (ms, `Date.now()`). */
+export interface PendingSeek {
+  target: number;
+  from: number;
+  at: number;
+}
+
+/** A report this close to the target, either side, is the engine there. */
+export const SEEK_NEAR_MS = 500;
+/** A report up to this far past the target is the engine there too: a cast device
+ *  reports about once a second, and its first report after a seek is often 1–2 s on
+ *  (T68: the pin held 13:01 for minutes while the device played on). */
+export const SEEK_LATE_MS = 3000;
+/** However the reports land, the pin goes this long after the seek. */
+export const SEEK_HOLD_MS = 4000;
+
+/** Keeps the slider pinned to the requested position until the engine catches up.
+ *  A report from before the seek (still in flight when it was asked for) must not
+ *  release it, or the slider jumps back: after a forward seek such a report lies before
+ *  the target, after a backward one at or past where the seek started (`from`), and
+ *  neither counts unless it is within `SEEK_NEAR_MS` of the target, where a jump would
+ *  not show. */
+export function reconcileSeek(
+  pending: PendingSeek | null,
+  event: EngineEvent,
+  now: number = Date.now(),
+): PendingSeek | null {
   if (pending === null) return null;
-  if (event.type === "position") {
-    return Math.abs(event.position_ms - pending) <= 500 ? null : pending;
-  }
   if (event.type === "error" || event.type === "now_playing") return null;
-  return pending;
+  if (now - pending.at >= SEEK_HOLD_MS) return null;
+  if (event.type !== "position") return pending;
+  const past = event.position_ms - pending.target;
+  if (Math.abs(past) <= SEEK_NEAR_MS) return null;
+  if (past < 0 || past > SEEK_LATE_MS) return pending;
+  const backward = pending.from - pending.target > SEEK_NEAR_MS;
+  return backward && event.position_ms >= pending.from ? pending : null;
 }
 
 /** Volume to apply when toggling mute: silence when audible, restore when muted. */
@@ -124,7 +153,9 @@ export function volumeIcon(volume: number): "volume-x" | "volume-1" | "volume-2"
 
 export function createPlayer(toasts?: Toasts) {
   let state = $state<PlayerState>(emptyState());
-  let pendingSeek = $state<number | null>(null);
+  // Raw: the pin is replaced whole, and the hold timer compares it by identity.
+  let pendingSeek = $state.raw<PendingSeek | null>(null);
+  let seekHold: ReturnType<typeof setTimeout> | null = null;
   let lastVolume = 0.5;
   let errorToastId: number | null = null;
   // Drags send at most one volume per frame; a persisting call goes at once
@@ -178,7 +209,14 @@ export function createPlayer(toasts?: Toasts) {
 
   function seek(ms: number) {
     const target = Math.max(0, Math.round(ms));
-    pendingSeek = target;
+    const pin: PendingSeek = { target, from: state.position_ms, at: Date.now() };
+    pendingSeek = pin;
+    // Let go even when no report comes (a paused device reports no position events).
+    if (seekHold !== null) clearTimeout(seekHold);
+    seekHold = setTimeout(() => {
+      seekHold = null;
+      if (pendingSeek === pin) pendingSeek = null;
+    }, SEEK_HOLD_MS);
     return api.seek(target);
   }
 
@@ -259,7 +297,8 @@ export function createPlayer(toasts?: Toasts) {
 
   return {
     get state() { return state; },
-    get pendingSeek() { return pendingSeek; },
+    /** The position the slider is pinned to while a seek lands; null otherwise. */
+    get pendingSeek() { return pendingSeek?.target ?? null; },
     init,
     playPause: () => api.playPause(),
     retry,
