@@ -5,6 +5,7 @@
   import { errorMessage } from "../../errors";
   import { t } from "../../i18n.svelte";
   import type { Player } from "../../player.svelte";
+  import { settingsJump, TIDAL_SIGN_IN_ROW } from "../../settingsJump.svelte";
   import type { Toasts } from "../../toasts.svelte";
   import Icon from "../Icon.svelte";
   import Button from "./Button.svelte";
@@ -79,6 +80,10 @@
           </li>
         {/each}
       </ul>
+    {/if}
+    {#if model.signIn}
+      <!-- Signed out (T68): TIDAL's sign-in form, on the Sources tab of this page. -->
+      <Button icon="log-in" onclick={() => settingsJump.request(TIDAL_SIGN_IN_ROW)}>{t("cast.reason.signedOut")}</Button>
     {/if}
     {#if model.empty !== null}<p class="line" role="status">{model.empty}</p>{/if}
     {#if model.searchAgain}

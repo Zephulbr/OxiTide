@@ -1188,7 +1188,9 @@ bar. Semantic tokens only; no mode branches. Icons: Lucide `cast` for casting an
   (a menu item with a muted second line; in Settings a muted 12.5px line and a `Button`). On, it
   lists devices while the PC browses: the one used last at once, "Looking…" until found, "Not found"
   when the 5 s browse ends without it. A device that cannot be chosen is disabled with its reason as
-  the second line. The playing device is first, accent-selected with a check (Settings: a 7% accent
+  the second line. Signed out of TIDAL (T68) the devices stay listed, disabled with no second line,
+  and under them "Sign in to TIDAL" (`log-in`; a menu item that closes the menu, in Settings a
+  `Button`) opens Settings → Sources at TIDAL's sign-in form, as Home's invitation does. The playing device is first, accent-selected with a check (Settings: a 7% accent
   wash, `check`, and a *Stop* button; menu: a *Stop casting to …* item under it). The other devices
   stay choosable while one plays: picking one moves playback there with no *Stop* first (T66); only
   while a cast connects are they disabled ("Wait until <device> has connected"). Below: "Looking for

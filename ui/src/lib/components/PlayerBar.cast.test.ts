@@ -17,6 +17,7 @@ import { castTier } from "../castTier.svelte";
 import { menu } from "../menu.svelte";
 import { outputDevices } from "../outputDeviceStore.svelte";
 import { playSource } from "../playSource.svelte";
+import { settingsJump, TIDAL_SIGN_IN_ROW } from "../settingsJump.svelte";
 import { createCastBackend, type CastBackend } from "../test/castBackend";
 import { fakePlayer, queueItem } from "../test/fakes";
 import ContextMenu from "./ContextMenu.svelte";
@@ -56,17 +57,18 @@ const toasts = { show: vi.fn(() => 1), dismiss: vi.fn(), toasts: [] };
 
 function setup(state: Partial<PlaybackState> = {}) {
   const player = fakePlayer(state);
+  const nav = { route: { name: "home" }, queueOpen: false, goto: vi.fn(), closeNowPlaying: vi.fn() };
   const view = render(PlayerBar, {
     player,
     qualityDisplay: "detailed",
     favorites: { hasTrack: () => false, toggleTrack: vi.fn() } as unknown as Favorites,
-    nav: { route: { name: "home" }, queueOpen: false, goto: vi.fn() } as unknown as Nav,
+    nav: nav as unknown as Nav,
     mini: { enter: vi.fn() } as unknown as Mini,
     sleepTimer: { mode: "off", remainingMs: null, totalMinutes: null } as unknown as SleepTimer,
     toasts,
   });
   render(ContextMenu, { menu });
-  return { player, view };
+  return { player, view, nav };
 }
 
 const plate = (container: HTMLElement) => container.querySelector<HTMLButtonElement>(".plate")!;
@@ -198,6 +200,43 @@ describe("PlayerBar: the quality menu's Connect section", () => {
     await openMenu(view.container);
     await fireEvent.click(item(/^USB DAC/));
     expect(backend.sent("set_output_device")).toEqual([{ deviceId: "dac" }]);
+  });
+
+  // T68: signed out, the section's "Sign in to TIDAL" goes to TIDAL's sign-in form and
+  // closes the menu; the devices stay listed and not castable.
+  it("goes to TIDAL's sign-in while signed out, from the keyboard too", async () => {
+    await cast.loadSettings();
+    cast.setSignedIn(false);
+    const { view, nav } = setup({ queue: [queueItem(1)] });
+    await openMenu(view.container);
+    await waitFor(() => expect(backend.listening("cast_devices_changed")).toBe(1));
+    backend.emit("cast_devices_changed", [found(DEN)]);
+    await waitFor(() => expect(item(/^Den/)).toBeTruthy());
+    expect(item(/^Den/).disabled).toBe(true);
+    expect(item(/^Den/).textContent?.trim()).toBe("Den");
+    const signIn = item(/^Sign in to TIDAL$/);
+    expect(signIn.disabled).toBe(false);
+    // Right under the devices, before the output settings.
+    const names = screen.getAllByRole("menuitem").map((node) => node.textContent!.trim());
+    expect(names.indexOf("Sign in to TIDAL")).toBe(names.indexOf("Den") + 1);
+
+    // The last item is Output settings; one up is the sign-in.
+    const panel = screen.getByRole("menu");
+    await fireEvent.keyDown(panel, { key: "End" });
+    await fireEvent.keyDown(panel, { key: "ArrowUp" });
+    await fireEvent.keyDown(panel, { key: "Enter" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(nav.goto).toHaveBeenCalledWith({ name: "settings" });
+    expect(nav.closeNowPlaying).toHaveBeenCalled();
+    expect(settingsJump.take()).toBe(TIDAL_SIGN_IN_ROW);
+    expect(backend.sent("cast_to")).toEqual([]);
+  });
+
+  it("offers no sign-in while signed in", async () => {
+    await cast.loadSettings();
+    const { view } = setup();
+    await openMenu(view.container);
+    expect(screen.queryByRole("menuitem", { name: /Sign in to TIDAL/ })).toBeNull();
   });
 
   it("leaves the current PC output alone while the PC plays", async () => {

@@ -253,7 +253,7 @@
   "cast.row.casting": "Second line of the TIDAL Connect device that is playing, in the output menus; it has a check mark.",
   "cast.row.reconnecting": "Second line of the playing device in the output menus while the connection to it is being restored.",
   "cast.row.stopping": "Second line of the playing device in the output menus while playback on it is being stopped.",
-  "cast.reason.signedOut": "Second line of a device that cannot be chosen because no TIDAL account is signed in.",
+  "cast.reason.signedOut": "Button (and menu item) under the TIDAL Connect devices while no TIDAL account is signed in; it opens TIDAL's sign-in. An instruction to the user.",
   "cast.reason.noTidal": "Second line of a device that cannot be chosen: TIDAL Connect devices play only TIDAL tracks, and the play queue holds none.",
   "cast.reason.busy": "Second line of a device that cannot be chosen yet because casting to another device is still starting (while a device plays, another can be chosen and playback moves there). {device} is that other device's own name.",
   "cast.stop": "Short button that stops playback on the TIDAL Connect device; the music stays paused on the computer.",

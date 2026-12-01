@@ -26,7 +26,7 @@
   import { openSimilarVibe } from "../localMixes";
   import { outputDevices } from "../outputDeviceStore.svelte";
   import { deviceIcon, displayName, modeLabel, pinnedDevices } from "../outputDevices";
-  import { settingsJump } from "../settingsJump.svelte";
+  import { settingsJump, TIDAL_SIGN_IN_ROW } from "../settingsJump.svelte";
   import { api, type QueueItem, type RepeatMode, type Track } from "../api";
   import { queueItemToRow, trackRowFromTidal } from "../rows";
   import type { Favorites } from "../favorites.svelte";
@@ -266,6 +266,11 @@
         castTo: (device) => void cast.castTo(device),
         stop: (device) => void cast.stop(device.name),
         searchAgain: () => void cast.searchAgain(),
+        // Settings, scrolled to TIDAL's sign-in form with focus on it (as Home's invitation).
+        signIn: () => {
+          settingsJump.request(TIDAL_SIGN_IN_ROW);
+          go({ name: "settings" });
+        },
       }),
       {
         id: "quality-settings",

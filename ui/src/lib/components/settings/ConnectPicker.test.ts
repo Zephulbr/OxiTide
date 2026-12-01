@@ -8,6 +8,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: mocks.listen }));
 
 import { cast, CAST_BROWSE_MS } from "../../cast.svelte";
+import { settingsJump, TIDAL_SIGN_IN_ROW } from "../../settingsJump.svelte";
 import { createCastBackend, type CastBackend } from "../../test/castBackend";
 import { fakePlayer, queueItem } from "../../test/fakes";
 import ConnectPicker from "./ConnectPicker.svelte";
@@ -108,19 +109,39 @@ describe("the Connect section", () => {
     expect(screen.getByText("No devices found")).toBeTruthy();
   });
 
-  it.each([
-    ["This queue has no TIDAL tracks", true, [queueItem("local:a")]],
-    ["Sign in to TIDAL", false, [queueItem(1)]],
-  ])("disables a device with the reason: %s", async (reason, signedIn, queue) => {
-    cast.setSignedIn(signedIn);
+  it("disables a device with the reason", async () => {
+    const queue = [queueItem("local:a")];
     mount({ queue, current: queue[0] });
     await browsing();
     backend.emit("cast_devices_changed", [found(DEN)]);
-    await waitFor(() => expect(screen.getByText(reason)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("This queue has no TIDAL tracks")).toBeTruthy());
     expect(row("Den").disabled).toBe(true);
     // The element's own click, which a disabled button ignores as a pointer's would be.
     row("Den").click();
     expect(backend.sent("cast_to")).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Sign in to TIDAL" })).toBeNull();
+  });
+
+  // T68: signed out, "Sign in to TIDAL" is a button to TIDAL's sign-in form (Sources tab).
+  it("offers TIDAL's sign-in while signed out, the device staying uncastable", async () => {
+    cast.setSignedIn(false);
+    mount({ queue: [queueItem(1)], current: queueItem(1) });
+    await browsing();
+    backend.emit("cast_devices_changed", [found(DEN)]);
+    await waitFor(() => expect(screen.getByText("Den")).toBeTruthy());
+    expect(row("Den").disabled).toBe(true);
+    row("Den").click();
+    expect(backend.sent("cast_to")).toEqual([]);
+
+    const signIn = screen.getByRole("button", { name: "Sign in to TIDAL" });
+    // After the devices, so it reads as what to do about them.
+    expect(row("Den").compareDocumentPosition(signIn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // A native button: in the tab order, Enter and Space press it.
+    expect(signIn.tagName).toBe("BUTTON");
+    signIn.focus();
+    expect(document.activeElement).toBe(signIn);
+    await fireEvent.click(signIn);
+    expect(settingsJump.take()).toBe(TIDAL_SIGN_IN_ROW);
   });
 
   it("casts on a click, showing the connecting row", async () => {
