@@ -262,6 +262,8 @@
   "cast.strip.casting": "Se redă pe {device}",
   "cast.strip.reconnecting": "Se reconectează la {device}…",
   "cast.strip.stopping": "Se oprește redarea pe {device}…",
+  "cast.strip.starting": "Se pornește pe {device}…",
+  "cast.strip.buffering": "Se încarcă pe {device}…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "Se redă pe {device}. Dispozitivul primește streamul direct de la TIDAL; o schimbare de calitate se aplică la următoarea transmitere.",
   "cast.notApplied": "Nu se aplică în timpul transmiterii",

@@ -262,6 +262,8 @@
   "cast.strip.casting": "Lecture sur {device}",
   "cast.strip.reconnecting": "Reconnexion à {device}…",
   "cast.strip.stopping": "Arrêt de la lecture sur {device}…",
+  "cast.strip.starting": "Démarrage sur {device}…",
+  "cast.strip.buffering": "Mise en mémoire tampon sur {device}…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "Lecture sur {device}. L’appareil lit lui-même le flux de TIDAL ; un changement de qualité s’applique à la prochaine diffusion.",
   "cast.notApplied": "Sans effet pendant la diffusion",

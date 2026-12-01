@@ -262,6 +262,8 @@
   "cast.strip.casting": "{device}에서 재생 중",
   "cast.strip.reconnecting": "{device} 기기에 다시 연결 중…",
   "cast.strip.stopping": "{device}에서 재생을 정지하는 중…",
+  "cast.strip.starting": "{device} 기기에서 시작 중…",
+  "cast.strip.buffering": "{device} 기기에서 버퍼링 중…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "{device}에서 재생 중입니다. 기기가 TIDAL에서 직접 스트리밍합니다. 음질 변경은 다음 전송부터 적용됩니다.",
   "cast.notApplied": "전송 중에는 적용되지 않습니다",

@@ -262,6 +262,8 @@
   "cast.strip.casting": "In riproduzione su {device}",
   "cast.strip.reconnecting": "Riconnessione a {device}…",
   "cast.strip.stopping": "Arresto della riproduzione su {device}…",
+  "cast.strip.starting": "Avvio su {device}…",
+  "cast.strip.buffering": "Buffering su {device}…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "In riproduzione su {device}. Il dispositivo riceve lo stream direttamente da TIDAL; un cambio di qualità vale dalla prossima trasmissione.",
   "cast.notApplied": "Non applicato durante la trasmissione",

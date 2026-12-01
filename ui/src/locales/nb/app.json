@@ -262,6 +262,8 @@
   "cast.strip.casting": "Spiller på {device}",
   "cast.strip.reconnecting": "Kobler til {device} på nytt…",
   "cast.strip.stopping": "Stopper avspillingen på {device}…",
+  "cast.strip.starting": "Starter på {device}…",
+  "cast.strip.buffering": "Bufrer på {device}…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "Spiller på {device}. Enheten strømmer selv fra TIDAL; en endret kvalitet gjelder fra neste casting.",
   "cast.notApplied": "Brukes ikke under casting",

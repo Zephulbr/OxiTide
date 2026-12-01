@@ -262,6 +262,8 @@
   "cast.strip.casting": "Speelt op {device}",
   "cast.strip.reconnecting": "Opnieuw verbinden met {device}…",
   "cast.strip.stopping": "Afspelen op {device} stoppen…",
+  "cast.strip.starting": "Starten op {device}…",
+  "cast.strip.buffering": "Bufferen op {device}…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "Speelt op {device}. Het apparaat streamt zelf van TIDAL; een andere kwaliteit geldt vanaf de volgende cast.",
   "cast.notApplied": "Niet toegepast tijdens het casten",

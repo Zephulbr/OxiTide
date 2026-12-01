@@ -262,6 +262,8 @@
   "cast.strip.casting": "Sonando en {device}",
   "cast.strip.reconnecting": "Reconectando con {device}…",
   "cast.strip.stopping": "Deteniendo la reproducción en {device}…",
+  "cast.strip.starting": "Iniciando en {device}…",
+  "cast.strip.buffering": "Cargando en {device}…",
   "cast.line": "{device} · {tier}",
   "cast.menuNote": "Sonando en {device}. El dispositivo recibe el stream directamente de TIDAL; un cambio de calidad se aplica a la próxima transmisión.",
   "cast.notApplied": "No se aplica durante la transmisión",
