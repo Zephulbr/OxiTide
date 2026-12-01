@@ -262,6 +262,8 @@
   "cast.strip.casting": "Strip above the player bar's controls, and the player bar button's tooltip, while a TIDAL Connect device plays the queue. {device} is its own name.",
   "cast.strip.reconnecting": "Strip above the player bar's controls while the connection to the playing device is being restored. {device} is its own name.",
   "cast.strip.stopping": "Strip above the player bar's controls while playback on the device is being stopped. {device} is its own name.",
+  "cast.strip.starting": "Short status beside the player bar's time (and in the mini player and the Hi-Fi Rack's display) while a TIDAL Connect device is loading a track and has not started playing it yet; it replaces “waiting for network…”. {device} is the device's own name.",
+  "cast.strip.buffering": "Short status beside the player bar's time (and in the mini player and the Hi-Fi Rack's display) when a TIDAL Connect device that was already playing a track waits for more of it, e.g. after a seek. {device} is the device's own name.",
   "cast.line": "Under the artist while casting: the device's name and the streaming quality it was asked for. {tier} is MAX, LOSSLESS or AAC (not translated). Only the separator may change.",
   "cast.menuNote": "Note in the player bar's quality menu while casting, in place of the stream's format. {device} is the device's own name.",
   "cast.notApplied": "Line on the Equalizer, Volume leveling, Crossfade and AutoMix settings while a TIDAL Connect device plays: that sound processing has no effect there.",

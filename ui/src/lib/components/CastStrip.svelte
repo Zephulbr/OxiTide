@@ -10,11 +10,15 @@
   /// `short` (the player bar): while casting the chip shows the device's name only, beside
   /// the cast mark that already says "playing on"; the sentence stays the status and the
   /// tooltip. The other phases keep their sentence, which says what is happening.
+  /// `waiting` (the mini player, T68): while casting, the device starting or buffering
+  /// ("Starting on <device>…", `castStart`) in place of "Playing on <device>"; the bar
+  /// says it beside its time instead.
   let {
     view,
     onstop,
     short = false,
-  }: { view: CastView; onstop: (device: string) => void; short?: boolean } = $props();
+    waiting = null,
+  }: { view: CastView; onstop: (device: string) => void; short?: boolean; waiting?: string | null } = $props();
 
   const LINES: Record<CastView["phase"], MessageKey> = {
     connecting: "cast.strip.connecting",
@@ -24,14 +28,15 @@
   };
 
   const name = $derived(view.device.name);
-  const line = $derived(t(LINES[view.phase], { device: name }));
+  const held = $derived(view.phase === "casting" && !short ? waiting : null);
+  const line = $derived(held ?? t(LINES[view.phase], { device: name }));
   const stopLabel = $derived(t("cast.stopCasting", { device: name }));
   const nameOnly = $derived(short && view.phase === "casting");
 </script>
 
 <div
   class="cast-strip"
-  class:waiting={view.phase !== "casting"}
+  class:waiting={view.phase !== "casting" || held !== null}
   class:stoppable={view.phase !== "connecting"}
   title={line}
 >

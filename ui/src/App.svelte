@@ -87,6 +87,7 @@
   import { later } from "./lib/later.svelte";
   import { cast } from "./lib/cast.svelte";
   import { castTier } from "./lib/castTier.svelte";
+  import { castStart } from "./lib/castStart.svelte";
   import CastQuitDialog from "./lib/components/CastQuitDialog.svelte";
   import CastReattachBanner from "./lib/components/CastReattachBanner.svelte";
   import { collaboratorsDialog } from "./lib/collaborators.svelte";
@@ -150,6 +151,10 @@
   // The quality line's tier follows the cast's track.
   $effect(() => {
     castTier.observe(player.state);
+  });
+  // The waiting line tells a device starting a track from one buffering in it.
+  $effect(() => {
+    castStart.observe(player.state);
   });
   later.connect({ toasts, open: () => nav.goto({ name: "later" }) });
   const playlistActions = createPlaylistActions(toasts);

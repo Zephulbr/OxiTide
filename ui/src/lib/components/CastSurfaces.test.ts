@@ -16,6 +16,7 @@ vi.mock("./Cover.svelte", () => ({ default: () => {} }));
 vi.mock("../rack/levels.svelte", () => ({ levels: { use: () => () => {}, snapshot: {} } }));
 
 import { cast } from "../cast.svelte";
+import { castStart } from "../castStart.svelte";
 import AmpUnit from "../rack/AmpUnit.svelte";
 import DeckUnit from "../rack/DeckUnit.svelte";
 import DeckVfd from "../rack/DeckVfd.svelte";
@@ -45,6 +46,7 @@ beforeEach(() => {
   mocks.invoke.mockImplementation(backend.invoke);
   mocks.listen.mockImplementation(backend.listen);
   cast.reset();
+  castStart.reset();
 });
 
 afterEach(() => {
@@ -79,6 +81,12 @@ describe("the Rack's faceplate while casting", () => {
     expect(screen.queryByText("XFADE")).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Stop casting to Den" }));
     expect(backend.sent("stop_cast")).toEqual([{ keepPlaying: false }]);
+  });
+
+  // T68: the display line says the device is starting while the engine reports it waiting.
+  it("says the device is starting on the display", () => {
+    render(DeckVfd, { player: fakePlayer({ cast: CAST, buffering: true }) });
+    expect(screen.getByRole("status").textContent).toBe("Starting on Den…");
   });
 
   it("is as before while the PC plays", () => {
@@ -132,6 +140,17 @@ describe("the other surfaces", () => {
     expect(screen.getByRole("button", { name: "Stop casting to Den" }).textContent?.trim()).toBe("Stop");
     await fireEvent.click(screen.getByRole("button", { name: "Stop casting to Den" }));
     expect(backend.sent("stop_cast")).toEqual([{ keepPlaying: false }]);
+  });
+
+  it("says the device is starting in the mini player's chip", () => {
+    const { container } = render(Mini_, {
+      player: fakePlayer({ cast: CAST, buffering: true }),
+      favorites: favorites(),
+      mini: { queueOpen: false } as unknown as Mini,
+    });
+    expect(screen.getByText("Starting on Den…")).toBeTruthy();
+    expect(container.querySelector(".cast-strip")?.classList.contains("waiting")).toBe(true);
+    expect(screen.getByRole("button", { name: "Stop casting to Den" })).toBeTruthy();
   });
 });
 

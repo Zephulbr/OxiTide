@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { cast } from "../cast.svelte";
+  import { castStart } from "../castStart.svelte";
   import { castTier } from "../castTier.svelte";
   import { connectInput, connectMenuItems, connectModel } from "../connectSection";
   import { dspBadgeTitle } from "../dsp";
@@ -212,6 +213,7 @@
   const castView = $derived(cast.view(player.state.cast));
   const castDevice = $derived(player.state.cast?.device_name ?? null);
   const castQuality = $derived(castTier.label(player.state));
+  const waiting = $derived(castStart.line(player.state));
 
   const readout = $derived(localNow ? localStreamNote(player.state.stream) : streamReadout(player.state.stream));
   const outputLabel = $derived(
@@ -505,7 +507,9 @@
         {/if}
 
         <span class="muted tnum time">{formatDuration(position / 1000)} / {formatDuration(duration / 1000)}</span>
-        {#if player.state.buffering}<span class="muted buffering" role="status">{t("player.waitingForNetwork")}</span>{/if}
+        <!-- The PC's "waiting for network…"; while casting, the device starting or
+             buffering (T68). -->
+        {#if waiting}<span class="muted buffering" role="status">{waiting}</span>{/if}
       </div>
 
       <div class="zone center">

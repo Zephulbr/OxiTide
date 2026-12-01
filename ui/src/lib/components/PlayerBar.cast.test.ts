@@ -12,6 +12,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: mocks.listen }));
 
 import { cast } from "../cast.svelte";
+import { castStart } from "../castStart.svelte";
 import { castTier } from "../castTier.svelte";
 import { menu } from "../menu.svelte";
 import { outputDevices } from "../outputDeviceStore.svelte";
@@ -86,6 +87,7 @@ beforeEach(() => {
   mocks.listen.mockImplementation(backend.listen);
   cast.reset();
   castTier.reset();
+  castStart.reset();
   cast.connect({ toasts });
   outputDevices.set(OUTPUTS as never);
 });
@@ -292,6 +294,27 @@ describe("PlayerBar: while casting", () => {
 
     phase("idle");
     await waitFor(() => expect(view.container.querySelector(".cast-strip")).toBeNull());
+  });
+
+  // T68: the engine reports a cast as buffering until the device plays; the PC's
+  // "waiting for network…" said the wrong thing there.
+  it("says the device is starting beside the time", () => {
+    const { view } = setup({ cast: CAST, buffering: true });
+    expect(view.container.querySelector(".buffering")?.textContent?.trim()).toBe("Starting on Den…");
+    expect(screen.queryByText("waiting for network…")).toBeNull();
+    // The chip keeps the device's name; the sentence is said once, beside the time.
+    expect(view.container.querySelector(".cast-strip .text")?.textContent?.trim()).toBe("Den");
+  });
+
+  it("says the device is buffering once it has played the track", () => {
+    castStart.observe(fakePlayer({ cast: CAST }).state);
+    const { view } = setup({ cast: CAST, buffering: true });
+    expect(view.container.querySelector(".buffering")?.textContent?.trim()).toBe("Buffering on Den…");
+  });
+
+  it("keeps the network line on the PC", () => {
+    const { view } = setup({ buffering: true });
+    expect(view.container.querySelector(".buffering")?.textContent?.trim()).toBe("waiting for network…");
   });
 
   it("has no chip and no mark while the PC plays", () => {
