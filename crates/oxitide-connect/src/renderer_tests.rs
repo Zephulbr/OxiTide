@@ -1580,6 +1580,83 @@ async fn an_unanswered_refresh_or_load_with_no_sign_still_fails() {
     wait_phase(&renderer, CastPhase::Ended(EndReason::LoadFailed)).await;
 }
 
+/// A load's notices that come after its result (as the fake's own did on
+/// Linux) are the load's: the `notifyQueueChanged` naming the queue is no
+/// sign that the device took a refresh of it sent in between, so the select
+/// still waits for that refresh, and its silence still fails.
+#[tokio::test]
+async fn a_loads_late_notice_is_no_sign_of_a_later_refresh() {
+    let rig = rig().await;
+    *rig.fake.state.load_notice_delay.lock().unwrap() = Some(Duration::from_millis(200));
+    let mut items = tracks([1, 2, 3]);
+    let renderer = rig.cast_with(quick(&rig.certs), &items, 0, true).await;
+    let mut notes = notes_of(&renderer);
+    rig.fake.ignore("refreshQueue");
+    play_next_now(&renderer, &mut items, 7, 2);
+    let fake = &rig.fake;
+    eventually("the refresh", || fake.count("refreshQueue") == 1).await;
+    // The load's notices, the last of them its PLAYING.
+    report(&rig.reports, |r| {
+        matches!(
+            r,
+            RenderReport::Status {
+                playing: true,
+                buffering: false,
+                ..
+            }
+        )
+    })
+    .await;
+    assert_eq!(
+        rig.fake.count("selectQueueItem"),
+        0,
+        "{:?}",
+        fake.commands()
+    );
+    let failed = report(&rig.reports, |r| matches!(r, RenderReport::Error { .. })).await;
+    assert!(
+        matches!(failed, RenderReport::Error { ref code, .. } if code == "not_responding"),
+        "{failed:?}"
+    );
+    eventually("the select", || fake.count("selectQueueItem") == 1).await;
+    assert_eq!(
+        failures(&mut notes),
+        vec![CastNote::CommandFailed {
+            command: "refreshQueue",
+            code: -1
+        }]
+    );
+}
+
+/// The same late notice with nothing else pending is still the load's: the
+/// next refresh, answered only by its own notice, is taken by that.
+#[tokio::test]
+async fn a_loads_late_notice_with_no_sync_pending_leaves_the_next_sign_alone() {
+    let rig = rig().await;
+    *rig.fake.state.load_notice_delay.lock().unwrap() = Some(Duration::from_millis(100));
+    let mut items = tracks([1, 2, 3]);
+    let renderer = rig.cast_with(quick(&rig.certs), &items, 0, true).await;
+    let mut notes = notes_of(&renderer);
+    report(&rig.reports, |r| {
+        matches!(
+            r,
+            RenderReport::Status {
+                playing: true,
+                buffering: false,
+                ..
+            }
+        )
+    })
+    .await;
+    rig.fake.set_silent("refreshQueue");
+    play_next_now(&renderer, &mut items, 7, 2);
+    let fake = &rig.fake;
+    eventually("the select", || fake.count("selectQueueItem") == 1).await;
+    let later = reports_for(&rig.reports, Duration::from_millis(1_500)).await;
+    assert!(errors(&later).is_empty(), "{later:?}");
+    assert_eq!(failures(&mut notes), vec![]);
+}
+
 #[tokio::test]
 async fn a_select_refused_while_the_queue_syncs_is_sent_once_more_after() {
     let rig = rig().await;
@@ -1850,6 +1927,17 @@ async fn seeded_random_edits_leave_the_cloud_equal_to_the_engines_tidal_items() 
         let last_rev = 42;
         renderer.queue_changed(&rq(&items, last_rev, Some(0)));
         mirrored(&rig, &items).await;
+        // The copy takes the last write once its answer is read, a moment
+        // after the cloud has it.
+        let castable = castable_media(&items).len();
+        eventually(&format!("seed {seed}: the copy"), || {
+            let map = renderer.map();
+            map.len() == castable
+                && map
+                    .iter()
+                    .all(|(_, engine)| engine.as_ref().is_some_and(|e| e.rev == last_rev))
+        })
+        .await;
         // And the map names each cloud item's engine index at that revision.
         let map = renderer.map();
         assert_eq!(map.len(), castable_media(&items).len());
@@ -1963,6 +2051,19 @@ async fn a_token_change_sends_both_server_infos_and_notes_the_next_state() {
     mount_token(&rig.server, Some(3_600)).await;
     let renderer = rig.cast(&tracks([1, 2]), 0, true).await;
     let mut notes = notes_of(&renderer);
+    // The load's own states first (`cast` returns on its result; they may
+    // come later): the note is about what the device says after the token.
+    report(&rig.reports, |r| {
+        matches!(
+            r,
+            RenderReport::Status {
+                playing: true,
+                buffering: false,
+                ..
+            }
+        )
+    })
+    .await;
     assert!(rig
         .client
         .ensure_fresh(Duration::from_secs(1_000_000))

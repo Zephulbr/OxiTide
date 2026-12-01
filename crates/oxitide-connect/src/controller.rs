@@ -256,6 +256,13 @@ pub(crate) struct Controller {
     synced_through: u64,
     /// The cloud items the device holds, as of the last sync it took.
     device_items: HashSet<String>,
+    /// Loads and refreshes the device answered before their queue notice
+    /// came: their queue, and how many. Such a notice may still be on its
+    /// way (the fake's came after the result on Linux), and is then the
+    /// answered sync's, not a sign that the device took a later one of the
+    /// same queue: the device sent it before it read that one. Each such
+    /// notice pays one; a new queue or a new socket starts again.
+    owed_notices: Option<(String, u32)>,
     /// A select refused with `1003` while the queue synced: sent once more
     /// when the syncs are done.
     select_retry: Option<RenderItem>,
@@ -357,6 +364,7 @@ impl Controller {
             next_sync: 0,
             synced_through: 0,
             device_items: HashSet::new(),
+            owed_notices: None,
             select_retry: None,
             volume: None,
             want_playing: false,
@@ -701,6 +709,16 @@ impl Controller {
                 let Some(queue_id) = info.queue_id.as_deref() else {
                     return;
                 };
+                // The late notice of a sync answered already.
+                if let Some((owed_queue, count)) = &mut self.owed_notices {
+                    if owed_queue == queue_id {
+                        *count -= 1;
+                        if *count == 0 {
+                            self.owed_notices = None;
+                        }
+                        return;
+                    }
+                }
                 self.syncs
                     .iter()
                     .find(|s| s.queue_id == queue_id)
@@ -1077,6 +1095,8 @@ impl Controller {
 
     fn rejoined(&mut self, joined: bool) {
         self.reconnect_attempt = 0;
+        // What the old socket still owed died with it.
+        self.owed_notices = None;
         if self.dead {
             return;
         }
@@ -1131,7 +1151,8 @@ impl Controller {
     }
 
     fn on_message(&mut self, message: DeviceMessage) {
-        if !self.syncs.is_empty() && !self.dead {
+        // Also with no sync pending: an owed notice is paid either way.
+        if (!self.syncs.is_empty() || self.owed_notices.is_some()) && !self.dead {
             self.sync_sign(&message);
         }
         match message {
@@ -1492,6 +1513,13 @@ impl Controller {
         let (command, code) = match result {
             Ok(()) => {
                 if let Some(id) = sync {
+                    // Answered before its notice came (no sign took it yet).
+                    if let Some(pending) = self.syncs.iter().find(|s| s.id == id) {
+                        match &mut self.owed_notices {
+                            Some((queue, count)) if *queue == pending.queue_id => *count += 1,
+                            owed => *owed = Some((pending.queue_id.clone(), 1)),
+                        }
+                    }
                     self.took(id);
                 }
                 return;

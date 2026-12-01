@@ -22,6 +22,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::WebSocketStream;
 
 /// Placeholders, shaped like the real values (a JWT-like token, a numeric
 /// user id) so a leak check means something.
@@ -186,6 +187,10 @@ pub struct FakeState {
     /// As the bench receiver: a load with `autoplay` stays PAUSED until an
     /// explicit `play`.
     pub no_autoplay: AtomicBool,
+    /// Whatever follows a load's result (its queue, media and status
+    /// notices, then anything else) comes this long after it, in order: a
+    /// socket that holds small writes back (this fake's own did on Linux).
+    pub load_notice_delay: Mutex<Option<std::time::Duration>>,
     /// Sent after every `notifySessionStarted` (a rejoining device telling
     /// its state).
     pub on_start: Mutex<Vec<Value>>,
@@ -469,6 +474,41 @@ fn modelled(state: &Arc<FakeState>, msg: &Value) -> Option<Vec<Value>> {
     }
 }
 
+/// The fake's sending side: at once, or, while held, queued in order until
+/// the hold ends (a socket that holds small writes back).
+struct Out {
+    ws: WebSocketStream<tokio_rustls::server::TlsStream<TcpStream>>,
+    held: Option<(tokio::time::Instant, Vec<String>)>,
+}
+
+impl Out {
+    /// `false` once the socket is gone.
+    async fn send(&mut self, text: String) -> bool {
+        match &mut self.held {
+            Some((_, queue)) => {
+                queue.push(text);
+                true
+            }
+            None => self.ws.send(Message::text(text)).await.is_ok(),
+        }
+    }
+
+    fn hold_for(&mut self, delay: std::time::Duration) {
+        if self.held.is_none() {
+            self.held = Some((tokio::time::Instant::now() + delay, Vec::new()));
+        }
+    }
+
+    async fn release(&mut self) -> bool {
+        for text in self.held.take().map(|(_, queue)| queue).unwrap_or_default() {
+            if self.ws.send(Message::text(text)).await.is_err() {
+                return false;
+            }
+        }
+        true
+    }
+}
+
 async fn serve(tcp: TcpStream, acceptor: TlsAcceptor, state: Arc<FakeState>, first: bool) {
     let tls = match acceptor.accept(tcp).await {
         Ok(tls) => tls,
@@ -478,7 +518,7 @@ async fn serve(tcp: TcpStream, acceptor: TlsAcceptor, state: Arc<FakeState>, fir
             return;
         }
     };
-    let Ok(mut ws) = tokio_tungstenite::accept_async(tls).await else {
+    let Ok(ws) = tokio_tungstenite::accept_async(tls).await else {
         state.closed.fetch_add(1, Ordering::SeqCst);
         return;
     };
@@ -486,13 +526,21 @@ async fn serve(tcp: TcpStream, acceptor: TlsAcceptor, state: Arc<FakeState>, fir
     let (tx, mut rx) = mpsc::unbounded_channel();
     *state.ctl.lock().unwrap() = Some(tx);
     let mut stalled = false;
+    let mut out = Out { ws, held: None };
     loop {
+        let release_at = out.held.as_ref().map(|(at, _)| *at);
         tokio::select! {
+            _ = tokio::time::sleep_until(release_at.unwrap_or_else(tokio::time::Instant::now)),
+                if release_at.is_some() => {
+                if !out.release().await {
+                    break;
+                }
+            }
             ctl = rx.recv() => match ctl {
                 None | Some(Ctl::Drop) => break,
                 Some(Ctl::Stall) => stalled = true,
                 Some(Ctl::Send(text)) => {
-                    if ws.send(Message::text(text)).await.is_err() {
+                    if !out.send(text).await {
                         break;
                     }
                 }
@@ -504,7 +552,7 @@ async fn serve(tcp: TcpStream, acceptor: TlsAcceptor, state: Arc<FakeState>, fir
                         state.refused_refreshes.fetch_add(1, Ordering::SeqCst);
                         let refusal = json!({"command": "notifyRequestResult",
                             "requestId": msg["requestId"], "resultCode": UNKNOWN_ITEM});
-                        if ws.send(Message::text(refusal.to_string())).await.is_err() {
+                        if !out.send(refusal.to_string()).await {
                             break;
                         }
                         continue;
@@ -515,13 +563,13 @@ async fn serve(tcp: TcpStream, acceptor: TlsAcceptor, state: Arc<FakeState>, fir
                         if mute && reply["command"] == "notifyRequestResult" {
                             continue;
                         }
-                        if ws.send(Message::text(reply.to_string())).await.is_err() {
+                        if !out.send(reply.to_string()).await {
                             break;
                         }
                     }
                 }
             },
-            frame = ws.next(), if !stalled => match frame {
+            frame = out.ws.next(), if !stalled => match frame {
                 Some(Ok(Message::Text(text))) => {
                     let Ok(msg) = serde_json::from_str::<Value>(text.as_str()) else { continue };
                     state.received.lock().unwrap().push(msg.clone());
@@ -535,6 +583,9 @@ async fn serve(tcp: TcpStream, acceptor: TlsAcceptor, state: Arc<FakeState>, fir
                         Some(replies) => replies,
                         None => answer(&state, &msg, first),
                     };
+                    // Everything after a load's result waits (in order).
+                    let notice_delay = *state.load_notice_delay.lock().unwrap();
+                    let notice_delay = notice_delay.filter(|_| msg["command"] == "loadCloudQueue");
                     // What it plays now: a load's item, or a select's it took.
                     let refused = replies.iter().any(|r| r["resultCode"] == UNKNOWN_ITEM);
                     let playing = match msg["command"].as_str() {
@@ -546,12 +597,17 @@ async fn serve(tcp: TcpStream, acceptor: TlsAcceptor, state: Arc<FakeState>, fir
                         *state.playing.lock().unwrap() = Some(item.to_string());
                     }
                     for reply in replies {
-                        if ws.send(Message::text(reply.to_string())).await.is_err() {
+                        let result = reply["command"] == "notifyRequestResult";
+                        if !out.send(reply.to_string()).await {
                             break;
+                        }
+                        if let Some(delay) = notice_delay.filter(|_| result) {
+                            out.hold_for(delay);
                         }
                     }
                     if ending {
-                        let _ = ws.close(None).await;
+                        let _ = out.release().await;
+                        let _ = out.ws.close(None).await;
                         break;
                     }
                 }
