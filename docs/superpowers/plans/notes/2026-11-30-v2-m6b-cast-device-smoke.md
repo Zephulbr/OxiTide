@@ -17,7 +17,10 @@ log you send back holds none of them: it names your device but not its address, 
 ## Before you start
 
 1. Install the preview from the link in the issue and start it. Sign in to TIDAL when it asks (it is a separate
-   sign-in from your normal OxiTide).
+   sign-in from your normal OxiTide). The preview signs in by copy and paste: your browser opens TIDAL's login
+   page; after you log in, TIDAL shows a page that may look like an error ("Oops"). That is expected: copy the
+   whole address from the browser's address bar and paste it into OxiTide Preview's sign-in box. (Your normal
+   OxiTide keeps its automatic sign-in; the preview leaves `tidal://` links alone so it never takes them over.)
 2. Make sure the WiiM is on and on the same network as the PC, and nothing else is playing on it.
 3. Turn the **cast log** on (it should already be on in this preview): **Settings → Playback → TIDAL Connect →
    Keep a cast log**. It writes a small file, `oxitide-preview-cast.jsonl`, in OxiTide Preview's logs folder
@@ -33,9 +36,10 @@ line is enough.
    click **Show Connect devices**. Windows may ask whether OxiTide may use the network: choose **Private
    networks**. Within a few seconds the WiiM should appear. *Did Windows ask? Did the WiiM appear, and how fast?*
 2. **Cast.** Start playing a track on the PC, then click the WiiM in that list. The music should move to the WiiM
-   at the same track and about the same place, and the PC should go quiet. In the player bar, right of the play buttons, a chip says
-   "Playing on WiiM Pro" (or your WiiM's name). *Did it start, and did it start by itself within a couple of
-   seconds? Any gap or error?*
+   at the same track and about the same place, and the PC should go quiet. While it starts, the player bar says
+   "Starting on WiiM Pro…"; then, right of the play buttons, a chip shows the cast mark, "WiiM Pro" (or your
+   WiiM's name) and **Stop**. *Did it start, and did it start by itself within a couple of seconds? Any gap or
+   error?*
 3. **Pause and play** with OxiTide's play button, twice. *Does the WiiM follow, within about a second?*
 4. **Skip** to the next track, then use **Previous** once early in a track and once after it has played a while.
    (After 3 seconds, Previous restarts the track; before that it goes back one.) *Does the WiiM follow?*
