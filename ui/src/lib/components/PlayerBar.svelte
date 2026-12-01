@@ -600,7 +600,7 @@
         >
           <!-- A cast has no stream of its own to describe: the tier the device was
                asked for, and the cast mark that says where it plays. -->
-          <span class="tier">{#if castDevice !== null}<Icon name="cast" size={13} />{castQuality ?? ""}{:else}{plate.tier}{/if}</span>
+          <span class="tier">{#if castDevice !== null}<Icon name="cast" size={14} />{castQuality ?? ""}{:else}{plate.tier}{/if}</span>
           {#if castDevice === null && plate.spec}<span class="seg spec tnum">{plate.spec}</span>{/if}
           {#if player.state.bit_perfect}
             <span class="seg bp" title={t("player.bitPerfect")}><Icon name="check" size={11} />BP</span>
@@ -672,7 +672,7 @@
   .zone.right { justify-self: end; }
   /* Casting: the right zone spans its track and the cast chip's slot takes what its
      controls leave, centring the chip between them and the transport. The slot is a
-     size container (CastStrip sheds by its width). Its 56px floor keeps the compact
+     size container (CastStrip sheds by its width). Its 64px floor keeps the compact
      chip (cast mark and the round Stop key) on the bar at every width; where both
      sides only just fit, the transport gives way to the left by that much instead of
      the chip leaving. */
@@ -682,7 +682,7 @@
     display: flex;
     flex: 1 1 0;
     justify-content: center;
-    min-width: 56px;
+    min-width: 64px;
   }
 
   /* Hover light (AR-1 site, AR-2 hover): accent light rising from the bottom
@@ -1014,17 +1014,19 @@
     white-space: nowrap;
   }
   /* Quality plate: one pill, hairline-split into tier · format · output path,
-     with a chevron that says it opens a menu. */
+     with a chevron that says it opens a menu. 30px (T68: up from 26px with the cast
+     chip, which is built like it, so the two pills read as one family beside the
+     transport's 32px glyph). */
   .plate {
     display: inline-flex;
     align-items: stretch;
-    height: 26px;
+    height: 30px;
     padding: 0;
     border: 1px solid var(--line);
-    border-radius: 13px;
+    border-radius: 15px;
     background: var(--surface-1);
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 12px;
     white-space: nowrap;
     transition:
       background-color var(--dur-micro),
@@ -1049,7 +1051,7 @@
   .tier,
   .bp,
   .dsp {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 800;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -1107,14 +1109,14 @@
   }
   /* From here the transport stops holding dead-center, so the title takes
      the room the trimmed right zone no longer needs. The cast chip's slot then
-     holds the chip's compact width (cast mark and the round Stop key, 52px),
+     holds the chip's compact width (cast mark and the round Stop key, 62px),
      taken from the title, so Stop stays on the bar (the plate goes at 640px). */
   @container bar (width < 800px) {
     .row { grid-template-columns: minmax(0, 1fr) auto auto; }
     .mini,
     .zone.right > :global(.moon:not(.on)),
     .plate > .seg { display: none; }
-    .cast-slot { flex: none; width: 56px; }
+    .cast-slot { flex: none; width: 64px; }
   }
   @container bar (width < 640px) {
     .plate { display: none; }

@@ -292,7 +292,8 @@ another device can be picked while one plays). The VFD's line is the one place t
 (T66: once per view).
 
 - **VFD** (`DeckVfd.svelte`: deck, fold strip and mini alike): under the seek bar a sub line,
-  "<device> · <tier>" (or the connecting / reconnecting / stopping sentence), with a small light-bar
+  "<device> · <tier>" (or the connecting / reconnecting / stopping sentence, and while the device
+  starts or buffers "Starting on <device>…" / "Buffering on <device>…", T68), with a small light-bar
   *Stop* key at its right; none while connecting, disabled while stopping. The XFADE annunciator's
   place reads CAST, lit: a cast leaves crossfade out.
 - **Deck head and Display face:** the silk reads "TIDAL · <tier>", and the format annunciators are

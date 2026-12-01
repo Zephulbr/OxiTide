@@ -154,6 +154,25 @@ describe("the other surfaces", () => {
   });
 });
 
+// The bar's cast slot never goes below the compact chip, and the chip's guard (the rule
+// that hides it) sits at that same floor (T68: 64px for the 32px chip). jsdom has no
+// layout, so the sources are read; the widths were checked in a browser.
+describe("the player bar's cast slot", () => {
+  it("holds the compact chip's floor wherever the chip sheds", async () => {
+    const bar = (await import("./PlayerBar.svelte?raw")).default;
+    const strip = (await import("./CastStrip.svelte?raw")).default;
+    const floor = /\.cast-slot \{[^}]*min-width: (\d+)px/.exec(bar)?.[1];
+    const narrow = /\.cast-slot \{ flex: none; width: (\d+)px; \}/.exec(bar)?.[1];
+    const guard = /@container cast \(width < (\d+)px\) \{\s*\.cast-strip \{\s*position: absolute/.exec(strip)?.[1];
+    expect(floor).toBe("64");
+    expect(narrow).toBe(floor);
+    expect(guard).toBe(floor);
+    // The compact chip: padding 10 + 16px mark + 7 gap + 24px key + 3 + the 1px border twice.
+    expect(10 + 16 + 7 + 24 + 3 + 2).toBeLessThanOrEqual(Number(floor));
+    expect(strip).toContain("height: 32px;");
+  });
+});
+
 // Each processing card of Settings → Playback carries the line (Settings.svelte is too
 // wide to mount here, so the source is read).
 describe("Settings → Playback", () => {

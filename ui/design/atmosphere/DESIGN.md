@@ -63,7 +63,7 @@ kicker and fan count use `--text` at 82% rather than muted.
   anything added later shows its own album. The three lines end in an ellipsis at rest;
   hovering the block slides any that overflow slowly to their end (30 px/s, 1.2 s hold at
   each end, looping) and eases them home on leave (`lib/marquee.ts`; never under reduced
-  motion). Right: the quality plate — one 26px pill,
+  motion). Right: the quality plate — one 30px pill (26px before T68),
   hairline-split into tier (in the accent) · format (detailed mode:
   "16-bit · 44.1 kHz", AAC shows its bitrate) · output (✓ BP, tooltip
   "Bit Perfect", or DSP with its stages) · a chevron. It opens a menu upward, its right
