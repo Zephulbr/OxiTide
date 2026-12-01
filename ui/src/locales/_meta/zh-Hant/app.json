@@ -1009,6 +1009,46 @@
     "source": "00f54830",
     "draft": "4c99fd18"
   },
+  "settings.fieldLog.label": {
+    "status": "machine",
+    "source": "6fb345ed",
+    "draft": "19e5200f"
+  },
+  "settings.fieldLog.description": {
+    "status": "machine",
+    "source": "1abb0f45",
+    "draft": "095e4a82"
+  },
+  "settings.fieldLog.mark": {
+    "status": "machine",
+    "source": "3e54a178",
+    "draft": "e7a8acae"
+  },
+  "fieldLog.dialog.title": {
+    "status": "machine",
+    "source": "3e54a178",
+    "draft": "e7a8acae"
+  },
+  "fieldLog.dialog.body": {
+    "status": "machine",
+    "source": "89ae91e5",
+    "draft": "b237fed0"
+  },
+  "fieldLog.dialog.label": {
+    "status": "machine",
+    "source": "3f5cd5dd",
+    "draft": "79156f2a"
+  },
+  "fieldLog.dialog.placeholder": {
+    "status": "machine",
+    "source": "3a61f0c4",
+    "draft": "7cb8c910"
+  },
+  "fieldLog.saved": {
+    "status": "machine",
+    "source": "00b14689",
+    "draft": "a334238f"
+  },
   "settings.section.account": {
     "status": "machine",
     "source": "7e1b0d56",

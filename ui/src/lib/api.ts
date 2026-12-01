@@ -1,5 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import type { HotkeyAction } from "./hotkeys";
+import { observed } from "./invokeHook";
 import {
   artRefFromLegacy,
   tidalDtoRef,
@@ -13,6 +14,13 @@ import {
 export type { AlbumRef, ArtRef, ArtistRef, PlaylistRef, TrackRef } from "./refs";
 import { claimPlay } from "./playClaims";
 import { userTrackChange } from "./trackIntent";
+
+/// Tauri's `invoke`, passed through `observed` so the preview's field log can
+/// time every backend call (a plain call when it is off). The arguments go on
+/// unchanged, so mocks see exactly what the caller passed.
+function invoke<T>(...args: Parameters<typeof tauriInvoke>): Promise<T> {
+  return observed(args[0], () => tauriInvoke<T>(...args));
+}
 
 /// A play the user asked for: announced (A-4), and the newest play, so a
 /// page's play still waiting for its list gives way to it (`playClaims.ts`).
@@ -657,6 +665,26 @@ export interface UpdateInfo {
 export interface UpdateProgress { downloaded: number; total: number | null }
 export const UPDATE_AVAILABLE_EVENT = "update_available";
 export const UPDATE_PROGRESS_EVENT = "update_progress";
+/** `field_log_status`: the preview's field log (`field_log.rs`) and its folder. */
+export interface FieldLogStatus { active: boolean; dir: string }
+/** One UI row for the field log; Rust keeps only known kinds and fields. */
+export interface FieldUiEvent {
+  kind: "route" | "long_frame" | "js_error" | "rejection" | "invoke_slow" | "invoke_error";
+  /** Unix ms when it happened (rows are sent in batches). */
+  at: number;
+  route?: string;
+  script?: string;
+  message?: string;
+  source?: string;
+  stack?: string;
+  command?: string;
+  ms?: number;
+  blocking_ms?: number;
+  count?: number;
+}
+export type FieldMarkerSource = "shortcut" | "settings";
+/** Payload: the id of the marker the tray item just made. */
+export const FIELD_MARK_REQUESTED_EVENT = "field_mark_requested";
 /** Phone remote preferences (`[remote]`, Track 11). */
 export interface RemoteSettings {
   enabled: boolean;
@@ -1993,6 +2021,12 @@ export const api = {
   openLogsFolder: () => invoke<void>("open_logs_folder"),
   /// Write a page's render failure to the app log (RoutedPage's boundary).
   logPageError: (page: string, message: string) => invoke<void>("log_page_error", { page, message }),
+  /// The preview's field log (plan `2026-11-30-v2-preview-field-log.md`).
+  fieldLogStatus: () => invoke<FieldLogStatus>("field_log_status"),
+  fieldUiEvents: (events: FieldUiEvent[]) => invoke<number>("field_ui_events", { events }),
+  fieldMarkerBegin: (source: FieldMarkerSource, route: string | null) =>
+    invoke<number | null>("field_marker_begin", { source, route }),
+  fieldMarkerNote: (id: number, note: string) => invoke<void>("field_marker_note", { id, note }),
   /// A redacted plain-text report for bug reports (Settings → Troubleshooting).
   getDiagnostics: () => invoke<string>("get_diagnostics"),
   analyzeCover: (art: ArtRef, theme: "dark" | "light") =>

@@ -15,6 +15,8 @@ pub enum TrayAction {
     PlayPause,
     Next,
     Prev,
+    /// Preview builds: pin this moment in the field log (`field_log.rs`).
+    MarkProblem,
     Quit,
 }
 
@@ -25,10 +27,14 @@ pub fn menu_action(id: &str) -> Option<TrayAction> {
         "play_pause" => Some(TrayAction::PlayPause),
         "next" => Some(TrayAction::Next),
         "prev" => Some(TrayAction::Prev),
+        "mark_problem" => Some(TrayAction::MarkProblem),
         "quit" => Some(TrayAction::Quit),
         _ => None,
     }
 }
+
+/// Sent to the UI after the tray made a marker, so it can ask for a note.
+pub const MARK_REQUESTED_EVENT: &str = "field_mark_requested";
 
 /// Tooltip text: the track when one is playing, else the app name. Windows
 /// tooltips overflow past ~127 chars, so titles are capped at 120.
@@ -84,13 +90,20 @@ pub fn build(app: &AppHandle) -> tauri::Result<(TrayIcon, TrayItems)> {
         app,
         &[&show_hide, &play_pause, &next, &prev, &separator, &quit],
     )?;
-    let items = vec![
+    let mut items = vec![
         (ShellText::TrayShowHide, show_hide.clone()),
         (ShellText::TrayPlayPause, play_pause.clone()),
         (ShellText::TrayNext, next.clone()),
         (ShellText::TrayPrevious, prev.clone()),
         (ShellText::TrayQuit, quit.clone()),
     ];
+    // Only while the field log runs (preview builds outside perf sessions):
+    // above Quit, after the separator.
+    if crate::field_log::active() {
+        let mark = item("mark_problem", ShellText::TrayMarkProblem)?;
+        menu.insert(&mark, 5)?;
+        items.push((ShellText::TrayMarkProblem, mark));
+    }
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip(crate::identity::PRODUCT_NAME)
         .menu(&menu)
@@ -129,6 +142,14 @@ pub fn relabel(items: &TrayItems) {
 pub fn run(app: &AppHandle, action: TrayAction) {
     match action {
         TrayAction::ShowHide => toggle_window(app),
+        TrayAction::MarkProblem => {
+            // The marker is written now, at the moment of the problem; the
+            // window then opens on the note dialog.
+            if let Some(id) = crate::field_log::begin_marker("tray", None) {
+                crate::window::show_main(app);
+                let _ = tauri::Emitter::emit(app, MARK_REQUESTED_EVENT, id);
+            }
+        }
         TrayAction::Quit => {
             // With close-to-tray active the normal CloseRequested path is
             // bypassed by app.exit; save geometry explicitly so a tray-only
@@ -204,6 +225,7 @@ mod tests {
         assert_eq!(menu_action("play_pause"), Some(TrayAction::PlayPause));
         assert_eq!(menu_action("next"), Some(TrayAction::Next));
         assert_eq!(menu_action("prev"), Some(TrayAction::Prev));
+        assert_eq!(menu_action("mark_problem"), Some(TrayAction::MarkProblem));
         assert_eq!(menu_action("quit"), Some(TrayAction::Quit));
         assert_eq!(menu_action("some_other_menu"), None);
     }

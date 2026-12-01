@@ -40,6 +40,12 @@ pub struct Identity {
     /// unset (spec `2026-11-25-oxitide-tidal-connect-design.md` §8: on in a
     /// preview build, off in a release build unless the user turns it on).
     pub cast_log_default: bool,
+    /// Whether the build keeps the field log (`field_log.rs`): the preview's
+    /// local record of how the backend and the UI behave in daily use.
+    pub field_log: bool,
+    /// Daily text logs kept. A preview keeps two weeks, so a problem noticed
+    /// days later still has its log.
+    pub log_files_kept: usize,
 }
 
 const PREVIEW_DESKTOP_ENTRIES: &[&str] =
@@ -64,6 +70,8 @@ pub const PREVIEW: Identity = Identity {
     ),
     imports_release_data: true,
     cast_log_default: true,
+    field_log: true,
+    log_files_kept: 14,
 };
 
 #[cfg_attr(not(feature = "release-identity"), allow(dead_code))]
@@ -80,6 +88,8 @@ pub const RELEASE: Identity = Identity {
     updates_disabled_reason: None,
     imports_release_data: false,
     cast_log_default: false,
+    field_log: false,
+    log_files_kept: 5,
 };
 
 #[cfg(feature = "release-identity")]
@@ -108,6 +118,8 @@ pub const DESKTOP_ENTRIES: &[&str] = SELECTED.desktop_entries;
 pub const UPDATES_DISABLED_REASON: Option<&str> = SELECTED.updates_disabled_reason;
 pub const IMPORTS_RELEASE_DATA: bool = SELECTED.imports_release_data;
 pub const CAST_LOG_DEFAULT: bool = SELECTED.cast_log_default;
+pub const FIELD_LOG: bool = SELECTED.field_log;
+pub const LOG_FILES_KEPT: usize = SELECTED.log_files_kept;
 
 #[cfg(test)]
 mod tests {
@@ -142,6 +154,9 @@ mod tests {
         assert!(PREVIEW.updates_disabled_reason.is_some());
         // The preview keeps a cast log (spec §8).
         const { assert!(PREVIEW.cast_log_default) };
+        // The preview is the field-test build, and keeps its logs longer.
+        const { assert!(PREVIEW.field_log) };
+        const { assert!(PREVIEW.log_files_kept >= RELEASE.log_files_kept) };
         assert!(!PREVIEW.product_name.is_empty());
         assert!(PREVIEW.identifier.ends_with(".preview"));
         assert!(!PREVIEW.mpris_bus_suffix.contains(' '));
@@ -166,6 +181,9 @@ mod tests {
         assert!(RELEASE.updates_disabled_reason.is_none());
         // A release build keeps no cast log unless the user turns it on.
         const { assert!(!RELEASE.cast_log_default) };
+        // Release builds keep no field log.
+        const { assert!(!RELEASE.field_log) };
+        assert_eq!(RELEASE.log_files_kept, 5);
     }
 
     /// The build switch has two halves: the Rust constants and the Tauri
@@ -241,8 +259,25 @@ mod tests {
                 .expect("bundle is an object")
                 .keys()
                 .collect::<Vec<_>>(),
-            ["longDescription"]
+            ["icon", "longDescription"]
         );
+
+        // The preview has its own mark (colours swapped, built by
+        // scripts/icons/build-icons.mjs); the overlay lists the release set,
+        // file for file.
+        let base_icons = base["bundle"]["icon"].as_array().expect("base icons");
+        let overlay_icons = overlay["bundle"]["icon"].as_array().expect("overlay icons");
+        assert_eq!(overlay_icons.len(), base_icons.len());
+        for (base_icon, overlay_icon) in base_icons.iter().zip(overlay_icons) {
+            let base_icon = base_icon.as_str().expect("icon path");
+            let file = base_icon
+                .strip_prefix("icons/preview/")
+                .unwrap_or_else(|| panic!("preview icon outside icons/preview/: {base_icon}"));
+            assert_eq!(
+                overlay_icon.as_str(),
+                Some(format!("icons/{file}").as_str())
+            );
+        }
 
         let base_windows = base["app"]["windows"].as_array().expect("windows");
         let overlay_windows = overlay["app"]["windows"].as_array().expect("windows");

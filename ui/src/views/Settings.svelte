@@ -87,6 +87,7 @@
   } from "../lib/dsp";
   import { dspStore } from "../lib/dspStore.svelte";
   import { errorMessage } from "../lib/errors";
+  import { fieldLog } from "../lib/fieldLog.svelte";
   import { optimistic } from "../lib/optimistic";
   import type { QualityDisplay } from "../lib/quality";
   import { SETTINGS_INDEX, type SettingEntry } from "../lib/settingsIndex";
@@ -1878,6 +1879,17 @@
               >
                 <Button icon="copy" onclick={copyDiagnostics}>{t("settings.copyDiagnostics")}</Button>
               </SettingRow>
+              {#if fieldLog.active}
+                <SettingRow
+                  id="field-log"
+                  label={t("settings.fieldLog.label")}
+                  description={t("settings.fieldLog.description", { dir: fieldLog.dir })}
+                >
+                  <Button icon="alert-triangle" onclick={() => void fieldLog.requestMarker("settings")}>
+                    {t("settings.fieldLog.mark")}
+                  </Button>
+                </SettingRow>
+              {/if}
             </SettingsSection>
 
             </div>
