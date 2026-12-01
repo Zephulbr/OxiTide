@@ -5841,7 +5841,10 @@ mod tests {
     #[test]
     fn level_tap_measures_written_audio_only_while_enabled() {
         let (plan, files) = fixture_plan();
-        let (engine, output) = engine_with(plan, files);
+        // Paced: the tap is enabled while the tone still plays. Unpaced, the
+        // 2 s fixture could be written out before then, leaving the enabled
+        // tap nothing to see (CI, 2026-12-01).
+        let (engine, output) = paced_engine_with(plan, files);
         let tap = engine.level_tap();
         engine
             .handle(EngineCmd::PlayTracks {
@@ -10423,14 +10426,19 @@ mod tests {
 
         let mut plan = cached_plan("mem://tone", HASH);
         plan.sample_rate = tone_plan.sample_rate;
-        let output = NullOutput::new();
+        // Paced: the stream is still playing when the test looks. Unpaced, the
+        // 2 s fixture could play out and drop its stream (and protection)
+        // between two polls, and the wait never saw it (CI, 2026-12-01).
         let engine = Engine::new(
             Arc::new(FakeResolver { plan }),
             {
                 let files = files.clone();
                 move || Arc::new(crate::fetch::MapFetcher { files }) as Arc<dyn Fetcher>
             },
-            Box::new(output.clone()),
+            Box::new(PacedOutput {
+                inner: NullOutput::new(),
+                per_frame: ABOUT_REAL_TIME,
+            }),
             Quality::Lossless,
             cache.clone(),
             true,
