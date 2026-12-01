@@ -1319,6 +1319,71 @@ async fn a_found_device_is_offered_and_reconnect_rejoins_without_a_new_queue() {
     eventually("the DELETE", || cloud.queue_ids().is_empty()).await;
 }
 
+/// The bench, 2026-12-01: after a reattach the device's reports must move the engine (the
+/// player bar) as they do after a fresh cast: playing, the device's progress, a pause.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reattached_cast_follows_the_device_s_reports() {
+    let rig = rig().await;
+    rig.cloud.add("played", &[1, 2, 3]);
+    rig.store.write(&left_record("played")).unwrap();
+    rig.fake.state.joined_first.store(true, Ordering::SeqCst);
+    rig.fake.state.on_start.lock().unwrap().extend([
+        json!({"command": "notifyMediaChanged", "mediaInfo": {"itemId": "played-item-0", "mediaId": "1"}}),
+        json!({"command": "notifyPlayerStatusChanged", "playerState": "PAUSED", "progress": 0}),
+    ]);
+    rig.controller
+        .startup(async { Some(rig.client.clone()) }, true)
+        .await;
+    rig.queue(tidal(&[1, 2, 3]));
+    rig.controller
+        .reattach(rig.ctx(), true)
+        .await
+        .expect("rejoined");
+    assert!(rig.engine.state().cast.is_some());
+    let positions = Arc::new(Mutex::new(Vec::new()));
+    let seen = positions.clone();
+    rig.engine.subscribe(Arc::new(move |event| {
+        if let oxitide_audio::engine::EngineEvent::Position { position_ms, .. } = event {
+            seen.lock().unwrap().push(position_ms);
+        }
+    }));
+
+    // Played at the device (or by a Play from here): the engine follows.
+    rig.fake.send(
+        json!({"command": "notifyPlayerStatusChanged", "playerState": "PLAYING", "progress": 61_000})
+            .to_string(),
+    );
+    let engine = rig.engine.clone();
+    eventually("the engine plays at the device's progress", || {
+        let state = engine.state();
+        state.playing && state.position_ms >= 61_000
+    })
+    .await;
+    eventually("a position event", || {
+        positions.lock().unwrap().iter().any(|p| *p >= 61_000)
+    })
+    .await;
+    rig.fake.send(
+        json!({"command": "notifyPlayerStatusChanged", "playerState": "PAUSED", "progress": 64_000})
+            .to_string(),
+    );
+    eventually("the engine pauses with the device", || {
+        let state = engine.state();
+        !state.playing && state.position_ms == 64_000
+    })
+    .await;
+
+    // A stop after a reattach hands back cleanly, paused where the device was.
+    rig.controller.stop(false, StopReason::User);
+    let state = rig.engine.state();
+    assert!(state.cast.is_none());
+    assert!(!state.playing);
+    assert_eq!(state.position_ms, 64_000);
+    let cloud = &rig.cloud;
+    eventually("the DELETE", || cloud.queue_ids().is_empty()).await;
+    eventually("cast.json removed", || !rig.store.exists()).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stop_it_ends_the_left_session_and_deletes_its_queue() {
     let rig = rig().await;

@@ -615,8 +615,8 @@ impl Engine {
         self.inner.listeners.lock().unwrap().clear();
         self.inner.notify_worker();
         self.inner.beat_jobs.cond.notify_all();
-        // A worker in renderer mode waits on its report channel instead. The
-        // cast itself is the app's to end (`stop_render`) before this; the
+        // A cast's report loop waits on its report channel instead. The cast
+        // itself is the app's to end (`stop_render`) before this; the
         // renderer is dropped with the engine.
         render_mode::wake_report_loop(&self.inner);
     }
@@ -4211,9 +4211,9 @@ fn worker_main(
             return;
         }
         if inner.rendering.load(Ordering::SeqCst) {
-            // Casting: release the output as a long pause does, and follow
-            // the device's reports until the cast ends. No session, decode,
-            // fetch or prefetch runs meanwhile.
+            // Casting: release the output as a long pause does, then idle
+            // until the cast ends; the cast's own thread follows the device's
+            // reports. No session, decode, fetch or prefetch runs meanwhile.
             if open_spec.is_some() {
                 if let Err(e) = output.fade_out() {
                     tracing::debug!("cast fade-out failed: {e}");
@@ -4222,13 +4222,18 @@ fn worker_main(
                 open_spec = None;
             }
             inner.worker_busy.store(false, Ordering::SeqCst);
+            // Only when the cast's thread could not start.
             if !render_mode::run_report_loop(&inner) {
-                // The cast ended before the loop took its reports.
+                // `stop_render` and `shutdown` wake the worker; checked under
+                // `wake_lock`, so their wake-up cannot be missed.
                 let guard = inner.wake_lock.lock().unwrap();
-                let _ = inner
-                    .wake
-                    .wait_timeout(guard, Duration::from_millis(200))
-                    .unwrap();
+                if inner.rendering.load(Ordering::SeqCst) && !inner.shutdown.load(Ordering::SeqCst)
+                {
+                    let _ = inner
+                        .wake
+                        .wait_timeout(guard, Duration::from_secs(1))
+                        .unwrap();
+                }
             }
             continue;
         }

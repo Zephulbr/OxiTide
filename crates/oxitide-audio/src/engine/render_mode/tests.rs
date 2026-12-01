@@ -195,8 +195,84 @@ struct Rig {
     events: Arc<Mutex<Vec<EngineEvent>>>,
 }
 
+/// Holds whoever releases the output (`stop`) until opened: the playback
+/// worker kept busy as a cast starts.
+#[derive(Clone, Default)]
+struct Hold(Arc<(Mutex<(bool, bool)>, std::sync::Condvar)>);
+
+impl Hold {
+    fn closed() -> Self {
+        let hold = Hold::default();
+        hold.0 .0.lock().unwrap().0 = true;
+        hold
+    }
+    /// Someone is held (or was).
+    fn entered(&self) -> bool {
+        self.0 .0.lock().unwrap().1
+    }
+    fn open(&self) {
+        self.0 .0.lock().unwrap().0 = false;
+        self.0 .1.notify_all();
+    }
+    fn pass(&self) {
+        let mut state = self.0 .0.lock().unwrap();
+        state.1 = true;
+        while state.0 {
+            state = self.0 .1.wait(state).unwrap();
+        }
+    }
+}
+
+/// Opens the hold when the test ends, failed or not, so the worker can stop.
+struct OpenOnDrop(Hold);
+
+impl Drop for OpenOnDrop {
+    fn drop(&mut self) {
+        self.0.open();
+    }
+}
+
+/// `PacedOutput` whose `stop` waits for `hold`.
+struct HeldOutput {
+    inner: PacedOutput,
+    hold: Hold,
+}
+
+impl AudioOutput for HeldOutput {
+    fn open(&mut self, spec: &AudioOutputSpec) -> Result<()> {
+        self.inner.open(spec)
+    }
+    fn start(&mut self) -> Result<()> {
+        self.inner.start()
+    }
+    fn write(&mut self, buf: &PcmBuffer) -> Result<()> {
+        self.inner.write(buf)
+    }
+    fn set_volume(&mut self, volume: f32) -> Result<()> {
+        self.inner.set_volume(volume)
+    }
+    fn flush(&mut self) -> Result<()> {
+        self.inner.flush()
+    }
+    fn fade_out(&mut self) -> Result<()> {
+        self.inner.fade_out()
+    }
+    fn stop(&mut self) -> Result<()> {
+        self.hold.pass();
+        self.inner.stop()
+    }
+    fn status(&self) -> OutputStatus {
+        self.inner.status()
+    }
+}
+
 impl Rig {
     fn new() -> Self {
+        Self::with_output(|output| Box::new(PacedOutput { inner: output }))
+    }
+
+    /// A rig whose engine writes to `make(the rig's output)`.
+    fn with_output(make: impl FnOnce(NullOutput) -> Box<dyn AudioOutput>) -> Self {
         let bytes = std::fs::read("tests/fixtures/tone.mp4").unwrap();
         let plan = StreamPlan {
             init_url: None,
@@ -235,9 +311,7 @@ impl Rig {
                 calls: resolves.clone(),
             }),
             move || fetcher,
-            Box::new(PacedOutput {
-                inner: output.clone(),
-            }),
+            make(output.clone()),
             Quality::Lossless,
             DiskCache::new(dir, 64 * 1024 * 1024),
             true,
@@ -718,6 +792,83 @@ fn reports_move_the_index_and_emit_now_playing_state_and_position() {
         duration_ms: 200_000,
     });
     wait_for(|| rig.state().buffering);
+}
+
+/// Within `limit`, or the test fails naming `what`.
+#[track_caller]
+fn within(limit: Duration, what: &str, mut ready: impl FnMut() -> bool) {
+    let deadline = Instant::now() + limit;
+    while !ready() {
+        assert!(Instant::now() < deadline, "{what}: not within {limit:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The bench, 2026-12-01: a reattach a second after Play on the PC. The
+/// commands reached the device, but the player bar stayed at the PC's 0:01:
+/// the reports were the playback worker's to apply, and it was still busy
+/// with what it handed over. They are the cast's own thread's now, so a busy
+/// worker (here: held releasing the output) no longer holds them back.
+#[test]
+fn reports_are_followed_while_the_worker_is_still_busy() {
+    let hold = Hold::closed();
+    let _open = OpenOnDrop(hold.clone());
+    let held = hold.clone();
+    let rig = Rig::with_output(move |output| {
+        Box::new(HeldOutput {
+            inner: PacedOutput { inner: output },
+            hold: held,
+        })
+    });
+    rig.engine
+        .handle(EngineCmd::PlayTracks {
+            items: vec![short(1), short(2)],
+            start: 0,
+        })
+        .unwrap();
+    wait_for(|| !rig.output.samples().is_empty());
+    let (renderer, sender) = rig.cast();
+    // The worker is busy now, releasing the PC's output.
+    within(Duration::from_secs(5), "the worker held", || hold.entered());
+    rig.take_events();
+
+    // What the device says reaches the engine all the same: paused at its
+    // progress, then playing on (state, position) ...
+    sender.send(status(false, 61_000));
+    within(Duration::from_secs(3), "the device's pause", || {
+        let state = rig.state();
+        !state.playing && state.position_ms == 61_000
+    });
+    sender.send(status(true, 62_000));
+    within(Duration::from_secs(3), "the device's play", || {
+        rig.state().playing && rig.positions().contains(&62_000)
+    });
+    // ... and its own advance.
+    sender.send(current(&rig, 1));
+    within(Duration::from_secs(3), "the device's next item", || {
+        rig.state().current_index == Some(1)
+    });
+    assert_eq!(rig.now_playing(), vec![Some("tidal:2".to_string())]);
+
+    // Once the worker is free, a stop hands back as usual.
+    hold.open();
+    *renderer.handback.lock().unwrap() = Some(Handback {
+        item: RenderItem {
+            index: 1,
+            rev: rig.state().queue_rev,
+            track_id: TrackRef::tidal(2),
+        },
+        progress_ms: 900,
+    });
+    rig.engine.stop_render(false).unwrap();
+    let state = rig.state();
+    assert!(state.cast.is_none());
+    assert!(!state.playing);
+    assert_eq!((state.current_index, state.position_ms), (Some(1), 900));
+    // The cast's loop ended with it: the receiver is gone.
+    within(Duration::from_secs(3), "the loop's end", || {
+        !sender.send(RenderReport::Ended)
+    });
 }
 
 #[test]
@@ -1245,7 +1396,7 @@ fn shutdown_ends_the_report_loop() {
     let rig = Rig::new();
     rig.restore(vec![item(1)], 0, 0);
     let (_renderer, sender) = rig.cast();
-    // The worker owns the receiver while it follows the cast.
+    // The cast's report loop owns the receiver while it follows the cast.
     wait_for(|| {
         rig.engine
             .inner

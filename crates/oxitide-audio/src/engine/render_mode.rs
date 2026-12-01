@@ -1,8 +1,9 @@
 //! The engine's renderer mode (casting, TC-D5 / TC-D13; spec §5.2–§5.4).
 //!
 //! `Engine::start_render` hands the queue to a [`Renderer`]: the local
-//! session stops, the output is released and the worker follows the
-//! renderer's reports instead of decoding. Commands keep their meaning but go
+//! session stops, the worker releases the output and idles, and the cast's
+//! own thread (`oxitide-cast-reports`) applies the renderer's reports.
+//! Commands keep their meaning but go
 //! to the renderer, resolved by the engine's own rules (Next / Previous /
 //! repeat, Local items skipped); every queue edit is passed on with its
 //! revision. `Engine::stop_render` hands back, paused on the device's item at
@@ -67,8 +68,11 @@ pub(super) struct RenderState {
     renderer: Arc<dyn Renderer>,
     info: CastInfo,
     epoch: u64,
-    /// Taken by the worker's report loop.
+    /// Taken by the report loop.
     reports: Option<ReportReceiver>,
+    /// The report loop runs on the cast's own thread; false when that thread
+    /// could not start, and the worker runs it.
+    own_thread: bool,
     waker: Waker,
     /// The queue revision the renderer last saw.
     sent_rev: u64,
@@ -348,12 +352,16 @@ impl Engine {
             inner.generation.fetch_add(1, Ordering::SeqCst);
             renderer.load(&snapshot, start, position, was_playing);
             renderer.set_repeat(repeat);
+            let epoch = NEXT_EPOCH.fetch_add(1, Ordering::SeqCst);
+            // Started under the lock: it takes the reports once this is stored.
+            let own_thread = spawn_report_loop(inner, epoch);
             *render = Some(RenderState {
                 renderer,
                 info: info.clone(),
-                epoch: NEXT_EPOCH.fetch_add(1, Ordering::SeqCst),
+                epoch,
                 waker: reports.waker(),
                 reports: Some(reports),
+                own_thread,
                 sent_rev: snapshot.rev,
                 last_position: None,
                 volume_sent: None,
@@ -718,42 +726,73 @@ fn resume(inner: &Arc<Inner>, state: &mut RenderState, q: &mut Queue, out: &mut 
     }
 }
 
-/// Wake the worker's report loop (shutdown).
+/// Wake the cast's report loop (shutdown).
 pub(super) fn wake_report_loop(inner: &Inner) {
     if let Some(state) = inner.render.lock().unwrap().as_ref() {
         state.waker.wake();
     }
 }
 
-/// The worker's loop while casting: apply the renderer's reports and run the
-/// sleep fade until the cast ends or the engine shuts down. Waits without a
-/// timeout unless a fade step or a held-back volume change is due, so a
-/// paused cast costs no wake-ups. False when there was no cast to follow.
+/// The cast's report loop on a thread of its own (`oxitide-cast-reports`).
+///
+/// Not the playback worker's: the worker may still be busy when a cast
+/// starts (leaving a local session that had just started, releasing the
+/// output), and the reports must not wait for it. The bench (2026-12-01): a
+/// reattach right after Play on the PC never followed the device, while
+/// commands, which run on their callers' threads, still reached it.
+/// False when the thread could not start; the worker then runs the loop.
+fn spawn_report_loop(inner: &Arc<Inner>, epoch: u64) -> bool {
+    let inner = Arc::clone(inner);
+    std::thread::Builder::new()
+        .name("oxitide-cast-reports".into())
+        .spawn(move || {
+            if let Some((reports, _)) = take_reports(&inner, |state| state.epoch == epoch) {
+                follow_reports(&inner, reports, epoch);
+            }
+        })
+        .is_ok()
+}
+
+/// The worker's part while casting: the report loop of a cast whose own
+/// thread could not start. False when there is none to run.
 pub(super) fn run_report_loop(inner: &Arc<Inner>) -> bool {
-    let (reports, epoch) = {
-        let mut render = inner.render.lock().unwrap();
-        match render.as_mut() {
-            Some(state) => match state.reports.take() {
-                Some(reports) => (reports, state.epoch),
-                None => return false,
-            },
-            None => return false,
+    match take_reports(inner, |state| !state.own_thread) {
+        Some((reports, epoch)) => {
+            follow_reports(inner, reports, epoch);
+            true
         }
-    };
+        None => false,
+    }
+}
+
+/// The running cast's receiver and epoch, if `wanted` and not taken yet.
+fn take_reports(
+    inner: &Inner,
+    wanted: impl FnOnce(&RenderState) -> bool,
+) -> Option<(ReportReceiver, u64)> {
+    let mut render = inner.render.lock().unwrap();
+    let state = render.as_mut().filter(|state| wanted(state))?;
+    Some((state.reports.take()?, state.epoch))
+}
+
+/// Apply the renderer's reports and run the sleep fade until cast `epoch`
+/// ends or the engine shuts down. Waits without a timeout unless a fade step
+/// or a held-back volume change is due, so a paused cast costs no wake-ups.
+fn follow_reports(inner: &Arc<Inner>, reports: ReportReceiver, epoch: u64) {
     loop {
         if inner.shutdown.load(Ordering::SeqCst) {
-            return true;
+            return;
         }
         let deadline = match inner.render.lock().unwrap().as_ref() {
             Some(state) if state.epoch == epoch => state.deadline(),
-            _ => return true,
+            _ => return,
         };
         let msg = reports.recv(deadline.map(|at| at.saturating_duration_since(Instant::now())));
         let mut out = Vec::new();
         {
             let mut render = inner.render.lock().unwrap();
             let Some(state) = render.as_mut().filter(|state| state.epoch == epoch) else {
-                return true;
+                return;
             };
             match msg {
                 Msg::Report(report) => apply_report(inner, state, report, &mut out),
