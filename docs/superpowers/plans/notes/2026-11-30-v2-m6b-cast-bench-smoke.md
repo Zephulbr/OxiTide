@@ -264,6 +264,12 @@ socket's `joined` value, the cast report.)
   `load_failed`, though the bench had loaded the new album's first track. An earlier queue replacement (22:18:50Z)
   took the edit path: five selects rejected with 1003, the bench changed track three times in 200 ms, and a
   `refreshQueue` got no result; the cast survived it. §3's edit items wait for T67a.
+- **Re-run after T67a–T67c (01:30, local):** four list switches while casting (154- and 291-track playlists, Play
+  and shuffle) each became one new queue and one `PREPARE`; no `1003`, `1002` or "didn't respond". After the
+  rebuild the app rejoined the still-running session (`reattach` found paused, `joined=true`).
+- **Noted, not changed yet (owner, 2026-12-01):** while a cast starts, the bar shows the PC's "Waiting for
+  network…": the controller reports buffering until PLAYING, and the bench sits PAUSED until the 3 s fallback
+  `play`. Casting should say "Starting on <device>…" instead (a new string).
 - **UI change asked for (T67b):** the cast chip moves from its own row above the controls to beside the transport.
 - **§8, cast report:** *Copy cast report* worked. The report and the `.jsonl` name the device only ("OxiTide bench"):
   no user id, token, queue or item id, the bench's `oxitide-bench-0001` or an advertised address. Pass. The report:
