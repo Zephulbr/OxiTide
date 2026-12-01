@@ -304,3 +304,38 @@ socket's `joined` value, the cast report.)
   2026-11-30T22:27:13Z  command_failed  loadCloudQueue resultCode -1
   2026-11-30T22:27:13Z  cast_stopped  reason load_failed
   ```
+
+### Run 2 (2026-12-01, 02:00–04:00 local, after T67a–T67d)
+
+Build: `app:dev` at `v2/t9-integration` (T67c `c0892293`, then T67d `d3ed4577` from 03:22). Same receiver and probe as
+Run 1. Evidence: the cast log, the app log and `bench-host`'s logs (session scratchpad).
+
+- **§2:** paused cast from Settings → Output loaded paused and stayed paused (55 s until play). Local tracks: the
+  notice, "Not on OxiTide bench" rows and Next skipping them, as listed (owner). The chip beside the transport
+  (T67b). Pass.
+- **§3:** Previous after 3 s restarts the track (one `PREPARE` of the same id), within 3 s goes back; queue edits
+  (play next, add, remove, drag, clear) with no `command_failed`; new lists (album, 154- and 291-track playlists,
+  Play and shuffle) each one new queue and one `PREPARE` (T67a, T67c). Pass.
+- **§5:** a PC output picked while casting: paused (03:24:54, 03:26:28) and playing (03:31:46, the DX5) end with
+  `to_pc`, the PC plays on from the bench's point when it was playing. Three earlier stops while playing logged
+  `user`, not `to_pc` (03:26:01, 03:26:06, 03:31:22); most likely the menu's adjacent *Stop casting* row; watch.
+- **§6:** lost and back: `socket_lost`, `reconnect` 1 `ok: true`, `joined: false` (3 s), a fresh load at the same
+  track; no "ended on the device" (owner saw "Reconnecting…" then casting). Lost for good: three failed reconnects,
+  `cast_stopped` `lost` at 25 s. Pass. (The bench's own stand-in host was restarted 1 s after the reload, so the
+  bench lost that load: a bench artefact.) Another app taking the bench over, the network toggle: not run.
+- **§7:** Ask → *Leave it playing* (`left_playing`) → next start's banner → *Reconnect*: `reattach` (found paused,
+  2:51), no new `PREPARE`, the bar followed (T67d). *Leave* → *Stop it*: `reattach`, then `endSession` at once.
+  "Don't ask again" with Stop: the next quit stopped without asking (`quit`). Sign-out while casting: `signed_out`,
+  the session ended first. Pass. Windows sign-out: not run.
+- **§1:** signed out, "Sign in to TIDAL"; Local-only queue, "This queue has no TIDAL tracks"; `bench-host` stopped
+  (killed, no goodbye): browses found 0 and the row read "Not found"; restarted, *Search again* found it; *Forget*,
+  then a cast made it known again. Pass. First-run firewall prompt: not run (fresh data folder).
+- **Receiver crashes:** after the stops at 03:31:47 and 03:39:49 (restarted each time); after the second the app
+  logged `cast_lost` for a cast it had already stopped (noise, the cast log is right).
+- **Follow-ups (owner, 2026-12-01; not changed yet):**
+  1. While a cast starts, "Starting on <device>…" instead of the PC's "Waiting for network…".
+  2. The time sticks at a seek target while casting: `reconcileSeek` releases the pin only on a position within
+     500 ms of it, and a cast device's first report after a seek is already further on (seen at 13:01 for minutes).
+  3. Signed out, the Connect row's "Sign in to TIDAL" becomes a button that opens the TIDAL sign-in section.
+- **Still open from T67:** what held the playback worker at the 01:30 reattach (T67d); a `1003` on a long list's
+  rest after a re-create (not seen in Run 2).
