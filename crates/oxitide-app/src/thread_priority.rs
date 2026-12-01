@@ -236,14 +236,26 @@ mod tests {
         println!("normal: {plain:?}\nbackground: {lowered:?}\nits child: {child:?}");
         #[cfg(windows)]
         {
+            // A thread left alone takes the process's I/O priority: normal (2) on a
+            // desktop, but a process can start lower (GitHub's Windows runner starts its
+            // jobs at low, 1). Background mode is very low (0) whatever the process's.
+            let process_io = process_io_priority();
+            println!("the process's I/O priority: {process_io:?}");
+            assert!(
+                matches!(process_io, Some(1..=2)),
+                "low or normal: {process_io:?}"
+            );
             assert_eq!(plain.cpu, Some(0), "{plain:?}");
-            assert_eq!(plain.io, Some(2), "normal I/O priority: {plain:?}");
+            assert_eq!(
+                plain.io, process_io,
+                "the process's I/O priority: {plain:?}"
+            );
             assert_eq!(
                 lowered.io,
                 Some(0),
                 "very low in background mode: {lowered:?}"
             );
-            assert_eq!((child.cpu, child.io), (Some(0), Some(2)), "{child:?}");
+            assert_eq!((child.cpu, child.io), (Some(0), process_io), "{child:?}");
         }
         #[cfg(target_os = "linux")]
         {
@@ -252,5 +264,28 @@ mod tests {
             assert_ne!(plain.io, Some(3), "{plain:?}");
             assert_eq!((child.cpu, child.io), (Some(19), Some(3)), "{child:?}");
         }
+    }
+
+    /// This process's I/O priority hint (`NtQueryInformationProcess(ProcessIoPriority)`),
+    /// on the same scale as a thread's.
+    #[cfg(windows)]
+    fn process_io_priority() -> Option<u32> {
+        use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessIoPriority};
+        use windows::Win32::System::Threading::GetCurrentProcess;
+
+        let mut io = 0u32;
+        let mut returned = 0u32;
+        // SAFETY: the current process's pseudo handle; `io` is writable for the 4 bytes
+        // the class returns.
+        let status = unsafe {
+            NtQueryInformationProcess(
+                GetCurrentProcess(),
+                ProcessIoPriority,
+                std::ptr::from_mut(&mut io).cast(),
+                std::mem::size_of::<u32>() as u32,
+                &mut returned,
+            )
+        };
+        status.is_ok().then_some(io)
     }
 }
