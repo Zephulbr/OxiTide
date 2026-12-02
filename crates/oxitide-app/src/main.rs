@@ -8,6 +8,7 @@ mod config;
 mod device_caps;
 mod diagnostics;
 mod discord;
+mod engine_events;
 mod history;
 mod hotkeys;
 mod lrc;

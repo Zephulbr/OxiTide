@@ -537,7 +537,10 @@ fn build_player(
             crate::tray::update_tooltip(handle, item);
         }
     };
-    engine.subscribe(Arc::new(move |event| {
+    // Every app listener runs on `oxitide-events`, never on the thread that
+    // emits (the playback worker, mostly): see `engine_events` (issue #20).
+    let mut relay = crate::engine_events::Relay::default();
+    relay.add(move |event| {
         let app_state = handle.state::<AppState>();
         if app_state.player().is_some() {
             if let Some(saver) = app_state.session_saver() {
@@ -577,41 +580,41 @@ fn build_player(
             }
         }
         crate::position_feed::emit(&handle, queue_gate.dto(event));
-    }));
+    });
     let scrobble_handle = app.clone();
-    engine.subscribe(Arc::new(move |event| {
+    relay.add(move |event| {
         if let Some(scrobbler) = scrobble_handle.state::<AppState>().scrobbler() {
             scrobbler.on_player_event(&event);
         }
-    }));
+    });
     let history_handle = app.clone();
-    engine.subscribe(Arc::new(move |event| {
+    relay.add(move |event| {
         if let Some(history) = history_handle.state::<AppState>().history() {
             history.record(&event);
         }
-    }));
+    });
     // Autoplay: a no-op unless the last queued track is current.
     let autoplay_handle = app.clone();
-    engine.subscribe(Arc::new(move |event| {
+    relay.add(move |event| {
         autoplay_handle
             .state::<AppState>()
             .autoplay
             .on_event(&event, &autoplay_handle);
-    }));
+    });
     // Phone remote (Track 11): a no-op unless the remote is on and a phone
     // is connected.
     let remote_handle = app.clone();
-    engine.subscribe(Arc::new(move |event| {
+    relay.add(move |event| {
         if let Some(remote) = remote_handle.state::<AppState>().remote() {
             remote.on_engine_event(&event);
         }
-    }));
+    });
     // The output picker's learned capabilities (spec §7): a bit-perfect
     // exclusive playback on the selected device proves what it can play. A
     // notice means the open fell back (another device), so it proves nothing.
     let caps_handle = app.clone();
     let last_learned = std::sync::Mutex::new(None::<(String, u32, u16)>);
-    engine.subscribe(Arc::new(move |event| {
+    relay.add(move |event| {
         let EngineEvent::State(snapshot) = &event else {
             return;
         };
@@ -632,7 +635,8 @@ fn build_player(
             state.device_caps.record_played(&key.0, key.1, key.2);
             *last = Some(key);
         }
-    }));
+    });
+    relay.start(&engine);
     engine.set_perf_hook(std::sync::Arc::new(crate::perf::audio_event));
     crate::perf::mark("player_built");
     Ok(Player { engine })

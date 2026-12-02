@@ -22,6 +22,12 @@ use crate::ring::{self, pop_frames_le, push_samples, Starvation};
 /// Floor for the ring so tiny formats still leave room for the device period.
 const MIN_RING_SAMPLES: usize = 4096;
 
+/// The shared-mode device buffer, in device periods (~10 ms each). The pump
+/// tops it up every period, so it rides out this much delay of the pump
+/// thread, less one period, before the device plays a gap. One period left
+/// no margin at all (issue #20); exclusive mode already used four.
+const SHARED_BUFFER_PERIODS: i64 = 4;
+
 /// Handshake with the pump thread for a mid-session flush (seek): the caller
 /// bumps `requested` and waits until `completed` catches up. Keeps the device
 /// open, so exclusive-mode DACs do not re-lock (audible click/hiss).
@@ -151,6 +157,9 @@ impl AudioOutput for WasapiOutput {
         let handle = std::thread::Builder::new()
             .name("oxitide-wasapi".into())
             .spawn(move || {
+                // Refills the device buffer every period (issue #20).
+                let _priority =
+                    crate::thread_priority::raise(crate::thread_priority::AudioThread::Device);
                 match setup_device(&spec_thread, &lost, &rejoin, starvation, control) {
                     Ok((mut session, ready)) => {
                         let _ = ready_tx.send(Ok(ready));
@@ -543,7 +552,7 @@ fn open_shared(
     );
     let mode = StreamMode::EventsShared {
         autoconvert: true,
-        buffer_duration_hns: def_time,
+        buffer_duration_hns: def_time * SHARED_BUFFER_PERIODS,
     };
     client
         .initialize_client(&wave, &Direction::Render, &mode)
