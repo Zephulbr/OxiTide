@@ -16,17 +16,19 @@ branch): **OxiTide Preview** NSIS and MSI under `target/release/bundle/`. Use th
 
 ## 1. Side by side with 1.x (first)
 
-- [ ] With 1.x **closed**, hash its data folder:
+- [x] With 1.x **closed**, hash its data folder:
       `Get-ChildItem "$env:APPDATA\OxiTide" -Recurse -File | Get-FileHash | Sort-Object Path | Select-Object Hash, Path | Out-File "$env:TEMP\oxitide-1x-before.txt"`.
+      2026-11-30, before the `2.0.0-0` preview install: 138 files.
 - [ ] Install the preview (NSIS, per user). It gets its own Start menu entry and folder; the 1.x
       install and its shortcut are unchanged.
 - [ ] First launch: the preview imports a copy of the 1.x data (`%APPDATA%\OxiTide Preview\import.json`
       lists the files), asks for a TIDAL sign-in by **paste-back** (no `tidal://` handler), and starts
       with no global hotkeys, scrobbling, Discord or phone remote on.
-- [ ] Use the preview for a while (play, change settings, queue edits), then quit it. Hash 1.x's
+- [x] Use the preview for a while (play, change settings, queue edits), then quit it. Hash 1.x's
       folder again into `oxitide-1x-after.txt` and compare
       (`Compare-Object (Get-Content "$env:TEMP\oxitide-1x-before.txt") (Get-Content "$env:TEMP\oxitide-1x-after.txt")`):
-      no differences.
+      no differences. 2026-12-02, after ~1.5 days of daily use (`2.0.0-0`, then `2.0.0-2`; the
+      preview still running, 1.x closed): no differences, 138 files, newest 2026-11-30 04:18.
 - [ ] The preview's Start menu entry, taskbar button, window and tray icon show its own mark
       (orange rings, teal wave); 1.x keeps teal rings and an orange wave.
 - [ ] Both open at once: each has its own window and tray icon ("OxiTide" / "OxiTide Preview");
@@ -48,6 +50,11 @@ branch): **OxiTide Preview** NSIS and MSI under `target/release/bundle/`. Use th
       and a `marker_note` row; the text log has a `field log: problem marked` line at the same time.
 - [ ] Ctrl+Shift+M, also while typing in the search box: the same dialog. Close without a note: the
       toast still says marked; the file has the `marker` row and no note.
+- [ ] (2026-12-02 build) Samples carry `app_threads`, `app_handles` and `app_io_read` /
+      `_write` / `_other`; a `disk` row appears ~2 min after start; starting the preview again
+      while it runs writes `second_launch`, and the report lists that second process as "second
+      launch, handed to the running copy"; during a local scan or analysis the samples' `ctx.busy`
+      names it.
 - [ ] Quit from the tray: the last row of the session is `exit`. End the process in Task Manager on
       another run: that session has no `exit` row.
 - [ ] `node scripts/field/report.mjs` prints the sessions (one "crashed or killed"), time to first

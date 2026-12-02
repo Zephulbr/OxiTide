@@ -332,6 +332,7 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            field_log::note_second_launch();
             window::show_main(app);
         }))
         .plugin(tauri_plugin_deep_link::init())

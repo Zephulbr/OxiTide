@@ -72,6 +72,15 @@ Read before touching `crates/oxitide-app`: efficiency rules, the phone remote, t
   - **Markers:** the tray's "Mark a problem…" (`tray::MARK_REQUESTED_EVENT`), Ctrl+Shift+M and
     Settings → Troubleshooting write a `marker` row at once, then the note dialog adds a
     `marker_note`. Its commands are async and `NOT_EXPOSED` to the phone remote.
+  - **Resources** (2026-12-02): the minute `sample` adds, for the app and the webview apart,
+    threads, handles and cumulative I/O bytes (`perf::ProcessSample`, Windows:
+    `GetProcessIoCounters`; read/write are mostly files, `other` is where socket traffic lands),
+    and `ctx.busy` names library work running then (`library_scan`, `analysis`) so its CPU is not
+    read as the player's. A `disk` row (cache, data and logs folders: MB and files) comes 2 min
+    after setup and every 6 h from `oxitide-field-disk`, a thread that sleeps between them.
+    `second_launch` marks the single-instance handoff, so the report does not call the second
+    process a crash. Bridged `log` events (symphonia, lofty) take their target from `log.target`
+    and drop `log.file`/`line`/`module_path`.
   - **Reading it:** `node scripts/field/report.mjs [--days n] [--json]`. Field numbers are not
     gate evidence (`docs/agents/perf.md`).
   - Preview text logs keep 14 days (`Identity.log_files_kept`), release builds 5.

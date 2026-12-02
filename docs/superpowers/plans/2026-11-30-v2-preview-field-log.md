@@ -1,8 +1,9 @@
 # V2: the Preview field log (plan)
 
 - **Date:** 2026-11-30
-- **Status:** Tasks 1–8 landed on branch `v2/preview-field-log` (from `release/2.x` at
-  `c812f526`), all gates green; not yet merged into `release/2.x`. Owner smoke open (below).
+- **Status:** Tasks 1–8 landed (branch `v2/preview-field-log`, merged into `release/2.x`; in
+  `2.0.0-2`). Follow-ups from the first days of use below (branch `v2/field-log-followups`).
+  Owner smoke open.
 - **Spec:** `docs/superpowers/specs/2026-10-17-oxitide-v2-modular-sources-design.md`, V2-D4
   (side-by-side preview identity, landed in M0) and V2-D5 (parity gate). This plan adds no product
   decision; it is test tooling for the owner's daily use of the preview.
@@ -108,3 +109,27 @@ long frames, failing commands), which are then reproduced with the harness.
   `npm --prefix ui run check` (0 errors), `npm --prefix ui test` (256 files, 2,236 tests),
   `node scripts/i18n/check.mjs` (0 errors), `node --test scripts/field/report.test.mjs`.
 - **Not run:** the app itself (GUI, real account): smoke §1–§4.
+
+## Follow-ups after the first days (2026-12-02)
+
+The owner used `2.0.0-2` daily from 2026-11-30; the report over ~15 h of rows found:
+
+- **Six underruns, all at a track change, all one cause** (fixed): the next track's prefetch
+  failed to resolve (unavailable) moments into the current track, but the engine only skipped it
+  at the advance, cold-starting the track after it under a running crossfade ("next track was not
+  decoded ahead in time"). The worker now sets such a prefetch aside and decodes the track the
+  skip lands on (`docs/agents/audio.md`, network resilience).
+- **Report noise** (fixed): bridged `log` warnings kept the build machine's source path, so one
+  symphonia warning made a group per build; the second process of a second launch, and a process
+  closed by the installer, read "crashed or killed". The layer now drops `log.*` origin fields;
+  the running copy writes `second_launch`; the report names startup-only endings apart (older
+  rows are cleaned and classified in the report).
+- **"Paused" at a full core for 14 min** was the analysis of 743 local files after a rebuilt
+  `local.db`, not the player: samples now carry `ctx.busy` (`library_scan`, `analysis`) and the
+  report shows those minutes as their own state.
+- **More resources** (asked by the owner): threads, handles and I/O bytes (read / write / other)
+  for the app and the webview in every sample, and a `disk` row for the cache, data and logs
+  folders every 6 h. Network bytes are approximated by `other` I/O; an exact count (bytes the
+  audio fetch and the TIDAL client move) and GPU use are not recorded.
+- **Not a code change:** dev runs from other branches use the same preview data folder as the
+  installed preview (that is how `local.db` met a newer build's schema and was moved aside).

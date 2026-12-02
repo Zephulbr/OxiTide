@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  cleanLogRow,
   cutoff,
   defaultLogsDir,
   MARKER_BEFORE_MS,
@@ -107,11 +108,99 @@ test("a session without an exit row is a crash unless it is the newest", () => {
   const rows = [
     { t: 1, s: "a", kind: "session" },
     { t: 2, s: "a", kind: "mark", name: "x", since_start_ms: 1 },
-    { t: 3, s: "b", kind: "session" },
+    { t: 3, s: "a", kind: "sample" },
+    { t: 4, s: "b", kind: "session" },
   ];
   const report = summarize(rows);
   assert.equal(report.sessions[0].ending, "crashed or killed");
   assert.equal(report.sessions[1].ending, "running or crashed");
+});
+
+test("a second launch is told apart from a crash", () => {
+  const rows = [
+    { t: min(0), s: "main", kind: "session" },
+    { t: min(1), s: "main", kind: "sample" },
+    // Handed over: the running copy wrote second_launch.
+    { t: min(10), s: "second", kind: "session" },
+    { t: min(10) + 400, s: "second", kind: "mark", name: "services_ready", since_start_ms: 60 },
+    { t: min(10) + 500, s: "main", kind: "second_launch" },
+    // Older logs: no second_launch row, but the main copy ran around it.
+    { t: min(20), s: "older", kind: "session" },
+    { t: min(30), s: "main", kind: "sample" },
+    { t: min(31), s: "main", kind: "exit" },
+    // Alone, ended during startup.
+    { t: min(40), s: "alone", kind: "session" },
+    { t: min(50), s: "last", kind: "session" },
+  ];
+  rows.sort((a, b) => a.t - b.t);
+  const endings = Object.fromEntries(summarize(rows).sessions.map((s) => [s.s, s.ending]));
+  assert.equal(endings.main, "exit");
+  assert.equal(endings.second, "second launch, handed to the running copy");
+  assert.equal(endings.older, "ended during startup while another copy ran (likely a second launch)");
+  assert.equal(endings.alone, "ended during startup (killed, crashed, or an install)");
+  assert.equal(endings.last, "running or crashed");
+});
+
+test("bridged log rows group by their real target without the build path", () => {
+  const row = (file) => ({
+    t: 1,
+    s: "a",
+    kind: "log",
+    level: "WARN",
+    target: "log",
+    message: `skipped 4 bytes of junk at 0 log.target=symphonia_core::formats::probe log.module_path=symphonia_core::formats::probe log.file=${file} log.line=754`,
+  });
+  assert.deepEqual(cleanLogRow(row("C:\\Users\\runneradmin\\probe.rs")), {
+    ...row(""),
+    target: "symphonia_core::formats::probe",
+    message: "skipped 4 bytes of junk at 0",
+  });
+  const { problems } = summarize([row("C:\\Users\\runneradmin\\probe.rs"), { ...row("~\\.cargo\\probe.rs"), t: 2 }]);
+  assert.equal(problems.length, 1, "one group across builds");
+  assert.equal(problems[0].key, "WARN symphonia_core::formats::probe: skipped # bytes of junk at #");
+  const own = { t: 1, s: "a", kind: "log", level: "WARN", target: "oxitide_app", message: "plain" };
+  assert.equal(cleanLogRow(own), own);
+});
+
+test("background work, I/O, handles and disk usage", () => {
+  const s = "io";
+  const rows = [{ t: min(0), s, kind: "session" }];
+  for (let i = 0; i <= 120; i++) {
+    rows.push({
+      t: min(i),
+      s,
+      kind: "sample",
+      app_cycle_ms: i * 600,
+      app_io_read: i * 2 * 1024 * 1024, // 2 MB a minute
+      app_io_write: i * 1024 * 1024,
+      app_io_other: i * 512 * 1024,
+      app_handles: 500 + i, // 60 an hour
+      app_threads: 40,
+      ctx: { status: "paused", busy: i > 60 ? ["library_scan", "analysis"] : undefined },
+    });
+  }
+  rows.push({ t: min(5), s, kind: "disk", cache_mb: 900, cache_files: 40, data_mb: 1000, data_files: 90 });
+  rows.push({ t: min(100), s, kind: "disk", cache_mb: 1200, cache_files: 55, data_mb: 1300, data_files: 105 });
+  rows.sort((a, b) => a.t - b.t);
+  const { resources } = summarize(rows);
+  const states = resources.byState.map((st) => st.state).sort();
+  assert.deepEqual(states, ["paused", "paused + library scan, analysis"]);
+  const paused = resources.byState.find((st) => st.state === "paused");
+  assert.equal(paused.read_mb_per_min.p50, 2);
+  assert.equal(paused.write_mb_per_min.p50, 1);
+  assert.equal(paused.other_mb_per_min.p50, 0.5);
+  const handles = resources.counts.find((c) => c.what === "handles");
+  assert.equal(handles.first, 500);
+  assert.equal(handles.last, 620);
+  assert.ok(Math.abs(handles.per_hour - 60) < 1e-9);
+  assert.equal(resources.counts.find((c) => c.what === "threads").per_hour, 0);
+  const cache = resources.disk.parts.find((p) => p.name === "cache");
+  assert.equal(cache.mb, 1200);
+  assert.equal(cache.change_mb, 300);
+  const out = render(summarize(rows));
+  assert.ok(out.includes("App I/O in MB per minute"));
+  assert.ok(out.includes("cache: 1200 MB in 55 files (+300 MB"));
+  assert.ok(out.includes("handles 500 → 620"));
 });
 
 test("CPU, IPC and memory by state come from consecutive samples", () => {

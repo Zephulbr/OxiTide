@@ -752,6 +752,17 @@ pub(crate) struct ProcessSample {
     /// (`QueryProcessCycleTime`, invariant-TSC cycles) converted to ms with
     /// the measured TSC rate. Windows x86-64 only; `None` elsewhere.
     pub(crate) cpu_cycle_ms: Option<u64>,
+    /// Threads and open kernel handles now (Windows); a count that only
+    /// grows over a day is a leak.
+    pub(crate) threads: Option<u64>,
+    pub(crate) handles: Option<u64>,
+    /// Bytes moved by I/O calls so far (cumulative; Windows
+    /// `GetProcessIoCounters`): reads and writes are mostly files (and
+    /// pipes); `other` is device control, which is where socket traffic
+    /// lands, so it stands in for the network.
+    pub(crate) io_read_bytes: Option<u64>,
+    pub(crate) io_write_bytes: Option<u64>,
+    pub(crate) io_other_bytes: Option<u64>,
     pub(crate) is_self: bool,
 }
 
@@ -813,10 +824,13 @@ pub(crate) fn process_memory_rows() -> Vec<ProcessSample> {
         GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
     };
     use windows::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
+        GetProcessHandleCount, GetProcessIoCounters, GetProcessTimes, OpenProcess, IO_COUNTERS,
+        PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
     };
 
     let self_pid = std::process::id();
+    // Thread counts come with the snapshot.
+    let mut threads: Vec<(u32, u64)> = Vec::new();
     let Ok(snapshot) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
         return Vec::new();
     };
@@ -843,6 +857,7 @@ pub(crate) fn process_memory_rows() -> Vec<ProcessSample> {
                     continue;
                 }
                 let created = creation_ms_for_pid(entry.th32ProcessID);
+                threads.push((entry.th32ProcessID, u64::from(entry.cntThreads)));
                 parents.push((
                     entry.th32ProcessID,
                     entry.th32ParentProcessID,
@@ -885,6 +900,14 @@ pub(crate) fn process_memory_rows() -> Vec<ProcessSample> {
                 .ok()
                 .map(|()| (filetime_ticks(&kernel) + filetime_ticks(&user)) / 10_000);
         let cpu_cycle_ms = process_cycle_ms(handle);
+        let mut handle_count = 0u32;
+        let handles = unsafe { GetProcessHandleCount(handle, &mut handle_count) }
+            .ok()
+            .map(|()| u64::from(handle_count));
+        let mut io = IO_COUNTERS::default();
+        let io = unsafe { GetProcessIoCounters(handle, &mut io) }
+            .ok()
+            .map(|()| io);
         let _ = unsafe { CloseHandle(handle) };
         if ok.is_ok() {
             rows.push(ProcessSample {
@@ -894,6 +917,11 @@ pub(crate) fn process_memory_rows() -> Vec<ProcessSample> {
                 private_mb: Some(counters.PrivateUsage as u64 / (1024 * 1024)),
                 cpu_ms,
                 cpu_cycle_ms,
+                threads: threads.iter().find(|(p, _)| *p == pid).map(|(_, n)| *n),
+                handles,
+                io_read_bytes: io.map(|io| io.ReadTransferCount),
+                io_write_bytes: io.map(|io| io.WriteTransferCount),
+                io_other_bytes: io.map(|io| io.OtherTransferCount),
                 is_self: pid == self_pid,
             });
         }
@@ -1058,6 +1086,11 @@ pub(crate) fn process_memory_rows() -> Vec<ProcessSample> {
             private_mb: None,
             cpu_ms: read_process_cpu_ms(pid),
             cpu_cycle_ms: None,
+            threads: None,
+            handles: None,
+            io_read_bytes: None,
+            io_write_bytes: None,
+            io_other_bytes: None,
             is_self: pid == self_pid,
         });
     }
