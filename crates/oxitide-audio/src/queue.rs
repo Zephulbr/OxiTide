@@ -366,6 +366,27 @@ impl Queue {
         None
     }
 
+    /// Where `skip_current` lands once the next track (`peek_next_index`)
+    /// is current and proves unplayable. The engine decodes that track ahead
+    /// when the next one has already failed, so the skip has no gap. `None`
+    /// when it is not known yet: under repeat-one (the next track is the
+    /// current one), or when the next track is the last of a shuffled
+    /// repeat-all queue, whose next pass is drawn only when it becomes current.
+    pub fn peek_after_next_index(&self) -> Option<usize> {
+        let cur = self.current?;
+        let next = self.peek_next_index()?;
+        if next == cur {
+            return None;
+        }
+        if next + 1 < self.items.len() {
+            return Some(next + 1);
+        }
+        if self.repeat == RepeatMode::All && !self.shuffle {
+            return Some(0);
+        }
+        None
+    }
+
     pub fn on_track_ended(&mut self) -> Option<usize> {
         match self.peek_next_index() {
             Some(index) => {
@@ -988,6 +1009,47 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The engine decodes this track ahead when the next one fails, so it
+    /// must be exactly where the advance and its skip land.
+    #[test]
+    fn peek_after_next_index_matches_an_advance_then_a_skip() {
+        for repeat in [RepeatMode::Off, RepeatMode::All] {
+            for len in 1..=4 {
+                for start in 0..len {
+                    let mut q = Queue::default();
+                    q.play_context((1..=len as u64).map(item).collect(), start);
+                    q.set_repeat(repeat);
+                    let peeked = q.peek_after_next_index();
+                    let mut expected = q.clone();
+                    let landed = match expected.on_track_ended() {
+                        Some(next) if next != start => expected.skip_current(),
+                        _ => None,
+                    };
+                    assert_eq!(
+                        peeked, landed,
+                        "repeat {repeat:?}, len {len}, start {start}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn peek_after_next_index_is_unknown_under_repeat_one_or_a_shuffled_wrap() {
+        let mut q = queue(3);
+        q.set_repeat(RepeatMode::One);
+        assert_eq!(q.peek_after_next_index(), None);
+
+        // The next track is the last of a shuffled repeat-all queue: the next
+        // pass is drawn only once it is current.
+        let mut q = queue(3);
+        q.set_shuffle(true);
+        q.set_repeat(RepeatMode::All);
+        q.next();
+        assert_eq!(q.peek_next_index(), Some(2));
+        assert_eq!(q.peek_after_next_index(), None);
     }
 
     #[test]
