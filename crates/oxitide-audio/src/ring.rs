@@ -39,6 +39,17 @@ impl Starvation {
         }
     }
 
+    /// The device's own buffer ran dry while the ring was being fed: its
+    /// thread came back too late to top it up (issue #20). Every such gap
+    /// counts, since each is a separate glitch. Returns whether it counted.
+    pub fn device_dry(&self) -> bool {
+        let armed = self.armed.load(Ordering::Relaxed);
+        if armed {
+            self.count.fetch_add(1, Ordering::Relaxed);
+        }
+        armed
+    }
+
     pub fn count(&self) -> u64 {
         self.count.load(Ordering::Relaxed)
     }
@@ -291,6 +302,19 @@ mod tests {
         starvation.disarm();
         starvation.observe(0, 480);
         assert_eq!(starvation.count(), 2, "a flush empties the ring on purpose");
+    }
+
+    #[test]
+    fn every_late_device_gap_counts_while_fed() {
+        let starvation = Starvation::default();
+        assert!(!starvation.device_dry(), "nothing written yet");
+        starvation.arm();
+        assert!(starvation.device_dry());
+        assert!(starvation.device_dry(), "each gap is its own glitch");
+        assert_eq!(starvation.count(), 2);
+        starvation.disarm();
+        assert!(!starvation.device_dry());
+        assert_eq!(starvation.count(), 2);
     }
 
     #[test]
