@@ -108,14 +108,10 @@ mod tests {
     #[test]
     fn raising_and_reverting_a_thread_never_fails() {
         for role in [AudioThread::Device, AudioThread::Feeder] {
-            let by_mmcss = std::thread::spawn(move || {
-                let raised = raise(role);
-                let by_mmcss = raised.by_mmcss();
-                drop(raised);
-                by_mmcss
-            })
-            .join()
-            .expect("the raise must not panic");
+            // The guard reverts at the end of the closure's one expression.
+            let by_mmcss = std::thread::spawn(move || raise(role).by_mmcss())
+                .join()
+                .expect("the raise must not panic");
             eprintln!("{role:?}: MMCSS {by_mmcss}");
             #[cfg(not(windows))]
             assert!(!by_mmcss);
