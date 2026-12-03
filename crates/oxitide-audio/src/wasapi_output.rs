@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rtrb::{Producer, RingBuffer};
 use wasapi::{DeviceEnumerator, DeviceState, Direction, SampleType, StreamMode, WaveFormat};
@@ -27,6 +27,32 @@ const MIN_RING_SAMPLES: usize = 4096;
 /// thread, less one period, before the device plays a gap. One period left
 /// no margin at all (issue #20); exclusive mode already used four.
 const SHARED_BUFFER_PERIODS: i64 = 4;
+
+/// At most one "ran dry" warning this often; every gap is still counted.
+const DRY_LOG_EVERY: Duration = Duration::from_secs(10);
+
+/// Watches a shared-mode device buffer for gaps the ring's own count cannot
+/// see: the ring holds audio, but the pump woke too late to pass it on, so
+/// the device played silence (issue #20 reported zero underruns with blips).
+struct DryWatch {
+    buffer_frames: usize,
+    buffer_time: Duration,
+    /// When the device buffer was last known full (a write, or a wake that
+    /// found no room).
+    topped_up: Option<Instant>,
+    last_log: Option<Instant>,
+}
+
+/// The device buffer is empty and more than its whole length has passed
+/// since it was last full: the device needed audio it did not have.
+fn device_ran_dry(
+    available: usize,
+    buffer_frames: usize,
+    since_full: Duration,
+    buffer_time: Duration,
+) -> bool {
+    buffer_frames > 0 && available >= buffer_frames && since_full > buffer_time
+}
 
 /// Handshake with the pump thread for a mid-session flush (seek): the caller
 /// bumps `requested` and waits until `completed` catches up. Keeps the device
@@ -353,6 +379,9 @@ struct DeviceSession {
     ramp: GainRamp,
     /// How the ring words encode samples (the device's format).
     kind: WordKind,
+    /// Shared mode only; an exclusive event wake always finds the whole
+    /// buffer free.
+    dry_watch: Option<DryWatch>,
     // Kept alive so device-change notifications keep firing.
     _registration: Option<wasapi::DeviceEventRegistration>,
 }
@@ -365,7 +394,7 @@ impl DeviceSession {
         flush: &FlushSignal,
     ) -> Result<()> {
         // Prime the buffer before starting.
-        self.write_frames(consumer)?;
+        self.write_frames(consumer, false)?;
         self.client.start_stream().map_err(to_error)?;
         while !stop.load(Ordering::SeqCst) {
             if flush.pending() {
@@ -384,7 +413,7 @@ impl DeviceSession {
                 // Polling exclusive: no event handle, just poll.
                 None => std::thread::sleep(Duration::from_millis(5)),
             }
-            self.write_frames(consumer)?;
+            self.write_frames(consumer, true)?;
         }
         let _ = self.client.stop_stream();
         Ok(())
@@ -402,18 +431,39 @@ impl DeviceSession {
         self.starvation.disarm();
         // Shared mode only; in exclusive mode Stop already discards the buffer.
         let _ = self.client.reset_stream();
-        self.write_frames(consumer)?;
+        self.write_frames(consumer, false)?;
         self.client.start_stream().map_err(to_error)
     }
 
     /// Hand the device everything it has room for, from the ring; silence for
     /// what the ring cannot cover (an underrun pads whole frames, see
-    /// `ring::pop_frames_le`). `scratch` is reused across periods.
-    fn write_frames(&mut self, consumer: &mut rtrb::Consumer<u32>) -> Result<()> {
+    /// `ring::pop_frames_le`). `scratch` is reused across periods. `woke` is
+    /// false for the writes that fill an emptied buffer (start, flush).
+    fn write_frames(&mut self, consumer: &mut rtrb::Consumer<u32>, woke: bool) -> Result<()> {
         let frames = self
             .client
             .get_available_space_in_frames()
             .map_err(to_error)? as usize;
+        if let Some(watch) = self.dry_watch.as_mut() {
+            let now = Instant::now();
+            let since_full = watch.topped_up.map(|at| now.saturating_duration_since(at));
+            if let Some(since_full) = since_full.filter(|_| woke) {
+                if device_ran_dry(frames, watch.buffer_frames, since_full, watch.buffer_time)
+                    && self.starvation.device_dry()
+                    && watch
+                        .last_log
+                        .is_none_or(|at| now.saturating_duration_since(at) >= DRY_LOG_EVERY)
+                {
+                    watch.last_log = Some(now);
+                    tracing::warn!(
+                        "shared output ran dry: nothing reached the device for {} ms (its buffer holds {} ms)",
+                        since_full.as_millis(),
+                        watch.buffer_time.as_millis()
+                    );
+                }
+            }
+            watch.topped_up = Some(now);
+        }
         if frames == 0 {
             return Ok(());
         }
@@ -730,6 +780,14 @@ fn setup_device(
         } else {
             WordKind::F32
         },
+        dry_watch: (!exclusive && spec.info.sample_rate > 0).then(|| DryWatch {
+            buffer_frames: buffer_frames as usize,
+            buffer_time: Duration::from_secs_f64(
+                f64::from(buffer_frames) / f64::from(spec.info.sample_rate),
+            ),
+            topped_up: None,
+            last_log: None,
+        }),
         _registration: registration,
     };
     Ok((
@@ -750,6 +808,25 @@ fn to_error(e: wasapi::WasapiError) -> Error {
 mod tests {
     use super::*;
     use crate::decode::{PcmFormat, StreamInfo};
+
+    #[test]
+    fn the_device_ran_dry_only_when_empty_for_longer_than_its_buffer() {
+        let buffer = Duration::from_millis(40);
+        let ms = Duration::from_millis;
+        assert!(device_ran_dry(1764, 1764, ms(55), buffer));
+        assert!(
+            !device_ran_dry(1764, 1764, ms(30), buffer),
+            "empty, but the last write is still playing"
+        );
+        assert!(
+            !device_ran_dry(441, 1764, ms(55), buffer),
+            "audio was still queued"
+        );
+        assert!(
+            !device_ran_dry(0, 0, ms(55), buffer),
+            "no buffer size known"
+        );
+    }
 
     #[test]
     fn default_change_only_invalidates_render_console_defaults() {
@@ -876,6 +953,33 @@ mod tests {
         out.write(&PcmBuffer::F32(vec![0.0f32; 44100 * 2])).unwrap();
         std::thread::sleep(Duration::from_millis(200));
         out.flush().unwrap();
+        out.stop().unwrap();
+    }
+
+    /// The device-gap watch (issue #20) must not count a steadily fed stream.
+    #[test]
+    #[ignore = "requires an audio device"]
+    fn a_steadily_fed_shared_stream_counts_no_gaps() {
+        let mut out = WasapiOutput::new();
+        out.open(&AudioOutputSpec {
+            device_id: None,
+            info: StreamInfo {
+                sample_rate: 44100,
+                channels: 2,
+                bits_per_sample: 16,
+                format: PcmFormat::I32 { bits: 16 },
+            },
+            mode: OutputMode::Shared,
+            exclusive_fallback: ExclusiveFallback::Shared,
+        })
+        .unwrap();
+        out.start().unwrap();
+        // 3 s in 50 ms writes; `write` waits while the ring is full.
+        for _ in 0..60 {
+            out.write(&PcmBuffer::F32(vec![0.0f32; 2205 * 2])).unwrap();
+        }
+        // Before the drain, whose end empties the ring on purpose.
+        assert_eq!(out.underruns(), Some(0));
         out.stop().unwrap();
     }
 
