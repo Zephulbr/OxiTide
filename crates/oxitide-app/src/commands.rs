@@ -659,6 +659,26 @@ pub async fn get_home(state: State<'_, AppState>) -> Result<Vec<PageSection>, St
         .map_err(|e| state.fail_tidal(e))
 }
 
+/// Home's Rewind link and "Your listening history" row (TIDAL's v2 home feed).
+#[tauri::command]
+pub async fn get_home_extras(
+    state: State<'_, AppState>,
+) -> Result<oxitide_tidal::home::HomeExtras, String> {
+    require_client(&state)?
+        .home_extras()
+        .await
+        .map_err(|e| state.fail_tidal(e))
+}
+
+/// Every listening-history mix: the history row's View all.
+#[tauri::command]
+pub async fn get_history_mixes(state: State<'_, AppState>) -> Result<Vec<PageItem>, String> {
+    require_client(&state)?
+        .history_mixes()
+        .await
+        .map_err(|e| state.fail_tidal(e))
+}
+
 #[tauri::command]
 pub async fn get_explore(state: State<'_, AppState>) -> Result<Vec<PageSection>, String> {
     require_client(&state)?

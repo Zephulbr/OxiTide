@@ -3834,6 +3834,31 @@
     "source": "e1212db8",
     "draft": "b98b8551"
   },
+  "home.listeningHistory": {
+    "status": "machine",
+    "source": "f317b06b",
+    "draft": "da451af3"
+  },
+  "home.rewindEyebrow": {
+    "status": "machine",
+    "source": "cd24ec72",
+    "draft": "ac52de4c"
+  },
+  "home.rewindTitle": {
+    "status": "machine",
+    "source": "1b55cb3f",
+    "draft": "1b55cb3f"
+  },
+  "home.rewindHint": {
+    "status": "machine",
+    "source": "a7edd650",
+    "draft": "19b37287"
+  },
+  "home.rewindOpen": {
+    "status": "machine",
+    "source": "c52e9cec",
+    "draft": "775765d6"
+  },
   "home.newFromFollowed": {
     "status": "machine",
     "source": "30f38fcc",

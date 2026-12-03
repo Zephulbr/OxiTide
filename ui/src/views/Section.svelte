@@ -31,6 +31,13 @@
     loading = true;
     error = "";
     try {
+      if (source === "listeningHistory") {
+        // One page of mixes, not a feed of rows: it is the section whatever
+        // the (translated, persisted) title says.
+        const items = await api.getHistoryMixes();
+        section = items.length > 0 ? { title, items, kind: "HISTORY_MIXES" } : null;
+        return;
+      }
       const sections =
         source === "home"
           ? await api.getHome()
