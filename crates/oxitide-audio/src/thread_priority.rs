@@ -17,6 +17,8 @@
 pub(crate) enum AudioThread {
     /// Hands audio to the device every period (the WASAPI pump): MMCSS
     /// "Pro Audio", else time-critical.
+    // Only the Windows backends use it.
+    #[cfg_attr(not(windows), allow(dead_code))]
     Device,
     /// Fills the output ring ahead of the device (the playback worker): MMCSS
     /// "Audio", else highest.
@@ -32,12 +34,14 @@ pub(crate) struct Raised {
 
 impl Raised {
     /// Whether MMCSS took the thread (false: the fallback priority, or none).
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub(crate) fn by_mmcss(&self) -> bool {
-        #[cfg(windows)]
-        return self.mmcss.is_some();
-        #[cfg(not(windows))]
-        return false;
+        self.mmcss.is_some()
+    }
+
+    #[cfg(all(test, not(windows)))]
+    pub(crate) fn by_mmcss(&self) -> bool {
+        false
     }
 }
 
