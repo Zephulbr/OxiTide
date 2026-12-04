@@ -350,6 +350,16 @@ describe("section routes", () => {
     });
   });
 
+  it("round-trips the listening-history View all through storage", () => {
+    const storage = fakeStorage();
+    createNav(storage).goto({ name: "section", source: "listeningHistory", title: "Your listening history" });
+    expect(createNav(storage).route).toEqual({
+      name: "section",
+      source: "listeningHistory",
+      title: "Your listening history",
+    });
+  });
+
   it("treats two sections as distinct history entries", () => {
     const nav = createNav();
     nav.goto({ name: "section", source: "home", title: "A" });

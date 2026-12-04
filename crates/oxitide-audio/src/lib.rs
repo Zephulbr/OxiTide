@@ -32,6 +32,7 @@ pub mod retry;
 pub(crate) mod ring;
 pub mod routed_output;
 pub mod seek;
+pub(crate) mod thread_priority;
 #[cfg(windows)]
 pub mod wasapi_output;
 

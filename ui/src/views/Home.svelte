@@ -7,6 +7,7 @@
     LOCAL_MIXES_CHANGED_EVENT,
     type Artist,
     type FeedActivity,
+    type HomeExtras,
     type LocalMixShelf as MixShelfDto,
     type LocalSoundMixes,
     type PageItem,
@@ -44,6 +45,7 @@
   import LocalMixShelf from "../lib/components/LocalMixShelf.svelte";
   import MediaCard from "../lib/components/MediaCard.svelte";
   import PageSections from "../lib/components/PageSections.svelte";
+  import RewindCard from "../lib/components/RewindCard.svelte";
   import SearchField from "../lib/components/SearchField.svelte";
   import { homeSearch } from "../lib/homeSearch.svelte";
   import { t } from "../lib/i18n.svelte";
@@ -95,6 +97,9 @@
       fetch: async () => buildSuggestions((await api.getHistoryPage(0, 60)).items, api),
       freshMs: 0,
     },
+    // TIDAL's Rewind link and listening-history mixes (its v2 home feed).
+    // They change monthly at most, so the default freshness is plenty.
+    extras: { key: "home:extras", fetch: () => api.getHomeExtras() },
   } satisfies Record<string, Source<unknown>>;
 
   const cachedEditorial = peek(sources.editorial);
@@ -106,6 +111,15 @@
   let suggestions = $state<HomeSuggestions | null>(null);
   let mixes = $state<PageItem[]>([]);
   let releases = $state<FeedActivity[]>([]);
+  let extras = $state<HomeExtras | null>(null);
+
+  const rewind = $derived(extras?.rewind ?? null);
+  const history = $derived(extras?.history ?? []);
+  /// The For You feed can carry the history mixes too; they show in their own row.
+  const madeMixes = $derived.by(() => {
+    const ids = new Set(history.map((item) => item.id));
+    return mixes.filter((item) => !ids.has(item.id));
+  });
 
   const hour = new Date().getHours();
   const hello = greeting(hour);
@@ -117,13 +131,16 @@
   const releaseItems = $derived(feedAlbumItems(releases));
   // Cards convert once, when their items change; the template reads them by index.
   const shortcutCards = $derived(shortcuts.map((entry) => cardRowFromPageItem(entry.item)));
-  const mixCards = $derived(mixes.map(cardRowFromPageItem));
+  const mixCards = $derived(madeMixes.map(cardRowFromPageItem));
+  const historyCards = $derived(history.map(cardRowFromPageItem));
   const releaseCards = $derived(releaseItems.map(cardRowFromPageItem));
   const unseen = $derived(unseenCount(releases));
   /// TIDAL's own home rows split into the personal ones (its mixes: the signal is in
-  /// `isPersonalSection`) and the editorial rest. An item the Made-for-you row already
-  /// shows is not shown twice.
-  const homeSplit = $derived(splitHomeSections(editorial, new Set(mixes.map((item) => item.id))));
+  /// `isPersonalSection`) and the editorial rest. An item the Made-for-you or listening
+  /// history row already shows is not shown twice.
+  const homeSplit = $derived(
+    splitHomeSections(editorial, new Set([...mixes, ...history].map((item) => item.id))),
+  );
   const personalHome = $derived(homeSplit.personal.slice(0, 2));
   const trimmed = $derived(editorialSections(homeSplit.editorial));
 
@@ -187,7 +204,14 @@
   /// What each source's reveal waits on. TIDAL's own home rows are part of it now:
   /// the personal ones among them join the personal block, so a late arrival
   /// would insert itself above rows already on screen.
-  const tidalSources = [sources.editorial, sources.shortcuts, sources.forYou, sources.feed, sources.suggestions];
+  const tidalSources = [
+    sources.editorial,
+    sources.shortcuts,
+    sources.forYou,
+    sources.feed,
+    sources.suggestions,
+    sources.extras,
+  ];
   let tidalSettled = $state(false);
   let localSettled = $state(false);
   let soundSettled = $state(false);
@@ -235,6 +259,7 @@
       part(sources.forYou, (sections) => (mixes = madeForYou(sections))),
       part(sources.feed, (feed) => (releases = feed)),
       part(sources.suggestions, (built) => (suggestions = built)),
+      part(sources.extras, (value) => (extras = value)),
     ]);
     tidalSettled = true;
   }
@@ -438,6 +463,16 @@
   <!-- TIDAL's personal rows: its own history-driven shelves, then the personal rows
        of TIDAL's home. They show only while TIDAL is live (`composeHome`). -->
   {#snippet tidalPersonal()}
+  <!-- TIDAL Rewind, while TIDAL's feed carries it: a link out to the
+       year-in-review site. -->
+  <svelte:boundary onerror={shelfFailed}>
+  {#if rewind}
+    <section class="block rewind-block" aria-label={t("home.rewindEyebrow")}>
+      <RewindCard link={rewind} onerror={(e) => toasts.show(errorMessage(e), { severity: "error" })} />
+    </section>
+  {/if}
+  </svelte:boundary>
+
   <svelte:boundary onerror={shelfFailed}>
   {#if albumItems.length > 0}
     <section class="block">
@@ -456,7 +491,28 @@
   </svelte:boundary>
 
   <svelte:boundary onerror={shelfFailed}>
-  {#if mixes.length > 0}
+  {#if history.length > 0}
+    <section class="block">
+      <Carousel title={t("home.listeningHistory")}>
+        {#snippet controls()}
+          <button
+            type="button"
+            class="view-all"
+            onclick={() => nav.goto({ name: "section", source: "listeningHistory", title: t("home.listeningHistory") })}
+          >
+            {t("search.seeAll")}
+          </button>
+        {/snippet}
+        {#each historyCards as card (card.id)}
+          <MediaCard {card} variant="carousel" onclick={open(card)} />
+        {/each}
+      </Carousel>
+    </section>
+  {/if}
+  </svelte:boundary>
+
+  <svelte:boundary onerror={shelfFailed}>
+  {#if madeMixes.length > 0}
     <section class="block">
       <Carousel title={t("home.madeForYou")}>
         {#snippet controls()}
@@ -464,6 +520,7 @@
         {/snippet}
         {#each mixCards as card (card.id)}
           <MediaCard {card} variant="carousel" onclick={open(card)} />
+
         {/each}
       </Carousel>
     </section>
@@ -758,6 +815,10 @@
   @container shortcuts (width < 896px) {
     .shortcuts.continuing { grid-template-columns: minmax(0, 1fr); }
     .continuing .shortcut { display: none; }
+  }
+  /* One card, about two shortcut columns wide; full width when narrower. */
+  .rewind-block {
+    max-width: min(560px, 100%);
   }
   .hint {
     margin: -6px 0 12px;

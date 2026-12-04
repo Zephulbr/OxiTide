@@ -137,6 +137,11 @@ pub(crate) async fn decode_json<T: DeserializeOwned>(resp: reqwest::Response) ->
 /// The JSON:API media type the OpenAPI host requires on request bodies.
 const JSON_API: &str = "application/vnd.api+json";
 
+/// The v2 home endpoints (`home/feed/static`, `home/pages/…`) answer 400
+/// without an `x-tidal-client-version` header; any version string passes.
+/// Only those paths send it.
+pub(crate) const HOME_CLIENT_VERSION: &str = "2026.11.24";
+
 /// A write's request body.
 #[derive(Clone, Copy)]
 enum Body<'a> {
@@ -712,15 +717,14 @@ impl TidalClient {
             base.trim_end_matches('/'),
             path.trim_start_matches('/')
         );
+        let home = base == self.v2_base_url.as_str() && path.starts_with("home/");
         let mut attempt = 1;
         loop {
-            let result = self
-                .http
-                .get(&url)
-                .bearer_auth(token)
-                .query(&query)
-                .send()
-                .await;
+            let mut request = self.http.get(&url).bearer_auth(token).query(&query);
+            if home {
+                request = request.header("x-tidal-client-version", HOME_CLIENT_VERSION);
+            }
+            let result = request.send().await;
             let (reason, attempts) = match &result {
                 Err(e) if is_transport(e) => (display_chain(e), GET_ATTEMPTS),
                 Err(e) if is_tls(e) => (display_chain(e), TLS_GET_ATTEMPTS),
@@ -2116,6 +2120,39 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(thing.value, 8);
+    }
+
+    /// Only the v2 home endpoints get the client version header they demand.
+    #[tokio::test]
+    async fn client_version_header_goes_to_v2_home_paths_only() {
+        let server = MockServer::start().await;
+        let responder = |req: &wiremock::Request| {
+            let sent = req.headers.contains_key("x-tidal-client-version");
+            let home = req.url.path().starts_with("/v2/home/");
+            if sent == home {
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"value": 1}))
+            } else {
+                ResponseTemplate::new(400)
+            }
+        };
+        Mock::given(method("GET"))
+            .respond_with(responder)
+            .mount(&server)
+            .await;
+        let client = TidalClient::new(
+            reqwest::Client::new(),
+            server.uri(),
+            format!("{}/token", server.uri()),
+            session(),
+            tokens(),
+            Arc::new(MemoryStore::default()),
+        );
+        for path in ["home/feed/static", "things"] {
+            let thing: Thing = client.get_v2(path, &[]).await.unwrap();
+            assert_eq!(thing.value, 1, "{path}");
+        }
+        let thing: Thing = client.get("home/feed/static", &[]).await.unwrap();
+        assert_eq!(thing.value, 1, "v1");
     }
 
     #[tokio::test]

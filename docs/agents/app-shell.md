@@ -6,6 +6,7 @@ Read before touching `crates/oxitide-app`: efficiency rules, the phone remote, t
   - the queue is copy-on-write (`Arc<Vec>`) with a revision; `PlaybackState.queue` is not serialized, and the desktop `StateDto` carries it only when `queue_rev` moved (`get_playback_state` always does). The UI keeps its queue when a `state` event omits it. Code that needs the queue on every state must read `queue_rev`, not compare lists.
   - paused is idle: the worker parks on its condvar (no `Position` ticks), releases the output after `PAUSE_RELEASE` (30 s) and reopens the same spec on resume; UI loops (DiscArt, Rack meters/recorder) stop at rest, and the meter emitter goes quiet on silence.
   - output backends push through `oxitide-audio/src/ring.rs` (chunked writes, whole-frame underrun padding); keep per-sample work out of `write`. `stop` drops what is still buffered (~200 ms ring + the device buffer), so a natural end (queue end, a reopen for the next track's format) calls `AudioOutput::drain` first; user skips/seeks/errors stop at once. Underruns are counted per backend (`underruns()`) and tallied by the engine only during playback (`underrun_count`).
+  - engine listeners: the engine calls them on the thread that emits, mostly the playback worker between two ring writes. `build_player` therefore registers the app's listeners on `engine_events::Relay`, and never with `engine.subscribe` directly. The relay's one engine listener only queues the event; `oxitide-events` runs the app's listeners in order. It drops what a retired engine (`Engine::is_shut_down`) had queued. A listener that waits (`tray.set_tooltip` waits for the main thread) used to hold the ring's feeder (issue #20). A new app listener goes on the relay too, including in 2.x the Local source's AutoMix window, cast and the perf session; one that stamps times (the perf session's `buffering` rows) uses `Relay::add_timed`, which hands it when the engine emitted. Tests that subscribe directly (the `state.rs` exit test, the cast `controller_tests.rs`, `analysis/e2e.rs`) do so on purpose.
   - `webview_idle.rs` sets the WebView2 controller invisible + memory target Low while the main window is minimized or hidden to the tray.
   - while hidden, `position_feed.rs` holds `position` ticks (the newest goes out on show or ahead of any other `playback_event`); the end-of-track sleep timer turns it live (`set_position_feed_live`). A UI feature that needs ticks while hidden must do the same. Windows only (visibility comes from `webview_idle`).
   - the UI's `player.setVolume` coalesces to one call per frame and persists on release (`debounce` for wheel/key steps).
@@ -19,6 +20,21 @@ Read before touching `crates/oxitide-app`: efficiency rules, the phone remote, t
   - **Sets** (`library/backup.rs`): `backups/<UTC YYYYMMDDTHHMMSSZ>-<reason>/` holds `library.db` (a `VACUUM INTO` copy, `quick_check`ed as the copy), the protected files that exist (`history.jsonl` through its last newline, `track_flags.json` from `cache/`, `session.json`, `config.toml`), and `manifest.json` (version, app and schema version, reason, `created_at`, counts, and each file's size and SHA-256). It is built in `<name>.partial/` and renamed when complete; a failed build is removed. The daily set runs once the newest one is 24 h old, whatever the warning or the marker, and it runs last on the startup thread.
   - **Retention:** the 7 newest good `daily` sets and the 5 newest good pre-operation sets survive; only sets whose name, manifest and copy all read are ever deleted, so unreadable or damaged sets stay. While the marker stands, the sets it covers (created before `since`, or every set when the marker does not read) are kept and do not count. Retention runs after a set completes, and only deletes `<stamp>-<reason>` folders this module made.
   - **Restore** (`library/restore.rs`): the library must be closed and the app restarts afterwards. Every file the restore copies is checked against the manifest first; the copy must pass `quick_check` and be readable by this build. A `restore` set of the current state is taken when the live file reads back. Each file to replace moves aside as `<name>.replaced-<ts>` and the set's copy is written through `<name>.tmp`; a failure part-way undoes each step in reverse, and nothing is deleted.
+- `config.toml` (issue #24):
+  - **Unreadable files:** `Config::load_reporting` moves a file that does not parse aside and
+    runs on defaults. The first copy is `config.toml.bak`; later ones are `config.toml.bak.2`
+    to `.bak.9`, so a second failure never replaces the copy holding the user's real settings.
+    It returns a `ConfigProblem` (parser reason, line, backup path). `get_config_problem`
+    hands that to the UI, which shows an error toast at startup (`lib/configProblem.ts`) with
+    an "Open folder" action (`open_config_folder`).
+  - **Cache folder:** Settings → Storage sets `cache.dir` through `set_cache_dir`. Users
+    should never need to hand-edit the file: a Windows path in a double-quoted TOML string has
+    invalid escapes, and that was the reported "reset". The command trims the input, strips
+    the quotes from "Copy as path", and wants an absolute folder it can create and write to
+    (`oxitide_audio::cache::dir_is_usable`); it fails with the codes `relative` or `unusable`.
+    The open `DiskCache` is not swapped: the change applies at the next start.
+    `CacheStatusDto.restart_pending` compares the setting with the value the cache was built
+    from (`AppState::cache_dir_at_start`).
 - Output picker (spec `2026-11-05-oxitide-output-device-picker-design.md`):
   - **`get_output_devices`** (async) returns `OutputDeviceListDto` (`player::device_list_dto`:
     prefs merged, unplugged selected or pinned devices kept, id-drift `moved` pairs) and
@@ -338,8 +354,10 @@ Spec V2-D14, V2-D28, V2-D42. The reads and writes are `oxitide-local/src/analysi
   the service when a folder's drive leaves or returns (`drives_changed`): the count is read again and a drive the job
   had found away is looked for afresh.
 - **The engine's provider.** `LocalSource` owns `MeasureCache` from its construction; `build_player` sets it with
-  `Engine::set_measure_source` and subscribes `LocalSource::playback_event`, which only records the event in
-  `PlaybackWatch` (one short lock) and wakes the threads. The cache is an `Arc<HashMap>` swapped whole: a question
+  `Engine::set_measure_source` and adds `LocalSource::playback_event` to the event relay (`engine_events`, issue
+  #20), which only records the event in `PlaybackWatch` (one short lock) and wakes the threads. The relay hop
+  delays the window a little; the helper loads it in the background anyway, and a track whose measures are not in at
+  a transition is measured live. The cache is an `Arc<HashMap>` swapped whole: a question
   clones the pointer (measured well under 1 ms) and a TIDAL ref is always `None`. The helper thread
   (`oxitide-analysis-helper`, normal priority) loads the window (the current track and the next 4 local ones, as
   `Queue::peek_next_index` walks: repeat one = the same track, repeat all wraps) whenever it changes or the job stores a

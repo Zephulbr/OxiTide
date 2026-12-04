@@ -4,7 +4,7 @@
   import { castLine } from "../castLine";
   import { castStart } from "../castStart.svelte";
   import type { Player } from "../player.svelte";
-  import { engineNotice } from "../engineNotices";
+  import { engineError, engineNotice } from "../engineNotices";
   import { clock, currentIndex, repeatAnnunciator } from "./deck";
   import SevenSeg from "./SevenSeg.svelte";
   import VfdSeek from "./VfdSeek.svelte";
@@ -31,7 +31,9 @@
   const current = $derived(state.current);
   const position = $derived(player.pendingSeek ?? state.position_ms);
   const index = $derived(currentIndex(state));
-  const message = $derived(state.error || engineNotice(state.bit_perfect_notice ?? ""));
+  const message = $derived(
+    state.error ? engineError(state.error) : engineNotice(state.bit_perfect_notice ?? ""),
+  );
   /// The faceplate's casting line (spec §5.8): "<device> · <tier>" (or the phase) and the
   /// Stop key, on the deck, the fold strip and the Rack mini player alike.
   const castView = $derived(cast.view(state.cast));

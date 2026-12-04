@@ -34,12 +34,26 @@ vi.mock("../lib/api", async (importOriginal) => {
         if (name === "getFeed")
           return async () => [{ id: 9, title: "New", subtitle: "A", artists: [], seen: false, releaseType: "ALBUM" }];
         if (name === "getHistoryPage") return async () => ({ items: [], total: 0 });
+        if (name === "getHomeExtras")
+          return async () => ({
+            rewind: {
+              title: "Rewind 2026",
+              url: "https://rewind.tidal.com/2026/00000000-0000-4000-8000-000000000000",
+              year: 2026,
+              artwork: null,
+            },
+            // "Mixes1" is also in the For You feed: it shows here only.
+            history: [item("Mixes1", "MIX"), { ...item("y26", "MIX"), title: "2026" }],
+          });
         return async () => [];
       },
     },
   );
   return { ...actual, api };
 });
+
+const openUrl = vi.hoisted(() => vi.fn(async (_url: string) => {}));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
 
 beforeAll(() => {
   const store = new Map<string, string>();
@@ -83,6 +97,44 @@ describe("Home reveal", () => {
     await waitFor(() => expect(screen.queryByRole("status")).toBeNull(), { timeout: 1000 });
     expect(screen.getByText("Made for you")).toBeTruthy();
     expect(screen.getByText("From TIDAL")).toBeTruthy();
+  });
+});
+
+describe("Home's TIDAL Rewind and listening history", () => {
+  function renderHome() {
+    const goto = vi.fn();
+    render(Home, {
+      nav: { goto } as unknown as Nav,
+      player: fakePlayer(),
+      toasts: { show: vi.fn() } as unknown as Toasts,
+    });
+    return goto;
+  }
+
+  it("opens Rewind in the browser", async () => {
+    renderHome();
+    const card = await screen.findByRole("button", { name: "Open Rewind 2026 in your browser" });
+    expect(card.textContent).toContain("Rewind 2026");
+    await fireEvent.click(card);
+    expect(openUrl).toHaveBeenCalledWith("https://rewind.tidal.com/2026/00000000-0000-4000-8000-000000000000");
+  });
+
+  it("shows the history mixes once, with a See all page", async () => {
+    const goto = renderHome();
+    await screen.findByText("Your listening history");
+    expect(screen.getByText("2026")).toBeTruthy();
+    // Shared with the For You feed, but drawn in the history row only.
+    expect(screen.getAllByText("TMixes1")).toHaveLength(1);
+    expect(screen.getByText("TMixes2")).toBeTruthy();
+    const shelf = screen.getByText("Your listening history").closest("section")!;
+    // "See all", as Home's other rows (1.x's Home says "View all").
+    const seeAll = [...shelf.querySelectorAll("button")].find((b) => b.textContent?.trim() === "See all")!;
+    await fireEvent.click(seeAll);
+    expect(goto).toHaveBeenCalledWith({
+      name: "section",
+      source: "listeningHistory",
+      title: "Your listening history",
+    });
   });
 });
 
