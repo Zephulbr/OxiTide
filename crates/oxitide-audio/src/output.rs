@@ -100,8 +100,11 @@ pub const SOFTWARE_VOLUME_NOTICE: &str = "volume applied in software; bit-perfec
 
 /// Error of a strict (`ExclusiveFallback::WarnOnly`) exclusive open on a
 /// device without a volume control of its own: the system volume would not
-/// apply, so the stream would play at full scale.
-pub const NO_DEVICE_VOLUME_ERROR: &str = "this output device has no volume control of its own, so exclusive mode would play at full volume; allow the exclusive fallback or use shared mode";
+/// apply, so the stream would play at full scale. Knobs after the DAC (an
+/// interface's monitor knob, a mixer) are invisible to the system, which is
+/// what this reads like to a user who has them (issue #24); the UI shows a
+/// longer, translated text (`notice.noDeviceVolume`).
+pub const NO_DEVICE_VOLUME_ERROR: &str = "the system cannot set this output device's volume, so exclusive mode would play at full digital level; allow the exclusive fallback (still bit-perfect at 100% app volume) or use shared mode";
 
 /// What an exclusive open does about volume, from whether the device has a
 /// volume control of its own (Windows endpoint hardware volume, an ALSA

@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { api, type CastInfo, type EngineEvent, type PlaybackState, type Quality, type QueueItem, type RepeatMode, type StreamMeta, type TransitionReport } from "./api";
 import { errorMessage } from "./errors";
+import { engineError } from "./engineNotices";
 import type { Toasts } from "./toasts.svelte";
 import { latestPerFrame } from "./latestPerFrame";
 import { t } from "./i18n.svelte";
@@ -179,7 +180,7 @@ export function createPlayer(toasts?: Toasts) {
       if (event.payload.type === "error") {
         if (isCastError(event.payload.code)) return;
         dismissErrorToast();
-        errorToastId = toasts.show(event.payload.message, {
+        errorToastId = toasts.show(engineError(event.payload.message), {
           severity: "error",
           action: { label: t("common.retry"), run: () => void retry() },
         });

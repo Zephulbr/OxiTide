@@ -172,6 +172,22 @@ export interface PageItem {
   url?: string | null;
 }
 export interface PageSection { title: string; items: PageItem[]; kind: string }
+/// TIDAL's year-in-review site (`oxitide_tidal::home::RewindLink`): a
+/// `https://rewind.tidal.com/…` page for the browser, validated in Rust.
+export interface RewindLink {
+  title: string;
+  url: string;
+  /// The year it reviews, from the link's path.
+  year?: number | null;
+  /// The matching yearly history mix's cover (the shortcut has no art).
+  artwork?: string | null;
+}
+/// Home's parts of TIDAL's v2 home feed (`oxitide_tidal::home::HomeExtras`).
+export interface HomeExtras {
+  rewind?: RewindLink | null;
+  /// "Your listening history": all-time, yearly and monthly mixes.
+  history: PageItem[];
+}
 /// One release activity from an artist the user follows (v2 feed).
 export interface FeedActivity {
   id: number;
@@ -532,6 +548,14 @@ export interface CacheStatus {
   max_bytes: number;
   usable: boolean;
   configured_dir: string;
+  /// `configured_dir` changed since startup; it applies at the next start.
+  restart_pending: boolean;
+}
+/// Why config.toml could not be read at startup (`ConfigProblem` in config.rs).
+export interface ConfigProblem {
+  message: string;
+  line: number | null;
+  backup: string | null;
 }
 /// The jamming cat's coat (`CatjamCoat` in config.rs; frames in catjamSprite.ts).
 export type CatjamCoat = "white" | "black" | "ginger" | "grey" | "tuxedo" | "cream";
@@ -1620,6 +1644,8 @@ export const api = {
   getFavoriteMixes: () => invoke<Mix[]>("get_favorite_mixes"),
   getMix: (id: string) => invoke<MixDetail>("get_mix", { id }),
   getForYou: () => invoke<PageSection[]>("get_for_you"),
+  getHomeExtras: () => invoke<HomeExtras>("get_home_extras"),
+  getHistoryMixes: () => invoke<PageItem[]>("get_history_mixes"),
   getTrackRadio: (trackId: number) => invoke<Track[]>("get_track_radio", { trackId }),
   getArtistRadio: (artistId: number) => invoke<Track[]>("get_artist_radio", { artistId }),
   getSimilarArtists: (artistId: number) => invoke<Artist[]>("get_similar_artists", { artistId }),
@@ -2014,7 +2040,12 @@ export const api = {
   setCacheClearOnExit: (enabled: boolean) =>
     invoke<void>("set_cache_clear_on_exit", { enabled }),
   getCacheStatus: () => invoke<CacheStatus>("get_cache_status"),
+  /// Saves the cache folder ("" = default) for the next start. Rejects with
+  /// "relative" or "unusable" when the folder cannot be used.
+  setCacheDir: (dir: string) => invoke<void>("set_cache_dir", { dir }),
   clearCache: () => invoke<void>("clear_cache"),
+  getConfigProblem: () => invoke<ConfigProblem | null>("get_config_problem"),
+  openConfigFolder: () => invoke<void>("open_config_folder"),
   getCustomTitlebar: () => invoke<boolean>("get_custom_titlebar"),
   setSnapTarget: (target: SnapTarget | null) => invoke<void>("set_snap_target", { target }),
   getLogsDir: () => invoke<string>("get_logs_dir"),

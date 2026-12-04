@@ -11,6 +11,7 @@ mod config;
 mod device_caps;
 mod diagnostics;
 mod discord;
+mod engine_events;
 mod field_log;
 mod history;
 mod hotkeys;
@@ -211,9 +212,10 @@ fn main() {
     // other identity.
     import::run_at_startup();
     migrate::run_at_startup();
-    let config = config::Config::load();
+    let (config, config_problem) = config::Config::load_reporting();
     perf::mark("config_loaded");
     let state = AppState::default();
+    state.set_config_problem(config_problem);
     let (token_store, keyring_status) = oxitide_tidal::token_store::select_token_store_for(
         &oxitide_tidal::token_store::SystemKeyringProbe::new(identity::KEYRING_SERVICE),
         identity::KEYRING_SERVICE,
@@ -227,6 +229,7 @@ fn main() {
     state.set_token_store(token_store);
     state.set_keyring_status(keyring_status.clone());
     state.set_cache(player::build_cache(&config));
+    state.set_cache_dir_at_start(config.cache.dir.trim().to_string());
     perf::mark("cache_ready");
     // One client (one connection pool and TLS setup) for the side services:
     // cover palettes, lyrics and scrobbling (Track 13). Clones share it.
@@ -646,6 +649,8 @@ fn main() {
             commands::get_favorite_mixes,
             commands::get_mix,
             commands::get_for_you,
+            commands::get_home_extras,
+            commands::get_history_mixes,
             commands::get_track_radio,
             commands::get_artist_radio,
             commands::get_similar_artists,
@@ -791,6 +796,9 @@ fn main() {
             commands::set_hotkey_capture,
             commands::set_cache_max_size_mb,
             commands::set_cache_clear_on_exit,
+            commands::set_cache_dir,
+            commands::get_config_problem,
+            commands::open_config_folder,
             commands::get_custom_titlebar,
             commands::set_snap_target,
             commands::get_logs_dir,

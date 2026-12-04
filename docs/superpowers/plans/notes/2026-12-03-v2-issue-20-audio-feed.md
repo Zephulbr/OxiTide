@@ -1,7 +1,7 @@
 # V2: carrying the issue #20 audio fixes into release/2.x
 
-**Status:** Open. This waits for the forward merge of `release/1.x` (v1.1.12, PR
-https://github.com/Zephulbr/OxiTide/pull/21) into `release/2.x`. Written against
+**Status:** Merged, smoke open. The forward merge of `release/1.x` through v1.1.14 (2026-12-04)
+did the code items below; the owner's Windows smoke at the end is still to run. Written against
 `release/2.x` at `342a8870`.
 
 Issue https://github.com/Zephulbr/OxiTide/issues/20 reports audio blips every minute or two on
@@ -35,7 +35,7 @@ merge alone does not finish the fix, for the reasons below.
 
 ## The forward merge (do these, not just the conflict)
 
-- [ ] **`build_player` (`commands.rs`, around lines 2245–2430) will conflict.** Move every 2.x
+- [x] **`build_player` (`commands.rs`, around lines 2245–2430) will conflict.** Move every 2.x
       `engine.subscribe` there onto the relay, not only the ones 1.x already had:
       - the Local source's listener (`LocalSource::playback_event`, the AutoMix measure window);
       - the cast error branch;
@@ -43,23 +43,37 @@ merge alone does not finish the fix, for the reasons below.
       - the perf session's `session.engine_event` (S16).
       Then call `relay.start(&engine)` before `engine.set_perf_hook`. Keep the 2.x version in
       `Cargo.toml` (`docs/release.md`, "Branches").
-- [ ] **AutoMix measure window.** The Local source now hears events a little later, on
+      *Done:* the relay is made before the Local block, so all six app listeners are on it;
+      `build_player` has no `engine.subscribe` left. `Cargo.toml` keeps `2.0.0-3`.
+- [x] **AutoMix measure window.** The Local source now hears events a little later, on
       `oxitide-events` instead of the worker. Check that the window it loads is still in place
       before the worker asks for the measures at a transition. The T43 end-to-end test
       (`analysis/e2e.rs`) uses `engine.subscribe` directly, so it does not cover this path.
       Add a relay-path check if it can race.
-- [ ] **Perf timestamps.** If `perf::session().engine_event` stamps events when they arrive,
+      *Checked, no relay-path test:* `playback_event` takes only short in-memory locks
+      (`PlaybackWatch`, `MeasureCache::want`) and wakes the helper, which loads the window from
+      `local.db` on its own thread. That load was already asynchronous to the worker, so a
+      queue change just before a transition could already miss it, and a track without loaded
+      measures is measured live. The relay only lengthens that existing window; it adds no new
+      outcome. The smoke's AutoMix line below covers the normal case.
+- [x] **Perf timestamps.** If `perf::session().engine_event` stamps events when they arrive,
       the relay hop shifts them. Either stamp in the relay's engine listener, or keep that one
       listener on `engine.subscribe`, with a comment that it must never block.
-- [ ] **Leave the direct subscribers in tests alone.** They are deliberate: the `state.rs`
+      *Done, stamped in the relay:* the listener writes and flushes a file, so it could not
+      stay on the worker. The relay queues each event with the time the engine emitted it, and
+      `Relay::add_timed` hands that time on; `PerfSession::engine_event` writes it as `t_ms`.
+      Test: `engine_events::a_timed_listener_sees_when_the_engine_emitted`.
+- [x] **Leave the direct subscribers in tests alone.** They are deliberate: the `state.rs`
       exit test (a stalled subscriber holding the engine's listeners lock), the cast
       `controller_tests.rs`, and `analysis/e2e.rs`. The relay rule covers the app's own
-      listeners in `build_player`.
+      listeners in `build_player`. *Left as they were.*
 - [ ] **Two `thread_priority` modules.** 2.x already has `oxitide-app/src/thread_priority.rs`,
       a read-only probe for the S16 perf runs (`app_threads()`). 1.x adds
       `oxitide-audio/src/thread_priority.rs`, which raises priorities. The paths differ, so
       there is no file conflict, but the names are easy to confuse. Consider renaming the app
       one (for example `thread_probe.rs`) in the merge.
+      *Not renamed in the merge,* to keep it to merge work; `audio.md` ("New threads") warns
+      about the two names. A rename can follow on its own.
 - [ ] **The S16 perf records will change.** `app_threads()` sees every `oxitide-*` thread, so
       `oxitide-wasapi` and `oxitide-worker` now read as raised. `check.mjs`'s priority budgets
       read only `oxitide-readahead` and the analysis job, so nothing should fail. Note the shift

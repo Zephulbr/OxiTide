@@ -30,10 +30,17 @@ export function isPagePath(value: unknown): value is PagePath {
 }
 
 /// Where a section's "View all" reloads it from: a fixed feed or a linked page.
-export type SectionSource = "home" | "explore" | "forYou" | PagePath;
+/// `listeningHistory` is TIDAL's every-history-mix page (Home's history row).
+export type SectionSource = "home" | "explore" | "forYou" | "listeningHistory" | PagePath;
 
 function isSectionSource(value: unknown): value is SectionSource {
-  return value === "home" || value === "explore" || value === "forYou" || isPagePath(value);
+  return (
+    value === "home" ||
+    value === "explore" ||
+    value === "forYou" ||
+    value === "listeningHistory" ||
+    isPagePath(value)
+  );
 }
 
 /// The search Explore shows: its query and type chip live in the route, so

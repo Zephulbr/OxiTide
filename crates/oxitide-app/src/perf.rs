@@ -141,7 +141,13 @@ impl PerfSession {
     }
 
     fn elapsed_ms(&self) -> u64 {
-        let session_ms = self.start.elapsed().as_millis().min(u64::MAX as u128) as u64;
+        self.ms_at(Instant::now())
+    }
+
+    /// `elapsed_ms` as it read at `at`.
+    fn ms_at(&self, at: Instant) -> u64 {
+        let session = at.saturating_duration_since(self.start);
+        let session_ms = session.as_millis().min(u64::MAX as u128) as u64;
         self.loader_offset_ms.saturating_add(session_ms)
     }
 
@@ -230,8 +236,10 @@ impl PerfSession {
     }
 
     /// One row each time the engine starts or stops waiting for a track's bytes (a
-    /// local file's read-ahead on the disk, or a download).
-    pub fn engine_event(&self, event: &EngineEvent) {
+    /// local file's read-ahead on the disk, or a download). `emitted` is when the
+    /// engine sent the event: it reaches this listener later, on `oxitide-events`
+    /// (`engine_events::Relay::add_timed`), and the row keeps the engine's time.
+    pub fn engine_event(&self, event: &EngineEvent, emitted: Instant) {
         let EngineEvent::State(state) = event else {
             return;
         };
@@ -244,7 +252,7 @@ impl PerfSession {
         self.write(serde_json::json!({
             "kind": "buffering",
             "on": state.buffering,
-            "t_ms": self.elapsed_ms(),
+            "t_ms": self.ms_at(emitted),
         }));
     }
 
@@ -1197,9 +1205,9 @@ mod tests {
         };
         session.buffering_watched();
         for buffering in [false, true, true, false, false] {
-            session.engine_event(&state(buffering));
+            session.engine_event(&state(buffering), Instant::now());
         }
-        session.engine_event(&EngineEvent::NowPlaying(None));
+        session.engine_event(&EngineEvent::NowPlaying(None), Instant::now());
         let on: Vec<bool> = rows(&session, "buffering")
             .iter()
             .map(|row| row["on"].as_bool().unwrap())

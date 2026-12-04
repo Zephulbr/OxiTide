@@ -621,6 +621,13 @@ impl Engine {
         render_mode::wake_report_loop(&self.inner);
     }
 
+    /// Whether [`Engine::shutdown`] has run. A listener that delivers events
+    /// later, on a thread of its own, checks it so a retired engine's events
+    /// never arrive after the shutdown.
+    pub fn is_shut_down(&self) -> bool {
+        self.inner.shutdown.load(Ordering::SeqCst)
+    }
+
     pub fn set_quality(&self, quality: Quality) {
         *self.inner.quality.lock().unwrap() = quality;
         self.restart_current_at_position();
@@ -4199,6 +4206,9 @@ fn worker_main(
     ready: SyncSender<()>,
     mut output: Box<dyn AudioOutput>,
 ) {
+    // The worker fills the output ring; at normal priority a busy system
+    // could hold it off for longer than the ring's ~200 ms (issue #20).
+    let _priority = crate::thread_priority::raise(crate::thread_priority::AudioThread::Feeder);
     let _ = inner.fetcher.set(make_fetcher());
     let _ = ready.send(());
     let mut open_spec: Option<AudioOutputSpec> = None;
@@ -5883,6 +5893,9 @@ mod tests {
         assert!(output.samples().len() >= 176_400);
     }
 
+    /// Paced: unpaced, a busy runner can let track 1 end on its own (a
+    /// gapless move on, no fade) before Next lands, and Next on the last
+    /// track then only stops it, which still meets the wait below (2026-12-03).
     #[test]
     fn skip_on_the_open_device_fades_out_the_old_track() {
         let (plan, files) = fixture_plan();
@@ -5898,6 +5911,11 @@ mod tests {
             .unwrap();
         wait_for(|| engine.state().position_ms > 100);
         assert_eq!(output.fade_outs(), 0);
+        assert_eq!(
+            engine.state().current.map(|c| c.track_id),
+            Some(tid(1)),
+            "Next must land while track 1 plays"
+        );
         let before = output.samples().len();
         engine.handle(EngineCmd::Next).unwrap();
         // The fade is called when the next session starts, after the queue

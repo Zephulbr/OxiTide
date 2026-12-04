@@ -997,28 +997,81 @@ pub struct HotkeysConfig {
     pub show_hide: String,
 }
 
+/// Why the config file could not be read at startup (issue #24): the app runs
+/// on defaults, so the UI tells the user instead of silently resetting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ConfigProblem {
+    /// The parser's short reason (no file excerpt).
+    pub message: String,
+    /// 1-based line of the error, when the parser names one.
+    pub line: Option<u32>,
+    /// Where the unreadable file was kept, when the move worked.
+    pub backup: Option<String>,
+}
+
+/// Backups a run may keep before it overwrites the last one.
+const MAX_BACKUPS: u32 = 9;
+
+/// The first free backup name: `config.toml.bak`, then `config.toml.bak.2` …
+/// `config.toml.bak.9` (overwritten once all are taken). An older backup can
+/// hold the user's real settings, so a second failure must not replace it.
+fn backup_path(path: &Path) -> PathBuf {
+    let first = path.with_extension("toml.bak");
+    if !first.exists() {
+        return first;
+    }
+    let numbered = |n: u32| path.with_extension(format!("toml.bak.{n}"));
+    (2..=MAX_BACKUPS)
+        .map(numbered)
+        .find(|candidate| !candidate.exists())
+        .unwrap_or_else(|| numbered(MAX_BACKUPS))
+}
+
+/// 1-based line of a byte offset in `text`.
+fn line_of(text: &str, offset: usize) -> u32 {
+    let end = offset.min(text.len());
+    let before = text.get(..end).unwrap_or(text);
+    before.matches('\n').count() as u32 + 1
+}
+
 impl Config {
     /// Load `%APPDATA%\<identity>\config.toml`; a missing file yields defaults and
-    /// a malformed file is backed up to `config.toml.bak` and replaced with
-    /// defaults. Never fails.
-    pub fn load() -> Self {
+    /// a malformed file is backed up (`backup_path`) and replaced with
+    /// defaults, with the reason returned for the UI. Never fails.
+    pub fn load_reporting() -> (Self, Option<ConfigProblem>) {
         match config_path() {
-            Some(path) => Self::load_from(&path),
-            None => Self::default(),
+            Some(path) => Self::load_reporting_from(&path),
+            None => (Self::default(), None),
         }
     }
 
+    #[cfg(test)]
     pub fn load_from(path: &Path) -> Self {
+        Self::load_reporting_from(path).0
+    }
+
+    pub fn load_reporting_from(path: &Path) -> (Self, Option<ConfigProblem>) {
         let Ok(text) = fs::read_to_string(path) else {
-            return Self::default();
+            return (Self::default(), None);
         };
         match Self::parse(&text) {
-            Ok(config) => config,
+            Ok(config) => (config, None),
             Err(e) => {
                 tracing::warn!("malformed config at {}: {e}", path.display());
-                let backup = path.with_extension("toml.bak");
-                let _ = fs::rename(path, &backup);
-                Self::default()
+                let backup = backup_path(path);
+                let backup = match fs::rename(path, &backup) {
+                    Ok(()) => Some(backup.display().to_string()),
+                    Err(err) => {
+                        tracing::warn!("could not set the malformed config aside: {err}");
+                        None
+                    }
+                };
+                let problem = ConfigProblem {
+                    message: e.message().trim().to_string(),
+                    line: e.span().map(|span| line_of(&text, span.start)),
+                    backup,
+                };
+                (Self::default(), Some(problem))
             }
         }
     }
@@ -1469,6 +1522,84 @@ mod tests {
         assert!(!path.exists());
         assert!(dir.join("config.toml.bak").exists());
         let _ = fs::remove_dir_all(dir);
+    }
+
+    /// Issue #24: a Windows path in a basic (double-quoted) TOML string has
+    /// invalid escapes. The load reports it with its line and the backup.
+    #[test]
+    fn malformed_file_reports_the_problem() {
+        let dir = temp_dir();
+        let path = dir.join("config.toml");
+        fs::write(
+            &path,
+            "[cache]\nmax_size_mb = 4096\ndir = \"D:\\Music\\Cache\"\n",
+        )
+        .unwrap();
+        let (config, problem) = Config::load_reporting_from(&path);
+        assert_eq!(config, Config::default());
+        let problem = problem.expect("a malformed file reports a problem");
+        assert_eq!(problem.line, Some(3));
+        assert!(!problem.message.is_empty());
+        assert!(!problem.message.contains('\n'), "{:?}", problem.message);
+        let backup = dir.join("config.toml.bak");
+        assert_eq!(problem.backup, Some(backup.display().to_string()));
+        assert!(fs::read_to_string(backup).unwrap().contains("4096"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_readable_or_missing_file_reports_no_problem() {
+        let dir = temp_dir();
+        let path = dir.join("config.toml");
+        assert_eq!(Config::load_reporting_from(&path).1, None);
+        fs::write(&path, "[cache]\ndir = 'D:\\Music\\Cache'\n").unwrap();
+        let (config, problem) = Config::load_reporting_from(&path);
+        assert_eq!(problem, None);
+        assert_eq!(config.cache.dir, "D:\\Music\\Cache");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// A second failure must not replace the first backup, which may be the
+    /// only copy of the user's real settings.
+    #[test]
+    fn a_later_malformed_file_keeps_the_earlier_backup() {
+        let dir = temp_dir();
+        let path = dir.join("config.toml");
+        fs::write(&path, "first = [").unwrap();
+        Config::load_from(&path);
+        fs::write(&path, "second = [").unwrap();
+        let (_, problem) = Config::load_reporting_from(&path);
+        let second = dir.join("config.toml.bak.2");
+        assert_eq!(problem.unwrap().backup, Some(second.display().to_string()));
+        assert!(fs::read_to_string(dir.join("config.toml.bak"))
+            .unwrap()
+            .contains("first"));
+        assert!(fs::read_to_string(second).unwrap().contains("second"));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn backups_stop_at_the_last_numbered_name() {
+        let dir = temp_dir();
+        let path = dir.join("config.toml");
+        fs::write(dir.join("config.toml.bak"), "").unwrap();
+        for n in 2..=MAX_BACKUPS {
+            fs::write(dir.join(format!("config.toml.bak.{n}")), "").unwrap();
+        }
+        assert_eq!(
+            backup_path(&path),
+            dir.join(format!("config.toml.bak.{MAX_BACKUPS}"))
+        );
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn line_of_counts_from_one() {
+        let text = "a\nb\nc";
+        assert_eq!(line_of(text, 0), 1);
+        assert_eq!(line_of(text, 2), 2);
+        assert_eq!(line_of(text, 4), 3);
+        assert_eq!(line_of(text, 99), 3);
     }
 
     #[test]

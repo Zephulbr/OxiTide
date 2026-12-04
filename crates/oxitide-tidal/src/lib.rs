@@ -7,6 +7,7 @@ pub mod error;
 pub mod feed;
 pub mod flags;
 pub mod folders;
+pub mod home;
 pub mod later;
 pub mod library;
 pub mod lyrics;
