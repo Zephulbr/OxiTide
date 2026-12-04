@@ -252,6 +252,63 @@ pub fn exclusive_formats(info: &StreamInfo) -> Vec<ExclusiveFormat> {
     out
 }
 
+/// Byte alignment an exclusive WASAPI buffer must keep: Intel High Definition
+/// Audio devices (most onboard chips) take only multiples of 128 bytes, and
+/// the value costs any other device nothing.
+pub const EXCLUSIVE_ALIGN_BYTES: u32 = 128;
+
+/// The exclusive device period, in frames: the multiple of the alignment
+/// nearest `period_frames`, never below `min_frames`. A 10 ms period at
+/// 44.1 kHz is 441 frames, which no 128-byte block holds (issue #25): an HDA
+/// device then refuses the open with `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED`.
+pub fn aligned_period_frames(
+    period_frames: u32,
+    frame_bytes: u32,
+    align_bytes: u32,
+    min_frames: u32,
+) -> u32 {
+    let frame_bytes = frame_bytes.max(1);
+    let step = lcm(frame_bytes, align_bytes.max(1)) / frame_bytes;
+    let nearest = ((period_frames + step / 2) / step).max(1) * step;
+    if nearest >= min_frames {
+        nearest
+    } else {
+        min_frames.div_ceil(step) * step
+    }
+}
+
+fn lcm(a: u32, b: u32) -> u32 {
+    let (mut x, mut y) = (a, b);
+    while y != 0 {
+        (x, y) = (y, x % y);
+    }
+    a / x * b
+}
+
+/// The name of a WASAPI (`AUDCLNT_E_*`) or common COM failure, for the log.
+/// The system's own message for these codes is usually empty.
+pub fn audio_client_error_name(hresult: u32) -> Option<&'static str> {
+    Some(match hresult {
+        0x8889_0004 => "AUDCLNT_E_DEVICE_INVALIDATED",
+        0x8889_0008 => "AUDCLNT_E_UNSUPPORTED_FORMAT",
+        0x8889_000A => "AUDCLNT_E_DEVICE_IN_USE",
+        0x8889_000E => "AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED",
+        0x8889_000F => "AUDCLNT_E_ENDPOINT_CREATE_FAILED",
+        0x8889_0010 => "AUDCLNT_E_SERVICE_NOT_RUNNING",
+        0x8889_0013 => "AUDCLNT_E_BUFFER_DURATION_PERIOD_NOT_EQUAL",
+        0x8889_0016 => "AUDCLNT_E_BUFFER_SIZE_ERROR",
+        0x8889_0017 => "AUDCLNT_E_CPUUSAGE_EXCEEDED",
+        0x8889_0019 => "AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED",
+        0x8889_0020 => "AUDCLNT_E_INVALID_DEVICE_PERIOD",
+        0x8007_0057 => "E_INVALIDARG",
+        0x8007_000E => "E_OUTOFMEMORY",
+        _ => return None,
+    })
+}
+
+/// `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED`: retry with the size the device names.
+pub const AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED: u32 = 0x8889_0019;
+
 pub trait AudioOutput: Send {
     fn open(&mut self, spec: &AudioOutputSpec) -> Result<()>;
     fn start(&mut self) -> Result<()>;
@@ -1009,6 +1066,39 @@ mod tests {
         assert!(sixteen
             .iter()
             .all(|f| f.store_bits == 32 && f.sample_rate == 44100));
+    }
+
+    #[test]
+    fn exclusive_periods_fill_whole_128_byte_blocks() {
+        // Stereo in 32-bit containers: 8-byte frames, so 16-frame steps.
+        // 10 ms at 44.1 kHz (441 frames) is the issue #25 case.
+        assert_eq!(aligned_period_frames(441, 8, 128, 0), 448);
+        assert_eq!(aligned_period_frames(882, 8, 128, 0), 880);
+        // Already aligned (48 and 96 kHz) stays as it was.
+        assert_eq!(aligned_period_frames(480, 8, 128, 0), 480);
+        assert_eq!(aligned_period_frames(960, 8, 128, 0), 960);
+        // Never below the device minimum, rounded up to a whole step.
+        assert_eq!(aligned_period_frames(100, 8, 128, 130), 144);
+        // Frames that do not divide 128 (6 channels: 24 bytes): 16 frames.
+        assert_eq!(aligned_period_frames(441, 24, 128, 0), 448);
+        // Never zero.
+        assert_eq!(aligned_period_frames(1, 8, 128, 0), 16);
+        for frames in [441, 448, 882, 480, 1764] {
+            assert_eq!(aligned_period_frames(frames, 8, 128, 0) * 8 % 128, 0);
+        }
+    }
+
+    #[test]
+    fn audio_client_errors_have_names() {
+        assert_eq!(
+            audio_client_error_name(0x8889_000E),
+            Some("AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED")
+        );
+        assert_eq!(
+            audio_client_error_name(AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED),
+            Some("AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED")
+        );
+        assert_eq!(audio_client_error_name(0x8000_4005), None);
     }
 
     #[test]
