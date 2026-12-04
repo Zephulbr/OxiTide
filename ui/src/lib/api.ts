@@ -1060,6 +1060,8 @@ export const api = {
   /// Saves the cache folder ("" = default) for the next start. Rejects with
   /// "relative" or "unusable" when the folder cannot be used.
   setCacheDir: (dir: string) => invoke<void>("set_cache_dir", { dir }),
+  /// The system folder picker; `null` when cancelled. Saves nothing.
+  pickCacheDir: () => invoke<string | null>("pick_cache_dir"),
   clearCache: () => invoke<void>("clear_cache"),
   getConfigProblem: () => invoke<ConfigProblem | null>("get_config_problem"),
   openConfigFolder: () => invoke<void>("open_config_folder"),

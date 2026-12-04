@@ -177,6 +177,7 @@
   "settings.cacheClearExit.label": "Cache wissen bij afsluiten",
   "settings.cacheLocation.label": "Locatie",
   "settings.cacheLocation.description": "De map met tracks in de cache. Een nieuwe map wordt vanaf de volgende start gebruikt; tracks die al in de cache staan, blijven in de oude.",
+  "settings.cacheLocation.browse": "Bladeren…",
   "settings.cacheLocation.change": "Wijzigen",
   "settings.cacheLocation.useDefault": "Standaard gebruiken",
   "settings.cacheLocation.field": "Cachemap",

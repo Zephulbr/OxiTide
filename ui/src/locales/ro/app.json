@@ -177,6 +177,7 @@
   "settings.cacheClearExit.label": "Golește cache-ul la ieșire",
   "settings.cacheLocation.label": "Locație",
   "settings.cacheLocation.description": "Dosarul cu piesele din cache. Un dosar nou se folosește de la următoarea pornire; piesele deja salvate rămân în cel vechi.",
+  "settings.cacheLocation.browse": "Răsfoiește…",
   "settings.cacheLocation.change": "Schimbă",
   "settings.cacheLocation.useDefault": "Folosește dosarul implicit",
   "settings.cacheLocation.field": "Dosarul cache-ului",

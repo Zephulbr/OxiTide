@@ -29,6 +29,12 @@ Read before touching `crates/oxitide-app`: efficiency rules, the phone remote, t
     The open `DiskCache` is not swapped: the change applies at the next start.
     `CacheStatusDto.restart_pending` compares the setting with the value the cache was built
     from (`AppState::cache_dir_at_start`).
+  - **Folder picker (1.1.15):** Browse… calls `pick_cache_dir` (async, `NOT_EXPOSED`), which
+    opens the system folder dialog through `tauri-plugin-dialog` from Rust, parented to the
+    window and started at the configured (else current) folder. It returns the folder and
+    saves nothing; the UI passes it to `set_cache_dir`, so the same checks apply. The plugin
+    is registered for this alone: the capability grants no `dialog:` permission, so the
+    webview cannot open dialogs itself. Keep it that way unless a feature needs it.
 - Output picker (spec `2026-11-05-oxitide-output-device-picker-design.md`):
   - **`get_output_devices`** (async) returns `OutputDeviceListDto` (`player::device_list_dto`:
     prefs merged, unplugged selected or pinned devices kept, id-drift `moved` pairs) and

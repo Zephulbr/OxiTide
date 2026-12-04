@@ -199,8 +199,10 @@ color not in Rack, AutoMix needs a crossfade). Rack skins the switch as a square
 `rack.css`.
 
 Storage → Cache location (issue #24, 2026-12-04): `CacheLocation.svelte` shows the folder in
-use as a muted path box (`--surface-1`, hairline, selectable) with **Change** (pencil) and,
-when a folder is set, **Use default** (undo) beside it; they wrap under the path when narrow.
+use as a muted path box (`--surface-1`, hairline, selectable) with **Browse…** (folder; the
+system folder picker, 1.1.15), **Change** (pencil) and, when a folder is set, **Use default**
+(undo) beside it; they wrap under the path when narrow. A folder picked in Browse… saves
+straight away; cancelling the picker changes nothing.
 Change swaps the box for a `.search-input` field with Apply (primary) and Cancel; Escape
 cancels. A refusal shows as one `--danger` line under the field, which stays open. A saved
 change waits for the next start, shown as an info `Notice` under the row.

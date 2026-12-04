@@ -177,6 +177,7 @@
   "settings.cacheClearExit.label": "Εκκαθάριση προσωρινής μνήμης κατά την έξοδο",
   "settings.cacheLocation.label": "Τοποθεσία",
   "settings.cacheLocation.description": "Ο φάκελος με τα κομμάτια της προσωρινής μνήμης. Ένας νέος φάκελος ισχύει από την επόμενη εκκίνηση· τα κομμάτια που είναι ήδη αποθηκευμένα μένουν στον παλιό.",
+  "settings.cacheLocation.browse": "Αναζήτηση…",
   "settings.cacheLocation.change": "Αλλαγή",
   "settings.cacheLocation.useDefault": "Χρήση προεπιλογής",
   "settings.cacheLocation.field": "Φάκελος προσωρινής μνήμης",

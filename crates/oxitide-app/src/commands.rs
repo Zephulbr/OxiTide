@@ -2982,6 +2982,42 @@ pub fn set_cache_dir(state: State<'_, AppState>, dir: String) -> Result<(), Stri
     Ok(())
 }
 
+/// Settings → Cache → Location → Browse: the system folder picker, opened at
+/// the configured cache folder (else the one in use). Returns the chosen
+/// folder, or `None` when the picker is cancelled; it saves nothing, so the
+/// UI passes the folder to `set_cache_dir`, which checks it. Only Rust opens
+/// the dialog: the capability grants the webview no `dialog:` permission.
+#[tauri::command]
+pub async fn pick_cache_dir(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let state = app.state::<AppState>();
+    let configured = state.config().cache.dir.trim().to_string();
+    let start = if configured.is_empty() {
+        state.cache().map(|cache| cache.dir().display().to_string())
+    } else {
+        Some(configured)
+    };
+    let mut dialog = app.dialog().file().set_parent(&window);
+    if let Some(start) = start.filter(|dir| std::path::Path::new(dir).is_dir()) {
+        dialog = dialog.set_directory(start);
+    }
+    // The blocking call waits on a channel the dialog answers, so it runs on
+    // a blocking thread rather than holding an async runtime worker.
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_folder())
+        .await
+        .map_err(|e| e.to_string())?;
+    picked
+        .map(|path| {
+            path.into_path()
+                .map(|path| path.display().to_string())
+                .map_err(|e| e.to_string())
+        })
+        .transpose()
+}
+
 /// Why `config.toml` could not be read at startup, if it could not (the app
 /// then runs on defaults and the UI says so once per start).
 #[tauri::command]

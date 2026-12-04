@@ -177,6 +177,7 @@
   "settings.cacheClearExit.label": "Ryd cache ved afslutning",
   "settings.cacheLocation.label": "Placering",
   "settings.cacheLocation.description": "Mappen med cachelagrede numre. En ny mappe bruges fra næste start; numre, der allerede er cachelagret, bliver i den gamle.",
+  "settings.cacheLocation.browse": "Gennemse…",
   "settings.cacheLocation.change": "Skift",
   "settings.cacheLocation.useDefault": "Brug standard",
   "settings.cacheLocation.field": "Cachemappe",
