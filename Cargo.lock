@@ -3065,7 +3065,7 @@ dependencies = [
 
 [[package]]
 name = "oxitide-app"
-version = "1.1.14"
+version = "1.1.15"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3109,7 +3109,7 @@ dependencies = [
 
 [[package]]
 name = "oxitide-audio"
-version = "1.1.14"
+version = "1.1.15"
 dependencies = [
  "alsa",
  "base64 0.22.1",
@@ -3134,7 +3134,7 @@ dependencies = [
 
 [[package]]
 name = "oxitide-tidal"
-version = "1.1.14"
+version = "1.1.15"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
