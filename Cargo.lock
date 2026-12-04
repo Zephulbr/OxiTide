@@ -3327,7 +3327,7 @@ dependencies = [
 
 [[package]]
 name = "oxitide-app"
-version = "2.0.0-2"
+version = "2.0.0-3"
 dependencies = [
  "async-trait",
  "axum",
@@ -3376,7 +3376,7 @@ dependencies = [
 
 [[package]]
 name = "oxitide-audio"
-version = "2.0.0-2"
+version = "2.0.0-3"
 dependencies = [
  "alsa",
  "base64 0.22.1",
@@ -3400,7 +3400,7 @@ dependencies = [
 
 [[package]]
 name = "oxitide-connect"
-version = "2.0.0-2"
+version = "2.0.0-3"
 dependencies = [
  "futures-util",
  "mdns-sd",
@@ -3426,7 +3426,7 @@ dependencies = [
 
 [[package]]
 name = "oxitide-core"
-version = "2.0.0-2"
+version = "2.0.0-3"
 dependencies = [
  "async-trait",
  "serde",
@@ -3436,7 +3436,7 @@ dependencies = [
 
 [[package]]
 name = "oxitide-local"
-version = "2.0.0-2"
+version = "2.0.0-3"
 dependencies = [
  "futures-channel",
  "libc",
@@ -3455,7 +3455,7 @@ dependencies = [
 
 [[package]]
 name = "oxitide-tidal"
-version = "2.0.0-2"
+version = "2.0.0-3"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
