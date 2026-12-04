@@ -33,6 +33,35 @@ use crate::ring::{self, push_samples, Starvation};
 const MIN_RING_SAMPLES: usize = 4096;
 const LOST_NOTICE: &str = "ASIO driver was reset or disconnected";
 
+/// How many driver resets the output answers with a reopen before it gives
+/// up: at most `MAX` within `WINDOW`. A driver asks once after a sample-rate
+/// switch or a buffer-size change; one that keeps asking is broken or gone.
+#[derive(Debug, Default)]
+struct ResetBudget {
+    recent: std::collections::VecDeque<Instant>,
+}
+
+impl ResetBudget {
+    const MAX: usize = 3;
+    const WINDOW: Duration = Duration::from_secs(30);
+
+    /// Records a reset at `now` when the budget has room for it.
+    fn allow(&mut self, now: Instant) -> bool {
+        while self
+            .recent
+            .front()
+            .is_some_and(|&at| now.saturating_duration_since(at) > Self::WINDOW)
+        {
+            self.recent.pop_front();
+        }
+        if self.recent.len() >= Self::MAX {
+            return false;
+        }
+        self.recent.push_back(now);
+        true
+    }
+}
+
 /// The installed ASIO drivers as output devices (registry only; no driver is
 /// loaded here).
 pub fn devices() -> Vec<OutputDevice> {
@@ -484,6 +513,9 @@ pub struct AsioOutput {
     status: OutputStatus,
     /// Shared with each open's render state, so the count spans reopens.
     starvation: Arc<Starvation>,
+    /// The open stream's spec, for a reopen after a driver reset.
+    spec: Option<AudioOutputSpec>,
+    resets: ResetBudget,
 }
 
 impl AsioOutput {
@@ -501,7 +533,33 @@ impl AsioOutput {
             control: Arc::new(VolumeControl::default()),
             status: OutputStatus::default(),
             starvation: Arc::new(Starvation::default()),
+            spec: None,
+            resets: ResetBudget::default(),
         }
+    }
+
+    /// Answers a driver reset with a reopen (issue #24). ASIO drivers ask the
+    /// host to dispose and recreate their buffers through `kAsioResetRequest`
+    /// (or report a rate change); interfaces commonly do it just after
+    /// switching to a new sample rate, which stopped playback a moment into a
+    /// 192 kHz track. The reopen uses the same spec; what the old ring held
+    /// (at most ~200 ms) is not played. A driver that keeps asking, or one
+    /// that cannot open again (unplugged), ends playback with the lost error.
+    fn recover_from_reset(&mut self) -> Result<()> {
+        let lost = || Error::Output(LOST_NOTICE.into());
+        let Some(spec) = self.spec.clone() else {
+            return Err(lost());
+        };
+        if !self.resets.allow(Instant::now()) {
+            tracing::warn!("asio driver keeps requesting resets; stopping");
+            return Err(lost());
+        }
+        tracing::warn!("asio driver requested a reset; reopening it");
+        // `open` keeps the old `lost` flag set when it fails.
+        self.open(&spec).map_err(|e| {
+            tracing::warn!("asio reopen after a driver reset failed: {e}");
+            lost()
+        })
     }
 
     fn shutdown_worker(&mut self) {
@@ -604,6 +662,7 @@ impl AudioOutput for AsioOutput {
             }
         }
         self.input_bits = integer_input_bits(spec);
+        self.spec = Some(spec.clone());
         self.refresh_status();
         Ok(())
     }
@@ -614,7 +673,7 @@ impl AudioOutput for AsioOutput {
 
     fn write(&mut self, buf: &PcmBuffer) -> Result<()> {
         if self.lost.load(Ordering::SeqCst) {
-            return Err(Error::Output(LOST_NOTICE.into()));
+            self.recover_from_reset()?;
         }
         // Unscaled: the render callback applies the volume (`RenderState::render`).
         let float_target = self.format.is_some_and(AsioFormat::is_float);
@@ -648,6 +707,10 @@ impl AudioOutput for AsioOutput {
     }
 
     fn flush(&mut self) -> Result<()> {
+        if self.lost.load(Ordering::SeqCst) {
+            // A reopened driver starts from an empty ring: that is the flush.
+            return self.recover_from_reset();
+        }
         let Some(FlushHandle(state)) = self.flush else {
             return Ok(());
         };
@@ -953,6 +1016,35 @@ mod tests {
     use super::*;
     use crate::decode::StreamInfo;
     use crate::output::ExclusiveFallback;
+
+    #[test]
+    fn reset_budget_allows_a_few_reopens_per_window() {
+        let mut budget = ResetBudget::default();
+        let start = Instant::now();
+        for i in 0..ResetBudget::MAX as u64 {
+            assert!(budget.allow(start + Duration::from_secs(i)), "reset {i}");
+        }
+        assert!(
+            !budget.allow(start + Duration::from_secs(5)),
+            "a driver that keeps resetting is given up on"
+        );
+        // Once the first reset is older than the window, one more fits.
+        let later = start + ResetBudget::WINDOW + Duration::from_millis(1);
+        assert!(budget.allow(later));
+        assert!(!budget.allow(later));
+    }
+
+    #[test]
+    fn a_new_output_has_no_spec_to_reopen() {
+        let mut output = AsioOutput::new();
+        output.lost.store(true, Ordering::SeqCst);
+        let err = output.recover_from_reset().unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            Error::Output(LOST_NOTICE.into()).to_string()
+        );
+        assert!(output.resets.recent.is_empty(), "no reopen was attempted");
+    }
 
     #[test]
     fn output_latency_uses_the_driver_report_or_two_buffers() {
