@@ -44,6 +44,9 @@ pub struct AppState {
     /// is what a show from the tray re-applies and what close saves.
     pub last_size: Mutex<Option<(u32, u32)>>,
     pub cache: Mutex<Option<Arc<DiskCache>>>,
+    /// The `cache.dir` the open cache was built from ("" = default). A saved
+    /// change takes effect at the next start; this tells the UI it is pending.
+    pub cache_dir_at_start: Mutex<String>,
     pub artwork: Mutex<Option<Arc<ArtworkService>>>,
     pub lyrics: Mutex<Option<Arc<LyricsService>>>,
     pub scrobbler: Mutex<Option<Arc<ScrobblerService>>>,
@@ -63,6 +66,8 @@ pub struct AppState {
     pub token_store: RwLock<Option<Arc<dyn TokenStore>>>,
     /// Result of the startup keyring probe, exposed to the UI.
     pub keyring_status: Mutex<Option<KeyringStatus>>,
+    /// Why `config.toml` could not be read at startup (defaults in use).
+    pub config_problem: Mutex<Option<crate::config::ConfigProblem>>,
     pub media: Mutex<Option<crate::media_controls::MediaSession>>,
     pub discord: Mutex<Option<crate::discord::DiscordPresence>>,
     /// Hi-Fi Rack level meter emitter; idle unless the UI enables it.
@@ -182,6 +187,14 @@ impl AppState {
         self.cache.lock().unwrap().clone()
     }
 
+    pub fn set_cache_dir_at_start(&self, dir: String) {
+        *self.cache_dir_at_start.lock().unwrap() = dir;
+    }
+
+    pub fn cache_dir_at_start(&self) -> String {
+        self.cache_dir_at_start.lock().unwrap().clone()
+    }
+
     pub fn set_artwork(&self, artwork: ArtworkService) {
         *self.artwork.lock().unwrap() = Some(Arc::new(artwork));
     }
@@ -273,6 +286,14 @@ impl AppState {
             .unwrap()
             .clone()
             .unwrap_or_else(KeyringStatus::persistent)
+    }
+
+    pub fn set_config_problem(&self, problem: Option<crate::config::ConfigProblem>) {
+        *self.config_problem.lock().unwrap() = problem;
+    }
+
+    pub fn config_problem(&self) -> Option<crate::config::ConfigProblem> {
+        self.config_problem.lock().unwrap().clone()
     }
 
     pub fn set_media(&self, session: crate::media_controls::MediaSession) {

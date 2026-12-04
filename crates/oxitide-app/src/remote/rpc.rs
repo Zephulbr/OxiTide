@@ -874,6 +874,10 @@ mod tests {
         "set_hotkey_capture",
         "set_cache_max_size_mb",
         "set_cache_clear_on_exit",
+        // Desktop storage settings and the startup config notice.
+        "set_cache_dir",
+        "get_config_problem",
+        "open_config_folder",
         "get_logs_dir",
         "open_logs_folder",
         // The desktop pages' render-failure report; the phone has its own UI.

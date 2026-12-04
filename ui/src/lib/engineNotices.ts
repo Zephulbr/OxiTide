@@ -11,6 +11,10 @@ export const ENGINE_NOTICES: Readonly<Record<string, MessageKey>> = {
   "volume applied in software; bit-perfect compromised": "notice.softwareVolume",
   "output device disconnected": "notice.deviceDisconnected",
   "ASIO driver was reset or disconnected": "notice.asioLost",
+  // `output::NO_DEVICE_VOLUME_ERROR`: an error (strict exclusive fallback),
+  // shown in the error toast and as the output notice.
+  "the system cannot set this output device's volume, so exclusive mode would play at full digital level; allow the exclusive fallback (still bit-perfect at 100% app volume) or use shared mode":
+    "notice.noDeviceVolume",
 };
 
 /// The one composed notice: `ASIO unavailable (<reason>); using shared output`
@@ -25,4 +29,12 @@ export function engineNotice(text: string): string {
   const asio = ASIO_UNAVAILABLE.exec(text);
   if (asio) return t("notice.asioUnavailable", { reason: asio[1] });
   return sentenceCase(text);
+}
+
+/// An engine error event's message in the UI language when it is one of the
+/// fixed texts above; any other error (driver and network details) is shown
+/// exactly as it came.
+export function engineError(text: string): string {
+  const key = ENGINE_NOTICES[text];
+  return key ? t(key) : text;
 }
