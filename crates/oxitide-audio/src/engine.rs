@@ -570,6 +570,13 @@ impl Engine {
         self.inner.beat_jobs.cond.notify_all();
     }
 
+    /// Whether [`Engine::shutdown`] has run. A listener that delivers events
+    /// later, on a thread of its own, checks it so a retired engine's events
+    /// never arrive after the shutdown.
+    pub fn is_shut_down(&self) -> bool {
+        self.inner.shutdown.load(Ordering::SeqCst)
+    }
+
     pub fn set_quality(&self, quality: Quality) {
         *self.inner.quality.lock().unwrap() = quality;
         self.restart_current_at_position();
@@ -3709,6 +3716,9 @@ fn worker_main(
     ready: SyncSender<()>,
     mut output: Box<dyn AudioOutput>,
 ) {
+    // The worker fills the output ring; at normal priority a busy system
+    // could hold it off for longer than the ring's ~200 ms (issue #20).
+    let _priority = crate::thread_priority::raise(crate::thread_priority::AudioThread::Feeder);
     let _ = inner.fetcher.set(make_fetcher());
     let _ = ready.send(());
     let mut open_spec: Option<AudioOutputSpec> = None;
