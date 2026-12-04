@@ -415,6 +415,8 @@ fn main() {
             commands::get_favorite_mixes,
             commands::get_mix,
             commands::get_for_you,
+            commands::get_home_extras,
+            commands::get_history_mixes,
             commands::get_track_radio,
             commands::get_artist_radio,
             commands::get_similar_artists,

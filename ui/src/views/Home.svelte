@@ -4,6 +4,7 @@
     api,
     type Artist,
     type FeedActivity,
+    type HomeExtras,
     type PageItem,
     type PageSection,
   } from "../lib/api";
@@ -24,6 +25,7 @@
   import Loading from "../lib/components/Loading.svelte";
   import MediaCard from "../lib/components/MediaCard.svelte";
   import PageSections from "../lib/components/PageSections.svelte";
+  import RewindCard from "../lib/components/RewindCard.svelte";
   import SearchField from "../lib/components/SearchField.svelte";
   import { homeSearch } from "../lib/homeSearch.svelte";
   import { t } from "../lib/i18n.svelte";
@@ -57,6 +59,9 @@
       fetch: async () => buildSuggestions((await api.getHistoryPage(0, 60)).items, api),
       freshMs: 0,
     },
+    // TIDAL's Rewind link and listening-history mixes (its v2 home feed).
+    // They change monthly at most, so the default freshness is plenty.
+    extras: { key: "home:extras", fetch: () => api.getHomeExtras() },
   } satisfies Record<string, Source<unknown>>;
 
   const cachedEditorial = peek(sources.editorial);
@@ -68,6 +73,15 @@
   let suggestions = $state<HomeSuggestions | null>(null);
   let mixes = $state<PageItem[]>([]);
   let releases = $state<FeedActivity[]>([]);
+  let extras = $state<HomeExtras | null>(null);
+
+  const rewind = $derived(extras?.rewind ?? null);
+  const history = $derived(extras?.history ?? []);
+  /// The For You feed can carry the history mixes too; they show in their own row.
+  const madeMixes = $derived.by(() => {
+    const ids = new Set(history.map((item) => item.id));
+    return mixes.filter((item) => !ids.has(item.id));
+  });
 
   const hour = new Date().getHours();
   const hello = greeting(hour);
@@ -121,7 +135,7 @@
   /// rows sit below them all, so they wait too. A revisit with every personal
   /// source cached reveals at once.
   const REVEAL_CAP_MS = 2500;
-  const personalSources = [sources.shortcuts, sources.forYou, sources.feed, sources.suggestions];
+  const personalSources = [sources.shortcuts, sources.forYou, sources.feed, sources.suggestions, sources.extras];
   let personalSettled = $state(false);
   let capped = $state(personalSources.every((source) => peek(source as Source<unknown>) !== undefined));
   const ready = $derived(personalSettled || capped);
@@ -151,6 +165,7 @@
       part(sources.forYou, (sections) => (mixes = madeForYou(sections))),
       part(sources.feed, (feed) => (releases = feed)),
       part(sources.suggestions, (built) => (suggestions = built)),
+      part(sources.extras, (value) => (extras = value)),
     ]);
     personalSettled = true;
   }
@@ -253,6 +268,16 @@
     <div class="pending"><Loading /></div>
   {:else}
 
+  <!-- TIDAL Rewind, while TIDAL's feed carries it: a link out to the
+       year-in-review site. -->
+  <svelte:boundary onerror={shelfFailed}>
+  {#if rewind}
+    <section class="block rewind-block" aria-label={t("home.rewindEyebrow")}>
+      <RewindCard link={rewind} onerror={(e) => toasts.show(errorMessage(e), { severity: "error" })} />
+    </section>
+  {/if}
+  </svelte:boundary>
+
   <svelte:boundary onerror={shelfFailed}>
   {#if albumItems.length > 0}
     <section class="block">
@@ -271,13 +296,34 @@
   </svelte:boundary>
 
   <svelte:boundary onerror={shelfFailed}>
-  {#if mixes.length > 0}
+  {#if history.length > 0}
+    <section class="block">
+      <Carousel title={t("home.listeningHistory")}>
+        {#snippet controls()}
+          <button
+            type="button"
+            class="view-all"
+            onclick={() => nav.goto({ name: "section", source: "listeningHistory", title: t("home.listeningHistory") })}
+          >
+            {t("artist.viewAll")}
+          </button>
+        {/snippet}
+        {#each history as item (item.id)}
+          <MediaCard {item} variant="carousel" onclick={open(item)} />
+        {/each}
+      </Carousel>
+    </section>
+  {/if}
+  </svelte:boundary>
+
+  <svelte:boundary onerror={shelfFailed}>
+  {#if madeMixes.length > 0}
     <section class="block">
       <Carousel title={t("home.madeForYou")}>
         {#snippet controls()}
-          <button type="button" class="view-all" onclick={() => nav.goto({ name: "mixes" })}>See all</button>
+          <button type="button" class="view-all" onclick={() => nav.goto({ name: "mixes" })}>{t("artist.viewAll")}</button>
         {/snippet}
-        {#each mixes as item (item.id)}
+        {#each madeMixes as item (item.id)}
           <MediaCard {item} variant="carousel" onclick={open(item)} />
         {/each}
       </Carousel>
@@ -511,6 +557,10 @@
   @container shortcuts (width < 896px) {
     .shortcuts.continuing { grid-template-columns: minmax(0, 1fr); }
     .continuing .shortcut { display: none; }
+  }
+  /* One card, about two shortcut columns wide; full width when narrower. */
+  .rewind-block {
+    max-width: min(560px, 100%);
   }
   .hint {
     margin: -6px 0 12px;

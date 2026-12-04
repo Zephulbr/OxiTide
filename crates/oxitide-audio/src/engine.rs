@@ -5327,10 +5327,13 @@ mod tests {
         assert!(output.samples().len() >= 176_400);
     }
 
+    /// Paced: unpaced, a busy runner can let track 1 end on its own (a
+    /// gapless move on, no fade) before Next lands, and Next on the last
+    /// track then only stops it, which still meets the wait below (2026-12-03).
     #[test]
     fn skip_on_the_open_device_fades_out_the_old_track() {
         let (plan, files) = fixture_plan();
-        let (engine, output) = engine_with(plan, files);
+        let (engine, output) = paced_engine_with(plan, files);
         engine
             .handle(EngineCmd::PlayTracks {
                 items: vec![item(1), item(2)],
@@ -5339,6 +5342,11 @@ mod tests {
             .unwrap();
         wait_for(|| engine.state().position_ms > 100);
         assert_eq!(output.fade_outs(), 0);
+        assert_eq!(
+            engine.state().current.map(|c| c.track_id),
+            Some(1),
+            "Next must land while track 1 plays"
+        );
         let before = output.samples().len();
         engine.handle(EngineCmd::Next).unwrap();
         wait_for(|| {
@@ -10423,6 +10431,9 @@ mod tests {
         }
         fn flush(&mut self) -> Result<()> {
             self.inner.flush()
+        }
+        fn fade_out(&mut self) -> Result<()> {
+            self.inner.fade_out()
         }
         fn stop(&mut self) -> Result<()> {
             self.inner.stop()

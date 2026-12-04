@@ -749,6 +749,10 @@ mod tests {
         "get_playlist_tracks",
         "get_feed",
         "get_page",
+        // Desktop Home's Rewind link and listening-history row; the phone's
+        // Home has neither.
+        "get_home_extras",
+        "get_history_mixes",
         "get_artist_profile",
         // The own profile and its editor are desktop only; the phone's artist
         // page has no public-playlists shelf.
