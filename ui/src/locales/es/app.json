@@ -177,6 +177,7 @@
   "settings.cacheClearExit.label": "Vaciar la caché al salir",
   "settings.cacheLocation.label": "Ubicación",
   "settings.cacheLocation.description": "La carpeta que guarda las canciones en caché. Una carpeta nueva se usa desde el próximo inicio; las canciones ya guardadas se quedan en la anterior.",
+  "settings.cacheLocation.browse": "Examinar…",
   "settings.cacheLocation.change": "Cambiar",
   "settings.cacheLocation.useDefault": "Usar la predeterminada",
   "settings.cacheLocation.field": "Carpeta de la caché",

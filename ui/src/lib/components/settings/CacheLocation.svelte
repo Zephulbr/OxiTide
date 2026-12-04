@@ -61,6 +61,20 @@
     }
   }
 
+  /// The system folder picker; a chosen folder is saved (and checked) like a
+  /// typed one. Cancelling changes nothing.
+  async function browse() {
+    problem = "";
+    let dir: string | null;
+    try {
+      dir = await api.pickCacheDir();
+    } catch (e) {
+      problem = errorMessage(e);
+      return;
+    }
+    if (dir !== null) await save(dir);
+  }
+
   function submit(event: SubmitEvent) {
     event.preventDefault();
     if (draft.trim() === "") {
@@ -96,6 +110,9 @@
 {:else}
   <div class="current">
     <code class="path">{status.dir}</code>
+    <Button icon="folder" onclick={() => void browse()} disabled={saving}>
+      {t("settings.cacheLocation.browse")}
+    </Button>
     <Button icon="pencil" onclick={edit}>{t("settings.cacheLocation.change")}</Button>
     {#if status.configured_dir}
       <Button icon="undo-2" onclick={() => void save("")} disabled={saving}>

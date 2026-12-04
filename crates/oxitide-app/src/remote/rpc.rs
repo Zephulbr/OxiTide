@@ -876,6 +876,7 @@ mod tests {
         "set_cache_clear_on_exit",
         // Desktop storage settings and the startup config notice.
         "set_cache_dir",
+        "pick_cache_dir",
         "get_config_problem",
         "open_config_folder",
         "get_logs_dir",

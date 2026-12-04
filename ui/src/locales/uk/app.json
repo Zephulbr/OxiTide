@@ -177,6 +177,7 @@
   "settings.cacheClearExit.label": "Очищати кеш під час виходу",
   "settings.cacheLocation.label": "Розташування",
   "settings.cacheLocation.description": "Папка з кешованими треками. Нова папка діє з наступного запуску; уже кешовані треки лишаються в старій.",
+  "settings.cacheLocation.browse": "Огляд…",
   "settings.cacheLocation.change": "Змінити",
   "settings.cacheLocation.useDefault": "Використати типову",
   "settings.cacheLocation.field": "Папка кешу",

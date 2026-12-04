@@ -177,6 +177,7 @@
   "settings.cacheClearExit.label": "Gyorsítótár törlése kilépéskor",
   "settings.cacheLocation.label": "Hely",
   "settings.cacheLocation.description": "A gyorsítótárban tárolt számok mappája. Az új mappa a következő indítástól érvényes; a már tárolt számok a régiben maradnak.",
+  "settings.cacheLocation.browse": "Tallózás…",
   "settings.cacheLocation.change": "Módosítás",
   "settings.cacheLocation.useDefault": "Alapértelmezett használata",
   "settings.cacheLocation.field": "Gyorsítótár mappája",

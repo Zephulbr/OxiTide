@@ -43,6 +43,7 @@ socket2 = "0.6"
 # `.tar.gz` extraction (and the `zip` crate, with its advisories). Switching
 # the release config to "v1Compatible" (archived) artifacts would need it back.
 tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
+tauri-plugin-dialog = "2"
 
 [dev-dependencies]
 wiremock = "0.6"

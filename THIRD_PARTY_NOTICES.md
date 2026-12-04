@@ -197,6 +197,9 @@ Since 1.1.9 (2026-11-23) the HTTP client also trusts the system certificate
 store through `rustls-native-certs` 0.8 (Apache-2.0 OR ISC OR MIT), with
 `schannel` (MIT) on Windows and `openssl-probe` (MIT OR Apache-2.0) on Linux.
 All three were already in `Cargo.lock` through the updater; no new package.
+Since 1.1.15 (2026-12-04) the cache folder picker uses `tauri-plugin-dialog` 2.8
+and its `tauri-plugin-fs` 2.6 (both Apache-2.0 OR MIT), and `rfd` 0.16 (MIT),
+which opens the system's native folder dialog.
 
 HE-AAC test media is self-generated mathematical audio; provenance and encoder
 regeneration instructions are in `crates/oxitide-audio/tests/fixtures/README.md`.
