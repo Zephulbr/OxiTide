@@ -641,8 +641,8 @@
   },
   "settings.exclusiveFallback.description": {
     "status": "machine",
-    "source": "166cf194",
-    "draft": "650856b3"
+    "source": "a5fe3705",
+    "draft": "573e3c2b"
   },
   "settings.asioDriver.label": {
     "status": "machine",
@@ -886,8 +886,53 @@
   },
   "settings.cacheLocation.description": {
     "status": "machine",
-    "source": "fce02e57",
-    "draft": "a0354b29"
+    "source": "d7913916",
+    "draft": "4f75b0b6"
+  },
+  "settings.cacheLocation.change": {
+    "status": "machine",
+    "source": "c0bf75bd",
+    "draft": "3a375a18"
+  },
+  "settings.cacheLocation.useDefault": {
+    "status": "machine",
+    "source": "a769cedc",
+    "draft": "8b159a27"
+  },
+  "settings.cacheLocation.field": {
+    "status": "machine",
+    "source": "28a0a35a",
+    "draft": "5edb5fee"
+  },
+  "settings.cacheLocation.placeholder": {
+    "status": "machine",
+    "source": "7a467804",
+    "draft": "c83c56e0"
+  },
+  "settings.cacheLocation.errorEmpty": {
+    "status": "machine",
+    "source": "618dfc87",
+    "draft": "f6e8c527"
+  },
+  "settings.cacheLocation.errorRelative": {
+    "status": "machine",
+    "source": "033fcb14",
+    "draft": "50337cf0"
+  },
+  "settings.cacheLocation.errorUnusable": {
+    "status": "machine",
+    "source": "1cc5ab1a",
+    "draft": "6733b125"
+  },
+  "settings.cacheLocation.pending": {
+    "status": "machine",
+    "source": "7b724fcf",
+    "draft": "05dc70dc"
+  },
+  "settings.cacheLocation.pendingDefault": {
+    "status": "machine",
+    "source": "7265023f",
+    "draft": "7f9475aa"
   },
   "settings.cacheStatusUnavailable.label": {
     "status": "machine",
@@ -1436,8 +1481,8 @@
   },
   "settings.opt.fallback.shared": {
     "status": "machine",
-    "source": "72e0215d",
-    "draft": "78fba08e"
+    "source": "e3df0993",
+    "draft": "11249fe6"
   },
   "settings.opt.fallback.warnOnly": {
     "status": "machine",
@@ -5953,5 +5998,30 @@
     "status": "machine",
     "source": "62f1f959",
     "draft": "ef085570"
+  },
+  "notice.noDeviceVolume": {
+    "status": "machine",
+    "source": "8f62333d",
+    "draft": "7b5b3e11"
+  },
+  "configProblem.kept": {
+    "status": "machine",
+    "source": "72643638",
+    "draft": "a4997478"
+  },
+  "configProblem.notKept": {
+    "status": "machine",
+    "source": "48f00b1b",
+    "draft": "7384f4c2"
+  },
+  "configProblem.atLine": {
+    "status": "machine",
+    "source": "856aba3e",
+    "draft": "b8aca6d5"
+  },
+  "configProblem.openFolder": {
+    "status": "machine",
+    "source": "6a908402",
+    "draft": "db22e36f"
   }
 }

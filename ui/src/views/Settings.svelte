@@ -34,6 +34,7 @@
   import Loading from "../lib/components/Loading.svelte";
   import AutoMixPanel from "../lib/components/settings/AutoMixPanel.svelte";
   import Button from "../lib/components/settings/Button.svelte";
+  import CacheLocation from "../lib/components/settings/CacheLocation.svelte";
   import EqBands from "../lib/components/settings/EqBands.svelte";
   import NumberField from "../lib/components/settings/NumberField.svelte";
   import OutputDevicePicker from "../lib/components/settings/OutputDevicePicker.svelte";
@@ -1693,7 +1694,7 @@
                       {t("settings.cacheDisabled")}
                     </Notice>
                   </div>
-                {:else if cacheStatus.configured_dir && cacheStatus.dir !== cacheStatus.configured_dir}
+                {:else if !cacheStatus.restart_pending && cacheStatus.configured_dir && cacheStatus.dir !== cacheStatus.configured_dir}
                   <div class="inset">
                     <Notice kind="warning">
                       {t("settings.cacheFallbackDir", { dir: cacheStatus.dir })}
@@ -1738,7 +1739,7 @@
                   description={t("settings.cacheLocation.description")}
                   stacked
                 >
-                  <code class="path">{cacheStatus.dir}</code>
+                  <CacheLocation status={cacheStatus} onsaved={refreshCacheStatus} />
                 </SettingRow>
               {:else}
                 <SettingRow label={t("settings.cacheStatusUnavailable.label")} />
@@ -2121,17 +2122,6 @@
   }
   .fill.full {
     background: var(--warning);
-  }
-  .path {
-    display: block;
-    padding: 8px 12px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-control);
-    background: var(--surface-1);
-    color: var(--text-muted);
-    font-size: 12.5px;
-    overflow-wrap: anywhere;
-    user-select: all;
   }
   kbd {
     display: inline-block;

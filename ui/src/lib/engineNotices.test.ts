@@ -5,7 +5,7 @@ import engine from "../../../crates/oxitide-audio/src/engine.rs?raw";
 import output from "../../../crates/oxitide-audio/src/output.rs?raw";
 import routedOutput from "../../../crates/oxitide-audio/src/routed_output.rs?raw";
 import wasapiOutput from "../../../crates/oxitide-audio/src/wasapi_output.rs?raw";
-import { ENGINE_NOTICES, engineNotice } from "./engineNotices";
+import { ENGINE_NOTICES, engineError, engineNotice } from "./engineNotices";
 
 describe("engine notices", () => {
   it("matches text the audio engine still emits", () => {
@@ -25,5 +25,15 @@ describe("engine notices", () => {
       "ASIO unavailable (ASIO driver does not support 96 kHz); using shared output",
     );
     expect(engineNotice("something new; still shown")).toBe("Something new; still shown");
+  });
+
+  it("words the exclusive no-volume refusal and leaves other errors as they came", () => {
+    const refusal = Object.keys(ENGINE_NOTICES).find((text) => ENGINE_NOTICES[text] === "notice.noDeviceVolume");
+    expect(refusal).toBeDefined();
+    const shown = engineError(refusal!);
+    expect(shown).toContain("Knobs on your DAC");
+    expect(shown).toContain("Use a fallback");
+    expect(engineError("ASIO driver did not initialize in time")).toBe("ASIO driver did not initialize in time");
+    expect(engineError("boom")).toBe("boom");
   });
 });

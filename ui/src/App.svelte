@@ -54,6 +54,7 @@
   import { perfHooks } from "./lib/perfHooks";
   import { makeSyntheticTracks } from "./lib/perfFixture";
   import { errorMessage } from "./lib/errors";
+  import { showConfigProblem } from "./lib/configProblem";
   import { menu } from "./lib/menu.svelte";
   import {
     escapeTarget, isShortcutHandled, matchShortcut, matchZoomShortcut, type ShortcutAction,
@@ -434,6 +435,7 @@
       void trackFlags.init();
       void perf.init();
       void mini.init();
+      void showConfigProblem(toasts);
     });
   });
 

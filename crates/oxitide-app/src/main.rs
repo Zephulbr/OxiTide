@@ -160,9 +160,10 @@ fn main() {
     init_logging();
     panic_log::install();
     perf::mark("logging_ready");
-    let config = config::Config::load();
+    let (config, config_problem) = config::Config::load_reporting();
     perf::mark("config_loaded");
     let state = AppState::default();
+    state.set_config_problem(config_problem);
     let (token_store, keyring_status) = oxitide_tidal::token_store::select_token_store(
         &oxitide_tidal::token_store::SystemKeyringProbe,
     );
@@ -175,6 +176,7 @@ fn main() {
     state.set_token_store(token_store);
     state.set_keyring_status(keyring_status.clone());
     state.set_cache(player::build_cache(&config));
+    state.set_cache_dir_at_start(config.cache.dir.trim().to_string());
     perf::mark("cache_ready");
     // One client (one connection pool and TLS setup) for the side services:
     // cover palettes, lyrics and scrobbling (Track 13). Clones share it.
@@ -562,6 +564,9 @@ fn main() {
             commands::set_hotkey_capture,
             commands::set_cache_max_size_mb,
             commands::set_cache_clear_on_exit,
+            commands::set_cache_dir,
+            commands::get_config_problem,
+            commands::open_config_folder,
             commands::get_custom_titlebar,
             commands::set_snap_target,
             commands::get_logs_dir,

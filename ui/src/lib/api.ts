@@ -513,6 +513,14 @@ export interface CacheStatus {
   max_bytes: number;
   usable: boolean;
   configured_dir: string;
+  /// `configured_dir` changed since startup; it applies at the next start.
+  restart_pending: boolean;
+}
+/// Why config.toml could not be read at startup (`ConfigProblem` in config.rs).
+export interface ConfigProblem {
+  message: string;
+  line: number | null;
+  backup: string | null;
 }
 /// The jamming cat's coat (`CatjamCoat` in config.rs; frames in catjamSprite.ts).
 export type CatjamCoat = "white" | "black" | "ginger" | "grey" | "tuxedo" | "cream";
@@ -1049,7 +1057,12 @@ export const api = {
   setCacheClearOnExit: (enabled: boolean) =>
     invoke<void>("set_cache_clear_on_exit", { enabled }),
   getCacheStatus: () => invoke<CacheStatus>("get_cache_status"),
+  /// Saves the cache folder ("" = default) for the next start. Rejects with
+  /// "relative" or "unusable" when the folder cannot be used.
+  setCacheDir: (dir: string) => invoke<void>("set_cache_dir", { dir }),
   clearCache: () => invoke<void>("clear_cache"),
+  getConfigProblem: () => invoke<ConfigProblem | null>("get_config_problem"),
+  openConfigFolder: () => invoke<void>("open_config_folder"),
   getCustomTitlebar: () => invoke<boolean>("get_custom_titlebar"),
   setSnapTarget: (target: SnapTarget | null) => invoke<void>("set_snap_target", { target }),
   getLogsDir: () => invoke<string>("get_logs_dir"),

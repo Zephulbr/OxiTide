@@ -198,6 +198,13 @@ setting is touched: Playback runs Streaming → Output → Volume leveling → E
 color not in Rack, AutoMix needs a crossfade). Rack skins the switch as a square lamp key in
 `rack.css`.
 
+Storage → Cache location (issue #24, 2026-12-04): `CacheLocation.svelte` shows the folder in
+use as a muted path box (`--surface-1`, hairline, selectable) with **Change** (pencil) and,
+when a folder is set, **Use default** (undo) beside it; they wrap under the path when narrow.
+Change swaps the box for a `.search-input` field with Apply (primary) and Cancel; Escape
+cancels. A refusal shows as one `--danger` line under the field, which stays open. A saved
+change waits for the next start, shown as an info `Notice` under the row.
+
 Phone remote card, Linux firewall (2026-11-05): when the status reports an active `ufw` or
 `firewalld` that does not (or may not) allow the port, a warning `Notice` inset below the card's
 rows names the firewall, says why a phone needs the TCP port, and shows the command as selectable
