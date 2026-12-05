@@ -41,7 +41,9 @@
   import Carousel from "../lib/components/Carousel.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import HomeHero from "../lib/components/HomeHero.svelte";
+  import Icon from "../lib/components/Icon.svelte";
   import Loading from "../lib/components/Loading.svelte";
+  import Button from "../lib/components/settings/Button.svelte";
   import LocalMixShelf from "../lib/components/LocalMixShelf.svelte";
   import MediaCard from "../lib/components/MediaCard.svelte";
   import PageSections from "../lib/components/PageSections.svelte";
@@ -156,6 +158,9 @@
   const blocks = $derived(
     composeHome({ local, tidal, shelves, shelvesLoaded, sound, analysisOn, analysis: analysisStatus.status }),
   );
+  /// The invitation is all Home has (TIDAL is the only source and signed out): it becomes a
+  /// centred panel, so the page does not read as one that failed to load (T45 1).
+  const inviteOnly = $derived(blocks.length === 1 && blocks[0].kind === "tidal-invite");
 
   /// Recently played albums, as album cards.
   const albumItems = $derived<PageItem[]>(
@@ -630,6 +635,15 @@
         </section>
       {:else if block.kind === "tidal-personal"}
         {@render tidalPersonal()}
+      {:else if block.kind === "tidal-invite" && inviteOnly}
+        <section class="block invite-panel" aria-labelledby="home-sign-in-title">
+          <span class="invite-icon"><Icon name="log-in" size={26} /></span>
+          <h2 id="home-sign-in-title">{t("login.title")}</h2>
+          <p class="muted">{t("home.tidalInvite")}</p>
+          <Button variant="primary" icon="log-in" compact={false} onclick={openTidalSignIn}>
+            {t("sources.tidal.signIn")}
+          </Button>
+        </section>
       {:else if block.kind === "tidal-invite"}
         <section class="block note invite">
           <p class="muted">{t("home.tidalInvite")}</p>
@@ -873,6 +887,37 @@
   }
   .note-action:hover {
     background: var(--surface-3);
+  }
+  /* TIDAL is the only source and signed out: the invitation is the page's one block, so it
+     stands as a centred panel with the primary button rather than a lone compact row. */
+  .invite-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    max-width: 30rem;
+    margin: 32px auto 0;
+    padding: 32px 24px;
+    text-align: center;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--surface-1);
+  }
+  .invite-icon {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent);
+  }
+  .invite-panel h2 {
+    margin: 4px 0 0;
+    font-size: 20px;
+  }
+  .invite-panel p {
+    margin: 0 0 6px;
   }
   .eyebrow {
     margin: 0 0 4px;

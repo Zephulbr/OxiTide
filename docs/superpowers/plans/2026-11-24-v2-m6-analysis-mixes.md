@@ -3,8 +3,8 @@
 - **Date:** 2026-11-24
 - **Status:** Code complete; owner smokes open. Waves 1 and 2 landed on the integration branch (T42, T44, T43, T45:
   2026-11-25); wave 3 (T46, T47) landed 2026-11-27, and T48 the same day; T49–T51 on 2026-11-27, T52 on 2026-11-28
-  (with the Linux-only clippy warnings fixed). Open: the smokes in `notes/2026-11-28-v2-m6-smoke.md` (S16 included)
-  and the T45 1 question; Linux waits for `notes/2026-11-27-linux-native-v2-checks.md`.
+  (with the Linux-only clippy warnings fixed). Open: the smokes in `notes/2026-11-28-v2-m6-smoke.md` (S16 included);
+  Linux waits for `notes/2026-11-27-linux-native-v2-checks.md`. The T45 1 question is answered (2026-12-05, below).
 - **Spec:** `docs/superpowers/specs/2026-10-17-oxitide-v2-modular-sources-design.md`, milestone M6:
   "Audio analysis + AutoMix stored features; local mixes — visible change: mixes and smoother local
   transitions". Decisions: V2-D14 (analysis), V2-D28 (its scope, scheduling, toggles, costs),
@@ -796,7 +796,11 @@
     `lib/settingsJump.svelte.ts`), not a search entry: it shows only while TIDAL is on and signed out, and a
     search result must never land on a missing row. Last.fm and ListenBrainz stay on *Connections*: the owner
     chose the link fix over regrouping.
-  - **Still open:** whether a signed-out TIDAL-only Home shows the full sign-in page again (T45 1).
+  - **T45 1, answered (owner, 2026-12-05):** a signed-out TIDAL-only Home does **not** show the full sign-in page
+    again; it stays Home with a Sign in button. Since the invitation is then Home's only block, it is drawn as a
+    centred panel (heading, the invitation sentence, the primary Sign in button) instead of the compact row, so the
+    page does not read as one that failed to load. Beside Local's shelves it stays the compact row. Landed on
+    `fix/v2-home-signin-panel` (`Home.svelte`, `HomeSources.test.ts`, `DESIGN.md` §2.14); no new strings.
 
 ## What is on `main` for M6
 

@@ -230,6 +230,22 @@ describe("Home with TIDAL signed out", () => {
     expect(n.goto).toHaveBeenCalledWith({ name: "settings" });
     // Settings opens scrolled to TIDAL's sign-in form, which takes focus.
     expect(settingsJump.take()).toBe(TIDAL_SIGN_IN_ROW);
+    // Beside Local's shelves the invitation stays a compact row, not the panel.
+    expect(screen.queryByRole("region", { name: "Sign in to TIDAL" })).toBeNull();
+  });
+
+  it("with TIDAL the only source, the invitation is a centred panel that leads to the sign-in form", async () => {
+    sources.apply([info("tidal", "ready")]);
+    const n = mount({ tidalSignedIn: false });
+    const panel = await screen.findByRole("region", { name: "Sign in to TIDAL" });
+    expect(panel.textContent).toMatch(/TIDAL is signed out/);
+    expect(screen.queryByText("From TIDAL")).toBeNull();
+    for (const call of [api.getHome, api.getForYou, api.getUserPlaylists, api.getFeed, api.getHistoryPage]) {
+      expect(call).not.toHaveBeenCalled();
+    }
+    await fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(n.goto).toHaveBeenCalledWith({ name: "settings" });
+    expect(settingsJump.take()).toBe(TIDAL_SIGN_IN_ROW);
   });
 });
 

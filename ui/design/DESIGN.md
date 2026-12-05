@@ -1163,6 +1163,12 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
 - **The compact rows** (TIDAL signed out; Local on with no shelf yet) are one line in a bordered
   `--surface-1` box (`--radius-card`, 12px/16px padding): a `--text-muted` sentence and, after it, a
   `--surface-2` button (sign in) or a `.view-all` text link (browse albums). They take no shelf height.
+- **The sign-in panel** (T45 1, owner 2026-12-05): when TIDAL is the only source and signed out, the
+  invitation is Home's one block, so instead of the compact row it is a centred panel (max 30rem, 32px
+  from the masthead, 32px/24px padding, the same `--surface-1` box and `--radius-card`): a 52px round
+  `log-in` badge (accent at 14% behind an `--accent` icon), "Sign in to TIDAL" as a 20px `h2`, the
+  invitation sentence in `--text-muted`, and the primary `Button` (`log-in`, full size). Home never
+  turns back into the full sign-in page; Sign in opens Settings at TIDAL's sign-in form.
 - **The mix page** is a Local list page: `DetailHeader` (kicker "Mix", the mosaic as its cover, the track
   count as its stats line, Play and Shuffle), *Save as playlist* beside them as a `DetailAction`, and
   the Local track table below. A mix that is gone shows an `EmptyState` heading and a button back to
