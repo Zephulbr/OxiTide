@@ -57,6 +57,7 @@ describe("rack mode", () => {
     expect(document.documentElement.dataset.mode).toBe("rack");
     expect(a.rackShell).toBe(true);
     expect(a.vinylRecords).toBe(true);
+    expect(a.scanRing).toBe(true);
     // A config written before a field existed picks up its default.
     expect(a.rack).toEqual({ deck_face: "cd", meters: "led", analyzer: "auto", lamp: "blue", eq_unit: false, lamp_brightness: 70 });
     // Rack draws its own materials: the Atmosphere effects stay off.

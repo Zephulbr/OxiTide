@@ -136,6 +136,9 @@ export interface Appearance {
   readonly ambientMotion: boolean;
   /// Profiles draws artists as vinyl records (Hi-Fi Rack only).
   readonly vinylRecords: boolean;
+  /// A source's state chip shows its work as a progress ring in place of the dot (Hi-Fi
+  /// Rack); off, the chip fills like water behind its text (Atmosphere, Studio).
+  readonly scanRing: boolean;
   /// Hi-Fi Rack: App mounts `RackShell` instead of the default shell (RK-D1).
   readonly rackShell: boolean;
   readonly rack: RackSettings;
@@ -436,6 +439,8 @@ export function createAppearance(): Appearance {
     get waveSeek() { return mode !== "rack"; },
     get ambientMotion() { return mode === "atmosphere" && !reducedMotion; },
     get vinylRecords() { return mode === "rack"; },
+    // A source's work as a ring in its state dot (Rack), else the chip fills like water.
+    get scanRing() { return mode === "rack"; },
     get rackShell() { return mode === "rack"; },
     get rack() { return rack; },
     get zoom() { return zoom; },

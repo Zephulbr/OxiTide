@@ -133,10 +133,10 @@ describe("the sidebar's source groups", () => {
     expect(chip.getAttribute("title")).toBe("disk gone");
   });
 
-  it("shows a scan's count beside the Local heading, from the activity the chip reads", () => {
+  it("shows a scan's progress beside the Local heading, from the activity the chip reads", () => {
     sources.apply([{ ...source("local", "ready"), activity: { kind: "scanning", done: 3, total: 10 } }]);
     setup();
-    expect(screen.getByRole("img", { name: t("source.activity.scanning", { done: 3, total: 10 }) })).toBeTruthy();
+    expect(screen.getByRole("img", { name: t("source.activity.scanningPercent", { progress: 0.3 }) })).toBeTruthy();
   });
 
   it("opens a Local page with its route, and folders stays active on a folder", async () => {
