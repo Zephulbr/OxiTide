@@ -154,7 +154,7 @@
         {#if moreMixId !== null}
           {@const mixId = moreMixId}
           <DetailAction
-            icon="sparkles"
+            icon="radio"
             label={t("local.mix.moreFromArtist")}
             title={t("local.mix.moreFromArtist")}
             onclick={() => nav.goto({ name: "local-mix", id: mixId })}

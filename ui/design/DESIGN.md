@@ -1092,7 +1092,7 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   row's button (chevron, the album or folder as the issue calls it with ellipsis, "12 files" in 12px
   `--text-muted`) and the actions (*Fix…* with `pencil`, *Fix now* with `wrench` where there is a
   one-click fix, *Ignore* with `eye-off`; the shared compact `Button`, the `.tool-btn` recipe, so
-  they are the same object as every other button; `sparkles` is kept for mixes and "similar").
+  they are the same object as every other button; `sparkles` is kept for local mixes and "similar").
   A hovered or open row sits on `--surface-2`. Under 560px of page width (a container query)
   the actions drop under the label. An open row lists, indented under the label, the values an
   inconsistency found with how many files carry each ("1969 · 8 files", "Not set · 2 files"), then
@@ -1147,8 +1147,8 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
 - **The mix page** is a Local list page: `DetailHeader` (kicker "Mix", the mosaic as its cover, the track
   count as its stats line, Play and Shuffle), *Save as playlist* beside them as a `DetailAction`, and
   the Local track table below. A mix that is gone shows an `EmptyState` heading and a button back to
-  Home. A local artist's page gains a *More from this artist* `DetailAction` (sparkles icon) only when
-  that mix has tracks.
+  Home. A local artist's page gains a *More from this artist* `DetailAction` (the `radio` icon, the
+  one TIDAL's artist radio has in the same place) only when that mix has tracks.
 - **Modes:** nothing here branches on mode. Atmosphere, Studio and Rack all take the page and the
   cards through the semantic tokens above; the Rack shell shows Home in its display unmodified.
 - **Phone:** *Local mixes* is a Library entry (sparkles) and a tile grid of the shelves (one cover, not the
