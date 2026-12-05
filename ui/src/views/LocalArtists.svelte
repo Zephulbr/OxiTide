@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, type ArtistSummary } from "../lib/api";
+  import { api, LOCAL_ART_CHANGED_EVENT, type ArtistSummary } from "../lib/api";
+  import { follow } from "../lib/follow";
   import { artistCardFromSummary } from "../lib/cardRows";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
@@ -42,6 +43,12 @@
 
   // The tag editor saved files: artists may have been renamed, merged or split.
   $effect(() => tagEditor.onSaved(() => untrack(restart)));
+
+  // Pictures were looked up or forgotten (V2-D44).
+  $effect(() => {
+    const following = follow(LOCAL_ART_CHANGED_EVENT, restart);
+    return () => following.stop();
+  });
 </script>
 
 <div class="artists">

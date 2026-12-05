@@ -8,6 +8,7 @@
 
 mod artwork;
 mod group;
+mod matching;
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -29,6 +30,7 @@ pub use group::{
     album_key, album_ref, artist_key, artist_ref, is_compilation, normalize_name, AlbumKey,
     ArtistKey,
 };
+pub use matching::{match_key, title_key};
 
 /// The version of what [`read_tags_and_cover`] makes of a file. Bump it whenever the
 /// same file would now read differently: the next scan then reads the tags of every

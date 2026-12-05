@@ -1,6 +1,13 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, type AlbumSort, type AlbumSummary, type SortDirection } from "../lib/api";
+  import {
+    api,
+    LOCAL_ART_CHANGED_EVENT,
+    type AlbumSort,
+    type AlbumSummary,
+    type SortDirection,
+  } from "../lib/api";
+  import { follow } from "../lib/follow";
   import { albumCardFromSummary } from "../lib/cardRows";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
@@ -62,6 +69,12 @@
 
   // The tag editor saved files: albums may have been renamed, merged or split.
   $effect(() => tagEditor.onSaved(() => untrack(restart)));
+
+  // Covers were looked up or forgotten (V2-D44).
+  $effect(() => {
+    const following = follow(LOCAL_ART_CHANGED_EVENT, restart);
+    return () => following.stop();
+  });
 </script>
 
 <div class="albums">

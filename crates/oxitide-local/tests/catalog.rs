@@ -17,7 +17,8 @@ use oxitide_core::{
 use oxitide_local::audio_key::AudioKey;
 use oxitide_local::catalog::LocalCatalog;
 use oxitide_local::index::{
-    ArtOrigin, Index, KeyedLocation, LocationArt, LocationKey, NewLocation,
+    ArtOrigin, ArtService, FetchedArt, FetchedKind, Index, KeyedLocation, LocationArt, LocationKey,
+    NewLocation,
 };
 use oxitide_local::tags::{self, FileTags};
 use oxitide_local::volume::{
@@ -694,6 +695,188 @@ async fn an_artist_picture_is_the_cover_of_their_own_albums() {
         .await
         .unwrap();
     assert_eq!(detail.artist.art, Some(alpha));
+}
+
+fn fetched(
+    kind: FetchedKind,
+    subject: &str,
+    service: ArtService,
+    art: Option<ArtRef>,
+    checked_at: i64,
+) -> FetchedArt {
+    FetchedArt {
+        kind,
+        subject: subject.to_owned(),
+        service,
+        art,
+        matched_by: Some("test".to_owned()),
+        checked_at,
+    }
+}
+
+/// An album none of whose files has an image is wanted until a service answered: a
+/// found cover for good, a miss until it is old. The found cover is the album's and
+/// its tracks' art until a file brings its own, and turning the service off takes it
+/// away.
+#[tokio::test]
+async fn an_album_without_an_image_shows_the_cover_looked_up_for_it() {
+    let library = shelf();
+    let index = &library.index;
+    let service = ArtService::MusicBrainz;
+    let wanted = index.wanted_albums(service, 1_000, 100).unwrap();
+    let titles: Vec<&str> = wanted.iter().map(|album| album.title.as_str()).collect();
+    assert!(
+        titles.contains(&"Alpha") && titles.contains(&"Gamma"),
+        "{titles:?}"
+    );
+    assert!(
+        !titles.contains(&"Pending"),
+        "an album still indexing is not wanted"
+    );
+    let alpha = wanted.iter().find(|album| album.title == "Alpha").unwrap();
+    assert_eq!(alpha.artist.as_deref(), Some("Artist A"));
+    let alpha_id = alpha.id.clone();
+    let gamma_id = wanted
+        .iter()
+        .find(|album| album.title == "Gamma")
+        .unwrap()
+        .id
+        .clone();
+
+    let cover = tags::art_ref(b"downloaded cover");
+    index
+        .record_fetched_art(fetched(
+            FetchedKind::Album,
+            &alpha_id,
+            service,
+            Some(cover.clone()),
+            500,
+        ))
+        .unwrap();
+    index
+        .record_fetched_art(fetched(FetchedKind::Album, &gamma_id, service, None, 500))
+        .unwrap();
+    let ids = |retry_before| -> Vec<String> {
+        index
+            .wanted_albums(service, retry_before, 100)
+            .unwrap()
+            .into_iter()
+            .map(|album| album.id)
+            .collect()
+    };
+    assert!(!ids(400).contains(&alpha_id) && !ids(400).contains(&gamma_id));
+    assert!(
+        !ids(600).contains(&alpha_id),
+        "a found cover is not looked up again"
+    );
+    assert!(ids(600).contains(&gamma_id), "an old miss is asked again");
+    assert!(
+        !index
+            .wanted_albums(ArtService::Tidal, 600, 100)
+            .unwrap()
+            .is_empty(),
+        "each service keeps its own rows"
+    );
+    assert_eq!(
+        index.fetched_images().unwrap(),
+        [cover.id().to_owned()].into_iter().collect()
+    );
+
+    let album = AlbumRef::new("local", &alpha_id).unwrap();
+    let detail = library.catalog.album(&album).await.unwrap();
+    assert_eq!(detail.album.art, Some(cover.clone()));
+    assert!(detail
+        .tracks
+        .iter()
+        .all(|track| track.art == Some(cover.clone())));
+
+    // A file of the album brings its own image: that one wins.
+    let own = tags::art_ref(b"the file's own cover");
+    let tags = on_album(
+        song("Extra", "Artist A", 9),
+        "Alpha",
+        Some("Artist A"),
+        2001,
+        &[],
+    );
+    add_with_art(&library, "Alpha/09 Extra.flac", tags, 41, &own);
+    let detail = library.catalog.album(&album).await.unwrap();
+    assert_eq!(detail.album.art, Some(own.clone()));
+
+    assert_eq!(index.forget_fetched_art(service).unwrap(), 2);
+    assert!(index.fetched_images().unwrap().is_empty());
+    let detail = library.catalog.album(&album).await.unwrap();
+    assert_eq!(
+        detail
+            .tracks
+            .iter()
+            .filter(|track| track.art.is_some())
+            .count(),
+        1,
+        "only the file with its own image keeps one"
+    );
+}
+
+/// A picture looked up for an artist comes before the stand-in cover, whatever source
+/// it names, and goes when the service is turned off.
+#[tokio::test]
+async fn an_artist_picture_looked_up_on_a_service_comes_before_their_covers() {
+    let library = shelf();
+    let index = &library.index;
+    let wanted = index.wanted_artists(ArtService::Tidal, 0, 100).unwrap();
+    let names: Vec<&str> = wanted.iter().map(|artist| artist.name.as_str()).collect();
+    let album_artists = ["Artist A", "artist b", "Artist C", "Various Artists"];
+    let leading = &names[..album_artists.len()];
+    assert!(
+        album_artists.iter().all(|name| leading.contains(name)),
+        "album artists come first: {names:?}"
+    );
+    let artist_a = wanted
+        .iter()
+        .find(|artist| artist.name == "Artist A")
+        .unwrap();
+    assert_eq!(artist_a.albums.first().map(String::as_str), Some("Alpha"));
+
+    let picture = ArtRef::new("tidal", "0a1b2c3d-0000-4000-8000-000000000001").unwrap();
+    index
+        .record_fetched_art(fetched(
+            FetchedKind::Artist,
+            &artist_a.id,
+            ArtService::Tidal,
+            Some(picture.clone()),
+            10,
+        ))
+        .unwrap();
+    assert!(!index
+        .wanted_artists(ArtService::Tidal, 100, 100)
+        .unwrap()
+        .iter()
+        .any(|artist| artist.name == "Artist A"));
+    assert!(
+        index.fetched_images().unwrap().is_empty(),
+        "a TIDAL picture is no download"
+    );
+    let detail = library
+        .catalog
+        .artist(&artist_ref("Artist A"))
+        .await
+        .unwrap();
+    assert_eq!(detail.artist.art, Some(picture.clone()));
+    assert_eq!(
+        index
+            .fetched_art(FetchedKind::Artist, &artist_a.id, ArtService::Tidal)
+            .unwrap()
+            .and_then(|row| row.art),
+        Some(picture)
+    );
+
+    index.forget_fetched_art(ArtService::Tidal).unwrap();
+    let detail = library
+        .catalog
+        .artist(&artist_ref("Artist A"))
+        .await
+        .unwrap();
+    assert_eq!(detail.artist.art, None, "the shelf has no covers");
 }
 
 #[tokio::test]

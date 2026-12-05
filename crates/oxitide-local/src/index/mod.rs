@@ -24,6 +24,7 @@
 //! the engine's track lookup. All methods are blocking: call them from a
 //! blocking context, not from an async runtime thread (V2-D23).
 
+mod fetched;
 mod read;
 mod schema;
 mod write;
@@ -37,6 +38,7 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::db::{self, Synchronous};
 
+pub use fetched::{ArtService, FetchedArt, FetchedKind, WantedAlbum, WantedArtist};
 pub use read::{
     ArtistRole, Counts, ExistingFile, FolderItem, IndexedPath, LocalLocation, LocalTrack, ScanRules,
 };

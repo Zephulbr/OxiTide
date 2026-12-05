@@ -39,6 +39,10 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         version: 5,
         sql: V5,
     },
+    Migration {
+        version: 6,
+        sql: V6,
+    },
 ];
 
 const V1: &str = r#"
@@ -203,5 +207,32 @@ CREATE TABLE root_scan (
     prefer_folder INTEGER NOT NULL,
     tag_reader INTEGER NOT NULL,
     PRIMARY KEY (volume_id, root_path)
+);
+"#;
+
+/// Pictures looked up on a service for what the files lack (V2-D44): an artist's
+/// picture (`kind` `artist`, `subject` the artist id) or the cover of an album with no
+/// image (`album`, the album id), one row per service asked.
+///
+/// - `art_source` / `art_id`: the picture found, as an art ref's two halves
+///   (`tidal` and a TIDAL image uuid, or `local` and the hash of a downloaded image);
+///   both NULL when the service had no match, so it is not asked again until
+///   `checked_at` is old.
+/// - `matched_by`: how the match was confirmed, for the log and the docs.
+///
+/// Subjects are the index's own ids, which are derived from tags (V2-D31), so a
+/// rebuilt index finds its rows again only if this table survived; a lost row is
+/// looked up again.
+const V6: &str = r#"
+CREATE TABLE fetched_art (
+    kind TEXT NOT NULL CHECK (kind IN ('artist', 'album')),
+    subject TEXT NOT NULL,
+    service TEXT NOT NULL,
+    art_source TEXT,
+    art_id TEXT,
+    matched_by TEXT,
+    checked_at INTEGER NOT NULL,
+    PRIMARY KEY (kind, subject, service),
+    CHECK ((art_source IS NULL) = (art_id IS NULL))
 );
 "#;

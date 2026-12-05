@@ -31,6 +31,7 @@ use tauri::http::{HeaderValue, Request, Response, StatusCode};
 use tauri::UriSchemeResponder;
 use tokio::sync::Semaphore;
 
+use crate::fetched_art::ImageStore;
 use crate::sources::local::LocalSource;
 
 /// The protocol's name: `oxiart://localhost/<id>/<size>` on WebKitGTK, and
@@ -105,6 +106,9 @@ pub struct LocalArt {
     /// Bounds the thumbnails made at once. A request waits for a permit before
     /// it decodes anything.
     generations: Arc<Semaphore>,
+    /// The downloaded covers (V2-D44): an image no library file holds is looked for
+    /// here, by the same hash.
+    fetched: Option<ImageStore>,
 }
 
 impl LocalArt {
@@ -120,7 +124,14 @@ impl LocalArt {
             source,
             dir,
             generations: Arc::new(Semaphore::new(generations)),
+            fetched: None,
         }
+    }
+
+    /// Serves the downloaded covers in `store` too.
+    pub fn with_fetched(mut self, store: ImageStore) -> Self {
+        self.fetched = Some(store);
+        self
     }
 
     /// Startup housekeeping, logged. Every `.tmp` file goes, and the thumbnails
@@ -156,7 +167,7 @@ impl LocalArt {
             .await
             .map_err(|_| ArtError::Unavailable)?;
         if sources.is_empty() {
-            return Err(ArtError::NotFound);
+            return self.fetched_thumbnail(art, size, path).await;
         }
         let permit = Arc::clone(&self.generations)
             .acquire_owned()
@@ -168,6 +179,34 @@ impl LocalArt {
             // thumbnail is being made, the slot stays taken until the work ends.
             let _permit = permit;
             generate(&library.catalog, &sources, &art, size, &target)
+        })
+        .await?
+        .map(|()| path)
+    }
+
+    /// The thumbnail of a downloaded cover no library file holds (V2-D44), made from
+    /// the store's copy when it still hashes to `art`.
+    async fn fetched_thumbnail(
+        &self,
+        art: &ArtRef,
+        size: u32,
+        path: PathBuf,
+    ) -> Result<PathBuf, ArtError> {
+        let Some(store) = self.fetched.clone() else {
+            return Err(ArtError::NotFound);
+        };
+        let permit = Arc::clone(&self.generations)
+            .acquire_owned()
+            .await
+            .map_err(|_| ArtError::Unavailable)?;
+        let (art, target) = (art.clone(), path.clone());
+        on_blocking_pool(move || {
+            let _permit = permit;
+            if is_cached(&target) {
+                return Ok(());
+            }
+            let original = store.read(&art).ok_or(ArtError::NotFound)?;
+            draw(&original, &art, size, &target)
         })
         .await?
         .map(|()| path)
@@ -347,7 +386,12 @@ fn generate(
         return Ok(());
     }
     let original = original_bytes(catalog, sources, art).ok_or(ArtError::NotFound)?;
-    let jpeg = render(&original, size).map_err(|error| {
+    draw(&original, art, size, target)
+}
+
+/// Draws `original`, the bytes of `art`, at `size` and writes the thumbnail to `target`.
+fn draw(original: &[u8], art: &ArtRef, size: u32, target: &Path) -> Result<(), ArtError> {
+    let jpeg = render(original, size).map_err(|error| {
         tracing::warn!("the cover {art} does not decode: {error}");
         ArtError::NotFound
     })?;
@@ -1151,6 +1195,34 @@ mod tests {
         fs::write(cache.join(thumbnail_name(cover.id(), 160)), b"").unwrap();
         assert_eq!(runtime.block_on(covers.cached_path(&cover, 160)), None);
         assert_eq!(runtime.block_on(covers.cached_path(&cover, 100)), None);
+    }
+
+    /// A cover looked up for an album (V2-D44) is in no library file: it is served from
+    /// the store of downloaded covers, by the same hash, and only by a service that has
+    /// the store.
+    #[test]
+    fn a_downloaded_cover_no_file_holds_is_served_from_the_store() {
+        let scratch = Scratch::new("fetched");
+        let (source, _index) = open_library(&scratch);
+        let store = ImageStore::new(scratch.0.join("fetched-art"));
+        let art = store.save(&jpeg(500, 500, [1, 2, 3])).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        let without = LocalArt::with_generations(Arc::clone(&source), scratch.cache().join("a"), 1);
+        assert_eq!(
+            runtime
+                .block_on(without.respond(&art_for(&art, 320)))
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        let covers =
+            LocalArt::with_generations(source, scratch.cache().join("b"), 1).with_fetched(store);
+        let response = runtime.block_on(covers.respond(&art_for(&art, 320)));
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(jpeg_size(response.body()), (320, 320));
     }
 
     #[test]
