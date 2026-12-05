@@ -5,6 +5,7 @@
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Icon from "../lib/components/Icon.svelte";
   import Loading from "../lib/components/Loading.svelte";
+  import Button from "../lib/components/settings/Button.svelte";
   import TagFixDialog from "../lib/components/TagFixDialog.svelte";
   import { endReached } from "../lib/endReached";
   import { errorMessage } from "../lib/errors";
@@ -204,23 +205,23 @@
               </button>
               <div class="actions">
                 {#if canOpenEditor(issue)}
-                  <button type="button" aria-describedby={`tag-issue-${index}`} onclick={() => openEditor(issue)}>
-                    <Icon name="pencil" size={14} />{t("tagHealth.action.fix")}
-                  </button>
+                  <Button icon="pencil" aria-describedby={`tag-issue-${index}`} onclick={() => openEditor(issue)}>
+                    {t("tagHealth.action.fix")}
+                  </Button>
                 {/if}
                 {#if issue.fix}
-                  <button type="button" aria-describedby={`tag-issue-${index}`} onclick={() => fix.open(issue)}>
-                    <Icon name="sparkles" size={14} />{t("tagHealth.action.fixNow")}
-                  </button>
+                  <Button icon="wrench" aria-describedby={`tag-issue-${index}`} onclick={() => fix.open(issue)}>
+                    {t("tagHealth.action.fixNow")}
+                  </Button>
                 {/if}
-                <button
-                  type="button"
+                <Button
+                  icon="eye-off"
                   aria-describedby={`tag-issue-${index}`}
                   disabled={pending[key]}
                   onclick={() => void setIgnored(issue, true)}
                 >
-                  <Icon name="eye-off" size={14} />{t("tagHealth.action.ignore")}
-                </button>
+                  {t("tagHealth.action.ignore")}
+                </Button>
               </div>
               {#if shownFiles > 0}
                 <div class="detail">
@@ -276,14 +277,14 @@
                 <span class="files-count muted">{t(KIND_TEXT[issue.kind].name)}</span>
               </span>
               <div class="actions">
-                <button
-                  type="button"
+                <Button
+                  icon="undo-2"
                   aria-describedby={`tag-ignored-${index}`}
                   disabled={pending[issueKey(issue)]}
                   onclick={() => void setIgnored(issue, false)}
                 >
-                  <Icon name="undo-2" size={14} />{t("common.undo")}
-                </button>
+                  {t("common.undo")}
+                </Button>
               </div>
             </div>
           {/each}
@@ -405,27 +406,14 @@
     flex: none;
     font-size: 12px;
   }
+  /* The shared compact `Button` (the `.tool-btn` recipe): the same object as every other
+     button in the app. */
   .actions {
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 4px;
-  }
-  .actions button {
-    display: inline-flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 6px;
-    padding: 4px 10px;
-    border-radius: var(--radius-control);
-    color: var(--text-muted);
-    font-size: 13px;
-  }
-  .actions button:hover:not(:disabled) {
-    background: var(--surface-3);
-    color: var(--text);
-  }
-  .actions button:disabled {
-    opacity: 0.5;
   }
   /* Narrow column: the actions drop under the label (a container query, not a JS width). */
   @container (max-width: 560px) {

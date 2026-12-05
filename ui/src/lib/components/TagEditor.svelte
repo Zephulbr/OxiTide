@@ -5,8 +5,10 @@
   import { failureText, jobErrorText } from "../tagFailure";
   import { COVER_WARN_BYTES, tagEditor, type FieldKey } from "../tagEditor.svelte";
   import Cover from "./Cover.svelte";
+  import DialogFooter from "./DialogFooter.svelte";
   import Icon from "./Icon.svelte";
   import Modal from "./Modal.svelte";
+  import Button from "./settings/Button.svelte";
 
   /// The tag editor (V2-D39), mounted once in App; anything opens it through `tagEditor.open`.
   /// The store holds the state and the rules; this file is the form, the progress and the report.
@@ -111,7 +113,7 @@
 </script>
 
 {#if phase !== "closed"}
-  <Modal {title} wide onclose={() => editor.close()}>
+  <Modal {title} form onclose={() => editor.close()}>
     <div class="editor">
       {#if phase === "reading"}
         <p class="status muted">{t("tagEditor.reading")}</p>
@@ -119,11 +121,9 @@
         <div class="scroll">
           <p class="status error" role="alert">{editor.readError}</p>
         </div>
-        <footer class="footer">
-          <div class="actions">
-            <button type="button" class="secondary" onclick={() => editor.close()}>{t("common.close")}</button>
-          </div>
-        </footer>
+        <DialogFooter>
+          <Button compact={false} onclick={() => editor.close()}>{t("common.close")}</Button>
+        </DialogFooter>
       {:else if phase === "report"}
         <div class="scroll">
           <p class="summary" role="status">
@@ -161,16 +161,12 @@
             </ul>
           {/if}
         </div>
-        <footer class="footer">
-          <div class="actions">
-            {#if retryable}
-              <button type="button" class="secondary" onclick={() => void editor.retry()}>
-                <Icon name="refresh-cw" size={14} />{t("tagEditor.retryFailed")}
-              </button>
-            {/if}
-            <button type="button" class="primary" onclick={() => editor.close()}>{t("common.close")}</button>
-          </div>
-        </footer>
+        <DialogFooter>
+          {#if retryable}
+            <Button compact={false} icon="refresh-cw" onclick={() => void editor.retry()}>{t("tagEditor.retryFailed")}</Button>
+          {/if}
+          <Button compact={false} variant="primary" onclick={() => editor.close()}>{t("common.close")}</Button>
+        </DialogFooter>
       {:else}
         <form
           class="form"
@@ -400,25 +396,23 @@
           {/if}
           </div>
 
-          <footer class="footer">
-            <div class="state">
+          <DialogFooter>
+            {#snippet status()}
               {#if saving && progress}
-                <p class="status" role="status" aria-live="polite">
+                <p role="status" aria-live="polite">
                   {progress.waiting
                     ? t("tagEditor.waiting")
                     : t("tagEditor.saving", { done: Math.min(progress.done + 1, progress.total), total: progress.total })}
                 </p>
               {:else if editor.jobError !== ""}
-                <p class="status error" role="alert">{jobErrorText(editor.jobError)}</p>
+                <p class="error" role="alert">{jobErrorText(editor.jobError)}</p>
               {:else if editable.length === 0}
-                <p class="status muted">{t("tagEditor.nothingEditable")}</p>
+                <p class="muted">{t("tagEditor.nothingEditable")}</p>
               {/if}
-            </div>
-            <div class="actions">
-              <button type="button" class="secondary" onclick={() => editor.close()} disabled={saving}>{t("common.cancel")}</button>
-              <button type="submit" class="primary" disabled={!editor.canSave}>{t("common.save")}</button>
-            </div>
-          </footer>
+            {/snippet}
+            <Button compact={false} onclick={() => editor.close()} disabled={saving}>{t("common.cancel")}</Button>
+            <Button compact={false} variant="primary" type="submit" disabled={!editor.canSave}>{t("common.save")}</Button>
+          </DialogFooter>
         </form>
       {/if}
     </div>
@@ -718,59 +712,6 @@
   .summary {
     margin: 0 0 8px;
     font-weight: 600;
-  }
-
-  /* Footer: what the job is doing on the left, the buttons on the right. */
-  .footer {
-    display: flex;
-    flex: none;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px 16px;
-    margin-top: 16px;
-    padding-top: 14px;
-    border-top: 1px solid var(--line);
-  }
-  .state {
-    flex: 1 1 200px;
-    min-width: 0;
-  }
-  .state:empty {
-    display: none;
-  }
-  .actions {
-    display: flex;
-    gap: 8px;
-    margin-left: auto;
-  }
-  .actions button {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 18px;
-    border-radius: var(--radius-control);
-    font-weight: 600;
-  }
-  .secondary {
-    border: 1px solid var(--line);
-    background: var(--surface-2);
-    color: var(--text-muted);
-  }
-  .secondary:hover:not(:disabled) {
-    color: var(--text);
-  }
-  .primary {
-    border: 1px solid transparent;
-    background: var(--accent);
-    color: var(--on-accent);
-  }
-  .primary:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--accent) 86%, var(--text));
-  }
-  .actions button:disabled {
-    cursor: default;
-    opacity: 0.5;
   }
 
   /* Narrower panels: the cover beside its buttons above the fields, then one column. */

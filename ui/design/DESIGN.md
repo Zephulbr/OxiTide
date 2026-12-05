@@ -1002,7 +1002,7 @@ mode changes it.
   *Show in folder*), the menu of a selection of local rows (one *Edit tags…* before *Remove*), and a
   *Edit* action (`pencil`) in a local album's header, whose tooltip reads "Edit album tags…". A TIDAL
   row never offers it, and a selection that has a TIDAL row does not either.
-- **Layout** (polished 2026-12-05): the shared `Modal` in its `wide` form, 760px (94vw at most,
+- **Layout** (polished 2026-12-05): the shared `Modal` in its `form` layout, 760px (94vw at most,
   88vh tall). The title stays at the top and a footer at the bottom (a `--line` rule above it: the
   job's status line on the left, Cancel and Save on the right); only the form between them scrolls,
   and nothing is ever wider than the panel. A 168px column on the left holds the cover; the fields
@@ -1013,8 +1013,9 @@ mode changes it.
   Labels are 12px 500-weight `--text-muted`; a field that was touched turns its label `--accent`.
   Inputs are 14px on `--surface-2` with a `--line` border and `--radius-control`; hover lifts the
   border toward `--text`, focus draws it in `--accent`. A field with a problem takes a `--danger`
-  border and a 12px `--danger` line under it. Save is the filled `--accent` button, Cancel the
-  `--surface-2` one; the cover buttons are quiet rows that take `--surface-2` on hover.
+  border and a 12px `--danger` line under it. The footer is the shared `DialogFooter` with the shared
+  `Button`s (Cancel secondary, Save primary: the `.tool-btn` recipe every other button uses, which
+  Rack skins as a key); the cover buttons are quiet rows that take `--surface-2` on hover.
 - **Several files**: a field they share shows its value; one they differ on is empty with the
   placeholder "Multiple values" and stays out of the change until it is typed in. Title is hidden
   (one title for many files would be a mistake). The Compilation checkbox is in the in-between state
@@ -1089,9 +1090,10 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   16px chevron, its name, a pill count on `--surface-3`) that folds its group, with a 13px
   `--text-muted` one-line explanation under it. Beneath, one row per issue on a two-column grid: the
   row's button (chevron, the album or folder as the issue calls it with ellipsis, "12 files" in 12px
-  `--text-muted`) and the actions (*Fix…* with `pencil`, *Fix now* with `sparkles` where there is a
-  one-click fix, *Ignore* with `eye-off`; 13px `--text-muted` text buttons that gain `--surface-3` on
-  hover). A hovered or open row sits on `--surface-2`. Under 560px of page width (a container query)
+  `--text-muted`) and the actions (*Fix…* with `pencil`, *Fix now* with `wrench` where there is a
+  one-click fix, *Ignore* with `eye-off`; the shared compact `Button`, the `.tool-btn` recipe, so
+  they are the same object as every other button; `sparkles` is kept for mixes and "similar").
+  A hovered or open row sits on `--surface-2`. Under 560px of page width (a container query)
   the actions drop under the label. An open row lists, indented under the label, the values an
   inconsistency found with how many files carry each ("1969 · 8 files", "Not set · 2 files"), then
   the files by title (13px, ellipsis), 20 at first and *Show 50 more* below.
@@ -1099,18 +1101,21 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   list scrolls into view), as the Local lists page, so thousands of issues stay smooth. A refresh keeps
   which kinds are folded and which rows are open.
 - **Ignored**: a folded section at the end ("Ignored (4)", the same heading button) that opens to a
-  muted explanation and one row each (label, kind, *Undo* with `undo-2`).
+  muted explanation and one row each (label, kind, *Undo* with `undo-2`, the same compact `Button`).
 - **Empty states**: Local off or without folders (text and *Set up Local*), a library with no finished
   check yet, "Your tags look good" (an h2 with the number of files checked under it in `--text-muted`), and a failed read (the shared error line with *Retry*, above the last good list when there is
   one).
-- **Fix dialog** (`TagFixDialog.svelte`, on the shared `Modal`, 560px at most): the one-click fix
-  shows its exact change before anything is written. A line says how many files it changes, the issue's
-  label follows in `--text-muted`, then a *The change* block on `--surface-2` (`--radius-control`) of
-  field and new value pairs, and the files by title in a scrolling list (200px). When every file gets
-  its own value (numbering) the block is replaced by "What changes in each file" and each file's row
-  carries its value. A line says how many files are left out because their identity depends on their
-  tags. *Apply fix* is the accent button. While it runs the buttons are off and a 12px line reads
-  "Saving 3 of 12…". The report is the tag editor's (§2.11): one 600-weight summary line, the files
+- **Fix dialog** (`TagFixDialog.svelte`, the shared `Modal` in its `form` layout, 600px, 94vw at
+  most): the one-click fix shows its exact change before anything is written. The title and the
+  `DialogFooter` stay in view and only the change scrolls between them. A line says how many files it
+  changes, the issue's label follows in `--text-muted`, then a *The change* block on `--surface-2`
+  (`--line` border, `--radius-control`) of field and new value pairs (values 600-weight), and the files
+  by title as bordered rows (36px, alternate rows faintly on `--surface-2`). When every file gets its
+  own value (numbering) the block is replaced by "What changes in each file" and each file's row
+  carries its value on the right in tabular figures. A line says how many files are left out because
+  their identity depends on their tags. The footer holds Cancel and *Apply fix* (`wrench`), the shared
+  `Button` (secondary and primary), as the tag editor's does. While it runs the buttons are off and
+  the footer's 12px line reads "Saving 3 of 12…". The report is the tag editor's (§2.11): one 600-weight summary line, the files
   that failed with their reasons in words, *Restore* and *Retry the failed files*. Another running
   job (busy) is a plain message on the confirmation, which stays open.
 - **Privacy**: a label, a value and a file's title are the user's own tags. They are shown as text and
