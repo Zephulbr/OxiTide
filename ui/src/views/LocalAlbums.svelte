@@ -68,9 +68,11 @@
   <header class="page-head">
     <div class="title-block">
       <h2>{t("route.albums")}</h2>
-      {#if !list.loading && list.error === "" && list.items.length > 0}
-        <span class="summary tnum">{t("albums.count", { count: list.total })}</span>
-      {/if}
+      <!-- Space held while loading (no "0 albums" flash, no header reflow), as on TIDAL's Artists. -->
+      <span
+        class="summary tnum"
+        style:visibility={list.items.length === 0 || list.error !== "" ? "hidden" : undefined}
+      >{t("albums.count", { count: list.total })}</span>
     </div>
     <div class="tools">
       {#if genres.length > 0}
@@ -113,7 +115,7 @@
       action={local?.state === "needs_setup" ? { label: t("nav.local.setUp"), run: () => openLocalSetup(nav) } : undefined}
     />
   {:else}
-    <div class="grid pane" role="list">
+    <div class="grid pane arrive" role="list">
       {#each cards as card (card.id)}
         <div class="cell" role="listitem">
           <MediaCard {card} variant="tile" onclick={() => { if (card.route) nav.goto(card.route); }} />

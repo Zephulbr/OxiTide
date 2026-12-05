@@ -401,7 +401,8 @@ link). Tracks, artists and action cards (`playButton`, e.g. Home's radios) stay 
 button. Feed releases keep their own card (`FeedTimeline`), whose
 hover is still `--surface-2`. Profiles
 use Albums' shelf (24px inset, eight columns stepping down by container query, album
-tile padding and caption type) and draw each artist as a round portrait; in Rack only
+tile padding and caption type) and draw each artist as a round portrait (`ArtistRecord`, shared
+with the Local Artists page; the name centred under it); in Rack only
 (`appearance.vinylRecords`) it is a **record** (portrait as the label on a vinyl disc;
 `--vinyl*` material tokens, black in every theme). Hover only zooms the image inside its circle
 and underlines the name like a `NameLink` (no card wash or lift). In name order, letter groups are crate dividers.
@@ -847,7 +848,19 @@ branches on mode.
   cannot play, and play-all and play-folder skip it.
 - **Folder row** (folder browser): one row of at least 40px, the folder icon and the name in
   `--text-muted`. Hover and focus take `--surface-2` and `--text`, as a menu row does. Subfolders sit
-  above the track table.
+  above the track table; beside one they scroll on their own past 40% of the view. A folder's head is
+  the Tracks page's: Shuffle, Play, then *Add to queue*, the 32px round outline buttons. A folder
+  with tracks fills the view (the table scrolls); one with only subfolders is a plain scrolling page.
+- **The Local pages match TIDAL's** (each element is the TIDAL page's own, not a look-alike):
+  - *Artists* draws each artist as `ArtistRecord` (`lib/components/ArtistRecord.svelte`), the card
+    TIDAL's Artists page uses: the round portrait with the name centred under it, a record in Rack.
+  - *Albums* and *Artists* hold the count's line while loading (hidden, so the header never moves) and
+    the grid rises in (`.arrive`).
+  - *A Local album* has TIDAL's stats line (the year when tagged, the track count, the length), the
+    *Add* (`list-plus`) action, and one "Volume N" section per disc of a multi-disc album.
+  - *A Local artist* is a scrolling page (as TIDAL's), its *Albums* and *Tracks* sections under the
+    app's `h3` with TIDAL's shelf spacing (28px) and rise.
+  - *A Local mix* and *a folder* fill the view with their track table, as TIDAL's mix does.
 - **Local list toolbar**: the page title, then the count in `--text` at 62%, then the genre and
   sort selects (the shared `SortSelect`). On the artists page, *Show all artists* is a pill with a
   1px `--line` outline; when on, it takes the accent tint of the nav's current item.

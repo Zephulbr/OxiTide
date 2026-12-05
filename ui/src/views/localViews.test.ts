@@ -151,6 +151,17 @@ describe("Local artists", () => {
       }),
     );
   });
+
+  it("shows each artist as TIDAL's Artists page does, and opens its page", async () => {
+    api.libraryArtists.mockResolvedValue({ items: [{ artist: "local:a1", name: "Band" }], total: 1 });
+    const nav = fakeNav();
+    render(LocalArtists, { nav });
+    const name = await screen.findByText("Band");
+    const card = name.closest(".card") as HTMLElement;
+    expect(card.tagName).toBe("BUTTON");
+    await fireEvent.click(card);
+    expect(nav.goto).toHaveBeenCalledWith({ name: "artist", id: "local:a1" });
+  });
 });
 
 describe("Local tracks", () => {
@@ -197,6 +208,19 @@ describe("Local album", () => {
     expect(api.libraryAlbum).toHaveBeenCalledWith("local:b1");
     await fireEvent.click(screen.getByTitle(t("album.favorite")));
     expect(favorites.toggleAlbum).toHaveBeenCalledWith("local:b1");
+  });
+
+  it("reads as TIDAL's album does: the year and length in its stats, one section per disc", async () => {
+    const tracks = [
+      { ...track(1), disc_number: 1 },
+      { ...track(2), disc_number: 2 },
+    ];
+    api.libraryAlbum.mockResolvedValue({ album: { ...album(1), artists: [], year: 1977 }, tracks });
+    render(LocalAlbum, { id: "local:b1", nav: fakeNav(), player: fakePlayer(), favorites: fakeFavorites(), toasts });
+    await waitFor(() => expect(screen.getByText("Song 2")).toBeTruthy());
+    expect(screen.getByText(`1977 · ${t("common.trackCount", { count: 2 })} (2:00)`)).toBeTruthy();
+    expect(screen.getByText(t("table.volume", { volume: 1 }))).toBeTruthy();
+    expect(screen.getByText(t("table.volume", { volume: 2 }))).toBeTruthy();
   });
 });
 

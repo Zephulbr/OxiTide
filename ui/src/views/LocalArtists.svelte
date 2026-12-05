@@ -1,14 +1,13 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api, type ArtistSummary } from "../lib/api";
-  import { artistCardFromSummary } from "../lib/cardRows";
+  import ArtistRecord from "../lib/components/ArtistRecord.svelte";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Loading from "../lib/components/Loading.svelte";
-  import MediaCard from "../lib/components/MediaCard.svelte";
   import { endReached } from "../lib/endReached";
   import { createPagedList } from "../lib/libraryPager.svelte";
-  import { LOCAL_SOURCE, libraryErrorMessage, memoizedBy, openLocalSetup } from "../lib/localLibrary";
+  import { LOCAL_SOURCE, libraryErrorMessage, openLocalSetup } from "../lib/localLibrary";
   import type { Nav } from "../lib/nav.svelte";
   import { sources } from "../lib/sources.svelte";
   import { tagEditor } from "../lib/tagEditor.svelte";
@@ -23,8 +22,6 @@
     api.libraryArtists(LOCAL_SOURCE, { include_track_artists: showAll, page: { offset, limit } }),
   );
 
-  const cardOf = memoizedBy(artistCardFromSummary);
-  const cards = $derived(list.items.map(cardOf));
   const local = $derived(sources.get(LOCAL_SOURCE));
 
   function restart() {
@@ -48,9 +45,11 @@
   <header class="page-head">
     <div class="title-block">
       <h2>{t("route.artists")}</h2>
-      {#if !list.loading && list.error === "" && list.items.length > 0}
-        <span class="summary tnum">{t("local.artists.count", { count: list.total })}</span>
-      {/if}
+      <!-- Space held while loading (no "0 artists" flash, no header reflow), as on TIDAL's Artists. -->
+      <span
+        class="summary tnum"
+        style:visibility={list.items.length === 0 || list.error !== "" ? "hidden" : undefined}
+      >{t("local.artists.count", { count: list.total })}</span>
     </div>
     <button
       class="toggle"
@@ -72,10 +71,15 @@
       action={local?.state === "needs_setup" ? { label: t("nav.local.setUp"), run: () => openLocalSetup(nav) } : undefined}
     />
   {:else}
-    <div class="grid pane" role="list">
-      {#each cards as card (card.id)}
+    <!-- TIDAL's Artists cards (ArtistRecord): a round portrait, the name centred under it. -->
+    <div class="grid pane arrive" role="list">
+      {#each list.items as artist (artist.artist)}
         <div class="cell" role="listitem">
-          <MediaCard {card} variant="tile" onclick={() => { if (card.route) nav.goto(card.route); }} />
+          <ArtistRecord
+            picture={artist.art}
+            name={artist.name}
+            onclick={() => nav.goto({ name: "artist", id: artist.artist })}
+          />
         </div>
       {/each}
     </div>
@@ -157,15 +161,5 @@
   }
   .sentinel {
     height: 1px;
-  }
-  .grid :global(.media.tile) {
-    padding: 10px;
-  }
-  .grid :global(.media .title) {
-    font-size: 15px;
-    font-weight: 600;
-  }
-  .grid :global(.media .sub) {
-    font-size: 13px;
   }
 </style>

@@ -138,7 +138,9 @@
   <ErrorState message={libraryErrorMessage(error)} onRetry={load} />
 {:else if detail}
   {@const data = detail}
-  <div class="view-fill artist-page">
+  <!-- A scrolling page as TIDAL's artist page is (not .view-fill: its albums and tracks are
+       taller than the window, and a fill page gives up the clearance above the player bar). -->
+  <div class="artist-page">
     <DetailHeader
       kicker={t("route.artist")}
       title={data.artist.name}
@@ -174,34 +176,38 @@
       {/snippet}
     </DetailHeader>
     {#if albumCards.length > 0}
-      <h3 class="section-title">{t("route.albums")}</h3>
-      <div class="album-grid pane" role="list">
-        {#each albumCards as card (card.id)}
-          <div class="cell" role="listitem">
-            <MediaCard {card} variant="tile" onclick={() => { if (card.route) nav.goto(card.route); }} />
-          </div>
-        {/each}
-      </div>
+      <section class="shelf">
+        <h3>{t("route.albums")}</h3>
+        <div class="album-grid pane" role="list">
+          {#each albumCards as card (card.id)}
+            <div class="cell" role="listitem">
+              <MediaCard {card} variant="tile" onclick={() => { if (card.route) nav.goto(card.route); }} />
+            </div>
+          {/each}
+        </div>
+      </section>
     {/if}
-    <h3 class="section-title">{t("route.tracks")}</h3>
-    <TrackTable
-      {view}
-      {nav}
-      {favorites}
-      {toasts}
-      kind="artist"
-      onPlay={playFrom}
-      onAddToPlaylist={playlistActions ? (track) => playlistActions.openPicker([track]) : undefined}
-      onAddManyToPlaylist={playlistActions ? (picked) => playlistActions.openPicker(picked) : undefined}
-      onEndReached={() => {
-        if (!tracks.loading && !tracks.done) void tracks.loadMore();
-      }}
-      playingTrackId={player.state.current?.track_id ?? null}
-      playbackRunning={player.state.playing}
-    />
-    {#if tracks.error !== ""}
-      <ErrorState message={libraryErrorMessage(tracks.error)} onRetry={() => tracks.loadMore()} />
-    {/if}
+    <section class="shelf">
+      <h3>{t("route.tracks")}</h3>
+      <TrackTable
+        {view}
+        {nav}
+        {favorites}
+        {toasts}
+        kind="artist"
+        onPlay={playFrom}
+        onAddToPlaylist={playlistActions ? (track) => playlistActions.openPicker([track]) : undefined}
+        onAddManyToPlaylist={playlistActions ? (picked) => playlistActions.openPicker(picked) : undefined}
+        onEndReached={() => {
+          if (!tracks.loading && !tracks.done) void tracks.loadMore();
+        }}
+        playingTrackId={player.state.current?.track_id ?? null}
+        playbackRunning={player.state.playing}
+      />
+      {#if tracks.error !== ""}
+        <ErrorState message={libraryErrorMessage(tracks.error)} onRetry={() => tracks.loadMore()} />
+      {/if}
+    </section>
   </div>
 {:else}
   <EmptyState message={t("local.error.notFound")} />
@@ -211,13 +217,18 @@
   .artist-page {
     container-type: inline-size;
   }
-  .section-title {
-    margin: 20px 0 8px;
-    color: var(--text-muted);
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+  /* TIDAL's artist shelves: the app's h3 over each section, 28px between them, and the
+     same rise as they show. */
+  .shelf {
+    margin-top: 20px;
+    margin-bottom: 28px;
+    animation: shelf-in var(--dur-view) var(--ease-enter) backwards;
+  }
+  @keyframes shelf-in {
+    from {
+      opacity: 0;
+      transform: translateY(var(--rise));
+    }
   }
   /* The album cards: the Local albums grid's column steps (a container query). */
   .album-grid {

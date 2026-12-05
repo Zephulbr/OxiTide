@@ -147,10 +147,14 @@
   const title = $derived(id === null ? t("route.folders") : folderLabel || t("route.folder"));
 </script>
 
-<div class="view-fill folders-page">
+<!-- A folder with tracks fills the view (the table scrolls, as on the Tracks page); one with
+     only subfolders is a plain scrolling page, which keeps its clearance above the player bar. -->
+<div class="folders-page" class:view-fill={tracks.length > 0}>
   <div class="list-head">
     <h2>{title}</h2>
     {#if id !== null}
+      <!-- The Tracks pages' order: Shuffle, then Play; then this page's own Queue. -->
+      <button class="list-action" onclick={() => playFolder(true)} aria-label={t("menu.shuffle")} title={t("menu.shuffle")}><Icon name="shuffle" size={16} /></button>
       <button class="list-action" onclick={() => playFolder(false)} aria-label={t("local.folders.playFolder")} title={t("local.folders.playFolder")}><Icon name="play" size={16} /></button>
       <button class="list-action" onclick={() => queueFolder()} aria-label={t("local.folders.queue")} title={t("local.folders.queue")}><Icon name="plus" size={16} /></button>
     {/if}
@@ -180,6 +184,7 @@
         {nav}
         {favorites}
         {toasts}
+        fill
         kind="library"
         onPlay={playFrom}
         onAddToPlaylist={playlistActions ? (track) => playlistActions.openPicker([track]) : undefined}
@@ -197,9 +202,6 @@
 </div>
 
 <style>
-  .folders-page {
-    padding-inline: 24px;
-  }
   .list-head {
     display: flex;
     align-items: center;
@@ -231,6 +233,12 @@
     margin: 8px 0 12px;
     padding: 0;
     list-style: none;
+  }
+  /* Beside a track table, a long folder list scrolls on its own and leaves the table room. */
+  .view-fill .folder-list {
+    flex: none;
+    max-height: 40%;
+    overflow-y: auto;
   }
   /* A folder row: the folder mark and its name, one line each, like a menu row. */
   .folder-row {

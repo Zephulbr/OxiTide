@@ -6,14 +6,13 @@
   import { groupArtists, visibleArtists, type ArtistSort } from "../lib/artistSort";
   import { ownCard, type OwnCard, type OwnProfile } from "../lib/ownProfile";
   import { profilePicture } from "../lib/profilePicture.svelte";
-  import Cover from "../lib/components/Cover.svelte";
+  import ArtistRecord from "../lib/components/ArtistRecord.svelte";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Loading from "../lib/components/Loading.svelte";
   import SortSelect from "../lib/components/SortSelect.svelte";
   import type { Nav } from "../lib/nav.svelte";
   import { tidalDtoRef } from "../lib/refs";
-  import { appearance } from "../lib/appearance.svelte";
   import { t } from "../lib/i18n.svelte";
 
   let { nav }: { nav: Nav } = $props();
@@ -87,53 +86,28 @@
   });
 </script>
 
-<!-- Each artist is a round portrait; in the Hi-Fi Rack it is a record, the
-     portrait being the label on a vinyl disc. In name order the letters are
-     crate dividers. -->
-{#snippet face(picture: string | null | undefined)}
-  <span class="record" aria-hidden="true">
-    <span class="label"><Cover uuid={picture} size={320} radius={160} alt="" /></span>
-  </span>
-{/snippet}
-
+<!-- Each artist is a round portrait (ArtistRecord; a record in the Hi-Fi Rack).
+     In name order the letters are crate dividers. -->
 {#snippet records(list: Artist[])}
   {#each list as artist (artist.id)}
-    <button
-      class="card"
-      class:vinyl={appearance.vinylRecords}
+    <ArtistRecord
+      picture={artist.picture ?? artist.cover_fallback}
+      name={artist.name}
       onclick={() => nav.goto({ name: "artist", id: tidalDtoRef(artist.id) })}
-    >
-      {@render face(artist.picture ?? artist.cover_fallback)}
-      <span class="title">{artist.name}</span>
-    </button>
+    />
   {/each}
 {/snippet}
 
 <!-- The own profile: the first record, captioned "Your profile". Without an
      artist TIDAL has no page for it, so the card is not a button. -->
 {#snippet own(card: OwnCard)}
-  {#if card.artistId != null}
-    {@const artistId = card.artistId}
-    <button
-      class="card own"
-      class:vinyl={appearance.vinylRecords}
-      onclick={() => nav.goto({ name: "artist", id: tidalDtoRef(artistId) })}
-    >
-      {@render face(card.picture)}
-      <span class="caption">
-        <span class="title">{card.name}</span>
-        <span class="you">{t("profile.yours")}</span>
-      </span>
-    </button>
-  {:else}
-    <div class="card own static" class:vinyl={appearance.vinylRecords}>
-      {@render face(card.picture)}
-      <span class="caption">
-        <span class="title">{card.name}</span>
-        <span class="you">{t("profile.yours")}</span>
-      </span>
-    </div>
-  {/if}
+  {@const artistId = card.artistId}
+  <ArtistRecord
+    picture={card.picture}
+    name={card.name}
+    sub={t("profile.yours")}
+    onclick={artistId != null ? () => nav.goto({ name: "artist", id: tidalDtoRef(artistId) }) : undefined}
+  />
 {/snippet}
 
 <div class="profiles">
@@ -290,144 +264,6 @@
     font-weight: 500;
   }
 
-  /* The album tile's frame: 10px padding, a 12px gap to the caption. */
-  .card {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
-    padding: 10px;
-    border-radius: var(--radius-card);
-    text-align: center;
-    color: inherit;
-  }
-  .card:focus-visible {
-    outline: none;
-  }
-  .card:focus-visible .record {
-    box-shadow:
-      0 0 0 2px var(--bg),
-      0 0 0 4px var(--accent),
-      0 16px 30px -18px rgba(0, 0, 0, 0.8);
-  }
-  /* Default: the portrait fills a plain circle, seated by a hairline. */
-  .record {
-    position: relative;
-    display: block;
-    width: 100%;
-    aspect-ratio: 1;
-    border-radius: 50%;
-    box-shadow: 0 0 0 1px var(--line), var(--shadow-cover);
-  }
-  .label {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    border-radius: 50%;
-    background: var(--surface-3);
-  }
-  .label :global(.cover) {
-    width: 100%;
-    height: 100%;
-  }
-  /* Hover: only the image eases in, inside its circle. */
-  .label :global(img) {
-    transition: transform var(--dur-view) var(--ease-enter);
-  }
-  .card:hover .label :global(img) {
-    transform: scale(1.06);
-  }
-
-  /* Hi-Fi Rack: the disc. Fine grooves, a lead-in ring, a light sheen that
-     turns on hover and the portrait as the label around the spindle. */
-  .vinyl .record {
-    background:
-      radial-gradient(circle, transparent 0 66%, rgba(255, 255, 255, 0.05) 66.4% 66.8%, transparent 67.2%),
-      repeating-radial-gradient(circle, var(--vinyl) 0 1px, var(--vinyl-groove) 1px 2px);
-    box-shadow:
-      0 16px 30px -18px rgba(0, 0, 0, 0.8),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.05);
-  }
-  .vinyl .record::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    background: conic-gradient(
-      from 20deg,
-      transparent 0deg,
-      var(--vinyl-sheen) 30deg,
-      transparent 64deg,
-      transparent 180deg,
-      var(--vinyl-sheen) 210deg,
-      transparent 244deg
-    );
-    pointer-events: none;
-    transition: transform var(--dur-view) var(--ease-enter);
-  }
-  .vinyl .label {
-    inset: 17%;
-    background: linear-gradient(var(--surface-3), var(--surface-3)), var(--vinyl);
-    box-shadow:
-      0 0 0 3px var(--vinyl),
-      0 0 0 4px rgba(255, 255, 255, 0.06);
-  }
-  /* Spindle hole. */
-  .vinyl .record::after {
-    content: "";
-    position: absolute;
-    inset: calc(50% - 4px);
-    border-radius: 50%;
-    background: var(--vinyl);
-    box-shadow:
-      inset 0 1px 1px rgba(0, 0, 0, 0.8),
-      0 0 0 1px rgba(255, 255, 255, 0.18);
-  }
-  .vinyl.card:hover .record::before {
-    transform: rotate(48deg);
-  }
-  /* Albums' caption type. The name underlines on hover like every other
-     name link (NameLink). */
-  .title {
-    max-width: 100%;
-    font-size: 15px;
-    font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    text-underline-offset: 2px;
-  }
-  .card:hover .title {
-    text-decoration: underline;
-  }
-  /* The own card: the name over a quiet "Your profile" line. It has no page
-     without an artist, so it does not react to hover then. */
-  .caption {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-    max-width: 100%;
-    min-width: 0;
-  }
-  .you {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--text-muted);
-  }
-  .static {
-    cursor: default;
-  }
-  .static:hover .title {
-    text-decoration: none;
-  }
-  .static:hover .label :global(img) {
-    transform: none;
-  }
-  .vinyl.static:hover .record::before {
-    transform: none;
-  }
   /* Name order: the own card on its own row above the crate dividers. */
   .own-row + .divider {
     margin-top: 28px;
