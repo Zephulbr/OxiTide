@@ -180,6 +180,7 @@
   "settings.cacheClearExit.label": "Hapus cache saat keluar",
   "settings.cacheLocation.label": "Lokasi",
   "settings.cacheLocation.description": "Folder tempat lagu yang di-cache disimpan. Folder baru dipakai mulai saat OxiTide dibuka berikutnya; lagu yang sudah di-cache tetap di folder lama.",
+  "settings.cacheLocation.browse": "Telusuri…",
   "settings.cacheLocation.change": "Ubah",
   "settings.cacheLocation.useDefault": "Gunakan bawaan",
   "settings.cacheLocation.field": "Folder cache",

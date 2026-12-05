@@ -180,6 +180,7 @@
   "settings.cacheClearExit.label": "退出时清除缓存",
   "settings.cacheLocation.label": "位置",
   "settings.cacheLocation.description": "存放已缓存曲目的文件夹。新文件夹从下次启动起生效；已缓存的曲目留在原文件夹中。",
+  "settings.cacheLocation.browse": "浏览…",
   "settings.cacheLocation.change": "更改",
   "settings.cacheLocation.useDefault": "使用默认",
   "settings.cacheLocation.field": "缓存文件夹",

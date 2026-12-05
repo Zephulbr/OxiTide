@@ -180,6 +180,7 @@
   "settings.cacheClearExit.label": "Vider le cache à la fermeture",
   "settings.cacheLocation.label": "Emplacement",
   "settings.cacheLocation.description": "Le dossier des titres en cache. Un nouveau dossier est utilisé à partir du prochain démarrage ; les titres déjà en cache restent dans l’ancien.",
+  "settings.cacheLocation.browse": "Parcourir…",
   "settings.cacheLocation.change": "Modifier",
   "settings.cacheLocation.useDefault": "Utiliser le dossier par défaut",
   "settings.cacheLocation.field": "Dossier du cache",

@@ -180,6 +180,7 @@
   "settings.cacheClearExit.label": "Vymazat mezipaměť při ukončení",
   "settings.cacheLocation.label": "Umístění",
   "settings.cacheLocation.description": "Složka se skladbami v mezipaměti. Nová složka se použije od příštího spuštění; skladby, které už v mezipaměti jsou, zůstanou ve staré.",
+  "settings.cacheLocation.browse": "Procházet…",
   "settings.cacheLocation.change": "Změnit",
   "settings.cacheLocation.useDefault": "Použít výchozí",
   "settings.cacheLocation.field": "Složka mezipaměti",

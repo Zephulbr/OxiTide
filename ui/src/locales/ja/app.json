@@ -180,6 +180,7 @@
   "settings.cacheClearExit.label": "終了時にキャッシュを消去",
   "settings.cacheLocation.label": "場所",
   "settings.cacheLocation.description": "キャッシュした曲を保存するフォルダーです。新しいフォルダーは次回の起動から使われます。キャッシュ済みの曲は元のフォルダーに残ります。",
+  "settings.cacheLocation.browse": "参照…",
   "settings.cacheLocation.change": "変更",
   "settings.cacheLocation.useDefault": "既定に戻す",
   "settings.cacheLocation.field": "キャッシュフォルダー",

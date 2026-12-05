@@ -180,6 +180,7 @@
   "settings.cacheClearExit.label": "Tyhjennä välimuisti suljettaessa",
   "settings.cacheLocation.label": "Sijainti",
   "settings.cacheLocation.description": "Kansio, jossa välimuistiin tallennetut kappaleet ovat. Uutta kansiota käytetään seuraavasta käynnistyksestä alkaen; jo tallennetut kappaleet jäävät vanhaan.",
+  "settings.cacheLocation.browse": "Selaa…",
   "settings.cacheLocation.change": "Vaihda",
   "settings.cacheLocation.useDefault": "Käytä oletusta",
   "settings.cacheLocation.field": "Välimuistikansio",

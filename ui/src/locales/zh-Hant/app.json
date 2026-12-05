@@ -180,6 +180,7 @@
   "settings.cacheClearExit.label": "結束時清除快取",
   "settings.cacheLocation.label": "位置",
   "settings.cacheLocation.description": "存放已快取曲目的資料夾。新資料夾從下次啟動起生效；已快取的曲目會留在原資料夾。",
+  "settings.cacheLocation.browse": "瀏覽…",
   "settings.cacheLocation.change": "變更",
   "settings.cacheLocation.useDefault": "使用預設",
   "settings.cacheLocation.field": "快取資料夾",
