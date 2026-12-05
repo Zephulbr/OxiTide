@@ -1002,13 +1002,19 @@ mode changes it.
   *Show in folder*), the menu of a selection of local rows (one *Edit tags…* before *Remove*), and a
   *Edit* action (`pencil`) in a local album's header, whose tooltip reads "Edit album tags…". A TIDAL
   row never offers it, and a selection that has a TIDAL row does not either.
-- **Layout**: a 720px panel (86vw at most). A 180px column on the left holds the cover; the fields
-  fill the rest in the order Title (one file only), Artists and Genres as name chips, Album, Album
-  artist, Track number and Disc number (each: number, "of", total), Year or date, Composer,
-  Compilation, Comment. Under 620px the cover column stacks above the fields. Labels are 12px
-  `--text-muted`; a field that was touched turns its label `--accent`. Inputs are the shared field
-  (`--surface-2`, `--line`, `--radius-control`); a field with a problem takes a `--danger` border and a
-  12px `--danger` line under it.
+- **Layout** (polished 2026-12-05): the shared `Modal` in its `wide` form, 760px (94vw at most,
+  88vh tall). The title stays at the top and a footer at the bottom (a `--line` rule above it: the
+  job's status line on the left, Cancel and Save on the right); only the form between them scrolls,
+  and nothing is ever wider than the panel. A 168px column on the left holds the cover; the fields
+  sit in two columns beside it: Title, Artists and Genres across both, then Album | Album artist,
+  Track number | Disc number (each: number, "of", total, centred tabular figures), Year or date |
+  Composer, then Compilation and Comment across both. Below 600px of form width the cover sits
+  beside its buttons above the fields; below 420px the fields are one column (container queries).
+  Labels are 12px 500-weight `--text-muted`; a field that was touched turns its label `--accent`.
+  Inputs are 14px on `--surface-2` with a `--line` border and `--radius-control`; hover lifts the
+  border toward `--text`, focus draws it in `--accent`. A field with a problem takes a `--danger`
+  border and a 12px `--danger` line under it. Save is the filled `--accent` button, Cancel the
+  `--surface-2` one; the cover buttons are quiet rows that take `--surface-2` on hover.
 - **Several files**: a field they share shows its value; one they differ on is empty with the
   placeholder "Multiple values" and stays out of the change until it is typed in. Title is hidden
   (one title for many files would be a mistake). The Compilation checkbox is in the in-between state

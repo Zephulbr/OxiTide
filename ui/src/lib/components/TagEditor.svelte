@@ -111,62 +111,75 @@
 </script>
 
 {#if phase !== "closed"}
-  <Modal {title} onclose={() => editor.close()}>
+  <Modal {title} wide onclose={() => editor.close()}>
     <div class="editor">
       {#if phase === "reading"}
         <p class="status muted">{t("tagEditor.reading")}</p>
       {:else if editor.readError !== ""}
-        <p class="status error" role="alert">{editor.readError}</p>
-        <p class="actions"><button type="button" onclick={() => editor.close()}>{t("common.close")}</button></p>
+        <div class="scroll">
+          <p class="status error" role="alert">{editor.readError}</p>
+        </div>
+        <footer class="footer">
+          <div class="actions">
+            <button type="button" class="secondary" onclick={() => editor.close()}>{t("common.close")}</button>
+          </div>
+        </footer>
       {:else if phase === "report"}
-        <p class="summary" role="status">
-          {#if failedCount === 0}
-            {t("tagEditor.report.allSaved", { count: savedCount })}
-          {:else}
-            {t("tagEditor.report.summary", { saved: savedCount, failed: failedCount })}
+        <div class="scroll">
+          <p class="summary" role="status">
+            {#if failedCount === 0}
+              {t("tagEditor.report.allSaved", { count: savedCount })}
+            {:else}
+              {t("tagEditor.report.summary", { saved: savedCount, failed: failedCount })}
+            {/if}
+          </p>
+          {#if editor.jobError !== ""}
+            <p class="status error" role="alert">{jobErrorText(editor.jobError)}</p>
           {/if}
-        </p>
-        {#if editor.jobError !== ""}
-          <p class="status error" role="alert">{jobErrorText(editor.jobError)}</p>
-        {/if}
-        {#if failedCount > 0}
-          <ul class="failures">
-            {#each editor.failed as failure (failure.ref)}
-              <li>
-                <span class="file">{nameOf(failure.ref)}</span>
-                <span class="why">{failureText(failure)}</span>
-                {#if failure.restorable}
-                  <button
-                    type="button"
-                    onclick={() => void editor.restore(failure.ref)}
-                    disabled={editor.restoring !== ""}
-                    aria-busy={editor.restoring === failure.ref}
-                  >
-                    <Icon name="undo-2" size={14} />{t("tagEditor.restore")}
-                  </button>
-                  {#if editor.restoreErrors[failure.ref]}
-                    <span class="why error" role="alert">{restoreText(editor.restoreErrors[failure.ref])}</span>
+          {#if failedCount > 0}
+            <ul class="failures">
+              {#each editor.failed as failure (failure.ref)}
+                <li>
+                  <span class="file">{nameOf(failure.ref)}</span>
+                  <span class="why">{failureText(failure)}</span>
+                  {#if failure.restorable}
+                    <button
+                      type="button"
+                      class="quiet"
+                      onclick={() => void editor.restore(failure.ref)}
+                      disabled={editor.restoring !== ""}
+                      aria-busy={editor.restoring === failure.ref}
+                    >
+                      <Icon name="undo-2" size={14} />{t("tagEditor.restore")}
+                    </button>
+                    {#if editor.restoreErrors[failure.ref]}
+                      <span class="why error" role="alert">{restoreText(editor.restoreErrors[failure.ref])}</span>
+                    {/if}
                   {/if}
-                {/if}
-              </li>
-            {/each}
-          </ul>
-        {/if}
-        <p class="actions">
-          {#if retryable}
-            <button type="button" onclick={() => void editor.retry()}>
-              <Icon name="refresh-cw" size={14} />{t("tagEditor.retryFailed")}
-            </button>
+                </li>
+              {/each}
+            </ul>
           {/if}
-          <button type="button" onclick={() => editor.close()}>{t("common.close")}</button>
-        </p>
+        </div>
+        <footer class="footer">
+          <div class="actions">
+            {#if retryable}
+              <button type="button" class="secondary" onclick={() => void editor.retry()}>
+                <Icon name="refresh-cw" size={14} />{t("tagEditor.retryFailed")}
+              </button>
+            {/if}
+            <button type="button" class="primary" onclick={() => editor.close()}>{t("common.close")}</button>
+          </div>
+        </footer>
       {:else}
         <form
+          class="form"
           onsubmit={(event) => {
             event.preventDefault();
             void editor.save();
           }}
         >
+          <div class="scroll">
           <fieldset disabled={saving} class="body">
             <div class="cover-panel">
               <span class="label">{t("tagEditor.cover.label")}</span>
@@ -211,17 +224,17 @@
                 <p class="warn error" role="alert">{editor.coverError}</p>
               {/if}
               <div class="cover-actions">
-                <button type="button" onclick={() => void editor.pickCover()}>
+                <button type="button" class="quiet" onclick={() => void editor.pickCover()}>
                   <Icon name="image" size={14} />{t("tagEditor.cover.replace")}
                 </button>
-                <button type="button" onclick={() => editor.useFolderCover()}>
+                <button type="button" class="quiet" onclick={() => editor.useFolderCover()}>
                   <Icon name="folder" size={14} />{t("tagEditor.cover.useFolder")}
                 </button>
-                <button type="button" onclick={() => editor.removeCover()}>
+                <button type="button" class="quiet" onclick={() => editor.removeCover()}>
                   <Icon name="trash-2" size={14} />{t("tagEditor.cover.remove")}
                 </button>
                 {#if cover.kind !== "untouched"}
-                  <button type="button" onclick={() => editor.keepCover()}>
+                  <button type="button" class="quiet" onclick={() => editor.keepCover()}>
                     <Icon name="undo-2" size={14} />{t("common.undo")}
                   </button>
                 {/if}
@@ -230,7 +243,7 @@
 
             <div class="fields">
               {#if single}
-                <label class="field" class:touched={editor.touched.title}>
+                <label class="field wide" class:touched={editor.touched.title}>
                   <span class="label">{t("table.column.title")}</span>
                   <input
                     value={values.title}
@@ -242,7 +255,7 @@
               {/if}
 
               {#each ["artists", "genres"] as const as key (key)}
-                <div class="field" class:touched={editor.touched[key]} class:invalid={editor.errors[key]}>
+                <div class="field wide" class:touched={editor.touched[key]} class:invalid={editor.errors[key]}>
                   <span class="label" id={`tag-${key}`}>{key === "artists" ? t("info.artists") : t("tagEditor.field.genres")}</span>
                   <div class="chips" aria-labelledby={`tag-${key}`}>
                     {#if !mixed(key)}
@@ -292,8 +305,7 @@
                 />
               </label>
 
-              <div class="pair">
-                {#each [["trackNumber", "trackTotal", "tagEditor.field.trackNumber"], ["discNumber", "discTotal", "tagEditor.field.discNumber"]] as const as [number, total, label] (number)}
+              {#each [["trackNumber", "trackTotal", "tagEditor.field.trackNumber"], ["discNumber", "discTotal", "tagEditor.field.discNumber"]] as const as [number, total, label] (number)}
                   <div class="field" class:touched={editor.touched[number] || editor.touched[total] || (number === "trackNumber" && editor.numbering)}>
                     <span class="label" id={`tag-${number}`}>{t(label)}</span>
                     <div class="numbers">
@@ -330,8 +342,7 @@
                       </button>
                     {/if}
                   </div>
-                {/each}
-              </div>
+              {/each}
 
               <label class="field" class:touched={editor.touched.year} class:invalid={editor.errors.year}>
                 <span class="label">{t("tagEditor.field.year")}</span>
@@ -353,7 +364,7 @@
                   spellcheck="false"
                 />
               </label>
-              <label class="check" class:touched={editor.touched.compilation}>
+              <label class="check wide" class:touched={editor.touched.compilation}>
                 <input
                   type="checkbox"
                   checked={values.compilation}
@@ -362,7 +373,7 @@
                 />
                 <span>{t("tagEditor.field.compilation")}</span>
               </label>
-              <label class="field" class:touched={editor.touched.comment}>
+              <label class="field wide" class:touched={editor.touched.comment}>
                 <span class="label">{t("tagEditor.field.comment")}</span>
                 <textarea
                   rows="3"
@@ -387,23 +398,27 @@
               </ul>
             </details>
           {/if}
+          </div>
 
-          {#if saving && progress}
-            <p class="status" role="status" aria-live="polite">
-              {progress.waiting
-                ? t("tagEditor.waiting")
-                : t("tagEditor.saving", { done: Math.min(progress.done + 1, progress.total), total: progress.total })}
-            </p>
-          {:else if editor.jobError !== ""}
-            <p class="status error" role="alert">{jobErrorText(editor.jobError)}</p>
-          {:else if editable.length === 0}
-            <p class="status muted">{t("tagEditor.nothingEditable")}</p>
-          {/if}
-
-          <p class="actions">
-            <button type="button" onclick={() => editor.close()} disabled={saving}>{t("common.cancel")}</button>
-            <button type="submit" disabled={!editor.canSave}>{t("common.save")}</button>
-          </p>
+          <footer class="footer">
+            <div class="state">
+              {#if saving && progress}
+                <p class="status" role="status" aria-live="polite">
+                  {progress.waiting
+                    ? t("tagEditor.waiting")
+                    : t("tagEditor.saving", { done: Math.min(progress.done + 1, progress.total), total: progress.total })}
+                </p>
+              {:else if editor.jobError !== ""}
+                <p class="status error" role="alert">{jobErrorText(editor.jobError)}</p>
+              {:else if editable.length === 0}
+                <p class="status muted">{t("tagEditor.nothingEditable")}</p>
+              {/if}
+            </div>
+            <div class="actions">
+              <button type="button" class="secondary" onclick={() => editor.close()} disabled={saving}>{t("common.cancel")}</button>
+              <button type="submit" class="primary" disabled={!editor.canSave}>{t("common.save")}</button>
+            </div>
+          </footer>
         </form>
       {/if}
     </div>
@@ -411,93 +426,146 @@
 {/if}
 
 <style>
-  .editor {
-    width: min(720px, 86vw);
+  /* The panel is the wide shared modal: the header and the footer stay put, the form
+     scrolls between them, and nothing is ever wider than the panel. */
+  .editor,
+  .form {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+  .scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin-right: -8px;
+    padding-right: 8px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    container-type: inline-size;
   }
   .body {
     display: grid;
-    grid-template-columns: 180px minmax(0, 1fr);
-    gap: 16px;
+    grid-template-columns: 168px minmax(0, 1fr);
+    gap: 24px;
     min-width: 0;
     margin: 0;
-    padding: 0;
+    padding: 2px 2px 4px;
     border: 0;
   }
-  @media (max-width: 620px) {
-    .body {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  .cover-panel,
-  .fields {
+
+  /* Cover column. */
+  .cover-panel {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
     min-width: 0;
   }
   .art {
     display: grid;
     place-items: center;
-    width: 160px;
-    height: 160px;
+    width: 100%;
+    aspect-ratio: 1;
     overflow: hidden;
+    border: 1px solid var(--line);
     border-radius: var(--radius-control);
     background: var(--surface-2);
     color: var(--text-muted);
   }
-  .art img {
+  .art img,
+  .art :global(img) {
     width: 100%;
     height: 100%;
     object-fit: cover;
   }
-  .cover-note,
-  .warn,
-  .status,
-  .problem {
-    margin: 0;
-    font-size: 12px;
-  }
-  .warn {
-    color: var(--text);
-  }
   .cover-actions {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
+    gap: 2px;
+    margin-top: 2px;
   }
-  .cover-actions button,
-  .helper,
-  .failures button,
-  .actions button {
+  .quiet {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: var(--radius-control);
+    color: var(--text-muted);
+    font-size: 13px;
+    text-align: left;
+    transition:
+      background var(--dur-state) var(--ease-enter),
+      color var(--dur-state) var(--ease-enter);
+  }
+  .quiet:hover:not(:disabled) {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .cover-actions .quiet {
+    width: 100%;
+  }
+
+  /* Fields: two columns, the long ones across both. */
+  .fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: 14px 16px;
+    min-width: 0;
+  }
+  .wide {
+    grid-column: 1 / -1;
   }
   .field {
-    display: grid;
-    gap: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
     min-width: 0;
   }
   .label {
     color: var(--text-muted);
     font-size: 12px;
+    font-weight: 500;
   }
   .field.touched .label {
     color: var(--accent);
   }
   input:not([type="checkbox"]),
-  textarea {
+  textarea,
+  .chips {
     width: 100%;
     min-width: 0;
-    padding: 7px 8px;
     border: 1px solid var(--line);
     border-radius: var(--radius-control);
     background: var(--surface-2);
     color: var(--text);
     font: inherit;
+    font-size: 14px;
+    transition: border-color var(--dur-state) var(--ease-enter);
+  }
+  input:not([type="checkbox"]),
+  textarea {
+    padding: 8px 10px;
+  }
+  input:not([type="checkbox"]):hover,
+  textarea:hover,
+  .chips:hover {
+    border-color: color-mix(in srgb, var(--text) 24%, var(--line));
+  }
+  input:not([type="checkbox"]):focus-visible,
+  textarea:focus-visible,
+  .chips:focus-within {
+    border-color: var(--accent);
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: color-mix(in srgb, var(--text-muted) 75%, transparent);
   }
   textarea {
+    min-height: 68px;
     resize: vertical;
   }
   input.invalid,
@@ -513,30 +581,34 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
-    padding: 4px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-control);
-    background: var(--surface-2);
+    gap: 6px;
+    min-height: 38px;
+    padding: 4px 6px;
   }
-  .chips input {
+  .chips input,
+  .chips input:hover,
+  .chips input:focus-visible {
     flex: 1 1 120px;
     width: auto;
-    padding: 3px 4px;
+    padding: 4px;
     border: 0;
+    outline: none;
     background: transparent;
   }
   .chip {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 2px 4px 2px 8px;
+    gap: 2px;
+    max-width: 100%;
+    padding: 3px 3px 3px 10px;
     border-radius: 999px;
     background: var(--surface-3);
     font-size: 13px;
+    line-height: 18px;
   }
   .chip button {
     display: grid;
+    flex: none;
     place-items: center;
     width: 18px;
     height: 18px;
@@ -544,41 +616,70 @@
     color: var(--text-muted);
   }
   .chip button:hover {
+    background: var(--surface-2);
     color: var(--text);
-  }
-  .pair {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
   }
   .numbers {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
+  }
+  .numbers input {
+    flex: 1 1 0;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
   }
   .of {
+    flex: none;
     color: var(--text-muted);
     font-size: 12px;
   }
   .helper {
-    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    align-self: flex-start;
     padding: 2px 0;
     color: var(--text-muted);
     font-size: 12px;
   }
+  .helper:hover,
   .helper[aria-pressed="true"] {
     color: var(--accent);
   }
   .check {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
+    padding: 2px 0;
+    cursor: pointer;
+  }
+  .check input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--accent);
   }
   .check.touched span {
     color: var(--accent);
   }
+
+  /* Notes and lists. */
+  .cover-note,
+  .warn,
+  .status,
+  .problem {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .warn {
+    color: var(--text);
+  }
   .files {
-    margin-top: 12px;
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
     font-size: 13px;
   }
   .files summary {
@@ -602,10 +703,10 @@
     padding: 3px 0;
   }
   .file {
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: 100%;
   }
   .off .file {
     color: var(--text-muted);
@@ -618,13 +719,83 @@
     margin: 0 0 8px;
     font-weight: 600;
   }
-  .status {
-    margin-top: 10px;
+
+  /* Footer: what the job is doing on the left, the buttons on the right. */
+  .footer {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px 16px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+  .state {
+    flex: 1 1 200px;
+    min-width: 0;
+  }
+  .state:empty {
+    display: none;
   }
   .actions {
     display: flex;
-    justify-content: flex-end;
     gap: 8px;
-    margin: 12px 0 0;
+    margin-left: auto;
+  }
+  .actions button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 18px;
+    border-radius: var(--radius-control);
+    font-weight: 600;
+  }
+  .secondary {
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--text-muted);
+  }
+  .secondary:hover:not(:disabled) {
+    color: var(--text);
+  }
+  .primary {
+    border: 1px solid transparent;
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent) 86%, var(--text));
+  }
+  .actions button:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+
+  /* Narrower panels: the cover beside its buttons above the fields, then one column. */
+  @container (max-width: 600px) {
+    .body {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 16px;
+    }
+    .cover-panel {
+      display: grid;
+      grid-template-columns: 112px minmax(0, 1fr);
+      gap: 4px 14px;
+      align-items: start;
+    }
+    .cover-panel > .label {
+      grid-column: 1 / -1;
+    }
+    .art {
+      grid-row: span 4;
+    }
+  }
+  @container (max-width: 420px) {
+    .fields {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 </style>
+
