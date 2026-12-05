@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api, type AlbumDetail } from "../lib/api";
+  import { volumeSections } from "../lib/albumVolumes";
+  import { formatTotalDuration } from "../lib/format";
   import ArtistLinks from "../lib/components/ArtistLinks.svelte";
   import Cover from "../lib/components/Cover.svelte";
   import DetailAction from "../lib/components/DetailAction.svelte";
@@ -52,6 +54,16 @@
   const rows = $derived<TrackRow[]>(detail ? [...detail.tracks] : []);
   // svelte-ignore state_referenced_locally
   const view = createTrackView(() => rows, undefined, { memoryKey: `local-album:${id}` });
+  /// A multi-disc album reads as TIDAL's does: one section per disc.
+  const volumes = $derived(volumeSections(rows));
+  /// TIDAL's stats line: the year (when tagged), then the track count and the album's length.
+  const stats = $derived.by(() => {
+    if (!detail) return "";
+    const count = t("common.trackCount", { count: detail.tracks.length });
+    const seconds = detail.tracks.reduce((sum, track) => sum + track.duration_secs, 0);
+    const totals = seconds > 0 ? `${count} (${formatTotalDuration(seconds)})` : count;
+    return detail.album.year ? `${detail.album.year} · ${totals}` : totals;
+  });
   const origin = $derived<PlayFrom | null>(
     detail ? { kind: "album", name: detail.album.title, route: { name: "album", id } } : null,
   );
@@ -112,7 +124,7 @@
     <DetailHeader
       kicker={t("route.album")}
       title={data.album.title}
-      stats={t("common.trackCount", { count: data.tracks.length })}
+      {stats}
       onPlay={() => playAll(false)}
       onShuffle={() => playAll(true)}
       disabled={view.items.length === 0}
@@ -140,6 +152,15 @@
             void favorites.toggleAlbum(albumRef);
           }}
         />
+        {#if playlistActions}
+          <DetailAction
+            icon="list-plus"
+            label={t("detail.add")}
+            title={t("album.addToPlaylist")}
+            disabled={rows.length === 0}
+            onclick={() => playlistActions.openPicker(rows)}
+          />
+        {/if}
         <DetailAction
           icon="pencil"
           label={t("detail.edit")}
@@ -157,6 +178,7 @@
       fill
       showAlbum={false}
       kind="album"
+      sections={volumes ?? undefined}
       onPlay={playFrom}
       onAddToPlaylist={playlistActions ? (track) => playlistActions.openPicker([track]) : undefined}
       onAddManyToPlaylist={playlistActions ? (picked) => playlistActions.openPicker(picked) : undefined}

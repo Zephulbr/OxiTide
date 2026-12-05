@@ -115,7 +115,7 @@
   "mix.title.neverPlayed": "Δεν έχουν παιχτεί ποτέ",
   "mix.title.genre": "Mix {genre}",
   "mix.title.decade": "Η δεκαετία του {decade}",
-  "mix.title.artist": "Περισσότερα από {artist}",
+  "mix.title.artist": "{artist} Mix",
   "mix.title.similarTo": "Παρόμοια με το «{title}»",
   "mix.title.similarVibe": "Παρόμοια διάθεση",
   "mix.title.flowCalm": "Ήρεμη ροή",

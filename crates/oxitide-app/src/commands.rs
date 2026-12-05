@@ -878,7 +878,7 @@ pub async fn local_mix(
     crate::mixes::page(&state, id, library_page(page), order.unwrap_or_default()).await
 }
 
-/// "More from this artist": the artist's tracks the user has played least first. An artist
+/// A local artist's *Artist mix*: the artist's tracks the user has played least first. An artist
 /// with fewer than three tracks has an empty mix (`track_count` 0). A ref of another source
 /// is refused. Allowlisted for the phone.
 #[tauri::command]

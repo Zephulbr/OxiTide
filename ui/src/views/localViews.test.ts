@@ -121,6 +121,20 @@ describe("Local albums", () => {
     );
   });
 
+  it("filters by title or artist as TIDAL's Albums does, over every page", async () => {
+    api.libraryAlbums
+      .mockResolvedValueOnce({ items: [album(1)], total: 2 })
+      .mockResolvedValueOnce({ items: [{ ...album(2), title: "Beyoncé Live" }], total: 2 });
+    render(LocalAlbums, { nav: fakeNav() });
+    await waitFor(() => expect(screen.getByText("Album 1")).toBeTruthy());
+    await fireEvent.input(screen.getByLabelText(t("albums.search")), { target: { value: "beyonce" } });
+    await waitFor(() => expect(screen.getByText("Beyoncé Live")).toBeTruthy());
+    expect(screen.queryByText("Album 1")).toBeNull();
+    expect(api.libraryAlbums).toHaveBeenLastCalledWith("local", expect.objectContaining({ page: { offset: 1, limit: 200 } }));
+    await fireEvent.input(screen.getByLabelText(t("albums.search")), { target: { value: "nothing here" } });
+    expect(screen.getByText(t("albums.noMatch", { query: "nothing here" }))).toBeTruthy();
+  });
+
   it("shows the empty state for an empty library", async () => {
     api.libraryAlbums.mockResolvedValue({ items: [], total: 0 });
     render(LocalAlbums, { nav: fakeNav() });
@@ -150,6 +164,41 @@ describe("Local artists", () => {
         page: { offset: 0, limit: 200 },
       }),
     );
+  });
+
+  it("shows each artist as TIDAL's Artists page does, and opens its page", async () => {
+    api.libraryArtists.mockResolvedValue({ items: [{ artist: "local:a1", name: "Band" }], total: 1 });
+    const nav = fakeNav();
+    render(LocalArtists, { nav });
+    const name = await screen.findByText("Band");
+    const card = name.closest(".card") as HTMLElement;
+    expect(card.tagName).toBe("BUTTON");
+    await fireEvent.click(card);
+    expect(nav.goto).toHaveBeenCalledWith({ name: "artist", id: "local:a1" });
+  });
+
+  it("groups by letter, filters by name and sorts Z to A as TIDAL's Artists does", async () => {
+    api.libraryArtists.mockResolvedValue({
+      items: [
+        { artist: "local:a1", name: "AC/DC" },
+        { artist: "local:a2", name: "Aerosmith" },
+        { artist: "local:a3", name: "Kansas" },
+      ],
+      total: 3,
+    });
+    const { container } = render(LocalArtists, { nav: fakeNav() });
+    await screen.findByText("Kansas");
+    const letters = () => [...container.querySelectorAll(".divider .tab")].map((tab) => tab.textContent);
+    expect(letters()).toEqual(["A", "K"]);
+
+    await fireEvent.input(screen.getByLabelText(t("profiles.search")), { target: { value: "ac dc" } });
+    expect(screen.getByText("AC/DC")).toBeTruthy();
+    expect(screen.queryByText("Kansas")).toBeNull();
+
+    await fireEvent.input(screen.getByLabelText(t("profiles.search")), { target: { value: "" } });
+    await fireEvent.click(screen.getByRole("button", { name: t("profiles.sortLabel") }));
+    await fireEvent.click(screen.getByRole("option", { name: t("sort.option.nameZa") }));
+    await waitFor(() => expect(letters()).toEqual(["K", "A"]));
   });
 });
 
@@ -197,6 +246,19 @@ describe("Local album", () => {
     expect(api.libraryAlbum).toHaveBeenCalledWith("local:b1");
     await fireEvent.click(screen.getByTitle(t("album.favorite")));
     expect(favorites.toggleAlbum).toHaveBeenCalledWith("local:b1");
+  });
+
+  it("reads as TIDAL's album does: the year and length in its stats, one section per disc", async () => {
+    const tracks = [
+      { ...track(1), disc_number: 1 },
+      { ...track(2), disc_number: 2 },
+    ];
+    api.libraryAlbum.mockResolvedValue({ album: { ...album(1), artists: [], year: 1977 }, tracks });
+    render(LocalAlbum, { id: "local:b1", nav: fakeNav(), player: fakePlayer(), favorites: fakeFavorites(), toasts });
+    await waitFor(() => expect(screen.getByText("Song 2")).toBeTruthy());
+    expect(screen.getByText(`1977 · ${t("common.trackCount", { count: 2 })} (2:00)`)).toBeTruthy();
+    expect(screen.getByText(t("table.volume", { volume: 1 }))).toBeTruthy();
+    expect(screen.getByText(t("table.volume", { volume: 2 }))).toBeTruthy();
   });
 });
 

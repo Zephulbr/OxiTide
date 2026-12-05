@@ -24,11 +24,11 @@ describe("mixTitle", () => {
     expect(mixTitle(mix("decade", { decade: 2010 }))).toBe("The 2010s");
   });
 
-  it("names an artist's mix, and falls back to the generic line for an artist with no mix", () => {
+  it("names an artist's mix as TIDAL's is, and falls back to the generic line for an artist with no mix", () => {
     const artist = { ref: "local:band1", name: "Band" } as const;
-    expect(mixTitle(mix("artist", { artist }))).toBe("More from Band");
-    expect(mixTitle(mix("artist", { artist: { ...artist, name: "" } }))).toBe("More from this artist");
-    expect(mixTitle(mix("artist"))).toBe("More from this artist");
+    expect(mixTitle(mix("artist", { artist }))).toBe("Band Mix");
+    expect(mixTitle(mix("artist", { artist: { ...artist, name: "" } }))).toBe("Artist mix");
+    expect(mixTitle(mix("artist"))).toBe("Artist mix");
   });
 
   it("names a similar mix from its seed's title, and without one when the row could not be read", () => {
@@ -53,5 +53,10 @@ describe("the phone's mixTitle", () => {
     expect(remoteMixTitle(mix("flow", { band: "calm" }))).toBe("Calm flow");
     expect(remoteMixTitle(mix("flow", { band: "steady" }))).toBe("Steady flow");
     expect(remoteMixTitle(mix("flow", { band: "lively" }))).toBe("Lively flow");
+  });
+
+  it("names an artist's mix as the desktop does", () => {
+    const artist = { ref: "local:band1", name: "Band" } as const;
+    expect(remoteMixTitle(mix("artist", { artist }))).toBe("Band Mix");
   });
 });

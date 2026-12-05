@@ -16,10 +16,12 @@
   import Modal from "./Modal.svelte";
   import { t } from "../i18n.svelte";
 
+  /// TIDAL's artist page head, and a Local artist's (with no profile: no bio, links or fans).
   let {
     artist,
     profile,
     kicker,
+    stats,
     disabled = false,
     favorite,
     onPlay,
@@ -28,10 +30,13 @@
     onOpenArtist,
     actions,
   }: {
-    artist: Artist;
+    /// The name and the picture (a TIDAL uuid or any `ArtRef`, a Local picture included).
+    artist: Pick<Artist, "name" | "picture" | "cover_fallback">;
     profile: ArtistProfile | null;
     /// The line over the name; "Your profile" on the account's own artist.
     kicker?: string;
+    /// The line beside the name where TIDAL's fan count goes ("2 albums"); the fans win.
+    stats?: string;
     disabled?: boolean;
     favorite?: { active: boolean; onToggle: () => void };
     onPlay: () => void;
@@ -137,6 +142,8 @@
         <h2>{artist.name}</h2>
         {#if fans !== null}
           <p class="stats tnum">{formatCount(fans)} {fans === 1 ? "fan" : "fans"}</p>
+        {:else if stats}
+          <p class="stats tnum">{stats}</p>
         {/if}
       </div>
       {#if bioSegments.some((segment) => segment.text.trim() !== "")}

@@ -401,7 +401,8 @@ link). Tracks, artists and action cards (`playButton`, e.g. Home's radios) stay 
 button. Feed releases keep their own card (`FeedTimeline`), whose
 hover is still `--surface-2`. Profiles
 use Albums' shelf (24px inset, eight columns stepping down by container query, album
-tile padding and caption type) and draw each artist as a round portrait; in Rack only
+tile padding and caption type) and draw each artist as a round portrait (`ArtistRecord`, shared
+with the Local Artists page; the name centred under it); in Rack only
 (`appearance.vinylRecords`) it is a **record** (portrait as the label on a vinyl disc;
 `--vinyl*` material tokens, black in every theme). Hover only zooms the image inside its circle
 and underlines the name like a `NameLink` (no card wash or lift). In name order, letter groups are crate dividers.
@@ -847,9 +848,27 @@ branches on mode.
   cannot play, and play-all and play-folder skip it.
 - **Folder row** (folder browser): one row of at least 40px, the folder icon and the name in
   `--text-muted`. Hover and focus take `--surface-2` and `--text`, as a menu row does. Subfolders sit
-  above the track table.
-- **Local list toolbar**: the page title, then the count in `--text` at 62%, then the genre and
-  sort selects (the shared `SortSelect`). On the artists page, *Show all artists* is a pill with a
+  above the track table; beside one they scroll on their own past 40% of the view. A folder's head is
+  the Tracks page's: Shuffle, Play, then *Add to queue*, the 32px round outline buttons. A folder
+  with tracks fills the view (the table scrolls); one with only subfolders is a plain scrolling page.
+- **The Local pages match TIDAL's** (each element is the TIDAL page's own, not a look-alike):
+  - *Artists* draws each artist as `ArtistRecord` (`lib/components/ArtistRecord.svelte`), the card
+    TIDAL's Artists page uses: the round portrait with the name centred under it, a record in Rack.
+  - *Albums* and *Artists* hold the count's line while loading (hidden, so the header never moves) and
+    the grid rises in (`.arrive`). Each has TIDAL's filter box (`.search-input.page-filter`, the same
+    folding: "beyonce" finds Beyoncé), over every album or artist (the rest load first, as the Tracks
+    table's filter does), and TIDAL's "No … match" line. *Artists* sorts A to Z or Z to A (TIDAL's
+    name orders) under TIDAL's crate dividers (`CrateDivider`, one per letter).
+  - *A Local album* has TIDAL's stats line (the year when tagged, the track count, the length), the
+    *Add* (`list-plus`) action, and one "Volume N" section per disc of a multi-disc album.
+  - *A Local artist* is a scrolling page (as TIDAL's) under TIDAL's `ArtistHero`: the portrait,
+    its blurred backdrop and palette tint, the big name, Play, Shuffle and the heart, and *Artist mix*
+    among its actions. With no TIDAL profile there is no bio, links or fan count; the album count
+    takes the fans' place. Its *Albums* and *Tracks* sections sit under the app's `h3` with TIDAL's
+    shelf spacing (28px) and rise.
+  - *A Local mix* and *a folder* fill the view with their track table, as TIDAL's mix does.
+- **Local list toolbar**: the page title, then the count in `--text` at 62%, then the filter box,
+  then the genre and sort selects (the shared `SortSelect`). On the artists page, *Show all artists* is a pill with a
   1px `--line` outline; when on, it takes the accent tint of the nav's current item.
 - **Empty state**: the shared `EmptyState`. Its action is the set-up entry while no folder is set up.
 - **Search tab for Local**: the same tab strip and blocks as TIDAL's (§2.1). Local's state lines read
@@ -1002,13 +1021,20 @@ mode changes it.
   *Show in folder*), the menu of a selection of local rows (one *Edit tags…* before *Remove*), and a
   *Edit* action (`pencil`) in a local album's header, whose tooltip reads "Edit album tags…". A TIDAL
   row never offers it, and a selection that has a TIDAL row does not either.
-- **Layout**: a 720px panel (86vw at most). A 180px column on the left holds the cover; the fields
-  fill the rest in the order Title (one file only), Artists and Genres as name chips, Album, Album
-  artist, Track number and Disc number (each: number, "of", total), Year or date, Composer,
-  Compilation, Comment. Under 620px the cover column stacks above the fields. Labels are 12px
-  `--text-muted`; a field that was touched turns its label `--accent`. Inputs are the shared field
-  (`--surface-2`, `--line`, `--radius-control`); a field with a problem takes a `--danger` border and a
-  12px `--danger` line under it.
+- **Layout** (polished 2026-12-05): the shared `Modal` in its `form` layout, 760px (94vw at most,
+  88vh tall). The title stays at the top and a footer at the bottom (a `--line` rule above it: the
+  job's status line on the left, Cancel and Save on the right); only the form between them scrolls,
+  and nothing is ever wider than the panel. A 168px column on the left holds the cover; the fields
+  sit in two columns beside it: Title, Artists and Genres across both, then Album | Album artist,
+  Track number | Disc number (each: number, "of", total, centred tabular figures), Year or date |
+  Composer, then Compilation and Comment across both. Below 600px of form width the cover sits
+  beside its buttons above the fields; below 420px the fields are one column (container queries).
+  Labels are 12px 500-weight `--text-muted`; a field that was touched turns its label `--accent`.
+  Inputs are 14px on `--surface-2` with a `--line` border and `--radius-control`; hover lifts the
+  border toward `--text`, focus draws it in `--accent`. A field with a problem takes a `--danger`
+  border and a 12px `--danger` line under it. The footer is the shared `DialogFooter` with the shared
+  `Button`s (Cancel secondary, Save primary: the `.tool-btn` recipe every other button uses, which
+  Rack skins as a key); the cover buttons are quiet rows that take `--surface-2` on hover.
 - **Several files**: a field they share shows its value; one they differ on is empty with the
   placeholder "Multiple values" and stays out of the change until it is typed in. Title is hidden
   (one title for many files would be a mistake). The Compilation checkbox is in the in-between state
@@ -1083,9 +1109,10 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   16px chevron, its name, a pill count on `--surface-3`) that folds its group, with a 13px
   `--text-muted` one-line explanation under it. Beneath, one row per issue on a two-column grid: the
   row's button (chevron, the album or folder as the issue calls it with ellipsis, "12 files" in 12px
-  `--text-muted`) and the actions (*Fix…* with `pencil`, *Fix now* with `sparkles` where there is a
-  one-click fix, *Ignore* with `eye-off`; 13px `--text-muted` text buttons that gain `--surface-3` on
-  hover). A hovered or open row sits on `--surface-2`. Under 560px of page width (a container query)
+  `--text-muted`) and the actions (*Fix…* with `pencil`, *Fix now* with `wrench` where there is a
+  one-click fix, *Ignore* with `eye-off`; the shared compact `Button`, the `.tool-btn` recipe, so
+  they are the same object as every other button; `sparkles` is kept for local mixes and "similar").
+  A hovered or open row sits on `--surface-2`. Under 560px of page width (a container query)
   the actions drop under the label. An open row lists, indented under the label, the values an
   inconsistency found with how many files carry each ("1969 · 8 files", "Not set · 2 files"), then
   the files by title (13px, ellipsis), 20 at first and *Show 50 more* below.
@@ -1093,18 +1120,21 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   list scrolls into view), as the Local lists page, so thousands of issues stay smooth. A refresh keeps
   which kinds are folded and which rows are open.
 - **Ignored**: a folded section at the end ("Ignored (4)", the same heading button) that opens to a
-  muted explanation and one row each (label, kind, *Undo* with `undo-2`).
+  muted explanation and one row each (label, kind, *Undo* with `undo-2`, the same compact `Button`).
 - **Empty states**: Local off or without folders (text and *Set up Local*), a library with no finished
   check yet, "Your tags look good" (an h2 with the number of files checked under it in `--text-muted`), and a failed read (the shared error line with *Retry*, above the last good list when there is
   one).
-- **Fix dialog** (`TagFixDialog.svelte`, on the shared `Modal`, 560px at most): the one-click fix
-  shows its exact change before anything is written. A line says how many files it changes, the issue's
-  label follows in `--text-muted`, then a *The change* block on `--surface-2` (`--radius-control`) of
-  field and new value pairs, and the files by title in a scrolling list (200px). When every file gets
-  its own value (numbering) the block is replaced by "What changes in each file" and each file's row
-  carries its value. A line says how many files are left out because their identity depends on their
-  tags. *Apply fix* is the accent button. While it runs the buttons are off and a 12px line reads
-  "Saving 3 of 12…". The report is the tag editor's (§2.11): one 600-weight summary line, the files
+- **Fix dialog** (`TagFixDialog.svelte`, the shared `Modal` in its `form` layout, 600px, 94vw at
+  most): the one-click fix shows its exact change before anything is written. The title and the
+  `DialogFooter` stay in view and only the change scrolls between them. A line says how many files it
+  changes, the issue's label follows in `--text-muted`, then a *The change* block on `--surface-2`
+  (`--line` border, `--radius-control`) of field and new value pairs (values 600-weight), and the files
+  by title as bordered rows (36px, alternate rows faintly on `--surface-2`). When every file gets its
+  own value (numbering) the block is replaced by "What changes in each file" and each file's row
+  carries its value on the right in tabular figures. A line says how many files are left out because
+  their identity depends on their tags. The footer holds Cancel and *Apply fix* (`wrench`), the shared
+  `Button` (secondary and primary), as the tag editor's does. While it runs the buttons are off and
+  the footer's 12px line reads "Saving 3 of 12…". The report is the tag editor's (§2.11): one 600-weight summary line, the files
   that failed with their reasons in words, *Restore* and *Retry the failed files*. Another running
   job (busy) is a plain message on the confirmation, which stays open.
 - **Privacy**: a label, a value and a file's title are the user's own tags. They are shown as text and
@@ -1136,8 +1166,9 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
 - **The mix page** is a Local list page: `DetailHeader` (kicker "Mix", the mosaic as its cover, the track
   count as its stats line, Play and Shuffle), *Save as playlist* beside them as a `DetailAction`, and
   the Local track table below. A mix that is gone shows an `EmptyState` heading and a button back to
-  Home. A local artist's page gains a *More from this artist* `DetailAction` (sparkles icon) only when
-  that mix has tracks.
+  Home. A local artist's page gains an *Artist mix* `DetailAction` (`disc-3`, TIDAL's artist page
+  button's words and icon; the mix is titled "{name} Mix" as TIDAL's is) only when that mix has
+  tracks.
 - **Modes:** nothing here branches on mode. Atmosphere, Studio and Rack all take the page and the
   cards through the semantic tokens above; the Rack shell shows Home in its display unmodified.
 - **Phone:** *Local mixes* is a Library entry (sparkles) and a tile grid of the shelves (one cover, not the

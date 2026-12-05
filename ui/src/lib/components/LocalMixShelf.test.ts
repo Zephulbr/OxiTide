@@ -43,7 +43,7 @@ describe("the mix card's title", () => {
       [mix({ kind: "decade", id: "decade:1990", parts: { decade: 1990 } }), "The 1990s"],
       [
         mix({ kind: "artist", id: "artist:7", parts: { artist: { ref: "local:band1", name: "Band" } } }),
-        "More from Band",
+        "Band Mix",
       ],
     ];
     for (const [shelf, title] of cases) {

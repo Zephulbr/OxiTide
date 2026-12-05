@@ -1,14 +1,17 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api, type ArtistSummary } from "../lib/api";
-  import { artistCardFromSummary } from "../lib/cardRows";
+  import { groupArtists, visibleArtists, type ArtistSort } from "../lib/artistSort";
+  import ArtistRecord from "../lib/components/ArtistRecord.svelte";
+  import CrateDivider from "../lib/components/CrateDivider.svelte";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Loading from "../lib/components/Loading.svelte";
-  import MediaCard from "../lib/components/MediaCard.svelte";
+  import SortSelect from "../lib/components/SortSelect.svelte";
+  import { searchNeedle } from "../lib/searchText";
   import { endReached } from "../lib/endReached";
   import { createPagedList } from "../lib/libraryPager.svelte";
-  import { LOCAL_SOURCE, libraryErrorMessage, memoizedBy, openLocalSetup } from "../lib/localLibrary";
+  import { LOCAL_SOURCE, libraryErrorMessage, openLocalSetup } from "../lib/localLibrary";
   import type { Nav } from "../lib/nav.svelte";
   import { sources } from "../lib/sources.svelte";
   import { tagEditor } from "../lib/tagEditor.svelte";
@@ -23,13 +26,29 @@
     api.libraryArtists(LOCAL_SOURCE, { include_track_artists: showAll, page: { offset, limit } }),
   );
 
-  const cardOf = memoizedBy(artistCardFromSummary);
-  const cards = $derived(list.items.map(cardOf));
   const local = $derived(sources.get(LOCAL_SOURCE));
+
+  /// TIDAL's Artists filter and name orders, over the loaded artists (the library pages them A
+  /// to Z): a filter or Z to A needs every artist, so the rest load first, as on the Tracks page.
+  let query = $state("");
+  let sortMode = $state<Extract<ArtistSort, "name" | "name-desc">>("name");
+  const needAll = $derived(searchNeedle(query) !== "" || sortMode === "name-desc");
+  const shown = $derived(visibleArtists(list.items, query, sortMode));
+  /// Name order reads as crates, one divider per letter (TIDAL's name order).
+  const groups = $derived(groupArtists(shown));
+
+  function loadAllIfNeeded() {
+    if (needAll) void list.ensureAll();
+  }
+
+  $effect(() => {
+    if (needAll) untrack(loadAllIfNeeded);
+  });
 
   function restart() {
     list.reset();
     void list.loadMore();
+    loadAllIfNeeded();
   }
 
   function loadMoreIfIdle() {
@@ -48,10 +67,28 @@
   <header class="page-head">
     <div class="title-block">
       <h2>{t("route.artists")}</h2>
-      {#if !list.loading && list.error === "" && list.items.length > 0}
-        <span class="summary tnum">{t("local.artists.count", { count: list.total })}</span>
-      {/if}
+      <!-- Space held while loading (no "0 artists" flash, no header reflow), as on TIDAL's Artists. -->
+      <span
+        class="summary tnum"
+        style:visibility={list.items.length === 0 || list.error !== "" ? "hidden" : undefined}
+      >{t("local.artists.count", { count: list.total })}</span>
     </div>
+    <input
+      class="search-input page-filter"
+      placeholder={t("profiles.search")}
+      value={query}
+      oninput={(event) => (query = event.currentTarget.value)}
+      aria-label={t("profiles.search")}
+    />
+    <SortSelect
+      value={sortMode}
+      options={[
+        { value: "name", label: t("sort.option.nameAz") },
+        { value: "name-desc", label: t("sort.option.nameZa") },
+      ]}
+      label={t("profiles.sortLabel")}
+      onchange={(value) => (sortMode = value as "name" | "name-desc")}
+    />
     <button
       class="toggle"
       class:on={showAll}
@@ -71,14 +108,27 @@
       message={t("local.empty")}
       action={local?.state === "needs_setup" ? { label: t("nav.local.setUp"), run: () => openLocalSetup(nav) } : undefined}
     />
+  {:else if shown.length === 0 && needAll && !list.done && list.error === ""}
+    <Loading />
+  {:else if shown.length === 0 && list.error === ""}
+    <p class="muted no-match">{t("profiles.noMatch", { query: query.trim() })}</p>
   {:else}
-    <div class="grid pane" role="list">
-      {#each cards as card (card.id)}
-        <div class="cell" role="listitem">
-          <MediaCard {card} variant="tile" onclick={() => { if (card.route) nav.goto(card.route); }} />
-        </div>
-      {/each}
-    </div>
+    <!-- TIDAL's Artists page: crate dividers in name order over its cards (ArtistRecord: a round
+         portrait, the name centred under it). -->
+    {#each groups as group (group.letter)}
+      <CrateDivider letter={group.letter} count={group.artists.length} arrive />
+      <div class="grid pane arrive" role="list">
+        {#each group.artists as artist (artist.artist)}
+          <div class="cell" role="listitem">
+            <ArtistRecord
+              picture={artist.art}
+              name={artist.name}
+              onclick={() => nav.goto({ name: "artist", id: artist.artist })}
+            />
+          </div>
+        {/each}
+      </div>
+    {/each}
     {#if list.error !== ""}
       <ErrorState message={libraryErrorMessage(list.error)} onRetry={loadMoreIfIdle} />
     {:else if !list.done}
@@ -116,8 +166,14 @@
   @container (max-width: 440px) {
     .grid { --cols: 2; }
   }
+  :global(.divider) + .grid {
+    margin-top: 16px;
+  }
   .cell {
     min-width: 0;
+  }
+  .no-match {
+    margin-top: 48px;
   }
   .title-block {
     display: flex;
@@ -157,15 +213,5 @@
   }
   .sentinel {
     height: 1px;
-  }
-  .grid :global(.media.tile) {
-    padding: 10px;
-  }
-  .grid :global(.media .title) {
-    font-size: 15px;
-    font-weight: 600;
-  }
-  .grid :global(.media .sub) {
-    font-size: 13px;
   }
 </style>

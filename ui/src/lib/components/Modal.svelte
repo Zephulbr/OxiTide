@@ -8,8 +8,19 @@
   let {
     title,
     onclose,
+    form = false,
+    width = 760,
     children,
-  }: { title: string; onclose: () => void; children: Snippet } = $props();
+  }: {
+    title: string;
+    onclose: () => void;
+    /// A form dialog (the tag editor, a tag fix): `width` px wide (94vw at most), and the
+    /// panel itself does not scroll; its content keeps the header and its own footer
+    /// (`DialogFooter`) in view and scrolls between them.
+    form?: boolean;
+    width?: number;
+    children: Snippet;
+  } = $props();
 
   let panel = $state<HTMLDivElement | null>(null);
 
@@ -29,6 +40,8 @@
 <div class="overlay" use:portal>
   <div
     class="panel"
+    class:form
+    style:--modal-width={form ? `${width}px` : undefined}
     role="dialog"
     aria-modal="true"
     aria-label={title}
@@ -66,6 +79,18 @@
       linear-gradient(var(--modal-fill), var(--modal-fill)) padding-box,
       var(--edge-lit) border-box;
     backdrop-filter: blur(var(--glass-blur));
+  }
+  .panel.form {
+    display: flex;
+    flex-direction: column;
+    width: min(var(--modal-width), 94vw);
+    max-width: none;
+    max-height: 88vh;
+    overflow: hidden;
+    padding: 20px 20px 16px;
+  }
+  .panel.form header {
+    flex: none;
   }
   header {
     display: flex;

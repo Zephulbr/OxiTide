@@ -115,7 +115,7 @@
   "mix.title.neverPlayed": "Még soha nem játszott",
   "mix.title.genre": "{genre} mix",
   "mix.title.decade": "{decade}-es évek",
-  "mix.title.artist": "Továbbiak tőle: {artist}",
+  "mix.title.artist": "{artist} Mix",
   "mix.title.similarTo": "Hasonló ehhez: {title}",
   "mix.title.similarVibe": "Hasonló hangulat",
   "mix.title.flowCalm": "Nyugodt folyam",

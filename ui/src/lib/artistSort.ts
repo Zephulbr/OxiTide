@@ -1,38 +1,37 @@
-import type { Artist } from "./api";
 import { compareText } from "./locale.svelte";
 import { formsMatch, searchForms, searchNeedle } from "./searchText";
 
 export type ArtistSort = "date" | "name" | "name-desc";
 
-/// Filter favorite artists by name (case, accents and punctuation folded:
+/// What the artist lists sort and group: TIDAL's favorite artists and Local's artists.
+interface Named {
+  name: string;
+}
+
+/// Filter artists by name (case, accents and punctuation folded:
 /// "ac dc" finds AC/DC; `lib/searchText.ts`), then sort them.
-/// "date" keeps the API's own order (newest first: `all_favorite_artists`
-/// asks for it, since TIDAL's default is by name). Returns a new array; the
-/// input is never mutated.
-export function visibleArtists(
-  artists: readonly Artist[],
-  query: string,
-  mode: ArtistSort,
-): Artist[] {
+/// "date" keeps the given order (TIDAL's favorites: newest first, as
+/// `all_favorite_artists` asks for it, since TIDAL's default is by name).
+/// Returns a new array; the input is never mutated.
+export function visibleArtists<T extends Named>(artists: readonly T[], query: string, mode: ArtistSort): T[] {
   const needle = searchNeedle(query);
   const filtered =
     needle === "" ? [...artists] : artists.filter((a) => formsMatch(searchForms(a.name), needle));
   if (mode === "date") return filtered;
-  const byName = (a: Artist, b: Artist) =>
-    compareText(a.name, b.name);
+  const byName = (a: T, b: T) => compareText(a.name, b.name);
   filtered.sort(mode === "name-desc" ? (a, b) => byName(b, a) : byName);
   return filtered;
 }
 
-export interface ArtistGroup {
+export interface ArtistGroup<T extends Named = Named> {
   letter: string;
-  artists: Artist[];
+  artists: T[];
 }
 
 /// Group an already-sorted artist list into consecutive same-initial runs.
 /// Diacritics fold to their base letter (Björk -> B); anything else -> "#".
-export function groupArtists(artists: readonly Artist[]): ArtistGroup[] {
-  const groups: ArtistGroup[] = [];
+export function groupArtists<T extends Named>(artists: readonly T[]): ArtistGroup<T>[] {
+  const groups: ArtistGroup<T>[] = [];
   for (const artist of artists) {
     const letter = initialOf(artist.name);
     const last = groups[groups.length - 1];

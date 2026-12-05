@@ -308,6 +308,7 @@
       {nav}
       {favorites}
       {toasts}
+      fill
       kind="library"
       onPlay={playFrom}
       onAddToPlaylist={playlistActions ? (track) => playlistActions.openPicker([track]) : undefined}

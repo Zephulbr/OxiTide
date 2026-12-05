@@ -115,7 +115,7 @@
   "mix.title.neverPlayed": "Belum pernah diputar",
   "mix.title.genre": "Mix {genre}",
   "mix.title.decade": "Tahun {decade}-an",
-  "mix.title.artist": "Lebih banyak dari {artist}",
+  "mix.title.artist": "Mix {artist}",
   "mix.title.similarTo": "Mirip dengan {title}",
   "mix.title.similarVibe": "Suasana serupa",
   "mix.title.flowCalm": "Alur tenang",

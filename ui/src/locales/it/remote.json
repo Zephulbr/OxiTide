@@ -115,7 +115,7 @@
   "mix.title.neverPlayed": "Mai ascoltati",
   "mix.title.genre": "Mix {genre}",
   "mix.title.decade": "Gli anni {decade}",
-  "mix.title.artist": "Altro da {artist}",
+  "mix.title.artist": "Mix di {artist}",
   "mix.title.similarTo": "Simili a {title}",
   "mix.title.similarVibe": "Atmosfera simile",
   "mix.title.flowCalm": "Flusso calmo",
