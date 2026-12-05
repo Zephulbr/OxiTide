@@ -7384,6 +7384,36 @@
     "source": "7b082336",
     "draft": "143a6edf"
   },
+  "settings.localArtistPictures.label": {
+    "status": "machine",
+    "source": "2f9df31d",
+    "draft": "407569b3"
+  },
+  "settings.localArtistPictures.description": {
+    "status": "machine",
+    "source": "2e6d0791",
+    "draft": "acd213e6"
+  },
+  "settings.keywords.localArtistPictures": {
+    "status": "machine",
+    "source": "3dcca201",
+    "draft": "3cadbacd"
+  },
+  "settings.localMissingCovers.label": {
+    "status": "machine",
+    "source": "11f41ed6",
+    "draft": "b5d8b2b5"
+  },
+  "settings.localMissingCovers.description": {
+    "status": "machine",
+    "source": "37db2cd2",
+    "draft": "8807e42a"
+  },
+  "settings.keywords.localMissingCovers": {
+    "status": "machine",
+    "source": "ff7e709a",
+    "draft": "ac8a790c"
+  },
   "settings.localAnalysis.label": {
     "status": "machine",
     "source": "6f72a4b6",
