@@ -180,6 +180,7 @@
   "settings.cacheClearExit.label": "Svuota la cache all’uscita",
   "settings.cacheLocation.label": "Posizione",
   "settings.cacheLocation.description": "La cartella dei brani nella cache. Una nuova cartella si usa dal prossimo avvio; i brani già nella cache restano in quella vecchia.",
+  "settings.cacheLocation.browse": "Sfoglia…",
   "settings.cacheLocation.change": "Cambia",
   "settings.cacheLocation.useDefault": "Usa la predefinita",
   "settings.cacheLocation.field": "Cartella della cache",

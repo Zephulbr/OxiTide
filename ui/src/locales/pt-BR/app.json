@@ -180,6 +180,7 @@
   "settings.cacheClearExit.label": "Limpar o cache ao sair",
   "settings.cacheLocation.label": "Local",
   "settings.cacheLocation.description": "A pasta das faixas em cache. Uma nova pasta passa a valer na próxima inicialização; as faixas já em cache ficam na antiga.",
+  "settings.cacheLocation.browse": "Procurar…",
   "settings.cacheLocation.change": "Alterar",
   "settings.cacheLocation.useDefault": "Usar o padrão",
   "settings.cacheLocation.field": "Pasta do cache",

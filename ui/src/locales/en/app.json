@@ -180,6 +180,7 @@
   "settings.cacheClearExit.label": "Clear cache on exit",
   "settings.cacheLocation.label": "Location",
   "settings.cacheLocation.description": "The folder that holds cached tracks. A new folder is used from the next start; tracks already cached stay in the old one.",
+  "settings.cacheLocation.browse": "Browse…",
   "settings.cacheLocation.change": "Change",
   "settings.cacheLocation.useDefault": "Use default",
   "settings.cacheLocation.field": "Cache folder",

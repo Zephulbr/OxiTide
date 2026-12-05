@@ -180,6 +180,7 @@
   "settings.cacheClearExit.label": "Rensa cachen vid avslut",
   "settings.cacheLocation.label": "Plats",
   "settings.cacheLocation.description": "Mappen som innehåller cachade spår. En ny mapp används från nästa start; spår som redan är cachade ligger kvar i den gamla.",
+  "settings.cacheLocation.browse": "Bläddra…",
   "settings.cacheLocation.change": "Ändra",
   "settings.cacheLocation.useDefault": "Använd standard",
   "settings.cacheLocation.field": "Cachemapp",

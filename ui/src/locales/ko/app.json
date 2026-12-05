@@ -180,6 +180,7 @@
   "settings.cacheClearExit.label": "종료 시 캐시 지우기",
   "settings.cacheLocation.label": "위치",
   "settings.cacheLocation.description": "캐시된 트랙을 저장하는 폴더입니다. 새 폴더는 다음 실행부터 사용되며, 이미 캐시된 트랙은 이전 폴더에 남습니다.",
+  "settings.cacheLocation.browse": "찾아보기…",
   "settings.cacheLocation.change": "변경",
   "settings.cacheLocation.useDefault": "기본값 사용",
   "settings.cacheLocation.field": "캐시 폴더",

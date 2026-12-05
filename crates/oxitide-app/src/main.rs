@@ -341,6 +341,9 @@ fn main() {
         }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
+        // Rust-side only (the Local folder picker, `pick_cache_dir`); no
+        // `dialog:` permission in the capability, so the webview cannot open
+        // dialogs itself.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
@@ -801,6 +804,7 @@ fn main() {
             commands::set_cache_dir,
             commands::get_config_problem,
             commands::open_config_folder,
+            commands::pick_cache_dir,
             commands::get_custom_titlebar,
             commands::set_snap_target,
             commands::get_logs_dir,

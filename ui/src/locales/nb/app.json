@@ -180,6 +180,7 @@
   "settings.cacheClearExit.label": "Tøm hurtigbufferen ved avslutning",
   "settings.cacheLocation.label": "Plassering",
   "settings.cacheLocation.description": "Mappen med hurtigbufrede spor. En ny mappe brukes fra neste oppstart; spor som allerede er hurtigbufret, blir liggende i den gamle.",
+  "settings.cacheLocation.browse": "Bla gjennom…",
   "settings.cacheLocation.change": "Endre",
   "settings.cacheLocation.useDefault": "Bruk standard",
   "settings.cacheLocation.field": "Hurtigbuffermappe",

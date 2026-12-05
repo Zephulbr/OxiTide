@@ -180,6 +180,7 @@
   "settings.cacheClearExit.label": "Settings row label (also a settings search result).",
   "settings.cacheLocation.label": "Settings row label (also a settings search result).",
   "settings.cacheLocation.description": "Help text under a settings row.",
+  "settings.cacheLocation.browse": "Button: choose the cache folder in the system's folder picker. Keep the trailing ellipsis (…), which marks that a dialog opens.",
   "settings.cacheLocation.change": "Button: edit the cache folder path.",
   "settings.cacheLocation.useDefault": "Button: go back to the default cache folder. Also quoted in settings.cacheLocation.errorEmpty.",
   "settings.cacheLocation.field": "Accessible label of the cache folder path field.",

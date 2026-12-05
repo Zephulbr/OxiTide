@@ -180,6 +180,7 @@
   "settings.cacheClearExit.label": "Czyść pamięć podręczną przy zamykaniu",
   "settings.cacheLocation.label": "Lokalizacja",
   "settings.cacheLocation.description": "Folder z utworami w pamięci podręcznej. Nowy folder działa od następnego uruchomienia; utwory już zapisane zostają w starym.",
+  "settings.cacheLocation.browse": "Przeglądaj…",
   "settings.cacheLocation.change": "Zmień",
   "settings.cacheLocation.useDefault": "Użyj domyślnego",
   "settings.cacheLocation.field": "Folder pamięci podręcznej",

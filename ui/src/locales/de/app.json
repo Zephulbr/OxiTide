@@ -180,6 +180,7 @@
   "settings.cacheClearExit.label": "Cache beim Beenden leeren",
   "settings.cacheLocation.label": "Speicherort",
   "settings.cacheLocation.description": "Der Ordner für zwischengespeicherte Titel. Ein neuer Ordner gilt ab dem nächsten Start; bereits zwischengespeicherte Titel bleiben im alten.",
+  "settings.cacheLocation.browse": "Durchsuchen…",
   "settings.cacheLocation.change": "Ändern",
   "settings.cacheLocation.useDefault": "Standard verwenden",
   "settings.cacheLocation.field": "Cache-Ordner",

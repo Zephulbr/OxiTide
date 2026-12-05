@@ -2,8 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 
-const { setCacheDir } = vi.hoisted(() => ({ setCacheDir: vi.fn() }));
-vi.mock("../../api", () => ({ api: { setCacheDir } }));
+const { setCacheDir, pickCacheDir } = vi.hoisted(() => ({
+  setCacheDir: vi.fn(),
+  pickCacheDir: vi.fn(),
+}));
+vi.mock("../../api", () => ({ api: { setCacheDir, pickCacheDir } }));
 
 import type { CacheStatus } from "../../api";
 import CacheLocation from "./CacheLocation.svelte";
@@ -22,7 +25,10 @@ function status(patch: Partial<CacheStatus> = {}): CacheStatus {
 }
 
 afterEach(cleanup);
-beforeEach(() => setCacheDir.mockReset());
+beforeEach(() => {
+  setCacheDir.mockReset();
+  pickCacheDir.mockReset();
+});
 
 describe("CacheLocation", () => {
   it("shows the folder in use, with no way back to a default it already uses", () => {
@@ -81,6 +87,35 @@ describe("CacheLocation", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Use default" }));
     await waitFor(() => expect(onsaved).toHaveBeenCalled());
     expect(setCacheDir).toHaveBeenCalledWith("");
+  });
+
+  it("saves a folder chosen in the picker", async () => {
+    pickCacheDir.mockResolvedValue("E:\\OxiTide cache");
+    setCacheDir.mockResolvedValue(undefined);
+    const onsaved = vi.fn();
+    render(CacheLocation, { status: status(), onsaved });
+    await fireEvent.click(screen.getByRole("button", { name: "Browse…" }));
+    await waitFor(() => expect(onsaved).toHaveBeenCalledTimes(1));
+    expect(setCacheDir).toHaveBeenCalledWith("E:\\OxiTide cache");
+  });
+
+  it("changes nothing when the picker is cancelled", async () => {
+    pickCacheDir.mockResolvedValue(null);
+    const onsaved = vi.fn();
+    render(CacheLocation, { status: status(), onsaved });
+    await fireEvent.click(screen.getByRole("button", { name: "Browse…" }));
+    await waitFor(() => expect(pickCacheDir).toHaveBeenCalled());
+    expect(setCacheDir).not.toHaveBeenCalled();
+    expect(onsaved).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("words a refusal of the picked folder", async () => {
+    pickCacheDir.mockResolvedValue("C:\\Windows\\System32");
+    setCacheDir.mockRejectedValue("unusable");
+    render(CacheLocation, { status: status(), onsaved: () => {} });
+    await fireEvent.click(screen.getByRole("button", { name: "Browse…" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("can't create");
   });
 
   it("names the default folder when going back to it waits for a restart", () => {

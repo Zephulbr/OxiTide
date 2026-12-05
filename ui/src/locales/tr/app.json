@@ -180,6 +180,7 @@
   "settings.cacheClearExit.label": "Çıkışta önbelleği temizle",
   "settings.cacheLocation.label": "Konum",
   "settings.cacheLocation.description": "Önbelleğe alınan parçaların klasörü. Yeni klasör bir sonraki açılıştan itibaren kullanılır; önbellekteki parçalar eski klasörde kalır.",
+  "settings.cacheLocation.browse": "Gözat…",
   "settings.cacheLocation.change": "Değiştir",
   "settings.cacheLocation.useDefault": "Varsayılanı kullan",
   "settings.cacheLocation.field": "Önbellek klasörü",
