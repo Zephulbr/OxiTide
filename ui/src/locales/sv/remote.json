@@ -115,7 +115,7 @@
   "mix.title.neverPlayed": "Aldrig spelade",
   "mix.title.genre": "{genre}-mix",
   "mix.title.decade": "{decade}-talet",
-  "mix.title.artist": "Mer från {artist}",
+  "mix.title.artist": "{artist} Mix",
   "mix.title.similarTo": "Liknar {title}",
   "mix.title.similarVibe": "Liknande stämning",
   "mix.title.flowCalm": "Lugnt flöde",

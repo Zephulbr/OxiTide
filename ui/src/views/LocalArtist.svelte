@@ -49,7 +49,7 @@
   let loading = $state(true);
   let error = $state("");
   let heartFx = $state<HeartFx | null>(null);
-  /// The artist's "More from this artist" mix (V2-D15): its id once the backend says it has
+  /// The artist's mix (V2-D15; named and drawn as TIDAL's *Artist mix*): its id once the backend says it has
   /// tracks to play (it needs a few the user has not worn out), else null and no button.
   let moreMixId = $state<string | null>(null);
 
@@ -154,9 +154,9 @@
         {#if moreMixId !== null}
           {@const mixId = moreMixId}
           <DetailAction
-            icon="radio"
-            label={t("local.mix.moreFromArtist")}
-            title={t("local.mix.moreFromArtist")}
+            icon="disc-3"
+            label={t("artist.mix")}
+            title={t("artist.openMix")}
             onclick={() => nav.goto({ name: "local-mix", id: mixId })}
           />
         {/if}

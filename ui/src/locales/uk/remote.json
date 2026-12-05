@@ -115,7 +115,7 @@
   "mix.title.neverPlayed": "Жодного разу не слухали",
   "mix.title.genre": "Мікс: {genre}",
   "mix.title.decade": "{decade}-ті",
-  "mix.title.artist": "Ще від {artist}",
+  "mix.title.artist": "Мікс: {artist}",
   "mix.title.similarTo": "Схоже на «{title}»",
   "mix.title.similarVibe": "Схожий настрій",
   "mix.title.flowCalm": "Спокійний потік",

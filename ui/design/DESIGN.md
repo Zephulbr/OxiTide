@@ -1147,8 +1147,9 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
 - **The mix page** is a Local list page: `DetailHeader` (kicker "Mix", the mosaic as its cover, the track
   count as its stats line, Play and Shuffle), *Save as playlist* beside them as a `DetailAction`, and
   the Local track table below. A mix that is gone shows an `EmptyState` heading and a button back to
-  Home. A local artist's page gains a *More from this artist* `DetailAction` (the `radio` icon, the
-  one TIDAL's artist radio has in the same place) only when that mix has tracks.
+  Home. A local artist's page gains an *Artist mix* `DetailAction` (`disc-3`, TIDAL's artist page
+  button's words and icon; the mix is titled "{name} Mix" as TIDAL's is) only when that mix has
+  tracks.
 - **Modes:** nothing here branches on mode. Atmosphere, Studio and Rack all take the page and the
   cards through the semantic tokens above; the Rack shell shows Home in its display unmodified.
 - **Phone:** *Local mixes* is a Library entry (sparkles) and a tile grid of the shelves (one cover, not the

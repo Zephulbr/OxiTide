@@ -115,7 +115,7 @@
   "mix.title.neverPlayed": "未再生",
   "mix.title.genre": "{genre}ミックス",
   "mix.title.decade": "{decade}年代",
-  "mix.title.artist": "{artist}のその他の曲",
+  "mix.title.artist": "{artist}ミックス",
   "mix.title.similarTo": "「{title}」に似た曲",
   "mix.title.similarVibe": "似た雰囲気",
   "mix.title.flowCalm": "穏やかなフロー",

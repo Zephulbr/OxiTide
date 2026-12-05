@@ -549,7 +549,7 @@ pub fn compute(tracks: &[MixTrack], plays: &[Play], now: i64, day: i64) -> Vec<S
     shelves
 }
 
-/// *More from this artist*: the artist's tracks the user has played least first, ties by
+/// A local artist's *Artist mix*: the artist's tracks the user has played least first, ties by
 /// the day's shuffle, at most [`MIX_LENGTH`]. `None` when the artist has fewer than
 /// [`MIN_ARTIST_TRACKS`] tracks.
 pub fn artist_mix(

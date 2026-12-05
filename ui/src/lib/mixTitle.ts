@@ -20,9 +20,10 @@ export function mixTitle(mix: Pick<LocalMixShelf, "kind" | "parts">): string {
       // A string: a number would be formatted with a group separator ("1,990").
       return t("local.mix.title.decade", { decade: String(mix.parts.decade ?? "") });
     case "artist": {
-      // An artist with no mix comes back with an empty name.
-      const artist = mix.parts.artist?.name ?? "";
-      return artist === "" ? t("local.mix.moreFromArtist") : t("local.mix.title.artist", { artist });
+      // TIDAL's words for its artist mix, so the two read the same. An artist with no mix
+      // comes back with an empty name.
+      const name = mix.parts.artist?.name ?? "";
+      return name === "" ? t("artist.mix") : t("artist.mixNamed", { name });
     }
     case "similar": {
       // The seed's title is empty when its row could not be read.

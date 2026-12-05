@@ -115,7 +115,7 @@
   "mix.title.neverPlayed": "Nooit afgespeeld",
   "mix.title.genre": "{genre}-mix",
   "mix.title.decade": "De jaren {decade}",
-  "mix.title.artist": "Meer van {artist}",
+  "mix.title.artist": "{artist} Mix",
   "mix.title.similarTo": "Vergelijkbaar met {title}",
   "mix.title.similarVibe": "Vergelijkbare sfeer",
   "mix.title.flowCalm": "Rustige flow",

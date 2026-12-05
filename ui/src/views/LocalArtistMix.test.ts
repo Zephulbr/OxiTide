@@ -78,11 +78,11 @@ function mount() {
   return nav;
 }
 
-describe("More from this artist", () => {
+describe("Artist mix", () => {
   it("opens the artist's mix by the id the backend gave when the mix has tracks", async () => {
     api.localArtistMix.mockResolvedValue(mix(5));
     const nav = mount();
-    const button = await screen.findByRole("button", { name: t("local.mix.moreFromArtist") });
+    const button = await screen.findByRole("button", { name: t("artist.mix") });
     expect(api.localArtistMix).toHaveBeenCalledWith("local:band1", { offset: 0, limit: 1 });
     await fireEvent.click(button);
     expect(nav.goto).toHaveBeenCalledWith({ name: "local-mix", id: "artist:band1" });
@@ -93,7 +93,7 @@ describe("More from this artist", () => {
     mount();
     await screen.findByText("Song 1");
     await waitFor(() => expect(api.localArtistMix).toHaveBeenCalled());
-    expect(screen.queryByRole("button", { name: t("local.mix.moreFromArtist") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("artist.mix") })).toBeNull();
   });
 
   it("leaves the page as it was when the mix cannot be read", async () => {
@@ -101,7 +101,7 @@ describe("More from this artist", () => {
     mount();
     await screen.findByText("Song 1");
     await waitFor(() => expect(api.localArtistMix).toHaveBeenCalled());
-    expect(screen.queryByRole("button", { name: t("local.mix.moreFromArtist") })).toBeNull();
+    expect(screen.queryByRole("button", { name: t("artist.mix") })).toBeNull();
     expect(screen.getByRole("heading", { name: "Band" })).toBeTruthy();
     expect(screen.queryByText(t("local.error.opening"))).toBeNull();
   });

@@ -115,7 +115,7 @@
   "mix.title.neverPlayed": "Ei koskaan soitettu",
   "mix.title.genre": "{genre}-mix",
   "mix.title.decade": "{decade}-luku",
-  "mix.title.artist": "Lisää artistilta {artist}",
+  "mix.title.artist": "{artist} Mix",
   "mix.title.similarTo": "Samankaltaisia kuin {title}",
   "mix.title.similarVibe": "Samanlainen tunnelma",
   "mix.title.flowCalm": "Rauhallinen virta",

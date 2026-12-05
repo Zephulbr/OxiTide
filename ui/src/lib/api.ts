@@ -1976,7 +1976,7 @@ export const api = {
    *  the kinds. Also on the phone. */
   localMix: (id: string, page: Page, order?: LocalMixOrder) =>
     invoke<LocalMixPage>("local_mix", order === undefined ? { id, page } : { id, page, order }),
-  /** "More from this artist" (least played first). An artist with fewer than three tracks
+  /** A local artist's *Artist mix* (least played first). An artist with fewer than three tracks
    *  has `mix.track_count` 0. Also on the phone. */
   localArtistMix: (artistRef: ArtistRef, page: Page) =>
     invoke<LocalMixPage>("local_artist_mix", { artistRef, page }),

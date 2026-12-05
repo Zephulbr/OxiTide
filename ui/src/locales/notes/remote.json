@@ -115,7 +115,7 @@
   "mix.title.neverPlayed": "Title of a generated mix: tracks in the library the user never played.",
   "mix.title.genre": "Title of a generated mix of one genre. {genre} is the genre as the files spell it (for example Jazz); do not translate it.",
   "mix.title.decade": "Title of a generated mix of one decade. {decade} is the first year, as text (for example 1990), so the title reads 'The 1990s'. Translate the phrase for 'the nineties'-style decades; keep {decade} whole.",
-  "mix.title.artist": "Title of a generated mix of one artist's tracks. {artist} is the artist's name.",
+  "mix.title.artist": "Title of a generated mix of one artist's tracks, worded as the desktop's TIDAL artist mix ({name} Mix). {artist} is the artist's name.",
   "mix.title.similarTo": "Title of a generated mix: tracks that sound like one track of the user's library. {title} is that track's title; keep it whole.",
   "mix.title.similarVibe": "Title of the same mix when the starting track's title is not known: tracks with a similar sound and mood. A heading, as short as the language allows.",
   "mix.title.flowCalm": "Title of a generated mix of the library's quieter, slower tracks, ordered to run smoothly into each other ('flow'). A mood of the mix, not a tempo marking; keep the word for 'flow' the same in the three flow titles.",

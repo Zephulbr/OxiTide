@@ -4899,11 +4899,6 @@
     "source": "9b891329",
     "draft": "e408778c"
   },
-  "local.mix.title.artist": {
-    "status": "machine",
-    "source": "3e3b7187",
-    "draft": "6139f2ca"
-  },
   "local.mix.title.similarTo": {
     "status": "machine",
     "source": "ee384bc9",
@@ -4928,11 +4923,6 @@
     "status": "machine",
     "source": "c89991bb",
     "draft": "251c046f"
-  },
-  "local.mix.moreFromArtist": {
-    "status": "machine",
-    "source": "7108a214",
-    "draft": "c3e90466"
   },
   "local.mix.saveAsPlaylist": {
     "status": "machine",

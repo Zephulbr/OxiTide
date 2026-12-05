@@ -115,7 +115,7 @@
   "mix.title.neverPlayed": "Nikdy nehrané",
   "mix.title.genre": "Mix: {genre}",
   "mix.title.decade": "Roky {decade}",
-  "mix.title.artist": "Více od interpreta {artist}",
+  "mix.title.artist": "{artist} Mix",
   "mix.title.similarTo": "Podobné skladbě {title}",
   "mix.title.similarVibe": "Podobná nálada",
   "mix.title.flowCalm": "Klidné plynutí",
