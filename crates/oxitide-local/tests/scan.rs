@@ -1020,6 +1020,290 @@ fn embedded_cover_and_folder_image_follow_the_option() {
     }
 }
 
+/// Tags a copied fixture as a track of `album` by `album_artist`, with `cover` embedded
+/// when there is one.
+fn tag_album_file(path: &Path, title: &str, album: &str, album_artist: &str, cover: Option<&[u8]>) {
+    rewrite(path, |tag| {
+        insert(tag, ItemKey::TrackTitle, title);
+        insert(tag, ItemKey::TrackArtist, album_artist);
+        insert(tag, ItemKey::AlbumTitle, album);
+        insert(tag, ItemKey::AlbumArtist, album_artist);
+    });
+    if let Some(cover) = cover {
+        add_picture(path, cover);
+    }
+}
+
+/// The art id and origin a path is indexed with.
+fn art_at(index: &Index, relative_path: &str) -> (Option<String>, Option<String>) {
+    read_only(index)
+        .query_row(
+            "SELECT art_id, art_origin FROM locations WHERE relative_path = ?1",
+            [relative_path],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("read the location's art")
+}
+
+fn embedded(cover: &[u8]) -> (Option<String>, Option<String>) {
+    (
+        Some(tags::art_ref(cover).id().to_owned()),
+        Some("embedded".to_owned()),
+    )
+}
+
+fn from_folder(image: &[u8]) -> (Option<String>, Option<String>) {
+    (
+        Some(tags::art_ref(image).id().to_owned()),
+        Some("folder".to_owned()),
+    )
+}
+
+fn scan_preferring(
+    index: &Index,
+    root: &LibraryRoot,
+    volumes: &FakeVolumes,
+    files: &CountingFiles,
+    prefer_folder_art: bool,
+) -> ScanReport {
+    let mut observer = NoopObserver;
+    let report = scan_with_files(
+        index,
+        std::slice::from_ref(root),
+        volumes,
+        &ScanOptions {
+            prefer_folder_art,
+            ..ScanOptions::default()
+        },
+        &mut observer,
+        files,
+    );
+    assert_eq!(report.failed, 0, "{:?}", report.failures);
+    assert!(report.error.is_none(), "{:?}", report.error);
+    report
+}
+
+/// The owner's library: a whole collection flat in the library folder, one
+/// `Folder.jpg` beside it. The image is no album's cover, so with the option on
+/// each file still shows its own embedded cover, and a file without one has none.
+#[test]
+fn a_folder_of_several_albums_keeps_each_files_embedded_cover() {
+    let dir = TempDir::new();
+    let library = dir.library();
+    for (relative, fixture_name, album, cover) in [
+        ("a1.flac", "tone-a.flac", "Alpha", Some(&b"alpha cover"[..])),
+        ("a2.flac", "tone-b.flac", "Alpha", Some(&b"alpha cover"[..])),
+        (
+            "b1.flac",
+            "tone-a-no-md5.flac",
+            "Beta",
+            Some(&b"beta cover"[..]),
+        ),
+        ("b2.flac", "tone-a.flac", "Beta", None),
+    ] {
+        let path = copy_into(&library, relative, fixture_name);
+        tag_album_file(&path, relative, album, &format!("{album} Band"), cover);
+    }
+    fs::write(library.join("Folder.jpg"), b"one sleeve for everything").unwrap();
+    let volumes = FakeVolumes::new(dir.path().to_path_buf());
+    let root = volumes.root("Music");
+
+    for prefer_folder in [true, false] {
+        let index = open_index(&dir, &format!("local-{prefer_folder}.db"));
+        let files = CountingFiles::new();
+        let report = scan_preferring(&index, &root, &volumes, &files, prefer_folder);
+        assert_eq!(report.added, 4);
+        // The two Alpha files come first in name order: the folder still looked like
+        // one album when they were read, and Beta took the image back from them.
+        assert_eq!(
+            art_at(&index, "a1.flac"),
+            embedded(b"alpha cover"),
+            "{prefer_folder}"
+        );
+        assert_eq!(
+            art_at(&index, "a2.flac"),
+            embedded(b"alpha cover"),
+            "{prefer_folder}"
+        );
+        assert_eq!(
+            art_at(&index, "b1.flac"),
+            embedded(b"beta cover"),
+            "{prefer_folder}"
+        );
+        assert_eq!(art_at(&index, "b2.flac"), (None, None), "{prefer_folder}");
+        assert_eq!(index.counts().unwrap().art, 2, "the folder image is no row");
+
+        files.calls.reset();
+        let again = scan_preferring(&index, &root, &volumes, &files, prefer_folder);
+        assert_eq!(again.unchanged, 4);
+        assert_eq!(again.art_rechosen, 0);
+        assert!(files.calls.audio().is_empty(), "{:?}", files.calls.audio());
+        assert!(files.calls.images.borrow().is_empty());
+    }
+}
+
+/// The setting reaches files that are already indexed: the next scan chooses their art
+/// again without their size or time changing, and the scan after it opens nothing.
+#[test]
+fn turning_the_folder_image_setting_chooses_the_art_of_indexed_files_again() {
+    let dir = TempDir::new();
+    let library = dir.library();
+    for (relative, fixture_name) in [
+        ("Album/one.flac", "tone-a.flac"),
+        ("Album/two.flac", "tone-b.flac"),
+    ] {
+        let path = copy_into(&library, relative, fixture_name);
+        tag_album_file(&path, relative, "Gamma", "Gamma Band", Some(b"gamma cover"));
+    }
+    let image = b"the album's own sleeve";
+    fs::write(library.join("Album/cover.jpg"), image).unwrap();
+    let volumes = FakeVolumes::new(dir.path().to_path_buf());
+    let root = volumes.root("Music");
+    let index = open_index(&dir, "local.db");
+    let files = CountingFiles::new();
+
+    scan_preferring(&index, &root, &volumes, &files, false);
+    for relative in ["Album/one.flac", "Album/two.flac"] {
+        assert_eq!(art_at(&index, relative), embedded(b"gamma cover"));
+    }
+
+    // On: the folder image wins, so no audio file is opened for it.
+    files.calls.reset();
+    let on = scan_preferring(&index, &root, &volumes, &files, true);
+    assert_eq!((on.unchanged, on.updated, on.art_rechosen), (2, 0, 2));
+    assert!(files.calls.audio().is_empty(), "{:?}", files.calls.audio());
+    for relative in ["Album/one.flac", "Album/two.flac"] {
+        assert_eq!(art_at(&index, relative), from_folder(image));
+    }
+    assert_eq!(
+        index.counts().unwrap().art,
+        1,
+        "the embedded cover's row went"
+    );
+
+    files.calls.reset();
+    let steady = scan_preferring(&index, &root, &volumes, &files, true);
+    assert_eq!(steady.art_rechosen, 0);
+    assert!(files.calls.audio().is_empty());
+    assert!(files.calls.images.borrow().is_empty());
+
+    // Off again: each file's cover is read to find its embedded one.
+    files.calls.reset();
+    let off = scan_preferring(&index, &root, &volumes, &files, false);
+    assert_eq!(off.art_rechosen, 2);
+    assert_eq!(files.calls.tags.borrow().len(), 2);
+    assert!(
+        files.calls.keys.borrow().is_empty(),
+        "no key is computed again"
+    );
+    for relative in ["Album/one.flac", "Album/two.flac"] {
+        assert_eq!(art_at(&index, relative), embedded(b"gamma cover"));
+    }
+
+    // Only the setting differs in the record: the tags are not read again.
+    writable(&index)
+        .execute("UPDATE root_scan SET prefer_folder = 1", [])
+        .unwrap();
+    files.calls.reset();
+    let flipped = scan_preferring(&index, &root, &volumes, &files, false);
+    assert_eq!((flipped.art_rechosen, flipped.updated), (2, 0));
+    files.calls.reset();
+    let steady = scan_preferring(&index, &root, &volumes, &files, false);
+    assert_eq!(steady.art_rechosen, 0);
+    assert!(files.calls.audio().is_empty());
+}
+
+/// A newer tag reader (`tags::READER_VERSION`) reaches files that did not change: the
+/// next scan reads their tags again, once, and each keeps its track without its audio
+/// being read for a key. An index from before the record is treated the same way.
+#[test]
+fn an_older_tag_reader_has_every_file_read_again_once_keeping_its_track() {
+    let dir = TempDir::new();
+    let library = dir.library();
+    for (relative, fixture_name) in [
+        ("Album/one.flac", "tone-a.flac"),
+        ("Album/two.mp3", "tone-b.mp3"),
+    ] {
+        copy_into(&library, relative, fixture_name);
+    }
+    let volumes = FakeVolumes::new(dir.path().to_path_buf());
+    let root = volumes.root("Music");
+    let index = open_index(&dir, "local.db");
+    let files = CountingFiles::new();
+    scan_preferring(&index, &root, &volumes, &files, false);
+    let tracks = ids(&index, "tracks");
+    assert_eq!(tracks.len(), 2);
+
+    for stale in [
+        "UPDATE root_scan SET tag_reader = tag_reader - 1",
+        "DELETE FROM root_scan",
+    ] {
+        writable(&index).execute(stale, []).unwrap();
+        files.calls.reset();
+        let report = scan_preferring(&index, &root, &volumes, &files, false);
+        assert_eq!(
+            (report.updated, report.unchanged, report.keyed),
+            (2, 0, 0),
+            "{stale}"
+        );
+        assert_eq!(files.calls.tags.borrow().len(), 2, "{stale}");
+        assert!(
+            files.calls.keys.borrow().is_empty(),
+            "{stale}: no key is read"
+        );
+        assert_eq!(ids(&index, "tracks"), tracks, "{stale}: the same tracks");
+        assert_eq!(index.counts().unwrap().indexing, 0, "{stale}");
+
+        files.calls.reset();
+        let again = scan_preferring(&index, &root, &volumes, &files, false);
+        assert_eq!((again.updated, again.unchanged), (0, 2), "{stale}");
+        assert!(files.calls.audio().is_empty(), "{stale}");
+    }
+}
+
+/// A folder that held one album gets a second one: the file already indexed with the
+/// folder image gets its embedded cover, though the file itself did not change.
+#[test]
+fn a_second_album_in_a_folder_takes_the_folder_image_from_the_files_already_there() {
+    let dir = TempDir::new();
+    let library = dir.library();
+    let one = copy_into(&library, "Inbox/one.flac", "tone-a.flac");
+    tag_album_file(&one, "one", "Delta", "Delta Band", Some(b"delta cover"));
+    let image = b"delta's sleeve";
+    fs::write(library.join("Inbox/cover.jpg"), image).unwrap();
+    let volumes = FakeVolumes::new(dir.path().to_path_buf());
+    let root = volumes.root("Music");
+    let index = open_index(&dir, "local.db");
+    let files = CountingFiles::new();
+
+    scan_preferring(&index, &root, &volumes, &files, true);
+    assert_eq!(art_at(&index, "Inbox/one.flac"), from_folder(image));
+
+    let two = copy_into(&library, "Inbox/two.flac", "tone-b.flac");
+    tag_album_file(
+        &two,
+        "two",
+        "Epsilon",
+        "Epsilon Band",
+        Some(b"epsilon cover"),
+    );
+    files.calls.reset();
+    let report = scan_preferring(&index, &root, &volumes, &files, true);
+    assert_eq!(
+        (report.added, report.unchanged, report.art_rechosen),
+        (1, 1, 1)
+    );
+    assert_eq!(art_at(&index, "Inbox/one.flac"), embedded(b"delta cover"));
+    assert_eq!(art_at(&index, "Inbox/two.flac"), embedded(b"epsilon cover"));
+
+    files.calls.reset();
+    assert_eq!(
+        scan_preferring(&index, &root, &volumes, &files, true).art_rechosen,
+        0
+    );
+    assert!(files.calls.audio().is_empty());
+}
+
 // ---------------------------------------------------------------------------
 // Cancelling, rebuilding, and the platform's filters
 // ---------------------------------------------------------------------------

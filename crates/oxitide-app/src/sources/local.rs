@@ -413,7 +413,8 @@ impl LocalSource {
         }
     }
 
-    /// A scan ended; `changed` when it added, updated or removed a file.
+    /// A scan ended; `changed` when it added, updated or removed a file, or chose a
+    /// file's art again.
     pub fn scan_finished(&self, changed: bool) {
         if let Some(health) = self.health.get() {
             health.note_scan(changed);

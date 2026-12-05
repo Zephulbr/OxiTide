@@ -1931,7 +1931,7 @@ export const api = {
   /** Reads an M3U8 file the user picks in a native *Open* dialog into a new playlist; null when it
    *  is cancelled. A backup set is taken first. */
   oxitidePlaylistImport: () => invoke<M3u8ImportReport | null>("oxitide_playlist_import"),
-  /** Saves whether a folder image is preferred over an embedded cover; the next scan applies it. */
+  /** Saves whether a folder image is preferred over an embedded cover, and queues a scan that applies it. */
   localPreferFolderArt: (on: boolean) => invoke<void>("local_prefer_folder_art", { on }),
   /** The Local analysis's progress and state (memory only). */
   localAnalysisStatus: () => invoke<AnalysisStatus>("local_analysis_status"),

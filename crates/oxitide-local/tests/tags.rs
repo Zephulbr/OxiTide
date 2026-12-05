@@ -459,6 +459,31 @@ fn wav_falls_back_to_riff_info_when_id3v2_is_absent() {
     assert_eq!(tags.format.codec.as_deref(), Some("pcm"));
 }
 
+/// Older taggers write the album artist twice, as `ALBUMARTIST` and `ALBUM ARTIST`.
+/// Both read as the album artist; the same name twice is one name, never
+/// "Foreigner, Foreigner" (found on the owner's library).
+#[test]
+fn the_same_name_in_two_album_artist_comments_is_one_name() {
+    let dir = TempDir::new();
+    let path = copy_fixture(&dir, "tone-a.flac");
+    rewrite(&path, |tag| {
+        insert(tag, ItemKey::TrackArtist, "Foreigner");
+        insert(tag, ItemKey::AlbumArtist, "Foreigner");
+    });
+    edit_vorbis_comments(&path, |comments| {
+        comments.push("ALBUM ARTIST".to_owned(), "Foreigner".to_owned());
+        comments.push("ARTIST".to_owned(), "foreigner ".to_owned());
+    });
+    let tags = read_tags(&path).expect("read the FLAC");
+    assert_eq!(tags.album_artist.as_deref(), Some("Foreigner"));
+    assert_eq!(
+        tags.artist.as_deref(),
+        Some("Foreigner"),
+        "the first spelling stays"
+    );
+    assert_eq!(tags.artists, vec!["Foreigner".to_owned()]);
+}
+
 #[test]
 fn display_artist_and_album_artist_join_multi_values() {
     let dir = TempDir::new();

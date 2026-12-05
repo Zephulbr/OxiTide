@@ -1,9 +1,12 @@
 //! Artwork choice per V2-D30: the embedded front cover first, else a folder
-//! image; the scan option flips the order. Images are deduplicated by content
-//! hash, and a folder image is read and hashed at most once per directory per
-//! scan, however many files in it need it.
+//! image; the scan option flips the order. A folder image stands for an album
+//! only in a folder that holds one album: in a folder of several (a whole
+//! collection in one flat folder, say) it is nobody's cover, and each file keeps
+//! its embedded one. Images are deduplicated by content hash, and a folder image
+//! is read and hashed at most once per directory per scan, however many files in
+//! it need it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use oxitide_core::ArtRef;
@@ -21,7 +24,7 @@ pub(crate) struct FolderArt {
 }
 
 impl FolderArt {
-    fn location_art(&self) -> LocationArt {
+    pub(crate) fn location_art(&self) -> LocationArt {
         LocationArt {
             art: self.art.clone(),
             origin: ArtOrigin::Folder,
@@ -66,21 +69,43 @@ pub(crate) fn embedded_art(cover: &Cover) -> LocationArt {
     }
 }
 
-/// The art of one location.
-///
-/// `folder` is only consulted when the option prefers it or there is no
-/// embedded cover, so a library with embedded art never opens its folder
-/// images. `prefer_folder` is V2-D30's setting, off by default.
-pub(crate) fn choose(
-    embedded: Option<Cover>,
-    folder: Option<&FolderArt>,
-    prefer_folder: bool,
-) -> Option<LocationArt> {
-    choose_located(embedded.as_ref().map(embedded_art), folder, prefer_folder)
+/// The albums of one folder's files, as far as they are known: their album ids,
+/// a file with no album title left out.
+#[derive(Debug, Default)]
+pub(crate) struct FolderAlbums {
+    albums: HashSet<String>,
 }
 
-/// [`choose`] for an embedded cover that is already hashed: the tag write path
-/// knows the art of the cover it just wrote and applies the same rule.
+impl FolderAlbums {
+    pub(crate) fn add(&mut self, album: Option<String>) {
+        if let Some(album) = album {
+            self.albums.insert(album);
+        }
+    }
+
+    /// Whether the folder holds at most one album, so its folder image may stand
+    /// for that album's cover.
+    pub(crate) fn one_album(&self) -> bool {
+        self.albums.len() <= 1
+    }
+}
+
+impl FromIterator<String> for FolderAlbums {
+    fn from_iter<I: IntoIterator<Item = String>>(albums: I) -> Self {
+        Self {
+            albums: albums.into_iter().collect(),
+        }
+    }
+}
+
+/// The art of one location.
+///
+/// `folder` is the folder image, and `None` for a folder that holds more than
+/// one album ([`FolderAlbums::one_album`]). Callers look it up only when the option
+/// prefers it or there is no embedded cover, so a library with embedded art never
+/// opens its folder images. `prefer_folder` is V2-D30's setting, off by default.
+/// The tag write path knows the art of the cover it just wrote and applies the same
+/// rule.
 pub(crate) fn choose_located(
     embedded: Option<LocationArt>,
     folder: Option<&FolderArt>,
@@ -110,6 +135,28 @@ mod tests {
             art: tags::art_ref(bytes),
             size: bytes.len() as u64,
         }
+    }
+
+    fn choose(
+        embedded: Option<Cover>,
+        folder: Option<&FolderArt>,
+        prefer_folder: bool,
+    ) -> Option<LocationArt> {
+        choose_located(embedded.as_ref().map(embedded_art), folder, prefer_folder)
+    }
+
+    #[test]
+    fn a_folder_holds_one_album_until_a_second_one_turns_up() {
+        let mut albums = FolderAlbums::default();
+        assert!(albums.one_album(), "an empty folder");
+        albums.add(None);
+        albums.add(Some("bOne".to_owned()));
+        albums.add(Some("bOne".to_owned()));
+        assert!(albums.one_album(), "files with no album title do not count");
+        albums.add(Some("bTwo".to_owned()));
+        assert!(!albums.one_album());
+        let collected: FolderAlbums = ["bOne".to_owned(), "bOne".to_owned()].into_iter().collect();
+        assert!(collected.one_album());
     }
 
     #[test]

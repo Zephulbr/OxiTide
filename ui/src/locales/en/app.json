@@ -1473,7 +1473,7 @@
   "settings.keywords.localFolders": "local folder add rescan forget missing usb drive library scan music ssd external disk analyse analyze playing",
   "settings.localFolders.label": "Music folders",
   "settings.localFolderArt.label": "Prefer folder image",
-  "settings.localFolderArt.description": "Use a cover image in an album's folder (cover.jpg, folder.png) over the one embedded in its files. The next scan applies the change.",
+  "settings.localFolderArt.description": "Use a cover image in an album's folder (cover.jpg, folder.png) over the one embedded in its files. A folder that holds more than one album keeps each file's own cover. Changing this rescans your library folders.",
   "settings.keywords.localFolderArt": "cover art folder image jpg png embedded artwork",
   "settings.localAnalysis.label": "Analyse library",
   "settings.localAnalysis.description": "Analyse each track once in the background, so AutoMix plans smoother transitions. While it runs it uses spare CPU, about 10 MB of memory for the track it is on, and a few KB per track in the local library database. Laptops pause it on battery.",

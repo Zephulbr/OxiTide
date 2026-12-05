@@ -376,6 +376,72 @@ fn the_art_of_an_edited_location_follows_the_scan_rules() {
     }
 }
 
+/// An edit that puts a second album in a folder takes the folder image away from the
+/// edited file (V2-D30): a folder of several albums has no image of its own. The file
+/// that still has it is the next scan's to fix, and then the index is a fresh scan's.
+#[test]
+fn an_edit_that_makes_a_second_album_in_a_folder_keeps_the_embedded_cover() {
+    let dir = TempDir::new();
+    let library = dir.library();
+    let one = copy_into(&library, "Mixed/one.flac", "tone-a.flac");
+    let two = copy_into(&library, "Mixed/two.flac", "tone-b.flac");
+    fs::write(library.join("Mixed/cover.jpg"), b"a folder image").unwrap();
+    let volumes = Volumes::new(dir.path.clone());
+    let root = volumes.root("Music");
+    let index = open_index(&dir, "local.db");
+    run_scan(&index, &root, &volumes, true);
+
+    let album_change = |album: &str| TagChange {
+        album: set(album),
+        album_artist: set(&format!("{album} Band")),
+        front_cover: Some(Edit::Set(CoverImage {
+            mime: CoverMime::Png,
+            data: PNG.to_vec(),
+        })),
+        ..TagChange::default()
+    };
+    let art_origin =
+        |path: &Path| index.track(&track_ref(path)).unwrap().unwrap().locations[0].art_origin;
+    let edit = |relative: &str, path: &Path, album: &str| {
+        let written = write_tags_and_index(
+            &index,
+            &location(&root, relative),
+            path,
+            &album_change(album),
+            &audio_key(path).unwrap(),
+            true,
+        )
+        .unwrap();
+        assert_eq!(written.index_error, None, "{relative}");
+    };
+    // The fixtures name albums of their own. Both files go into one album first; by
+    // the second edit the folder holds one album, so that file gets the image.
+    edit("Mixed/one.flac", &one, "First");
+    edit("Mixed/two.flac", &two, "First");
+    assert_eq!(art_origin(&two), Some(index::ArtOrigin::Folder));
+    // A scan gives every file of the one-album folder the image.
+    run_scan(&index, &root, &volumes, false);
+    run_scan(&index, &root, &volumes, true);
+    assert_eq!(art_origin(&one), Some(index::ArtOrigin::Folder));
+
+    edit("Mixed/two.flac", &two, "Second");
+    assert_eq!(art_origin(&one), Some(index::ArtOrigin::Folder));
+    assert_eq!(art_origin(&two), Some(index::ArtOrigin::Embedded));
+
+    let rescan = run_scan(&index, &root, &volumes, true);
+    assert_eq!((rescan.unchanged, rescan.art_rechosen), (2, 1));
+    assert_eq!(art_origin(&one), Some(index::ArtOrigin::Embedded));
+    let fresh = open_index(&dir, "fresh.db");
+    run_scan(&fresh, &root, &volumes, true);
+    assert_eq!(index.counts().unwrap(), fresh.counts().unwrap());
+    for path in [&one, &two] {
+        assert_eq!(
+            index.track(&track_ref(path)).unwrap(),
+            fresh.track(&track_ref(path)).unwrap()
+        );
+    }
+}
+
 #[test]
 fn a_location_the_index_does_not_know_is_not_added() {
     let dir = TempDir::new();
