@@ -508,7 +508,6 @@ pub(crate) mod test_hooks {
 pub(crate) mod tests {
     use std::io::{Read, Seek, SeekFrom};
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::*;
     use crate::decode::CollectSink;
@@ -520,13 +519,7 @@ pub(crate) mod tests {
     /// A private copy of a committed fixture, so tests never touch the source
     /// files and a copy can be truncated.
     pub(crate) fn copy_of(name: &str) -> PathBuf {
-        static COUNTER: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "oxitide-local-audio-{}-{}",
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::SeqCst)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_dirs::scratch_path("local-audio");
         std::fs::create_dir_all(&dir).unwrap();
         let copy = dir.join(name);
         std::fs::copy(fixture_dir().join(name), &copy).unwrap();

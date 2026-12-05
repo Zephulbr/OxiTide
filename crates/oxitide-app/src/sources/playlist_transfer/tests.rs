@@ -60,8 +60,7 @@ struct World {
 
 impl World {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("oxitide-m3u8-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let dir = crate::test_dirs::scratch_path(&format!("m3u8-{name}"));
         let mount = dir.join("mount");
         fs::create_dir_all(mount.join("Music")).unwrap();
         fs::create_dir_all(dir.join("lists")).unwrap();

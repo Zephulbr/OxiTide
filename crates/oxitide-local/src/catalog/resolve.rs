@@ -236,8 +236,7 @@ mod tests {
 
     #[test]
     fn a_location_file_and_path_are_read_from_the_volume_as_it_is_mounted_now() {
-        let dir = std::env::temp_dir().join(format!("oxitide-art-file-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let dir = crate::test_dirs::scratch_path("art-file");
         fs::create_dir_all(dir.join("Music")).unwrap();
         let file = dir.join("Music").join("one.flac");
         fs::write(&file, b"audio").unwrap();

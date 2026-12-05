@@ -1362,9 +1362,7 @@ mod tests {
 
     /// A fresh index in a temp folder; the artwork reads need real rows.
     fn open_index(name: &str) -> (Index, PathBuf) {
-        let dir =
-            std::env::temp_dir().join(format!("oxitide-art-sources-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_dirs::scratch_path(&format!("art-sources-{name}"));
         std::fs::create_dir_all(&dir).unwrap();
         let index = Index::open(dir.join("local.db")).unwrap().index;
         (index, dir)
@@ -1497,8 +1495,7 @@ mod tests {
     /// `locations`.
     #[test]
     fn a_version_one_file_migrates_and_the_cover_lookup_uses_the_index() {
-        let dir = std::env::temp_dir().join(format!("oxitide-art-index-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_dirs::scratch_path("art-index");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("local.db");
 
@@ -1579,8 +1576,7 @@ mod tests {
     /// file's modification time meanwhile (M6 T44).
     #[test]
     fn a_version_two_file_migrates_to_the_added_time_without_losing_a_row() {
-        let dir = std::env::temp_dir().join(format!("oxitide-added-v2-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_dirs::scratch_path("added-v2");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("local.db");
 
@@ -1668,6 +1664,8 @@ mod tests {
             .unwrap()
             .expect("the row is unchanged");
         assert!(found.has_added_time);
+        // Every handle on the file goes first: Windows does not delete an open file.
+        drop(connection);
         drop(index);
         let _ = std::fs::remove_dir_all(dir);
     }

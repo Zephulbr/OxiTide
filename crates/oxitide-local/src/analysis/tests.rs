@@ -16,8 +16,7 @@ const USB: &str = "linux-uuid:00000000-0000-0000-0000-0000000000b2";
 const V: u32 = 3;
 
 fn open(name: &str) -> (Index, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("oxitide-analysis-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    let dir = crate::test_dirs::scratch_path(&format!("analysis-{name}"));
     fs::create_dir_all(&dir).unwrap();
     let index = Index::open(dir.join("local.db")).unwrap().index;
     (index, dir)

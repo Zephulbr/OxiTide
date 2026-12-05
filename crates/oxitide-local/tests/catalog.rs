@@ -249,11 +249,12 @@ fn track_query(
 /// | top | (none) | | | | 9 |
 /// | Pending/01 Pending | Pending | (none) | 2020 | | (indexing) |
 struct Shelf {
-    /// Kept so the directory lives as long as the shelf.
-    _dir: TempDir,
     index: Arc<Index>,
     catalog: LocalCatalog,
     root: LibraryRoot,
+    /// Kept so the directory lives as long as the shelf, and last: fields drop in
+    /// order, and Windows does not delete a database that is still open.
+    _dir: TempDir,
 }
 
 fn shelf() -> Shelf {
@@ -1310,9 +1311,10 @@ async fn search_text_is_never_fts_syntax() {
 
 /// Two volumes, each with a copy of one track, and the real files behind them.
 struct Copies {
-    dir: TempDir,
     catalog: LocalCatalog,
     volumes: Arc<Volumes>,
+    /// Last: fields drop in order, and Windows does not delete an open database.
+    dir: TempDir,
 }
 
 const RELATIVE: &str = "Album/01 Song.flac";

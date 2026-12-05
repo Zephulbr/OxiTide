@@ -1182,16 +1182,9 @@ mod tests {
     }
 
     use std::fs;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    static COUNTER: AtomicU32 = AtomicU32::new(0);
 
     fn temp_dir() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "oxitide-history-test-{}-{}",
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::SeqCst)
-        ));
+        let dir = crate::test_dirs::scratch_path("history-test");
         fs::create_dir_all(&dir).unwrap();
         dir
     }

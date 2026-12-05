@@ -225,18 +225,10 @@ pub(crate) const NAME_MAX_CHARS: usize = 100;
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicU32, Ordering};
 
-    static COUNTER: AtomicU32 = AtomicU32::new(0);
-
-    /// A fresh directory under the system temp folder.
+    /// A fresh directory in this test run's folder (`test_dirs`).
     pub(crate) fn temp_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "oxitide-cast-{name}-{}-{}",
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::SeqCst)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_dirs::scratch_path(&format!("cast-{name}"));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }

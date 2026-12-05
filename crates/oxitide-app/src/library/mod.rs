@@ -998,7 +998,6 @@ pub fn daily_at_startup(state: &AppState) {
 #[cfg(test)]
 pub(crate) mod testing {
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use oxitide_local::db::rusqlite::{Connection, OpenFlags};
@@ -1020,13 +1019,7 @@ pub(crate) mod testing {
 
     impl Scratch {
         pub fn new(tag: &str) -> Self {
-            static COUNTER: AtomicU32 = AtomicU32::new(0);
-            let root = std::env::temp_dir().join(format!(
-                "oxitide-library-{tag}-{}-{}",
-                std::process::id(),
-                COUNTER.fetch_add(1, Ordering::SeqCst)
-            ));
-            let _ = std::fs::remove_dir_all(&root);
+            let root = crate::test_dirs::scratch_path(&format!("library-{tag}"));
             std::fs::create_dir_all(root.join("config")).expect("temp config folder");
             std::fs::create_dir_all(root.join("cache")).expect("temp cache folder");
             Self { root }
