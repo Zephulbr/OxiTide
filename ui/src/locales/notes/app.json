@@ -1124,7 +1124,7 @@
   "info.credits": "Accessible name of the credits list.",
   "info.noCredits": "Empty credits.",
   "info.notFound": "Track info could not load.",
-  "login.title": "Login screen heading.",
+  "login.title": "Login screen heading. Also the heading of Home's sign-in panel, shown when TIDAL is the only source and signed out.",
   "login.intro": "Login screen text.",
   "login.waiting": "Shown while the browser login runs.",
   "login.button": "Login button.",
