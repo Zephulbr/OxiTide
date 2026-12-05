@@ -43,6 +43,9 @@ use crate::analysis::{
     Timing as AnalysisTiming,
 };
 use crate::config;
+use crate::fetched_art::{
+    ArtFetcher, FetchHost, FetchSettings, MusicBrainzCovers, PictureLookup, TidalPictures,
+};
 use crate::library::favorites::{self, Dangling, Item};
 use crate::library::Library as LibraryFile;
 use crate::lyrics::LocalLyricsFile;
@@ -284,6 +287,8 @@ pub struct LocalSource {
     watch: PlaybackWatch,
     /// The background analysis; attached once at startup.
     analysis: OnceLock<AnalysisService>,
+    /// The looked-up pictures' job (V2-D44); attached once at startup.
+    fetcher: OnceLock<ArtFetcher>,
 }
 
 impl LocalSource {
@@ -307,6 +312,23 @@ impl LocalSource {
             measures: Arc::new(MeasureCache::default()),
             watch: PlaybackWatch::default(),
             analysis: OnceLock::new(),
+            fetcher: OnceLock::new(),
+        }
+    }
+
+    /// Gives the source the looked-up pictures' job (once per process). Until then
+    /// [`LocalSource::wake_fetcher`] does nothing.
+    pub fn attach_fetcher(&self, fetcher: ArtFetcher) {
+        if let Err(extra) = self.fetcher.set(fetcher) {
+            extra.stop();
+        }
+    }
+
+    /// Asks the looked-up pictures' job for a pass: the library opened or changed, a
+    /// setting changed, or TIDAL signed in.
+    pub fn wake_fetcher(&self) {
+        if let Some(fetcher) = self.fetcher.get() {
+            fetcher.wake();
         }
     }
 
@@ -411,6 +433,7 @@ impl LocalSource {
         if let Some(analysis) = self.analysis.get() {
             analysis.note_index();
         }
+        self.wake_fetcher();
     }
 
     /// A scan ended; `changed` when it added, updated or removed a file, or chose a
@@ -425,6 +448,9 @@ impl LocalSource {
         if let Some(analysis) = self.analysis.get() {
             analysis.note_index();
         }
+        // Also after a scan that changed nothing: the first one after startup, and a
+        // miss that came due.
+        self.wake_fetcher();
     }
 
     /// Gives the source the content-blocking flag store (once per process). Every
@@ -1286,6 +1312,15 @@ pub fn open_at_startup(app: &AppHandle) {
         notify();
         return;
     };
+    // The looked-up pictures (V2-D44): woken below, once the index is open.
+    source.attach_fetcher(ArtFetcher::start(
+        Arc::new(LocalFetchHost {
+            source: Arc::downgrade(&source),
+            app: app.clone(),
+        }),
+        Arc::new(MusicBrainzCovers::new(crate::fetched_art::http_client())),
+        crate::fetched_art::store::in_data_root(&root),
+    ));
     if let Err(error) = std::fs::create_dir_all(&root) {
         source.fail_open(format!(
             "cannot create the data folder {}: {error}",
@@ -1342,6 +1377,41 @@ impl HealthHost for LocalHealthHost {
             super::tag_health::TAG_HEALTH_CHANGED_EVENT,
             super::tag_health::TagHealthChangedDto { count },
         );
+    }
+}
+
+/// The Local library views reload on this event: the looked-up pictures job found or
+/// forgot pictures (V2-D44). No payload.
+pub const LOCAL_ART_CHANGED_EVENT: &str = "local_art_changed";
+
+/// What the looked-up pictures job reads and reports through the app (V2-D44).
+pub struct LocalFetchHost {
+    pub source: Weak<LocalSource>,
+    pub app: AppHandle,
+}
+
+impl FetchHost for LocalFetchHost {
+    fn settings(&self) -> FetchSettings {
+        let config = self.app.state::<AppState>().config();
+        FetchSettings {
+            artist_pictures: config.local.fetch_artist_pictures,
+            missing_covers: config.local.fetch_missing_covers,
+        }
+    }
+
+    /// The open index, upgraded for one call, so removing Local can delete `local.db`.
+    fn index(&self) -> Option<Arc<Index>> {
+        self.source.upgrade()?.host()?.index()
+    }
+
+    fn pictures(&self) -> Option<Arc<dyn PictureLookup>> {
+        let client = self.app.state::<AppState>().client.read().ok()?.clone()?;
+        Some(Arc::new(TidalPictures::new(client)))
+    }
+
+    fn changed(&self) {
+        use tauri::Emitter;
+        let _ = self.app.emit(LOCAL_ART_CHANGED_EVENT, ());
     }
 }
 

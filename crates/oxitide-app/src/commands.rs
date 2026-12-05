@@ -1219,6 +1219,48 @@ fn write_prefer_folder_art(
     Ok(())
 }
 
+/// *Artist pictures from TIDAL* (V2-D44). Saved to `[local] fetch_artist_pictures`; the
+/// looked-up pictures job is woken, and on its next pass it looks pictures up (on) or
+/// forgets the ones TIDAL gave (off). A config writer. `NOT_EXPOSED`.
+#[tauri::command]
+pub fn local_fetch_artist_pictures(state: State<'_, AppState>, on: bool) -> Result<(), String> {
+    write_fetch_setting(
+        &state,
+        |local| &mut local.fetch_artist_pictures,
+        on,
+        |config| config.save(),
+    )
+}
+
+/// *Missing covers from MusicBrainz* (V2-D44). Saved to `[local] fetch_missing_covers`;
+/// like [`local_fetch_artist_pictures`], for the covers of albums whose files have none.
+/// A config writer. `NOT_EXPOSED`.
+#[tauri::command]
+pub fn local_fetch_missing_covers(state: State<'_, AppState>, on: bool) -> Result<(), String> {
+    write_fetch_setting(
+        &state,
+        |local| &mut local.fetch_missing_covers,
+        on,
+        |config| config.save(),
+    )
+}
+
+fn write_fetch_setting(
+    state: &AppState,
+    field: impl FnOnce(&mut crate::config::LocalConfig) -> &mut bool,
+    on: bool,
+    save: impl FnOnce(&Config) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut config = state.config();
+    *field(&mut config.local) = on;
+    save(&config)?;
+    state.set_config(config);
+    if let Some(local) = state.sources.local() {
+        local.wake_fetcher();
+    }
+    Ok(())
+}
+
 /// The Local analysis's progress and state (V2-D28): how many tracks are analysed, failed
 /// and in the library, whether one is being analysed, and why not. Memory only.
 /// `NOT_EXPOSED`.
@@ -5826,6 +5868,10 @@ mod tests {
         "finish_onboarding",
         // A config writer (read-modify-write of the whole config) and the source's flag.
         "local_prefer_folder_art",
+        // The looked-up pictures' settings (V2-D44): config writers (read-modify-write of
+        // the whole config) that then wake the job, one short lock.
+        "local_fetch_artist_pictures",
+        "local_fetch_missing_covers",
         // The analysis settings (V2-D28): config writers (read-modify-write of the whole
         // config) that then wake the job, one short lock.
         "local_analysis",
@@ -6193,6 +6239,53 @@ mod tests {
         assert!(write_prefer_folder_art(&state, false, |_| Err("disk full".to_owned())).is_err());
         assert!(
             state.config().local.prefer_folder_art,
+            "a failed save changes nothing"
+        );
+    }
+
+    #[test]
+    fn the_lookup_settings_are_saved_each_on_its_own_and_a_failed_save_changes_nothing() {
+        let state = AppState::default();
+        assert!(
+            !state.config().local.fetch_artist_pictures,
+            "off by default"
+        );
+        assert!(!state.config().local.fetch_missing_covers, "off by default");
+        write_fetch_setting(
+            &state,
+            |local| &mut local.fetch_artist_pictures,
+            true,
+            |config| {
+                assert!(
+                    config.local.fetch_artist_pictures,
+                    "the saved config carries it"
+                );
+                Ok(())
+            },
+        )
+        .expect("saved");
+        assert!(state.config().local.fetch_artist_pictures);
+        assert!(
+            !state.config().local.fetch_missing_covers,
+            "the other one stays"
+        );
+        write_fetch_setting(
+            &state,
+            |local| &mut local.fetch_missing_covers,
+            true,
+            |_| Ok(()),
+        )
+        .expect("saved");
+        assert!(state.config().local.fetch_missing_covers);
+        assert!(write_fetch_setting(
+            &state,
+            |local| &mut local.fetch_artist_pictures,
+            false,
+            |_| Err("disk full".to_owned())
+        )
+        .is_err());
+        assert!(
+            state.config().local.fetch_artist_pictures,
             "a failed save changes nothing"
         );
     }

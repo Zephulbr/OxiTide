@@ -50,7 +50,9 @@ usable with no TIDAL account.
 
 **2.1 candidates (owner, 2026-10-17):** computed ReplayGain for untagged local tracks, musical key
 detection, full-track beat grids (V2-D28); plain-text lyrics editing and the "other tags" panel
-with raw tag editing (V2-D39); the Rack INPUT selector (V2-D41, 2.1 or later).
+with raw tag editing (V2-D39); the Rack INPUT selector (V2-D41, 2.1 or later); looked-up artist
+pictures from TIDAL and missing covers from MusicBrainz / the Cover Art Archive (V2-D44, owner,
+2026-12-05).
 
 **Out of V2.0 (2.x or later):** Jellyfin (first 2.x source), Qobuz (research-gated), NAS/SMB
 libraries as Local folders (use Jellyfin), live folder watching, Opus / APE / WavPack / DSD,
@@ -585,8 +587,8 @@ downloads/sync.
     may surface in Explore later).
   - **Artist pictures** (amended 2026-12-04): a local file holds no artist photo, so an artist's
     picture is a cover of theirs, as TIDAL falls back to an album cover: the image on most of their
-    tracks, albums they are the album artist of first. Fetching real photos is researched in
-    `plans/notes/2026-12-04-local-artwork-metadata-research.md` (2.x).
+    tracks, albums they are the album artist of first. A picture looked up on TIDAL comes before
+    it when that lookup is on (V2-D44).
   - **Extras:** *Show in folder* (reveals the file in Explorer / the file manager, from Rust through
     the existing opener plugin); the Info panel shows file details for local tracks (path, drive,
     format, bitrate, size, number of copies).
@@ -648,6 +650,36 @@ downloads/sync.
     nothing depends on it, so it can move to 2.1 without touching the rest if it threatens 2.0.
   - **Its own dated spec** before the M6b plan: `2026-11-25-oxitide-tidal-connect-design.md`
     (draft; perf impact in its §7).
+- **V2-D44 — looked-up pictures for Local** (owner, 2026-12-05; a 2.1 candidate, built on its own
+  branch). Research: `plans/notes/2026-12-04-local-artwork-metadata-research.md`.
+  - **Two opt-in lookups**, off by default, each its own toggle in Settings → Sources → Local
+    (`[local] fetch_artist_pictures`, `fetch_missing_covers`), because each sends library names to
+    a service: *Artist pictures from TIDAL* (artist names and album titles, through the signed-in
+    account) and *Missing covers from MusicBrainz* (album title and artist, to MusicBrainz and the
+    Cover Art Archive).
+  - **Confirmed matches only:** a TIDAL artist counts when its name matches (`tags::match_key`:
+    case, accents, punctuation, a leading "The", "&") and one of its albums or EPs matches an album
+    the local artist is credited on (`tags::title_key` drops edition suffixes). A MusicBrainz
+    release group counts with a score ≥ 90, the same title and the artist credit; its front cover
+    comes from the Cover Art Archive. No confirmation, no picture: the cover stand-in stays.
+  - **A background job** (`oxitide-app` `fetched_art`), never part of a scan: woken when the library
+    opens or a scan ends, by a setting, by a TIDAL sign-in, and every 6 hours. One item at a time;
+    MusicBrainz is paced to one request per 1.1 s with a `User-Agent` naming the app and its
+    repository (never the user). A failing service ends the pass (retried after 15 minutes) and is
+    never recorded as a miss; a miss is asked again after 30 days.
+  - **Kept in `local.db`** (schema 6, `fetched_art`: kind, subject, service, the art ref's source
+    and id or none, how it matched, when). A TIDAL picture is a `tidal:<uuid>` ref the UI already
+    renders (artist pictures load at 480, never 640). A downloaded cover is stored by content hash
+    in the data folder (`fetched-art/`) and served by `oxiart` like a file's cover, so the webview
+    gains no origin.
+  - **Order:** a looked-up artist picture comes before the cover stand-in; a downloaded cover is
+    used only for an album none of whose files has an image, and for those files' tracks. The
+    files' own art always wins.
+  - **Off forgets:** turning a lookup off removes its rows, and the downloaded covers no row names
+    any more are deleted. The Local artist and album lists reload on `local_art_changed`.
+  - **Later:** a user-picked picture, `artist.jpg` in an artist folder and embedded artist pictures
+    (picture types 7/8) would come before a looked-up one; MBID-first matching joins the 2.x
+    MusicBrainz lookup.
 
 ## 4. Architecture
 
