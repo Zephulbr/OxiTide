@@ -121,6 +121,20 @@ describe("Local albums", () => {
     );
   });
 
+  it("filters by title or artist as TIDAL's Albums does, over every page", async () => {
+    api.libraryAlbums
+      .mockResolvedValueOnce({ items: [album(1)], total: 2 })
+      .mockResolvedValueOnce({ items: [{ ...album(2), title: "Beyoncé Live" }], total: 2 });
+    render(LocalAlbums, { nav: fakeNav() });
+    await waitFor(() => expect(screen.getByText("Album 1")).toBeTruthy());
+    await fireEvent.input(screen.getByLabelText(t("albums.search")), { target: { value: "beyonce" } });
+    await waitFor(() => expect(screen.getByText("Beyoncé Live")).toBeTruthy());
+    expect(screen.queryByText("Album 1")).toBeNull();
+    expect(api.libraryAlbums).toHaveBeenLastCalledWith("local", expect.objectContaining({ page: { offset: 1, limit: 200 } }));
+    await fireEvent.input(screen.getByLabelText(t("albums.search")), { target: { value: "nothing here" } });
+    expect(screen.getByText(t("albums.noMatch", { query: "nothing here" }))).toBeTruthy();
+  });
+
   it("shows the empty state for an empty library", async () => {
     api.libraryAlbums.mockResolvedValue({ items: [], total: 0 });
     render(LocalAlbums, { nav: fakeNav() });
@@ -161,6 +175,30 @@ describe("Local artists", () => {
     expect(card.tagName).toBe("BUTTON");
     await fireEvent.click(card);
     expect(nav.goto).toHaveBeenCalledWith({ name: "artist", id: "local:a1" });
+  });
+
+  it("groups by letter, filters by name and sorts Z to A as TIDAL's Artists does", async () => {
+    api.libraryArtists.mockResolvedValue({
+      items: [
+        { artist: "local:a1", name: "AC/DC" },
+        { artist: "local:a2", name: "Aerosmith" },
+        { artist: "local:a3", name: "Kansas" },
+      ],
+      total: 3,
+    });
+    const { container } = render(LocalArtists, { nav: fakeNav() });
+    await screen.findByText("Kansas");
+    const letters = () => [...container.querySelectorAll(".divider .tab")].map((tab) => tab.textContent);
+    expect(letters()).toEqual(["A", "K"]);
+
+    await fireEvent.input(screen.getByLabelText(t("profiles.search")), { target: { value: "ac dc" } });
+    expect(screen.getByText("AC/DC")).toBeTruthy();
+    expect(screen.queryByText("Kansas")).toBeNull();
+
+    await fireEvent.input(screen.getByLabelText(t("profiles.search")), { target: { value: "" } });
+    await fireEvent.click(screen.getByRole("button", { name: t("profiles.sortLabel") }));
+    await fireEvent.click(screen.getByRole("option", { name: t("sort.option.nameZa") }));
+    await waitFor(() => expect(letters()).toEqual(["K", "A"]));
   });
 });
 

@@ -7,6 +7,7 @@
   import { ownCard, type OwnCard, type OwnProfile } from "../lib/ownProfile";
   import { profilePicture } from "../lib/profilePicture.svelte";
   import ArtistRecord from "../lib/components/ArtistRecord.svelte";
+  import CrateDivider from "../lib/components/CrateDivider.svelte";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Loading from "../lib/components/Loading.svelte";
@@ -164,10 +165,7 @@
       <div class="grid pane own-row" class:arrive>{@render own(mineShown)}</div>
     {/if}
     {#each groups as group (group.letter)}
-      <h3 class="divider" class:arrive>
-        <span class="tab">{group.letter}</span>
-        <span class="muted n tnum">{group.artists.length}</span>
-      </h3>
+      <CrateDivider letter={group.letter} count={group.artists.length} {arrive} />
       <div class="grid pane" class:arrive>{@render records(group.artists)}</div>
     {/each}
   {:else}
@@ -211,7 +209,7 @@
     grid-template-columns: repeat(var(--cols, 8), minmax(0, 1fr));
     gap: 18px 14px;
   }
-  .divider + .grid {
+  :global(.divider) + .grid {
     margin-top: 16px;
   }
   @container (max-width: 1240px) {
@@ -233,39 +231,8 @@
     .grid { --cols: 2; }
   }
 
-  /* Crate dividers: a tab with the letter standing up from a rule. */
-  .divider {
-    display: flex;
-    align-items: flex-end;
-    gap: 10px;
-    margin: 36px 0 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .divider:first-of-type {
-    margin-top: 8px;
-  }
-  .tab {
-    min-width: 40px;
-    margin-bottom: -1px;
-    padding: 6px 12px 5px;
-    border: 1px solid var(--line);
-    border-bottom-color: transparent;
-    border-radius: var(--radius-control) var(--radius-control) 0 0;
-    background: linear-gradient(var(--surface-3), var(--surface-1));
-    font-family: var(--font-display);
-    font-size: 18px;
-    font-weight: var(--display-weight);
-    letter-spacing: var(--display-tracking);
-    text-align: center;
-  }
-  .n {
-    padding-bottom: 7px;
-    font-size: 12px;
-    font-weight: 500;
-  }
-
-  /* Name order: the own card on its own row above the crate dividers. */
-  .own-row + .divider {
+  /* Name order: the own card on its own row above the crate dividers (CrateDivider). */
+  .own-row + :global(.divider) {
     margin-top: 28px;
   }
   /* The loading or error line under the own card while the favorites load. */

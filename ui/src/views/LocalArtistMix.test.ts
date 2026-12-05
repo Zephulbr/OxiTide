@@ -66,6 +66,7 @@ function mount() {
     hasTrack: vi.fn(() => false),
     hasAlbum: vi.fn(() => false),
     hasArtist: vi.fn(() => false),
+    toggleArtist: vi.fn(async () => true),
     pendingRemovalsToDrop: vi.fn(() => []),
   } as unknown as Favorites;
   render(LocalArtist, {
@@ -75,8 +76,19 @@ function mount() {
     favorites,
     toasts: { show: vi.fn(), toasts: [] } as never,
   });
-  return nav;
+  return Object.assign(nav, { favorites });
 }
+
+describe("The Local artist's head", () => {
+  it("is TIDAL's artist hero: the name, the album count, and a heart for the Local artist", async () => {
+    api.localArtistMix.mockResolvedValue(mix(0));
+    const { favorites } = mount();
+    expect(await screen.findByRole("heading", { name: "Band" })).toBeTruthy();
+    expect(screen.getByText(t("albums.count", { count: 0 }))).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: t("artist.favorite") }));
+    expect(favorites.toggleArtist).toHaveBeenCalledWith("local:band1");
+  });
+});
 
 describe("Artist mix", () => {
   it("opens the artist's mix by the id the backend gave when the mix has tracks", async () => {

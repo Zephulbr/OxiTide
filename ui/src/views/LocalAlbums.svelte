@@ -11,6 +11,7 @@
   import { createPagedList } from "../lib/libraryPager.svelte";
   import { LOCAL_SOURCE, libraryErrorMessage, memoizedBy, openLocalSetup } from "../lib/localLibrary";
   import type { Nav } from "../lib/nav.svelte";
+  import { formsMatch, searchForms, searchNeedle } from "../lib/searchText";
   import { sources } from "../lib/sources.svelte";
   import { tagEditor } from "../lib/tagEditor.svelte";
   import { t } from "../lib/i18n.svelte";
@@ -36,14 +37,34 @@
     }),
   );
 
+  /// TIDAL's Albums filter: the title or any credited artist, folded as `lib/searchText.ts`
+  /// folds it. It needs every album, so the rest load first, as on the Tracks page.
+  let query = $state("");
+  const needle = $derived(searchNeedle(query));
+  const formsOf = memoizedBy((album: AlbumSummary) =>
+    [album.title, album.artist, ...(album.artists ?? []).map((artist) => artist.name)].flatMap(searchForms),
+  );
+  const shown = $derived(
+    needle === "" ? list.items : list.items.filter((album) => formsMatch(formsOf(album), needle)),
+  );
+
   const cardOf = memoizedBy(albumCardFromSummary);
-  const cards = $derived(list.items.map(cardOf));
+  const cards = $derived(shown.map(cardOf));
   const local = $derived(sources.get(LOCAL_SOURCE));
+
+  function loadAllIfNeeded() {
+    if (needle !== "") void list.ensureAll();
+  }
+
+  $effect(() => {
+    if (needle !== "") untrack(loadAllIfNeeded);
+  });
 
   /// A new sort or genre is a new list: it starts again from its first page.
   function restart() {
     list.reset();
     void list.loadMore();
+    loadAllIfNeeded();
   }
 
   function loadMoreIfIdle() {
@@ -74,6 +95,13 @@
         style:visibility={list.items.length === 0 || list.error !== "" ? "hidden" : undefined}
       >{t("albums.count", { count: list.total })}</span>
     </div>
+    <input
+      class="search-input page-filter"
+      placeholder={t("albums.search")}
+      value={query}
+      oninput={(event) => (query = event.currentTarget.value)}
+      aria-label={t("albums.search")}
+    />
     <div class="tools">
       {#if genres.length > 0}
         <SortSelect
@@ -114,6 +142,10 @@
       message={t("local.empty")}
       action={local?.state === "needs_setup" ? { label: t("nav.local.setUp"), run: () => openLocalSetup(nav) } : undefined}
     />
+  {:else if shown.length === 0 && !list.done && list.error === ""}
+    <Loading />
+  {:else if shown.length === 0 && list.error === ""}
+    <p class="muted no-match">{t("albums.noMatch", { query: query.trim() })}</p>
   {:else}
     <div class="grid pane arrive" role="list">
       {#each cards as card (card.id)}
@@ -165,6 +197,9 @@
   }
   .cell {
     min-width: 0;
+  }
+  .no-match {
+    margin-top: 48px;
   }
   .title-block {
     display: flex;

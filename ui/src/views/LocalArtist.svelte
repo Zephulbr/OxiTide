@@ -2,12 +2,10 @@
   import { untrack } from "svelte";
   import { api, type ArtistDetail, type TrackSummary } from "../lib/api";
   import { albumCardFromSummary } from "../lib/cardRows";
-  import Cover from "../lib/components/Cover.svelte";
+  import ArtistHero from "../lib/components/ArtistHero.svelte";
   import DetailAction from "../lib/components/DetailAction.svelte";
-  import DetailHeader from "../lib/components/DetailHeader.svelte";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
-  import { toggledFx, type HeartFx } from "../lib/components/FavoriteHeart.svelte";
   import Loading from "../lib/components/Loading.svelte";
   import MediaCard from "../lib/components/MediaCard.svelte";
   import TrackTable from "../lib/components/TrackTable.svelte";
@@ -48,7 +46,6 @@
   let detail = $state<ArtistDetail | null>(null);
   let loading = $state(true);
   let error = $state("");
-  let heartFx = $state<HeartFx | null>(null);
   /// The artist's mix (V2-D15; named and drawn as TIDAL's *Artist mix*): its id once the backend says it has
   /// tracks to play (it needs a few the user has not worn out), else null and no button.
   let moreMixId = $state<string | null>(null);
@@ -141,17 +138,19 @@
   <!-- A scrolling page as TIDAL's artist page is (not .view-fill: its albums and tracks are
        taller than the window, and a fill page gives up the clearance above the player bar). -->
   <div class="artist-page">
-    <DetailHeader
-      kicker={t("route.artist")}
-      title={data.artist.name}
+    <!-- TIDAL's artist head: the portrait, its blurred backdrop and tint, the big name, Play,
+         Shuffle and the heart. A Local artist has no TIDAL profile, so no bio, links or fans:
+         the album count takes the fans' place. -->
+    <ArtistHero
+      artist={{ name: data.artist.name, picture: data.artist.art ?? null }}
+      profile={null}
       stats={t("albums.count", { count: data.albums.length })}
+      disabled={view.items.length === 0 && tracks.done}
+      favorite={{ active: favorites.hasArtist(id), onToggle: () => void favorites.toggleArtist(id) }}
       onPlay={() => playAll(false)}
       onShuffle={() => playAll(true)}
-      disabled={view.items.length === 0 && tracks.done}
+      onOpenLink={() => {}}
     >
-      {#snippet cover()}
-        <Cover uuid={data.artist.art} size={480} radius={999} alt={data.artist.name} />
-      {/snippet}
       {#snippet actions()}
         {#if moreMixId !== null}
           {@const mixId = moreMixId}
@@ -162,19 +161,8 @@
             onclick={() => nav.goto({ name: "local-mix", id: mixId })}
           />
         {/if}
-        <DetailAction
-          icon="heart"
-          label={favorites.hasArtist(id) ? t("detail.favorited") : t("menu.favorite")}
-          active={favorites.hasArtist(id)}
-          title={favorites.hasArtist(id) ? t("artist.unfavorite") : t("artist.favorite")}
-          {heartFx}
-          onclick={() => {
-            heartFx = toggledFx(heartFx, favorites.hasArtist(id));
-            void favorites.toggleArtist(id);
-          }}
-        />
       {/snippet}
-    </DetailHeader>
+    </ArtistHero>
     {#if albumCards.length > 0}
       <section class="shelf">
         <h3>{t("route.albums")}</h3>

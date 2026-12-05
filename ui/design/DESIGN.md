@@ -855,14 +855,20 @@ branches on mode.
   - *Artists* draws each artist as `ArtistRecord` (`lib/components/ArtistRecord.svelte`), the card
     TIDAL's Artists page uses: the round portrait with the name centred under it, a record in Rack.
   - *Albums* and *Artists* hold the count's line while loading (hidden, so the header never moves) and
-    the grid rises in (`.arrive`).
+    the grid rises in (`.arrive`). Each has TIDAL's filter box (`.search-input.page-filter`, the same
+    folding: "beyonce" finds Beyoncé), over every album or artist (the rest load first, as the Tracks
+    table's filter does), and TIDAL's "No … match" line. *Artists* sorts A to Z or Z to A (TIDAL's
+    name orders) under TIDAL's crate dividers (`CrateDivider`, one per letter).
   - *A Local album* has TIDAL's stats line (the year when tagged, the track count, the length), the
     *Add* (`list-plus`) action, and one "Volume N" section per disc of a multi-disc album.
-  - *A Local artist* is a scrolling page (as TIDAL's), its *Albums* and *Tracks* sections under the
-    app's `h3` with TIDAL's shelf spacing (28px) and rise.
+  - *A Local artist* is a scrolling page (as TIDAL's) under TIDAL's `ArtistHero`: the portrait,
+    its blurred backdrop and palette tint, the big name, Play, Shuffle and the heart, and *Artist mix*
+    among its actions. With no TIDAL profile there is no bio, links or fan count; the album count
+    takes the fans' place. Its *Albums* and *Tracks* sections sit under the app's `h3` with TIDAL's
+    shelf spacing (28px) and rise.
   - *A Local mix* and *a folder* fill the view with their track table, as TIDAL's mix does.
-- **Local list toolbar**: the page title, then the count in `--text` at 62%, then the genre and
-  sort selects (the shared `SortSelect`). On the artists page, *Show all artists* is a pill with a
+- **Local list toolbar**: the page title, then the count in `--text` at 62%, then the filter box,
+  then the genre and sort selects (the shared `SortSelect`). On the artists page, *Show all artists* is a pill with a
   1px `--line` outline; when on, it takes the accent tint of the nav's current item.
 - **Empty state**: the shared `EmptyState`. Its action is the set-up entry while no folder is set up.
 - **Search tab for Local**: the same tab strip and blocks as TIDAL's (§2.1). Local's state lines read
