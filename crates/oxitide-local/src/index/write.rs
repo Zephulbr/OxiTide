@@ -22,7 +22,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use oxitide_core::{ArtRef, TrackRef};
 use rusqlite::{named_params, Params, Row, Transaction};
 
-use super::{Error, Index};
+use super::{Error, Index, ScanRules};
 use crate::audio_key::AudioKey;
 use crate::tags::{self, FileTags};
 use crate::volume::LibraryRoot;
@@ -408,6 +408,86 @@ impl Index {
             })
             .map_err(Error::from)
     }
+
+    /// Changes only the art of indexed locations (V2-D30): the scan's second choice for
+    /// a file whose tags it did not need to read again, when the art rule or its folder's
+    /// albums changed. The art rows each one leaves or joins are recomputed. A location
+    /// that is not indexed is skipped. One transaction.
+    pub fn set_locations_art(
+        &self,
+        changes: Vec<(LocationKey, Option<LocationArt>)>,
+    ) -> Result<usize, Error> {
+        for (location, _) in &changes {
+            validate(location)?;
+        }
+        if changes.is_empty() {
+            return Ok(0);
+        }
+        self.writer()
+            .submit(move |connection| {
+                let transaction = connection.transaction()?;
+                let mut set = 0;
+                for (location, art) in &changes {
+                    let Some(old) = find_location(&transaction, location)? else {
+                        continue;
+                    };
+                    if let Some(art) = art {
+                        insert_art(&transaction, art)?;
+                    }
+                    let art_id = art.as_ref().map(|art| art.art.id());
+                    run(
+                        &transaction,
+                        "UPDATE locations SET art_id = :art_id, art_origin = :art_origin
+                         WHERE id = :id",
+                        named_params! {
+                            ":art_id": art_id,
+                            ":art_origin": art.as_ref().map(|art| art.origin.as_str()),
+                            ":id": old.id,
+                        },
+                    )?;
+                    for id in option_refs(&[old.art_id.as_deref(), art_id]) {
+                        refresh_art(&transaction, id)?;
+                        drop_orphan_art(&transaction, id)?;
+                    }
+                    set += 1;
+                }
+                transaction.commit()?;
+                Ok(set)
+            })
+            .map_err(Error::from)
+    }
+
+    /// Records the rules a complete scan of `root` indexed every file under; see
+    /// [`Index::root_scan_rules`].
+    pub fn set_root_scan_rules(&self, root: &LibraryRoot, rules: ScanRules) -> Result<(), Error> {
+        let root = root.clone();
+        self.writer()
+            .submit(move |connection| {
+                run(
+                    connection,
+                    "INSERT INTO root_scan (volume_id, root_path, prefer_folder, tag_reader)
+                     VALUES (:volume_id, :root_path, :prefer_folder, :tag_reader)
+                     ON CONFLICT(volume_id, root_path) DO UPDATE SET
+                         prefer_folder = excluded.prefer_folder,
+                         tag_reader = excluded.tag_reader",
+                    named_params! {
+                        ":volume_id": root.volume.as_str(),
+                        ":root_path": root.path_in_volume,
+                        ":prefer_folder": rules.prefer_folder_art,
+                        ":tag_reader": rules.tag_reader,
+                    },
+                )?;
+                Ok(())
+            })
+            .map_err(Error::from)
+    }
+}
+
+/// The id part of the album ref a file at `relative_path` with `tags` belongs to, or
+/// `None` when it has no album title: the album id the index stores for it.
+pub(crate) fn album_id_of(relative_path: &str, tags: &FileTags) -> Option<String> {
+    tags.album_key(folder_key(relative_path))
+        .map(|key| tags::album_ref(&key).id().to_owned())
 }
 
 fn validate(location: &LocationKey) -> Result<(), Error> {
@@ -435,7 +515,7 @@ fn is_relative_path(path: &str) -> bool {
 /// so moving a whole library to another drive keeps every folder-keyed album
 /// id. Case is kept: two differently-cased folders are two folders, which keeps
 /// a case-sensitive filesystem's albums apart.
-fn folder_key(relative_path: &str) -> &str {
+pub(crate) fn folder_key(relative_path: &str) -> &str {
     relative_path
         .rsplit_once('/')
         .map_or("", |(folder, _file)| folder)
@@ -487,16 +567,7 @@ fn add_location(transaction: &Transaction<'_>, file: &NewLocation) -> rusqlite::
         )?;
     }
     if let Some(art) = &file.art {
-        run(
-            transaction,
-            "INSERT INTO art (id, origin, size) VALUES (:id, :origin, :size)
-             ON CONFLICT(id) DO NOTHING",
-            named_params! {
-                ":id": art.art.id(),
-                ":origin": art.origin.as_str(),
-                ":size": i64::try_from(art.size).unwrap_or(i64::MAX),
-            },
-        )?;
+        insert_art(transaction, art)?;
     }
 
     let genre = genre_text(&file.tags);
@@ -605,6 +676,21 @@ fn add_location(transaction: &Transaction<'_>, file: &NewLocation) -> rusqlite::
     Ok(())
 }
 
+/// Adds an image's row when it is new. Its origin is recomputed by `refresh_art`.
+fn insert_art(connection: &rusqlite::Connection, art: &LocationArt) -> rusqlite::Result<()> {
+    run(
+        connection,
+        "INSERT INTO art (id, origin, size) VALUES (:id, :origin, :size)
+         ON CONFLICT(id) DO NOTHING",
+        named_params! {
+            ":id": art.art.id(),
+            ":origin": art.origin.as_str(),
+            ":size": i64::try_from(art.size).unwrap_or(i64::MAX),
+        },
+    )?;
+    Ok(())
+}
+
 /// The ids of `values` that are present, in order.
 fn option_refs<'a>(values: &[Option<&'a str>]) -> Vec<&'a str> {
     values.iter().flatten().copied().collect()
@@ -614,10 +700,7 @@ fn option_refs<'a>(values: &[Option<&'a str>]) -> Vec<&'a str> {
 /// title (V2-D29). The folder part of the path is the key when the file has no
 /// album artist.
 fn album_id(file: &NewLocation) -> Option<String> {
-    let folder = folder_key(&file.location.relative_path);
-    file.tags
-        .album_key(folder)
-        .map(|key| tags::album_ref(&key).id().to_owned())
+    album_id_of(&file.location.relative_path, &file.tags)
 }
 
 /// Genres joined with `"; "`. `FileTags` splits on `;`, so a stored genre
@@ -1239,6 +1322,14 @@ fn forget_root(
     let locations = run(
         transaction,
         "DELETE FROM locations WHERE volume_id = :volume_id AND root_path = :root_path",
+        named_params! {
+            ":volume_id": root.volume.as_str(),
+            ":root_path": root.path_in_volume,
+        },
+    )?;
+    run(
+        transaction,
+        "DELETE FROM root_scan WHERE volume_id = :volume_id AND root_path = :root_path",
         named_params! {
             ":volume_id": root.volume.as_str(),
             ":root_path": root.path_in_volume,

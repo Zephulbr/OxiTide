@@ -697,12 +697,16 @@ impl Core {
         self.refresh_counts(&source);
         // Tag health recomputes after a scan that changed the index (and after the first
         // scan of the run, whatever it found).
-        source.scan_finished(report.added + report.updated + report.removed > 0);
+        // Art chosen again changes what tag health says about covers (V2-D30).
+        source.scan_finished(
+            report.added + report.updated + report.removed + report.art_rechosen > 0,
+        );
         tracing::info!(
             seen = report.seen,
             added = report.added,
             updated = report.updated,
             removed = report.removed,
+            art_rechosen = report.art_rechosen,
             failed = report.failed,
             cancelled = report.cancelled,
             "local library scan finished"

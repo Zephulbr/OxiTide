@@ -20,7 +20,15 @@
 //!   not opened at all. A folder image is looked for once more per directory,
 //!   and only when a changed file in it needs art.
 //! - A new or changed file gets its tags and its embedded cover in one parse,
-//!   then its art, then a location in a burst transaction. A native FLAC whose
+//!   then its art, then a location in a burst transaction. A folder image is
+//!   art only while the files of its folder belong to one album (V2-D30): when a
+//!   second album turns up, the files already given the image get their own
+//!   embedded cover instead, and an unchanged file still indexed with it gets its
+//!   art chosen again (its cover is read, nothing else). A root last scanned
+//!   under the other folder-image setting has every file's art chosen again the
+//!   same way, once, and a root indexed by an older tag reader
+//!   (`tags::READER_VERSION`) has every file's tags read again, once, each file
+//!   keeping its track. A native FLAC whose
 //!   STREAMINFO MD5 gives the key for free gets its key and track in the same
 //!   pass, so the library appears while the walk is still running (V2-D8,
 //!   "first tracks listed").
@@ -59,9 +67,9 @@ use std::time::{Duration, Instant};
 use oxitide_core::AudioFormat;
 
 use crate::audio_key::{AudioKey, AudioKeyError};
-use crate::index::Index;
+use crate::index::{album_id_of, ArtOrigin, Index, ScanRules};
 use crate::index::{IndexedPath, KeyedLocation, LocationArt, LocationKey, NewLocation};
-use crate::tags::{Cover, FileTags};
+use crate::tags::{self, Cover, FileTags};
 use crate::volume::{LibraryRoot, VolumeLookup};
 
 use artwork::FolderArtCache;
@@ -69,7 +77,9 @@ pub use files::{EntryKind, FileStamp, ScanEntry, ScanFiles, SystemFiles};
 
 // The tag write path (V2-D33) chooses a location's art and names its copies
 // by the scanner's rules.
-pub(crate) use artwork::{choose_located as choose_located_art, FolderArtCache as FolderArts};
+pub(crate) use artwork::{
+    choose_located as choose_located_art, FolderAlbums, FolderArtCache as FolderArts,
+};
 #[cfg(test)]
 pub(crate) use walk::leftover_temp;
 pub(crate) use walk::TEMP_SUFFIX;
@@ -212,6 +222,10 @@ pub struct ScanReport {
     pub updated: u64,
     /// Locations removed because their file is gone.
     pub removed: u64,
+    /// Unchanged files whose art was chosen again (V2-D30): the folder-image setting
+    /// changed since their root's last scan, or their folder turned out to hold more
+    /// than one album. Only their cover was read.
+    pub art_rechosen: u64,
     /// Audio keys attached to locations (both passes).
     pub keyed: u64,
     /// Files that could not be indexed or keyed.
@@ -268,6 +282,8 @@ pub fn scan_with_files(
         burst_size: options.burst_size.max(1),
         report: ScanReport::default(),
         art: FolderArtCache::default(),
+        rechoose_art: false,
+        reread_tags: false,
     };
     scanner.run(roots, lookup);
     scanner.report
@@ -351,6 +367,23 @@ struct Bursts {
     /// Unchanged locations that predate `added_at`: their added time, set without
     /// reading the file (M6 T44).
     fills: Vec<(LocationKey, i64)>,
+    /// Art chosen again for locations that are already indexed or wait in
+    /// `locations` (V2-D30). Written after the burst's locations.
+    art: Vec<(LocationKey, Option<LocationArt>)>,
+}
+
+/// What the walk learns about one directory's files while it goes through them, for
+/// the folder image's rule (V2-D30).
+#[derive(Default)]
+struct DirArt {
+    albums: FolderAlbums,
+    /// Files given the folder image while the directory still held one album, with
+    /// their embedded cover: their art if a second album turns up.
+    given_folder: Vec<(LocationKey, Option<LocationArt>)>,
+    /// Unchanged files whose art may have to be chosen again once every album of the
+    /// directory is known: all of them when the root's art rule changed, otherwise those
+    /// indexed with the folder image.
+    unchanged: Vec<(LocationKey, PathBuf)>,
 }
 
 struct Scanner<'a> {
@@ -361,6 +394,12 @@ struct Scanner<'a> {
     burst_size: usize,
     report: ScanReport,
     art: FolderArtCache,
+    /// The root being walked was last scanned under the other folder-image setting
+    /// (or never recorded one): every unchanged file's art is chosen again.
+    rechoose_art: bool,
+    /// The root being walked was indexed by an older tag reader (or never recorded
+    /// one): every unchanged file's tags are read again, and it keeps its track.
+    reread_tags: bool,
 }
 
 impl Scanner<'_> {
@@ -417,6 +456,34 @@ impl Scanner<'_> {
                 }
             }
 
+            let rules = ScanRules {
+                prefer_folder_art: self.options.prefer_folder_art,
+                tag_reader: tags::READER_VERSION,
+            };
+            let recorded = match self.index.root_scan_rules(root) {
+                Ok(recorded) => recorded,
+                Err(error) => {
+                    self.abort(error);
+                    break;
+                }
+            };
+            self.reread_tags =
+                recorded.map(|recorded| recorded.tag_reader) != Some(rules.tag_reader);
+            self.rechoose_art = recorded.map(|recorded| recorded.prefer_folder_art)
+                != Some(rules.prefer_folder_art);
+            let stale = self.reread_tags || self.rechoose_art;
+            // A root with nothing indexed has nothing to read again, and every file this
+            // scan writes follows the rules: recorded now, a cancelled first scan leaves
+            // nothing for the next one to redo.
+            if stale && indexed.is_empty() {
+                if let Err(error) = self.index.set_root_scan_rules(root, rules) {
+                    self.abort(error);
+                    break;
+                }
+                self.reread_tags = false;
+                self.rechoose_art = false;
+            }
+
             let existing: HashSet<&str> = indexed
                 .iter()
                 .map(|location| location.relative_path.as_str())
@@ -436,6 +503,14 @@ impl Scanner<'_> {
                 self.remove_missing(root, &indexed, &seen);
                 if self.stopped() {
                     break;
+                }
+                // Every file of the root follows these rules now. An incomplete walk
+                // records nothing, so the next scan applies them again.
+                if self.reread_tags || self.rechoose_art {
+                    if let Err(error) = self.index.set_root_scan_rules(root, rules) {
+                        self.abort(error);
+                        break;
+                    }
                 }
             }
         }
@@ -468,6 +543,7 @@ impl Scanner<'_> {
         let mut complete = true;
 
         while let Some((dir, relative_dir, entries)) = stack.pop() {
+            let mut dir_art = DirArt::default();
             for entry in entries {
                 if self.observer.cancelled() {
                     self.report.cancelled = true;
@@ -535,7 +611,15 @@ impl Scanner<'_> {
                         }
                         seen.insert(relative.clone());
                         self.report.seen += 1;
-                        self.process_file(root, &full, relative, entry.stamp, existing, bursts);
+                        self.process_file(
+                            root,
+                            &full,
+                            relative,
+                            entry.stamp,
+                            existing,
+                            bursts,
+                            &mut dir_art,
+                        );
                         if self.report.error.is_some() {
                             return false;
                         }
@@ -546,6 +630,10 @@ impl Scanner<'_> {
                     EntryKind::Link | EntryKind::Other => {}
                 }
             }
+            self.finish_dir(&dir, dir_art, bursts);
+            if self.stopped() {
+                return false;
+            }
         }
 
         if self.observer.cancelled() {
@@ -555,6 +643,7 @@ impl Scanner<'_> {
         complete
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn process_file(
         &mut self,
         root: &LibraryRoot,
@@ -563,6 +652,7 @@ impl Scanner<'_> {
         stamp: Option<FileStamp>,
         existing: &HashSet<&str>,
         bursts: &mut Bursts,
+        dir_art: &mut DirArt,
     ) {
         let Some(stamp) = stamp else {
             self.fail(
@@ -580,8 +670,14 @@ impl Scanner<'_> {
 
         match self.index.unchanged(&location, stamp.size, stamp.mtime) {
             Err(error) => self.abort(error),
-            Ok(Some(found)) => {
+            Ok(Some(found)) if !(self.reread_tags && found.track.is_some()) => {
                 self.report.unchanged += 1;
+                dir_art.albums.add(found.album.clone());
+                if self.rechoose_art || found.art_origin == Some(ArtOrigin::Folder) {
+                    dir_art
+                        .unchanged
+                        .push((location.clone(), full.to_path_buf()));
+                }
                 if !found.has_added_time {
                     bursts.fills.push((location.clone(), stamp.added_seconds()));
                     if bursts.fills.len() >= self.burst_size {
@@ -599,9 +695,19 @@ impl Scanner<'_> {
                     });
                 }
             }
-            Ok(None) => {
+            // New or changed; or unchanged but indexed by an older tag reader, so its
+            // tags are read again. That file keeps its track: its audio, and so its
+            // key, did not change.
+            Ok(found) => {
+                let keeps_track = found.is_some();
                 let (tags, cover) = match self.files.read_tags_and_cover(full) {
                     Ok(read) => read,
+                    Err(tag_error) if keeps_track => {
+                        // Its row stays as the older reader left it.
+                        dir_art.albums.add(found.and_then(|found| found.album));
+                        self.fail(root, relative, FailureKind::Tags, tag_error.to_string());
+                        return;
+                    }
                     Err(tag_error) => {
                         // V2-D32's partly unreadable audio can also defeat the
                         // tag reader: a WAV truncated inside its data chunk
@@ -615,7 +721,7 @@ impl Scanner<'_> {
                             self.files.audio_key(full)
                         {
                             let tags = FileTags::default();
-                            let art = self.choose_art(full, None);
+                            let art = self.choose_art(full, &location, None, None, dir_art);
                             bursts.locations.push(PendingLocation {
                                 existed: existing.contains(relative.as_str()),
                                 key: Some(AudioKey::meta(tags.duration, "", "", "")),
@@ -639,7 +745,8 @@ impl Scanner<'_> {
                         return;
                     }
                 };
-                let art = self.choose_art(full, cover);
+                let album = album_id_of(&relative, &tags);
+                let art = self.choose_art(full, &location, album, cover, dir_art);
                 let mut location_entry = PendingLocation {
                     existed: existing.contains(relative.as_str()),
                     key: None,
@@ -655,7 +762,9 @@ impl Scanner<'_> {
                     },
                 };
 
-                if walk::is_flac_file(&relative) {
+                if keeps_track {
+                    // Only the tags were read again; the row keeps its track.
+                } else if walk::is_flac_file(&relative) {
                     // A native FLAC usually gives its key from the header, so
                     // it is keyed in this pass (V2-D8). A zero-MD5 FLAC pays a
                     // full read here; a damaged one gets the `meta:` fallback.
@@ -692,25 +801,112 @@ impl Scanner<'_> {
         }
     }
 
-    fn choose_art(&mut self, file: &Path, embedded: Option<Cover>) -> Option<LocationArt> {
-        let dir = file.parent().unwrap_or_else(|| Path::new("."));
+    /// The art of a new or changed file, by what its directory holds so far: the
+    /// folder image only while every album seen in it is this file's. A file given
+    /// the folder image is remembered with its embedded cover in case a second
+    /// album turns up later in the directory ([`Scanner::finish_dir`]).
+    fn choose_art(
+        &mut self,
+        file: &Path,
+        location: &LocationKey,
+        album: Option<String>,
+        embedded: Option<Cover>,
+        dir_art: &mut DirArt,
+    ) -> Option<LocationArt> {
+        dir_art.albums.add(album);
+        let embedded = embedded.as_ref().map(artwork::embedded_art);
         let prefer_folder = self.options.prefer_folder_art;
-        let folder = if prefer_folder || embedded.is_none() {
-            let files = self.files;
-            self.art.get(dir, files)
+        let folder = if dir_art.albums.one_album() && (prefer_folder || embedded.is_none()) {
+            self.folder_art(file.parent().unwrap_or_else(|| Path::new(".")))
         } else {
             None
         };
-        artwork::choose(embedded, folder, prefer_folder)
+        let art = artwork::choose_located(embedded.clone(), folder.as_ref(), prefer_folder);
+        if art
+            .as_ref()
+            .is_some_and(|art| art.origin == ArtOrigin::Folder)
+        {
+            dir_art.given_folder.push((location.clone(), embedded));
+        }
+        art
     }
 
-    /// Writes the pending locations in one transaction, then their free keys
-    /// in a second one.
+    /// The folder image of `dir`, read and hashed once per scan.
+    fn folder_art(&mut self, dir: &Path) -> Option<artwork::FolderArt> {
+        let files = self.files;
+        self.art.get(dir, files).cloned()
+    }
+
+    /// The end of one directory (V2-D30), once every album in it is known. In a
+    /// directory of several albums the folder image is nobody's cover: the files given
+    /// it during the walk get their embedded cover back, and an unchanged file still
+    /// indexed with it has its cover read and its art chosen again. When the root's art
+    /// rule changed, every unchanged file's art is chosen again.
+    fn finish_dir(&mut self, dir: &Path, dir_art: DirArt, bursts: &mut Bursts) {
+        let DirArt {
+            albums,
+            given_folder,
+            unchanged,
+        } = dir_art;
+        let one_album = albums.one_album();
+        if !one_album {
+            bursts.art.extend(given_folder);
+        }
+        let prefer_folder = self.options.prefer_folder_art;
+        for (location, path) in unchanged {
+            // Outside a rule change only a folder image in a folder of several albums
+            // is wrong, and only those files were kept.
+            if !self.rechoose_art && one_album {
+                break;
+            }
+            if self.observer.cancelled() {
+                self.report.cancelled = true;
+                return;
+            }
+            let folder = if one_album {
+                self.folder_art(dir)
+            } else {
+                None
+            };
+            let art = match &folder {
+                // The folder image wins without reading the file.
+                Some(folder) if prefer_folder => Some(folder.location_art()),
+                _ => match self.files.read_tags_and_cover(&path) {
+                    Ok((_, cover)) => artwork::choose_located(
+                        cover.as_ref().map(artwork::embedded_art),
+                        folder.as_ref(),
+                        prefer_folder,
+                    ),
+                    Err(error) => {
+                        self.fail(
+                            &location.root,
+                            location.relative_path,
+                            FailureKind::Tags,
+                            format!("cannot read the cover to choose the art again: {error}"),
+                        );
+                        continue;
+                    }
+                },
+            };
+            bursts.art.push((location, art));
+            self.report.art_rechosen += 1;
+            if bursts.art.len() >= self.burst_size {
+                self.flush_locations(bursts);
+                if self.stopped() {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Writes the pending locations in one transaction, then the art chosen again
+    /// for locations already indexed, then their free keys.
     fn flush_locations(&mut self, bursts: &mut Bursts) {
-        if bursts.locations.is_empty() && bursts.fills.is_empty() {
+        if bursts.locations.is_empty() && bursts.fills.is_empty() && bursts.art.is_empty() {
             return;
         }
         let mut times = std::mem::take(&mut bursts.fills);
+        let art = std::mem::take(&mut bursts.art);
         let mut files = Vec::with_capacity(bursts.locations.len());
         let mut paths = Vec::with_capacity(bursts.locations.len());
         let mut keyed = Vec::new();
@@ -761,6 +957,9 @@ impl Scanner<'_> {
         // The added times follow the rows they belong to, and come before the keys, so
         // a track that attaches below already finds its location's time (M6 T44).
         let written = written.and_then(|()| self.index.note_added(times).map(|_| ()));
+        // The art follows the rows too: a file given the folder image earlier in this
+        // burst may be one whose art changes back here.
+        let written = written.and_then(|()| self.index.set_locations_art(art).map(|_| ()));
         if let Err(error) = written {
             let reason = error.to_string();
             for (root, relative_path) in paths {

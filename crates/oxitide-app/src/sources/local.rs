@@ -413,7 +413,8 @@ impl LocalSource {
         }
     }
 
-    /// A scan ended; `changed` when it added, updated or removed a file.
+    /// A scan ended; `changed` when it added, updated or removed a file, or chose a
+    /// file's art again.
     pub fn scan_finished(&self, changed: bool) {
         if let Some(health) = self.health.get() {
             health.note_scan(changed);
@@ -2079,9 +2080,7 @@ pub(crate) mod testing {
     }
 
     pub fn temp_dir(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("oxitide-local-app-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_dirs::scratch_path(&format!("local-app-{name}"));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }

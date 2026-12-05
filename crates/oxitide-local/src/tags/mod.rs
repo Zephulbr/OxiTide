@@ -30,6 +30,15 @@ pub use group::{
     ArtistKey,
 };
 
+/// The version of what [`read_tags_and_cover`] makes of a file. Bump it whenever the
+/// same file would now read differently: the next scan then reads the tags of every
+/// indexed file again, once (`root_scan`, `local.db` schema 5).
+///
+/// - 1: the 2.0.0 previews up to 2.0.0-3.
+/// - 2: a display field keeps a repeated name once ("Foreigner", not "Foreigner,
+///   Foreigner", from `ALBUMARTIST` plus `ALBUM ARTIST`).
+pub const READER_VERSION: u32 = 2;
+
 /// Why the tags of a file could not be read.
 #[derive(Debug, thiserror::Error)]
 pub enum TagError {
@@ -44,7 +53,7 @@ pub enum TagError {
 /// The indexed tag fields of one audio file (V2-D29).
 ///
 /// `artist` and `album_artist` are display strings: when the tag has several
-/// values they are joined with `", "` in tag order; a single value is kept
+/// values they are joined with `", "` in tag order (a repeated name once); a single value is kept
 /// exactly as written (including one that contains `;`, which still splits
 /// `artists`). Grouping always uses [`normalize_name`] through [`album_key`]
 /// and [`artist_key`], never these strings in place.
@@ -450,12 +459,20 @@ fn owned(value: Option<&str>) -> Option<String> {
     value.map(str::to_owned)
 }
 
-/// A display field: every tag value joined with `", "` in tag order.
+/// A display field: every tag value joined with `", "` in tag order, a value that
+/// normalises to one already kept left out. A Vorbis comment often names the album
+/// artist twice, as `ALBUMARTIST` and `ALBUM ARTIST`; both read as the album artist, and
+/// joined they would make a second artist, "Foreigner, Foreigner".
 fn display_text(values: Vec<String>) -> Option<String> {
-    if values.is_empty() {
+    let mut seen = HashSet::new();
+    let kept: Vec<String> = values
+        .into_iter()
+        .filter(|value| seen.insert(normalize_name(value)))
+        .collect();
+    if kept.is_empty() {
         None
     } else {
-        Some(values.join(", "))
+        Some(kept.join(", "))
     }
 }
 

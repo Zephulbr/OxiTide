@@ -298,13 +298,7 @@ impl Rig {
             files,
             calls: fetches.clone(),
         });
-        static CACHE: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "oxitide-render-cache-{}-{}",
-            std::process::id(),
-            CACHE.fetch_add(1, Ordering::SeqCst)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_dirs::scratch_path("render-cache");
         let engine = Engine::new(
             Arc::new(FixtureResolver {
                 plan,

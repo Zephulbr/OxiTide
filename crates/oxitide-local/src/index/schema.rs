@@ -35,6 +35,10 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         version: 4,
         sql: V4,
     },
+    Migration {
+        version: 5,
+        sql: V5,
+    },
 ];
 
 const V1: &str = r#"
@@ -178,5 +182,26 @@ CREATE TABLE analysis_failures (
     reason TEXT NOT NULL,
     size INTEGER NOT NULL,
     mtime INTEGER NOT NULL
+);
+"#;
+
+/// The rules each root was last fully scanned under, so a change of rule reaches files
+/// whose size and modification time did not change:
+///
+/// - `prefer_folder`: whether a folder image came before the embedded cover (V2-D30). A
+///   scan under the other setting chooses the art of every unchanged file again,
+///   reading only its cover.
+/// - `tag_reader`: the version of what the tag reader makes of a file
+///   (`tags::READER_VERSION`). A scan under a newer reader reads every unchanged file's
+///   tags again; the files keep their tracks.
+///
+/// A root with no row (every root of an index from before this version) gets both once.
+const V5: &str = r#"
+CREATE TABLE root_scan (
+    volume_id TEXT NOT NULL,
+    root_path TEXT NOT NULL,
+    prefer_folder INTEGER NOT NULL,
+    tag_reader INTEGER NOT NULL,
+    PRIMARY KEY (volume_id, root_path)
 );
 "#;

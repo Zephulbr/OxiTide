@@ -40,6 +40,8 @@ mod shell_text;
 mod sources;
 mod state;
 mod system_clock;
+#[cfg(test)]
+mod test_dirs;
 mod thread_priority;
 mod thumbbar;
 mod titlebar;

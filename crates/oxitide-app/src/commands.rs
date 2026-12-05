@@ -1192,7 +1192,9 @@ pub async fn library_restore(app: AppHandle, set: String, state_files: bool) -> 
 }
 
 /// Whether a folder image is preferred over an embedded cover (V2-D30). The setting is
-/// saved to `[local]`, and the source applies it at its next scan. A config writer.
+/// saved to `[local]`, and a scan of every folder is queued to apply it: the scan
+/// chooses the art of the files it already holds again, reading only their covers.
+/// A config writer.
 #[tauri::command]
 pub fn local_prefer_folder_art(state: State<'_, AppState>, on: bool) -> Result<(), String> {
     write_prefer_folder_art(&state, on, |config| config.save())
@@ -1209,6 +1211,10 @@ fn write_prefer_folder_art(
     state.set_config(config);
     if let Some(local) = state.sources.local() {
         local.set_prefer_folder_art(on);
+        // Before the library opens there is no scan host; the first scan applies it.
+        if let Err(error) = local.rescan_all() {
+            tracing::debug!("the folder art setting waits for the first scan: {error}");
+        }
     }
     Ok(())
 }

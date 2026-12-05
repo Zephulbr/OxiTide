@@ -4668,20 +4668,15 @@ mod tests {
     }
 
     fn test_cache() -> Arc<DiskCache> {
-        static CACHE_COUNTER: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "oxitide-engine-cache-{}-{}",
-            std::process::id(),
-            CACHE_COUNTER.fetch_add(1, Ordering::SeqCst)
-        ));
-        // Windows recycles process ids and the counter restarts at 0 in every
-        // run, so this name can hold an earlier run's committed entry. The
-        // HE-AAC fixtures share track 1, their quality and hash 0x96, so a
-        // leftover entry turned a network play into a cache hit for another
-        // fixture's bytes (wrong samples, or a shorter track that a wait can
-        // never finish).
-        let _ = std::fs::remove_dir_all(&dir);
-        DiskCache::new(dir, 64 * 1024 * 1024)
+        // A fresh folder in this run's own folder (`test_dirs`): a name reused
+        // from an earlier run could hold its committed entry. The HE-AAC
+        // fixtures share track 1, their quality and hash 0x96, so a leftover
+        // entry turned a network play into a cache hit for another fixture's
+        // bytes (wrong samples, or a shorter track that a wait can never finish).
+        DiskCache::new(
+            crate::test_dirs::scratch_path("engine-cache"),
+            64 * 1024 * 1024,
+        )
     }
 
     fn build_engine(

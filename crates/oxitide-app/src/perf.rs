@@ -1108,10 +1108,7 @@ mod tests {
     use oxitide_audio::perf::AudioPerfEvent;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("oxitide-perf-test-{}-{tag}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir
+        crate::test_dirs::scratch_path(&format!("perf-test-{tag}"))
     }
 
     #[test]

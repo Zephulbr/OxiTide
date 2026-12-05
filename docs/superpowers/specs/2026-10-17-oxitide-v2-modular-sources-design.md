@@ -323,6 +323,19 @@ downloads/sync.
   - **Choice:** embedded front cover first, folder image (`cover` / `folder` / `front` `.jpg/.png`)
     as fallback; a setting *Prefer folder image over embedded art* (off) flips the order. When an
     album's tracks disagree, the most common image wins. Images are deduplicated by content hash.
+  - **One album per folder image** (amended 2026-12-04): a folder image is a cover only for a
+    folder whose tracks belong to one album (tracks without an album title do not count). A folder
+    of several albums (a whole collection flat in one folder, say) has no image of its own, in
+    either order: each file keeps its embedded cover, and a file without one has none. Found on the
+    owner's library, where one `Folder.jpg` beside 99 albums became every album's cover. When a
+    second album turns up in a folder, the files indexed with its image get their embedded cover
+    on the next scan; the opposite (a folder going back to one album) waits for those files to
+    change or for the setting to change.
+  - **Changing the setting** queues a scan of every folder, and that scan chooses the art of the
+    files already indexed again, reading only their covers (`root_scan`, `local.db` schema 5,
+    records the setting each folder was last fully scanned under, and the tag reader's version,
+    `tags::READER_VERSION`, whose bump has every file's tags read again once; a folder with no
+    record gets both once).
   - **Serving:** a custom protocol serves images **by hash only** (never by path). `coverUrl` takes
     an `ArtRef`: `tidal:<uuid>` builds today's CDN URL, `local:<hash>` the protocol URL. WebView2
     exposes custom protocols as `http://<name>.localhost/…`, WebKitGTK as `<name>://…`; the CSP
@@ -570,6 +583,10 @@ downloads/sync.
     Folders (roots → subfolders → files; *Play folder*, *Add to queue*), Tag health (V2-D40). Album
     and artist detail pages reuse today's detail layouts. No Genres page; genre is a filter (genres
     may surface in Explore later).
+  - **Artist pictures** (amended 2026-12-04): a local file holds no artist photo, so an artist's
+    picture is a cover of theirs, as TIDAL falls back to an album cover: the image on most of their
+    tracks, albums they are the album artist of first. Fetching real photos is researched in
+    `plans/notes/2026-12-04-local-artwork-metadata-research.md` (2.x).
   - **Extras:** *Show in folder* (reveals the file in Explorer / the file manager, from Rust through
     the existing opener plugin); the Info panel shows file details for local tracks (path, drive,
     format, bitrate, size, number of copies).

@@ -97,6 +97,20 @@ pub struct ExistingFile {
     /// The location has its added time (`added_at`); a row from before that column is
     /// filled by the scan without reading the file again (M6 T44).
     pub has_added_time: bool,
+    /// The id part of the location's album ref; `None` when it has no album title.
+    pub album: Option<String>,
+    /// Where the location's art came from; `None` when it has none.
+    pub art_origin: Option<ArtOrigin>,
+}
+
+/// The rules a root's files were indexed under (`root_scan`): when the scan's own differ,
+/// it applies them again to the files that did not change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScanRules {
+    /// V2-D30's folder-image setting.
+    pub prefer_folder_art: bool,
+    /// `tags::READER_VERSION`.
+    pub tag_reader: u32,
 }
 
 /// One location of a root as the scanner lists the root's files: where it is
@@ -285,7 +299,8 @@ impl Index {
         let connection = self.reader();
         let row = connection
             .query_row(
-                "SELECT track_id, available, added_at IS NOT NULL FROM locations
+                "SELECT track_id, available, added_at IS NOT NULL, album_id, art_origin
+                 FROM locations
                  WHERE volume_id = :volume_id AND root_path = :root_path
                    AND relative_path = :relative_path AND size = :size AND mtime = :mtime",
                 named_params! {
@@ -300,20 +315,83 @@ impl Index {
                         row.get::<_, Option<String>>(0)?,
                         row.get::<_, bool>(1)?,
                         row.get::<_, bool>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                        row.get::<_, Option<String>>(4)?,
                     ))
                 },
             )
             .optional()?;
-        row.map(|(track_id, available, has_added_time)| {
+        row.map(|(track_id, available, has_added_time, album, art_origin)| {
             Ok(ExistingFile {
                 track: track_id
                     .map(|id| TrackRef::new(LOCAL_SOURCE_KEY, &id))
                     .transpose()?,
                 available,
                 has_added_time,
+                album,
+                art_origin: art_origin.as_deref().and_then(ArtOrigin::from_stored),
             })
         })
         .transpose()
+    }
+
+    /// The rules `root` was last fully scanned under. `None` for a root no complete
+    /// scan has recorded, whose files then get both rules applied again.
+    pub fn root_scan_rules(&self, root: &LibraryRoot) -> Result<Option<ScanRules>, Error> {
+        let connection = self.reader();
+        Ok(connection
+            .query_row(
+                "SELECT prefer_folder, tag_reader FROM root_scan
+                 WHERE volume_id = :volume_id AND root_path = :root_path",
+                named_params! {
+                    ":volume_id": root.volume.as_str(),
+                    ":root_path": root.path_in_volume,
+                },
+                |row| {
+                    Ok(ScanRules {
+                        prefer_folder_art: row.get(0)?,
+                        tag_reader: row.get(1)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// The albums of the files directly in `folder` of `root` (root-relative, `""` for
+    /// the root itself), other than `except`: the distinct album ids, files with no album
+    /// title left out. The tag write path asks it whether a folder holds one album, which
+    /// a folder image needs to stand for that album (V2-D30).
+    pub fn folder_albums(
+        &self,
+        root: &LibraryRoot,
+        folder: &str,
+        except: &str,
+    ) -> Result<Vec<String>, Error> {
+        let prefix = if folder.is_empty() {
+            String::new()
+        } else {
+            format!("{folder}/")
+        };
+        let connection = self.reader();
+        // `substr` and `instr`, not LIKE: a folder name may hold `%` or `_`.
+        let mut statement = connection.prepare_cached(
+            "SELECT DISTINCT album_id FROM locations
+             WHERE volume_id = :volume_id AND root_path = :root_path
+               AND album_id IS NOT NULL AND relative_path <> :except
+               AND substr(relative_path, 1, length(:prefix)) = :prefix
+               AND instr(substr(relative_path, length(:prefix) + 1), '/') = 0
+             ORDER BY album_id",
+        )?;
+        let rows = statement.query_map(
+            named_params! {
+                ":volume_id": root.volume.as_str(),
+                ":root_path": root.path_in_volume,
+                ":except": except,
+                ":prefix": prefix,
+            },
+            |row| row.get::<_, String>(0),
+        )?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     /// Every location of `root`, ordered by relative path. The scanner reads
@@ -881,7 +959,34 @@ fn artist_summary(
         return Ok(None);
     };
     let name: String = row.get(0)?;
-    Ok(Some(ArtistSummary::new(ref_column(0, artist)?, name)))
+    drop(rows);
+    artist_with_art(connection, artist, name).map(Some)
+}
+
+/// An artist's summary with its picture. A local file holds no artist photo, so the
+/// picture is a cover of theirs, as TIDAL falls back to an album cover for an artist
+/// without one: the image on most of their keyed tracks, an album they are the album
+/// artist of first, then the lowest image id.
+fn artist_with_art(
+    connection: &Connection,
+    artist: &str,
+    name: String,
+) -> rusqlite::Result<ArtistSummary> {
+    let mut statement = connection.prepare_cached(
+        "SELECT l.art_id FROM location_artists la
+         JOIN locations l ON l.id = la.location_id
+         WHERE la.artist_id = :artist AND l.track_id IS NOT NULL AND l.art_id IS NOT NULL
+         GROUP BY l.art_id
+         ORDER BY MAX(la.role = 'album_artist') DESC, COUNT(*) DESC, l.art_id
+         LIMIT 1",
+    )?;
+    let art: Option<String> = statement
+        .query_row(named_params! { ":artist": artist }, |row| row.get(0))
+        .optional()?;
+    Ok(ArtistSummary {
+        art: optional_ref(0, art)?,
+        ..ArtistSummary::new(ref_column(0, artist)?, name)
+    })
 }
 
 /// Runs a query with bound parameters and collects every row.
@@ -990,7 +1095,7 @@ impl Index {
         )?;
         let items = rows
             .into_iter()
-            .map(|(id, name)| Ok(ArtistSummary::new(ref_column(0, &id)?, name)))
+            .map(|(id, name)| artist_with_art(&connection, &id, name))
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(Paged {
             items,
@@ -1362,9 +1467,7 @@ mod tests {
 
     /// A fresh index in a temp folder; the artwork reads need real rows.
     fn open_index(name: &str) -> (Index, PathBuf) {
-        let dir =
-            std::env::temp_dir().join(format!("oxitide-art-sources-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_dirs::scratch_path(&format!("art-sources-{name}"));
         std::fs::create_dir_all(&dir).unwrap();
         let index = Index::open(dir.join("local.db")).unwrap().index;
         (index, dir)
@@ -1497,8 +1600,7 @@ mod tests {
     /// `locations`.
     #[test]
     fn a_version_one_file_migrates_and_the_cover_lookup_uses_the_index() {
-        let dir = std::env::temp_dir().join(format!("oxitide-art-index-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_dirs::scratch_path("art-index");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("local.db");
 
@@ -1579,8 +1681,7 @@ mod tests {
     /// file's modification time meanwhile (M6 T44).
     #[test]
     fn a_version_two_file_migrates_to_the_added_time_without_losing_a_row() {
-        let dir = std::env::temp_dir().join(format!("oxitide-added-v2-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = crate::test_dirs::scratch_path("added-v2");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("local.db");
 
@@ -1668,6 +1769,8 @@ mod tests {
             .unwrap()
             .expect("the row is unchanged");
         assert!(found.has_added_time);
+        // Every handle on the file goes first: Windows does not delete an open file.
+        drop(connection);
         drop(index);
         let _ = std::fs::remove_dir_all(dir);
     }

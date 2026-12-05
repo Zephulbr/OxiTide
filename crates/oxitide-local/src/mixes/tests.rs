@@ -14,8 +14,7 @@ use crate::volume::{LibraryRoot, VolumeId};
 const VOLUME: &str = "linux-uuid:00000000-0000-0000-0000-0000000000a1";
 
 fn open(name: &str) -> (Index, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("oxitide-mixes-{}-{name}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
+    let dir = crate::test_dirs::scratch_path(&format!("mixes-{name}"));
     fs::create_dir_all(&dir).unwrap();
     let index = Index::open(dir.join("local.db")).unwrap().index;
     (index, dir)

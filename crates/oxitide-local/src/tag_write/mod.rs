@@ -73,8 +73,8 @@ use lofty::file::FileType;
 use oxitide_core::ArtRef;
 
 use crate::audio_key::{self, AudioKey};
-use crate::index::{Index, LocationArt, LocationKey, WrittenLocation};
-use crate::scan::{choose_located_art, FolderArts, SystemFiles, TEMP_SUFFIX};
+use crate::index::{album_id_of, folder_key, Index, LocationArt, LocationKey, WrittenLocation};
+use crate::scan::{choose_located_art, FolderAlbums, FolderArts, SystemFiles, TEMP_SUFFIX};
 use crate::tags::{self, Cover, FileTags};
 
 pub use change::{CoverImage, CoverMime, Edit, InvalidReason, TagChange, TagField};
@@ -394,7 +394,14 @@ pub fn record_in_index(
         origin: crate::index::ArtOrigin::Embedded,
         size: cover.size,
     });
-    let art = located_art(path, embedded, prefer_folder_art);
+    let art = located_art(
+        index,
+        location,
+        path,
+        &report.tags,
+        embedded,
+        prefer_folder_art,
+    )?;
     index.update_written_location(
         location,
         WrittenLocation {
@@ -407,19 +414,37 @@ pub fn record_in_index(
 }
 
 /// The art a location is indexed with: the embedded cover or the folder image,
-/// by the V2-D30 preference.
+/// by the V2-D30 preference. The folder image counts only when the folder holds
+/// one album, this file's album as `tags` now name it included.
 fn located_art(
+    index: &Index,
+    location: &LocationKey,
     path: &Path,
+    tags: &FileTags,
     embedded: Option<LocationArt>,
     prefer_folder_art: bool,
-) -> Option<LocationArt> {
+) -> Result<Option<LocationArt>, crate::index::Error> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let folder = if prefer_folder_art || embedded.is_none() {
-        FolderArts::default().get(dir, &SystemFiles).cloned()
+        let relative = location.relative_path.as_str();
+        let mut albums: FolderAlbums = index
+            .folder_albums(&location.root, folder_key(relative), relative)?
+            .into_iter()
+            .collect();
+        albums.add(album_id_of(relative, tags));
+        if albums.one_album() {
+            FolderArts::default().get(dir, &SystemFiles).cloned()
+        } else {
+            None
+        }
     } else {
         None
     };
-    choose_located_art(embedded, folder.as_ref(), prefer_folder_art)
+    Ok(choose_located_art(
+        embedded,
+        folder.as_ref(),
+        prefer_folder_art,
+    ))
 }
 
 /// Records the file now at `path` in the index as it is, for a location whose
@@ -439,7 +464,8 @@ pub fn record_file_in_index(
         origin: crate::index::ArtOrigin::Embedded,
         size: u64::try_from(cover.data.len()).unwrap_or(u64::MAX),
     });
-    let art = located_art(path, embedded, prefer_folder_art);
+    let art = located_art(index, location, path, &tags, embedded, prefer_folder_art)
+        .map_err(|error| error.to_string())?;
     index
         .update_written_location(
             location,

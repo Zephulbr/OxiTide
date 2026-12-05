@@ -3,6 +3,8 @@
 //! artwork.
 
 mod base32;
+#[cfg(test)]
+mod test_dirs;
 
 pub mod analysis;
 pub mod audio_key;

@@ -10,9 +10,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use oxitide_core::{
-    AlbumQuery, AlbumRef, AlbumSort, ArtistLink, ArtistQuery, ArtistRef, AudioFormat, FolderEntry,
-    Library, Metadata, Page, Playback, Quality, ReplayGain, Resolved, Search, SortDirection,
-    SourceError, StreamSource, TrackQuery, TrackRef, TrackSort, TrackSummary,
+    AlbumQuery, AlbumRef, AlbumSort, ArtRef, ArtistLink, ArtistQuery, ArtistRef, AudioFormat,
+    FolderEntry, Library, Metadata, Page, Playback, Quality, ReplayGain, Resolved, Search,
+    SortDirection, SourceError, StreamSource, TrackQuery, TrackRef, TrackSort, TrackSummary,
 };
 use oxitide_local::audio_key::AudioKey;
 use oxitide_local::catalog::LocalCatalog;
@@ -249,11 +249,12 @@ fn track_query(
 /// | top | (none) | | | | 9 |
 /// | Pending/01 Pending | Pending | (none) | 2020 | | (indexing) |
 struct Shelf {
-    /// Kept so the directory lives as long as the shelf.
-    _dir: TempDir,
     index: Arc<Index>,
     catalog: LocalCatalog,
     root: LibraryRoot,
+    /// Kept so the directory lives as long as the shelf, and last: fields drop in
+    /// order, and Windows does not delete a database that is still open.
+    _dir: TempDir,
 }
 
 fn shelf() -> Shelf {
@@ -596,6 +597,103 @@ async fn album_summaries_show_the_lowest_copy_and_the_most_common_art() {
         .unwrap();
     assert_eq!(alpha.album.art, Some(cover));
     assert_eq!(alpha.album.track_count, Some(7));
+}
+
+/// Indexes one keyed file with an embedded cover.
+fn add_with_art(library: &Shelf, relative_path: &str, tags: FileTags, key: u128, cover: &ArtRef) {
+    let location = location(&library.root, relative_path);
+    library
+        .index
+        .add_location(NewLocation {
+            location: location.clone(),
+            size: 1,
+            mtime: 1,
+            tags: tags.clone(),
+            art: Some(LocationArt {
+                art: cover.clone(),
+                origin: ArtOrigin::Embedded,
+                size: 11,
+            }),
+        })
+        .unwrap();
+    library
+        .index
+        .attach_audio_key(KeyedLocation {
+            location,
+            key: AudioKey::Packets(key),
+            tags,
+        })
+        .unwrap();
+}
+
+/// A local file holds no artist photo, so an artist's picture is a cover of theirs
+/// (TIDAL's album-cover fallback): their own albums before the ones they guest on,
+/// then the image on most tracks. An artist with no covers has no picture.
+#[tokio::test]
+async fn an_artist_picture_is_the_cover_of_their_own_albums() {
+    let library = shelf();
+    let alpha = tags::art_ref(b"alpha cover");
+    let guests = tags::art_ref(b"guests cover");
+    for (name, key) in [
+        ("Alpha/05 Extra.flac", 21_u128),
+        ("Alpha/06 Extra.flac", 22),
+    ] {
+        let tags = on_album(
+            song(name, "Artist A", 5),
+            "Alpha",
+            Some("Artist A"),
+            2001,
+            &[],
+        );
+        add_with_art(&library, name, tags, key, &alpha);
+    }
+    // Artist A is on more tracks of Guests, but only as a track artist.
+    for (name, key) in [
+        ("Guests/01.flac", 31_u128),
+        ("Guests/02.flac", 32),
+        ("Guests/03.flac", 33),
+    ] {
+        let tags = on_album(
+            song(name, "Artist A", 1),
+            "Guests",
+            Some("Artist C"),
+            2012,
+            &[],
+        );
+        add_with_art(&library, name, tags, key, &guests);
+    }
+
+    let listed = library
+        .catalog
+        .artists(&ArtistQuery {
+            include_track_artists: true,
+            page: page(0, 100),
+        })
+        .await
+        .unwrap();
+    let picture = |name: &str| {
+        listed
+            .items
+            .iter()
+            .find(|artist| artist.name == name)
+            .unwrap_or_else(|| panic!("{name} is listed"))
+            .art
+            .clone()
+    };
+    assert_eq!(picture("Artist A"), Some(alpha.clone()));
+    assert_eq!(
+        picture("Artist C"),
+        Some(guests.clone()),
+        "Gamma has no cover"
+    );
+    assert_eq!(picture("artist b"), None);
+
+    let detail = library
+        .catalog
+        .artist(&artist_ref("Artist A"))
+        .await
+        .unwrap();
+    assert_eq!(detail.artist.art, Some(alpha));
 }
 
 #[tokio::test]
@@ -1310,9 +1408,10 @@ async fn search_text_is_never_fts_syntax() {
 
 /// Two volumes, each with a copy of one track, and the real files behind them.
 struct Copies {
-    dir: TempDir,
     catalog: LocalCatalog,
     volumes: Arc<Volumes>,
+    /// Last: fields drop in order, and Windows does not delete an open database.
+    dir: TempDir,
 }
 
 const RELATIVE: &str = "Album/01 Song.flac";
