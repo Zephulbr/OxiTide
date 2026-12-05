@@ -959,7 +959,34 @@ fn artist_summary(
         return Ok(None);
     };
     let name: String = row.get(0)?;
-    Ok(Some(ArtistSummary::new(ref_column(0, artist)?, name)))
+    drop(rows);
+    artist_with_art(connection, artist, name).map(Some)
+}
+
+/// An artist's summary with its picture. A local file holds no artist photo, so the
+/// picture is a cover of theirs, as TIDAL falls back to an album cover for an artist
+/// without one: the image on most of their keyed tracks, an album they are the album
+/// artist of first, then the lowest image id.
+fn artist_with_art(
+    connection: &Connection,
+    artist: &str,
+    name: String,
+) -> rusqlite::Result<ArtistSummary> {
+    let mut statement = connection.prepare_cached(
+        "SELECT l.art_id FROM location_artists la
+         JOIN locations l ON l.id = la.location_id
+         WHERE la.artist_id = :artist AND l.track_id IS NOT NULL AND l.art_id IS NOT NULL
+         GROUP BY l.art_id
+         ORDER BY MAX(la.role = 'album_artist') DESC, COUNT(*) DESC, l.art_id
+         LIMIT 1",
+    )?;
+    let art: Option<String> = statement
+        .query_row(named_params! { ":artist": artist }, |row| row.get(0))
+        .optional()?;
+    Ok(ArtistSummary {
+        art: optional_ref(0, art)?,
+        ..ArtistSummary::new(ref_column(0, artist)?, name)
+    })
 }
 
 /// Runs a query with bound parameters and collects every row.
@@ -1068,7 +1095,7 @@ impl Index {
         )?;
         let items = rows
             .into_iter()
-            .map(|(id, name)| Ok(ArtistSummary::new(ref_column(0, &id)?, name)))
+            .map(|(id, name)| artist_with_art(&connection, &id, name))
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(Paged {
             items,

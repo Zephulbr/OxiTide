@@ -583,6 +583,10 @@ downloads/sync.
     Folders (roots → subfolders → files; *Play folder*, *Add to queue*), Tag health (V2-D40). Album
     and artist detail pages reuse today's detail layouts. No Genres page; genre is a filter (genres
     may surface in Explore later).
+  - **Artist pictures** (amended 2026-12-04): a local file holds no artist photo, so an artist's
+    picture is a cover of theirs, as TIDAL falls back to an album cover: the image on most of their
+    tracks, albums they are the album artist of first. Fetching real photos is researched in
+    `plans/notes/2026-12-04-local-artwork-metadata-research.md` (2.x).
   - **Extras:** *Show in folder* (reveals the file in Explorer / the file manager, from Rust through
     the existing opener plugin); the Info panel shows file details for local tracks (path, drive,
     format, bitrate, size, number of copies).
