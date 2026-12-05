@@ -620,6 +620,37 @@ describe("Local's card", () => {
     expect(progressText()).toContain(t("sources.local.analysisState.unavailable"));
   });
 
+  function scanBlock(): HTMLElement | null {
+    return document.querySelector('[data-source-card="local"] [data-scan-progress]');
+  }
+
+  it("shows a running scan under the folder buttons as a bar with its file counts", () => {
+    sources.apply([info("tidal", "ready"), info("local", "ready", { activity: { kind: "scanning", done: 25, total: 100 } })]);
+    renderPanel();
+    const block = scanBlock();
+    expect(block?.textContent).toContain(t("source.activity.scanning", { done: 25, total: 100 }));
+    const bar = within(block as HTMLElement).getByRole("progressbar", { name: t("sources.local.scanLabel") });
+    expect(bar.getAttribute("aria-valuenow")).toBe("25");
+  });
+
+  it("says the scan is finding files while its total is not known, with what it read so far", () => {
+    sources.apply([info("tidal", "ready"), info("local", "ready", { activity: { kind: "scanning", done: 0, total: 0 } })]);
+    renderPanel();
+    expect(scanBlock()?.textContent).toContain(t("source.activity.finding"));
+    expect(scanBlock()?.textContent).not.toContain("0 of 0");
+    cleanup();
+    sources.apply([info("tidal", "ready"), info("local", "ready", { activity: { kind: "scanning", done: 12, total: 0 } })]);
+    renderPanel();
+    expect(scanBlock()?.textContent).toContain(t("sources.local.scanFinding", { count: 12 }));
+    const bar = within(scanBlock() as HTMLElement).getByRole("progressbar");
+    expect(bar.hasAttribute("aria-valuenow")).toBe(false);
+  });
+
+  it("shows no scan bar while Local is idle", () => {
+    renderPanel();
+    expect(scanBlock()).toBeNull();
+  });
+
   it("shows no progress row before the first status", () => {
     renderPanel();
     expect(document.querySelector("[data-analysis-progress]")).toBeNull();
