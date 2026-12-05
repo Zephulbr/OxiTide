@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
     localRemoveRoot: vi.fn(),
     localForgetMissing: vi.fn(),
     localPreferFolderArt: vi.fn(),
+    localFetchArtistPictures: vi.fn(),
+    localFetchMissingCovers: vi.fn(),
     localAnalysis: vi.fn(),
     localAnalysisPauseWhilePlaying: vi.fn(),
     localAnalysisTracksAtOnce: vi.fn(),
@@ -78,6 +80,8 @@ function config(): Config {
       analysis_tracks_at_once: 1,
       mixes_day_start_hour: 4,
       read_beside_playback: [],
+      fetch_artist_pictures: false,
+      fetch_missing_covers: false,
     },
   } as unknown as Config;
 }
@@ -125,6 +129,8 @@ beforeEach(() => {
   mocks.api.setAllowFallback.mockResolvedValue(undefined);
   mocks.api.setPreferredQuality.mockResolvedValue(undefined);
   mocks.api.localPreferFolderArt.mockResolvedValue(undefined);
+  mocks.api.localFetchArtistPictures.mockResolvedValue(undefined);
+  mocks.api.localFetchMissingCovers.mockResolvedValue(undefined);
   mocks.api.localAnalysis.mockResolvedValue(undefined);
   mocks.api.localAnalysisPauseWhilePlaying.mockResolvedValue(undefined);
   mocks.api.localAnalysisTracksAtOnce.mockResolvedValue(undefined);
@@ -206,6 +212,8 @@ describe("the Sources cards", () => {
     const rows = [
       "local-folders",
       "local-folder-art",
+      "local-artist-pictures",
+      "local-missing-covers",
       "local-analysis",
       "local-analysis-pause",
       "local-analysis-at-once",
@@ -539,6 +547,21 @@ describe("Local's card", () => {
     await fireEvent.click(screen.getByRole("checkbox", { name: "Prefer folder image" }));
     expect(mocks.api.localPreferFolderArt).toHaveBeenCalledWith(true);
     expect(props.onConfig).toHaveBeenCalledWith(expect.objectContaining({ local: expect.objectContaining({ prefer_folder_art: true }) }));
+  });
+
+  it("turns the two picture lookups on each through its own API call and the config", async () => {
+    const { props } = renderPanel();
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Artist pictures from TIDAL" }));
+    expect(mocks.api.localFetchArtistPictures).toHaveBeenCalledWith(true);
+    expect(mocks.api.localFetchMissingCovers).not.toHaveBeenCalled();
+    expect(props.onConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ local: expect.objectContaining({ fetch_artist_pictures: true }) }),
+    );
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Missing covers from MusicBrainz" }));
+    expect(mocks.api.localFetchMissingCovers).toHaveBeenCalledWith(true);
+    expect(props.onConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ local: expect.objectContaining({ fetch_missing_covers: true }) }),
+    );
   });
 
   it("writes the two analysis toggles through the API and the config", async () => {

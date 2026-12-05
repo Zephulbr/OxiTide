@@ -139,6 +139,14 @@ pub struct LocalConfig {
     /// for a `[local]` written before it. A mark on a drive of another class changes
     /// nothing (`analysis::rules::same_drive_yields`).
     pub read_beside_playback: Vec<VolumeId>,
+    /// *Artist pictures from TIDAL* (V2-D44): look up local artists' pictures on TIDAL
+    /// with the signed-in account. Off by default, also for a `[local]` written before
+    /// it: a lookup sends artist names and album titles to TIDAL.
+    pub fetch_artist_pictures: bool,
+    /// *Missing covers from MusicBrainz* (V2-D44): look up the covers of albums whose
+    /// files have none on MusicBrainz and the Cover Art Archive. Off by default, also
+    /// for a `[local]` written before it.
+    pub fetch_missing_covers: bool,
 }
 
 impl Default for LocalConfig {
@@ -151,6 +159,8 @@ impl Default for LocalConfig {
             analysis_tracks_at_once: 1,
             mixes_day_start_hour: crate::mixes::rules::DEFAULT_DAY_START_HOUR,
             read_beside_playback: Vec::new(),
+            fetch_artist_pictures: false,
+            fetch_missing_covers: false,
         }
     }
 }
@@ -1372,6 +1382,8 @@ mod tests {
                 read_beside_playback: vec![oxitide_local::volume::VolumeId::from_stored(
                     "win-guid:Volume{00000000-0000-0000-0000-000000000001}",
                 )],
+                fetch_artist_pictures: true,
+                fetch_missing_covers: true,
             },
             connect: ConnectConfig {
                 on_quit: ConnectOnQuit::Leave,
@@ -1497,6 +1509,10 @@ mod tests {
         assert!(
             config.local.read_beside_playback.is_empty(),
             "a [local] from before the drive marks marks none"
+        );
+        assert!(
+            !config.local.fetch_artist_pictures && !config.local.fetch_missing_covers,
+            "a [local] from before the lookups looks nothing up"
         );
         assert_eq!(config.local.roots.len(), 1);
         assert_eq!(config.local.roots[0].path_in_volume, "Music");

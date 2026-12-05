@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ARTIST_PICTURE_SIZE } from "../../lib/artwork";
   import DetailHead from "../components/DetailHead.svelte";
   import Loader from "../components/Loader.svelte";
   import Shelf from "../components/Shelf.svelte";
@@ -19,7 +20,8 @@
 <div class="page">
   <Loader {load} key={id}>
     {#snippet children({ artist, albums })}
-      <DetailHead image={art(artist.art, 640)} title={artist.name} kind={t("kind.artist")} round />
+      <!-- A picture looked up on TIDAL (V2-D44) has no 640 size: artist pictures use 480. -->
+      <DetailHead image={art(artist.art, ARTIST_PICTURE_SIZE)} title={artist.name} kind={t("kind.artist")} round />
       {#if albums.length === 0}
         <p class="muted">{t("common.empty")}</p>
       {:else}

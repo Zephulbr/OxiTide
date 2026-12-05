@@ -1331,6 +1331,10 @@ mod tests {
         // Removing a source and Local's folder art preference (V2-D30, V2-D38): desktop only.
         "local_prefer_folder_art",
         "remove_source",
+        // Looking up Local pictures on TIDAL and MusicBrainz (V2-D44): what this computer
+        // sends to a service is the desktop's choice.
+        "local_fetch_artist_pictures",
+        "local_fetch_missing_covers",
         // The Local analysis (V2-D28): its settings change this computer's background
         // work, and its progress line is a Settings detail: desktop only.
         "local_analysis_status",
