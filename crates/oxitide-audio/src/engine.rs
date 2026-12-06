@@ -1316,6 +1316,17 @@ impl TrackStream {
         }
     }
 
+    /// Whether the producer already failed before any audio with an error
+    /// that skips the track (unavailable, a missing file). Pre-reads at most
+    /// the first event, without blocking; it stays queued for the consumer.
+    fn failed_before_audio(&mut self) -> bool {
+        if self.pending_info.is_none() {
+            self.prefill(0.0);
+        }
+        self.pending_info.is_none()
+            && matches!(self.pending.front(), Some(Err(e)) if e.is_track_unavailable())
+    }
+
     /// Pre-read, without blocking, until at least `frames` frames of decoded
     /// audio wait unconsumed, or the producer has nothing more ready yet.
     /// Returns the frames waiting. Bounded by `frames`, like `prefill`: the
@@ -1487,6 +1498,27 @@ fn start_prefetch(inner: &Arc<Inner>, mode: OutputMode, gen: u64) -> Option<Trac
         q.peek_next_index().and_then(|i| q.items().get(i).cloned())
     };
     next.map(|item| start_track_ranked(inner, &item, mode, gen, None, false))
+}
+
+/// Start decoding the track a skip lands on once `dead`, the next track,
+/// fails at the advance (`Queue::peek_after_next_index`). `None` when `dead`
+/// is no longer next or nothing is known to follow it.
+fn start_prefetch_after(
+    inner: &Arc<Inner>,
+    dead: &TrackRef,
+    mode: OutputMode,
+    gen: u64,
+) -> Option<TrackStream> {
+    let after = {
+        let q = inner.queue.lock().unwrap();
+        let next = q.peek_next_index().and_then(|i| q.items().get(i));
+        if next.map(|item| &item.track_id) != Some(dead) {
+            return None;
+        }
+        q.peek_after_next_index()
+            .and_then(|i| q.items().get(i).cloned())
+    };
+    after.map(|item| start_track_ranked(inner, &item, mode, gen, None, false))
 }
 
 /// How a resolved track is played, decided in one place: a segmented plan
@@ -3060,6 +3092,11 @@ fn run_session(
     // Read before the prefetch starts, so an edit racing it is seen below.
     let mut prefetch_key = upcoming_key(inner);
     let mut prefetch = start_prefetch(inner, mode, gen);
+    // The next track, set aside once its prefetch failed before any audio
+    // (unavailable, a missing file); `prefetch` then decodes the track the
+    // skip lands on, so the advance skips it without a gap. Cleared by any
+    // queue edit and taken by the advance.
+    let mut dead_next: Option<TrackStream> = None;
     // Unplayable tracks passed over since the last track that started; bounds
     // the skip chain so repeat-all/repeat-one cannot loop forever.
     let mut skipped: usize = 0;
@@ -3120,6 +3157,7 @@ fn run_session(
                             }
                             _ => start_track(inner, &item, mode, gen, None),
                         };
+                        dead_next = None;
                         prefetch = start_prefetch(inner, mode, gen);
                         continue;
                     }
@@ -3615,12 +3653,40 @@ fn run_session(
                 let key = upcoming_key(inner);
                 if key != prefetch_key {
                     prefetch_key = key;
-                    if prefetch.as_ref().map(|p| p.item.track_id.clone()) != upcoming_track(inner) {
+                    // A set-aside next track starts over too: the edit may
+                    // have moved it or what follows it (the check below
+                    // finds it again).
+                    if dead_next.is_some()
+                        || prefetch.as_ref().map(|p| p.item.track_id.clone())
+                            != upcoming_track(inner)
+                    {
                         // Cancel the stale download before its successor
                         // registers with the ahead gate.
+                        drop(dead_next.take());
                         drop(prefetch.take());
                         prefetch = start_prefetch(inner, mode, gen);
                     }
+                }
+                // The next track failed before any audio: set it aside and
+                // decode the one the skip lands on, while this one plays.
+                if dead_next.is_none()
+                    && prefetch
+                        .as_mut()
+                        .is_some_and(TrackStream::failed_before_audio)
+                {
+                    let dead = prefetch.take();
+                    let dead_id = dead.as_ref().map(|d| d.item.track_id.clone());
+                    if let Some(dead_id) = dead_id {
+                        prefetch = start_prefetch_after(inner, &dead_id, mode, gen);
+                        tracing::info!(
+                            "next track {dead_id} cannot play; decoding {} ahead instead",
+                            prefetch.as_ref().map_or_else(
+                                || "nothing".to_string(),
+                                |p| p.item.track_id.to_string()
+                            )
+                        );
+                    }
+                    dead_next = dead;
                 }
             }
             // A sleep fade ends the session on this track; never cross into
@@ -3741,7 +3807,13 @@ fn run_session(
                         break;
                     }
                 } else {
-                    let head_track = upcoming_track(inner);
+                    // With the next track set aside, the crossing goes into
+                    // the track the skip lands on, which `prefetch` decodes.
+                    let head_track = if dead_next.is_some() {
+                        prefetch.as_ref().map(|p| p.item.track_id.clone())
+                    } else {
+                        upcoming_track(inner)
+                    };
                     let settings = inner.dsp.lock().unwrap().clone();
                     let head = prefetch
                         .as_ref()
@@ -4154,11 +4226,28 @@ fn run_session(
                 // Use the prefetched stream when it is the right track; the
                 // top of the loop decides whether the output can be reused
                 // (matching StreamInfo) or must reopen (format change).
-                stream = match prefetch.take() {
-                    Some(prefetched) if prefetched.item.track_id == item.track_id => prefetched,
-                    _ => start_track(inner, &item, mode, gen, None),
+                let mut ahead = prefetch.take();
+                stream = match dead_next.take() {
+                    // The set-aside next track: it fails at the top of the
+                    // loop, whose skip takes `ahead`, already decoding.
+                    Some(dead) if dead.item.track_id == item.track_id => dead,
+                    _ => match ahead.take() {
+                        Some(prefetched) if prefetched.item.track_id == item.track_id => prefetched,
+                        stale => {
+                            drop(stale);
+                            start_track(inner, &item, mode, gen, None)
+                        }
+                    },
                 };
-                prefetch = start_prefetch(inner, mode, gen);
+                prefetch = match ahead {
+                    Some(next) if Some(&next.item.track_id) == upcoming_track(inner).as_ref() => {
+                        Some(next)
+                    }
+                    stale => {
+                        drop(stale);
+                        start_prefetch(inner, mode, gen)
+                    }
+                };
                 // Kept even when nothing is left to overlap (Auto's gapless
                 // pick), so the transition is still reported.
                 pending_handoff = handoff;
@@ -9522,6 +9611,83 @@ mod tests {
         (engine, output, order)
     }
 
+    /// Resolves every track to the fixture tone except `unavailable` (TIDAL's
+    /// 403), recording the resolve order.
+    struct OrderedUnavailableResolver {
+        plan: StreamPlan,
+        unavailable: Vec<u64>,
+        order: Arc<Mutex<Vec<u64>>>,
+    }
+
+    impl Playback for OrderedUnavailableResolver {
+        fn resolve(
+            &self,
+            track_id: &TrackRef,
+            _quality: Quality,
+        ) -> std::result::Result<Resolved, SourceError> {
+            let id = track_id.tidal_id().expect("TIDAL test track");
+            self.order.lock().unwrap().push(id);
+            if self.unavailable.contains(&id) {
+                Err(SourceError::Unavailable("tidal error: forbidden".into()))
+            } else {
+                Ok(Resolved::from_plan(self.plan.clone()))
+            }
+        }
+    }
+
+    /// Field log 2026-12-01: an unavailable next track was only skipped at
+    /// the advance, so the track after it started cold and the crossfade
+    /// ran dry (an underrun). Its prefetch fails within the first moments of
+    /// the current track: the track after it is decoded ahead instead, and
+    /// the advance skips into it without a cold start.
+    #[test]
+    fn the_track_after_an_unavailable_next_track_is_prefetched() {
+        let (plan, files) = fixture_plan();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let output = NullOutput::new();
+        let engine = build_engine(
+            Arc::new(OrderedUnavailableResolver {
+                plan,
+                unavailable: vec![2],
+                order: order.clone(),
+            }),
+            Arc::new(crate::fetch::MapFetcher { files }),
+            Box::new(ThrottledOutput {
+                inner: output.clone(),
+                delay: Duration::from_millis(10),
+            }),
+            Quality::Lossless,
+        );
+        let played = Arc::new(Mutex::new(Vec::new()));
+        let played_ref = played.clone();
+        engine.subscribe(Arc::new(move |e| {
+            if let EngineEvent::NowPlaying(Some(item)) = e {
+                played_ref.lock().unwrap().push(item.track_id);
+            }
+        }));
+        engine
+            .handle(EngineCmd::PlayTracks {
+                items: vec![item(1), item(2), item(3)],
+                start: 0,
+            })
+            .unwrap();
+        wait_for(|| order.lock().unwrap().contains(&3));
+        assert!(
+            output.samples().len() < 176_400,
+            "track 3 must be decoded ahead while track 1 still plays"
+        );
+        wait_for(|| !engine.state().playing && output.samples().len() >= 2 * 176_400);
+        assert_eq!(output.samples().len(), 2 * 176_400);
+        assert_eq!(engine.state().current.map(|i| i.track_id), Some(tid(3)));
+        assert_eq!(
+            order.lock().unwrap().iter().filter(|&&t| t == 3).count(),
+            1,
+            "the advance must use the stream decoded ahead, not resolve track 3 again"
+        );
+        assert_eq!(output.opens(), 1, "the skip keeps the open output");
+        assert!(played.lock().unwrap().contains(&tid(3)));
+    }
+
     /// AP-D7: a track appended while the last one plays is prefetched at
     /// once, not cold-started after the end (autoplay, Add to queue).
     #[test]
@@ -11004,6 +11170,47 @@ mod tests {
         );
         assert!(!report.resampled && report.note.is_none() && report.out_bpm.is_none());
         assert!(output.samples().len() < 2 * 176_400);
+    }
+
+    /// Field log 2026-12-01: a crossfade over an unavailable next track ran
+    /// dry, planned without a head ("next track was not decoded ahead in
+    /// time"). It now crosses into the track after it, planned against that
+    /// track's opening, on the same open output.
+    #[test]
+    fn a_crossfade_skips_an_unavailable_next_track_without_running_dry() {
+        let (plan, files) = fixture_plan();
+        let output = NullOutput::new();
+        let engine = build_engine(
+            Arc::new(UnavailableResolver {
+                plan,
+                unavailable: vec![2],
+            }),
+            Arc::new(crate::fetch::MapFetcher { files }),
+            Box::new(PacedOutput {
+                inner: output.clone(),
+                per_frame: TRANSITION_PACE,
+            }),
+            Quality::Lossless,
+        );
+        let mut settings = automix(1000, true, false, true);
+        settings.crossfade.style = TransitionStyle::Blend;
+        engine.set_dsp(settings);
+        engine
+            .handle(EngineCmd::PlayTracks {
+                items: vec![album_item(1, "A"), album_item(2, "B"), album_item(3, "C")],
+                start: 0,
+            })
+            .unwrap();
+        wait_for(|| !engine.state().playing && output.samples().len() >= 2 * 176_400 - 4 * 44_100);
+        let report = engine.state().last_transition.expect("report");
+        assert_ne!(
+            report.note.as_deref(),
+            Some("next track was not decoded ahead in time"),
+            "{report:?}"
+        );
+        assert!(report.overlap_ms > 0, "{report:?}");
+        assert_eq!(engine.state().current.map(|i| i.track_id), Some(tid(3)));
+        assert_eq!(output.opens(), 1, "the skip keeps the open output");
     }
 
     /// A blend runs end to end and leaves a capture the replay lab re-renders

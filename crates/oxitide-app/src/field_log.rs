@@ -393,6 +393,24 @@ fn insert_process_rows(
     row.insert("app_cycle_ms".into(), json!(sum(&app, true)));
     row.insert("web_cycle_ms".into(), json!(sum(&web, true)));
     row.insert("procs".into(), processes.len().into());
+    // Counts now, and I/O bytes so far, for the app and for the webview
+    // processes apart: a webview process that restarts resets its share.
+    type Pick = fn(&crate::perf::ProcessSample) -> Option<u64>;
+    let fields: [(&str, Pick); 5] = [
+        ("threads", |p| p.threads),
+        ("handles", |p| p.handles),
+        ("io_read", |p| p.io_read_bytes),
+        ("io_write", |p| p.io_write_bytes),
+        ("io_other", |p| p.io_other_bytes),
+    ];
+    for (name, pick) in fields {
+        for (part, list) in [("app", &app), ("web", &web)] {
+            let total: Option<u64> = list.iter().map(|p| pick(p)).sum();
+            if let Some(total) = total {
+                row.insert(format!("{part}_{name}"), total.into());
+            }
+        }
+    }
 }
 
 fn run(rx: Receiver<Msg>, shared: &Shared, mut file: DayFile, sample_every: Duration) {
@@ -578,7 +596,27 @@ fn context(app: &tauri::AppHandle, detail: bool) -> Value {
         "hidden".into(),
         crate::position_feed::window_hidden().into(),
     );
-    let Some(player) = app.state::<crate::state::AppState>().player() else {
+    let state = app.state::<crate::state::AppState>();
+    // Background work the CPU of this minute may belong to.
+    if let Some(local) = state.sources.local() {
+        let mut busy = Vec::new();
+        if !matches!(
+            oxitide_core::Source::activity(&*local),
+            oxitide_core::SourceActivity::None
+        ) {
+            busy.push("library_scan");
+        }
+        if local
+            .analysis()
+            .is_some_and(|analysis| analysis.status().running)
+        {
+            busy.push("analysis");
+        }
+        if !busy.is_empty() {
+            ctx.insert("busy".into(), json!(busy));
+        }
+    }
+    let Some(player) = state.player() else {
         ctx.insert("status".into(), "no_player".into());
         return Value::Object(ctx);
     };
@@ -644,15 +682,101 @@ fn field_dir() -> Option<PathBuf> {
     crate::config::logs_dir().map(|dir| dir.join(DIR_NAME))
 }
 
-/// Give the sampler and markers their context; called once in `setup`.
+/// Give the sampler and markers their context, and start the disk-usage
+/// rows; called once in `setup`.
 pub fn set_app(app: &tauri::AppHandle) {
+    use tauri::Manager;
     if let Some(field) = FIELD.get() {
-        let app = app.clone();
+        let context_app = app.clone();
         let _ = field
             .shared
             .context
-            .set(Box::new(move |detail| context(&app, detail)));
+            .set(Box::new(move |detail| context(&context_app, detail)));
+        let cache = app
+            .state::<crate::state::AppState>()
+            .cache()
+            .map(|cache| cache.dir().to_path_buf());
+        let dirs = DiskDirs {
+            cache,
+            data: crate::config::data_root(),
+            logs: crate::config::logs_dir(),
+        };
+        let _ = std::thread::Builder::new()
+            .name("oxitide-field-disk".into())
+            .spawn(move || loop {
+                std::thread::sleep(DISK_FIRST);
+                if let Some(field) = FIELD.get() {
+                    field.row(dirs.row(&field.shared));
+                }
+                std::thread::sleep(DISK_EVERY.saturating_sub(DISK_FIRST));
+            });
     }
+}
+
+/// The second launch of the app focused this one (the single-instance
+/// handoff): the other process ends during its startup without an exit
+/// row, and the report pairs it with this row instead of calling it a crash.
+pub fn note_second_launch() {
+    if let Some(field) = FIELD.get() {
+        field.row(field.shared.row("second_launch"));
+    }
+}
+
+/// First disk-usage row this long after setup (off the startup path), then
+/// every `DISK_EVERY`.
+const DISK_FIRST: Duration = Duration::from_secs(120);
+const DISK_EVERY: Duration = Duration::from_secs(6 * 3600);
+
+/// The folders the `disk` row measures.
+struct DiskDirs {
+    /// The audio cache (the configured folder, or the default one).
+    cache: Option<PathBuf>,
+    /// Everything the app keeps: config, databases, backups, logs (and the
+    /// cache when it is the default one, inside it).
+    data: Option<PathBuf>,
+    logs: Option<PathBuf>,
+}
+
+impl DiskDirs {
+    fn row(&self, shared: &Shared) -> Map<String, Value> {
+        let mut row = shared.row("disk");
+        for (name, dir) in [
+            ("cache", &self.cache),
+            ("data", &self.data),
+            ("logs", &self.logs),
+        ] {
+            if let Some((bytes, files)) = dir.as_deref().map(dir_size) {
+                row.insert(format!("{name}_mb"), (bytes / (1024 * 1024)).into());
+                row.insert(format!("{name}_files"), files.into());
+            }
+        }
+        row
+    }
+}
+
+/// Bytes and files under `dir`, links not followed; unreadable parts count
+/// as nothing.
+fn dir_size(dir: &Path) -> (u64, u64) {
+    let mut bytes = 0;
+    let mut files = 0;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            if meta.is_dir() {
+                stack.push(entry.path());
+            } else if meta.is_file() {
+                bytes += meta.len();
+                files += 1;
+            }
+        }
+    }
+    (bytes, files)
 }
 
 pub fn active() -> bool {
@@ -737,24 +861,42 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for FieldLayer {
         };
         let mut visitor = MessageVisitor::default();
         event.record(&mut visitor);
-        field.log_event(
-            level == tracing::Level::ERROR,
-            event.metadata().target(),
-            &visitor.text(),
-        );
+        let target = visitor
+            .log_target
+            .take()
+            .unwrap_or_else(|| event.metadata().target().to_string());
+        field.log_event(level == tracing::Level::ERROR, &target, &visitor.text());
     }
 }
 
 /// The event's message followed by its other fields as ` key=value`.
+///
+/// Events bridged from the `log` crate (symphonia, lofty) arrive with target
+/// `log` and their origin in `log.*` fields: the target is taken from
+/// `log.target`, and the module, file and line are dropped. The file is a
+/// build machine's path, which split one warning into a group per build.
 #[derive(Default)]
 struct MessageVisitor {
     message: String,
     fields: String,
+    log_target: Option<String>,
 }
 
 impl MessageVisitor {
     fn text(self) -> String {
         format!("{}{}", self.message, self.fields)
+    }
+
+    /// Takes the bridged `log.*` fields; true when `name` was one.
+    fn bridged(&mut self, name: &str, value: impl std::fmt::Display) -> bool {
+        match name {
+            "log.target" => {
+                self.log_target = Some(value.to_string());
+                true
+            }
+            "log.module_path" | "log.file" | "log.line" => true,
+            _ => false,
+        }
     }
 }
 
@@ -762,7 +904,13 @@ impl tracing::field::Visit for MessageVisitor {
     fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
         if field.name() == "message" {
             self.message.push_str(value);
-        } else {
+        } else if !self.bridged(field.name(), value) {
+            let _ = write!(self.fields, " {}={value}", field.name());
+        }
+    }
+
+    fn record_u64(&mut self, field: &tracing::field::Field, value: u64) {
+        if !self.bridged(field.name(), value) {
             let _ = write!(self.fields, " {}={value}", field.name());
         }
     }
@@ -770,7 +918,7 @@ impl tracing::field::Visit for MessageVisitor {
     fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
         if field.name() == "message" {
             let _ = write!(self.message, "{value:?}");
-        } else {
+        } else if !self.bridged(field.name(), format_args!("{value:?}")) {
             let _ = write!(self.fields, " {}={value:?}", field.name());
         }
     }
@@ -1010,6 +1158,14 @@ mod tests {
             assert!(sample["mem_mb"].as_u64().is_some_and(|mb| mb > 0));
             assert!(sample["app_cpu_ms"].as_u64().is_some());
         }
+        if cfg!(windows) {
+            for key in ["app_threads", "app_handles"] {
+                assert!(sample[key].as_u64().is_some_and(|n| n > 0), "{key}");
+            }
+            for key in ["app_io_read", "app_io_write", "app_io_other"] {
+                assert!(sample[key].as_u64().is_some(), "{key}");
+            }
+        }
         // A later sample may follow it: the timer keeps running.
         assert_eq!(of_kind(&rows, "exit").len(), 1);
         let _ = std::fs::remove_dir_all(dir);
@@ -1064,5 +1220,70 @@ mod tests {
         visitor.message.push_str("tray transport failed");
         visitor.fields.push_str(" error=\"gone\"");
         assert_eq!(visitor.text(), "tray transport failed error=\"gone\"");
+    }
+
+    /// Field log 2026-12-01: symphonia's warnings carried the build machine's
+    /// source path, so one warning made a group per build.
+    #[test]
+    fn bridged_log_events_keep_their_target_and_drop_their_origin() {
+        use tracing_subscriber::layer::SubscriberExt;
+
+        type Seen = Arc<Mutex<Vec<(String, String)>>>;
+        struct Capture(Seen);
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Capture {
+            fn on_event(
+                &self,
+                event: &tracing::Event<'_>,
+                _ctx: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                let mut visitor = MessageVisitor::default();
+                event.record(&mut visitor);
+                let target = visitor
+                    .log_target
+                    .take()
+                    .unwrap_or_else(|| event.metadata().target().to_string());
+                self.0.lock().unwrap().push((target, visitor.text()));
+            }
+        }
+
+        let seen: Seen = Arc::default();
+        let subscriber = tracing_subscriber::registry().with(Capture(seen.clone()));
+        tracing::subscriber::with_default(subscriber, || {
+            // As tracing-log bridges it: the origin in `log.*` fields.
+            tracing::warn!(
+                log.target = "symphonia_core::formats::probe",
+                log.module_path = "symphonia_core::formats::probe",
+                log.file = "C:\\Users\\runneradmin\\probe.rs",
+                log.line = 754u64,
+                "skipped 4 bytes of junk at 0"
+            );
+            tracing::warn!(target: "oxitide_app::tray", device = "x", "own event");
+        });
+        let seen = seen.lock().unwrap();
+        assert_eq!(
+            seen[0],
+            (
+                "symphonia_core::formats::probe".to_string(),
+                "skipped 4 bytes of junk at 0".to_string()
+            )
+        );
+        assert_eq!(
+            seen[1],
+            (
+                "oxitide_app::tray".to_string(),
+                "own event device=x".to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn dir_size_counts_nested_files() {
+        let dir = temp_dir("disk");
+        std::fs::create_dir_all(dir.join("a/b")).unwrap();
+        std::fs::write(dir.join("one"), [0u8; 10]).unwrap();
+        std::fs::write(dir.join("a/b/two"), [0u8; 5]).unwrap();
+        assert_eq!(dir_size(&dir), (15, 2));
+        assert_eq!(dir_size(&dir.join("missing")), (0, 0));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -130,25 +130,62 @@ export function normalize(message) {
     .slice(0, 160);
 }
 
+/// A WARN/ERROR row bridged from the `log` crate as written before
+/// 2026-12-02: target `log`, with its origin in ` log.*=` fields (the file a
+/// build machine's path). Its real target, and the message without them.
+export function cleanLogRow(row) {
+  if (row.kind !== "log" || typeof row.message !== "string" || !row.message.includes(" log.")) return row;
+  const target = / log\.target=(\S+)/.exec(row.message)?.[1];
+  const message = row.message.replace(/ log\.(target|module_path|file|line)=\S+/g, "");
+  return { ...row, target: target ?? row.target, message };
+}
+
+/// A session that ended during startup while a second launch was handed to
+/// a running copy: the running one has a `second_launch` row (from
+/// 2026-12-02), or, in older logs, was simply running then.
+const HANDOFF_WINDOW_MS = 30_000;
+
+/// How a session without an exit row ended, as far as the rows tell.
+function sessionEnding(info, all) {
+  if (info.exit) return "exit";
+  if (info.isLast) return "running or crashed";
+  if (!info.samples) {
+    const others = all.filter((o) => o.s !== info.s);
+    const handedOff = others.some((o) => o.secondLaunches.some((t) => t >= info.start - HANDOFF_WINDOW_MS && t <= info.end + HANDOFF_WINDOW_MS));
+    if (handedOff) return "second launch, handed to the running copy";
+    if (others.some((o) => o.start < info.start && o.end > info.end)) return "ended during startup while another copy ran (likely a second launch)";
+    return "ended during startup (killed, crashed, or an install)";
+  }
+  return "crashed or killed";
+}
+
 // ---- The summary ----------------------------------------------------------
 
 export function summarize(rows, text = []) {
+  rows = rows.map(cleanLogRow);
   const bySession = groupBy(rows, (r) => r.s ?? "?");
   const lastSession = rows.length ? rows[rows.length - 1].s : null;
-  const sessions = [...bySession].map(([s, list]) => {
+  const infos = [...bySession].map(([s, list]) => {
     const start = list.find((r) => r.kind === "session");
-    const exit = list.find((r) => r.kind === "exit");
-    const end = list[list.length - 1].t;
     return {
       s,
       version: start?.version ?? null,
       start: start?.t ?? list[0].t,
-      end,
-      hours: (end - (start?.t ?? list[0].t)) / HOUR,
-      // The newest session without an exit row may still be running.
-      ending: exit ? "exit" : s === lastSession ? "running or crashed" : "crashed or killed",
+      end: list[list.length - 1].t,
+      exit: list.some((r) => r.kind === "exit"),
+      samples: list.some((r) => r.kind === "sample"),
+      secondLaunches: list.filter((r) => r.kind === "second_launch").map((r) => r.t),
+      isLast: s === lastSession,
     };
   });
+  const sessions = infos.map((info) => ({
+    s: info.s,
+    version: info.version,
+    start: info.start,
+    end: info.end,
+    hours: (info.end - info.start) / HOUR,
+    ending: sessionEnding(info, infos),
+  }));
 
   const marks = groupBy(rows.filter((r) => r.kind === "mark" && typeof r.since_start_ms === "number"), (r) => r.name);
   const startup = [...marks].map(([name, list]) => ({ name, ...stats(list.map((r) => r.since_start_ms)) }));
@@ -175,6 +212,7 @@ export function summarize(rows, text = []) {
   };
 
   const resources = resourceSummary(bySession);
+  resources.disk = diskSummary(rows.filter((r) => r.kind === "disk"));
 
   const ui = {
     longFrames: [...groupBy(rows.filter((r) => r.kind === "long_frame"), (r) => r.route || "?")]
@@ -255,8 +293,27 @@ function groupRows(rows, key) {
 function resourceSummary(bySession) {
   const memory = [];
   const intervals = [];
+  const counts = [];
   for (const [s, list] of bySession) {
     const samples = list.filter((r) => r.kind === "sample");
+    // Threads and handles of the app process (from 2026-12-02): a count that
+    // only climbs over hours is a leak.
+    for (const key of ["app_handles", "app_threads"]) {
+      const seen = samples.filter((r) => typeof r[key] === "number");
+      if (seen.length < 2) continue;
+      const first = seen[0];
+      const last = seen[seen.length - 1];
+      const hours = (last.t - first.t) / HOUR;
+      counts.push({
+        s,
+        what: key === "app_handles" ? "handles" : "threads",
+        first: first[key],
+        last: last[key],
+        max: Math.max(...seen.map((r) => r[key])),
+        hours,
+        per_hour: hours >= 1 ? (last[key] - first[key]) / hours : null,
+      });
+    }
     const mem = samples.filter((r) => typeof r.mem_mb === "number");
     if (mem.length) {
       const first = mem[0];
@@ -284,23 +341,63 @@ function resourceSummary(bySession) {
         const y = clock(b, part);
         return typeof x === "number" && typeof y === "number" ? ((y - x) / dt) * 100 : null;
       };
-      // The state at the end of the interval describes most of it.
+      // A counter that went down belongs to a process that restarted.
+      const rate = (key) => {
+        const x = a[key];
+        const y = b[key];
+        return typeof x === "number" && typeof y === "number" && y >= x ? ((y - x) / dt) * MINUTE : null;
+      };
+      const mbPerMin = (key) => {
+        const r = rate(key);
+        return r === null ? null : r / (1024 * 1024);
+      };
+      // The state at the end of the interval describes most of it; library
+      // work (a scan, the audio analysis) is named so its CPU is not read as
+      // the player's.
       const ctx = b.ctx ?? {};
-      const state = `${ctx.status ?? "unknown"}${ctx.hidden ? ", hidden" : ""}`;
+      const busy = Array.isArray(ctx.busy) && ctx.busy.length ? ` + ${ctx.busy.map((w) => w.replace("_", " ")).join(", ")}` : "";
+      const state = `${ctx.status ?? "unknown"}${ctx.hidden ? ", hidden" : ""}${busy}`;
       intervals.push({
         state,
         app_pct: pct("app"),
         web_pct: pct("web"),
-        ipc_per_min: typeof a.ipc_events === "number" && typeof b.ipc_events === "number" ? ((b.ipc_events - a.ipc_events) / dt) * MINUTE : null,
+        ipc_per_min: rate("ipc_events"),
+        read_mb_per_min: mbPerMin("app_io_read"),
+        write_mb_per_min: mbPerMin("app_io_write"),
+        other_mb_per_min: mbPerMin("app_io_other"),
       });
     }
   }
   const byState = [...groupBy(intervals, (i) => i.state)].map(([state, list]) => {
     const pick = (k) => list.map((i) => i[k]).filter((v) => typeof v === "number");
-    return { state, minutes: list.length, app_pct: stats(pick("app_pct")), web_pct: stats(pick("web_pct")), ipc_per_min: stats(pick("ipc_per_min")) };
+    return {
+      state,
+      minutes: list.length,
+      app_pct: stats(pick("app_pct")),
+      web_pct: stats(pick("web_pct")),
+      ipc_per_min: stats(pick("ipc_per_min")),
+      read_mb_per_min: stats(pick("read_mb_per_min")),
+      write_mb_per_min: stats(pick("write_mb_per_min")),
+      other_mb_per_min: stats(pick("other_mb_per_min")),
+    };
   });
   byState.sort((a, b) => b.minutes - a.minutes);
-  return { memory, byState };
+  return { memory, counts, byState };
+}
+
+/// The folders' sizes: the latest `disk` row, and the change since the
+/// first one in the range.
+function diskSummary(rows) {
+  if (!rows.length) return null;
+  const first = rows[0];
+  const last = rows[rows.length - 1];
+  const parts = ["cache", "data", "logs"].map((name) => ({
+    name,
+    mb: last[`${name}_mb`] ?? null,
+    files: last[`${name}_files`] ?? null,
+    change_mb: typeof last[`${name}_mb`] === "number" && typeof first[`${name}_mb`] === "number" ? last[`${name}_mb`] - first[`${name}_mb`] : null,
+  }));
+  return { at: last.t, since: first.t, parts };
 }
 
 // ---- Output ---------------------------------------------------------------
@@ -342,6 +439,10 @@ function rowLine(r) {
       return `${at}  long frame ${r.ms} ms on ${r.route ?? "?"}${r.script ? ` (${r.script})` : ""}`;
     case "route":
       return `${at}  page ${r.route}`;
+    case "second_launch":
+      return `${at}  second launch (focused this copy)`;
+    case "disk":
+      return `${at}  disk cache ${r.cache_mb ?? "?"} MB, data ${r.data_mb ?? "?"} MB`;
     case "js_error":
     case "rejection":
       return `${at}  ${r.kind}: ${r.message}${r.source ? ` @ ${r.source}` : ""}`;
@@ -385,9 +486,28 @@ export function render(report) {
   for (const m of report.resources.memory) {
     line(`- ${m.s}: peak ${m.peak_mb} MB (private ${m.private_peak_mb ?? "–"} MB), ${m.first_mb} → ${m.last_mb} MB over ${num(m.hours, 1)} h${m.mb_per_hour === null ? "" : `, ${num(m.mb_per_hour, 1)} MB/h`}`);
   }
+  for (const c of report.resources.counts ?? []) {
+    line(`- ${c.s}: ${c.what} ${c.first} → ${c.last} (max ${c.max}) over ${num(c.hours, 1)} h${c.per_hour === null ? "" : `, ${num(c.per_hour, 1)}/h`}`);
+  }
   line("- CPU (% of one core) and desktop events per minute, by state:");
   for (const s of report.resources.byState) {
     line(`  - ${s.state} (${s.minutes} min): app ${statLine(s.app_pct, "%", 1)}; webview ${statLine(s.web_pct, "%", 1)}; events/min p50 ${num(s.ipc_per_min.p50)}`);
+  }
+  if (report.resources.byState.some((s) => s.read_mb_per_min.n)) {
+    line("- App I/O in MB per minute, by state (p50 / max; read and write are mostly files, other is mostly the network):");
+    for (const s of report.resources.byState) {
+      if (!s.read_mb_per_min.n) continue;
+      const io = (st) => `${num(st.p50, 2)} / ${num(st.max, 2)}`;
+      line(`  - ${s.state}: read ${io(s.read_mb_per_min)}, write ${io(s.write_mb_per_min)}, other ${io(s.other_mb_per_min)}`);
+    }
+  }
+  const disk = report.resources.disk;
+  if (disk) {
+    line(`- On disk at ${localTime(disk.at)}:`);
+    for (const p of disk.parts) {
+      if (p.mb === null) continue;
+      line(`  - ${p.name}: ${p.mb} MB in ${p.files} files${p.change_mb ? ` (${p.change_mb > 0 ? "+" : ""}${p.change_mb} MB since ${localTime(disk.since)})` : ""}`);
+    }
   }
   line();
   line("## UI");
