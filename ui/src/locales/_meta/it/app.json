@@ -2984,10 +2984,20 @@
     "source": "d5b02423",
     "draft": "27cc143a"
   },
-  "source.activity.analysing": {
+  "source.activity.finding": {
     "status": "machine",
-    "source": "f40497fa",
-    "draft": "2295f54c"
+    "source": "1d122a6b",
+    "draft": "8d67868a"
+  },
+  "source.activity.scanningPercent": {
+    "status": "machine",
+    "source": "1fb3ac5d",
+    "draft": "dd677754"
+  },
+  "source.activity.analysingPercent": {
+    "status": "machine",
+    "source": "6da6e2b3",
+    "draft": "bc6b95c8"
   },
   "format.lossless": {
     "status": "machine",
@@ -7788,6 +7798,16 @@
     "status": "machine",
     "source": "09d47cef",
     "draft": "6e511485"
+  },
+  "sources.local.scanFinding": {
+    "status": "machine",
+    "source": "bc9182be",
+    "draft": "d74e9f8e"
+  },
+  "sources.local.scanLabel": {
+    "status": "machine",
+    "source": "84fed2e1",
+    "draft": "23f09ba0"
   },
   "sources.local.forget": {
     "status": "machine",

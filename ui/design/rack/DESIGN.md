@@ -332,7 +332,9 @@ is a hue sweep), EQ unit, Lamp brightness.
 Sources (V2 M4, T30): each source is a setup pane, a `.set-section` on Rack's dark pane fill
 (`rgba(0, 0, 0, 0.25)`). Its on/off switch takes Rack's settings-toggle skin: a square lamp key that
 lights in the lamp colour when on. The order arrows and *Remove source* are `.tool-btn`, which Rack
-draws as light-bar keys. The state chip has no Rack skin; it uses the shared pill tokens. The backups
+draws as light-bar keys. The state chip has no Rack skin; it uses the shared pill tokens, and a
+source at work shows it as a progress ring in the lamp colour in place of the dot, with the bare
+percentage (`appearance.scanRing`; the other modes fill the pill like water). The backups
 are plain rows in the pane, with no Rack row skin, and *Restore…* is a light-bar key. The restore
 confirmation is the shared modal.
 

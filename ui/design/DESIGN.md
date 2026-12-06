@@ -823,9 +823,24 @@ branches on mode.
   (`SourceStateChip`, V2 M4 T33): a 20px pill on a 1px `--line` border over `--surface-2`, 11.5px
   600 `--text-muted`, not uppercase. Its 6px dot takes the state's colour: `--success` when ready,
   `--warning` for a drive not connected, offline, signed out or needs setup, `--danger` for an
-  error, `--text-muted` when off. Its label follows, then the scan's progress in 500 weight with
-  tabular numerals ("Scanning 3 of 10 files"). The chip shows for every Local state, Ready
-  included. The TIDAL group's heading is "My Collection", not a source name, so it keeps no chip.
+  error, `--text-muted` when off. Its label follows. While the source works, the work follows in
+  500 weight with tabular numerals, short ("Scanning 42%", "Finding files…" while the scan's total
+  is not known, "Analysing 25%"). A ready source at work drops its "Ready" label. The work takes
+  one of two looks, from `appearance.scanRing` (the owner, 2026-12-05):
+  - **Tide** (Atmosphere, Studio): the pill fills like water, `--accent` at 24% from the left to
+    the progress, its leading edge a small lapping wave (stepped, 2.4 s). The rim turns
+    `--accent` at 35% over `--line` and the text `--text`. A ready source drops its dot too. While
+    the size is unknown a band of water sweeps across; under reduced motion the water stands
+    still. In forced colours the water is a 2px `Highlight` line along the bottom.
+  - **Ring** (Rack): the dot becomes a 12px progress ring (2px `--line` groove, `--accent` arc,
+    the lamp colour there) and the text is the bare percentage ("42%"); the sentence stays the
+    accessible name. Unknown size turns a 30% arc (stepped, still under reduced motion).
+
+  The chip shows for every Local state, Ready included. The TIDAL group's heading is "My
+  Collection", not a source name, so it keeps no chip.
+- **Scan progress** (Settings → Local, under the folder buttons): while a scan runs, a full-width
+  4px `ProgressBar` with a 12.5px `--text-muted` line under it carrying the counts ("Scanning 250
+  of 1,000 files"; "Finding files… 12 read so far" while the total is not known).
 - **Format line** (quality badge, plate, Info panel): a local track's format is the neutral line
   (V2-D18): `FLAC · 96 kHz · 24-bit` for lossless, `AAC · 256 kbps` for lossy. In a track table's
   quality column it keeps its case and its units, at 11px 600, ends in an ellipsis inside the
@@ -922,7 +937,7 @@ are a Storage section. Nothing here branches on mode; each element reads the sem
   pill of 12px `--text` at weight 600, 2px by 9px padding, a 999px radius, a 1px border at 40% of
   its tone over a 10% wash, and a 6px dot in the tone. The tones: ready `--success`; needs setup
   `--accent`; unavailable and offline `--warning`; needs attention `--danger`; signed out and off
-  `--text-muted`. A source's background work (a scan's count, indexing) follows the state, set off
+  `--text-muted`. A source's background work (a scan's percentage, indexing) follows the state, set off
   by a 1px hairline at 40% of the tone, in 500 weight `--text-muted`. In forced colours the chip is a
   `Canvas` pill with a `CanvasText` outline.
 - **Source card** (`settings/SourceCard.svelte`): a settings card with the section recipe

@@ -12,6 +12,7 @@
   import { invalidateLocalMixes } from "../../viewData";
   import ConfirmDialog from "../ConfirmDialog.svelte";
   import LocalFolderList from "../LocalFolderList.svelte";
+  import ProgressBar from "../ProgressBar.svelte";
   import Button from "./Button.svelte";
   import Notice from "./Notice.svelte";
   import Select from "./Select.svelte";
@@ -155,6 +156,32 @@
     untrack(() => analysis.start());
   });
 
+  /// The library scan under the folder buttons, as the sidebar's chip shows it but with the
+  /// file counts: `progress` is `null` while the walk is still finding files and during the
+  /// index pass, whose size is not known.
+  const scan = $derived.by((): { text: string; progress: number | null } | null => {
+    const activity = sources.activity(entry.key);
+    if (activity.kind === "scanning") {
+      if (activity.total === 0) {
+        return {
+          text:
+            activity.done === 0
+              ? t("source.activity.finding")
+              : t("sources.local.scanFinding", { count: activity.done }),
+          progress: null,
+        };
+      }
+      return {
+        text: t("source.activity.scanning", { done: activity.done, total: activity.total }),
+        progress: activity.done / activity.total,
+      };
+    }
+    if (activity.kind === "indexing") {
+      return { text: t("source.activity.indexing", { count: activity.count }), progress: null };
+    }
+    return null;
+  });
+
   /// The progress line's numbers: failed tracks and tracks whose file is missing count as
   /// done (owner, 2026-11-28: the line can reach its total; the missing ones have a line of
   /// their own below it).
@@ -229,6 +256,13 @@
   <Button icon="refresh-cw" disabled={busy} onclick={rescan}>{t("sources.local.rescan")}</Button>
   <Button icon="folder-minus" disabled={busy} onclick={() => (forgetStep = "ask")}>{t("sources.local.forget")}</Button>
   {#snippet below()}
+    {#if scan !== null}
+      <div class="scan" data-scan-progress>
+        <ProgressBar value={scan.progress} label={t("sources.local.scanLabel")} />
+        <!-- Not a live region: a scan ticks several times a second. -->
+        <p>{scan.text}</p>
+      </div>
+    {/if}
     {#if loadError}<Notice kind="warning">{loadError}</Notice>{/if}
     {#if actionError}<Notice kind="warning">{actionError}</Notice>{/if}
     {#snippet folderAction(root: LocalRootDto)}
@@ -318,6 +352,18 @@
 </SettingRow>
 
 <style>
+  .scan {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .scan p {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+  }
   .analysis {
     display: flex;
     flex-direction: column;
