@@ -159,6 +159,10 @@ impl AppState {
         if let Some(info) = changed {
             self.sources_changed([info]);
         }
+        // Local artist pictures come from TIDAL (V2-D44): a sign-in may let them through.
+        if let Some(local) = self.sources.local() {
+            local.wake_fetcher();
+        }
         Ok(())
     }
 

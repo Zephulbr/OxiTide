@@ -643,10 +643,20 @@ const LOCATION_FROM: &str = "FROM locations l JOIN tracks t ON t.id = l.track_id
       AND (:filter IS NULL OR l.id IN (SELECT locations_fts.rowid FROM locations_fts
           WHERE locations_fts MATCH :filter))";
 
+/// The cover looked up for album `a` (V2-D44): a downloaded image, a `local` ref like
+/// the files' own. Used only where no file of the album has an image.
+const FETCHED_COVER: &str = "(SELECT f.art_id FROM fetched_art f
+    WHERE f.kind = 'album' AND f.subject = a.id AND f.art_source = 'local'
+    ORDER BY f.checked_at DESC, f.service LIMIT 1)";
+
 /// One track summary, read from one location joined to its track. The columns
-/// are read by position in [`summary_row`].
+/// are read by position in [`summary_row`]. A file with no image shows the cover
+/// looked up for its album, if there is one.
 const SUMMARY_SQL: &str = "SELECT t.id, l.title, l.artist, l.album_id, l.album_title,
-        l.track_number, l.disc_number, l.year, l.explicit, l.art_id,
+        l.track_number, l.disc_number, l.year, l.explicit,
+        COALESCE(l.art_id, (SELECT f.art_id FROM fetched_art f
+            WHERE f.kind = 'album' AND f.subject = l.album_id AND f.art_source = 'local'
+            ORDER BY f.checked_at DESC, f.service LIMIT 1)),
         t.codec, t.sample_rate, t.bit_depth, t.channels, t.bitrate_kbps, t.duration_ms,
         l.id, l.relative_path,
         EXISTS (SELECT 1 FROM locations x WHERE x.track_id = t.id AND x.available = 1)
@@ -908,9 +918,11 @@ fn album_summary(connection: &Connection, album: &str) -> rusqlite::Result<Optio
             (SELECT COUNT(*) FROM locations l
              WHERE l.album_id = a.id AND l.track_id IS NOT NULL),
             {ALBUM_YEAR},
-            (SELECT l.art_id FROM locations l
-             WHERE l.album_id = a.id AND l.track_id IS NOT NULL AND l.art_id IS NOT NULL
-             GROUP BY l.art_id ORDER BY COUNT(*) DESC, l.art_id LIMIT 1)
+            COALESCE(
+                (SELECT l.art_id FROM locations l
+                 WHERE l.album_id = a.id AND l.track_id IS NOT NULL AND l.art_id IS NOT NULL
+                 GROUP BY l.art_id ORDER BY COUNT(*) DESC, l.art_id LIMIT 1),
+                {FETCHED_COVER})
          FROM albums a WHERE a.id = :album
            AND EXISTS (SELECT 1 FROM locations k
                        WHERE k.album_id = a.id AND k.track_id IS NOT NULL)"
@@ -964,14 +976,33 @@ fn artist_summary(
 }
 
 /// An artist's summary with its picture. A local file holds no artist photo, so the
-/// picture is a cover of theirs, as TIDAL falls back to an album cover for an artist
-/// without one: the image on most of their keyed tracks, an album they are the album
-/// artist of first, then the lowest image id.
+/// picture is one looked up for them (V2-D44), else a cover of theirs, as TIDAL falls
+/// back to an album cover for an artist without one: the image on most of their keyed
+/// tracks, an album they are the album artist of first, then the lowest image id.
 fn artist_with_art(
     connection: &Connection,
     artist: &str,
     name: String,
 ) -> rusqlite::Result<ArtistSummary> {
+    let mut fetched = connection.prepare_cached(
+        "SELECT art_source, art_id FROM fetched_art
+         WHERE kind = 'artist' AND subject = :artist AND art_id IS NOT NULL
+         ORDER BY checked_at DESC, service LIMIT 1",
+    )?;
+    let picture: Option<(String, String)> = fetched
+        .query_row(named_params! { ":artist": artist }, |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .optional()?;
+    if let Some((source, id)) = picture {
+        let art = ArtRef::new(&source, &id).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(1, Type::Text, Box::new(error))
+        })?;
+        return Ok(ArtistSummary {
+            art: Some(art),
+            ..ArtistSummary::new(ref_column(0, artist)?, name)
+        });
+    }
     let mut statement = connection.prepare_cached(
         "SELECT l.art_id FROM location_artists la
          JOIN locations l ON l.id = la.location_id

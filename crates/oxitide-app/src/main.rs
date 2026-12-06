@@ -12,6 +12,7 @@ mod device_caps;
 mod diagnostics;
 mod discord;
 mod engine_events;
+mod fetched_art;
 mod field_log;
 mod history;
 mod hotkeys;
@@ -245,7 +246,12 @@ fn main() {
     // from the Local library. The protocol and the startup trim share this one service.
     let local_covers = match (state.sources.local(), config::default_cache_dir()) {
         (Some(local), Some(cache)) => {
-            Some(std::sync::Arc::new(local_art::LocalArt::new(local, &cache)))
+            let covers = local_art::LocalArt::new(local, &cache);
+            // Covers looked up for albums whose files have none (V2-D44).
+            Some(std::sync::Arc::new(match config::data_root() {
+                Some(root) => covers.with_fetched(fetched_art::store::in_data_root(&root)),
+                None => covers,
+            }))
         }
         _ => None,
     };
@@ -595,6 +601,8 @@ fn main() {
             commands::library_backups,
             commands::library_restore,
             commands::local_prefer_folder_art,
+            commands::local_fetch_artist_pictures,
+            commands::local_fetch_missing_covers,
             commands::local_analysis_status,
             commands::local_analysis,
             commands::local_analysis_pause_while_playing,

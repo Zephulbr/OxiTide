@@ -644,6 +644,10 @@ export interface Config {
     mixes_day_start_hour: number;
     /** The drives (stored volume ids) the user marked to be read beside playback; empty by default. */
     read_beside_playback: string[];
+    /** *Artist pictures from TIDAL* (V2-D44; off by default). */
+    fetch_artist_pictures: boolean;
+    /** *Missing covers from MusicBrainz* (V2-D44; off by default). */
+    fetch_missing_covers: boolean;
   };
   integrations: {
     smtc: boolean;
@@ -1205,6 +1209,9 @@ export type LocalMixOrder = "mix" | "flow";
 /** Sent after the shelves changed (a scan, a finished local play, a new day, the day's start
  *  hour changed); no payload. Ask `localMixes` (and `localSoundMixes`) again. */
 export const LOCAL_MIXES_CHANGED_EVENT = "local_mixes_changed";
+/** Sent after the looked-up pictures job found or forgot artist pictures or album covers
+ *  (V2-D44); no payload. The Local artist and album lists load again. */
+export const LOCAL_ART_CHANGED_EVENT = "local_art_changed";
 
 /** Home's sound shelves: *Similar vibe* (best seed first, at most two), then the flow mixes in
  *  band order. Empty until `needed` tracks are analysed; `analysed` is the count now, for the
@@ -1935,6 +1942,11 @@ export const api = {
   oxitidePlaylistImport: () => invoke<M3u8ImportReport | null>("oxitide_playlist_import"),
   /** Saves whether a folder image is preferred over an embedded cover, and queues a scan that applies it. */
   localPreferFolderArt: (on: boolean) => invoke<void>("local_prefer_folder_art", { on }),
+  /** Saves *Artist pictures from TIDAL* (V2-D44); off forgets the pictures it found.
+   *  `local_art_changed` follows once the job has looked them up or forgotten them. */
+  localFetchArtistPictures: (on: boolean) => invoke<void>("local_fetch_artist_pictures", { on }),
+  /** Saves *Missing covers from MusicBrainz* (V2-D44); off deletes the covers it downloaded. */
+  localFetchMissingCovers: (on: boolean) => invoke<void>("local_fetch_missing_covers", { on }),
   /** The Local analysis's progress and state (memory only). */
   localAnalysisStatus: () => invoke<AnalysisStatus>("local_analysis_status"),
   /** Saves *Analyse library*; off stops the job, the stored analyses stay in use. */

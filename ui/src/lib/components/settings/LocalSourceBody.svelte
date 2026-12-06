@@ -126,6 +126,16 @@
     api.localPreferFolderArt(on).catch(onError);
   }
 
+  function setArtistPictures(on: boolean) {
+    onConfig({ ...config, local: { ...config.local, fetch_artist_pictures: on } });
+    api.localFetchArtistPictures(on).catch(onError);
+  }
+
+  function setMissingCovers(on: boolean) {
+    onConfig({ ...config, local: { ...config.local, fetch_missing_covers: on } });
+    api.localFetchMissingCovers(on).catch(onError);
+  }
+
   function setAnalysis(on: boolean) {
     onConfig({ ...config, local: { ...config.local, analysis: on } });
     api.localAnalysis(on).catch(onError);
@@ -294,6 +304,22 @@
   description={t("settings.localFolderArt.description")}
   checked={config.local.prefer_folder_art}
   onchange={setFolderArt}
+/>
+
+<ToggleRow
+  id="local-artist-pictures"
+  label={t("settings.localArtistPictures.label")}
+  description={t("settings.localArtistPictures.description")}
+  checked={config.local.fetch_artist_pictures}
+  onchange={setArtistPictures}
+/>
+
+<ToggleRow
+  id="local-missing-covers"
+  label={t("settings.localMissingCovers.label")}
+  description={t("settings.localMissingCovers.description")}
+  checked={config.local.fetch_missing_covers}
+  onchange={setMissingCovers}
 />
 
 <ToggleRow

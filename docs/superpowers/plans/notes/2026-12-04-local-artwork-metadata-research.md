@@ -1,7 +1,10 @@
 # Local library: artist pictures and missing covers (preliminary research)
 
-**Status:** research, no decision. Owner asked 2026-12-04 whether OxiTide should fetch artist
-pictures and covers for the Local library. Nothing here is built; the 2.0 placeholder is.
+**Status:** decided 2026-12-05 (V2-D44): the owner chose step 2's TIDAL artist pictures and step 3's
+Cover Art Archive covers, both opt-in, built on `feat/local-fetched-art`. The local sources (an
+artist folder's `artist.jpg`, embedded artist pictures, a user-picked picture) and MBID-first
+matching are still open. Owner asked 2026-12-04 whether OxiTide should fetch artist pictures and
+covers for the Local library.
 
 ## Where 2.0 stands
 

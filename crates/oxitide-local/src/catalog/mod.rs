@@ -64,6 +64,13 @@ impl LocalCatalog {
         })
     }
 
+    /// The index the catalog reads, for a background job of the app's that keeps
+    /// its own rows there (looked-up pictures, V2-D44). Its methods block: call them
+    /// off the async runtime.
+    pub fn index(&self) -> Arc<Index> {
+        Arc::clone(&self.index)
+    }
+
     /// Replaces the configured library roots.
     pub fn set_roots(&self, roots: Vec<LibraryRoot>) {
         *self
