@@ -78,3 +78,14 @@ opt-level = 3
 # unoptimized it missed the tail almost every time in `app:dev` (2026-10-13).
 [profile.dev.package.oxitide-audio]
 opt-level = 2
+
+# The FLAC decode is most of a local track's analysis: unoptimized, `app:dev` took 6 to 9
+# times release's time per track (2026-12-05: 28 s against 3.3 s for 4.6 min at 192 kHz).
+[profile.dev.package.symphonia-core]
+opt-level = 3
+
+[profile.dev.package.symphonia-bundle-flac]
+opt-level = 3
+
+[profile.dev.package.symphonia-common]
+opt-level = 3

@@ -638,6 +638,8 @@ export interface Config {
     analysis: boolean;
     /** *Pause analysis while playing* (off by default). */
     analysis_pause_while_playing: boolean;
+    /** *Tracks analysed at once* while nothing plays: 1 (default), 2 or 4. One while something plays. */
+    analysis_tracks_at_once: number;
     /** The hour (0 to 23, local time) the local mixes' day starts at; 4 by default. */
     mixes_day_start_hour: number;
     /** The drives (stored volume ids) the user marked to be read beside playback; empty by default. */
@@ -1940,6 +1942,9 @@ export const api = {
   /** Saves *Pause analysis while playing*. */
   localAnalysisPauseWhilePlaying: (on: boolean) =>
     invoke<void>("local_analysis_pause_while_playing", { on }),
+  /** Saves *Tracks analysed at once* (1, 2 or 4; another value is stored as the offered one below it). */
+  localAnalysisTracksAtOnce: (count: number) =>
+    invoke<void>("local_analysis_tracks_at_once", { count }),
   /** Marks a folder row's drive (`volume_id`) to be read beside playback, or clears the mark. Setting it needs a library folder on that drive. Desktop only. */
   localReadBesidePlayback: (volumeId: string, on: boolean) =>
     invoke<void>("local_read_beside_playback", { volumeId, on }),

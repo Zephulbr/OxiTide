@@ -123,6 +123,11 @@ pub struct LocalConfig {
     pub analysis: bool,
     /// *Pause analysis while playing* (off by default).
     pub analysis_pause_while_playing: bool,
+    /// *Tracks analysed at once* while nothing plays (owner, 2026-12-05): 1 (the default,
+    /// also for a `[local]` written before it), 2 or 4. While something plays the job
+    /// analyses one track at a time whatever this says. Read through
+    /// [`LocalConfig::tracks_at_once`], which keeps it in range.
+    pub analysis_tracks_at_once: u32,
     /// The hour (0 to 23, local time) the local mixes' day starts at: they reshuffle
     /// then (V2-D15). 4 by default, also for a `[local]` written before it; a value past
     /// 23 reads as 23.
@@ -143,6 +148,7 @@ impl Default for LocalConfig {
             prefer_folder_art: false,
             analysis: true,
             analysis_pause_while_playing: false,
+            analysis_tracks_at_once: 1,
             mixes_day_start_hour: crate::mixes::rules::DEFAULT_DAY_START_HOUR,
             read_beside_playback: Vec::new(),
         }
@@ -150,6 +156,26 @@ impl Default for LocalConfig {
 }
 
 impl LocalConfig {
+    /// The values *Tracks analysed at once* offers.
+    pub const TRACKS_AT_ONCE: [u32; 3] = [1, 2, 4];
+
+    /// *Tracks analysed at once* as one of [`LocalConfig::TRACKS_AT_ONCE`]: a value a hand
+    /// edit put between two is rounded down, 0 reads as 1 and anything past 4 as 4.
+    pub fn tracks_at_once(&self) -> usize {
+        Self::TRACKS_AT_ONCE
+            .iter()
+            .rev()
+            .find(|&&offered| offered <= self.analysis_tracks_at_once)
+            .copied()
+            .unwrap_or(1) as usize
+    }
+
+    /// Stores *Tracks analysed at once* as the offered value at or below `count`.
+    pub fn set_tracks_at_once(&mut self, count: u32) {
+        self.analysis_tracks_at_once = count;
+        self.analysis_tracks_at_once = self.tracks_at_once() as u32;
+    }
+
     /// Sets or clears the mark of `volume` (one entry per drive, kept sorted).
     pub fn mark_read_beside_playback(&mut self, volume: &VolumeId, on: bool) {
         self.read_beside_playback.retain(|known| known != volume);
@@ -1341,6 +1367,7 @@ mod tests {
                 prefer_folder_art: true,
                 analysis: false,
                 analysis_pause_while_playing: true,
+                analysis_tracks_at_once: 4,
                 mixes_day_start_hour: 7,
                 read_beside_playback: vec![oxitide_local::volume::VolumeId::from_stored(
                     "win-guid:Volume{00000000-0000-0000-0000-000000000001}",
@@ -1416,6 +1443,19 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 
+    /// *Tracks analysed at once* reads as one of the offered values whatever a hand edit
+    /// wrote.
+    #[test]
+    fn tracks_at_once_reads_as_an_offered_value() {
+        for (stored, read) in [(0, 1), (1, 1), (2, 2), (3, 2), (4, 4), (5, 4), (64, 4)] {
+            let local = LocalConfig {
+                analysis_tracks_at_once: stored,
+                ..LocalConfig::default()
+            };
+            assert_eq!(local.tracks_at_once(), read, "{stored}");
+        }
+    }
+
     /// `[local]` is optional: a config without it has no folders, and the
     /// section written by hand reads back and is written in the same shape.
     #[test]
@@ -1434,6 +1474,8 @@ mod tests {
         assert_eq!(without.local.mixes_day_start_hour, 4);
         // No drive is marked to be read beside playback (M6 T51).
         assert!(without.local.read_beside_playback.is_empty());
+        // One track at a time, also for a `[local]` written before the setting.
+        assert_eq!(without.local.tracks_at_once(), 1);
 
         fs::write(
             &path,

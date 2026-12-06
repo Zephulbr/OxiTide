@@ -267,6 +267,7 @@ pub fn quick() -> Timing {
         idle: Duration::from_millis(200),
         defer: Duration::from_secs(600),
         lower_priority: false,
+        cores: Some(8),
     }
 }
 

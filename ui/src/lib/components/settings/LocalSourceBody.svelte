@@ -135,6 +135,17 @@
     api.localAnalysisPauseWhilePlaying(on).catch(onError);
   }
 
+  /// *Tracks analysed at once*: the values the backend offers.
+  const atOnce = $derived(
+    [1, 2, 4].map((count) => ({ value: String(count), label: t("settings.opt.analysisAtOnce", { count }) })),
+  );
+
+  function setAnalysisAtOnce(value: string) {
+    const count = Number(value);
+    onConfig({ ...config, local: { ...config.local, analysis_tracks_at_once: count } });
+    api.localAnalysisTracksAtOnce(count).catch(onError);
+  }
+
   /// The hours as the language writes a time of day, on the system's 12- or 24-hour clock.
   const hours = $derived.by(() => {
     const clock = new Intl.DateTimeFormat(i18n.locale, clockOptions(TIME_OF_DAY));
@@ -266,6 +277,20 @@
   checked={config.local.analysis_pause_while_playing}
   onchange={setAnalysisPause}
 />
+
+<SettingRow
+  id="local-analysis-at-once"
+  label={t("settings.localAnalysisAtOnce.label")}
+  description={t("settings.localAnalysisAtOnce.description")}
+>
+  <Select
+    value={String(config.local.analysis_tracks_at_once ?? 1)}
+    options={atOnce}
+    label={t("settings.localAnalysisAtOnce.label")}
+    width={140}
+    onchange={setAnalysisAtOnce}
+  />
+</SettingRow>
 
 {#if analysis.status !== null && progress !== null}
   {@const status = analysis.status}

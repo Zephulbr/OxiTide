@@ -1219,6 +1219,10 @@ before *Tag health*. It is the shared rows in the semantic tokens; no mode chang
   runs, about 10 MB of memory for the track it is on, a few KB per track in the local library
   database, paused on battery on a laptop) and *Pause analysis while playing* (off by default). Both
   are ordinary `ToggleRow`s, found by the settings search.
+- **Tracks analysed at once** (owner, 2026-12-05): right after the toggles, a `SettingRow` with the
+  shared `Select` (140px) of "1 track", "2 tracks", "4 tracks" (1 by default). Its help line says it
+  applies while nothing plays, that more finishes sooner but uses more of the processor, and that
+  playback keeps it to one at a time.
 - **Reshuffle time** (T48): after the progress row, *Mixes reshuffle at* is a `SettingRow` with the shared
   `Select` (140px) of the 24 hours, written as the interface language writes a time of day on the
   system's 12- or 24-hour clock.
