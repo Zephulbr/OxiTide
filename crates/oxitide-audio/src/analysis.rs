@@ -375,6 +375,10 @@ pub fn analyze_file(path: &Path, cancel: &AtomicBool) -> Result<TrackAnalysis, F
     analyzer.finish().map_err(FileAnalysisError::Analysis)
 }
 
+/// Frames whose peaks are gathered before the silence edges look at them
+/// (`TrackAnalyzer::edge_chunk`).
+const EDGE_CHUNK: usize = 64;
+
 /// Feeds decoded buffers to a `TrackAnalyzer`; stops the decode (with an
 /// error the caller replaces) on a cancel or a bad format.
 struct AnalysisSink<'a> {
@@ -439,11 +443,19 @@ pub struct TrackAnalyzer {
     energy_power: f64,
     energy_fill: usize,
     energy: Vec<f32>,
-    // Silence edges: thresholds per gain step (descending), first and last
-    // frame whose lowest audible step is `k`.
+    // Silence edges: thresholds per gain step (descending), and the first and
+    // the last frame audible at each step (its peak above the threshold).
     thresholds: Vec<f64>,
-    first_at: Vec<Option<u64>>,
-    last_at: Vec<Option<u64>>,
+    first_above: Vec<Option<u64>>,
+    last_above: Vec<Option<u64>>,
+    /// Steps `first_found..` have their first frame: as the loudest peak so
+    /// far grows it crosses the thresholds from the last (lowest) one up.
+    first_found: usize,
+    loudest: f64,
+    /// The peaks of the frames not yet looked at for the edges (`edge_chunk`).
+    peaks: [f64; EDGE_CHUNK],
+    peaks_len: usize,
+    peaks_max: f64,
     // The reduced-rate mono downmix (as `automix`'s onset envelope).
     factor: usize,
     mono_rate: f64,
@@ -503,8 +515,13 @@ impl TrackAnalyzer {
             energy_fill: 0,
             energy: Vec::new(),
             thresholds,
-            first_at: vec![None; EDGE_STEPS],
-            last_at: vec![None; EDGE_STEPS],
+            first_above: vec![None; EDGE_STEPS],
+            last_above: vec![None; EDGE_STEPS],
+            first_found: EDGE_STEPS,
+            loudest: 0.0,
+            peaks: [0.0; EDGE_CHUNK],
+            peaks_len: 0,
+            peaks_max: 0.0,
             factor,
             mono_rate,
             mono_sum: 0.0,
@@ -533,25 +550,65 @@ impl TrackAnalyzer {
     }
 
     /// Feed interleaved samples (a frame may straddle two calls).
+    ///
+    /// Whole frames take a fast path; a frame split across calls goes sample by sample.
+    /// Both do the same arithmetic in the same order, so the result does not depend on
+    /// how the samples were cut into calls.
     pub fn push(&mut self, samples: &[f32]) {
+        let mut rest = samples;
+        while self.ch_pos != 0 {
+            let Some((&s, tail)) = rest.split_first() else {
+                return;
+            };
+            self.push_sample(s);
+            rest = tail;
+        }
         let factor_samples = self.channels * self.factor;
-        for &s in samples {
-            let s = s as f64;
-            self.frame_peak = self.frame_peak.max(s.abs());
-            self.frame_power += s * s;
-            self.mono_sum += s;
-            self.mono_fill += 1;
+        let mut frames = rest.chunks_exact(self.channels);
+        for frame in &mut frames {
+            // A frame starts with nothing gathered (`ch_pos` is 0), and the downmix
+            // closes on a frame boundary (`factor_samples` is a whole number of frames).
+            let (mut peak, mut power) = (0.0f64, 0.0f64);
+            for &s in frame {
+                let s = s as f64;
+                peak = peak.max(s.abs());
+                power += s * s;
+                self.mono_sum += s;
+            }
+            self.mono_fill += self.channels;
             if self.mono_fill == factor_samples {
                 let mono = self.mono_sum / factor_samples as f64;
                 self.mono_sum = 0.0;
                 self.mono_fill = 0;
                 self.push_mono(mono);
             }
-            self.ch_pos += 1;
-            if self.ch_pos == self.channels {
-                self.ch_pos = 0;
-                self.end_frame();
-            }
+            self.end_frame(peak, power);
+        }
+        for &s in frames.remainder() {
+            self.push_sample(s);
+        }
+    }
+
+    /// One sample of a frame split across `push` calls.
+    fn push_sample(&mut self, s: f32) {
+        let factor_samples = self.channels * self.factor;
+        let s = s as f64;
+        self.frame_peak = self.frame_peak.max(s.abs());
+        self.frame_power += s * s;
+        self.mono_sum += s;
+        self.mono_fill += 1;
+        if self.mono_fill == factor_samples {
+            let mono = self.mono_sum / factor_samples as f64;
+            self.mono_sum = 0.0;
+            self.mono_fill = 0;
+            self.push_mono(mono);
+        }
+        self.ch_pos += 1;
+        if self.ch_pos == self.channels {
+            self.ch_pos = 0;
+            let peak = std::mem::take(&mut self.frame_peak);
+            let power = std::mem::take(&mut self.frame_power);
+            self.end_frame(peak, power);
         }
     }
 
@@ -566,16 +623,10 @@ impl TrackAnalyzer {
         }
     }
 
-    fn end_frame(&mut self) {
-        let frame = self.frames;
-        let peak = std::mem::take(&mut self.frame_peak);
-        let power = std::mem::take(&mut self.frame_power);
-        // The lowest gain step at which this frame is audible.
-        let k = self.thresholds.partition_point(|&t| t >= peak);
-        if k < EDGE_STEPS {
-            self.first_at[k].get_or_insert(frame);
-            self.last_at[k] = Some(frame);
-        }
+    fn end_frame(&mut self, peak: f64, power: f64) {
+        self.peaks[self.peaks_len] = peak;
+        self.peaks_len += 1;
+        self.peaks_max = self.peaks_max.max(peak);
         self.block_power += power;
         self.block_fill += 1;
         if self.block_fill == self.block {
@@ -587,6 +638,53 @@ impl TrackAnalyzer {
             self.close_energy();
         }
         self.frames += 1;
+        if self.peaks_len == EDGE_CHUNK {
+            self.edge_chunk();
+        }
+    }
+
+    /// Looks at the gathered peaks for the silence edges: a frame is audible at a gain
+    /// step when its peak is above that step's threshold. Done per chunk rather than per
+    /// frame (most of a hi-res track's analysis time went to a per-frame step lookup):
+    ///
+    /// - first frames: only a chunk holding a new loudest peak can cross a threshold
+    ///   for the first time, so the others are skipped (after a track's opening, nearly
+    ///   all of them);
+    /// - last frames: walking the chunk back from its end, a step's last audible frame
+    ///   here is where the running loudest first goes above its threshold; the walk
+    ///   stops once every step has one, usually within a few frames.
+    ///
+    /// The comparisons are the per-frame ones, so the edges are the same frames.
+    fn edge_chunk(&mut self) {
+        let start = self.frames - self.peaks_len as u64;
+        let peaks = &self.peaks[..self.peaks_len];
+        if self.peaks_max > self.loudest {
+            for (i, &peak) in peaks.iter().enumerate() {
+                if peak > self.loudest {
+                    self.loudest = peak;
+                    while self.first_found > 0 && self.thresholds[self.first_found - 1] < peak {
+                        self.first_found -= 1;
+                        self.first_above[self.first_found] = Some(start + i as u64);
+                    }
+                }
+            }
+        }
+        let mut found = EDGE_STEPS;
+        let mut running = 0.0;
+        for (i, &peak) in peaks.iter().enumerate().rev() {
+            if peak > running {
+                running = peak;
+                while found > 0 && self.thresholds[found - 1] < peak {
+                    found -= 1;
+                    self.last_above[found] = Some(start + i as u64);
+                }
+                if found == 0 {
+                    break;
+                }
+            }
+        }
+        self.peaks_len = 0;
+        self.peaks_max = 0.0;
     }
 
     fn close_block(&mut self) {
@@ -630,9 +728,15 @@ impl TrackAnalyzer {
     /// One frame of the onset envelope's STFT (the same window, hop and
     /// band split as `automix`'s), over the last `FFT_SIZE` mono samples.
     fn spectrum_frame(&mut self) {
-        for i in 0..FFT_SIZE {
-            let sample = self.ring[(self.ring_pos + i) % FFT_SIZE];
-            self.buffer[i] = Complex::new(sample * self.window[i], 0.0);
+        // The ring's oldest sample is at `ring_pos`: copy it out in its two runs, in order.
+        let (newer, older) = self.ring.split_at(self.ring_pos);
+        for ((slot, &sample), &w) in self
+            .buffer
+            .iter_mut()
+            .zip(older.iter().chain(newer))
+            .zip(&self.window)
+        {
+            *slot = Complex::new(sample * w, 0.0);
         }
         self.fft.process(&mut self.buffer);
         let first = self.stft_frames == 0;
@@ -685,23 +789,18 @@ impl TrackAnalyzer {
         if self.energy_fill > 0 {
             self.close_energy();
         }
+        if self.peaks_len > 0 {
+            self.edge_chunk();
+        }
         let total = self.frames;
         let duration_s = total as f64 / r;
         let ms = |frames: u64| (frames as f64 * 1000.0 / r).round() as u32;
-        // Prefix extremes: audible at step `k` means audible at any step from
-        // its lowest one up.
-        let (mut first, mut last) = (None::<u64>, None::<u64>);
-        let mut lead_ms = Vec::with_capacity(EDGE_STEPS);
-        let mut trail_ms = Vec::with_capacity(EDGE_STEPS);
-        for k in 0..EDGE_STEPS {
-            first = match (first, self.first_at[k]) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
-            last = last.max(self.last_at[k]);
-            lead_ms.push(first.map(ms));
-            trail_ms.push(last.map(|f| ms(total - f - 1)));
-        }
+        let lead_ms = self.first_above.iter().map(|first| first.map(ms)).collect();
+        let trail_ms = self
+            .last_above
+            .iter()
+            .map(|last| last.map(|f| ms(total - f - 1)))
+            .collect();
         let block_s = round_to(self.block as f64 / r, 7);
         let end_from_block = self.blocks - self.end_levels.len() as u64;
         let end_levels = LevelCurve {
@@ -1526,6 +1625,71 @@ pub(crate) mod tests {
         );
         assert!(silent.end.silence_ms.iter().all(Option::is_none));
         assert!(silent.end.summary.is_none());
+    }
+
+    /// The silence edges (the first and the last frame audible at each gain step) are the
+    /// frames a plain look at every frame finds, however the audio is cut into calls:
+    /// frames split across calls, and the edge pass's chunks cut anywhere.
+    #[test]
+    fn the_silence_edges_are_the_frames_a_per_frame_look_finds() {
+        // Noise under an envelope: a swell from far below the lowest threshold, a body
+        // with a short deep dip, a fade back down, then digital silence. Every step is
+        // crossed on the way up and down, some of them more than once.
+        let mut x: u32 = 7;
+        let envelope_db = |t: f64| match t {
+            t if t < 2.0 => -110.0 + 55.0 * t,
+            t if (4.0..4.05).contains(&t) => -70.0,
+            t if t < 6.0 => 0.0,
+            t if t < 10.0 => -110.0 * (t - 6.0) / 4.0,
+            _ => f64::NEG_INFINITY,
+        };
+        let frames = 12 * RATE as usize;
+        let audio: Vec<f32> = (0..frames)
+            .flat_map(|n| {
+                let gain = 0.8 * 10f64.powf(envelope_db(n as f64 / RATE as f64) / 20.0);
+                let mut sample = || {
+                    x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    ((x >> 8) as f64 / (1u32 << 24) as f64 * 2.0 - 1.0) * gain
+                };
+                [sample() as f32, sample() as f32]
+            })
+            .collect();
+
+        let thresholds: Vec<f64> = (0..EDGE_STEPS)
+            .map(|k| SILENCE_THRESHOLD / 10f64.powf((k as f64 - EDGE_GAIN_SPAN_DB as f64) / 20.0))
+            .collect();
+        let peaks: Vec<f64> = audio
+            .chunks(2)
+            .map(|frame| {
+                frame
+                    .iter()
+                    .fold(0.0f64, |peak, &s| peak.max((s as f64).abs()))
+            })
+            .collect();
+        let total = peaks.len() as u64;
+        let ms = |frames: u64| (frames as f64 * 1000.0 / RATE as f64).round() as u32;
+        let lead: Vec<Option<u32>> = thresholds
+            .iter()
+            .map(|&t| peaks.iter().position(|&p| p > t).map(|f| ms(f as u64)))
+            .collect();
+        let trail: Vec<Option<u32>> = thresholds
+            .iter()
+            .map(|&t| {
+                peaks
+                    .iter()
+                    .rposition(|&p| p > t)
+                    .map(|f| ms(total - f as u64 - 1))
+            })
+            .collect();
+        // The fixture reaches the loudest and the quietest steps.
+        assert!(lead[0].is_some() && lead[EDGE_STEPS - 1].is_some());
+
+        for cut in [2 * 4096, 7, 2 * EDGE_CHUNK + 1, 1001] {
+            let analysis = analyze_track(RATE, 2, audio.chunks(cut), &AtomicBool::new(false))
+                .expect("analysis");
+            assert_eq!(analysis.start.silence_ms, lead, "cut {cut}");
+            assert_eq!(analysis.end.silence_ms, trail, "cut {cut}");
+        }
     }
 
     /// The stored JSON round-trips exactly, is compact, carries every field,

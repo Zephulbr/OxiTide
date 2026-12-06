@@ -1249,6 +1249,17 @@ pub fn local_analysis_pause_while_playing(
     )
 }
 
+/// *Tracks analysed at once* while nothing plays (1, 2 or 4; another value is stored as
+/// the offered one below it). A config writer; the job reads it when it next picks.
+#[tauri::command]
+pub fn local_analysis_tracks_at_once(state: State<'_, AppState>, count: u32) -> Result<(), String> {
+    write_analysis(
+        &state,
+        |local| local.set_tracks_at_once(count),
+        |config| config.save(),
+    )
+}
+
 /// Saves one analysis setting and tells the job, which reads the config when it decides.
 fn write_analysis(
     state: &AppState,
@@ -5866,6 +5877,7 @@ mod tests {
         // config) that then wake the job, one short lock.
         "local_analysis",
         "local_analysis_pause_while_playing",
+        "local_analysis_tracks_at_once",
         // A drive's mark to be read beside playback (M6 T51): a config writer
         // (read-modify-write of the whole config, beside the other `[local]` writers) that
         // checks the folders in memory and then wakes the job, one short lock. No OS query.
@@ -6255,6 +6267,9 @@ mod tests {
         .expect("saved");
         assert!(state.config().local.analysis_pause_while_playing);
         assert!(!state.config().local.analysis, "one setting at a time");
+        // Tracks at once is stored as an offered value.
+        write_analysis(&state, |local| local.set_tracks_at_once(3), |_| Ok(())).expect("saved");
+        assert_eq!(state.config().local.analysis_tracks_at_once, 2);
         assert!(write_analysis(
             &state,
             |local| local.analysis = true,

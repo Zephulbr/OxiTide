@@ -3,13 +3,13 @@
 
 use std::io;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use oxitide_audio::analysis::{analyze_file, AnalysisError, FileAnalysisError};
+use oxitide_audio::analysis::{analyze_file, AnalysisError, FileAnalysisError, TrackAnalysis};
 use oxitide_core::TrackRef;
 use oxitide_local::analysis::{self as stored, Candidate, Failure, FailureReason, Pick};
 use oxitide_local::audio_key::LOCAL_SOURCE_KEY;
@@ -17,7 +17,9 @@ use oxitide_local::index::{Index, LocationKey};
 use oxitide_local::volume::{VolumeId, VolumeLookup};
 
 use super::cache::{MeasureCache, VERSION};
-use super::rules::{decide, interrupts, Decision, Inputs, PauseReason, PerfMode, PlayingDrive};
+use super::rules::{
+    decide, interrupts, tracks_at_once, Decision, Inputs, PauseReason, PerfMode, PlayingDrive,
+};
 use super::watch::Seen;
 use super::AnalysisStatus;
 
@@ -40,6 +42,8 @@ pub struct HostInputs {
     /// The drives the user marked to be read beside playback (`[local]
     /// read_beside_playback`), read with the other settings. Usually empty.
     pub marked_drives: Vec<VolumeId>,
+    /// *Tracks analysed at once* (`LocalConfig::tracks_at_once`); 0 reads as 1.
+    pub tracks_at_once: usize,
     /// What the engine's events said.
     pub seen: Seen,
 }
@@ -77,6 +81,9 @@ pub struct Timing {
     /// Whether the job thread drops to background priority. The app does; tests keep
     /// normal priority so the OS scheduler is not part of their timing.
     pub lower_priority: bool,
+    /// The processor's cores for `rules::tracks_at_once`; `None` asks the OS once, at the
+    /// start. Tests set it, so how many tracks run at once does not depend on the machine.
+    pub cores: Option<usize>,
 }
 
 impl Default for Timing {
@@ -87,6 +94,7 @@ impl Default for Timing {
             idle: Duration::from_secs(30),
             defer: Duration::from_secs(600),
             lower_priority: true,
+            cores: None,
         }
     }
 }
@@ -107,8 +115,8 @@ struct State {
     helper_db: bool,
     /// Threads that have returned.
     exited: u8,
-    /// The volume of the file being analysed.
-    analysing: Option<VolumeId>,
+    /// The volumes of the files being analysed (one per file in flight).
+    analysing: Vec<VolumeId>,
     status: AnalysisStatus,
     status_dirty: bool,
     last_emit: Option<Instant>,
@@ -125,6 +133,9 @@ struct State {
     deferred: Vec<(String, Instant)>,
     /// Every track is analysed or failed: the job sleeps until the index changes.
     exhausted: bool,
+    /// The most files the job has had in flight at once.
+    #[cfg(test)]
+    widest: usize,
 }
 
 struct Shared {
@@ -134,8 +145,26 @@ struct Shared {
     state: Mutex<State>,
     job_wake: Condvar,
     helper_wake: Condvar,
-    /// The analysis in flight stops at its next decoded buffer.
+    /// The analyses in flight stop at their next decoded buffer.
     cancel: AtomicBool,
+    /// The processor's cores, as the OS reported them at the start
+    /// (`rules::tracks_at_once` leaves one free).
+    cores: usize,
+}
+
+/// What a thread reads before it decides: the rule's inputs, the window of upcoming local
+/// tracks, and *Tracks analysed at once*.
+struct Look {
+    inputs: Inputs,
+    window: Arc<Vec<String>>,
+    tracks_at_once: usize,
+}
+
+impl Look {
+    /// How many tracks may be in flight now.
+    fn width(&self, cores: usize) -> usize {
+        tracks_at_once(self.inputs.playing, self.tracks_at_once, cores)
+    }
 }
 
 fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
@@ -170,6 +199,9 @@ impl AnalysisService {
             job_wake: Condvar::new(),
             helper_wake: Condvar::new(),
             cancel: AtomicBool::new(false),
+            cores: timing
+                .cores
+                .unwrap_or_else(|| thread::available_parallelism().map_or(1, usize::from)),
         });
         let job = Arc::clone(&shared);
         thread::Builder::new()
@@ -362,8 +394,8 @@ impl Shared {
         result
     }
 
-    /// The rule's inputs now, and the window of upcoming local tracks.
-    fn inputs(&self, now: Instant, role: Role) -> (Inputs, Arc<Vec<String>>) {
+    /// The rule's inputs now, the window of upcoming local tracks and the setting.
+    fn look(&self, now: Instant, role: Role) -> Look {
         let host = self.host.inputs(now);
         let current = host
             .seen
@@ -414,7 +446,11 @@ impl Shared {
             remaining_ms: host.seen.remaining_ms,
             playing_drive,
         };
-        (inputs, host.seen.window)
+        Look {
+            inputs,
+            window: host.seen.window,
+            tracks_at_once: host.tracks_at_once,
+        }
     }
 
     /// The drive of `track`'s file and its class, asked once per playing track. The OS
@@ -543,7 +579,8 @@ impl Shared {
     }
 }
 
-/// The job: decide, pick one track, analyse it, store the result, again.
+/// The job: decide, pick a track (several while nothing plays, *Tracks analysed at once*),
+/// analyse them, store the results, again.
 fn run_job(shared: &Shared) {
     loop {
         if shared.stopping() {
@@ -555,8 +592,9 @@ fn run_job(shared: &Shared) {
             continue;
         }
         let now = Instant::now();
-        let (inputs, window) = shared.inputs(now, Role::Job);
-        let decision = decide(&inputs);
+        let look = shared.look(now, Role::Job);
+        let width = look.width(shared.cores);
+        let decision = decide(&look.inputs);
         if lock(&shared.state).exhausted {
             // Everything is analysed: playback, battery or a scan change nothing until the
             // index does (`note_index`), so the status stays "done" and no event goes out per
@@ -582,58 +620,139 @@ fn run_job(shared: &Shared) {
         let (skip_volumes, skip_tracks) = shared.skips(now, skip.clone());
         let pick = Pick {
             version: VERSION,
-            first: &window,
+            first: &look.window,
             skip_volumes: &skip_volumes,
             skip_tracks: &skip_tracks,
-            limit: 1,
+            limit: width,
         };
-        let candidate = match shared.with_index(Role::Job, |index| stored::candidates(index, &pick))
-        {
-            None => {
-                shared.set_status(false, Some(PauseReason::Unavailable));
-                shared.job_wait(shared.timing.tick);
-                continue;
-            }
-            Some(Err(error)) => {
-                // An index error names no tag value or path.
-                tracing::warn!("the analysis job cannot read the local library: {error}");
-                shared.set_status(false, None);
-                shared.job_wait(shared.timing.idle);
-                continue;
-            }
-            Some(Ok(mut found)) if !found.is_empty() => found.remove(0),
-            Some(Ok(_)) => {
-                shared.nothing_picked(&pick, skip.as_ref());
-                shared.job_wait(shared.timing.idle);
-                continue;
-            }
-        };
-        analyse(shared, candidate, now);
+        let candidates =
+            match shared.with_index(Role::Job, |index| stored::candidates(index, &pick)) {
+                None => {
+                    shared.set_status(false, Some(PauseReason::Unavailable));
+                    shared.job_wait(shared.timing.tick);
+                    continue;
+                }
+                Some(Err(error)) => {
+                    // An index error names no tag value or path.
+                    tracing::warn!("the analysis job cannot read the local library: {error}");
+                    shared.set_status(false, None);
+                    shared.job_wait(shared.timing.idle);
+                    continue;
+                }
+                Some(Ok(found)) if !found.is_empty() => found,
+                Some(Ok(_)) => {
+                    shared.nothing_picked(&pick, skip.as_ref());
+                    shared.job_wait(shared.timing.idle);
+                    continue;
+                }
+            };
+        analyse_all(shared, candidates, now);
     }
 }
 
-/// Analyses one candidate and records what came of it.
-fn analyse(shared: &Shared, candidate: Candidate, now: Instant) {
+/// What one file's analysis came to: the analyser's answer, or its panic.
+type Outcome = thread::Result<Result<TrackAnalysis, FileAnalysisError>>;
+
+/// Analyses the candidates, one on this thread and each other on a worker thread of its
+/// own, all at once, and records what came of each here, in pick order. The workers do
+/// the decode and the analysis only: every index read and write stays on the job thread.
+fn analyse_all(shared: &Shared, candidates: Vec<Candidate>, now: Instant) {
     let lookup = shared.host.lookup();
-    let Some(path) = candidate.path(lookup.as_ref()) else {
-        // The drive is away (the index has not noticed yet), or the path is not a plain one.
-        shared.mark_away(candidate.root.volume.clone(), now);
-        shared.defer(candidate.track, now);
+    let mut ready = Vec::with_capacity(candidates.len());
+    for candidate in candidates {
+        match candidate.path(lookup.as_ref()) {
+            Some(path) => ready.push((candidate, path)),
+            None => {
+                // The drive is away (the index has not noticed yet), or the path is not a
+                // plain one.
+                shared.mark_away(candidate.root.volume.clone(), now);
+                shared.defer(candidate.track, now);
+            }
+        }
+    }
+    if ready.is_empty() {
         return;
-    };
+    }
     {
         let mut state = lock(&shared.state);
         if state.stopping || state.paused {
             return;
         }
-        state.analysing = Some(candidate.root.volume.clone());
+        state.analysing = ready
+            .iter()
+            .map(|(candidate, _)| candidate.root.volume.clone())
+            .collect();
+        #[cfg(test)]
+        {
+            state.widest = state.widest.max(ready.len());
+        }
         shared.cancel.store(false, Ordering::SeqCst);
     }
     shared.set_status(true, None);
-    // The helper checks the file against what plays from here on (`rules::interrupts`).
+    // The helper checks the files against what plays from here on (`rules::interrupts`).
     shared.helper_wake.notify_all();
-    let result = catch_unwind(AssertUnwindSafe(|| analyze_file(&path, &shared.cancel)));
-    lock(&shared.state).analysing = None;
+    let outcomes = run_analyses(shared, &ready);
+    lock(&shared.state).analysing.clear();
+    for ((candidate, path), outcome) in ready.into_iter().zip(outcomes) {
+        record(shared, candidate, &path, lookup.as_ref(), outcome, now);
+    }
+}
+
+/// One file's analysis, its panic caught.
+fn analyse_path(path: &Path, cancel: &AtomicBool) -> Outcome {
+    catch_unwind(AssertUnwindSafe(|| analyze_file(path, cancel)))
+}
+
+/// Runs the analyses at once: the first on this thread, the others on scoped worker
+/// threads at the job's priority. A worker that cannot be started runs here after the
+/// first. The outcomes come back in the order of `ready`.
+fn run_analyses(shared: &Shared, ready: &[(Candidate, PathBuf)]) -> Vec<Outcome> {
+    let Some(((_, first), rest)) = ready.split_first() else {
+        return Vec::new();
+    };
+    if rest.is_empty() {
+        return vec![analyse_path(first, &shared.cancel)];
+    }
+    thread::scope(|scope| {
+        let workers: Vec<_> = rest
+            .iter()
+            .map(|(_, path)| {
+                let started = thread::Builder::new()
+                    .name("oxitide-analysis-worker".to_owned())
+                    .spawn_scoped(scope, move || {
+                        if shared.timing.lower_priority {
+                            crate::background::lower_priority("analysis worker");
+                        }
+                        analyse_path(path, &shared.cancel)
+                    });
+                (path, started)
+            })
+            .collect();
+        let mut outcomes = Vec::with_capacity(ready.len());
+        outcomes.push(analyse_path(first, &shared.cancel));
+        for (path, started) in workers {
+            outcomes.push(match started {
+                Ok(worker) => worker.join().and_then(|outcome| outcome),
+                Err(error) => {
+                    tracing::warn!("an analysis worker could not start: {error}");
+                    analyse_path(path, &shared.cancel)
+                }
+            });
+        }
+        outcomes
+    })
+}
+
+/// Records what one file's analysis came to: the analysis stored, a failure recorded, or
+/// the track left for later.
+fn record(
+    shared: &Shared,
+    candidate: Candidate,
+    path: &Path,
+    lookup: &dyn VolumeLookup,
+    result: Outcome,
+    now: Instant,
+) {
     let reason = match result {
         Ok(Ok(analysis)) => {
             let json = analysis.to_json();
@@ -658,7 +777,7 @@ fn analyse(shared: &Shared, candidate: Candidate, now: Instant) {
         Ok(Err(FileAnalysisError::Analysis(AnalysisError::Cancelled))) => return,
         Ok(Err(FileAnalysisError::Analysis(AnalysisError::TooShort))) => FailureReason::TooShort,
         Ok(Err(FileAnalysisError::Analysis(AnalysisError::BadFormat))) => FailureReason::BadFormat,
-        Ok(Err(FileAnalysisError::File(_))) => match file_now(&path, &candidate, lookup.as_ref()) {
+        Ok(Err(FileAnalysisError::File(_))) => match file_now(path, &candidate, lookup) {
             FileNow::There => FailureReason::File,
             FileNow::Gone => {
                 // Gone from a drive that is there: the index is told, as playback tells it
@@ -786,10 +905,16 @@ fn run_helper(shared: &Shared) {
             }
         }
 
-        // The file in flight stops when what plays now clashes with it.
-        if let Some(volume) = analysing {
-            let (inputs, _) = shared.inputs(now, Role::Helper);
-            if interrupts(&decide(&inputs), &volume) {
+        // The files in flight stop when what plays now clashes with one of them, or when
+        // more are in flight than may be now (playback started, or the setting went
+        // down): the job then picks again, as many as it may. Abandoned files are not
+        // failures; they are analysed again from their start.
+        if !analysing.is_empty() {
+            let look = shared.look(now, Role::Helper);
+            let decision = decide(&look.inputs);
+            if analysing.len() > look.width(shared.cores)
+                || analysing.iter().any(|volume| interrupts(&decision, volume))
+            {
                 shared.cancel.store(true, Ordering::SeqCst);
             }
         }

@@ -292,14 +292,22 @@ Spec V2-D14, V2-D28, V2-D42. The reads and writes are `oxitide-local/src/analysi
   size and mtime. A track is due when its primary location is available and it has no row of this version, and no
   failure of this version on the same size and mtime. A result clears the failure; both go with the track (the cascade,
   and `prune_track`). Every read opens its own read-only connection; writes are one short writer transaction each.
-- **The job** (`oxitide-analysis`, `background::lower_priority`, which the scan thread shares). One track at a time:
-  `rules::decide`, then `analysis::candidates(limit 1)` (the upcoming window first, then the newest added, then by id;
-  the playing file's drive, drives found away and deferred tracks left out), then `analyze_file` with **no index held**,
-  then store or record. `Cancelled` is never a failure. A file error is looked at again (`service::file_now`, the root
+- **The job** (`oxitide-analysis`, `background::lower_priority`, which the scan thread shares). `rules::decide`, then
+  `analysis::candidates(limit N)` (the upcoming window first, then the newest added, then by id; the playing file's
+  drive, drives found away and deferred tracks left out), then `analyze_file` with **no index held**, then store or
+  record, in pick order. `Cancelled` is never a failure. A file error is looked at again (`service::file_now`, the root
   resolved afresh): still there is `file` failed; **gone from a drive that is there** (nothing, or a folder, at its path)
   marks the location unavailable (`Index::set_location_available`, as playback does, V2-D35), so it is not picked again
   and counts as missing (below); its drive left or moved, or the OS would not say, is deferred (10 min). A drive whose
-  root does not resolve is skipped as away (10 min). Memory is one track's analyser.
+  root does not resolve is skipped as away (10 min). Memory is one track's analyser per track in flight.
+- **Tracks at once** (owner, 2026-12-05). `N` is `rules::tracks_at_once`: `[local] analysis_tracks_at_once` (1, 2 or 4;
+  default 1; `LocalConfig::tracks_at_once` reads a hand edit as the offered value below it) while nothing plays, **1
+  while something plays**, and never more than the cores less one (`Timing::cores`, else the OS). The job thread
+  analyses the first track and scoped `oxitide-analysis-worker` threads (background priority too) the others; the
+  workers only decode and analyse, and every index read and write stays on the job thread. The batch ends when its
+  last file does. The helper cancels the whole batch when more are in flight than may be now (playback started, the
+  setting went down) or one clashes with what plays (`rules::interrupts`); the job then picks again.
+  `local_analysis_tracks_at_once(count)` is a sync config writer (`SYNC_COMMANDS`), `NOT_EXPOSED`.
 - **Yields** (`rules.rs`, pure): perf scenario other than S16 / S16-local (off), *Analyse library* off, Local not open,
   a scan and 5 s after, battery, *Pause analysis while playing* while playing, 10 s after a start, resume or seek, the
   last 30 s of a track with AutoMix on, and the playing local file's drive **unless it is built in, an external disk

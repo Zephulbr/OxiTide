@@ -7414,6 +7414,26 @@
     "source": "bc485adc",
     "draft": "c465a09b"
   },
+  "settings.localAnalysisAtOnce.label": {
+    "status": "machine",
+    "source": "122db269",
+    "draft": "8d8ccf4a"
+  },
+  "settings.localAnalysisAtOnce.description": {
+    "status": "machine",
+    "source": "1ac0fe06",
+    "draft": "5baeacfb"
+  },
+  "settings.keywords.localAnalysisAtOnce": {
+    "status": "machine",
+    "source": "1f753254",
+    "draft": "27605220"
+  },
+  "settings.opt.analysisAtOnce": {
+    "status": "machine",
+    "source": "c8a37004",
+    "draft": "546422ec"
+  },
   "settings.localAnalysisProgress.label": {
     "status": "machine",
     "source": "cf1b0ab7",

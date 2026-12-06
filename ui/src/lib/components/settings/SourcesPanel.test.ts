@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
     localPreferFolderArt: vi.fn(),
     localAnalysis: vi.fn(),
     localAnalysisPauseWhilePlaying: vi.fn(),
+    localAnalysisTracksAtOnce: vi.fn(),
     localReadBesidePlayback: vi.fn(),
     localMixesDayStart: vi.fn(),
     systemClock: vi.fn(),
@@ -74,6 +75,7 @@ function config(): Config {
       prefer_folder_art: false,
       analysis: true,
       analysis_pause_while_playing: false,
+      analysis_tracks_at_once: 1,
       mixes_day_start_hour: 4,
       read_beside_playback: [],
     },
@@ -125,6 +127,7 @@ beforeEach(() => {
   mocks.api.localPreferFolderArt.mockResolvedValue(undefined);
   mocks.api.localAnalysis.mockResolvedValue(undefined);
   mocks.api.localAnalysisPauseWhilePlaying.mockResolvedValue(undefined);
+  mocks.api.localAnalysisTracksAtOnce.mockResolvedValue(undefined);
   mocks.api.localMixesDayStart.mockResolvedValue(undefined);
   mocks.analysis.status = null;
   mocks.api.localRescan.mockResolvedValue(undefined);
@@ -200,10 +203,32 @@ describe("the Sources cards", () => {
     for (const id of ["logout", "quality", "allow-fallback"]) {
       expect(tidal.querySelector(`[data-setting="${id}"]`)).not.toBeNull();
     }
-    const rows = ["local-folders", "local-folder-art", "local-analysis", "local-analysis-pause", "local-mixes-hour"];
+    const rows = [
+      "local-folders",
+      "local-folder-art",
+      "local-analysis",
+      "local-analysis-pause",
+      "local-analysis-at-once",
+      "local-mixes-hour",
+    ];
     for (const id of [...rows, "local-tag-health"]) {
       expect(local.querySelector(`[data-setting="${id}"]`)).not.toBeNull();
     }
+  });
+
+  it("offers 1, 2 or 4 tracks analysed at once and writes the picked one", async () => {
+    Element.prototype.scrollIntoView ??= () => {};
+    const { props } = renderPanel();
+    const picker = screen.getByRole("button", { name: "Tracks analysed at once" });
+    expect(picker.textContent).toContain("1 track");
+    await fireEvent.click(picker);
+    const options = within(screen.getByRole("listbox", { name: "Tracks analysed at once" })).getAllByRole("option");
+    expect(options.map((option) => option.textContent?.trim())).toEqual(["1 track", "2 tracks", "4 tracks"]);
+    await fireEvent.click(options[2]);
+    expect(mocks.api.localAnalysisTracksAtOnce).toHaveBeenCalledWith(4);
+    expect(props.onConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ local: expect.objectContaining({ analysis_tracks_at_once: 4, analysis: true }) }),
+    );
   });
 
   it("reads the mixes' reshuffle hour from the config and writes the picked one", async () => {
@@ -404,10 +429,12 @@ describe("Local's card", () => {
     ]);
     renderPanel();
     expect(await screen.findByText("Music drive")).toBeTruthy();
-    expect(screen.getByText("Not connected")).toBeTruthy();
-    expect(screen.getByText("12 tracks")).toBeTruthy();
-    expect(screen.getByText("This PC")).toBeTruthy();
-    expect(screen.getByText("1 track")).toBeTruthy();
+    // The folder row; *Tracks analysed at once* shows "1 track" too.
+    const folders = document.querySelector('[data-setting="local-folders"]') as HTMLElement;
+    expect(within(folders).getByText("Not connected")).toBeTruthy();
+    expect(within(folders).getByText("12 tracks")).toBeTruthy();
+    expect(within(folders).getByText("This PC")).toBeTruthy();
+    expect(within(folders).getByText("1 track")).toBeTruthy();
   });
 
   it("marks a drive to be read beside playback for every folder on it (T51)", async () => {

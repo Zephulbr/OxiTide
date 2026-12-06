@@ -597,6 +597,7 @@ fn main() {
             commands::local_analysis_status,
             commands::local_analysis,
             commands::local_analysis_pause_while_playing,
+            commands::local_analysis_tracks_at_once,
             commands::local_read_beside_playback,
             commands::local_track_file,
             commands::local_show_in_folder,

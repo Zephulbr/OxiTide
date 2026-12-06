@@ -62,6 +62,70 @@ fn the_job_analyses_every_track_stores_it_and_reports_it_done() {
     );
 }
 
+/// The most files the job has had in flight at once.
+fn widest(library: &Library) -> usize {
+    lock(&service(library).shared.state).widest
+}
+
+/// *Tracks analysed at once* (owner, 2026-12-05): while nothing plays, the job analyses
+/// that many tracks together, and every one is stored as one at a time would store it.
+#[test]
+fn while_nothing_plays_several_tracks_are_analysed_at_once() {
+    let writers: Vec<_> = (0..6).map(|i| wav(4.0, 220.0 + 55.0 * i as f64)).collect();
+    let names: Vec<String> = (0..6).map(|i| format!("{i}.wav")).collect();
+    let files: Vec<FileWriter<'_>> = names
+        .iter()
+        .zip(&writers)
+        .map(|(name, writer)| (name.as_str(), writer as &dyn Fn(&Path)))
+        .collect();
+    let library = Library::new("at-once", &files);
+    let host = TestHost::new(&library.source);
+    host.set(|inputs| inputs.tracks_at_once = 3);
+    start(&library, &host);
+    wait_until(LONG, "six analysed", || {
+        status_is(&host, |s| s.analysed == 6 && s.total == 6 && !s.running)
+    });
+    assert_eq!(widest(&library), 3, "three at once, as set");
+    let index = library.index();
+    let ids: Vec<String> = names
+        .iter()
+        .map(|name| library.track(name).id().to_owned())
+        .collect();
+    let rows = stored(&index, VERSION, &ids).unwrap();
+    assert_eq!(rows.len(), 6);
+    for row in &rows {
+        assert!(oxitide_audio::analysis::TrackAnalysis::from_json(&row.features).is_some());
+    }
+}
+
+/// While something plays the job keeps to one track at a time, whatever the setting.
+#[test]
+fn while_something_plays_one_track_at_a_time_whatever_the_setting() {
+    let (a, b, c) = (wav(4.0, 220.0), wav(4.0, 330.0), wav(4.0, 440.0));
+    let library = Library::on_drive(
+        "at-once-playing",
+        VolumeKind::Internal,
+        &[("a.wav", &a), ("b.wav", &b), ("c.wav", &c)],
+    );
+    let playing = library.track("a.wav");
+    let host = TestHost::new(&library.source);
+    host.set(|inputs| {
+        inputs.tracks_at_once = 4;
+        inputs.seen = Seen {
+            playing: true,
+            since_start: Some(Duration::from_secs(60)),
+            remaining_ms: Some(120_000),
+            current: Some(playing.clone()),
+            window: Arc::default(),
+        };
+    });
+    start(&library, &host);
+    wait_until(LONG, "all three analysed during playback", || {
+        status_is(&host, |s| s.analysed == 3)
+    });
+    assert_eq!(widest(&library), 1);
+}
+
 /// A finished library stays "done" whatever plays: no `Drive`, `Playback` or `Transition`
 /// state, and no event per track, until the index changes.
 #[test]

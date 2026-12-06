@@ -167,7 +167,7 @@ impl AnalysisHost for LocalAnalysisHost {
             return HostInputs::default();
         };
         let state = self.app.state::<AppState>();
-        let (enabled, pause_while_playing, automix, marked_drives) = {
+        let (enabled, pause_while_playing, automix, marked_drives, tracks_at_once) = {
             let config = state.config.lock().unwrap_or_else(|p| p.into_inner());
             let crossfade = &config.dsp.crossfade;
             (
@@ -176,6 +176,7 @@ impl AnalysisHost for LocalAnalysisHost {
                 crossfade.duration_ms > 0 && oxitide_audio::automix::active(crossfade),
                 // Under the same lock: no read of its own (an empty list allocates nothing).
                 config.local.read_beside_playback.clone(),
+                config.local.tracks_at_once(),
             )
         };
         let local_ready = source.host().is_some()
@@ -197,6 +198,7 @@ impl AnalysisHost for LocalAnalysisHost {
             on_battery: self.on_battery(now),
             automix,
             marked_drives,
+            tracks_at_once,
             seen: source.watch().seen(now),
         }
     }

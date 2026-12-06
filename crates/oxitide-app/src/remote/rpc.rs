@@ -1336,6 +1336,7 @@ mod tests {
         "local_analysis_status",
         "local_analysis",
         "local_analysis_pause_while_playing",
+        "local_analysis_tracks_at_once",
         // Marking a drive to be read beside playback is a setting of this computer's
         // drives and background work: desktop only.
         "local_read_beside_playback",

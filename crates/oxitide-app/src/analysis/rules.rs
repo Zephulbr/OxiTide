@@ -190,6 +190,18 @@ pub fn decide(inputs: &Inputs) -> Decision {
     }
 }
 
+/// How many tracks the job analyses at once (owner, 2026-12-05): `setting` (*Tracks
+/// analysed at once*) while nothing plays, one while something does, so playback never
+/// shares the computer with more than one decode. Never more than the processor's cores
+/// less one (`cores` is what the OS reports), so the app and the rest of the computer keep
+/// a core; never fewer than one.
+pub fn tracks_at_once(playing: bool, setting: usize, cores: usize) -> usize {
+    if playing {
+        return 1;
+    }
+    setting.min(cores.saturating_sub(1)).max(1)
+}
+
 /// Whether the file being analysed (on `analysing`) is abandoned now rather than finished.
 /// Only a stop of the whole job or a clash with what plays does that: the job turned off
 /// (or forced off), Local gone, *Pause analysis while playing* with playback on, or a
@@ -617,6 +629,20 @@ mod tests {
             }),
             Decision::Wait(PauseReason::Scan)
         );
+    }
+
+    #[test]
+    fn several_tracks_at_once_only_while_nothing_plays_and_a_core_is_left_free() {
+        // Nothing plays: the setting, as far as the cores allow.
+        assert_eq!(tracks_at_once(false, 4, 16), 4);
+        assert_eq!(tracks_at_once(false, 2, 16), 2);
+        assert_eq!(tracks_at_once(false, 1, 16), 1);
+        assert_eq!(tracks_at_once(false, 4, 4), 3, "one core left free");
+        assert_eq!(tracks_at_once(false, 4, 2), 1);
+        assert_eq!(tracks_at_once(false, 4, 1), 1, "never fewer than one");
+        assert_eq!(tracks_at_once(false, 0, 16), 1);
+        // Something plays: one at a time, whatever the setting.
+        assert_eq!(tracks_at_once(true, 4, 16), 1);
     }
 
     #[test]
