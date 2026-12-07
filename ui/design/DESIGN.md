@@ -401,7 +401,8 @@ a real button that plays the collection, and right-click / Shift+F10 opens a men
 Shuffle, Play next, Add to queue, Add to playlist, Favorite for albums, Go to artist, Copy
 link). Tracks, artists and action cards (`playButton`, e.g. Home's radios) stay one
 button. Feed releases keep their own card (`FeedTimeline`), whose
-hover is still `--surface-2`. Profiles
+hover is still `--surface-2`; the whole card opens the album, and the same accent play
+button (a sibling laid over the cover's bottom-right) plays it. Profiles
 use Albums' shelf (24px inset, eight columns stepping down by container query, album
 tile padding and caption type) and draw each artist as a round portrait (`ArtistRecord`, shared
 with the Local Artists page; the name centred under it); in Rack only
