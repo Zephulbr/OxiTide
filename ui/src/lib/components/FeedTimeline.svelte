@@ -2,16 +2,21 @@
   import type { FeedActivity } from "../api";
   import { groupActivities } from "../feed";
   import type { Nav } from "../nav.svelte";
+  import { getCardActions } from "../cardActions";
   import Cover from "./Cover.svelte";
+  import Icon from "./Icon.svelte";
   import { t } from "../i18n.svelte";
 
   /// Feed-only renderer: release activities grouped into date buckets, hanging
   /// off a vertical rail (one node per group). Each group is a grid of release
   /// covers; releases TIDAL reports unseen carry a "New" mark in the newest
-  /// group only (this client never marks them seen). Cards open the album.
+  /// group only (this client never marks them seen). Cards open the album;
+  /// inside a routed page (which provides card actions) the cover also carries
+  /// the accent play button the other album cards have, which plays it.
   let { activities, nav }: { activities: FeedActivity[]; nav: Nav } = $props();
 
   const groups = $derived(groupActivities(activities, new Date()));
+  const actions = getCardActions();
 </script>
 
 <div class="timeline">
@@ -37,6 +42,20 @@
               </span>
               <span class="sub">{activity.subtitle}</span>
             </button>
+            {#if actions}
+              <!-- A sibling of the card (buttons do not nest), laid over its cover. -->
+              <span class="play-frame">
+                <button
+                  type="button"
+                  class="play"
+                  aria-label={t("card.play", { title: activity.title })}
+                  title={t("menu.play")}
+                  onclick={() => void actions.play({ kind: "album", id: activity.id, title: activity.title })}
+                >
+                  <Icon name="play" size={18} />
+                </button>
+              </span>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -101,6 +120,9 @@
     padding: 0 0 0 36px;
     list-style: none;
   }
+  .cards li {
+    position: relative;
+  }
   .card {
     display: flex;
     flex-direction: column;
@@ -112,7 +134,9 @@
     text-align: left;
     color: inherit;
   }
-  .card:hover {
+  /* On the item, not the card: the play button is the card's sibling, and
+     pointing at it keeps the card lit. */
+  li:hover .card {
     background: var(--surface-2);
   }
   .art {
@@ -131,8 +155,56 @@
   .art :global(img) {
     transition: transform var(--dur-state) var(--ease-enter);
   }
-  .card:hover .art :global(img) {
+  li:hover .art :global(img) {
     transform: scale(1.03);
+  }
+  /* The cover's box (the card's 12px padding, square), so the play button sits
+     at the cover's bottom-right whatever the column width. */
+  .play-frame {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    aspect-ratio: 1;
+    pointer-events: none;
+  }
+  /* Accent play button, as on the other album cards (MediaCard): rises from
+     the cover's bottom-right corner on hover or keyboard focus. */
+  .play {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--on-accent);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 40%, transparent);
+    cursor: pointer;
+    pointer-events: auto;
+    opacity: 0;
+    transform: translateY(8px);
+    transition:
+      opacity var(--dur-state) var(--ease-enter),
+      transform var(--dur-state) var(--ease-enter);
+  }
+  li:hover .play,
+  li:focus-within .play {
+    opacity: 1;
+    transform: none;
+  }
+  /* `li` in the selector: it outranks the hover reveal above. */
+  li .play:hover {
+    filter: brightness(1.08);
+    transform: scale(1.06);
+  }
+  .play:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
   }
   .new {
     position: absolute;
