@@ -1,0 +1,70 @@
+# V2 UI polish: owner smoke
+
+**Status:** Built on `v2/ui-polish` (from `release/2.x`), tasks T1–T8 of
+`plans/2026-12-08-v2-ui-polish.md`, each checked in the dev app over WebView2's debugging port;
+owner smoke open. Tick each line with what was exercised.
+
+Before starting: a signed-in TIDAL account, Local with at least one folder on a USB drive, and the
+tag health page showing at least one issue with a one-click fix.
+
+## T1: albums with no album artist
+
+- [ ] Local → Albums: The Runaways' albums show "The Runaways" and sort under R, not first with
+      no artist.
+- [ ] Local → Artists lists The Runaways; their page shows those albums.
+
+## T2: search scope
+
+- [ ] Home's search field says "Search your sources" (or "Search Local" for the scope last
+      picked), never "Search TIDAL" while Local is searched too.
+- [ ] Explore: All / TIDAL / Local switches what is searched (Local only: no TIDAL request, no
+      TIDAL block). The scope is kept after a restart.
+- [ ] With TIDAL off, only Local is searched and the field says so.
+
+## T3: keyboard shortcuts
+
+- [ ] Ctrl+Tab steps the scope forward, Ctrl+Shift+Tab back, also while typing in the search
+      field.
+- [ ] Settings → System → Keyboard shortcuts: rebind one action, use the new key, then Reset. A
+      key another action holds, a text-editing key (Ctrl+C, Enter) or a fixed one (Ctrl+0, the
+      zoom keys) is refused with the reason.
+
+## T4: quality in lists
+
+- [ ] Local → Tracks: the quality column shows the whole format ("FLAC · 24-bit · 96 kHz"), cut to
+      the short form only in a narrow window.
+- [ ] TIDAL lists: hi-res tracks read MAX, not LOSSLESS. Play a track for a few seconds: its row
+      then shows the bit depth and rate it played at (Settings → Playback → quality badge
+      "Detailed"), the tier's standard values before that. "Compact" shows the tier only.
+- [ ] An OxiTide playlist: TIDAL entries carry the tier badge, and local entries their format.
+
+## T5: Folders
+
+- [ ] Local → Folders: one card per drive (name, track count, length); a folder's rows show their
+      cover, count and an Album pill where the folder is one album.
+- [ ] The breadcrumb leads back up; Back/Forward keep the trail.
+- [ ] Unplug the USB drive: its card says it is away; plug it back and it returns.
+
+## T6: artists
+
+- [ ] Local → Artists and Profiles (name order): one flowing grid with a letter tag on each
+      letter's first artist; the letter row jumps to a letter.
+- [ ] An artist with no picture and four albums shows a 2×2 cover collage.
+
+## T7: tag health
+
+- [ ] A row's fix button says its change ("Set album artist to “…”", "Number tracks in order");
+      a long value is cut, with the whole text on hover. Clicking it still shows the change first
+      and writes only on Apply.
+- [ ] Edit tags… opens the editor with the change filled in; Ignore is the quiet text button.
+- [ ] In a wide window the actions sit by their album (the list stops at 960px).
+
+## T8: Settings → Sources
+
+- [ ] The cards stack full width. Each header holds the state chip, Default or Make default, the
+      arrows and the switch; Make default and the arrows work, and focus stays on the arrow used.
+- [ ] TIDAL's Account row says "Signed in as <your profile>"; TIDAL has no Remove.
+- [ ] Local: Artwork and Analysis are folded with a summary; searching "missing covers" opens
+      Artwork and rings the row.
+- [ ] Turn one source off: its card says its favorites stay; the other's switch locks with the
+      reason.
