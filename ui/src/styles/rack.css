@@ -307,6 +307,17 @@
 :root[data-mode="rack"] .rack-main .search-block.scoped .field {
   align-self: stretch;
 }
+/* With no recesses, the suggestion chips are one row under the keys. */
+:root[data-mode="rack"] .rack-main .search-block .tray {
+  display: flex;
+  align-self: stretch;
+  height: 34px;
+  padding: 2px;
+  overflow: hidden;
+}
+:root[data-mode="rack"] .rack-main .search-block .tray .side {
+  display: contents;
+}
 
 /* ---- Readouts: text inputs and selects read as VFDs ---- */
 :root[data-mode="rack"] .rack-main select,

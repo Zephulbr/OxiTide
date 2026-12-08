@@ -24,7 +24,7 @@ tag health page showing at least one issue with a one-click fix.
 Owner smoke follow-up, 2026-12-08 (the switch looked generic and sat too close to the chips;
 leaving Explore lost the search):
 
-- [ ] Explore's scope is a lip hanging from the field. Picking TIDAL or Local slides the thumb, which
+- [x] Explore's scope is a lip hanging from the field. Picking TIDAL or Local slides the thumb, which
       takes the source's colour (TIDAL cyan, Local amber). The field's icon becomes the source's
       mark, and the light behind the field moves to that source's colour; All spreads both lights.
       The lip follows the field's hover and focus. With Windows' reduced motion on, the light
@@ -33,13 +33,13 @@ leaving Explore lost the search):
       in its source's colour. The field's icon and the light behind it follow, as on Explore. The pick
       is the same as Explore's (change it on one, see it on the other), and Ctrl+Tab steps it on
       Home too. A long typed query never runs under the icons.
-- [ ] Settings → Sources: TIDAL's card carries the TIDAL mark.
-- [ ] Search, open Home, then the sidebar's Explore (or Ctrl+F): the search, its scope and its
+- [x] Settings → Sources: TIDAL's card carries the TIDAL mark.
+- [x] Search, open Home, then the sidebar's Explore (or Ctrl+F): the search, its scope and its
       results are back. The × at the field's end (or Esc) empties it, and Explore then opens
       empty.
 
 Second follow-up, 2026-12-08 (the lip looked patched on; results didn't show the TIDAL mark; the
-white focus ring fought the light):
+white focus ring fought the light; the chips could sit beside the lip):
 
 - [ ] Explore: the field and lip read as one shape, with no line across the join and no darker band
       where they meet; hover lifts both.
@@ -47,6 +47,8 @@ white focus ring fought the light):
       the scope's colour (neutral on All), a soft wash of it lies just inside the edge, and the light
       behind brightens; no white ring. Tab to the field from the keyboard: the same.
 - [ ] Explore → All with results: each source's block opens with its mark in its colour.
+- [ ] Explore with an empty field: the suggestion chips rest in the recesses either side of the lip,
+      level with its keys; a narrow window puts them back in one row under it.
 
 ## T3: keyboard shortcuts
 

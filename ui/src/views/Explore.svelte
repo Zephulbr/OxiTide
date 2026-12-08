@@ -471,6 +471,8 @@
     for (const name of topArtistNames(listened, CHIP_CAP)) add(name, false);
     return out;
   });
+  /// With a scope lip, the chips before it: the first half, rounded up.
+  const splitAt = $derived(Math.ceil(chips.length / 2));
 
   const newItems = $derived<PageItem[]>(
     newToYou.map(({ artist, seed }) => ({
@@ -494,6 +496,7 @@
   }
 
   const searching = $derived(search.query.trim().length > 0);
+  const showChips = $derived(ready && tidalBrowse && !searching && chips.length > 0);
 
   const noResults = $derived(
     search.results !== null &&
@@ -525,6 +528,23 @@
   }
 
 </script>
+
+{#snippet chipList(list: readonly { value: string; recent: boolean }[])}
+  {#each list as chip (chip.value)}
+    <button
+      type="button"
+      class="chip"
+      onclick={() => {
+        history.record(chip.value);
+        runSearch(chip.value);
+      }}
+      title={chip.recent ? t("search.again", { query: chip.value }) : t("search.for", { query: chip.value })}
+    >
+      <Icon name={chip.recent ? "history" : "user"} size={13} />
+      <span>{chip.value}</span>
+    </button>
+  {/each}
+{/snippet}
 
 <!-- Capped and centred, so a wide window doesn't pull the columns apart; the
      title, the browse rows and the results share the one edge. -->
@@ -566,29 +586,23 @@
     <div class="scope">
       <SearchScopeSwitch value={activeScope} {options} label={t("search.tabs")} onchange={pick} />
     </div>
+    {#if showChips}
+      <!-- The suggestions tucked into the recesses either side of the lip: the
+           first half before it, the rest after. Each side keeps the one row that
+           fits (CSS); a narrow field puts them back in one row under the lip. -->
+      <div class="chips tray" role="group" aria-label={t("search.suggestions")}>
+        <div class="side start">{@render chipList(chips.slice(0, splitAt))}</div>
+        <div class="side end">{@render chipList(chips.slice(splitAt))}</div>
+      </div>
+    {/if}
   {/if}
 </div>
-{#if ready && tidalBrowse && !searching && chips.length > 0}
-  <div class="chips" role="group" aria-label={t("search.suggestions")}>
-    {#each chips as chip (chip.value)}
-      <button
-        type="button"
-        class="chip"
-        onclick={() => {
-          history.record(chip.value);
-          runSearch(chip.value);
-        }}
-        title={chip.recent ? t("search.again", { query: chip.value }) : t("search.for", { query: chip.value })}
-      >
-        <Icon name={chip.recent ? "history" : "user"} size={13} />
-        <span>{chip.value}</span>
-      </button>
-    {/each}
-  </div>
+{#if showChips && options.length === 0}
+  <div class="chips row" role="group" aria-label={t("search.suggestions")}>{@render chipList(chips)}</div>
 {/if}
 {#if searching && activeTab !== ALL && chipKinds.length > 1}
   <!-- The results' type filter, in the suggestion chips' place. -->
-  <div class="chips kinds" role="group" aria-label={t("search.showResults")}>
+  <div class="chips row kinds" role="group" aria-label={t("search.showResults")}>
     {#each ["all", ...chipKinds] as const as option (option)}
       <button
         type="button"
@@ -714,6 +728,7 @@
   /* The search is the page's centrepiece: centred, with its chips clipped to
      one row of the same width. */
   .search-block {
+    container: search / inline-size;
     position: relative;
     isolation: isolate;
     display: flex;
@@ -746,7 +761,7 @@
     transition: --scope-bleed var(--dur-state) var(--ease-enter);
   }
   .scoped .slab {
-    grid-template-columns: 1fr var(--fillet) auto var(--fillet) 1fr;
+    grid-template-columns: minmax(0, 1fr) var(--fillet) auto var(--fillet) minmax(0, 1fr);
     grid-template-rows: auto var(--fillet) auto;
   }
   .field {
@@ -887,12 +902,19 @@
     z-index: 1;
     grid-area: 2 / 3 / 4 / 4;
   }
-  .scoped .chips {
+  .scoped .row {
     margin-top: 6px;
   }
+  /* The suggestions in the recesses beside the lip: the tray takes the slab's
+     columns (a subgrid), so each side fills its wing's width and the lip stays
+     centred (the wings' columns are `minmax(0, 1fr)`, so a long chip never
+     widens one). Under the field's line and outside the outline, so they read
+     as resting in the recess, not inside the field. */
   /* One row: chips that would wrap are clipped (CSS, not a measured count,
      so the queue glide sees the final layout). Centred under the field. */
-  .chips {
+  .row,
+  .side,
+  .tray {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
@@ -901,6 +923,58 @@
     height: 34px;
     padding: 2px;
     overflow: hidden;
+  }
+  .tray {
+    grid-area: 2 / 1 / 4 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+    height: auto;
+    padding: 0;
+    margin-top: 0;
+    overflow: visible;
+  }
+  /* A step smaller than the row's chips, so they sit level with the lip's
+     keys with room above and below in the recess. */
+  .side {
+    grid-row: 1;
+    justify-content: space-evenly;
+    gap: 6px;
+    height: 30px;
+  }
+  .side .chip {
+    gap: 5px;
+    max-width: 100%;
+    height: 26px;
+    padding: 0 10px 0 8px;
+    font-size: 12px;
+  }
+  .side.start {
+    grid-column: 1;
+  }
+  .side.end {
+    grid-column: 5;
+  }
+  /* A field too narrow for chips beside the lip: one row under it again. */
+  @container search (max-width: 560px) {
+    .tray {
+      grid-area: 4 / 1 / 5 / -1;
+      display: flex;
+      height: 34px;
+      padding: 2px;
+      margin-top: 16px;
+      overflow: hidden;
+    }
+    .side {
+      display: contents;
+    }
+    .side .chip {
+      gap: 6px;
+      max-width: 240px;
+      height: 30px;
+      padding: 0 12px 0 10px;
+      font-size: 13px;
+    }
   }
   .chip {
     display: inline-flex;

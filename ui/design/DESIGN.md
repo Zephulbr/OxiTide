@@ -494,7 +494,7 @@ square covers).
 the page's centred hero (48px, `min(680px, 100%)`, panel shadow), then one centred row of
 pill chips the same width (recent searches with the history icon, top artists from
 listening history with the user icon); chips that would wrap are clipped by the row's
-fixed height. Untitled quick-link rows (New, Top, HiRes, …) follow "New to you".
+fixed height. With a scope switch they rest beside its lip instead (Scope switch below). Untitled quick-link rows (New, Top, HiRes, …) follow "New to you".
 
 **Search entry points** (spec `2026-11-17-oxitide-search-discoverability-design.md`): the
 sidebar's Explore item uses the `search` (magnifier) icon, tooltip "Explore and search
@@ -575,9 +575,15 @@ Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
   and widens over 3 × `--dur-view` while the others fade. It rests at 60% opacity and rises to full
   (scaled 1.12 × 1.25) over 2 × `--dur-view` while the field after it has focus. It moves only on a scope
   change or that focus; with reduced motion it fades instead of gliding or growing.
-- The suggestion chips sit 6px further down, so the lip has room of its own.
+- **The suggestion chips rest in the recesses** either side of the lip (owner smoke, 2026-12-08): the
+  first half of them (rounded up) before it, the rest after, level with the lip's keys and outside the
+  outline. A tray over the lip's rows takes the slab's columns (`subgrid`); the wings' columns are
+  `minmax(0, 1fr)`, so a long chip never pushes the lip off centre. Each side keeps the one row that fits,
+  spread evenly; chips there are a step smaller (26px, 12px text). Under a 560px field (a container
+  query on `.search-block`) they go back to one 30px row under the lip. The type chips while searching
+  stay a row under the lip, 6px further down so it has room of its own.
 - **Rack** keeps its light-bar keys in their tray: no outline pieces, thumb or light; the field is the rack's
-  readout and the keys a row under it (rack.css). **Contrast themes:**
+  readout, the keys a row under it, and the suggestion chips a row under them (rack.css). **Contrast themes:**
   the picked option takes `Highlight`.
 
 Only the sources in scope are asked. With one source that searches there is no switch and the search is
