@@ -198,6 +198,18 @@ describe("Explore search scope", () => {
     expect(pressed("Local")).toBe("true");
   });
 
+  it("moves its scope with the scope keys while it is on screen", async () => {
+    mount(1);
+    expect(searchScope.canStep).toBe(true);
+    searchScope.step(1);
+    await waitFor(() => expect(pressed("TIDAL")).toBe("true"));
+    searchScope.step(-1);
+    searchScope.step(-1);
+    await waitFor(() => expect(pressed("Local")).toBe("true"));
+    cleanup();
+    expect(searchScope.canStep).toBe(false);
+  });
+
   it("has no switch while only one source searches, and searches that source alone", async () => {
     sources.apply([source("tidal", "TIDAL", "ready"), source("local", "Local", "disabled")]);
     mount(1);

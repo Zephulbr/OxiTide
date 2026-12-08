@@ -1,3 +1,4 @@
+import { untrack } from "svelte";
 import { api } from "./api";
 import type { IconName } from "./components/Icon.svelte";
 import { t } from "./i18n.svelte";
@@ -11,7 +12,32 @@ export const ALL = "all";
 /// The scope picked last, kept in `[ui] search_scope` so a restart starts on it.
 let remembered = $state(ALL);
 
+/// The search field on screen that answers the scope keys (UP-D2), newest last.
+let steppers = $state.raw<((step: 1 | -1) => void)[]>([]);
+
 export const searchScope = {
+  /// A search field is on screen whose scope the scope keys can move.
+  get canStep(): boolean {
+    return steppers.length > 0;
+  },
+  /// A page with a search field takes the scope keys while it is mounted; the
+  /// newest one answers. Returns its release.
+  attach(step: (step: 1 | -1) => void): () => void {
+    // Called from a mount effect: the list is read untracked, or the effect would
+    // depend on the list it writes and run again.
+    untrack(() => {
+      steppers = [...steppers, step];
+    });
+    return () => {
+      untrack(() => {
+        steppers = steppers.filter((entry) => entry !== step);
+      });
+    };
+  },
+  /// The scope keys: the field on screen moves its scope one step.
+  step(step: 1 | -1): void {
+    steppers[steppers.length - 1]?.(step);
+  },
   get value(): string {
     return remembered;
   },
@@ -25,9 +51,10 @@ export const searchScope = {
     remembered = scope;
     void api.setSearchScope(scope).catch(() => {});
   },
-  /// Tests: back to All, nothing saved.
+  /// Tests: back to All, nothing saved, no field attached.
   reset(): void {
     remembered = ALL;
+    steppers = [];
   },
 };
 

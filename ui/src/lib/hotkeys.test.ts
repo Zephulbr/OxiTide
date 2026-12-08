@@ -80,6 +80,8 @@ describe("displayAccelerator", () => {
     expect(displayAccelerator("Ctrl+Alt+KeyP")).toBe("Ctrl + Alt + P");
     expect(displayAccelerator("Shift+Digit1")).toBe("Shift + 1");
     expect(displayAccelerator("MediaPlayPause")).toBe("Media Play/Pause");
+    expect(displayAccelerator("Slash")).toBe("/");
+    expect(displayAccelerator("Ctrl+Shift+Tab")).toBe("Ctrl + Shift + Tab");
     expect(displayAccelerator("")).toBe("");
   });
 });

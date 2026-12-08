@@ -629,6 +629,8 @@ export interface Config {
     /// Each mode's look as it was last left; the flat fields are the active mode's.
     looks?: Partial<Record<"instrument" | "atmosphere" | "rack", ModeLook>>;
   };
+  /** `[shortcuts]` (UP-D2): the in-app shortcuts the user changed, action id → keys. */
+  shortcuts?: Record<string, string[]>;
   /** `[sources]` (V2-D2, V2-D11): the order, the switched-off sources and the start-up default. */
   sources: { order: string[]; disabled: string[]; default: string };
   /** `[local]` (V2-D7, V2-D30): the saved folders (the UI reads them with `localRoots()`) and the
@@ -2018,6 +2020,11 @@ export const api = {
     invoke<void>("set_quality_display", { mode }),
   /// The search scope picked last: "all" or a source key (UP-D1).
   setSearchScope: (scope: string) => invoke<void>("set_search_scope", { scope }),
+  /// One in-app shortcut's keys (null: its default), and another action's keys
+  /// changed in the same write (UP-D2).
+  setShortcut: (action: string, keys: string[] | null, replace: [string, string[]] | null) =>
+    invoke<void>("set_shortcut", { action, keys, replace }),
+  resetShortcuts: () => invoke<void>("reset_shortcuts"),
   /// Returns the look the mode switched to (its remembered one, if any).
   setUiMode: (mode: "instrument" | "atmosphere" | "rack") => invoke<ModeLook>("set_ui_mode", { mode }),
   setRackSettings: (settings: RackSettings) =>

@@ -27,7 +27,7 @@
   import { playArtistRadio, playTrackRadio } from "../lib/radio";
   import { settingsJump, TIDAL_SIGN_IN_ROW } from "../lib/settingsJump.svelte";
   import { sources as sourceList } from "../lib/sources.svelte";
-  import { scopePlaceholder, searchScope } from "../lib/searchScope.svelte";
+  import { resolveScope, scopePlaceholder, searchScope, stepScope } from "../lib/searchScope.svelte";
   import { createThrottledRead } from "../lib/throttledRead";
   import type { Toasts } from "../lib/toasts.svelte";
   import { invalidate, load as loadCached, peek, type Source } from "../lib/viewCache";
@@ -75,6 +75,17 @@
 
   const searchShown = homeSearch();
   let query = $state("");
+
+  // While the launcher shows, the scope keys (UP-D2) move the scope it searches;
+  // its placeholder names the new one.
+  $effect(() => {
+    if (!searchShown.shown) return;
+    return searchScope.attach((step) => {
+      const list = sourceList.list;
+      const next = stepScope(list, resolveScope(list, searchScope.value), step);
+      if (next !== null) searchScope.pick(next);
+    });
+  });
 
   // Every source reads through the page cache (lib/viewCache.ts). The
   // personal ones change with each play, so they always revalidate in the

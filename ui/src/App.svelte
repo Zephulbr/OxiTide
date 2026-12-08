@@ -83,7 +83,8 @@
   import { oxitidePlaylists } from "./lib/oxitidePlaylists.svelte";
   import { tagHealth } from "./lib/tagHealth.svelte";
   import { sources } from "./lib/sources.svelte";
-  import { searchScope } from "./lib/searchScope.svelte";
+  import { scopeOptions, searchScope } from "./lib/searchScope.svelte";
+  import { shortcutKeys } from "./lib/shortcutKeys.svelte";
   import { systemClock } from "./lib/clock.svelte";
   import { isTidalPage, leavesMini, startRouteFor } from "./lib/sourceGate";
   import { createDynamicColor } from "./lib/dynamicColor.svelte";
@@ -474,6 +475,7 @@
         .then((config) => {
           qualityDisplay = config.ui.quality_display;
           searchScope.load(config.ui.search_scope);
+          shortcutKeys.load(config.shortcuts);
         })
         .catch(() => {});
     }
@@ -841,6 +843,12 @@
       case "focus-search":
         void focusSearch();
         break;
+      case "search-scope-next":
+        searchScope.step(1);
+        break;
+      case "search-scope-prev":
+        searchScope.step(-1);
+        break;
       case "history-back":
         nav.back();
         break;
@@ -906,7 +914,7 @@
     }
     if (!appShown) return;
     const overlayOpen = dialogs.count > 0;
-    const action = matchShortcut(event, { overlayOpen });
+    const action = matchShortcut(event, { overlayOpen, shortcuts: shortcutKeys.table });
     if (!action) {
       // A held Space is ignored as a toggle, but it must not scroll the page
       // once a track is loaded.
@@ -919,6 +927,7 @@
         hasCurrent: player.state.current !== null,
         hasQueue: player.state.queue.length > 0,
         hasSidebar: !mini.active && !appearance.rackShell,
+        hasScope: !mini.active && !overlayOpen && searchScope.canStep && scopeOptions(sources.list).length > 0,
       })
     ) {
       return;

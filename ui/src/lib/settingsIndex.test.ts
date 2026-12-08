@@ -39,10 +39,12 @@ describe("settings index", () => {
       connectSettings,
     ].join("\n");
     const missing = SETTINGS_INDEX.filter(
-      (entry) => !entry.id.startsWith("hotkey-") && !sources.includes(`id="${entry.id}"`),
+      (entry) =>
+        !entry.id.startsWith("hotkey-") && !entry.id.startsWith("shortcut-") && !sources.includes(`id="${entry.id}"`),
     ).map((entry) => entry.id);
     expect(missing).toEqual([]);
     expect(sources).toContain("id={`hotkey-${entry.id}`}");
+    expect(sources).toContain("id={`shortcut-${def.id}`}");
   });
 
   // Rows only a jump opens (not searchable): each is on a real tab, rendered with a
@@ -97,6 +99,10 @@ describe("searchSettings", () => {
 
   it("finds a hotkey by its action", () => {
     expect(searchSettings("hotkey next", ctx)[0].id).toBe("hotkey-next");
+  });
+
+  it("finds an in-app shortcut by its action", () => {
+    expect(searchSettings("shortcut search scope", ctx)[0].id).toBe("shortcut-search-scope-next");
   });
 
   // Quality, allow-fallback and log out moved to TIDAL's Sources card (V2-D38); their old

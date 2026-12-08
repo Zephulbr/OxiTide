@@ -27,7 +27,7 @@
   import { sourceBlock, sourceKinds, tidalBlock, type BlockKind } from "../lib/searchBlocks";
   import { kindsWithResults, searchCorrecting } from "../lib/searchResults";
   import { canAnswer, searchSources, sourceLabel, sourceNotice, type PanelData } from "../lib/searchTabs";
-  import { ALL, inScope, resolveScope, scopeOptions, scopePlaceholder, searchScope } from "../lib/searchScope.svelte";
+  import { ALL, inScope, resolveScope, scopeOptions, scopePlaceholder, searchScope, stepScope } from "../lib/searchScope.svelte";
   import { createSourceSearch, SOURCE_SEARCH_LIMIT } from "../lib/sourceSearch.svelte";
   import { sources, type SourceEntry } from "../lib/sources.svelte";
   import { fetchShared, load as loadCached, peek } from "../lib/viewCache";
@@ -216,6 +216,14 @@
     scope = key;
     searchScope.pick(key);
   }
+
+  // The scope keys (Ctrl+Tab, Ctrl+Shift+Tab by default; UP-D2) move this page's scope.
+  $effect(() =>
+    searchScope.attach((step) => {
+      const next = stepScope(sources.list, scopeNow(), step);
+      if (next !== null) pick(next);
+    }),
+  );
 
   /// Opens a source's tab on a type: a Top block's See all, or a type's.
   function openTab(key: string, next: BlockKind) {

@@ -101,6 +101,22 @@ describe("searchScope", () => {
     expect(apiMock.setSearchScope).toHaveBeenCalledWith("tidal");
   });
 
+  it("hands the scope keys to the newest field on screen, and to none once released", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    expect(searchScope.canStep).toBe(false);
+    const releaseFirst = searchScope.attach(first);
+    const releaseSecond = searchScope.attach(second);
+    searchScope.step(1);
+    expect(second).toHaveBeenCalledWith(1);
+    expect(first).not.toHaveBeenCalled();
+    releaseSecond();
+    searchScope.step(-1);
+    expect(first).toHaveBeenCalledWith(-1);
+    releaseFirst();
+    expect(searchScope.canStep).toBe(false);
+  });
+
   it("keeps the pick when saving fails", async () => {
     apiMock.setSearchScope.mockRejectedValue("disk full");
     searchScope.pick("local");

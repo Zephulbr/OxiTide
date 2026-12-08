@@ -5012,6 +5012,53 @@ pub fn set_quality_display(state: State<'_, AppState>, mode: QualityDisplay) -> 
     Ok(())
 }
 
+/// One in-app shortcut's keys (UP-D2), replacing what it had; `keys: None`
+/// returns it to the UI's default. `replace` names another action whose keys
+/// change in the same write (the Settings reassign flow takes a key from it).
+#[tauri::command]
+pub fn set_shortcut(
+    state: State<'_, AppState>,
+    action: String,
+    keys: Option<Vec<String>>,
+    replace: Option<(String, Vec<String>)>,
+) -> Result<(), String> {
+    let check = |action: &str, keys: &[String]| {
+        if crate::config::valid_shortcut(action, keys) {
+            Ok(())
+        } else {
+            Err(format!("invalid shortcut for {action:?}"))
+        }
+    };
+    check(&action, keys.as_deref().unwrap_or_default())?;
+    if let Some((other, other_keys)) = &replace {
+        check(other, other_keys)?;
+    }
+    let mut config = state.config();
+    match keys {
+        Some(keys) => config.shortcuts.insert(action, keys),
+        None => config.shortcuts.remove(&action),
+    };
+    if let Some((other, other_keys)) = replace {
+        config.shortcuts.insert(other, other_keys);
+    }
+    config.save()?;
+    state.set_config(config);
+    Ok(())
+}
+
+/// Every in-app shortcut back to the UI's defaults (UP-D2).
+#[tauri::command]
+pub fn reset_shortcuts(state: State<'_, AppState>) -> Result<(), String> {
+    let mut config = state.config();
+    if config.shortcuts.is_empty() {
+        return Ok(());
+    }
+    config.shortcuts.clear();
+    config.save()?;
+    state.set_config(config);
+    Ok(())
+}
+
 /// The search scope picked last (UP-D1): `"all"` or a source key.
 #[tauri::command]
 pub fn set_search_scope(state: State<'_, AppState>, scope: String) -> Result<(), String> {
@@ -6010,6 +6057,9 @@ mod tests {
         "set_allow_fallback",
         "set_quality_display",
         "set_search_scope",
+        // In-app shortcut config writers (UP-D2).
+        "set_shortcut",
+        "reset_shortcuts",
         "set_ui_mode",
         "set_theme",
         "set_instrument_tone",

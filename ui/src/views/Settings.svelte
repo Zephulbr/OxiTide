@@ -100,13 +100,22 @@
   import { copyText } from "../lib/clipboard";
   import type { Toasts } from "../lib/toasts.svelte";
   import type { Player } from "../lib/player.svelte";
-  import { SHORTCUTS } from "../lib/shortcuts";
+  import {
+    FIXED_SHORTCUTS,
+    SHORTCUT_ACTIONS,
+    refusedShortcut,
+    shortcutConflict,
+    shortcutLabel,
+    type BindableAction,
+  } from "../lib/shortcuts";
+  import { shortcutKeys } from "../lib/shortcutKeys.svelte";
   import {
     HOTKEY_ACTIONS,
     acceleratorFromEvent,
     actionLabel,
     conflictFor,
     displayAccelerator,
+    normalizeAccelerator,
     type HotkeyAction,
   } from "../lib/hotkeys";
   import { createHotkeyCapture } from "../lib/hotkeyCapture.svelte";
@@ -159,11 +168,34 @@
   let hotkeyConflict = $state<
     { action: HotkeyAction; accelerator: string; other: HotkeyAction } | null
   >(null);
-  const capture = createHotkeyCapture({
+  /// An in-app shortcut key (UP-D2) that another action already has, held while
+  /// the reassign dialog asks.
+  let shortcutClash = $state<
+    { action: BindableAction; slot: number; accelerator: string; other: { action: BindableAction; slot: number } } | null
+  >(null);
+  /// One recorder for both lists, so the backend's capture (global hotkeys
+  /// suspended) is engaged by one chain only. A global hotkey's recording id is
+  /// its action; an in-app key's is `app:<action>:<slot>` (`appKeyId`).
+  const capture = createHotkeyCapture<string>({
     setCapture: (active) => api.setHotkeyCapture(active),
-    save: saveHotkey,
+    save: (id, accelerator, replace) => {
+      const key = parseAppKeyId(id);
+      if (key) return saveShortcutSlot(key.action, key.slot, accelerator);
+      return saveHotkey(id as HotkeyAction, accelerator, replace as HotkeyAction | null);
+    },
     report: apply,
   });
+
+  function appKeyId(action: BindableAction, slot: number): string {
+    return `app:${action}:${slot}`;
+  }
+
+  function parseAppKeyId(id: string): { action: BindableAction; slot: number } | null {
+    const match = /^app:([a-z-]+):(\d)$/.exec(id);
+    if (!match) return null;
+    const action = SHORTCUT_ACTIONS.find((def) => def.id === match[1])?.id;
+    return action ? { action, slot: Number(match[2]) } : null;
+  }
 
   // Option lists. Typed here so each control's value type is the setting's own
   // union rather than a widened string.
@@ -477,7 +509,8 @@
     const action = capture.recording;
     const handler = (event: KeyboardEvent) => onHotkeyKeydown(event);
     window.addEventListener("keydown", handler, true);
-    document.getElementById(`hotkey-${action}`)?.focus();
+    const appKey = parseAppKeyId(action);
+    document.getElementById(appKey ? `shortcut-${appKey.action}-${appKey.slot}` : `hotkey-${action}`)?.focus();
     return () => {
       window.removeEventListener("keydown", handler, true);
     };
@@ -760,13 +793,83 @@
     }
     const accelerator = acceleratorFromEvent(event);
     if (!accelerator) return;
-    const other = config ? conflictFor(config.hotkeys, action, accelerator) : null;
+    const appKey = parseAppKeyId(action);
+    if (appKey) {
+      onShortcutKey(action, appKey.action, appKey.slot, accelerator);
+      return;
+    }
+    const other = config ? conflictFor(config.hotkeys, action as HotkeyAction, accelerator) : null;
     if (other) {
       capture.cancel();
-      hotkeyConflict = { action, accelerator, other };
+      hotkeyConflict = { action: action as HotkeyAction, accelerator, other };
       return;
     }
     void capture.finish(action, accelerator);
+  }
+
+  /// A key pressed while an in-app shortcut records (UP-D2): one that edits text
+  /// or is fixed is refused, one a global hotkey has is refused (the global one
+  /// catches it first, even inside OxiTide), and one another in-app action has
+  /// asks before moving it.
+  function onShortcutKey(id: string, action: BindableAction, slot: number, accelerator: string) {
+    const refused = refusedShortcut(accelerator);
+    if (refused) {
+      capture.cancel();
+      const keys = displayAccelerator(accelerator);
+      toasts.show(refused === "editing" ? t("settings.shortcutEditing", { keys }) : t("settings.shortcutFixed", { keys }), {
+        severity: "error",
+      });
+      return;
+    }
+    const wanted = normalizeAccelerator(accelerator);
+    const global = config ? HOTKEY_ACTIONS.find((entry) => normalizeAccelerator(config!.hotkeys[entry.id]) === wanted) : undefined;
+    if (global) {
+      capture.cancel();
+      toasts.show(t("settings.shortcutGlobal", { keys: displayAccelerator(accelerator), other: global.label }), {
+        severity: "error",
+      });
+      return;
+    }
+    const other = shortcutConflict(shortcutKeys.table, action, slot, accelerator);
+    if (other) {
+      capture.cancel();
+      shortcutClash = { action, slot, accelerator, other };
+      return;
+    }
+    void capture.finish(id, accelerator);
+  }
+
+  /// `keys` with `slot` set to `accelerator`; null when the result is the default
+  /// (the config keeps only changes).
+  function keysWith(action: BindableAction, slot: number, accelerator: string): string[] | null {
+    const keys = [...shortcutKeys.table[action]];
+    keys[slot] = accelerator;
+    const defaults = SHORTCUT_ACTIONS.find((def) => def.id === action)?.defaults ?? [];
+    return keys.every((key, at) => key === (defaults[at] ?? "")) ? null : keys;
+  }
+
+  async function saveShortcutSlot(action: BindableAction, slot: number, accelerator: string) {
+    try {
+      await shortcutKeys.set(action, keysWith(action, slot, accelerator));
+    } catch (e) {
+      apply(e);
+    }
+  }
+
+  function confirmShortcutClash() {
+    const clash = shortcutClash;
+    shortcutClash = null;
+    if (!clash) return;
+    const otherKeys = [...shortcutKeys.table[clash.other.action]];
+    otherKeys[clash.other.slot] = "";
+    const keys = [...shortcutKeys.table[clash.action]];
+    keys[clash.slot] = clash.accelerator;
+    shortcutKeys.set(clash.action, keys, { action: clash.other.action, keys: otherKeys }).catch(apply);
+  }
+
+  function resetAllShortcuts() {
+    capture.cancel();
+    shortcutKeys.reset().catch(apply);
   }
 
   function hotkeyErrorMessage(failure: unknown, accelerator: string): string {
@@ -1854,19 +1957,6 @@
             <div class="col">
             <UpdatesSection />
 
-            <SettingsSection
-              id="shortcuts"
-              title={t("settings.section.keyboardShortcuts")}
-              description={t("settings.section.keyboardShortcuts.description")}
-              icon="keyboard"
-            >
-              <ul class="shortcuts">
-                {#each SHORTCUTS as shortcut (shortcut.keys)}
-                  <li><kbd>{shortcut.keys}</kbd> <span>{shortcut.description}</span></li>
-                {/each}
-              </ul>
-            </SettingsSection>
-
             <SettingsSection title={t("settings.section.troubleshooting")} icon="file-text">
               <SettingRow id="logs" label={t("settings.logs.label")} description={logsDir || t("settings.logsUnavailable")}>
                 <Button icon="folder" onclick={() => api.openLogsFolder().catch(apply)}>
@@ -1892,6 +1982,66 @@
                 </SettingRow>
               {/if}
             </SettingsSection>
+
+            </div>
+            </div>
+            <!-- Keyboard shortcuts span both columns: fifteen rows in one column would
+                 stretch the cards beside them (UP-D2). -->
+            <div class="cols">
+            <div class="col wide">
+            <SettingsSection
+              id="shortcuts"
+              title={t("settings.section.keyboardShortcuts")}
+              description={t("settings.section.keyboardShortcuts.editable")}
+              icon="keyboard"
+            >
+              <!-- Each action has a main key and a second one (UP-D2); a key is a
+                   button that records a new one in its place. -->
+              <div class="shortcut-grid">
+              {#each SHORTCUT_ACTIONS as def (def.id)}
+                <SettingRow id={`shortcut-${def.id}`} label={t(def.key)}>
+                  <div class="key-slots">
+                    {#each shortcutKeys.table[def.id] as key, slot (slot)}
+                      {@const id = appKeyId(def.id, slot)}
+                      {@const recording = capture.recording === id}
+                      <button
+                        type="button"
+                        class="key-slot"
+                        class:recording
+                        class:unset={!key}
+                        id={`shortcut-${def.id}-${slot}`}
+                        aria-label={key
+                          ? t("settings.shortcutChange", { action: t(def.key), keys: displayAccelerator(key) })
+                          : t("settings.shortcutAddFor", { action: t(def.key) })}
+                        onclick={() => void capture.start(id)}
+                      >{recording ? t("settings.hotkeyPress") : key ? displayAccelerator(key) : slot === 0 ? t("settings.hotkeyUnset") : t("settings.shortcutAdd")}</button>
+                    {/each}
+                  </div>
+                </SettingRow>
+              {/each}
+              </div>
+              <ul class="shortcuts">
+                {#each FIXED_SHORTCUTS as shortcut (shortcut.keys)}
+                  <li><kbd>{shortcut.keys}</kbd> <span>{shortcut.description}</span></li>
+                {/each}
+              </ul>
+              <div class="shortcut-reset">
+                <Button icon="undo-2" disabled={!shortcutKeys.changed} onclick={resetAllShortcuts}>{t("settings.shortcutsReset")}</Button>
+              </div>
+            </SettingsSection>
+            {#if shortcutClash}
+              <ConfirmDialog
+                title={t("settings.hotkeyConflict.title")}
+                message={t("settings.hotkeyConflict.message", {
+                  keys: displayAccelerator(shortcutClash.accelerator),
+                  other: shortcutLabel(shortcutClash.other.action),
+                  action: shortcutLabel(shortcutClash.action),
+                })}
+                confirmLabel={t("settings.hotkeyConflict.confirm")}
+                onconfirm={confirmShortcutClash}
+                oncancel={() => (shortcutClash = null)}
+              />
+            {/if}
 
             </div>
             </div>
@@ -2167,5 +2317,57 @@
   .shortcuts span {
     color: var(--text-muted);
     font-size: 13px;
+  }
+  /* The shortcut rows flow in columns across the full-width card: two where
+     each gets 560px (the keys stay beside their name), one where the card is
+     narrower (CSS, no measured width). */
+  .shortcut-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(560px, 100%), 1fr));
+    column-gap: 24px;
+  }
+  /* An in-app shortcut's two keys (UP-D2): each a keycap that records in place.
+     The second, empty one is quieter, dashed, and reads "Add". */
+  .key-slots {
+    display: flex;
+    gap: 8px;
+  }
+  .key-slot {
+    min-width: 12ch;
+    padding: 4px 10px;
+    border: 1px solid var(--line);
+    border-bottom-width: 2px;
+    border-radius: 6px;
+    background: var(--surface-2);
+    color: var(--text);
+    font: 600 12.5px/1.3 var(--font-ui);
+    text-align: center;
+    transition:
+      background var(--dur-state) var(--ease-enter),
+      border-color var(--dur-state) var(--ease-enter);
+  }
+  .key-slot:hover,
+  .key-slot:focus-visible {
+    background: var(--surface-3);
+  }
+  .key-slot.unset {
+    border-style: dashed;
+    background: transparent;
+    color: var(--text-muted);
+    font-weight: 500;
+  }
+  .key-slot.recording {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .shortcut-reset {
+    display: flex;
+    justify-content: flex-end;
+    padding: 0 18px 14px;
+  }
+  @media (forced-colors: active) {
+    .key-slot.recording {
+      outline: 2px solid Highlight;
+    }
   }
 </style>

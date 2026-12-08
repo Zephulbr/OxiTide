@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  escapeTarget, isShortcutHandled, isTypingTarget, matchShortcut, matchZoomShortcut, SHORTCUTS,
+  DEFAULT_SHORTCUTS, effectiveShortcuts, escapeTarget, FIXED_SHORTCUTS, isShortcutHandled, isTypingTarget,
+  matchShortcut, matchZoomShortcut, refusedShortcut, SHORTCUT_ACTIONS, SHORTCUT_SLOTS, shortcutConflict,
 } from "./shortcuts";
 
 function keyEvent(key: string, overrides: Partial<KeyboardEvent> = {}): KeyboardEvent {
@@ -114,13 +115,76 @@ describe("isTypingTarget", () => {
   });
 });
 
-describe("SHORTCUTS", () => {
-  it("documents the eleven rows shown in Settings", () => {
-    expect(SHORTCUTS).toHaveLength(11);
-    for (const hint of SHORTCUTS) {
-      expect(hint.keys.length).toBeGreaterThan(0);
-      expect(hint.description.length).toBeGreaterThan(0);
+describe("rebound shortcuts (UP-D2)", () => {
+  const withCode = (code: string, key: string, overrides: Partial<KeyboardEvent> = {}) =>
+    keyEvent(key, { code, ...overrides } as Partial<KeyboardEvent>);
+
+  it("cycles the search scope with Ctrl+Tab and Ctrl+Shift+Tab, also while typing", () => {
+    const input = target("INPUT");
+    expect(matchShortcut(withCode("Tab", "Tab", { ctrlKey: true }), app)).toBe("search-scope-next");
+    expect(matchShortcut(withCode("Tab", "Tab", { ctrlKey: true, shiftKey: true }), app)).toBe("search-scope-prev");
+    expect(matchShortcut(withCode("Tab", "Tab", { ctrlKey: true, target: input }), app)).toBe("search-scope-next");
+    expect(matchShortcut(withCode("Tab", "Tab"), app)).toBeNull();
+  });
+
+  it("follows the keys in force, and an emptied default no longer acts", () => {
+    const shortcuts = effectiveShortcuts({ "toggle-queue": ["Ctrl+KeyJ", ""], "toggle-mute": ["", ""] });
+    expect(matchShortcut(withCode("KeyJ", "j", { ctrlKey: true }), { overlayOpen: false, shortcuts })).toBe("toggle-queue");
+    expect(matchShortcut(withCode("KeyQ", "q"), { overlayOpen: false, shortcuts })).toBeNull();
+    expect(matchShortcut(withCode("KeyM", "m"), { overlayOpen: false, shortcuts })).toBeNull();
+  });
+
+  it("matches a bound key by its character on another layout, but not across Ctrl+Shift", () => {
+    // German layout: "/" is Shift+7, whose code is Digit7.
+    expect(matchShortcut(withCode("Digit7", "/", { shiftKey: true }), app)).toBe("focus-search");
+    expect(matchShortcut(withCode("KeyB", "B", { ctrlKey: true, shiftKey: true }), app)).toBeNull();
+  });
+
+  it("acts while typing only for a key with Ctrl, Alt or Meta on an action that allows it", () => {
+    const shortcuts = effectiveShortcuts({ "search-scope-next": ["F6", ""] });
+    const input = target("INPUT");
+    expect(matchShortcut(withCode("F6", "F6", { target: input }), { overlayOpen: false, shortcuts })).toBeNull();
+    expect(matchShortcut(withCode("F6", "F6"), { overlayOpen: false, shortcuts })).toBe("search-scope-next");
+  });
+
+  it("refuses keys that edit text, move focus, or are fixed", () => {
+    for (const key of ["Ctrl+KeyC", "Ctrl+KeyV", "Ctrl+ArrowLeft", "Tab", "Shift+Tab", "Enter", "Home", "Ctrl+Backspace"]) {
+      expect(refusedShortcut(key), key).toBe("editing");
     }
+    for (const key of ["Ctrl+Equal", "Ctrl+Minus", "Ctrl+Digit0", "Ctrl+Shift+KeyM"]) {
+      expect(refusedShortcut(key), key).toBe("fixed");
+    }
+    for (const key of ["Ctrl+Tab", "KeyQ", "Alt+KeyS", "F6", "Space"]) {
+      expect(refusedShortcut(key), key).toBeNull();
+    }
+  });
+
+  it("finds the action that already has a key, in either slot", () => {
+    expect(shortcutConflict(DEFAULT_SHORTCUTS, "toggle-queue", 0, "Slash")).toEqual({ action: "focus-search", slot: 1 });
+    expect(shortcutConflict(DEFAULT_SHORTCUTS, "focus-search", 1, "Slash")).toBeNull();
+    expect(shortcutConflict(DEFAULT_SHORTCUTS, "toggle-queue", 0, "Alt+KeyZ")).toBeNull();
+  });
+
+  it("reads a stored table over the defaults, ignoring actions this build does not know", () => {
+    const table = effectiveShortcuts({ "toggle-queue": ["KeyW"], "no-such-action": ["KeyX", ""] });
+    expect(table["toggle-queue"]).toEqual(["KeyW", ""]);
+    expect(table["focus-search"]).toEqual(["Ctrl+KeyF", "Slash"]);
+    expect(Object.keys(table)).toHaveLength(SHORTCUT_ACTIONS.length);
+  });
+
+  it("lists every rebindable action once, with a name", () => {
+    const ids = SHORTCUT_ACTIONS.map((def) => def.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const def of SHORTCUT_ACTIONS) expect(def.defaults).toHaveLength(SHORTCUT_SLOTS);
+    expect(FIXED_SHORTCUTS).toHaveLength(2);
+  });
+});
+
+describe("isShortcutHandled: the scope keys", () => {
+  it("act only with a search field that has a scope switch", () => {
+    const idle = { hasCurrent: false, hasQueue: false };
+    expect(isShortcutHandled("search-scope-next", idle)).toBe(false);
+    expect(isShortcutHandled("search-scope-prev", { ...idle, hasScope: true })).toBe(true);
   });
 });
 

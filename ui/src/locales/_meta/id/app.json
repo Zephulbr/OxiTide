@@ -1034,10 +1034,10 @@
     "source": "e9bef0b0",
     "draft": "d7da8924"
   },
-  "settings.section.keyboardShortcuts.description": {
+  "settings.section.keyboardShortcuts.editable": {
     "status": "machine",
-    "source": "affea62c",
-    "draft": "38da14bb"
+    "source": "d70cbbe5",
+    "draft": "41ecb03b"
   },
   "settings.section.troubleshooting": {
     "status": "machine",
@@ -2264,6 +2264,41 @@
     "source": "4591c339",
     "draft": "d4fe60f9"
   },
+  "settings.shortcutAdd": {
+    "status": "machine",
+    "source": "9fd728c6",
+    "draft": "ba19469d"
+  },
+  "settings.shortcutAddFor": {
+    "status": "machine",
+    "source": "47f8fb64",
+    "draft": "75eed9d6"
+  },
+  "settings.shortcutChange": {
+    "status": "machine",
+    "source": "e036359c",
+    "draft": "382aad85"
+  },
+  "settings.shortcutsReset": {
+    "status": "machine",
+    "source": "e240e635",
+    "draft": "a132ff66"
+  },
+  "settings.shortcutEditing": {
+    "status": "machine",
+    "source": "26e54162",
+    "draft": "5284aaec"
+  },
+  "settings.shortcutFixed": {
+    "status": "machine",
+    "source": "015e2765",
+    "draft": "5fd1e376"
+  },
+  "settings.shortcutGlobal": {
+    "status": "machine",
+    "source": "19a14c27",
+    "draft": "17511299"
+  },
   "settings.logsUnavailable": {
     "status": "machine",
     "source": "385fe5ec",
@@ -2767,6 +2802,11 @@
   "settings.search.hotkey": {
     "status": "machine",
     "source": "8cb19a6b",
+    "draft": "f905eb58"
+  },
+  "settings.search.shortcut": {
+    "status": "machine",
+    "source": "f5d96672",
     "draft": "f905eb58"
   },
   "settings.keywords.hotkey": {
@@ -6064,45 +6104,45 @@
     "source": "c8d82cdf",
     "draft": "c3aa294b"
   },
-  "shortcuts.playPause": {
+  "shortcuts.seekBack": {
     "status": "machine",
-    "source": "d42bcb22",
-    "draft": "66e78a98"
+    "source": "2fde54a2",
+    "draft": "2bca21b1"
   },
-  "shortcuts.seek": {
+  "shortcuts.seekForward": {
     "status": "machine",
-    "source": "ed54b45e",
-    "draft": "cb1d8bbf"
-  },
-  "shortcuts.track": {
-    "status": "machine",
-    "source": "0ab53aec",
-    "draft": "aa0e48dc"
-  },
-  "shortcuts.volume": {
-    "status": "machine",
-    "source": "dbe4e0f6",
-    "draft": "dbe4e0f6"
+    "source": "f70871ca",
+    "draft": "010ba65e"
   },
   "shortcuts.mute": {
     "status": "machine",
     "source": "fae01519",
     "draft": "2fec98d4"
   },
-  "shortcuts.searchKeys": {
-    "status": "machine",
-    "source": "1ba4c47c",
-    "draft": "2480ae6c"
-  },
   "shortcuts.search": {
     "status": "machine",
     "source": "512c8478",
     "draft": "2b82520c"
   },
-  "shortcuts.history": {
+  "shortcuts.scopeNext": {
     "status": "machine",
-    "source": "a69100e0",
-    "draft": "7eaca439"
+    "source": "3028b24c",
+    "draft": "366748f2"
+  },
+  "shortcuts.scopePrev": {
+    "status": "machine",
+    "source": "b11e9b0d",
+    "draft": "2aa2df0d"
+  },
+  "shortcuts.historyBack": {
+    "status": "machine",
+    "source": "6aadac2f",
+    "draft": "6dd7d169"
+  },
+  "shortcuts.historyForward": {
+    "status": "machine",
+    "source": "8121136d",
+    "draft": "9dd80441"
   },
   "shortcuts.sidebar": {
     "status": "machine",

@@ -775,6 +775,8 @@ fn main() {
             commands::set_allow_fallback,
             commands::set_quality_display,
             commands::set_search_scope,
+            commands::set_shortcut,
+            commands::reset_shortcuts,
             commands::set_ui_mode,
             commands::set_theme,
             commands::set_instrument_tone,

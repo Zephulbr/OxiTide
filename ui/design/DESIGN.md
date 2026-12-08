@@ -798,6 +798,16 @@ mode") with a "Don't show again" checkbox (`optOutLabel`).
   It is the webview's own zoom (`set_zoom`, `[ui] zoom`), so CSS pixels and every container
   or media query scale with it; layouts must hold at 150 % at the minimum window size. The
   mini player always runs at 100 %.
+- **Keyboard shortcuts** (Settings → System, UP-D2): one row per in-app action, each with two
+  keycap buttons, a main key and a second one. A key reads as a keycap (12.5px 600 on
+  `--surface-2`, a 1px `--line` border with a 2px bottom edge, 6px radius, as the global hotkeys'
+  `kbd`); hover and focus take `--surface-3`. An empty slot is a dashed, transparent keycap in
+  `--text-muted` reading "Not set" (main) or "Add" (second). Clicking one records in place: it reads
+  "Press keys…" with an `--accent` border and text (a Highlight outline in forced colours);
+  Backspace or Delete clears it and Esc cancels. Esc and the zoom keys stay a read-only list under
+  the rows, and *Reset to defaults* (`undo-2`, disabled while nothing changed) ends the card. A
+  key another action has asks with the hotkeys' reassign dialog; a key that edits text, moves
+  focus, is fixed, or is a global hotkey is refused with an error toast.
 
 ### 2.5 Performance (PM-D1)
 
