@@ -1153,7 +1153,7 @@
     width: 92px;
   }
   .quality-wide .col-quality {
-    width: 128px;
+    width: 148px;
   }
   .row.dragging {
     opacity: 0.5;
@@ -1512,6 +1512,14 @@
   }
   .badge.word.max {
     border-color: currentColor;
+  }
+  /* The numbers are read like the time beside them, so they take nearly its
+     size (one step under the row's text, following the density); the tier
+     words stay the small upper-case tag size. */
+  .readout,
+  .badge:not(.word) .short {
+    font-size: calc(var(--font-body-size) - 1px);
+    letter-spacing: 0;
   }
   .readout {
     display: inline-flex;
