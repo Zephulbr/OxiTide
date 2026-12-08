@@ -474,6 +474,8 @@
   });
   /// With a scope lip, the chips before it: the first half, rounded up.
   const splitAt = $derived(Math.ceil(chips.length / 2));
+  /// The chips that are suggestions (top artists), not recent searches.
+  const suggested = $derived(chips.filter((chip) => !chip.recent));
 
   const newItems = $derived<PageItem[]>(
     newToYou.map(({ artist, seed }) => ({
@@ -649,7 +651,9 @@
            fits (CSS); a narrow field puts them back in one row under the lip. -->
       <div class="chips tray" role="group" aria-label={t("search.suggestions")}>
         <div class="side start">{@render chipList(chips.slice(0, splitAt))}</div>
-        <div class="side end">{@render chipList(chips.slice(splitAt))}</div>
+        <!-- With the pocket open its recent searches are on the left, so this side
+             holds only the suggestions (owner, 2026-12-08). -->
+        <div class="side end">{@render chipList(pocketOpen ? suggested : chips.slice(splitAt))}</div>
       </div>
     {/if}
   {/if}

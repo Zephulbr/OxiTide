@@ -565,8 +565,9 @@ Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
   field's `--radius-control`, so the open shape's bottom corners match its top ones; then the steps
   they leave (the field's corners and the fillets) straighten into one line each (`--dur-state`,
   starting at 0.75 × `--dur-view`): both recesses become part of the field, the recent searches left
-  of the keys and the suggestion chips right of them. Closing runs it back, straightening first. The
-  chips before the lip fade out at once and back once it has closed. In the pocket, the recent
+  of the keys and the suggestions (top artists only, no recent search) right of them. Closing runs it
+  back, straightening first. The chips before the lip fade out at once and back once it has closed.
+  Esc closes it and keeps focus in the field; a click on the field opens it again. In the pocket, the recent
   searches are one row of the recess chips' size with the history icon (no fill; a 16% `--tone`
   wash when hovered or picked with the arrow keys), scrolled sideways with a 12px fade at the end
   when they don't fit, then the clear-all ×; they fade in at 0.7 × `--dur-view`. With reduced

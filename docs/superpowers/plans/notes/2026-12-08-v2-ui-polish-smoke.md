@@ -42,18 +42,19 @@ Second follow-up, 2026-12-08 (the lip looked patched on; results didn't show the
 white focus ring fought the light; the chips could sit beside the lip; the recent-searches dropdown
 looked out of place over the lip):
 
-- [ ] Explore: the field and lip read as one shape, with no line across the join and no darker band
+- [x] Explore: the field and lip read as one shape, with no line across the join and no darker band
       where they meet; hover lifts both.
-- [ ] Focus Explore's field, then Home's, on All, TIDAL and Local: the outline (lip included) takes
+- [x] Focus Explore's field, then Home's, on All, TIDAL and Local: the outline (lip included) takes
       the scope's colour (neutral on All), a soft wash of it lies just inside the edge, and the light
       behind brightens; no white ring. Tab to the field from the keyboard: the same.
-- [ ] Explore → All with results: each source's block opens with its mark in its colour.
+- [x] Explore → All with results: each source's block opens with its mark in its colour.
 - [ ] Explore with an empty field: the suggestion chips rest in the recesses either side of the lip,
       level with its keys; a narrow window puts them back in one row under it.
 - [ ] Explore, with a few recent searches: focus the field. Both of the lip's sides slide out to the
       field's edges and the steps straighten, opening a pocket with the recent searches left of the
-      keys (the chips there step aside) and the other chips right of them; the open shape's bottom
-      corners match its top ones. Type: only matching ones stay; none, and it closes. Arrow keys pick
+      keys (the chips there step aside) and only the suggested artists right of them; the open
+      shape's bottom corners match its top ones. Esc closes it with the cursor still in the field;
+      a click on the field opens it again. Type: only matching ones stay; none, and it closes. Arrow keys pick
       one (it scrolls into view) and Enter searches it; a click does too; × forgets them all; Esc or
       leaving the field runs the shape back. Home keeps its dropdown.
 

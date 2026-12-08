@@ -230,6 +230,10 @@ describe("Explore search scope", () => {
     history.clear();
     history.record("Air");
     history.record("Bonobo");
+    // A suggestion from listening history, beside the two recent searches.
+    apiMock.getHistoryPage.mockResolvedValue({
+      items: [{ track_id: "tidal:1", title: "T", artist: "Caribou", album: "A", duration_secs: 1, started_at: 0, listened_ms: 1, completed: true }],
+    });
     mount(1);
     const field = screen.getByRole("combobox");
     await fireEvent.focus(field);
@@ -238,6 +242,8 @@ describe("Explore search scope", () => {
     expect(document.querySelector(".suggest")).toBeNull();
     expect(document.querySelector(".slab")?.classList.contains("open")).toBe(true);
     expect(screen.getAllByRole("option").map((o) => o.textContent?.trim())).toEqual(["Bonobo", "Air"]);
+    const right = () => [...document.querySelectorAll(".side.end .chip")].map((c) => c.textContent?.trim());
+    await waitFor(() => expect(right()).toEqual(["Caribou"]));
 
     await fireEvent.keyDown(field, { key: "ArrowDown" });
     await fireEvent.keyDown(field, { key: "ArrowDown" });

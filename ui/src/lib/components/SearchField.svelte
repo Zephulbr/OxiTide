@@ -149,6 +149,10 @@
       focused = true;
       dismissed = false;
     }}
+    onclick={() => {
+      // A click on the field it already has reopens the list Esc closed.
+      dismissed = false;
+    }}
     onblur={() => {
       focused = false;
       active = -1;

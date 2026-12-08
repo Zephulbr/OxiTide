@@ -66,6 +66,18 @@ describe("SearchField", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  it("opens the list again on a click after Escape closed it, keeping focus throughout", async () => {
+    const { field } = renderField();
+    field.focus();
+    await fireEvent.focus(field);
+    await fireEvent.keyDown(field, { key: "Escape" });
+    expect(field.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(field);
+    await fireEvent.click(field);
+    expect(field.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+  });
+
   it("clears the recent searches", async () => {
     const { field } = renderField();
     await fireEvent.focus(field);
