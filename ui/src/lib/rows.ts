@@ -1,5 +1,4 @@
-import type { QueueItem, Track, TrackSummary } from "./api";
-import { trackQualityLabel } from "./quality";
+import type { Quality, QueueItem, Track, TrackSummary } from "./api";
 import { artRefFromLegacy, tidalArtistLinks, tidalDtoRef } from "./refs";
 
 /// A track as the shared track table shows it: core's `TrackSummary`, plus the
@@ -7,9 +6,6 @@ import { artRefFromLegacy, tidalArtistLinks, tidalDtoRef } from "./refs";
 /// that column blank and sorts it last. The extras are the only place a source's
 /// own fields reach a shared component.
 export type TrackRow = TrackSummary & {
-  /// The quality badge: its label and whether it is the source's top tier,
-  /// which the table draws in the accent.
-  tier?: { label: string; top: boolean };
   /// The quality sort rank; higher is better.
   quality_rank?: number;
   /// When the track joined its list, as the source wrote it.
@@ -38,11 +34,30 @@ function tidalQualityRank(track: Track): number | undefined {
   return track.audioQuality ? QUALITY_RANK[track.audioQuality] : undefined;
 }
 
+/// The best tier TIDAL's catalogue offers a track (UP-D3), as the backend's
+/// `Track::catalogue_tier` reads it: the `HIRES_LOSSLESS` tag wins, because TIDAL
+/// sends `audioQuality: "LOSSLESS"` for hi-res tracks and tags them.
+export function catalogueTier(track: Pick<Track, "audioQuality" | "mediaMetadata">): Quality | undefined {
+  if (track.mediaMetadata?.tags.includes("HIRES_LOSSLESS")) return "max";
+  switch (track.audioQuality) {
+    case "HI_RES_LOSSLESS":
+    case "HI_RES":
+      return "max";
+    case "LOSSLESS":
+      return "lossless";
+    case "HIGH":
+      return "high";
+    case "LOW":
+      return "low";
+    default:
+      return undefined;
+  }
+}
+
 /// One TIDAL track DTO as a row. Views use `trackRows`, which calls this once
 /// per DTO.
 export function trackRowFromTidal(track: Track): TrackRow {
   const album = track.album;
-  const tier = trackQualityLabel(track.audioQuality);
   return {
     track: tidalDtoRef(track.id),
     title: track.title,
@@ -56,7 +71,7 @@ export function trackRowFromTidal(track: Track): TrackRow {
     disc_number: track.volumeNumber,
     explicit: track.explicit,
     available: true,
-    tier: tier ? { label: tier, top: tier === "MAX" } : undefined,
+    quality: catalogueTier(track),
     quality_rank: tidalQualityRank(track),
     added: track.dateAdded,
     popularity: track.popularity,

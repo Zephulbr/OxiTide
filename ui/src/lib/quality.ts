@@ -16,7 +16,7 @@ function preferredLabel(quality: Quality): string {
   }
 }
 
-function compactLabel(quality: Quality): string {
+function compactLabel(quality: Quality): "MAX" | "LOSSLESS" | "AAC" {
   switch (quality) {
     case "max":
       return "MAX";
@@ -105,19 +105,8 @@ export function streamReadout(meta: StreamMeta | null | undefined): StreamReadou
   };
 }
 
-/// TIDAL catalog `audioQuality` values mapped to the compact badge labels.
-const TRACK_QUALITY_LABELS = {
-  HI_RES_LOSSLESS: "MAX",
-  HI_RES: "MAX",
-  LOSSLESS: "LOSSLESS",
-  HIGH: "AAC",
-  LOW: "AAC",
-} as const;
-
-/** Badge label for a catalog track's `audioQuality`; null when absent or unrecognized. */
-export function trackQualityLabel(
-  audioQuality: string | null | undefined,
-): "MAX" | "LOSSLESS" | "AAC" | null {
-  if (!audioQuality) return null;
-  return TRACK_QUALITY_LABELS[audioQuality as keyof typeof TRACK_QUALITY_LABELS] ?? null;
+/** The badge word for a catalogue tier (`catalogueTier` in `rows.ts`, or a summary's
+ *  `quality`); null when the source did not say. */
+export function tierLabel(quality: Quality | null | undefined): "MAX" | "LOSSLESS" | "AAC" | null {
+  return quality ? compactLabel(quality) : null;
 }

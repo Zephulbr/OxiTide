@@ -64,6 +64,23 @@ impl Track {
             .map(|m| m.tags.iter().any(|t| t == "HIRES_LOSSLESS"))
             .unwrap_or(false)
     }
+
+    /// The best tier the catalogue offers (UP-D3). The `HIRES_LOSSLESS` tag wins
+    /// over `audioQuality`: TIDAL sends `audioQuality: "LOSSLESS"` for hi-res
+    /// tracks and marks them with the tag. `None` when the payload says neither.
+    pub fn catalogue_tier(&self) -> Option<oxitide_core::Quality> {
+        use oxitide_core::Quality;
+        if self.is_hi_res() {
+            return Some(Quality::Max);
+        }
+        match self.audio_quality.as_deref()? {
+            "HI_RES_LOSSLESS" | "HI_RES" => Some(Quality::Max),
+            "LOSSLESS" => Some(Quality::Lossless),
+            "HIGH" => Some(Quality::High),
+            "LOW" => Some(Quality::Low),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -434,6 +451,24 @@ mod tests {
         assert_eq!(t.artists[0].name, "Beck");
         assert_eq!(t.album.as_ref().unwrap().title, "Sea Change");
         assert!(t.is_hi_res());
+        // `audioQuality` says LOSSLESS; the tag makes it the top tier (UP-D3).
+        assert_eq!(t.catalogue_tier(), Some(oxitide_core::Quality::Max));
+    }
+
+    #[test]
+    fn the_catalogue_tier_follows_audio_quality_without_the_hi_res_tag() {
+        let tier = |quality: Option<&str>| {
+            let mut track: Track = serde_json::from_str(r#"{"id": 5, "title": "T"}"#).unwrap();
+            track.audio_quality = quality.map(str::to_owned);
+            track.catalogue_tier()
+        };
+        use oxitide_core::Quality;
+        assert_eq!(tier(Some("LOSSLESS")), Some(Quality::Lossless));
+        assert_eq!(tier(Some("HI_RES_LOSSLESS")), Some(Quality::Max));
+        assert_eq!(tier(Some("HIGH")), Some(Quality::High));
+        assert_eq!(tier(Some("LOW")), Some(Quality::Low));
+        assert_eq!(tier(Some("DOLBY_ATMOS")), None);
+        assert_eq!(tier(None), None);
     }
 
     #[test]

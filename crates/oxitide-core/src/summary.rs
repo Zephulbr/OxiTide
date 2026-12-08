@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::error::SourceError;
-use crate::quality::AudioFormat;
+use crate::quality::{AudioFormat, Quality};
 use crate::refs::{AlbumRef, ArtRef, ArtistLink, ArtistRef, TrackRef};
 
 /// A track as the shared surfaces show it.
@@ -41,6 +41,11 @@ pub struct TrackSummary {
     pub explicit: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<AudioFormat>,
+    /// The best tier a streaming source offers this track (TIDAL's catalogue tier,
+    /// UP-D3): what its quality badge names. `None` for a file, whose `format` says
+    /// what it is, and when the source did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<Quality>,
     /// Defaults to true: neither TIDAL payloads nor 1.x records carried it.
     #[serde(default = "available_by_default")]
     pub available: bool,
@@ -70,6 +75,7 @@ impl TrackSummary {
             year: None,
             explicit: None,
             format: None,
+            quality: None,
             available: true,
         }
     }
@@ -178,6 +184,7 @@ mod tests {
                 channels: Some(2),
                 bitrate_kbps: Some(900),
             }),
+            quality: Some(Quality::Lossless),
             available: true,
         }
     }
@@ -197,6 +204,7 @@ mod tests {
             year: None,
             explicit: None,
             format: None,
+            quality: None,
             available: true,
         }
     }
@@ -225,6 +233,7 @@ mod tests {
                     "channels": 2,
                     "bitrate_kbps": 900,
                 },
+                "quality": "lossless",
                 "available": true,
             })
         );

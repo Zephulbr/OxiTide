@@ -464,7 +464,8 @@ describe("TrackTable rows from another source", () => {
     expect(document.querySelectorAll('tr.row[data-row-index="0"] .act-playlist')).toHaveLength(1);
     expect(document.querySelectorAll('tr.row[data-row-index="1"] .act-playlist')).toHaveLength(1);
     // A local row without a format says so in its quality badge, where a TIDAL row keeps its tier.
-    expect(document.querySelector('tr.row[data-row-index="0"] .quality-cell .badge')?.textContent).toBe("Format unknown");
+    // (The badge holds its full and its short form; a container query shows one.)
+    expect(document.querySelector('tr.row[data-row-index="0"] .quality-cell .badge .full')?.textContent).toBe("Format unknown");
 
     await fireEvent.contextMenu(document.querySelector<HTMLElement>('tr.row[data-row-index="0"]')!);
     const local = menu.open?.items.map((item) => item.id) ?? [];

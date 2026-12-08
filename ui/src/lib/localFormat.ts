@@ -1,8 +1,8 @@
-import type { AudioFormat, StreamMeta } from "./api";
-import { formatLineWith, type FormatFacts } from "./format";
+import type { AudioFormat, KnownFormat, Quality, StreamMeta } from "./api";
+import { formatLineWith, isLossless as isLosslessFacts, type FormatFacts } from "./format";
 import { t } from "./i18n.svelte";
 import { formatLocale } from "./locale.svelte";
-import type { QualityPlate, StreamReadout } from "./quality";
+import { tierLabel, type QualityDisplay, type QualityPlate, type StreamReadout } from "./quality";
 import { isLocalRef, type Ref } from "./refs";
 import type { TrackRow } from "./rows";
 
@@ -87,21 +87,79 @@ export function localQualityPlate(meta: StreamMeta | null | undefined): QualityP
   return { tier: neutralFormatLine(streamFacts(meta)), spec: null, max: false };
 }
 
-/// A track row's quality badge. A TIDAL row keeps its tier. A local row shows the format line,
-/// in full, and the same text as its tooltip, since the column is narrow. Other sources have
-/// no badge. Only a local row reads `format`, so no TIDAL row takes this path.
+/// A track row's quality badge (UP-D3), in two lengths: `full` where the column is wide
+/// ("MAX · 96 kHz · 24-bit", "FLAC · 96 kHz · 24-bit") and `short` where it is narrow
+/// ("MAX 24/96", "FLAC 24/96"); the table picks one with a container query. `title` is the
+/// full text, for the tooltip. `top` draws the source's top tier in the accent.
 export interface QualityBadge {
-  label: string;
+  full: string;
+  short: string;
   top: boolean;
-  /// A format line keeps its case and units and truncates in the column; a tier is a
-  /// short upper-case word.
-  plain: boolean;
-  title?: string;
+  title: string;
 }
 
-export function rowQualityBadge(row: TrackRow): QualityBadge | null {
-  if (row.tier) return { label: row.tier.label, top: row.tier.top, plain: false };
-  if (!isLocalRef(row.track)) return null;
-  const line = neutralFormatLine(factsOf(row.format));
-  return { label: line, top: false, plain: true, title: line };
+/// What a tier is known to be without a stream: TIDAL's Lossless is CD quality, its Max
+/// tier is 24-bit at a rate that varies by release. AAC tiers say nothing here.
+function standardSpec(tier: Quality): FormatFacts | null {
+  if (tier === "lossless") return { codec: null, sampleRate: 44_100, bitDepth: 16, bitrateKbps: null };
+  if (tier === "max") return { codec: null, sampleRate: null, bitDepth: 24, bitrateKbps: null };
+  return null;
+}
+
+function rateText(hz: number): string {
+  return new Intl.NumberFormat(formatLocale.value, { maximumFractionDigits: 1 }).format(hz / 1000);
+}
+
+/// `name` with a spec, in both lengths. A spec with no depth or no rate drops that part.
+function withSpec(name: string, spec: FormatFacts | null): { full: string; short: string } {
+  const rate = spec?.sampleRate ? rateText(spec.sampleRate) : null;
+  const bits = spec?.bitDepth ? String(spec.bitDepth) : null;
+  if (rate !== null && bits !== null) {
+    return {
+      full: t("format.tierSpec", { tier: name, rate, bits }),
+      short: t("format.short", { name, bits, rate }),
+    };
+  }
+  if (bits !== null) return { full: t("format.tierDepth", { tier: name, bits }), short: name };
+  return { full: name, short: name };
+}
+
+/// A local file's line, in both lengths: the neutral line (V2-D18) and its short form.
+function localBadge(facts: FormatFacts): { full: string; short: string } {
+  const full = neutralFormatLine(facts);
+  const name = facts.codec !== null ? facts.codec.toUpperCase() : null;
+  if (name === null) return { full, short: full };
+  if (isLosslessFacts(facts) && facts.sampleRate !== null && facts.bitDepth !== null) {
+    return { full, short: t("format.short", { name, bits: String(facts.bitDepth), rate: rateText(facts.sampleRate) }) };
+  }
+  if (!isLosslessFacts(facts) && facts.bitrateKbps !== null) {
+    return { full, short: t("format.shortLossy", { name, kbps: new Intl.NumberFormat(formatLocale.value).format(facts.bitrateKbps) }) };
+  }
+  return { full, short: name };
+}
+
+/// The badge of a track row. A local row always shows its file's format in full detail. A
+/// streaming row (TIDAL) shows its tier; in detailed mode with its spec too: the real format
+/// of a track played at that tier (`known`, UP-D4), else the tier's standard spec. A row of
+/// any other source, or one whose source said nothing, has no badge.
+export function rowQualityBadge(
+  row: TrackRow,
+  mode: QualityDisplay = "compact",
+  known?: KnownFormat,
+): QualityBadge | null {
+  if (isLocalRef(row.track)) {
+    const badge = localBadge(factsOf(row.format));
+    return { ...badge, top: false, title: badge.full };
+  }
+  const tier = row.quality;
+  const label = tierLabel(tier);
+  if (!tier || label === null) return null;
+  const top = tier === "max";
+  if (mode === "compact") return { full: label, short: label, top, title: label };
+  const spec =
+    known && known.tier === tier
+      ? { codec: known.codec ?? null, sampleRate: known.sample_rate, bitDepth: known.bit_depth, bitrateKbps: null }
+      : standardSpec(tier);
+  const badge = withSpec(label, spec);
+  return { ...badge, top, title: badge.full };
 }

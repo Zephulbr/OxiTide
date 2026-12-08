@@ -1240,6 +1240,7 @@ mod tests {
         "set_search_scope",
         "set_shortcut",
         "reset_shortcuts",
+        "tidal_known_formats",
         "set_ui_mode",
         "set_theme",
         "set_instrument_tone",

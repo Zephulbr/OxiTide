@@ -126,8 +126,9 @@ left-aligned like the other shared columns; the compact list keeps it right-alig
 without some of them hands the spare width to the rest by share. Tables that scroll
 themselves size the same columns in their fixed layout by ratio (title 42, artist 38,
 album 36, optional 32, time 22) with the quality column a fixed 92px, so the "LOSSLESS"
-badge always fits; any value wider than its column there ends in an ellipsis rather than
-running into the next. Long names end in an
+badge always fits, and 184px while badges show in full (detailed mode, or any local file in
+the list; 112px for the short form in a table narrower than 1180px); any value wider than
+its column there ends in an ellipsis rather than running into the next. Long names end in an
 ellipsis and never widen their column (the full name is the tooltip). The number and cover
 cells pad 18px (text cells 12px) so the row's start breathes. While the playing track is
 among the listed rows, a quiet "Now playing" button (`circle-dot`, the queue's "Show the current track" icon) after the sort
@@ -854,8 +855,13 @@ branches on mode.
   of 1,000 files"; "Finding files… 12 read so far" while the total is not known).
 - **Format line** (quality badge, plate, Info panel): a local track's format is the neutral line
   (V2-D18): `FLAC · 96 kHz · 24-bit` for lossless, `AAC · 256 kbps` for lossy. In a track table's
-  quality column it keeps its case and its units, at 11px 600, ends in an ellipsis inside the
-  column, and carries the full line as its tooltip. The player bar's plate shows it in place of the
+  quality column (UP-D3) every source's badge is one tag, 11px 600, 0.02em tracking, never
+  upper-cased by CSS (the tier words are written upper case; "kHz" keeps its case), with the full
+  text as its tooltip. A local file always shows its full line. A TIDAL row shows its tier word
+  (`MAX` in `--dyn-tertiary`, the rest `--text-muted`); in detailed mode the tier takes its spec too:
+  `MAX · 96 kHz · 24-bit` once the track has played at that tier, else the tier's standard
+  (`LOSSLESS · 44.1 kHz · 16-bit`, `MAX · 24-bit`). In a table narrower than 1180px (a container
+  query) the badges take their short form: `FLAC 24/96`, `MAX 24/96`, `MP3 320`. The player bar's plate shows it in place of the
   TIDAL tier, and so do the Now Playing badge and the Rack's amp, deck, mini and info Quality row (the
   deck's silk and display annotation lose their TIDAL legend, and the signal path's first lamp reads
   Local). A local file's quality menu offers no streaming tiers. The phone's now-playing badge shows

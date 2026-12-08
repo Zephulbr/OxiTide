@@ -318,6 +318,7 @@ async fn summary_for(
 }
 
 fn summary_of(track: Track) -> TrackSummary {
+    let quality = track.catalogue_tier();
     let album = track.album.as_ref();
     let artist = track
         .artists
@@ -350,6 +351,7 @@ fn summary_of(track: Track) -> TrackSummary {
         explicit: Some(track.explicit),
         // What actually plays is the stream's, not the catalogue's ceiling.
         format: None,
+        quality,
         available: true,
     }
 }

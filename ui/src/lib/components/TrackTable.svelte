@@ -19,6 +19,7 @@
   import { isLocalRef, type ArtistRef, type TrackRef } from "../refs";
   import { tagEditor } from "../tagEditor.svelte";
   import { rowQualityBadge } from "../localFormat";
+  import { qualityDisplay, tidalFormats } from "../tidalFormats.svelte";
   import { trackRowActions } from "../rowActions";
   import type { Toasts } from "../toasts.svelte";
   import { windowRange } from "../virtual";
@@ -200,6 +201,12 @@
   let viewport = $state(0);
 
   const rows = $derived(view.items);
+  /// The quality column widens for the full badges (UP-D3): in detailed mode, and
+  /// whenever a local file is listed (its format always shows in full). A class from
+  /// the rows, not a measured width; a container query narrows it again.
+  const qualityWide = $derived(
+    !compact && (qualityDisplay.mode === "detailed" || rows.some((row) => isLocalRef(row.track))),
+  );
   const grouping = $derived(sections !== undefined && !view.engaged ? sections : null);
   // The window is read through its bounds, so a scroll that stays inside the
   // same rows (most frames) keeps `range` and everything below it unchanged;
@@ -729,6 +736,7 @@
 {#snippet body()}
 <div
   class="table-scroll"
+  class:quality-wide={qualityWide}
   class:pane={!split}
   class:pane-flush={!split}
   class:edge-fade={split}
@@ -880,10 +888,12 @@
             <td class="muted tnum nowrap-cell time-cell" role={roleOf("cell")}>{formatDuration(t.duration_secs)}</td>
             {#if !compact}
               <td class="nowrap-cell quality-cell quality-col" role={roleOf("cell")}>
-                {#if rowQualityBadge(t)}
-                  {@const badge = rowQualityBadge(t)}
-                  <span class="badge" class:max={badge?.top} class:plain={badge?.plain} title={badge?.title}>{badge?.label}</span>
-                {/if}
+                {#each [rowQualityBadge(t, qualityDisplay.mode, tidalFormats.of(t.track))] as badge (0)}
+                  {#if badge}
+                    <span class="badge" class:max={badge.top} title={badge.title}
+                      ><span class="full">{badge.full}</span><span class="short">{badge.short}</span></span>
+                  {/if}
+                {/each}
               </td>
             {/if}
             <td class="actions-cell" role={roleOf("cell")}>
@@ -933,6 +943,7 @@
 {#if split}
   <div
     class="table-frame pane pane-flush"
+    class:quality-wide={qualityWide}
     class:fill
     role="table"
     aria-label={i18n.t("table.label")}
@@ -1126,9 +1137,19 @@
   /* Fixed, like the number and actions: the widest badge ("LOSSLESS") plus
      the cell's padding. A share left it narrower than the badge whenever an
      optional column showed. Time's share keeps the shares past 100% when
-     only title, artist and time remain. */
+     only title, artist and time remain. With full badges (detailed mode, or a
+     local file listed; UP-D3) it fits "FLAC · 192 kHz · 24-bit", and a narrow
+     table takes the short form ("FLAC 24/96") in a narrower column. */
   .col-quality {
     width: 92px;
+  }
+  .quality-wide .col-quality {
+    width: 184px;
+  }
+  @container (max-width: 1180px) {
+    .quality-wide .col-quality {
+      width: 112px;
+    }
   }
   .row.dragging {
     opacity: 0.5;
@@ -1455,12 +1476,12 @@
     opacity: 1;
     pointer-events: auto;
   }
-  /* Same tag look as the PlayerBar/NowPlaying quality badge. */
+  /* The PlayerBar/NowPlaying quality badge's tag look. The tier words are upper
+     case as written; nothing is transformed, so "kHz" keeps its case. */
   .badge {
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
     padding: 2px 8px;
     border: 1px solid var(--line);
     border-radius: 6px;
@@ -1471,18 +1492,31 @@
     border-color: var(--dyn-tertiary);
     color: var(--dyn-tertiary);
   }
-  /* A local track's format line keeps its case and units ("kHz") and ends in an ellipsis
-     inside the column; its full text is the badge's title. */
-  .badge.plain {
+  /* One badge for every source (UP-D3): the tier word or the codec, then the spec,
+     in its own case and units ("kHz"). It shows whole in the widened column; a
+     narrower table takes the short form (below), and only a column narrower still
+     ends it in an ellipsis. The full text is the badge's title. */
+  .badge {
     display: inline-block;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     vertical-align: middle;
-    text-transform: none;
-    letter-spacing: normal;
-    font-size: 11px;
-    font-weight: 600;
+  }
+  .badge .short {
+    display: none;
+  }
+  /* Auto layout sizes the column to its badges, so a full badge is never cut. */
+  .quality-wide .badge {
+    max-width: none;
+  }
+  @container (max-width: 1180px) {
+    .badge .full {
+      display: none;
+    }
+    .badge .short {
+      display: inline;
+    }
   }
   .row.blocked .title-text,
   .row.blocked .cell-text {

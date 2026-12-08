@@ -845,6 +845,7 @@ fn summary_row(connection: &Connection, row: &Row<'_>) -> rusqlite::Result<Track
             channels: row.get(13)?,
             bitrate_kbps: row.get(14)?,
         }),
+        quality: None,
         available: row.get(18)?,
     })
 }

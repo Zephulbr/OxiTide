@@ -3059,6 +3059,26 @@
     "source": "0383f08d",
     "draft": "0383f08d"
   },
+  "format.tierSpec": {
+    "status": "machine",
+    "source": "9923fd9c",
+    "draft": "ce3d79f0"
+  },
+  "format.tierDepth": {
+    "status": "machine",
+    "source": "941c6d7e",
+    "draft": "36659ee2"
+  },
+  "format.short": {
+    "status": "machine",
+    "source": "e84f4f39",
+    "draft": "e84f4f39"
+  },
+  "format.shortLossy": {
+    "status": "machine",
+    "source": "1f45b8ae",
+    "draft": "1f45b8ae"
+  },
   "format.kbps": {
     "status": "machine",
     "source": "d6931d36",

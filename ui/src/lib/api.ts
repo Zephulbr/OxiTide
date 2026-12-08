@@ -1423,7 +1423,18 @@ export interface TrackSummary {
   year?: number;
   explicit?: boolean;
   format?: AudioFormat;
+  /** The best tier a streaming source offers it (TIDAL's catalogue tier, UP-D3). */
+  quality?: Quality;
   available: boolean;
+}
+/** The real format of a TIDAL track played here (`tidal_known_formats`, UP-D4). */
+export interface KnownFormat {
+  /** The TIDAL track id (a ref's id part). */
+  id: string;
+  tier: Quality;
+  codec?: string | null;
+  bit_depth: number;
+  sample_rate: number;
 }
 /** An album in a grid or list (core's `AlbumSummary`). */
 export interface AlbumSummary {
@@ -2025,6 +2036,8 @@ export const api = {
   setShortcut: (action: string, keys: string[] | null, replace: [string, string[]] | null) =>
     invoke<void>("set_shortcut", { action, keys, replace }),
   resetShortcuts: () => invoke<void>("reset_shortcuts"),
+  /// The real formats of the TIDAL tracks played here, oldest first (UP-D4).
+  tidalKnownFormats: () => invoke<KnownFormat[]>("tidal_known_formats"),
   /// Returns the look the mode switched to (its remembered one, if any).
   setUiMode: (mode: "instrument" | "atmosphere" | "rack") => invoke<ModeLook>("set_ui_mode", { mode }),
   setRackSettings: (settings: RackSettings) =>

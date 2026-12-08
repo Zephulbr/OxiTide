@@ -85,6 +85,7 @@
   import { sources } from "./lib/sources.svelte";
   import { scopeOptions, searchScope } from "./lib/searchScope.svelte";
   import { shortcutKeys } from "./lib/shortcutKeys.svelte";
+  import { qualityDisplay as qualityPref, tidalFormats } from "./lib/tidalFormats.svelte";
   import { systemClock } from "./lib/clock.svelte";
   import { isTidalPage, leavesMini, startRouteFor } from "./lib/sourceGate";
   import { createDynamicColor } from "./lib/dynamicColor.svelte";
@@ -468,8 +469,20 @@
     if (tidalLive) untrack(() => collection.ensureRoot());
   });
 
+  // Track lists read the quality display setting and the TIDAL formats learned from
+  // playback (UP-D3, UP-D4); the playing stream teaches its format at once.
+  $effect(() => {
+    qualityPref.mode = qualityDisplay;
+  });
+  $effect(() => {
+    const ref = player.state.current?.track_id;
+    const stream = player.state.stream;
+    untrack(() => tidalFormats.learn(ref, stream));
+  });
+
   $effect(() => {
     if (appShown) {
+      untrack(() => void tidalFormats.load());
       api
         .getConfig()
         .then((config) => {

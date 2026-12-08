@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { formatQuality, qualityPlate, streamReadout, trackQualityLabel } from "./quality";
+import { formatQuality, qualityPlate, streamReadout, tierLabel } from "./quality";
 import type { StreamMeta } from "./api";
 
 function meta(over: Partial<StreamMeta> = {}): StreamMeta {
@@ -61,20 +61,17 @@ describe("formatQuality detailed", () => {
   });
 });
 
-describe("trackQualityLabel", () => {
-  it("maps TIDAL catalog qualities to compact labels", () => {
-    expect(trackQualityLabel("HI_RES_LOSSLESS")).toBe("MAX");
-    expect(trackQualityLabel("HI_RES")).toBe("MAX");
-    expect(trackQualityLabel("LOSSLESS")).toBe("LOSSLESS");
-    expect(trackQualityLabel("HIGH")).toBe("AAC");
-    expect(trackQualityLabel("LOW")).toBe("AAC");
+describe("tierLabel", () => {
+  it("maps catalogue tiers to compact labels", () => {
+    expect(tierLabel("max")).toBe("MAX");
+    expect(tierLabel("lossless")).toBe("LOSSLESS");
+    expect(tierLabel("high")).toBe("AAC");
+    expect(tierLabel("low")).toBe("AAC");
   });
 
-  it("returns null for missing or unknown qualities", () => {
-    expect(trackQualityLabel(null)).toBeNull();
-    expect(trackQualityLabel(undefined)).toBeNull();
-    expect(trackQualityLabel("")).toBeNull();
-    expect(trackQualityLabel("DOLBY_ATMOS")).toBeNull();
+  it("returns null when the source did not say", () => {
+    expect(tierLabel(null)).toBeNull();
+    expect(tierLabel(undefined)).toBeNull();
   });
 });
 
