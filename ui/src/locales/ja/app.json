@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, other {#人のアーティスト}}",
   "profiles.search": "アーティストを検索",
   "profiles.sortLabel": "アーティストを並べ替え",
+  "artists.jumpTo": "文字へ移動",
   "profiles.empty": "アーティストはまだいません。",
   "profiles.noMatch": "「{query}」に一致するアーティストはいません。",
   "purchases.empty": "このアカウントで購入したものはありません。",

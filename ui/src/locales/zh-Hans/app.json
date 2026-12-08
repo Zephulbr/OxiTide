@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, other {# 位艺人}}",
   "profiles.search": "搜索艺人",
   "profiles.sortLabel": "艺人排序",
+  "artists.jumpTo": "跳转到字母",
   "profiles.empty": "还没有艺人。",
   "profiles.noMatch": "没有与“{query}”匹配的艺人。",
   "purchases.empty": "此账户没有购买任何内容。",

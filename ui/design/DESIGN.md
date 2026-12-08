@@ -408,10 +408,16 @@ tile padding and caption type) and draw each artist as a round portrait (`Artist
 with the Local Artists page; the name centred under it); in Rack only
 (`appearance.vinylRecords`) it is a **record** (portrait as the label on a vinyl disc;
 `--vinyl*` material tokens, black in every theme). Hover only zooms the image inside its circle
-and underlines the name like a `NameLink` (no card wash or lift). In name order, letter groups are crate dividers.
+and underlines the name like a `NameLink` (no card wash or lift). In name order (UP plan T6,
+`ArtistLetterGrid`, shared with Local's Artists) the artists flow in one grid, and each letter's
+first artist carries a letter tag on its portrait's top left (26px, 13px 700 `--text` on
+`--surface-2`, a 1px `--line` border, 8px radius). Above the grid a wrapping row of the letters
+present (28px keys, 13px 600 `--text-muted`, `--surface-2` and `--text` on hover and focus) jumps
+to each letter, centring and focusing its first artist; with one letter there is no row. An
+artist with no picture but four album covers of its own (Local) shows them as a 2×2 collage in
+the circle instead of one cropped cover.
 The account's **own profile** leads the page: the same record, captioned with the name over
-a muted 12px "Your profile" line. It is first in the grid in date order and on its own row
-above the dividers in name order. It does not wait on the favorites: while they load, or
+a muted 12px "Your profile" line. It is first in the grid in both orders. It does not wait on the favorites: while they load, or
 if they fail, it stands in that same first place with the `Loading` line or the error 18px
 below it. It opens the artist that is the profile's page. TIDAL
 keeps no separate user page, so an account without one gets a static card that does not
@@ -892,7 +898,7 @@ branches on mode.
     the grid rises in (`.arrive`). Each has TIDAL's filter box (`.search-input.page-filter`, the same
     folding: "beyonce" finds Beyoncé), over every album or artist (the rest load first, as the Tracks
     table's filter does), and TIDAL's "No … match" line. *Artists* sorts A to Z or Z to A (TIDAL's
-    name orders) under TIDAL's crate dividers (`CrateDivider`, one per letter).
+    name orders) in TIDAL's letter grid (`ArtistLetterGrid`: letter tags and the jump row).
   - *A Local album* has TIDAL's stats line (the year when tagged, the track count, the length), the
     *Add* (`list-plus`) action, and one "Volume N" section per disc of a multi-disc album.
   - *A Local artist* is a scrolling page (as TIDAL's) under TIDAL's `ArtistHero`: the portrait,

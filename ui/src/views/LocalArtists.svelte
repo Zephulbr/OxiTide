@@ -2,8 +2,8 @@
   import { untrack } from "svelte";
   import { api, LOCAL_ART_CHANGED_EVENT, type ArtistSummary } from "../lib/api";
   import { groupArtists, visibleArtists, type ArtistSort } from "../lib/artistSort";
+  import ArtistLetterGrid from "../lib/components/ArtistLetterGrid.svelte";
   import ArtistRecord from "../lib/components/ArtistRecord.svelte";
-  import CrateDivider from "../lib/components/CrateDivider.svelte";
   import { follow } from "../lib/follow";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
@@ -120,22 +120,17 @@
   {:else if shown.length === 0 && list.error === ""}
     <p class="muted no-match">{t("profiles.noMatch", { query: query.trim() })}</p>
   {:else}
-    <!-- TIDAL's Artists page: crate dividers in name order over its cards (ArtistRecord: a round
-         portrait, the name centred under it). -->
-    {#each groups as group (group.letter)}
-      <CrateDivider letter={group.letter} count={group.artists.length} arrive />
-      <div class="grid pane arrive" role="list">
-        {#each group.artists as artist (artist.artist)}
-          <div class="cell" role="listitem">
-            <ArtistRecord
-              picture={artist.art}
-              name={artist.name}
-              onclick={() => nav.goto({ name: "artist", id: artist.artist })}
-            />
-          </div>
-        {/each}
-      </div>
-    {/each}
+    <!-- TIDAL's Artists page: one flowing grid in name order, a letter tag on each letter's
+         first artist (ArtistLetterGrid; ArtistRecord: a round portrait, the name under it). -->
+    {#snippet record(artist: ArtistSummary)}
+      <ArtistRecord
+        picture={artist.art}
+        covers={artist.covers}
+        name={artist.name}
+        onclick={() => nav.goto({ name: "artist", id: artist.artist })}
+      />
+    {/snippet}
+    <ArtistLetterGrid {groups} key={(artist) => artist.artist} cell={record} arrive />
     {#if list.error !== ""}
       <ErrorState message={libraryErrorMessage(list.error)} onRetry={loadMoreIfIdle} />
     {:else if !list.done}
@@ -148,36 +143,6 @@
   .artists {
     container-type: inline-size;
     padding-inline: 24px;
-  }
-  /* The same column steps as the Local albums grid (a container query). */
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(var(--cols, 8), minmax(0, 1fr));
-    gap: 18px 14px;
-  }
-  @container (max-width: 1240px) {
-    .grid { --cols: 7; }
-  }
-  @container (max-width: 1080px) {
-    .grid { --cols: 6; }
-  }
-  @container (max-width: 920px) {
-    .grid { --cols: 5; }
-  }
-  @container (max-width: 760px) {
-    .grid { --cols: 4; }
-  }
-  @container (max-width: 600px) {
-    .grid { --cols: 3; }
-  }
-  @container (max-width: 440px) {
-    .grid { --cols: 2; }
-  }
-  :global(.divider) + .grid {
-    margin-top: 16px;
-  }
-  .cell {
-    min-width: 0;
   }
   .no-match {
     margin-top: 48px;

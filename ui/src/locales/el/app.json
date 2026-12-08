@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, one {# καλλιτέχνης} other {# καλλιτέχνες}}",
   "profiles.search": "Αναζήτηση καλλιτεχνών",
   "profiles.sortLabel": "Ταξινόμηση καλλιτεχνών",
+  "artists.jumpTo": "Μετάβαση σε γράμμα",
   "profiles.empty": "Δεν υπάρχουν ακόμη καλλιτέχνες.",
   "profiles.noMatch": "Κανένας καλλιτέχνης δεν ταιριάζει με «{query}».",
   "purchases.empty": "Δεν έχουν γίνει αγορές με αυτόν τον λογαριασμό.",

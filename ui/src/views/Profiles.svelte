@@ -7,7 +7,7 @@
   import { ownCard, type OwnCard, type OwnProfile } from "../lib/ownProfile";
   import { profilePicture } from "../lib/profilePicture.svelte";
   import ArtistRecord from "../lib/components/ArtistRecord.svelte";
-  import CrateDivider from "../lib/components/CrateDivider.svelte";
+  import ArtistLetterGrid from "../lib/components/ArtistLetterGrid.svelte";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Loading from "../lib/components/Loading.svelte";
@@ -161,13 +161,17 @@
   {:else if shown.length === 0 && !mineShown}
     <p class="muted empty">{t("profiles.noMatch", { query: query.trim() })}</p>
   {:else if groups}
-    {#if mineShown}
-      <div class="grid pane own-row" class:arrive>{@render own(mineShown)}</div>
-    {/if}
-    {#each groups as group (group.letter)}
-      <CrateDivider letter={group.letter} count={group.artists.length} {arrive} />
-      <div class="grid pane" class:arrive>{@render records(group.artists)}</div>
-    {/each}
+    <!-- Name order: one flowing grid, a letter tag on each letter's first artist, the own
+         card leading (ArtistLetterGrid, shared with Local's Artists). -->
+    {#snippet record(artist: Artist)}{@render records([artist])}{/snippet}
+    {#snippet lead()}{#if mineShown}{@render own(mineShown)}{/if}{/snippet}
+    <ArtistLetterGrid
+      {groups}
+      key={(artist) => artist.id}
+      cell={record}
+      lead={mineShown ? lead : undefined}
+      {arrive}
+    />
   {:else}
     <div class="grid pane" class:arrive>
       {#if mineShown}{@render own(mineShown)}{/if}
@@ -209,9 +213,6 @@
     grid-template-columns: repeat(var(--cols, 8), minmax(0, 1fr));
     gap: 18px 14px;
   }
-  :global(.divider) + .grid {
-    margin-top: 16px;
-  }
   @container (max-width: 1240px) {
     .grid { --cols: 7; }
   }
@@ -231,10 +232,6 @@
     .grid { --cols: 2; }
   }
 
-  /* Name order: the own card on its own row above the crate dividers (CrateDivider). */
-  .own-row + :global(.divider) {
-    margin-top: 28px;
-  }
   /* The loading or error line under the own card while the favorites load. */
   .own-row + .status {
     margin-top: 18px;

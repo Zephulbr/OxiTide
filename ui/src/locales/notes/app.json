@@ -1121,6 +1121,7 @@
   "profiles.count": "Count under the Profiles heading.",
   "profiles.search": "Filter box.",
   "profiles.sortLabel": "Accessible name of the sort menu.",
+  "artists.jumpTo": "Accessible name of the row of letters above an artists grid; each letter scrolls to the first artist whose name starts with it.",
   "profiles.empty": "Empty list.",
   "profiles.noMatch": "The filter matched nothing.",
   "purchases.empty": "Empty page.",

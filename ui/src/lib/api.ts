@@ -1452,6 +1452,8 @@ export interface ArtistSummary {
   artist: ArtistRef;
   name: string;
   art?: ArtRef;
+  /** Four album covers standing in for a missing picture (a collage in the grid). */
+  covers?: ArtRef[];
 }
 /** One source's search; every list is present, empty when nothing matched. */
 export interface SearchHits {

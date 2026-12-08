@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, other {# 位藝人}}",
   "profiles.search": "搜尋藝人",
   "profiles.sortLabel": "排序藝人",
+  "artists.jumpTo": "跳至字母",
   "profiles.empty": "尚無藝人。",
   "profiles.noMatch": "沒有符合「{query}」的藝人。",
   "purchases.empty": "此帳號沒有任何購買項目。",

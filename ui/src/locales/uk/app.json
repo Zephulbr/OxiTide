@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, one {# виконавець} few {# виконавці} many {# виконавців} other {# виконавця}}",
   "profiles.search": "Шукати виконавців",
   "profiles.sortLabel": "Сортувати виконавців",
+  "artists.jumpTo": "Перейти до літери",
   "profiles.empty": "Виконавців поки немає.",
   "profiles.noMatch": "Немає виконавців за запитом «{query}».",
   "purchases.empty": "На цьому обліковому записі немає покупок.",

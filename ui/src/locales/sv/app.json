@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, one {# artist} other {# artister}}",
   "profiles.search": "Sök artister",
   "profiles.sortLabel": "Sortera artister",
+  "artists.jumpTo": "Gå till bokstav",
   "profiles.empty": "Inga artister ännu.",
   "profiles.noMatch": "Inga artister matchar ”{query}”.",
   "purchases.empty": "Inget har köpts på det här kontot.",

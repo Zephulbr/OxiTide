@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, one {# wykonawca} few {# wykonawcy} many {# wykonawców} other {# wykonawcy}}",
   "profiles.search": "Szukaj wykonawców",
   "profiles.sortLabel": "Sortuj wykonawców",
+  "artists.jumpTo": "Przejdź do litery",
   "profiles.empty": "Nie masz jeszcze wykonawców.",
   "profiles.noMatch": "Brak wykonawców pasujących do „{query}”.",
   "purchases.empty": "Brak zakupów na tym koncie.",

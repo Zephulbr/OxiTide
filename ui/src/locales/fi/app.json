@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, one {# artisti} other {# artistia}}",
   "profiles.search": "Hae artisteja",
   "profiles.sortLabel": "Lajittele artistit",
+  "artists.jumpTo": "Siirry kirjaimeen",
   "profiles.empty": "Ei vielä artisteja.",
   "profiles.noMatch": "Mikään artisti ei vastaa hakua ”{query}”.",
   "purchases.empty": "Tällä tilillä ei ole ostoksia.",

@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, one {# kunstner} other {# kunstnere}}",
   "profiles.search": "Søg efter kunstnere",
   "profiles.sortLabel": "Sortér kunstnere",
+  "artists.jumpTo": "Gå til bogstav",
   "profiles.empty": "Ingen kunstnere endnu.",
   "profiles.noMatch": "Ingen kunstnere matcher ”{query}”.",
   "purchases.empty": "Intet købt på denne konto.",

@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, one {# artiste} many {# d’artistes} other {# artistes}}",
   "profiles.search": "Rechercher des artistes",
   "profiles.sortLabel": "Trier les artistes",
+  "artists.jumpTo": "Aller à la lettre",
   "profiles.empty": "Aucun artiste pour l’instant.",
   "profiles.noMatch": "Aucun artiste ne correspond à « {query} ».",
   "purchases.empty": "Aucun achat sur ce compte.",

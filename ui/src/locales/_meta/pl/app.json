@@ -5559,6 +5559,11 @@
     "source": "27526997",
     "draft": "ced680c5"
   },
+  "artists.jumpTo": {
+    "status": "machine",
+    "source": "eb5e0798",
+    "draft": "d84b3610"
+  },
   "profiles.empty": {
     "status": "machine",
     "source": "2bdeedef",

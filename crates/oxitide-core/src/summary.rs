@@ -127,6 +127,11 @@ pub struct ArtistSummary {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub art: Option<ArtRef>,
+    /// Four album covers that stand in for a picture the source does not have
+    /// (the artists grid draws them as a collage, UP plan T6). Empty when the
+    /// source has a picture, or fewer than four covers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub covers: Vec<ArtRef>,
 }
 
 impl ArtistSummary {
@@ -136,6 +141,7 @@ impl ArtistSummary {
             artist,
             name: name.into(),
             art: None,
+            covers: Vec::new(),
         }
     }
 }
@@ -348,6 +354,7 @@ mod tests {
                 artist: ArtistRef::tidal(56),
                 name: "The Prodigy".into(),
                 art: Some(ArtRef::parse(ART).unwrap()),
+                covers: Vec::new(),
             })
             .unwrap(),
             json!({ "artist": "tidal:56", "name": "The Prodigy", "art": ART })
@@ -357,9 +364,19 @@ mod tests {
                 artist: ArtistRef::parse("local:artist-1").unwrap(),
                 name: "A".into(),
                 art: None,
+                covers: Vec::new(),
             })
             .unwrap(),
             json!({ "artist": "local:artist-1", "name": "A" })
+        );
+        let cover = ArtRef::parse(ART).unwrap();
+        assert_eq!(
+            serde_json::to_value(ArtistSummary {
+                covers: vec![cover.clone(); 4],
+                ..ArtistSummary::new(ArtistRef::parse("local:artist-1").unwrap(), "A")
+            })
+            .unwrap(),
+            json!({ "artist": "local:artist-1", "name": "A", "covers": [ART, ART, ART, ART] })
         );
     }
 

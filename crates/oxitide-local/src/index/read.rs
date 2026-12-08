@@ -1069,13 +1069,24 @@ fn artist_with_art(
          WHERE la.artist_id = :artist AND l.track_id IS NOT NULL AND l.art_id IS NOT NULL
          GROUP BY l.art_id
          ORDER BY MAX(la.role = 'album_artist') DESC, COUNT(*) DESC, l.art_id
-         LIMIT 1",
+         LIMIT 4",
     )?;
-    let art: Option<String> = statement
-        .query_row(named_params! { ":artist": artist }, |row| row.get(0))
-        .optional()?;
+    let arts = statement
+        .query_map(named_params! { ":artist": artist }, |row| {
+            row.get::<_, String>(0)
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    // Four covers make the grid's collage (UP plan T6); fewer show the first alone.
+    let covers = if arts.len() == 4 {
+        arts.iter()
+            .map(|id| ref_column(0, id))
+            .collect::<rusqlite::Result<Vec<ArtRef>>>()?
+    } else {
+        Vec::new()
+    };
     Ok(ArtistSummary {
-        art: optional_ref(0, art)?,
+        art: optional_ref(0, arts.into_iter().next())?,
+        covers,
         ..ArtistSummary::new(ref_column(0, artist)?, name)
     })
 }

@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, one {# artiest} other {# artiesten}}",
   "profiles.search": "Artiesten zoeken",
   "profiles.sortLabel": "Artiesten sorteren",
+  "artists.jumpTo": "Naar letter gaan",
   "profiles.empty": "Nog geen artiesten.",
   "profiles.noMatch": "Geen artiesten gevonden voor ‘{query}’.",
   "purchases.empty": "Niets gekocht met dit account.",

@@ -188,8 +188,11 @@ describe("Local artists", () => {
     });
     const { container } = render(LocalArtists, { nav: fakeNav() });
     await screen.findByText("Kansas");
-    const letters = () => [...container.querySelectorAll(".divider .tab")].map((tab) => tab.textContent);
+    // A letter tag on each letter's first artist (ArtistLetterGrid), and a jump key per letter.
+    const letters = () => [...container.querySelectorAll(".letter-tag")].map((tag) => tag.textContent);
     expect(letters()).toEqual(["A", "K"]);
+    const jumpRow = screen.getByRole("navigation", { name: t("artists.jumpTo") });
+    expect([...jumpRow.querySelectorAll("button")].map((key) => key.textContent)).toEqual(["A", "K"]);
 
     await fireEvent.input(screen.getByLabelText(t("profiles.search")), { target: { value: "ac dc" } });
     expect(screen.getByText("AC/DC")).toBeTruthy();
@@ -199,6 +202,18 @@ describe("Local artists", () => {
     await fireEvent.click(screen.getByRole("button", { name: t("profiles.sortLabel") }));
     await fireEvent.click(screen.getByRole("option", { name: t("sort.option.nameZa") }));
     await waitFor(() => expect(letters()).toEqual(["K", "A"]));
+  });
+
+  it("draws an artist with four covers and no picture as a collage", async () => {
+    const covers = ["local:c1", "local:c2", "local:c3", "local:c4"];
+    api.libraryArtists.mockResolvedValue({
+      items: [{ artist: "local:a1", name: "AC/DC", art: "local:c1", covers }],
+      total: 1,
+    });
+    const { container } = render(LocalArtists, { nav: fakeNav() });
+    await screen.findByText("AC/DC");
+    expect(container.querySelectorAll(".collage img, .collage .cover")).not.toHaveLength(0);
+    expect(container.querySelector(".label.collage")).not.toBeNull();
   });
 });
 

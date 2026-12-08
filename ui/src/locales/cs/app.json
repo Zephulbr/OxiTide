@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, one {# interpret} few {# interpreti} many {# interpreta} other {# interpretů}}",
   "profiles.search": "Hledat interprety",
   "profiles.sortLabel": "Řadit interprety",
+  "artists.jumpTo": "Přejít na písmeno",
   "profiles.empty": "Zatím žádní interpreti.",
   "profiles.noMatch": "Filtru „{query}“ neodpovídají žádní interpreti.",
   "purchases.empty": "Na tomto účtu není nic zakoupeno.",

@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, one {# előadó} other {# előadó}}",
   "profiles.search": "Előadók keresése",
   "profiles.sortLabel": "Előadók rendezése",
+  "artists.jumpTo": "Ugrás betűre",
   "profiles.empty": "Még nincsenek előadók.",
   "profiles.noMatch": "Nincs a keresésnek megfelelő előadó: „{query}”.",
   "purchases.empty": "Ezzel a fiókkal még nem vásároltál semmit.",

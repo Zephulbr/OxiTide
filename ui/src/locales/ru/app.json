@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, one {# исполнитель} few {# исполнителя} many {# исполнителей} other {# исполнителя}}",
   "profiles.search": "Поиск исполнителей",
   "profiles.sortLabel": "Сортировка исполнителей",
+  "artists.jumpTo": "Перейти к букве",
   "profiles.empty": "Исполнителей пока нет.",
   "profiles.noMatch": "Нет исполнителей по запросу «{query}».",
   "purchases.empty": "В этом аккаунте нет покупок.",

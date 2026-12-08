@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, one {# artist} few {# artiști} other {# de artiști}}",
   "profiles.search": "Caută artiști",
   "profiles.sortLabel": "Sortează artiștii",
+  "artists.jumpTo": "Salt la literă",
   "profiles.empty": "Niciun artist încă.",
   "profiles.noMatch": "Niciun artist nu se potrivește cu „{query}”.",
   "purchases.empty": "Nimic cumpărat pe acest cont.",

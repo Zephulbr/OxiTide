@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, other {아티스트 #명}}",
   "profiles.search": "아티스트 검색",
   "profiles.sortLabel": "아티스트 정렬",
+  "artists.jumpTo": "글자로 이동",
   "profiles.empty": "아직 아티스트가 없습니다.",
   "profiles.noMatch": "일치하는 아티스트 없음: “{query}”",
   "purchases.empty": "이 계정으로 구매한 항목이 없습니다.",

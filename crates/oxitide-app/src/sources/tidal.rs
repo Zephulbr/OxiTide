@@ -394,6 +394,7 @@ fn artist_summary_of(artist: Artist) -> ArtistSummary {
             .as_deref()
             .or(artist.cover_fallback.as_deref())
             .and_then(ArtRef::from_legacy_str),
+        covers: Vec::new(),
     }
 }
 

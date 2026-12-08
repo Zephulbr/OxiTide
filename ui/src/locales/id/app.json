@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, other {# artis}}",
   "profiles.search": "Cari artis",
   "profiles.sortLabel": "Urutkan artis",
+  "artists.jumpTo": "Lompat ke huruf",
   "profiles.empty": "Belum ada artis.",
   "profiles.noMatch": "Tidak ada artis yang cocok dengan “{query}”.",
   "purchases.empty": "Tidak ada pembelian di akun ini.",

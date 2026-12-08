@@ -1111,6 +1111,7 @@
   "profiles.count": "{count, plural, one {# sanatçı} other {# sanatçı}}",
   "profiles.search": "Sanatçı ara",
   "profiles.sortLabel": "Sanatçıları sırala",
+  "artists.jumpTo": "Harfe git",
   "profiles.empty": "Henüz sanatçı yok.",
   "profiles.noMatch": "“{query}” ile eşleşen sanatçı yok.",
   "purchases.empty": "Bu hesapta satın alınan bir şey yok.",
