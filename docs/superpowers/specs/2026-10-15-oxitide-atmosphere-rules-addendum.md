@@ -164,8 +164,13 @@ A narrow exception to AR-1's "not on resting chrome" and "in `--accent`":
   source's own colour (`--source-*`, not the accent). On All they spread across the field.
   When one source is picked, its patch glides to the centre and the others fade.
 - **Budget:** at most 35% alpha before the blur (34% today), blurred 30px. The artwork stays
-  the brightest thing on screen.
-- **Motion:** it moves only on a scope change, never on its own (no breathing or drifting).
-  With reduced motion it changes by fading.
+  the brightest thing on screen. It rests at 60% opacity and reaches the full budget only
+  while its field has focus.
+- **Motion:** it moves only on a scope change or when its field takes or loses focus (it rises,
+  a little larger, and settles back), never on its own (no breathing or drifting). With reduced
+  motion it changes by fading.
+- **The field's focus** (added the same day, owner pick): the field's outline takes the scope's
+  colour and a 24% wash of it bleeds inwards (≈10px), in place of the accent focus glow. It is
+  a state change, so AR-1's "focus/active field states" covers it.
 - **Where:** behind Explore's search field and Home's launcher field (added the same day, with
   Home's "B2" scope switch), and nowhere else. Rack has no light.

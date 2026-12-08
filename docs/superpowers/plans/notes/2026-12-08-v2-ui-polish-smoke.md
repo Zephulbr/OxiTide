@@ -38,6 +38,16 @@ leaving Explore lost the search):
       results are back. The × at the field's end (or Esc) empties it, and Explore then opens
       empty.
 
+Second follow-up, 2026-12-08 (the lip looked patched on; results didn't show the TIDAL mark; the
+white focus ring fought the light):
+
+- [ ] Explore: the field and lip read as one shape, with no line across the join and no darker band
+      where they meet; hover lifts both.
+- [ ] Focus Explore's field, then Home's, on All, TIDAL and Local: the outline (lip included) takes
+      the scope's colour (neutral on All), a soft wash of it lies just inside the edge, and the light
+      behind brightens; no white ring. Tab to the field from the keyboard: the same.
+- [ ] Explore → All with results: each source's block opens with its mark in its colour.
+
 ## T3: keyboard shortcuts
 
 - [ ] Ctrl+Tab steps the scope forward, Ctrl+Shift+Tab back, also while typing in the search

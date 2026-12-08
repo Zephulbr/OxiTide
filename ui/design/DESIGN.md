@@ -546,10 +546,20 @@ A single type shows its full table, or a `minmax(168px, 1fr)` tile grid, and pag
 the middle of the search field's bottom edge, before anything is typed and while results show: **All**,
 then one button per enabled source that searches, in the source list's order, each with its Settings →
 Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
-- **The lip** is moulded from the field: the field's fill (`--surface-2`) and `--line` hairline on three
-  sides, its top on the field's bottom edge, a 9px concave fillet on each side, 16px bottom corners. It
-  follows the field's hover and focus fills (`--lip-fill`, `--lip-line`), so the two read as one
-  object. The recent-searches dropdown covers it.
+- **The lip and the field are one outline** (owner smoke, 2026-12-08: a lip laid over the field looked
+  patched on). Explore draws them itself (`.slab` / `.shell`; the input is `SearchField`'s
+  `frame={false}`, clear): a grid of pieces that meet edge to edge (the field either side of the lip,
+  the field over it, a 9px concave fillet each side, the lip's neck and its foot with 16px bottom
+  corners), so no hairline crosses the join and the translucent `--surface-2` fill never doubles. The
+  fillet's curve runs from radius 9 to 10 about its square's outer corner, so it meets the straight
+  lines on their own pixels. Hover lifts the whole fill to `--surface-3`. The light sits behind both.
+  The recent-searches dropdown covers the lip.
+- **Focus** (owner pick "A + B's light + a bleed", 2026-12-08): the whole outline takes the scope's
+  colour (`--tone` at 70%; All `--text-muted`), its colour bleeds inwards (a 24% `--tone` wash,
+  `--scope-bleed`, registered in app.css so it fades: a 10px inset shadow along straight edges, a
+  matching radial fall-off round the fillets, never along a join), the fill lifts to `--surface-3`,
+  and the scope's light rises. The outline is the focus ring: the input draws none (contrast themes
+  keep a `Highlight` ring).
 - **The thumb** is a pill one column wide (the options are equal columns, so it moves by index in CSS,
   never by a measured width). It takes the picked source's colour: a 22% `--tone` fill, a 42% inset
   ring, and the picked option's icon in `--tone`. On All it is neutral. It glides over 1.5 × `--dur-view`.
@@ -562,10 +572,12 @@ Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
   ("Search TIDAL", "Search Local", "Search your sources").
 - **The scope's light** (AR-11, `ScopeLight.svelte`): a soft patch per source behind the field (34% `--tone`, blurred 30px),
   spread across it on All (TIDAL's left, Local's right). A picked source's patch glides to the centre
-  and widens over 3 × `--dur-view` while the others fade. It moves only on a scope change; with reduced
-  motion it fades instead of gliding.
+  and widens over 3 × `--dur-view` while the others fade. It rests at 60% opacity and rises to full
+  (scaled 1.12 × 1.25) over 2 × `--dur-view` while the field after it has focus. It moves only on a scope
+  change or that focus; with reduced motion it fades instead of gliding or growing.
 - The suggestion chips sit 6px further down, so the lip has room of its own.
-- **Rack** keeps its light-bar keys in their tray: no lip, thumb or light (rack.css). **Contrast themes:**
+- **Rack** keeps its light-bar keys in their tray: no outline pieces, thumb or light; the field is the rack's
+  readout and the keys a row under it (rack.css). **Contrast themes:**
   the picked option takes `Highlight`.
 
 Only the sources in scope are asked. With one source that searches there is no switch and the search is
@@ -578,8 +590,10 @@ Explore's, and a submitted search opens Explore on it.
   a 26px pill. Only the picked one opens its name (12.5px/600; the width opens over 1.5 ×
   `--dur-view`, capped at 80px) on a 26% `--tone` fill, with its icon in `--tone`. The others name
   themselves in their tooltip and accessible name.
-- **The field** is then drawn as a box (the `.search-input` recipe, focus by `:focus-within`) around a
-  bare input, followed by the × and the pills, so they never cover the text.
+- **The field** is then drawn as a box (the `.search-input` recipe) around a bare input, followed by
+  the × and the pills, so they never cover the text. Its focus is Explore's: the border in the scope's
+  colour, the inward `--scope-bleed` wash (one inset shadow, the box being one piece) and the light's
+  rise.
 - **Shared with Explore:** the field's icon and colour follow the scope, and the scope's light
   (`ScopeLight.svelte`, AR-11) sits behind the field in `.home-search`.
 
@@ -589,7 +603,7 @@ does the same once the recent-searches list is closed. **Explore keeps its last 
 type and scope included, and emptying the field forgets it.
 
 **Top blocks** (`SearchTopView.svelte`), the All scope, stack one block per source in the switch's order.
-Each heads with the source's name (the section heading) and a *See all* that switches to its scope. Its body is the source's
+Each heads with the source's mark (18px, in its `--tone`, as on the switch) and name (the section heading) and a *See all* that switches to its scope. Its body is the source's
 best few: five tracks in a compact table, then Albums and Artists carousels of six. A source that
 cannot answer, or whose answer failed, says so in its own block (`SourceNotice`): one 13px
 `--text-muted` line, the message below it at 12.5px muted when the source gave one, and *Retry* where

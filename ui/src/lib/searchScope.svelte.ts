@@ -66,7 +66,9 @@ export interface ScopeOption {
   tone: string;
 }
 
-function sourceIcon(entry: Pick<SourceEntry, "kind">): IconName {
+/// A source's mark: on the scope switch, in the search field, and on its
+/// block of results.
+export function sourceIcon(entry: Pick<SourceEntry, "kind">): IconName {
   return entry.kind === "tidal" ? "tidal" : "hard-drive";
 }
 

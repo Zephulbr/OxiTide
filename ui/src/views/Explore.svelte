@@ -29,7 +29,7 @@
   import { sourceBlock, sourceKinds, tidalBlock, type BlockKind } from "../lib/searchBlocks";
   import { kindsWithResults, searchCorrecting } from "../lib/searchResults";
   import { canAnswer, searchSources, sourceLabel, sourceNotice, type PanelData } from "../lib/searchTabs";
-  import { ALL, inScope, resolveScope, scopeOptions, scopePlaceholder, searchScope, stepScope } from "../lib/searchScope.svelte";
+  import { ALL, inScope, resolveScope, scopeOptions, scopePlaceholder, searchScope, sourceIcon, stepScope } from "../lib/searchScope.svelte";
   import { createSourceSearch, SOURCE_SEARCH_LIMIT } from "../lib/sourceSearch.svelte";
   import { sources, type SourceEntry } from "../lib/sources.svelte";
   import { fetchShared, load as loadCached, peek } from "../lib/viewCache";
@@ -286,6 +286,8 @@
     tabSources.map((entry) => ({
       key: entry.key,
       label: sourceLabel(entry),
+      icon: sourceIcon(entry),
+      tone: entry.kind,
       data: entry.key === "tidal" ? tidalPanel : panelOf(entry),
     })),
   );
@@ -530,26 +532,42 @@
 <header class="page-head explore-head" class:searching>
 <h2>{t("route.explore")}</h2>
 <div class="search-block" class:scoped={options.length > 0}>
-<div class="field">
+<div class="slab" data-source-tone={fieldTone ?? ALL}>
   <ScopeLight {options} value={activeScope} />
-  <SearchField
-    value={search.query}
-    oninput={onSearchInput}
-    onsearch={runSearch}
-    busy={activeBusy && activeHasResults}
-    icon={fieldIcon}
-    tone={fieldTone}
-    {placeholder}
-  />
-</div>
-{#if options.length > 0}
-  <!-- Where the search looks (UP-D1): All, or one source, on a lip hanging from
-       the field. Shown before anything is typed, so the first search already asks
-       only what is picked. -->
-  <div class="scope">
-    <SearchScopeSwitch value={activeScope} {options} label={t("search.tabs")} onchange={pick} />
+  {#if options.length > 0}
+    <!-- The field and its lip drawn as one outline: pieces that meet edge to
+         edge (the field either side of the lip, the field over it, the two
+         fillets, the lip's neck and foot), so no line crosses the join and
+         one translucent fill never doubles. -->
+    <span class="shell wing start" aria-hidden="true"></span>
+    <span class="shell top" aria-hidden="true"></span>
+    <span class="shell wing end" aria-hidden="true"></span>
+    <span class="shell fillet start" aria-hidden="true"></span>
+    <span class="shell neck" aria-hidden="true"></span>
+    <span class="shell fillet end" aria-hidden="true"></span>
+    <span class="shell foot" aria-hidden="true"></span>
+  {/if}
+  <div class="field">
+    <SearchField
+      value={search.query}
+      oninput={onSearchInput}
+      onsearch={runSearch}
+      busy={activeBusy && activeHasResults}
+      icon={fieldIcon}
+      tone={fieldTone}
+      frame={options.length === 0}
+      {placeholder}
+    />
   </div>
-{/if}
+  {#if options.length > 0}
+    <!-- Where the search looks (UP-D1): All, or one source, on a lip hanging from
+         the field. Shown before anything is typed, so the first search already asks
+         only what is picked. -->
+    <div class="scope">
+      <SearchScopeSwitch value={activeScope} {options} label={t("search.tabs")} onchange={pick} />
+    </div>
+  {/if}
+</div>
 {#if ready && tidalBrowse && !searching && chips.length > 0}
   <div class="chips" role="group" aria-label={t("search.suggestions")}>
     {#each chips as chip (chip.value)}
@@ -704,34 +722,173 @@
     width: min(680px, 100%);
     margin-inline: auto;
   }
-  /* The field and its light (ScopeLight, under everything in the block's
-     stacking context). No z-index of its own: the recent-searches dropdown's
-     z-index then counts in the block, over the lip. */
+  /* The field, its lip and their light (ScopeLight, under everything in the
+     block's stacking context). With a scope, a grid: the field across the
+     first row; under it the fillet, the lip and the fillet, centred between
+     two equal wings. Nothing here takes a z-index but the lip's keys, so
+     the recent-searches dropdown counts in the block, over the lip. */
+  .slab {
+    --fill: var(--surface-2);
+    --edge: var(--line);
+    --fillet: 9px;
+    /* The focus wash's fall-off from the fillets' curves, matching the
+       pieces' 10px inset shadow along the straight edges: half the wash at
+       the line's inner edge (radius 10), gone by 21. */
+    --bleed-ring:
+      transparent 10px,
+      color-mix(in srgb, var(--scope-bleed) 50%, transparent) 10px,
+      color-mix(in srgb, var(--scope-bleed) 31%, transparent) 12.5px,
+      color-mix(in srgb, var(--scope-bleed) 16%, transparent) 15px,
+      color-mix(in srgb, var(--scope-bleed) 7%, transparent) 17.5px,
+      transparent 21px;
+    position: relative;
+    display: grid;
+    transition: --scope-bleed var(--dur-state) var(--ease-enter);
+  }
+  .scoped .slab {
+    grid-template-columns: 1fr var(--fillet) auto var(--fillet) 1fr;
+    grid-template-rows: auto var(--fillet) auto;
+  }
   .field {
     position: relative;
+    grid-area: 1 / 1 / 2 / -1;
   }
-  /* The scope's lip hangs from the field's bottom edge, centred; the chips
-     sit a step further down. */
+  /* Hover lifts the whole outline's fill, as the shared field recipe does
+     (app.css `.search-input`). Focus (owner pick, 2026-12-08): the outline
+     takes the scope's colour (the muted text colour on All), its colour
+     bleeds a little way in, and the light behind rises (ScopeLight). The
+     outline is the focus ring, so the input draws none. */
+  .slab:has(:global(.search-bar-input:hover)) {
+    --fill: var(--surface-3);
+  }
+  .slab:has(:global(.search-bar-input:focus)) {
+    --fill: var(--surface-3);
+    --edge: color-mix(in srgb, var(--tone) 70%, transparent);
+    --scope-bleed: color-mix(in srgb, var(--tone) 24%, transparent);
+  }
+  .shell {
+    position: relative;
+    overflow: hidden;
+    background: var(--fill);
+    border: 0 solid var(--edge);
+    pointer-events: none;
+    transition:
+      background var(--dur-state) var(--ease-enter),
+      border-color var(--dur-state) var(--ease-enter);
+  }
+  /* The wash along a straight edge: an inset shadow on a box that runs past
+     the piece's open sides, clipped there, so it lies only along the lines
+     the piece draws and never along a join. */
+  .wing::after,
+  .top::after,
+  .foot::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 10px var(--scope-bleed);
+  }
+  /* The field's outline: open where the lip leaves it. Each wing's bottom
+     hairline ends where its fillet's curve begins. */
+  .wing {
+    grid-row: 1;
+    border-width: 1px;
+  }
+  .wing.start {
+    grid-column: 1;
+    border-right-width: 0;
+    border-radius: var(--radius-control) 0 0 var(--radius-control);
+  }
+  .wing.start::after {
+    right: -20px;
+    border-radius: calc(var(--radius-control) - 1px) 0 0 calc(var(--radius-control) - 1px);
+  }
+  .wing.end {
+    grid-column: 5;
+    border-left-width: 0;
+    border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  }
+  .wing.end::after {
+    left: -20px;
+    border-radius: 0 calc(var(--radius-control) - 1px) calc(var(--radius-control) - 1px) 0;
+  }
+  /* The field over the lip: its top line, and the wash from both fillets'
+     curves where they turn under it. */
+  .top {
+    grid-area: 1 / 2 / 2 / 5;
+    border-top-width: 1px;
+    background:
+      radial-gradient(circle at 0 calc(100% + var(--fillet)), var(--bleed-ring)),
+      radial-gradient(circle at 100% calc(100% + var(--fillet)), var(--bleed-ring)),
+      var(--fill);
+  }
+  .top::after {
+    inset: 0 -20px -20px;
+  }
+  /* The concave corners between the field and the lip: the fill outside a
+     quarter circle, and the hairline on it. The circle's centre is the
+     square's outer bottom corner and its line runs from radius 9 to 10, so it
+     meets the wing's bottom line and the foot's side line on their own pixels.
+     The line's ends spill a pixel onto the top piece and the neck, which
+     draw no line there. */
+  .fillet {
+    overflow: visible;
+    grid-row: 2;
+    background:
+      radial-gradient(circle at var(--at) 100%, var(--bleed-ring)),
+      radial-gradient(circle at var(--at) 100%, transparent calc(var(--fillet) - 0.5px), var(--fill) calc(var(--fillet) + 0.5px));
+  }
+  .fillet.start {
+    --at: 0;
+    grid-column: 2;
+  }
+  .fillet.end {
+    --at: 100%;
+    grid-column: 4;
+  }
+  .fillet::before {
+    content: "";
+    position: absolute;
+    inset: -1px 0 0;
+    background: radial-gradient(
+      circle at var(--at) 100%,
+      transparent calc(var(--fillet) - 0.4px),
+      var(--edge) calc(var(--fillet) + 0.2px),
+      var(--edge) calc(var(--fillet) + 0.8px),
+      transparent calc(var(--fillet) + 1.4px)
+    );
+  }
+  .fillet.start::before {
+    right: -1px;
+  }
+  .fillet.end::before {
+    left: -1px;
+  }
+  .neck {
+    grid-area: 2 / 3;
+    background:
+      radial-gradient(circle at calc(0px - var(--fillet)) 100%, var(--bleed-ring)),
+      radial-gradient(circle at calc(100% + var(--fillet)) 100%, var(--bleed-ring)),
+      var(--fill);
+  }
+  /* The lip's body: its sides start under the fillets' curves. */
+  .foot {
+    grid-area: 3 / 3;
+    border-width: 0 1px 1px;
+    border-radius: 0 0 16px 16px;
+  }
+  .foot::after {
+    top: -20px;
+    border-radius: 0 0 15px 15px;
+  }
+  /* The keys, over the neck and foot. */
   .scope {
     position: relative;
     z-index: 1;
-    display: flex;
-    justify-content: center;
-  }
-  .scoped .scope {
-    margin-top: -10px;
+    grid-area: 2 / 3 / 4 / 4;
   }
   .scoped .chips {
     margin-top: 6px;
-  }
-  /* The lip follows the field's hover and focus fills (app.css
-     `.search-input`), so the two stay one object. */
-  .search-block:has(:global(.search-bar-input:hover)) .scope {
-    --lip-fill: var(--surface-3);
-  }
-  .search-block:has(:global(.search-bar-input:focus)) .scope {
-    --lip-fill: color-mix(in srgb, var(--accent) 8%, var(--surface-2));
-    --lip-line: color-mix(in srgb, var(--accent) 28%, var(--line));
   }
   /* One row: chips that would wrap are clipped (CSS, not a measured count,
      so the queue glide sees the final layout). Centred under the field. */

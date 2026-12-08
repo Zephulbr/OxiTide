@@ -343,6 +343,15 @@ body.dragging [data-drop-refused] * {
 [data-source-tone="tidal"] { --tone: var(--source-tidal); }
 [data-source-tone="local"] { --tone: var(--source-local); }
 
+/* A scoped search field's focus (Explore's and Home's): its outline takes the
+   scope's colour and a soft wash of it bleeds inwards from the edge. Registered
+   so the wash fades in, gradients included (Explore's field is drawn in pieces). */
+@property --scope-bleed {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
+
 /* Search/filter fields (Explore, track filters): one shared recipe so every
    text field reads as the same object. Components only add sizing. Focus uses
    a soft accent wash + faint glow instead of a hard accent border. */

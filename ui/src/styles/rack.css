@@ -287,23 +287,25 @@
   margin: 4px 0 20px;
 }
 /* The search scope: the rack keeps its keys in their tray, so Explore's lip
-   (its fill, fillets and sliding thumb) and the light behind a search field
-   (Explore's and Home's) go. */
-:root[data-mode="rack"] .rack-main .scope-light {
+   (the outline drawn round field and lip, and the sliding thumb) and the
+   light behind a search field (Explore's and Home's) go. The field is the
+   rack's readout like any other, the keys a row under it. */
+:root[data-mode="rack"] .rack-main .scope-light,
+:root[data-mode="rack"] .rack-main .search-block .shell,
+:root[data-mode="rack"] .rack-main .search-block .lip .thumb {
   display: none;
 }
 :root[data-mode="rack"] .rack-main .search-block .lip {
   padding: 0;
-  border: 0;
-  background: none;
 }
-:root[data-mode="rack"] .rack-main .search-block .lip::before,
-:root[data-mode="rack"] .rack-main .search-block .lip::after,
-:root[data-mode="rack"] .rack-main .search-block .lip .thumb {
-  display: none;
+:root[data-mode="rack"] .rack-main .search-block.scoped .slab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
 }
-:root[data-mode="rack"] .rack-main .search-block.scoped .scope {
-  margin-top: 0;
+:root[data-mode="rack"] .rack-main .search-block.scoped .field {
+  align-self: stretch;
 }
 
 /* ---- Readouts: text inputs and selects read as VFDs ---- */

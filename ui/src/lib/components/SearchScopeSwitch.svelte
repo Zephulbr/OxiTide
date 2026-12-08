@@ -2,9 +2,9 @@
   import Icon from "./Icon.svelte";
   import type { ScopeOption } from "../searchScope.svelte";
 
-  /// Explore's search scope (UP-D1): a lip hanging from the search field, moulded
-  /// from the field's own fill, with a thumb in the picked source's colour that
-  /// slides between the options. The thumb's place is CSS (equal columns, an
+  /// Explore's search scope (UP-D1): the keys of a lip hanging from the search
+  /// field (the page draws the field and lip as one outline), with a thumb in
+  /// the picked source's colour that slides between the options. The thumb's place is CSS (equal columns, an
   /// index), never a measured width. Keeps the `.segmented` + `.active` hooks the
   /// Rack skin restyles as light-bar keys. Arrow keys move focus between options
   /// and never reach the global transport shortcuts.
@@ -59,47 +59,12 @@
 </div>
 
 <style>
-  /* The lip: the field's fill and hairline on three sides, its top on the
-     field's bottom edge, with a concave fillet on each side so it reads as
-     one piece with the field. The page sets `--lip-fill` and `--lip-line` to
-     the field's hover and focus fills, so the two stay one object. */
+  /* The keys' room inside the lip. The page draws the lip's outline and
+     fill as one piece with its field (Explore's `.shell`); the keys sit in
+     the lip's neck and foot, clear of its side lines. */
   .lip {
-    --fill: var(--lip-fill, var(--surface-2));
-    --edge: var(--lip-line, var(--line));
-    --fillet: 9px;
-    position: relative;
     display: flex;
-    padding: 4px 5px 5px;
-    border: 1px solid var(--edge);
-    border-top: 0;
-    border-radius: 0 0 16px 16px;
-    background: var(--fill);
-    transition:
-      background var(--dur-state) var(--ease-enter),
-      border-color var(--dur-state) var(--ease-enter);
-  }
-  .lip::before,
-  .lip::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    width: var(--fillet);
-    height: var(--fillet);
-    pointer-events: none;
-  }
-  /* A quarter circle cut out of a square: the fill outside the curve, and the
-     hairline on it, continuing the lip's side edge. */
-  .lip::before {
-    right: 100%;
-    background:
-      radial-gradient(circle at 0 100%, transparent calc(var(--fillet) - 1px), var(--edge) calc(var(--fillet) - 0.5px), transparent calc(var(--fillet) + 0.5px)),
-      radial-gradient(circle at 0 100%, transparent calc(var(--fillet) - 0.5px), var(--fill) var(--fillet));
-  }
-  .lip::after {
-    left: 100%;
-    background:
-      radial-gradient(circle at 100% 100%, transparent calc(var(--fillet) - 1px), var(--edge) calc(var(--fillet) - 0.5px), transparent calc(var(--fillet) + 0.5px)),
-      radial-gradient(circle at 100% 100%, transparent calc(var(--fillet) - 0.5px), var(--fill) var(--fillet));
+    padding: 4px 6px 6px;
   }
   .keys {
     position: relative;

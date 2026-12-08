@@ -22,6 +22,7 @@
     icon = "search",
     tone,
     end,
+    frame = true,
   }: {
     value: string;
     oninput: (value: string) => void;
@@ -42,6 +43,9 @@
     /// field is then drawn as a box around a bare input, so they never cover
     /// the text.
     end?: Snippet;
+    /// False when the page draws the field's outline and fill itself (Explore,
+    /// whose field and scope lip are one outline): the input is then clear.
+    frame?: boolean;
   } = $props();
 
   let input: HTMLInputElement | undefined = $state();
@@ -119,7 +123,7 @@
     bind:this={input}
     id="search-input"
     name="oxitide-search"
-    class={end ? "bare" : "search-input search-bar-input"}
+    class={end ? "bare" : frame ? "search-input search-bar-input" : "search-bar-input unframed"}
     {value}
     oninput={(event) => onInput(event.currentTarget.value)}
     onkeydown={onKeydown}
@@ -217,6 +221,50 @@
     font-size: 15px;
     box-shadow: var(--shadow-panel);
   }
+  /* The page draws the outline and fill; the border stays, clear, so the
+     text sits where a framed field's does. */
+  .unframed {
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    background: none;
+    color: var(--text);
+    box-shadow: none;
+  }
+  .unframed::placeholder {
+    color: var(--text-muted);
+  }
+  /* The page's outline shows the focus (Explore's takes the scope's colour). */
+  .unframed:focus-visible {
+    outline: none;
+  }
+  /* A scoped field's focus (Home's launcher): the outline takes the scope's
+     colour, the muted text colour on All, and a wash of it bleeds inwards
+     (app.css `--scope-bleed`; Explore's outline does the same). */
+  .search-bar {
+    --focus-tone: var(--text-muted);
+  }
+  .search-bar[data-source-tone] {
+    --focus-tone: var(--tone);
+  }
+  .framed .box {
+    transition:
+      background var(--dur-state) var(--ease-enter),
+      border-color var(--dur-state) var(--ease-enter),
+      --scope-bleed var(--dur-state) var(--ease-enter);
+  }
+  .framed .box:focus-within {
+    --scope-bleed: color-mix(in srgb, var(--focus-tone) 24%, transparent);
+    border-color: color-mix(in srgb, var(--focus-tone) 70%, transparent);
+    background: var(--surface-3);
+    box-shadow:
+      inset 0 0 10px var(--scope-bleed),
+      var(--shadow-panel);
+  }
+  @media (forced-colors: active) {
+    .unframed:focus-visible {
+      outline: 2px solid Highlight;
+    }
+  }
   .search-icon {
     position: absolute;
     z-index: 1;
@@ -263,7 +311,9 @@
     height: 48px;
     padding: 0 5px 0 44px;
     font-size: 15px;
-    box-shadow: var(--shadow-panel);
+    box-shadow:
+      inset 0 0 10px var(--scope-bleed),
+      var(--shadow-panel);
   }
   .compact.framed .box {
     height: 40px;
