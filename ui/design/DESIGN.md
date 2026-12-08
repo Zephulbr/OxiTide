@@ -568,11 +568,13 @@ Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
   starting at 0.75 × `--dur-view`): both recesses become part of the field, the recent searches left
   of the keys and the suggestions (top artists only, no recent search) right of them, which stay
   while typing. It closes on Enter, a pick, Esc or leaving the field, and runs back, straightening
-  first. The words before the lip fade out at once and back once it has closed. Esc closes it and
-  keeps focus in the field; a click on the field opens it again. In the pocket the recent searches
-  that match what is typed are the recess's words (below), scrolled sideways with a 12px fade at
-  the end when they don't fit, then the clear-all ×; none matching leaves the mark and the ×. They
-  fade in at 0.7 × `--dur-view`. With reduced
+  first. Esc closes it and keeps focus in the field; a click on the field opens it again. In the
+  pocket the recent searches are the recess's words (below) on the very same pixels, so they stay put
+  while the outline opens and closes round them, as the words after the lip do (owner smoke: a fade
+  out and back in read as a blink); they hand over at once both ways. While typing, every recent
+  search stays listed, the ones that match first (owner smoke: an empty list read as a bug). They
+  scroll sideways with a 12px fade at the end when they don't fit; then the clear-all ×, which fades
+  in at 0.7 × `--dur-view`. With reduced
   motion the shape changes at once and only the content fades. Home, which has no lip, keeps the
   dropdown.
 - **The thumb** is a pill one column wide (the options are equal columns, so it moves by index in CSS,

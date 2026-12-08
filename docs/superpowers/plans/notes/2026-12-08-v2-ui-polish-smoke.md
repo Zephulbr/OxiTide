@@ -55,8 +55,9 @@ looked out of place over the lip):
       field's edges and the steps straighten, opening a pocket with the recent searches left of the
       keys (the chips there step aside) and only the suggested artists right of them; the open
       shape's bottom corners match its top ones. Esc closes it with the cursor still in the field;
-      a click on the field opens it again. Type: only matching ones stay; with none it stays open,
-      the suggested artists still on the right. Arrow keys pick
+      a click on the field opens it again. The recent searches stay put while the outline opens
+      round them (no blink). Type: the matching ones move first, the others stay listed, and the
+      suggested artists stay on the right. Arrow keys pick
       one (it scrolls into view) and Enter searches it; a click does too; × forgets them all; Esc or
       leaving the field runs the shape back. Home keeps its dropdown.
 

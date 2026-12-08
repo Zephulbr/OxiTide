@@ -245,10 +245,14 @@ describe("Explore search scope", () => {
     const right = () => [...document.querySelectorAll(".side.end .link")].map((c) => c.textContent?.trim());
     await waitFor(() => expect(right()).toEqual(["Caribou"]));
 
-    // Typing keeps it open, matches or none, with the suggestions after the lip.
+    // Typing keeps it open with every recent search, the ones that match first,
+    // and the suggestions after the lip.
+    const listed = () => screen.getAllByRole("option").map((o) => o.textContent?.trim());
+    await fireEvent.input(field, { target: { value: "ai" } });
+    expect(listed()).toEqual(["Air", "Bonobo"]);
     await fireEvent.input(field, { target: { value: "zz" } });
     expect(document.querySelector(".slab")?.classList.contains("open")).toBe(true);
-    expect(screen.queryAllByRole("option")).toHaveLength(0);
+    expect(listed()).toEqual(["Bonobo", "Air"]);
     expect(right()).toEqual(["Caribou"]);
     await fireEvent.input(field, { target: { value: "" } });
 

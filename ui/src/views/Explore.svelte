@@ -1015,10 +1015,12 @@
     z-index: 1;
     grid-area: 2 / 3 / 4 / 4;
   }
-  /* The recent searches in the pocket, laid out as they rest before the lip:
-     the mark, the words, then the clear-all; scrolled sideways when they don't
-     fit (the arrow keys bring theirs into view). They fade in once the outline
-     has opened round them. */
+  /* The recent searches in the pocket, laid out exactly as they rest before
+     the lip (the same mark and words on the same pixels), so they take over
+     from the recess in place and stay put while the outline opens round them,
+     as the words after the lip do (owner smoke, 2026-12-08). Then the
+     clear-all, which fades in once the outline has opened. Scrolled sideways
+     when they don't fit (the arrow keys bring theirs into view). */
   .pocket {
     position: relative;
     z-index: 1;
@@ -1027,6 +1029,8 @@
     align-items: center;
     min-width: 0;
     padding: 0 6px 0 var(--recess-pad);
+  }
+  .pocket .forget {
     animation: pocket-in var(--dur-state) var(--ease-enter) calc(var(--dur-view) * 0.7) backwards;
   }
   @keyframes pocket-in {
@@ -1040,7 +1044,7 @@
     align-items: center;
     flex: 0 1 auto;
     min-width: 0;
-    padding: 2px 12px 2px 2px;
+    padding: 2px 12px 2px 0;
     overflow-x: auto;
     scrollbar-width: none;
     mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
@@ -1106,19 +1110,10 @@
     color: var(--text);
     text-decoration-color: color-mix(in srgb, var(--tone) 70%, transparent);
   }
-  /* The chips before the lip give the pocket their place while it is open,
-     and come back once it has closed. */
-  .side.start {
-    transition:
-      opacity var(--dur-state) var(--ease-enter) calc(var(--dur-view) * 1.4),
-      visibility 0s linear calc(var(--dur-view) * 1.4);
-  }
+  /* The words before the lip hand over to the pocket's, which lie on the same
+     pixels, at once both ways, so nothing blinks. */
   .open .side.start {
     visibility: hidden;
-    opacity: 0;
-    transition:
-      opacity 80ms linear,
-      visibility 0s linear 80ms;
   }
   .scoped .row {
     margin-top: 6px;

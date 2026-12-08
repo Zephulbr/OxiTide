@@ -61,7 +61,14 @@
   let dismissed = $state(false);
   let active = $state(-1);
 
-  const suggestions = $derived(history.matches(value));
+  /// The recent searches that match what is typed; with an offer, every recent
+  /// search with those first, so the page's list never stands empty while there
+  /// are any (owner smoke, 2026-12-08).
+  const suggestions = $derived.by(() => {
+    const hits = history.matches(value);
+    if (!offer) return hits;
+    return [...hits, ...history.entries.filter((entry) => !hits.includes(entry))];
+  });
   const showSuggestions = $derived(focused && !dismissed && suggestions.length > 0);
   /// Whether the list is open: with an offer, for as long as the field has focus
   /// (the page's pocket stays steady while matches come and go as one types);
