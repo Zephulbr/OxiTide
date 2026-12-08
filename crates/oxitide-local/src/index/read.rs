@@ -616,6 +616,21 @@ const ALBUM_YEAR: &str = "(SELECT l.year FROM locations l
     WHERE l.album_id = a.id AND l.track_id IS NOT NULL
     ORDER BY l.volume_id, l.root_path, l.relative_path LIMIT 1)";
 
+/// The artist id of album `a` when it has no album artist and every credited artist
+/// on its keyed locations is the same one (UP-D5); NULL otherwise. An album keyed by
+/// its folder (no album artist, V2-D29) whose files all name one artist reads as
+/// that artist's album: shown under their name, sorted by it, and listed on the
+/// Artists page as one of their albums. Nothing is written; the album's key and id
+/// stay as they are.
+const SOLE_ARTIST: &str = "(SELECT CASE WHEN COUNT(DISTINCT s.artist_id) = 1
+            THEN MIN(s.artist_id) END
+        FROM locations sl
+        JOIN location_artists s ON s.location_id = sl.id AND s.role = 'artist'
+        WHERE sl.album_id = a.id AND sl.track_id IS NOT NULL)";
+
+/// Whether album `a` has no album artist of its own (the condition of [`SOLE_ARTIST`]).
+const NO_ALBUM_ARTIST: &str = "NULLIF(a.album_artist, '') IS NULL";
+
 /// An album is listed when it has at least one keyed location. The genre
 /// token is `"; <genre>; "` (see [`Index::album_page`]): a stored genre text
 /// is `"; "`-joined, so the token matches whole genres only.
@@ -714,12 +729,19 @@ fn distinct_best(
 /// keyword varies.
 fn album_order(sort: AlbumSort, direction: SortDirection) -> String {
     let d = direction_sql(direction);
+    // The name an album shows under (`album_summary`): its album artist, else its
+    // sole track artist (UP-D5). COALESCE stops at the first value, so the subquery
+    // runs only for albums with no album artist.
+    let artist = format!(
+        "COALESCE(NULLIF(a.album_artist, ''),
+            (SELECT ar.name FROM artists ar WHERE ar.id = {SOLE_ARTIST}), '')"
+    );
     let key = match sort {
         AlbumSort::Artist => {
-            format!("COALESCE(a.album_artist, '') COLLATE NOCASE {d}, a.title COLLATE NOCASE {d}")
+            format!("{artist} COLLATE NOCASE {d}, a.title COLLATE NOCASE {d}")
         }
         AlbumSort::Title => {
-            format!("a.title COLLATE NOCASE {d}, COALESCE(a.album_artist, '') COLLATE NOCASE {d}")
+            format!("a.title COLLATE NOCASE {d}, {artist} COLLATE NOCASE {d}")
         }
         AlbumSort::Year => format!("{ALBUM_YEAR} {d}, a.title COLLATE NOCASE {d}"),
         AlbumSort::RecentlyAdded => format!("a.rowid {d}"),
@@ -914,7 +936,7 @@ fn album_artist_links(connection: &Connection, album: &str) -> rusqlite::Result<
 /// known only from files still indexing is not found, as in the album grid.
 fn album_summary(connection: &Connection, album: &str) -> rusqlite::Result<Option<AlbumSummary>> {
     let sql = format!(
-        "SELECT a.title, a.album_artist, a.compilation,
+        "SELECT a.title, NULLIF(a.album_artist, ''), a.compilation,
             (SELECT COUNT(*) FROM locations l
              WHERE l.album_id = a.id AND l.track_id IS NOT NULL),
             {ALBUM_YEAR},
@@ -922,7 +944,10 @@ fn album_summary(connection: &Connection, album: &str) -> rusqlite::Result<Optio
                 (SELECT l.art_id FROM locations l
                  WHERE l.album_id = a.id AND l.track_id IS NOT NULL AND l.art_id IS NOT NULL
                  GROUP BY l.art_id ORDER BY COUNT(*) DESC, l.art_id LIMIT 1),
-                {FETCHED_COVER})
+                {FETCHED_COVER}),
+            CASE WHEN {NO_ALBUM_ARTIST} THEN
+                (SELECT ar.id || char(31) || ar.name FROM artists ar WHERE ar.id = {SOLE_ARTIST})
+            END
          FROM albums a WHERE a.id = :album
            AND EXISTS (SELECT 1 FROM locations k
                        WHERE k.album_id = a.id AND k.track_id IS NOT NULL)"
@@ -938,13 +963,31 @@ fn album_summary(connection: &Connection, album: &str) -> rusqlite::Result<Optio
     let track_count: u32 = row.get(3)?;
     let year: Option<u32> = row.get(4)?;
     let art: Option<String> = row.get(5)?;
+    let sole: Option<String> = row.get(6)?;
     let album_ref: AlbumRef = ref_column(0, album)?;
     drop(rows);
-    let artists = album_artist_links(connection, album)?;
+    // No album artist, one track artist: the album is theirs (UP-D5). The id and name
+    // come back joined by a unit separator, which neither an id nor a tag name holds.
+    let sole = sole.and_then(|joined| {
+        joined
+            .split_once('\u{1f}')
+            .map(|(id, name)| (id.to_owned(), name.to_owned()))
+    });
+    let (artist, artists) = match (album_artist, sole) {
+        (Some(name), _) => (name, album_artist_links(connection, album)?),
+        (None, Some((id, name))) => (
+            name.clone(),
+            vec![ArtistLink {
+                artist: ref_column(6, &id)?,
+                name,
+            }],
+        ),
+        (None, None) => (String::new(), Vec::new()),
+    };
     Ok(Some(AlbumSummary {
         album: album_ref,
         title,
-        artist: album_artist.unwrap_or_default(),
+        artist,
         artists,
         year,
         art: optional_ref(5, art)?,
@@ -1099,26 +1142,32 @@ impl Index {
     }
 
     /// One page of the artist list: album artists by default, every credited
-    /// artist with `include_track_artists` (V2-D41). Artists are ordered by
+    /// artist with `include_track_artists` (V2-D41). An album's sole track artist
+    /// counts as its album artist when it has none (UP-D5). Artists are ordered by
     /// name.
     pub fn artist_page(&self, query: &ArtistQuery) -> Result<Paged<ArtistSummary>, Error> {
-        const FILTER: &str = "EXISTS (SELECT 1 FROM location_artists la
+        let filter = format!(
+            "EXISTS (SELECT 1 FROM location_artists la
                 JOIN locations l ON l.id = la.location_id
                 WHERE la.artist_id = ar.id AND l.track_id IS NOT NULL
-                  AND (:all = 1 OR la.role = 'album_artist'))";
+                  AND (:all = 1 OR la.role = 'album_artist'
+                       OR (la.role = 'artist' AND EXISTS (SELECT 1 FROM albums a
+                           WHERE a.id = l.album_id AND {NO_ALBUM_ARTIST}
+                             AND {SOLE_ARTIST} = ar.id))))"
+        );
         let all = i64::from(query.include_track_artists);
         let limit = i64::from(query.page.limit);
         let offset = i64::from(query.page.offset);
         let connection = self.reader();
         let total = count_rows(
             &connection,
-            &format!("SELECT COUNT(*) FROM artists ar WHERE {FILTER}"),
+            &format!("SELECT COUNT(*) FROM artists ar WHERE {filter}"),
             &[(":all", &all)],
         )?;
         let rows = collect_rows(
             &connection,
             &format!(
-                "SELECT ar.id, ar.name FROM artists ar WHERE {FILTER}
+                "SELECT ar.id, ar.name FROM artists ar WHERE {filter}
                  ORDER BY ar.name COLLATE NOCASE, ar.id LIMIT :limit OFFSET :offset"
             ),
             &[(":all", &all), (":limit", &limit), (":offset", &offset)],
@@ -1216,8 +1265,9 @@ impl Index {
         }))
     }
 
-    /// An artist and the albums they are the album artist of, by title. `None`
-    /// for an artist the index does not know.
+    /// An artist and the albums they are the album artist of, by title, with the
+    /// albums that have no album artist and only them as track artist (UP-D5).
+    /// `None` for an artist the index does not know.
     pub fn artist_detail(&self, artist: &ArtistRef) -> Result<Option<ArtistDetail>, Error> {
         if artist.source() != LOCAL_SOURCE_KEY {
             return Ok(None);
@@ -1228,12 +1278,15 @@ impl Index {
         };
         let album_ids = collect_rows(
             &connection,
-            "SELECT a.id FROM albums a
-             WHERE EXISTS (SELECT 1 FROM location_artists la
-                 JOIN locations l ON l.id = la.location_id
-                 WHERE la.artist_id = :artist AND la.role = 'album_artist'
-                   AND l.album_id = a.id AND l.track_id IS NOT NULL)
-             ORDER BY a.title COLLATE NOCASE, a.id",
+            &format!(
+                "SELECT a.id FROM albums a
+                 WHERE EXISTS (SELECT 1 FROM location_artists la
+                     JOIN locations l ON l.id = la.location_id
+                     WHERE la.artist_id = :artist AND la.role = 'album_artist'
+                       AND l.album_id = a.id AND l.track_id IS NOT NULL)
+                    OR ({NO_ALBUM_ARTIST} AND {SOLE_ARTIST} = :artist)
+                 ORDER BY a.title COLLATE NOCASE, a.id"
+            ),
             &[(":artist", &artist.id())],
             |row| row.get::<_, String>(0),
         )?;

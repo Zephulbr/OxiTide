@@ -445,9 +445,10 @@ async fn the_album_grid_sorts_by_each_key() {
         .albums(&all(AlbumSort::Artist, SortDirection::Ascending))
         .await
         .unwrap();
+    // Delta has no album artist and one track artist, so it sorts as Unknown's (UP-D5).
     assert_eq!(
         album_titles(&by_artist.items),
-        ["Delta", "Alpha", "Beta", "Gamma", "Now 2001"]
+        ["Alpha", "Beta", "Gamma", "Delta", "Now 2001"]
     );
 
     let by_year = catalog
@@ -975,11 +976,19 @@ async fn the_artist_list_is_album_artists_unless_track_artists_are_asked_for() {
         page: page(0, 100),
     })
     .await;
+    // Unknown is Delta's only track artist, and Delta has no album artist (UP-D5).
+    // Guest shares Gamma with Artist C, its album artist, so stays a track artist.
     assert_eq!(
         album_artists,
-        ["Artist A", "artist b", "Artist C", "Various Artists"]
+        [
+            "Artist A",
+            "artist b",
+            "Artist C",
+            "Unknown",
+            "Various Artists"
+        ]
     );
-    assert_eq!(total, 4);
+    assert_eq!(total, 5);
 
     let (with_tracks, total) = names(ArtistQuery {
         include_track_artists: true,
@@ -1008,7 +1017,69 @@ async fn the_artist_list_is_album_artists_unless_track_artists_are_asked_for() {
         .await
         .unwrap();
     assert_eq!(second.items[0].name, "Artist C");
-    assert_eq!(second.total, 4);
+    assert_eq!(second.total, 5);
+}
+
+/// UP-D5: an album with no album artist whose files all credit one artist is that
+/// artist's album, shown, sorted and listed as theirs; one with several track
+/// artists keeps no album artist. Nothing about the album's key or id changes.
+#[tokio::test]
+async fn an_album_without_an_album_artist_takes_its_sole_track_artist() {
+    let library = shelf();
+    let catalog = &library.catalog;
+    let delta_tags = on_album(song("Seven", "Unknown", 1), "Delta", None, 2005, &[]);
+    let delta = catalog
+        .album(&album_ref(&delta_tags, "loose"))
+        .await
+        .unwrap();
+    assert_eq!(delta.album.artist, "Unknown");
+    assert_eq!(
+        delta.album.artists,
+        [ArtistLink {
+            artist: artist_ref("Unknown"),
+            name: "Unknown".to_owned(),
+        }]
+    );
+
+    let unknown = catalog.artist(&artist_ref("Unknown")).await.unwrap();
+    assert_eq!(album_titles(&unknown.albums), ["Delta"]);
+
+    // Two track artists and no album artist: no one's album.
+    let r = &library.root;
+    add(
+        &library.index,
+        r,
+        "Split/01 Left.flac",
+        on_album(song("Left", "Left Artist", 1), "Split", None, 2015, &[]),
+        20,
+    );
+    add(
+        &library.index,
+        r,
+        "Split/02 Right.flac",
+        on_album(song("Right", "Right Artist", 2), "Split", None, 2015, &[]),
+        21,
+    );
+    let split_tags = on_album(song("Left", "Left Artist", 1), "Split", None, 2015, &[]);
+    let split = catalog
+        .album(&album_ref(&split_tags, "Split"))
+        .await
+        .unwrap();
+    assert_eq!(split.album.artist, "");
+    assert!(split.album.artists.is_empty());
+    let left = catalog.artist(&artist_ref("Left Artist")).await.unwrap();
+    assert!(left.albums.is_empty());
+    let listed = catalog
+        .artists(&ArtistQuery {
+            include_track_artists: false,
+            page: page(0, 100),
+        })
+        .await
+        .unwrap();
+    assert!(!listed
+        .items
+        .iter()
+        .any(|artist| artist.name == "Left Artist"));
 }
 
 #[tokio::test]
