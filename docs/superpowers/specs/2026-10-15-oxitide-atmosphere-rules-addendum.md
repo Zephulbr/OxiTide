@@ -167,4 +167,5 @@ A narrow exception to AR-1's "not on resting chrome" and "in `--accent`":
   the brightest thing on screen.
 - **Motion:** it moves only on a scope change, never on its own (no breathing or drifting).
   With reduced motion it changes by fading.
-- **Where:** Explore's search field only. Rack has no light.
+- **Where:** behind Explore's search field and Home's launcher field (added the same day, with
+  Home's "B2" scope switch), and nowhere else. Rack has no light.

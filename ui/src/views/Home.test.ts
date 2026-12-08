@@ -5,6 +5,7 @@ import { homeSearch } from "../lib/homeSearch.svelte";
 import type { Nav } from "../lib/nav.svelte";
 import { sources } from "../lib/sources.svelte";
 import { searchHistory } from "../lib/searchHistory.svelte";
+import { searchScope } from "../lib/searchScope.svelte";
 import type { Toasts } from "../lib/toasts.svelte";
 import { fakePlayer } from "../lib/test/fakes";
 import Home from "./Home.svelte";
@@ -173,6 +174,39 @@ describe("Home search field", () => {
     await fireEvent.focus(field);
     await fireEvent.click(screen.getByRole("option", { name: /Bonobo/ }));
     expect(goto).toHaveBeenCalledWith({ name: "explore", q: "Bonobo", scope: "all" });
+  });
+
+  it("picks its scope inside the field when two sources search, and searches it", async () => {
+    const caps = { search: true, library: true, favorites: true, lyrics: false, artwork: true, tag_editing: false };
+    const source = (key: "tidal" | "local", name: string, state: "ready" | "needs_setup" = "ready") =>
+      ({ key, kind: key, name, state, activity: { kind: "none" }, caps }) as const;
+    // Local not set up yet still searches (it says so on Explore), and Home shows
+    // none of its rows, so this stays a search-field test.
+    sources.apply([source("tidal", "TIDAL"), source("local", "Local", "needs_setup")]);
+    try {
+      const goto = renderHome();
+      const group = screen.getByRole("group", { name: "Search by source" });
+      // Inside the field, after the input.
+      expect(group.closest(".search-bar")).toBe(screen.getByRole("combobox").closest(".search-bar"));
+      const local = screen.getByRole("button", { name: "Local" });
+      expect(local.getAttribute("aria-pressed")).toBe("false");
+      await fireEvent.click(local);
+      expect(local.getAttribute("aria-pressed")).toBe("true");
+      const field = screen.getByRole("combobox");
+      expect(field.getAttribute("placeholder")).toBe("Search Local");
+      expect(document.querySelector(".search-bar")?.getAttribute("data-source-tone")).toBe("local");
+      await fireEvent.input(field, { target: { value: "air" } });
+      await fireEvent.keyDown(field, { key: "Enter" });
+      expect(goto).toHaveBeenCalledWith({ name: "explore", q: "air", scope: "local" });
+    } finally {
+      searchScope.reset();
+      sources.apply([{ ...source("tidal", "TIDAL") }]);
+    }
+  });
+
+  it("has no scope switch while only one source searches", () => {
+    renderHome();
+    expect(screen.queryByRole("group", { name: "Search by source" })).toBeNull();
   });
 
   it("is hidden when turned off in Settings", () => {

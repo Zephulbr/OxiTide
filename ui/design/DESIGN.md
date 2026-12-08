@@ -560,7 +560,7 @@ Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
 - **The field** swaps its magnifier for the picked source's mark in `--tone` (the glyph pops in: scale
   0.55 and −25° to rest over `--dur-view`); All keeps the magnifier. The placeholder names the scope
   ("Search TIDAL", "Search Local", "Search your sources").
-- **The scope's light** (AR-11): a soft patch per source behind the field (34% `--tone`, blurred 30px),
+- **The scope's light** (AR-11, `ScopeLight.svelte`): a soft patch per source behind the field (34% `--tone`, blurred 30px),
   spread across it on All (TIDAL's left, Local's right). A picked source's patch glides to the centre
   and widens over 3 × `--dur-view` while the others fade. It moves only on a scope change; with reduced
   motion it fades instead of gliding.
@@ -568,9 +568,20 @@ Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
 - **Rack** keeps its light-bar keys in their tray: no lip, thumb or light (rack.css). **Contrast themes:**
   the picked option takes `Highlight`.
 
-Only the sources in scope are asked. Home's launcher has no switch and searches the scope picked last,
-which its placeholder names. With one source that searches there is no switch and the search is that
-source's alone.
+Only the sources in scope are asked. With one source that searches there is no switch and the search is
+that source's alone.
+
+**Home's launcher scope** (`SearchScopePills.svelte`, owner pick "B2" of 2026-12-08) sits inside the
+field's end, so Home's masthead stays one row. It holds the same options and remembered scope as
+Explore's, and a submitted search opens Explore on it.
+- **The pills:** in a recess of the field (2px padding, `--bg` at 40%), each option is its 14px icon on
+  a 26px pill. Only the picked one opens its name (12.5px/600; the width opens over 1.5 ×
+  `--dur-view`, capped at 80px) on a 26% `--tone` fill, with its icon in `--tone`. The others name
+  themselves in their tooltip and accessible name.
+- **The field** is then drawn as a box (the `.search-input` recipe, focus by `:focus-within`) around a
+  bare input, followed by the × and the pills, so they never cover the text.
+- **Shared with Explore:** the field's icon and colour follow the scope, and the scope's light
+  (`ScopeLight.svelte`, AR-11) sits behind the field in `.home-search`.
 
 **The field** shows a × at its end while it holds a query; it empties the field and keeps the focus. Esc
 does the same once the recent-searches list is closed. **Explore keeps its last search** for the session

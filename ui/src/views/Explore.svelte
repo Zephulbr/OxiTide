@@ -5,6 +5,7 @@
   import MediaCard from "../lib/components/MediaCard.svelte";
   import SearchResultsView from "../lib/components/SearchResultsView.svelte";
   import SearchTopView from "../lib/components/SearchTopView.svelte";
+  import ScopeLight from "../lib/components/ScopeLight.svelte";
   import SearchScopeSwitch from "../lib/components/SearchScopeSwitch.svelte";
   import SourceNotice from "../lib/components/SourceNotice.svelte";
   import SourcePanel from "../lib/components/SourcePanel.svelte";
@@ -223,9 +224,7 @@
   /// magnifier (All keeps the magnifier).
   const picked = $derived(options.find((option) => option.value === activeScope));
   const fieldIcon = $derived(picked && picked.value !== ALL ? picked.icon : "search");
-  /// The light behind the field: one patch per source, spread across it on All,
-  /// the picked one alone and centred otherwise.
-  const lights = $derived(options.filter((option) => option.value !== ALL));
+  const fieldTone = $derived(picked && picked.value !== ALL ? picked.tone : undefined);
   const sourcesLoaded = $derived(sources.list.length > 0);
   const placeholder = $derived(scopePlaceholder(sources.list, scope));
 
@@ -531,27 +530,15 @@
 <header class="page-head explore-head" class:searching>
 <h2>{t("route.explore")}</h2>
 <div class="search-block" class:scoped={options.length > 0}>
-{#if lights.length > 0}
-  <!-- The scope's light behind the field (AR-11): it moves only when the scope
-       changes. -->
-  <div class="scope-light" aria-hidden="true">
-    {#each lights as light, i (light.value)}
-      <i
-        data-source-tone={light.tone}
-        class:lit={light.value === activeScope}
-        class:out={activeScope !== ALL && light.value !== activeScope}
-        style:--x={`${((i + 0.5) / lights.length) * 100}%`}
-      ></i>
-    {/each}
-  </div>
-{/if}
-<div class="field" data-source-tone={picked && picked.value !== ALL ? picked.tone : undefined}>
+<div class="field">
+  <ScopeLight {options} value={activeScope} />
   <SearchField
     value={search.query}
     oninput={onSearchInput}
     onsearch={runSearch}
     busy={activeBusy && activeHasResults}
     icon={fieldIcon}
+    tone={fieldTone}
     {placeholder}
   />
 </div>
@@ -717,13 +704,11 @@
     width: min(680px, 100%);
     margin-inline: auto;
   }
-  /* Over the lip, so the recent-searches dropdown covers it. */
+  /* The field and its light (ScopeLight, under everything in the block's
+     stacking context). No z-index of its own: the recent-searches dropdown's
+     z-index then counts in the block, over the lip. */
   .field {
     position: relative;
-    z-index: 2;
-  }
-  .field[data-source-tone] {
-    --search-icon-color: var(--tone);
   }
   /* The scope's lip hangs from the field's bottom edge, centred; the chips
      sit a step further down. */
@@ -747,45 +732,6 @@
   .search-block:has(:global(.search-bar-input:focus)) .scope {
     --lip-fill: color-mix(in srgb, var(--accent) 8%, var(--surface-2));
     --lip-line: color-mix(in srgb, var(--accent) 28%, var(--line));
-  }
-  /* The scope's light (AR-11): a soft patch per source behind the field,
-     spread across it on All; a picked source's patch glides to the centre and
-     widens while the others fade. It never moves on its own. */
-  .scope-light {
-    position: absolute;
-    z-index: 0;
-    top: -18px;
-    left: -56px;
-    right: -56px;
-    height: 84px;
-    pointer-events: none;
-    filter: blur(30px);
-  }
-  .scope-light i {
-    position: absolute;
-    top: 22%;
-    bottom: 22%;
-    left: calc(var(--x) - 30%);
-    width: 60%;
-    border-radius: 50%;
-    background: color-mix(in srgb, var(--tone) 34%, transparent);
-    transition:
-      left calc(var(--dur-view) * 3) var(--ease-enter),
-      transform calc(var(--dur-view) * 3) var(--ease-enter),
-      opacity calc(var(--dur-view) * 2) var(--ease-enter);
-  }
-  .scope-light i.lit {
-    left: 20%;
-    transform: scaleX(1.25);
-  }
-  .scope-light i.out {
-    opacity: 0;
-  }
-  /* Reduced motion: the light changes by fading, never by gliding. */
-  @media (prefers-reduced-motion: reduce) {
-    .scope-light i {
-      transition: opacity var(--dur-state) linear;
-    }
   }
   /* One row: chips that would wrap are clipped (CSS, not a measured count,
      so the queue glide sees the final layout). Centred under the field. */

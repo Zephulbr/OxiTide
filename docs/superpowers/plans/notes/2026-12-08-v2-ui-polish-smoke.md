@@ -29,6 +29,10 @@ leaving Explore lost the search):
       mark, and the light behind the field moves to that source's colour; All spreads both lights.
       The lip follows the field's hover and focus. With Windows' reduced motion on, the light
       fades instead of gliding.
+- [ ] Home's search field holds the scope at its end: three icons, the picked one opening its name
+      in its source's colour. The field's icon and the light behind it follow, as on Explore. The pick
+      is the same as Explore's (change it on one, see it on the other), and Ctrl+Tab steps it on
+      Home too. A long typed query never runs under the icons.
 - [ ] Settings → Sources: TIDAL's card carries the TIDAL mark.
 - [ ] Search, open Home, then the sidebar's Explore (or Ctrl+F): the search, its scope and its
       results are back. The × at the field's end (or Esc) empties it, and Explore then opens

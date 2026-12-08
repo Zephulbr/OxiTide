@@ -218,10 +218,10 @@ describe("Explore search scope", () => {
     const magnifier = glyph();
     await fireEvent.click(scopeButton("TIDAL"));
     await waitFor(() => expect(glyph()).not.toBe(magnifier));
-    expect(document.querySelector(".field")?.getAttribute("data-source-tone")).toBe("tidal");
+    expect(document.querySelector(".search-bar")?.getAttribute("data-source-tone")).toBe("tidal");
     await fireEvent.click(scopeButton("All"));
     await waitFor(() => expect(glyph()).toBe(magnifier));
-    expect(document.querySelector(".field")?.hasAttribute("data-source-tone")).toBe(false);
+    expect(document.querySelector(".search-bar")?.hasAttribute("data-source-tone")).toBe(false);
   });
 
   it("has no switch while only one source searches, and searches that source alone", async () => {

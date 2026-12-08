@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import Icon, { type IconName } from "./Icon.svelte";
   import Loading from "./Loading.svelte";
   import { searchHistory } from "../searchHistory.svelte";
@@ -19,6 +20,8 @@
     compact = false,
     placeholder,
     icon = "search",
+    tone,
+    end,
   }: {
     value: string;
     oninput: (value: string) => void;
@@ -30,9 +33,15 @@
     placeholder?: string;
     /// Home's smaller field; Explore's is the page's hero.
     compact?: boolean;
-    /// The glyph at the field's start: Explore shows the scope's source mark
-    /// (its colour from `--search-icon-color`), popping in when it changes.
+    /// The glyph at the field's start: the search scope's source mark on
+    /// Explore and Home, popping in when it changes.
     icon?: IconName;
+    /// A source's colour for that glyph (`data-source-tone`); muted without one.
+    tone?: string;
+    /// Controls inside the field's end, after the × (Home's scope switch). The
+    /// field is then drawn as a box around a bare input, so they never cover
+    /// the text.
+    end?: Snippet;
   } = $props();
 
   let input: HTMLInputElement | undefined = $state();
@@ -99,16 +108,18 @@
   }
 </script>
 
-<div class="search-bar" class:compact>
+<div class="search-bar" class:compact class:framed={!!end} data-source-tone={tone}>
   <span class="search-icon" aria-hidden="true">
     {#key icon}<span class="glyph"><Icon name={icon} size={16} /></span>{/key}
   </span>
-  <span class="box">
+  <!-- With controls at the end, the box is the field (the shared recipe) and
+       the input inside it is bare. -->
+  <span class="box" class:search-input={!!end}>
   <input
     bind:this={input}
     id="search-input"
     name="oxitide-search"
-    class="search-input search-bar-input"
+    class={end ? "bare" : "search-input search-bar-input"}
     {value}
     oninput={(event) => onInput(event.currentTarget.value)}
     onkeydown={onKeydown}
@@ -140,6 +151,7 @@
       onclick={clear}
     ><Icon name="x" size={15} /></button>
   {/if}
+  {#if end}<span class="end">{@render end()}</span>{/if}
   </span>
   {#if busy}
     <Loading label={t("search.searching")} />
@@ -240,6 +252,46 @@
   .clear:focus-visible {
     background: var(--surface-3);
     color: var(--text);
+  }
+  .search-bar[data-source-tone] {
+    --search-icon-color: var(--tone);
+  }
+  /* A field with controls at its end: the box is the field, sized like the
+     input above; the input inside is bare and the controls follow it. */
+  .framed .box {
+    gap: 4px;
+    height: 48px;
+    padding: 0 5px 0 44px;
+    font-size: 15px;
+    box-shadow: var(--shadow-panel);
+  }
+  .compact.framed .box {
+    height: 40px;
+    padding-left: 38px;
+    font-size: 14px;
+  }
+  .bare {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    outline: none;
+  }
+  .bare::placeholder {
+    color: var(--text-muted);
+  }
+  .framed .clear {
+    position: static;
+    flex: none;
+  }
+  .end {
+    display: flex;
+    align-items: center;
+    flex: none;
   }
   /* Home's launcher: a step smaller, so the greeting stays the page's lead. */
   .compact .search-bar-input {

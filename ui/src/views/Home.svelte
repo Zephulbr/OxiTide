@@ -27,7 +27,9 @@
   import { playArtistRadio, playTrackRadio } from "../lib/radio";
   import { settingsJump, TIDAL_SIGN_IN_ROW } from "../lib/settingsJump.svelte";
   import { sources as sourceList } from "../lib/sources.svelte";
-  import { resolveScope, scopePlaceholder, searchScope, stepScope } from "../lib/searchScope.svelte";
+  import { ALL, resolveScope, scopeOptions, scopePlaceholder, searchScope, stepScope } from "../lib/searchScope.svelte";
+  import ScopeLight from "../lib/components/ScopeLight.svelte";
+  import SearchScopePills from "../lib/components/SearchScopePills.svelte";
   import { createThrottledRead } from "../lib/throttledRead";
   import type { Toasts } from "../lib/toasts.svelte";
   import { invalidate, load as loadCached, peek, type Source } from "../lib/viewCache";
@@ -75,6 +77,11 @@
 
   const searchShown = homeSearch();
   let query = $state("");
+  /// The launcher's scope switch (UP-D1): the same options and remembered scope
+  /// as Explore's. The picked source lends the field its mark and colour.
+  const scopes = $derived(scopeOptions(sourceList.list));
+  const scopeShown = $derived(resolveScope(sourceList.list, searchScope.value));
+  const scopePicked = $derived(scopes.find((option) => option.value === scopeShown && option.value !== ALL));
 
   // While the launcher shows, the scope keys (UP-D2) move the scope it searches;
   // its placeholder names the new one.
@@ -433,16 +440,30 @@
            (spec 2026-11-17 SD-D2); Home never shows results itself. It searches
            the scope picked last (UP-D1), which its placeholder names. -->
       <div class="home-search">
+        <ScopeLight options={scopes} value={scopeShown} />
         <SearchField
           compact
           value={query}
           placeholder={scopePlaceholder(sourceList.list, searchScope.value)}
+          icon={scopePicked?.icon ?? "search"}
+          tone={scopePicked?.tone}
           oninput={(value) => (query = value)}
           onsearch={(value) => {
             const q = value.trim();
             if (q) nav.goto({ name: "explore", q, scope: searchScope.value });
           }}
+          end={scopes.length > 0 ? scopeSwitch : undefined}
         />
+        {#snippet scopeSwitch()}
+          <!-- The scope (UP-D1) inside the field's end, icons that open their
+               name (the owner's pick "B2"); Explore's is the lip. -->
+          <SearchScopePills
+            value={scopeShown}
+            options={scopes}
+            label={t("search.tabs")}
+            onchange={(key) => searchScope.pick(key)}
+          />
+        {/snippet}
       </div>
     {/if}
   </header>
@@ -721,7 +742,11 @@
   .with-search p {
     grid-area: 2 / 1;
   }
+  /* Positioned and isolated: the scope's light (ScopeLight) sits under the
+     field inside it, never under the page. */
   .home-search {
+    position: relative;
+    isolation: isolate;
     grid-area: 1 / 2;
     min-width: 0;
   }

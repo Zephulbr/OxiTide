@@ -363,7 +363,9 @@ body.dragging [data-drop-refused] * {
 .search-input:hover {
   background: var(--surface-3);
 }
-.search-input:focus {
+/* `:focus-within`: on an input it is its own focus; on a field drawn as a box
+   around a bare input (SearchField with controls at its end) it is the input's. */
+.search-input:focus-within {
   border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
   background: color-mix(in srgb, var(--accent) 8%, var(--surface-2));
   box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 16%, transparent);

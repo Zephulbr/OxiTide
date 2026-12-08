@@ -286,8 +286,12 @@
 :root[data-mode="rack"] .rack-main [role="tablist"] {
   margin: 4px 0 20px;
 }
-/* Explore's search scope: the rack keeps its keys in their tray, so the lip
-   (its fill, fillets and sliding thumb) and the light behind the field go. */
+/* The search scope: the rack keeps its keys in their tray, so Explore's lip
+   (its fill, fillets and sliding thumb) and the light behind a search field
+   (Explore's and Home's) go. */
+:root[data-mode="rack"] .rack-main .scope-light {
+  display: none;
+}
 :root[data-mode="rack"] .rack-main .search-block .lip {
   padding: 0;
   border: 0;
@@ -295,8 +299,7 @@
 }
 :root[data-mode="rack"] .rack-main .search-block .lip::before,
 :root[data-mode="rack"] .rack-main .search-block .lip::after,
-:root[data-mode="rack"] .rack-main .search-block .lip .thumb,
-:root[data-mode="rack"] .rack-main .search-block .scope-light {
+:root[data-mode="rack"] .rack-main .search-block .lip .thumb {
   display: none;
 }
 :root[data-mode="rack"] .rack-main .search-block.scoped .scope {
