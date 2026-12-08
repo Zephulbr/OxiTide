@@ -63,6 +63,10 @@
 
   const suggestions = $derived(history.matches(value));
   const showSuggestions = $derived(focused && !dismissed && suggestions.length > 0);
+  /// Whether the list is open: with an offer, for as long as the field has focus
+  /// (the page's pocket stays steady while matches come and go as one types);
+  /// the dropdown only while something matches.
+  const listOpen = $derived(offer ? focused && !dismissed : showSuggestions);
 
   function onInput(next: string) {
     dismissed = false;
@@ -93,7 +97,7 @@
       } else {
         submit(value);
       }
-    } else if (event.key === "Escape" && showSuggestions) {
+    } else if (event.key === "Escape" && listOpen) {
       event.preventDefault();
       dismissed = true;
       active = -1;
@@ -118,7 +122,7 @@
 
   $effect.pre(() => {
     if (!offer) return;
-    offer.open = showSuggestions;
+    offer.open = listOpen;
     offer.items = suggestions;
     offer.active = active;
   });

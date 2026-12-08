@@ -560,17 +560,19 @@ Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
   fill lifts to `--surface-3`, and the scope's light rises. The outline is the focus ring: the input
   draws none (contrast themes keep a `Highlight` ring).
 - **The pocket** (owner idea, 2026-12-08; it replaced the recent-searches dropdown, which looked out of
-  place over the lip): while the field has focus and recent searches match what is typed, both of the
+  place over the lip): for as long as the field has focus, typing included, once there is any recent
+  search (owner, 2026-12-08: opening and closing as matches came and went was busy), both of the
   lip's sides slide out to the field's sides (`--dur-view`) while the foot's 16px corners ease to the
   field's `--radius-control`, so the open shape's bottom corners match its top ones; then the steps
   they leave (the field's corners and the fillets) straighten into one line each (`--dur-state`,
   starting at 0.75 × `--dur-view`): both recesses become part of the field, the recent searches left
-  of the keys and the suggestions (top artists only, no recent search) right of them. Closing runs it
-  back, straightening first. The chips before the lip fade out at once and back once it has closed.
-  Esc closes it and keeps focus in the field; a click on the field opens it again. In the pocket, the recent
-  searches are one row of the recess chips' size with the history icon (no fill; a 16% `--tone`
-  wash when hovered or picked with the arrow keys), scrolled sideways with a 12px fade at the end
-  when they don't fit, then the clear-all ×; they fade in at 0.7 × `--dur-view`. With reduced
+  of the keys and the suggestions (top artists only, no recent search) right of them, which stay
+  while typing. It closes on Enter, a pick, Esc or leaving the field, and runs back, straightening
+  first. The words before the lip fade out at once and back once it has closed. Esc closes it and
+  keeps focus in the field; a click on the field opens it again. In the pocket the recent searches
+  that match what is typed are the recess's words (below), scrolled sideways with a 12px fade at
+  the end when they don't fit, then the clear-all ×; none matching leaves the mark and the ×. They
+  fade in at 0.7 × `--dur-view`. With reduced
   motion the shape changes at once and only the content fades. Home, which has no lip, keeps the
   dropdown.
 - **The thumb** is a pill one column wide (the options are equal columns, so it moves by index in CSS,
@@ -588,13 +590,19 @@ Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
   and widens over 3 × `--dur-view` while the others fade. It rests at 60% opacity and rises to full
   (scaled 1.12 × 1.25) over 2 × `--dur-view` while the field after it has focus. It moves only on a scope
   change or that focus; with reduced motion it fades instead of gliding or growing.
-- **The suggestion chips rest in the recesses** either side of the lip (owner smoke, 2026-12-08): the
-  first half of them (rounded up) before it, the rest after, level with the lip's keys and outside the
-  outline. A tray over the lip's rows takes the slab's columns (`subgrid`); the wings' columns are
-  `minmax(0, 1fr)`, so a long chip never pushes the lip off centre. Each side keeps the one row that fits,
-  spread evenly; chips there are a step smaller (26px, 12px text). Under a 560px field (a container
-  query on `.search-block`) they go back to one 30px row under the lip. The type chips while searching
-  stay a row under the lip, 6px further down so it has room of its own.
+- **The suggestions rest in the recesses** either side of the lip (owner smoke, 2026-12-08), level with
+  the lip's keys and outside the outline: the recent searches before it, the suggested artists after it
+  (with no recent search yet, the artists split between the two). A tray over the lip's rows takes the
+  slab's columns (`subgrid`); the wings' columns are `minmax(0, 1fr)`, so a long name never pushes the
+  lip off centre. **Words, not chips** (owner pick "B, with icons", 2026-12-08: bordered chips read as
+  scope keys): each side opens with its kind's mark (`history`, `user`; 13px, `--text-muted`), then the
+  names as plain 12.5px words at 88% `--text` with a faint underline (22% `--text`, 3px offset), a muted
+  dot between them; hovered, focused or picked with the arrow keys, a word takes a 16% `--tone` wash and
+  a 70% `--tone` underline. A name is cut at 170px. The side before the lip starts under the field's
+  icon (17px in); the one after ends as far from the field's other side. Each side keeps the one row that
+  fits (a dot and its word wrap together). Under a 560px field (a container query on `.search-block`)
+  they go back to one row under the lip. Without a scope (one source), the chips stay a row of pills.
+  The type chips while searching stay a row under the lip, 6px further down so it has room of its own.
 - **Rack** keeps its light-bar keys in their tray: no drawn outline, thumb or light; the field is the rack's
   readout, the keys a row under it, and the suggestion chips a row under them (rack.css). **Contrast themes:**
   the picked option takes `Highlight`.

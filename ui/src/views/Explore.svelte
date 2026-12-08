@@ -15,7 +15,7 @@
   import { splitQuickLinks, withoutVideoLinks } from "../lib/pageLinks";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
-  import Icon from "../lib/components/Icon.svelte";
+  import Icon, { type IconName } from "../lib/components/Icon.svelte";
   import Loading from "../lib/components/Loading.svelte";
   import PageSections from "../lib/components/PageSections.svelte";
   import { libraryErrorMessage, openLocalSetup } from "../lib/localLibrary";
@@ -472,10 +472,14 @@
     for (const name of topArtistNames(listened, CHIP_CAP)) add(name, false);
     return out;
   });
-  /// With a scope lip, the chips before it: the first half, rounded up.
-  const splitAt = $derived(Math.ceil(chips.length / 2));
-  /// The chips that are suggestions (top artists), not recent searches.
+  /// With a scope lip, the recesses hold the recent searches before it and the
+  /// suggestions (top artists) after it (owner, 2026-12-08); with no recent
+  /// search yet, the suggestions split between the two.
+  const recentChips = $derived(chips.filter((chip) => chip.recent));
   const suggested = $derived(chips.filter((chip) => !chip.recent));
+  const half = $derived(Math.ceil(suggested.length / 2));
+  const startChips = $derived(recentChips.length > 0 ? recentChips : suggested.slice(0, half));
+  const endChips = $derived(recentChips.length > 0 ? suggested : suggested.slice(half));
 
   const newItems = $derived<PageItem[]>(
     newToYou.map(({ artist, seed }) => ({
@@ -499,13 +503,26 @@
   }
 
   const searching = $derived(search.query.trim().length > 0);
-  const showChips = $derived(ready && tidalBrowse && !searching && chips.length > 0);
+  const chipsReady = $derived(ready && tidalBrowse && chips.length > 0);
+  const showChips = $derived(chipsReady && !searching);
 
   /// The recent searches the field offers while it has focus. With a scope lip
   /// the outline opens a pocket for them beside it (owner idea, 2026-12-08)
-  /// instead of the field's dropdown.
+  /// instead of the field's dropdown, and keeps it open for as long as the field
+  /// has focus, typing included, once there is any recent search at all.
   const recent = new RecentOffer();
-  const pocketOpen = $derived(options.length > 0 && recent.open);
+  const pocketOpen = $derived(options.length > 0 && recent.open && history.entries.length > 0);
+
+  /// A recent search or a suggestion picked from the recesses: searched as the
+  /// field's own pick is (recorded, run at once, the pocket closed).
+  function pickChip(value: string) {
+    if (options.length > 0) {
+      recent.pick(value);
+      return;
+    }
+    history.record(value);
+    runSearch(value);
+  }
   /// The lip's size, which the outline's shape is drawn round. Its own content
   /// sets it (the keys and their labels), never the window, so the shape still
   /// follows the field's width in CSS alone.
@@ -554,15 +571,31 @@
     <button
       type="button"
       class="chip"
-      onclick={() => {
-        history.record(chip.value);
-        runSearch(chip.value);
-      }}
+      onclick={() => pickChip(chip.value)}
       title={chip.recent ? t("search.again", { query: chip.value }) : t("search.for", { query: chip.value })}
     >
       <Icon name={chip.recent ? "history" : "user"} size={13} />
       <span>{chip.value}</span>
     </button>
+  {/each}
+{/snippet}
+
+<!-- A recess's words (owner pick "B, with icons", 2026-12-08): one mark for the
+     kind, then the words, so they read apart from the round scope keys. A dot
+     and its word wrap together, so a clipped row never ends on a dot. -->
+{#snippet linkList(list: readonly { value: string; recent: boolean }[], mark: IconName)}
+  <span class="mark" aria-hidden="true"><Icon name={mark} size={13} /></span>
+  {#each list as chip, i (chip.value)}
+    <span class="item">
+      {#if i > 0}<span class="dot" aria-hidden="true">·</span>{/if}
+      <button
+        type="button"
+        class="link"
+        onmousedown={(event) => event.preventDefault()}
+        onclick={() => pickChip(chip.value)}
+        title={chip.recent ? t("search.again", { query: chip.value }) : t("search.for", { query: chip.value })}
+      >{chip.value}</button>
+    </span>
   {/each}
 {/snippet}
 
@@ -615,24 +648,25 @@
            while the field has focus. The field keeps focus and the keyboard;
            the list is its combobox's listbox. -->
       <div class="pocket">
+        <span class="mark" aria-hidden="true"><Icon name="history" size={13} /></span>
         <div id="search-suggestions" class="recents" role="listbox" aria-label={t("search.recent")}>
           {#each recent.items as item, i (item)}
-            <button
-              id={`search-suggestion-${i}`}
-              type="button"
-              role="option"
-              tabindex="-1"
-              class="chip"
-              aria-selected={i === recent.active}
-              class:active={i === recent.active}
-              onmouseenter={() => recent.hover(i)}
-              onmouseleave={() => recent.hover(-1)}
-              onmousedown={(event) => event.preventDefault()}
-              onclick={() => recent.pick(item)}
-            >
-              <Icon name="history" size={13} />
-              <span>{item}</span>
-            </button>
+            <span class="item">
+              {#if i > 0}<span class="dot" aria-hidden="true">·</span>{/if}
+              <button
+                id={`search-suggestion-${i}`}
+                type="button"
+                role="option"
+                tabindex="-1"
+                class="link"
+                aria-selected={i === recent.active}
+                class:active={i === recent.active}
+                onmouseenter={() => recent.hover(i)}
+                onmouseleave={() => recent.hover(-1)}
+                onmousedown={(event) => event.preventDefault()}
+                onclick={() => recent.pick(item)}
+              >{item}</button>
+            </span>
           {/each}
         </div>
         <button
@@ -645,15 +679,21 @@
         ><Icon name="x" size={14} /></button>
       </div>
     {/if}
-    {#if showChips}
+    {#if chipsReady && (!searching || pocketOpen)}
       <!-- The suggestions tucked into the recesses either side of the lip: the
-           first half before it, the rest after. Each side keeps the one row that
-           fits (CSS); a narrow field puts them back in one row under the lip. -->
+           recent searches before it, the suggested artists after it. Each side
+           keeps the one row that fits (CSS); a narrow field puts them back in one
+           row under the lip. While the pocket is open (typing included) the side
+           after the lip stays. -->
       <div class="chips tray" role="group" aria-label={t("search.suggestions")}>
-        <div class="side start">{@render chipList(chips.slice(0, splitAt))}</div>
-        <!-- With the pocket open its recent searches are on the left, so this side
-             holds only the suggestions (owner, 2026-12-08). -->
-        <div class="side end">{@render chipList(pocketOpen ? suggested : chips.slice(splitAt))}</div>
+        {#if startChips.length > 0}
+          <div class="side start">
+            {@render linkList(startChips, recentChips.length > 0 ? "history" : "user")}
+          </div>
+        {/if}
+        {#if endChips.length > 0}
+          <div class="side end">{@render linkList(endChips, "user")}</div>
+        {/if}
       </div>
     {/if}
   {/if}
@@ -807,6 +847,8 @@
     --edge: var(--line);
     --fillet: 9px;
     --field-h: 48px;
+    /* Where the recesses' marks start: under SearchField's icon (16px in, 16px wide). */
+    --recess-pad: 17px;
     position: relative;
     display: grid;
     transition:
@@ -973,9 +1015,9 @@
     z-index: 1;
     grid-area: 2 / 3 / 4 / 4;
   }
-  /* The recent searches in the pocket: one row of the recess chips' size,
-     then the clear-all, scrolled sideways when they don't fit
-     (the arrow keys bring theirs into view). They fade in once the outline
+  /* The recent searches in the pocket, laid out as they rest before the lip:
+     the mark, the words, then the clear-all; scrolled sideways when they don't
+     fit (the arrow keys bring theirs into view). They fade in once the outline
      has opened round them. */
   .pocket {
     position: relative;
@@ -984,7 +1026,7 @@
     display: flex;
     align-items: center;
     min-width: 0;
-    padding: 0 6px 0 7px;
+    padding: 0 6px 0 var(--recess-pad);
     animation: pocket-in var(--dur-state) var(--ease-enter) calc(var(--dur-view) * 0.7) backwards;
   }
   @keyframes pocket-in {
@@ -995,27 +1037,13 @@
   /* Its end pads under the fade, so a row that fits shows whole. */
   .recents {
     display: flex;
+    align-items: center;
     flex: 0 1 auto;
-    gap: 6px;
     min-width: 0;
     padding: 2px 12px 2px 2px;
     overflow-x: auto;
     scrollbar-width: none;
     mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
-  }
-  .pocket .chip {
-    flex: none;
-    gap: 5px;
-    max-width: 200px;
-    height: 26px;
-    padding: 0 10px 0 8px;
-    background: none;
-    font-size: 12px;
-  }
-  .pocket .chip:hover,
-  .pocket .chip.active {
-    background: color-mix(in srgb, var(--tone) 16%, transparent);
-    color: var(--text);
   }
   .forget {
     display: grid;
@@ -1029,6 +1057,54 @@
   .forget:hover {
     background: var(--surface-3);
     color: var(--text);
+  }
+  /* A recess's words (owner pick "B, with icons"): the kind's mark, muted,
+     under the field's own icon; then plain words with a faint underline, a
+     dot between them. No shape, so they never read as one of the round scope
+     keys; the one the pointer or the arrow keys are on takes a 16% `--tone`
+     wash and an underline in `--tone`. */
+  .mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    margin-right: 5px;
+    color: var(--text-muted);
+  }
+  .item {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    min-width: 0;
+    max-width: 170px;
+  }
+  .dot {
+    padding-inline: 4px;
+    color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+  }
+  .link {
+    min-width: 0;
+    height: 24px;
+    padding: 0 3px;
+    border-radius: 4px;
+    overflow: hidden;
+    color: color-mix(in srgb, var(--text) 88%, transparent);
+    font-size: 12.5px;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--text) 22%, transparent);
+    text-overflow: ellipsis;
+    text-underline-offset: 3px;
+    white-space: nowrap;
+    transition:
+      background var(--dur-state) var(--ease-enter),
+      color var(--dur-state) var(--ease-enter),
+      text-decoration-color var(--dur-state) var(--ease-enter);
+  }
+  .link:hover,
+  .link:focus-visible,
+  .link.active {
+    background: color-mix(in srgb, var(--tone) 16%, transparent);
+    color: var(--text);
+    text-decoration-color: color-mix(in srgb, var(--tone) 70%, transparent);
   }
   /* The chips before the lip give the pocket their place while it is open,
      and come back once it has closed. */
@@ -1076,32 +1152,31 @@
     margin-top: 0;
     overflow: visible;
   }
-  /* A step smaller than the row's chips, so they sit level with the lip's
-     keys with room above and below in the recess. */
+  /* Level with the lip's keys, with room above and below in the recess. The
+     words start under the field's icon (`--recess-pad`) and run inwards;
+     after the lip they end as far from the field's other side. */
   .side {
     grid-row: 1;
-    justify-content: space-evenly;
-    gap: 6px;
+    align-items: center;
+    gap: 0;
     height: 30px;
-  }
-  .side .chip {
-    gap: 5px;
-    max-width: 100%;
-    height: 26px;
-    padding: 0 10px 0 8px;
-    font-size: 12px;
   }
   .side.start {
     grid-column: 1;
+    justify-content: flex-start;
+    padding-left: var(--recess-pad);
   }
   .side.end {
     grid-column: 5;
+    justify-content: flex-end;
+    padding-right: var(--recess-pad);
   }
-  /* A field too narrow for chips beside the lip: one row under it again. */
+  /* A field too narrow for words beside the lip: one row under it again. */
   @container search (max-width: 560px) {
     .tray {
       grid-area: 4 / 1 / 5 / -1;
       display: flex;
+      align-items: center;
       height: 34px;
       padding: 2px;
       margin-top: 16px;
@@ -1111,13 +1186,6 @@
     .open .side.start {
       display: contents;
       visibility: visible;
-    }
-    .side .chip {
-      gap: 6px;
-      max-width: 240px;
-      height: 30px;
-      padding: 0 12px 0 10px;
-      font-size: 13px;
     }
   }
   .chip {

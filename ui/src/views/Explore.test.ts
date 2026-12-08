@@ -242,8 +242,15 @@ describe("Explore search scope", () => {
     expect(document.querySelector(".suggest")).toBeNull();
     expect(document.querySelector(".slab")?.classList.contains("open")).toBe(true);
     expect(screen.getAllByRole("option").map((o) => o.textContent?.trim())).toEqual(["Bonobo", "Air"]);
-    const right = () => [...document.querySelectorAll(".side.end .chip")].map((c) => c.textContent?.trim());
+    const right = () => [...document.querySelectorAll(".side.end .link")].map((c) => c.textContent?.trim());
     await waitFor(() => expect(right()).toEqual(["Caribou"]));
+
+    // Typing keeps it open, matches or none, with the suggestions after the lip.
+    await fireEvent.input(field, { target: { value: "zz" } });
+    expect(document.querySelector(".slab")?.classList.contains("open")).toBe(true);
+    expect(screen.queryAllByRole("option")).toHaveLength(0);
+    expect(right()).toEqual(["Caribou"]);
+    await fireEvent.input(field, { target: { value: "" } });
 
     await fireEvent.keyDown(field, { key: "ArrowDown" });
     await fireEvent.keyDown(field, { key: "ArrowDown" });

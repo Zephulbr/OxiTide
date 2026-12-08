@@ -48,13 +48,15 @@ looked out of place over the lip):
       the scope's colour (neutral on All), a soft wash of it lies just inside the edge, and the light
       behind brightens; no white ring. Tab to the field from the keyboard: the same.
 - [x] Explore → All with results: each source's block opens with its mark in its colour.
-- [ ] Explore with an empty field: the suggestion chips rest in the recesses either side of the lip,
-      level with its keys; a narrow window puts them back in one row under it.
+- [ ] Explore with an empty field: the recesses either side of the lip hold the recent searches (left)
+      and suggested artists (right) as words with one mark each, not chips, level with the keys; a
+      narrow window puts them back in one row under it.
 - [ ] Explore, with a few recent searches: focus the field. Both of the lip's sides slide out to the
       field's edges and the steps straighten, opening a pocket with the recent searches left of the
       keys (the chips there step aside) and only the suggested artists right of them; the open
       shape's bottom corners match its top ones. Esc closes it with the cursor still in the field;
-      a click on the field opens it again. Type: only matching ones stay; none, and it closes. Arrow keys pick
+      a click on the field opens it again. Type: only matching ones stay; with none it stays open,
+      the suggested artists still on the right. Arrow keys pick
       one (it scrolls into view) and Enter searches it; a click does too; × forgets them all; Esc or
       leaving the field runs the shape back. Home keeps its dropdown.
 

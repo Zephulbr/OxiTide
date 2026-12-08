@@ -5,7 +5,8 @@
 /// keeps its keyboard handling and its combobox wiring (`search-suggestions`,
 /// `search-suggestion-<i>`, which the page's list must carry).
 export class RecentOffer {
-  /// The field has focus and recent searches match what is typed.
+  /// The field has focus (and Esc has not closed the list): open even while
+  /// nothing matches what is typed, so the page's list stays steady.
   open = $state(false);
   items = $state<readonly string[]>([]);
   /// The one the arrow keys (or the pointer) are on; -1 for none.
