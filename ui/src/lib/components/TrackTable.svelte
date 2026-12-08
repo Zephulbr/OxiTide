@@ -637,7 +637,7 @@
   }
 </script>
 
-{#snippet sortHead(key: SortKey, label: string, align: "left" | "right", extraClass = "")}
+{#snippet sortHead(key: SortKey, label: string, align: "left" | "right" | "center", extraClass = "")}
   {@const rank = view.levels.findIndex((level) => level.key === key)}
   {#if sortKeys.includes(key)}
     <th
@@ -693,7 +693,7 @@
       {@render sortHead(column, SORT_LABELS[column], column === "added" || column === "released" ? "left" : "right", "opt-col")}
     {/each}
     {@render sortHead("duration", SORT_LABELS.duration, "left")}
-    {@render sortHead("quality", SORT_LABELS.quality, "left", "quality-col")}
+    {@render sortHead("quality", SORT_LABELS.quality, "center", "quality-col")}
     <th scope="col" role={roleOf("columnheader")} class="actions-head"></th>
   </tr>
 {/snippet}
@@ -1520,6 +1520,15 @@
   .readout .rate {
     min-width: 8.5ch;
     text-align: end;
+  }
+  /* Both slots have a set width, so every readout is one width and, centred
+     under the column's heading, still lines up row to row. */
+  .readout .depth {
+    min-width: 6ch;
+    text-align: start;
+  }
+  .quality-cell {
+    text-align: center;
   }
   .badge .short {
     display: none;

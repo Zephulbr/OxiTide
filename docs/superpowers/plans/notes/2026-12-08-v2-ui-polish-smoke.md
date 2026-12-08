@@ -83,25 +83,28 @@ took the zoom keys):
 
 ## T4: quality in lists
 
-- [ ] Local → Tracks: the quality column shows the whole format ("FLAC · 24-bit · 96 kHz"), cut to
+- [x] Local → Tracks: the quality column shows the whole format ("FLAC · 24-bit · 96 kHz"), cut to
       the short form only in a narrow window.
-- [ ] TIDAL lists: hi-res tracks read MAX, not LOSSLESS. Play a track for a few seconds: its row
+- [x] TIDAL lists: hi-res tracks read MAX, not LOSSLESS. Play a track for a few seconds: its row
       then shows the bit depth and rate it played at (Settings → Playback → quality badge
       "Detailed"), the tier's standard values before that. "Compact" shows the tier only.
-- [ ] An OxiTide playlist: TIDAL entries carry the tier badge, and local entries their format.
+- [x] An OxiTide playlist: TIDAL entries carry the tier badge, and local entries their format.
 
 Owner smoke follow-up, 2026-12-08 (the badges looked cluttered and generic; detailed mode
 repeated the tier word the player bar already shows):
 
-- [ ] Detailed mode, a TIDAL list and Local → Tracks: no tags, only the numbers. The rates end
+- [x] Detailed mode, a TIDAL list and Local → Tracks: no tags, only the numbers. The rates end
       flush and the depths line up down the list ("44.1 kHz  16-bit" over "192 kHz  24-bit").
       Lossless and hi-res rows are in the tier colour, and lossy files ("320 kbps") are grey.
       Hovering shows the whole line ("MAX · 96 kHz · 24-bit", "FLAC · 96 kHz · 24-bit"). An
       unplayed Max track shows "24-bit" with the rate slot empty.
-- [ ] Compact mode: LOSSLESS is coloured text and MAX is coloured with an outline, the two
+- [x] Compact mode: LOSSLESS is coloured text and MAX is coloured with an outline, the two
       starting level; AAC is grey. Local rows keep their numbers.
-- [ ] Narrow the window below about 1180px of list width: the readout shortens to "24/96".
-- [ ] The player bar, Now Playing and Settings still say MAX / LOSSLESS.
+- [x] Narrow the window below about 1180px of list width: the readout shortens to "24/96".
+- [x] The player bar, Now Playing and Settings still say MAX / LOSSLESS.
+- [ ] The readouts (and compact mode's words) sit centred under the Quality heading and still
+      line up row to row. Play an unplayed Max track: its row fills in its rate at once and keeps
+      it after a restart.
 
 ## T5: Folders
 

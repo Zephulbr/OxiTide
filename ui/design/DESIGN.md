@@ -946,8 +946,10 @@ branches on mode.
   (V2-D18): `FLAC · 96 kHz · 24-bit` for lossless, `AAC · 256 kbps` for lossy. In a track table's
   quality column (UP-D3) every source shows the same readout, 11px 600, 0.02em tracking, tabular
   figures, never upper-cased by CSS ("kHz" keeps its case), with no tag around it: the numbers
-  alone in two slots, the rate (a `min-width: 8.5ch` slot, flush right) then the depth, so the
-  rates and depths line up down the list (`44.1 kHz  16-bit` over `192 kHz  24-bit`). A lossy
+  alone in two slots, the rate (a `min-width: 8.5ch` slot, flush right) then the depth (`6ch`,
+  flush left), so the rates and depths line up down the list (`44.1 kHz  16-bit` over
+  `192 kHz  24-bit`). Every readout is one width, centred in the column under its centred
+  heading (`sortHead`'s `center`), which keeps them in line. A lossy
   file's bitrate sits in the rate slot (`320 kbps`). The whole line with its tier or codec is the
   tooltip (`MAX · 96 kHz · 24-bit`, `FLAC · 96 kHz · 24-bit`). Lossless and Max (a local file past
   16-bit or 48 kHz counts as Max) take `--quality-tier` (the cover's tertiary colour); anything
