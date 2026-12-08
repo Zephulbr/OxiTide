@@ -17,6 +17,7 @@ export type ShortcutAction =
   | "history-forward"
   | "toggle-sidebar"
   | "toggle-queue"
+  | "toggle-now-playing"
   | "escape";
 
 /// The actions a user can rebind (UP-D2). Esc stays fixed: it closes layers and
@@ -58,6 +59,7 @@ export const SHORTCUT_ACTIONS: readonly ShortcutDef[] = [
   { id: "history-forward", key: "shortcuts.historyForward", defaults: ["Alt+ArrowRight", ""] },
   { id: "toggle-sidebar", key: "shortcuts.sidebar", defaults: ["Ctrl+KeyB", ""] },
   { id: "toggle-queue", key: "shortcuts.queue", defaults: ["KeyQ", ""] },
+  { id: "toggle-now-playing", key: "shortcuts.nowPlaying", defaults: ["KeyN", ""] },
 ];
 
 export type ShortcutTable = Readonly<Record<BindableAction, ShortcutKeys>>;
@@ -150,12 +152,16 @@ function isButtonLike(target: EventTarget | null): boolean {
 /// Whether the app will actually act on a matched shortcut. Transport keys
 /// with nothing loaded are no-ops, so the key must keep its native behavior
 /// (scrolling) instead of being swallowed by preventDefault. The scope keys act
-/// only while a search field with a scope switch is on screen.
+/// only while a search field with a scope switch is on screen. Now Playing
+/// opens only on a loaded track (as the player bar's cover does), and closes
+/// whenever it is open.
 export function isShortcutHandled(
   action: ShortcutAction,
-  opts: { hasCurrent: boolean; hasQueue: boolean; hasSidebar?: boolean; hasScope?: boolean },
+  opts: { hasCurrent: boolean; hasQueue: boolean; hasSidebar?: boolean; hasScope?: boolean; hasNowPlaying?: boolean },
 ): boolean {
   switch (action) {
+    case "toggle-now-playing":
+      return opts.hasNowPlaying ?? opts.hasCurrent;
     // Rack and the mini player have no collapsible sidebar.
     case "toggle-sidebar":
       return opts.hasSidebar ?? true;

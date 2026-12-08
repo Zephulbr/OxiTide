@@ -892,9 +892,11 @@ mode") with a "Don't show again" checkbox (`optOutLabel`).
   `--text-muted` reading "Not set" (main) or "Add" (second). Clicking one records in place: it reads
   "Press keys…" with an `--accent` border and text (a Highlight outline in forced colours);
   Backspace or Delete clears it and Esc cancels. Esc and the zoom keys stay a read-only list under
-  the rows, and *Reset to defaults* (`undo-2`, disabled while nothing changed) ends the card. A
-  key another action has asks with the hotkeys' reassign dialog; a key that edits text, moves
-  focus, is fixed, or is a global hotkey is refused with an error toast.
+  the rows, and *Reset to defaults* (`undo-2`, disabled while nothing changed) ends the card; it
+  asks first in a `ConfirmDialog` (danger confirm, also "Reset to defaults"). A key another action
+  has asks with the hotkeys' reassign dialog; a key that edits text, moves focus, is fixed, or is a
+  global hotkey is refused with an error toast. The global hotkeys refuse the same text-editing and
+  fixed keys (a global zoom key would take zoom from every app).
 
 ### 2.5 Performance (PM-D1)
 

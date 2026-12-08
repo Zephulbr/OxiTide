@@ -2284,6 +2284,16 @@
     "source": "e240e635",
     "draft": "10ad2450"
   },
+  "settings.shortcutsReset.title": {
+    "status": "machine",
+    "source": "52d1ae08",
+    "draft": "abdef2f0"
+  },
+  "settings.shortcutsReset.message": {
+    "status": "machine",
+    "source": "86a93ce9",
+    "draft": "54daa16a"
+  },
   "settings.shortcutEditing": {
     "status": "machine",
     "source": "26e54162",
@@ -6213,6 +6223,11 @@
     "status": "machine",
     "source": "aa6b8b72",
     "draft": "834a205b"
+  },
+  "shortcuts.nowPlaying": {
+    "status": "machine",
+    "source": "ae218864",
+    "draft": "5fba32b2"
   },
   "shortcuts.escape": {
     "status": "machine",

@@ -48,10 +48,10 @@ looked out of place over the lip):
       the scope's colour (neutral on All), a soft wash of it lies just inside the edge, and the light
       behind brightens; no white ring. Tab to the field from the keyboard: the same.
 - [x] Explore → All with results: each source's block opens with its mark in its colour.
-- [ ] Explore with an empty field: the recesses either side of the lip hold the recent searches (left)
+- [x] Explore with an empty field: the recesses either side of the lip hold the recent searches (left)
       and suggested artists (right) as words with one mark each, not chips, level with the keys; a
       narrow window puts them back in one row under it.
-- [ ] Explore, with a few recent searches: focus the field. Both of the lip's sides slide out to the
+- [x] Explore, with a few recent searches: focus the field. Both of the lip's sides slide out to the
       field's edges and the steps straighten, opening a pocket with the recent searches left of the
       keys (the chips there step aside) and only the suggested artists right of them; the open
       shape's bottom corners match its top ones. Esc closes it with the cursor still in the field;
@@ -63,11 +63,21 @@ looked out of place over the lip):
 
 ## T3: keyboard shortcuts
 
-- [ ] Ctrl+Tab steps the scope forward, Ctrl+Shift+Tab back, also while typing in the search
+- [x] Ctrl+Tab steps the scope forward, Ctrl+Shift+Tab back, also while typing in the search
       field.
-- [ ] Settings → System → Keyboard shortcuts: rebind one action, use the new key, then Reset. A
+- [x] Settings → System → Keyboard shortcuts: rebind one action, use the new key, then Reset. A
       key another action holds, a text-editing key (Ctrl+C, Enter) or a fixed one (Ctrl+0, the
       zoom keys) is refused with the reason.
+
+Owner smoke follow-up, 2026-12-08 (Reset acted at once; no key for Now Playing; the global hotkeys
+took the zoom keys):
+
+- [ ] Change a key, then Reset to defaults: a dialog asks first; Cancel keeps the key, Reset to
+      defaults restores them all.
+- [ ] With a track loaded, N opens Now Playing and closes it again; it does nothing while typing in
+      a field or with nothing loaded. The key can be rebound like the others.
+- [ ] Settings → System → Global hotkeys: recording Ctrl+=, Ctrl+− or Ctrl+0 (or Ctrl+C) is refused
+      with the reason, and the old binding stays.
 
 ## T4: quality in lists
 

@@ -173,6 +173,7 @@
   let shortcutClash = $state<
     { action: BindableAction; slot: number; accelerator: string; other: { action: BindableAction; slot: number } } | null
   >(null);
+  let confirmingShortcutsReset = $state(false);
   /// One recorder for both lists, so the backend's capture (global hotkeys
   /// suspended) is engaged by one chain only. A global hotkey's recording id is
   /// its action; an in-app key's is `app:<action>:<slot>` (`appKeyId`).
@@ -796,6 +797,7 @@
     }
     const accelerator = acceleratorFromEvent(event);
     if (!accelerator) return;
+    if (refuseKey(accelerator)) return;
     const appKey = parseAppKeyId(action);
     if (appKey) {
       onShortcutKey(action, appKey.action, appKey.slot, accelerator);
@@ -810,20 +812,24 @@
     void capture.finish(action, accelerator);
   }
 
-  /// A key pressed while an in-app shortcut records (UP-D2): one that edits text
-  /// or is fixed is refused, one a global hotkey has is refused (the global one
-  /// catches it first, even inside OxiTide), and one another in-app action has
-  /// asks before moving it.
-  function onShortcutKey(id: string, action: BindableAction, slot: number, accelerator: string) {
+  /// A key that edits text or is fixed (zoom) is refused for both lists: a
+  /// global hotkey on it would take it from OxiTide and from every other app.
+  /// Ends the recording with the reason; true when refused.
+  function refuseKey(accelerator: string): boolean {
     const refused = refusedShortcut(accelerator);
-    if (refused) {
-      capture.cancel();
-      const keys = displayAccelerator(accelerator);
-      toasts.show(refused === "editing" ? t("settings.shortcutEditing", { keys }) : t("settings.shortcutFixed", { keys }), {
-        severity: "error",
-      });
-      return;
-    }
+    if (!refused) return false;
+    capture.cancel();
+    const keys = displayAccelerator(accelerator);
+    toasts.show(refused === "editing" ? t("settings.shortcutEditing", { keys }) : t("settings.shortcutFixed", { keys }), {
+      severity: "error",
+    });
+    return true;
+  }
+
+  /// A key pressed while an in-app shortcut records (UP-D2), past `refuseKey`:
+  /// one a global hotkey has is refused (the global one catches it first, even
+  /// inside OxiTide), and one another in-app action has asks before moving it.
+  function onShortcutKey(id: string, action: BindableAction, slot: number, accelerator: string) {
     const wanted = normalizeAccelerator(accelerator);
     const global = config ? HOTKEY_ACTIONS.find((entry) => normalizeAccelerator(config!.hotkeys[entry.id]) === wanted) : undefined;
     if (global) {
@@ -870,8 +876,14 @@
     shortcutKeys.set(clash.action, keys, { action: clash.other.action, keys: otherKeys }).catch(apply);
   }
 
-  function resetAllShortcuts() {
+  /// Reset asks first: it drops every key the user set, all at once.
+  function askResetShortcuts() {
     capture.cancel();
+    confirmingShortcutsReset = true;
+  }
+
+  function resetAllShortcuts() {
+    confirmingShortcutsReset = false;
     shortcutKeys.reset().catch(apply);
   }
 
@@ -2029,9 +2041,18 @@
                 {/each}
               </ul>
               <div class="shortcut-reset">
-                <Button icon="undo-2" disabled={!shortcutKeys.changed} onclick={resetAllShortcuts}>{t("settings.shortcutsReset")}</Button>
+                <Button icon="undo-2" disabled={!shortcutKeys.changed} onclick={askResetShortcuts}>{t("settings.shortcutsReset")}</Button>
               </div>
             </SettingsSection>
+            {#if confirmingShortcutsReset}
+              <ConfirmDialog
+                title={t("settings.shortcutsReset.title")}
+                message={t("settings.shortcutsReset.message")}
+                confirmLabel={t("settings.shortcutsReset")}
+                onconfirm={resetAllShortcuts}
+                oncancel={() => (confirmingShortcutsReset = false)}
+              />
+            {/if}
             {#if shortcutClash}
               <ConfirmDialog
                 title={t("settings.hotkeyConflict.title")}

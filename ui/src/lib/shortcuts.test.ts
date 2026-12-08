@@ -151,7 +151,7 @@ describe("rebound shortcuts (UP-D2)", () => {
     for (const key of ["Ctrl+KeyC", "Ctrl+KeyV", "Ctrl+ArrowLeft", "Tab", "Shift+Tab", "Enter", "Home", "Ctrl+Backspace"]) {
       expect(refusedShortcut(key), key).toBe("editing");
     }
-    for (const key of ["Ctrl+Equal", "Ctrl+Minus", "Ctrl+Digit0", "Ctrl+Shift+KeyM"]) {
+    for (const key of ["Ctrl+Equal", "Ctrl+Shift+Equal", "Ctrl+Minus", "Ctrl+Digit0", "Ctrl+NumpadAdd", "Ctrl+Shift+KeyM"]) {
       expect(refusedShortcut(key), key).toBe("fixed");
     }
     for (const key of ["Ctrl+Tab", "KeyQ", "Alt+KeyS", "F6", "Space"]) {
@@ -177,6 +177,21 @@ describe("rebound shortcuts (UP-D2)", () => {
     expect(new Set(ids).size).toBe(ids.length);
     for (const def of SHORTCUT_ACTIONS) expect(def.defaults).toHaveLength(SHORTCUT_SLOTS);
     expect(FIXED_SHORTCUTS).toHaveLength(2);
+  });
+});
+
+describe("Now Playing's key", () => {
+  it("is N by default, and not while typing", () => {
+    expect(matchShortcut(keyEvent("n", { code: "KeyN" } as Partial<KeyboardEvent>), app)).toBe("toggle-now-playing");
+    expect(matchShortcut(keyEvent("n", { code: "KeyN", target: target("INPUT") } as Partial<KeyboardEvent>), app)).toBeNull();
+  });
+
+  it("opens only on a loaded track, and closes whenever it is open", () => {
+    const idle = { hasCurrent: false, hasQueue: false };
+    expect(isShortcutHandled("toggle-now-playing", idle)).toBe(false);
+    expect(isShortcutHandled("toggle-now-playing", { ...idle, hasCurrent: true })).toBe(true);
+    expect(isShortcutHandled("toggle-now-playing", { ...idle, hasNowPlaying: true })).toBe(true);
+    expect(isShortcutHandled("toggle-now-playing", { hasCurrent: true, hasQueue: true, hasNowPlaying: false })).toBe(false);
   });
 });
 

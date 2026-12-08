@@ -875,6 +875,9 @@
         if (mini.active) mini.toggleQueue();
         else nav.toggleQueue();
         break;
+      case "toggle-now-playing":
+        nav.toggleNowPlaying();
+        break;
       case "escape":
         switch (currentEscapeTarget()) {
           case "menu":
@@ -941,6 +944,7 @@
         hasQueue: player.state.queue.length > 0,
         hasSidebar: !mini.active && !appearance.rackShell,
         hasScope: !mini.active && !overlayOpen && searchScope.canStep && scopeOptions(sources.list).length > 0,
+        hasNowPlaying: !mini.active && (nav.nowPlayingOpen || player.state.current !== null),
       })
     ) {
       return;
