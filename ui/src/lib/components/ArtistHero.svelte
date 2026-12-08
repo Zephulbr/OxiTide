@@ -4,7 +4,7 @@
   import { appearance } from "../appearance.svelte";
   import { isHttpUrl, isTidalLink, linkBrand, linkLabel } from "../artistLinks";
   import { artistArt, coverUrl } from "../artwork";
-  import { artRefFromLegacy } from "../refs";
+  import { artRefFromLegacy, type ArtRef } from "../refs";
   import { formatCount } from "../format";
   import { heroScrim } from "../heroScrim";
   import BioText from "./BioText.svelte";
@@ -29,9 +29,13 @@
     onOpenLink,
     onOpenArtist,
     actions,
+    covers = [],
   }: {
     /// The name and the picture (a TIDAL uuid or any `ArtRef`, a Local picture included).
     artist: Pick<Artist, "name" | "picture" | "cover_fallback">;
+    /// Four album covers for a Local artist with no picture: the portrait is then their
+    /// 2×2 collage, as on the artist grid (T6). The backdrop and tint keep the first.
+    covers?: readonly ArtRef[];
     profile: ArtistProfile | null;
     /// The line over the name; "Your profile" on the account's own artist.
     kicker?: string;
@@ -133,9 +137,15 @@
   {/if}
   <div class="scrim" aria-hidden="true"></div>
   <div class="content">
-    <span class="portrait">
-      <Cover uuid={art.uuid} size={art.size} radius={999} alt={artist.name} />
-    </span>
+    {#if covers.length === 4}
+      <span class="portrait collage" role="img" aria-label={artist.name}>
+        {#each covers as cover, n (n)}<Cover uuid={cover} size={320} radius={0} alt="" />{/each}
+      </span>
+    {:else}
+      <span class="portrait">
+        <Cover uuid={art.uuid} size={art.size} radius={999} alt={artist.name} />
+      </span>
+    {/if}
     <div class="meta">
       <span class="kicker">{kicker ?? t("card.artist")}</span>
       <div class="name-row">
@@ -312,6 +322,24 @@
   .portrait {
     flex: 0 0 auto;
     width: 260px;
+  }
+  /* Four covers, two by two, in the portrait's circle (the artist grid's collage). */
+  .portrait.collage {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    aspect-ratio: 1;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--surface-3);
+  }
+  .portrait.collage :global(.cover),
+  .portrait.collage :global(img) {
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    object-fit: cover;
   }
   .meta {
     flex: 1;

@@ -415,7 +415,8 @@ first artist carries a letter tag on its portrait's top left (26px, 13px 700 `--
 present (28px keys, 13px 600 `--text-muted`, `--surface-2` and `--text` on hover and focus) jumps
 to each letter, centring and focusing its first artist; with one letter there is no row. An
 artist with no picture but four album covers of its own (Local) shows them as a 2×2 collage in
-the circle instead of one cropped cover.
+the circle instead of one cropped cover, and so does its page's 260px portrait (`ArtistHero`'s
+`covers`); the hero's blurred backdrop and tint keep the first cover.
 The account's **own profile** leads the page: the same record, captioned with the name over
 a muted 12px "Your profile" line. It is first in the grid in both orders. It does not wait on the favorites: while they load, or
 if they fail, it stands in that same first place with the `Loading` line or the error 18px
