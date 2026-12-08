@@ -1068,6 +1068,7 @@
   "search.searching": "Søker…",
   "search.recent": "Nylige søk",
   "search.clearRecent": "Tøm nylige søk",
+  "search.clear": "Tøm søket",
   "search.suggestions": "Søkeforslag",
   "search.again": "Søk igjen etter «{query}»",
   "search.for": "Søk etter {query}",

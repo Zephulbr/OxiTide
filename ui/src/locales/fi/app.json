@@ -1068,6 +1068,7 @@
   "search.searching": "Haetaan…",
   "search.recent": "Viimeaikaiset haut",
   "search.clearRecent": "Tyhjennä viimeaikaiset haut",
+  "search.clear": "Tyhjennä haku",
   "search.suggestions": "Hakuehdotukset",
   "search.again": "Hae uudelleen: ”{query}”",
   "search.for": "Hae: {query}",

@@ -542,14 +542,40 @@ the top hit's name (`searchCorrecting`); a centred 13px muted line under the chi
 A single type shows its full table, or a `minmax(168px, 1fr)` tile grid, and pages in
 50 more per "Load more" (`search_type`).
 
-**Scope switch** (UP-D1) sits centred under the search field, before anything is typed and while results
-show: **All**, then one button per enabled source that searches, in the source list's order, each with
-its Settings → Sources icon (All `library`, TIDAL `radio`, Local `hard-drive`). It is the settings
-`Segmented` control (13px, the picked segment in the 18% `--accent` tint), so it reads as a choice of
-where to look, not as the filled type chips under it. Only the sources in scope are asked. The field's
-placeholder names the scope ("Search TIDAL", "Search Local", "Search your sources"); Home's launcher has
-no switch and searches the scope picked last, which its placeholder names. With one source that
-searches there is no switch and the search is that source's alone.
+**Scope switch** (UP-D1; `SearchScopeSwitch.svelte`, owner pick "A3 · Lip" of 2026-12-08) hangs from
+the middle of the search field's bottom edge, before anything is typed and while results show: **All**,
+then one button per enabled source that searches, in the source list's order, each with its Settings →
+Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
+- **The lip** is moulded from the field: the field's fill (`--surface-2`) and `--line` hairline on three
+  sides, its top on the field's bottom edge, a 9px concave fillet on each side, 16px bottom corners. It
+  follows the field's hover and focus fills (`--lip-fill`, `--lip-line`), so the two read as one
+  object. The recent-searches dropdown covers it.
+- **The thumb** is a pill one column wide (the options are equal columns, so it moves by index in CSS,
+  never by a measured width). It takes the picked source's colour: a 22% `--tone` fill, a 42% inset
+  ring, and the picked option's icon in `--tone`. On All it is neutral. It glides over 1.5 × `--dur-view`.
+- **Source colours:** `--source-tidal` (#5ecde4; light #12839a) and `--source-local` (#e0a062; light
+  #a8621f) in tokens.css / themes.css. `data-source-tone="<kind>"` maps them onto `--tone` (app.css); a
+  source with no colour of its own takes `--text-muted`. Fixed, not the cover accent, so the sources stay
+  told apart whatever is playing.
+- **The field** swaps its magnifier for the picked source's mark in `--tone` (the glyph pops in: scale
+  0.55 and −25° to rest over `--dur-view`); All keeps the magnifier. The placeholder names the scope
+  ("Search TIDAL", "Search Local", "Search your sources").
+- **The scope's light** (AR-11): a soft patch per source behind the field (34% `--tone`, blurred 30px),
+  spread across it on All (TIDAL's left, Local's right). A picked source's patch glides to the centre
+  and widens over 3 × `--dur-view` while the others fade. It moves only on a scope change; with reduced
+  motion it fades instead of gliding.
+- The suggestion chips sit 6px further down, so the lip has room of its own.
+- **Rack** keeps its light-bar keys in their tray: no lip, thumb or light (rack.css). **Contrast themes:**
+  the picked option takes `Highlight`.
+
+Only the sources in scope are asked. Home's launcher has no switch and searches the scope picked last,
+which its placeholder names. With one source that searches there is no switch and the search is that
+source's alone.
+
+**The field** shows a × at its end while it holds a query; it empties the field and keeps the focus. Esc
+does the same once the recent-searches list is closed. **Explore keeps its last search** for the session
+(`lib/lastSearch.ts`): opening Explore with no query (the sidebar, Ctrl+F) shows that search again, its
+type and scope included, and emptying the field forgets it.
 
 **Top blocks** (`SearchTopView.svelte`), the All scope, stack one block per source in the switch's order.
 Each heads with the source's name (the section heading) and a *See all* that switches to its scope. Its body is the source's

@@ -26,11 +26,11 @@ beforeEach(() => {
 });
 
 describe("scopeOptions", () => {
-  it("is All, then each source that searches, in the list's order", () => {
-    expect(scopeOptions(both).map((option) => [option.value, option.label, option.icon])).toEqual([
-      [ALL, "All", "library"],
-      ["tidal", "TIDAL", "radio"],
-      ["local", "Local", "hard-drive"],
+  it("is All, then each source that searches, in the list's order, each in its own colour", () => {
+    expect(scopeOptions(both).map((option) => [option.value, option.label, option.icon, option.tone])).toEqual([
+      [ALL, "All", "library", ALL],
+      ["tidal", "TIDAL", "tidal", "tidal"],
+      ["local", "Local", "hard-drive", "local"],
     ]);
   });
 

@@ -1068,6 +1068,7 @@
   "search.searching": "正在搜索…",
   "search.recent": "最近搜索",
   "search.clearRecent": "清除最近搜索",
+  "search.clear": "清除搜索",
   "search.suggestions": "搜索建议",
   "search.again": "再次搜索“{query}”",
   "search.for": "搜索 {query}",

@@ -1068,6 +1068,7 @@
   "search.searching": "Αναζήτηση…",
   "search.recent": "Πρόσφατες αναζητήσεις",
   "search.clearRecent": "Απαλοιφή πρόσφατων αναζητήσεων",
+  "search.clear": "Απαλοιφή αναζήτησης",
   "search.suggestions": "Προτάσεις αναζήτησης",
   "search.again": "Νέα αναζήτηση για «{query}»",
   "search.for": "Αναζήτηση για {query}",

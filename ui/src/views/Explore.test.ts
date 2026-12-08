@@ -7,6 +7,7 @@ import type { Nav, Route } from "../lib/nav.svelte";
 import type { PlaylistActions } from "../lib/playlists.svelte";
 import { sources } from "../lib/sources.svelte";
 import { searchScope } from "../lib/searchScope.svelte";
+import { lastSearch } from "../lib/lastSearch";
 import { fakePlayer } from "../lib/test/fakes";
 import type { Toasts } from "../lib/toasts.svelte";
 import { clearViewCache } from "../lib/viewCache";
@@ -79,6 +80,7 @@ const localHits: SearchHits = {
 beforeEach(() => {
   clearViewCache();
   searchScope.reset();
+  lastSearch.forget();
   apiMock.setSearchScope.mockReset().mockResolvedValue(undefined);
   apiMock.search.mockReset().mockResolvedValue(tidalResults);
   apiMock.searchSource.mockReset().mockResolvedValue(localHits);
@@ -210,10 +212,55 @@ describe("Explore search scope", () => {
     expect(searchScope.canStep).toBe(false);
   });
 
+  it("shows the picked source's mark in the field, and the magnifier on All", async () => {
+    mount(1);
+    const glyph = () => document.querySelector(".search-icon path")?.getAttribute("d");
+    const magnifier = glyph();
+    await fireEvent.click(scopeButton("TIDAL"));
+    await waitFor(() => expect(glyph()).not.toBe(magnifier));
+    expect(document.querySelector(".field")?.getAttribute("data-source-tone")).toBe("tidal");
+    await fireEvent.click(scopeButton("All"));
+    await waitFor(() => expect(glyph()).toBe(magnifier));
+    expect(document.querySelector(".field")?.hasAttribute("data-source-tone")).toBe(false);
+  });
+
   it("has no switch while only one source searches, and searches that source alone", async () => {
     sources.apply([source("tidal", "TIDAL", "ready"), source("local", "Local", "disabled")]);
     mount(1);
     expect(screen.queryByRole("button", { name: "All" })).toBeNull();
     expect(screen.getByRole("combobox").getAttribute("placeholder")).toBe("Search TIDAL");
+  });
+});
+
+describe("Explore's last search", () => {
+  it("comes back when Explore opens with no query, and is forgotten once the field is emptied", async () => {
+    const first = mount(1);
+    await fireEvent.click(scopeButton("Local"));
+    await typeSearch("abc");
+    await waitFor(() => expect(first.replace).toHaveBeenCalledWith({ name: "explore", q: "abc", scope: "local" }));
+    cleanup();
+
+    // The sidebar's Explore: the search, its scope and its results are back, and
+    // the route takes its query again.
+    const second = mount(2);
+    expect((screen.getByRole("combobox") as HTMLInputElement).value).toBe("abc");
+    expect(pressed("Local")).toBe("true");
+    await waitFor(() => expect(screen.getByText("Local Song")).toBeTruthy());
+    await waitFor(() => expect(second.replace).toHaveBeenCalledWith({ name: "explore", q: "abc", scope: "local" }));
+
+    await fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect((screen.getByRole("combobox") as HTMLInputElement).value).toBe("");
+    await waitFor(() => expect(second.replace).toHaveBeenCalledWith({ name: "explore" }));
+    cleanup();
+
+    mount(3);
+    expect((screen.getByRole("combobox") as HTMLInputElement).value).toBe("");
+  });
+
+  it("is the search a route with a query opened last", async () => {
+    mount(1, { name: "explore", q: "older", scope: "all" });
+    cleanup();
+    mount(2);
+    expect((screen.getByRole("combobox") as HTMLInputElement).value).toBe("older");
   });
 });

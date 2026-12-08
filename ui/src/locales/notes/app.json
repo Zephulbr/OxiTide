@@ -1078,6 +1078,7 @@
   "search.searching": "Shown while a search runs.",
   "search.recent": "Heading / accessible name of the recent-search list.",
   "search.clearRecent": "Button.",
+  "search.clear": "Button (an × icon) at the end of Explore's and Home's search field that empties the typed search; also its tooltip. Imperative, as short as the language allows.",
   "search.suggestions": "Accessible name of the suggestion chips.",
   "search.again": "Tooltip of a recent-search chip. Use your language's quotation marks.",
   "search.for": "Tooltip of a suggestion chip.",

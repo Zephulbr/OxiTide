@@ -62,10 +62,12 @@ export interface ScopeOption {
   value: string;
   label: string;
   icon: IconName;
+  /// The colour it takes (`data-source-tone`): the source's kind, or "all".
+  tone: string;
 }
 
 function sourceIcon(entry: Pick<SourceEntry, "kind">): IconName {
-  return entry.kind === "tidal" ? "radio" : "hard-drive";
+  return entry.kind === "tidal" ? "tidal" : "hard-drive";
 }
 
 /// The switch's options: All, then each source that searches, in the source list's
@@ -74,8 +76,8 @@ export function scopeOptions(list: readonly SourceEntry[]): ScopeOption[] {
   const searching = searchSources(list);
   if (searching.length < 2) return [];
   return [
-    { value: ALL, label: t("search.scope.all"), icon: "library" },
-    ...searching.map((entry) => ({ value: entry.key, label: sourceLabel(entry), icon: sourceIcon(entry) })),
+    { value: ALL, label: t("search.scope.all"), icon: "library", tone: ALL },
+    ...searching.map((entry) => ({ value: entry.key, label: sourceLabel(entry), icon: sourceIcon(entry), tone: entry.kind })),
   ];
 }
 

@@ -5,7 +5,7 @@
   import MediaCard from "../lib/components/MediaCard.svelte";
   import SearchResultsView from "../lib/components/SearchResultsView.svelte";
   import SearchTopView from "../lib/components/SearchTopView.svelte";
-  import Segmented from "../lib/components/settings/Segmented.svelte";
+  import SearchScopeSwitch from "../lib/components/SearchScopeSwitch.svelte";
   import SourceNotice from "../lib/components/SourceNotice.svelte";
   import SourcePanel from "../lib/components/SourcePanel.svelte";
   import { buildNewToYou, topArtistNames, type NewArtist } from "../lib/exploreSuggest";
@@ -21,6 +21,7 @@
   import { playLocalRows } from "../lib/localPlayback";
   import SearchField from "../lib/components/SearchField.svelte";
   import { createSearch } from "../lib/search.svelte";
+  import { lastSearch } from "../lib/lastSearch";
   import { searchHistory } from "../lib/searchHistory.svelte";
   import { createSearchPages } from "../lib/searchPages.svelte";
   import { playSearchFrom } from "../lib/searchPlay";
@@ -146,15 +147,23 @@
   /// what was last written (mount, Back, the sidebar's plain Explore) is applied.
   /// A route with no scope starts on the one picked last.
   let written: string | null = null;
-  const routeKey = (q: string, k: SearchKind | "all", s: string) => `${q}\n${k}\n${s}`;
+  /// Bumped when a route with no query reopens the last search, so the route
+  /// is written even when the search on screen is already that one.
+  let reopened = $state(0);
+  const routeKey =(q: string, k: SearchKind | "all", s: string) => `${q}\n${k}\n${s}`;
 
   function applyRoute(route: Route) {
     if (route.name !== "explore") return;
-    const q = route.q?.trim() ?? "";
-    const k = route.kind ?? "all";
-    written = routeKey(q, k, route.scope ?? "");
+    written = routeKey(route.q?.trim() ?? "", route.kind ?? "all", route.scope ?? "");
+    // A route with no query (the sidebar's Explore, Ctrl+F) opens this session's
+    // last search; the effect below then writes its query into the route.
+    const shown = route.q?.trim() ? route : (lastSearch.get() ?? route);
+    if (shown !== route) reopened++;
+    const q = shown.q?.trim() ?? "";
+    const k = shown.kind ?? "all";
+    if (q) lastSearch.remember(shown);
     kind = k;
-    scope = route.scope ?? searchScope.value;
+    scope = shown.scope ?? searchScope.value;
     if (!q) {
       search.reset();
       sourceSearch.reset();
@@ -186,6 +195,7 @@
 
   $effect(() => {
     const s = scope;
+    void reopened;
     // Mid-search the old route stands; it moves once the results land.
     if (search.loading) return;
     const q = search.query.trim() ? search.settledQuery : "";
@@ -194,9 +204,14 @@
       const key = routeKey(q, k, q ? s : "");
       if (key === written || nav.route.name !== "explore") return;
       written = key;
-      nav.replace(
-        q ? (k === "all" ? { name: "explore", q, scope: s } : { name: "explore", q, kind: k, scope: s }) : { name: "explore" },
-      );
+      const route: Extract<Route, { name: "explore" }> = q
+        ? k === "all"
+          ? { name: "explore", q, scope: s }
+          : { name: "explore", q, kind: k, scope: s }
+        : { name: "explore" };
+      if (q) lastSearch.remember(route);
+      else lastSearch.forget();
+      nav.replace(route);
     });
   });
 
@@ -204,6 +219,13 @@
   /// options: All, then each of them (none while only one searches).
   const tabSources = $derived(searchSources(sources.list));
   const options = $derived(scopeOptions(sources.list));
+  /// The picked option: its colour lights the field, and its mark replaces the
+  /// magnifier (All keeps the magnifier).
+  const picked = $derived(options.find((option) => option.value === activeScope));
+  const fieldIcon = $derived(picked && picked.value !== ALL ? picked.icon : "search");
+  /// The light behind the field: one patch per source, spread across it on All,
+  /// the picked one alone and centred otherwise.
+  const lights = $derived(options.filter((option) => option.value !== ALL));
   const sourcesLoaded = $derived(sources.list.length > 0);
   const placeholder = $derived(scopePlaceholder(sources.list, scope));
 
@@ -508,19 +530,37 @@
 <div class="explore">
 <header class="page-head explore-head" class:searching>
 <h2>{t("route.explore")}</h2>
-<div class="search-block">
-<SearchField
-  value={search.query}
-  oninput={onSearchInput}
-  onsearch={runSearch}
-  busy={activeBusy && activeHasResults}
-  {placeholder}
-/>
+<div class="search-block" class:scoped={options.length > 0}>
+{#if lights.length > 0}
+  <!-- The scope's light behind the field (AR-11): it moves only when the scope
+       changes. -->
+  <div class="scope-light" aria-hidden="true">
+    {#each lights as light, i (light.value)}
+      <i
+        data-source-tone={light.tone}
+        class:lit={light.value === activeScope}
+        class:out={activeScope !== ALL && light.value !== activeScope}
+        style:--x={`${((i + 0.5) / lights.length) * 100}%`}
+      ></i>
+    {/each}
+  </div>
+{/if}
+<div class="field" data-source-tone={picked && picked.value !== ALL ? picked.tone : undefined}>
+  <SearchField
+    value={search.query}
+    oninput={onSearchInput}
+    onsearch={runSearch}
+    busy={activeBusy && activeHasResults}
+    icon={fieldIcon}
+    {placeholder}
+  />
+</div>
 {#if options.length > 0}
-  <!-- Where the search looks (UP-D1): All, or one source. Shown before anything is
-       typed, so the first search already asks only what is picked. -->
+  <!-- Where the search looks (UP-D1): All, or one source, on a lip hanging from
+       the field. Shown before anything is typed, so the first search already asks
+       only what is picked. -->
   <div class="scope">
-    <Segmented value={activeScope} {options} label={t("search.tabs")} onchange={pick} />
+    <SearchScopeSwitch value={activeScope} {options} label={t("search.tabs")} onchange={pick} />
   </div>
 {/if}
 {#if ready && tidalBrowse && !searching && chips.length > 0}
@@ -669,16 +709,83 @@
   /* The search is the page's centrepiece: centred, with its chips clipped to
      one row of the same width. */
   .search-block {
+    position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     gap: 10px;
     width: min(680px, 100%);
     margin-inline: auto;
   }
-  /* The scope switch sits centred under the field, above the chips. */
+  /* Over the lip, so the recent-searches dropdown covers it. */
+  .field {
+    position: relative;
+    z-index: 2;
+  }
+  .field[data-source-tone] {
+    --search-icon-color: var(--tone);
+  }
+  /* The scope's lip hangs from the field's bottom edge, centred; the chips
+     sit a step further down. */
   .scope {
+    position: relative;
+    z-index: 1;
     display: flex;
     justify-content: center;
+  }
+  .scoped .scope {
+    margin-top: -10px;
+  }
+  .scoped .chips {
+    margin-top: 6px;
+  }
+  /* The lip follows the field's hover and focus fills (app.css
+     `.search-input`), so the two stay one object. */
+  .search-block:has(:global(.search-bar-input:hover)) .scope {
+    --lip-fill: var(--surface-3);
+  }
+  .search-block:has(:global(.search-bar-input:focus)) .scope {
+    --lip-fill: color-mix(in srgb, var(--accent) 8%, var(--surface-2));
+    --lip-line: color-mix(in srgb, var(--accent) 28%, var(--line));
+  }
+  /* The scope's light (AR-11): a soft patch per source behind the field,
+     spread across it on All; a picked source's patch glides to the centre and
+     widens while the others fade. It never moves on its own. */
+  .scope-light {
+    position: absolute;
+    z-index: 0;
+    top: -18px;
+    left: -56px;
+    right: -56px;
+    height: 84px;
+    pointer-events: none;
+    filter: blur(30px);
+  }
+  .scope-light i {
+    position: absolute;
+    top: 22%;
+    bottom: 22%;
+    left: calc(var(--x) - 30%);
+    width: 60%;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--tone) 34%, transparent);
+    transition:
+      left calc(var(--dur-view) * 3) var(--ease-enter),
+      transform calc(var(--dur-view) * 3) var(--ease-enter),
+      opacity calc(var(--dur-view) * 2) var(--ease-enter);
+  }
+  .scope-light i.lit {
+    left: 20%;
+    transform: scaleX(1.25);
+  }
+  .scope-light i.out {
+    opacity: 0;
+  }
+  /* Reduced motion: the light changes by fading, never by gliding. */
+  @media (prefers-reduced-motion: reduce) {
+    .scope-light i {
+      transition: opacity var(--dur-state) linear;
+    }
   }
   /* One row: chips that would wrap are clipped (CSS, not a measured count,
      so the queue glide sees the final layout). Centred under the field. */

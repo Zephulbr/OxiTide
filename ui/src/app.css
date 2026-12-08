@@ -336,6 +336,13 @@ body.dragging [data-drop-refused] * {
 .muted { color: var(--text-muted); }
 .tnum { font-variant-numeric: tabular-nums; }
 
+/* A source's own colour as `--tone` (tokens.css `--source-*`): the search
+   scope's thumb, its light and the field's icon. All, and a source with no
+   colour of its own, take the muted text colour. */
+[data-source-tone] { --tone: var(--text-muted); }
+[data-source-tone="tidal"] { --tone: var(--source-tidal); }
+[data-source-tone="local"] { --tone: var(--source-local); }
+
 /* Search/filter fields (Explore, track filters): one shared recipe so every
    text field reads as the same object. Components only add sizing. Focus uses
    a soft accent wash + faint glow instead of a hard accent border. */

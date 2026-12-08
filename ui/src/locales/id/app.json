@@ -1068,6 +1068,7 @@
   "search.searching": "Mencari…",
   "search.recent": "Pencarian terbaru",
   "search.clearRecent": "Hapus pencarian terbaru",
+  "search.clear": "Hapus pencarian",
   "search.suggestions": "Saran pencarian",
   "search.again": "Cari lagi “{query}”",
   "search.for": "Cari {query}",

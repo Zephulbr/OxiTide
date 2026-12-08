@@ -9,17 +9,30 @@ tag health page showing at least one issue with a one-click fix.
 
 ## T1: albums with no album artist
 
-- [ ] Local → Albums: The Runaways' albums show "The Runaways" and sort under R, not first with
+- [x] Local → Albums: The Runaways' albums show "The Runaways" and sort under R, not first with
       no artist.
-- [ ] Local → Artists lists The Runaways; their page shows those albums.
+- [x] Local → Artists lists The Runaways; their page shows those albums.
 
 ## T2: search scope
 
-- [ ] Home's search field says "Search your sources" (or "Search Local" for the scope last
+- [x] Home's search field says "Search your sources" (or "Search Local" for the scope last
       picked), never "Search TIDAL" while Local is searched too.
-- [ ] Explore: All / TIDAL / Local switches what is searched (Local only: no TIDAL request, no
+- [x] Explore: All / TIDAL / Local switches what is searched (Local only: no TIDAL request, no
       TIDAL block). The scope is kept after a restart.
-- [ ] With TIDAL off, only Local is searched and the field says so.
+- [x] With TIDAL off, only Local is searched and the field says so.
+
+Owner smoke follow-up, 2026-12-08 (the switch looked generic and sat too close to the chips;
+leaving Explore lost the search):
+
+- [ ] Explore's scope is a lip hanging from the field. Picking TIDAL or Local slides the thumb, which
+      takes the source's colour (TIDAL cyan, Local amber). The field's icon becomes the source's
+      mark, and the light behind the field moves to that source's colour; All spreads both lights.
+      The lip follows the field's hover and focus. With Windows' reduced motion on, the light
+      fades instead of gliding.
+- [ ] Settings → Sources: TIDAL's card carries the TIDAL mark.
+- [ ] Search, open Home, then the sidebar's Explore (or Ctrl+F): the search, its scope and its
+      results are back. The × at the field's end (or Esc) empties it, and Explore then opens
+      empty.
 
 ## T3: keyboard shortcuts
 

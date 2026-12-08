@@ -55,7 +55,7 @@
   const removeHelp = $derived(t("sources.remove.localHelp"));
 </script>
 
-<SettingsSection title={title} description={description} icon={entry.kind === "local" ? "hard-drive" : "radio"}>
+<SettingsSection title={title} description={description} icon={entry.kind === "local" ? "hard-drive" : "tidal"}>
   {#snippet actions()}
     <div class="strip">
       <SourceStateChip state={entry.state} message={entry.message} activity={sources.activity(entry.key)} />

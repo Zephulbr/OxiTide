@@ -153,3 +153,18 @@ Extends AR-1's play-button allowance to the card play button.
     It carries the AR-1 transport glow (≤ 10px blur, steady) and rises 8px into place.
 - **Still vetoed:** glows on the card itself, idle motion, and a hover ring on non-current
   covers (AR-3 stays limited to the current track).
+
+## AR-11 The search scope's light
+
+Added 2026-12-08 by the owner, who asked for visual feedback behind Explore's search field
+when its source scope changes (plan `2026-12-08-v2-ui-polish.md`, UP-D1; pick "A3 · Lip").
+A narrow exception to AR-1's "not on resting chrome" and "in `--accent`":
+
+- **What:** a soft patch of light behind Explore's search field, one per source, in each
+  source's own colour (`--source-*`, not the accent). On All they spread across the field.
+  When one source is picked, its patch glides to the centre and the others fade.
+- **Budget:** at most 35% alpha before the blur (34% today), blurred 30px. The artwork stays
+  the brightest thing on screen.
+- **Motion:** it moves only on a scope change, never on its own (no breathing or drifting).
+  With reduced motion it changes by fading.
+- **Where:** Explore's search field only. Rack has no light.

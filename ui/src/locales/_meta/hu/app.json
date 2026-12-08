@@ -5344,6 +5344,11 @@
     "source": "a32329b7",
     "draft": "8a8203a3"
   },
+  "search.clear": {
+    "status": "machine",
+    "source": "3b7ea517",
+    "draft": "c31468c3"
+  },
   "search.suggestions": {
     "status": "machine",
     "source": "a39a69dd",

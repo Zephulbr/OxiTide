@@ -1068,6 +1068,7 @@
   "search.searching": "Поиск…",
   "search.recent": "Недавние запросы",
   "search.clearRecent": "Очистить недавние запросы",
+  "search.clear": "Очистить поиск",
   "search.suggestions": "Подсказки поиска",
   "search.again": "Повторить поиск «{query}»",
   "search.for": "Найти «{query}»",

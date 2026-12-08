@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from "./Icon.svelte";
+  import Icon, { type IconName } from "./Icon.svelte";
   import Loading from "./Loading.svelte";
   import { searchHistory } from "../searchHistory.svelte";
   import { t } from "../i18n.svelte";
@@ -9,7 +9,8 @@
   /// records a query in the recent searches when it is submitted (Enter, or a
   /// recent search picked) and then hands it to `onsearch`. The input keeps
   /// the `search-input` id, which `focusSearch` (Ctrl+F, /) looks up; only
-  /// one page is mounted at a time.
+  /// one page is mounted at a time. A typed query can be cleared with the ×
+  /// button or Esc (once the recent searches are closed).
   let {
     value,
     oninput,
@@ -17,6 +18,7 @@
     busy = false,
     compact = false,
     placeholder,
+    icon = "search",
   }: {
     value: string;
     oninput: (value: string) => void;
@@ -28,7 +30,12 @@
     placeholder?: string;
     /// Home's smaller field; Explore's is the page's hero.
     compact?: boolean;
+    /// The glyph at the field's start: Explore shows the scope's source mark
+    /// (its colour from `--search-icon-color`), popping in when it changes.
+    icon?: IconName;
   } = $props();
+
+  let input: HTMLInputElement | undefined = $state();
 
   const history = searchHistory();
 
@@ -72,7 +79,18 @@
       event.preventDefault();
       dismissed = true;
       active = -1;
+    } else if (event.key === "Escape" && value) {
+      // Clears the query before Esc means anything to the app (closing Now
+      // Playing, the queue).
+      event.preventDefault();
+      event.stopPropagation();
+      onInput("");
     }
+  }
+
+  function clear() {
+    onInput("");
+    input?.focus();
   }
 
   function clearHistory() {
@@ -82,8 +100,12 @@
 </script>
 
 <div class="search-bar" class:compact>
-  <span class="search-icon" aria-hidden="true"><Icon name="search" size={16} /></span>
+  <span class="search-icon" aria-hidden="true">
+    {#key icon}<span class="glyph"><Icon name={icon} size={16} /></span>{/key}
+  </span>
+  <span class="box">
   <input
+    bind:this={input}
     id="search-input"
     name="oxitide-search"
     class="search-input search-bar-input"
@@ -108,6 +130,17 @@
     aria-controls="search-suggestions"
     aria-activedescendant={showSuggestions && active >= 0 ? `search-suggestion-${active}` : undefined}
   />
+  {#if value}
+    <button
+      type="button"
+      class="clear"
+      aria-label={t("search.clear")}
+      title={t("search.clear")}
+      onmousedown={(event) => event.preventDefault()}
+      onclick={clear}
+    ><Icon name="x" size={15} /></button>
+  {/if}
+  </span>
   {#if busy}
     <Loading label={t("search.searching")} />
   {/if}
@@ -155,21 +188,58 @@
     align-items: center;
     gap: 8px;
   }
+  /* The field and its clear button. */
+  .box {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+  }
   .search-bar-input {
     flex: 1;
     min-width: 0;
     height: 48px;
     padding-left: 44px;
+    padding-right: 42px;
     font-size: 15px;
     box-shadow: var(--shadow-panel);
   }
   .search-icon {
     position: absolute;
+    z-index: 1;
     left: 16px;
     display: grid;
     place-items: center;
-    color: var(--text-muted);
+    color: var(--search-icon-color, var(--text-muted));
     pointer-events: none;
+    transition: color var(--dur-view) var(--ease-enter);
+  }
+  .glyph {
+    display: grid;
+    animation: glyph-in var(--dur-view) var(--ease-enter);
+  }
+  @keyframes glyph-in {
+    from {
+      opacity: 0;
+      transform: scale(0.55) rotate(-25deg);
+    }
+  }
+  /* Inside the field's end, so the spinner after the field keeps its place. */
+  .clear {
+    position: absolute;
+    right: 10px;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    color: var(--text-muted);
+  }
+  .clear:hover,
+  .clear:focus-visible {
+    background: var(--surface-3);
+    color: var(--text);
   }
   /* Home's launcher: a step smaller, so the greeting stays the page's lead. */
   .compact .search-bar-input {

@@ -72,6 +72,26 @@ describe("SearchField", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  it("clears a typed query with its × button, and has none while empty", async () => {
+    const { field, oninput } = renderField("Caribou");
+    await fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(oninput).toHaveBeenCalledWith("");
+    expect(document.activeElement).toBe(field);
+    cleanup();
+    renderField();
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+  });
+
+  it("clears a typed query on Escape once the list is closed, and keeps Escape from the app", async () => {
+    const { field, oninput } = renderField("Caribou");
+    const app = vi.fn();
+    window.addEventListener("keydown", app);
+    await fireEvent.keyDown(field, { key: "Escape" });
+    window.removeEventListener("keydown", app);
+    expect(oninput).toHaveBeenCalledWith("");
+    expect(app).not.toHaveBeenCalled();
+  });
+
   it("passes typing through", async () => {
     const { field, oninput } = renderField();
     await fireEvent.input(field, { target: { value: "Moderat" } });

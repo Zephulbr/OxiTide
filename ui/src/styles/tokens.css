@@ -76,6 +76,12 @@
      keep the icon and its wash in the theme's register. */
   --folder-l: 0.76;
   --folder-c: 0.13;
+  /* Each source's own colour (Explore's search scope: the lip's thumb and
+     the light behind the field). Fixed, not the cover accent, so TIDAL and
+     Local stay told apart whatever is playing; app.css maps a
+     `data-source-tone` onto `--tone`. */
+  --source-tidal: #5ecde4;
+  --source-local: #e0a062;
 
   /* Theme-paired room + scrim (Backdrop reads these; themes.css flips them). */
   --room-top: #1d1712;
