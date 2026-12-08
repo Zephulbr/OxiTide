@@ -83,6 +83,7 @@
   import { oxitidePlaylists } from "./lib/oxitidePlaylists.svelte";
   import { tagHealth } from "./lib/tagHealth.svelte";
   import { sources } from "./lib/sources.svelte";
+  import { searchScope } from "./lib/searchScope.svelte";
   import { systemClock } from "./lib/clock.svelte";
   import { isTidalPage, leavesMini, startRouteFor } from "./lib/sourceGate";
   import { createDynamicColor } from "./lib/dynamicColor.svelte";
@@ -470,7 +471,10 @@
     if (appShown) {
       api
         .getConfig()
-        .then((config) => (qualityDisplay = config.ui.quality_display))
+        .then((config) => {
+          qualityDisplay = config.ui.quality_display;
+          searchScope.load(config.ui.search_scope);
+        })
         .catch(() => {});
     }
   });

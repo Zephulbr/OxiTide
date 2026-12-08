@@ -1237,6 +1237,7 @@ mod tests {
         "clear_cache",
         "set_allow_fallback",
         "set_quality_display",
+        "set_search_scope",
         "set_ui_mode",
         "set_theme",
         "set_instrument_tone",

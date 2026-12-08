@@ -624,6 +624,8 @@ export interface Config {
     window_maximized: boolean;
     /// Onboarding is finished (V2-D37); false until `finish_onboarding`.
     onboarded?: boolean;
+    /// The search scope picked last: "all" or a source key (UP-D1; `lib/searchTabs.ts`).
+    search_scope?: string;
     /// Each mode's look as it was last left; the flat fields are the active mode's.
     looks?: Partial<Record<"instrument" | "atmosphere" | "rack", ModeLook>>;
   };
@@ -2014,6 +2016,8 @@ export const api = {
   setAllowFallback: (enabled: boolean) => invoke<void>("set_allow_fallback", { enabled }),
   setQualityDisplay: (mode: "compact" | "detailed") =>
     invoke<void>("set_quality_display", { mode }),
+  /// The search scope picked last: "all" or a source key (UP-D1).
+  setSearchScope: (scope: string) => invoke<void>("set_search_scope", { scope }),
   /// Returns the look the mode switched to (its remembered one, if any).
   setUiMode: (mode: "instrument" | "atmosphere" | "rack") => invoke<ModeLook>("set_ui_mode", { mode }),
   setRackSettings: (settings: RackSettings) =>

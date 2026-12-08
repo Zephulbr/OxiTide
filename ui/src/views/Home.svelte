@@ -27,6 +27,7 @@
   import { playArtistRadio, playTrackRadio } from "../lib/radio";
   import { settingsJump, TIDAL_SIGN_IN_ROW } from "../lib/settingsJump.svelte";
   import { sources as sourceList } from "../lib/sources.svelte";
+  import { scopePlaceholder, searchScope } from "../lib/searchScope.svelte";
   import { createThrottledRead } from "../lib/throttledRead";
   import type { Toasts } from "../lib/toasts.svelte";
   import { invalidate, load as loadCached, peek, type Source } from "../lib/viewCache";
@@ -418,15 +419,17 @@
     {#if !current}<p class="muted">{prompt}</p>{/if}
     {#if searchShown.shown}
       <!-- A launcher: a submitted search opens Explore with the results
-           (spec 2026-11-17 SD-D2); Home never shows results itself. -->
+           (spec 2026-11-17 SD-D2); Home never shows results itself. It searches
+           the scope picked last (UP-D1), which its placeholder names. -->
       <div class="home-search">
         <SearchField
           compact
           value={query}
+          placeholder={scopePlaceholder(sourceList.list, searchScope.value)}
           oninput={(value) => (query = value)}
           onsearch={(value) => {
             const q = value.trim();
-            if (q) nav.goto({ name: "explore", q });
+            if (q) nav.goto({ name: "explore", q, scope: searchScope.value });
           }}
         />
       </div>

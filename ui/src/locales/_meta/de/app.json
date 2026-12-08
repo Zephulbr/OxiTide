@@ -5319,15 +5319,20 @@
     "source": "73deb8a1",
     "draft": "9bb8871b"
   },
-  "search.tab.top": {
+  "search.scope.all": {
     "status": "machine",
-    "source": "d5cdfcf7",
-    "draft": "d5cdfcf7"
+    "source": "a52ace42",
+    "draft": "3801a35c"
   },
   "search.placeholderAll": {
     "status": "machine",
     "source": "0d26e151",
     "draft": "974d6cfb"
+  },
+  "search.placeholderIn": {
+    "status": "machine",
+    "source": "580102ec",
+    "draft": "545595d5"
   },
   "search.seeAllIn": {
     "status": "machine",

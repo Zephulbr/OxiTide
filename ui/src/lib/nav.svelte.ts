@@ -43,17 +43,22 @@ function isSectionSource(value: unknown): value is SectionSource {
   );
 }
 
-/// The search Explore shows: its query and type chip live in the route, so
-/// Back from a result returns to the results, not Explore's front page.
+/// The search Explore shows: its query, type chip and scope live in the route,
+/// so Back from a result returns to the results, not Explore's front page.
 export type ExploreKind = "tracks" | "albums" | "artists" | "playlists";
 const EXPLORE_KINDS: readonly ExploreKind[] = ["tracks", "albums", "artists", "playlists"];
+
+/// A search scope as a route carries it (UP-D1): "all" or a source-key shape,
+/// as `valid_search_scope` in Rust stores it.
+const SCOPE_SHAPE = /^[a-z0-9_-]{1,32}$/;
 
 /// The Save for Later page's type chip (absent: All).
 const LATER_KINDS: readonly LaterKind[] = ["track", "album", "artist", "playlist"];
 
 export type Route =
   | { name: "home" }
-  | { name: "explore"; q?: string; kind?: ExploreKind }
+  /// `scope`: the search scope the results answer ("all" or a source key, UP-D1).
+  | { name: "explore"; q?: string; kind?: ExploreKind; scope?: string }
   | { name: "feed" }
   | { name: "history"; tab: HistoryTab }
   | { name: "playlists" }
@@ -123,7 +128,7 @@ export function sameRoute(a: Route, b: Route): boolean {
   }
   if (a.name === "later" && b.name === "later") return a.kind === b.kind;
   if (a.name === "explore" && b.name === "explore") {
-    return (a.q ?? "") === (b.q ?? "") && a.kind === b.kind;
+    return (a.q ?? "") === (b.q ?? "") && a.kind === b.kind && a.scope === b.scope;
   }
   if ("id" in a && "id" in b) return a.id === b.id;
   return true;
@@ -183,10 +188,12 @@ export function parseRoute(value: unknown): Route | null {
     case "explore": {
       const q = typeof record.q === "string" && record.q.trim().length > 0 ? record.q : undefined;
       if (!q) return { name: "explore" };
+      const route: Extract<Route, { name: "explore" }> = { name: "explore", q };
       const kind = record.kind;
-      return typeof kind === "string" && EXPLORE_KINDS.includes(kind as ExploreKind)
-        ? { name: "explore", q, kind: kind as ExploreKind }
-        : { name: "explore", q };
+      if (typeof kind === "string" && EXPLORE_KINDS.includes(kind as ExploreKind)) route.kind = kind as ExploreKind;
+      const scope = record.scope;
+      if (typeof scope === "string" && SCOPE_SHAPE.test(scope)) route.scope = scope;
+      return route;
     }
     case "feed":
       return { name: "feed" };

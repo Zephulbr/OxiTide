@@ -154,7 +154,8 @@ describe("Home search field", () => {
     const field = screen.getByRole("combobox");
     await fireEvent.input(field, { target: { value: "  daft punk " } });
     await fireEvent.keyDown(field, { key: "Enter" });
-    expect(goto).toHaveBeenCalledWith({ name: "explore", q: "daft punk" });
+    // The launcher searches the scope picked last (UP-D1); none picked is All.
+    expect(goto).toHaveBeenCalledWith({ name: "explore", q: "daft punk", scope: "all" });
   });
 
   it("does nothing on a blank Enter", async () => {
@@ -171,7 +172,7 @@ describe("Home search field", () => {
     const field = screen.getByRole("combobox");
     await fireEvent.focus(field);
     await fireEvent.click(screen.getByRole("option", { name: /Bonobo/ }));
-    expect(goto).toHaveBeenCalledWith({ name: "explore", q: "Bonobo" });
+    expect(goto).toHaveBeenCalledWith({ name: "explore", q: "Bonobo", scope: "all" });
   });
 
   it("is hidden when turned off in Settings", () => {

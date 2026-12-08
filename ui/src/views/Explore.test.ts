@@ -6,7 +6,7 @@ import type { Favorites } from "../lib/favorites.svelte";
 import type { Nav, Route } from "../lib/nav.svelte";
 import type { PlaylistActions } from "../lib/playlists.svelte";
 import { sources } from "../lib/sources.svelte";
-import { resetTabMemory } from "../lib/searchTabs";
+import { searchScope } from "../lib/searchScope.svelte";
 import { fakePlayer } from "../lib/test/fakes";
 import type { Toasts } from "../lib/toasts.svelte";
 import { clearViewCache } from "../lib/viewCache";
@@ -18,6 +18,7 @@ const apiMock = vi.hoisted(() => ({
   getExplore: vi.fn(),
   getHistoryPage: vi.fn(),
   playTracks: vi.fn(),
+  setSearchScope: vi.fn(),
 }));
 
 vi.mock("../lib/api", async (importOriginal) => {
@@ -77,7 +78,8 @@ const localHits: SearchHits = {
 
 beforeEach(() => {
   clearViewCache();
-  resetTabMemory();
+  searchScope.reset();
+  apiMock.setSearchScope.mockReset().mockResolvedValue(undefined);
   apiMock.search.mockReset().mockResolvedValue(tidalResults);
   apiMock.searchSource.mockReset().mockResolvedValue(localHits);
   apiMock.getExplore.mockReset().mockResolvedValue([]);
@@ -121,57 +123,85 @@ describe("Explore without TIDAL", () => {
   });
 });
 
-describe("Explore search tabs", () => {
-  it("answers Top from every source, and opening a tab asks nothing again", async () => {
+/// The scope switch's button for `name`.
+const scopeButton = (name: string) => screen.getByRole("button", { name });
+const pressed = (name: string) => scopeButton(name).getAttribute("aria-pressed");
+
+describe("Explore search scope", () => {
+  it("shows the switch before anything is typed, on the scope picked last", () => {
+    searchScope.load("local");
+    mount(1);
+    expect(pressed("Local")).toBe("true");
+    expect(screen.getByRole("combobox").getAttribute("placeholder")).toBe("Search Local");
+  });
+
+  it("asks every source under All", async () => {
     mount(1);
     await typeSearch("abc");
     await waitFor(() => expect(screen.getByText("Local Song")).toBeTruthy());
     expect(screen.getByRole("region", { name: "TIDAL" })).toBeTruthy();
     expect(screen.getByText("Song 1")).toBeTruthy();
-
-    await fireEvent.click(screen.getByRole("tab", { name: "Local" }));
-    expect(screen.getByRole("tab", { name: "Local" }).getAttribute("aria-selected")).toBe("true");
-    expect(apiMock.search).toHaveBeenCalledTimes(1);
-    expect(apiMock.searchSource).toHaveBeenCalledTimes(1);
     expect(apiMock.searchSource).toHaveBeenCalledWith("local", "abc", 50);
   });
 
-  it("shows a failing source's message in its tab while TIDAL's results stay", async () => {
-    apiMock.searchSource.mockReset().mockRejectedValue("The library is still opening.");
+  it("never asks TIDAL under Local, and asks it once TIDAL is picked", async () => {
     mount(1);
+    await fireEvent.click(scopeButton("Local"));
+    expect(apiMock.setSearchScope).toHaveBeenCalledWith("local");
     await typeSearch("abc");
-    await waitFor(() => expect(apiMock.searchSource).toHaveBeenCalled());
-    await fireEvent.click(screen.getByRole("tab", { name: "Local" }));
-    await waitFor(() => expect(screen.getByText(/still opening/)).toBeTruthy());
-    await fireEvent.click(screen.getByRole("tab", { name: "TIDAL" }));
-    expect(screen.getByText("Song 1")).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("Local Song")).toBeTruthy());
+    expect(apiMock.search).not.toHaveBeenCalled();
+
+    await fireEvent.click(scopeButton("TIDAL"));
+    await waitFor(() => expect(screen.getByText("Song 1")).toBeTruthy());
+    expect(apiMock.search).toHaveBeenCalledTimes(1);
   });
 
-  it("asks nothing of a source that is not set up, and says so in its tab", async () => {
+  it("never asks Local under TIDAL, and asks it once All is picked", async () => {
+    mount(1);
+    await fireEvent.click(scopeButton("TIDAL"));
+    await typeSearch("abc");
+    await waitFor(() => expect(screen.getByText("Song 1")).toBeTruthy());
+    expect(apiMock.searchSource).not.toHaveBeenCalled();
+
+    await fireEvent.click(scopeButton("All"));
+    await waitFor(() => expect(screen.getByText("Local Song")).toBeTruthy());
+    expect(apiMock.searchSource).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a failing source's message in its scope", async () => {
+    apiMock.searchSource.mockReset().mockRejectedValue("The library is still opening.");
+    mount(1);
+    await fireEvent.click(scopeButton("Local"));
+    await typeSearch("abc");
+    await waitFor(() => expect(screen.getByText(/still opening/)).toBeTruthy());
+  });
+
+  it("asks nothing of a source that is not set up, and says so in its scope", async () => {
     sources.apply([source("tidal", "TIDAL", "ready"), source("local", "Local", "needs_setup")]);
     mount(1);
+    await fireEvent.click(scopeButton("Local"));
     await typeSearch("abc");
-    await waitFor(() => expect(apiMock.search).toHaveBeenCalled());
-    await fireEvent.click(screen.getByRole("tab", { name: "Local" }));
-    expect(screen.getByText("Local is not set up yet.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("Local is not set up yet.")).toBeTruthy());
     expect(apiMock.searchSource).not.toHaveBeenCalled();
   });
 
-  it("Back returns to the tab each history entry showed, and asks nothing again", async () => {
-    mount(1);
+  it("writes the scope into the route, and Back to a route restores its scope", async () => {
+    const nav = mount(1);
+    await fireEvent.click(scopeButton("Local"));
     await typeSearch("abc");
-    await waitFor(() => expect(screen.getByText("Local Song")).toBeTruthy());
-    await fireEvent.click(screen.getByRole("tab", { name: "Local" }));
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith({ name: "explore", q: "abc", scope: "local" }));
     cleanup();
 
-    mount(2, { name: "explore", q: "abc" });
-    expect(screen.getByRole("tab", { name: "Local" }).getAttribute("aria-selected")).toBe("true");
-    await fireEvent.click(screen.getByRole("tab", { name: "TIDAL" }));
-    cleanup();
+    searchScope.load("tidal");
+    mount(2, { name: "explore", q: "abc", scope: "local" });
+    expect(pressed("Local")).toBe("true");
+  });
 
-    mount(1, { name: "explore", q: "abc" });
-    expect(screen.getByRole("tab", { name: "Local" }).getAttribute("aria-selected")).toBe("true");
-    expect(apiMock.search).toHaveBeenCalledTimes(1);
-    expect(apiMock.searchSource).toHaveBeenCalledTimes(1);
+  it("has no switch while only one source searches, and searches that source alone", async () => {
+    sources.apply([source("tidal", "TIDAL", "ready"), source("local", "Local", "disabled")]);
+    mount(1);
+    expect(screen.queryByRole("button", { name: "All" })).toBeNull();
+    expect(screen.getByRole("combobox").getAttribute("placeholder")).toBe("Search TIDAL");
   });
 });

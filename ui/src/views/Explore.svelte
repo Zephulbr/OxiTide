@@ -4,8 +4,8 @@
   import Carousel from "../lib/components/Carousel.svelte";
   import MediaCard from "../lib/components/MediaCard.svelte";
   import SearchResultsView from "../lib/components/SearchResultsView.svelte";
-  import SearchTabs from "../lib/components/SearchTabs.svelte";
   import SearchTopView from "../lib/components/SearchTopView.svelte";
+  import Segmented from "../lib/components/settings/Segmented.svelte";
   import SourceNotice from "../lib/components/SourceNotice.svelte";
   import SourcePanel from "../lib/components/SourcePanel.svelte";
   import { buildNewToYou, topArtistNames, type NewArtist } from "../lib/exploreSuggest";
@@ -26,7 +26,8 @@
   import { playSearchFrom } from "../lib/searchPlay";
   import { sourceBlock, sourceKinds, tidalBlock, type BlockKind } from "../lib/searchBlocks";
   import { kindsWithResults, searchCorrecting } from "../lib/searchResults";
-  import { canAnswer, pickTab, rememberedTab, resolveTab, searchSources, sourceLabel, sourceNotice, TOP, type PanelData } from "../lib/searchTabs";
+  import { canAnswer, searchSources, sourceLabel, sourceNotice, type PanelData } from "../lib/searchTabs";
+  import { ALL, inScope, resolveScope, scopeOptions, scopePlaceholder, searchScope } from "../lib/searchScope.svelte";
   import { createSourceSearch, SOURCE_SEARCH_LIMIT } from "../lib/sourceSearch.svelte";
   import { sources, type SourceEntry } from "../lib/sources.svelte";
   import { fetchShared, load as loadCached, peek } from "../lib/viewCache";
@@ -67,10 +68,25 @@
     fetch: () => api.searchSource(source, query, SOURCE_SEARCH_LIMIT),
   });
 
-  /// TIDAL's search asks TIDAL only while TIDAL can answer (V2-D36). A search
-  /// that met a sign-out or a set-up is asked again once TIDAL can answer.
+  /// The search scope (UP-D1): All or one source. The route's, else the one picked
+  /// last. Only the sources in scope are asked. Declared before the searches:
+  /// applying the route below runs one at once.
+  let scope = $state(untrack(() => (nav.route.name === "explore" ? nav.route.scope : undefined) ?? searchScope.value));
+  /// The scope in force: a scope whose source stopped searching is All meanwhile,
+  /// and with one source that searches it is that source.
+  const activeScope = $derived(resolveScope(sources.list, scope));
+  /// The same, read fresh: the searches' callbacks can run after the page has
+  /// gone (a debounce that fires late), when its deriveds are inert.
+  const scopeNow = () => resolveScope(sources.list, scope);
+
+  /// TIDAL's search asks TIDAL only while TIDAL is in scope and can answer
+  /// (V2-D36). A search it skipped is asked again once both hold.
   let tidalWaiting = false;
   const search = createSearch(async (query) => {
+    if (!inScope(scopeNow(), "tidal")) {
+      tidalWaiting = true;
+      throw new Error("TIDAL is not in the search scope");
+    }
     if (!canAnswer(sources.get("tidal"))) {
       tidalWaiting = true;
       throw new Error("TIDAL cannot answer right now");
@@ -84,7 +100,7 @@
     peek: (source, query) => peek(sourceAnswer(source, query)),
     sources: () =>
       searchSources(sources.list)
-        .filter((entry) => entry.key !== "tidal" && canAnswer(entry))
+        .filter((entry) => entry.key !== "tidal" && inScope(scopeNow(), entry.key) && canAnswer(entry))
         .map((entry) => entry.key),
   });
   /// Leaving the page drops a pending run, so it never asks for a query nobody
@@ -124,19 +140,21 @@
     if (results) untrack(() => pages.seed(results, query));
   });
 
-  /// The search in the route (`q`, `kind`) and the one on screen follow each
-  /// other: a settled search or a chip writes the route in place (no new
-  /// history entry per keystroke), and a route that differs from what was
-  /// last written (mount, Back, the sidebar's plain Explore) is applied.
+  /// The search in the route (`q`, `kind`, `scope`) and the one on screen follow
+  /// each other: a settled search, a chip or a scope pick writes the route in
+  /// place (no new history entry per keystroke), and a route that differs from
+  /// what was last written (mount, Back, the sidebar's plain Explore) is applied.
+  /// A route with no scope starts on the one picked last.
   let written: string | null = null;
-  const routeKey = (q: string, k: SearchKind | "all") => `${q}\n${k}`;
+  const routeKey = (q: string, k: SearchKind | "all", s: string) => `${q}\n${k}\n${s}`;
 
   function applyRoute(route: Route) {
     if (route.name !== "explore") return;
     const q = route.q?.trim() ?? "";
     const k = route.kind ?? "all";
-    written = routeKey(q, k);
+    written = routeKey(q, k, route.scope ?? "");
     kind = k;
+    scope = route.scope ?? searchScope.value;
     if (!q) {
       search.reset();
       sourceSearch.reset();
@@ -161,52 +179,42 @@
     const route = nav.route;
     untrack(() => {
       if (route.name !== "explore") return;
-      const key = routeKey(route.q?.trim() ?? "", route.kind ?? "all");
+      const key = routeKey(route.q?.trim() ?? "", route.kind ?? "all", route.scope ?? "");
       if (key !== written) applyRoute(route);
     });
   });
 
   $effect(() => {
+    const s = scope;
     // Mid-search the old route stands; it moves once the results land.
     if (search.loading) return;
     const q = search.query.trim() ? search.settledQuery : "";
     const k = q ? kind : "all";
     untrack(() => {
-      const key = routeKey(q, k);
+      const key = routeKey(q, k, q ? s : "");
       if (key === written || nav.route.name !== "explore") return;
       written = key;
-      nav.replace(q ? (k === "all" ? { name: "explore", q } : { name: "explore", q, kind: k }) : { name: "explore" });
+      nav.replace(
+        q ? (k === "all" ? { name: "explore", q, scope: s } : { name: "explore", q, kind: k, scope: s }) : { name: "explore" },
+      );
     });
   });
 
-  /// The sources with a tab, in the source list's order; Top comes before them.
+  /// The sources that search, in the source list's order, and the switch's
+  /// options: All, then each of them (none while only one searches).
   const tabSources = $derived(searchSources(sources.list));
-  const tabKeys = $derived(tabSources.map((entry) => entry.key));
-  const tabs = $derived([
-    { key: TOP, label: t("search.tab.top") },
-    ...tabSources.map((entry) => ({ key: entry.key, label: sourceLabel(entry) })),
-  ]);
+  const options = $derived(scopeOptions(sources.list));
   const sourcesLoaded = $derived(sources.list.length > 0);
-  /// "Search TIDAL" while TIDAL is the only source that searches; otherwise the
-  /// placeholder for every source.
-  const placeholder = $derived(
-    tabKeys.every((key) => key === "tidal") ? t("search.placeholder") : t("search.placeholderAll"),
-  );
+  const placeholder = $derived(scopePlaceholder(sources.list, scope));
 
-  /// The tab on screen. Each history entry keeps the tab it showed, and a new
-  /// one starts on the tab picked last in the session (lib/searchTabs.ts).
-  let tab = $state(untrack(() => rememberedTab(nav.entry)));
-  $effect(() => {
-    const entry = nav.entry;
-    untrack(() => {
-      tab = rememberedTab(entry);
-    });
-  });
-  const activeTab = $derived(resolveTab(tabKeys, tab));
+  /// Alias kept for the panels below: the scope on screen.
+  const activeTab = $derived(activeScope);
 
+  /// A pick on the switch (or a Top block's See all): remembered for the next
+  /// search, and written into this search's route.
   function pick(key: string) {
-    tab = key;
-    pickTab(nav.entry, key);
+    scope = key;
+    searchScope.pick(key);
   }
 
   /// Opens a source's tab on a type: a Top block's See all, or a type's.
@@ -253,9 +261,9 @@
     })),
   );
 
-  /// The source tab on screen; null on Top and on TIDAL's tab.
+  /// The source scope on screen; null on All and on TIDAL's.
   const activeSource = $derived(
-    activeTab === TOP || activeTab === "tidal" ? null : (tabSources.find((entry) => entry.key === activeTab) ?? null),
+    activeTab === ALL || activeTab === "tidal" ? null : (tabSources.find((entry) => entry.key === activeTab) ?? null),
   );
   const activePanel = $derived(activeSource ? panelOf(activeSource) : null);
   const activeKinds = $derived<SearchKind[]>(
@@ -283,12 +291,12 @@
         : topBlocks.some((block) => block.data.block !== null),
   );
 
-  /// The sources that can answer now, joined. A source that has just become
-  /// able to answer, or that settled after it was still opening, is asked for
-  /// the query on screen when it has no answer or a failed one.
+  /// The sources in scope that can answer now, joined. A source that has just
+  /// become able to answer, settled after it was still opening, or come into
+  /// scope is asked for the query on screen when it has no answer or a failed one.
   const answerable = $derived(
     tabSources
-      .filter((entry) => entry.key !== "tidal" && canAnswer(entry))
+      .filter((entry) => entry.key !== "tidal" && inScope(activeScope, entry.key) && canAnswer(entry))
       .map((entry) => entry.key)
       .join(","),
   );
@@ -300,7 +308,9 @@
     });
   });
 
-  const tidalCanAnswer = $derived(canAnswer(tidalEntry));
+  /// TIDAL is asked once it can answer and is in scope; a search it skipped meanwhile
+  /// runs then (through the page cache, so an answer it already has costs nothing).
+  const tidalCanAnswer = $derived(canAnswer(tidalEntry) && inScope(activeScope, "tidal"));
   $effect(() => {
     if (!tidalCanAnswer) return;
     untrack(() => {
@@ -498,6 +508,13 @@
   busy={activeBusy && activeHasResults}
   {placeholder}
 />
+{#if options.length > 0}
+  <!-- Where the search looks (UP-D1): All, or one source. Shown before anything is
+       typed, so the first search already asks only what is picked. -->
+  <div class="scope">
+    <Segmented value={activeScope} {options} label={t("search.tabs")} onchange={pick} />
+  </div>
+{/if}
 {#if ready && tidalBrowse && !searching && chips.length > 0}
   <div class="chips" role="group" aria-label={t("search.suggestions")}>
     {#each chips as chip (chip.value)}
@@ -516,11 +533,7 @@
     {/each}
   </div>
 {/if}
-{#if searching}
-  <!-- Where the results come from: Top, then one tab per source that searches. -->
-  <SearchTabs tabs={tabs} active={activeTab} onSelect={pick} />
-{/if}
-{#if searching && activeTab !== TOP && chipKinds.length > 1}
+{#if searching && activeTab !== ALL && chipKinds.length > 1}
   <!-- The results' type filter, in the suggestion chips' place. -->
   <div class="chips kinds" role="group" aria-label={t("search.showResults")}>
     {#each ["all", ...chipKinds] as const as option (option)}
@@ -541,8 +554,8 @@
 </header>
 
 {#if searching}
-  <div id="search-panel" role="tabpanel" aria-labelledby={`search-tab-${activeTab}`}>
-  {#if activeTab === TOP}
+  <div id="search-panel">
+  {#if activeTab === ALL}
     {#if sourcesLoaded}
       <SearchTopView
         blocks={topBlocks}
@@ -653,6 +666,11 @@
     gap: 10px;
     width: min(680px, 100%);
     margin-inline: auto;
+  }
+  /* The scope switch sits centred under the field, above the chips. */
+  .scope {
+    display: flex;
+    justify-content: center;
   }
   /* One row: chips that would wrap are clipped (CSS, not a measured count,
      so the queue glide sees the final layout). Centred under the field. */

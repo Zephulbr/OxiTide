@@ -5012,6 +5012,22 @@ pub fn set_quality_display(state: State<'_, AppState>, mode: QualityDisplay) -> 
     Ok(())
 }
 
+/// The search scope picked last (UP-D1): `"all"` or a source key.
+#[tauri::command]
+pub fn set_search_scope(state: State<'_, AppState>, scope: String) -> Result<(), String> {
+    if !crate::config::valid_search_scope(&scope) {
+        return Err(format!("invalid search scope: {scope:?}"));
+    }
+    let mut config = state.config();
+    if config.ui.search_scope == scope {
+        return Ok(());
+    }
+    config.ui.search_scope = scope;
+    config.save()?;
+    state.set_config(config);
+    Ok(())
+}
+
 #[tauri::command]
 pub fn set_ui_mode(state: State<'_, AppState>, mode: UiMode) -> Result<ModeLook, String> {
     let mut config = state.config();
@@ -5993,6 +6009,7 @@ mod tests {
         "get_cache_status",
         "set_allow_fallback",
         "set_quality_display",
+        "set_search_scope",
         "set_ui_mode",
         "set_theme",
         "set_instrument_tone",

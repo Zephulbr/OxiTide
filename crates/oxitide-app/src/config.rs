@@ -739,9 +739,26 @@ pub struct UiConfig {
     /// Onboarding (V2-D37) is finished, or was never needed: a 1.x session that
     /// restores marks it. The start gate reads it, so it survives a restart.
     pub onboarded: bool,
+    /// The search scope picked last (UP-D1): `"all"` or a source key. A key whose
+    /// source no longer searches acts as `"all"`; the UI decides.
+    pub search_scope: String,
     /// The look each mode had when it was last left (`[ui.looks.<mode>]`).
     /// The flat fields above are always the active mode's.
     pub looks: ModeLooks,
+}
+
+/// `[ui] search_scope` meaning every source that searches.
+pub const SEARCH_SCOPE_ALL: &str = "all";
+
+/// A storable search scope: `"all"` or a source-key shape (lowercase letters,
+/// digits, `-` and `_`; at most 32 chars). Whether the source exists is the UI's
+/// call; this only keeps junk out of the config.
+pub fn valid_search_scope(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 32
+        && value
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }
 
 /// One mode's Typography & layout and Dynamic color settings.
@@ -865,6 +882,7 @@ impl Default for UiConfig {
             window_y: None,
             window_maximized: false,
             onboarded: false,
+            search_scope: SEARCH_SCOPE_ALL.to_string(),
             looks: ModeLooks::default(),
         }
     }
@@ -1308,6 +1326,7 @@ mod tests {
                 window_y: Some(60),
                 window_maximized: true,
                 onboarded: true,
+                search_scope: "local".into(),
                 looks: ModeLooks {
                     rack: Some(ModeLook {
                         density: Density::Compact,
@@ -2204,6 +2223,24 @@ duration_ms = 4000
         }
         for bad in ["", "-de", "de_DE", "../x", "a very long language tag"] {
             assert!(!valid_language(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_search_scope_defaults_to_all_round_trips_and_is_checked() {
+        let dir = temp_dir();
+        let path = dir.join("config.toml");
+        assert_eq!(Config::default().ui.search_scope, SEARCH_SCOPE_ALL);
+        let mut config = Config::default();
+        config.ui.search_scope = "local".into();
+        config.save_to(&path).unwrap();
+        assert_eq!(Config::load_from(&path).ui.search_scope, "local");
+        let _ = fs::remove_dir_all(dir);
+        for ok in ["all", "tidal", "local", "jellyfin-2", "nas_1"] {
+            assert!(valid_search_scope(ok), "{ok}");
+        }
+        for bad in ["", "Local", "../x", "a b", &"x".repeat(33)] {
+            assert!(!valid_search_scope(bad), "{bad}");
         }
     }
 
