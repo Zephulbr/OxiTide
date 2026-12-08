@@ -901,6 +901,14 @@ branches on mode.
     takes the fans' place. Its *Albums* and *Tracks* sections sit under the app's `h3` with TIDAL's
     shelf spacing (28px) and rise.
   - *A Local mix* and *a folder* fill the view with their track table, as TIDAL's mix does.
+  - *Folders* (UP plan T5) shows the library folders as cards in a grid that wraps at 340px: an
+    88px cover (the image on most of its files; the `hard-drive` mark without one) on `--surface-2`,
+    the name at 16px 600, "743 tracks · 52:35:28" and the path in `--text-muted`, and pill tags for
+    the drive (USB drive / This PC) and, in `--warning`, *Not connected* (the card at 70%). A
+    folder's page has a 13px path line above its title (*Folders* › each folder above, links that
+    underline on hover). Its subfolders are 52px rows: a 40px cover or the `folder` mark, the name
+    in `--text` with its counts under it, and an *Album* pill (`disc-3`) when the whole folder is
+    one album. The page has the other Local pages' 24px side padding.
 - **Local list toolbar**: the page title, then the count in `--text` at 62%, then the filter box,
   then the genre and sort selects (the shared `SortSelect`). On the artists page, *Show all artists* is a pill with a
   1px `--line` outline; when on, it takes the accent tint of the nav's current item.
