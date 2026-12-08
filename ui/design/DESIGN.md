@@ -1155,13 +1155,22 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
 - **Page**: the usual heading with a 14px line under it ("3 issues in 120 files checked"). The issues
   are grouped by kind, 16 kinds in a fixed order. A kind is a 15px 600-weight heading button (a
   16px chevron, its name, a pill count on `--surface-3`) that folds its group, with a 13px
-  `--text-muted` one-line explanation under it. Beneath, one row per issue on a two-column grid: the
-  row's button (chevron, the album or folder as the issue calls it with ellipsis, "12 files" in 12px
-  `--text-muted`) and the actions (*Fix…* with `pencil`, *Fix now* with `wrench` where there is a
-  one-click fix, *Ignore* with `eye-off`; the shared compact `Button`, the `.tool-btn` recipe, so
-  they are the same object as every other button; `sparkles` is kept for local mixes and "similar").
-  A hovered or open row sits on `--surface-2`. Under 560px of page width (a container query)
-  the actions drop under the label. An open row lists, indented under the label, the values an
+  `--text-muted` one-line explanation under it. The list and the Ignored section stop at 960px, so
+  on a wide window each row's actions sit by its album. Beneath each kind, one row per issue on a
+  two-column grid: the row's button (chevron, the album or folder as the issue calls it with
+  ellipsis, "12 files" in 12px `--text-muted`) and the actions, in order of weight:
+  - the one-click fix, where there is one, worded as its change ("Set year to 1969", "Set album
+    artist to “Aerosmith”", "Number tracks in order", "Use the folder image"; *Fix now* only for a
+    change no wording covers) as the primary compact `Button` with `wrench`. Its value is read from
+    the change itself, as the dialog reads it; a long one is cut with an ellipsis at 340px, the
+    whole text in the tooltip and the accessible name;
+  - *Edit tags…* with `pencil` (the secondary compact `Button`, the `.tool-btn` recipe), which opens
+    the tag editor with the change filled in;
+  - *Ignore*, a quiet text button (`eye-off`, 13px `--text-muted`, `--text` on hover).
+
+  `sparkles` is kept for local mixes and "similar". A hovered or open row sits on `--surface-2`.
+  Under 560px of page width (a container query) the actions drop under the label. An open row
+  lists, indented under the label, the values an
   inconsistency found with how many files carry each ("1969 · 8 files", "Not set · 2 files"), then
   the files by title (13px, ellipsis), 20 at first and *Show 50 more* below.
 - **Long lists**: only a window of rows is in the page (the first 100, 100 more whenever the end of the

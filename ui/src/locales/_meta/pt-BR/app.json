@@ -8544,15 +8544,55 @@
     "source": "8d2e1681",
     "draft": "897ad7b8"
   },
-  "tagHealth.action.fix": {
-    "status": "machine",
-    "source": "40d515d8",
-    "draft": "8ebca44a"
-  },
   "tagHealth.action.fixNow": {
     "status": "machine",
     "source": "879349f6",
     "draft": "c48b9ae2"
+  },
+  "tagHealth.action.editTags": {
+    "status": "machine",
+    "source": "ca536ed0",
+    "draft": "ee6fff9f"
+  },
+  "tagHealth.fixTo.albumArtist": {
+    "status": "machine",
+    "source": "17d93fc1",
+    "draft": "2d6891cb"
+  },
+  "tagHealth.fixTo.year": {
+    "status": "machine",
+    "source": "a1bbc58d",
+    "draft": "e9d1886f"
+  },
+  "tagHealth.fixTo.genre": {
+    "status": "machine",
+    "source": "8b1f4396",
+    "draft": "dfaa96e6"
+  },
+  "tagHealth.fixTo.discTotal": {
+    "status": "machine",
+    "source": "87553ab5",
+    "draft": "5b2bdfee"
+  },
+  "tagHealth.fixTo.trackTotal": {
+    "status": "machine",
+    "source": "e8c68fab",
+    "draft": "7913e5fa"
+  },
+  "tagHealth.fixTo.spelling": {
+    "status": "machine",
+    "source": "14315e6b",
+    "draft": "b53ec1a3"
+  },
+  "tagHealth.fixTo.numberInOrder": {
+    "status": "machine",
+    "source": "7bc805c1",
+    "draft": "6003aa15"
+  },
+  "tagHealth.fixTo.folderImage": {
+    "status": "machine",
+    "source": "8e8adab0",
+    "draft": "19f63db7"
   },
   "tagHealth.action.ignore": {
     "status": "machine",

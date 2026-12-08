@@ -10,9 +10,33 @@ import {
   issueKey,
   canOpenEditor,
   editorTarget,
+  fixLabel,
   prefillFor,
   sharedChange,
 } from "./tagHealthIssues";
+
+describe("fixLabel", () => {
+  it("says the change each one-click fix makes, its value read from the change", () => {
+    const label = (f: ReturnType<(typeof FIXES)[keyof typeof FIXES]>) => fixLabel({ fix: f });
+    expect(label(FIXES.year())).toBe(t("tagHealth.fixTo.year", { value: "1969" }));
+    expect(label(FIXES.albumArtist())).toBe(t("tagHealth.fixTo.albumArtist", { value: "The Beatles" }));
+    expect(label(FIXES.spelling())).toBe(t("tagHealth.fixTo.spelling", { value: "Abbey Road" }));
+    expect(label(FIXES.numbering())).toBe(t("tagHealth.fixTo.numberInOrder"));
+    expect(label(FIXES.folderImage())).toBe(t("tagHealth.fixTo.folderImage"));
+    // A list of genres reads as one value ("Rock and Pop"), never a key or a raw array.
+    expect(label(FIXES.genres())).toMatch(/Rock.*Pop/);
+    expect(label(FIXES.genres())).not.toBe(t("tagHealth.action.fixNow"));
+  });
+
+  it("is null without a fix, and Fix now for a change no wording covers", () => {
+    expect(fixLabel({ fix: null })).toBeNull();
+    // Two fields at once, or a field with no wording of its own.
+    const two = fix("most_common_value", [edit("a", { year: { set: "1969" }, genres: { set: ["Rock"] } })]);
+    expect(fixLabel({ fix: two })).toBe(t("tagHealth.action.fixNow"));
+    const comment = fix("most_common_value", [edit("a", { comment: { clear: true } })]);
+    expect(fixLabel({ fix: comment })).toBe(t("tagHealth.action.fixNow"));
+  });
+});
 
 describe("the kinds", () => {
   it("has the sixteen kinds, each with a name and an explanation that are real messages", () => {

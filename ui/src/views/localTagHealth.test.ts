@@ -181,7 +181,7 @@ describe("the tag health page", () => {
       }),
     );
     await screen.findByText("Fixable Year");
-    const fixButton = (label: string) => within(rowOf(label)).getByRole("button", { name: t("tagHealth.action.fix") });
+    const fixButton = (label: string) => within(rowOf(label)).getByRole("button", { name: t("tagHealth.action.editTags") });
 
     await fireEvent.click(fixButton("Fixable Year"));
     expect(tagEditor.open).toHaveBeenLastCalledWith(["local:a", "local:b"], { prefill: { year: { set: "1969" } } });
@@ -193,15 +193,18 @@ describe("the tag health page", () => {
     expect(tagEditor.open).toHaveBeenLastCalledWith(["local:d"], { prefill: undefined });
   });
 
-  it("offers Fix now only where there is a one-click fix", async () => {
+  it("offers the one-click fix, worded as its change, only where there is one", async () => {
     setup(
       report({
         issues: [issue("inconsistent_year", "Offers it", { fix: FIXES.year() }), issue("missing_title", "Offers none")],
       }),
     );
     await screen.findByText("Offers it");
-    expect(within(rowOf("Offers it")).getByRole("button", { name: t("tagHealth.action.fixNow") })).toBeTruthy();
-    expect(within(rowOf("Offers none")).queryByRole("button", { name: t("tagHealth.action.fixNow") })).toBeNull();
+    const setYear = t("tagHealth.fixTo.year", { value: "1969" });
+    const button = within(rowOf("Offers it")).getByRole("button", { name: setYear });
+    // The whole change is the tooltip too, for a value cut by the ellipsis.
+    expect(button.getAttribute("title")).toBe(setYear);
+    expect(within(rowOf("Offers none")).queryByRole("button", { name: /^Set |Fix now/ })).toBeNull();
   });
 
   it("shows the exact change and its files before writing, then writes the fix's edits unchanged", async () => {
@@ -215,7 +218,9 @@ describe("the tag health page", () => {
     });
     setup(report({ issues: [entry] }));
     await screen.findByText("Dialog Year");
-    await fireEvent.click(within(rowOf("Dialog Year")).getByRole("button", { name: t("tagHealth.action.fixNow") }));
+    await fireEvent.click(
+      within(rowOf("Dialog Year")).getByRole("button", { name: t("tagHealth.fixTo.year", { value: "1969" }) }),
+    );
     const dialog = await screen.findByRole("dialog", { name: t("tagHealth.fix.title") });
     expect(within(dialog).getByText(t("tagEditor.field.year"))).toBeTruthy();
     expect(within(dialog).getByText("1969")).toBeTruthy();

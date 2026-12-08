@@ -18,12 +18,13 @@
   import { tagEditor } from "../lib/tagEditor.svelte";
   import { FILES_FIRST, FILES_MORE, createTagFix } from "../lib/tagFix.svelte";
   import { tagHealth } from "../lib/tagHealth.svelte";
-  import { KIND_TEXT, canOpenEditor, editorTarget, groupByKind, issueKey } from "../lib/tagHealthIssues";
+  import { KIND_TEXT, canOpenEditor, editorTarget, fixLabel, groupByKind, issueKey } from "../lib/tagHealthIssues";
   import type { Toasts } from "../lib/toasts.svelte";
 
   /// The tag health page (V2-D40): the issues of the Local library's tags, grouped by kind,
-  /// each row with its files and values, a *Fix…* that opens the tag editor with the change
-  /// filled in, a one-click fix where the answer is clear, and *Ignore*. `label` and the
+  /// each row with its files and values, a one-click fix where the answer is clear (its
+  /// button says the change), *Edit tags…* that opens the tag editor with the change filled
+  /// in, and *Ignore*. `label` and the
   /// files' names are tag values: shown as text, never a key, an id or a log line.
   let { nav, toasts }: { nav: Nav; toasts: Toasts } = $props();
 
@@ -191,6 +192,7 @@
             {@const issue = item.issue}
             {@const key = issueKey(issue)}
             {@const shownFiles = opened[key] ?? 0}
+            {@const fixText = fixLabel(issue)}
             <div class="row" class:open={shownFiles > 0}>
               <button
                 type="button"
@@ -203,25 +205,37 @@
                 <span class="label" id={`tag-issue-${index}`}>{issue.label}</span>
                 <span class="files-count tnum muted">{t("tagHealth.fileCount", { count: issue.files.length })}</span>
               </button>
+              <!-- The one-click fix says what it changes and leads; the editor follows; Ignore is
+                   quiet. A long value is cut with an ellipsis, the whole of it in the tooltip
+                   and the accessible name. -->
               <div class="actions">
+                {#if fixText !== null}
+                  <Button
+                    variant="primary"
+                    icon="wrench"
+                    class="fix-now"
+                    title={fixText}
+                    aria-describedby={`tag-issue-${index}`}
+                    onclick={() => fix.open(issue)}
+                  >
+                    <span class="fix-text">{fixText}</span>
+                  </Button>
+                {/if}
                 {#if canOpenEditor(issue)}
                   <Button icon="pencil" aria-describedby={`tag-issue-${index}`} onclick={() => openEditor(issue)}>
-                    {t("tagHealth.action.fix")}
+                    {t("tagHealth.action.editTags")}
                   </Button>
                 {/if}
-                {#if issue.fix}
-                  <Button icon="wrench" aria-describedby={`tag-issue-${index}`} onclick={() => fix.open(issue)}>
-                    {t("tagHealth.action.fixNow")}
-                  </Button>
-                {/if}
-                <Button
-                  icon="eye-off"
+                <button
+                  type="button"
+                  class="quiet"
                   aria-describedby={`tag-issue-${index}`}
                   disabled={pending[key]}
                   onclick={() => void setIgnored(issue, true)}
                 >
+                  <Icon name="eye-off" size={14} />
                   {t("tagHealth.action.ignore")}
-                </Button>
+                </button>
               </div>
               {#if shownFiles > 0}
                 <div class="detail">
@@ -332,6 +346,12 @@
   .clean p {
     margin: 0;
   }
+  /* Capped, so on a wide window each row's actions sit by its album instead of across the
+     page from it. */
+  .list,
+  .ignored {
+    max-width: 960px;
+  }
   .list {
     display: flex;
     flex-direction: column;
@@ -414,6 +434,37 @@
     align-items: center;
     justify-content: flex-end;
     gap: 6px;
+    min-width: 0;
+  }
+  /* The fix says its value; a long one (an album artist, a genre list) is cut, never the
+     row's label. The whole text is the button's tooltip and accessible name. */
+  .actions :global(.fix-now) {
+    max-width: min(340px, 100%);
+    min-width: 0;
+  }
+  .fix-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Ignore: a quiet text button, so the fix and the editor read first. */
+  .quiet {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: var(--radius-control);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 13px;
+  }
+  .quiet:hover:not(:disabled) {
+    color: var(--text);
+  }
+  .quiet:disabled {
+    opacity: 0.6;
+    cursor: default;
   }
   /* Narrow column: the actions drop under the label (a container query, not a JS width). */
   @container (max-width: 560px) {
