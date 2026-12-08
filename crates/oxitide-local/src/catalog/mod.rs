@@ -194,6 +194,7 @@ fn folder_entry(id: String, name: String, stats: FolderStats) -> FolderEntry {
         tracks: Some(stats.tracks),
         duration_secs: (stats.tracks > 0).then_some(stats.duration_secs),
         art: stats.art,
+        covers: stats.covers,
         album: stats.album,
     }
 }

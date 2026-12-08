@@ -123,8 +123,9 @@ pub struct ArtistDetail {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FolderEntry {
     /// A folder, with what it holds when the source knows (its subfolders
-    /// included): the tracks, their length, a picture, and the album when every
-    /// track in it is on that one album.
+    /// included): the tracks, their length, a picture (and four for a collage
+    /// when it has that many), and the album when every track in it is on that
+    /// one album.
     Folder {
         id: String,
         name: String,
@@ -134,6 +135,8 @@ pub enum FolderEntry {
         duration_secs: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         art: Option<ArtRef>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        covers: Vec<ArtRef>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         album: Option<AlbumRef>,
     },
@@ -149,6 +152,7 @@ impl FolderEntry {
             tracks: None,
             duration_secs: None,
             art: None,
+            covers: Vec::new(),
             album: None,
         }
     }
@@ -466,6 +470,7 @@ mod tests {
                 tracks: Some(12),
                 duration_secs: Some(2400),
                 art: None,
+                covers: Vec::new(),
                 album: Some(AlbumRef::tidal(3)),
             })
             .unwrap(),
@@ -473,6 +478,29 @@ mod tests {
                 "kind": "folder", "id": "music/rock", "name": "Rock",
                 "tracks": 12, "duration_secs": 2400, "album": "tidal:3"
             })
+        );
+        // A collage's covers are listed only when there are some.
+        let covers: Vec<ArtRef> = ["a", "b", "c", "d"]
+            .iter()
+            .map(|id| ArtRef::new("local", id).unwrap())
+            .collect();
+        let collage = FolderEntry::Folder {
+            id: "music/rock".into(),
+            name: "Rock".into(),
+            tracks: Some(12),
+            duration_secs: Some(2400),
+            art: Some(covers[0].clone()),
+            covers,
+            album: None,
+        };
+        let value = serde_json::to_value(&collage).unwrap();
+        assert_eq!(
+            value["covers"],
+            json!(["local:a", "local:b", "local:c", "local:d"])
+        );
+        assert_eq!(
+            serde_json::from_value::<FolderEntry>(value).unwrap(),
+            collage
         );
         let entry = FolderEntry::Track(track());
         assert_eq!(

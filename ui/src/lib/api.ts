@@ -1524,6 +1524,8 @@ export type FolderEntry =
       tracks?: number;
       duration_secs?: number;
       art?: ArtRef;
+      /** Its four most used covers, most used first, for a collage; absent with fewer. */
+      covers?: ArtRef[];
       /** The album, when every track in the folder is on that one. */
       album?: AlbumRef;
     }

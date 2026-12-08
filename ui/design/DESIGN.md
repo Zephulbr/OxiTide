@@ -1003,7 +1003,8 @@ branches on mode.
     shelf spacing (28px) and rise.
   - *A Local mix* and *a folder* fill the view with their track table, as TIDAL's mix does.
   - *Folders* (UP plan T5) shows the library folders as cards in a grid that wraps at 340px: an
-    88px cover (the image on most of its files; the `hard-drive` mark without one) on `--surface-2`,
+    88px cover on `--surface-2`: its four most used images two by two, edge to edge (as an
+    artist's collage), or with fewer the image on most of its files, or the `hard-drive` mark,
     the name at 16px 600, "743 tracks · 52:35:28" and the path in `--text-muted`, and pill tags for
     the drive (USB drive / This PC) and, in `--warning`, *Not connected* (the card at 70%). A
     folder's page has a 13px path line above its title (*Folders* › each folder above, links that

@@ -5,6 +5,7 @@ import type { AlbumSummary, FolderEntry, TrackSummary } from "../lib/api";
 import { t } from "../lib/i18n.svelte";
 import type { Favorites } from "../lib/favorites.svelte";
 import type { Nav } from "../lib/nav.svelte";
+import type { ArtRef } from "../lib/refs";
 import { tagEditor } from "../lib/tagEditor.svelte";
 import { fakePlayer } from "../lib/test/fakes";
 import LocalAlbum from "./LocalAlbum.svelte";
@@ -249,6 +250,22 @@ describe("Local folders", () => {
     await fireEvent.click(await screen.findByRole("button", { name: "Jazz" }));
     expect(nav.goto).toHaveBeenCalledWith({ name: "local-folder", id: "f:Jazz/9", label: "Jazz" });
     expect(api.libraryFolder).toHaveBeenCalledWith("local", null, { offset: 0, limit: 200 });
+  });
+
+  it("draws a drive's four covers two by two, and a single cover alone", async () => {
+    const covers: ArtRef[] = ["local:a", "local:b", "local:c", "local:d"];
+    const drives: FolderEntry[] = [
+      { kind: "folder", id: "f:Big", name: "Big", tracks: 40, art: "local:a", covers },
+      { kind: "folder", id: "f:Small", name: "Small", tracks: 2, art: "local:a" },
+    ];
+    api.libraryFolder.mockResolvedValue({ items: drives, total: 2 });
+    render(LocalFolders, { nav: fakeNav(), player: fakePlayer(), favorites: fakeFavorites(), toasts });
+    const big = await screen.findByRole("button", { name: /Big/ });
+    const small = screen.getByRole("button", { name: /Small/ });
+    expect(big.querySelector(".drive-art")?.classList.contains("collage")).toBe(true);
+    expect(big.querySelectorAll(".drive-art .cover")).toHaveLength(4);
+    expect(small.querySelector(".drive-art")?.classList.contains("collage")).toBe(false);
+    expect(small.querySelectorAll(".drive-art .cover")).toHaveLength(1);
   });
 });
 

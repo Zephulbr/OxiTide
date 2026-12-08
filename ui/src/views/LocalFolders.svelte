@@ -228,8 +228,10 @@
           {@const drive = drives[i]}
           <li>
             <button class="drive" class:away={drive !== undefined && !drive.available} onclick={() => open(folder)}>
-              <span class="drive-art">
-                {#if folder.art}
+              <span class="drive-art" class:collage={folder.covers?.length === 4}>
+                {#if folder.covers?.length === 4}
+                  {#each folder.covers as cover, n (n)}<Cover uuid={cover} size={80} radius={0} alt="" />{/each}
+                {:else if folder.art}
                   <Cover uuid={folder.art} size={160} radius={8} alt="" />
                 {:else}
                   <Icon name="hard-drive" size={28} />
@@ -372,6 +374,17 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+  /* A drive with four or more covers shows its four most used, two by two, edge
+     to edge in the same rounded square (the artists' collage, T6). */
+  .drive-art.collage {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    place-items: stretch;
+  }
+  .drive-art.collage :global(.cover) {
+    width: 100%;
+    height: 100%;
   }
   .drive-text {
     display: flex;

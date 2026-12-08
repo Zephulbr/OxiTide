@@ -604,6 +604,9 @@ pub struct FolderStats {
     pub duration_secs: u32,
     /// The image on most of its files.
     pub art: Option<ArtRef>,
+    /// Its four most used images, most used first, for a collage; empty when it
+    /// has fewer than four.
+    pub covers: Vec<ArtRef>,
     /// The album, when every file in it is on that one album.
     pub album: Option<AlbumRef>,
 }
@@ -1107,28 +1110,38 @@ fn folder_stats(
     let upper = (!folder.is_empty()).then(|| format!("{folder}0"));
     let volume = root.volume.as_str();
     let root_path = root.path_in_volume.as_str();
+    let params = named_params! {
+        ":volume": volume,
+        ":root": root_path,
+        ":lower": lower,
+        ":upper": upper,
+    };
     let mut statement = connection.prepare_cached(FOLDER_STATS)?;
-    let (tracks, duration_ms, art, album) = statement.query_row(
-        named_params! {
-            ":volume": volume,
-            ":root": root_path,
-            ":lower": lower,
-            ":upper": upper,
-        },
-        |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, i64>(1)?,
-                row.get::<_, Option<String>>(2)?,
-                row.get::<_, Option<String>>(3)?,
-            ))
-        },
-    )?;
+    let (tracks, duration_ms, album) = statement.query_row(params, |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, Option<String>>(2)?,
+        ))
+    })?;
+    let mut statement = connection.prepare_cached(FOLDER_ART)?;
+    let arts = statement
+        .query_map(params, |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    // Four images make the collage, as an artist's do (UP plan T6); fewer show the first alone.
+    let covers = if arts.len() == 4 {
+        arts.iter()
+            .map(|id| ref_column(0, id))
+            .collect::<rusqlite::Result<Vec<ArtRef>>>()?
+    } else {
+        Vec::new()
+    };
     Ok(FolderStats {
         tracks: u32::try_from(tracks.max(0)).unwrap_or(u32::MAX),
         duration_secs: u32::try_from(duration_ms.max(0) / 1000).unwrap_or(u32::MAX),
-        art: optional_ref(2, art)?,
-        album: optional_ref(3, album)?,
+        art: optional_ref(0, arts.into_iter().next())?,
+        covers,
+        album: optional_ref(2, album)?,
     })
 }
 
@@ -1567,20 +1580,23 @@ const FOLDER_NAMES: &str = "SELECT name FROM (
         WHERE instr(rest, '/') > 0)";
 
 /// What a folder holds, its subfolders included (the Folders page): the keyed files,
-/// their total length, the image on most of them, and the album when every file is
-/// on the same one. The range is the folder's (`:lower`, `:upper`), as in [`FILES`].
+/// their total length, and the album when every file is on the same one. The range is
+/// the folder's (`:lower`, `:upper`), as in [`FILES`]. Its images are [`FOLDER_ART`].
 const FOLDER_STATS: &str = "SELECT COUNT(*), COALESCE(SUM(t.duration_ms), 0),
-        (SELECT a.art_id FROM locations a
-         WHERE a.volume_id = :volume AND a.root_path = :root AND a.track_id IS NOT NULL
-           AND a.art_id IS NOT NULL AND a.relative_path >= :lower
-           AND (:upper IS NULL OR a.relative_path < :upper)
-         GROUP BY a.art_id ORDER BY COUNT(*) DESC, a.art_id LIMIT 1),
         CASE WHEN COUNT(DISTINCT l.album_id) = 1 AND COUNT(l.album_id) = COUNT(*)
              THEN MIN(l.album_id) END
     FROM locations l JOIN tracks t ON t.id = l.track_id
     WHERE l.volume_id = :volume AND l.root_path = :root
       AND l.relative_path >= :lower
       AND (:upper IS NULL OR l.relative_path < :upper)";
+
+/// A folder's four most used images (its subfolders included), on most files first:
+/// the first is its picture, all four its collage (UP plan T5).
+const FOLDER_ART: &str = "SELECT a.art_id FROM locations a
+    WHERE a.volume_id = :volume AND a.root_path = :root AND a.track_id IS NOT NULL
+      AND a.art_id IS NOT NULL AND a.relative_path >= :lower
+      AND (:upper IS NULL OR a.relative_path < :upper)
+    GROUP BY a.art_id ORDER BY COUNT(*) DESC, a.art_id LIMIT 4";
 
 /// `FROM` and `WHERE` of a folder's files: the keyed locations directly in it.
 const FILES: &str = "FROM locations l
@@ -1694,6 +1710,45 @@ mod tests {
                 tags,
             })
             .unwrap();
+    }
+
+    /// The Folders page's drive cards (UP plan T5): a folder's four most used images,
+    /// most used first, make its collage; with fewer it has only its picture.
+    #[test]
+    fn a_folder_gives_its_four_most_used_images_for_a_collage() {
+        let (index, dir) = open_index("folder-covers");
+        let root = art_root("Music");
+        let images: Vec<ArtRef> = (0..5u8).map(|n| art_ref(&[b'i', n])).collect();
+        // Image n is on 5 - n files (image 4 on one), each file under its own album folder.
+        let mut key = 0;
+        for (n, image) in images.iter().enumerate() {
+            for copy in 0..(5 - n) {
+                key += 1;
+                indexed_file(
+                    &index,
+                    &root,
+                    &format!("Album {n}/{copy}.flac"),
+                    key,
+                    Some((image.clone(), ArtOrigin::Embedded)),
+                );
+            }
+        }
+        indexed_file(&index, &root, "Album 0/bare.flac", 99, None);
+
+        let all = index.folder_stats(&root, "").unwrap();
+        assert_eq!(all.art.as_ref(), Some(&images[0]));
+        assert_eq!(
+            all.covers,
+            images[..4].to_vec(),
+            "the four most used, most used first"
+        );
+        assert_eq!(all.tracks, 16);
+
+        // One album's folder has one image: its picture, no collage.
+        let one = index.folder_stats(&root, "Album 2").unwrap();
+        assert_eq!(one.art.as_ref(), Some(&images[2]));
+        assert!(one.covers.is_empty());
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

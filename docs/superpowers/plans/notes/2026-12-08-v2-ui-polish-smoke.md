@@ -102,16 +102,21 @@ repeated the tier word the player bar already shows):
       starting level; AAC is grey. Local rows keep their numbers.
 - [x] Narrow the window below about 1180px of list width: the readout shortens to "24/96".
 - [x] The player bar, Now Playing and Settings still say MAX / LOSSLESS.
-- [ ] The readouts (and compact mode's words) sit centred under the Quality heading and still
+- [x] The readouts (and compact mode's words) sit centred under the Quality heading and still
       line up row to row. Play an unplayed Max track: its row fills in its rate at once and keeps
       it after a restart.
 
 ## T5: Folders
 
-- [ ] Local → Folders: one card per drive (name, track count, length); a folder's rows show their
+- [x] Local → Folders: one card per drive (name, track count, length); a folder's rows show their
       cover, count and an Album pill where the folder is one album.
-- [ ] The breadcrumb leads back up; Back/Forward keep the trail.
+- [x] The breadcrumb leads back up; Back/Forward keep the trail.
 - [ ] Unplug the USB drive: its card says it is away; plug it back and it returns.
+
+Owner smoke follow-up, 2026-12-09 (one cover showed little of what a drive holds):
+
+- [ ] Local → Folders: a drive with four or more covers shows its four most used two by two; one
+      with fewer shows its main cover alone, and one with none the drive mark.
 
 ## T6: artists
 
