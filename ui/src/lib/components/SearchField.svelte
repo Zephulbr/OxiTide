@@ -3,6 +3,7 @@
   import Icon, { type IconName } from "./Icon.svelte";
   import Loading from "./Loading.svelte";
   import { searchHistory } from "../searchHistory.svelte";
+  import type { RecentOffer } from "../recentOffer.svelte";
   import { t } from "../i18n.svelte";
 
   /// The catalog search field with its recent-searches dropdown, shared by
@@ -23,6 +24,7 @@
     tone,
     end,
     frame = true,
+    offer,
   }: {
     value: string;
     oninput: (value: string) => void;
@@ -46,6 +48,9 @@
     /// False when the page draws the field's outline and fill itself (Explore,
     /// whose field and scope lip are one outline): the input is then clear.
     frame?: boolean;
+    /// The page lists the recent searches itself (Explore's pocket): the field
+    /// keeps this current and draws no dropdown.
+    offer?: RecentOffer;
   } = $props();
 
   let input: HTMLInputElement | undefined = $state();
@@ -110,6 +115,19 @@
     history.clear();
     active = -1;
   }
+
+  $effect.pre(() => {
+    if (!offer) return;
+    offer.open = showSuggestions;
+    offer.items = suggestions;
+    offer.active = active;
+  });
+  $effect.pre(() => {
+    if (!offer) return;
+    offer.pick = submit;
+    offer.clear = clearHistory;
+    offer.hover = (index) => (active = index);
+  });
 </script>
 
 <div class="search-bar" class:compact class:framed={!!end} data-source-tone={tone}>
@@ -160,7 +178,7 @@
   {#if busy}
     <Loading label={t("search.searching")} />
   {/if}
-  {#if showSuggestions}
+  {#if showSuggestions && !offer}
     <div class="suggest">
       <div class="suggest-head">
         <span>{t("search.recent")}</span>

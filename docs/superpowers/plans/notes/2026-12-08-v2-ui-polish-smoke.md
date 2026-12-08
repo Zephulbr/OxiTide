@@ -29,7 +29,7 @@ leaving Explore lost the search):
       mark, and the light behind the field moves to that source's colour; All spreads both lights.
       The lip follows the field's hover and focus. With Windows' reduced motion on, the light
       fades instead of gliding.
-- [ ] Home's search field holds the scope at its end: three icons, the picked one opening its name
+- [x] Home's search field holds the scope at its end: three icons, the picked one opening its name
       in its source's colour. The field's icon and the light behind it follow, as on Explore. The pick
       is the same as Explore's (change it on one, see it on the other), and Ctrl+Tab steps it on
       Home too. A long typed query never runs under the icons.
@@ -39,7 +39,8 @@ leaving Explore lost the search):
       empty.
 
 Second follow-up, 2026-12-08 (the lip looked patched on; results didn't show the TIDAL mark; the
-white focus ring fought the light; the chips could sit beside the lip):
+white focus ring fought the light; the chips could sit beside the lip; the recent-searches dropdown
+looked out of place over the lip):
 
 - [ ] Explore: the field and lip read as one shape, with no line across the join and no darker band
       where they meet; hover lifts both.
@@ -49,6 +50,11 @@ white focus ring fought the light; the chips could sit beside the lip):
 - [ ] Explore → All with results: each source's block opens with its mark in its colour.
 - [ ] Explore with an empty field: the suggestion chips rest in the recesses either side of the lip,
       level with its keys; a narrow window puts them back in one row under it.
+- [ ] Explore, with a few recent searches: focus the field. The lip's left side slides out to the
+      field's edge and the step straightens, opening a pocket with the recent searches (the chips
+      before the lip step aside). Type: only matching ones stay; none, and it closes. Arrow keys pick
+      one (it scrolls into view) and Enter searches it; a click does too; × forgets them all; Esc or
+      leaving the field runs the shape back. Home keeps its dropdown.
 
 ## T3: keyboard shortcuts
 

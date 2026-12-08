@@ -24,6 +24,7 @@
   import { createSearch } from "../lib/search.svelte";
   import { lastSearch } from "../lib/lastSearch";
   import { searchHistory } from "../lib/searchHistory.svelte";
+  import { RecentOffer } from "../lib/recentOffer.svelte";
   import { createSearchPages } from "../lib/searchPages.svelte";
   import { playSearchFrom } from "../lib/searchPlay";
   import { sourceBlock, sourceKinds, tidalBlock, type BlockKind } from "../lib/searchBlocks";
@@ -498,6 +499,23 @@
   const searching = $derived(search.query.trim().length > 0);
   const showChips = $derived(ready && tidalBrowse && !searching && chips.length > 0);
 
+  /// The recent searches the field offers while it has focus. With a scope lip
+  /// the outline opens a pocket for them beside it (owner idea, 2026-12-08)
+  /// instead of the field's dropdown.
+  const recent = new RecentOffer();
+  const pocketOpen = $derived(options.length > 0 && recent.open);
+  /// The lip's size, which the outline's shape is drawn round. Its own content
+  /// sets it (the keys and their labels), never the window, so the shape still
+  /// follows the field's width in CSS alone.
+  let lipWidth = $state(0);
+  let lipHeight = $state(0);
+  // The key the arrows are on stays in view in the pocket's row.
+  $effect(() => {
+    const index = recent.active;
+    if (index < 0 || !pocketOpen) return;
+    document.getElementById(`search-suggestion-${index}`)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  });
+
   const noResults = $derived(
     search.results !== null &&
       search.results.tracks.items.length === 0 &&
@@ -552,20 +570,23 @@
 <header class="page-head explore-head" class:searching>
 <h2>{t("route.explore")}</h2>
 <div class="search-block" class:scoped={options.length > 0}>
-<div class="slab" data-source-tone={fieldTone ?? ALL}>
+<div
+  class="slab"
+  class:open={pocketOpen}
+  data-source-tone={fieldTone ?? ALL}
+  style:--lip-w={lipWidth ? `${lipWidth}px` : undefined}
+  style:--lip-h={lipHeight ? `${lipHeight}px` : undefined}
+>
   <ScopeLight {options} value={activeScope} />
-  {#if options.length > 0}
-    <!-- The field and its lip drawn as one outline: pieces that meet edge to
-         edge (the field either side of the lip, the field over it, the two
-         fillets, the lip's neck and foot), so no line crosses the join and
-         one translucent fill never doubles. -->
-    <span class="shell wing start" aria-hidden="true"></span>
-    <span class="shell top" aria-hidden="true"></span>
-    <span class="shell wing end" aria-hidden="true"></span>
-    <span class="shell fillet start" aria-hidden="true"></span>
-    <span class="shell neck" aria-hidden="true"></span>
-    <span class="shell fillet end" aria-hidden="true"></span>
-    <span class="shell foot" aria-hidden="true"></span>
+  {#if options.length > 0 && lipWidth && lipHeight}
+    <!-- The field and its lip drawn as one outline (one CSS shape, so no line
+         crosses the join and the translucent fill never doubles): its fill, the
+         focus wash just inside its edge, and its line. -->
+    <div class="outline" aria-hidden="true">
+      <div class="fill"></div>
+      <div class="bleed"><div><div></div></div></div>
+      <div class="edge"></div>
+    </div>
   {/if}
   <div class="field">
     <SearchField
@@ -576,6 +597,7 @@
       icon={fieldIcon}
       tone={fieldTone}
       frame={options.length === 0}
+      offer={options.length > 0 ? recent : undefined}
       {placeholder}
     />
   </div>
@@ -583,9 +605,44 @@
     <!-- Where the search looks (UP-D1): All, or one source, on a lip hanging from
          the field. Shown before anything is typed, so the first search already asks
          only what is picked. -->
-    <div class="scope">
+    <div class="scope" bind:clientWidth={lipWidth} bind:clientHeight={lipHeight}>
       <SearchScopeSwitch value={activeScope} {options} label={t("search.tabs")} onchange={pick} />
     </div>
+    {#if pocketOpen}
+      <!-- The recent searches, in the pocket the outline opens beside the lip
+           while the field has focus. The field keeps focus and the keyboard;
+           the list is its combobox's listbox. -->
+      <div class="pocket">
+        <div id="search-suggestions" class="recents" role="listbox" aria-label={t("search.recent")}>
+          {#each recent.items as item, i (item)}
+            <button
+              id={`search-suggestion-${i}`}
+              type="button"
+              role="option"
+              tabindex="-1"
+              class="chip"
+              aria-selected={i === recent.active}
+              class:active={i === recent.active}
+              onmouseenter={() => recent.hover(i)}
+              onmouseleave={() => recent.hover(-1)}
+              onmousedown={(event) => event.preventDefault()}
+              onclick={() => recent.pick(item)}
+            >
+              <Icon name="history" size={13} />
+              <span>{item}</span>
+            </button>
+          {/each}
+        </div>
+        <button
+          type="button"
+          class="forget"
+          aria-label={t("search.clearRecent")}
+          title={t("search.clearRecent")}
+          onmousedown={(event) => event.preventDefault()}
+          onclick={() => recent.clear()}
+        ><Icon name="x" size={14} /></button>
+      </div>
+    {/if}
     {#if showChips}
       <!-- The suggestions tucked into the recesses either side of the lip: the
            first half before it, the rest after. Each side keeps the one row that
@@ -740,25 +797,18 @@
   /* The field, its lip and their light (ScopeLight, under everything in the
      block's stacking context). With a scope, a grid: the field across the
      first row; under it the fillet, the lip and the fillet, centred between
-     two equal wings. Nothing here takes a z-index but the lip's keys, so
-     the recent-searches dropdown counts in the block, over the lip. */
+     two equal wings. Only the lip's keys and the pocket take a z-index. */
   .slab {
     --fill: var(--surface-2);
     --edge: var(--line);
     --fillet: 9px;
-    /* The focus wash's fall-off from the fillets' curves, matching the
-       pieces' 10px inset shadow along the straight edges: half the wash at
-       the line's inner edge (radius 10), gone by 21. */
-    --bleed-ring:
-      transparent 10px,
-      color-mix(in srgb, var(--scope-bleed) 50%, transparent) 10px,
-      color-mix(in srgb, var(--scope-bleed) 31%, transparent) 12.5px,
-      color-mix(in srgb, var(--scope-bleed) 16%, transparent) 15px,
-      color-mix(in srgb, var(--scope-bleed) 7%, transparent) 17.5px,
-      transparent 21px;
+    --field-h: 48px;
     position: relative;
     display: grid;
-    transition: --scope-bleed var(--dur-state) var(--ease-enter);
+    transition:
+      --scope-bleed var(--dur-state) var(--ease-enter),
+      --pocket-flat var(--dur-state) var(--ease-enter),
+      --pocket-slide var(--dur-view) var(--ease-enter) calc(var(--dur-state) / 2);
   }
   .scoped .slab {
     grid-template-columns: minmax(0, 1fr) var(--fillet) auto var(--fillet) minmax(0, 1fr);
@@ -781,126 +831,203 @@
     --edge: color-mix(in srgb, var(--tone) 70%, transparent);
     --scope-bleed: color-mix(in srgb, var(--tone) 24%, transparent);
   }
-  .shell {
-    position: relative;
-    overflow: hidden;
-    background: var(--fill);
-    border: 0 solid var(--edge);
-    pointer-events: none;
+  /* The pocket (owner idea, 2026-12-08): while the field offers recent
+     searches, the lip's left side slides out to the field's left edge, then
+     the step it leaves straightens into one line, so the recess left of the
+     lip becomes part of the field. Closing runs it back. Two registered
+     numbers (app.css) drive it, and every stage of them is a valid shape. */
+  .slab.open {
+    --pocket-slide: 1;
+    --pocket-flat: 1;
     transition:
-      background var(--dur-state) var(--ease-enter),
-      border-color var(--dur-state) var(--ease-enter);
+      --scope-bleed var(--dur-state) var(--ease-enter),
+      --pocket-slide var(--dur-view) var(--ease-enter),
+      --pocket-flat var(--dur-state) var(--ease-enter) calc(var(--dur-view) * 0.75);
   }
-  /* The wash along a straight edge: an inset shadow on a box that runs past
-     the piece's open sides, clipped there, so it lies only along the lines
-     the piece draws and never along a join. */
-  .wing::after,
-  .top::after,
-  .foot::after {
-    content: "";
+  @media (prefers-reduced-motion: reduce) {
+    .slab,
+    .slab.open {
+      transition: --scope-bleed var(--dur-state) var(--ease-enter);
+    }
+  }
+  /* The outline is one CSS shape (`shape()`), drawn three times: the fill, the
+     focus wash (everything outside the shape, blurred 5px like a 10px inset
+     shadow, then clipped to the inside) and the 1px line (the shape less the
+     same shape 1px in). Its corners: the field's (`--radius-control`), a 9px
+     concave fillet each side of the lip, the lip's 16px foot. The lip's
+     x-positions come from its width (`--lip-w`), rounded to whole pixels so
+     the lines stay crisp, and its foot from its height (`--lip-h`, so a chip
+     row the narrow layout puts under it stays outside); `--field-h` is
+     SearchField's 48px. While the pocket
+     opens, `--eL` (the lip's left side) slides from the lip to 17px from the
+     field's edge (where the fillet meets the field's corner), then the
+     fillet and the corner narrow (`--k`) and the side reaches the edge. */
+  .outline {
+    --R: var(--radius-control);
+    --H: var(--field-h);
+    --d: 1px;
+    --W: round(nearest, 100%, 1px);
+    --B: calc(var(--H) + var(--lip-h));
+    --lipL: round(nearest, 50% - var(--lip-w) / 2, 1px);
+    --lipR: round(nearest, 50% + var(--lip-w) / 2, 1px);
+    --k: calc(1 - var(--pocket-flat));
+    --eL: calc(
+      (var(--lipL) - var(--pocket-slide) * (var(--lipL) - var(--R) - var(--fillet))) * var(--k)
+    );
+    --rc: calc(var(--R) * var(--k));
+    --fk: calc(var(--fillet) * var(--k));
+    /* The inner line's corner centres, never left of the line itself. */
+    --cB: max(var(--rc), var(--d));
+    --cF: max(var(--eL) - var(--fk), var(--d));
+    --shape:
+      hline to calc(var(--W) - var(--R)),
+      arc to var(--W) var(--R) of var(--R) cw,
+      vline to calc(var(--H) - var(--R)),
+      arc to calc(var(--W) - var(--R)) var(--H) of var(--R) cw,
+      hline to calc(var(--lipR) + var(--fillet)),
+      arc to var(--lipR) calc(var(--H) + var(--fillet)) of var(--fillet) ccw,
+      vline to calc(var(--B) - 16px),
+      arc to calc(var(--lipR) - 16px) var(--B) of 16px cw,
+      hline to calc(var(--eL) + 16px),
+      arc to var(--eL) calc(var(--B) - 16px) of 16px cw,
+      vline to calc(var(--H) + var(--fillet)),
+      arc to calc(var(--eL) - var(--fk)) var(--H) of var(--fk) var(--fillet) ccw,
+      hline to var(--rc),
+      arc to 0 calc(var(--H) - var(--R)) of var(--rc) var(--R) cw,
+      vline to var(--R),
+      arc to var(--R) 0 of var(--R) cw,
+      close;
+    --inset:
+      move to var(--R) var(--d),
+      hline to calc(var(--W) - var(--R)),
+      arc to calc(var(--W) - var(--d)) var(--R) of calc(var(--R) - var(--d)) cw,
+      vline to calc(var(--H) - var(--R)),
+      arc to calc(var(--W) - var(--R)) calc(var(--H) - var(--d)) of calc(var(--R) - var(--d)) cw,
+      hline to calc(var(--lipR) + var(--fillet)),
+      arc to calc(var(--lipR) - var(--d)) calc(var(--H) + var(--fillet)) of calc(var(--fillet) + var(--d)) ccw,
+      vline to calc(var(--B) - 16px),
+      arc to calc(var(--lipR) - 16px) calc(var(--B) - var(--d)) of calc(16px - var(--d)) cw,
+      hline to calc(var(--eL) + 16px),
+      arc to calc(var(--eL) + var(--d)) calc(var(--B) - 16px) of calc(16px - var(--d)) cw,
+      vline to calc(var(--H) + var(--fillet)),
+      arc to var(--cF) calc(var(--H) - var(--d)) of calc(var(--eL) + var(--d) - var(--cF)) calc(var(--fillet) + var(--d)) ccw,
+      hline to var(--cB),
+      arc to var(--d) calc(var(--H) - var(--R)) of calc(var(--cB) - var(--d)) calc(var(--R) - var(--d)) cw,
+      vline to var(--R),
+      arc to var(--R) var(--d) of calc(var(--R) - var(--d)) cw,
+      close;
     position: absolute;
     inset: 0;
-    border-radius: inherit;
-    box-shadow: inset 0 0 10px var(--scope-bleed);
+    pointer-events: none;
   }
-  /* The field's outline: open where the lip leaves it. Each wing's bottom
-     hairline ends where its fillet's curve begins. */
-  .wing {
-    grid-row: 1;
-    border-width: 1px;
-  }
-  .wing.start {
-    grid-column: 1;
-    border-right-width: 0;
-    border-radius: var(--radius-control) 0 0 var(--radius-control);
-  }
-  .wing.start::after {
-    right: -20px;
-    border-radius: calc(var(--radius-control) - 1px) 0 0 calc(var(--radius-control) - 1px);
-  }
-  .wing.end {
-    grid-column: 5;
-    border-left-width: 0;
-    border-radius: 0 var(--radius-control) var(--radius-control) 0;
-  }
-  .wing.end::after {
-    left: -20px;
-    border-radius: 0 calc(var(--radius-control) - 1px) calc(var(--radius-control) - 1px) 0;
-  }
-  /* The field over the lip: its top line, and the wash from both fillets'
-     curves where they turn under it. */
-  .top {
-    grid-area: 1 / 2 / 2 / 5;
-    border-top-width: 1px;
-    background:
-      radial-gradient(circle at 0 calc(100% + var(--fillet)), var(--bleed-ring)),
-      radial-gradient(circle at 100% calc(100% + var(--fillet)), var(--bleed-ring)),
-      var(--fill);
-  }
-  .top::after {
-    inset: 0 -20px -20px;
-  }
-  /* The concave corners between the field and the lip: the fill outside a
-     quarter circle, and the hairline on it. The circle's centre is the
-     square's outer bottom corner and its line runs from radius 9 to 10, so it
-     meets the wing's bottom line and the foot's side line on their own pixels.
-     The line's ends spill a pixel onto the top piece and the neck, which
-     draw no line there. */
-  .fillet {
-    overflow: visible;
-    grid-row: 2;
-    background:
-      radial-gradient(circle at var(--at) 100%, var(--bleed-ring)),
-      radial-gradient(circle at var(--at) 100%, transparent calc(var(--fillet) - 0.5px), var(--fill) calc(var(--fillet) + 0.5px));
-  }
-  .fillet.start {
-    --at: 0;
-    grid-column: 2;
-  }
-  .fillet.end {
-    --at: 100%;
-    grid-column: 4;
-  }
-  .fillet::before {
-    content: "";
+  .outline div {
     position: absolute;
-    inset: -1px 0 0;
-    background: radial-gradient(
-      circle at var(--at) 100%,
-      transparent calc(var(--fillet) - 0.4px),
-      var(--edge) calc(var(--fillet) + 0.2px),
-      var(--edge) calc(var(--fillet) + 0.8px),
-      transparent calc(var(--fillet) + 1.4px)
+    inset: 0;
+  }
+  .fill {
+    background: var(--fill);
+    clip-path: shape(from var(--R) 0, var(--shape));
+    transition: background var(--dur-state) var(--ease-enter);
+  }
+  .bleed {
+    clip-path: shape(from var(--R) 0, var(--shape));
+  }
+  .bleed > div {
+    filter: blur(5px);
+  }
+  .bleed > div > div {
+    background: var(--scope-bleed);
+    clip-path: shape(
+      evenodd from -40px -40px,
+      hline to calc(100% + 40px),
+      vline to calc(100% + 40px),
+      hline to -40px,
+      close,
+      move to var(--R) 0,
+      var(--shape)
     );
   }
-  .fillet.start::before {
-    right: -1px;
+  .edge {
+    background: var(--edge);
+    clip-path: shape(evenodd from var(--R) 0, var(--shape), var(--inset));
+    transition: background var(--dur-state) var(--ease-enter);
   }
-  .fillet.end::before {
-    left: -1px;
-  }
-  .neck {
-    grid-area: 2 / 3;
-    background:
-      radial-gradient(circle at calc(0px - var(--fillet)) 100%, var(--bleed-ring)),
-      radial-gradient(circle at calc(100% + var(--fillet)) 100%, var(--bleed-ring)),
-      var(--fill);
-  }
-  /* The lip's body: its sides start under the fillets' curves. */
-  .foot {
-    grid-area: 3 / 3;
-    border-width: 0 1px 1px;
-    border-radius: 0 0 16px 16px;
-  }
-  .foot::after {
-    top: -20px;
-    border-radius: 0 0 15px 15px;
-  }
-  /* The keys, over the neck and foot. */
+  /* The keys, over the lip. */
   .scope {
     position: relative;
     z-index: 1;
     grid-area: 2 / 3 / 4 / 4;
+  }
+  /* The recent searches in the pocket: one row of the recess chips' size,
+     then the clear-all, scrolled sideways when they don't fit
+     (the arrow keys bring theirs into view). They fade in once the outline
+     has opened round them. */
+  .pocket {
+    position: relative;
+    z-index: 1;
+    grid-area: 2 / 1 / 4 / 3;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    padding: 0 6px 0 7px;
+    animation: pocket-in var(--dur-state) var(--ease-enter) calc(var(--dur-view) * 0.7) backwards;
+  }
+  @keyframes pocket-in {
+    from {
+      opacity: 0;
+    }
+  }
+  /* Its end pads under the fade, so a row that fits shows whole. */
+  .recents {
+    display: flex;
+    flex: 0 1 auto;
+    gap: 6px;
+    min-width: 0;
+    padding: 2px 12px 2px 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
+  }
+  .pocket .chip {
+    flex: none;
+    gap: 5px;
+    max-width: 200px;
+    height: 26px;
+    padding: 0 10px 0 8px;
+    background: none;
+    font-size: 12px;
+  }
+  .pocket .chip:hover,
+  .pocket .chip.active {
+    background: color-mix(in srgb, var(--tone) 16%, transparent);
+    color: var(--text);
+  }
+  .forget {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    color: var(--text-muted);
+  }
+  .forget:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+  /* The chips before the lip give the pocket their place while it is open,
+     and come back once it has closed. */
+  .side.start {
+    transition:
+      opacity var(--dur-state) var(--ease-enter) calc(var(--dur-view) * 1.4),
+      visibility 0s linear calc(var(--dur-view) * 1.4);
+  }
+  .open .side.start {
+    visibility: hidden;
+    opacity: 0;
+    transition:
+      opacity 80ms linear,
+      visibility 0s linear 80ms;
   }
   .scoped .row {
     margin-top: 6px;
@@ -965,8 +1092,10 @@
       margin-top: 16px;
       overflow: hidden;
     }
-    .side {
+    .side,
+    .open .side.start {
       display: contents;
+      visibility: visible;
     }
     .side .chip {
       gap: 6px;

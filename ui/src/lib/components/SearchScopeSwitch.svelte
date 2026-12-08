@@ -60,7 +60,7 @@
 
 <style>
   /* The keys' room inside the lip. The page draws the lip's outline and
-     fill as one piece with its field (Explore's `.shell`); the keys sit in
+     fill as one shape with its field (Explore's `.outline`); the keys sit in
      the lip's neck and foot, clear of its side lines. */
   .lip {
     display: flex;

@@ -547,19 +547,29 @@ the middle of the search field's bottom edge, before anything is typed and while
 then one button per enabled source that searches, in the source list's order, each with its Settings →
 Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
 - **The lip and the field are one outline** (owner smoke, 2026-12-08: a lip laid over the field looked
-  patched on). Explore draws them itself (`.slab` / `.shell`; the input is `SearchField`'s
-  `frame={false}`, clear): a grid of pieces that meet edge to edge (the field either side of the lip,
-  the field over it, a 9px concave fillet each side, the lip's neck and its foot with 16px bottom
-  corners), so no hairline crosses the join and the translucent `--surface-2` fill never doubles. The
-  fillet's curve runs from radius 9 to 10 about its square's outer corner, so it meets the straight
-  lines on their own pixels. Hover lifts the whole fill to `--surface-3`. The light sits behind both.
-  The recent-searches dropdown covers the lip.
+  patched on). Explore draws them itself (`.outline`; the input is `SearchField`'s `frame={false}`,
+  clear) as one CSS `shape()`: the field's `--radius-control` corners, a 9px concave fillet each side of
+  the lip, the lip's foot with 16px bottom corners. One shape, so no hairline crosses the join and the
+  translucent `--surface-2` fill never doubles; the line is the shape less itself 1px in, and the lip's
+  edges are rounded to whole pixels so it stays crisp. Hover lifts the whole fill to `--surface-3`.
+  The light sits behind both.
 - **Focus** (owner pick "A + B's light + a bleed", 2026-12-08): the whole outline takes the scope's
   colour (`--tone` at 70%; All `--text-muted`), its colour bleeds inwards (a 24% `--tone` wash,
-  `--scope-bleed`, registered in app.css so it fades: a 10px inset shadow along straight edges, a
-  matching radial fall-off round the fillets, never along a join), the fill lifts to `--surface-3`,
-  and the scope's light rises. The outline is the focus ring: the input draws none (contrast themes
-  keep a `Highlight` ring).
+  `--scope-bleed`, registered in app.css so it fades: everything outside the shape in that colour,
+  blurred 5px like a 10px inset shadow and clipped to the inside, so it follows the fillets too), the
+  fill lifts to `--surface-3`, and the scope's light rises. The outline is the focus ring: the input
+  draws none (contrast themes keep a `Highlight` ring).
+- **The pocket** (owner idea, 2026-12-08; it replaced the recent-searches dropdown, which looked out of
+  place over the lip): while the field has focus and recent searches match what is typed, the lip's
+  left side slides out to the field's left edge (`--dur-view`), then the step it leaves (the field's
+  corner and the fillet) straightens into one line (`--dur-state`, starting at 0.75 × `--dur-view`):
+  the recess left of the lip becomes part of the field. Closing runs it back, straightening first.
+  The chips before the lip fade out at once and back once it has closed. In the pocket, the recent
+  searches are one row of the recess chips' size with the history icon (no fill; a 16% `--tone`
+  wash when hovered or picked with the arrow keys), scrolled sideways with a 12px fade at the end
+  when they don't fit, then the clear-all ×; they fade in at 0.7 × `--dur-view`. With reduced
+  motion the shape changes at once and only the content fades. Home, which has no lip, keeps the
+  dropdown.
 - **The thumb** is a pill one column wide (the options are equal columns, so it moves by index in CSS,
   never by a measured width). It takes the picked source's colour: a 22% `--tone` fill, a 42% inset
   ring, and the picked option's icon in `--tone`. On All it is neutral. It glides over 1.5 × `--dur-view`.
@@ -582,7 +592,7 @@ Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
   spread evenly; chips there are a step smaller (26px, 12px text). Under a 560px field (a container
   query on `.search-block`) they go back to one 30px row under the lip. The type chips while searching
   stay a row under the lip, 6px further down so it has room of its own.
-- **Rack** keeps its light-bar keys in their tray: no outline pieces, thumb or light; the field is the rack's
+- **Rack** keeps its light-bar keys in their tray: no drawn outline, thumb or light; the field is the rack's
   readout, the keys a row under it, and the suggestion chips a row under them (rack.css). **Contrast themes:**
   the picked option takes `Highlight`.
 

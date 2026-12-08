@@ -291,7 +291,7 @@
    light behind a search field (Explore's and Home's) go. The field is the
    rack's readout like any other, the keys a row under it. */
 :root[data-mode="rack"] .rack-main .scope-light,
-:root[data-mode="rack"] .rack-main .search-block .shell,
+:root[data-mode="rack"] .rack-main .search-block .outline,
 :root[data-mode="rack"] .rack-main .search-block .lip .thumb {
   display: none;
 }

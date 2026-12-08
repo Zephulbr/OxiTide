@@ -345,11 +345,24 @@ body.dragging [data-drop-refused] * {
 
 /* A scoped search field's focus (Explore's and Home's): its outline takes the
    scope's colour and a soft wash of it bleeds inwards from the edge. Registered
-   so the wash fades in, gradients included (Explore's field is drawn in pieces). */
+   so the wash fades in, Explore's drawn outline included. */
 @property --scope-bleed {
   syntax: "<color>";
   inherits: true;
   initial-value: transparent;
+}
+/* Explore's pocket for recent searches: how far the scope lip's left side has
+   slid out (0 to 1), then how far the step it leaves has straightened. Numbers,
+   so the outline's shape glides between them. */
+@property --pocket-slide {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --pocket-flat {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
 }
 
 /* Search/filter fields (Explore, track filters): one shared recipe so every

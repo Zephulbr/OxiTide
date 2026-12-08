@@ -8,6 +8,7 @@ import type { PlaylistActions } from "../lib/playlists.svelte";
 import { sources } from "../lib/sources.svelte";
 import { searchScope } from "../lib/searchScope.svelte";
 import { lastSearch } from "../lib/lastSearch";
+import { searchHistory } from "../lib/searchHistory.svelte";
 import { fakePlayer } from "../lib/test/fakes";
 import type { Toasts } from "../lib/toasts.svelte";
 import { clearViewCache } from "../lib/viewCache";
@@ -222,6 +223,38 @@ describe("Explore search scope", () => {
     await fireEvent.click(scopeButton("All"));
     await waitFor(() => expect(glyph()).toBe(magnifier));
     expect(document.querySelector(".search-bar")?.hasAttribute("data-source-tone")).toBe(false);
+  });
+
+  it("lists the recent searches in the pocket beside the lip while the field has focus", async () => {
+    const history = searchHistory();
+    history.clear();
+    history.record("Air");
+    history.record("Bonobo");
+    mount(1);
+    const field = screen.getByRole("combobox");
+    await fireEvent.focus(field);
+    const list = screen.getByRole("listbox", { name: "Recent searches" });
+    expect(list.closest(".pocket")).toBeTruthy();
+    expect(document.querySelector(".suggest")).toBeNull();
+    expect(document.querySelector(".slab")?.classList.contains("open")).toBe(true);
+    expect(screen.getAllByRole("option").map((o) => o.textContent?.trim())).toEqual(["Bonobo", "Air"]);
+
+    await fireEvent.keyDown(field, { key: "ArrowDown" });
+    await fireEvent.keyDown(field, { key: "ArrowDown" });
+    expect(field.getAttribute("aria-activedescendant")).toBe("search-suggestion-1");
+    expect(screen.getByRole("option", { name: "Air" }).getAttribute("aria-selected")).toBe("true");
+
+    await fireEvent.click(screen.getByRole("option", { name: "Bonobo" }));
+    await waitFor(() => expect(apiMock.searchSource).toHaveBeenCalledWith("local", "Bonobo", 50));
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(document.querySelector(".slab")?.classList.contains("open")).toBe(false);
+
+    await fireEvent.blur(field);
+    await fireEvent.focus(field);
+    await fireEvent.input(field, { target: { value: "" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Clear recent searches" }));
+    expect(history.entries).toEqual([]);
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 
   it("has no switch while only one source searches, and searches that source alone", async () => {
