@@ -440,6 +440,9 @@
     setTimeout(() => {
       const el = document.querySelector<HTMLElement>(`[data-setting="${entry.id}"]`);
       if (!el) return;
+      // A row in a folded group (Local's Artwork, Analysis): open the group first.
+      const fold = el.closest("details");
+      if (fold && !fold.open) fold.open = true;
       el.scrollIntoView({ block: "center", behavior: appearance.reducedMotion ? "auto" : "smooth" });
       el.removeAttribute("data-found");
       void el.offsetWidth; // restart the ring if it is already showing

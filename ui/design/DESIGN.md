@@ -971,15 +971,33 @@ are a Storage section. Nothing here branches on mode; each element reads the sem
   `--text-muted`. A source's background work (a scan's percentage, indexing) follows the state, set off
   by a 1px hairline at 40% of the tone, in 500 weight `--text-muted`. In forced colours the chip is a
   `Canvas` pill with a `CanvasText` outline.
+- **Source cards** stack, each the page's full width (side by side, a short TIDAL card sat beside a
+  long Local one over a column of empty space).
 - **Source card** (`settings/SourceCard.svelte`): a settings card with the section recipe
-  (`--surface-1`, a `--line` border, `--radius-card`). The chip sits at the header's right edge.
-  Its rows are the on/off switch, *Default at startup*, the order arrows and *Remove source*, split
-  by the usual 1px `--line` hairlines. The switch of the last source on stays on, and its help line
-  says why it cannot be turned off; that source's *Remove source* row is off with the same line.
-- **Default marker**: "Default" is `--text-muted` at weight 600, in place of the button, on the
-  source that opens at start. A switched-off source's button is off.
-- **Order arrows**: two 15px icon buttons (`.tool-btn compact`). At either end an arrow dims to 40%
-  opacity and stays focusable (`aria-disabled`), so the focus is kept after a move.
+  (`--surface-1`, a `--line` border, `--radius-card`). Its header strip, at the header's right
+  edge, holds what every source has, in one line with 10px gaps: the state chip, the default marker
+  (or *Make default*, a compact `Button`), the order arrows and the on/off `Toggle` (named "Use
+  TIDAL", "Use Local"). The header wraps (`SettingsSection`): below a 220px title the strip takes a
+  line of its own, right-aligned. A line of 12.5px `--text-muted` heads the body when the switch
+  needs words: why the last source on cannot be turned off, or, for a source that is off, that its
+  favorites and playlist entries stay. The source's rows follow, then *Remove source* for every
+  source but TIDAL (UP-D6: its switch and Log out cover it), off with the same reason on the last
+  source on.
+- **Default marker**: "Default" as a pill (12px, weight 600, `--accent` on a 14% accent wash, 3px by
+  10px, 999px radius) on the source that opens at start; its tooltip says what it means. A source
+  that is off has neither marker nor button.
+- **Order arrows**: two 15px icon buttons (`.tool-btn compact`), 4px apart. At either end an arrow
+  dims to 40% opacity and stays focusable (`aria-disabled`), so the focus is kept after a move.
+- **Local's groups** (`LocalSourceBody`): Library (the music folders, Tag health), Artwork,
+  Analysis and Mixes, each under a heading of 11.5px weight 650 `--text-muted` capitals (0.06em
+  tracking, 14px by 18px padding over 4px) with a `--line` hairline above it. Artwork and Analysis
+  fold (`<details>`, closed at first): the whole heading line toggles, with a 14px chevron, turns
+  `--text` on hover, and while closed carries a one-line summary on its right in 12.5px tabular
+  sentence case ("1 of 3 on"; "743 of 743 analysed · 7 failed", or "Off"). The settings search opens
+  a folded group to reach its row.
+- **Account row** (TIDAL): signed in, its help line names the profile ("Signed in as Zeph. Logging
+  out keeps your settings."), read from the page cache the Profiles page shares; the plain line
+  until it loads.
 - **Folder rows, detailed** (`LocalFolderList` with `detailed`): the folder row of §2.8, with the
   track count in 12px `--text-muted` and tabular figures. A folder whose drive is away shows a "Not
   connected" badge in `--warning` on the `--surface-3` pill, and its name in `--text-muted`.

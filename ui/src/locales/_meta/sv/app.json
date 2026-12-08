@@ -7809,15 +7809,15 @@
     "source": "bfd402b2",
     "draft": "16f170b0"
   },
+  "sources.tidal.signedInAs": {
+    "status": "machine",
+    "source": "410d560f",
+    "draft": "e7c59057"
+  },
   "sources.tidal.turnOnToSignIn": {
     "status": "machine",
     "source": "1ee3f67d",
     "draft": "0b609e92"
-  },
-  "sources.enabled.label": {
-    "status": "machine",
-    "source": "9d19bd26",
-    "draft": "10bc23d5"
   },
   "sources.enabled.description": {
     "status": "machine",
@@ -7829,20 +7829,15 @@
     "source": "196c463f",
     "draft": "9e788f02"
   },
-  "sources.default.label": {
+  "sources.enabled.toggle": {
     "status": "machine",
-    "source": "f3e9760c",
-    "draft": "ae77b601"
+    "source": "a622e464",
+    "draft": "081e6580"
   },
   "sources.default.description": {
     "status": "machine",
     "source": "6d639f0e",
     "draft": "9cdd8475"
-  },
-  "sources.default.offHelp": {
-    "status": "machine",
-    "source": "8088654d",
-    "draft": "4f8fdcbc"
   },
   "sources.default.current": {
     "status": "machine",
@@ -7853,16 +7848,6 @@
     "status": "machine",
     "source": "f43b9425",
     "draft": "d3eefaa1"
-  },
-  "sources.order.label": {
-    "status": "machine",
-    "source": "6be09082",
-    "draft": "066408f6"
-  },
-  "sources.order.description": {
-    "status": "machine",
-    "source": "8338fd5d",
-    "draft": "60f40c53"
   },
   "sources.order.up": {
     "status": "machine",
@@ -7919,11 +7904,6 @@
     "source": "36cd5fbb",
     "draft": "3fc35817"
   },
-  "sources.remove.tidalHelp": {
-    "status": "machine",
-    "source": "e44398bb",
-    "draft": "e41bd56a"
-  },
   "sources.remove.doneKept": {
     "status": "machine",
     "source": "71b18fb5",
@@ -7938,6 +7918,46 @@
     "status": "machine",
     "source": "9a9ade71",
     "draft": "6ece5f89"
+  },
+  "sources.local.group.library": {
+    "status": "machine",
+    "source": "dc20b3d5",
+    "draft": "86e91a47"
+  },
+  "sources.local.group.artwork": {
+    "status": "machine",
+    "source": "d5fbb86a",
+    "draft": "214feaf1"
+  },
+  "sources.local.group.artworkSummary": {
+    "status": "machine",
+    "source": "30642b48",
+    "draft": "825b8b78"
+  },
+  "sources.local.group.analysis": {
+    "status": "machine",
+    "source": "e70d8eb9",
+    "draft": "af50a6fa"
+  },
+  "sources.local.group.analysisSummary": {
+    "status": "machine",
+    "source": "5f989078",
+    "draft": "02ea94a9"
+  },
+  "sources.local.group.analysisSummaryFailed": {
+    "status": "machine",
+    "source": "2c0c7ed7",
+    "draft": "d54d71aa"
+  },
+  "sources.local.group.analysisOff": {
+    "status": "machine",
+    "source": "ca7981b4",
+    "draft": "e03535d4"
+  },
+  "sources.local.group.mixes": {
+    "status": "machine",
+    "source": "0af39985",
+    "draft": "86b0727b"
   },
   "sources.local.rescan": {
     "status": "machine",

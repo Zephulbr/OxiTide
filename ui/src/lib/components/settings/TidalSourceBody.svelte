@@ -1,6 +1,10 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { api, type Config, type Quality } from "../../api";
   import { t } from "../../i18n.svelte";
+  import type { OwnProfile } from "../../ownProfile";
+  import { load as loadCached, peek } from "../../viewCache";
+  import { myProfileSource } from "../../viewData";
   import type { SourceEntry } from "../../sources.svelte";
   import ConfirmDialog from "../ConfirmDialog.svelte";
   import TidalSignInForm from "../TidalSignInForm.svelte";
@@ -34,6 +38,21 @@
 
   let confirmingLogout = $state(false);
 
+  /// The signed-in profile's name for the Account row, from the page cache the Profiles page
+  /// shares; none until it loads, or when the account has no profile.
+  const meSource = myProfileSource();
+  let me = $state<OwnProfile | null>(peek(meSource) ?? null);
+  const accountName = $derived(me?.profile?.name || me?.profile?.handle || me?.artist?.name || null);
+
+  $effect(() => {
+    if (!tidalSignedIn) return;
+    untrack(() => {
+      loadCached(meSource, (value) => (me = value)).catch(() => {
+        // No name: the row keeps its plain description.
+      });
+    });
+  });
+
   /// Switched on (any state but `disabled`). A switched-off TIDAL offers no sign-in: turning it
   /// on comes first.
   const on = $derived(entry.state !== "disabled");
@@ -60,7 +79,9 @@
   id="logout"
   label={t("sources.tidal.account")}
   description={tidalSignedIn
-    ? t("settings.logout.description")
+    ? accountName
+      ? t("sources.tidal.signedInAs", { name: accountName })
+      : t("settings.logout.description")
     : on
       ? t("sources.tidal.signedOut")
       : t("sources.tidal.turnOnToSignIn")}

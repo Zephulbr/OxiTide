@@ -146,11 +146,11 @@
 </div>
 
 <style>
-  /* Each card is a column of its own, so the cards sit side by side where they fit and stack
-     below that (the page's `.cols` rule). */
+  /* The cards stack, each the page's full width: side by side, a short TIDAL card sat beside
+     a long Local one over a column of empty space. */
   .cols {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 20px;
     align-items: start;
     margin-bottom: 20px;
