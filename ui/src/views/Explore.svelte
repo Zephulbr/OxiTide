@@ -832,9 +832,10 @@
     --scope-bleed: color-mix(in srgb, var(--tone) 24%, transparent);
   }
   /* The pocket (owner idea, 2026-12-08): while the field offers recent
-     searches, the lip's left side slides out to the field's left edge, then
-     the step it leaves straightens into one line, so the recess left of the
-     lip becomes part of the field. Closing runs it back. Two registered
+     searches, the lip's sides slide out to the field's (owner follow-up:
+     both of them), then the steps they leave straighten into one line, so
+     the recesses become part of the field: the recent searches left of the
+     keys, the suggestion chips right of them. Closing runs it back. Two registered
      numbers (app.css) drive it, and every stage of them is a valid shape. */
   .slab.open {
     --pocket-slide: 1;
@@ -858,10 +859,11 @@
      x-positions come from its width (`--lip-w`), rounded to whole pixels so
      the lines stay crisp, and its foot from its height (`--lip-h`, so a chip
      row the narrow layout puts under it stays outside); `--field-h` is
-     SearchField's 48px. While the pocket
-     opens, `--eL` (the lip's left side) slides from the lip to 17px from the
-     field's edge (where the fillet meets the field's corner), then the
-     fillet and the corner narrow (`--k`) and the side reaches the edge. */
+     SearchField's 48px. While the pocket opens, the lip's sides (`--eL`,
+     `--eR`) slide out to 17px from the field's sides (where each fillet meets
+     the field's corner) as the foot's corners ease from 16px to the field's,
+     then the fillets and the corners narrow (`--k`) and the sides reach the
+     field's. */
   .outline {
     --R: var(--radius-control);
     --H: var(--field-h);
@@ -871,25 +873,34 @@
     --lipL: round(nearest, 50% - var(--lip-w) / 2, 1px);
     --lipR: round(nearest, 50% + var(--lip-w) / 2, 1px);
     --k: calc(1 - var(--pocket-flat));
-    --eL: calc(
-      (var(--lipL) - var(--pocket-slide) * (var(--lipL) - var(--R) - var(--fillet))) * var(--k)
+    /* The lip's sides, as distances from the field's own sides. */
+    --dL: calc((var(--lipL) - var(--pocket-slide) * (var(--lipL) - var(--R) - var(--fillet))) * var(--k));
+    --dR: calc(
+      (var(--W) - var(--lipR) - var(--pocket-slide) * (var(--W) - var(--lipR) - var(--R) - var(--fillet))) *
+        var(--k)
     );
+    --eL: var(--dL);
+    --eR: calc(var(--W) - var(--dR));
     --rc: calc(var(--R) * var(--k));
     --fk: calc(var(--fillet) * var(--k));
-    /* The inner line's corner centres, never left of the line itself. */
+    /* The foot's corners: the lip's 16px at rest, the field's as it opens. */
+    --rf: calc(16px - var(--pocket-slide) * (16px - var(--R)));
+    /* The inner line's corner centres, never outside the line itself. */
     --cB: max(var(--rc), var(--d));
     --cF: max(var(--eL) - var(--fk), var(--d));
+    --cBR: min(var(--W) - var(--rc), var(--W) - var(--d));
+    --cFR: min(var(--eR) + var(--fk), var(--W) - var(--d));
     --shape:
       hline to calc(var(--W) - var(--R)),
       arc to var(--W) var(--R) of var(--R) cw,
       vline to calc(var(--H) - var(--R)),
-      arc to calc(var(--W) - var(--R)) var(--H) of var(--R) cw,
-      hline to calc(var(--lipR) + var(--fillet)),
-      arc to var(--lipR) calc(var(--H) + var(--fillet)) of var(--fillet) ccw,
-      vline to calc(var(--B) - 16px),
-      arc to calc(var(--lipR) - 16px) var(--B) of 16px cw,
-      hline to calc(var(--eL) + 16px),
-      arc to var(--eL) calc(var(--B) - 16px) of 16px cw,
+      arc to calc(var(--W) - var(--rc)) var(--H) of var(--rc) var(--R) cw,
+      hline to calc(var(--eR) + var(--fk)),
+      arc to var(--eR) calc(var(--H) + var(--fillet)) of var(--fk) var(--fillet) ccw,
+      vline to calc(var(--B) - var(--rf)),
+      arc to calc(var(--eR) - var(--rf)) var(--B) of var(--rf) cw,
+      hline to calc(var(--eL) + var(--rf)),
+      arc to var(--eL) calc(var(--B) - var(--rf)) of var(--rf) cw,
       vline to calc(var(--H) + var(--fillet)),
       arc to calc(var(--eL) - var(--fk)) var(--H) of var(--fk) var(--fillet) ccw,
       hline to var(--rc),
@@ -902,13 +913,13 @@
       hline to calc(var(--W) - var(--R)),
       arc to calc(var(--W) - var(--d)) var(--R) of calc(var(--R) - var(--d)) cw,
       vline to calc(var(--H) - var(--R)),
-      arc to calc(var(--W) - var(--R)) calc(var(--H) - var(--d)) of calc(var(--R) - var(--d)) cw,
-      hline to calc(var(--lipR) + var(--fillet)),
-      arc to calc(var(--lipR) - var(--d)) calc(var(--H) + var(--fillet)) of calc(var(--fillet) + var(--d)) ccw,
-      vline to calc(var(--B) - 16px),
-      arc to calc(var(--lipR) - 16px) calc(var(--B) - var(--d)) of calc(16px - var(--d)) cw,
-      hline to calc(var(--eL) + 16px),
-      arc to calc(var(--eL) + var(--d)) calc(var(--B) - 16px) of calc(16px - var(--d)) cw,
+      arc to var(--cBR) calc(var(--H) - var(--d)) of calc(var(--W) - var(--d) - var(--cBR)) calc(var(--R) - var(--d)) cw,
+      hline to var(--cFR),
+      arc to calc(var(--eR) - var(--d)) calc(var(--H) + var(--fillet)) of calc(var(--cFR) - var(--eR) + var(--d)) calc(var(--fillet) + var(--d)) ccw,
+      vline to calc(var(--B) - var(--rf)),
+      arc to calc(var(--eR) - var(--rf)) calc(var(--B) - var(--d)) of calc(var(--rf) - var(--d)) cw,
+      hline to calc(var(--eL) + var(--rf)),
+      arc to calc(var(--eL) + var(--d)) calc(var(--B) - var(--rf)) of calc(var(--rf) - var(--d)) cw,
       vline to calc(var(--H) + var(--fillet)),
       arc to var(--cF) calc(var(--H) - var(--d)) of calc(var(--eL) + var(--d) - var(--cF)) calc(var(--fillet) + var(--d)) ccw,
       hline to var(--cB),

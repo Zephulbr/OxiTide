@@ -560,11 +560,13 @@ Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
   fill lifts to `--surface-3`, and the scope's light rises. The outline is the focus ring: the input
   draws none (contrast themes keep a `Highlight` ring).
 - **The pocket** (owner idea, 2026-12-08; it replaced the recent-searches dropdown, which looked out of
-  place over the lip): while the field has focus and recent searches match what is typed, the lip's
-  left side slides out to the field's left edge (`--dur-view`), then the step it leaves (the field's
-  corner and the fillet) straightens into one line (`--dur-state`, starting at 0.75 × `--dur-view`):
-  the recess left of the lip becomes part of the field. Closing runs it back, straightening first.
-  The chips before the lip fade out at once and back once it has closed. In the pocket, the recent
+  place over the lip): while the field has focus and recent searches match what is typed, both of the
+  lip's sides slide out to the field's sides (`--dur-view`) while the foot's 16px corners ease to the
+  field's `--radius-control`, so the open shape's bottom corners match its top ones; then the steps
+  they leave (the field's corners and the fillets) straighten into one line each (`--dur-state`,
+  starting at 0.75 × `--dur-view`): both recesses become part of the field, the recent searches left
+  of the keys and the suggestion chips right of them. Closing runs it back, straightening first. The
+  chips before the lip fade out at once and back once it has closed. In the pocket, the recent
   searches are one row of the recess chips' size with the history icon (no fill; a 16% `--tone`
   wash when hovered or picked with the arrow keys), scrolled sideways with a 12px fade at the end
   when they don't fit, then the clear-all ×; they fade in at 0.7 × `--dur-view`. With reduced

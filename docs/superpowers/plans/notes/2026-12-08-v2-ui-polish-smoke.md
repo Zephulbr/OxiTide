@@ -50,9 +50,10 @@ looked out of place over the lip):
 - [ ] Explore → All with results: each source's block opens with its mark in its colour.
 - [ ] Explore with an empty field: the suggestion chips rest in the recesses either side of the lip,
       level with its keys; a narrow window puts them back in one row under it.
-- [ ] Explore, with a few recent searches: focus the field. The lip's left side slides out to the
-      field's edge and the step straightens, opening a pocket with the recent searches (the chips
-      before the lip step aside). Type: only matching ones stay; none, and it closes. Arrow keys pick
+- [ ] Explore, with a few recent searches: focus the field. Both of the lip's sides slide out to the
+      field's edges and the steps straighten, opening a pocket with the recent searches left of the
+      keys (the chips there step aside) and the other chips right of them; the open shape's bottom
+      corners match its top ones. Type: only matching ones stay; none, and it closes. Arrow keys pick
       one (it scrolls into view) and Enter searches it; a click does too; × forgets them all; Esc or
       leaving the field runs the shape back. Home keeps its dropdown.
 
