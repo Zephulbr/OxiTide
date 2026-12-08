@@ -48,6 +48,38 @@ function isSectionSource(value: unknown): value is SectionSource {
 export type ExploreKind = "tracks" | "albums" | "artists" | "playlists";
 const EXPLORE_KINDS: readonly ExploreKind[] = ["tracks", "albums", "artists", "playlists"];
 
+/// A folder above the one shown (the Folders page's path line).
+export interface FolderCrumb {
+  id: string;
+  label: string;
+}
+
+/// The deepest path a saved folder route keeps, and the longest crumb id: a damaged
+/// or very deep entry drops its trail (the page still opens) instead of growing the
+/// saved history.
+const MAX_TRAIL = 12;
+const MAX_CRUMB_ID = 1024;
+
+function parseTrail(value: unknown): FolderCrumb[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_TRAIL) return undefined;
+  const trail: FolderCrumb[] = [];
+  for (const crumb of value) {
+    const record = crumb as Record<string, unknown> | null;
+    if (
+      typeof record !== "object" ||
+      record === null ||
+      typeof record.id !== "string" ||
+      record.id.length === 0 ||
+      record.id.length > MAX_CRUMB_ID ||
+      typeof record.label !== "string"
+    ) {
+      return undefined;
+    }
+    trail.push({ id: record.id, label: record.label });
+  }
+  return trail;
+}
+
 /// A search scope as a route carries it (UP-D1): "all" or a source-key shape,
 /// as `valid_search_scope` in Rust stores it.
 const SCOPE_SHAPE = /^[a-z0-9_-]{1,32}$/;
@@ -71,7 +103,8 @@ export type Route =
   | { name: "local-artists" }
   | { name: "local-tracks" }
   | { name: "local-folders" }
-  | { name: "local-folder"; id: string; label?: string }
+  /// `trail`: the folders above it, outermost first, for the page's path line.
+  | { name: "local-folder"; id: string; label?: string; trail?: FolderCrumb[] }
   /// The tag health page (V2-D40): the Local library's tag problems and their fixes.
   | { name: "local-tag-health" }
   /// One of Local's mixes (V2-D15). `id` is the mix's own id (`recent`, `genre:jazz`,
@@ -228,9 +261,11 @@ export function parseRoute(value: unknown): Route | null {
       if (typeof record.id !== "string" || record.id.length === 0 || record.id.length > MAX_FOLDER_ID) {
         return null;
       }
-      return typeof record.label === "string"
-        ? { name: "local-folder", id: record.id, label: record.label }
-        : { name: "local-folder", id: record.id };
+      const route: Extract<Route, { name: "local-folder" }> = { name: "local-folder", id: record.id };
+      if (typeof record.label === "string") route.label = record.label;
+      const trail = parseTrail(record.trail);
+      if (trail) route.trail = trail;
+      return route;
     }
     case "later": {
       const kind = record.kind;

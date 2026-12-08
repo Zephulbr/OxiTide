@@ -3164,6 +3164,36 @@
     "source": "d28f56ff",
     "draft": "26adaf15"
   },
+  "local.folders.summary": {
+    "status": "machine",
+    "source": "55c95b15",
+    "draft": "f998a96b"
+  },
+  "local.folders.noTracks": {
+    "status": "machine",
+    "source": "367c65fc",
+    "draft": "f8da8e8a"
+  },
+  "local.folders.away": {
+    "status": "machine",
+    "source": "0303e182",
+    "draft": "01f93105"
+  },
+  "local.folders.album": {
+    "status": "machine",
+    "source": "f05e840e",
+    "draft": "6f34dac7"
+  },
+  "local.folders.openAlbum": {
+    "status": "machine",
+    "source": "b1941dc4",
+    "draft": "55405fad"
+  },
+  "local.folders.trail": {
+    "status": "machine",
+    "source": "98bca2fa",
+    "draft": "e91c65ab"
+  },
   "local.unavailable": {
     "status": "machine",
     "source": "ca184496",

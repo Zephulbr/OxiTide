@@ -1437,10 +1437,17 @@ async fn the_folder_browser_lists_roots_then_folders_then_files() {
     let library = shelf();
     let roots = list(&library.catalog, None, page(0, 10)).await;
     assert_eq!(roots.total, 1);
-    let FolderEntry::Folder { id: root_id, name } = &roots.items[0] else {
+    let FolderEntry::Folder {
+        id: root_id,
+        name,
+        tracks,
+        ..
+    } = &roots.items[0]
+    else {
         panic!("a root is a folder: {:?}", roots.items);
     };
     assert_eq!(name, "Music", "the last segment of the root's path");
+    assert_eq!(*tracks, Some(11), "every keyed file under the root");
 
     let top = list(&library.catalog, Some(root_id), page(0, 100)).await;
     assert_eq!(
@@ -1516,6 +1523,49 @@ async fn a_folder_lists_its_subfolders_and_its_own_files_only() {
         "an indexing file has no ref, so it is not listed"
     );
     assert_eq!(pending.total, 0);
+}
+
+/// The Folders page (UP plan T5): a folder says what it holds, its subfolders
+/// included, and names its album when every file in it is on that one.
+#[tokio::test]
+async fn a_folder_says_how_many_tracks_it_holds_and_its_album_when_it_has_one() {
+    let library = shelf();
+    let root = list(
+        &library.catalog,
+        Some(&folder_id(VOLUME_ONE, "Music", "")),
+        page(0, 100),
+    )
+    .await;
+    let folder = |name: &str| {
+        root.items
+            .iter()
+            .find_map(|item| match item {
+                FolderEntry::Folder {
+                    name: listed,
+                    tracks,
+                    duration_secs,
+                    album,
+                    ..
+                } if listed == name => Some((*tracks, *duration_secs, album.clone())),
+                _ => None,
+            })
+            .expect("listed")
+    };
+    let alpha_tags = on_album(
+        song("One", "Artist A", 1),
+        "Alpha",
+        Some("Artist A"),
+        2001,
+        &[],
+    );
+    assert_eq!(
+        folder("Alpha"),
+        (Some(4), Some(800), Some(album_ref(&alpha_tags, "Alpha")))
+    );
+    // Beta's Live/Bonus is on no album: Beta is not one album, and counts its subfolder.
+    assert_eq!(folder("Beta"), (Some(3), Some(600), None));
+    // Only a file still indexing: nothing keyed, nothing to say.
+    assert_eq!(folder("Pending"), (Some(0), None, None));
 }
 
 #[tokio::test]

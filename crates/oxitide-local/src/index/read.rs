@@ -596,6 +596,18 @@ fn duration_from_millis(millis: Option<i64>) -> Duration {
 // instead, so the same audio shows with each copy's own tags.
 // ---------------------------------------------------------------------------
 
+/// What a folder holds, its subfolders included (the Folders page, UP plan T5).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FolderStats {
+    /// Keyed files.
+    pub tracks: u32,
+    pub duration_secs: u32,
+    /// The image on most of its files.
+    pub art: Option<ArtRef>,
+    /// The album, when every file in it is on that one album.
+    pub album: Option<AlbumRef>,
+}
+
 /// One row of a folder listing.
 // A folder page is a one-off result of at most a page of rows, and a track row
 // already owns its strings: boxing it would add an allocation per row without
@@ -603,8 +615,12 @@ fn duration_from_millis(millis: Option<i64>) -> Duration {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum FolderItem {
-    /// A subfolder: its name, and its path below the root.
-    Folder { name: String, path: String },
+    /// A subfolder: its name, its path below the root, and what it holds.
+    Folder {
+        name: String,
+        path: String,
+        stats: FolderStats,
+    },
     /// A file that carries a track. A file still indexing has no ref and is
     /// not listed.
     Track(TrackSummary),
@@ -1064,6 +1080,47 @@ fn artist_with_art(
     })
 }
 
+/// What `folder` under `root` holds, its subfolders included (see [`FOLDER_STATS`]).
+/// The range is the folder listing's: every path below `folder/` sorts between it
+/// and the same text with its final `/` turned into `0`.
+fn folder_stats(
+    connection: &Connection,
+    root: &LibraryRoot,
+    folder: &str,
+) -> rusqlite::Result<FolderStats> {
+    let lower = if folder.is_empty() {
+        String::new()
+    } else {
+        format!("{folder}/")
+    };
+    let upper = (!folder.is_empty()).then(|| format!("{folder}0"));
+    let volume = root.volume.as_str();
+    let root_path = root.path_in_volume.as_str();
+    let mut statement = connection.prepare_cached(FOLDER_STATS)?;
+    let (tracks, duration_ms, art, album) = statement.query_row(
+        named_params! {
+            ":volume": volume,
+            ":root": root_path,
+            ":lower": lower,
+            ":upper": upper,
+        },
+        |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<String>>(3)?,
+            ))
+        },
+    )?;
+    Ok(FolderStats {
+        tracks: u32::try_from(tracks.max(0)).unwrap_or(u32::MAX),
+        duration_secs: u32::try_from(duration_ms.max(0) / 1000).unwrap_or(u32::MAX),
+        art: optional_ref(2, art)?,
+        album: optional_ref(3, album)?,
+    })
+}
+
 /// Runs a query with bound parameters and collects every row.
 fn collect_rows<T>(
     connection: &Connection,
@@ -1387,7 +1444,8 @@ impl Index {
                 } else {
                     format!("{folder}/{name}")
                 };
-                items.push(FolderItem::Folder { name, path });
+                let stats = folder_stats(&connection, root, &path)?;
+                items.push(FolderItem::Folder { name, path, stats });
             }
         }
 
@@ -1419,6 +1477,12 @@ impl Index {
             items,
             total: page_total(folder_count.saturating_add(file_count)),
         })
+    }
+
+    /// What a folder under `root` holds, its subfolders included (`""` is the
+    /// root itself).
+    pub fn folder_stats(&self, root: &LibraryRoot, folder: &str) -> Result<FolderStats, Error> {
+        Ok(folder_stats(&self.reader(), root, folder)?)
     }
 
     /// The summaries of `tracks`, in order: each from its primary copy, `None`
@@ -1490,6 +1554,22 @@ const FOLDER_NAMES: &str = "SELECT name FROM (
                 AND relative_path >= :lower
                 AND (:upper IS NULL OR relative_path < :upper))
         WHERE instr(rest, '/') > 0)";
+
+/// What a folder holds, its subfolders included (the Folders page): the keyed files,
+/// their total length, the image on most of them, and the album when every file is
+/// on the same one. The range is the folder's (`:lower`, `:upper`), as in [`FILES`].
+const FOLDER_STATS: &str = "SELECT COUNT(*), COALESCE(SUM(t.duration_ms), 0),
+        (SELECT a.art_id FROM locations a
+         WHERE a.volume_id = :volume AND a.root_path = :root AND a.track_id IS NOT NULL
+           AND a.art_id IS NOT NULL AND a.relative_path >= :lower
+           AND (:upper IS NULL OR a.relative_path < :upper)
+         GROUP BY a.art_id ORDER BY COUNT(*) DESC, a.art_id LIMIT 1),
+        CASE WHEN COUNT(DISTINCT l.album_id) = 1 AND COUNT(l.album_id) = COUNT(*)
+             THEN MIN(l.album_id) END
+    FROM locations l JOIN tracks t ON t.id = l.track_id
+    WHERE l.volume_id = :volume AND l.root_path = :root
+      AND l.relative_path >= :lower
+      AND (:upper IS NULL OR l.relative_path < :upper)";
 
 /// `FROM` and `WHERE` of a folder's files: the keyed locations directly in it.
 const FILES: &str = "FROM locations l

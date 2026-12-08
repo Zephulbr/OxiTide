@@ -29,7 +29,7 @@ use oxitide_core::{
 use self::reader::Reader;
 pub(crate) use self::resolve::relative_path;
 use self::resolve::RootCache;
-use crate::index::{FolderItem, Index, LocalLocation, LocalTrack};
+use crate::index::{FolderItem, FolderStats, Index, LocalLocation, LocalTrack};
 use crate::volume::{LibraryRoot, VolumeId, VolumeLookup};
 
 /// A boxed future with the lifetime an `#[async_trait]` method returns.
@@ -92,22 +92,34 @@ impl LocalCatalog {
             .cloned()
     }
 
-    /// The first page of the folder browser: the configured roots, in order.
-    fn root_entries(&self, page: Page) -> Paged<FolderEntry> {
-        let roots = self.configured_roots();
-        let total = u32::try_from(roots.len()).unwrap_or(u32::MAX);
+    /// The first page of the folder browser: the configured roots, in order, each
+    /// with what it holds. The counts run on the reader thread (V2-D23).
+    async fn root_entries(&self, page: Page) -> Result<Paged<FolderEntry>, SourceError> {
         let offset = usize::try_from(page.offset).unwrap_or(usize::MAX);
         let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
-        let items = roots
-            .iter()
-            .skip(offset)
-            .take(limit)
-            .map(|root| FolderEntry::Folder {
-                id: folder::encode(root, ""),
-                name: root_name(root),
+        // The roots' lock is let go before the await.
+        let (total, shown) = {
+            let roots = self.configured_roots();
+            let total = u32::try_from(roots.len()).unwrap_or(u32::MAX);
+            let shown: Vec<LibraryRoot> = roots.iter().skip(offset).take(limit).cloned().collect();
+            (total, shown)
+        };
+        let listed = shown.clone();
+        let stats = self
+            .reader
+            .run(move |index| {
+                listed
+                    .iter()
+                    .map(|root| index.folder_stats(root, ""))
+                    .collect::<Result<Vec<_>, _>>()
             })
+            .await?;
+        let items = shown
+            .iter()
+            .zip(stats)
+            .map(|(root, stats)| folder_entry(folder::encode(root, ""), root_name(root), stats))
             .collect();
-        Paged { items, total }
+        Ok(Paged { items, total })
     }
 
     /// One page of a folder: `None` lists the roots, an id lists that folder.
@@ -117,7 +129,7 @@ impl LocalCatalog {
         page: Page,
     ) -> Result<Paged<FolderEntry>, SourceError> {
         let Some(id) = id else {
-            return Ok(self.root_entries(page));
+            return self.root_entries(page).await;
         };
         let target = folder::decode(id)
             .ok_or_else(|| SourceError::NotFound("not a local folder".to_owned()))?;
@@ -136,10 +148,9 @@ impl LocalCatalog {
             .items
             .into_iter()
             .map(|item| match item {
-                FolderItem::Folder { name, path } => FolderEntry::Folder {
-                    id: folder::encode(&listed, &path),
-                    name,
-                },
+                FolderItem::Folder { name, path, stats } => {
+                    folder_entry(folder::encode(&listed, &path), name, stats)
+                }
                 FolderItem::Track(track) => FolderEntry::Track(track),
             })
             .collect();
@@ -171,6 +182,19 @@ impl LocalCatalog {
     pub async fn track_copies(&self, track: &TrackRef) -> Result<Option<LocalTrack>, SourceError> {
         let track = track.clone();
         self.reader.run(move |index| index.track(&track)).await
+    }
+}
+
+/// A folder of the browser with what it holds. An empty folder (no keyed file
+/// yet) says nothing beyond its name.
+fn folder_entry(id: String, name: String, stats: FolderStats) -> FolderEntry {
+    FolderEntry::Folder {
+        id,
+        name,
+        tracks: Some(stats.tracks),
+        duration_secs: (stats.tracks > 0).then_some(stats.duration_secs),
+        art: stats.art,
+        album: stats.album,
     }
 }
 
@@ -428,8 +452,8 @@ mod tests {
         let observed = catalog.reader.observed();
         assert_eq!(
             observed.len(),
-            3,
-            "the root listing reads no index, so three jobs"
+            4,
+            "summaries, albums, search, and the root listing's counts: four jobs"
         );
         for thread in &observed {
             assert_eq!(

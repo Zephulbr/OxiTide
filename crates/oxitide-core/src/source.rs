@@ -564,10 +564,7 @@ mod tests {
             _page: Page,
         ) -> Result<Paged<FolderEntry>, SourceError> {
             Ok(Paged {
-                items: vec![FolderEntry::Folder {
-                    id: id.unwrap_or("root").into(),
-                    name: "Fake folder".into(),
-                }],
+                items: vec![FolderEntry::folder(id.unwrap_or("root"), "Fake folder")],
                 total: 1,
             })
         }

@@ -1514,7 +1514,17 @@ export interface AlbumDetail { album: AlbumSummary; tracks: TrackSummary[] }
 export interface ArtistDetail { artist: ArtistSummary; albums: AlbumSummary[] }
 /** One row of the folder browser: a folder to open, or a track to play (tagged by `kind`). */
 export type FolderEntry =
-  | { kind: "folder"; id: string; name: string }
+  | {
+      kind: "folder";
+      id: string;
+      name: string;
+      /** What it holds, its subfolders included, when the source knows. */
+      tracks?: number;
+      duration_secs?: number;
+      art?: ArtRef;
+      /** The album, when every track in the folder is on that one. */
+      album?: AlbumRef;
+    }
   | ({ kind: "track" } & TrackSummary);
 
 /* Phone-remote wire types (camelCase; `remote/events.rs`). The phone page
