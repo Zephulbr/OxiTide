@@ -944,13 +944,21 @@ branches on mode.
   of 1,000 files"; "Finding files… 12 read so far" while the total is not known).
 - **Format line** (quality badge, plate, Info panel): a local track's format is the neutral line
   (V2-D18): `FLAC · 96 kHz · 24-bit` for lossless, `AAC · 256 kbps` for lossy. In a track table's
-  quality column (UP-D3) every source's badge is one tag, 11px 600, 0.02em tracking, never
-  upper-cased by CSS (the tier words are written upper case; "kHz" keeps its case), with the full
-  text as its tooltip. A local file always shows its full line. A TIDAL row shows its tier word
-  (`MAX` in `--dyn-tertiary`, the rest `--text-muted`); in detailed mode the tier takes its spec too:
-  `MAX · 96 kHz · 24-bit` once the track has played at that tier, else the tier's standard
-  (`LOSSLESS · 44.1 kHz · 16-bit`, `MAX · 24-bit`). In a table narrower than 1180px (a container
-  query) the badges take their short form: `FLAC 24/96`, `MAX 24/96`, `MP3 320`. The player bar's plate shows it in place of the
+  quality column (UP-D3) every source shows the same readout, 11px 600, 0.02em tracking, tabular
+  figures, never upper-cased by CSS ("kHz" keeps its case), with no tag around it: the numbers
+  alone in two slots, the rate (a `min-width: 8.5ch` slot, flush right) then the depth, so the
+  rates and depths line up down the list (`44.1 kHz  16-bit` over `192 kHz  24-bit`). A lossy
+  file's bitrate sits in the rate slot (`320 kbps`). The whole line with its tier or codec is the
+  tooltip (`MAX · 96 kHz · 24-bit`, `FLAC · 96 kHz · 24-bit`). Lossless and Max (a local file past
+  16-bit or 48 kHz counts as Max) take `--quality-tier` (the cover's tertiary colour); anything
+  lower stays `--text-muted`. A local file always shows its numbers. A TIDAL row shows its tier
+  word in compact mode (`LOSSLESS` coloured, `MAX` coloured with a 1px outline of its colour; the
+  others keep a transparent outline's room so the words start level, `AAC` muted). In detailed
+  mode it shows the numbers only, the tier words staying on the player bar, Now Playing and
+  Settings: the real ones once the track has played at that tier, else the tier's standard
+  (`44.1 kHz  16-bit`; Max's rate varies, so its slot stays empty: `24-bit`). A tier with no
+  numbers (AAC) and a file with none ("Format unknown") keep their word. In a table narrower than
+  1180px (a container query) the readout takes its short form: `24/96`, `320 kbps`, `24-bit`. The player bar's plate shows it in place of the
   TIDAL tier, and so do the Now Playing badge and the Rack's amp, deck, mini and info Quality row (the
   deck's silk and display annotation lose their TIDAL legend, and the signal path's first lamp reads
   Local). A local file's quality menu offers no streaming tiers. The phone's now-playing badge shows

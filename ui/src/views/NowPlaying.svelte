@@ -748,8 +748,8 @@
     color: var(--accent);
   }
   .badge.max {
-    border-color: var(--dyn-tertiary);
-    color: var(--dyn-tertiary);
+    border-color: var(--quality-tier);
+    color: var(--quality-tier);
   }
   hr {
     border: none;

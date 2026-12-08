@@ -890,8 +890,16 @@
               <td class="nowrap-cell quality-cell quality-col" role={roleOf("cell")}>
                 {#each [rowQualityBadge(t, qualityDisplay.mode, tidalFormats.of(t.track))] as badge (0)}
                   {#if badge}
-                    <span class="badge" class:max={badge.top} title={badge.title}
-                      ><span class="full">{badge.full}</span><span class="short">{badge.short}</span></span>
+                    <span
+                      class="badge"
+                      class:tier={badge.level !== "lower"}
+                      class:max={badge.level === "max"}
+                      class:word={badge.word !== null}
+                      title={badge.title}
+                      >{#if badge.word !== null}<span class="full">{badge.word}</span
+                        >{:else}<span class="full readout"
+                          ><span class="rate">{badge.rate ?? ""}</span><span class="depth">{badge.depth ?? ""}</span></span
+                        >{/if}<span class="short">{badge.short}</span></span>
                   {/if}
                 {/each}
               </td>
@@ -1134,22 +1142,18 @@
   .col-time {
     width: 22%;
   }
-  /* Fixed, like the number and actions: the widest badge ("LOSSLESS") plus
-     the cell's padding. A share left it narrower than the badge whenever an
-     optional column showed. Time's share keeps the shares past 100% when
-     only title, artist and time remain. With full badges (detailed mode, or a
-     local file listed; UP-D3) it fits "FLAC · 192 kHz · 24-bit", and a narrow
-     table takes the short form ("FLAC 24/96") in a narrower column. */
+  /* Fixed, like the number and actions: the widest tier word ("LOSSLESS")
+     plus the cell's padding. A share left it narrower than the badge whenever
+     an optional column showed. Time's share keeps the shares past 100% when
+     only title, artist and time remain. With the numbers (detailed mode, or a
+     local file listed; UP-D3) it fits the two slots ("352.8 kHz  24-bit", and
+     the longer units some languages write); a narrow table shows the short
+     form ("24/96") in the same column. */
   .col-quality {
     width: 92px;
   }
   .quality-wide .col-quality {
-    width: 184px;
-  }
-  @container (max-width: 1180px) {
-    .quality-wide .col-quality {
-      width: 112px;
-    }
+    width: 128px;
   }
   .row.dragging {
     opacity: 0.5;
@@ -1476,32 +1480,46 @@
     opacity: 1;
     pointer-events: auto;
   }
-  /* The PlayerBar/NowPlaying quality badge's tag look. The tier words are upper
-     case as written; nothing is transformed, so "kHz" keeps its case. */
-  .badge {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    padding: 2px 8px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    color: var(--text-muted);
-    white-space: nowrap;
-  }
-  .badge.max {
-    border-color: var(--dyn-tertiary);
-    color: var(--dyn-tertiary);
-  }
-  /* One badge for every source (UP-D3): the tier word or the codec, then the spec,
-     in its own case and units ("kHz"). It shows whole in the widened column; a
-     narrower table takes the short form (below), and only a column narrower still
-     ends it in an ellipsis. The full text is the badge's title. */
+  /* One readout for every source (UP-D3): no tag, just the numbers in two
+     slots. The rate slot is one width and ends flush, so the rates and the
+     depths line up down the list ("44.1 kHz  16-bit" over "192 kHz  24-bit");
+     a lossy file's bitrate sits in the rate slot. Lossless and Max take the
+     tier colour, anything lower stays muted. A tier word (compact mode, or a
+     tier with no numbers) keeps a hairline box's room, outlined only for Max,
+     so the words start level. Nothing is upper-cased: "kHz" keeps its case.
+     A narrower table takes the short form (below), and only a column
+     narrower still ends it in an ellipsis. The whole line is the title. */
   .badge {
     display: inline-block;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     vertical-align: middle;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .badge.tier {
+    color: var(--quality-tier);
+  }
+  .badge.word {
+    padding: 1px 6px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+  }
+  .badge.word.max {
+    border-color: currentColor;
+  }
+  .readout {
+    display: inline-flex;
+    gap: 0.7em;
+  }
+  .readout .rate {
+    min-width: 8.5ch;
+    text-align: end;
   }
   .badge .short {
     display: none;

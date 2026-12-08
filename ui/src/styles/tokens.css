@@ -82,6 +82,9 @@
      `data-source-tone` onto `--tone`. */
   --source-tidal: #5ecde4;
   --source-local: #e0a062;
+  /* Lossless and Max quality (the track lists' readout, the Max badges): the
+     cover's tertiary colour, so it follows what plays. */
+  --quality-tier: var(--dyn-tertiary);
 
   /* Theme-paired room + scrim (Backdrop reads these; themes.css flips them). */
   --room-top: #1d1712;

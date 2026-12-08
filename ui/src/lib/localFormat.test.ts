@@ -108,53 +108,96 @@ describe("the player bar's plate for a local stream", () => {
 });
 
 describe("a track row's quality badge (UP-D3)", () => {
-  it("shows a TIDAL row's tier word in compact mode", () => {
+  it("shows a TIDAL row's tier word in compact mode, Lossless and Max in the tier colour", () => {
     expect(rowQualityBadge(row({ track: "tidal:9", quality: "max" }), "compact")).toEqual({
-      full: "MAX",
+      level: "max",
+      word: "MAX",
+      rate: null,
+      depth: null,
       short: "MAX",
-      top: true,
       title: "MAX",
     });
-    expect(rowQualityBadge(row({ track: "tidal:9", quality: "high" }), "compact")?.full).toBe("AAC");
+    expect(rowQualityBadge(row({ track: "tidal:9", quality: "lossless" }), "compact")).toMatchObject({
+      level: "lossless",
+      word: "LOSSLESS",
+    });
+    expect(rowQualityBadge(row({ track: "tidal:9", quality: "high" }), "compact")).toMatchObject({ level: "lower", word: "AAC" });
   });
 
-  it("adds the tier's standard spec in detailed mode until the track has played", () => {
+  it("shows only the tier's standard numbers in detailed mode until the track has played", () => {
     expect(rowQualityBadge(row({ track: "tidal:9", quality: "lossless" }), "detailed")).toEqual({
-      full: "LOSSLESS · 44.1 kHz · 16-bit",
-      short: "LOSSLESS 16/44.1",
-      top: false,
+      level: "lossless",
+      word: null,
+      rate: "44.1 kHz",
+      depth: "16-bit",
+      short: "16/44.1",
       title: "LOSSLESS · 44.1 kHz · 16-bit",
     });
-    expect(rowQualityBadge(row({ track: "tidal:9", quality: "max" }), "detailed")).toMatchObject({
-      full: "MAX · 24-bit",
-      short: "MAX",
+    // Max's rate varies by release: its slot stays empty.
+    expect(rowQualityBadge(row({ track: "tidal:9", quality: "max" }), "detailed")).toEqual({
+      level: "max",
+      word: null,
+      rate: null,
+      depth: "24-bit",
+      short: "24-bit",
+      title: "MAX · 24-bit",
     });
-    expect(rowQualityBadge(row({ track: "tidal:9", quality: "high" }), "detailed")?.full).toBe("AAC");
+    // A tier with no numbers keeps its word.
+    expect(rowQualityBadge(row({ track: "tidal:9", quality: "high" }), "detailed")).toMatchObject({ level: "lower", word: "AAC" });
   });
 
-  it("shows the real format of a track played at its tier, and the standard one otherwise", () => {
+  it("shows the real numbers of a track played at its tier, and the standard ones otherwise", () => {
     const played = { id: "9", tier: "max" as const, codec: "flac", bit_depth: 24, sample_rate: 96_000 };
     expect(rowQualityBadge(row({ track: "tidal:9", quality: "max" }), "detailed", played)).toMatchObject({
-      full: "MAX · 96 kHz · 24-bit",
-      short: "MAX 24/96",
+      rate: "96 kHz",
+      depth: "24-bit",
+      short: "24/96",
+      title: "MAX · 96 kHz · 24-bit",
     });
     // Played below its best tier (Lossless setting): the stream says nothing about Max.
     const below = { ...played, tier: "lossless" as const, bit_depth: 16, sample_rate: 44_100 };
-    expect(rowQualityBadge(row({ track: "tidal:9", quality: "max" }), "detailed", below)?.full).toBe("MAX · 24-bit");
+    expect(rowQualityBadge(row({ track: "tidal:9", quality: "max" }), "detailed", below)).toMatchObject({
+      rate: null,
+      depth: "24-bit",
+    });
   });
 
-  it("always shows a local row's format line in full, with a short form", () => {
+  it("always shows a local row's numbers, with its format line as the title", () => {
     for (const mode of ["compact", "detailed"] as const) {
       expect(rowQualityBadge(row({ track: "local:one", format: flac }), mode)).toEqual({
-        full: "FLAC · 96 kHz · 24-bit",
-        short: "FLAC 24/96",
-        top: false,
+        level: "max",
+        word: null,
+        rate: "96 kHz",
+        depth: "24-bit",
+        short: "24/96",
         title: "FLAC · 96 kHz · 24-bit",
       });
     }
+    const cd: AudioFormat = { ...flac, sample_rate: 44_100, bit_depth: 16 };
+    expect(rowQualityBadge(row({ track: "local:one", format: cd }))).toMatchObject({ level: "lossless", short: "16/44.1" });
+    // A lossy file's bitrate sits in the rate slot, muted.
     const mp3: AudioFormat = { codec: "mp3", sample_rate: 44_100, bit_depth: null, channels: 2, bitrate_kbps: 320 };
-    expect(rowQualityBadge(row({ track: "local:one", format: mp3 }))).toMatchObject({ full: "MP3 · 320 kbps", short: "MP3 320" });
-    expect(rowQualityBadge(row({ track: "local:one" }))).toMatchObject({ full: "Format unknown", short: "Format unknown" });
+    expect(rowQualityBadge(row({ track: "local:one", format: mp3 }))).toEqual({
+      level: "lower",
+      word: null,
+      rate: "320 kbps",
+      depth: null,
+      short: "320 kbps",
+      title: "MP3 · 320 kbps",
+    });
+    expect(rowQualityBadge(row({ track: "local:one", format: { ...mp3, bitrate_kbps: null } }))).toMatchObject({
+      level: "lower",
+      word: "MP3",
+    });
+    expect(rowQualityBadge(row({ track: "local:one" }))).toMatchObject({ level: "lower", word: "Format unknown" });
+  });
+
+  it("writes the numbers in the UI's number format", () => {
+    setFormatLocale("de");
+    expect(rowQualityBadge(row({ track: "tidal:9", quality: "lossless" }), "detailed")).toMatchObject({
+      rate: "44,1 kHz",
+      short: "16/44,1",
+    });
   });
 
   it("gives a streaming row without a tier no badge, whatever it carries", () => {

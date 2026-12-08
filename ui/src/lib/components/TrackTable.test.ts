@@ -456,6 +456,44 @@ describe("TrackTable rows from another source", () => {
     expect(nav.goto).toHaveBeenLastCalledWith({ name: "album", id: "local:album-1" });
   });
 
+  it("shows the numbers in slots for a local row and the tier word for a compact TIDAL row (UP-D3)", () => {
+    const flac = { codec: "flac", sample_rate: 96_000, bit_depth: 24, channels: 2, bitrate_kbps: null };
+    const mp3 = { codec: "mp3", sample_rate: 44_100, bit_depth: null, channels: 2, bitrate_kbps: 320 };
+    const items: TrackRow[] = [
+      { ...localRow, format: flac },
+      { ...localRow, track: "local:mp3", format: mp3 },
+      { ...track(2), quality: "max" },
+      { ...track(3), quality: "lossless" },
+    ];
+    const view = {
+      filter: "", levels: [], engaged: false, preparing: false, error: "",
+      items, setFilter: vi.fn(), toggleSort: vi.fn(), clearSort: vi.fn(),
+      retry: vi.fn(), sourceIndex: (index: number) => index,
+    } as unknown as TrackView;
+    const favorites = { hasTrack: () => false, toggleTrack: vi.fn() } as unknown as Favorites;
+    render(TrackTable, {
+      view, favorites, toasts: { show: vi.fn() } as unknown as Toasts, onPlay: vi.fn(),
+      nav: { route: { name: "playlist", id: "p" }, goto: vi.fn() } as unknown as Nav,
+    });
+    const badge = (index: number) => document.querySelector<HTMLElement>(`tr.row[data-row-index="${index}"] .quality-cell .badge`)!;
+
+    // A hi-res file: its numbers in the two slots, in the tier colour, no outline; the line is the title.
+    expect(badge(0).querySelector(".rate")?.textContent).toBe("96 kHz");
+    expect(badge(0).querySelector(".depth")?.textContent).toBe("24-bit");
+    expect(badge(0).classList.contains("tier")).toBe(true);
+    expect(badge(0).classList.contains("word")).toBe(false);
+    expect(badge(0).title).toBe("FLAC · 96 kHz · 24-bit");
+    // A lossy file: its bitrate in the rate slot, muted.
+    expect(badge(1).querySelector(".rate")?.textContent).toBe("320 kbps");
+    expect(badge(1).classList.contains("tier")).toBe(false);
+    // Compact TIDAL rows: Max is an outlined word, Lossless a plain one, both in the tier colour.
+    expect(badge(2).querySelector(".full")?.textContent).toBe("MAX");
+    expect([...badge(2).classList]).toEqual(expect.arrayContaining(["tier", "max", "word"]));
+    expect(badge(3).querySelector(".full")?.textContent).toBe("LOSSLESS");
+    expect(badge(3).classList.contains("tier")).toBe(true);
+    expect(badge(3).classList.contains("max")).toBe(false);
+  });
+
   it("offers TIDAL's entries for the TIDAL row only, and the playlist button for every row", async () => {
     const onAddToPlaylist = vi.fn();
     renderMixed({ route: { name: "playlist", id: "p" }, goto: vi.fn() } as unknown as Nav, onAddToPlaylist);

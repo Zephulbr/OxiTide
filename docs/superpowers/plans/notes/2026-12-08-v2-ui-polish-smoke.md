@@ -72,11 +72,11 @@ looked out of place over the lip):
 Owner smoke follow-up, 2026-12-08 (Reset acted at once; no key for Now Playing; the global hotkeys
 took the zoom keys):
 
-- [ ] Change a key, then Reset to defaults: a dialog asks first; Cancel keeps the key, Reset to
+- [x] Change a key, then Reset to defaults: a dialog asks first; Cancel keeps the key, Reset to
       defaults restores them all.
-- [ ] With a track loaded, N opens Now Playing and closes it again; it does nothing while typing in
+- [x] With a track loaded, N opens Now Playing and closes it again; it does nothing while typing in
       a field or with nothing loaded. The key can be rebound like the others.
-- [ ] Settings → System → Global hotkeys: recording Ctrl+=, Ctrl+− or Ctrl+0 (or Ctrl+C) is refused
+- [x] Settings → System → Global hotkeys: recording Ctrl+=, Ctrl+− or Ctrl+0 (or Ctrl+C) is refused
       with the reason, and the old binding stays. So is a key a keyboard shortcut already has (Q:
       "is the keyboard shortcut for Show / hide the queue"), as the shortcuts already refuse a
       global hotkey's key.
@@ -89,6 +89,19 @@ took the zoom keys):
       then shows the bit depth and rate it played at (Settings → Playback → quality badge
       "Detailed"), the tier's standard values before that. "Compact" shows the tier only.
 - [ ] An OxiTide playlist: TIDAL entries carry the tier badge, and local entries their format.
+
+Owner smoke follow-up, 2026-12-08 (the badges looked cluttered and generic; detailed mode
+repeated the tier word the player bar already shows):
+
+- [ ] Detailed mode, a TIDAL list and Local → Tracks: no tags, only the numbers. The rates end
+      flush and the depths line up down the list ("44.1 kHz  16-bit" over "192 kHz  24-bit").
+      Lossless and hi-res rows are in the tier colour, and lossy files ("320 kbps") are grey.
+      Hovering shows the whole line ("MAX · 96 kHz · 24-bit", "FLAC · 96 kHz · 24-bit"). An
+      unplayed Max track shows "24-bit" with the rate slot empty.
+- [ ] Compact mode: LOSSLESS is coloured text and MAX is coloured with an outline, the two
+      starting level; AAC is grey. Local rows keep their numbers.
+- [ ] Narrow the window below about 1180px of list width: the readout shortens to "24/96".
+- [ ] The player bar, Now Playing and Settings still say MAX / LOSSLESS.
 
 ## T5: Folders
 
