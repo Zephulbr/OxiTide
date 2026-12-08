@@ -2279,6 +2279,11 @@
     "source": "e036359c",
     "draft": "ac96bcf5"
   },
+  "settings.hotkeyInApp": {
+    "status": "machine",
+    "source": "11e1bf32",
+    "draft": "564a2ff0"
+  },
   "settings.shortcutsReset": {
     "status": "machine",
     "source": "e240e635",

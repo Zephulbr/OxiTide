@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Tambah",
   "settings.shortcutAddFor": "Tambahkan tombol untuk {action}",
   "settings.shortcutChange": "Ubah tombol untuk {action}, sekarang {keys}",
+  "settings.hotkeyInApp": "\"{keys}\" adalah pintasan keyboard untuk \"{other}\". Ubah yang itu dulu.",
   "settings.shortcutsReset": "Kembalikan ke bawaan",
   "settings.shortcutsReset.title": "Atur ulang pintasan keyboard?",
   "settings.shortcutsReset.message": "Setiap pintasan keyboard kembali ke tombol bawaannya. Tombol yang Anda atur akan hilang.",

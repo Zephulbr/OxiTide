@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Lisää",
   "settings.shortcutAddFor": "Lisää näppäin toiminnolle {action}",
   "settings.shortcutChange": "Vaihda toiminnon {action} näppäin, nyt {keys}",
+  "settings.hotkeyInApp": "”{keys}” on toiminnon ”{other}” pikanäppäin. Vaihda se ensin.",
   "settings.shortcutsReset": "Palauta oletukset",
   "settings.shortcutsReset.title": "Palautetaanko pikanäppäimet?",
   "settings.shortcutsReset.message": "Kaikki pikanäppäimet palautuvat oletusnäppäimiinsä. Asettamasi näppäimet menetetään.",

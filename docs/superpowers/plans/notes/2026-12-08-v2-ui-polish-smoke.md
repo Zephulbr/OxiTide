@@ -77,7 +77,9 @@ took the zoom keys):
 - [ ] With a track loaded, N opens Now Playing and closes it again; it does nothing while typing in
       a field or with nothing loaded. The key can be rebound like the others.
 - [ ] Settings → System → Global hotkeys: recording Ctrl+=, Ctrl+− or Ctrl+0 (or Ctrl+C) is refused
-      with the reason, and the old binding stays.
+      with the reason, and the old binding stays. So is a key a keyboard shortcut already has (Q:
+      "is the keyboard shortcut for Show / hide the queue"), as the shortcuts already refuse a
+      global hotkey's key.
 
 ## T4: quality in lists
 

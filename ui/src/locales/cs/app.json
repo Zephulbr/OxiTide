@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Přidat",
   "settings.shortcutAddFor": "Přidat klávesu pro {action}",
   "settings.shortcutChange": "Změnit klávesu pro {action}, nyní {keys}",
+  "settings.hotkeyInApp": "„{keys}“ je klávesová zkratka pro „{other}“. Nejprve změňte tu.",
   "settings.shortcutsReset": "Obnovit výchozí",
   "settings.shortcutsReset.title": "Obnovit klávesové zkratky?",
   "settings.shortcutsReset.message": "Všechny klávesové zkratky se vrátí na výchozí klávesy. Klávesy, které jste nastavili, se ztratí.",

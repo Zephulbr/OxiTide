@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Добавить",
   "settings.shortcutAddFor": "Добавить клавишу для действия «{action}»",
   "settings.shortcutChange": "Изменить клавишу для действия «{action}», сейчас {keys}",
+  "settings.hotkeyInApp": "«{keys}» — сочетание клавиш для «{other}». Сначала измените его.",
   "settings.shortcutsReset": "Сбросить по умолчанию",
   "settings.shortcutsReset.title": "Сбросить сочетания клавиш?",
   "settings.shortcutsReset.message": "Все сочетания клавиш вернутся к клавишам по умолчанию. Заданные вами клавиши будут потеряны.",

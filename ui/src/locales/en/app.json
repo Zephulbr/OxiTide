@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Add",
   "settings.shortcutAddFor": "Add a key for {action}",
   "settings.shortcutChange": "Change the key for {action}, now {keys}",
+  "settings.hotkeyInApp": "\"{keys}\" is the keyboard shortcut for \"{other}\". Change that one first.",
   "settings.shortcutsReset": "Reset to defaults",
   "settings.shortcutsReset.title": "Reset keyboard shortcuts?",
   "settings.shortcutsReset.message": "Every keyboard shortcut goes back to its default key. The keys you set are lost.",

@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Aggiungi",
   "settings.shortcutAddFor": "Aggiungi un tasto per {action}",
   "settings.shortcutChange": "Cambia il tasto per {action}, ora {keys}",
+  "settings.hotkeyInApp": "«{keys}» è la scorciatoia da tastiera per «{other}». Cambia prima quella.",
   "settings.shortcutsReset": "Ripristina predefiniti",
   "settings.shortcutsReset.title": "Ripristinare le scorciatoie da tastiera?",
   "settings.shortcutsReset.message": "Ogni scorciatoia da tastiera torna al suo tasto predefinito. I tasti che hai impostato vanno persi.",

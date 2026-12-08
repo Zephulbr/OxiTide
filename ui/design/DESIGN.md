@@ -896,7 +896,8 @@ mode") with a "Don't show again" checkbox (`optOutLabel`).
   asks first in a `ConfirmDialog` (danger confirm, also "Reset to defaults"). A key another action
   has asks with the hotkeys' reassign dialog; a key that edits text, moves focus, is fixed, or is a
   global hotkey is refused with an error toast. The global hotkeys refuse the same text-editing and
-  fixed keys (a global zoom key would take zoom from every app).
+  fixed keys (a global zoom key would take zoom from every app), and a keyboard shortcut's key (the
+  global one would catch it first and end the shortcut).
 
 ### 2.5 Performance (PM-D1)
 

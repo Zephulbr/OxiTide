@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Dodaj",
   "settings.shortcutAddFor": "Dodaj klawisz dla: {action}",
   "settings.shortcutChange": "Zmień klawisz dla: {action}, teraz {keys}",
+  "settings.hotkeyInApp": "„{keys}” to skrót klawiszowy dla „{other}”. Najpierw zmień tamten.",
   "settings.shortcutsReset": "Przywróć domyślne",
   "settings.shortcutsReset.title": "Przywrócić skróty klawiszowe?",
   "settings.shortcutsReset.message": "Każdy skrót klawiszowy wraca do domyślnego klawisza. Ustawione przez Ciebie klawisze zostaną utracone.",

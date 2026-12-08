@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Ekle",
   "settings.shortcutAddFor": "{action} için tuş ekle",
   "settings.shortcutChange": "{action} tuşunu değiştir, şu an {keys}",
+  "settings.hotkeyInApp": "\"{keys}\", \"{other}\" için klavye kısayoludur. Önce onu değiştirin.",
   "settings.shortcutsReset": "Varsayılanlara sıfırla",
   "settings.shortcutsReset.title": "Klavye kısayolları sıfırlansın mı?",
   "settings.shortcutsReset.message": "Tüm klavye kısayolları varsayılan tuşlarına döner. Ayarladığınız tuşlar kaybolur.",

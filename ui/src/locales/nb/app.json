@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Legg til",
   "settings.shortcutAddFor": "Legg til en tast for {action}",
   "settings.shortcutChange": "Endre tasten for {action}, nå {keys}",
+  "settings.hotkeyInApp": "«{keys}» er hurtigtasten for «{other}». Endre den først.",
   "settings.shortcutsReset": "Tilbakestill til standard",
   "settings.shortcutsReset.title": "Tilbakestille hurtigtaster?",
   "settings.shortcutsReset.message": "Alle hurtigtaster går tilbake til standardtasten sin. Tastene du har valgt, går tapt.",

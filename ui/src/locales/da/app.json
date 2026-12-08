@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Tilføj",
   "settings.shortcutAddFor": "Tilføj en tast til {action}",
   "settings.shortcutChange": "Skift tasten til {action}, nu {keys}",
+  "settings.hotkeyInApp": "\"{keys}\" er tastaturgenvejen til \"{other}\". Skift den først.",
   "settings.shortcutsReset": "Nulstil til standard",
   "settings.shortcutsReset.title": "Nulstil tastaturgenveje?",
   "settings.shortcutsReset.message": "Alle tastaturgenveje går tilbage til deres standardtast. De taster, du har valgt, går tabt.",

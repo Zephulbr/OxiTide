@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Toevoegen",
   "settings.shortcutAddFor": "Toets toevoegen voor {action}",
   "settings.shortcutChange": "Toets voor {action} wijzigen, nu {keys}",
+  "settings.hotkeyInApp": "‘{keys}’ is de sneltoets voor ‘{other}’. Wijzig die eerst.",
   "settings.shortcutsReset": "Standaardwaarden herstellen",
   "settings.shortcutsReset.title": "Sneltoetsen herstellen?",
   "settings.shortcutsReset.message": "Elke sneltoets krijgt weer zijn standaardtoets. De toetsen die je hebt ingesteld, gaan verloren.",

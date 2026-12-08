@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "追加",
   "settings.shortcutAddFor": "{action}にキーを追加",
   "settings.shortcutChange": "{action}のキーを変更（現在: {keys}）",
+  "settings.hotkeyInApp": "「{keys}」は「{other}」のキーボードショートカットです。先にそちらを変更してください。",
   "settings.shortcutsReset": "デフォルトに戻す",
   "settings.shortcutsReset.title": "キーボードショートカットをリセットしますか？",
   "settings.shortcutsReset.message": "すべてのキーボードショートカットがデフォルトのキーに戻ります。設定したキーは失われます。",

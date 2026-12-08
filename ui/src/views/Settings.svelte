@@ -803,6 +803,17 @@
       onShortcutKey(action, appKey.action, appKey.slot, accelerator);
       return;
     }
+    // A global hotkey catches its key first, even inside OxiTide, so taking an
+    // in-app shortcut's key would silently end that shortcut.
+    const wanted = normalizeAccelerator(accelerator);
+    const inApp = SHORTCUT_ACTIONS.find((def) => shortcutKeys.table[def.id].some((key) => normalizeAccelerator(key) === wanted));
+    if (inApp) {
+      capture.cancel();
+      toasts.show(t("settings.hotkeyInApp", { keys: displayAccelerator(accelerator), other: t(inApp.key) }), {
+        severity: "error",
+      });
+      return;
+    }
     const other = config ? conflictFor(config.hotkeys, action as HotkeyAction, accelerator) : null;
     if (other) {
       capture.cancel();

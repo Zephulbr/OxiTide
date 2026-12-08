@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Hinzufügen",
   "settings.shortcutAddFor": "Taste für {action} hinzufügen",
   "settings.shortcutChange": "Taste für {action} ändern, derzeit {keys}",
+  "settings.hotkeyInApp": "„{keys}“ ist das Tastenkürzel für „{other}“. Ändere zuerst dieses.",
   "settings.shortcutsReset": "Auf Standard zurücksetzen",
   "settings.shortcutsReset.title": "Tastenkürzel zurücksetzen?",
   "settings.shortcutsReset.message": "Alle Tastenkürzel erhalten wieder ihre Standardtaste. Die von dir festgelegten Tasten gehen verloren.",

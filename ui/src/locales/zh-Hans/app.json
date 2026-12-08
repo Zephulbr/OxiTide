@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "添加",
   "settings.shortcutAddFor": "为“{action}”添加按键",
   "settings.shortcutChange": "更改“{action}”的按键，当前为 {keys}",
+  "settings.hotkeyInApp": "“{keys}”是“{other}”的键盘快捷键。请先更改它。",
   "settings.shortcutsReset": "恢复默认",
   "settings.shortcutsReset.title": "要重置键盘快捷键吗？",
   "settings.shortcutsReset.message": "所有键盘快捷键都将恢复为默认按键，你设置的按键将丢失。",

@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Ajouter",
   "settings.shortcutAddFor": "Ajouter une touche pour {action}",
   "settings.shortcutChange": "Changer la touche de {action}, actuellement {keys}",
+  "settings.hotkeyInApp": "« {keys} » est le raccourci clavier de « {other} ». Modifiez d’abord celui-ci.",
   "settings.shortcutsReset": "Rétablir les valeurs par défaut",
   "settings.shortcutsReset.title": "Réinitialiser les raccourcis clavier ?",
   "settings.shortcutsReset.message": "Chaque raccourci clavier retrouve sa touche par défaut. Les touches que vous avez définies sont perdues.",

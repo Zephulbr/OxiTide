@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Text of an empty second key button for a keyboard shortcut; clicking it records a key.",
   "settings.shortcutAddFor": "Accessible name of an empty key button. {action} is the shortcut's action (Play / pause…).",
   "settings.shortcutChange": "Accessible name of a key button. {action} is the shortcut's action; {keys} the current keys (Ctrl + F).",
+  "settings.hotkeyInApp": "Error after recording a global hotkey on a key an in-app keyboard shortcut already has (the global one would take it over). {keys} is the key; {other} the keyboard shortcut's action.",
   "settings.shortcutsReset": "Button: every keyboard shortcut back to the keys OxiTide came with. Also the confirm button of the dialog that asks first.",
   "settings.shortcutsReset.title": "Dialog title, asking before every keyboard shortcut goes back to its default.",
   "settings.shortcutsReset.message": "Dialog text under settings.shortcutsReset.title.",

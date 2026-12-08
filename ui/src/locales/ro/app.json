@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Adaugă",
   "settings.shortcutAddFor": "Adaugă o tastă pentru {action}",
   "settings.shortcutChange": "Schimbă tasta pentru {action}, acum {keys}",
+  "settings.hotkeyInApp": "„{keys}” este comanda rapidă de la tastatură pentru „{other}”. Schimb-o întâi pe aceea.",
   "settings.shortcutsReset": "Revino la valorile implicite",
   "settings.shortcutsReset.title": "Resetezi comenzile rapide de la tastatură?",
   "settings.shortcutsReset.message": "Fiecare comandă rapidă revine la tasta implicită. Tastele pe care le-ai setat se pierd.",

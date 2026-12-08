@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Adicionar",
   "settings.shortcutAddFor": "Adicionar uma tecla para {action}",
   "settings.shortcutChange": "Alterar a tecla de {action}, agora {keys}",
+  "settings.hotkeyInApp": "\"{keys}\" é o atalho de teclado de \"{other}\". Altere esse primeiro.",
   "settings.shortcutsReset": "Restaurar padrões",
   "settings.shortcutsReset.title": "Restaurar os atalhos de teclado?",
   "settings.shortcutsReset.message": "Todos os atalhos de teclado voltam à tecla padrão. As teclas que você definiu serão perdidas.",

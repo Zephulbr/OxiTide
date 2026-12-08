@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Додати",
   "settings.shortcutAddFor": "Додати клавішу для дії «{action}»",
   "settings.shortcutChange": "Змінити клавішу для дії «{action}», зараз {keys}",
+  "settings.hotkeyInApp": "«{keys}» — сполучення клавіш для «{other}». Спершу змініть його.",
   "settings.shortcutsReset": "Скинути до типових",
   "settings.shortcutsReset.title": "Скинути сполучення клавіш?",
   "settings.shortcutsReset.message": "Усі сполучення клавіш повернуться до типових клавіш. Задані вами клавіші буде втрачено.",

@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Hozzáadás",
   "settings.shortcutAddFor": "Billentyű hozzáadása ehhez: {action}",
   "settings.shortcutChange": "Billentyű módosítása ehhez: {action}, most {keys}",
+  "settings.hotkeyInApp": "A(z) „{keys}” a(z) „{other}” billentyűparancsa. Előbb azt módosítsd.",
   "settings.shortcutsReset": "Alapértelmezések visszaállítása",
   "settings.shortcutsReset.title": "Visszaállítod a billentyűparancsokat?",
   "settings.shortcutsReset.message": "Minden billentyűparancs visszakapja az alapértelmezett billentyűjét. Az általad beállított billentyűk elvesznek.",

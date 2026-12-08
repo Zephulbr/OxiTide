@@ -455,6 +455,7 @@
   "settings.shortcutAdd": "Lägg till",
   "settings.shortcutAddFor": "Lägg till en tangent för {action}",
   "settings.shortcutChange": "Ändra tangenten för {action}, nu {keys}",
+  "settings.hotkeyInApp": "”{keys}” är kortkommandot för ”{other}”. Ändra det först.",
   "settings.shortcutsReset": "Återställ standard",
   "settings.shortcutsReset.title": "Återställa kortkommandon?",
   "settings.shortcutsReset.message": "Alla kortkommandon går tillbaka till sin standardtangent. Tangenterna du har valt försvinner.",
