@@ -316,7 +316,8 @@ equal heights. Library and search show a key tray (sub-sources / result types) a
 inputs (filter, search) above the panes. The Library tray takes the order of TIDAL's pages in the
 sidebar's sources block (`orderedLibraryKeys` over `sidebarLayout`; Feed is skipped, it has its own
 selector key) but keeps every key: the rack has no "Show more". The Rack has no sidebar, so the
-sources block, its lamps and Arrange sidebar are not in this shell.
+sources block, its markers, Track keys and Arrange sidebar are not in this shell, and the
+`--surface-sunken` / `--surface-raised` pair is not used here.
 
 The search's source tabs are page content inside the display, not the key tray: text on the glass,
 the picked tab underlined in `--accent`, which is the lamp colour here, and a source's state as its

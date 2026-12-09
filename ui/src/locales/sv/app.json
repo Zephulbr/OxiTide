@@ -658,6 +658,7 @@
   "nav.sources": "Källor",
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "Spelar nu",
+  "nav.source.paused": "Pausad",
   "nav.sourcePages": "Sidor för {source}",
   "nav.arrange.title": "Ordna sidofältet",
   "nav.arrange.doneLabel": "Avsluta ordnandet av sidofältet",

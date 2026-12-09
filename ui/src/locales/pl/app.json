@@ -658,6 +658,7 @@
   "nav.sources": "Źródła",
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "Teraz gra",
+  "nav.source.paused": "Wstrzymano",
   "nav.sourcePages": "Strony: {source}",
   "nav.arrange.title": "Rozmieść pasek boczny",
   "nav.arrange.doneLabel": "Zakończ rozmieszczanie paska bocznego",

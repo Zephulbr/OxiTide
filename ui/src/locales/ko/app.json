@@ -658,6 +658,7 @@
   "nav.sources": "소스",
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "재생 중",
+  "nav.source.paused": "일시 정지됨",
   "nav.sourcePages": "{source} 페이지",
   "nav.arrange.title": "사이드바 정리",
   "nav.arrange.doneLabel": "사이드바 정리 완료",

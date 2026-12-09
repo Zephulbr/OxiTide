@@ -1,0 +1,116 @@
+<script lang="ts">
+  import { cubicInOut, cubicOut } from "svelte/easing";
+  import { appearance } from "../appearance.svelte";
+  import type { SourceMarker } from "../sourceStatus";
+  import NowPlayingMark from "./NowPlayingMark.svelte";
+
+  /// A source's marker slot in the sidebar (spec 2026-12-09 sidebar sources, SB-D6): the
+  /// now-playing record while the current track comes from the source (turning while playback
+  /// runs, still when paused), a ring that fills clockwise while the source works, a flat
+  /// `--warning` dot when it needs the user, a `--danger` dot when it failed, and nothing at
+  /// rest (`sourceStatus` decides which). No source colours and no glow (AR-1). It is
+  /// decorative: the row or key around it names the source and its state.
+  let {
+    marker,
+    progress = null,
+    running = false,
+  }: {
+    marker: SourceMarker;
+    /// The work's progress (0 to 1); null while its size is not known.
+    progress?: number | null;
+    /// Playback is running (the record turns).
+    running?: boolean;
+  } = $props();
+
+  /// While the size of the work is not known the ring holds a steady part-fill.
+  const UNKNOWN = 0.3;
+
+  /// A marker comes in after the name has started to move (the Switcher's push): it fades in
+  /// over 150 ms while it rises 5px and grows from 0.8, 80 ms late. Without nav motion (Studio,
+  /// reduced motion) it is simply there.
+  function appear(_node: Element) {
+    if (!appearance.navMotion) return { duration: 0 };
+    return {
+      delay: 80,
+      duration: 260,
+      css: (step: number) => {
+        const moved = cubicInOut(step);
+        const opacity = cubicOut(Math.min(1, (step * 260) / 150));
+        return `opacity: ${opacity}; transform: translateY(${(1 - moved) * 5}px) scale(${0.8 + 0.2 * moved})`;
+      },
+    };
+  }
+
+  /// A marker that leaves fades out over 150 ms in place.
+  function vanish(_node: Element) {
+    if (!appearance.navMotion) return { duration: 0 };
+    return { duration: 150, easing: cubicOut, css: (step: number) => `opacity: ${step}` };
+  }
+</script>
+
+<span class="marker" class:glide={appearance.navMotion} data-marker={marker} aria-hidden="true">
+  {#if marker === "playing"}
+    <span class="glyph" in:appear out:vanish><NowPlayingMark playing={running} size={16} /></span>
+  {:else if marker === "work"}
+    <span class="glyph ring" style:--marker-progress={progress ?? UNKNOWN} in:appear out:vanish></span>
+  {:else if marker === "attention" || marker === "error"}
+    <span class="glyph dot" class:error={marker === "error"} in:appear out:vanish></span>
+  {/if}
+</span>
+
+<style>
+  /* The same 20px box as a nav item's icon, so source names line up with page labels. The
+     glyphs share one cell, so a leaving one fades where the next comes in. */
+  .marker {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+  }
+  .glyph {
+    grid-area: 1 / 1;
+    display: block;
+  }
+  /* The work ring: a conic fill masked to a ~2px stroke, the done part in the text colour over
+     a faint track. The progress glides between ticks (a registered number, tokens.css). */
+  .ring {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: conic-gradient(
+      var(--text) calc(var(--marker-progress) * 1turn),
+      color-mix(in srgb, var(--text-muted) 32%, transparent) 0
+    );
+    -webkit-mask: radial-gradient(circle, transparent 4.3px, #000 4.8px);
+    mask: radial-gradient(circle, transparent 4.3px, #000 4.8px);
+  }
+  .glide .ring {
+    transition: --marker-progress 400ms linear;
+  }
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--warning);
+  }
+  .dot.error {
+    background: var(--danger);
+  }
+
+  /* Contrast themes: the record already draws in Highlight; the ring takes Highlight on
+     GrayText and the dots CanvasText. */
+  @media (forced-colors: active) {
+    .ring,
+    .dot {
+      forced-color-adjust: none;
+    }
+    .ring {
+      background: conic-gradient(Highlight calc(var(--marker-progress) * 1turn), GrayText 0);
+    }
+    .dot,
+    .dot.error {
+      background: CanvasText;
+    }
+  }
+</style>

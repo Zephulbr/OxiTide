@@ -9,6 +9,7 @@
   import type { CollectionActions } from "../collectionActions.svelte";
   import type { CollectionTree } from "../collection.svelte";
   import { menu, type MenuItem } from "../menu.svelte";
+  import { capturePill, playPill, type PillSnapshot } from "../navMotion";
   import type { PlaylistActions } from "../playlists.svelte";
   import { dragDrop, dragSource, dropZone, type DropZone } from "../dragDrop.svelte";
   import { getM3u8Transfer } from "../m3u8Transfer.svelte";
@@ -45,7 +46,7 @@
     hoverExpand?: boolean;
     /// Playback is running (spins the playing playlist's mark).
     playing?: boolean;
-    /// The source key of the current track (its lamp lights while `playing`).
+    /// The source key of the current track, playing or paused (its source shows the record).
     nowSource?: string | null;
     /// A change the sidebar could not save (the sources' order).
     onError?: (failure: unknown) => void;
@@ -73,6 +74,23 @@
   });
 
   let scrollEl = $state<HTMLElement | null>(null);
+  let ghostEl = $state<HTMLElement | null>(null);
+
+  // The current page's pill glides to the next page in the same group (the shared pages, or
+  // one source's pages) and swaps with a short fade between groups (DESIGN §2.17).
+  let pillBefore: PillSnapshot | null = null;
+  $effect.pre(() => {
+    void nav.route;
+    untrack(() => (pillBefore = capturePill(scrollEl)));
+  });
+  $effect(() => {
+    void nav.route;
+    untrack(() => {
+      playPill(scrollEl, pillBefore, { layer: ghostEl, over: scrollEl, motion: appearance.navMotion });
+      pillBefore = null;
+    });
+  });
+
   const RAIL_SPRING_MS = 400;
   const sidebarZone = $derived<DropZone>({
     key: "sidebar",
@@ -247,7 +265,8 @@
 
 {#snippet navItem(route: Route, label: string, icon: "home" | "search" | "history" | "settings", title: string = label)}
   {@const active = nav.route.name === route.name}
-  <button class="nav-item" class:active aria-current={active ? "page" : undefined} onclick={() => nav.goto(route)} {title} aria-label={label}>
+  <button class="nav-item pilled" class:active aria-current={active ? "page" : undefined} onclick={() => nav.goto(route)} {title} aria-label={label}>
+    {#if active}<span class="pill" data-pill aria-hidden="true"></span>{/if}
     <Icon name={icon} />{#if !rail}<span>{label}</span>{/if}
   </button>
 {/snippet}
@@ -289,10 +308,12 @@
 
       <!-- Shared by every source (V2-D11): the combined Home, Explore (every source's search,
            T32), History and Settings. TIDAL's Feed is one of TIDAL's pages. -->
-      {@render navItem({ name: "home" }, t("route.home"), "home")}
-      {@render navItem({ name: "explore" }, t("route.explore"), "search", t("nav.exploreHint", { key: "Ctrl+F" }))}
-      {@render navItem({ name: "history", tab: "stats" }, t("route.history"), "history")}
-      {@render navItem({ name: "settings" }, t("route.settings"), "settings")}
+      <div class="shared-pages" data-pill-group>
+        {@render navItem({ name: "home" }, t("route.home"), "home")}
+        {@render navItem({ name: "explore" }, t("route.explore"), "search", t("nav.exploreHint", { key: "Ctrl+F" }))}
+        {@render navItem({ name: "history", tab: "stats" }, t("route.history"), "history")}
+        {@render navItem({ name: "settings" }, t("route.settings"), "settings")}
+      </div>
 
       <!-- OxiTide's own playlists (V2-D21, V2-D11): cross-source, so they sit above the
            sources block, which they do not belong to. Always shown: they depend on no source. -->
@@ -392,7 +413,8 @@
           view={layout.prefs.view}
           {layout}
           initialOpen={openKey}
-          nowSource={playing ? nowSource : null}
+          {nowSource}
+          {playing}
           onMoveSource={(from, to) => void moveSource(from, to)}
           onDone={stopArranging}
         />
@@ -406,24 +428,37 @@
           {openKey}
           onOpen={openSource}
           onArrange={startArranging}
-          nowSource={playing ? nowSource : null}
+          {nowSource}
           {playing}
           {collection}
           {playlistActions}
           {actions}
           {layout}
+          scroller={scrollEl}
+          ghosts={ghostEl}
         />
       {/if}
     </div>
   </div>
+  <!-- What just left the sources block (an old source's pages, the last page's pill) fades
+       here, over the scroll area, so it never adds to the scroll height. -->
+  <div class="ghosts" bind:this={ghostEl} aria-hidden="true"></div>
 </nav>
 
 <style>
   .sidebar {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 2px;
     font-size: calc(var(--font-body-size) + 1px);
+  }
+  /* Laid over the scroll area when something fades in it (navMotion.ts). */
+  .ghosts {
+    position: absolute;
+    z-index: 2;
+    overflow: hidden;
+    pointer-events: none;
   }
   /* Nav + playlist tree share one scroll area; the tree must not shrink as a
      flex item or its rows spill out of the box (the old footer bug). */
@@ -440,6 +475,9 @@
        (none when the bar floats over the main column only, app.css). */
     margin: -12px -12px 0;
     padding: 12px 12px calc(var(--sidebar-clear, var(--player-height)) + 12px);
+    /* An opened source's name keeps its place by itself (navMotion.ts); the browser's own
+       anchoring would fight it. */
+    overflow-anchor: none;
     /* The list edge fade (app.css): hidden past the player bar's top edge. */
     --fade-clear: var(--sidebar-clear, var(--player-height));
   }
@@ -513,6 +551,29 @@
     background: color-mix(in srgb, var(--accent) 12%, transparent);
     color: var(--accent);
   }
+  .shared-pages {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  /* The shared pages draw the current page's tint as a pill of its own (as a source's pages
+     do), so it can glide between them; the content sits above it. */
+  .nav-item.pilled {
+    position: relative;
+    isolation: isolate;
+  }
+  .nav-item.pilled.active,
+  .nav-item.pilled.active:hover {
+    background: transparent;
+  }
+  .pill {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    pointer-events: none;
+  }
   /* Windows contrast themes (A-3): the current page is framed (the tint is
      dropped). */
   @media (forced-colors: active) {
@@ -531,6 +592,7 @@
   .sources-rule {
     position: relative;
     display: flex;
+    flex-shrink: 0;
     align-items: center;
     height: 17px;
     margin: 0 4px;

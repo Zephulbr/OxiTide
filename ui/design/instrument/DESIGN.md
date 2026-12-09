@@ -76,14 +76,18 @@ the tone itself: the rows read the same tokens as the TIDAL pages.
 Studio's search scope keeps the dark tone, its sources in their own colours. The format line and
 the Info panel's local rows read the same tokens. Nothing on the scope or the blocks reads the tone.
 
-The sidebar's sources block (2026-12-09, foundation §2.17) reads the same tokens.
-- **Lamps:** the tone's `--text-muted` at rest, the source's own colour while playing, and the
-  shared state colours.
-- **Pressed key:** the Switcher's pressed key is the tone's `--text` wash with its `--line`.
+The sidebar's sources block (2026-12-09, revised 2026-12-10; foundation §2.17) reads the same
+tokens.
+- **Markers:** the record stays still (no ambient motion), the work ring is the tone's `--text`,
+  and the dots take the shared state colours. Nothing shows at rest.
+- **Track keys:** the track is the shared `--surface-sunken` well; the plate is `--surface-raised`.
+  Neutral and Black lift the plate with a white wash (no warm tint), and on Black the well is true
+  black with only its `--line` inset.
 - **Arrange bar:** the tone's `--accent`.
-- **Motion:** Studio keeps the block still (`navMotion` is off). Source names jump to a new
-  order, and an opened source's pages appear in place. Only the arrange rows still slide under a
-  drag, since that motion is touched.
+- **Motion:** Studio keeps the block still (`navMotion` is off). Names jump to their new places,
+  the opened name still holds its place on screen, pages appear in place, the plate and the page
+  pill jump, a key's name and marker change at once, and a drag's dwell shows only the drop ring.
+  Only the arrange rows still slide under a drag, since that motion is touched.
 
 Sources and backups (V2 M4, T30): Studio's source cards, backup rows and state chip read the same
 semantic tokens as the rest of the settings (`--surface-1`, `--line`, `--text-muted` and the state

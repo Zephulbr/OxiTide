@@ -7,7 +7,7 @@
   import { sources, type SourceEntry } from "../sources.svelte";
   import { sourceStatus } from "../sourceStatus";
   import Icon from "./Icon.svelte";
-  import SourceLamp from "./SourceLamp.svelte";
+  import SourceMarker from "./SourceMarker.svelte";
 
   /// Arrange sidebar (spec 2026-12-09 sidebar sources, SB-D7): one mode for the whole sources
   /// block. Drag a source (or Alt+Up/Down) to move it, which writes the sources' order; the eye
@@ -20,6 +20,7 @@
     layout,
     initialOpen,
     nowSource,
+    playing = false,
     onMoveSource,
     onDone,
   }: {
@@ -30,7 +31,10 @@
     layout: SidebarLayout;
     /// The source whose pages show at the start (the open one).
     initialOpen: string | null;
+    /// The source of the current track, playing or paused.
     nowSource: string | null;
+    /// Playback is running (turns the record).
+    playing?: boolean;
     /// Moves a source within `list`; the caller writes the full order.
     onMoveSource: (from: number, to: number) => void;
     onDone: () => void;
@@ -184,7 +188,7 @@
     {#each list as entry, i (entry.key)}
       {@const isHidden = hidden.includes(entry.key)}
       {@const open = expanded === entry.key}
-      {@const status = sourceStatus(entry.state, entry.message, sources.activity(entry.key), nowSource === entry.key)}
+      {@const status = sourceStatus(entry.state, entry.message, sources.activity(entry.key), nowSource === entry.key, playing)}
       <li class="slot" data-slot class:lifted={sourceSort.dragging?.from === i} style:transform={sourceSort.transform(i)}>
         <div class="source-row" class:hidden-source={isHidden}>
           <button
@@ -197,7 +201,7 @@
             onclick={() => toggle(entry.key)}
             onkeydown={(event) => onSourceKey(event, i)}
           >
-            <SourceLamp tone={entry.kind} lamp={status.lamp} progress={status.progress} />
+            <SourceMarker marker={status.marker} progress={status.progress} running={playing} />
             <span class="name">{nameOf(entry)}</span>
             <Icon name={open ? "chevron-down" : "chevron-right"} size={15} />
           </button>
@@ -370,7 +374,7 @@
     z-index: 1;
   }
 
-  /* A source: a raised row with its lamp, name, eye and grip. */
+  /* A source: a raised row with its marker slot, name, eye and grip. */
   .source-row {
     display: flex;
     align-items: center;

@@ -658,6 +658,7 @@
   "nav.sources": "Sources",
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "Playing",
+  "nav.source.paused": "Paused",
   "nav.sourcePages": "{source} pages",
   "nav.arrange.title": "Arrange sidebar",
   "nav.arrange.doneLabel": "Done arranging the sidebar",

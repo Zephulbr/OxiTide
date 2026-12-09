@@ -658,6 +658,7 @@
   "nav.sources": "Fuentes",
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "Sonando ahora",
+  "nav.source.paused": "En pausa",
   "nav.sourcePages": "Páginas de {source}",
   "nav.arrange.title": "Organizar la barra lateral",
   "nav.arrange.doneLabel": "Terminar de organizar la barra lateral",

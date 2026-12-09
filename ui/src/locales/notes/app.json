@@ -669,6 +669,7 @@
   "nav.sources": "Accessible name of the sidebar's list of music sources (TIDAL, Local…), shown as a row of keys or as rows.",
   "nav.sourceWithStatus": "Accessible name of a source in the sidebar while it has something to say. {source} is the source's name (TIDAL, Local); {status} is its state or work, already translated (\"Playing\", \"Offline\", \"Scanning 42%\"). Use the separator your language puts between a name and its state.",
   "nav.source.playing": "A source's state in the sidebar, read by screen readers: the music playing now comes from this source. Short.",
+  "nav.source.paused": "A source's state in the sidebar, read by screen readers: the current track comes from this source and playback is paused. Short.",
   "nav.sourcePages": "Accessible name of the list of one source's pages (Albums, Artists…). {source} is the source's name (TIDAL, Local).",
   "nav.arrange.title": "Button and mode title: rearrange the sidebar's sources and their pages. Short; it sits on a narrow bar.",
   "nav.arrange.doneLabel": "Accessible name of the button that ends arranging the sidebar.",

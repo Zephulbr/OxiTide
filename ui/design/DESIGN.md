@@ -51,6 +51,7 @@ current system and must be updated in the same change that alters it.
 | Text / secondary text | `--text`, `--text-muted` | ≥ 4.5:1 on their surface |
 | Accent + text on accent | `--accent`, `--on-accent` | Dynamic (Full by default) over the brand warm white; Rack: lamp |
 | Surfaces | `--surface-1..3`, `--surface-float` | Raised layers; float = menus/popovers |
+| Sunken / raised pair | `--surface-sunken` + `--shadow-sunken`, `--surface-raised` + `--shadow-raised` | A control set into its surface (a shaded well with a `--line` inset) and a plate raised on it (a small dark drop shadow and a light inset edge; never a glow): the sidebar's Switcher track and plate (§2.17). Light theme: a faint warm well and a near-white plate; Studio Neutral/Black lift the plate without the warm tint; forced colours: `Canvas`, no shadows |
 | Hairlines | `--line`, `--edge-lit` | |
 | Resting depth | `--shadow-panel`, `--shadow-cover` | Neutral dark drop shadows (warm-ink and softer in light); never accent-coloured, so never a glow |
 | Semantic | `--danger`, `--success`, `--warning` | Fixed, never cover-derived |
@@ -915,7 +916,7 @@ player-bar and mini `VolumeSlider` dims to 55% with its range and mute button `d
 The Local library (V2-D41) adds these elements. Each reads the semantic tokens above, and none
 branches on mode.
 
-- **Source state chip** (Settings → Sources; the sidebar's sources show a lamp instead, §2.17).
+- **Source state chip** (Settings → Sources; the sidebar's sources show a marker slot instead, §2.17).
   The chip (`SourceStateChip`, V2 M4 T33) is a 20px pill on a 1px `--line` border over `--surface-2`, 11.5px
   600 `--text-muted`, not uppercase. Its 6px dot takes the state's colour: `--success` when ready,
   `--warning` for a drive not connected, offline, signed out or needs setup, `--danger` for an
@@ -1487,18 +1488,22 @@ Every element reads the semantic tokens, and none branches on mode.
 - **Sources rule:** the 1px `--line` divider above the block, with Arrange sidebar's 24px `.mini`
   pencil (14px icon) at its right end. The pencil is at opacity 0 until the pointer is over the
   rule or the block, or it has the focus. The line then stops 30px short of it.
-- **Lamp** (`SourceLamp.svelte`, the only place its look lives): a flat dot in a 20px box, the nav
-  icon's column, so names line up with page labels. No glow (AR-1).
-  - **at rest:** 8px, `--text-muted` at 34%;
-  - **playing from the source:** the source's own colour (`--tone` from `data-source-tone`, the
-    search scope's `--source-*`);
-  - **working:** 10px, a 1.5px inset ring of the source colour at 60%, filled from the bottom to the
-    progress (40% while the size is not known);
-  - **needs the user:** `--warning`;
-  - **failed:** `--danger`;
-  - **forced colours:** `GrayText` at rest, `CanvasText` lit, and a `Highlight` fill and ring for
-    work.
-- **Stacked** (default): each source is a row with its 8px by 9px padding, the lamp, then its name
+- **Marker slot** (`SourceMarker.svelte`, the only place its look lives; `sourceStatus.ts` picks
+  what it shows): a 20px box, the nav icon's column in Stacked and the flyout, so names line up
+  with page labels; under the name in a Track key. No source colours and no glow (AR-1). By
+  precedence:
+  - **needs the user / failed:** a flat 6px dot, `--warning` / `--danger`;
+  - **the current track comes from the source** (paused too): the record, `NowPlayingMark` at
+    16px (turning while playback runs, easing to a stop on pause, still without ambient motion);
+  - **working:** a 13px ring, a ~2px stroke (conic fill under a radial mask) in `--text` that fills
+    clockwise to the progress over a `--text-muted` 32% track; a steady 30% while the size is not
+    known. `--marker-progress` is a registered number (tokens.css), so with motion it moves on
+    over 400 ms linear;
+  - **at rest:** nothing; the slot is empty.
+  - A playing source that also scans shows the record, and its words still say "Scanning 42%".
+  - **Forced colours:** the record and the ring in `Highlight` (the ring's track `GrayText`), the
+    dots `CanvasText`.
+- **Stacked** (default): each source is a row with its 8px by 9px padding, the marker slot, then its name
   (11.5px, 800, 0.14em tracking, uppercase). A closed row is `--text-muted` with the
   `--surface-2` hover. The open row is `--text` and has no hover.
   - **State words:** sit at the row's end in 11.5px 600 `--text-muted` tabular figures ("Scanning
@@ -1507,21 +1512,27 @@ Every element reads the semantic tokens, and none branches on mode.
     indented to the labels, with a chevron) when pages sit under the line, then for TIDAL the
     *Playlists* heading with `+` and the view button, then the tree. 6px of air follows before the
     next source's name.
-- **Switcher:** the sources are keys in one row (3px gaps). Each key stacks its lamp over its name
-  (10.5px, 0.1em), with 7px by 8px padding.
-  - **Keys:** each is at least as wide as its name and they share the row. Keys that do not fit
-    wrap to a second row (`flex-wrap`, no JS).
-  - **The open key** is pressed in: `--text` at 6% with a 1px inset `--line` and `--text` type
-    (a `Highlight` outline in forced colours).
+- **Switcher (Track keys):** the sources are keys in a recessed track: 3px padding, 2px gaps, an
+  11px radius, `--surface-sunken` with `--shadow-sunken` (a shaded well and a 1px inset `--line`).
+  - **Keys:** equal width (`flex: 1 1 0`), 48px tall, `--radius-control`. Each is at least as wide
+    as its name, so keys that do not fit wrap to a second row (`flex-wrap`, no JS). The name is
+    10.5px, 800, 0.08em tracking, uppercase, centred, with an ellipsis; closed keys are
+    `--text-muted` (`--text` on hover), the open key `--text`.
+  - **The plate:** the open key sits on a raised plate, `--surface-raised` with `--shadow-raised`
+    (a small drop shadow and a light inset edge). In forced colours it is framed in `Highlight`
+    and the track in `GrayText`.
+  - **The push:** a name rests at its key's middle. When the key has something in its marker slot,
+    the name sits 9px up and the marker 9px below the middle.
   - **State words:** the open source's words sit on a 12px 600 `--text-muted` line under the
-    keys. Its pages follow.
-- **Rail:** each source is a full-width button with its lamp over its name (9px, 0.06em,
-  ellipsis). The open one is pressed in, as in the Switcher.
+    track. Its pages follow.
+- **Rail:** the same Track keys, small and in one column: a 2px-padded track (10px radius), 44px
+  keys with 2px of side padding, the name 9px at 0.02em (ellipsis), pushed 8px up over its
+  marker. The open one is on the plate.
   - **Flyout:** pointing at a source (hover intent: 140 ms in, 260 ms out; off while hover panels
     peek the rail) or clicking it opens a 200px flyout beside the rail. It uses the context menu's
     surface (`--surface-float`, `--glass-blur`, 1px `--line`, `--shadow-panel`) and is kept
     inside the window.
-  - **Flyout contents:** a head with the lamp, the name and its state words over a `--line`
+  - **Flyout contents:** a head with the marker slot, the name and its state words over a `--line`
     rule, then every page as an 18px-icon item. A rule separates the pages under the line.
   - **Not in the rail:** TIDAL's tree; OxiTide playlists keep their one menu button.
 - **Arrange sidebar** (`SidebarArrange.svelte`) takes the block's place. The rest of the sidebar
@@ -1532,7 +1543,7 @@ Every element reads the semantic tokens, and none branches on mode.
     1px inset `--line`, the chosen half a 16% accent wash.
   - **Hint:** a 12px muted line.
   - **Source rows:** 36px raised rows (`--surface-1`, 1px inset `--line`), 4px apart, each with
-    the lamp, the name in small caps, a chevron (open: its pages show under it), the eye
+    the marker slot, the name in small caps, a chevron (open: its pages show under it), the eye
     (`eye` / `eye-off`; a hidden source's row dims to 55%) and a grip.
   - **Pages:** the old edit mode's rows (33px, indented 8px): the trailing grip, 60% below the
     line, and the line as a 2px accent rule captioned "Hidden below".
@@ -1540,12 +1551,29 @@ Every element reads the semantic tokens, and none branches on mode.
     `--surface-2` with `--shadow-panel` (a source also takes a 35% accent ring). Rows of other
     heights slide by the dragged row's pitch (`--dur-micro`, none under reduced motion) and snap
     into place on release.
-- **Motion:** only transform and opacity; nothing animates its height.
-  - **Atmosphere** (`appearance.navMotion`): source names glide to a new order (`animate:flip`,
-    180 ms), and an opened source's pages fade in from 6px above (180 ms, cubic out).
-  - **Studio** keeps the sidebar still, and reduced motion turns both off.
+- **Current page:** the shared pages and each source's pages draw the 12% accent tint as a pill of
+  their own under the row's content (`.pill`, `data-pill-group` on the group), so it can glide.
+- **Motion** (`lib/navMotion.ts`): only transform and opacity; nothing animates its height. All of
+  it is Atmosphere's (`appearance.navMotion`); Studio and reduced motion change everything at once.
+  - **Opening a source (Stacked):** each source block that stays glides as a unit from its old
+    place to its new one (FLIP), 180 ms + min(140 ms, distance / 4), `--ease-in-out`. The opened
+    name keeps its place on screen while the list can scroll that far (also without motion; the
+    scroll area has `overflow-anchor: none`). If the scroll position changes anyway, the whole
+    scroll content glides by that change and each block adds its own move.
+  - **The pages that left** fade out as an inert copy where they were seen, in an overlay over the
+    scroll area (`.ghosts`; it never adds to the scroll height): 110 ms, `--ease-exit`.
+  - **The new pages** fade in where they stay, as one block: 180 ms ease-out, starting when the
+    names are 55% through their glide (40 ms when nothing moves). No drift, no stagger.
+  - **Switcher and rail:** the plate slides between keys (transform only, `--dur-view`,
+    `--ease-in-out`, first placement instant); the Switcher's pages cross-fade in place.
+  - **The push:** the name moves over 260 ms `--ease-in-out`; an incoming marker fades in over
+    150 ms while rising 5px from 0.8 scale, 80 ms late; a leaving one fades out over 150 ms.
+  - **The page pill** glides to the new row within its group (180 ms `--ease-in-out`), and between
+    groups fades out in one and in at the other (130 ms).
 - **Drag a track** onto a closed source's name or key and rest 600 ms: the source opens (the
-  playlist folders' spring), so its playlists take the drop.
+  playlist folders' spring), so its playlists take the drop. During the dwell the name shows the
+  drop ring and wash (2px `--accent` inset, 14% accent) and, with motion, a 20% accent fill sweeps
+  across it left to right (`scaleX`, linear, 600 ms); a `Highlight` outline in forced colours.
 
 ## 3. Where things live
 
@@ -1560,7 +1588,7 @@ Every element reads the semantic tokens, and none branches on mode.
 | Window chrome (Windows) | Undecorated window: `WindowControls.svelte` caption buttons pinned top-right over every shell, `lib/titlebar.ts` drag band (top `--titlebar-h` = 32px; presses on non-controls drag, double-click maximizes). Shells without a top gutter (Mini, Rack, Rack mini) pad their top to `--titlebar-h`; the queue steps down under it. Close hover uses `--caption-close` (platform red). Snap Layouts: native overlay in `crates/oxitide-app/src/titlebar.rs`. Linux keeps the system frame. |
 | Covers | `ui/src/lib/components/Cover.svelte`, `ui/src/lib/artwork.ts` |
 | Source gate, onboarding, notices | `ui/src/lib/sourceGate.svelte.ts` (the view), `ui/src/views/Onboarding.svelte`, `ui/src/lib/components/{NoticeArea,TidalSignInForm,TidalSignInPanel,LocalFolderList}.svelte` |
-| Sidebar sources block | `ui/src/lib/components/{Sidebar,SourceNav,SidebarArrange,SourceLamp}.svelte`, `ui/src/lib/{sidebarLayout.svelte,sidebarPages,sourceStatus,sortable.svelte,sortGeometry}.ts` |
+| Sidebar sources block | `ui/src/lib/components/{Sidebar,SourceNav,SidebarArrange,SourceMarker}.svelte`, `ui/src/lib/{sidebarLayout.svelte,sidebarPages,sourceStatus,navMotion,sortable.svelte,sortGeometry}.ts` |
 | Source state chip, local Info panel, format line | `ui/src/lib/components/{SourceStateChip,LocalInfoPanel}.svelte` (the chip takes `state`, `message`, `activity`), `ui/src/lib/localFormat.ts` (the format line, the plate, the row badge, the size) |
 | Page that fails to draw | `ui/src/lib/RoutedPage.svelte`'s `svelte:boundary`: the shared `ErrorState` (message + Retry) in the page's place, padded 32px × 24px; Retry redraws the page. Every mode, no mode branch. |
 | Drag and drop | `ui/src/lib/dragDrop.svelte.ts` (controller, `dragSource` / `dropZone`), `ui/src/lib/components/DragGhost.svelte`, `ui/src/lib/playlistDrop.ts` |

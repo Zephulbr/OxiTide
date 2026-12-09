@@ -2,8 +2,8 @@
 
 - **Date:** 2026-12-09
 - **Status:** built on `v2/ui-polish` (from `release/2.x`) and checked in the dev app. The owner smoke
-  is open (`notes/2026-12-09-sidebar-sources-smoke.md`). The lamp's look and motion are still being
-  discussed, so expect a follow-up commit to `SourceLamp.svelte`.
+  is open (`notes/2026-12-09-sidebar-sources-smoke.md`). The second commit (2026-12-10, below)
+  replaces the lamp with the marker slot and adds Track keys and the motion.
 - **Spec:** `docs/superpowers/specs/2026-12-09-oxitide-sidebar-sources-design.md` (SB-D1–SB-D10).
   It amends V2-D11.
 
@@ -43,6 +43,25 @@
 - **Tests:**
   - pure: `sidebarLayout`, `sidebarPages`, `sourceStatus`, `sortGeometry`, `collectionLayout`;
   - components: `Sidebar`, `SidebarSources`, `SidebarOxitide`, `SidebarTagHealth`.
+
+## Second commit: markers, Track keys and motion (2026-12-10)
+
+From the side chat's approved mocks (spec "Revised 2026-12-10"; SB-D1, SB-D5, SB-D6, Motion).
+- **Status:** `sourceStatus` gives a `marker` (`none`, `playing`, `work`, `attention`, `error`):
+  needs-user/failed, then the current track's source (paused too; the label says "Paused", a new
+  `nav.source.paused` key with machine drafts), then work. A playing source keeps its work words.
+- **Components:** `SourceMarker.svelte` replaces `SourceLamp.svelte` (the record, the work ring, the
+  dots). `SourceNav.svelte` draws the Switcher and the rail as Track keys with a plate, and keeps
+  the slot in Stacked and the flyout's head.
+- **Tokens:** the `--surface-sunken` / `--surface-raised` pair (and shadows) in tokens, themes,
+  modes (Studio Neutral/Black) and forced colours; `--marker-progress` registered.
+- **Motion:** `lib/navMotion.ts` (the block glide with the held name, the ghosts, the new pages'
+  fade, the plate slide, the page pill). `Sidebar.svelte` adds the `.ghosts` overlay, the pill glide
+  and `overflow-anchor: none`. `dragDrop.springing` drives the dwell sweep.
+- **Fix:** the sources rule no longer shrinks (from 17px to 1px) when TIDAL's tree overflows the
+  sidebar, which moved the whole block by 16px whenever TIDAL opened or closed.
+- **Tests:** `sourceStatus`, `navMotion`, and the record, paused and rail plate cases in `Sidebar`
+  and `SidebarSources`.
 
 ## Checks
 

@@ -658,6 +658,7 @@
   "nav.sources": "音源",
   "nav.sourceWithStatus": "{source}，{status}",
   "nav.source.playing": "正在播放",
+  "nav.source.paused": "已暂停",
   "nav.sourcePages": "{source}的页面",
   "nav.arrange.title": "整理侧边栏",
   "nav.arrange.doneLabel": "完成侧边栏整理",

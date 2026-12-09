@@ -658,6 +658,7 @@
   "nav.sources": "Quellen",
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "Spielt gerade",
+  "nav.source.paused": "Pausiert",
   "nav.sourcePages": "Seiten von {source}",
   "nav.arrange.title": "Seitenleiste anordnen",
   "nav.arrange.doneLabel": "Anordnen der Seitenleiste beenden",

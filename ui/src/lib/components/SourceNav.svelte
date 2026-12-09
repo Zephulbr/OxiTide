@@ -1,17 +1,16 @@
 <script lang="ts">
-  import { tick } from "svelte";
-  import { flip } from "svelte/animate";
-  import { cubicOut } from "svelte/easing";
+  import { tick, untrack } from "svelte";
   import { prefetchIntent } from "../viewData";
   import { appearance } from "../appearance.svelte";
   import type { CollectionActions } from "../collectionActions.svelte";
   import type { CollectionTree } from "../collection.svelte";
-  import { dropZone, type DropZone } from "../dragDrop.svelte";
+  import { dragDrop, dropZone, type DropZone } from "../dragDrop.svelte";
   import { createHoverIntent } from "../hoverIntent.svelte";
   import { t } from "../i18n.svelte";
   import { openLocalSetup } from "../localLibrary";
   import { menu, menuFor, type MenuItem } from "../menu.svelte";
   import type { Nav } from "../nav.svelte";
+  import { createNavGlide, plateAt, slidePlate, type GlideSnapshot } from "../navMotion";
   import type { PlaylistActions } from "../playlists.svelte";
   import { playlistView } from "../playlistView.svelte";
   import { playlistViewMenuItems } from "../playlistViewMenu";
@@ -23,13 +22,14 @@
   import { tagHealth } from "../tagHealth.svelte";
   import Icon from "./Icon.svelte";
   import PlaylistTree from "./PlaylistTree.svelte";
-  import SourceLamp from "./SourceLamp.svelte";
+  import SourceMarker from "./SourceMarker.svelte";
 
   /// The sidebar's sources block (spec 2026-12-09 sidebar sources): one ordered list of
   /// sources with exactly one open, shown Stacked (each source a row, the open one's pages
-  /// under it) or as a Switcher (the sources as keys in a row, the open one's pages under the
-  /// row). Both fold to the same rail column, where pointing at a source opens a flyout of its
-  /// pages. The order, visibility and pages come from the caller and `layout`.
+  /// under it) or as a Switcher (the sources as keys in a recessed track, the open one on a
+  /// raised plate, its pages under the track). Both fold to the rail, a column of small keys,
+  /// where pointing at a source opens a flyout of its pages. The order, visibility and pages
+  /// come from the caller and `layout`.
   let {
     nav,
     rail,
@@ -45,6 +45,8 @@
     playlistActions,
     actions,
     layout,
+    scroller = null,
+    ghosts = null,
   }: {
     nav: Nav;
     /// Collapsed to the icon rail (and not peeking open).
@@ -58,30 +60,21 @@
     openKey: string | null;
     onOpen: (key: string) => void;
     onArrange: () => void;
-    /// The source of the track playing now; null while nothing plays.
+    /// The source of the current track (playing or paused); null while there is none.
     nowSource: string | null;
-    /// Playback is running (spins the playing playlist's mark).
+    /// Playback is running (turns the records).
     playing: boolean;
     collection: CollectionTree;
     playlistActions: PlaylistActions;
     actions: CollectionActions;
     layout: SidebarLayout;
+    /// The sidebar's scroll area, which an opened source's name keeps its place in.
+    scroller?: HTMLElement | null;
+    /// The overlay above the scroll area where the pages that left fade out.
+    ghosts?: HTMLElement | null;
   } = $props();
 
   const openEntry = $derived(list.find((entry) => entry.key === openKey) ?? null);
-  /// Source names glide to a new order (`--dur-state`); none in Studio or under reduced motion.
-  const glide = $derived(appearance.navMotion ? 180 : 0);
-
-  /// An opened source's pages fade and rise in (transform and opacity only, DESIGN §2.3). A
-  /// local transition, so pages already open when the sidebar mounts do not play it.
-  function rise(_node: Element) {
-    if (!appearance.navMotion) return { duration: 0 };
-    return {
-      duration: 180,
-      easing: cubicOut,
-      css: (progress: number) => `opacity: ${progress}; transform: translateY(${(1 - progress) * -6}px)`,
-    };
-  }
 
   function nameOf(entry: SourceEntry): string {
     return entry.kind === "local" ? t("source.local") : entry.name;
@@ -89,20 +82,93 @@
 
   /// Reads the source's activity, so only the expressions that show it re-run on a scan's ticks.
   function statusOf(entry: SourceEntry): SourceStatus {
-    return sourceStatus(entry.state, entry.message, sources.activity(entry.key), nowSource === entry.key);
+    return sourceStatus(entry.state, entry.message, sources.activity(entry.key), nowSource === entry.key, playing);
   }
 
-  /// The source's accessible name: its name, and its state when it is not at rest.
+  /// The source's accessible name: its name, and its state when it has one to say.
   function labelOf(entry: SourceEntry, status: SourceStatus): string {
-    return status.lamp === "off" ? nameOf(entry) : t("nav.sourceWithStatus", { source: nameOf(entry), status: status.label });
+    return status.marker === "none" && status.text === null
+      ? nameOf(entry)
+      : t("nav.sourceWithStatus", { source: nameOf(entry), status: status.label });
   }
 
   /// A dragged track resting on a closed source's name opens it, so its playlists can take the
-  /// drop (SB-D5). Its zone gives no verdict: the drop itself goes to a playlist.
+  /// drop (SB-D5). Its zone gives no verdict: the drop itself goes to a playlist. While the
+  /// dwell runs the name shows the drop ring, and (with motion) a fill sweeps across it.
   const SPRING_MS = 600;
   function springZone(key: string, open: boolean): DropZone {
     return open ? { key: `source:${key}` } : { key: `source:${key}`, spring: { ms: SPRING_MS, open: () => onOpen(key) } };
   }
+  function arming(key: string): boolean {
+    return dragDrop.springing === `source:${key}`;
+  }
+
+  // ---- Motion: opening a source (DESIGN §2.17; transform and opacity only) ----
+
+  let root = $state<HTMLElement | null>(null);
+  /// The Switcher's or the rail's track, whose plate slides to the opened key.
+  let track = $state<HTMLElement | null>(null);
+  const glider = createNavGlide();
+  const change = $derived(`${openKey}|${list.map((entry) => entry.key).join(",")}`);
+  const shape = $derived(`${view}|${rail}`);
+  /// The layout the DOM shows now (view and rail), so a change of it is shown without motion.
+  let shownShape: string | null = null;
+  let taken: { shape: string | null; glide: GlideSnapshot; pagesKey: string | null; plate: DOMRect | null } | null = null;
+
+  function blocks(): Map<string, HTMLElement> {
+    const found = new Map<string, HTMLElement>();
+    for (const element of root?.querySelectorAll<HTMLElement>("[data-source-key]") ?? []) {
+      found.set(element.dataset.sourceKey ?? "", element);
+    }
+    return found;
+  }
+
+  function pagesShown(): HTMLElement | null {
+    return root?.querySelector<HTMLElement>("[data-pages-key]") ?? null;
+  }
+
+  // Before the DOM changes: where the names are, where the plate is, and a copy of the pages
+  // about to close.
+  $effect.pre(() => {
+    void change;
+    void shape;
+    untrack(() => {
+      if (!root || !scroller) return;
+      const pages = pagesShown();
+      const leaving = pages && pages.dataset.pagesKey !== openKey ? [pages] : [];
+      taken = {
+        shape: shownShape,
+        glide: glider.capture({ scroller, items: blocks() }, leaving),
+        pagesKey: pages?.dataset.pagesKey ?? null,
+        plate: plateAt(track),
+      };
+    });
+  });
+
+  // After it: the opened name holds its place, what stayed glides, the old pages fade where
+  // they were, the new ones fade in, and the plate slides. A change of view or of the rail
+  // simply shows the new layout.
+  $effect(() => {
+    void change;
+    const now = shape;
+    untrack(() => {
+      const before = taken;
+      taken = null;
+      shownShape = now;
+      if (!before || !root || !scroller || before.shape !== now) return;
+      const pages = pagesShown();
+      const entering = pages && pages.dataset.pagesKey !== before.pagesKey ? [pages] : [];
+      glider.play(before.glide, {
+        scroller,
+        items: blocks(),
+        anchor: view === "stacked" && !rail ? openKey : null,
+        layer: ghosts,
+        entering,
+        motion: appearance.navMotion,
+      });
+      slidePlate(track, before.plate, appearance.navMotion);
+    });
+  });
 
   function sourceMenu(): MenuItem[] {
     return [{ id: "arrange-sidebar", label: t("nav.arrange.title"), icon: "pencil", run: onArrange }];
@@ -255,7 +321,7 @@
     </button>
   {:else}
     <button
-      class="nav-item"
+      class="nav-item pilled"
       class:active
       aria-current={active ? "page" : undefined}
       onclick={() => nav.goto(page.route)}
@@ -263,6 +329,7 @@
       title={named}
       aria-label={named}
     >
+      {#if active}<span class="pill" data-pill aria-hidden="true"></span>{/if}
       <Icon name={page.icon} /><span class="label">{page.label}</span>
       {#if count > 0}<span class="nav-count tnum">{count}</span>{/if}
     </button>
@@ -319,13 +386,24 @@
   {/if}
 {/snippet}
 
+{#snippet keyFace(entry: SourceEntry, open: boolean, status: SourceStatus)}
+  <!-- The plate sits under the open key and slides to the next one opened. -->
+  {#if open}<span class="plate" data-plate aria-hidden="true"></span>{/if}
+  <span class="key-name">{nameOf(entry)}</span>
+  <span class="key-marker"><SourceMarker marker={status.marker} progress={status.progress} running={playing} /></span>
+{/snippet}
+
+<div class="source-nav" class:glide={appearance.navMotion} bind:this={root}>
 {#if rail}
-  <div class="rail-sources">
+  <!-- The rail: a column of small keys, the open source on the plate. -->
+  <div class="track rail-track" bind:this={track}>
     {#each list as entry (entry.key)}
+      {@const open = entry.key === openKey}
       {@const status = statusOf(entry)}
       <button
-        class="rail-source"
-        class:open={entry.key === openKey}
+        class="key rail-key"
+        class:open
+        class:marked={status.marker !== "none"}
         bind:this={railButtons[entry.key]}
         aria-haspopup="menu"
         aria-expanded={flyKey === entry.key}
@@ -335,8 +413,7 @@
         onpointerenter={() => pointAt(entry.key)}
         onpointerleave={() => flyIntent.leave()}
       >
-        <SourceLamp tone={entry.kind} lamp={status.lamp} progress={status.progress} />
-        <span class="rail-name">{nameOf(entry)}</span>
+        {@render keyFace(entry, open, status)}
       </button>
     {/each}
   </div>
@@ -359,7 +436,7 @@
       onfocusout={onFlyFocusOut}
     >
       <div class="fly-head" aria-hidden="true">
-        <SourceLamp tone={flyEntry.kind} lamp={status.lamp} progress={status.progress} />
+        <SourceMarker marker={status.marker} progress={status.progress} running={playing} />
         <span class="source-name">{nameOf(flyEntry)}</span>
         {#if status.text}<span class="status">{status.text}</span>{/if}
       </div>
@@ -383,13 +460,22 @@
 {:else if view === "switcher"}
   {#if list.length > 0}
     <!-- svelte-ignore a11y_interactive_supports_focus -->
-    <div class="keys" role="tablist" aria-label={t("nav.sources")} tabindex="-1" onkeydown={onKeysKey}>
+    <div
+      class="track keys"
+      role="tablist"
+      aria-label={t("nav.sources")}
+      tabindex="-1"
+      onkeydown={onKeysKey}
+      bind:this={track}
+    >
       {#each list as entry (entry.key)}
         {@const open = entry.key === openKey}
         {@const status = statusOf(entry)}
         <button
           class="key"
           class:open
+          class:marked={status.marker !== "none"}
+          class:arming={arming(entry.key)}
           id="source-tab-{entry.key}"
           role="tab"
           aria-selected={open}
@@ -400,10 +486,8 @@
           onclick={() => onOpen(entry.key)}
           use:dropZone={springZone(entry.key, open)}
           use:menuFor={sourceMenu}
-          animate:flip={{ duration: glide }}
         >
-          <SourceLamp tone={entry.kind} lamp={status.lamp} progress={status.progress} />
-          <span class="key-name">{nameOf(entry)}</span>
+          {@render keyFace(entry, open, status)}
         </button>
       {/each}
     </div>
@@ -416,7 +500,8 @@
           id="source-panel"
           role="tabpanel"
           aria-labelledby="source-tab-{openEntry.key}"
-          in:rise
+          data-pages-key={openEntry.key}
+          data-pill-group
         >
           {@render pages(openEntry)}
         </div>
@@ -427,10 +512,12 @@
   {#each list as entry (entry.key)}
     {@const open = entry.key === openKey}
     {@const status = statusOf(entry)}
-    <div class="source" animate:flip={{ duration: glide }}>
+    <!-- Each source moves as one block, so an opened source's pages travel with its name. -->
+    <div class="source" data-source-key={entry.key}>
       <button
         class="source-head"
         class:open
+        class:arming={arming(entry.key)}
         aria-expanded={open}
         aria-controls={open ? `source-pages-${entry.key}` : undefined}
         aria-label={labelOf(entry, status)}
@@ -438,7 +525,7 @@
         use:dropZone={springZone(entry.key, open)}
         use:menuFor={sourceMenu}
       >
-        <SourceLamp tone={entry.kind} lamp={status.lamp} progress={status.progress} />
+        <SourceMarker marker={status.marker} progress={status.progress} running={playing} />
         <span class="source-name">{nameOf(entry)}</span>
         {#if status.text}<span class="status" title={entry.message}>{status.text}</span>{/if}
       </button>
@@ -448,7 +535,8 @@
           id="source-pages-{entry.key}"
           role="group"
           aria-label={nameOf(entry)}
-          in:rise
+          data-pages-key={entry.key}
+          data-pill-group
         >
           {@render pages(entry)}
         </div>
@@ -456,6 +544,7 @@
     </div>
   {/each}
 {/if}
+</div>
 
 <style>
   /* Nav items: the sidebar's own recipe (Sidebar.svelte), repeated for the pages here. */
@@ -482,11 +571,32 @@
     background: color-mix(in srgb, var(--accent) 12%, transparent);
     color: var(--accent);
   }
+  /* A source's pages draw the current page's tint as a pill of its own, which glides to the
+     next page opened in the same group (navMotion.ts); the content sits above it. */
+  .nav-item.pilled {
+    position: relative;
+    isolation: isolate;
+  }
+  .nav-item.pilled.active,
+  .nav-item.pilled.active:hover {
+    background: transparent;
+  }
+  .pill {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    pointer-events: none;
+  }
   @media (forced-colors: active) {
     .nav-item.active {
       outline: 1px solid Highlight;
       outline-offset: -1px;
     }
+  }
+  .source-nav {
+    display: contents;
   }
   .label {
     min-width: 0;
@@ -509,6 +619,7 @@
     gap: 2px;
   }
   .source-head {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 11px;
@@ -529,8 +640,7 @@
     background: none;
   }
   .source-name,
-  .key-name,
-  .rail-name {
+  .key-name {
     font-size: 11.5px;
     font-weight: 800;
     letter-spacing: 0.14em;
@@ -578,45 +688,113 @@
     color: var(--text);
   }
 
-  /* Switcher: the sources as keys in a row (they wrap to a second row when they do not fit,
-     SB-D3). The open key is pressed in. */
-  .keys {
+  /* Switcher: the sources as equal keys in a recessed track (they wrap to a second row when
+     their names do not fit, SB-D3); the open one sits on a raised plate. Each name rests at its
+     key's middle; when the key has something in its marker slot the name moves up 9px and the
+     marker sits 9px below the middle. */
+  .track {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
-    gap: 3px;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 11px;
+    background: var(--surface-sunken);
+    box-shadow: var(--shadow-sunken);
+  }
+  .keys {
     margin-bottom: 4px;
   }
   .key {
-    display: flex;
+    position: relative;
+    display: grid;
     flex: 1 1 0;
-    flex-direction: column;
-    align-items: center;
-    gap: 5px;
+    place-items: center;
     min-width: max-content;
-    padding: 7px 8px 8px;
+    max-width: 100%;
+    height: 48px;
+    padding: 0 8px;
     border-radius: var(--radius-control);
     color: var(--text-muted);
-    line-height: 1;
+    line-height: 12px;
   }
-  .key .key-name {
+  .key:hover,
+  .key.open {
+    color: var(--text);
+  }
+  .plate {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-raised);
+    pointer-events: none;
+  }
+  .key-name {
+    position: relative;
+    z-index: 1;
+    max-width: 100%;
+    overflow: hidden;
     font-size: 10.5px;
-    letter-spacing: 0.1em;
+    letter-spacing: 0.08em;
+    text-overflow: ellipsis;
   }
-  .key:hover {
-    background: var(--surface-2);
-    color: var(--text);
+  .key.marked .key-name {
+    transform: translateY(-9px);
   }
-  .key.open,
-  .rail-source.open {
-    background: color-mix(in srgb, var(--text) 6%, transparent);
-    box-shadow: inset 0 0 0 1px var(--line);
-    color: var(--text);
+  .key-marker {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 1;
+    display: grid;
+    margin: -10px 0 0 -10px;
+    transform: translateY(9px);
+    pointer-events: none;
+  }
+  .glide .key-name {
+    transition:
+      transform 260ms var(--ease-in-out),
+      color var(--dur-micro);
   }
   @media (forced-colors: active) {
-    .key.open,
-    .rail-source.open {
+    .track {
+      outline: 1px solid GrayText;
+    }
+    .plate {
       outline: 1px solid Highlight;
       outline-offset: -1px;
+    }
+  }
+
+  /* A dragged track resting on a closed source: the drop ring and wash (the playlists' own),
+     and with motion a fill sweeping across the name over the spring's dwell before it opens. */
+  .source-head.arming,
+  .key.arming {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    box-shadow: inset 0 0 0 2px var(--accent);
+    color: var(--text);
+  }
+  .glide .arming::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--accent) 20%, transparent);
+    transform: scaleX(0);
+    transform-origin: 0 50%;
+    animation: arm-sweep 600ms linear forwards;
+    pointer-events: none;
+  }
+  @keyframes arm-sweep {
+    to {
+      transform: scaleX(1);
+    }
+  }
+  @media (forced-colors: active) {
+    .arming {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
     }
   }
   .key-status {
@@ -663,34 +841,30 @@
     font-size: 12.5px;
   }
 
-  /* The rail: each source is its lamp with its name under it. */
-  .rail-sources {
-    display: flex;
+  /* The rail: the same keys, small and in one column; the plate slides up and down. */
+  .rail-track {
     flex-direction: column;
-    align-items: center;
-    gap: 4px;
+    flex-wrap: nowrap;
+    padding: 2px;
+    border-radius: 10px;
   }
-  .rail-source {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
+  .rail-key {
+    flex: none;
+    min-width: 0;
     width: 100%;
-    padding: 7px 0 8px;
-    border-radius: var(--radius-control);
-    color: var(--text-muted);
-    line-height: 1;
+    height: 44px;
+    padding: 0 2px;
+    line-height: 10px;
   }
-  .rail-source:hover {
-    background: var(--surface-2);
-    color: var(--text);
-  }
-  .rail-name {
-    max-width: 100%;
-    overflow: hidden;
+  .rail-key .key-name {
     font-size: 9px;
-    letter-spacing: 0.06em;
-    text-overflow: ellipsis;
+    letter-spacing: 0.02em;
+  }
+  .rail-key.marked .key-name {
+    transform: translateY(-8px);
+  }
+  .rail-key .key-marker {
+    transform: translateY(8px);
   }
   /* The flyout beside the rail: the menu surface, its source's name on top. */
   .source-flyout {

@@ -1,20 +1,21 @@
 import type { SourceActivity, SourceState } from "./api";
 import { t, type MessageKey } from "./i18n.svelte";
 
-/// What a source's marker shows (SB-D6): lit while the app plays from it, filling while it
-/// works (a scan, indexing, analysis), the warning tone when it needs the user, the error tone
-/// when it failed, and unlit at rest.
-export type LampState = "off" | "lit" | "work" | "attention" | "error";
+/// What a source's marker slot shows (SB-D6): the now-playing record while the current track
+/// comes from it (paused too), a filling ring while it works (a scan, indexing, analysis), a
+/// `--warning` dot when it needs the user, a `--danger` dot when it failed, and nothing at rest.
+export type SourceMarker = "none" | "playing" | "work" | "attention" | "error";
 
 export interface SourceStatus {
-  readonly lamp: LampState;
-  /// The work's progress (0 to 1) while the lamp fills; null while its size is not known.
+  readonly marker: SourceMarker;
+  /// The work's progress (0 to 1) while the ring fills; null while its size is not known.
   readonly progress: number | null;
   /// The short words shown beside the source ("Scanning 42%", "Offline"); null at rest and
-  /// while playing, which only the lamp shows.
+  /// while only playing, which the record alone shows. A source that plays while it scans
+  /// shows the record and still says "Scanning 42%".
   readonly text: string | null;
-  /// The lamp's accessible name: the detail when there is one, else the same words, else
-  /// "Playing" or "Ready".
+  /// The state for the source's accessible name: the detail when there is one, else the same
+  /// words, else "Playing" or "Paused", else "Ready".
   readonly label: string;
 }
 
@@ -47,22 +48,30 @@ function work(activity: SourceActivity | undefined): { text: string; progress: n
   return null;
 }
 
-/// A source's status, by precedence: a failure, then a state that needs the user, then work,
-/// then playing. Only one shows, so no translated fragments are joined.
+/// A source's status. The marker's precedence: a state that needs the user or a failure, then
+/// playing from it, then work. The words follow the same order but skip playing, so a scan
+/// still says how far it is under the record. Only one state is named, so no translated
+/// fragments are joined.
 export function sourceStatus(
   state: SourceState,
   message: string | undefined,
   activity: SourceActivity | undefined,
-  playing: boolean,
+  /// The current track comes from this source (playing or paused).
+  current: boolean,
+  /// Playback is running.
+  running = true,
 ): SourceStatus {
   if (state !== "ready") {
     const text = t(STATE_LABEL[state]);
     const label = message ? t("source.state.withMessage", { state: text, message }) : text;
-    const lamp: LampState = state === "error" ? "error" : state === "disabled" ? "off" : "attention";
-    return { lamp, progress: null, text, label };
+    const marker: SourceMarker = state === "error" ? "error" : state === "disabled" ? "none" : "attention";
+    return { marker, progress: null, text, label };
   }
   const doing = work(activity);
-  if (doing !== null) return { lamp: "work", progress: doing.progress, text: doing.text, label: doing.text };
-  if (playing) return { lamp: "lit", progress: null, text: null, label: t("nav.source.playing") };
-  return { lamp: "off", progress: null, text: null, label: t("source.state.ready") };
+  if (current) {
+    const label = doing?.text ?? t(running ? "nav.source.playing" : "nav.source.paused");
+    return { marker: "playing", progress: doing?.progress ?? null, text: doing?.text ?? null, label };
+  }
+  if (doing !== null) return { marker: "work", progress: doing.progress, text: doing.text, label: doing.text };
+  return { marker: "none", progress: null, text: null, label: t("source.state.ready") };
 }

@@ -658,6 +658,7 @@
   "nav.sources": "Sumber",
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "Sedang memutar",
+  "nav.source.paused": "Dijeda",
   "nav.sourcePages": "Halaman {source}",
   "nav.arrange.title": "Atur bilah sisi",
   "nav.arrange.doneLabel": "Selesai mengatur bilah sisi",

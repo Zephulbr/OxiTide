@@ -3294,6 +3294,11 @@
     "source": "deaf6f9d",
     "draft": "7400ca5b"
   },
+  "nav.source.paused": {
+    "status": "machine",
+    "source": "e159b061",
+    "draft": "31d89a17"
+  },
   "nav.sourcePages": {
     "status": "machine",
     "source": "25f7402c",

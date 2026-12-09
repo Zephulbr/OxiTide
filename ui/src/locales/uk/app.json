@@ -658,6 +658,7 @@
   "nav.sources": "Джерела",
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "Зараз грає",
+  "nav.source.paused": "Призупинено",
   "nav.sourcePages": "Сторінки джерела {source}",
   "nav.arrange.title": "Упорядкувати панель",
   "nav.arrange.doneLabel": "Завершити впорядкування бічної панелі",

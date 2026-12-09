@@ -55,6 +55,8 @@
   --surface-3: #262626;
   --surface-float: #262626;
   --line: rgba(255, 255, 255, 0.10);
+  --surface-raised: rgba(255, 255, 255, 0.1);
+  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.3), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   --dyn-secondary: #121212;
   --dyn-backdrop: #151515;
   --room-top: #181818;
@@ -78,6 +80,10 @@
   --surface-chrome: #000000;
   --player-veil-top: #000000;
   --line: rgba(255, 255, 255, 0.11);
+  /* On true black a shade cannot sink: the well is a hairline, the plate a lift. */
+  --surface-sunken: #000000;
+  --surface-raised: #1a1a1a;
+  --shadow-raised: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   --dyn-secondary: #000000;
   --dyn-backdrop: #000000;
   --room-top: #000000;

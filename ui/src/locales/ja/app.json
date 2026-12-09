@@ -658,6 +658,7 @@
   "nav.sources": "ソース",
   "nav.sourceWithStatus": "{source}、{status}",
   "nav.source.playing": "再生中",
+  "nav.source.paused": "一時停止中",
   "nav.sourcePages": "{source}のページ",
   "nav.arrange.title": "サイドバーを並べ替え",
   "nav.arrange.doneLabel": "サイドバーの並べ替えを終了",

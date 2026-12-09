@@ -4,6 +4,9 @@
 - **Status:** agreed with the owner, 2026-12-09, from the side-chat mock
   `sources-stacked-vs-switcher.html` (Stacked and Switcher, one model). Built on `v2/ui-polish`;
   plan `docs/superpowers/plans/2026-12-09-sidebar-sources.md`.
+- **Revised 2026-12-10** (owner, from the side-chat mocks `track-vertical.html` and
+  `sidebar-motion.html`): the record and work ring replace the lamp (SB-D6), the Switcher and the
+  rail become Track keys (SB-D1), and the motion section is new.
 - **Amends:** V2-D11 in `2026-10-17-oxitide-v2-modular-sources-design.md`. The sidebar still
   groups pages by source, OxiTide playlists still have their own section, and TIDAL's playlists
   stay under TIDAL. What changes is how the groups are shown and arranged. "Sidebar order and
@@ -27,13 +30,16 @@ over tiled icons. Rejected options:
   exactly one open. It shows in one of two ways:
   - **Stacked (the default):** each source is a row with its name in small caps. The open source
     shows its pages, then its own playlists, under its name. A closed source is one row.
-  - **Switcher:** the sources are keys in one row, and the open source's key is pressed in. Its
-    pages sit under the row.
+  - **Switcher (Track keys, 2026-12-10):** the sources are equal keys in one recessed track, and
+    the open source sits on a raised plate that slides from key to key. Each name rests at its
+    key's middle; when the key has something in its marker slot (SB-D6), the name moves up and
+    the marker sits under it. The open source's pages sit under the track.
 
-  Both fold to the same rail column. Each source shows as its lamp with its name under it, the
-  open one pressed in. Pointing at a source opens a flyout of its pages, with the hover-intent
-  timings (140 ms in, 260 ms out). A click opens the flyout too, and from the keyboard the flyout
-  takes the focus. While hover panels are on, the rail peeks open instead.
+  Both fold to the rail: the same Track keys, small and in one column, the open source on the
+  plate (owner, 2026-12-10; it was a lamp over the name). Pointing at a source opens a flyout of
+  its pages, with the hover-intent timings (140 ms in, 260 ms out). A click opens the flyout too,
+  and from the keyboard the flyout takes the focus. While hover panels are on, the rail peeks
+  open instead.
 
 - **SB-D2: shared pages on top, each source's pages under it.**
   - **Top of the sidebar:** Home, Explore, History and Settings, shared by every source.
@@ -53,26 +59,33 @@ over tiled icons. Rejected options:
 
 - **SB-D5: dragging a track opens a source.** A drag that rests on a closed source's name or key
   for 600 ms opens it (the playlist folders' spring), so its playlists become drop targets.
-  This goes through `lib/dragDrop.svelte.ts`.
+  This goes through `lib/dragDrop.svelte.ts` (`dragDrop.springing`). During the dwell the name
+  shows the drop ring and wash, and in Atmosphere a 20% accent fill sweeps across it from left to
+  right over the 600 ms.
 
-- **SB-D6: the lamp.** Each source has a marker. It is a flat dot with no glow (Atmosphere AR-1).
-  Its states:
-  - **lit:** the app is playing from that source, in the source's own colour (`--source-*`, the
-    search scope's colours);
-  - **filling:** the source is working (a scan, indexing, analysis), its fill following the
-    progress;
-  - **`--warning`:** the source needs the user (signed out, offline, a drive away, needs setup);
-  - **`--danger`:** the source failed;
-  - **unlit:** at rest.
+- **SB-D6: the marker slot (revised 2026-12-10; it was a lamp).** Each source has a marker slot
+  where the lamp was: the 20px icon column in Stacked and the flyout's head, under the name in a
+  Track key. What it shows:
+  - **the record** (`NowPlayingMark`, 16px) while the current track comes from that source,
+    paused too: it turns while playback runs, eases to a stop on pause, and stays still without
+    ambient motion, as on OxiTide playlist rows;
+  - **a work ring** (13px, a ~2px stroke that fills clockwise with the progress) while the source
+    works (a scan, indexing, analysis); a steady part-fill while the work's size is not known;
+  - **a flat 6px `--warning` dot** when the source needs the user (signed out, offline, a drive
+    away, needs setup);
+  - **a flat 6px `--danger` dot** when it failed;
+  - **nothing** at rest.
 
-  Only one state shows, by that precedence: failure, then needs-the-user, then work, then playing.
-  - **Words:** the open source's state is also shown in words ("Scanning 42%", "Offline"). In
-    Stacked that is at the row's end; in the Switcher, on a line under the keys. Each
-    source's accessible name carries the same words.
-  - **Replaces the chip:** the lamp takes over from the sidebar's state chip. Settings → Sources
+  Only one shows, by this precedence: needs-the-user or failed, then playing, then work. A source
+  that plays while it scans shows the record, and its words still say "Scanning 42%". The sidebar
+  carries no source colours any more (the `--source-*` lamps are gone) and nothing glows (AR-1).
+  - **Words:** a source's state words ("Scanning 42%", "Offline") stay at the row's end in
+    Stacked, on a line under the keys in the Switcher, and in the flyout's head. Each source's
+    accessible name carries its state ("TIDAL, Playing", "TIDAL, Paused", "Local, Scanning 42%").
+  - **Replaces the chip:** the marker takes over from the sidebar's state chip. Settings → Sources
     keeps the chip.
-  - **One component:** the look lives in `SourceLamp.svelte` alone, so it can change in one place.
-    The owner is not yet sure of it, and its styling and motion are still being discussed.
+  - **One component:** the look lives in `SourceMarker.svelte`; `lib/sourceStatus.ts` decides
+    what it shows.
 
 - **SB-D7: Arrange sidebar.** There is one arrange mode for the sources block.
   - **Ways in:** the pencil at the end of the rule above the sources (shown on hover or focus),
@@ -106,14 +119,35 @@ over tiled icons. Rejected options:
 
 ## Motion
 
-DESIGN.md §2.3 allows transform and opacity only, so nothing animates its height.
-- **In Atmosphere:**
-  - source names glide to a new order (`animate:flip`, 180 ms);
-  - an opened source's pages fade and rise in (180 ms, a local transition, so pages already
-    open at mount do not play it);
-  - the arrange rows slide with the drag, as the edit mode's did.
-- **Studio** keeps the sidebar still.
-- **Reduced motion** turns both off (`appearance.navMotion`).
+Revised 2026-12-10. DESIGN.md §2.3 allows transform and opacity only, so nothing animates its
+height. All of it is Atmosphere's (`appearance.navMotion`): Studio and reduced motion change
+everything at once. It lives in `lib/navMotion.ts`.
+- **Opening a source in Stacked:**
+  - **The names glide.** Every source block that stays glides from its old place to its new one
+    (FLIP) over 180 ms + min(140 ms, distance / 4), `--ease-in-out`. Each block moves as a unit,
+    so an opened source's pages travel with its name.
+  - **The opened name keeps its screen position** whenever the list can still scroll that far
+    (the scroll position is moved by its shift; the browser's scroll anchoring is off there). This
+    holds without motion too.
+  - **When the scroll position changes anyway** (the list got shorter once TIDAL's tree closed),
+    the whole scroll content glides by that change over the same time, and each block adds its own
+    move, so the shared pages never stand still while the names fly over them.
+  - **The old pages** leave a fading, inert copy exactly where they were seen, in an overlay above
+    the scroll area (so it never adds to the scroll height): opacity over 110 ms, `--ease-exit`.
+  - **The new pages fade in where they will stay,** as one block: opacity only, 180 ms ease-out,
+    starting when the names are 55% through their glide (40 ms when nothing moves). Nothing drifts
+    while it fades (the earlier 6px drop-in read as blurry) and nothing is staggered.
+- **The Switcher and the rail:** the plate slides from the old key to the new one (transform only,
+  `--dur-view`, `--ease-in-out`; the first placement is instant). In the Switcher the old and new
+  pages cross-fade in place, as in Stacked.
+- **The push:** a name moves up 9px (8px in the rail) over 260 ms ease-in-out when its key gets a
+  marker; the marker fades in over 150 ms while it rises 5px from 0.8 scale, 80 ms late, so the
+  name moves first. A leaving marker fades out over 150 ms while the name returns.
+- **The work ring** moves on with the progress (a registered number, 400 ms linear).
+- **The page highlight:** inside one group (the shared pages, or a source's pages), the current
+  page's 12% accent pill glides to the new row (180 ms ease-in-out). Between groups it fades out in
+  one and in at the other (130 ms).
+- **Arrange mode:** the rows slide with the drag, as before.
 
 ## Accessibility
 
@@ -124,11 +158,13 @@ DESIGN.md §2.3 allows transform and opacity only, so nothing animates its heigh
 - **Rail:** each source is a button with `aria-haspopup="menu"`. Its flyout is a menu: the arrows
   move, Esc closes and returns the focus, and Tab leaves it.
 - **Names:** a source's accessible name is its name, plus its state while it has one
-  (`nav.sourceWithStatus`). The lamp itself is hidden from assistive tech.
+  (`nav.sourceWithStatus`), "Playing" or "Paused" while its record shows. The marker slot itself
+  is hidden from assistive tech.
 - **Arrange mode:** announces each move in a live region. The view choice is a radio pair.
-- **Forced colours:** the lamp is a fill, so it takes system colours there.
+- **Forced colours:** the record and the ring draw in `Highlight`, the dots in `CanvasText`, the
+  plate is framed in `Highlight` and the track in `GrayText`.
 
 ## Open
 
-- **The lamp's look and motion:** still in discussion (SB-D6).
-- **Jellyfin (2.x):** it gets its page catalog in `lib/sidebarPages.ts` when it lands.
+- **Jellyfin (2.x):** it gets its page catalog in `lib/sidebarPages.ts` when it lands. With a
+  fourth source the Track keys' names get about 54px each, so the track wraps (SB-D3).

@@ -62,7 +62,7 @@ function head(name: string): HTMLElement {
 }
 
 beforeAll(() => {
-  // jsdom has no Web Animations; the sources' `animate:flip` and the pages' rise need them.
+  // jsdom has no Web Animations; the sources' glide and the markers' transitions need them.
   Element.prototype.animate ??= function () {
     return { cancel() {}, finish() {}, finished: Promise.resolve(), playState: "finished" } as unknown as Animation;
   };
@@ -149,12 +149,14 @@ describe("the sidebar's sources", () => {
     expect(labels()).toContain(t("route.tracks"));
   });
 
-  it("shows a scan's progress beside Local's name, and fills its lamp", () => {
+  it("shows a scan's progress beside Local's name, and fills its ring", () => {
     sources.apply([{ ...source("local", "ready"), activity: { kind: "scanning", done: 3, total: 10 } }]);
     setup();
     const text = t("source.activity.scanningPercent", { progress: 0.3 });
     expect(screen.getByText(text)).toBeTruthy();
-    expect(head("Local").querySelector("[data-lamp]")?.getAttribute("data-lamp")).toBe("work");
+    const marker = head("Local").querySelector<HTMLElement>("[data-marker]");
+    expect(marker?.getAttribute("data-marker")).toBe("work");
+    expect(marker?.querySelector<HTMLElement>(".ring")?.style.getPropertyValue("--marker-progress")).toBe("0.3");
   });
 
   it("opens a Local page with its route, and Folders stays active on a folder", async () => {
@@ -166,12 +168,14 @@ describe("the sidebar's sources", () => {
     expect(nav.goto).toHaveBeenCalledWith({ name: "local-folders" });
   });
 
-  it("folds each source to its lamp and name in the rail, its pages in a flyout", async () => {
+  it("folds each source to a small key in the rail, the open one on the plate, its pages in a flyout", async () => {
     sources.apply([source("tidal", "ready"), source("local", "ready")]);
     const nav = setup({ name: "local-folder", id: "f1", label: "Jazz" }, true);
     expect(labels()).not.toContain(t("route.albums"));
     const key = screen.getByRole("button", { name: "Local" });
     expect(key.getAttribute("aria-haspopup")).toBe("menu");
+    expect(key.querySelector("[data-plate]")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "TIDAL" }).querySelector("[data-plate]")).toBeNull();
     await fireEvent.click(key);
     const flyout = screen.getByRole("menu", { name: t("nav.sourcePages", { source: "Local" }) });
     const folders = screen.getByRole("menuitem", { name: t("route.folders") });

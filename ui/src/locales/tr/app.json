@@ -658,6 +658,7 @@
   "nav.sources": "Kaynaklar",
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "Şu anda çalıyor",
+  "nav.source.paused": "Duraklatıldı",
   "nav.sourcePages": "{source} sayfaları",
   "nav.arrange.title": "Kenar çubuğunu düzenle",
   "nav.arrange.doneLabel": "Kenar çubuğunu düzenlemeyi bitir",

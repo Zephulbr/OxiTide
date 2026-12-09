@@ -85,7 +85,7 @@ async function startArranging() {
 }
 
 beforeAll(() => {
-  // jsdom has no Web Animations; the sources' `animate:flip` and the pages' rise need them.
+  // jsdom has no Web Animations; the sources' glide and the markers' transitions need them.
   Element.prototype.animate ??= function () {
     return { cancel() {}, finish() {}, finished: Promise.resolve(), playState: "finished" } as unknown as Animation;
   };
@@ -133,11 +133,20 @@ describe("Sidebar sources: one open at a time", () => {
     expect(layout.prefs.open).toBe("local");
   });
 
-  it("lights the lamp of the source playing, and names it", () => {
+  it("shows the record on the source playing, and names it", () => {
     setup({ nowSource: "local", playing: true });
     const local = screen.getByRole("button", { name: t("nav.sourceWithStatus", { source: "Local", status: t("nav.source.playing") }) });
-    expect(local.querySelector("[data-lamp]")?.getAttribute("data-lamp")).toBe("lit");
-    expect(screen.getByRole("button", { name: "TIDAL" }).querySelector("[data-lamp]")?.getAttribute("data-lamp")).toBe("off");
+    expect(local.querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("playing");
+    expect(local.querySelector(".np-mark")).toBeTruthy();
+    const tidal = screen.getByRole("button", { name: "TIDAL" });
+    expect(tidal.querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("none");
+    expect(tidal.querySelector(".np-mark")).toBeNull();
+  });
+
+  it("keeps the record while paused, and says paused", () => {
+    setup({ nowSource: "local", playing: false });
+    const local = screen.getByRole("button", { name: t("nav.sourceWithStatus", { source: "Local", status: t("nav.source.paused") }) });
+    expect(local.querySelector(".np-mark")).toBeTruthy();
   });
 
   it("shows the Switcher as a tab list, its pages under the row", async () => {

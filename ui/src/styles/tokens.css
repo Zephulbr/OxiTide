@@ -20,6 +20,9 @@
    wrapper, read by the sleeve's glare child, hence inherits: true. */
 @property --tilt-gx { syntax: "<percentage>"; inherits: true; initial-value: 50%; }
 @property --tilt-gy { syntax: "<percentage>"; inherits: true; initial-value: 50%; }
+/* A source's work ring in the sidebar (SourceMarker): registered so the fill
+   moves on with the progress instead of jumping a step per tick. */
+@property --marker-progress { syntax: "<number>"; inherits: false; initial-value: 0; }
 
 :root {
   /* Base — Warm Graphite (spec §5.1) */
@@ -55,6 +58,13 @@
   /* The sidebar and the docked queue. */
   --surface-chrome: var(--surface-1);
   --line: rgba(255, 240, 225, 0.10);
+  /* A pair for a control set into its surface and a part raised on it (the
+     sidebar's Switcher track and the plate under its open key): sunken is a
+     shaded well, raised a lifted plate. Drop shadows only, never a glow. */
+  --surface-sunken: rgb(0 0 0 / 0.16);
+  --shadow-sunken: inset 0 1px 2px rgb(0 0 0 / 0.3), inset 0 0 0 1px var(--line);
+  --surface-raised: rgba(255, 240, 225, 0.11);
+  --shadow-raised: 0 1px 2px rgb(0 0 0 / 0.28), inset 0 0 0 1px rgba(255, 240, 225, 0.07);
   --edge-lit: linear-gradient(135deg, rgba(255, 240, 225, 0.28), rgba(255, 240, 225, 0.06) 45%, rgba(0, 0, 0, 0.35));
   /* Resting depth, not light: plain dark drop shadows (never accent-coloured,
      so they are not AR-1 glows). `panel` lifts cards/panels off the backdrop;

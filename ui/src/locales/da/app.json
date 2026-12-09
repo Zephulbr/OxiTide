@@ -658,6 +658,7 @@
   "nav.sources": "Kilder",
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "Spiller nu",
+  "nav.source.paused": "Sat på pause",
   "nav.sourcePages": "Sider for {source}",
   "nav.arrange.title": "Ordn sidepanelet",
   "nav.arrange.doneLabel": "Afslut ordningen af sidepanelet",
