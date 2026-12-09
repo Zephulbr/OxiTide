@@ -111,18 +111,30 @@ repeated the tier word the player bar already shows):
 - [x] Local → Folders: one card per drive (name, track count, length); a folder's rows show their
       cover, count and an Album pill where the folder is one album.
 - [x] The breadcrumb leads back up; Back/Forward keep the trail.
-- [ ] Unplug the USB drive: its card says it is away; plug it back and it returns.
+- [x] Unplug the USB drive: its card says it is away; plug it back and it returns.
 
 Owner smoke follow-up, 2026-12-09 (one cover showed little of what a drive holds):
 
-- [ ] Local → Folders: a drive with four or more covers shows its four most used two by two; one
+- [x] Local → Folders: a drive with four or more covers shows its four most used two by two; one
       with fewer shows its main cover alone, and one with none the drive mark.
 
 ## T6: artists
 
-- [ ] Local → Artists and Profiles (name order): one flowing grid with a letter tag on each
+- [x] Local → Artists and Profiles (name order): one flowing grid with a letter tag on each
       letter's first artist; the letter row jumps to a letter.
-- [ ] An artist with no picture and four albums shows a 2×2 cover collage.
+- [x] An artist with no picture and four albums shows a 2×2 cover collage.
+
+Owner smoke follow-up, 2026-12-09 (Metallica's page showed one cover; the letter tags and row
+looked off):
+
+- [ ] Local → Metallica (or any pictureless artist with four covers): the page's portrait is the
+      same 2×2 collage as on the grid.
+- [ ] Local → Artists and Profiles (name order): each letter's first artist has a large outlined
+      letter behind it, framing the picture; hovering the artist brings the outline up.
+- [ ] The rail on the right lists only letters with artists, all one size. Moving the pointer down
+      it magnifies the letters near it like a dock. The letter in view is in the accent on a pill
+      that glides as you scroll; a click scrolls to that letter, focuses its first artist and
+      flares its outline. With Windows' reduced motion on, nothing glides or grows.
 
 ## T7: tag health
 

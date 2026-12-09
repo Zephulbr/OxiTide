@@ -189,11 +189,17 @@ describe("Local artists", () => {
     });
     const { container } = render(LocalArtists, { nav: fakeNav() });
     await screen.findByText("Kansas");
-    // A letter tag on each letter's first artist (ArtistLetterGrid), and a jump key per letter.
-    const letters = () => [...container.querySelectorAll(".letter-tag")].map((tag) => tag.textContent);
+    // An outline letter behind each letter's first artist (ArtistLetterGrid), and a rail key per letter.
+    const letters = () => [...container.querySelectorAll(".letter-outline")].map((tag) => tag.textContent);
     expect(letters()).toEqual(["A", "K"]);
     const jumpRow = screen.getByRole("navigation", { name: t("artists.jumpTo") });
     expect([...jumpRow.querySelectorAll("button")].map((key) => key.textContent)).toEqual(["A", "K"]);
+    // The rail marks the letter jumped to, and moves the focus to its first artist.
+    Element.prototype.scrollIntoView ??= () => {};
+    await fireEvent.click(screen.getByRole("button", { name: "K" }));
+    expect(screen.getByRole("button", { name: "K" }).getAttribute("aria-current")).toBe("location");
+    expect(screen.getByRole("button", { name: "A" }).getAttribute("aria-current")).toBeNull();
+    expect(document.activeElement?.closest("[data-letter]")?.getAttribute("data-letter")).toBe("K");
 
     await fireEvent.input(screen.getByLabelText(t("profiles.search")), { target: { value: "ac dc" } });
     expect(screen.getByText("AC/DC")).toBeTruthy();

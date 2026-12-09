@@ -409,11 +409,19 @@ with the Local Artists page; the name centred under it); in Rack only
 (`appearance.vinylRecords`) it is a **record** (portrait as the label on a vinyl disc;
 `--vinyl*` material tokens, black in every theme). Hover only zooms the image inside its circle
 and underlines the name like a `NameLink` (no card wash or lift). In name order (UP plan T6,
-`ArtistLetterGrid`, shared with Local's Artists) the artists flow in one grid, and each letter's
-first artist carries a letter tag on its portrait's top left (26px, 13px 700 `--text` on
-`--surface-2`, a 1px `--line` border, 8px radius). Above the grid a wrapping row of the letters
-present (28px keys, 13px 600 `--text-muted`, `--surface-2` and `--text` on hover and focus) jumps
-to each letter, centring and focusing its first artist; with one letter there is no row. An
+`ArtistLetterGrid`, shared with Local's Artists) the artists flow in one grid (rows 30px apart, the
+first held 26px under the header, so each letter has clear space to rise into). Each letter's first
+artist has its letter drawn behind it: the display face at 800, 118% of the cell's width (`cqi`),
+no fill and a 1.5px stroke of `--accent` at 50%, rising from the portrait's top left so the
+outline frames the circle. Hovering or focusing that artist brings the stroke to 85% and eases the
+letter 3% further out; the letter jumped to flares once (900ms). A rail on the right, sticky
+16px from the top, lists only the letters present, one 22px slot each, all 12px 700
+`--text-muted` at rest; the letter in view is `--accent` on an accent pill (18%) that glides
+between slots (`--dur-view`). Under the pointer the rail magnifies like a dock: each letter grows
+from its right edge up to 1.7× with nearness (within about three letters) and leans left, the
+pill fading while it does. Choosing a letter scrolls its first artist to the centre and focuses it;
+with one letter there is no rail. Reduced motion drops the glide, the dock, the lean and the
+flare. An
 artist with no picture but four album covers of its own (Local) shows them as a 2×2 collage in
 the circle instead of one cropped cover, and so does its page's 260px portrait (`ArtistHero`'s
 `covers`); the hero's blurred backdrop and tint keep the first cover.
