@@ -412,9 +412,12 @@ and underlines the name like a `NameLink` (no card wash or lift). In name order 
 `ArtistLetterGrid`, shared with Local's Artists) the artists flow in one grid (rows 30px apart, the
 first held 26px under the header, so each letter has clear space to rise into). Each letter's first
 artist has its letter drawn behind it: the display face at 800, 118% of the cell's width (`cqi`),
-no fill and a 1.5px stroke of `--accent` at 50%, rising from the portrait's top left so the
-outline frames the circle. Hovering or focusing that artist brings the stroke to 85% and eases the
-letter 3% further out; the letter jumped to flares once (900ms). A rail on the right, sticky
+rising from the portrait's top left so the outline frames the circle. The outline is the glyph's
+edge only, 1.25px of `--accent` at 50% opacity, drawn by an SVG filter (the glyph grown, less
+itself), because a text stroke traces every contour of the variable font and shows the overlaps
+inside letters (the A's bar, the R's leg). The portrait's circle is masked out of the letter, so a
+see-through placeholder never shows it. Hovering or focusing that artist brings it to 85%; the
+letter jumped to flares to full once (900ms). A rail on the right, sticky
 16px from the top, lists only the letters present, one 22px slot each, all 12px 700
 `--text-muted` at rest; the letter in view is `--accent` on an accent pill (18%) that glides
 between slots (`--dur-view`). Under the pointer the rail magnifies like a dock: each letter grows

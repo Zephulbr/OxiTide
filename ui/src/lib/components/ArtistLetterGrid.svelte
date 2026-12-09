@@ -23,6 +23,10 @@
     arrive?: boolean;
   } = $props();
 
+  /// The outline filter's id, one per grid on the page.
+  const uid = $props.id();
+  const outlineId = `letter-outline-${uid}`;
+
   let grid = $state<HTMLElement | undefined>();
   let rail = $state<HTMLElement | undefined>();
   /// The letter whose artists are in view (the rail's marker).
@@ -130,7 +134,17 @@
   const markerIndex = $derived(Math.max(0, groups.findIndex((group) => group.letter === current)));
 </script>
 
-<div class="letter-grid" class:has-rail={groups.length > 1}>
+<!-- The letters' outline: the glyph grown by 1.25px, less the glyph itself. A text
+     stroke would trace every contour of the variable font, so overlapping strokes
+     (the A's bar, the R's leg) would show inside the letter; this traces only the
+     letter's edge. -->
+<svg class="defs" aria-hidden="true" focusable="false">
+  <filter id={outlineId} x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+    <feMorphology in="SourceGraphic" operator="dilate" radius="1.25" result="grown" />
+    <feComposite in="grown" in2="SourceAlpha" operator="out" />
+  </filter>
+</svg>
+<div class="letter-grid" class:has-rail={groups.length > 1} style:--outline-filter="url(#{outlineId})">
   <div class="grid pane" class:arrive role="list" bind:this={grid}>
     {#if lead}<div class="cell" role="listitem">{@render lead()}</div>{/if}
     {#each groups as group (group.letter)}
@@ -307,49 +321,58 @@
     position: relative;
     z-index: 1;
   }
+  .defs {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+  }
   /* A letter's first artist: its letter, outlined and larger than the portrait,
-     rises behind it from the top left, so the outline frames the circle. The stroke
-     is the accent, faint; hovering the artist brings it up, and the letter jumped to
-     flares once. */
+     rises behind it from the top left, so the outline frames the circle. The glyph
+     is solid accent and the filter keeps only its edge; its strength is the opacity
+     (faint at rest, up on hover or focus, a flare on the letter jumped to).
+     The portrait is cut out of it (a mask the size of the record's circle: the card's
+     10px inset in a cell-wide square), so a see-through placeholder never shows the
+     letter. The padding (--pad) keeps the whole glyph inside the mask's box. */
   .letter-outline {
+    --pad: 8cqi;
     position: absolute;
     z-index: 0;
-    left: -18cqi;
-    top: -30cqi;
+    left: calc(-18cqi - var(--pad));
+    top: calc(-30cqi - var(--pad));
+    padding: var(--pad);
     font-family: var(--font-display);
     font-size: 118cqi;
     font-weight: 800;
     line-height: 1;
     letter-spacing: -0.06em;
-    color: transparent;
-    -webkit-text-stroke: 1.5px color-mix(in srgb, var(--accent) 50%, transparent);
+    color: var(--accent);
+    filter: var(--outline-filter);
+    opacity: 0.5;
+    mask-image: radial-gradient(
+      circle at calc(68cqi + var(--pad)) calc(80cqi + var(--pad)),
+      transparent calc(50cqi - 10px),
+      #000 calc(50cqi - 9px)
+    );
     pointer-events: none;
     user-select: none;
-    transition:
-      -webkit-text-stroke-color var(--dur-state) var(--ease-enter),
-      transform var(--dur-view) var(--ease-enter);
+    transition: opacity var(--dur-state) var(--ease-enter);
   }
   .cell.first:hover .letter-outline,
   .cell.first:focus-within .letter-outline {
-    -webkit-text-stroke-color: color-mix(in srgb, var(--accent) 85%, transparent);
-    transform: translate(-3cqi, -3cqi);
+    opacity: 0.85;
   }
   .letter-outline.flare {
     animation: letter-flare 900ms var(--ease-in-out);
   }
   @keyframes letter-flare {
     30% {
-      -webkit-text-stroke-color: var(--accent);
-      transform: translate(-4cqi, -4cqi) scale(1.04);
+      opacity: 1;
     }
   }
   @media (prefers-reduced-motion: reduce) {
     .letter-outline {
       transition: none;
-    }
-    .cell.first:hover .letter-outline,
-    .cell.first:focus-within .letter-outline {
-      transform: none;
     }
     .letter-outline.flare {
       animation: none;
