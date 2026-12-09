@@ -153,6 +153,13 @@ downloads/sync.
   own sidebar section beside the per-source groups; TIDAL playlists stay under TIDAL. Search has a
   tab per source plus **Top** (best few hits from each). Settings: default source at startup;
   sidebar order and visibility per source. No merged library.
+  *Amended 2026-12-09 (`2026-12-09-oxitide-sidebar-sources-design.md`, SB-D1–SB-D10):*
+  - **One source open:** the per-source groups are one sources block with exactly one source
+    open, shown Stacked (the default) or as a Switcher.
+  - **Placement:** OxiTide playlists sit above it, and TIDAL's playlists stay in TIDAL's section.
+  - **Order:** still `[sources]` order, set from Settings → Sources or the sidebar's Arrange mode.
+  - **Visibility per source:** the sidebar's own (Arrange mode's eye), not a Settings switch.
+  - **Home:** shows whatever sources are on.
 - **V2-D12 — OxiTide-owned favorites.** Sources without server-side likes (Local) keep favorites in
   `library.db` (V2-D23); TIDAL keeps using TIDAL favorites. The favorite toggle and
   `favorite_changed` stay one path for every source. Local album and artist ids are derived from

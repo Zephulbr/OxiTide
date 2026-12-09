@@ -2989,11 +2989,6 @@
     "source": "1fb38b58",
     "draft": "714c1fc8"
   },
-  "nav.myCollection": {
-    "status": "machine",
-    "source": "1c20ce16",
-    "draft": "9385bfef"
-  },
   "source.local": {
     "status": "machine",
     "source": "8c31e6e7",
@@ -3254,35 +3249,10 @@
     "source": "94ea9b1d",
     "draft": "c20db82c"
   },
-  "nav.collection.edit": {
-    "status": "machine",
-    "source": "664ee564",
-    "draft": "3d18d0c2"
-  },
-  "nav.collection.doneLabel": {
-    "status": "machine",
-    "source": "7a774c95",
-    "draft": "a0264194"
-  },
   "nav.collection.reset": {
     "status": "machine",
     "source": "bc5b45ae",
     "draft": "c2996ff7"
-  },
-  "nav.collection.resetLabel": {
-    "status": "machine",
-    "source": "aaf2eeb2",
-    "draft": "2f447d7f"
-  },
-  "nav.collection.editHint": {
-    "status": "machine",
-    "source": "89d2544d",
-    "draft": "51b30480"
-  },
-  "nav.collection.arrange": {
-    "status": "machine",
-    "source": "3625ee7a",
-    "draft": "daf1f0c2"
   },
   "nav.collection.line": {
     "status": "machine",
@@ -3308,6 +3278,76 @@
     "status": "machine",
     "source": "140d5d5f",
     "draft": "c19ae5d3"
+  },
+  "nav.sources": {
+    "status": "machine",
+    "source": "caf85b08",
+    "draft": "1fbb55c1"
+  },
+  "nav.sourceWithStatus": {
+    "status": "machine",
+    "source": "640c1cf2",
+    "draft": "1d14d28f"
+  },
+  "nav.source.playing": {
+    "status": "machine",
+    "source": "deaf6f9d",
+    "draft": "e6666b2e"
+  },
+  "nav.sourcePages": {
+    "status": "machine",
+    "source": "25f7402c",
+    "draft": "06c8244f"
+  },
+  "nav.arrange.title": {
+    "status": "machine",
+    "source": "48180b77",
+    "draft": "ce09c738"
+  },
+  "nav.arrange.doneLabel": {
+    "status": "machine",
+    "source": "2b4b05ce",
+    "draft": "b8b99b78"
+  },
+  "nav.arrange.resetLabel": {
+    "status": "machine",
+    "source": "adbdfdce",
+    "draft": "5006c21b"
+  },
+  "nav.arrange.view": {
+    "status": "machine",
+    "source": "ff46bcab",
+    "draft": "9998d81a"
+  },
+  "nav.arrange.stacked": {
+    "status": "machine",
+    "source": "c2fed746",
+    "draft": "78be4bca"
+  },
+  "nav.arrange.switcher": {
+    "status": "machine",
+    "source": "5b019e6e",
+    "draft": "72be5893"
+  },
+  "nav.arrange.hint": {
+    "status": "machine",
+    "source": "772bab2f",
+    "draft": "d1b6143b"
+  },
+  "nav.arrange.sourceLabel": {
+    "status": "machine",
+    "source": "81032edc",
+    "draft": "25c2eadb"
+  },
+  "nav.arrange.sourceMoved": {
+    "status": "machine",
+    "source": "42808ecb",
+    "draft": "29410ec6"
+  },
+  "nav.arrange.showSource": {
+    "status": "machine",
+    "source": "606d79e7",
+    "draft": "e87453ba"
   },
   "folder.color.red": {
     "status": "machine",

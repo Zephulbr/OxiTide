@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import type { SourceInfo } from "../api";
 import type { CollectionActions } from "../collectionActions.svelte";
@@ -7,6 +7,7 @@ import type { CollectionTree } from "../collection.svelte";
 import { t } from "../i18n.svelte";
 import type { Nav } from "../nav.svelte";
 import type { PlaylistActions } from "../playlists.svelte";
+import { sidebarLayout } from "../sidebarLayout.svelte";
 import { sources } from "../sources.svelte";
 import Sidebar from "./Sidebar.svelte";
 
@@ -16,6 +17,8 @@ vi.mock("../edgeFade", () => ({ edgeFade: () => ({}) }));
 vi.mock("../playlistView.svelte", () => ({
   playlistView: () => ({ prefs: { sort: "alpha", dir: "asc", filter: "all" } }),
 }));
+
+const layout = sidebarLayout();
 
 function source(key: "tidal" | "local", state: SourceInfo["state"], message?: string): SourceInfo {
   return {
@@ -48,52 +51,74 @@ function setup(route: Record<string, unknown> = { name: "home" }, rail = false) 
   return nav;
 }
 
-/// The visible labels of the sidebar's buttons, in document order.
+/// The accessible names of the sidebar's buttons, in document order.
 function labels(): string[] {
   return screen.queryAllByRole("button").map((b) => b.getAttribute("aria-label") ?? "").filter(Boolean);
 }
+
+/// A source's name in the sidebar (Stacked): a disclosure button.
+function head(name: string): HTMLElement {
+  return screen.getByRole("button", { name: new RegExp(`^${name}`) });
+}
+
+beforeAll(() => {
+  // jsdom has no Web Animations; the sources' `animate:flip` and the pages' rise need them.
+  Element.prototype.animate ??= function () {
+    return { cancel() {}, finish() {}, finished: Promise.resolve(), playState: "finished" } as unknown as Animation;
+  };
+  Element.prototype.getAnimations ??= () => [];
+});
+
+beforeEach(() => {
+  layout.reset();
+  layout.setView("stacked");
+  // No saved choice: the first source shown is open.
+  layout.setOpen("none");
+});
 
 afterEach(() => {
   cleanup();
   sources.apply([]);
 });
 
-describe("the sidebar's source groups", () => {
-  it("shows TIDAL's items as they were before any source is known", () => {
+describe("the sidebar's sources", () => {
+  it("shows TIDAL's pages as they were before any source is known", () => {
     setup();
     expect(labels()).toEqual(expect.arrayContaining([t("route.home"), t("route.explore"), t("route.feed")]));
-    expect(screen.queryByText(t("source.local"))).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Local/ })).toBeNull();
   });
 
-  it("gives Local its four pages, in the order its source sits in the list", () => {
+  it("lists the sources in their order, the first one open", () => {
     sources.apply([source("local", "ready"), source("tidal", "ready")]);
     setup();
-    const names = labels();
+    const local = head("Local");
+    const tidal = head("TIDAL");
+    expect(local.compareDocumentPosition(tidal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(local.getAttribute("aria-expanded")).toBe("true");
+    expect(tidal.getAttribute("aria-expanded")).toBe("false");
     for (const name of [t("route.albums"), t("route.artists"), t("route.tracks"), t("route.folders")]) {
-      expect(names).toContain(name);
+      expect(labels()).toContain(name);
     }
-    // Local sits above TIDAL's My Collection, because it is listed first.
-    const localHeading = screen.getByText(t("source.local"));
-    const collectionHeading = screen.getByText(t("nav.myCollection"));
-    expect(localHeading.compareDocumentPosition(collectionHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // TIDAL is closed: one row, none of its pages.
+    expect(labels()).not.toContain(t("route.feed"));
   });
 
-  it("keeps TIDAL's Home, Explore and Feed with TIDAL's group, and below the shared History and Settings", () => {
+  it("keeps the shared pages above the sources", () => {
     sources.apply([source("tidal", "ready"), source("local", "ready")]);
     setup();
     const names = labels();
     expect(names.indexOf(t("route.home"))).toBeLessThan(names.indexOf(t("route.history")));
-    expect(names.indexOf(t("route.settings"))).toBeLessThan(names.indexOf(t("route.albums")));
+    expect(names.indexOf(t("route.settings"))).toBeLessThan(names.indexOf(t("route.feed")));
   });
 
-  it("hides a disabled source's group, and TIDAL's Home and playlists with TIDAL", () => {
+  it("hides a disabled source's section, and keeps Home for the other sources", () => {
     sources.apply([source("tidal", "disabled"), source("local", "ready")]);
     setup();
     const names = labels();
-    expect(names).not.toContain(t("route.home"));
+    expect(screen.queryByRole("button", { name: /^TIDAL/ })).toBeNull();
     expect(names).not.toContain(t("route.feed"));
-    expect(names).not.toContain(t("nav.myCollection"));
-    // Explore holds every source's search, so it stays.
+    // Home holds every source's shelves (V2-D11), and Explore every source's search.
+    expect(names).toContain(t("route.home"));
     expect(names).toContain(t("route.explore"));
     expect(names).toContain(t("route.albums"));
     expect(names).toContain(t("route.history"));
@@ -103,54 +128,59 @@ describe("the sidebar's source groups", () => {
   it("offers one set-up entry while Local has no folders, and opens Settings from it", async () => {
     sources.apply([source("local", "needs_setup")]);
     const nav = setup();
-    const names = labels();
-    expect(names).not.toContain(t("route.albums"));
-    const entry = screen.getByRole("button", { name: t("nav.local.setUp") });
-    await fireEvent.click(entry);
+    expect(labels()).not.toContain(t("route.albums"));
+    await fireEvent.click(screen.getByRole("button", { name: t("nav.local.setUp") }));
     expect(nav.goto).toHaveBeenCalledWith({ name: "settings" });
   });
 
-  it("names an unavailable source's state under its heading", () => {
+  it("names an unavailable source's state beside its name, and keeps its pages", () => {
     sources.apply([source("local", "unavailable")]);
     setup();
     expect(screen.getByText(t("nav.source.unavailable"))).toBeTruthy();
     expect(labels()).toContain(t("route.albums"));
   });
 
-  it("names an error under the heading, and keeps the pages", () => {
+  it("names an error beside the source, with the detail in its name and tooltip", () => {
     sources.apply([source("local", "error", "disk gone")]);
     setup();
-    expect(screen.getByText(t("nav.source.error"))).toBeTruthy();
+    const status = t("source.state.withMessage", { state: t("nav.source.error"), message: "disk gone" });
+    expect(head("Local").getAttribute("aria-label")).toBe(t("nav.sourceWithStatus", { source: "Local", status }));
+    expect(screen.getByText(t("nav.source.error")).getAttribute("title")).toBe("disk gone");
     expect(labels()).toContain(t("route.tracks"));
   });
 
-  it("gives the heading's state chip the detail as its title and name", () => {
-    sources.apply([source("local", "error", "disk gone")]);
-    setup();
-    const chip = screen.getByRole("img", {
-      name: t("source.state.withMessage", { state: t("nav.source.error"), message: "disk gone" }),
-    });
-    expect(chip.getAttribute("title")).toBe("disk gone");
-  });
-
-  it("shows a scan's progress beside the Local heading, from the activity the chip reads", () => {
+  it("shows a scan's progress beside Local's name, and fills its lamp", () => {
     sources.apply([{ ...source("local", "ready"), activity: { kind: "scanning", done: 3, total: 10 } }]);
     setup();
-    expect(screen.getByRole("img", { name: t("source.activity.scanningPercent", { progress: 0.3 }) })).toBeTruthy();
+    const text = t("source.activity.scanningPercent", { progress: 0.3 });
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(head("Local").querySelector("[data-lamp]")?.getAttribute("data-lamp")).toBe("work");
   });
 
-  it("opens a Local page with its route, and folders stays active on a folder", async () => {
+  it("opens a Local page with its route, and Folders stays active on a folder", async () => {
     sources.apply([source("local", "ready")]);
-    const nav = setup();
-    await fireEvent.click(screen.getByRole("button", { name: t("route.folders") }));
+    const nav = setup({ name: "local-folder", id: "f1", label: "Jazz" });
+    const folders = screen.getByRole("button", { name: t("route.folders") });
+    expect(folders.getAttribute("aria-current")).toBe("page");
+    await fireEvent.click(folders);
     expect(nav.goto).toHaveBeenCalledWith({ name: "local-folders" });
   });
 
-  it("keeps the set-up entry and the Local pages as icons in the rail", () => {
-    sources.apply([source("local", "ready")]);
-    setup({ name: "local-folder", id: "f1", label: "Jazz" }, true);
-    expect(screen.getByRole("button", { name: t("route.albums") })).toBeTruthy();
-    const folders = screen.getByRole("button", { name: t("route.folders") });
+  it("folds each source to its lamp and name in the rail, its pages in a flyout", async () => {
+    sources.apply([source("tidal", "ready"), source("local", "ready")]);
+    const nav = setup({ name: "local-folder", id: "f1", label: "Jazz" }, true);
+    expect(labels()).not.toContain(t("route.albums"));
+    const key = screen.getByRole("button", { name: "Local" });
+    expect(key.getAttribute("aria-haspopup")).toBe("menu");
+    await fireEvent.click(key);
+    const flyout = screen.getByRole("menu", { name: t("nav.sourcePages", { source: "Local" }) });
+    const folders = screen.getByRole("menuitem", { name: t("route.folders") });
+    expect(flyout.contains(folders)).toBe(true);
     expect(folders.getAttribute("aria-current")).toBe("page");
+    // From the keyboard (a click with no pointer detail) the flyout takes the focus.
+    expect(flyout.contains(document.activeElement)).toBe(true);
+    await fireEvent.click(screen.getByRole("menuitem", { name: t("route.tracks") }));
+    expect(nav.goto).toHaveBeenCalledWith({ name: "local-tracks" });
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 });

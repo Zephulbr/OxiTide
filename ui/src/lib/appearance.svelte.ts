@@ -134,6 +134,9 @@ export interface Appearance {
   readonly discSpin: boolean;
   readonly waveSeek: boolean;
   readonly ambientMotion: boolean;
+  /// The sidebar's source names glide to a new order and an opened source's pages rise in
+  /// (Atmosphere); Studio keeps the sidebar still, and reduced motion turns both off.
+  readonly navMotion: boolean;
   /// Profiles draws artists as vinyl records (Hi-Fi Rack only).
   readonly vinylRecords: boolean;
   /// A source's state chip shows its work as a progress ring in place of the dot (Hi-Fi
@@ -438,6 +441,8 @@ export function createAppearance(): Appearance {
     // A static SVG (no frame loop): Studio gets it too; Rack has its own seek.
     get waveSeek() { return mode !== "rack"; },
     get ambientMotion() { return mode === "atmosphere" && !reducedMotion; },
+    // The sidebar's sources glide and their pages rise in (Atmosphere); Studio keeps still.
+    get navMotion() { return mode === "atmosphere" && !reducedMotion; },
     get vinylRecords() { return mode === "rack"; },
     // A source's work as a ring in its state dot (Rack), else the chip fills like water.
     get scanRing() { return mode === "rack"; },

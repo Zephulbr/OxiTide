@@ -94,11 +94,12 @@ describe("the sidebar's Tag health entry", () => {
     expect(entry.querySelector(".nav-count")).toBeNull();
   });
 
-  it("keeps the entry as an icon in the rail, its title carrying the count", async () => {
+  it("lists the entry in Local's flyout in the rail, with its count", async () => {
     await withReport(2);
     setup(true);
-    const entry = screen.getByRole("button", { name: t("nav.tagHealthCount", { label: t("route.tagHealth"), count: 2 }) });
-    expect(entry.querySelector(".nav-count")).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Local" }));
+    const entry = screen.getByRole("menuitem", { name: t("nav.tagHealthCount", { label: t("route.tagHealth"), count: 2 }) });
+    expect(entry.querySelector(".nav-count")?.textContent).toBe("2");
   });
 
   it("is hidden with Local, and while Local has no folders", async () => {

@@ -73,10 +73,17 @@ Studio keeps the Local pages on its dark tones. The unavailable pill and the fol
 tone's `--line` and `--text-muted`, and the set-up entry takes the tone's accent. Nothing here reads
 the tone itself: the rows read the same tokens as the TIDAL pages.
 
-Studio's source tabs keep the dark tone: the picked tab's underline is the tone's `--accent`, and a
-source's state is its chip, in the tone's `--text-muted`, with its dot in the shared state colours.
-The format line and the Info panel's local rows read the same tokens. Nothing on the tabs, the chip
-or the blocks reads the tone.
+Studio's search scope keeps the dark tone, its sources in their own colours. The format line and
+the Info panel's local rows read the same tokens. Nothing on the scope or the blocks reads the tone.
+
+The sidebar's sources block (2026-12-09, foundation §2.17) reads the same tokens.
+- **Lamps:** the tone's `--text-muted` at rest, the source's own colour while playing, and the
+  shared state colours.
+- **Pressed key:** the Switcher's pressed key is the tone's `--text` wash with its `--line`.
+- **Arrange bar:** the tone's `--accent`.
+- **Motion:** Studio keeps the block still (`navMotion` is off). Source names jump to a new
+  order, and an opened source's pages appear in place. Only the arrange rows still slide under a
+  drag, since that motion is touched.
 
 Sources and backups (V2 M4, T30): Studio's source cards, backup rows and state chip read the same
 semantic tokens as the rest of the settings (`--surface-1`, `--line`, `--text-muted` and the state

@@ -86,18 +86,19 @@ describe("the sidebar's OxiTide playlists section", () => {
     expect([...rows].map((row) => row.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Road trip 12", "Focus 0"]);
   });
 
-  it("sits after the source groups and before TIDAL's own playlists", () => {
+  it("sits above the sources, while TIDAL's own playlists stay in TIDAL's section", () => {
     sources.apply([source("tidal", "ready"), source("local", "ready")]);
     own.list = [{ id: A, name: "Road trip", count: 1 }];
     setup();
-    const local = screen.getByText(t("source.local"));
     const ownHead = screen.getByText(t("nav.oxitidePlaylists"));
-    // TIDAL's tree is headed "Playlists" (My Collection also has an entry of that name).
+    const tidal = screen.getByRole("button", { name: "TIDAL" });
+    const local = screen.getByRole("button", { name: "Local" });
+    expect(ownHead.compareDocumentPosition(tidal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ownHead.compareDocumentPosition(local) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // TIDAL's tree is headed "Playlists" (TIDAL also has a page of that name), under TIDAL.
     const heads = [...document.querySelectorAll<HTMLElement>(".playlist-title")];
     expect(heads.map((head) => head.textContent)).toEqual([t("nav.oxitidePlaylists"), t("route.playlists")]);
-    const tidalHead = heads[1];
-    expect(local.compareDocumentPosition(ownHead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(ownHead.compareDocumentPosition(tidalHead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.getElementById("source-pages-tidal")?.contains(heads[1])).toBe(true);
   });
 
   it("stays when TIDAL is off, since it depends on no source", () => {

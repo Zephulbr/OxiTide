@@ -247,8 +247,9 @@ slots dimmed and disabled), ▸ page key. Then the full queue in a glass window.
 
 The Local pages render inside the Rack's display like any page (`RoutedPage`), so their rows, folder
 rows and unavailable pill take the Rack's content tokens on the glass pane. The Rack's tray lists the
-TIDAL collection pages only; the Local pages are reached from the sidebar's Local group, or from a
-link (album, artist, folder). A source selector on the faceplate is 2.1 (V2-D41).
+TIDAL collection pages only; the Local pages are reached from the default shell's sidebar (Local's
+section of the sources block), or from a link (album, artist, folder). A source selector on the
+faceplate is 2.1 (V2-D41).
 
 ### 5.12b OxiTide playlists (V2 M5, T35)
 
@@ -312,8 +313,10 @@ The display is open faceplate. Each section = printed label + glass pane (§5.5,
 Album/playlist/artist headers are one pane (cover 168px + title block + action keys in a
 tray); track lists one pane; shelves/grids one pane each; pairs sit side by side with
 equal heights. Library and search show a key tray (sub-sources / result types) and VFD
-inputs (filter, search) above the panes. The Library tray takes the sidebar's My Collection
-order (`orderedLibraryKeys`) but keeps every key: the rack has no "Show more".
+inputs (filter, search) above the panes. The Library tray takes the order of TIDAL's pages in the
+sidebar's sources block (`orderedLibraryKeys` over `sidebarLayout`; Feed is skipped, it has its own
+selector key) but keeps every key: the rack has no "Show more". The Rack has no sidebar, so the
+sources block, its lamps and Arrange sidebar are not in this shell.
 
 The search's source tabs are page content inside the display, not the key tray: text on the glass,
 the picked tab underlined in `--accent`, which is the lamp colour here, and a source's state as its

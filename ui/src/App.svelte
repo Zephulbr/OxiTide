@@ -108,7 +108,7 @@
   import { clearViewCache } from "./lib/viewCache";
   import { clearPlaylistCovers } from "./lib/playlistArt.svelte";
   import { legacyPlaylistSource, parseSavedPlayFrom, playSource, type SavedPlayFrom } from "./lib/playSource.svelte";
-  import { tidalDtoRef, type TrackRef } from "./lib/refs";
+  import { refSource, tidalDtoRef, type TrackRef } from "./lib/refs";
   import { scrobbled } from "./lib/scrobbled.svelte";
   import { trackFlags } from "./lib/trackFlags.svelte";
   import { api, FAVORITE_CHANGED_EVENT, FIELD_MARK_REQUESTED_EVENT, SCROBBLE_AUTH_ERROR_EVENT, SCROBBLE_SCROBBLED_EVENT, UPDATE_AVAILABLE_EVENT, trackToQueueItem, type AppGate, type FavoriteChange, type QueueItem, type RepeatMode, type SessionExpired, type StreamMeta, type UpdateInfo } from "./lib/api";
@@ -1074,6 +1074,8 @@
       {playlistActions}
       actions={collectionActions}
       playing={player.state.playing}
+      nowSource={player.state.current ? refSource(player.state.current.track_id) : null}
+      onError={(failure) => toasts.show(errorMessage(failure), { severity: "error" })}
     />
     <main class="main" id="main" tabindex="-1">
       {#if error}<p style="color:var(--danger)">{error}</p>{/if}

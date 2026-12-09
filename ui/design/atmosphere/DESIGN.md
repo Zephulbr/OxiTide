@@ -260,16 +260,16 @@ switch. It is pointer feedback only; it never lights on its own. The volume trac
 
 ### 4.7 Local library (V2 M4)
 
-Atmosphere takes the Local elements through its tokens. The source heading uses the muted type of
-"My Collection", and its state chip is a 20px pill on `--surface-2` with a 6px dot: `--success`
-when ready, `--warning` for a drive not connected. A local track's format line keeps the track
+Atmosphere takes the Local elements through its tokens. In the sidebar, Local is a source of the
+sources block (§4.11), with a lamp; Settings → Sources' state chip is a 20px pill on `--surface-2`
+with a 6px dot: `--success` when ready, `--warning` for a drive not connected. A local track's format line keeps the track
 badge's outline, and the Info panel's local rows are the TIDAL panel's rows. The unavailable pill is a 1px `--line` outline with the 999px
 radius of its other chips. The artists toggle takes Atmosphere's accent tint when on. Local covers
 are the same rounded sleeves as TIDAL's (6px in lists, 12px on detail pages), and artist portraits
 are round.
 
-The search's source tabs take the same tokens: the picked tab's underline is `--accent` (Atmosphere's
-tint), and a source's state is the same chip as the sidebar's.
+The search's scope switch takes each source's own colour (`--source-*`), the colour the sidebar's
+lamps light in while their source plays (§4.11), so the two stay in step.
 
 **Source gate, onboarding and notices (V2 M4).** The onboarding card and the inline sign-in
 panel are `.lit` panels, the key-light edge the login card uses. The choice cards and folder
@@ -302,6 +302,18 @@ Atmosphere takes the page and the fix dialog through its tokens (foundation §2.
 a quiet figure, not a badge, so no glow or tint is added. Rows rest on the page's surface and take
 `--surface-2` on hover with no shadow; the dialog is the shared modal on the glass of the other
 dialogs.
+
+### 4.11 The sidebar's sources block (2026-12-09)
+
+Atmosphere takes the block through its tokens (foundation §2.17).
+- **Lamps:** flat dots with no glow or halo. AR-1 keeps light off the sidebar, so a lit lamp is
+  only its source's colour.
+- **The Switcher's pressed key** and the rail's open source are a 6% `--text` wash with a
+  `--line` inset, not an accent tint. The accent stays for the current page.
+- **Motion:** Atmosphere is the one mode that moves here (`navMotion`). Source names glide to a
+  new order and an opened source's pages fade in from just above (180 ms each, transform and
+  opacity only). The arrange rows slide under a drag.
+- **The rail's flyout** is the context menu's glass (`--surface-float`, `--glass-blur`).
 
 ### 4.11 Casting (V2 M6b, T64, T66)
 
