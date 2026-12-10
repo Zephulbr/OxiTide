@@ -105,6 +105,9 @@ pub struct AppState {
     pub autoplay: crate::autoplay::Autoplay,
     /// What each output device can play (the picker's "Up to …" line).
     pub device_caps: crate::device_caps::DeviceCapsStore,
+    /// The real formats of TIDAL tracks played here (UP-D4), for detailed
+    /// quality in track lists.
+    pub tidal_formats: crate::tidal_formats::TidalFormats,
     /// The devices the picker last listed, for remembering a selected or
     /// pinned device's name while it is unplugged.
     pub last_devices: Mutex<Vec<oxitide_audio::output::OutputDevice>>,

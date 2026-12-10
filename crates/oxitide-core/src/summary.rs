@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::error::SourceError;
-use crate::quality::AudioFormat;
+use crate::quality::{AudioFormat, Quality};
 use crate::refs::{AlbumRef, ArtRef, ArtistLink, ArtistRef, TrackRef};
 
 /// A track as the shared surfaces show it.
@@ -41,6 +41,11 @@ pub struct TrackSummary {
     pub explicit: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<AudioFormat>,
+    /// The best tier a streaming source offers this track (TIDAL's catalogue tier,
+    /// UP-D3): what its quality badge names. `None` for a file, whose `format` says
+    /// what it is, and when the source did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quality: Option<Quality>,
     /// Defaults to true: neither TIDAL payloads nor 1.x records carried it.
     #[serde(default = "available_by_default")]
     pub available: bool,
@@ -70,6 +75,7 @@ impl TrackSummary {
             year: None,
             explicit: None,
             format: None,
+            quality: None,
             available: true,
         }
     }
@@ -121,6 +127,11 @@ pub struct ArtistSummary {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub art: Option<ArtRef>,
+    /// Four album covers that stand in for a picture the source does not have
+    /// (the artists grid draws them as a collage, UP plan T6). Empty when the
+    /// source has a picture, or fewer than four covers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub covers: Vec<ArtRef>,
 }
 
 impl ArtistSummary {
@@ -130,6 +141,7 @@ impl ArtistSummary {
             artist,
             name: name.into(),
             art: None,
+            covers: Vec::new(),
         }
     }
 }
@@ -178,6 +190,7 @@ mod tests {
                 channels: Some(2),
                 bitrate_kbps: Some(900),
             }),
+            quality: Some(Quality::Lossless),
             available: true,
         }
     }
@@ -197,6 +210,7 @@ mod tests {
             year: None,
             explicit: None,
             format: None,
+            quality: None,
             available: true,
         }
     }
@@ -225,6 +239,7 @@ mod tests {
                     "channels": 2,
                     "bitrate_kbps": 900,
                 },
+                "quality": "lossless",
                 "available": true,
             })
         );
@@ -339,6 +354,7 @@ mod tests {
                 artist: ArtistRef::tidal(56),
                 name: "The Prodigy".into(),
                 art: Some(ArtRef::parse(ART).unwrap()),
+                covers: Vec::new(),
             })
             .unwrap(),
             json!({ "artist": "tidal:56", "name": "The Prodigy", "art": ART })
@@ -348,9 +364,19 @@ mod tests {
                 artist: ArtistRef::parse("local:artist-1").unwrap(),
                 name: "A".into(),
                 art: None,
+                covers: Vec::new(),
             })
             .unwrap(),
             json!({ "artist": "local:artist-1", "name": "A" })
+        );
+        let cover = ArtRef::parse(ART).unwrap();
+        assert_eq!(
+            serde_json::to_value(ArtistSummary {
+                covers: vec![cover.clone(); 4],
+                ..ArtistSummary::new(ArtistRef::parse("local:artist-1").unwrap(), "A")
+            })
+            .unwrap(),
+            json!({ "artist": "local:artist-1", "name": "A", "covers": [ART, ART, ART, ART] })
         );
     }
 

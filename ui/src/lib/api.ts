@@ -624,9 +624,13 @@ export interface Config {
     window_maximized: boolean;
     /// Onboarding is finished (V2-D37); false until `finish_onboarding`.
     onboarded?: boolean;
+    /// The search scope picked last: "all" or a source key (UP-D1; `lib/searchTabs.ts`).
+    search_scope?: string;
     /// Each mode's look as it was last left; the flat fields are the active mode's.
     looks?: Partial<Record<"instrument" | "atmosphere" | "rack", ModeLook>>;
   };
+  /** `[shortcuts]` (UP-D2): the in-app shortcuts the user changed, action id → keys. */
+  shortcuts?: Record<string, string[]>;
   /** `[sources]` (V2-D2, V2-D11): the order, the switched-off sources and the start-up default. */
   sources: { order: string[]; disabled: string[]; default: string };
   /** `[local]` (V2-D7, V2-D30): the saved folders (the UI reads them with `localRoots()`) and the
@@ -1419,7 +1423,18 @@ export interface TrackSummary {
   year?: number;
   explicit?: boolean;
   format?: AudioFormat;
+  /** The best tier a streaming source offers it (TIDAL's catalogue tier, UP-D3). */
+  quality?: Quality;
   available: boolean;
+}
+/** The real format of a TIDAL track played here (`tidal_known_formats`, UP-D4). */
+export interface KnownFormat {
+  /** The TIDAL track id (a ref's id part). */
+  id: string;
+  tier: Quality;
+  codec?: string | null;
+  bit_depth: number;
+  sample_rate: number;
 }
 /** An album in a grid or list (core's `AlbumSummary`). */
 export interface AlbumSummary {
@@ -1437,6 +1452,8 @@ export interface ArtistSummary {
   artist: ArtistRef;
   name: string;
   art?: ArtRef;
+  /** Four album covers standing in for a missing picture (a collage in the grid). */
+  covers?: ArtRef[];
 }
 /** One source's search; every list is present, empty when nothing matched. */
 export interface SearchHits {
@@ -1499,7 +1516,19 @@ export interface AlbumDetail { album: AlbumSummary; tracks: TrackSummary[] }
 export interface ArtistDetail { artist: ArtistSummary; albums: AlbumSummary[] }
 /** One row of the folder browser: a folder to open, or a track to play (tagged by `kind`). */
 export type FolderEntry =
-  | { kind: "folder"; id: string; name: string }
+  | {
+      kind: "folder";
+      id: string;
+      name: string;
+      /** What it holds, its subfolders included, when the source knows. */
+      tracks?: number;
+      duration_secs?: number;
+      art?: ArtRef;
+      /** Its four most used covers, most used first, for a collage; absent with fewer. */
+      covers?: ArtRef[];
+      /** The album, when every track in the folder is on that one. */
+      album?: AlbumRef;
+    }
   | ({ kind: "track" } & TrackSummary);
 
 /* Phone-remote wire types (camelCase; `remote/events.rs`). The phone page
@@ -2014,6 +2043,15 @@ export const api = {
   setAllowFallback: (enabled: boolean) => invoke<void>("set_allow_fallback", { enabled }),
   setQualityDisplay: (mode: "compact" | "detailed") =>
     invoke<void>("set_quality_display", { mode }),
+  /// The search scope picked last: "all" or a source key (UP-D1).
+  setSearchScope: (scope: string) => invoke<void>("set_search_scope", { scope }),
+  /// One in-app shortcut's keys (null: its default), and another action's keys
+  /// changed in the same write (UP-D2).
+  setShortcut: (action: string, keys: string[] | null, replace: [string, string[]] | null) =>
+    invoke<void>("set_shortcut", { action, keys, replace }),
+  resetShortcuts: () => invoke<void>("reset_shortcuts"),
+  /// The real formats of the TIDAL tracks played here, oldest first (UP-D4).
+  tidalKnownFormats: () => invoke<KnownFormat[]>("tidal_known_formats"),
   /// Returns the look the mode switched to (its remembered one, if any).
   setUiMode: (mode: "instrument" | "atmosphere" | "rack") => invoke<ModeLook>("set_ui_mode", { mode }),
   setRackSettings: (settings: RackSettings) =>

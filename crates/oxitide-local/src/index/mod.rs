@@ -40,7 +40,8 @@ use crate::db::{self, Synchronous};
 
 pub use fetched::{ArtService, FetchedArt, FetchedKind, WantedAlbum, WantedArtist};
 pub use read::{
-    ArtistRole, Counts, ExistingFile, FolderItem, IndexedPath, LocalLocation, LocalTrack, ScanRules,
+    ArtistRole, Counts, ExistingFile, FolderItem, FolderStats, IndexedPath, LocalLocation,
+    LocalTrack, ScanRules,
 };
 pub(crate) use write::{album_id_of, folder_key};
 pub use write::{

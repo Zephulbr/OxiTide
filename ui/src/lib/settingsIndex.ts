@@ -1,4 +1,5 @@
 import { HOTKEY_ACTIONS } from "./hotkeys";
+import { SHORTCUT_ACTIONS } from "./shortcuts";
 import { i18n, t, tEn, type MessageKey } from "./i18n.svelte";
 import type { SettingsTab } from "./settingsTabs";
 
@@ -164,6 +165,15 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     ),
   ),
   e("shortcuts", "system", "settings.section.keyboardShortcuts", "settings.section.keyboardShortcuts", "settings.keywords.shortcuts"),
+  ...SHORTCUT_ACTIONS.map((a) =>
+    entry(
+      `shortcut-${a.id}`,
+      "system",
+      (tr) => tr("settings.section.keyboardShortcuts"),
+      (tr) => tr("settings.search.shortcut", { action: tr(a.key) }),
+      (tr) => tr("settings.keywords.shortcuts"),
+    ),
+  ),
   e("logs", "system", "settings.section.troubleshooting", "settings.logs.label", "settings.keywords.logs"),
   e("diagnostics", "system", "settings.section.troubleshooting", "settings.diagnostics.label", "settings.keywords.diagnostics"),
 ];

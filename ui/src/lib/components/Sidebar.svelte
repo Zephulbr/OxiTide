@@ -1,16 +1,6 @@
 <script lang="ts">
-  import { prefetchIntent } from "../viewData";
   import { tick, untrack } from "svelte";
-  import {
-    COLLECTION_ITEMS,
-    collectionLayout,
-    hiddenKeys,
-    toRows,
-    visibleKeys,
-    type CollectionKey,
-    type LayoutRow,
-  } from "../collectionLayout.svelte";
-  import { DRAG_THRESHOLD, dragTarget, rowShift } from "../queueDrag";
+  import { api } from "../api";
   import { appearance } from "../appearance.svelte";
   import { createHoverIntent } from "../hoverIntent.svelte";
   import { edgeFade } from "../edgeFade";
@@ -19,6 +9,7 @@
   import type { CollectionActions } from "../collectionActions.svelte";
   import type { CollectionTree } from "../collection.svelte";
   import { menu, type MenuItem } from "../menu.svelte";
+  import { capturePill, playPill, type PillSnapshot } from "../navMotion";
   import type { PlaylistActions } from "../playlists.svelte";
   import { dragDrop, dragSource, dropZone, type DropZone } from "../dragDrop.svelte";
   import { getM3u8Transfer } from "../m3u8Transfer.svelte";
@@ -26,18 +17,15 @@
   import { oxitidePlaylistDropZone, playlistDropKey } from "../playlistDrop";
   import { isOxitidePlaylistRef } from "../refs";
   import { playSource, playlistRowState } from "../playSource.svelte";
-  import { playlistView } from "../playlistView.svelte";
-  import { playlistViewMenuItems } from "../playlistViewMenu";
+  import { reorderSubset, sidebarLayout } from "../sidebarLayout.svelte";
+  import { pageCatalog, routeSourceKey } from "../sidebarPages";
+  import { sources, type SourceEntry } from "../sources.svelte";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
   import NowPlayingMark from "./NowPlayingMark.svelte";
-  import PlaylistTree from "./PlaylistTree.svelte";
+  import SidebarArrange from "./SidebarArrange.svelte";
+  import SourceNav from "./SourceNav.svelte";
   import { t } from "../i18n.svelte";
-  import type { IconName } from "./Icon.svelte";
-  import { openLocalSetup } from "../localLibrary";
-  import { sources } from "../sources.svelte";
-  import { tagHealth } from "../tagHealth.svelte";
-  import SourceStateChip from "./SourceStateChip.svelte";
 
   let {
     nav,
@@ -48,6 +36,8 @@
     playlistActions,
     actions,
     playing = false,
+    nowSource = null,
+    onError,
   }: {
     nav: Nav;
     /// Collapsed to the icon rail (the user's choice or a narrow window).
@@ -56,6 +46,10 @@
     hoverExpand?: boolean;
     /// Playback is running (spins the playing playlist's mark).
     playing?: boolean;
+    /// The source key of the current track, playing or paused (its source shows the record).
+    nowSource?: string | null;
+    /// A change the sidebar could not save (the sources' order).
+    onError?: (failure: unknown) => void;
     onToggleRail: () => void;
     collection: CollectionTree;
     playlistActions: PlaylistActions;
@@ -80,6 +74,23 @@
   });
 
   let scrollEl = $state<HTMLElement | null>(null);
+  let ghostEl = $state<HTMLElement | null>(null);
+
+  // The current page's pill glides to the next page in the same group (the shared pages, or
+  // one source's pages) and swaps with a short fade between groups (DESIGN §2.17).
+  let pillBefore: PillSnapshot | null = null;
+  $effect.pre(() => {
+    void nav.route;
+    untrack(() => (pillBefore = capturePill(scrollEl)));
+  });
+  $effect(() => {
+    void nav.route;
+    untrack(() => {
+      playPill(scrollEl, pillBefore, { layer: ghostEl, over: scrollEl, motion: appearance.navMotion });
+      pillBefore = null;
+    });
+  });
+
   const RAIL_SPRING_MS = 400;
   const sidebarZone = $derived<DropZone>({
     key: "sidebar",
@@ -112,67 +123,96 @@
     if (canPeek) peekIntent.enter(closing);
   }
 
-  // "My Collection": entries above the line always show; those below sit
-  // under "Show more", or under the header's chevron when all are below.
-  const layout = collectionLayout();
-  const shown = $derived(visibleKeys(layout.prefs));
-  const hidden = $derived(hiddenKeys(layout.prefs));
-  const moreOpen = $derived(layout.prefs.open);
-  const allHidden = $derived(shown.length === 0);
+  // ---- The sources block (spec 2026-12-09 sidebar sources) ----
 
-  const view = playlistView();
+  const layout = sidebarLayout();
 
-  function showAtButton(event: MouseEvent, items: MenuItem[]) {
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    menu.show(rect.left, rect.bottom + 4, items, event.currentTarget as HTMLElement);
-  }
+  /// Before the list first loads, TIDAL shows as it always has.
+  const FALLBACK: SourceEntry = {
+    key: "tidal",
+    kind: "tidal",
+    name: "TIDAL",
+    state: "ready",
+    caps: { search: true, library: true, favorites: true, lyrics: true, artwork: true, tag_editing: false },
+  };
 
-  function openViewMenu(event: MouseEvent) {
-    showAtButton(
-      event,
-      playlistViewMenuItems(view.prefs, {
-        setSort: (key) => view.setSort(key),
-        setFilter: (filter) => view.setFilter(filter),
-      }),
-    );
-  }
-
-  function openCreateMenu(event: MouseEvent) {
-    showAtButton(event, [
-      {
-        id: "new-playlist",
-        label: t("nav.newPlaylist"),
-        icon: "list-plus",
-        run: () => playlistActions.openCreate(),
-      },
-      {
-        id: "new-folder",
-        label: t("nav.newFolder"),
-        icon: "folder-plus",
-        run: () => actions.openCreateFolder("root"),
-      },
-    ]);
-  }
-
-  function isActive(name: string): boolean {
-    if (name === "playlists") {
-      return nav.route.name === "playlists" || nav.route.name === "folder";
-    }
-    return nav.route.name === name;
-  }
-
-  /// The source groups, in `[sources]` order (V2-D11): a disabled source's group
-  /// is hidden. Before the list loads, TIDAL's group shows as it always has.
-  const groupKeys = $derived(
-    sources.list.length === 0
-      ? ["tidal"]
-      : sources.list
-          .filter((source) => source.state !== "disabled" && (source.key === "tidal" || source.key === "local"))
-          .map((source) => source.key),
+  /// A reorder shows at once, while `set_source_order` answers.
+  let orderOverride = $state<string[] | null>(null);
+  let pendingOrders = 0;
+  const ordered = $derived.by((): readonly SourceEntry[] => {
+    if (sources.list.length === 0) return [FALLBACK];
+    if (orderOverride === null) return sources.list;
+    const byKey = new Map(sources.list.map((entry) => [entry.key, entry]));
+    const next = orderOverride.map((key) => byKey.get(key)).filter((entry) => entry !== undefined);
+    return next.length === sources.list.length ? next : sources.list;
+  });
+  /// The sources the sidebar can show: on (V2-D11: a disabled source's group is hidden), and of
+  /// a kind that has pages here.
+  const arrangeable = $derived(
+    ordered.filter((entry) => entry.state !== "disabled" && pageCatalog(entry.kind) !== undefined),
   );
-  /// TIDAL's Home, Explore and Feed and its playlist tree go with its group.
-  const tidalShown = $derived(groupKeys.includes("tidal"));
-  const local = $derived(sources.get("local"));
+  const shown = $derived(arrangeable.filter((entry) => !layout.prefs.hidden.includes(entry.key)));
+  /// Exactly one source is open: the chosen one while it shows, else the first.
+  const openKey = $derived(
+    shown.some((entry) => entry.key === layout.prefs.open) ? layout.prefs.open : (shown[0]?.key ?? null),
+  );
+
+  function openSource(key: string) {
+    layout.setOpen(key);
+  }
+
+  /// The open source follows the page: opening a Local album from Home opens Local.
+  $effect(() => {
+    const key = routeSourceKey(nav.route);
+    if (key === null) return;
+    untrack(() => {
+      if (shown.some((entry) => entry.key === key)) layout.setOpen(key);
+    });
+  });
+
+  /// Moves a source among the ones the sidebar lists; the others keep their places in the
+  /// full order, which Settings → Sources shows too.
+  async function moveSource(from: number, to: number) {
+    if (from === to) return;
+    const keys = reorderSubset(
+      ordered.map((entry) => entry.key),
+      arrangeable.map((entry) => entry.key),
+      from,
+      to,
+    );
+    orderOverride = keys;
+    pendingOrders += 1;
+    try {
+      sources.apply(await api.setSourceOrder(keys));
+    } catch (failure) {
+      onError?.(failure);
+    } finally {
+      pendingOrders -= 1;
+      if (pendingOrders === 0) orderOverride = null;
+    }
+  }
+
+  // ---- Arrange sidebar: one mode for the sources block ----
+
+  let arranging = $state(false);
+  // The rail has no arrange mode; collapsing the sidebar ends it.
+  const arrange = $derived(arranging && !rail);
+  $effect(() => {
+    if (rail) arranging = false;
+  });
+  let arrangeButton = $state<HTMLButtonElement | null>(null);
+
+  function startArranging() {
+    arranging = true;
+  }
+
+  async function stopArranging() {
+    arranging = false;
+    await tick();
+    arrangeButton?.focus();
+  }
+
+  // ---- OxiTide's own playlists ----
 
   /// M3U8 import (V2-D22); absent outside the app (a component under test).
   const m3u8 = getM3u8Transfer();
@@ -221,182 +261,13 @@
     ];
     menu.show(rect.right + 4, rect.top, items, event.currentTarget as HTMLElement);
   }
-
-  function isRouteActive(route: Route): boolean {
-    if (nav.route.name === route.name) return true;
-    return route.name === "local-folders" && nav.route.name === "local-folder";
-  }
-
-  // ---- Edit mode: drag entries (and the line) above or below the line ----
-
-  let editing = $state(false);
-  // The rail has no edit mode; collapsing the sidebar ends it.
-  const edit = $derived(editing && !rail);
-  $effect(() => {
-    if (rail) editing = false;
-  });
-  const rows = $derived(toRows(layout.prefs));
-  const lineIndex = $derived(rows.indexOf("line"));
-
-  let editButton = $state<HTMLButtonElement | null>(null);
-  let doneButton = $state<HTMLButtonElement | null>(null);
-  let listEl = $state<HTMLElement | null>(null);
-  let announce = $state("");
-
-  async function startEditing() {
-    editing = true;
-    await tick();
-    doneButton?.focus();
-  }
-
-  async function stopEditing() {
-    endEditDrag();
-    editing = false;
-    announce = "";
-    await tick();
-    editButton?.focus();
-  }
-
-  function rowLabel(row: LayoutRow): string {
-    return row === "line" ? t("nav.collection.line") : COLLECTION_ITEMS[row].label;
-  }
-
-  function rowState(index: number): "line" | "shown" | "hidden" {
-    if (index === lineIndex) return "line";
-    return index < lineIndex ? "shown" : "hidden";
-  }
-
-  function movedText(row: LayoutRow, index: number): string {
-    return t("nav.collection.moved", {
-      item: rowLabel(row),
-      position: index + 1,
-      total: rows.length,
-      state: rowState(index),
-    });
-  }
-
-  async function moveBy(index: number, delta: number) {
-    const to = index + delta;
-    if (to < 0 || to >= rows.length) return;
-    const row = rows[index];
-    layout.move(index, to);
-    await tick();
-    const now = rows.indexOf(row);
-    announce = movedText(row, now);
-    listEl?.querySelector<HTMLElement>(`[data-row="${row}"]`)?.focus();
-  }
-
-  function onRowKey(event: KeyboardEvent, index: number) {
-    if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
-      event.preventDefault();
-      void moveBy(index, event.key === "ArrowUp" ? -1 : 1);
-    }
-  }
-
-  function onEditKey(event: KeyboardEvent) {
-    if (!edit || event.key !== "Escape" || event.defaultPrevented) return;
-    event.preventDefault();
-    void stopEditing();
-  }
-
-  interface EditPress {
-    index: number;
-    y: number;
-    x: number;
-    /// Row pitch (height plus gap), and how far the row may travel each way.
-    stride: number;
-    minDy: number;
-    maxDy: number;
-    /// The pressed row's centre, relative to the list's top.
-    center: number;
-  }
-  let editPress: EditPress | null = null;
-  let editDrag = $state<{ from: number; to: number; dy: number; stride: number } | null>(null);
-  let settling = $state(false);
-
-  function onRowPointerDown(event: PointerEvent, index: number) {
-    if (event.button !== 0 || event.pointerType === "touch" || editPress || !listEl) return;
-    const row = event.currentTarget as HTMLElement;
-    const slots = listEl.querySelectorAll<HTMLElement>("[data-slot]");
-    const rect = row.getBoundingClientRect();
-    const list = listEl.getBoundingClientRect();
-    editPress = {
-      index,
-      x: event.clientX,
-      y: event.clientY,
-      stride: Math.max(1, slots.length > 1 ? slots[1].offsetTop - slots[0].offsetTop : rect.height),
-      minDy: list.top - rect.top,
-      maxDy: list.bottom - rect.bottom,
-      center: rect.top - list.top + rect.height / 2,
-    };
-    window.addEventListener("pointermove", onEditMove);
-    window.addEventListener("pointerup", onEditUp);
-    window.addEventListener("pointercancel", endEditDrag);
-    window.addEventListener("keydown", onEditDragKey, true);
-  }
-
-  function onEditMove(event: PointerEvent) {
-    const press = editPress;
-    if (!press) return;
-    if (!editDrag) {
-      if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_THRESHOLD) return;
-      editDrag = { from: press.index, to: press.index, dy: 0, stride: press.stride };
-    }
-    const dy = Math.max(press.minDy, Math.min(press.maxDy, event.clientY - press.y));
-    editDrag.dy = dy;
-    editDrag.to = dragTarget(press.center + dy, press.stride, rows.length);
-  }
-
-  function onEditUp() {
-    const done = editDrag;
-    endEditDrag();
-    if (!done || done.from === done.to) return;
-    const row = rows[done.from];
-    // Rows hold their shifted transforms; snap (no glide) into the new order.
-    settling = true;
-    requestAnimationFrame(() => requestAnimationFrame(() => (settling = false)));
-    layout.move(done.from, done.to);
-    announce = movedText(row, done.to);
-  }
-
-  function onEditDragKey(event: KeyboardEvent) {
-    if (event.key !== "Escape" || !editDrag) return;
-    event.preventDefault();
-    event.stopPropagation();
-    endEditDrag();
-  }
-
-  function endEditDrag() {
-    editPress = null;
-    editDrag = null;
-    window.removeEventListener("pointermove", onEditMove);
-    window.removeEventListener("pointerup", onEditUp);
-    window.removeEventListener("pointercancel", endEditDrag);
-    window.removeEventListener("keydown", onEditDragKey, true);
-  }
-
-  $effect(() => endEditDrag);
-
-  function slotTransform(index: number): string | undefined {
-    if (!editDrag) return undefined;
-    if (index === editDrag.from) return `translateY(${editDrag.dy}px)`;
-    const shift = rowShift(index, editDrag.from, editDrag.to);
-    return shift === 0 ? undefined : `translateY(${shift * editDrag.stride}px)`;
-  }
 </script>
 
-{#snippet entry(key: CollectionKey)}
-  {@const item = COLLECTION_ITEMS[key]}
-  {@const route = { name: key } as Route}
-  <button class="nav-item" class:active={isActive(key)} aria-current={isActive(key) ? "page" : undefined} onclick={() => nav.goto(route)} use:prefetchIntent={route} title={item.label} aria-label={item.label}>
-    <Icon name={item.icon} />{#if !rail}<span>{item.label}</span>{/if}
-  </button>
-{/snippet}
-
-{#snippet localEntry(label: string, icon: IconName, route: Route, count: number = 0)}
-  {@const named = count > 0 ? t("nav.tagHealthCount", { label, count }) : label}
-  <button class="nav-item" class:active={isRouteActive(route)} aria-current={isRouteActive(route) ? "page" : undefined} onclick={() => nav.goto(route)} use:prefetchIntent={route} title={named} aria-label={named}>
-    <Icon name={icon} />{#if !rail}<span>{label}</span>{#if count > 0}<span class="nav-count tnum">{count}</span>{/if}{/if}
+{#snippet navItem(route: Route, label: string, icon: "home" | "search" | "history" | "settings", title: string = label)}
+  {@const active = nav.route.name === route.name}
+  <button class="nav-item pilled" class:active aria-current={active ? "page" : undefined} onclick={() => nav.goto(route)} {title} aria-label={label}>
+    {#if active}<span class="pill" data-pill aria-hidden="true"></span>{/if}
+    <Icon name={icon} />{#if !rail}<span>{label}</span>{/if}
   </button>
 {/snippet}
 
@@ -426,267 +297,168 @@
       </div>
     </div>
 
-    {#if !rail}
-      <div class="history">
-        <button disabled={!nav.canBack} onclick={() => nav.back()} title={t("nav.backHint", { key: "Alt+←" })} aria-label={t("nav.back")}><Icon name="chevron-left" /></button>
-        <button disabled={!nav.canForward} onclick={() => nav.forward()} title={t("nav.forwardHint", { key: "Alt+→" })} aria-label={t("nav.forward")}><Icon name="chevron-right" /></button>
+    <!-- While arranging, everything but the sources block rests (dimmed and inert). -->
+    <div class="shared" class:resting={arrange} inert={arrange}>
+      {#if !rail}
+        <div class="history">
+          <button disabled={!nav.canBack} onclick={() => nav.back()} title={t("nav.backHint", { key: "Alt+←" })} aria-label={t("nav.back")}><Icon name="chevron-left" /></button>
+          <button disabled={!nav.canForward} onclick={() => nav.forward()} title={t("nav.forwardHint", { key: "Alt+→" })} aria-label={t("nav.forward")}><Icon name="chevron-right" /></button>
+        </div>
+      {/if}
+
+      <!-- Shared by every source (V2-D11): the combined Home, Explore (every source's search,
+           T32), History and Settings. TIDAL's Feed is one of TIDAL's pages. -->
+      <div class="shared-pages" data-pill-group>
+        {@render navItem({ name: "home" }, t("route.home"), "home")}
+        {@render navItem({ name: "explore" }, t("route.explore"), "search", t("nav.exploreHint", { key: "Ctrl+F" }))}
+        {@render navItem({ name: "history", tab: "stats" }, t("route.history"), "history")}
+        {@render navItem({ name: "settings" }, t("route.settings"), "settings")}
       </div>
-    {/if}
 
-    {#if tidalShown}
-    <button class="nav-item" class:active={nav.route.name === "home"} aria-current={nav.route.name === "home" ? "page" : undefined} onclick={() => nav.goto({ name: "home" })} title={t("route.home")} aria-label={t("route.home")}>
-      <Icon name="home" />{#if !rail}<span>{t("route.home")}</span>{/if}
-    </button>
-    {/if}
-    <!-- Explore holds every source's search (T32), so it stays when TIDAL is off. -->
-    <button class="nav-item" class:active={nav.route.name === "explore"} aria-current={nav.route.name === "explore" ? "page" : undefined} onclick={() => nav.goto({ name: "explore" })} title={t("nav.exploreHint", { key: "Ctrl+F" })} aria-label={t("route.explore")}>
-      <Icon name="search" />{#if !rail}<span>{t("route.explore")}</span>{/if}
-    </button>
-    {#if tidalShown}
-    <button class="nav-item" class:active={nav.route.name === "feed"} aria-current={nav.route.name === "feed" ? "page" : undefined} onclick={() => nav.goto({ name: "feed" })} use:prefetchIntent={{ name: "feed" }} title={t("route.feed")} aria-label={t("route.feed")}>
-      <Icon name="bell" />{#if !rail}<span>{t("route.feed")}</span>{/if}
-    </button>
-    {/if}
-    <button class="nav-item" class:active={nav.route.name === "history"} aria-current={nav.route.name === "history" ? "page" : undefined} onclick={() => nav.goto({ name: "history", tab: "stats" })} title={t("route.history")} aria-label={t("route.history")}>
-      <Icon name="history" />{#if !rail}<span>{t("route.history")}</span>{/if}
-    </button>
-    <button class="nav-item" class:active={nav.route.name === "settings"} aria-current={nav.route.name === "settings" ? "page" : undefined} onclick={() => nav.goto({ name: "settings" })} title={t("route.settings")} aria-label={t("route.settings")}>
-      <Icon name="settings" />{#if !rail}<span>{t("route.settings")}</span>{/if}
-    </button>
-
-    {#each groupKeys as key (key)}
-    <div class="divider" role="separator"></div>
-
-    {#if key === "tidal"}
-    {#if rail}
-      <button class="nav-item" class:active={isActive("playlists")} aria-current={isActive("playlists") ? "page" : undefined} onclick={() => nav.goto({ name: "playlists" })} use:prefetchIntent={{ name: "playlists" }} title={t("nav.myCollection")} aria-label={t("nav.myCollection")}>
-        <Icon name="library" />
-      </button>
-    {:else}
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="collection-head" class:editing={edit} onkeydown={onEditKey}>
-        {#if !edit && allHidden}
-          <button class="section-head" onclick={() => layout.setOpen(!moreOpen)} aria-expanded={moreOpen}>
-            <span>{t("nav.myCollection")}</span>
-            <Icon name={moreOpen ? "chevron-down" : "chevron-right"} size={16} />
+      <!-- OxiTide's own playlists (V2-D21, V2-D11): cross-source, so they sit above the
+           sources block, which they do not belong to. Always shown: they depend on no source. -->
+      <div class="divider" role="separator"></div>
+      {#if rail}
+        <button
+          class="nav-item"
+          class:active={ownOpen !== null}
+          aria-current={ownOpen !== null ? "page" : undefined}
+          aria-haspopup="menu"
+          onclick={openOwnMenu}
+          title={t("nav.oxitidePlaylists")}
+          aria-label={t("nav.oxitidePlaylists")}
+        >
+          <Icon name="list-music" />
+        </button>
+      {:else}
+        <div class="playlist-head">
+          <span class="playlist-title" id="own-playlists-head">{t("nav.oxitidePlaylists")}</span>
+          <button class="mini" onclick={() => playlistActions.openCreateOxitide()} title={t("picker.newPlaylist")} aria-label={t("picker.newPlaylist")}>
+            <Icon name="plus" size={16} />
           </button>
-        {:else}
-          <div class="section-head static"><span>{t("nav.myCollection")}</span></div>
-        {/if}
-        <div class="head-actions" class:beside-chevron={!edit && allHidden}>
-          {#if edit}
-            <button class="mini" onclick={() => layout.reset()} title={t("nav.collection.reset")} aria-label={t("nav.collection.resetLabel")}>
-              <Icon name="undo-2" size={16} />
-            </button>
-            <button class="mini done" bind:this={doneButton} onclick={stopEditing} title={t("common.done")} aria-label={t("nav.collection.doneLabel")}>
-              <Icon name="check" size={16} />
-            </button>
-          {:else}
-            <button class="mini edit-toggle" bind:this={editButton} onclick={startEditing} title={t("nav.collection.edit")} aria-label={t("nav.collection.edit")}>
-              <Icon name="pencil" size={14} />
+          {#if m3u8}
+            <button
+              class="mini"
+              disabled={m3u8.busy}
+              onclick={() => void m3u8.importPlaylist()}
+              title={t("m3u8.import")}
+              aria-label={t("m3u8.import")}
+            >
+              <Icon name="download" size={16} />
             </button>
           {/if}
         </div>
-      </div>
-    {/if}
-
-    {#if edit}
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="edit" onkeydown={onEditKey}>
-        <p class="edit-hint" id="collection-edit-hint">{t("nav.collection.editHint")}</p>
-        <ul class="edit-list" class:settling class:dragging={editDrag !== null} bind:this={listEl} aria-label={t("nav.collection.arrange")}>
-          {#each rows as row, i (row)}
-            <li class="slot" data-slot class:lifted={editDrag?.from === i} style:transform={slotTransform(i)}>
-              {#if row === "line"}
-                <button
-                  class="edit-row line-row"
-                  data-row={row}
-                  aria-label={t("nav.collection.lineLabel")}
-                  aria-describedby="collection-edit-hint"
-                  onpointerdown={(event) => onRowPointerDown(event, i)}
-                  onkeydown={(event) => onRowKey(event, i)}
-                >
-                  <span class="rule"></span>
-                  <span class="rule-label">{t("nav.collection.hiddenBelow")}</span>
-                  <span class="rule"></span>
-                  <Icon name="grip-vertical" size={16} />
-                </button>
+        <div class="own" role="group" aria-labelledby="own-playlists-head">
+          {#each own as p (p.id)}
+            {@const route = { name: "playlist", id: p.id } as Route}
+            {@const active = ownOpen === p.id}
+            {@const state = playlistRowState(playSource.playlistId === p.id, active)}
+            {@const drop = dropStateOf(p.id)}
+            {@const adding = dragDrop.pending.has(playlistDropKey(p.id))}
+            <button
+              class="nav-item own-row"
+              class:active={state === "active" || state === "source-active"}
+              class:source={state === "source" || state === "source-active"}
+              class:drop-target={drop === "target"}
+              class:drop-refused={drop === "refused"}
+              data-drop-refused={drop === "refused" ? "" : undefined}
+              aria-busy={adding || undefined}
+              aria-current={active ? "page" : undefined}
+              onclick={() => nav.goto(route)}
+              use:dropZone={oxitidePlaylistDropZone(p, playlistActions, () => nav.goto(route))}
+              use:dragSource={() => ({ kind: "collection", target: { kind: "playlist", id: p.id, title: p.name } })}
+              title={p.name}
+            >
+              {#if state === "source" || state === "source-active"}
+                <NowPlayingMark {playing} size={16} />
               {:else}
-                <button
-                  class="edit-row"
-                  class:below={i > lineIndex}
-                  data-row={row}
-                  aria-label={t("nav.collection.rowLabel", { item: COLLECTION_ITEMS[row].label, state: rowState(i) })}
-                  aria-describedby="collection-edit-hint"
-                  onpointerdown={(event) => onRowPointerDown(event, i)}
-                  onkeydown={(event) => onRowKey(event, i)}
-                >
-                  <Icon name={COLLECTION_ITEMS[row].icon} />
-                  <span class="edit-label">{COLLECTION_ITEMS[row].label}</span>
-                  <Icon name="grip-vertical" size={16} />
-                </button>
+                <Icon name="list-music" size={16} />
               {/if}
-            </li>
+              <span class="own-name">{p.name}</span>
+              <span class="own-count tnum">{p.count}</span>
+            </button>
           {/each}
-        </ul>
-        <div class="sr-only" aria-live="polite">{announce}</div>
-      </div>
-    {:else}
-      {#each shown as key (key)}
-        {@render entry(key)}
-      {/each}
-      {#if hidden.length > 0}
-        {#if rail}
-          <button class="nav-item" onclick={() => layout.setOpen(!moreOpen)} aria-expanded={moreOpen} title={moreOpen ? t("nav.showLess") : t("nav.showMore")} aria-label={moreOpen ? t("nav.showLess") : t("nav.showMore")}>
-            <Icon name={moreOpen ? "chevron-up" : "chevron-down"} />
-          </button>
-        {:else if !allHidden}
-          <button class="section-head sub" onclick={() => layout.setOpen(!moreOpen)} aria-expanded={moreOpen}>
-            <span>{moreOpen ? t("nav.showLess") : t("nav.showMore")}</span>
-            <Icon name={moreOpen ? "chevron-up" : "chevron-down"} size={16} />
-          </button>
-        {/if}
-        {#if moreOpen}
-          {#each hidden as key (key)}
-            {@render entry(key)}
-          {/each}
-        {/if}
-      {/if}
-    {/if}
-    {:else if key === "local" && local}
-      {#if !rail}
-        <!-- The chip is the only reader of the scan's activity: the activity is passed
-             straight through and nothing here reads it (a scan's ticks re-render no list). -->
-        <div class="section-head static">
-          <span>{t("source.local")}</span>
-          <SourceStateChip state={local.state} message={local.message} activity={sources.activity("local")} />
+          {#if own.length === 0 && oxitidePlaylists.loaded}
+            <p class="muted own-empty">{t("nav.oxitideEmpty")}</p>
+          {/if}
         </div>
       {/if}
-      {#if local.state === "needs_setup"}
-        <button class="nav-item" onclick={() => openLocalSetup(nav)} title={t("nav.local.setUp")} aria-label={t("nav.local.setUp")}>
-          <Icon name="hard-drive" />{#if !rail}<span>{t("nav.local.setUp")}</span>{/if}
-        </button>
-      {:else}
-        {@render localEntry(t("route.albums"), "disc-3", { name: "local-albums" })}
-        {@render localEntry(t("route.artists"), "user", { name: "local-artists" })}
-        {@render localEntry(t("route.tracks"), "music", { name: "local-tracks" })}
-        {@render localEntry(t("route.folders"), "folder", { name: "local-folders" })}
-        {@render localEntry(t("route.tagHealth"), "shield-check", { name: "local-tag-health" }, tagHealth.count)}
-      {/if}
-    {/if}
-    {/each}
+    </div>
 
-    <!-- OxiTide's own playlists (V2-D21, V2-D11): cross-source, so a section of their
-         own after the per-source groups and before TIDAL's playlist tree (the tree is
-         unbounded). Always shown: they depend on no source. -->
-    <div class="divider" role="separator"></div>
     {#if rail}
-      <button
-        class="nav-item"
-        class:active={ownOpen !== null}
-        aria-current={ownOpen !== null ? "page" : undefined}
-        aria-haspopup="menu"
-        onclick={openOwnMenu}
-        title={t("nav.oxitidePlaylists")}
-        aria-label={t("nav.oxitidePlaylists")}
-      >
-        <Icon name="list-music" />
-      </button>
+      <div class="divider" role="separator"></div>
     {:else}
-      <div class="playlist-head">
-        <span class="playlist-title" id="own-playlists-head">{t("nav.oxitidePlaylists")}</span>
-        <button class="mini" onclick={() => playlistActions.openCreateOxitide()} title={t("picker.newPlaylist")} aria-label={t("picker.newPlaylist")}>
-          <Icon name="plus" size={16} />
-        </button>
-        {#if m3u8}
+      <!-- The rule above the sources holds the way into Arrange sidebar. -->
+      <div class="sources-rule" class:arranging={arrange}>
+        <span class="rule-line"></span>
+        {#if !arrange}
           <button
-            class="mini"
-            disabled={m3u8.busy}
-            onclick={() => void m3u8.importPlaylist()}
-            title={t("m3u8.import")}
-            aria-label={t("m3u8.import")}
+            class="mini arrange-toggle"
+            bind:this={arrangeButton}
+            onclick={startArranging}
+            title={t("nav.arrange.title")}
+            aria-label={t("nav.arrange.title")}
           >
-            <Icon name="download" size={16} />
+            <Icon name="pencil" size={14} />
           </button>
-        {/if}
-      </div>
-      <div class="own" role="group" aria-labelledby="own-playlists-head">
-        {#each own as p (p.id)}
-          {@const route = { name: "playlist", id: p.id } as Route}
-          {@const active = ownOpen === p.id}
-          {@const state = playlistRowState(playSource.playlistId === p.id, active)}
-          {@const drop = dropStateOf(p.id)}
-          {@const adding = dragDrop.pending.has(playlistDropKey(p.id))}
-          <button
-            class="nav-item own-row"
-            class:active={state === "active" || state === "source-active"}
-            class:source={state === "source" || state === "source-active"}
-            class:drop-target={drop === "target"}
-            class:drop-refused={drop === "refused"}
-            data-drop-refused={drop === "refused" ? "" : undefined}
-            aria-busy={adding || undefined}
-            aria-current={active ? "page" : undefined}
-            onclick={() => nav.goto(route)}
-            use:dropZone={oxitidePlaylistDropZone(p, playlistActions, () => nav.goto(route))}
-            use:dragSource={() => ({ kind: "collection", target: { kind: "playlist", id: p.id, title: p.name } })}
-            title={p.name}
-          >
-            {#if state === "source" || state === "source-active"}
-              <NowPlayingMark {playing} size={16} />
-            {:else}
-              <Icon name="list-music" size={16} />
-            {/if}
-            <span class="own-name">{p.name}</span>
-            <span class="own-count tnum">{p.count}</span>
-          </button>
-        {/each}
-        {#if own.length === 0 && oxitidePlaylists.loaded}
-          <p class="muted own-empty">{t("nav.oxitideEmpty")}</p>
         {/if}
       </div>
     {/if}
 
-    {#if tidalShown}
-    <div class="divider" role="separator"></div>
-
-    {#if !rail}
-      <div class="playlist-head">
-        <span class="playlist-title">{t("route.playlists")}</span>
-        <button
-          class="mini"
-          onclick={openCreateMenu}
-          title={t("nav.newPlaylistOrFolder")}
-          aria-label={t("nav.newPlaylistOrFolder")}
-        >
-          <Icon name="plus" size={16} />
-        </button>
-        <button
-          class="mini"
-          onclick={openViewMenu}
-          title={t("nav.playlistView")}
-          aria-label={t("nav.playlistViewLabel")}
-        >
-          <Icon name="sliders-horizontal" size={16} />
-        </button>
-      </div>
-    {/if}
-    <div class="tree">
-      {#if collection.error}
-        <p class="muted tree-error">{collection.error}</p>
+    <div class="sources">
+      {#if arrange}
+        <SidebarArrange
+          list={arrangeable}
+          hidden={layout.prefs.hidden}
+          view={layout.prefs.view}
+          {layout}
+          initialOpen={openKey}
+          {nowSource}
+          {playing}
+          onMoveSource={(from, to) => void moveSource(from, to)}
+          onDone={stopArranging}
+        />
       {:else}
-        <PlaylistTree entries={collection.root} {collection} {nav} {actions} {rail} {playing} {playlistActions} />
+        <SourceNav
+          {nav}
+          {rail}
+          hoverFlyouts={!canPeek}
+          view={layout.prefs.view}
+          list={shown}
+          {openKey}
+          onOpen={openSource}
+          onArrange={startArranging}
+          {nowSource}
+          {playing}
+          {collection}
+          {playlistActions}
+          {actions}
+          {layout}
+          scroller={scrollEl}
+          ghosts={ghostEl}
+        />
       {/if}
     </div>
-    {/if}
   </div>
+  <!-- What just left the sources block (an old source's pages, the last page's pill) fades
+       here, over the scroll area, so it never adds to the scroll height. -->
+  <div class="ghosts" bind:this={ghostEl} aria-hidden="true"></div>
 </nav>
 
 <style>
   .sidebar {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 2px;
     font-size: calc(var(--font-body-size) + 1px);
+  }
+  /* Laid over the scroll area when something fades in it (navMotion.ts). */
+  .ghosts {
+    position: absolute;
+    z-index: 2;
+    overflow: hidden;
+    pointer-events: none;
   }
   /* Nav + playlist tree share one scroll area; the tree must not shrink as a
      flex item or its rows spill out of the box (the old footer bug). */
@@ -703,8 +475,24 @@
        (none when the bar floats over the main column only, app.css). */
     margin: -12px -12px 0;
     padding: 12px 12px calc(var(--sidebar-clear, var(--player-height)) + 12px);
+    /* An opened source's name keeps its place by itself (navMotion.ts); the browser's own
+       anchoring would fight it. */
+    overflow-anchor: none;
     /* The list edge fade (app.css): hidden past the player bar's top edge. */
     --fade-clear: var(--sidebar-clear, var(--player-height));
+  }
+  .shared,
+  .sources {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+  .shared {
+    transition: opacity var(--dur-state) var(--ease-enter);
+  }
+  .shared.resting {
+    opacity: 0.38;
   }
   .top {
     display: flex;
@@ -763,6 +551,29 @@
     background: color-mix(in srgb, var(--accent) 12%, transparent);
     color: var(--accent);
   }
+  .shared-pages {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  /* The shared pages draw the current page's tint as a pill of its own (as a source's pages
+     do), so it can glide between them; the content sits above it. */
+  .nav-item.pilled {
+    position: relative;
+    isolation: isolate;
+  }
+  .nav-item.pilled.active,
+  .nav-item.pilled.active:hover {
+    background: transparent;
+  }
+  .pill {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    pointer-events: none;
+  }
   /* Windows contrast themes (A-3): the current page is framed (the tint is
      dropped). */
   @media (forced-colors: active) {
@@ -776,173 +587,41 @@
     background: var(--line);
     margin: 8px 4px;
   }
-  .section-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-    padding: 8px 9px;
-    color: var(--text-muted);
-    font-size: 12.5px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-  .section-head:hover {
-    color: var(--text);
-  }
-  .section-head.sub {
-    font-weight: 500;
-    text-transform: none;
-    letter-spacing: normal;
-    padding-left: 32px;
-  }
-  /* My Collection's header: the label (a chevron toggle only when every entry
-     is below the line) with the edit pencil, or Reset/Done while editing. */
-  .collection-head {
+  /* The divider above the sources, with Arrange sidebar's pencil at its end. The pencil shows
+     while the pointer is over the sources (or it has the focus); the line stops short of it. */
+  .sources-rule {
     position: relative;
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    height: 17px;
+    margin: 0 4px;
   }
-  .section-head.static:hover {
-    color: var(--text-muted);
+  .rule-line {
+    flex: 1;
+    height: 1px;
+    background: var(--line);
   }
-  .head-actions {
+  .arrange-toggle {
     position: absolute;
     top: 50%;
-    /* Centred where the chevron would sit ((40px - 24px) / 2 from the edge),
-       or just left of it when the chevron is there. */
-    right: 5px;
-    display: flex;
-    gap: 2px;
-    transform: translateY(-50%);
-  }
-  .head-actions.beside-chevron {
-    right: 29px;
-  }
-  .edit-toggle {
+    right: 1px;
     opacity: 0;
+    transform: translateY(-50%);
     transition: opacity var(--dur-micro) var(--ease-enter);
   }
-  .collection-head:hover .edit-toggle,
-  .edit-toggle:focus-visible {
+  .sources-rule:hover .arrange-toggle,
+  .scroll:has(.sources:hover) .arrange-toggle,
+  .arrange-toggle:focus-visible {
     opacity: 1;
   }
-  .mini.done {
-    color: var(--accent);
+  .sources-rule:hover .rule-line,
+  .scroll:has(.sources:hover) .rule-line,
+  .sources-rule:has(.arrange-toggle:focus-visible) .rule-line {
+    margin-right: 30px;
   }
-  .edit-hint {
-    margin: 0 0 4px;
-    padding: 0 9px;
-    color: var(--text-muted);
-    font-size: 12px;
-    line-height: 1.4;
-  }
-  .edit-list {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    user-select: none;
-    touch-action: none;
-  }
-  .slot {
-    position: relative;
-    transition: transform var(--dur-micro) var(--ease-enter);
-  }
-  .edit-list.settling .slot,
-  .slot.lifted {
-    transition: none;
-  }
-  .slot.lifted {
-    z-index: 1;
-  }
-  .edit-row {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    width: 100%;
-    height: 36px;
-    padding: 0 9px;
-    border-radius: var(--radius-control);
-    color: var(--text-muted);
-    text-align: left;
-    cursor: grab;
-  }
-  .edit-row > :global(svg:first-child) {
-    width: 20px;
-    height: 20px;
-    flex-shrink: 0;
-  }
-  .edit-row > :global(svg:last-child) {
-    flex-shrink: 0;
-    color: var(--text-muted);
-    opacity: 0.7;
-  }
-  .edit-label {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .edit-row.below {
-    opacity: 0.6;
-  }
-  .edit-row:hover,
-  .edit-row:focus-visible {
-    background: var(--surface-2);
-    color: var(--text);
-    opacity: 1;
-  }
-  .edit-list.dragging .edit-row {
-    cursor: grabbing;
-  }
-  .edit-list.dragging .edit-row:hover {
-    background: none;
-  }
-  .slot.lifted .edit-row,
-  .edit-list.dragging .slot.lifted .edit-row:hover {
-    background: var(--surface-2);
-    color: var(--text);
-    opacity: 1;
-    box-shadow: var(--shadow-panel);
-  }
-  .line-row {
-    gap: 8px;
-    color: var(--accent);
-  }
-  .rule {
-    flex: 1;
-    height: 2px;
-    border-radius: 1px;
-    background: currentColor;
-    opacity: 0.55;
-  }
-  .rule-label {
-    font-size: 11.5px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-  .line-row:hover,
-  .line-row:focus-visible,
-  .slot.lifted .line-row {
-    color: var(--accent);
-  }
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .slot,
-    .edit-toggle {
-      transition: none;
-    }
+  .sources-rule.arranging .rule-line {
+    background: transparent;
   }
   .playlist-head {
     display: flex;
@@ -970,9 +649,6 @@
   .mini:hover {
     background: var(--surface-2);
     color: var(--text);
-  }
-  .tree {
-    flex-shrink: 0;
   }
   /* OxiTide's playlists: compact rows (name, count) in the nav-item look. The open
      page takes the accent tint, the playing source the accent label and mark, and a
@@ -1003,13 +679,6 @@
     font-size: 12px;
     opacity: 0.8;
   }
-  /* The issue count on the Tag health entry: the same quiet figure as a playlist's. */
-  .nav-count {
-    flex: none;
-    margin-left: auto;
-    font-size: 12px;
-    opacity: 0.8;
-  }
   .own-row.source {
     color: var(--accent);
   }
@@ -1032,9 +701,11 @@
       outline-offset: -2px;
     }
   }
-  .tree-error {
-    padding: 0 9px;
-    font-size: 12.5px;
+  @media (prefers-reduced-motion: reduce) {
+    .shared,
+    .arrange-toggle {
+      transition: none;
+    }
   }
   .rail .nav-item {
     justify-content: center;
@@ -1070,9 +741,6 @@
   }
   .rail .top:has(.collapse:hover, .collapse:focus-visible) .wordmark {
     opacity: 0;
-  }
-  .rail .tree :global(.row) {
-    justify-content: center;
   }
   /* Hover-expanded rail: wider than its grid track, so it overlays the page.
      It stops at the player bar (like the floating queue) instead of covering

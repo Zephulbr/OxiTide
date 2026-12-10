@@ -1,11 +1,19 @@
-import { api, type OxitidePlaylist, type OxitidePlaylistEntry, type QueueItem, type SourceState } from "./api";
+import { api, type AudioFormat, type OxitidePlaylist, type OxitidePlaylistEntry, type Quality, type QueueItem, type SourceState } from "./api";
 import { refSource, type PlaylistRef, type TrackRef } from "./refs";
 import type { TrackRow } from "./rows";
 
 /// One playlist entry as a shared track row. The row comes from the entry's
 /// snapshot (V2-D21), so it renders with its source off and never waits on one.
-/// `available` is true until a source says otherwise (`availabilityOf`).
-export function entryRow(entry: OxitidePlaylistEntry, available = true): TrackRow {
+/// `available` is true until a source says otherwise (`availabilityOf`), which also
+/// brings what the snapshot lacks for the quality badge: a file's format, a
+/// stream's tier (UP-D3).
+export interface EntryFacts {
+  available: boolean;
+  format?: AudioFormat;
+  quality?: Quality;
+}
+
+export function entryRow(entry: OxitidePlaylistEntry, facts: EntryFacts = { available: true }): TrackRow {
   const item: QueueItem = entry.snapshot;
   return {
     track: entry.track,
@@ -17,7 +25,9 @@ export function entryRow(entry: OxitidePlaylistEntry, available = true): TrackRo
     duration_secs: item.duration_secs,
     art: item.cover ?? undefined,
     added: new Date(entry.added_at).toISOString(),
-    available,
+    format: facts.format,
+    quality: facts.quality,
+    available: facts.available,
   };
 }
 
@@ -34,19 +44,19 @@ export function entryRow(entry: OxitidePlaylistEntry, available = true): TrackRo
 export async function availabilityOf(
   refs: readonly TrackRef[],
   stateOf: (source: string) => SourceState | undefined,
-): Promise<Map<TrackRef, boolean>> {
+): Promise<Map<TrackRef, EntryFacts>> {
   const bySource = new Map<string, TrackRef[]>();
   for (const ref of new Set(refs)) {
     const group = bySource.get(refSource(ref));
     if (group === undefined) bySource.set(refSource(ref), [ref]);
     else group.push(ref);
   }
-  const answers = new Map<TrackRef, boolean>();
+  const answers = new Map<TrackRef, EntryFacts>();
   await Promise.all(
     [...bySource].map(async ([source, group]) => {
       const state = stateOf(source);
       if (state === "disabled") {
-        for (const ref of group) answers.set(ref, false);
+        for (const ref of group) answers.set(ref, { available: false });
         return;
       }
       if (state !== undefined && state !== "ready" && state !== "offline") return;
@@ -54,7 +64,12 @@ export async function availabilityOf(
         const found = await api.getTrackSummaries(group);
         group.forEach((ref, index) => {
           const summary = found[index] ?? null;
-          answers.set(ref, summary !== null && summary.available);
+          answers.set(
+            ref,
+            summary === null
+              ? { available: false }
+              : { available: summary.available, format: summary.format, quality: summary.quality },
+          );
         });
       } catch {
         // This source could not answer: its rows stay as the snapshot says.

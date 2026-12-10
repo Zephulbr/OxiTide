@@ -49,7 +49,7 @@ describe("trackRowFromTidal", () => {
 
   it("carries TIDAL's extras: tier, rank, date added, popularity and album order", () => {
     const row = trackRowFromTidal(tidalTrack());
-    expect(row.tier).toEqual({ label: "MAX", top: true });
+    expect(row.quality).toBe("max");
     expect(row.quality_rank).toBe(3);
     expect(row.added).toBe("2025-08-06T17:50:35.372+0000");
     expect(row.popularity).toBe(71);
@@ -62,17 +62,22 @@ describe("trackRowFromTidal", () => {
     expect(row.released).toBe("2019-02-01");
   });
 
-  it("labels the lossless tier without the top flag", () => {
-    expect(trackRowFromTidal(tidalTrack({ audioQuality: "LOSSLESS" })).tier).toEqual({
-      label: "LOSSLESS",
-      top: false,
-    });
-    expect(trackRowFromTidal(tidalTrack({ audioQuality: "HIGH" })).tier).toEqual({ label: "AAC", top: false });
+  it("reads the tier from audioQuality without the HiRes tag", () => {
+    const untagged = { mediaMetadata: { tags: ["LOSSLESS"] } };
+    expect(trackRowFromTidal(tidalTrack({ audioQuality: "LOSSLESS", ...untagged })).quality).toBe("lossless");
+    expect(trackRowFromTidal(tidalTrack({ audioQuality: "HIGH", ...untagged })).quality).toBe("high");
+    expect(trackRowFromTidal(tidalTrack({ audioQuality: "HI_RES_LOSSLESS", ...untagged })).quality).toBe("max");
+  });
+
+  it("takes the HiRes tag over a LOSSLESS audioQuality (TIDAL sends both for hi-res)", () => {
+    const hiRes = { audioQuality: "LOSSLESS", mediaMetadata: { tags: ["LOSSLESS", "HIRES_LOSSLESS"] } };
+    expect(trackRowFromTidal(tidalTrack(hiRes)).quality).toBe("max");
   });
 
   it("has no tier for an unknown or missing quality", () => {
-    expect(trackRowFromTidal(tidalTrack({ audioQuality: null })).tier).toBeUndefined();
-    expect(trackRowFromTidal(tidalTrack({ audioQuality: "SURROUND" })).tier).toBeUndefined();
+    const untagged = { mediaMetadata: { tags: [] } };
+    expect(trackRowFromTidal(tidalTrack({ audioQuality: null, ...untagged })).quality).toBeUndefined();
+    expect(trackRowFromTidal(tidalTrack({ audioQuality: "SURROUND", ...untagged })).quality).toBeUndefined();
   });
 
   it("ranks a HiRes-tagged track above its tier name, and an untiered track not at all", () => {

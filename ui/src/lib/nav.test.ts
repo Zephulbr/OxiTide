@@ -579,6 +579,23 @@ describe("Local routes", () => {
     expect(parseRoute({ name: "local-folder", id: 3 })).toBeNull();
   });
 
+  it("keeps a folder's path line, and drops a damaged or very deep one", () => {
+    const trail = [{ id: "a", label: "Music" }, { id: "b", label: "Rock" }];
+    expect(parseRoute({ name: "local-folder", id: "c", label: "Live", trail })).toEqual({
+      name: "local-folder",
+      id: "c",
+      label: "Live",
+      trail,
+    });
+    expect(parseRoute({ name: "local-folder", id: "c", trail: [{ id: "a" }] })).toEqual({ name: "local-folder", id: "c" });
+    const deep = Array.from({ length: 13 }, (_, i) => ({ id: `f${i}`, label: "x" }));
+    expect(parseRoute({ name: "local-folder", id: "c", trail: deep })).toEqual({ name: "local-folder", id: "c" });
+    expect(parseRoute({ name: "local-folder", id: "c", trail: [{ id: "x".repeat(1025), label: "x" }] })).toEqual({
+      name: "local-folder",
+      id: "c",
+    });
+  });
+
   it("refuses a folder id too long to be a library id", () => {
     expect(parseRoute({ name: "local-folder", id: "x".repeat(8192) })).not.toBeNull();
     expect(parseRoute({ name: "local-folder", id: "x".repeat(8193) })).toBeNull();

@@ -52,10 +52,13 @@
     border-radius: var(--radius-card);
     background: var(--surface-1);
   }
+  /* Wraps: when the actions no longer fit beside a 220px title they take a line of their own
+     (a source card's strip in a narrow window). */
   header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
+    gap: 10px 12px;
     padding: 14px 18px;
     border-bottom: 1px solid var(--line);
   }
@@ -70,7 +73,7 @@
     color: var(--accent);
   }
   .titles {
-    flex: 1 1 auto;
+    flex: 1 1 220px;
     min-width: 0;
   }
   h3 {
@@ -87,9 +90,11 @@
   }
   .actions {
     display: flex;
-    flex: none;
+    flex: 0 1 auto;
     align-items: center;
     gap: 8px;
+    min-width: 0;
+    margin-left: auto;
   }
   .set-section:global([data-found])::after {
     content: "";

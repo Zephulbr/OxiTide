@@ -50,6 +50,9 @@ export interface DragDrop {
   readonly verdict: Verdict | null;
   /// Zones whose drop is still running.
   readonly pending: ReadonlySet<string>;
+  /// The spring-loaded zone the pointer rests on while its dwell runs (the sidebar's source
+  /// names sweep a fill over it); null once it opens, and at rest.
+  readonly springing: string | null;
   /// A press on a drag source; the drag starts once it moves past the
   /// threshold.
   press(event: PointerEvent, get: PayloadGetter): void;
@@ -82,6 +85,8 @@ export function createDragDrop(): DragDrop {
   let target: DropZone | null = null;
   let scrollZone: DropZone | null = null;
   let springKey: string | null = null;
+  /// The spring zone whose dwell is running (cleared when it opens or the pointer leaves).
+  let springing = $state<string | null>(null);
   let springTimer: ReturnType<typeof setTimeout> | undefined;
   let verdicts = new Map<string, Verdict | null>();
 
@@ -153,10 +158,13 @@ export function createDragDrop(): DragDrop {
     if (spring?.key !== springKey) {
       clearTimeout(springTimer);
       springKey = spring?.key ?? null;
+      springing = null;
       const open = spring?.spring?.open;
       if (spring && open) {
         const key = spring.key;
+        springing = key;
         springTimer = setTimeout(() => {
+          if (springing === key) springing = null;
           if (springKey === key) open();
         }, spring.spring?.ms ?? 0);
       }
@@ -239,6 +247,7 @@ export function createDragDrop(): DragDrop {
     frame = 0;
     clearTimeout(springTimer);
     springKey = null;
+    springing = null;
     target?.leave?.();
     target = null;
     scrollZone = null;
@@ -298,6 +307,9 @@ export function createDragDrop(): DragDrop {
     },
     get pending() {
       return pending;
+    },
+    get springing() {
+      return springing;
     },
     press,
     begin(payload, at) {

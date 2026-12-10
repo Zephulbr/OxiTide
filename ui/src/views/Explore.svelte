@@ -4,8 +4,9 @@
   import Carousel from "../lib/components/Carousel.svelte";
   import MediaCard from "../lib/components/MediaCard.svelte";
   import SearchResultsView from "../lib/components/SearchResultsView.svelte";
-  import SearchTabs from "../lib/components/SearchTabs.svelte";
   import SearchTopView from "../lib/components/SearchTopView.svelte";
+  import ScopeLight from "../lib/components/ScopeLight.svelte";
+  import SearchScopeSwitch from "../lib/components/SearchScopeSwitch.svelte";
   import SourceNotice from "../lib/components/SourceNotice.svelte";
   import SourcePanel from "../lib/components/SourcePanel.svelte";
   import { buildNewToYou, topArtistNames, type NewArtist } from "../lib/exploreSuggest";
@@ -14,19 +15,22 @@
   import { splitQuickLinks, withoutVideoLinks } from "../lib/pageLinks";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
-  import Icon from "../lib/components/Icon.svelte";
+  import Icon, { type IconName } from "../lib/components/Icon.svelte";
   import Loading from "../lib/components/Loading.svelte";
   import PageSections from "../lib/components/PageSections.svelte";
   import { libraryErrorMessage, openLocalSetup } from "../lib/localLibrary";
   import { playLocalRows } from "../lib/localPlayback";
   import SearchField from "../lib/components/SearchField.svelte";
   import { createSearch } from "../lib/search.svelte";
+  import { lastSearch } from "../lib/lastSearch";
   import { searchHistory } from "../lib/searchHistory.svelte";
+  import { RecentOffer } from "../lib/recentOffer.svelte";
   import { createSearchPages } from "../lib/searchPages.svelte";
   import { playSearchFrom } from "../lib/searchPlay";
   import { sourceBlock, sourceKinds, tidalBlock, type BlockKind } from "../lib/searchBlocks";
   import { kindsWithResults, searchCorrecting } from "../lib/searchResults";
-  import { canAnswer, pickTab, rememberedTab, resolveTab, searchSources, sourceLabel, sourceNotice, TOP, type PanelData } from "../lib/searchTabs";
+  import { canAnswer, searchSources, sourceLabel, sourceNotice, type PanelData } from "../lib/searchTabs";
+  import { ALL, inScope, resolveScope, scopeOptions, scopePlaceholder, searchScope, sourceIcon, stepScope } from "../lib/searchScope.svelte";
   import { createSourceSearch, SOURCE_SEARCH_LIMIT } from "../lib/sourceSearch.svelte";
   import { sources, type SourceEntry } from "../lib/sources.svelte";
   import { fetchShared, load as loadCached, peek } from "../lib/viewCache";
@@ -67,10 +71,25 @@
     fetch: () => api.searchSource(source, query, SOURCE_SEARCH_LIMIT),
   });
 
-  /// TIDAL's search asks TIDAL only while TIDAL can answer (V2-D36). A search
-  /// that met a sign-out or a set-up is asked again once TIDAL can answer.
+  /// The search scope (UP-D1): All or one source. The route's, else the one picked
+  /// last. Only the sources in scope are asked. Declared before the searches:
+  /// applying the route below runs one at once.
+  let scope = $state(untrack(() => (nav.route.name === "explore" ? nav.route.scope : undefined) ?? searchScope.value));
+  /// The scope in force: a scope whose source stopped searching is All meanwhile,
+  /// and with one source that searches it is that source.
+  const activeScope = $derived(resolveScope(sources.list, scope));
+  /// The same, read fresh: the searches' callbacks can run after the page has
+  /// gone (a debounce that fires late), when its deriveds are inert.
+  const scopeNow = () => resolveScope(sources.list, scope);
+
+  /// TIDAL's search asks TIDAL only while TIDAL is in scope and can answer
+  /// (V2-D36). A search it skipped is asked again once both hold.
   let tidalWaiting = false;
   const search = createSearch(async (query) => {
+    if (!inScope(scopeNow(), "tidal")) {
+      tidalWaiting = true;
+      throw new Error("TIDAL is not in the search scope");
+    }
     if (!canAnswer(sources.get("tidal"))) {
       tidalWaiting = true;
       throw new Error("TIDAL cannot answer right now");
@@ -84,7 +103,7 @@
     peek: (source, query) => peek(sourceAnswer(source, query)),
     sources: () =>
       searchSources(sources.list)
-        .filter((entry) => entry.key !== "tidal" && canAnswer(entry))
+        .filter((entry) => entry.key !== "tidal" && inScope(scopeNow(), entry.key) && canAnswer(entry))
         .map((entry) => entry.key),
   });
   /// Leaving the page drops a pending run, so it never asks for a query nobody
@@ -124,19 +143,29 @@
     if (results) untrack(() => pages.seed(results, query));
   });
 
-  /// The search in the route (`q`, `kind`) and the one on screen follow each
-  /// other: a settled search or a chip writes the route in place (no new
-  /// history entry per keystroke), and a route that differs from what was
-  /// last written (mount, Back, the sidebar's plain Explore) is applied.
+  /// The search in the route (`q`, `kind`, `scope`) and the one on screen follow
+  /// each other: a settled search, a chip or a scope pick writes the route in
+  /// place (no new history entry per keystroke), and a route that differs from
+  /// what was last written (mount, Back, the sidebar's plain Explore) is applied.
+  /// A route with no scope starts on the one picked last.
   let written: string | null = null;
-  const routeKey = (q: string, k: SearchKind | "all") => `${q}\n${k}`;
+  /// Bumped when a route with no query reopens the last search, so the route
+  /// is written even when the search on screen is already that one.
+  let reopened = $state(0);
+  const routeKey =(q: string, k: SearchKind | "all", s: string) => `${q}\n${k}\n${s}`;
 
   function applyRoute(route: Route) {
     if (route.name !== "explore") return;
-    const q = route.q?.trim() ?? "";
-    const k = route.kind ?? "all";
-    written = routeKey(q, k);
+    written = routeKey(route.q?.trim() ?? "", route.kind ?? "all", route.scope ?? "");
+    // A route with no query (the sidebar's Explore, Ctrl+F) opens this session's
+    // last search; the effect below then writes its query into the route.
+    const shown = route.q?.trim() ? route : (lastSearch.get() ?? route);
+    if (shown !== route) reopened++;
+    const q = shown.q?.trim() ?? "";
+    const k = shown.kind ?? "all";
+    if (q) lastSearch.remember(shown);
     kind = k;
+    scope = shown.scope ?? searchScope.value;
     if (!q) {
       search.reset();
       sourceSearch.reset();
@@ -161,53 +190,62 @@
     const route = nav.route;
     untrack(() => {
       if (route.name !== "explore") return;
-      const key = routeKey(route.q?.trim() ?? "", route.kind ?? "all");
+      const key = routeKey(route.q?.trim() ?? "", route.kind ?? "all", route.scope ?? "");
       if (key !== written) applyRoute(route);
     });
   });
 
   $effect(() => {
+    const s = scope;
+    void reopened;
     // Mid-search the old route stands; it moves once the results land.
     if (search.loading) return;
     const q = search.query.trim() ? search.settledQuery : "";
     const k = q ? kind : "all";
     untrack(() => {
-      const key = routeKey(q, k);
+      const key = routeKey(q, k, q ? s : "");
       if (key === written || nav.route.name !== "explore") return;
       written = key;
-      nav.replace(q ? (k === "all" ? { name: "explore", q } : { name: "explore", q, kind: k }) : { name: "explore" });
+      const route: Extract<Route, { name: "explore" }> = q
+        ? k === "all"
+          ? { name: "explore", q, scope: s }
+          : { name: "explore", q, kind: k, scope: s }
+        : { name: "explore" };
+      if (q) lastSearch.remember(route);
+      else lastSearch.forget();
+      nav.replace(route);
     });
   });
 
-  /// The sources with a tab, in the source list's order; Top comes before them.
+  /// The sources that search, in the source list's order, and the switch's
+  /// options: All, then each of them (none while only one searches).
   const tabSources = $derived(searchSources(sources.list));
-  const tabKeys = $derived(tabSources.map((entry) => entry.key));
-  const tabs = $derived([
-    { key: TOP, label: t("search.tab.top") },
-    ...tabSources.map((entry) => ({ key: entry.key, label: sourceLabel(entry) })),
-  ]);
+  const options = $derived(scopeOptions(sources.list));
+  /// The picked option: its colour lights the field, and its mark replaces the
+  /// magnifier (All keeps the magnifier).
+  const picked = $derived(options.find((option) => option.value === activeScope));
+  const fieldIcon = $derived(picked && picked.value !== ALL ? picked.icon : "search");
+  const fieldTone = $derived(picked && picked.value !== ALL ? picked.tone : undefined);
   const sourcesLoaded = $derived(sources.list.length > 0);
-  /// "Search TIDAL" while TIDAL is the only source that searches; otherwise the
-  /// placeholder for every source.
-  const placeholder = $derived(
-    tabKeys.every((key) => key === "tidal") ? t("search.placeholder") : t("search.placeholderAll"),
-  );
+  const placeholder = $derived(scopePlaceholder(sources.list, scope));
 
-  /// The tab on screen. Each history entry keeps the tab it showed, and a new
-  /// one starts on the tab picked last in the session (lib/searchTabs.ts).
-  let tab = $state(untrack(() => rememberedTab(nav.entry)));
-  $effect(() => {
-    const entry = nav.entry;
-    untrack(() => {
-      tab = rememberedTab(entry);
-    });
-  });
-  const activeTab = $derived(resolveTab(tabKeys, tab));
+  /// Alias kept for the panels below: the scope on screen.
+  const activeTab = $derived(activeScope);
 
+  /// A pick on the switch (or a Top block's See all): remembered for the next
+  /// search, and written into this search's route.
   function pick(key: string) {
-    tab = key;
-    pickTab(nav.entry, key);
+    scope = key;
+    searchScope.pick(key);
   }
+
+  // The scope keys (Ctrl+Tab, Ctrl+Shift+Tab by default; UP-D2) move this page's scope.
+  $effect(() =>
+    searchScope.attach((step) => {
+      const next = stepScope(sources.list, scopeNow(), step);
+      if (next !== null) pick(next);
+    }),
+  );
 
   /// Opens a source's tab on a type: a Top block's See all, or a type's.
   function openTab(key: string, next: BlockKind) {
@@ -249,13 +287,15 @@
     tabSources.map((entry) => ({
       key: entry.key,
       label: sourceLabel(entry),
+      icon: sourceIcon(entry),
+      tone: entry.kind,
       data: entry.key === "tidal" ? tidalPanel : panelOf(entry),
     })),
   );
 
-  /// The source tab on screen; null on Top and on TIDAL's tab.
+  /// The source scope on screen; null on All and on TIDAL's.
   const activeSource = $derived(
-    activeTab === TOP || activeTab === "tidal" ? null : (tabSources.find((entry) => entry.key === activeTab) ?? null),
+    activeTab === ALL || activeTab === "tidal" ? null : (tabSources.find((entry) => entry.key === activeTab) ?? null),
   );
   const activePanel = $derived(activeSource ? panelOf(activeSource) : null);
   const activeKinds = $derived<SearchKind[]>(
@@ -283,12 +323,12 @@
         : topBlocks.some((block) => block.data.block !== null),
   );
 
-  /// The sources that can answer now, joined. A source that has just become
-  /// able to answer, or that settled after it was still opening, is asked for
-  /// the query on screen when it has no answer or a failed one.
+  /// The sources in scope that can answer now, joined. A source that has just
+  /// become able to answer, settled after it was still opening, or come into
+  /// scope is asked for the query on screen when it has no answer or a failed one.
   const answerable = $derived(
     tabSources
-      .filter((entry) => entry.key !== "tidal" && canAnswer(entry))
+      .filter((entry) => entry.key !== "tidal" && inScope(activeScope, entry.key) && canAnswer(entry))
       .map((entry) => entry.key)
       .join(","),
   );
@@ -300,7 +340,9 @@
     });
   });
 
-  const tidalCanAnswer = $derived(canAnswer(tidalEntry));
+  /// TIDAL is asked once it can answer and is in scope; a search it skipped meanwhile
+  /// runs then (through the page cache, so an answer it already has costs nothing).
+  const tidalCanAnswer = $derived(canAnswer(tidalEntry) && inScope(activeScope, "tidal"));
   $effect(() => {
     if (!tidalCanAnswer) return;
     untrack(() => {
@@ -430,6 +472,14 @@
     for (const name of topArtistNames(listened, CHIP_CAP)) add(name, false);
     return out;
   });
+  /// With a scope lip, the recesses hold the recent searches before it and the
+  /// suggestions (top artists) after it (owner, 2026-12-08); with no recent
+  /// search yet, the suggestions split between the two.
+  const recentChips = $derived(chips.filter((chip) => chip.recent));
+  const suggested = $derived(chips.filter((chip) => !chip.recent));
+  const half = $derived(Math.ceil(suggested.length / 2));
+  const startChips = $derived(recentChips.length > 0 ? recentChips : suggested.slice(0, half));
+  const endChips = $derived(recentChips.length > 0 ? suggested : suggested.slice(half));
 
   const newItems = $derived<PageItem[]>(
     newToYou.map(({ artist, seed }) => ({
@@ -453,6 +503,37 @@
   }
 
   const searching = $derived(search.query.trim().length > 0);
+  const chipsReady = $derived(ready && tidalBrowse && chips.length > 0);
+  const showChips = $derived(chipsReady && !searching);
+
+  /// The recent searches the field offers while it has focus. With a scope lip
+  /// the outline opens a pocket for them beside it (owner idea, 2026-12-08)
+  /// instead of the field's dropdown, and keeps it open for as long as the field
+  /// has focus, typing included, once there is any recent search at all.
+  const recent = new RecentOffer();
+  const pocketOpen = $derived(options.length > 0 && recent.open && history.entries.length > 0);
+
+  /// A recent search or a suggestion picked from the recesses: searched as the
+  /// field's own pick is (recorded, run at once, the pocket closed).
+  function pickChip(value: string) {
+    if (options.length > 0) {
+      recent.pick(value);
+      return;
+    }
+    history.record(value);
+    runSearch(value);
+  }
+  /// The lip's size, which the outline's shape is drawn round. Its own content
+  /// sets it (the keys and their labels), never the window, so the shape still
+  /// follows the field's width in CSS alone.
+  let lipWidth = $state(0);
+  let lipHeight = $state(0);
+  // The key the arrows are on stays in view in the pocket's row.
+  $effect(() => {
+    const index = recent.active;
+    if (index < 0 || !pocketOpen) return;
+    document.getElementById(`search-suggestion-${index}`)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  });
 
   const noResults = $derived(
     search.results !== null &&
@@ -485,44 +566,144 @@
 
 </script>
 
+{#snippet chipList(list: readonly { value: string; recent: boolean }[])}
+  {#each list as chip (chip.value)}
+    <button
+      type="button"
+      class="chip"
+      onclick={() => pickChip(chip.value)}
+      title={chip.recent ? t("search.again", { query: chip.value }) : t("search.for", { query: chip.value })}
+    >
+      <Icon name={chip.recent ? "history" : "user"} size={13} />
+      <span>{chip.value}</span>
+    </button>
+  {/each}
+{/snippet}
+
+<!-- A recess's words (owner pick "B, with icons", 2026-12-08): one mark for the
+     kind, then the words, so they read apart from the round scope keys. A dot
+     and its word wrap together, so a clipped row never ends on a dot. -->
+{#snippet linkList(list: readonly { value: string; recent: boolean }[], mark: IconName)}
+  <span class="mark" aria-hidden="true"><Icon name={mark} size={13} /></span>
+  {#each list as chip, i (chip.value)}
+    <span class="item">
+      {#if i > 0}<span class="dot" aria-hidden="true">·</span>{/if}
+      <button
+        type="button"
+        class="link"
+        onmousedown={(event) => event.preventDefault()}
+        onclick={() => pickChip(chip.value)}
+        title={chip.recent ? t("search.again", { query: chip.value }) : t("search.for", { query: chip.value })}
+      >{chip.value}</button>
+    </span>
+  {/each}
+{/snippet}
+
 <!-- Capped and centred, so a wide window doesn't pull the columns apart; the
      title, the browse rows and the results share the one edge. -->
 <div class="explore">
 <header class="page-head explore-head" class:searching>
 <h2>{t("route.explore")}</h2>
-<div class="search-block">
-<SearchField
-  value={search.query}
-  oninput={onSearchInput}
-  onsearch={runSearch}
-  busy={activeBusy && activeHasResults}
-  {placeholder}
-/>
-{#if ready && tidalBrowse && !searching && chips.length > 0}
-  <div class="chips" role="group" aria-label={t("search.suggestions")}>
-    {#each chips as chip (chip.value)}
-      <button
-        type="button"
-        class="chip"
-        onclick={() => {
-          history.record(chip.value);
-          runSearch(chip.value);
-        }}
-        title={chip.recent ? t("search.again", { query: chip.value }) : t("search.for", { query: chip.value })}
-      >
-        <Icon name={chip.recent ? "history" : "user"} size={13} />
-        <span>{chip.value}</span>
-      </button>
-    {/each}
+<div class="search-block" class:scoped={options.length > 0}>
+<div
+  class="slab"
+  class:open={pocketOpen}
+  data-source-tone={fieldTone ?? ALL}
+  style:--lip-w={lipWidth ? `${lipWidth}px` : undefined}
+  style:--lip-h={lipHeight ? `${lipHeight}px` : undefined}
+>
+  <ScopeLight {options} value={activeScope} />
+  {#if options.length > 0 && lipWidth && lipHeight}
+    <!-- The field and its lip drawn as one outline (one CSS shape, so no line
+         crosses the join and the translucent fill never doubles): its fill, the
+         focus wash just inside its edge, and its line. -->
+    <div class="outline" aria-hidden="true">
+      <div class="fill"></div>
+      <div class="bleed"><div><div></div></div></div>
+      <div class="edge"></div>
+    </div>
+  {/if}
+  <div class="field">
+    <SearchField
+      value={search.query}
+      oninput={onSearchInput}
+      onsearch={runSearch}
+      busy={activeBusy && activeHasResults}
+      icon={fieldIcon}
+      tone={fieldTone}
+      frame={options.length === 0}
+      offer={options.length > 0 ? recent : undefined}
+      {placeholder}
+    />
   </div>
+  {#if options.length > 0}
+    <!-- Where the search looks (UP-D1): All, or one source, on a lip hanging from
+         the field. Shown before anything is typed, so the first search already asks
+         only what is picked. -->
+    <div class="scope" bind:clientWidth={lipWidth} bind:clientHeight={lipHeight}>
+      <SearchScopeSwitch value={activeScope} {options} label={t("search.tabs")} onchange={pick} />
+    </div>
+    {#if pocketOpen}
+      <!-- The recent searches, in the pocket the outline opens beside the lip
+           while the field has focus. The field keeps focus and the keyboard;
+           the list is its combobox's listbox. -->
+      <div class="pocket">
+        <span class="mark" aria-hidden="true"><Icon name="history" size={13} /></span>
+        <div id="search-suggestions" class="recents" role="listbox" aria-label={t("search.recent")}>
+          {#each recent.items as item, i (item)}
+            <span class="item">
+              {#if i > 0}<span class="dot" aria-hidden="true">·</span>{/if}
+              <button
+                id={`search-suggestion-${i}`}
+                type="button"
+                role="option"
+                tabindex="-1"
+                class="link"
+                aria-selected={i === recent.active}
+                class:active={i === recent.active}
+                onmouseenter={() => recent.hover(i)}
+                onmouseleave={() => recent.hover(-1)}
+                onmousedown={(event) => event.preventDefault()}
+                onclick={() => recent.pick(item)}
+              >{item}</button>
+            </span>
+          {/each}
+        </div>
+        <button
+          type="button"
+          class="forget"
+          aria-label={t("search.clearRecent")}
+          title={t("search.clearRecent")}
+          onmousedown={(event) => event.preventDefault()}
+          onclick={() => recent.clear()}
+        ><Icon name="x" size={14} /></button>
+      </div>
+    {/if}
+    {#if chipsReady && (!searching || pocketOpen)}
+      <!-- The suggestions tucked into the recesses either side of the lip: the
+           recent searches before it, the suggested artists after it. Each side
+           keeps the one row that fits (CSS); a narrow field puts them back in one
+           row under the lip. While the pocket is open (typing included) the side
+           after the lip stays. -->
+      <div class="chips tray" role="group" aria-label={t("search.suggestions")}>
+        {#if startChips.length > 0}
+          <div class="side start">
+            {@render linkList(startChips, recentChips.length > 0 ? "history" : "user")}
+          </div>
+        {/if}
+        {#if endChips.length > 0}
+          <div class="side end">{@render linkList(endChips, "user")}</div>
+        {/if}
+      </div>
+    {/if}
+  {/if}
+</div>
+{#if showChips && options.length === 0}
+  <div class="chips row" role="group" aria-label={t("search.suggestions")}>{@render chipList(chips)}</div>
 {/if}
-{#if searching}
-  <!-- Where the results come from: Top, then one tab per source that searches. -->
-  <SearchTabs tabs={tabs} active={activeTab} onSelect={pick} />
-{/if}
-{#if searching && activeTab !== TOP && chipKinds.length > 1}
+{#if searching && activeTab !== ALL && chipKinds.length > 1}
   <!-- The results' type filter, in the suggestion chips' place. -->
-  <div class="chips kinds" role="group" aria-label={t("search.showResults")}>
+  <div class="chips row kinds" role="group" aria-label={t("search.showResults")}>
     {#each ["all", ...chipKinds] as const as option (option)}
       <button
         type="button"
@@ -541,8 +722,8 @@
 </header>
 
 {#if searching}
-  <div id="search-panel" role="tabpanel" aria-labelledby={`search-tab-${activeTab}`}>
-  {#if activeTab === TOP}
+  <div id="search-panel">
+  {#if activeTab === ALL}
     {#if sourcesLoaded}
       <SearchTopView
         blocks={topBlocks}
@@ -648,15 +829,305 @@
   /* The search is the page's centrepiece: centred, with its chips clipped to
      one row of the same width. */
   .search-block {
+    container: search / inline-size;
+    position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     gap: 10px;
     width: min(680px, 100%);
     margin-inline: auto;
   }
+  /* The field, its lip and their light (ScopeLight, under everything in the
+     block's stacking context). With a scope, a grid: the field across the
+     first row; under it the fillet, the lip and the fillet, centred between
+     two equal wings. Only the lip's keys and the pocket take a z-index. */
+  .slab {
+    --fill: var(--surface-2);
+    --edge: var(--line);
+    --fillet: 9px;
+    --field-h: 48px;
+    /* Where the recesses' marks start: under SearchField's icon (16px in, 16px wide). */
+    --recess-pad: 17px;
+    position: relative;
+    display: grid;
+    transition:
+      --scope-bleed var(--dur-state) var(--ease-enter),
+      --pocket-flat var(--dur-state) var(--ease-enter),
+      --pocket-slide var(--dur-view) var(--ease-enter) calc(var(--dur-state) / 2);
+  }
+  .scoped .slab {
+    grid-template-columns: minmax(0, 1fr) var(--fillet) auto var(--fillet) minmax(0, 1fr);
+    grid-template-rows: auto var(--fillet) auto;
+  }
+  .field {
+    position: relative;
+    grid-area: 1 / 1 / 2 / -1;
+  }
+  /* Hover lifts the whole outline's fill, as the shared field recipe does
+     (app.css `.search-input`). Focus (owner pick, 2026-12-08): the outline
+     takes the scope's colour (the muted text colour on All), its colour
+     bleeds a little way in, and the light behind rises (ScopeLight). The
+     outline is the focus ring, so the input draws none. */
+  .slab:has(:global(.search-bar-input:hover)) {
+    --fill: var(--surface-3);
+  }
+  .slab:has(:global(.search-bar-input:focus)) {
+    --fill: var(--surface-3);
+    --edge: color-mix(in srgb, var(--tone) 70%, transparent);
+    --scope-bleed: color-mix(in srgb, var(--tone) 24%, transparent);
+  }
+  /* The pocket (owner idea, 2026-12-08): while the field offers recent
+     searches, the lip's sides slide out to the field's (owner follow-up:
+     both of them), then the steps they leave straighten into one line, so
+     the recesses become part of the field: the recent searches left of the
+     keys, the suggestion chips right of them. Closing runs it back. Two registered
+     numbers (app.css) drive it, and every stage of them is a valid shape. */
+  .slab.open {
+    --pocket-slide: 1;
+    --pocket-flat: 1;
+    transition:
+      --scope-bleed var(--dur-state) var(--ease-enter),
+      --pocket-slide var(--dur-view) var(--ease-enter),
+      --pocket-flat var(--dur-state) var(--ease-enter) calc(var(--dur-view) * 0.75);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .slab,
+    .slab.open {
+      transition: --scope-bleed var(--dur-state) var(--ease-enter);
+    }
+  }
+  /* The outline is one CSS shape (`shape()`), drawn three times: the fill, the
+     focus wash (everything outside the shape, blurred 5px like a 10px inset
+     shadow, then clipped to the inside) and the 1px line (the shape less the
+     same shape 1px in). Its corners: the field's (`--radius-control`), a 9px
+     concave fillet each side of the lip, the lip's 16px foot. The lip's
+     x-positions come from its width (`--lip-w`), rounded to whole pixels so
+     the lines stay crisp, and its foot from its height (`--lip-h`, so a chip
+     row the narrow layout puts under it stays outside); `--field-h` is
+     SearchField's 48px. While the pocket opens, the lip's sides (`--eL`,
+     `--eR`) slide out to 17px from the field's sides (where each fillet meets
+     the field's corner) as the foot's corners ease from 16px to the field's,
+     then the fillets and the corners narrow (`--k`) and the sides reach the
+     field's. */
+  .outline {
+    --R: var(--radius-control);
+    --H: var(--field-h);
+    --d: 1px;
+    --W: round(nearest, 100%, 1px);
+    --B: calc(var(--H) + var(--lip-h));
+    --lipL: round(nearest, 50% - var(--lip-w) / 2, 1px);
+    --lipR: round(nearest, 50% + var(--lip-w) / 2, 1px);
+    --k: calc(1 - var(--pocket-flat));
+    /* The lip's sides, as distances from the field's own sides. */
+    --dL: calc((var(--lipL) - var(--pocket-slide) * (var(--lipL) - var(--R) - var(--fillet))) * var(--k));
+    --dR: calc(
+      (var(--W) - var(--lipR) - var(--pocket-slide) * (var(--W) - var(--lipR) - var(--R) - var(--fillet))) *
+        var(--k)
+    );
+    --eL: var(--dL);
+    --eR: calc(var(--W) - var(--dR));
+    --rc: calc(var(--R) * var(--k));
+    --fk: calc(var(--fillet) * var(--k));
+    /* The foot's corners: the lip's 16px at rest, the field's as it opens. */
+    --rf: calc(16px - var(--pocket-slide) * (16px - var(--R)));
+    /* The inner line's corner centres, never outside the line itself. */
+    --cB: max(var(--rc), var(--d));
+    --cF: max(var(--eL) - var(--fk), var(--d));
+    --cBR: min(var(--W) - var(--rc), var(--W) - var(--d));
+    --cFR: min(var(--eR) + var(--fk), var(--W) - var(--d));
+    --shape:
+      hline to calc(var(--W) - var(--R)),
+      arc to var(--W) var(--R) of var(--R) cw,
+      vline to calc(var(--H) - var(--R)),
+      arc to calc(var(--W) - var(--rc)) var(--H) of var(--rc) var(--R) cw,
+      hline to calc(var(--eR) + var(--fk)),
+      arc to var(--eR) calc(var(--H) + var(--fillet)) of var(--fk) var(--fillet) ccw,
+      vline to calc(var(--B) - var(--rf)),
+      arc to calc(var(--eR) - var(--rf)) var(--B) of var(--rf) cw,
+      hline to calc(var(--eL) + var(--rf)),
+      arc to var(--eL) calc(var(--B) - var(--rf)) of var(--rf) cw,
+      vline to calc(var(--H) + var(--fillet)),
+      arc to calc(var(--eL) - var(--fk)) var(--H) of var(--fk) var(--fillet) ccw,
+      hline to var(--rc),
+      arc to 0 calc(var(--H) - var(--R)) of var(--rc) var(--R) cw,
+      vline to var(--R),
+      arc to var(--R) 0 of var(--R) cw,
+      close;
+    --inset:
+      move to var(--R) var(--d),
+      hline to calc(var(--W) - var(--R)),
+      arc to calc(var(--W) - var(--d)) var(--R) of calc(var(--R) - var(--d)) cw,
+      vline to calc(var(--H) - var(--R)),
+      arc to var(--cBR) calc(var(--H) - var(--d)) of calc(var(--W) - var(--d) - var(--cBR)) calc(var(--R) - var(--d)) cw,
+      hline to var(--cFR),
+      arc to calc(var(--eR) - var(--d)) calc(var(--H) + var(--fillet)) of calc(var(--cFR) - var(--eR) + var(--d)) calc(var(--fillet) + var(--d)) ccw,
+      vline to calc(var(--B) - var(--rf)),
+      arc to calc(var(--eR) - var(--rf)) calc(var(--B) - var(--d)) of calc(var(--rf) - var(--d)) cw,
+      hline to calc(var(--eL) + var(--rf)),
+      arc to calc(var(--eL) + var(--d)) calc(var(--B) - var(--rf)) of calc(var(--rf) - var(--d)) cw,
+      vline to calc(var(--H) + var(--fillet)),
+      arc to var(--cF) calc(var(--H) - var(--d)) of calc(var(--eL) + var(--d) - var(--cF)) calc(var(--fillet) + var(--d)) ccw,
+      hline to var(--cB),
+      arc to var(--d) calc(var(--H) - var(--R)) of calc(var(--cB) - var(--d)) calc(var(--R) - var(--d)) cw,
+      vline to var(--R),
+      arc to var(--R) var(--d) of calc(var(--R) - var(--d)) cw,
+      close;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .outline div {
+    position: absolute;
+    inset: 0;
+  }
+  .fill {
+    background: var(--fill);
+    clip-path: shape(from var(--R) 0, var(--shape));
+    transition: background var(--dur-state) var(--ease-enter);
+  }
+  .bleed {
+    clip-path: shape(from var(--R) 0, var(--shape));
+  }
+  .bleed > div {
+    filter: blur(5px);
+  }
+  .bleed > div > div {
+    background: var(--scope-bleed);
+    clip-path: shape(
+      evenodd from -40px -40px,
+      hline to calc(100% + 40px),
+      vline to calc(100% + 40px),
+      hline to -40px,
+      close,
+      move to var(--R) 0,
+      var(--shape)
+    );
+  }
+  .edge {
+    background: var(--edge);
+    clip-path: shape(evenodd from var(--R) 0, var(--shape), var(--inset));
+    transition: background var(--dur-state) var(--ease-enter);
+  }
+  /* The keys, over the lip. */
+  .scope {
+    position: relative;
+    z-index: 1;
+    grid-area: 2 / 3 / 4 / 4;
+  }
+  /* The recent searches in the pocket, laid out exactly as they rest before
+     the lip (the same mark and words on the same pixels), so they take over
+     from the recess in place and stay put while the outline opens round them,
+     as the words after the lip do (owner smoke, 2026-12-08). Then the
+     clear-all, which fades in once the outline has opened. Scrolled sideways
+     when they don't fit (the arrow keys bring theirs into view). */
+  .pocket {
+    position: relative;
+    z-index: 1;
+    grid-area: 2 / 1 / 4 / 3;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    padding: 0 6px 0 var(--recess-pad);
+  }
+  .pocket .forget {
+    animation: pocket-in var(--dur-state) var(--ease-enter) calc(var(--dur-view) * 0.7) backwards;
+  }
+  @keyframes pocket-in {
+    from {
+      opacity: 0;
+    }
+  }
+  /* Its end pads under the fade, so a row that fits shows whole. */
+  .recents {
+    display: flex;
+    align-items: center;
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 2px 12px 2px 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
+  }
+  .forget {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    color: var(--text-muted);
+  }
+  .forget:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+  /* A recess's words (owner pick "B, with icons"): the kind's mark, muted,
+     under the field's own icon; then plain words with a faint underline, a
+     dot between them. No shape, so they never read as one of the round scope
+     keys; the one the pointer or the arrow keys are on takes a 16% `--tone`
+     wash and an underline in `--tone`. */
+  .mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    margin-right: 5px;
+    color: var(--text-muted);
+  }
+  .item {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    min-width: 0;
+    max-width: 170px;
+  }
+  .dot {
+    padding-inline: 4px;
+    color: color-mix(in srgb, var(--text-muted) 70%, transparent);
+  }
+  .link {
+    min-width: 0;
+    height: 24px;
+    padding: 0 3px;
+    border-radius: 4px;
+    overflow: hidden;
+    color: color-mix(in srgb, var(--text) 88%, transparent);
+    font-size: 12.5px;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--text) 22%, transparent);
+    text-overflow: ellipsis;
+    text-underline-offset: 3px;
+    white-space: nowrap;
+    transition:
+      background var(--dur-state) var(--ease-enter),
+      color var(--dur-state) var(--ease-enter),
+      text-decoration-color var(--dur-state) var(--ease-enter);
+  }
+  .link:hover,
+  .link:focus-visible,
+  .link.active {
+    background: color-mix(in srgb, var(--tone) 16%, transparent);
+    color: var(--text);
+    text-decoration-color: color-mix(in srgb, var(--tone) 70%, transparent);
+  }
+  /* The words before the lip hand over to the pocket's, which lie on the same
+     pixels, at once both ways, so nothing blinks. */
+  .open .side.start {
+    visibility: hidden;
+  }
+  .scoped .row {
+    margin-top: 6px;
+  }
+  /* The suggestions in the recesses beside the lip: the tray takes the slab's
+     columns (a subgrid), so each side fills its wing's width and the lip stays
+     centred (the wings' columns are `minmax(0, 1fr)`, so a long chip never
+     widens one). Under the field's line and outside the outline, so they read
+     as resting in the recess, not inside the field. */
   /* One row: chips that would wrap are clipped (CSS, not a measured count,
      so the queue glide sees the final layout). Centred under the field. */
-  .chips {
+  .row,
+  .side,
+  .tray {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
@@ -665,6 +1136,52 @@
     height: 34px;
     padding: 2px;
     overflow: hidden;
+  }
+  .tray {
+    grid-area: 2 / 1 / 4 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+    height: auto;
+    padding: 0;
+    margin-top: 0;
+    overflow: visible;
+  }
+  /* Level with the lip's keys, with room above and below in the recess. The
+     words start under the field's icon (`--recess-pad`) and run inwards;
+     after the lip they end as far from the field's other side. */
+  .side {
+    grid-row: 1;
+    align-items: center;
+    gap: 0;
+    height: 30px;
+  }
+  .side.start {
+    grid-column: 1;
+    justify-content: flex-start;
+    padding-left: var(--recess-pad);
+  }
+  .side.end {
+    grid-column: 5;
+    justify-content: flex-end;
+    padding-right: var(--recess-pad);
+  }
+  /* A field too narrow for words beside the lip: one row under it again. */
+  @container search (max-width: 560px) {
+    .tray {
+      grid-area: 4 / 1 / 5 / -1;
+      display: flex;
+      align-items: center;
+      height: 34px;
+      padding: 2px;
+      margin-top: 16px;
+      overflow: hidden;
+    }
+    .side,
+    .open .side.start {
+      display: contents;
+      visibility: visible;
+    }
   }
   .chip {
     display: inline-flex;

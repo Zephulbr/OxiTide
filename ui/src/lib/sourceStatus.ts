@@ -1,0 +1,77 @@
+import type { SourceActivity, SourceState } from "./api";
+import { t, type MessageKey } from "./i18n.svelte";
+
+/// What a source's marker slot shows (SB-D6): the now-playing record while the current track
+/// comes from it (paused too), a filling ring while it works (a scan, indexing, analysis), a
+/// `--warning` dot when it needs the user, a `--danger` dot when it failed, and nothing at rest.
+export type SourceMarker = "none" | "playing" | "work" | "attention" | "error";
+
+export interface SourceStatus {
+  readonly marker: SourceMarker;
+  /// The work's progress (0 to 1) while the ring fills; null while its size is not known.
+  readonly progress: number | null;
+  /// The short words shown beside the source ("Scanning 42%", "Offline"); null at rest and
+  /// while only playing, which the record alone shows. A source that plays while it scans
+  /// shows the record and still says "Scanning 42%".
+  readonly text: string | null;
+  /// The state for the source's accessible name: the detail when there is one, else the same
+  /// words, else "Playing" or "Paused", else "Ready".
+  readonly label: string;
+}
+
+/// One literal key per state, so the typed `t()` checks every one of them (the state chip's).
+const STATE_LABEL: Record<SourceState, MessageKey> = {
+  ready: "source.state.ready",
+  needs_setup: "source.state.needs_setup",
+  signed_out: "source.state.signed_out",
+  offline: "source.state.offline",
+  unavailable: "nav.source.unavailable",
+  error: "nav.source.error",
+  disabled: "source.state.disabled",
+};
+
+function work(activity: SourceActivity | undefined): { text: string; progress: number | null } | null {
+  if (activity === undefined) return null;
+  if (activity.kind === "scanning") {
+    if (activity.total === 0) return { text: t("source.activity.finding"), progress: null };
+    const progress = Math.min(1, activity.done / activity.total);
+    return { text: t("source.activity.scanningPercent", { progress }), progress };
+  }
+  if (activity.kind === "indexing") {
+    return { text: t("source.activity.indexing", { count: activity.count }), progress: null };
+  }
+  if (activity.kind === "analysing") {
+    if (activity.total === 0) return null;
+    const progress = Math.min(1, activity.done / activity.total);
+    return { text: t("source.activity.analysingPercent", { progress }), progress };
+  }
+  return null;
+}
+
+/// A source's status. The marker's precedence: a state that needs the user or a failure, then
+/// playing from it, then work. The words follow the same order but skip playing, so a scan
+/// still says how far it is under the record. Only one state is named, so no translated
+/// fragments are joined.
+export function sourceStatus(
+  state: SourceState,
+  message: string | undefined,
+  activity: SourceActivity | undefined,
+  /// The current track comes from this source (playing or paused).
+  current: boolean,
+  /// Playback is running.
+  running = true,
+): SourceStatus {
+  if (state !== "ready") {
+    const text = t(STATE_LABEL[state]);
+    const label = message ? t("source.state.withMessage", { state: text, message }) : text;
+    const marker: SourceMarker = state === "error" ? "error" : state === "disabled" ? "none" : "attention";
+    return { marker, progress: null, text, label };
+  }
+  const doing = work(activity);
+  if (current) {
+    const label = doing?.text ?? t(running ? "nav.source.playing" : "nav.source.paused");
+    return { marker: "playing", progress: doing?.progress ?? null, text: doing?.text ?? null, label };
+  }
+  if (doing !== null) return { marker: "work", progress: doing.progress, text: doing.text, label: doing.text };
+  return { marker: "none", progress: null, text: null, label: t("source.state.ready") };
+}

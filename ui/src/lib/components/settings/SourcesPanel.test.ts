@@ -9,6 +9,7 @@ import { sources } from "../../sources.svelte";
 import { tagHealth } from "../../tagHealth.svelte";
 import { issue, report } from "../../tagHealthFixtures";
 import { t } from "../../i18n.svelte";
+import { clearViewCache } from "../../viewCache";
 
 const mocks = vi.hoisted(() => ({
   api: {
@@ -39,6 +40,8 @@ const mocks = vi.hoisted(() => ({
     authDeepLinkAvailable: vi.fn(),
     authBegin: vi.fn(),
     authComplete: vi.fn(),
+    getMyProfile: vi.fn(),
+    getArtist: vi.fn(),
   },
   /// The analysis status the Local card shows; a test sets it before rendering.
   analysis: { status: null as AnalysisStatus | null, start: vi.fn() },
@@ -118,9 +121,12 @@ function renderPanel(overrides: Partial<Props> = {}) {
   return { props, ...render(SourcesPanel, { props }) };
 }
 
-/// The on/off switches, in card order: TIDAL's first, then Local's.
+/// The on/off switches in the cards' header strips: TIDAL's first, then Local's.
 function switches(): HTMLInputElement[] {
-  return screen.getAllByRole("checkbox", { name: "Use this source" }) as HTMLInputElement[];
+  return [
+    screen.getByRole("checkbox", { name: "Use TIDAL" }),
+    screen.getByRole("checkbox", { name: "Use Local" }),
+  ] as HTMLInputElement[];
 }
 
 beforeEach(() => {
@@ -147,10 +153,13 @@ beforeEach(() => {
   mocks.api.localRoots.mockResolvedValue([]);
   mocks.api.getConfig.mockResolvedValue(config());
   mocks.api.getSources.mockResolvedValue([info("tidal", "ready"), info("local", "ready")]);
+  mocks.api.getMyProfile.mockResolvedValue(null);
 });
 
 afterEach(() => {
   cleanup();
+  // The Account row's profile goes through the page cache.
+  clearViewCache();
   vi.clearAllMocks();
 });
 
@@ -296,30 +305,32 @@ describe("the Sources cards", () => {
   });
 
   it("locks the switch of the last source on, with the reason, and its Remove with it", () => {
-    sources.apply([info("tidal", "ready"), info("local", "disabled")]);
+    sources.apply([info("tidal", "disabled"), info("local", "ready")]);
     renderPanel();
-    expect(switches()[0].disabled).toBe(true);
-    // The reason sits on the switch's row and on the Remove row, both locked.
+    expect(switches()[1].disabled).toBe(true);
+    // The reason heads the locked card and sits on its Remove row.
     expect(screen.getAllByText("Turn another source on first. OxiTide needs at least one source.")).toHaveLength(2);
-    expect(switches()[1].disabled).toBe(false);
-    const removes = screen.getAllByRole("button", { name: "Remove…" }) as HTMLButtonElement[];
-    expect(removes[0].disabled).toBe(true);
-    expect(removes[1].disabled).toBe(false);
+    expect(switches()[0].disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Remove…" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("makes an enabled source the default, and a switched-off one cannot be", async () => {
+  it("makes an enabled source the default from its header, and badges the default", async () => {
     mocks.api.setDefaultSource.mockResolvedValue([info("tidal", "ready"), info("local", "ready")]);
     const { props } = renderPanel();
+    const tidal = document.querySelector('[data-source-card="tidal"]') as HTMLElement;
+    expect(within(tidal).getByText("Default")).toBeTruthy();
+    expect(within(tidal).queryByRole("button", { name: "Make default" })).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Make default" }));
     await waitFor(() => expect(mocks.api.setDefaultSource).toHaveBeenCalledWith("local"));
     expect(props.onConfig).toHaveBeenCalledWith(expect.objectContaining({ sources: expect.objectContaining({ default: "local" }) }));
   });
 
-  it("does not offer to make a switched-off source the default", () => {
+  it("does not offer to make a switched-off source the default, and says what off kept", () => {
     sources.apply([info("tidal", "ready"), info("local", "disabled")]);
     renderPanel();
-    expect((screen.getByRole("button", { name: "Make default" }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText("Turn this source on to make it the default.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Make default" })).toBeNull();
+    const local = document.querySelector('[data-source-card="local"]') as HTMLElement;
+    expect(within(local).getByText(t("sources.enabled.description"))).toBeTruthy();
   });
 
   it("moves a source with its arrows, and keeps the focus on the arrow it used", async () => {
@@ -339,19 +350,29 @@ describe("the Sources cards", () => {
     expect(mocks.api.setSourceOrder).not.toHaveBeenCalled();
   });
 
-  it("removes TIDAL in one step when its favorites stay, and says so", async () => {
-    mocks.api.removeSource.mockResolvedValue({ key: "tidal", favorites: 0, playlist_entries: 0, set: null });
-    mocks.api.getSources.mockResolvedValue([info("tidal", "disabled"), info("local", "ready")]);
+  // UP-D6: TIDAL's switch and Log out cover what Remove did.
+  it("offers no Remove for TIDAL", () => {
+    renderPanel();
+    const tidal = document.querySelector('[data-source-card="tidal"]') as HTMLElement;
+    expect(within(tidal).queryByRole("button", { name: "Remove…" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Remove…" })).toHaveLength(1);
+  });
+
+  it("removes a source in one step when its favorites stay, and says so", async () => {
+    mocks.api.removeSource.mockResolvedValue({ key: "local", favorites: 0, playlist_entries: 0, set: null });
+    mocks.api.getSources.mockResolvedValue([info("tidal", "ready"), info("local", "disabled")]);
     const { props } = renderPanel();
-    await fireEvent.click(screen.getAllByRole("button", { name: "Remove…" })[0]);
-    const dialog = screen.getByRole("dialog", { name: "Remove TIDAL?" });
+    await fireEvent.click(screen.getByRole("button", { name: "Remove…" }));
+    const dialog = screen.getByRole("dialog", { name: "Remove Local?" });
     await fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(mocks.api.removeSource).toHaveBeenCalledWith("tidal", false));
-    await waitFor(() => expect(props.onTidalRemoved).toHaveBeenCalledOnce());
-    expect(props.toasts.show).toHaveBeenCalledWith(
-      "Removed TIDAL. Its favorites and playlist entries stay and show as unavailable.",
-      { severity: "success" },
+    await waitFor(() => expect(mocks.api.removeSource).toHaveBeenCalledWith("local", false));
+    await waitFor(() =>
+      expect(props.toasts.show).toHaveBeenCalledWith(
+        "Removed Local. Its favorites and playlist entries stay and show as unavailable.",
+        { severity: "success" },
+      ),
     );
+    expect(props.onTidalRemoved).not.toHaveBeenCalled();
   });
 
   it("deletes a source's favorites only after the second, final confirmation", async () => {
@@ -363,7 +384,7 @@ describe("the Sources cards", () => {
     });
     mocks.api.getSources.mockResolvedValue([info("tidal", "ready"), info("local", "disabled")]);
     const { props } = renderPanel();
-    await fireEvent.click(screen.getAllByRole("button", { name: "Remove…" })[1]);
+    await fireEvent.click(screen.getByRole("button", { name: "Remove…" }));
     const first = screen.getByRole("dialog", { name: "Remove Local?" });
     await fireEvent.click(within(first).getByLabelText("Also delete favorites and playlist entries from this source"));
     await fireEvent.click(within(first).getByRole("button", { name: "Remove" }));
@@ -382,14 +403,26 @@ describe("the Sources cards", () => {
 
   it("removes nothing when the removal is cancelled", async () => {
     renderPanel();
-    await fireEvent.click(screen.getAllByRole("button", { name: "Remove…" })[0]);
-    const dialog = screen.getByRole("dialog", { name: "Remove TIDAL?" });
+    await fireEvent.click(screen.getByRole("button", { name: "Remove…" }));
+    const dialog = screen.getByRole("dialog", { name: "Remove Local?" });
     await fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(mocks.api.removeSource).not.toHaveBeenCalled();
   });
 });
 
 describe("TIDAL's card", () => {
+  it("names the signed-in profile on the Account row, and says nothing of a name it has not got", async () => {
+    renderPanel();
+    const row = () => document.querySelector('[data-setting="logout"]') as HTMLElement;
+    await waitFor(() => expect(mocks.api.getMyProfile).toHaveBeenCalled());
+    expect(row().textContent).toContain(t("settings.logout.description"));
+    cleanup();
+    clearViewCache();
+    mocks.api.getMyProfile.mockResolvedValue({ userId: 1, name: "Zeph Listener", handle: "zeph" });
+    renderPanel();
+    await waitFor(() => expect(row().textContent).toContain(t("sources.tidal.signedInAs", { name: "Zeph Listener" })));
+  });
+
   it("logs out after a confirmation", async () => {
     const { props } = renderPanel();
     await fireEvent.click(screen.getByRole("button", { name: "Log out" }));
@@ -590,6 +623,29 @@ describe("Local's card", () => {
     for (const cost of ["CPU", "10 MB", "KB per track", "battery"]) {
       expect(help).toContain(cost);
     }
+  });
+
+  it("folds Artwork and Analysis, each heading saying what is inside while closed", async () => {
+    mocks.analysis.status = { analysed: 40, failed: 2, total: 50, away: 0, missing: 0, running: true, paused_reason: null };
+    renderPanel();
+    const local = document.querySelector('[data-source-card="local"]') as HTMLElement;
+    const [artwork, analysisGroup] = Array.from(local.querySelectorAll("details"));
+    expect(artwork.open).toBe(false);
+    expect(artwork.querySelector("[data-setting='local-folder-art']")).not.toBeNull();
+    expect(artwork.querySelector("summary")?.textContent).toContain(
+      t("sources.local.group.artworkSummary", { on: 0, total: 3 }),
+    );
+    expect(analysisGroup.querySelector("summary")?.textContent).toContain(
+      t("sources.local.group.analysisSummaryFailed", { done: 42, total: 50, failed: 2 }),
+    );
+    // Open, the heading drops its summary: the rows say it.
+    artwork.open = true;
+    artwork.dispatchEvent(new Event("toggle"));
+    await waitFor(() =>
+      expect(artwork.querySelector("summary")?.textContent).not.toContain(
+        t("sources.local.group.artworkSummary", { on: 0, total: 3 }),
+      ),
+    );
   });
 
   function progressText(): string {

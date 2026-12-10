@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::error::SourceError;
-use crate::refs::{AlbumRef, ArtistRef, TrackRef};
+use crate::refs::{AlbumRef, ArtRef, ArtistRef, TrackRef};
 use crate::summary::{AlbumSummary, ArtistSummary, TrackSummary};
 
 /// A window into a result set: `limit` items starting at `offset`. The app
@@ -122,8 +122,40 @@ pub struct ArtistDetail {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FolderEntry {
-    Folder { id: String, name: String },
+    /// A folder, with what it holds when the source knows (its subfolders
+    /// included): the tracks, their length, a picture (and four for a collage
+    /// when it has that many), and the album when every track in it is on that
+    /// one album.
+    Folder {
+        id: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tracks: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_secs: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        art: Option<ArtRef>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        covers: Vec<ArtRef>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        album: Option<AlbumRef>,
+    },
     Track(TrackSummary),
+}
+
+impl FolderEntry {
+    /// A folder the source says nothing more about.
+    pub fn folder(id: impl Into<String>, name: impl Into<String>) -> Self {
+        FolderEntry::Folder {
+            id: id.into(),
+            name: name.into(),
+            tracks: None,
+            duration_secs: None,
+            art: None,
+            covers: Vec::new(),
+            album: None,
+        }
+    }
 }
 
 /// What one source's search found (V2-D11). Every list is present; a kind
@@ -428,12 +460,47 @@ mod tests {
     #[test]
     fn folder_entries_are_tagged_by_kind() {
         assert_eq!(
+            serde_json::to_value(FolderEntry::folder("music/rock", "Rock")).unwrap(),
+            json!({ "kind": "folder", "id": "music/rock", "name": "Rock" })
+        );
+        assert_eq!(
             serde_json::to_value(FolderEntry::Folder {
                 id: "music/rock".into(),
                 name: "Rock".into(),
+                tracks: Some(12),
+                duration_secs: Some(2400),
+                art: None,
+                covers: Vec::new(),
+                album: Some(AlbumRef::tidal(3)),
             })
             .unwrap(),
-            json!({ "kind": "folder", "id": "music/rock", "name": "Rock" })
+            json!({
+                "kind": "folder", "id": "music/rock", "name": "Rock",
+                "tracks": 12, "duration_secs": 2400, "album": "tidal:3"
+            })
+        );
+        // A collage's covers are listed only when there are some.
+        let covers: Vec<ArtRef> = ["a", "b", "c", "d"]
+            .iter()
+            .map(|id| ArtRef::new("local", id).unwrap())
+            .collect();
+        let collage = FolderEntry::Folder {
+            id: "music/rock".into(),
+            name: "Rock".into(),
+            tracks: Some(12),
+            duration_secs: Some(2400),
+            art: Some(covers[0].clone()),
+            covers,
+            album: None,
+        };
+        let value = serde_json::to_value(&collage).unwrap();
+        assert_eq!(
+            value["covers"],
+            json!(["local:a", "local:b", "local:c", "local:d"])
+        );
+        assert_eq!(
+            serde_json::from_value::<FolderEntry>(value).unwrap(),
+            collage
         );
         let entry = FolderEntry::Track(track());
         assert_eq!(

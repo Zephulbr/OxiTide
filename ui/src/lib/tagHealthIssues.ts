@@ -78,7 +78,7 @@ function sameChange(a: TagChange, b: TagChange): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/// The change *Fix…* hands the editor: the fix's change when every file gets the same one.
+/// The change *Edit tags…* hands the editor: the fix's change when every file gets the same one.
 /// A fix that gives each file its own value (*number in order*) has no single change, and an
 /// issue with no fix has none to propose: the editor then opens on the files as they are.
 export function prefillFor(issue: TagHealthIssue): TagChange | undefined {
@@ -88,7 +88,7 @@ export function prefillFor(issue: TagHealthIssue): TagChange | undefined {
   return edits.every((edit) => sameChange(edit.change, first)) ? first : undefined;
 }
 
-/// What *Fix…* opens the editor on. With a prefilled change, only the files the fix names:
+/// What *Edit tags…* opens the editor on. With a prefilled change, only the files the fix names:
 /// the fix leaves out the files it cannot apply to (no folder image for *Use folder image*,
 /// a `meta:` key, a file that already has the value), and the editor would otherwise write the
 /// change to them too, or fail on them. Without one, every file of the issue, as they are.
@@ -98,7 +98,7 @@ export function editorTarget(issue: TagHealthIssue): { refs: TrackRef[]; prefill
   return { refs: [...issue.files], prefill: undefined };
 }
 
-/// Whether *Fix…* is offered: not for files that cannot be identified reliably, which the
+/// Whether *Edit tags…* is offered: not for files that cannot be identified reliably, which the
 /// editor refuses to write (V2-D32).
 export function canOpenEditor(issue: Pick<TagHealthIssue, "kind">): boolean {
   return issue.kind !== "not_reliable";
@@ -170,4 +170,31 @@ export function sharedChange(edits: readonly TagEdit[]): ChangeLine[] | null {
   if (edits.length === 0) return [];
   const first = edits[0].change;
   return edits.every((edit) => sameChange(edit.change, first)) ? describeChange(first) : null;
+}
+
+/// The one-click fix's button for a field it sets to one value for every file.
+const SET_FIELD: Partial<Record<keyof TagChange, MessageKey>> = {
+  albumArtist: "tagHealth.fixTo.albumArtist",
+  year: "tagHealth.fixTo.year",
+  genres: "tagHealth.fixTo.genre",
+  discTotal: "tagHealth.fixTo.discTotal",
+  trackTotal: "tagHealth.fixTo.trackTotal",
+};
+
+/// The one-click fix's button says the change it makes ("Set year to 1969"), or `null` when
+/// the issue has none. The value comes from the change itself, as in the dialog, so the two
+/// cannot disagree; a change no wording covers falls back to *Fix now*.
+export function fixLabel(issue: Pick<TagHealthIssue, "fix">): string | null {
+  const fix = issue.fix;
+  if (!fix) return null;
+  if (fix.kind === "number_in_order") return t("tagHealth.fixTo.numberInOrder");
+  if (fix.kind === "use_folder_image") return t("tagHealth.fixTo.folderImage");
+  const lines = sharedChange(fix.edits);
+  if (lines?.length === 1) {
+    const [line] = lines;
+    if (fix.kind === "most_common_spelling") return t("tagHealth.fixTo.spelling", { value: line.value });
+    const key = SET_FIELD[line.field];
+    if (key) return t(key, { value: line.value });
+  }
+  return t("tagHealth.action.fixNow");
 }

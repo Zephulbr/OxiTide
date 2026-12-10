@@ -46,9 +46,10 @@ export const LIBRARY_KEYS: LibraryKey[] = COLLECTION_KEYS.map((key) => ({
   ...(key === "playlists" ? { also: ["folder"] as Route["name"][] } : {}),
 }));
 
-/// The tray in the sidebar's custom order. Every key stays: the rack has no
-/// "Show more", so the line only orders it.
-export function orderedLibraryKeys(order: readonly CollectionKey[]): LibraryKey[] {
+/// The tray in the order of TIDAL's pages in the sidebar. Every collection key
+/// stays: the rack has no "Show more", so the line only orders it. Keys the tray
+/// does not carry (Feed, which has its own selector key) are skipped.
+export function orderedLibraryKeys(order: readonly string[]): LibraryKey[] {
   return order
     .map((key) => LIBRARY_KEYS.find((k) => k.key === key))
     .filter((k): k is LibraryKey => k !== undefined);

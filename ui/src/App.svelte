@@ -83,6 +83,9 @@
   import { oxitidePlaylists } from "./lib/oxitidePlaylists.svelte";
   import { tagHealth } from "./lib/tagHealth.svelte";
   import { sources } from "./lib/sources.svelte";
+  import { scopeOptions, searchScope } from "./lib/searchScope.svelte";
+  import { shortcutKeys } from "./lib/shortcutKeys.svelte";
+  import { qualityDisplay as qualityPref, tidalFormats } from "./lib/tidalFormats.svelte";
   import { systemClock } from "./lib/clock.svelte";
   import { isTidalPage, leavesMini, startRouteFor } from "./lib/sourceGate";
   import { createDynamicColor } from "./lib/dynamicColor.svelte";
@@ -105,7 +108,7 @@
   import { clearViewCache } from "./lib/viewCache";
   import { clearPlaylistCovers } from "./lib/playlistArt.svelte";
   import { legacyPlaylistSource, parseSavedPlayFrom, playSource, type SavedPlayFrom } from "./lib/playSource.svelte";
-  import { tidalDtoRef, type TrackRef } from "./lib/refs";
+  import { refSource, tidalDtoRef, type TrackRef } from "./lib/refs";
   import { scrobbled } from "./lib/scrobbled.svelte";
   import { trackFlags } from "./lib/trackFlags.svelte";
   import { api, FAVORITE_CHANGED_EVENT, FIELD_MARK_REQUESTED_EVENT, SCROBBLE_AUTH_ERROR_EVENT, SCROBBLE_SCROBBLED_EVENT, UPDATE_AVAILABLE_EVENT, trackToQueueItem, type AppGate, type FavoriteChange, type QueueItem, type RepeatMode, type SessionExpired, type StreamMeta, type UpdateInfo } from "./lib/api";
@@ -466,11 +469,27 @@
     if (tidalLive) untrack(() => collection.ensureRoot());
   });
 
+  // Track lists read the quality display setting and the TIDAL formats learned from
+  // playback (UP-D3, UP-D4); the playing stream teaches its format at once.
+  $effect(() => {
+    qualityPref.mode = qualityDisplay;
+  });
+  $effect(() => {
+    const ref = player.state.current?.track_id;
+    const stream = player.state.stream;
+    untrack(() => tidalFormats.learn(ref, stream));
+  });
+
   $effect(() => {
     if (appShown) {
+      untrack(() => void tidalFormats.load());
       api
         .getConfig()
-        .then((config) => (qualityDisplay = config.ui.quality_display))
+        .then((config) => {
+          qualityDisplay = config.ui.quality_display;
+          searchScope.load(config.ui.search_scope);
+          shortcutKeys.load(config.shortcuts);
+        })
         .catch(() => {});
     }
   });
@@ -837,6 +856,12 @@
       case "focus-search":
         void focusSearch();
         break;
+      case "search-scope-next":
+        searchScope.step(1);
+        break;
+      case "search-scope-prev":
+        searchScope.step(-1);
+        break;
       case "history-back":
         nav.back();
         break;
@@ -849,6 +874,9 @@
       case "toggle-queue":
         if (mini.active) mini.toggleQueue();
         else nav.toggleQueue();
+        break;
+      case "toggle-now-playing":
+        nav.toggleNowPlaying();
         break;
       case "escape":
         switch (currentEscapeTarget()) {
@@ -902,7 +930,7 @@
     }
     if (!appShown) return;
     const overlayOpen = dialogs.count > 0;
-    const action = matchShortcut(event, { overlayOpen });
+    const action = matchShortcut(event, { overlayOpen, shortcuts: shortcutKeys.table });
     if (!action) {
       // A held Space is ignored as a toggle, but it must not scroll the page
       // once a track is loaded.
@@ -915,6 +943,8 @@
         hasCurrent: player.state.current !== null,
         hasQueue: player.state.queue.length > 0,
         hasSidebar: !mini.active && !appearance.rackShell,
+        hasScope: !mini.active && !overlayOpen && searchScope.canStep && scopeOptions(sources.list).length > 0,
+        hasNowPlaying: !mini.active && (nav.nowPlayingOpen || player.state.current !== null),
       })
     ) {
       return;
@@ -1044,6 +1074,8 @@
       {playlistActions}
       actions={collectionActions}
       playing={player.state.playing}
+      nowSource={player.state.current ? refSource(player.state.current.track_id) : null}
+      onError={(failure) => toasts.show(errorMessage(failure), { severity: "error" })}
     />
     <main class="main" id="main" tabindex="-1">
       {#if error}<p style="color:var(--danger)">{error}</p>{/if}

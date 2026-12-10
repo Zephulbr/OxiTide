@@ -1,29 +1,27 @@
-import type { HotkeyAction } from "./hotkeys";
-
 /// Coordinates the recorder with the backend: capture teardown is awaited
 /// strictly before a save invoke, so re-registration cannot race, and the
 /// keydown listener is gated on `active` (which flips only after capture
 /// engagement resolves) so a fast first press cannot double-dispatch.
-export interface HotkeyCaptureOptions {
+export interface HotkeyCaptureOptions<A extends string = string> {
   setCapture(active: boolean): Promise<void>;
-  save(action: HotkeyAction, accelerator: string, replace: HotkeyAction | null): Promise<void>;
+  save(action: A, accelerator: string, replace: A | null): Promise<void>;
   report(error: unknown): void;
 }
 
-export interface HotkeyCapture {
-  readonly recording: HotkeyAction | null;
+export interface HotkeyCapture<A extends string = string> {
+  readonly recording: A | null;
   readonly active: boolean;
-  start(action: HotkeyAction): Promise<void>;
+  start(action: A): Promise<void>;
   cancel(): void;
   finish(
-    action: HotkeyAction,
+    action: A,
     accelerator: string,
-    replace?: HotkeyAction | null,
+    replace?: A | null,
   ): Promise<void>;
 }
 
-export function createHotkeyCapture(options: HotkeyCaptureOptions): HotkeyCapture {
-  let recording = $state<HotkeyAction | null>(null);
+export function createHotkeyCapture<A extends string>(options: HotkeyCaptureOptions<A>): HotkeyCapture<A> {
+  let recording = $state<A | null>(null);
   let active = $state(false);
   // Every backend mutation runs on this chain, in the order requested.
   let chain: Promise<void> = Promise.resolve();
@@ -49,7 +47,7 @@ export function createHotkeyCapture(options: HotkeyCaptureOptions): HotkeyCaptur
     }
   }
 
-  async function start(action: HotkeyAction) {
+  async function start(action: A) {
     recording = action;
     active = false;
     const token = ++generation;
@@ -80,9 +78,9 @@ export function createHotkeyCapture(options: HotkeyCaptureOptions): HotkeyCaptur
   }
 
   async function finish(
-    action: HotkeyAction,
+    action: A,
     accelerator: string,
-    replace: HotkeyAction | null = null,
+    replace: A | null = null,
   ) {
     recording = null;
     active = false;

@@ -19,7 +19,7 @@
   import { getM3u8Transfer } from "../lib/m3u8Transfer.svelte";
   import { menu, type MenuItem } from "../lib/menu.svelte";
   import type { Nav } from "../lib/nav.svelte";
-  import { availabilityOf, entryRow, loadPlaylistItems, planMoves } from "../lib/oxitidePlaylistRows";
+  import { availabilityOf, entryRow, loadPlaylistItems, planMoves, type EntryFacts } from "../lib/oxitidePlaylistRows";
   import { oxitidePlaylists } from "../lib/oxitidePlaylists.svelte";
   import type { Player } from "../lib/player.svelte";
   import type { PlaylistActions } from "../lib/playlists.svelte";
@@ -74,7 +74,7 @@
   /// in it is available as its snapshot says, so a slow or signed-out source never
   /// holds a row back. Every ref is asked once; one a source could not answer is
   /// asked again when a source settles.
-  let known = $state.raw<ReadonlyMap<TrackRef, boolean>>(new Map());
+  let known = $state.raw<ReadonlyMap<TrackRef, EntryFacts>>(new Map());
   const asked = new Set<TrackRef>();
   async function resolveAvailability(entries: readonly OxitidePlaylistEntry[]) {
     const fresh = [...new Set(entries.map((entry) => entry.track))].filter((ref) => !asked.has(ref));
@@ -94,13 +94,20 @@
   /// One row per entry, converted when its page arrives and kept for the entry's
   /// life, so a selection survives a page appending and a repeated track is its
   /// own row (selection and drag are keyed by row object). A row is replaced only
-  /// when its availability changes.
+  /// when its source's answer (availability, format, tier) changes.
   const rowCache = new WeakMap<OxitidePlaylistEntry, TrackRow>();
   function rowOf(entry: OxitidePlaylistEntry): TrackRow {
-    const available = known.get(entry.track) ?? true;
+    const facts = known.get(entry.track);
     const cached = rowCache.get(entry);
-    if (cached !== undefined && cached.available === available) return cached;
-    const row = entryRow(entry, available);
+    if (
+      cached !== undefined &&
+      cached.available === (facts?.available ?? true) &&
+      cached.format === facts?.format &&
+      cached.quality === facts?.quality
+    ) {
+      return cached;
+    }
+    const row = entryRow(entry, facts);
     rowCache.set(entry, row);
     return row;
   }

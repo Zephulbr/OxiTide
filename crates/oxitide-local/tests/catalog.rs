@@ -445,9 +445,10 @@ async fn the_album_grid_sorts_by_each_key() {
         .albums(&all(AlbumSort::Artist, SortDirection::Ascending))
         .await
         .unwrap();
+    // Delta has no album artist and one track artist, so it sorts as Unknown's (UP-D5).
     assert_eq!(
         album_titles(&by_artist.items),
-        ["Delta", "Alpha", "Beta", "Gamma", "Now 2001"]
+        ["Alpha", "Beta", "Gamma", "Delta", "Now 2001"]
     );
 
     let by_year = catalog
@@ -975,11 +976,19 @@ async fn the_artist_list_is_album_artists_unless_track_artists_are_asked_for() {
         page: page(0, 100),
     })
     .await;
+    // Unknown is Delta's only track artist, and Delta has no album artist (UP-D5).
+    // Guest shares Gamma with Artist C, its album artist, so stays a track artist.
     assert_eq!(
         album_artists,
-        ["Artist A", "artist b", "Artist C", "Various Artists"]
+        [
+            "Artist A",
+            "artist b",
+            "Artist C",
+            "Unknown",
+            "Various Artists"
+        ]
     );
-    assert_eq!(total, 4);
+    assert_eq!(total, 5);
 
     let (with_tracks, total) = names(ArtistQuery {
         include_track_artists: true,
@@ -1008,7 +1017,69 @@ async fn the_artist_list_is_album_artists_unless_track_artists_are_asked_for() {
         .await
         .unwrap();
     assert_eq!(second.items[0].name, "Artist C");
-    assert_eq!(second.total, 4);
+    assert_eq!(second.total, 5);
+}
+
+/// UP-D5: an album with no album artist whose files all credit one artist is that
+/// artist's album, shown, sorted and listed as theirs; one with several track
+/// artists keeps no album artist. Nothing about the album's key or id changes.
+#[tokio::test]
+async fn an_album_without_an_album_artist_takes_its_sole_track_artist() {
+    let library = shelf();
+    let catalog = &library.catalog;
+    let delta_tags = on_album(song("Seven", "Unknown", 1), "Delta", None, 2005, &[]);
+    let delta = catalog
+        .album(&album_ref(&delta_tags, "loose"))
+        .await
+        .unwrap();
+    assert_eq!(delta.album.artist, "Unknown");
+    assert_eq!(
+        delta.album.artists,
+        [ArtistLink {
+            artist: artist_ref("Unknown"),
+            name: "Unknown".to_owned(),
+        }]
+    );
+
+    let unknown = catalog.artist(&artist_ref("Unknown")).await.unwrap();
+    assert_eq!(album_titles(&unknown.albums), ["Delta"]);
+
+    // Two track artists and no album artist: no one's album.
+    let r = &library.root;
+    add(
+        &library.index,
+        r,
+        "Split/01 Left.flac",
+        on_album(song("Left", "Left Artist", 1), "Split", None, 2015, &[]),
+        20,
+    );
+    add(
+        &library.index,
+        r,
+        "Split/02 Right.flac",
+        on_album(song("Right", "Right Artist", 2), "Split", None, 2015, &[]),
+        21,
+    );
+    let split_tags = on_album(song("Left", "Left Artist", 1), "Split", None, 2015, &[]);
+    let split = catalog
+        .album(&album_ref(&split_tags, "Split"))
+        .await
+        .unwrap();
+    assert_eq!(split.album.artist, "");
+    assert!(split.album.artists.is_empty());
+    let left = catalog.artist(&artist_ref("Left Artist")).await.unwrap();
+    assert!(left.albums.is_empty());
+    let listed = catalog
+        .artists(&ArtistQuery {
+            include_track_artists: false,
+            page: page(0, 100),
+        })
+        .await
+        .unwrap();
+    assert!(!listed
+        .items
+        .iter()
+        .any(|artist| artist.name == "Left Artist"));
 }
 
 #[tokio::test]
@@ -1366,10 +1437,17 @@ async fn the_folder_browser_lists_roots_then_folders_then_files() {
     let library = shelf();
     let roots = list(&library.catalog, None, page(0, 10)).await;
     assert_eq!(roots.total, 1);
-    let FolderEntry::Folder { id: root_id, name } = &roots.items[0] else {
+    let FolderEntry::Folder {
+        id: root_id,
+        name,
+        tracks,
+        ..
+    } = &roots.items[0]
+    else {
         panic!("a root is a folder: {:?}", roots.items);
     };
     assert_eq!(name, "Music", "the last segment of the root's path");
+    assert_eq!(*tracks, Some(11), "every keyed file under the root");
 
     let top = list(&library.catalog, Some(root_id), page(0, 100)).await;
     assert_eq!(
@@ -1445,6 +1523,49 @@ async fn a_folder_lists_its_subfolders_and_its_own_files_only() {
         "an indexing file has no ref, so it is not listed"
     );
     assert_eq!(pending.total, 0);
+}
+
+/// The Folders page (UP plan T5): a folder says what it holds, its subfolders
+/// included, and names its album when every file in it is on that one.
+#[tokio::test]
+async fn a_folder_says_how_many_tracks_it_holds_and_its_album_when_it_has_one() {
+    let library = shelf();
+    let root = list(
+        &library.catalog,
+        Some(&folder_id(VOLUME_ONE, "Music", "")),
+        page(0, 100),
+    )
+    .await;
+    let folder = |name: &str| {
+        root.items
+            .iter()
+            .find_map(|item| match item {
+                FolderEntry::Folder {
+                    name: listed,
+                    tracks,
+                    duration_secs,
+                    album,
+                    ..
+                } if listed == name => Some((*tracks, *duration_secs, album.clone())),
+                _ => None,
+            })
+            .expect("listed")
+    };
+    let alpha_tags = on_album(
+        song("One", "Artist A", 1),
+        "Alpha",
+        Some("Artist A"),
+        2001,
+        &[],
+    );
+    assert_eq!(
+        folder("Alpha"),
+        (Some(4), Some(800), Some(album_ref(&alpha_tags, "Alpha")))
+    );
+    // Beta's Live/Bonus is on no album: Beta is not one album, and counts its subfolder.
+    assert_eq!(folder("Beta"), (Some(3), Some(600), None));
+    // Only a file still indexing: nothing keyed, nothing to say.
+    assert_eq!(folder("Pending"), (Some(0), None, None));
 }
 
 #[tokio::test]

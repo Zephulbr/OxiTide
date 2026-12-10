@@ -3,7 +3,8 @@
   import { info } from "../info.svelte";
   import type { Route } from "../nav.svelte";
   import type { Nav } from "../nav.svelte";
-  import { trackQualityLabel } from "../quality";
+  import { tierLabel } from "../quality";
+  import { catalogueTier } from "../rows";
   import { tidalDtoRef } from "../refs";
   import ErrorState from "./ErrorState.svelte";
   import NameLink from "./NameLink.svelte";
@@ -24,7 +25,7 @@
   const loading = $derived(info.trackId !== trackId || info.loading);
   const error = $derived(info.trackId === trackId ? info.error : "");
   const creditsError = $derived(info.trackId === trackId ? info.creditsError : "");
-  const quality = $derived(track ? trackQualityLabel(track.audioQuality) : "");
+  const quality = $derived(track ? tierLabel(catalogueTier(track)) : "");
 
   function go(route: Route) {
     onNavigate?.();

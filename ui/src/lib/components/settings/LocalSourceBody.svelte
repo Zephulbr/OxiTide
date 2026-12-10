@@ -11,6 +11,7 @@
   import type { Toasts } from "../../toasts.svelte";
   import { invalidateLocalMixes } from "../../viewData";
   import ConfirmDialog from "../ConfirmDialog.svelte";
+  import Icon from "../Icon.svelte";
   import LocalFolderList from "../LocalFolderList.svelte";
   import ProgressBar from "../ProgressBar.svelte";
   import Button from "./Button.svelte";
@@ -216,6 +217,23 @@
     };
   });
 
+  /// The folding groups, closed at first; each heading says what is inside while closed.
+  let artworkOpen = $state(false);
+  let analysisOpen = $state(false);
+
+  const artworkSummary = $derived.by(() => {
+    const lookups = [config.local.prefer_folder_art, config.local.fetch_artist_pictures, config.local.fetch_missing_covers];
+    return t("sources.local.group.artworkSummary", { on: lookups.filter(Boolean).length, total: lookups.length });
+  });
+
+  const analysisSummary = $derived.by((): string | null => {
+    if (!config.local.analysis) return t("sources.local.group.analysisOff");
+    if (progress === null || progress.total === 0) return null;
+    return progress.failed > 0
+      ? t("sources.local.group.analysisSummaryFailed", { done: progress.done, total: progress.total, failed: progress.failed })
+      : t("sources.local.group.analysisSummary", { done: progress.done, total: progress.total });
+  });
+
   /// What the job is doing now; `null` once everything is done.
   function stateLine(status: AnalysisStatus): string | null {
     if (status.running) return t("sources.local.analysisState.running");
@@ -268,6 +286,18 @@
   }
 </script>
 
+<!-- Grouped under small headings: Library, Artwork, Analysis, Mixes. Artwork and Analysis
+     fold (closed at first, a one-line summary on their heading); the settings search opens
+     a folded group to reach its row (Settings' `jumpTo`). -->
+{#snippet foldHead(label: string, summary: string | null, open: boolean)}
+  <summary class="group-head fold">
+    <Icon name={open ? "chevron-down" : "chevron-right"} size={14} />
+    <span class="group-name">{label}</span>
+    {#if !open && summary}<span class="group-summary tnum">{summary}</span>{/if}
+  </summary>
+{/snippet}
+
+<h4 class="group-head lead">{t("sources.local.group.library")}</h4>
 <SettingRow
   id="local-folders"
   label={t("settings.localFolders.label")}
@@ -298,86 +328,103 @@
   {/snippet}
 </SettingRow>
 
-<ToggleRow
-  id="local-folder-art"
-  label={t("settings.localFolderArt.label")}
-  description={t("settings.localFolderArt.description")}
-  checked={config.local.prefer_folder_art}
-  onchange={setFolderArt}
-/>
-
-<ToggleRow
-  id="local-artist-pictures"
-  label={t("settings.localArtistPictures.label")}
-  description={t("settings.localArtistPictures.description")}
-  checked={config.local.fetch_artist_pictures}
-  onchange={setArtistPictures}
-/>
-
-<ToggleRow
-  id="local-missing-covers"
-  label={t("settings.localMissingCovers.label")}
-  description={t("settings.localMissingCovers.description")}
-  checked={config.local.fetch_missing_covers}
-  onchange={setMissingCovers}
-/>
-
-<ToggleRow
-  id="local-analysis"
-  label={t("settings.localAnalysis.label")}
-  description={t("settings.localAnalysis.description")}
-  checked={config.local.analysis}
-  onchange={setAnalysis}
-/>
-
-<ToggleRow
-  id="local-analysis-pause"
-  label={t("settings.localAnalysisPause.label")}
-  description={t("settings.localAnalysisPause.description")}
-  checked={config.local.analysis_pause_while_playing}
-  onchange={setAnalysisPause}
-/>
-
 <SettingRow
-  id="local-analysis-at-once"
-  label={t("settings.localAnalysisAtOnce.label")}
-  description={t("settings.localAnalysisAtOnce.description")}
+  id="local-tag-health"
+  label={t("tagHealth.settings.label")}
+  description={tagHealth.view === "ready" ? t("tagHealth.settings.description", { count: tagHealth.count }) : undefined}
 >
-  <Select
-    value={String(config.local.analysis_tracks_at_once ?? 1)}
-    options={atOnce}
-    label={t("settings.localAnalysisAtOnce.label")}
-    width={140}
-    onchange={setAnalysisAtOnce}
-  />
+  {#if onOpenTagHealth}
+    <Button icon="shield-check" onclick={onOpenTagHealth}>{t("tagHealth.settings.open")}</Button>
+  {/if}
 </SettingRow>
 
-{#if analysis.status !== null && progress !== null}
-  {@const status = analysis.status}
-  {@const state = stateLine(status)}
-  <SettingRow label={t("settings.localAnalysisProgress.label")}>
-    {#snippet below()}
-      <div class="analysis" data-analysis-progress>
-        {#if progress.total === 0}
-          <p>{t("sources.local.analysisEmpty")}</p>
-        {:else}
-          <p>{t("sources.local.analysisProgress", { done: progress.done, total: progress.total })}</p>
-          {#if progress.failed > 0}
-            <p>{t("sources.local.analysisFailed", { count: progress.failed })}</p>
-          {/if}
-          {#if status.away > 0}
-            <p>{t("sources.local.analysisAway", { count: status.away })}</p>
-          {/if}
-          {#if status.missing > 0}
-            <p>{t("sources.local.analysisMissing", { count: status.missing })}</p>
-          {/if}
-        {/if}
-        {#if state !== null}<p class="state">{state}</p>{/if}
-      </div>
-    {/snippet}
-  </SettingRow>
-{/if}
+<details class="group" bind:open={artworkOpen}>
+  {@render foldHead(t("sources.local.group.artwork"), artworkSummary, artworkOpen)}
+  <ToggleRow
+    id="local-folder-art"
+    label={t("settings.localFolderArt.label")}
+    description={t("settings.localFolderArt.description")}
+    checked={config.local.prefer_folder_art}
+    onchange={setFolderArt}
+  />
 
+  <ToggleRow
+    id="local-artist-pictures"
+    label={t("settings.localArtistPictures.label")}
+    description={t("settings.localArtistPictures.description")}
+    checked={config.local.fetch_artist_pictures}
+    onchange={setArtistPictures}
+  />
+
+  <ToggleRow
+    id="local-missing-covers"
+    label={t("settings.localMissingCovers.label")}
+    description={t("settings.localMissingCovers.description")}
+    checked={config.local.fetch_missing_covers}
+    onchange={setMissingCovers}
+  />
+</details>
+
+<details class="group" bind:open={analysisOpen}>
+  {@render foldHead(t("sources.local.group.analysis"), analysisSummary, analysisOpen)}
+  <ToggleRow
+    id="local-analysis"
+    label={t("settings.localAnalysis.label")}
+    description={t("settings.localAnalysis.description")}
+    checked={config.local.analysis}
+    onchange={setAnalysis}
+  />
+
+  <ToggleRow
+    id="local-analysis-pause"
+    label={t("settings.localAnalysisPause.label")}
+    description={t("settings.localAnalysisPause.description")}
+    checked={config.local.analysis_pause_while_playing}
+    onchange={setAnalysisPause}
+  />
+
+  <SettingRow
+    id="local-analysis-at-once"
+    label={t("settings.localAnalysisAtOnce.label")}
+    description={t("settings.localAnalysisAtOnce.description")}
+  >
+    <Select
+      value={String(config.local.analysis_tracks_at_once ?? 1)}
+      options={atOnce}
+      label={t("settings.localAnalysisAtOnce.label")}
+      width={140}
+      onchange={setAnalysisAtOnce}
+    />
+  </SettingRow>
+
+  {#if analysis.status !== null && progress !== null}
+    {@const status = analysis.status}
+    {@const state = stateLine(status)}
+    <SettingRow label={t("settings.localAnalysisProgress.label")}>
+      {#snippet below()}
+        <div class="analysis" data-analysis-progress>
+          {#if progress.total === 0}
+            <p>{t("sources.local.analysisEmpty")}</p>
+          {:else}
+            <p>{t("sources.local.analysisProgress", { done: progress.done, total: progress.total })}</p>
+            {#if progress.failed > 0}
+              <p>{t("sources.local.analysisFailed", { count: progress.failed })}</p>
+            {/if}
+            {#if status.away > 0}
+              <p>{t("sources.local.analysisAway", { count: status.away })}</p>
+            {/if}
+            {#if status.missing > 0}
+              <p>{t("sources.local.analysisMissing", { count: status.missing })}</p>
+            {/if}
+          {/if}
+          {#if state !== null}<p class="state">{state}</p>{/if}
+        </div>
+      {/snippet}
+    </SettingRow>
+  {/if}
+</details>
+
+<h4 class="group-head">{t("sources.local.group.mixes")}</h4>
 <SettingRow
   id="local-mixes-hour"
   label={t("settings.localMixesHour.label")}
@@ -392,17 +439,60 @@
   />
 </SettingRow>
 
-<SettingRow
-  id="local-tag-health"
-  label={t("tagHealth.settings.label")}
-  description={tagHealth.view === "ready" ? t("tagHealth.settings.description", { count: tagHealth.count }) : undefined}
->
-  {#if onOpenTagHealth}
-    <Button icon="shield-check" onclick={onOpenTagHealth}>{t("tagHealth.settings.open")}</Button>
-  {/if}
-</SettingRow>
-
 <style>
+  /* A group's heading: small, muted capitals over its rows, with a hairline above that
+     closes the group before it. The first sits under the card's header (its own rule), or
+     under the switch's note. */
+  .group-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 14px 18px 4px;
+    border-top: 1px solid var(--line);
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .group-head.lead {
+    border-top: 0;
+  }
+  :global(.set-row) + .group-head.lead {
+    border-top: 1px solid var(--line);
+  }
+  /* A folding group's heading is its summary: the whole line toggles it, and a closed one
+     says what is inside on the right. */
+  .group-head.fold {
+    padding-bottom: 14px;
+    cursor: pointer;
+    list-style: none;
+  }
+  .group[open] > .group-head.fold {
+    padding-bottom: 4px;
+  }
+  .group-head.fold::-webkit-details-marker {
+    display: none;
+  }
+  .group-head.fold:hover,
+  .group-head.fold:focus-visible {
+    color: var(--text);
+  }
+  .group-head.fold :global(svg) {
+    flex: none;
+    margin-left: -2px;
+  }
+  .group-summary {
+    margin-left: auto;
+    overflow: hidden;
+    font-size: 12.5px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-overflow: ellipsis;
+    text-transform: none;
+    white-space: nowrap;
+  }
   .scan {
     display: flex;
     flex-direction: column;

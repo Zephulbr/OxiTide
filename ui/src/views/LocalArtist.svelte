@@ -143,6 +143,7 @@
          the album count takes the fans' place. -->
     <ArtistHero
       artist={{ name: data.artist.name, picture: data.artist.art ?? null }}
+      covers={data.artist.covers ?? []}
       profile={null}
       stats={t("albums.count", { count: data.albums.length })}
       disabled={view.items.length === 0 && tracks.done}

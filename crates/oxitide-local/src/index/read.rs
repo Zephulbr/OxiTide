@@ -596,6 +596,21 @@ fn duration_from_millis(millis: Option<i64>) -> Duration {
 // instead, so the same audio shows with each copy's own tags.
 // ---------------------------------------------------------------------------
 
+/// What a folder holds, its subfolders included (the Folders page, UP plan T5).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FolderStats {
+    /// Keyed files.
+    pub tracks: u32,
+    pub duration_secs: u32,
+    /// The image on most of its files.
+    pub art: Option<ArtRef>,
+    /// Its four most used images, most used first, for a collage; empty when it
+    /// has fewer than four.
+    pub covers: Vec<ArtRef>,
+    /// The album, when every file in it is on that one album.
+    pub album: Option<AlbumRef>,
+}
+
 /// One row of a folder listing.
 // A folder page is a one-off result of at most a page of rows, and a track row
 // already owns its strings: boxing it would add an allocation per row without
@@ -603,8 +618,12 @@ fn duration_from_millis(millis: Option<i64>) -> Duration {
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum FolderItem {
-    /// A subfolder: its name, and its path below the root.
-    Folder { name: String, path: String },
+    /// A subfolder: its name, its path below the root, and what it holds.
+    Folder {
+        name: String,
+        path: String,
+        stats: FolderStats,
+    },
     /// A file that carries a track. A file still indexing has no ref and is
     /// not listed.
     Track(TrackSummary),
@@ -615,6 +634,21 @@ pub enum FolderItem {
 const ALBUM_YEAR: &str = "(SELECT l.year FROM locations l
     WHERE l.album_id = a.id AND l.track_id IS NOT NULL
     ORDER BY l.volume_id, l.root_path, l.relative_path LIMIT 1)";
+
+/// The artist id of album `a` when it has no album artist and every credited artist
+/// on its keyed locations is the same one (UP-D5); NULL otherwise. An album keyed by
+/// its folder (no album artist, V2-D29) whose files all name one artist reads as
+/// that artist's album: shown under their name, sorted by it, and listed on the
+/// Artists page as one of their albums. Nothing is written; the album's key and id
+/// stay as they are.
+const SOLE_ARTIST: &str = "(SELECT CASE WHEN COUNT(DISTINCT s.artist_id) = 1
+            THEN MIN(s.artist_id) END
+        FROM locations sl
+        JOIN location_artists s ON s.location_id = sl.id AND s.role = 'artist'
+        WHERE sl.album_id = a.id AND sl.track_id IS NOT NULL)";
+
+/// Whether album `a` has no album artist of its own (the condition of [`SOLE_ARTIST`]).
+const NO_ALBUM_ARTIST: &str = "NULLIF(a.album_artist, '') IS NULL";
 
 /// An album is listed when it has at least one keyed location. The genre
 /// token is `"; <genre>; "` (see [`Index::album_page`]): a stored genre text
@@ -714,12 +748,19 @@ fn distinct_best(
 /// keyword varies.
 fn album_order(sort: AlbumSort, direction: SortDirection) -> String {
     let d = direction_sql(direction);
+    // The name an album shows under (`album_summary`): its album artist, else its
+    // sole track artist (UP-D5). COALESCE stops at the first value, so the subquery
+    // runs only for albums with no album artist.
+    let artist = format!(
+        "COALESCE(NULLIF(a.album_artist, ''),
+            (SELECT ar.name FROM artists ar WHERE ar.id = {SOLE_ARTIST}), '')"
+    );
     let key = match sort {
         AlbumSort::Artist => {
-            format!("COALESCE(a.album_artist, '') COLLATE NOCASE {d}, a.title COLLATE NOCASE {d}")
+            format!("{artist} COLLATE NOCASE {d}, a.title COLLATE NOCASE {d}")
         }
         AlbumSort::Title => {
-            format!("a.title COLLATE NOCASE {d}, COALESCE(a.album_artist, '') COLLATE NOCASE {d}")
+            format!("a.title COLLATE NOCASE {d}, {artist} COLLATE NOCASE {d}")
         }
         AlbumSort::Year => format!("{ALBUM_YEAR} {d}, a.title COLLATE NOCASE {d}"),
         AlbumSort::RecentlyAdded => format!("a.rowid {d}"),
@@ -823,6 +864,7 @@ fn summary_row(connection: &Connection, row: &Row<'_>) -> rusqlite::Result<Track
             channels: row.get(13)?,
             bitrate_kbps: row.get(14)?,
         }),
+        quality: None,
         available: row.get(18)?,
     })
 }
@@ -914,7 +956,7 @@ fn album_artist_links(connection: &Connection, album: &str) -> rusqlite::Result<
 /// known only from files still indexing is not found, as in the album grid.
 fn album_summary(connection: &Connection, album: &str) -> rusqlite::Result<Option<AlbumSummary>> {
     let sql = format!(
-        "SELECT a.title, a.album_artist, a.compilation,
+        "SELECT a.title, NULLIF(a.album_artist, ''), a.compilation,
             (SELECT COUNT(*) FROM locations l
              WHERE l.album_id = a.id AND l.track_id IS NOT NULL),
             {ALBUM_YEAR},
@@ -922,7 +964,10 @@ fn album_summary(connection: &Connection, album: &str) -> rusqlite::Result<Optio
                 (SELECT l.art_id FROM locations l
                  WHERE l.album_id = a.id AND l.track_id IS NOT NULL AND l.art_id IS NOT NULL
                  GROUP BY l.art_id ORDER BY COUNT(*) DESC, l.art_id LIMIT 1),
-                {FETCHED_COVER})
+                {FETCHED_COVER}),
+            CASE WHEN {NO_ALBUM_ARTIST} THEN
+                (SELECT ar.id || char(31) || ar.name FROM artists ar WHERE ar.id = {SOLE_ARTIST})
+            END
          FROM albums a WHERE a.id = :album
            AND EXISTS (SELECT 1 FROM locations k
                        WHERE k.album_id = a.id AND k.track_id IS NOT NULL)"
@@ -938,13 +983,31 @@ fn album_summary(connection: &Connection, album: &str) -> rusqlite::Result<Optio
     let track_count: u32 = row.get(3)?;
     let year: Option<u32> = row.get(4)?;
     let art: Option<String> = row.get(5)?;
+    let sole: Option<String> = row.get(6)?;
     let album_ref: AlbumRef = ref_column(0, album)?;
     drop(rows);
-    let artists = album_artist_links(connection, album)?;
+    // No album artist, one track artist: the album is theirs (UP-D5). The id and name
+    // come back joined by a unit separator, which neither an id nor a tag name holds.
+    let sole = sole.and_then(|joined| {
+        joined
+            .split_once('\u{1f}')
+            .map(|(id, name)| (id.to_owned(), name.to_owned()))
+    });
+    let (artist, artists) = match (album_artist, sole) {
+        (Some(name), _) => (name, album_artist_links(connection, album)?),
+        (None, Some((id, name))) => (
+            name.clone(),
+            vec![ArtistLink {
+                artist: ref_column(6, &id)?,
+                name,
+            }],
+        ),
+        (None, None) => (String::new(), Vec::new()),
+    };
     Ok(Some(AlbumSummary {
         album: album_ref,
         title,
-        artist: album_artist.unwrap_or_default(),
+        artist,
         artists,
         year,
         art: optional_ref(5, art)?,
@@ -1009,14 +1072,76 @@ fn artist_with_art(
          WHERE la.artist_id = :artist AND l.track_id IS NOT NULL AND l.art_id IS NOT NULL
          GROUP BY l.art_id
          ORDER BY MAX(la.role = 'album_artist') DESC, COUNT(*) DESC, l.art_id
-         LIMIT 1",
+         LIMIT 4",
     )?;
-    let art: Option<String> = statement
-        .query_row(named_params! { ":artist": artist }, |row| row.get(0))
-        .optional()?;
+    let arts = statement
+        .query_map(named_params! { ":artist": artist }, |row| {
+            row.get::<_, String>(0)
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    // Four covers make the grid's collage (UP plan T6); fewer show the first alone.
+    let covers = if arts.len() == 4 {
+        arts.iter()
+            .map(|id| ref_column(0, id))
+            .collect::<rusqlite::Result<Vec<ArtRef>>>()?
+    } else {
+        Vec::new()
+    };
     Ok(ArtistSummary {
-        art: optional_ref(0, art)?,
+        art: optional_ref(0, arts.into_iter().next())?,
+        covers,
         ..ArtistSummary::new(ref_column(0, artist)?, name)
+    })
+}
+
+/// What `folder` under `root` holds, its subfolders included (see [`FOLDER_STATS`]).
+/// The range is the folder listing's: every path below `folder/` sorts between it
+/// and the same text with its final `/` turned into `0`.
+fn folder_stats(
+    connection: &Connection,
+    root: &LibraryRoot,
+    folder: &str,
+) -> rusqlite::Result<FolderStats> {
+    let lower = if folder.is_empty() {
+        String::new()
+    } else {
+        format!("{folder}/")
+    };
+    let upper = (!folder.is_empty()).then(|| format!("{folder}0"));
+    let volume = root.volume.as_str();
+    let root_path = root.path_in_volume.as_str();
+    let params = named_params! {
+        ":volume": volume,
+        ":root": root_path,
+        ":lower": lower,
+        ":upper": upper,
+    };
+    let mut statement = connection.prepare_cached(FOLDER_STATS)?;
+    let (tracks, duration_ms, album) = statement.query_row(params, |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, Option<String>>(2)?,
+        ))
+    })?;
+    let mut statement = connection.prepare_cached(FOLDER_ART)?;
+    let arts = statement
+        .query_map(params, |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    // Four images make the collage, as an artist's do (UP plan T6); fewer show the first alone.
+    let covers = if arts.len() == 4 {
+        arts.iter()
+            .map(|id| ref_column(0, id))
+            .collect::<rusqlite::Result<Vec<ArtRef>>>()?
+    } else {
+        Vec::new()
+    };
+    Ok(FolderStats {
+        tracks: u32::try_from(tracks.max(0)).unwrap_or(u32::MAX),
+        duration_secs: u32::try_from(duration_ms.max(0) / 1000).unwrap_or(u32::MAX),
+        art: optional_ref(0, arts.into_iter().next())?,
+        covers,
+        album: optional_ref(2, album)?,
     })
 }
 
@@ -1099,26 +1224,32 @@ impl Index {
     }
 
     /// One page of the artist list: album artists by default, every credited
-    /// artist with `include_track_artists` (V2-D41). Artists are ordered by
+    /// artist with `include_track_artists` (V2-D41). An album's sole track artist
+    /// counts as its album artist when it has none (UP-D5). Artists are ordered by
     /// name.
     pub fn artist_page(&self, query: &ArtistQuery) -> Result<Paged<ArtistSummary>, Error> {
-        const FILTER: &str = "EXISTS (SELECT 1 FROM location_artists la
+        let filter = format!(
+            "EXISTS (SELECT 1 FROM location_artists la
                 JOIN locations l ON l.id = la.location_id
                 WHERE la.artist_id = ar.id AND l.track_id IS NOT NULL
-                  AND (:all = 1 OR la.role = 'album_artist'))";
+                  AND (:all = 1 OR la.role = 'album_artist'
+                       OR (la.role = 'artist' AND EXISTS (SELECT 1 FROM albums a
+                           WHERE a.id = l.album_id AND {NO_ALBUM_ARTIST}
+                             AND {SOLE_ARTIST} = ar.id))))"
+        );
         let all = i64::from(query.include_track_artists);
         let limit = i64::from(query.page.limit);
         let offset = i64::from(query.page.offset);
         let connection = self.reader();
         let total = count_rows(
             &connection,
-            &format!("SELECT COUNT(*) FROM artists ar WHERE {FILTER}"),
+            &format!("SELECT COUNT(*) FROM artists ar WHERE {filter}"),
             &[(":all", &all)],
         )?;
         let rows = collect_rows(
             &connection,
             &format!(
-                "SELECT ar.id, ar.name FROM artists ar WHERE {FILTER}
+                "SELECT ar.id, ar.name FROM artists ar WHERE {filter}
                  ORDER BY ar.name COLLATE NOCASE, ar.id LIMIT :limit OFFSET :offset"
             ),
             &[(":all", &all), (":limit", &limit), (":offset", &offset)],
@@ -1216,8 +1347,9 @@ impl Index {
         }))
     }
 
-    /// An artist and the albums they are the album artist of, by title. `None`
-    /// for an artist the index does not know.
+    /// An artist and the albums they are the album artist of, by title, with the
+    /// albums that have no album artist and only them as track artist (UP-D5).
+    /// `None` for an artist the index does not know.
     pub fn artist_detail(&self, artist: &ArtistRef) -> Result<Option<ArtistDetail>, Error> {
         if artist.source() != LOCAL_SOURCE_KEY {
             return Ok(None);
@@ -1228,12 +1360,15 @@ impl Index {
         };
         let album_ids = collect_rows(
             &connection,
-            "SELECT a.id FROM albums a
-             WHERE EXISTS (SELECT 1 FROM location_artists la
-                 JOIN locations l ON l.id = la.location_id
-                 WHERE la.artist_id = :artist AND la.role = 'album_artist'
-                   AND l.album_id = a.id AND l.track_id IS NOT NULL)
-             ORDER BY a.title COLLATE NOCASE, a.id",
+            &format!(
+                "SELECT a.id FROM albums a
+                 WHERE EXISTS (SELECT 1 FROM location_artists la
+                     JOIN locations l ON l.id = la.location_id
+                     WHERE la.artist_id = :artist AND la.role = 'album_artist'
+                       AND l.album_id = a.id AND l.track_id IS NOT NULL)
+                    OR ({NO_ALBUM_ARTIST} AND {SOLE_ARTIST} = :artist)
+                 ORDER BY a.title COLLATE NOCASE, a.id"
+            ),
             &[(":artist", &artist.id())],
             |row| row.get::<_, String>(0),
         )?;
@@ -1333,7 +1468,8 @@ impl Index {
                 } else {
                     format!("{folder}/{name}")
                 };
-                items.push(FolderItem::Folder { name, path });
+                let stats = folder_stats(&connection, root, &path)?;
+                items.push(FolderItem::Folder { name, path, stats });
             }
         }
 
@@ -1365,6 +1501,12 @@ impl Index {
             items,
             total: page_total(folder_count.saturating_add(file_count)),
         })
+    }
+
+    /// What a folder under `root` holds, its subfolders included (`""` is the
+    /// root itself).
+    pub fn folder_stats(&self, root: &LibraryRoot, folder: &str) -> Result<FolderStats, Error> {
+        Ok(folder_stats(&self.reader(), root, folder)?)
     }
 
     /// The summaries of `tracks`, in order: each from its primary copy, `None`
@@ -1436,6 +1578,25 @@ const FOLDER_NAMES: &str = "SELECT name FROM (
                 AND relative_path >= :lower
                 AND (:upper IS NULL OR relative_path < :upper))
         WHERE instr(rest, '/') > 0)";
+
+/// What a folder holds, its subfolders included (the Folders page): the keyed files,
+/// their total length, and the album when every file is on the same one. The range is
+/// the folder's (`:lower`, `:upper`), as in [`FILES`]. Its images are [`FOLDER_ART`].
+const FOLDER_STATS: &str = "SELECT COUNT(*), COALESCE(SUM(t.duration_ms), 0),
+        CASE WHEN COUNT(DISTINCT l.album_id) = 1 AND COUNT(l.album_id) = COUNT(*)
+             THEN MIN(l.album_id) END
+    FROM locations l JOIN tracks t ON t.id = l.track_id
+    WHERE l.volume_id = :volume AND l.root_path = :root
+      AND l.relative_path >= :lower
+      AND (:upper IS NULL OR l.relative_path < :upper)";
+
+/// A folder's four most used images (its subfolders included), on most files first:
+/// the first is its picture, all four its collage (UP plan T5).
+const FOLDER_ART: &str = "SELECT a.art_id FROM locations a
+    WHERE a.volume_id = :volume AND a.root_path = :root AND a.track_id IS NOT NULL
+      AND a.art_id IS NOT NULL AND a.relative_path >= :lower
+      AND (:upper IS NULL OR a.relative_path < :upper)
+    GROUP BY a.art_id ORDER BY COUNT(*) DESC, a.art_id LIMIT 4";
 
 /// `FROM` and `WHERE` of a folder's files: the keyed locations directly in it.
 const FILES: &str = "FROM locations l
@@ -1549,6 +1710,45 @@ mod tests {
                 tags,
             })
             .unwrap();
+    }
+
+    /// The Folders page's drive cards (UP plan T5): a folder's four most used images,
+    /// most used first, make its collage; with fewer it has only its picture.
+    #[test]
+    fn a_folder_gives_its_four_most_used_images_for_a_collage() {
+        let (index, dir) = open_index("folder-covers");
+        let root = art_root("Music");
+        let images: Vec<ArtRef> = (0..5u8).map(|n| art_ref(&[b'i', n])).collect();
+        // Image n is on 5 - n files (image 4 on one), each file under its own album folder.
+        let mut key = 0;
+        for (n, image) in images.iter().enumerate() {
+            for copy in 0..(5 - n) {
+                key += 1;
+                indexed_file(
+                    &index,
+                    &root,
+                    &format!("Album {n}/{copy}.flac"),
+                    key,
+                    Some((image.clone(), ArtOrigin::Embedded)),
+                );
+            }
+        }
+        indexed_file(&index, &root, "Album 0/bare.flac", 99, None);
+
+        let all = index.folder_stats(&root, "").unwrap();
+        assert_eq!(all.art.as_ref(), Some(&images[0]));
+        assert_eq!(
+            all.covers,
+            images[..4].to_vec(),
+            "the four most used, most used first"
+        );
+        assert_eq!(all.tracks, 16);
+
+        // One album's folder has one image: its picture, no collage.
+        let one = index.folder_stats(&root, "Album 2").unwrap();
+        assert_eq!(one.art.as_ref(), Some(&images[2]));
+        assert!(one.covers.is_empty());
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

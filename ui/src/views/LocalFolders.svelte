@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, type FolderEntry } from "../lib/api";
+  import { api, type FolderEntry, type LocalRootDto } from "../lib/api";
+  import Cover from "../lib/components/Cover.svelte";
+  import { formatTotalDuration } from "../lib/format";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Icon from "../lib/components/Icon.svelte";
@@ -12,7 +14,7 @@
   import { LIBRARY_PAGE, createPagedList } from "../lib/libraryPager.svelte";
   import { LOCAL_SOURCE, libraryErrorMessage, memoizedBy, playableFrom } from "../lib/localLibrary";
   import { playLocalRows } from "../lib/localPlayback";
-  import type { Nav } from "../lib/nav.svelte";
+  import type { FolderCrumb, Nav } from "../lib/nav.svelte";
   import type { Player } from "../lib/player.svelte";
   import type { PlaylistActions } from "../lib/playlists.svelte";
   import type { PlayFrom } from "../lib/playSource.svelte";
@@ -33,6 +35,7 @@
     playlistActions,
     folderId,
     folderLabel = "",
+    trail = [],
   }: {
     nav: Nav;
     player: Player;
@@ -43,7 +46,43 @@
     /// The folder shown; absent lists the library's roots.
     folderId?: string;
     folderLabel?: string;
+    /// The folders above it, outermost first (the path line).
+    trail?: readonly FolderCrumb[];
   } = $props();
+
+  /// The library folders' drives, in the same order as the roots listed here (both
+  /// follow `[local] roots`): the root cards' badge, path and connected state.
+  let drives = $state<LocalRootDto[]>([]);
+  $effect(() => {
+    if (folderId !== undefined) return;
+    untrack(() => {
+      api
+        .localRoots()
+        .then((list) => (drives = list))
+        .catch(() => {});
+    });
+  });
+
+  function badgeLabel(drive: LocalRootDto | undefined): string {
+    if (drive?.badge === "usb") return t("onboarding.badgeUsb");
+    if (drive?.badge === "this_pc") return t("onboarding.badgeThisPc");
+    return "";
+  }
+
+  function summary(folder: SubFolder): string {
+    if (folder.tracks === undefined) return "";
+    if (folder.tracks === 0) return t("local.folders.noTracks");
+    return t("local.folders.summary", {
+      count: folder.tracks,
+      time: formatTotalDuration(folder.duration_secs ?? 0),
+    });
+  }
+
+  /// A subfolder's route: its trail is this folder's plus this folder.
+  function open(folder: SubFolder) {
+    const here = id === null ? [] : [...trail, { id, label: folderLabel || t("route.folder") }];
+    nav.goto({ name: "local-folder", id: folder.id, label: folder.name, trail: here.length > 0 ? here : undefined });
+  }
 
   // A folder is its own route, so this instance never changes folder (the
   // routed page re-mounts on each route).
@@ -150,6 +189,21 @@
 <!-- A folder with tracks fills the view (the table scrolls, as on the Tracks page); one with
      only subfolders is a plain scrolling page, which keeps its clearance above the player bar. -->
 <div class="folders-page" class:view-fill={tracks.length > 0}>
+  {#if id !== null}
+    <!-- The path line: Folders, then each folder above this one. -->
+    <nav class="trail" aria-label={t("local.folders.trail")}>
+      <button type="button" class="crumb" onclick={() => nav.goto({ name: "local-folders" })}>{t("route.folders")}</button>
+      {#each trail as crumb, i (crumb.id)}
+        <Icon name="chevron-right" size={12} />
+        <button
+          type="button"
+          class="crumb"
+          onclick={() =>
+            nav.goto({ name: "local-folder", id: crumb.id, label: crumb.label, trail: i > 0 ? trail.slice(0, i) : undefined })}
+        >{crumb.label}</button>
+      {/each}
+    </nav>
+  {/if}
   <div class="list-head">
     <h2>{title}</h2>
     {#if id !== null}
@@ -166,14 +220,64 @@
   {:else if entries.items.length === 0 && entries.done}
     <EmptyState message={id === null ? t("local.empty") : t("local.folders.empty")} />
   {:else}
-    {#if subfolders.length > 0}
+    {#if id === null}
+      <!-- The library folders as cards: what each holds, its drive, and whether it is
+           connected. -->
+      <ul class="drives">
+        {#each subfolders as folder, i (folder.id)}
+          {@const drive = drives[i]}
+          <li>
+            <button class="drive" class:away={drive !== undefined && !drive.available} onclick={() => open(folder)}>
+              <span class="drive-art" class:collage={folder.covers?.length === 4}>
+                {#if folder.covers?.length === 4}
+                  {#each folder.covers as cover, n (n)}<Cover uuid={cover} size={80} radius={0} alt="" />{/each}
+                {:else if folder.art}
+                  <Cover uuid={folder.art} size={160} radius={8} alt="" />
+                {:else}
+                  <Icon name="hard-drive" size={28} />
+                {/if}
+              </span>
+              <span class="drive-text">
+                <span class="drive-name">{folder.name}</span>
+                <span class="drive-meta">{summary(folder)}</span>
+                {#if drive?.path}<span class="drive-path" title={drive.path}>{drive.path}</span>{/if}
+                <span class="drive-tags">
+                  {#if badgeLabel(drive)}<span class="tag">{badgeLabel(drive)}</span>{/if}
+                  {#if drive !== undefined && !drive.available}<span class="tag away-tag">{t("local.folders.away")}</span>{/if}
+                </span>
+              </span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {:else if subfolders.length > 0}
+      <!-- Subfolders: a cover from inside each, what it holds, and its album when the
+           whole folder is one. -->
       <ul class="folder-list">
         {#each subfolders as folder (folder.id)}
-          <li>
-            <button class="folder-row" onclick={() => nav.goto({ name: "local-folder", id: folder.id, label: folder.name })}>
-              <Icon name="folder" size={18} />
-              <span class="folder-name">{folder.name}</span>
+          <li class="folder-item">
+            <button class="folder-row" onclick={() => open(folder)}>
+              <span class="folder-art">
+                {#if folder.art}
+                  <Cover uuid={folder.art} size={80} radius={4} alt="" />
+                {:else}
+                  <Icon name="folder" size={18} />
+                {/if}
+              </span>
+              <span class="folder-text">
+                <span class="folder-name">{folder.name}</span>
+                {#if summary(folder)}<span class="folder-meta">{summary(folder)}</span>{/if}
+              </span>
             </button>
+            {#if folder.album}
+              {@const album = folder.album}
+              <button
+                type="button"
+                class="album-link"
+                title={t("local.folders.openAlbum")}
+                onclick={() => nav.goto({ name: "album", id: album })}
+              ><Icon name="disc-3" size={14} />{t("local.folders.album")}</button>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -202,6 +306,128 @@
 </div>
 
 <style>
+  /* The same side padding as the other Local pages (Albums, Artists). */
+  .folders-page {
+    padding-inline: 24px;
+  }
+  .trail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 6px;
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+  .crumb {
+    max-width: 24ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-muted);
+  }
+  .crumb:hover,
+  .crumb:focus-visible {
+    color: var(--text);
+    text-decoration: underline;
+  }
+  /* The library folders: cards in a grid that wraps by width (CSS only). */
+  .drives {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+    gap: 14px;
+    margin: 18px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .drive {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    width: 100%;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    background: var(--surface-1);
+    text-align: left;
+    transition: background var(--dur-state) var(--ease-enter);
+  }
+  .drive:hover,
+  .drive:focus-visible {
+    background: var(--surface-2);
+  }
+  .drive.away {
+    opacity: 0.7;
+  }
+  .drive-art {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 88px;
+    height: 88px;
+    overflow: hidden;
+    border-radius: 8px;
+    background: var(--surface-2);
+    color: var(--text-muted);
+  }
+  .drive-art :global(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  /* A drive with four or more covers shows its four most used, two by two, edge
+     to edge in the same rounded square (the artists' collage, T6). */
+  .drive-art.collage {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    place-items: stretch;
+  }
+  .drive-art.collage :global(.cover) {
+    width: 100%;
+    height: 100%;
+  }
+  .drive-text {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+  .drive-name {
+    overflow: hidden;
+    color: var(--text);
+    font-size: 16px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .drive-meta {
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+  .drive-path {
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .drive-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .tag {
+    padding: 1px 8px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+  .away-tag {
+    border-color: color-mix(in srgb, var(--warning) 50%, transparent);
+    color: var(--warning);
+  }
   .list-head {
     display: flex;
     align-items: center;
@@ -240,28 +466,80 @@
     max-height: 40%;
     overflow-y: auto;
   }
-  /* A folder row: the folder mark and its name, one line each, like a menu row. */
-  .folder-row {
+  /* A folder row: a cover from inside it (or the folder mark), its name and what it
+     holds, and an Album link when the whole folder is one album. */
+  .folder-item {
     display: flex;
     align-items: center;
-    gap: 11px;
-    width: 100%;
-    min-height: 40px;
-    padding: 8px 12px;
+    gap: 8px;
     border-radius: var(--radius-control);
+  }
+  .folder-item:hover,
+  .folder-item:focus-within {
+    background: var(--surface-2);
+  }
+  .folder-row {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    min-height: 52px;
+    padding: 6px 12px;
     color: var(--text-muted);
     text-align: left;
   }
   .folder-row:hover,
   .folder-row:focus-visible {
-    background: var(--surface-2);
     color: var(--text);
+  }
+  .folder-art {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--surface-2);
+  }
+  .folder-art :global(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .folder-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
   }
   .folder-name {
     min-width: 0;
     overflow: hidden;
+    color: var(--text);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .folder-meta {
+    font-size: 12.5px;
+  }
+  .album-link {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    margin-right: 10px;
+    padding: 4px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+  .album-link:hover,
+  .album-link:focus-visible {
+    color: var(--text);
+    background: var(--surface-3);
   }
   @media (forced-colors: active) {
     .folder-row:focus-visible {

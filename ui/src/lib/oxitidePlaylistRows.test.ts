@@ -53,7 +53,7 @@ describe("a playlist entry as a row", () => {
       added: "2026-11-20T00:00:00.000Z",
     });
     expect(row.artists).toEqual([{ ref: "tidal:1", name: "Artist A" }]);
-    expect(entryRow(entry(0, "tidal:5"), false).available).toBe(false);
+    expect(entryRow(entry(0, "tidal:5"), { available: false }).available).toBe(false);
   });
 });
 
@@ -68,14 +68,14 @@ describe("asking the sources about a page", () => {
     const answers = await availabilityOf(["tidal:1", "local:a", "local:b", "local:a"], ready);
     expect(getTrackSummaries).toHaveBeenCalledTimes(2);
     expect(answers.has("tidal:1")).toBe(false);
-    expect(answers.get("local:a")).toBe(true);
-    expect(answers.get("local:b")).toBe(true);
+    expect(answers.get("local:a")?.available).toBe(true);
+    expect(answers.get("local:b")?.available).toBe(true);
   });
 
   it("marks a track its source no longer resolves, and one whose drive is away, as unavailable", async () => {
     getTrackSummaries.mockResolvedValue([null, summary("local:away", false), summary("local:ok", true)]);
     const answers = await availabilityOf(["local:gone", "local:away", "local:ok"], ready);
-    expect([...answers]).toEqual([
+    expect([...answers].map(([ref, facts]) => [ref, facts.available])).toEqual([
       ["local:gone", false],
       ["local:away", false],
       ["local:ok", true],
@@ -84,9 +84,23 @@ describe("asking the sources about a page", () => {
 
   it("marks a disabled source's tracks unavailable without asking it", async () => {
     const answers = await availabilityOf(["local:a", "tidal:1"], (source) => (source === "local" ? "disabled" : "ready"));
-    expect(answers.get("local:a")).toBe(false);
+    expect(answers.get("local:a")?.available).toBe(false);
     expect(getTrackSummaries).toHaveBeenCalledTimes(1);
     expect(getTrackSummaries).toHaveBeenCalledWith(["tidal:1"]);
+  });
+
+  it("brings a file's format and a stream's tier for the quality badge (UP-D3)", async () => {
+    const format = { codec: "flac", sample_rate: 96_000, bit_depth: 24, channels: 2, bitrate_kbps: null };
+    getTrackSummaries.mockImplementation(async (refs: string[]) =>
+      refs.map((ref) =>
+        ref.startsWith("local:") ? { ...summary(ref, true), format } : { ...summary(ref, true), quality: "max" },
+      ),
+    );
+    const answers = await availabilityOf(["local:a", "tidal:1"], ready);
+    expect(answers.get("local:a")).toEqual({ available: true, format, quality: undefined });
+    expect(answers.get("tidal:1")).toEqual({ available: true, format: undefined, quality: "max" });
+    const row = entryRow(entry(0, "tidal:1"), answers.get("tidal:1"));
+    expect(row.quality).toBe("max");
   });
 
   it("does not ask a source that cannot answer, such as a signed-out TIDAL", async () => {
@@ -99,7 +113,7 @@ describe("asking the sources about a page", () => {
     getTrackSummaries.mockImplementation(async (refs: string[]) => refs.map(() => null));
     const answers = await availabilityOf(["jellyfin:x", "tidal:2"], (source) => (source === "tidal" ? "offline" : undefined));
     expect(getTrackSummaries).toHaveBeenCalledTimes(2);
-    expect(answers.get("jellyfin:x")).toBe(false);
+    expect(answers.get("jellyfin:x")?.available).toBe(false);
   });
 });
 

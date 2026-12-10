@@ -12,6 +12,8 @@ const api = vi.hoisted(() => ({
   libraryArtist: vi.fn(),
   libraryTracks: vi.fn(),
   localArtistMix: vi.fn(),
+  // The hero's tint: no palette in tests.
+  analyzeCover: vi.fn(async () => Promise.reject(new Error("no palette"))),
 }));
 
 vi.mock("../lib/api", async (importOriginal) => {
@@ -87,6 +89,16 @@ describe("The Local artist's head", () => {
     expect(screen.getByText(t("albums.count", { count: 0 }))).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: t("artist.favorite") }));
     expect(favorites.toggleArtist).toHaveBeenCalledWith("local:band1");
+  });
+
+  it("draws the artist's four covers two by two in the portrait when it has no picture (T6)", async () => {
+    api.localArtistMix.mockResolvedValue(mix(0));
+    const covers = ["local:a", "local:b", "local:c", "local:d"];
+    api.libraryArtist.mockResolvedValue({ artist: { artist: "local:band1", name: "Band", art: "local:a", covers }, albums: [] });
+    mount();
+    const portrait = await screen.findByRole("img", { name: "Band" });
+    expect(portrait.classList.contains("collage")).toBe(true);
+    expect(portrait.querySelectorAll(".cover")).toHaveLength(4);
   });
 });
 

@@ -54,7 +54,11 @@ function setup(blocks: { key: string; label: string; data: PanelData }[]) {
   const onRetry = vi.fn();
   const onPlay = vi.fn();
   render(SearchTopView, {
-    blocks,
+    blocks: blocks.map((block) => ({
+      ...block,
+      icon: block.key === "tidal" ? ("tidal" as const) : ("hard-drive" as const),
+      tone: block.key,
+    })),
     query: "ac dc",
     onOpen,
     onPlay,
@@ -80,6 +84,17 @@ describe("SearchTopView", () => {
     expect(within(tidal).getByText("Song 1")).toBeTruthy();
     expect(within(local).getByText(/still opening/)).toBeTruthy();
     expect(within(local).queryByText("Song 1")).toBeNull();
+  });
+
+  it("heads each block with its source's mark in the source's colour", () => {
+    setup([
+      { key: "tidal", label: "TIDAL", data: panel({ block: sourceBlock(hits) }) },
+      { key: "local", label: "Local", data: panel({ block: sourceBlock(hits) }) },
+    ]);
+    const heading = screen.getByRole("heading", { name: "TIDAL" });
+    expect(heading.querySelector('[data-source-tone="tidal"] svg')).toBeTruthy();
+    const local = screen.getByRole("heading", { name: "Local" });
+    expect(local.querySelector('[data-source-tone="local"] svg')).toBeTruthy();
   });
 
   it("names a source that cannot answer in its block", () => {

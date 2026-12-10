@@ -30,7 +30,7 @@ Read the guide for the area you touch before changing it:
   - 2.0: the source registry and router, player lifetime, the Local library (scan host, artwork, track files, tag writes and the tag editor, tag health, mixes, analysis, integrations), `library.db` and its backups, OxiTide playlists, M3U8, the system clock, TIDAL Connect, the preview identity, the release first run.
 - `docs/agents/ui.md` — `ui/`:
   - 1.x: styling, tokens and modes, Hi-Fi Rack, Home/Explore, page data cache, name links, queue dock glide, window chrome, drag and drop, the sidebar collection, translations and accessibility, CatJam (beat tracking, output lead).
-  - 2.0: search tabs, shared rows, Local pages and the source chip, the source gate and onboarding, Settings → Sources and backups, OxiTide playlists, M3U8, the tag editor and tag health, local analysis, the combined Home and mixes, clock times, casting.
+  - 2.0: the search scope, shared rows, Local pages and the source chip, the source gate and onboarding, Settings → Sources and backups, OxiTide playlists, M3U8, the tag editor and tag health, local analysis, the combined Home and mixes, clock times, casting.
 - `docs/agents/perf.md` — the `scripts/perf/` harness, scenarios (including S16 local analysis and S18 casting) and budgets.
 
 ## Architecture

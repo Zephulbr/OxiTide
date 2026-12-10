@@ -1,16 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { SourceEntry } from "./sources.svelte";
-import {
-  canAnswer,
-  pickTab,
-  rememberedTab,
-  resetTabMemory,
-  resolveTab,
-  searchSources,
-  sourceLabel,
-  sourceNotice,
-  TOP,
-} from "./searchTabs";
+import { canAnswer, searchSources, sourceLabel, sourceNotice } from "./searchTabs";
 
 const entry = (key: string, overrides: Partial<SourceEntry> = {}): SourceEntry => ({
   key,
@@ -77,36 +67,5 @@ describe("sourceLabel", () => {
   it("names Local through its catalog entry and any other source by its own name", () => {
     expect(sourceLabel({ key: "local", name: "Local files" })).toBe("Local");
     expect(sourceLabel({ key: "tidal", name: "TIDAL" })).toBe("TIDAL");
-  });
-});
-
-describe("resolveTab", () => {
-  it("keeps a tab whose source is still a tab, and falls back to Top otherwise", () => {
-    expect(resolveTab(["tidal", "local"], "local")).toBe("local");
-    expect(resolveTab(["tidal"], "local")).toBe(TOP);
-    expect(resolveTab([], TOP)).toBe(TOP);
-  });
-});
-
-describe("tab memory", () => {
-  beforeEach(() => resetTabMemory());
-
-  it("starts a new entry on the tab picked last in the session", () => {
-    expect(rememberedTab(1)).toBe(TOP);
-    pickTab(1, "local");
-    expect(rememberedTab(2)).toBe("local");
-  });
-
-  it("returns Back to the entry on its own tab", () => {
-    pickTab(1, "local");
-    pickTab(2, "tidal");
-    expect(rememberedTab(1)).toBe("local");
-    expect(rememberedTab(2)).toBe("tidal");
-  });
-
-  it("forgets everything on reset", () => {
-    pickTab(1, "local");
-    resetTabMemory();
-    expect(rememberedTab(1)).toBe(TOP);
   });
 });

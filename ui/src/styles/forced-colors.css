@@ -32,6 +32,10 @@
     --surface-3: Canvas !important;
     --surface-float: Canvas !important;
     --surface-chrome: Canvas !important;
+    --surface-sunken: Canvas !important;
+    --surface-raised: Canvas !important;
+    --shadow-sunken: none !important;
+    --shadow-raised: none !important;
     --selection-bg: Highlight !important;
     --player-veil-top: Canvas !important;
     --player-veil: Canvas !important;

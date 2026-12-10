@@ -19,6 +19,7 @@
   import { isLocalRef, type ArtistRef, type TrackRef } from "../refs";
   import { tagEditor } from "../tagEditor.svelte";
   import { rowQualityBadge } from "../localFormat";
+  import { qualityDisplay, tidalFormats } from "../tidalFormats.svelte";
   import { trackRowActions } from "../rowActions";
   import type { Toasts } from "../toasts.svelte";
   import { windowRange } from "../virtual";
@@ -200,6 +201,12 @@
   let viewport = $state(0);
 
   const rows = $derived(view.items);
+  /// The quality column widens for the full badges (UP-D3): in detailed mode, and
+  /// whenever a local file is listed (its format always shows in full). A class from
+  /// the rows, not a measured width; a container query narrows it again.
+  const qualityWide = $derived(
+    !compact && (qualityDisplay.mode === "detailed" || rows.some((row) => isLocalRef(row.track))),
+  );
   const grouping = $derived(sections !== undefined && !view.engaged ? sections : null);
   // The window is read through its bounds, so a scroll that stays inside the
   // same rows (most frames) keeps `range` and everything below it unchanged;
@@ -630,7 +637,7 @@
   }
 </script>
 
-{#snippet sortHead(key: SortKey, label: string, align: "left" | "right", extraClass = "")}
+{#snippet sortHead(key: SortKey, label: string, align: "left" | "right" | "center", extraClass = "")}
   {@const rank = view.levels.findIndex((level) => level.key === key)}
   {#if sortKeys.includes(key)}
     <th
@@ -686,7 +693,7 @@
       {@render sortHead(column, SORT_LABELS[column], column === "added" || column === "released" ? "left" : "right", "opt-col")}
     {/each}
     {@render sortHead("duration", SORT_LABELS.duration, "left")}
-    {@render sortHead("quality", SORT_LABELS.quality, "left", "quality-col")}
+    {@render sortHead("quality", SORT_LABELS.quality, "center", "quality-col")}
     <th scope="col" role={roleOf("columnheader")} class="actions-head"></th>
   </tr>
 {/snippet}
@@ -729,6 +736,7 @@
 {#snippet body()}
 <div
   class="table-scroll"
+  class:quality-wide={qualityWide}
   class:pane={!split}
   class:pane-flush={!split}
   class:edge-fade={split}
@@ -880,10 +888,20 @@
             <td class="muted tnum nowrap-cell time-cell" role={roleOf("cell")}>{formatDuration(t.duration_secs)}</td>
             {#if !compact}
               <td class="nowrap-cell quality-cell quality-col" role={roleOf("cell")}>
-                {#if rowQualityBadge(t)}
-                  {@const badge = rowQualityBadge(t)}
-                  <span class="badge" class:max={badge?.top} class:plain={badge?.plain} title={badge?.title}>{badge?.label}</span>
-                {/if}
+                {#each [rowQualityBadge(t, qualityDisplay.mode, tidalFormats.of(t.track))] as badge (0)}
+                  {#if badge}
+                    <span
+                      class="badge"
+                      class:tier={badge.level !== "lower"}
+                      class:max={badge.level === "max"}
+                      class:word={badge.word !== null}
+                      title={badge.title}
+                      >{#if badge.word !== null}<span class="full">{badge.word}</span
+                        >{:else}<span class="full readout"
+                          ><span class="rate">{badge.rate ?? ""}</span><span class="depth">{badge.depth ?? ""}</span></span
+                        >{/if}<span class="short">{badge.short}</span></span>
+                  {/if}
+                {/each}
               </td>
             {/if}
             <td class="actions-cell" role={roleOf("cell")}>
@@ -933,6 +951,7 @@
 {#if split}
   <div
     class="table-frame pane pane-flush"
+    class:quality-wide={qualityWide}
     class:fill
     role="table"
     aria-label={i18n.t("table.label")}
@@ -1123,12 +1142,18 @@
   .col-time {
     width: 22%;
   }
-  /* Fixed, like the number and actions: the widest badge ("LOSSLESS") plus
-     the cell's padding. A share left it narrower than the badge whenever an
-     optional column showed. Time's share keeps the shares past 100% when
-     only title, artist and time remain. */
+  /* Fixed, like the number and actions: the widest tier word ("LOSSLESS")
+     plus the cell's padding. A share left it narrower than the badge whenever
+     an optional column showed. Time's share keeps the shares past 100% when
+     only title, artist and time remain. With the numbers (detailed mode, or a
+     local file listed; UP-D3) it fits the two slots ("352.8 kHz  24-bit", and
+     the longer units some languages write); a narrow table shows the short
+     form ("24/96") in the same column. */
   .col-quality {
     width: 92px;
+  }
+  .quality-wide .col-quality {
+    width: 148px;
   }
   .row.dragging {
     opacity: 0.5;
@@ -1455,34 +1480,78 @@
     opacity: 1;
     pointer-events: auto;
   }
-  /* Same tag look as the PlayerBar/NowPlaying quality badge. */
+  /* One readout for every source (UP-D3): no tag, just the numbers in two
+     slots. The rate slot is one width and ends flush, so the rates and the
+     depths line up down the list ("44.1 kHz  16-bit" over "192 kHz  24-bit");
+     a lossy file's bitrate sits in the rate slot. Lossless and Max take the
+     tier colour, anything lower stays muted. A tier word (compact mode, or a
+     tier with no numbers) keeps a hairline box's room, outlined only for Max,
+     so the words start level. Nothing is upper-cased: "kHz" keeps its case.
+     A narrower table takes the short form (below), and only a column
+     narrower still ends it in an ellipsis. The whole line is the title. */
   .badge {
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    padding: 2px 8px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    color: var(--text-muted);
-    white-space: nowrap;
-  }
-  .badge.max {
-    border-color: var(--dyn-tertiary);
-    color: var(--dyn-tertiary);
-  }
-  /* A local track's format line keeps its case and units ("kHz") and ends in an ellipsis
-     inside the column; its full text is the badge's title. */
-  .badge.plain {
     display: inline-block;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     vertical-align: middle;
-    text-transform: none;
-    letter-spacing: normal;
     font-size: 11px;
     font-weight: 600;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .badge.tier {
+    color: var(--quality-tier);
+  }
+  .badge.word {
+    padding: 1px 6px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+  }
+  .badge.word.max {
+    border-color: currentColor;
+  }
+  /* The numbers are read like the time beside them, so they take nearly its
+     size (one step under the row's text, following the density); the tier
+     words stay the small upper-case tag size. */
+  .readout,
+  .badge:not(.word) .short {
+    font-size: calc(var(--font-body-size) - 1px);
+    letter-spacing: 0;
+  }
+  .readout {
+    display: inline-flex;
+    gap: 0.7em;
+  }
+  .readout .rate {
+    min-width: 8.5ch;
+    text-align: end;
+  }
+  /* Both slots have a set width, so every readout is one width and, centred
+     under the column's heading, still lines up row to row. */
+  .readout .depth {
+    min-width: 6ch;
+    text-align: start;
+  }
+  .quality-cell {
+    text-align: center;
+  }
+  .badge .short {
+    display: none;
+  }
+  /* Auto layout sizes the column to its badges, so a full badge is never cut. */
+  .quality-wide .badge {
+    max-width: none;
+  }
+  @container (max-width: 1180px) {
+    .badge .full {
+      display: none;
+    }
+    .badge .short {
+      display: inline;
+    }
   }
   .row.blocked .title-text,
   .row.blocked .cell-text {

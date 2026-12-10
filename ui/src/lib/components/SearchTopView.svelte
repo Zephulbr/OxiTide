@@ -9,12 +9,16 @@
   import type { Toasts } from "../toasts.svelte";
   import { t } from "../i18n.svelte";
   import EmptyState from "./EmptyState.svelte";
+  import Icon, { type IconName } from "./Icon.svelte";
   import SourcePanel from "./SourcePanel.svelte";
 
-  /// One source's block on Top: its name, and what it shows.
+  /// One source's block on Top: its mark and name, and what it shows.
   interface TopBlock {
     key: string;
     label: string;
+    icon: IconName;
+    /// The mark's colour (`data-source-tone`): the source's kind.
+    tone: string;
     data: PanelData;
   }
 
@@ -53,7 +57,10 @@
   {#each blocks as block (block.key)}
     <section class="source-block" aria-labelledby={`top-${block.key}`}>
       <div class="block-head">
-        <h3 id={`top-${block.key}`}>{block.label}</h3>
+        <h3 id={`top-${block.key}`}>
+          <span class="mark" data-source-tone={block.tone} aria-hidden="true"><Icon name={block.icon} size={18} /></span>
+          {block.label}
+        </h3>
         <button
           type="button"
           class="view-all"
@@ -93,8 +100,18 @@
     margin-bottom: 6px;
   }
   .block-head h3 {
+    display: flex;
+    align-items: center;
+    gap: 9px;
     flex: 1;
     min-width: 0;
+  }
+  /* The source's mark in its colour, as on the scope switch. */
+  .mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    color: var(--tone);
   }
   .view-all {
     margin-right: 6px;

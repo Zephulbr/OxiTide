@@ -2490,6 +2490,45 @@ pub(crate) fn build_player(
             *last = Some(key);
         }
     });
+    // TIDAL formats (UP-D4): a TIDAL track that has played a few seconds proves
+    // its real format at the tier it was served. The settle time keeps a stream
+    // that is still the previous track's (a gapless or crossfade hand-over) from
+    // being learned for the next one.
+    let formats_handle = app.clone();
+    let last_format = std::sync::Mutex::new(None::<String>);
+    relay.add(move |event| {
+        let EngineEvent::State(snapshot) = &event else {
+            return;
+        };
+        if snapshot.position_ms < 3_000 {
+            return;
+        }
+        let (Some(current), Some(stream)) = (snapshot.current.as_ref(), snapshot.stream.as_ref())
+        else {
+            return;
+        };
+        if current.track_id.source() != "tidal" {
+            return;
+        }
+        let Some(tier) = stream.quality else {
+            return;
+        };
+        let id = current.track_id.id().to_owned();
+        let mut last = last_format.lock().unwrap();
+        if last.as_deref() == Some(id.as_str()) {
+            return;
+        }
+        formats_handle.state::<AppState>().tidal_formats.record(
+            crate::tidal_formats::KnownFormat {
+                id: id.clone(),
+                tier,
+                codec: stream.codec.clone(),
+                bit_depth: stream.bit_depth,
+                sample_rate: stream.sample_rate,
+            },
+        );
+        *last = Some(id);
+    });
     // A perf run also records when playback waits for bytes (S16's read-ahead health),
     // stamped with when the engine emitted, not when the relay reached it.
     if let Some(session) = crate::perf::session() {
@@ -5012,6 +5051,80 @@ pub fn set_quality_display(state: State<'_, AppState>, mode: QualityDisplay) -> 
     Ok(())
 }
 
+/// The real formats of the TIDAL tracks played here (UP-D4), oldest first. The
+/// file is read on the blocking pool the first time.
+#[tauri::command(async)]
+pub async fn tidal_known_formats(
+    app: tauri::AppHandle,
+) -> Result<Vec<crate::tidal_formats::KnownFormat>, String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().tidal_formats.all())
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// One in-app shortcut's keys (UP-D2), replacing what it had; `keys: None`
+/// returns it to the UI's default. `replace` names another action whose keys
+/// change in the same write (the Settings reassign flow takes a key from it).
+#[tauri::command]
+pub fn set_shortcut(
+    state: State<'_, AppState>,
+    action: String,
+    keys: Option<Vec<String>>,
+    replace: Option<(String, Vec<String>)>,
+) -> Result<(), String> {
+    let check = |action: &str, keys: &[String]| {
+        if crate::config::valid_shortcut(action, keys) {
+            Ok(())
+        } else {
+            Err(format!("invalid shortcut for {action:?}"))
+        }
+    };
+    check(&action, keys.as_deref().unwrap_or_default())?;
+    if let Some((other, other_keys)) = &replace {
+        check(other, other_keys)?;
+    }
+    let mut config = state.config();
+    match keys {
+        Some(keys) => config.shortcuts.insert(action, keys),
+        None => config.shortcuts.remove(&action),
+    };
+    if let Some((other, other_keys)) = replace {
+        config.shortcuts.insert(other, other_keys);
+    }
+    config.save()?;
+    state.set_config(config);
+    Ok(())
+}
+
+/// Every in-app shortcut back to the UI's defaults (UP-D2).
+#[tauri::command]
+pub fn reset_shortcuts(state: State<'_, AppState>) -> Result<(), String> {
+    let mut config = state.config();
+    if config.shortcuts.is_empty() {
+        return Ok(());
+    }
+    config.shortcuts.clear();
+    config.save()?;
+    state.set_config(config);
+    Ok(())
+}
+
+/// The search scope picked last (UP-D1): `"all"` or a source key.
+#[tauri::command]
+pub fn set_search_scope(state: State<'_, AppState>, scope: String) -> Result<(), String> {
+    if !crate::config::valid_search_scope(&scope) {
+        return Err(format!("invalid search scope: {scope:?}"));
+    }
+    let mut config = state.config();
+    if config.ui.search_scope == scope {
+        return Ok(());
+    }
+    config.ui.search_scope = scope;
+    config.save()?;
+    state.set_config(config);
+    Ok(())
+}
+
 #[tauri::command]
 pub fn set_ui_mode(state: State<'_, AppState>, mode: UiMode) -> Result<ModeLook, String> {
     let mut config = state.config();
@@ -5993,6 +6106,10 @@ mod tests {
         "get_cache_status",
         "set_allow_fallback",
         "set_quality_display",
+        "set_search_scope",
+        // In-app shortcut config writers (UP-D2).
+        "set_shortcut",
+        "reset_shortcuts",
         "set_ui_mode",
         "set_theme",
         "set_instrument_tone",

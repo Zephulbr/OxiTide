@@ -5,6 +5,7 @@ import type { AlbumSummary, FolderEntry, TrackSummary } from "../lib/api";
 import { t } from "../lib/i18n.svelte";
 import type { Favorites } from "../lib/favorites.svelte";
 import type { Nav } from "../lib/nav.svelte";
+import type { ArtRef } from "../lib/refs";
 import { tagEditor } from "../lib/tagEditor.svelte";
 import { fakePlayer } from "../lib/test/fakes";
 import LocalAlbum from "./LocalAlbum.svelte";
@@ -188,8 +189,17 @@ describe("Local artists", () => {
     });
     const { container } = render(LocalArtists, { nav: fakeNav() });
     await screen.findByText("Kansas");
-    const letters = () => [...container.querySelectorAll(".divider .tab")].map((tab) => tab.textContent);
+    // An outline letter behind each letter's first artist (ArtistLetterGrid), and a rail key per letter.
+    const letters = () => [...container.querySelectorAll(".letter-outline")].map((tag) => tag.textContent);
     expect(letters()).toEqual(["A", "K"]);
+    const jumpRow = screen.getByRole("navigation", { name: t("artists.jumpTo") });
+    expect([...jumpRow.querySelectorAll("button")].map((key) => key.textContent)).toEqual(["A", "K"]);
+    // The rail marks the letter jumped to, and moves the focus to its first artist.
+    Element.prototype.scrollIntoView ??= () => {};
+    await fireEvent.click(screen.getByRole("button", { name: "K" }));
+    expect(screen.getByRole("button", { name: "K" }).getAttribute("aria-current")).toBe("location");
+    expect(screen.getByRole("button", { name: "A" }).getAttribute("aria-current")).toBeNull();
+    expect(document.activeElement?.closest("[data-letter]")?.getAttribute("data-letter")).toBe("K");
 
     await fireEvent.input(screen.getByLabelText(t("profiles.search")), { target: { value: "ac dc" } });
     expect(screen.getByText("AC/DC")).toBeTruthy();
@@ -199,6 +209,18 @@ describe("Local artists", () => {
     await fireEvent.click(screen.getByRole("button", { name: t("profiles.sortLabel") }));
     await fireEvent.click(screen.getByRole("option", { name: t("sort.option.nameZa") }));
     await waitFor(() => expect(letters()).toEqual(["K", "A"]));
+  });
+
+  it("draws an artist with four covers and no picture as a collage", async () => {
+    const covers = ["local:c1", "local:c2", "local:c3", "local:c4"];
+    api.libraryArtists.mockResolvedValue({
+      items: [{ artist: "local:a1", name: "AC/DC", art: "local:c1", covers }],
+      total: 1,
+    });
+    const { container } = render(LocalArtists, { nav: fakeNav() });
+    await screen.findByText("AC/DC");
+    expect(container.querySelectorAll(".collage img, .collage .cover")).not.toHaveLength(0);
+    expect(container.querySelector(".label.collage")).not.toBeNull();
   });
 });
 
@@ -234,6 +256,22 @@ describe("Local folders", () => {
     await fireEvent.click(await screen.findByRole("button", { name: "Jazz" }));
     expect(nav.goto).toHaveBeenCalledWith({ name: "local-folder", id: "f:Jazz/9", label: "Jazz" });
     expect(api.libraryFolder).toHaveBeenCalledWith("local", null, { offset: 0, limit: 200 });
+  });
+
+  it("draws a drive's four covers two by two, and a single cover alone", async () => {
+    const covers: ArtRef[] = ["local:a", "local:b", "local:c", "local:d"];
+    const drives: FolderEntry[] = [
+      { kind: "folder", id: "f:Big", name: "Big", tracks: 40, art: "local:a", covers },
+      { kind: "folder", id: "f:Small", name: "Small", tracks: 2, art: "local:a" },
+    ];
+    api.libraryFolder.mockResolvedValue({ items: drives, total: 2 });
+    render(LocalFolders, { nav: fakeNav(), player: fakePlayer(), favorites: fakeFavorites(), toasts });
+    const big = await screen.findByRole("button", { name: /Big/ });
+    const small = screen.getByRole("button", { name: /Small/ });
+    expect(big.querySelector(".drive-art")?.classList.contains("collage")).toBe(true);
+    expect(big.querySelectorAll(".drive-art .cover")).toHaveLength(4);
+    expect(small.querySelector(".drive-art")?.classList.contains("collage")).toBe(false);
+    expect(small.querySelectorAll(".drive-art .cover")).toHaveLength(1);
   });
 });
 

@@ -2,11 +2,9 @@ import type { SourceBlock } from "./searchBlocks";
 import type { SourceEntry } from "./sources.svelte";
 import { t, type MessageKey } from "./i18n.svelte";
 
-/// The Top tab's key. A source's tab is keyed by the source's own key.
-export const TOP = "top";
-
-/// The sources that get a tab: enabled and with search, in the source list's
-/// order (V2-D11). A source that is set up or signed in later gets its tab then.
+/// The sources that search: enabled and with search, in the source list's order
+/// (V2-D11). Each is a scope on the search switch (UP-D1, `searchScope.svelte.ts`);
+/// a source that is set up or signed in later gets its scope then.
 export function searchSources(list: readonly SourceEntry[]): SourceEntry[] {
   return list.filter((entry) => entry.state !== "disabled" && entry.caps.search);
 }
@@ -49,14 +47,7 @@ export function sourceLabel(entry: Pick<SourceEntry, "key" | "name">): string {
   return key === undefined ? entry.name : t(key);
 }
 
-/// The tab to show: the wanted one while its source is still a tab, else Top.
-/// The wanted tab is not changed, so a source that comes back gets its tab
-/// again.
-export function resolveTab(sourceKeys: readonly string[], wanted: string): string {
-  return wanted === TOP || sourceKeys.includes(wanted) ? wanted : TOP;
-}
-
-/// What one source's tab or block shows, read from its state and its answer.
+/// What one source's results or Top block shows, read from its state and its answer.
 export interface PanelData {
   /// Its state line, in place of results, when the source cannot answer now.
   notice: SourceNotice | null;
@@ -66,25 +57,4 @@ export interface PanelData {
   busy: boolean;
   /// The message of a failed answer; "" otherwise.
   error: string;
-}
-
-const tabByEntry = new Map<number, string>();
-let lastPicked = TOP;
-
-/// The tab a history entry showed last. A new entry starts on the tab picked
-/// last in the session. The route cannot carry the tab: `parseRoute` rebuilds
-/// an explore route from its `q` and `kind`, so the memory lives here, keyed
-/// by the entry, which Back revisits (`nav.entry`).
-export function rememberedTab(entry: number): string {
-  return tabByEntry.get(entry) ?? lastPicked;
-}
-
-export function pickTab(entry: number, tab: string): void {
-  tabByEntry.set(entry, tab);
-  lastPicked = tab;
-}
-
-export function resetTabMemory(): void {
-  tabByEntry.clear();
-  lastPicked = TOP;
 }

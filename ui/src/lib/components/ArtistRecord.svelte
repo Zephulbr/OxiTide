@@ -9,11 +9,15 @@
   /// profile with no artist page).
   let {
     picture,
+    covers = [],
     name,
     sub,
     onclick,
   }: {
     picture: ArtRef | string | null | undefined;
+    /// Four album covers for an artist with no picture: drawn as a 2×2 collage in the
+    /// circle instead of one cropped cover (UP plan T6).
+    covers?: readonly ArtRef[];
     name: string;
     /// A quiet line under the name ("Your profile").
     sub?: string;
@@ -23,7 +27,13 @@
 
 {#snippet body()}
   <span class="record" aria-hidden="true">
-    <span class="label"><Cover uuid={picture} size={320} radius={160} alt="" /></span>
+    {#if covers.length === 4}
+      <span class="label collage">
+        {#each covers as cover, i (i)}<Cover uuid={cover} size={160} radius={0} alt="" />{/each}
+      </span>
+    {:else}
+      <span class="label"><Cover uuid={picture} size={320} radius={160} alt="" /></span>
+    {/if}
   </span>
   {#if sub}
     <span class="caption">
@@ -83,6 +93,18 @@
   .label :global(.cover) {
     width: 100%;
     height: 100%;
+  }
+  /* Four covers, two by two, inside the same circle. */
+  .collage {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+  }
+  .collage :global(.cover),
+  .collage :global(img) {
+    min-width: 0;
+    min-height: 0;
+    object-fit: cover;
   }
   /* Hover: only the image eases in, inside its circle. */
   .label :global(img) {

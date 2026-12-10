@@ -286,6 +286,38 @@
 :root[data-mode="rack"] .rack-main [role="tablist"] {
   margin: 4px 0 20px;
 }
+/* The search scope: the rack keeps its keys in their tray, so Explore's lip
+   (the outline drawn round field and lip, and the sliding thumb) and the
+   light behind a search field (Explore's and Home's) go. The field is the
+   rack's readout like any other, the keys a row under it. */
+:root[data-mode="rack"] .rack-main .scope-light,
+:root[data-mode="rack"] .rack-main .search-block .outline,
+:root[data-mode="rack"] .rack-main .search-block .lip .thumb {
+  display: none;
+}
+:root[data-mode="rack"] .rack-main .search-block .lip {
+  padding: 0;
+}
+:root[data-mode="rack"] .rack-main .search-block.scoped .slab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+:root[data-mode="rack"] .rack-main .search-block.scoped .field {
+  align-self: stretch;
+}
+/* With no recesses, the suggestion chips are one row under the keys. */
+:root[data-mode="rack"] .rack-main .search-block .tray {
+  display: flex;
+  align-self: stretch;
+  height: 34px;
+  padding: 2px;
+  overflow: hidden;
+}
+:root[data-mode="rack"] .rack-main .search-block .tray .side {
+  display: contents;
+}
 
 /* ---- Readouts: text inputs and selects read as VFDs ---- */
 :root[data-mode="rack"] .rack-main select,

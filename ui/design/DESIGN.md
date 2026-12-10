@@ -51,6 +51,7 @@ current system and must be updated in the same change that alters it.
 | Text / secondary text | `--text`, `--text-muted` | ≥ 4.5:1 on their surface |
 | Accent + text on accent | `--accent`, `--on-accent` | Dynamic (Full by default) over the brand warm white; Rack: lamp |
 | Surfaces | `--surface-1..3`, `--surface-float` | Raised layers; float = menus/popovers |
+| Sunken / raised pair | `--surface-sunken` + `--shadow-sunken`, `--surface-raised` + `--shadow-raised` | A control set into its surface (a shaded well with a `--line` inset) and a plate raised on it (a small dark drop shadow and a light inset edge; never a glow): the sidebar's Switcher track and plate (§2.17). Light theme: a faint warm well and a near-white plate; Studio Neutral/Black lift the plate without the warm tint; forced colours: `Canvas`, no shadows |
 | Hairlines | `--line`, `--edge-lit` | |
 | Resting depth | `--shadow-panel`, `--shadow-cover` | Neutral dark drop shadows (warm-ink and softer in light); never accent-coloured, so never a glow |
 | Semantic | `--danger`, `--success`, `--warning` | Fixed, never cover-derived |
@@ -126,8 +127,9 @@ left-aligned like the other shared columns; the compact list keeps it right-alig
 without some of them hands the spare width to the rest by share. Tables that scroll
 themselves size the same columns in their fixed layout by ratio (title 42, artist 38,
 album 36, optional 32, time 22) with the quality column a fixed 92px, so the "LOSSLESS"
-badge always fits; any value wider than its column there ends in an ellipsis rather than
-running into the next. Long names end in an
+badge always fits, and 184px while badges show in full (detailed mode, or any local file in
+the list; 112px for the short form in a table narrower than 1180px); any value wider than
+its column there ends in an ellipsis rather than running into the next. Long names end in an
 ellipsis and never widen their column (the full name is the tooltip). The number and cover
 cells pad 18px (text cells 12px) so the row's start breathes. While the playing track is
 among the listed rows, a quiet "Now playing" button (`circle-dot`, the queue's "Show the current track" icon) after the sort
@@ -283,26 +285,10 @@ stacked and holds a list instead of a Select, with one look in every mode and no
 - **Below the list:** "If exclusive fails" shows while any device is in Exclusive (one setting
   for all), then a Device icons toggle row.
 
-**Sidebar "My Collection"** (`Sidebar.svelte` + `lib/collectionLayout.svelte.ts`, spec
-`2026-11-07-oxitide-customizable-collection-design.md`). The user picks the order and a line:
-entries above it always show, those below fold away.
-- **Folding:** with entries on both sides, a "Show more / Show less" sub-row sits under the
-  visible ones. With all below, that row goes and the header itself becomes the chevron toggle.
-  With none below there is no toggle at all and the header is a plain label. The open state is
-  saved with the layout (localStorage `oxitide.collection-layout`); the default is
-  Playlists, Albums, Tracks, Save for Later above the line.
-- **Edit pencil:** a 24px `.mini` button in the header, left of the chevron (or where the
-  chevron would sit), at opacity 0 until the header is hovered or the button has focus.
-- **Edit mode:** the header swaps the pencil for Reset (undo) and Done (check, `--accent`); Esc
-  also ends it. Under a 12px muted hint, every entry and the line are 36px rows with a trailing
-  grip; entries below the line dim to 60% (full on hover/focus). The line is a 2px accent
-  rule with a "Hidden below" caption (11.5px/600 caps). Rows drag with the queue rail's
-  gesture: the lifted row follows the pointer on `--surface-2` with `--shadow-panel`, others
-  slide one pitch (`--dur-micro`; none under reduced motion) and snap into the new order on
-  release. Alt+↑/↓ moves the focused row (announced). Entry clicks never navigate here.
-- **Rail:** no edit mode (collapsing ends it). It shows the entries above the line, then a
-  chevron only while something is below it.
-- **Rack:** the library key tray follows the same order but keeps every key.
+**Sidebar sources block** (spec `2026-12-09-oxitide-sidebar-sources-design.md`): one ordered
+list of sources with exactly one open, shown Stacked (the default) or as a Switcher, each
+source's pages arranged with a line. My Collection's old edit mode became the block's Arrange
+mode. The look is in §2.17.
 
 **Page frame:** the main scroller pads every page `90px 28px` (`--page-top` on `.main`:
 32px of frame plus 58px of air above the title), with the floating player's clearance at
@@ -408,10 +394,28 @@ tile padding and caption type) and draw each artist as a round portrait (`Artist
 with the Local Artists page; the name centred under it); in Rack only
 (`appearance.vinylRecords`) it is a **record** (portrait as the label on a vinyl disc;
 `--vinyl*` material tokens, black in every theme). Hover only zooms the image inside its circle
-and underlines the name like a `NameLink` (no card wash or lift). In name order, letter groups are crate dividers.
+and underlines the name like a `NameLink` (no card wash or lift). In name order (UP plan T6,
+`ArtistLetterGrid`, shared with Local's Artists) the artists flow in one grid (rows 30px apart, the
+first held 26px under the header, so each letter has clear space to rise into). Each letter's first
+artist has its letter drawn behind it: the display face at 800, 118% of the cell's width (`cqi`),
+rising from the portrait's top left so the outline frames the circle. The outline is the glyph's
+edge only, 1.25px of `--accent` at 50% opacity, drawn by an SVG filter (the glyph grown, less
+itself), because a text stroke traces every contour of the variable font and shows the overlaps
+inside letters (the A's bar, the R's leg). The portrait's circle is masked out of the letter, so a
+see-through placeholder never shows it. Hovering or focusing that artist brings it to 85%; the
+letter jumped to flares to full once (900ms). A rail on the right, sticky
+16px from the top, lists only the letters present, one 22px slot each, all 12px 700
+`--text-muted` at rest; the letter in view is `--accent` on an accent pill (18%) that glides
+between slots (`--dur-view`). Under the pointer the rail magnifies like a dock: each letter grows
+from its right edge up to 1.7× with nearness (within about three letters) and leans left, the
+pill fading while it does. Choosing a letter scrolls its first artist to the centre and focuses it;
+with one letter there is no rail. Reduced motion drops the glide, the dock, the lean and the
+flare. An
+artist with no picture but four album covers of its own (Local) shows them as a 2×2 collage in
+the circle instead of one cropped cover, and so does its page's 260px portrait (`ArtistHero`'s
+`covers`); the hero's blurred backdrop and tint keep the first cover.
 The account's **own profile** leads the page: the same record, captioned with the name over
-a muted 12px "Your profile" line. It is first in the grid in date order and on its own row
-above the dividers in name order. It does not wait on the favorites: while they load, or
+a muted 12px "Your profile" line. It is first in the grid in both orders. It does not wait on the favorites: while they load, or
 if they fail, it stands in that same first place with the `Loading` line or the error 18px
 below it. It opens the artist that is the profile's page. TIDAL
 keeps no separate user page, so an account without one gets a static card that does not
@@ -488,7 +492,7 @@ square covers).
 the page's centred hero (48px, `min(680px, 100%)`, panel shadow), then one centred row of
 pill chips the same width (recent searches with the history icon, top artists from
 listening history with the user icon); chips that would wrap are clipped by the row's
-fixed height. Untitled quick-link rows (New, Top, HiRes, …) follow "New to you".
+fixed height. With a scope switch they rest beside its lip instead (Scope switch below). Untitled quick-link rows (New, Top, HiRes, …) follow "New to you".
 
 **Search entry points** (spec `2026-11-17-oxitide-search-discoverability-design.md`): the
 sidebar's Explore item uses the `search` (magnifier) icon, tooltip "Explore and search
@@ -536,16 +540,97 @@ the top hit's name (`searchCorrecting`); a centred 13px muted line under the chi
 A single type shows its full table, or a `minmax(168px, 1fr)` tile grid, and pages in
 50 more per "Load more" (`search_type`).
 
-**Source tabs** (`SearchTabs.svelte`) sit under the search field while a search runs: **Top**, then one
-tab per enabled source that searches, in the source list's order. They are text, not pills, so they
-never read as the type chips: 14px `--text-muted`; the picked tab is `--text` with a 2px `--accent`
-underline inset 8px from each side, on a 1px `--line` rule, in the search column's width
-(`min(680px, 100%)`). Hover and focus take `--text`, on `--dur-state`. The tab list is a `tablist`
-with roving focus: the arrows, Home and End move to a tab and open it. In forced colours the picked
-tab takes a Highlight frame instead of the underline's fill.
+**Scope switch** (UP-D1; `SearchScopeSwitch.svelte`, owner pick "A3 · Lip" of 2026-12-08) hangs from
+the middle of the search field's bottom edge, before anything is typed and while results show: **All**,
+then one button per enabled source that searches, in the source list's order, each with its Settings →
+Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
+- **The lip and the field are one outline** (owner smoke, 2026-12-08: a lip laid over the field looked
+  patched on). Explore draws them itself (`.outline`; the input is `SearchField`'s `frame={false}`,
+  clear) as one CSS `shape()`: the field's `--radius-control` corners, a 9px concave fillet each side of
+  the lip, the lip's foot with 16px bottom corners. One shape, so no hairline crosses the join and the
+  translucent `--surface-2` fill never doubles; the line is the shape less itself 1px in, and the lip's
+  edges are rounded to whole pixels so it stays crisp. Hover lifts the whole fill to `--surface-3`.
+  The light sits behind both.
+- **Focus** (owner pick "A + B's light + a bleed", 2026-12-08): the whole outline takes the scope's
+  colour (`--tone` at 70%; All `--text-muted`), its colour bleeds inwards (a 24% `--tone` wash,
+  `--scope-bleed`, registered in app.css so it fades: everything outside the shape in that colour,
+  blurred 5px like a 10px inset shadow and clipped to the inside, so it follows the fillets too), the
+  fill lifts to `--surface-3`, and the scope's light rises. The outline is the focus ring: the input
+  draws none (contrast themes keep a `Highlight` ring).
+- **The pocket** (owner idea, 2026-12-08; it replaced the recent-searches dropdown, which looked out of
+  place over the lip): for as long as the field has focus, typing included, once there is any recent
+  search (owner, 2026-12-08: opening and closing as matches came and went was busy), both of the
+  lip's sides slide out to the field's sides (`--dur-view`) while the foot's 16px corners ease to the
+  field's `--radius-control`, so the open shape's bottom corners match its top ones; then the steps
+  they leave (the field's corners and the fillets) straighten into one line each (`--dur-state`,
+  starting at 0.75 × `--dur-view`): both recesses become part of the field, the recent searches left
+  of the keys and the suggestions (top artists only, no recent search) right of them, which stay
+  while typing. It closes on Enter, a pick, Esc or leaving the field, and runs back, straightening
+  first. Esc closes it and keeps focus in the field; a click on the field opens it again. In the
+  pocket the recent searches are the recess's words (below) on the very same pixels, so they stay put
+  while the outline opens and closes round them, as the words after the lip do (owner smoke: a fade
+  out and back in read as a blink); they hand over at once both ways. While typing, every recent
+  search stays listed, the ones that match first (owner smoke: an empty list read as a bug). They
+  scroll sideways with a 12px fade at the end when they don't fit; then the clear-all ×, which fades
+  in at 0.7 × `--dur-view`. With reduced
+  motion the shape changes at once and only the content fades. Home, which has no lip, keeps the
+  dropdown.
+- **The thumb** is a pill one column wide (the options are equal columns, so it moves by index in CSS,
+  never by a measured width). It takes the picked source's colour: a 22% `--tone` fill, a 42% inset
+  ring, and the picked option's icon in `--tone`. On All it is neutral. It glides over 1.5 × `--dur-view`.
+- **Source colours:** `--source-tidal` (#5ecde4; light #12839a) and `--source-local` (#e0a062; light
+  #a8621f) in tokens.css / themes.css. `data-source-tone="<kind>"` maps them onto `--tone` (app.css); a
+  source with no colour of its own takes `--text-muted`. Fixed, not the cover accent, so the sources stay
+  told apart whatever is playing.
+- **The field** swaps its magnifier for the picked source's mark in `--tone` (the glyph pops in: scale
+  0.55 and −25° to rest over `--dur-view`); All keeps the magnifier. The placeholder names the scope
+  ("Search TIDAL", "Search Local", "Search your sources").
+- **The scope's light** (AR-11, `ScopeLight.svelte`): a soft patch per source behind the field (34% `--tone`, blurred 30px),
+  spread across it on All (TIDAL's left, Local's right). A picked source's patch glides to the centre
+  and widens over 3 × `--dur-view` while the others fade. It rests at 60% opacity and rises to full
+  (scaled 1.12 × 1.25) over 2 × `--dur-view` while the field after it has focus. It moves only on a scope
+  change or that focus; with reduced motion it fades instead of gliding or growing.
+- **The suggestions rest in the recesses** either side of the lip (owner smoke, 2026-12-08), level with
+  the lip's keys and outside the outline: the recent searches before it, the suggested artists after it
+  (with no recent search yet, the artists split between the two). A tray over the lip's rows takes the
+  slab's columns (`subgrid`); the wings' columns are `minmax(0, 1fr)`, so a long name never pushes the
+  lip off centre. **Words, not chips** (owner pick "B, with icons", 2026-12-08: bordered chips read as
+  scope keys): each side opens with its kind's mark (`history`, `user`; 13px, `--text-muted`), then the
+  names as plain 12.5px words at 88% `--text` with a faint underline (22% `--text`, 3px offset), a muted
+  dot between them; hovered, focused or picked with the arrow keys, a word takes a 16% `--tone` wash and
+  a 70% `--tone` underline. A name is cut at 170px. The side before the lip starts under the field's
+  icon (17px in); the one after ends as far from the field's other side. Each side keeps the one row that
+  fits (a dot and its word wrap together). Under a 560px field (a container query on `.search-block`)
+  they go back to one row under the lip. Without a scope (one source), the chips stay a row of pills.
+  The type chips while searching stay a row under the lip, 6px further down so it has room of its own.
+- **Rack** keeps its light-bar keys in their tray: no drawn outline, thumb or light; the field is the rack's
+  readout, the keys a row under it, and the suggestion chips a row under them (rack.css). **Contrast themes:**
+  the picked option takes `Highlight`.
 
-**Top blocks** (`SearchTopView.svelte`) stack one block per source in the tabs' order. Each heads with
-the source's name (the section heading) and a *See all* that opens its tab. Its body is the source's
+Only the sources in scope are asked. With one source that searches there is no switch and the search is
+that source's alone.
+
+**Home's launcher scope** (`SearchScopePills.svelte`, owner pick "B2" of 2026-12-08) sits inside the
+field's end, so Home's masthead stays one row. It holds the same options and remembered scope as
+Explore's, and a submitted search opens Explore on it.
+- **The pills:** in a recess of the field (2px padding, `--bg` at 40%), each option is its 14px icon on
+  a 26px pill. Only the picked one opens its name (12.5px/600; the width opens over 1.5 ×
+  `--dur-view`, capped at 80px) on a 26% `--tone` fill, with its icon in `--tone`. The others name
+  themselves in their tooltip and accessible name.
+- **The field** is then drawn as a box (the `.search-input` recipe) around a bare input, followed by
+  the × and the pills, so they never cover the text. Its focus is Explore's: the border in the scope's
+  colour, the inward `--scope-bleed` wash (one inset shadow, the box being one piece) and the light's
+  rise.
+- **Shared with Explore:** the field's icon and colour follow the scope, and the scope's light
+  (`ScopeLight.svelte`, AR-11) sits behind the field in `.home-search`.
+
+**The field** shows a × at its end while it holds a query; it empties the field and keeps the focus. Esc
+does the same once the recent-searches list is closed. **Explore keeps its last search** for the session
+(`lib/lastSearch.ts`): opening Explore with no query (the sidebar, Ctrl+F) shows that search again, its
+type and scope included, and emptying the field forgets it.
+
+**Top blocks** (`SearchTopView.svelte`), the All scope, stack one block per source in the switch's order.
+Each heads with the source's mark (18px, in its `--tone`, as on the switch) and name (the section heading) and a *See all* that switches to its scope. Its body is the source's
 best few: five tracks in a compact table, then Albums and Artists carousels of six. A source that
 cannot answer, or whose answer failed, says so in its own block (`SourceNotice`): one 13px
 `--text-muted` line, the message below it at 12.5px muted when the source gave one, and *Retry* where
@@ -798,6 +883,19 @@ mode") with a "Don't show again" checkbox (`optOutLabel`).
   It is the webview's own zoom (`set_zoom`, `[ui] zoom`), so CSS pixels and every container
   or media query scale with it; layouts must hold at 150 % at the minimum window size. The
   mini player always runs at 100 %.
+- **Keyboard shortcuts** (Settings → System, UP-D2): one row per in-app action, each with two
+  keycap buttons, a main key and a second one. A key reads as a keycap (12.5px 600 on
+  `--surface-2`, a 1px `--line` border with a 2px bottom edge, 6px radius, as the global hotkeys'
+  `kbd`); hover and focus take `--surface-3`. An empty slot is a dashed, transparent keycap in
+  `--text-muted` reading "Not set" (main) or "Add" (second). Clicking one records in place: it reads
+  "Press keys…" with an `--accent` border and text (a Highlight outline in forced colours);
+  Backspace or Delete clears it and Esc cancels. Esc and the zoom keys stay a read-only list under
+  the rows, and *Reset to defaults* (`undo-2`, disabled while nothing changed) ends the card; it
+  asks first in a `ConfirmDialog` (danger confirm, also "Reset to defaults"). A key another action
+  has asks with the hotkeys' reassign dialog; a key that edits text, moves focus, is fixed, or is a
+  global hotkey is refused with an error toast. The global hotkeys refuse the same text-editing and
+  fixed keys (a global zoom key would take zoom from every app), and a keyboard shortcut's key (the
+  global one would catch it first and end the shortcut).
 
 ### 2.5 Performance (PM-D1)
 
@@ -819,9 +917,8 @@ player-bar and mini `VolumeSlider` dims to 55% with its range and mute button `d
 The Local library (V2-D41) adds these elements. Each reads the semantic tokens above, and none
 branches on mode.
 
-- **Source heading and state chip** (sidebar): the Local group's heading takes the style of the
-  "My Collection" heading (`--text-muted`, uppercase, 12.5px). A chip sits at the heading's right
-  (`SourceStateChip`, V2 M4 T33): a 20px pill on a 1px `--line` border over `--surface-2`, 11.5px
+- **Source state chip** (Settings → Sources; the sidebar's sources show a marker slot instead, §2.17).
+  The chip (`SourceStateChip`, V2 M4 T33) is a 20px pill on a 1px `--line` border over `--surface-2`, 11.5px
   600 `--text-muted`, not uppercase. Its 6px dot takes the state's colour: `--success` when ready,
   `--warning` for a drive not connected, offline, signed out or needs setup, `--danger` for an
   error, `--text-muted` when off. Its label follows. While the source works, the work follows in
@@ -837,15 +934,31 @@ branches on mode.
     the lamp colour there) and the text is the bare percentage ("42%"); the sentence stays the
     accessible name. Unknown size turns a 30% arc (stepped, still under reduced motion).
 
-  The chip shows for every Local state, Ready included. The TIDAL group's heading is "My
-  Collection", not a source name, so it keeps no chip.
+  The chip shows for every state, Ready included.
 - **Scan progress** (Settings → Local, under the folder buttons): while a scan runs, a full-width
   4px `ProgressBar` with a 12.5px `--text-muted` line under it carrying the counts ("Scanning 250
   of 1,000 files"; "Finding files… 12 read so far" while the total is not known).
 - **Format line** (quality badge, plate, Info panel): a local track's format is the neutral line
   (V2-D18): `FLAC · 96 kHz · 24-bit` for lossless, `AAC · 256 kbps` for lossy. In a track table's
-  quality column it keeps its case and its units, at 11px 600, ends in an ellipsis inside the
-  column, and carries the full line as its tooltip. The player bar's plate shows it in place of the
+  quality column (UP-D3) every source shows the same readout, 600 weight, tabular figures, never
+  upper-cased by CSS ("kHz" keeps its case), with no tag around it. The numbers take one step
+  under the row's text (`--font-body-size` − 1px: 13px, or 12px in compact density) and the tier
+  words stay an 11px, 0.02em-tracked tag. With numbers the column is 148px wide, and they sit in
+  two slots: the rate (a `min-width: 8.5ch` slot, flush right) then the depth (`6ch`,
+  flush left), so the rates and depths line up down the list (`44.1 kHz  16-bit` over
+  `192 kHz  24-bit`). Every readout is one width, centred in the column under its centred
+  heading (`sortHead`'s `center`), which keeps them in line. A lossy
+  file's bitrate sits in the rate slot (`320 kbps`). The whole line with its tier or codec is the
+  tooltip (`MAX · 96 kHz · 24-bit`, `FLAC · 96 kHz · 24-bit`). Lossless and Max (a local file past
+  16-bit or 48 kHz counts as Max) take `--quality-tier` (the cover's tertiary colour); anything
+  lower stays `--text-muted`. A local file always shows its numbers. A TIDAL row shows its tier
+  word in compact mode (`LOSSLESS` coloured, `MAX` coloured with a 1px outline of its colour; the
+  others keep a transparent outline's room so the words start level, `AAC` muted). In detailed
+  mode it shows the numbers only, the tier words staying on the player bar, Now Playing and
+  Settings: the real ones once the track has played at that tier, else the tier's standard
+  (`44.1 kHz  16-bit`; Max's rate varies, so its slot stays empty: `24-bit`). A tier with no
+  numbers (AAC) and a file with none ("Format unknown") keep their word. In a table narrower than
+  1180px (a container query) the readout takes its short form: `24/96`, `320 kbps`, `24-bit`. The player bar's plate shows it in place of the
   TIDAL tier, and so do the Now Playing badge and the Rack's amp, deck, mini and info Quality row (the
   deck's silk and display annotation lose their TIDAL legend, and the signal path's first lamp reads
   Local). A local file's quality menu offers no streaming tiers. The phone's now-playing badge shows
@@ -876,7 +989,7 @@ branches on mode.
     the grid rises in (`.arrive`). Each has TIDAL's filter box (`.search-input.page-filter`, the same
     folding: "beyonce" finds Beyoncé), over every album or artist (the rest load first, as the Tracks
     table's filter does), and TIDAL's "No … match" line. *Artists* sorts A to Z or Z to A (TIDAL's
-    name orders) under TIDAL's crate dividers (`CrateDivider`, one per letter).
+    name orders) in TIDAL's letter grid (`ArtistLetterGrid`: letter tags and the jump row).
   - *A Local album* has TIDAL's stats line (the year when tagged, the track count, the length), the
     *Add* (`list-plus`) action, and one "Volume N" section per disc of a multi-disc album.
   - *A Local artist* is a scrolling page (as TIDAL's) under TIDAL's `ArtistHero`: the portrait,
@@ -885,11 +998,20 @@ branches on mode.
     takes the fans' place. Its *Albums* and *Tracks* sections sit under the app's `h3` with TIDAL's
     shelf spacing (28px) and rise.
   - *A Local mix* and *a folder* fill the view with their track table, as TIDAL's mix does.
+  - *Folders* (UP plan T5) shows the library folders as cards in a grid that wraps at 340px: an
+    88px cover on `--surface-2`: its four most used images two by two, edge to edge (as an
+    artist's collage), or with fewer the image on most of its files, or the `hard-drive` mark,
+    the name at 16px 600, "743 tracks · 52:35:28" and the path in `--text-muted`, and pill tags for
+    the drive (USB drive / This PC) and, in `--warning`, *Not connected* (the card at 70%). A
+    folder's page has a 13px path line above its title (*Folders* › each folder above, links that
+    underline on hover). Its subfolders are 52px rows: a 40px cover or the `folder` mark, the name
+    in `--text` with its counts under it, and an *Album* pill (`disc-3`) when the whole folder is
+    one album. The page has the other Local pages' 24px side padding.
 - **Local list toolbar**: the page title, then the count in `--text` at 62%, then the filter box,
   then the genre and sort selects (the shared `SortSelect`). On the artists page, *Show all artists* is a pill with a
   1px `--line` outline; when on, it takes the accent tint of the nav's current item.
 - **Empty state**: the shared `EmptyState`. Its action is the set-up entry while no folder is set up.
-- **Search tab for Local**: the same tab strip and blocks as TIDAL's (§2.1). Local's state lines read
+- **Search scope for Local**: the same switch and blocks as TIDAL's (§2.1). Local's state lines read
   "Drive not connected" (unavailable), "Local is not set up yet." with *Set up Local* (needs setup), or
   "Needs attention" with the detail (error). A library still opening fails with its message and *Retry*,
   never a spinner. Album and artist results are the Local cards, and open the Local pages.
@@ -941,15 +1063,33 @@ are a Storage section. Nothing here branches on mode; each element reads the sem
   `--text-muted`. A source's background work (a scan's percentage, indexing) follows the state, set off
   by a 1px hairline at 40% of the tone, in 500 weight `--text-muted`. In forced colours the chip is a
   `Canvas` pill with a `CanvasText` outline.
+- **Source cards** stack, each the page's full width (side by side, a short TIDAL card sat beside a
+  long Local one over a column of empty space).
 - **Source card** (`settings/SourceCard.svelte`): a settings card with the section recipe
-  (`--surface-1`, a `--line` border, `--radius-card`). The chip sits at the header's right edge.
-  Its rows are the on/off switch, *Default at startup*, the order arrows and *Remove source*, split
-  by the usual 1px `--line` hairlines. The switch of the last source on stays on, and its help line
-  says why it cannot be turned off; that source's *Remove source* row is off with the same line.
-- **Default marker**: "Default" is `--text-muted` at weight 600, in place of the button, on the
-  source that opens at start. A switched-off source's button is off.
-- **Order arrows**: two 15px icon buttons (`.tool-btn compact`). At either end an arrow dims to 40%
-  opacity and stays focusable (`aria-disabled`), so the focus is kept after a move.
+  (`--surface-1`, a `--line` border, `--radius-card`). Its header strip, at the header's right
+  edge, holds what every source has, in one line with 10px gaps: the state chip, the default marker
+  (or *Make default*, a compact `Button`), the order arrows and the on/off `Toggle` (named "Use
+  TIDAL", "Use Local"). The header wraps (`SettingsSection`): below a 220px title the strip takes a
+  line of its own, right-aligned. A line of 12.5px `--text-muted` heads the body when the switch
+  needs words: why the last source on cannot be turned off, or, for a source that is off, that its
+  favorites and playlist entries stay. The source's rows follow, then *Remove source* for every
+  source but TIDAL (UP-D6: its switch and Log out cover it), off with the same reason on the last
+  source on.
+- **Default marker**: "Default" as a pill (12px, weight 600, `--accent` on a 14% accent wash, 3px by
+  10px, 999px radius) on the source that opens at start; its tooltip says what it means. A source
+  that is off has neither marker nor button.
+- **Order arrows**: two 15px icon buttons (`.tool-btn compact`), 4px apart. At either end an arrow
+  dims to 40% opacity and stays focusable (`aria-disabled`), so the focus is kept after a move.
+- **Local's groups** (`LocalSourceBody`): Library (the music folders, Tag health), Artwork,
+  Analysis and Mixes, each under a heading of 11.5px weight 650 `--text-muted` capitals (0.06em
+  tracking, 14px by 18px padding over 4px) with a `--line` hairline above it. Artwork and Analysis
+  fold (`<details>`, closed at first): the whole heading line toggles, with a 14px chevron, turns
+  `--text` on hover, and while closed carries a one-line summary on its right in 12.5px tabular
+  sentence case ("1 of 3 on"; "743 of 743 analysed · 7 failed", or "Off"). The settings search opens
+  a folded group to reach its row.
+- **Account row** (TIDAL): signed in, its help line names the profile ("Signed in as Zeph. Logging
+  out keeps your settings."), read from the page cache the Profiles page shares; the plain line
+  until it loads.
 - **Folder rows, detailed** (`LocalFolderList` with `detailed`): the folder row of §2.8, with the
   track count in 12px `--text-muted` and tabular figures. A folder whose drive is away shows a "Not
   connected" badge in `--warning` on the `--surface-3` pill, and its name in `--text-muted`.
@@ -983,8 +1123,8 @@ OxiTide's own playlists (V2-D21) hold tracks from any source. They have a sectio
 in the sidebar, a page, and a place in the add-to-playlist picker. Nothing here branches on
 mode; every element reads the semantic tokens.
 
-- **Sidebar section** (`Sidebar.svelte`): after the source groups and before TIDAL's playlist
-  tree, behind a 1px `--line` divider. The heading is the playlist heading of the TIDAL tree
+- **Sidebar section** (`Sidebar.svelte`): under the shared pages and above the sources block
+  (§2.17), behind a 1px `--line` divider. The heading is the playlist heading of the TIDAL tree
   (`--text-muted`, 12.5px, uppercase) reading "OxiTide playlists", with a 24px `+` icon button at
   its right. Each playlist is a `nav-item` row of 6px by 9px padding at 14px: a 16px `list-music`
   icon, the name (ellipsis), and the track count in 12px `--text-muted` at 80% with tabular
@@ -1117,21 +1257,31 @@ branches on mode; everything reads the semantic tokens.
 *Folders*) that lists what is wrong with the tags of the Local library and offers to fix it. It
 renders like any Local page, in the semantic tokens and the shared controls; no mode changes it.
 
-- **Entry points**: the sidebar's *Tag health* entry, with the issue count as a quiet 12px tabular
-  figure on the right (80% opacity, like a playlist's count; none at 0, and none in the collapsed rail,
-  where the title and name carry it: "Tag health, 3 issues"); and a *Tag health* row on Local's card in
+- **Entry points**: the sidebar's *Tag health* entry (one of Local's pages), with the issue count as
+  a quiet 12px tabular figure on the right (80% opacity, like a playlist's count; none at 0), its
+  name carrying it ("Tag health, 3 issues"); in the collapsed rail it is in Local's flyout, count
+  and all; and a *Tag health* row on Local's card in
   Settings → Sources, whose description gives the count and whose *Review* button opens the page. The
   Hi-Fi Rack shell has no sidebar, so there the Settings row is the way in.
 - **Page**: the usual heading with a 14px line under it ("3 issues in 120 files checked"). The issues
   are grouped by kind, 16 kinds in a fixed order. A kind is a 15px 600-weight heading button (a
   16px chevron, its name, a pill count on `--surface-3`) that folds its group, with a 13px
-  `--text-muted` one-line explanation under it. Beneath, one row per issue on a two-column grid: the
-  row's button (chevron, the album or folder as the issue calls it with ellipsis, "12 files" in 12px
-  `--text-muted`) and the actions (*Fix…* with `pencil`, *Fix now* with `wrench` where there is a
-  one-click fix, *Ignore* with `eye-off`; the shared compact `Button`, the `.tool-btn` recipe, so
-  they are the same object as every other button; `sparkles` is kept for local mixes and "similar").
-  A hovered or open row sits on `--surface-2`. Under 560px of page width (a container query)
-  the actions drop under the label. An open row lists, indented under the label, the values an
+  `--text-muted` one-line explanation under it. The list and the Ignored section stop at 960px, so
+  on a wide window each row's actions sit by its album. Beneath each kind, one row per issue on a
+  two-column grid: the row's button (chevron, the album or folder as the issue calls it with
+  ellipsis, "12 files" in 12px `--text-muted`) and the actions, in order of weight:
+  - the one-click fix, where there is one, worded as its change ("Set year to 1969", "Set album
+    artist to “Aerosmith”", "Number tracks in order", "Use the folder image"; *Fix now* only for a
+    change no wording covers) as the primary compact `Button` with `wrench`. Its value is read from
+    the change itself, as the dialog reads it; a long one is cut with an ellipsis at 340px, the
+    whole text in the tooltip and the accessible name;
+  - *Edit tags…* with `pencil` (the secondary compact `Button`, the `.tool-btn` recipe), which opens
+    the tag editor with the change filled in;
+  - *Ignore*, a quiet text button (`eye-off`, 13px `--text-muted`, `--text` on hover).
+
+  `sparkles` is kept for local mixes and "similar". A hovered or open row sits on `--surface-2`.
+  Under 560px of page width (a container query) the actions drop under the label. An open row
+  lists, indented under the label, the values an
   inconsistency found with how many files carry each ("1969 · 8 files", "Not set · 2 files"), then
   the files by title (13px, ellipsis), 20 at first and *Show 50 more* below.
 - **Long lists**: only a window of rows is in the page (the first 100, 100 more whenever the end of the
@@ -1327,6 +1477,105 @@ bar. Semantic tokens only; no mode branches. Icons: Lucide `cast` for casting an
   playing" and the device ending the cast itself ("Casting to <device> ended on the device", worded
   for both a stop on it and another app taking it over) as info.
 
+### 2.17 The sidebar's sources block (spec 2026-12-09, SB-D1–SB-D10)
+
+The sidebar runs, top to bottom:
+- the shared pages: Home, Explore, History and Settings (Home no longer hides with TIDAL);
+- a divider, then *OxiTide playlists* (§2.10);
+- the sources rule;
+- the sources block: one ordered list of sources, exactly one open.
+
+Every element reads the semantic tokens, and none branches on mode.
+- **Sources rule:** the 1px `--line` divider above the block, with Arrange sidebar's 24px `.mini`
+  pencil (14px icon) at its right end. The pencil is at opacity 0 until the pointer is over the
+  rule or the block, or it has the focus. The line then stops 30px short of it.
+- **Marker slot** (`SourceMarker.svelte`, the only place its look lives; `sourceStatus.ts` picks
+  what it shows): a 20px box, the nav icon's column in Stacked and the flyout, so names line up
+  with page labels; under the name in a Track key. No source colours and no glow (AR-1). By
+  precedence:
+  - **needs the user / failed:** a flat 6px dot, `--warning` / `--danger`;
+  - **the current track comes from the source** (paused too): the record, `NowPlayingMark` at
+    16px (turning while playback runs, easing to a stop on pause, still without ambient motion);
+  - **working:** a 13px ring, a ~2px stroke (conic fill under a radial mask) in `--text` that fills
+    clockwise to the progress over a `--text-muted` 32% track; a steady 30% while the size is not
+    known. `--marker-progress` is a registered number (tokens.css), so with motion it moves on
+    over 400 ms linear;
+  - **at rest:** nothing; the slot is empty.
+  - A playing source that also scans shows the record, and its words still say "Scanning 42%".
+  - **Forced colours:** the record and the ring in `Highlight` (the ring's track `GrayText`), the
+    dots `CanvasText`.
+- **Stacked** (default): each source is a row with its 8px by 9px padding, the marker slot, then its name
+  (11.5px, 800, 0.14em tracking, uppercase). A closed row is `--text-muted` with the
+  `--surface-2` hover. The open row is `--text` and has no hover.
+  - **State words:** sit at the row's end in 11.5px 600 `--text-muted` tabular figures ("Scanning
+    42%", "Offline", "Drive not connected"), with the detail as the tooltip.
+  - **The open source's column:** its pages (nav items), then *Show more / Show less* (12.5px 500,
+    indented to the labels, with a chevron) when pages sit under the line, then for TIDAL the
+    *Playlists* heading with `+` and the view button, then the tree. 6px of air follows before the
+    next source's name.
+- **Switcher (Track keys):** the sources are keys in a recessed track: 3px padding, 2px gaps, an
+  11px radius, `--surface-sunken` with `--shadow-sunken` (a shaded well and a 1px inset `--line`).
+  - **Keys:** equal width (`flex: 1 1 0`), 48px tall, `--radius-control`. Each is at least as wide
+    as its name, so keys that do not fit wrap to a second row (`flex-wrap`, no JS). The name is
+    10.5px, 800, 0.08em tracking, uppercase, centred, with an ellipsis; closed keys are
+    `--text-muted` (`--text` on hover), the open key `--text`.
+  - **The plate:** the open key sits on a raised plate, `--surface-raised` with `--shadow-raised`
+    (a small drop shadow and a light inset edge). In forced colours it is framed in `Highlight`
+    and the track in `GrayText`.
+  - **The push:** a name rests at its key's middle. When the key has something in its marker slot,
+    the name sits 9px up and the marker 9px below the middle.
+  - **State words:** the open source's words sit on a 12px 600 `--text-muted` line under the
+    track. Its pages follow.
+- **Rail:** the same Track keys, small and in one column: a 2px-padded track (10px radius), 44px
+  keys with 2px of side padding, the name 9px at 0.02em (ellipsis), pushed 8px up over its
+  marker. The open one is on the plate.
+  - **Flyout:** pointing at a source (hover intent: 140 ms in, 260 ms out; off while hover panels
+    peek the rail) or clicking it opens a 200px flyout beside the rail. It uses the context menu's
+    surface (`--surface-float`, `--glass-blur`, 1px `--line`, `--shadow-panel`) and is kept
+    inside the window.
+  - **Flyout contents:** a head with the marker slot, the name and its state words over a `--line`
+    rule, then every page as an 18px-icon item. A rule separates the pages under the line.
+  - **Not in the rail:** TIDAL's tree; OxiTide playlists keep their one menu button.
+- **Arrange sidebar** (`SidebarArrange.svelte`) takes the block's place. The rest of the sidebar
+  rests at 38% opacity and is inert.
+  - **Bar:** "Arrange sidebar" (13px 700) on an accent plate (8% wash, 24% inset ring) with
+    Reset (undo) and Done (check, `--accent`).
+  - **View pick:** "Show sources" with a Stacked | Switcher pair: a `--surface-2` well with a
+    1px inset `--line`, the chosen half a 16% accent wash.
+  - **Hint:** a 12px muted line.
+  - **Source rows:** 36px raised rows (`--surface-1`, 1px inset `--line`), 4px apart, each with
+    the marker slot, the name in small caps, a chevron (open: its pages show under it), the eye
+    (`eye` / `eye-off`; a hidden source's row dims to 55%) and a grip.
+  - **Pages:** the old edit mode's rows (33px, indented 8px): the trailing grip, 60% below the
+    line, and the line as a 2px accent rule captioned "Hidden below".
+  - **Dragging:** rows of either list drag with the edit mode's gesture. The lifted row is on
+    `--surface-2` with `--shadow-panel` (a source also takes a 35% accent ring). Rows of other
+    heights slide by the dragged row's pitch (`--dur-micro`, none under reduced motion) and snap
+    into place on release.
+- **Current page:** the shared pages and each source's pages draw the 12% accent tint as a pill of
+  their own under the row's content (`.pill`, `data-pill-group` on the group), so it can glide.
+- **Motion** (`lib/navMotion.ts`): only transform and opacity; nothing animates its height. All of
+  it is Atmosphere's (`appearance.navMotion`); Studio and reduced motion change everything at once.
+  - **Opening a source (Stacked):** each source block that stays glides as a unit from its old
+    place to its new one (FLIP), 180 ms + min(140 ms, distance / 4), `--ease-in-out`. The opened
+    name keeps its place on screen while the list can scroll that far (also without motion; the
+    scroll area has `overflow-anchor: none`). If the scroll position changes anyway, the whole
+    scroll content glides by that change and each block adds its own move.
+  - **The pages that left** fade out as an inert copy where they were seen, in an overlay over the
+    scroll area (`.ghosts`; it never adds to the scroll height): 110 ms, `--ease-exit`.
+  - **The new pages** fade in where they stay, as one block: 180 ms ease-out, starting when the
+    names are 55% through their glide (40 ms when nothing moves). No drift, no stagger.
+  - **Switcher and rail:** the plate slides between keys (transform only, `--dur-view`,
+    `--ease-in-out`, first placement instant); the Switcher's pages cross-fade in place.
+  - **The push:** the name moves over 260 ms `--ease-in-out`; an incoming marker fades in over
+    150 ms while rising 5px from 0.8 scale, 80 ms late; a leaving one fades out over 150 ms.
+  - **The page pill** glides to the new row within its group (180 ms `--ease-in-out`), and between
+    groups fades out in one and in at the other (130 ms).
+- **Drag a track** onto a closed source's name or key and rest 600 ms: the source opens (the
+  playlist folders' spring), so its playlists take the drop. During the dwell the name shows the
+  drop ring and wash (2px `--accent` inset, 14% accent) and, with motion, a 20% accent fill sweeps
+  across it left to right (`scaleX`, linear, 600 ms); a `Highlight` outline in forced colours.
+
 ## 3. Where things live
 
 | Concern | Location |
@@ -1340,6 +1589,7 @@ bar. Semantic tokens only; no mode branches. Icons: Lucide `cast` for casting an
 | Window chrome (Windows) | Undecorated window: `WindowControls.svelte` caption buttons pinned top-right over every shell, `lib/titlebar.ts` drag band (top `--titlebar-h` = 32px; presses on non-controls drag, double-click maximizes). Shells without a top gutter (Mini, Rack, Rack mini) pad their top to `--titlebar-h`; the queue steps down under it. Close hover uses `--caption-close` (platform red). Snap Layouts: native overlay in `crates/oxitide-app/src/titlebar.rs`. Linux keeps the system frame. |
 | Covers | `ui/src/lib/components/Cover.svelte`, `ui/src/lib/artwork.ts` |
 | Source gate, onboarding, notices | `ui/src/lib/sourceGate.svelte.ts` (the view), `ui/src/views/Onboarding.svelte`, `ui/src/lib/components/{NoticeArea,TidalSignInForm,TidalSignInPanel,LocalFolderList}.svelte` |
+| Sidebar sources block | `ui/src/lib/components/{Sidebar,SourceNav,SidebarArrange,SourceMarker}.svelte`, `ui/src/lib/{sidebarLayout.svelte,sidebarPages,sourceStatus,navMotion,sortable.svelte,sortGeometry}.ts` |
 | Source state chip, local Info panel, format line | `ui/src/lib/components/{SourceStateChip,LocalInfoPanel}.svelte` (the chip takes `state`, `message`, `activity`), `ui/src/lib/localFormat.ts` (the format line, the plate, the row badge, the size) |
 | Page that fails to draw | `ui/src/lib/RoutedPage.svelte`'s `svelte:boundary`: the shared `ErrorState` (message + Retry) in the page's place, padded 32px × 24px; Retry redraws the page. Every mode, no mode branch. |
 | Drag and drop | `ui/src/lib/dragDrop.svelte.ts` (controller, `dragSource` / `dropZone`), `ui/src/lib/components/DragGhost.svelte`, `ui/src/lib/playlistDrop.ts` |
