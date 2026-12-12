@@ -15,11 +15,13 @@ use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
+use oxitide_audio::automix2::plan::{reference_out_db, Recipe};
 use oxitide_audio::automix2::score::{score, ScoreInput, Scorecard};
+use oxitide_audio::automix2::structure::{analyse, Structure};
 use oxitide_audio::automix2::{analyze_path, BeatModel, ModelSize, TrackMap};
 
 use audio::{decode_window, Keep};
-use render::{render_cut, render_v1, Render};
+use render::{intensity_of, render_am2, render_cut, render_v1, Render};
 
 const AUDIO_EXTS: [&str; 9] = [
     "flac", "mp3", "m4a", "ogg", "opus", "wav", "aiff", "aif", "fmp4",
@@ -239,21 +241,6 @@ fn percentile(mut v: Vec<f32>, q: f64) -> Option<f64> {
     Some(v[i] as f64)
 }
 
-/// The outgoing track's body loudness near its end: the 75th percentile of
-/// its momentary loudness over the minute before its last audible moment.
-fn body_end(map: &TrackMap) -> Option<f64> {
-    let to = map.last_audible_s - 5.0;
-    let from = (to - 55.0).max(map.first_audible_s);
-    let v: Vec<f32> = (0..map.loudness_db.len())
-        .filter(|&k| {
-            let t = k as f64 * oxitide_audio::automix2::map::LOUDNESS_STEP_S;
-            t >= from && t <= to
-        })
-        .map(|k| map.loudness_db[k])
-        .collect();
-    percentile(v, 0.75)
-}
-
 /// The incoming track's body loudness near its start (its first minute).
 fn body_start(map: &TrackMap) -> Option<f64> {
     let from = map.first_audible_s + 2.0;
@@ -311,11 +298,15 @@ fn render_cmd(args: &Args) -> ExitCode {
         .map(str::to_string)
         .collect();
     let write_wav = args.get("wav").is_some();
+    let verify: usize = args.get("verify").and_then(|v| v.parse().ok()).unwrap_or(3);
     let out = PathBuf::from(out);
     let _ = std::fs::create_dir_all(&out);
     let pairs = read_pairs(pairs);
     let mut csv = vec![score_header()];
     let mut json = Vec::new();
+    // Each AutoMix2 system remembers its recent recipes across pairs, as in
+    // a queue (variety, AM2-D11).
+    let mut recents: std::collections::HashMap<String, Vec<Recipe>> = Default::default();
     for (i, (a_path, b_path)) in pairs.iter().enumerate() {
         let t = Instant::now();
         let a = match decode_window(a_path, Keep::Tail(WINDOW_S)) {
@@ -337,10 +328,27 @@ fn render_cmd(args: &Args) -> ExitCode {
         for system in &systems {
             let render = match system.as_str() {
                 "cut" => Some(render_cut(&a, &b, CONTEXT_S)),
+                s if intensity_of(s).is_some() => {
+                    let (Some(ma), Some(mb)) = (map_a.as_ref(), map_b.as_ref()) else {
+                        eprintln!("pair {i}: {system} needs both maps; skipped");
+                        continue;
+                    };
+                    let recent = recents.entry(system.clone()).or_default();
+                    let scorer = |r: &Render, _: &TrackMap, _: &Structure| {
+                        score_render(r, Some(ma), Some(mb)).composite
+                    };
+                    render_am2(&a, &b, ma, mb, s, CONTEXT_S, verify, recent, &scorer).map(
+                        |(r, recipe)| {
+                            recent.insert(0, recipe);
+                            recent.truncate(3);
+                            r
+                        },
+                    )
+                }
                 s => render_v1(&a, &b, s, CONTEXT_S),
             };
             let Some(render) = render else {
-                eprintln!("unknown system {system}");
+                eprintln!("pair {i}: {system} produced nothing");
                 continue;
             };
             let card = score_render(&render, map_a.as_ref(), map_b.as_ref());
@@ -406,8 +414,11 @@ fn score_render(render: &Render, map_a: Option<&TrackMap>, map_b: Option<&TrackM
             deck[a..b].iter().map(|&s| (s as f64).powi(2)).sum::<f64>() / (b - a).max(1) as f64;
         -0.691 + 10.0 * (2.0 * ms).max(1e-12).log10()
     };
+    // Every system is held to the same reference: the outgoing level just
+    // before its own exit, floored at the body − 6 dB (AutoMix2's planner
+    // uses the same rule).
     let out_body = map_a
-        .and_then(body_end)
+        .map(|m| reference_out_db(m, &analyse(m), render.out_exit_s))
         .unwrap_or_else(|| fallback(&render.out_deck, 0.0, render.overlap.0));
     let in_body = map_b.and_then(body_start).unwrap_or_else(|| {
         fallback(
@@ -427,7 +438,7 @@ fn score_render(render: &Render, map_a: Option<&TrackMap>, map_b: Option<&TrackM
         in_body_db: in_body,
         vocals: None,
         cut_s: render.cut_s,
-        stretch_cost: 0.0,
+        stretch_cost: render.stretch_cost,
     })
 }
 
@@ -464,6 +475,116 @@ fn score_row(i: usize, a: &Path, b: &Path, r: &Render, c: &Scorecard) -> String 
     )
 }
 
+/// Why the planner picks what it picks: per pair, the tempos at the seam and
+/// the best candidate of every recipe with its predicted terms.
+fn explain_cmd(args: &Args) -> ExitCode {
+    use oxitide_audio::automix2::plan::{candidates, Intensity, PlanInput};
+    let Some(pairs) = args.get("pairs") else {
+        eprintln!("usage: automix2_lab explain --pairs pairs.tsv --maps <dir>[,<dir>] [--intensity balanced]");
+        return ExitCode::from(2);
+    };
+    let maps: Vec<PathBuf> = args
+        .get("maps")
+        .unwrap_or("")
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    let intensity = match args.get("intensity").unwrap_or("balanced") {
+        "subtle" => Intensity::Subtle,
+        "bold" => Intensity::Bold,
+        _ => Intensity::Balanced,
+    };
+    for (i, (a_path, b_path)) in read_pairs(pairs).iter().enumerate() {
+        let (Some(ma), Some(mb)) = (load_map(&maps, a_path), load_map(&maps, b_path)) else {
+            continue;
+        };
+        let (sa, sb) = (analyse(&ma), analyse(&mb));
+        let tempo = |m: &TrackMap, from: f64, to: f64| -> (f64, f64) {
+            let beats: Vec<f64> = m
+                .units
+                .iter()
+                .filter(|u| u.real && u.t >= from && u.t < to)
+                .map(|u| u.t)
+                .collect();
+            let mut ibis: Vec<f64> = beats.windows(2).map(|w| w[1] - w[0]).collect();
+            ibis.sort_by(|a, b| a.total_cmp(b));
+            let steady = m
+                .units
+                .iter()
+                .filter(|u| u.t >= from && u.t < to)
+                .filter(|u| u.real && u.conf >= 0.6)
+                .count() as f64
+                / m.units
+                    .iter()
+                    .filter(|u| u.t >= from && u.t < to)
+                    .count()
+                    .max(1) as f64;
+            (ibis.get(ibis.len() / 2).map_or(0.0, |p| 60.0 / p), steady)
+        };
+        let (ta, st_a) = tempo(&ma, sa.ending.body_end_s - 40.0, sa.ending.body_end_s);
+        let (tb, st_b) = tempo(
+            &mb,
+            sb.opening.first_audible_s,
+            sb.opening.first_audible_s + 40.0,
+        );
+        println!(
+            "p{i:02} A {:.0} BPM steady {:.2} end {:?} | B {:.0} BPM steady {:.2} open {:?} | ratio {:.3} | {} bars / {} bars",
+            ta,
+            st_a,
+            sa.ending.kind,
+            tb,
+            st_b,
+            sb.opening.kind,
+            if tb > 0.0 { ta / tb } else { 0.0 },
+            sa.bars.len(),
+            sb.bars.len()
+        );
+        let inp = PlanInput {
+            a: &ma,
+            sa: &sa,
+            b: &mb,
+            sb: &sb,
+            intensity,
+            a_earliest_s: ma.duration_s - 150.0,
+            b_latest_entry_s: 110.0,
+            recent: &[],
+        };
+        let cands = candidates(&inp);
+        let mut seen = Vec::new();
+        for c in &cands {
+            if seen.contains(&c.script.recipe) {
+                continue;
+            }
+            seen.push(c.script.recipe);
+            let terms: Vec<String> = c
+                .script
+                .report
+                .terms
+                .iter()
+                .filter(|t| t.1.abs() > 0.005)
+                .map(|(n, v)| format!("{n}={v:.2}"))
+                .collect();
+            println!(
+                "     {:<15} {:.3}  {}",
+                c.script.report.recipe,
+                c.cost,
+                terms.join(" ")
+            );
+        }
+        let blends = cands
+            .iter()
+            .filter(|c| c.script.report.recipe == "phrase_blend")
+            .count();
+        println!(
+            "     ({} candidates, {} phrase blends)",
+            cands.len(),
+            blends
+        );
+    }
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let mut raw = std::env::args().skip(1);
     let Some(cmd) = raw.next() else {
@@ -473,6 +594,7 @@ fn main() -> ExitCode {
     match cmd.as_str() {
         "analyze" => analyze(&args),
         "render" => render_cmd(&args),
+        "explain" => explain_cmd(&args),
         _ => usage(),
     }
 }

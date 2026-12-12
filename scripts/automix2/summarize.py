@@ -1,6 +1,8 @@
 """Summarise an AutoMix2 lab run (scores.csv) per system (research tool).
 
-Usage: python -I summarize.py <scores.csv> [more.csv ...]
+Usage: python -I summarize.py [--common] <scores.csv> [more.csv ...]
+
+--common keeps only the pairs every system rendered.
 
 Prints, per system: mean and median composite, how often it is the pair's
 best, and the mean of every scorecard term; then a pairwise win table.
@@ -23,9 +25,18 @@ def num(v):
 
 
 def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    common = "--common" in sys.argv[1:]
     rows = []
-    for path in sys.argv[1:]:
+    for path in args:
         rows += list(csv.DictReader(open(path, encoding="utf-8")))
+    if common:
+        # Only the pairs every system rendered, so the means compare alike.
+        every = {r["system"] for r in rows}
+        have = defaultdict(set)
+        for r in rows:
+            have[(r["a"], r["b"])].add(r["system"])
+        rows = [r for r in rows if have[(r["a"], r["b"])] == every]
     by_sys = defaultdict(list)
     by_pair = defaultdict(dict)
     for r in rows:

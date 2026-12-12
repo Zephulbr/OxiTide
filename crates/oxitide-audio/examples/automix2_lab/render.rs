@@ -2,6 +2,10 @@
 //! timeline, so the scorecard can measure what each side contributed.
 
 use oxitide_audio::automix::{self, Clip};
+use oxitide_audio::automix2::plan::{candidates, Intensity, PlanInput, Recipe};
+use oxitide_audio::automix2::render::{render_script, DeckAudio};
+use oxitide_audio::automix2::structure::{analyse, Structure};
+use oxitide_audio::automix2::TrackMap;
 use oxitide_audio::decode::PcmBuffer;
 use oxitide_audio::dsp::{CrossfadeSettings, GainRide, Tail, TransitionStyle};
 
@@ -20,6 +24,8 @@ pub struct Render {
     pub overlap: (f64, f64),
     /// Body seconds dropped (outgoing after its exit, incoming before entry).
     pub cut_s: f64,
+    /// Ishizaki discomfort of the outgoing track's retiming, seconds.
+    pub stretch_cost: f64,
     /// Where the outgoing track's exit and the incoming's entry are on their
     /// own timelines (seconds), for reports.
     pub out_exit_s: f64,
@@ -84,6 +90,7 @@ pub fn render_cut(a: &Window, b: &Window, ctx_s: f64) -> Render {
         mix,
         overlap: (junction - 0.25, junction + 0.25),
         cut_s: 0.0,
+        stretch_cost: 0.0,
         out_exit_s: a.total_s,
         in_entry_s: 0.0,
         note: "no crossfade".into(),
@@ -230,8 +237,111 @@ pub fn render_v1(a: &Window, b: &Window, system: &str, ctx_s: f64) -> Option<Ren
         mix,
         overlap: (t0, t0 + overlap_frames as f64 / rate as f64),
         cut_s: (r.cut_out_ms + r.cut_in_ms) as f64 / 1000.0,
+        stretch_cost: 0.0,
         out_exit_s: a.start_s + exit_a as f64 / a.rate as f64,
         in_entry_s: entry_frame as f64 / b.rate as f64,
         note,
     })
+}
+
+pub fn intensity_of(system: &str) -> Option<Intensity> {
+    match system {
+        "am2-subtle" => Some(Intensity::Subtle),
+        "am2-balanced" => Some(Intensity::Balanced),
+        "am2-bold" => Some(Intensity::Bold),
+        _ => None,
+    }
+}
+
+/// AutoMix2: plan from the two maps, render the best `verify` candidates and
+/// keep the one the scorecard likes best (the verify step). `score` measures
+/// a render; `recent` carries the variety memory between pairs.
+#[allow(clippy::too_many_arguments)]
+pub fn render_am2(
+    a: &Window,
+    b: &Window,
+    map_a: &TrackMap,
+    map_b: &TrackMap,
+    system: &str,
+    ctx_s: f64,
+    verify: usize,
+    recent: &[Recipe],
+    score: &dyn Fn(&Render, &TrackMap, &Structure) -> f64,
+) -> Option<(Render, Recipe)> {
+    let intensity = intensity_of(system)?;
+    let (sa, sb) = (analyse(map_a), analyse(map_b));
+    let inp = PlanInput {
+        a: map_a,
+        sa: &sa,
+        b: map_b,
+        sb: &sb,
+        intensity,
+        // The decoded windows bound what can be touched (the engine's
+        // hold-back plays the same role).
+        a_earliest_s: a.start_s + 2.0,
+        b_latest_entry_s: (b.frames() as f64 / b.rate as f64 - ctx_s - 10.0).max(0.0),
+        recent,
+    };
+    let cands = candidates(&inp);
+    let mut best: Option<(Render, Recipe, f64)> = None;
+    for cand in cands.iter().take(verify.max(1)) {
+        let s = &cand.script;
+        let out = render_script(
+            s,
+            DeckAudio {
+                samples: &a.samples,
+                channels: a.channels,
+                rate: a.rate,
+                start_s: a.start_s,
+            },
+            DeckAudio {
+                samples: &b.samples,
+                channels: b.channels,
+                rate: b.rate,
+                start_s: b.start_s,
+            },
+            ctx_s,
+            ctx_s,
+        );
+        let r = &s.report;
+        let note = format!(
+            "{} exit {:.1}s entry {:.1}s overlap {:.1}s{}{} cost {:.2} (of {})",
+            r.recipe,
+            r.exit_s,
+            r.entry_s,
+            r.overlap_s,
+            r.bars.map(|n| format!(" {n} bars")).unwrap_or_default(),
+            if r.glide_pct.abs() > 0.05 {
+                format!(" glide {:+.1}%", r.glide_pct)
+            } else {
+                String::new()
+            },
+            r.cost,
+            r.candidates
+        );
+        let cut = r
+            .terms
+            .iter()
+            .find(|(n, _)| n == "cut")
+            .map_or(0.0, |(_, v)| *v);
+        let render = Render {
+            system: system.to_string(),
+            rate: out.rate,
+            channels: out.channels,
+            overlap: (out.render_time(s.overlap.0), out.render_time(s.overlap.1)),
+            out_deck: out.out_deck,
+            in_deck: out.in_deck,
+            mix: out.mix,
+            cut_s: cut,
+            stretch_cost: s.a_map.discomfort_s(),
+            out_exit_s: s.a_map.at(s.overlap.0),
+            in_entry_s: s.b_entry_s,
+            note,
+        };
+        let composite = score(&render, map_a, &sa);
+        if best.as_ref().is_none_or(|(_, _, c)| composite > *c) {
+            best = Some((render, s.recipe, composite));
+        }
+    }
+    best.map(|(r, recipe, _)| (r, recipe))
 }

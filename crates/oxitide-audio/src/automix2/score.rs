@@ -290,6 +290,16 @@ fn roughness(a: &[(f32, f32)], b: &[(f32, f32)]) -> f64 {
     d
 }
 
+/// Cross-roughness of two partial sets (for the planner's predictions).
+pub(crate) fn dissonance_sets(a: &[(f32, f32)], b: &[(f32, f32)]) -> f64 {
+    roughness(a, b)
+}
+
+/// A partial set's own roughness (for the planner's predictions).
+pub(crate) fn own_dissonance(a: &[(f32, f32)]) -> f64 {
+    self_roughness(a)
+}
+
 fn self_roughness(a: &[(f32, f32)]) -> f64 {
     let s: f64 = a.iter().map(|p| p.1 as f64).sum();
     if s <= 1e-12 {

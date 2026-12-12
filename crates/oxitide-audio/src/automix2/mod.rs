@@ -9,9 +9,14 @@
 //! - `map`: the whole-track `TrackMap` the planner works from.
 
 pub mod beats;
+pub mod dsp;
 pub mod map;
+pub mod plan;
+pub mod render;
 pub mod score;
 pub mod signal;
+pub mod stretch;
+pub mod structure;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
