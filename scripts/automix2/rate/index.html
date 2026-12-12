@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Listening session</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1d2026; --panel-2: #252931; --line: #323844;
+    --text: #e8e6e1; --muted: #9aa0aa; --accent: #e0a458; --accent-2: #7fb7a4;
+    --warn: #d9776b; --radius: 10px;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 2; background: rgba(20,22,26,.95);
+           border-bottom: 1px solid var(--line); padding: 12px 24px;
+           display: flex; align-items: center; gap: 16px; }
+  header h1 { font-size: 16px; font-weight: 600; margin: 0; flex: 1; }
+  .progress { width: 220px; height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; }
+  .progress > div { height: 100%; background: var(--accent-2); width: 0; transition: width .3s; }
+  #pageLabel { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 110px; text-align: right; }
+  main { max-width: 900px; margin: 0 auto; padding: 20px 24px 80px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 24px; }
+  .panel h2 { margin-top: 0; font-size: 18px; }
+  .panel li { margin: 4px 0; }
+  kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 12px; }
+  button { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line);
+           border-radius: 8px; padding: 6px 14px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button:disabled { opacity: .4; cursor: default; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .primary { background: var(--accent); color: #1a1410; border-color: var(--accent); font-weight: 600; }
+  .clip { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+          padding: 14px 18px; margin: 12px 0; display: grid; gap: 10px; }
+  .clip.selected { border-color: var(--accent); }
+  .row { display: flex; align-items: center; gap: 12px; }
+  .letter { font-weight: 700; font-size: 20px; width: 28px; color: var(--accent); }
+  .play { width: 44px; height: 44px; border-radius: 50%; padding: 0; display: grid; place-items: center; }
+  .play svg { width: 18px; height: 18px; fill: currentColor; }
+  .bar { position: relative; flex: 1; height: 28px; cursor: pointer; }
+  .bar .track { position: absolute; left: 0; right: 0; top: 12px; height: 4px; background: var(--panel-2); border-radius: 2px; }
+  .bar .fill { position: absolute; left: 0; top: 12px; height: 4px; background: var(--muted); border-radius: 2px; }
+  .bar .mark { position: absolute; top: 4px; width: 2px; height: 20px; background: var(--accent); border-radius: 1px; }
+  .bar .mark.later { background: var(--accent-2); }
+  .time { color: var(--muted); font-variant-numeric: tabular-nums; width: 92px; text-align: right; font-size: 13px; }
+  .markbtn { white-space: nowrap; }
+  .rating { display: grid; grid-template-columns: 1fr 46px; gap: 12px; align-items: center; }
+  .rating input { width: 100%; accent-color: var(--accent); }
+  .scale { display: grid; grid-template-columns: repeat(5, 1fr); color: var(--muted); font-size: 12px; margin-top: -4px; }
+  .scale span { text-align: center; }
+  .value { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+  .value.unset { color: var(--muted); font-weight: 400; }
+  .faults { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-size: 13px; padding: 3px 10px; border-radius: 999px; }
+  .chip[aria-pressed="true"] { background: var(--warn); border-color: var(--warn); color: #1a1010; }
+  .hint { color: var(--muted); font-size: 13px; }
+  textarea { width: 100%; min-height: 60px; background: var(--panel); color: var(--text); border: 1px solid var(--line);
+             border-radius: var(--radius); padding: 10px 12px; font: inherit; resize: vertical; }
+  nav { display: flex; justify-content: space-between; align-items: center; margin-top: 18px; gap: 12px; }
+  #status { color: var(--muted); font-size: 13px; }
+  .hidden { display: none !important; }
+  .loading { color: var(--muted); padding: 40px 0; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Listening session</h1>
+  <div class="progress" aria-hidden="true"><div id="progressFill"></div></div>
+  <div id="pageLabel"></div>
+</header>
+<main>
+  <section id="intro" class="panel">
+    <h2>How this works</h2>
+    <p>Each page plays several versions of the same change from one song to the next. The versions are in a random order under letters, and the page doesn't say what made them.</p>
+    <ol>
+      <li>Play each version from the start. Press <kbd>M</kbd> (or <b>Mark change</b>) the moment you notice the music moving to the next song. Don't press it if you never notice.</li>
+      <li>Rate how smooth and pleasing the change felt, from <i>jarring</i> to <i>seamless</i>. Compare the versions on the page with each other.</li>
+      <li>Tick a fault if you heard one. That's optional, but it helps tune the system.</li>
+    </ol>
+    <p>Keys: <kbd>1</kbd>–<kbd>9</kbd> play a version, <kbd>Space</kbd> pause or resume, <kbd>M</kbd> mark, <kbd>←</kbd>/<kbd>→</kbd> skip 5 s. Use your usual volume and the same headphones or speakers for the whole session. Everything is saved as you go, so you can stop and come back later.</p>
+    <button id="start" class="primary">Start</button>
+  </section>
+
+  <section id="pageView" class="hidden">
+    <div id="clips"></div>
+    <label class="hint" for="note">Notes on this page (optional)</label>
+    <textarea id="note" placeholder="Anything that stood out"></textarea>
+    <nav>
+      <button id="prev">← Previous</button>
+      <span id="status"></span>
+      <button id="next" class="primary">Next →</button>
+    </nav>
+  </section>
+
+  <section id="done" class="panel hidden">
+    <h2>All done. Thank you!</h2>
+    <p id="doneText"></p>
+    <p class="hint">Your ratings are saved. You can close this tab and stop the server, or go back and change any page.</p>
+    <button id="back">← Back to the last page</button>
+  </section>
+</main>
+
+<script>
+"use strict";
+const FAULTS = [
+  ["beats", "Beats clash"], ["dip", "Volume dip"], ["jump", "Volume jump"],
+  ["abrupt", "Too abrupt"], ["muddy", "Too long or muddy"], ["cut", "Song cut short"],
+  ["vocals", "Vocals clash"], ["warble", "Warbly or processed"], ["key", "Off-key"],
+];
+const SCALE = ["Jarring", "Noticeable", "Okay", "Smooth", "Seamless"];
+const ICON_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';
+const ICON_PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
+
+let session, saved, page = 0, ctx, clips = [], selected = 0, raf = 0;
+const $ = (id) => document.getElementById(id);
+
+async function post(rec) {
+  $("status").textContent = "Saving…";
+  try {
+    const r = await fetch("/api/rate", { method: "POST", headers: { "Content-Type": "application/json" },
+                                         body: JSON.stringify({ ...rec, at: Date.now() }) });
+    $("status").textContent = r.ok ? "Saved" : "Not saved (server said " + r.status + ")";
+  } catch (e) {
+    $("status").textContent = "Not saved: is the server running?";
+  }
+}
+
+function debounce(fn, ms) {
+  let t = 0;
+  return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+}
+
+function fmt(s) {
+  s = Math.max(0, s);
+  return Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+}
+
+function position(c) {
+  return c.src ? Math.min(ctx.currentTime - c.startedAt, c.dur) : c.pos;
+}
+
+function saveClip(c) {
+  post({ kind: "clip", page, clip: c.id, rating: c.rating, faults: [...c.faults], marks: c.marks,
+         plays: c.plays, heard_to_end: c.heardToEnd, listened_s: Math.round(c.listened * 10) / 10 });
+}
+
+function stop(c) {
+  if (!c.src) return;
+  c.pos = position(c);
+  c.listened += Math.max(0, c.pos - c.playFrom);
+  c.src.onended = null;
+  c.src.stop();
+  c.src = null;
+  renderClip(c);
+}
+
+function play(c, from) {
+  clips.forEach(stop);
+  if (!c.buffer) return;
+  if (from !== undefined) { c.pos = from; c.seeked = true; }
+  if (c.pos >= c.dur - 0.05) { c.pos = 0; }
+  if (c.pos === 0) { c.plays += 1; if (c.plays > 1) c.seeked = true; }
+  const src = ctx.createBufferSource();
+  src.buffer = c.buffer;
+  src.connect(ctx.destination);
+  c.startedAt = ctx.currentTime - c.pos;
+  c.playFrom = c.pos;
+  src.onended = () => {
+    c.listened += Math.max(0, c.dur - c.playFrom);
+    c.src = null; c.pos = c.dur; c.heardToEnd = true; c.seeked = true;
+    renderClip(c); saveClip(c);
+  };
+  src.start(0, c.pos);
+  c.src = src;
+  select(clips.indexOf(c));
+  tick();
+}
+
+function toggle(c) { c.src ? stop(c) : play(c); }
+
+function mark(c) {
+  if (!c.src) return;
+  // A mark counts as a first impression only on an unbroken first play.
+  c.marks.push({ t: Math.round(position(c) * 100) / 100, first: c.plays === 1 && !c.seeked });
+  renderClip(c); saveClip(c);
+}
+
+function select(i) {
+  selected = Math.max(0, Math.min(i, clips.length - 1));
+  clips.forEach((c, k) => c.el.classList.toggle("selected", k === selected));
+}
+
+function tick() {
+  cancelAnimationFrame(raf);
+  const live = clips.filter((c) => c.src);
+  live.forEach(renderTime);
+  if (live.length) raf = requestAnimationFrame(tick);
+}
+
+function renderTime(c) {
+  const p = position(c);
+  c.fill.style.width = (100 * p / c.dur) + "%";
+  c.time.textContent = fmt(p) + " / " + fmt(c.dur);
+}
+
+function renderClip(c) {
+  c.playBtn.innerHTML = c.src ? ICON_PAUSE : ICON_PLAY;
+  c.playBtn.setAttribute("aria-label", (c.src ? "Pause " : "Play ") + c.letter);
+  c.markBtn.disabled = !c.src;
+  c.marksEl.innerHTML = "";
+  for (const m of c.marks) {
+    const d = document.createElement("div");
+    d.className = "mark" + (m.first ? "" : " later");
+    d.style.left = (100 * m.t / c.dur) + "%";
+    d.title = "Marked at " + fmt(m.t) + (m.first ? "" : " (on a replay)");
+    c.marksEl.appendChild(d);
+  }
+  c.value.textContent = c.rating === null ? "–" : String(c.rating);
+  c.value.classList.toggle("unset", c.rating === null);
+  c.slider.setAttribute("aria-valuetext", c.rating === null ? "not rated"
+    : c.rating + ", " + SCALE[Math.min(4, Math.floor(c.rating / 20))]);
+  renderTime(c);
+  updateNav();
+}
+
+function updateNav() {
+  const missing = clips.filter((c) => c.rating === null).length;
+  $("next").disabled = missing > 0;
+  $("next").title = missing ? missing + " version(s) still to rate" : "";
+  $("prev").disabled = page === 0;
+}
+
+function build(c, i) {
+  const el = document.createElement("div");
+  el.className = "clip";
+  el.innerHTML = `
+    <div class="row">
+      <span class="letter">${c.letter}</span>
+      <button class="play" title="Play or pause (${i + 1})"></button>
+      <div class="bar" title="Click to jump"><div class="track"></div><div class="fill"></div><div class="marks"></div></div>
+      <span class="time"></span>
+      <button class="markbtn" title="Mark the moment you notice the change (M)">Mark change</button>
+    </div>
+    <div>
+      <div class="rating"><input type="range" min="0" max="100" step="1" aria-label="Rating for ${c.letter}"><span class="value"></span></div>
+      <div class="scale">${SCALE.map((s) => `<span>${s}</span>`).join("")}</div>
+    </div>
+    <div class="faults"></div>`;
+  c.el = el;
+  c.playBtn = el.querySelector(".play");
+  c.markBtn = el.querySelector(".markbtn");
+  c.fill = el.querySelector(".fill");
+  c.marksEl = el.querySelector(".marks");
+  c.time = el.querySelector(".time");
+  c.slider = el.querySelector("input");
+  c.value = el.querySelector(".value");
+  c.slider.value = c.rating === null ? 50 : c.rating;
+  const save = debounce(() => saveClip(c), 400);
+  c.playBtn.onclick = () => toggle(c);
+  c.markBtn.onclick = () => mark(c);
+  el.querySelector(".bar").onclick = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    play(c, c.dur * Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)));
+  };
+  c.slider.oninput = () => { c.rating = Number(c.slider.value); renderClip(c); save(); };
+  el.addEventListener("pointerdown", () => select(i));
+  const faults = el.querySelector(".faults");
+  for (const [key, label] of FAULTS) {
+    const b = document.createElement("button");
+    b.className = "chip";
+    b.textContent = label;
+    b.setAttribute("aria-pressed", c.faults.has(key));
+    b.onclick = () => {
+      c.faults.has(key) ? c.faults.delete(key) : c.faults.add(key);
+      b.setAttribute("aria-pressed", c.faults.has(key));
+      saveClip(c);
+    };
+    faults.appendChild(b);
+  }
+  renderClip(c);
+  return el;
+}
+
+async function showPage(n) {
+  clips.forEach(stop);
+  cancelAnimationFrame(raf);
+  if (n >= session.pages.length) {
+    $("pageView").classList.add("hidden");
+    $("done").classList.remove("hidden");
+    const rated = Object.values(saved.clips).filter((r) => r.rating !== null && r.rating !== undefined).length;
+    $("doneText").textContent = `You rated ${rated} versions over ${session.pages.length} pages.`;
+    $("pageLabel").textContent = "Done";
+    $("progressFill").style.width = "100%";
+    return;
+  }
+  page = n;
+  $("done").classList.add("hidden");
+  $("pageView").classList.remove("hidden");
+  $("pageLabel").textContent = `Page ${page + 1} of ${session.pages.length}`;
+  $("progressFill").style.width = (100 * page / session.pages.length) + "%";
+  post({ kind: "position", page });
+  const box = $("clips");
+  box.innerHTML = '<div class="loading">Loading…</div>';
+  clips = session.pages[page].clips.map((spec, i) => {
+    const prev = saved.clips[page + ":" + spec.id] || {};
+    return { id: spec.id, url: spec.url, dur: spec.dur, letter: String.fromCharCode(65 + i),
+             rating: prev.rating ?? null, faults: new Set(prev.faults || []), marks: prev.marks || [],
+             plays: prev.plays || 0, heardToEnd: !!prev.heard_to_end, listened: prev.listened_s || 0,
+             seeked: (prev.plays || 0) > 0, pos: 0, src: null, buffer: null };
+  });
+  await Promise.all(clips.map(async (c) => {
+    const r = await fetch(c.url);
+    c.buffer = await ctx.decodeAudioData(await r.arrayBuffer());
+    c.dur = c.buffer.duration;
+  }));
+  box.innerHTML = "";
+  clips.forEach((c, i) => box.appendChild(build(c, i)));
+  select(0);
+  $("note").value = saved.notes[String(page)] || "";
+  updateNav();
+  window.scrollTo(0, 0);
+}
+
+async function refreshSaved() {
+  saved = await (await fetch("/api/state")).json();
+}
+
+async function init() {
+  session = await (await fetch("/session.json")).json();
+  await refreshSaved();
+  $("title").textContent = session.title;
+  document.title = session.title;
+  if (saved.position > 0) $("start").textContent = `Continue at page ${saved.position + 1}`;
+  $("start").onclick = async () => {
+    ctx = new AudioContext();
+    await ctx.resume();
+    $("intro").classList.add("hidden");
+    showPage(saved.position || 0);
+  };
+  $("next").onclick = async () => { await refreshSaved(); showPage(page + 1); };
+  $("prev").onclick = async () => { await refreshSaved(); showPage(page - 1); };
+  $("back").onclick = async () => { await refreshSaved(); showPage(session.pages.length - 1); };
+  $("note").oninput = debounce(() => post({ kind: "note", page, text: $("note").value }), 600);
+  document.addEventListener("keydown", (e) => {
+    if (!ctx || $("pageView").classList.contains("hidden")) return;
+    if (e.target.tagName === "TEXTAREA") return;
+    const c = clips[selected];
+    if (/^[1-9]$/.test(e.key) && Number(e.key) <= clips.length) {
+      e.preventDefault(); select(Number(e.key) - 1); toggle(clips[selected]);
+    } else if (e.key === " " && e.target.tagName !== "BUTTON") {
+      e.preventDefault(); if (c) toggle(c);
+    } else if (e.key === "m" || e.key === "M") {
+      e.preventDefault(); if (c) mark(c);
+    } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && e.target.tagName !== "INPUT" && c) {
+      e.preventDefault(); play(c, Math.max(0, Math.min(c.dur, position(c) + (e.key === "ArrowLeft" ? -5 : 5))));
+    }
+  });
+}
+
+init().catch((e) => { document.body.innerHTML = '<main><p class="panel">Could not load the session: ' + e + "</p></main>"; });
+</script>
+</body>
+</html>

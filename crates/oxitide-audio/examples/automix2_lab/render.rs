@@ -266,6 +266,7 @@ pub fn render_am2(
     ctx_s: f64,
     verify: usize,
     recent: &[Recipe],
+    only: Option<&str>,
     score: &dyn Fn(&Render, &TrackMap, &Structure) -> f64,
 ) -> Option<(Render, Recipe)> {
     let intensity = intensity_of(system)?;
@@ -282,7 +283,11 @@ pub fn render_am2(
         b_latest_entry_s: (b.frames() as f64 / b.rate as f64 - ctx_s - 10.0).max(0.0),
         recent,
     };
-    let cands = candidates(&inp);
+    // `only` restricts the plan to one recipe (diagnostics).
+    let cands: Vec<_> = candidates(&inp)
+        .into_iter()
+        .filter(|c| only.is_none_or(|o| c.script.report.recipe == o))
+        .collect();
     let mut best: Option<(Render, Recipe, f64)> = None;
     for cand in cands.iter().take(verify.max(1)) {
         let s = &cand.script;
@@ -305,17 +310,23 @@ pub fn render_am2(
         );
         let r = &s.report;
         let note = format!(
-            "{} exit {:.1}s entry {:.1}s overlap {:.1}s{}{} cost {:.2} (of {})",
+            "{} exit {:.1}s entry {:.1}s overlap {:.1}s{}{}{} cost {:.2} (of {})",
             r.recipe,
             r.exit_s,
             r.entry_s,
             r.overlap_s,
-            r.bars.map(|n| format!(" {n} bars")).unwrap_or_default(),
+            r.bars
+                .map(|n| format!(" {n} bars {}", r.why))
+                .unwrap_or_default(),
             if r.glide_pct.abs() > 0.05 {
                 format!(" glide {:+.1}%", r.glide_pct)
             } else {
                 String::new()
             },
+            out.alignment
+                .as_ref()
+                .map(|al| format!(" {}", al.summary()))
+                .unwrap_or_default(),
             r.cost,
             r.candidates
         );

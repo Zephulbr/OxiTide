@@ -7,7 +7,12 @@
 //!   K-weighting).
 //! - `beats`: Beat This! beats and downbeats on `rten` (pure Rust).
 //! - `map`: the whole-track `TrackMap` the planner works from.
+//! - `structure`: bars, phrases, endings and openings from a map.
+//! - `plan`: candidates × recipes, costed from predicted scorecard terms.
+//! - `render`: plays a `TransitionScript` (with `stretch`, `dsp`, `align`).
+//! - `score`: the scorecard of a rendered transition.
 
+pub mod align;
 pub mod beats;
 pub mod dsp;
 pub mod map;

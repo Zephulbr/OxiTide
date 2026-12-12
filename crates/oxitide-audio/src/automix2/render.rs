@@ -8,10 +8,12 @@
 //! (pre-fader, as on a DJ mixer) and rings on after the cut. The incoming deck
 //! runs through the same chain until `end_t`, then crossfades in 50 ms to its
 //! raw samples: from there on it is bit-exact. The sum is soft-clipped only
-//! while both decks sound.
+//! while both decks sound. A Phrase Blend's paired beats are first lined up
+//! on the audio (`align`).
 
+use super::align::{self, Alignment};
 use super::dsp::{gain, soft_clip, Echo, Isolator, Lane, Svf, SvfMode, HP_OFF_HZ, LP_OFF_HZ};
-use super::plan::{DeckLanes, TransitionScript};
+use super::plan::{DeckLanes, Recipe, TransitionScript};
 use super::stretch::stretch;
 
 /// Lanes are evaluated once per block of this many frames.
@@ -39,6 +41,8 @@ pub struct Rendered {
     pub in_deck: Vec<f32>,
     pub mix: Vec<f32>,
     pub t0_frame: usize,
+    /// What the beat alignment did (Phrase Blends only).
+    pub alignment: Option<Alignment>,
 }
 
 impl Rendered {
@@ -235,6 +239,18 @@ pub fn render_script(
     before_s: f64,
     after_s: f64,
 ) -> Rendered {
+    render_script_with(script, a, b, before_s, after_s, true)
+}
+
+/// `render_script`, with the beat alignment optional (the lab compares).
+pub fn render_script_with(
+    script: &TransitionScript,
+    a: DeckAudio,
+    b: DeckAudio,
+    before_s: f64,
+    after_s: f64,
+    align_beats: bool,
+) -> Rendered {
     let (rate, ch) = (b.rate, b.channels.max(1));
     let r = rate as f64;
     let t_from = -before_s;
@@ -242,17 +258,19 @@ pub fn render_script(
     let frames = ((t_to - t_from) * r).round().max(0.0) as usize;
     let t0_frame = (before_s * r).round() as usize;
 
+    // A blend's paired beats are lined up on the audio first.
+    let (a_map, alignment) = if align_beats && script.recipe == Recipe::PhraseBlend {
+        let (map, al) = align::refine(script, &a, &b);
+        (map, Some(al))
+    } else {
+        (script.a_map.clone(), None)
+    };
+
     // Outgoing deck: retimed at its own rate, converted, then its chain.
     let a_secs = (script.a_end_t - t_from).max(0.0) + 0.05;
     let a_frames = (a_secs * a.rate as f64).round() as usize;
     let a_raw = stretch(
-        a.samples,
-        a.channels,
-        a.rate,
-        a.start_s,
-        &script.a_map,
-        t_from,
-        a_frames,
+        a.samples, a.channels, a.rate, a.start_s, &a_map, t_from, a_frames,
     );
     let mut out_deck = convert(a_raw, (a.rate, a.channels), (rate, ch));
     out_deck.resize(frames * ch, 0.0);
@@ -327,6 +345,7 @@ pub fn render_script(
         in_deck,
         mix,
         t0_frame,
+        alignment,
     }
 }
 

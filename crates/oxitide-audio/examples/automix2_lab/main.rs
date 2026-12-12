@@ -280,7 +280,8 @@ fn render_cmd(args: &Args) -> ExitCode {
     let (Some(pairs), Some(out)) = (args.get("pairs"), args.get("out")) else {
         eprintln!(
             "usage: automix2_lab render --pairs pairs.tsv --out <dir> --maps <dir>[,<dir>] \
-             [--systems cut,v1-classic,v1-auto,v1-owner] [--wav 1]"
+             [--systems cut,v1-classic,v1-auto,v1-owner,am2-subtle,am2-balanced,am2-bold] \
+             [--wav 1] [--verify 3] [--only <recipe>]"
         );
         return ExitCode::from(2);
     };
@@ -299,6 +300,7 @@ fn render_cmd(args: &Args) -> ExitCode {
         .collect();
     let write_wav = args.get("wav").is_some();
     let verify: usize = args.get("verify").and_then(|v| v.parse().ok()).unwrap_or(3);
+    let only = args.get("only");
     let out = PathBuf::from(out);
     let _ = std::fs::create_dir_all(&out);
     let pairs = read_pairs(pairs);
@@ -337,7 +339,7 @@ fn render_cmd(args: &Args) -> ExitCode {
                     let scorer = |r: &Render, _: &TrackMap, _: &Structure| {
                         score_render(r, Some(ma), Some(mb)).composite
                     };
-                    render_am2(&a, &b, ma, mb, s, CONTEXT_S, verify, recent, &scorer).map(
+                    render_am2(&a, &b, ma, mb, s, CONTEXT_S, verify, recent, only, &scorer).map(
                         |(r, recipe)| {
                             recent.insert(0, recipe);
                             recent.truncate(3);
@@ -585,6 +587,183 @@ fn explain_cmd(args: &Args) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// Beat alignment of one pair's best Phrase Blend, beat by beat: the lag the
+/// maps' pairing leaves on the input audio, then what is heard in the render
+/// with and without the alignment step.
+fn align_cmd(args: &Args) -> ExitCode {
+    use oxitide_audio::automix2::align::{attack_offset, paired_beats, Attack};
+    use oxitide_audio::automix2::plan::{candidates, PlanInput};
+    use oxitide_audio::automix2::render::{render_script_with, DeckAudio};
+    let (Some(pairs), Some(index)) = (
+        args.get("pairs"),
+        args.get("pair").and_then(|p| p.parse::<usize>().ok()),
+    ) else {
+        eprintln!("usage: automix2_lab align --pairs pairs.tsv --maps <dir>[,<dir>] --pair N [--intensity bold]");
+        return ExitCode::from(2);
+    };
+    let maps: Vec<PathBuf> = args
+        .get("maps")
+        .unwrap_or("")
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    let Some((a_path, b_path)) = read_pairs(pairs).into_iter().nth(index) else {
+        eprintln!("no pair {index}");
+        return ExitCode::FAILURE;
+    };
+    let (Some(ma), Some(mb)) = (load_map(&maps, &a_path), load_map(&maps, &b_path)) else {
+        eprintln!("pair {index}: needs both maps");
+        return ExitCode::FAILURE;
+    };
+    let (Ok(a), Ok(b)) = (
+        decode_window(&a_path, Keep::Tail(WINDOW_S)),
+        decode_window(&b_path, Keep::Head(WINDOW_S)),
+    ) else {
+        eprintln!("pair {index}: decode failed");
+        return ExitCode::FAILURE;
+    };
+    let (sa, sb) = (analyse(&ma), analyse(&mb));
+    let intensity = intensity_of(&format!("am2-{}", args.get("intensity").unwrap_or("bold")))
+        .unwrap_or_default();
+    let inp = PlanInput {
+        a: &ma,
+        sa: &sa,
+        b: &mb,
+        sb: &sb,
+        intensity,
+        a_earliest_s: a.start_s + 2.0,
+        b_latest_entry_s: (b.frames() as f64 / b.rate as f64 - CONTEXT_S - 10.0).max(0.0),
+        recent: &[],
+    };
+    let Some(cand) = candidates(&inp)
+        .into_iter()
+        .find(|c| c.script.report.recipe == "phrase_blend")
+    else {
+        eprintln!("pair {index}: no phrase blend");
+        return ExitCode::FAILURE;
+    };
+    let s = &cand.script;
+    println!(
+        "pair {index}: {} bars {} glide {:+.1}% exit {:.2}s entry {:.2}s overlap {:.1}s",
+        s.report.bars.unwrap_or(0),
+        s.report.why,
+        s.report.glide_pct,
+        s.report.exit_s,
+        s.report.entry_s,
+        s.report.overlap_s
+    );
+    fn deck(w: &audio::Window) -> DeckAudio<'_> {
+        DeckAudio {
+            samples: &w.samples,
+            channels: w.channels,
+            rate: w.rate,
+            start_s: w.start_s,
+        }
+    }
+    let renders: Vec<_> = [false, true]
+        .iter()
+        .map(|&on| render_script_with(s, deck(&a), deck(&b), CONTEXT_S, CONTEXT_S, on))
+        .collect();
+    let pairs = paired_beats(s);
+    let fmt = |v: Option<Attack>| {
+        v.map_or("-".to_string(), |a| {
+            format!("{:+.1}ms (clarity {:.1})", a.offset_s * 1000.0, a.clarity)
+        })
+    };
+    let a_beats: Vec<f64> = pairs.iter().map(|p| p.1).collect();
+    let b_beats: Vec<f64> = pairs.iter().map(|p| p.2).collect();
+    println!(
+        "attacks vs beats on the tracks: outgoing {}, incoming {}",
+        fmt(attack_offset(&deck(&a), &a_beats)),
+        fmt(attack_offset(&deck(&b), &b_beats))
+    );
+    // As heard: both rendered decks at the pairs' output times, in runs of
+    // 8 beats; the offset is outgoing minus incoming.
+    let out_times: Vec<f64> = pairs
+        .iter()
+        .map(|p| s.b_start_t + (p.2 - s.b_entry_s))
+        .collect();
+    fn rendered(x: &[f32], channels: usize, rate: u32) -> DeckAudio<'_> {
+        DeckAudio {
+            samples: x,
+            channels,
+            rate,
+            start_s: -CONTEXT_S,
+        }
+    }
+    let heard = |k: usize, times: &[f64]| -> Option<f64> {
+        let r = &renders[k];
+        let o = attack_offset(&rendered(&r.out_deck, r.channels, r.rate), times)?;
+        let i = attack_offset(&rendered(&r.in_deck, r.channels, r.rate), times)?;
+        (o.clarity >= 1.6 && i.clarity >= 1.6).then_some((o.offset_s - i.offset_s) * 1000.0)
+    };
+    let f = |v: Option<f64>| v.map_or("-".to_string(), |v| format!("{v:+.1}"));
+    let mut line = format!(
+        "heard offset (ms), whole overlap: {} → {}; per 8 beats:",
+        f(heard(0, &out_times)),
+        f(heard(1, &out_times))
+    );
+    for chunk in out_times.chunks(8).filter(|c| c.len() >= 6) {
+        line += &format!("  {} → {}", f(heard(0, chunk)), f(heard(1, chunk)));
+    }
+    println!("{line}");
+    println!(
+        "{}",
+        renders[1]
+            .alignment
+            .as_ref()
+            .map(|al| al.summary())
+            .unwrap_or_default()
+    );
+    ExitCode::SUCCESS
+}
+
+/// Where a track's attacks sit relative to its mapped beats, run by run of
+/// 16 beats through the whole track (a check of the beat times themselves).
+fn attacks_cmd(args: &Args) -> ExitCode {
+    use oxitide_audio::automix2::align::attack_offset;
+    use oxitide_audio::automix2::render::DeckAudio;
+    let maps: Vec<PathBuf> = args
+        .get("maps")
+        .unwrap_or("")
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    for path in args.rest.iter().map(PathBuf::from) {
+        let Some(map) = load_map(&maps, &path) else {
+            eprintln!("{}: no map", path.display());
+            continue;
+        };
+        let Ok(w) = decode_window(&path, Keep::Head(1e9)) else {
+            eprintln!("{}: decode failed", path.display());
+            continue;
+        };
+        let d = DeckAudio {
+            samples: &w.samples,
+            channels: w.channels,
+            rate: w.rate,
+            start_s: w.start_s,
+        };
+        let beats: Vec<f64> = map.units.iter().filter(|u| u.real).map(|u| u.t).collect();
+        let mut line = format!(
+            "{} ({:.0} BPM, {} beats):",
+            path.file_name().unwrap_or_default().to_string_lossy(),
+            map.tempo_bpm,
+            beats.len()
+        );
+        for run in beats.chunks(16).filter(|r| r.len() >= 12) {
+            match attack_offset(&d, run) {
+                Some(a) if a.clarity >= 1.6 => line += &format!(" {:+.0}", a.offset_s * 1000.0),
+                _ => line += " .",
+            }
+        }
+        println!("{line}");
+    }
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let mut raw = std::env::args().skip(1);
     let Some(cmd) = raw.next() else {
@@ -595,6 +774,8 @@ fn main() -> ExitCode {
         "analyze" => analyze(&args),
         "render" => render_cmd(&args),
         "explain" => explain_cmd(&args),
+        "align" => align_cmd(&args),
+        "attacks" => attacks_cmd(&args),
         _ => usage(),
     }
 }
