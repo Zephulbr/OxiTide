@@ -496,9 +496,50 @@ export interface CrossfadeSettings {
   beat_match: boolean;
   /** Where the overlap sits and how the tracks trade places. */
   style: TransitionStyle;
+  /** AutoMix2 (experimental): plan transitions from whole-track maps; AutoMix covers the rest. */
+  automix2: boolean;
+  /** How far AutoMix2 may go. */
+  automix2_intensity: Automix2Intensity;
 }
 /** Rust `dsp::TransitionStyle`. */
 export type TransitionStyle = "classic" | "quick" | "blend" | "auto";
+/** Rust `automix2::plan::Intensity`. */
+export type Automix2Intensity = "subtle" | "balanced" | "bold";
+/** Rust `automix2::plan::Recipe`. */
+export type Automix2Recipe =
+  | "phrase_blend"
+  | "cut_on_the_one"
+  | "echo_out"
+  | "filter_handoff"
+  | "beat_segue"
+  | "long_fade";
+/** What an AutoMix2 transition did (Rust `automix2::Am2Report`). */
+export interface Automix2Report {
+  recipe: Automix2Recipe;
+  intensity: Automix2Intensity;
+  /** Outgoing position where the overlap (or the cut) starts, and the incoming entry, seconds. */
+  exit_s: number;
+  entry_s: number;
+  overlap_ms: number;
+  bars?: number | null;
+  /** Tempo change of the outgoing track into the overlap, percent. */
+  glide_pct: number;
+  /** The planner's predicted cost (lower is smoother). */
+  cost: number;
+  why: string;
+  /** What the beat alignment did (phrase blends). */
+  alignment?: string | null;
+}
+/** What AutoMix2's map store is doing (Rust `automix2::MapStatus`). */
+export interface Automix2Status {
+  /** The Beat This! model files were found. */
+  model_ready: boolean;
+  mapped: number;
+  failed: number;
+  /** The track being mapped now. */
+  busy?: string | null;
+  last_error?: string | null;
+}
 export type TransitionKind = "crossfade" | "beat_matched" | "fade_out" | "gapless";
 /** What the most recent crossfade did (Rust `automix::TransitionReport`). */
 export interface TransitionReport {
@@ -528,6 +569,8 @@ export interface TransitionReport {
   stored_start?: boolean;
   /** The outgoing track's stored length minus where its tail ended (ms, signed), when a stored end was looked at, used or not (T47). */
   stored_length_diff_ms?: number | null;
+  /** Set when AutoMix2 planned and played this transition. */
+  automix2?: Automix2Report | null;
 }
 /** A transition re-rendered by the AutoMix replay lab (`automix_render`). */
 export interface TransitionReplay {
@@ -1860,6 +1903,8 @@ export const api = {
     invoke<DspSettings>("set_dsp_settings", { settings }),
   automixRender: async (style: TransitionStyle) =>
     parseReplay(await invoke<ArrayBuffer>("automix_render", { style })),
+  /** AutoMix2's map store (null: the engine has none). */
+  automix2Status: () => invoke<Automix2Status | null>("automix2_status"),
   getPerfSnapshot: () => invoke<PerfSnapshot>("get_perf_snapshot"),
   perfMark: (name: string) => invoke<void>("perf_mark", { name }),
   perfSubmitUiMetrics: (metrics: Record<string, unknown>) =>

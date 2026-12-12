@@ -770,6 +770,7 @@ fn main() {
             commands::set_exclusive_volume_warning,
             commands::set_dsp_settings,
             commands::automix_render,
+            commands::automix2_status,
             commands::get_audio_status,
             commands::get_cache_status,
             commands::clear_cache,

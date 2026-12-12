@@ -1,6 +1,13 @@
 <script lang="ts">
-  import { api, type CrossfadeSettings, type TransitionReplay, type TransitionStyle } from "../../api";
   import {
+    api,
+    type Automix2Status,
+    type CrossfadeSettings,
+    type TransitionReplay,
+    type TransitionStyle,
+  } from "../../api";
+  import {
+    AUTOMIX2_INTENSITIES,
     TRANSITION_STYLES,
     describeTransition,
     formatReplayTime,
@@ -39,6 +46,43 @@
   let replayUrl = "";
 
   const styleHint = $derived(TRANSITION_STYLES.find((s) => s.id === crossfade.style)?.hint ?? "");
+  const intensityHint = $derived(
+    AUTOMIX2_INTENSITIES.find((i) => i.id === crossfade.automix2_intensity)?.hint ?? "",
+  );
+
+  /// AutoMix2's map store, polled while it is on (every 3 s: mapping a song
+  /// takes several seconds, and the readout is only a hint).
+  let mapStatus = $state<Automix2Status | null>(null);
+  $effect(() => {
+    if (!crossfade.automix2 || disabled) {
+      mapStatus = null;
+      return;
+    }
+    let live = true;
+    const poll = async () => {
+      try {
+        const status = await api.automix2Status();
+        if (live) mapStatus = status;
+      } catch {
+        if (live) mapStatus = null;
+      }
+    };
+    void poll();
+    const timer = setInterval(poll, 3000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  });
+  const mapLine = $derived.by(() => {
+    if (!mapStatus) return "";
+    if (!mapStatus.model_ready) return t("automix2.status.noModel");
+    if (mapStatus.busy) return t("automix2.status.busy");
+    if (mapStatus.last_error && mapStatus.failed > 0) {
+      return t("automix2.status.failed", { error: mapStatus.last_error });
+    }
+    return t("automix2.status.mapped", { count: mapStatus.mapped });
+  });
 
   function stopReplay() {
     replayAudio?.pause();
@@ -110,6 +154,33 @@
   checked={crossfade.beat_match}
   onchange={(beat_match) => onchange({ beat_match })}
 />
+
+<ToggleRow
+  id="automix2" label={t("automix2.toggle.label")}
+  description={t("automix2.toggle.description")}
+  {disabled}
+  checked={crossfade.automix2}
+  onchange={(automix2) => onchange({ automix2 })}
+/>
+{#if crossfade.automix2}
+  <SettingRow
+    id="automix2-intensity" label={t("automix2.intensity.label")}
+    description={intensityHint}
+    {disabled}
+    stacked
+  >
+    <Segmented
+      label={t("automix2.intensity.label")}
+      {disabled}
+      value={crossfade.automix2_intensity}
+      options={AUTOMIX2_INTENSITIES.map((i) => ({ value: i.id, label: i.label, hint: i.hint }))}
+      onchange={(automix2_intensity) => onchange({ automix2_intensity })}
+    />
+  </SettingRow>
+  {#if mapLine}
+    <p class="status muted small" aria-live="polite">{mapLine}</p>
+  {/if}
+{/if}
 
 <SettingRow
   label={t("settings.tryIt.label")}

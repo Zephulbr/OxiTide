@@ -6479,6 +6479,126 @@
     "source": "31488f91",
     "draft": "b4f3e516"
   },
+  "automix2.toggle.label": {
+    "status": "machine",
+    "source": "cbb31cfa",
+    "draft": "a3e6bd1f"
+  },
+  "automix2.toggle.description": {
+    "status": "machine",
+    "source": "d4e989c6",
+    "draft": "48b19710"
+  },
+  "automix2.intensity.label": {
+    "status": "machine",
+    "source": "4f17a822",
+    "draft": "c94bf785"
+  },
+  "automix2.intensity.subtle": {
+    "status": "machine",
+    "source": "3eadecfb",
+    "draft": "b7625a77"
+  },
+  "automix2.intensity.subtleHint": {
+    "status": "machine",
+    "source": "0e376179",
+    "draft": "f43124fd"
+  },
+  "automix2.intensity.balanced": {
+    "status": "machine",
+    "source": "5386ea5d",
+    "draft": "04f469b8"
+  },
+  "automix2.intensity.balancedHint": {
+    "status": "machine",
+    "source": "d6bc0d6e",
+    "draft": "ec05413a"
+  },
+  "automix2.intensity.bold": {
+    "status": "machine",
+    "source": "94fee62e",
+    "draft": "f62213a8"
+  },
+  "automix2.intensity.boldHint": {
+    "status": "machine",
+    "source": "f874cf86",
+    "draft": "c592caf4"
+  },
+  "automix2.status.noModel": {
+    "status": "machine",
+    "source": "fd8c0dec",
+    "draft": "eab71372"
+  },
+  "automix2.status.mapped": {
+    "status": "machine",
+    "source": "8dae10b9",
+    "draft": "4f8baf07"
+  },
+  "automix2.status.busy": {
+    "status": "machine",
+    "source": "d52d6c35",
+    "draft": "eb7eb39b"
+  },
+  "automix2.status.failed": {
+    "status": "machine",
+    "source": "9d257325",
+    "draft": "91eb6c5e"
+  },
+  "automix2.title": {
+    "status": "machine",
+    "source": "3c1c3ab9",
+    "draft": "3c1c3ab9"
+  },
+  "automix2.recipe.phraseBlend": {
+    "status": "machine",
+    "source": "ca79b0af",
+    "draft": "7511032a"
+  },
+  "automix2.recipe.cutOnTheOne": {
+    "status": "machine",
+    "source": "fec038fa",
+    "draft": "2e11ba4e"
+  },
+  "automix2.recipe.echoOut": {
+    "status": "machine",
+    "source": "2ccb89a1",
+    "draft": "6a147830"
+  },
+  "automix2.recipe.filterHandoff": {
+    "status": "machine",
+    "source": "e8a03f06",
+    "draft": "b00a2298"
+  },
+  "automix2.recipe.beatSegue": {
+    "status": "machine",
+    "source": "187e1229",
+    "draft": "227a1f9f"
+  },
+  "automix2.recipe.longFade": {
+    "status": "machine",
+    "source": "58974b37",
+    "draft": "84b35866"
+  },
+  "automix2.cue": {
+    "status": "machine",
+    "source": "de8c8757",
+    "draft": "ae73192e"
+  },
+  "automix2.overlapBars": {
+    "status": "machine",
+    "source": "6e970e68",
+    "draft": "f41fb197"
+  },
+  "automix2.glide": {
+    "status": "machine",
+    "source": "bbcce06b",
+    "draft": "219801e3"
+  },
+  "automix2.alignment": {
+    "status": "machine",
+    "source": "ab663c7e",
+    "draft": "b64f412d"
+  },
   "device.icon.auto": {
     "status": "machine",
     "source": "d461a493",

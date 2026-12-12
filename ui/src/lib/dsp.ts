@@ -1,4 +1,12 @@
-import type { DspSettings, EqSettings, TransitionReport, TransitionStyle } from "./api";
+import type {
+  Automix2Intensity,
+  Automix2Recipe,
+  Automix2Report,
+  DspSettings,
+  EqSettings,
+  TransitionReport,
+  TransitionStyle,
+} from "./api";
 import { t, type MessageKey } from "./i18n.svelte";
 
 /// Mirrors `oxitide_audio::dsp`: band centres and ranges.
@@ -35,8 +43,42 @@ export function defaultDspSettings(): DspSettings {
       resample: false,
       beat_match: false,
       style: "classic",
+      automix2: false,
+      automix2_intensity: "balanced",
     },
   };
+}
+
+export const AUTOMIX2_INTENSITIES: { id: Automix2Intensity; label: string; hint: string }[] = [
+  { id: "subtle", get label() { return t("automix2.intensity.subtle"); }, get hint() { return t("automix2.intensity.subtleHint"); } },
+  { id: "balanced", get label() { return t("automix2.intensity.balanced"); }, get hint() { return t("automix2.intensity.balancedHint"); } },
+  { id: "bold", get label() { return t("automix2.intensity.bold"); }, get hint() { return t("automix2.intensity.boldHint"); } },
+];
+
+const RECIPE_LABELS: Record<Automix2Recipe, MessageKey> = {
+  phrase_blend: "automix2.recipe.phraseBlend",
+  cut_on_the_one: "automix2.recipe.cutOnTheOne",
+  echo_out: "automix2.recipe.echoOut",
+  filter_handoff: "automix2.recipe.filterHandoff",
+  beat_segue: "automix2.recipe.beatSegue",
+  long_fade: "automix2.recipe.longFade",
+};
+
+/// The readout of an AutoMix2 transition: the recipe, then where it left
+/// and entered each track, its length, glide and beat alignment.
+function describeAutomix2(report: TransitionReport, am2: Automix2Report): { title: string; details: string[] } {
+  const details: string[] = [
+    t("automix2.cue", { exit: seconds(am2.exit_s * 1000), entry: seconds(am2.entry_s * 1000) }),
+    am2.bars
+      ? t("automix2.overlapBars", { time: seconds(am2.overlap_ms), bars: am2.bars })
+      : t("automix.overlap", { time: seconds(am2.overlap_ms) }),
+  ];
+  if (Math.abs(am2.glide_pct) >= 0.05) {
+    details.push(t("automix2.glide", { pct: `${am2.glide_pct > 0 ? "+" : "−"}${Math.abs(am2.glide_pct).toFixed(1)}` }));
+  }
+  if (am2.alignment) details.push(t("automix2.alignment", { summary: am2.alignment }));
+  if (report.resampled) details.push(t("automix.resampled"));
+  return { title: t("automix2.title", { recipe: t(RECIPE_LABELS[am2.recipe]) }), details };
 }
 
 export const TRANSITION_STYLES: { id: TransitionStyle; label: string; hint: string }[] = [
@@ -128,6 +170,7 @@ function transitionTitle(report: TransitionReport): string {
 /// The "Last transition" readout: a headline plus detail lines, for A/B
 /// listening notes.
 export function describeTransition(report: TransitionReport): { title: string; details: string[] } {
+  if (report.automix2 && report.kind !== "fade_out") return describeAutomix2(report, report.automix2);
   const details: string[] = [];
   if (report.auto_reason) details.push(t("automix.why", { reason: report.auto_reason }));
   if (report.kind !== "fade_out" && report.kind !== "gapless") {

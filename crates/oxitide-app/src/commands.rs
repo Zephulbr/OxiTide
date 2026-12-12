@@ -2279,6 +2279,9 @@ pub(crate) fn build_player(
     // (V2-D24). TIDAL's resolver lives in the registry, built at sign-in.
     let local = sources.local();
     let resolver = Arc::new(crate::sources::Router::new(sources));
+    // AutoMix2's maps (AM2-D3) are cached beside the audio cache, in a
+    // folder of their own (the audio cache only touches its own files).
+    let automix2_maps = cache.dir().join("automix2");
     let engine = Engine::new(
         resolver,
         || Arc::new(HttpFetcher::default()),
@@ -2315,6 +2318,13 @@ pub(crate) fn build_player(
             }
         });
     }
+    // Computed on this machine from each track's own audio with Beat This!;
+    // never fetched (AGENTS.md). Without the model files nothing is mapped
+    // and AutoMix plans every transition.
+    engine.set_automix2_maps(Some(oxitide_audio::automix2::MapStore::new(
+        automix2_models(),
+        Some(automix2_maps),
+    )));
     engine.set_dsp(config.dsp.clone());
     engine
         .handle(EngineCmd::SetVolume(config.audio.volume))
@@ -4867,6 +4877,31 @@ pub fn automix_render(
     payload.extend_from_slice(header.as_bytes());
     payload.extend_from_slice(&wav);
     Ok(tauri::ipc::Response::new(payload))
+}
+
+/// Where AutoMix2's Beat This! model files are: the data root's
+/// `automix2-models/`, or (debug builds, for the research branch) the
+/// workspace's `models/beat-this` that `scripts/automix2/fetch-models.mjs`
+/// fills. `None` when neither holds them.
+fn automix2_models() -> Option<std::path::PathBuf> {
+    let has_model = |dir: &std::path::Path| dir.join("mel_spectrogram.onnx").is_file();
+    let installed = crate::config::automix2_models_dir().filter(|dir| has_model(dir));
+    #[cfg(debug_assertions)]
+    let installed = installed.or_else(|| {
+        let dev = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/beat-this");
+        has_model(&dev).then_some(dev)
+    });
+    installed
+}
+
+/// AutoMix2's map store (AM2-D3), for the Settings readout: whether its beat
+/// model was found, how many tracks it mapped, what it maps now. `None`
+/// before the player exists.
+#[tauri::command(async)]
+pub fn automix2_status(state: State<'_, AppState>) -> Option<oxitide_audio::automix2::MapStatus> {
+    state
+        .player()
+        .and_then(|player| player.engine.automix2_status())
 }
 
 /// A canonical 16-bit PCM WAV of interleaved normalized samples.

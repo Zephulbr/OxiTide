@@ -1203,6 +1203,15 @@ pub fn default_cache_dir() -> Option<PathBuf> {
         .map(|dirs| dirs.config_dir().join("cache"))
 }
 
+/// AutoMix2's Beat This! model files (AM2-D2) in the data root's
+/// `automix2-models/`: `mel_spectrogram.onnx` plus `beat_this_small.onnx` or
+/// `beat_this.onnx` (`node scripts/automix2/fetch-models.mjs` downloads
+/// them). Without them AutoMix2 maps nothing and AutoMix plans every
+/// transition.
+pub fn automix2_models_dir() -> Option<PathBuf> {
+    data_root().map(|root| root.join("automix2-models"))
+}
+
 /// `library.db` (V2-D23), beside `config.toml` and `session.json`: the file
 /// holding what cannot be rebuilt (OxiTide playlists and local favorites).
 pub fn library_path() -> Option<PathBuf> {

@@ -1232,6 +1232,8 @@ mod tests {
         "set_dsp_settings",
         // AutoMix replay lab: desktop A/B tool returning WAV bytes.
         "automix_render",
+        // AutoMix2's map store readout (desktop Settings).
+        "automix2_status",
         "get_audio_status",
         "get_cache_status",
         "clear_cache",

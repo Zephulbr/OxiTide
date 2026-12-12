@@ -412,6 +412,22 @@ Spec V2-D14, V2-D28, V2-D42. The reads and writes are `oxitide-local/src/analysi
   the file reads CPU normal and **I/O normal**, as playback's reader does. Not changed: the owner decides after S16
   (changing it is in `oxitide-audio`).
 
+## AutoMix2's maps (research branch `research/automix2`)
+
+Spec `2026-12-12-oxitide-automix2-design.md` (AM2-Dn); engine side in `docs/agents/audio.md`, "AutoMix2".
+
+- **Wiring.** `build_player` gives the engine an `automix2::MapStore` (`Engine::set_automix2_maps`) with the model
+  folder and `<cache dir>/automix2/` as its disk cache (the audio cache only touches its own `.fmp4` / `.part` / meta
+  files, so the subfolder is left alone; clearing the cache does not clear it). Maps are computed by the engine's own
+  thread from a local file or a TIDAL track's committed cache file; the Local analysis job does not compute them yet
+  (AM2-D3's `local.db` home is open).
+- **Model files.** `config::automix2_models_dir()` = the data root's `automix2-models/` (`mel_spectrogram.onnx` plus
+  `beat_this_small.onnx` or `beat_this.onnx`); a debug build also looks in the workspace's `models/beat-this`, which
+  `node scripts/automix2/fetch-models.mjs` fills. Not bundled (an installer-size call for the owner). Without them
+  nothing is mapped and AutoMix plans every transition.
+- **Status.** `automix2_status` (async, memory) → `automix2::MapStatus` `{model_ready, mapped, failed, busy,
+  last_error}` or null without a player; `NOT_EXPOSED` (desktop Settings only).
+
 ## Local integrations (V2 M5, T41)
 
 Spec V2-D13 (the Local column), V2-D30, V2-D26.

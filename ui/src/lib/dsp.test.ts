@@ -33,7 +33,42 @@ describe("dsp settings helpers", () => {
       resample: false,
       beat_match: false,
       style: "classic",
+      automix2: false,
+      automix2_intensity: "balanced",
     });
+  });
+
+  it("describes an AutoMix2 transition by its recipe and cue points", () => {
+    const summary = describeTransition({
+      kind: "beat_matched",
+      overlap_ms: 16_000,
+      trimmed_out_ms: 0,
+      trimmed_in_ms: 0,
+      resampled: false,
+      style: "classic",
+      cut_out_ms: 0,
+      cut_in_ms: 0,
+      note: "AutoMix2 phrase_blend",
+      automix2: {
+        recipe: "phrase_blend",
+        intensity: "balanced",
+        exit_s: 192.4,
+        entry_s: 0.5,
+        overlap_ms: 16_000,
+        bars: 8,
+        glide_pct: -2.2,
+        cost: 1.3,
+        why: "1:1",
+        alignment: "align out -26ms/1.7 in -2ms/5.3 shift -24ms",
+      },
+    });
+    expect(summary.title).toBe("AutoMix2: Phrase blend");
+    expect(summary.details).toEqual([
+      "Left at 192.4 s, entered at 0.5 s",
+      "16.0 s overlap (8 bars)",
+      "Tempo glide: −2.2%",
+      "Beat alignment: align out -26ms/1.7 in -2ms/5.3 shift -24ms",
+    ]);
   });
 
   it("labels bands in Hz and kHz", () => {
