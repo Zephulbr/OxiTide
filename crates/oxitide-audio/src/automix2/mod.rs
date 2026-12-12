@@ -20,6 +20,7 @@ pub mod plan;
 pub mod render;
 pub mod score;
 pub mod signal;
+pub mod store;
 pub mod stretch;
 pub mod structure;
 
@@ -28,6 +29,29 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use beats::{BeatModel, BeatTrack, ModelSize};
 pub use map::{BeatUnit, MapAnalyzer, MapError, TrackMap, MAP_VERSION};
+pub use store::{MapStatus, MapStore};
+
+/// What an AutoMix2 transition did, for the readout and the transition log
+/// (`TransitionReport::automix2`).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Am2Report {
+    pub recipe: plan::Recipe,
+    /// The intensity the plan was made at.
+    pub intensity: plan::Intensity,
+    /// Outgoing position where the overlap (or the cut) starts, and the
+    /// incoming entry, seconds on each track's own timeline.
+    pub exit_s: f64,
+    pub entry_s: f64,
+    pub overlap_ms: u32,
+    pub bars: Option<u32>,
+    /// Tempo change of the outgoing track into the overlap, percent.
+    pub glide_pct: f64,
+    /// The planner's predicted cost (lower is smoother) and its remark.
+    pub cost: f64,
+    pub why: String,
+    /// What the beat alignment did (Phrase Blends).
+    pub alignment: Option<String>,
+}
 
 use crate::decode::{PcmBuffer, PcmFormat, PcmSink, StreamInfo};
 

@@ -3466,6 +3466,7 @@ dependencies = [
  "alsa",
  "base64 0.22.1",
  "beat-this",
+ "flate2",
  "oxitide-core",
  "rand 0.10.3",
  "reqwest 0.12.28",

@@ -706,6 +706,10 @@ pub struct TransitionReport {
     /// from real plays (T47).
     #[serde(default)]
     pub stored_length_diff_ms: Option<i32>,
+    /// Set when AutoMix2 planned and rendered this transition (AM2-D10);
+    /// the fields above then describe it only loosely.
+    #[serde(default)]
+    pub automix2: Option<crate::automix2::Am2Report>,
 }
 
 /// How to cross from the held-back tail into the next track. Tail frames are
@@ -1308,6 +1312,7 @@ fn base_report(
         stored_end: false,
         stored_start: false,
         stored_length_diff_ms: None,
+        automix2: None,
     }
 }
 
@@ -2529,6 +2534,12 @@ pub(crate) mod tests {
             fields.remove("stored_length_diff_ms"),
             Some(serde_json::Value::Null),
             "{what}: stored_length_diff_ms"
+        );
+        // AutoMix2's block (added later still) is never set by AutoMix.
+        assert_eq!(
+            fields.remove("automix2"),
+            Some(serde_json::Value::Null),
+            "{what}: automix2"
         );
         assert_eq!(
             report,

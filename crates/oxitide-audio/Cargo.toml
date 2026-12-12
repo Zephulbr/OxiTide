@@ -21,6 +21,8 @@ rustfft = "6"
 rubato = "0.16"
 # AutoMix2 (AM2-D4): Beat This! beats and downbeats on rten (pure Rust).
 beat-this = { version = "=1.1.0", default-features = false, features = ["serde"] }
+# AutoMix2's map cache on disk (gzip; pure-Rust backend).
+flate2 = "1.1"
 
 [target.'cfg(windows)'.dependencies]
 wasapi = "0.26"

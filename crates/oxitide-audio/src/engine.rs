@@ -33,6 +33,7 @@ use oxitide_core::{
     Playback, Quality, ReplayGain, Resolved, SourceError, StreamPlan, StreamSource, TrackRef,
 };
 
+mod am2;
 mod render_mode;
 
 /// The stream that was actually served and decoded for the current track.
@@ -294,6 +295,8 @@ struct Inner {
     last_capture: Mutex<Option<Arc<Capture>>>,
     /// Stored AutoMix measures (V2 T42); `None`: every side is live.
     measure_source: Mutex<Option<Arc<dyn MeasureSource>>>,
+    /// AutoMix2: maps, the plan made ahead, the recent recipes.
+    am2: am2::Am2,
     listeners: Mutex<Vec<Listener>>,
     perf_hook: Mutex<Option<PerfHook>>,
     /// Read-only meter tap (Hi-Fi Rack): every written buffer is offered to it.
@@ -556,6 +559,7 @@ impl Engine {
             last_transition: Mutex::new(None),
             last_capture: Mutex::new(None),
             measure_source: Mutex::new(None),
+            am2: am2::Am2::default(),
             listeners: Mutex::new(Vec::new()),
             perf_hook: Mutex::new(None),
             level_tap: Arc::new(LevelTap::new()),
@@ -769,6 +773,21 @@ impl Engine {
     pub fn set_measure_source(&self, source: Option<Arc<dyn MeasureSource>>) {
         let old = std::mem::replace(&mut *self.inner.measure_source.lock().unwrap(), source);
         drop(old);
+    }
+
+    /// Where AutoMix2 keeps and computes its track maps (AM2-D3); `None`
+    /// (the default): AutoMix2 has no maps, so AutoMix plans every
+    /// transition.
+    pub fn set_automix2_maps(&self, store: Option<crate::automix2::MapStore>) {
+        let old = std::mem::replace(&mut *self.inner.am2.store.lock().unwrap(), store);
+        drop(old);
+    }
+
+    /// What AutoMix2's map store is doing (Settings readout); `None` without
+    /// a store.
+    pub fn automix2_status(&self) -> Option<crate::automix2::MapStatus> {
+        let store = self.inner.am2.store.lock().unwrap().clone();
+        store.map(|s| s.status())
     }
 
     /// Select shared or exclusive output. Applies immediately (restarts the
@@ -1992,6 +2011,8 @@ fn decode_local(
     file: LocalFile,
     reader_slot: Arc<Mutex<Option<ReadAheadControl>>>,
 ) {
+    // AutoMix2 maps a local track from its own file.
+    am2::note_local_file(&inner, &item.track_id, &file.path);
     let track = match local::open(&file.path, seek_ms, |control| {
         *reader_slot.lock().unwrap() = Some(control);
     }) {
@@ -2632,6 +2653,9 @@ struct Handoff {
     ride_db: f64,
     ride_frames: usize,
     report: TransitionReport,
+    /// An AutoMix2 transition: the outgoing deck and the incoming
+    /// automation (`tail` is then empty and unused).
+    am2: Option<am2::Am2Handoff>,
 }
 
 /// The held-back tail and pre-read opening of the last AutoMix transition,
@@ -2770,6 +2794,7 @@ fn plain_plan(
             stored_end: false,
             stored_start: false,
             stored_length_diff_ms: None,
+            automix2: None,
         },
     }
 }
@@ -3245,6 +3270,9 @@ fn run_session(
         // stays as it is, or after a reopen once resampled (AutoMix); otherwise
         // it fades out on its own.
         let mut incoming: Option<Tail> = None;
+        // An AutoMix2 transition into this track: the outgoing deck and the
+        // incoming automation, from this track's first frame after the skip.
+        let mut am2_incoming: Option<am2::Incoming> = None;
         // Incoming frames to drop before the overlap (trimmed lead silence or
         // beat alignment); they still count toward the position.
         let mut skip_remaining: u64 = 0;
@@ -3259,9 +3287,87 @@ fn run_session(
                 ride_db,
                 ride_frames,
                 mut report,
+                am2: am2_handoff,
             } = handoff;
             let planned_for_this = head_track.as_ref() == Some(&stream.item.track_id);
-            let overlap = if keep_device {
+            // AutoMix2 hands over like AutoMix's tail below: mixed in when the
+            // output stays (converted when its rate moves), faded out on the
+            // previous output when it cannot. Its automation belongs to the
+            // planned track; another track only gets the deck faded out.
+            if let Some(h) = am2_handoff {
+                let int = tail.is_int();
+                let converted = if keep_device {
+                    report.resampled = resampler.is_some() || h.rate != device_rate;
+                    Some(h.converted(device_rate, info.channels as usize))
+                } else if open_spec.as_ref() == Some(&want) {
+                    Some(h)
+                } else if resample && open_spec.is_some() {
+                    report.resampled = true;
+                    Some(h.converted(info.sample_rate, info.channels as usize))
+                } else {
+                    if let Some(previous) = open_spec.as_ref() {
+                        report.kind = TransitionKind::FadeOut;
+                        let (ch, rate) = (previous.info.channels, previous.info.sample_rate);
+                        match write_responsive(
+                            inner,
+                            output,
+                            &h.fade_out(int),
+                            ch,
+                            rate,
+                            gen,
+                            &mut |_| {},
+                        ) {
+                            Ok(true) => {
+                                if let Some((_, at)) = last_write.as_mut() {
+                                    *at = Instant::now();
+                                }
+                            }
+                            Ok(false) => return SessionOutcome::Superseded,
+                            Err(e) => {
+                                return SessionOutcome::OutputError {
+                                    message: e.to_string(),
+                                    track_id: stream.item.track_id.clone(),
+                                }
+                            }
+                        }
+                    }
+                    None
+                };
+                if let Some(h) = converted {
+                    if planned_for_this {
+                        skip_remaining = (h.script.b_entry_s * info.sample_rate as f64)
+                            .round()
+                            .max(0.0) as u64;
+                        am2_incoming = Some(am2::Incoming::new(h));
+                    } else {
+                        // The plan was for another track: no automation, the
+                        // deck fades out over this one.
+                        am2_incoming = Some(am2::Incoming::fade_only(h));
+                    }
+                }
+                if let Some(summary) = report.automix2.as_ref() {
+                    tracing::info!(
+                        recipe = ?summary.recipe,
+                        intensity = ?summary.intensity,
+                        exit_s = format!("{:.2}", summary.exit_s),
+                        entry_s = format!("{:.2}", summary.entry_s),
+                        overlap_ms = summary.overlap_ms,
+                        bars = ?summary.bars,
+                        glide_pct = format!("{:.1}", summary.glide_pct),
+                        cost = format!("{:.2}", summary.cost),
+                        why = %summary.why,
+                        alignment = ?summary.alignment,
+                        resampled = report.resampled,
+                        kept_device = keep_device,
+                        "AutoMix2 transition into track {}",
+                        stream.item.track_id
+                    );
+                }
+            }
+            let overlap = if report.automix2.is_some() {
+                // Handled above.
+                None
+            } else if keep_device {
                 report.resampled = resampler.is_some() || tail_rate != device_rate;
                 Some(if tail_rate == device_rate {
                     tail
@@ -3357,7 +3463,7 @@ fn run_session(
         };
         let mut dsp = TrackDsp::new(&info, replay_gain, &inner.dsp.lock().unwrap());
         meta.replay_gain_db = dsp.replay_gain_db();
-        publish_dsp_stages(inner, &dsp, incoming.is_some());
+        publish_dsp_stages(inner, &dsp, incoming.is_some() || am2_incoming.is_some());
         *inner.stream_meta.lock().unwrap() = Some(meta);
         emit(inner, EngineEvent::State(build_state(inner)));
         // The stream's absolute starting frame (non-zero only for a seek).
@@ -3454,6 +3560,19 @@ fn run_session(
         )> = None;
         let mut analysis: Option<PendingPlan> = None;
         let mut base_frames: u64 = 0;
+        // AutoMix2 (AM2-D10): what a plan made ahead needs (rechecked now and
+        // then), the outgoing deck rendering at the decoder's end, and the
+        // rendered transition once it is back (with the track it goes into).
+        let mut am2_needs = am2::Needs::default();
+        let mut am2_checked: Option<Instant> = None;
+        let mut am2_pending: Option<(am2::PendingRender, Option<TrackRef>)> = None;
+        let mut am2_rendered: Option<(
+            am2::PendingRender,
+            crate::automix2::render::Outgoing,
+            Option<TrackRef>,
+        )> = None;
+        // AutoMix2 was tried at this decoder end (it is not tried again).
+        let mut am2_tried = false;
         let mut rejoin_tried = false;
         loop {
             if inner.generation.load(Ordering::SeqCst) != gen {
@@ -3487,7 +3606,7 @@ fn run_session(
                 if let Some(meta) = inner.stream_meta.lock().unwrap().as_mut() {
                     meta.replay_gain_db = dsp.replay_gain_db();
                 }
-                publish_dsp_stages(inner, &dsp, incoming.is_some());
+                publish_dsp_stages(inner, &dsp, incoming.is_some() || am2_incoming.is_some());
                 emit(inner, EngineEvent::State(build_state(inner)));
             }
             // Fades step coarsely (the output glides between steps);
@@ -3701,16 +3820,35 @@ fn run_session(
                     rate,
                 )
             };
+            // AutoMix2: ask for maps, plan ahead, and size the hold-back and
+            // the pre-read to the plan (twice a second; nothing with it off).
+            if !am2::wanted(&crossfade) {
+                am2_needs = am2::Needs::default();
+            } else if base > 0
+                && !ended
+                && am2_checked.is_none_or(|at| at.elapsed() >= Duration::from_millis(500))
+            {
+                am2_checked = Some(Instant::now());
+                am2_needs = am2::tick(
+                    inner,
+                    &stream,
+                    prefetch.as_ref(),
+                    &crossfade,
+                    rate,
+                    channels,
+                );
+            }
             // AutoMix needs room to move the overlap earlier (trimmed silence,
             // beat windows) and the next track's opening to plan against.
             let target = if base > 0 {
-                base + automix::extra_hold_ms(&crossfade) as u64 * rate as u64 / 1000
+                (base + automix::extra_hold_ms(&crossfade) as u64 * rate as u64 / 1000)
+                    .max((am2_needs.hold_s * rate as f64).round() as u64)
             } else {
                 0
             };
             if base > 0 {
                 base_frames = base;
-                let head_seconds = automix::head_seconds(&crossfade);
+                let head_seconds = automix::head_seconds(&crossfade).max(am2_needs.head_s);
                 if head_seconds > 0.0 {
                     if let Some(next) = prefetch.as_mut() {
                         next.prefill(head_seconds);
@@ -3785,7 +3923,60 @@ fn run_session(
                     Err(TryRecvError::Disconnected) => ended = true,
                 }
             }
+            // AutoMix2 first (AM2-D10): a plan made ahead, its outgoing deck
+            // rendered while the tail plays. AutoMix as configured plans the
+            // crossing when there is no such plan, it does not fit this
+            // tail, or the render is not back before the plan's start.
+            let mut am2_waiting = false;
             if ended && target > 0 {
+                if let Some((pending, head_track)) = am2_pending.take() {
+                    if let Some(deck) = pending.try_take() {
+                        am2_rendered = Some((pending, deck, head_track));
+                        break;
+                    }
+                    let next_frames = fifo.front().map_or(0, |buf| buf.frames(channels));
+                    if frames + next_frames <= pending.start_frame {
+                        am2_pending = Some((pending, head_track));
+                        am2_waiting = true;
+                    } else {
+                        tracing::info!(
+                            "AutoMix2: the render of the transition into {} was late; AutoMix plans",
+                            head_track.as_ref().map_or_else(String::new, |t| t.to_string())
+                        );
+                    }
+                } else if !am2_tried && analysis.is_none() && am2::wanted(&crossfade) {
+                    am2_tried = true;
+                    let head_track = if dead_next.is_some() {
+                        prefetch.as_ref().map(|p| p.item.track_id.clone())
+                    } else {
+                        upcoming_track(inner)
+                    };
+                    let settings = inner.dsp.lock().unwrap().clone();
+                    let next = prefetch
+                        .as_ref()
+                        .filter(|next| head_track.as_ref() == Some(&next.item.track_id));
+                    let head = next.and_then(|next| next.head(&settings));
+                    let gain_shift = gain_db(dsp.replay_gain_factor())
+                        - gain_db(next.map_or(1.0, |n| n.head_gain(&settings)));
+                    if let Some(pending) = am2::begin_render(
+                        inner,
+                        &crossfade,
+                        &stream.item.track_id,
+                        head_track.as_ref(),
+                        &fifo,
+                        frames,
+                        channels,
+                        rate,
+                        head.as_ref(),
+                        gain_shift,
+                    ) {
+                        am2_pending = Some((pending, head_track));
+                        // Re-check before the next buffer goes out.
+                        continue;
+                    }
+                }
+            }
+            if ended && target > 0 && !am2_waiting {
                 // The FIFO is the whole tail: plan the crossing into the next
                 // track, against its pre-read opening when that is the track
                 // that follows.
@@ -4004,6 +4195,14 @@ fn run_session(
                     emit(inner, EngineEvent::State(build_state(inner)));
                 }
             }
+            if let Some(mix) = am2_incoming.as_mut() {
+                buf = mix.mix_into(buf);
+                if mix.is_done() {
+                    am2_incoming = None;
+                    publish_dsp_stages(inner, &dsp, false);
+                    emit(inner, EngineEvent::State(build_state(inner)));
+                }
+            }
             if let Err(e) = output.write(&buf) {
                 return SessionOutcome::OutputError {
                     message: e.to_string(),
@@ -4072,7 +4271,7 @@ fn run_session(
         // A track converted to the kept device rate ends with whatever is left
         // inside the converter, unless its end crosses into the next track
         // (then the converter carries on through the overlap below).
-        if planned.is_none() {
+        if planned.is_none() && am2_rendered.is_none() {
             if let Some(mut rs) = resampler.take() {
                 match write_responsive(
                     inner,
@@ -4096,11 +4295,16 @@ fn run_session(
         }
         // A track shorter than the crossfade ends before the previous tail
         // finished; let the rest of that tail fade out on its own.
-        if let Some(mut tail) = incoming.take() {
+        let leftover = match (incoming.take(), am2_incoming.take()) {
+            (Some(mut tail), _) => Some(tail.fade_out_remaining()),
+            (None, Some(am2)) => Some(am2.fade_out_remaining()),
+            (None, None) => None,
+        };
+        if let Some(rest) = leftover {
             match write_responsive(
                 inner,
                 output,
-                &tail.fade_out_remaining(),
+                &rest,
                 channels,
                 device_rate,
                 gen,
@@ -4188,6 +4392,105 @@ fn run_session(
                 ride_db: plan.ride_db,
                 ride_frames: plan.ride_frames,
                 report: plan.report,
+                am2: None,
+            });
+        } else if let Some((pending, deck, head_track)) = am2_rendered.take() {
+            // AutoMix2: the tail up to the plan's start plays untouched as
+            // this track's own audio, then the rendered deck up to the
+            // incoming start (the glide, or the dry end of a cut); the rest
+            // rides into the next track. Every part goes through this track's
+            // DSP and converter in order, so their state runs on.
+            let raw: Vec<PcmBuffer> = fifo.drain(..).collect();
+            let int = matches!(raw.first(), Some(PcmBuffer::I32(_)));
+            let mut raw_tail = Tail::new(&raw, channels);
+            let before = pending.start_frame.saturating_sub(frames) as usize;
+            let script = &pending.script;
+            let zero = deck.frame_at(0.0);
+            let b_start = deck.frame_at(script.b_start_t);
+            let mut parts = vec![
+                dsp.process(raw_tail.take_front(before)),
+                dsp.process(am2::deck_buffer(&deck, zero, b_start, int)),
+            ];
+            let mut rest = dsp.process(am2::deck_buffer(&deck, b_start, deck.frames(), int));
+            if let Some(mut rs) = resampler.take() {
+                for part in &mut parts {
+                    *part = rs.process(part);
+                }
+                let mut overlap = Vec::new();
+                for part in [rs.process(&rest), rs.flush()] {
+                    extend_normalized(&mut overlap, &part);
+                }
+                rest = PcmBuffer::F32(overlap.into_iter().map(|s| s as f32).collect());
+            }
+            // The position follows the outgoing track through the glide.
+            let a_frame_at = |t: f64| (script.a_map.at(t) * rate as f64).round().max(0.0) as u64;
+            let ends = [pending.start_frame, a_frame_at(script.b_start_t)];
+            for (part, end) in parts.iter().zip(ends) {
+                if part.is_empty() {
+                    frames = end.max(frames);
+                    continue;
+                }
+                let start = frames;
+                let total = part.frames(channels).max(1);
+                let span = end.saturating_sub(start) as f64;
+                let mut written_out: u64 = 0;
+                let mut progress = |n: u64| {
+                    written_out += n;
+                    let at = start + (span * written_out as f64 / total as f64) as u64;
+                    if rate > 0 {
+                        inner
+                            .position_ms
+                            .store(at.saturating_mul(1000) / rate as u64, Ordering::SeqCst);
+                    }
+                    emit_position_if_due(inner, at, rate, &mut last_emit);
+                };
+                match write_responsive(
+                    inner,
+                    output,
+                    part,
+                    channels,
+                    device_rate,
+                    gen,
+                    &mut progress,
+                ) {
+                    Ok(true) => last_write = Some((track_id.clone(), Instant::now())),
+                    Ok(false) => return SessionOutcome::Superseded,
+                    Err(e) => {
+                        return SessionOutcome::OutputError {
+                            message: e.to_string(),
+                            track_id,
+                        }
+                    }
+                }
+                frames = end.max(start);
+            }
+            let mut deck_rest = Vec::new();
+            extend_normalized(&mut deck_rest, &rest);
+            let summary = am2::report(script, pending.intensity, &deck);
+            am2::played(inner, script.recipe);
+            let mut report = plain_plan(0, 0, rate, crossfade.style, "AutoMix2").report;
+            report.kind = if script.recipe == crate::automix2::plan::Recipe::PhraseBlend {
+                TransitionKind::BeatMatched
+            } else {
+                TransitionKind::Crossfade
+            };
+            report.overlap_ms = summary.overlap_ms;
+            report.note = Some(format!("AutoMix2 {}", script.report.recipe));
+            report.automix2 = Some(summary);
+            handoff = Some(Handoff {
+                tail: Tail::from_normalized(Vec::new(), channels as usize, int),
+                rate: device_rate,
+                skip_frames: 0,
+                head_track,
+                ride_db: 0.0,
+                ride_frames: 0,
+                report,
+                am2: Some(am2::Am2Handoff {
+                    deck: deck_rest.into_iter().map(|s| s as f32).collect(),
+                    channels: channels as usize,
+                    rate: device_rate,
+                    script: pending.script.clone(),
+                }),
             });
         }
         // Track ended: advance the queue under the playback lock, the same way
@@ -12318,5 +12621,109 @@ mod tests {
             network.pending.front(),
             Some(Ok(StreamEvent::Info(_)))
         ));
+    }
+
+    /// A stereo 16-bit WAV of kick-like clicks on the beat (from 0.5 s at
+    /// `bpm`) over a quiet tone, `secs` long, at 44.1 kHz.
+    fn click_wav(path: &std::path::Path, secs: f64, bpm: f64, tone_hz: f64) {
+        let rate = 44_100u32;
+        let n = (secs * rate as f64) as usize;
+        let period = 60.0 / bpm;
+        let mut data = Vec::with_capacity(n * 4);
+        for i in 0..n {
+            let t = i as f64 / rate as f64;
+            let since = if t >= 0.5 { (t - 0.5) % period } else { 1.0 };
+            let click =
+                0.5 * (-since / 0.01).exp() * (2.0 * std::f64::consts::PI * 70.0 * since).sin();
+            let tone = 0.1 * (2.0 * std::f64::consts::PI * tone_hz * t).sin();
+            let v = ((click + tone) * 32_000.0)
+                .round()
+                .clamp(-32_768.0, 32_767.0) as i16;
+            data.extend_from_slice(&v.to_le_bytes());
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        let mut wav = Vec::with_capacity(44 + data.len());
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&rate.to_le_bytes());
+        wav.extend_from_slice(&(rate * 4).to_le_bytes());
+        wav.extend_from_slice(&4u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        wav.extend_from_slice(&data);
+        std::fs::write(path, wav).unwrap();
+    }
+
+    /// AutoMix2 (AM2-D10): with both tracks' maps known, the transition is
+    /// planned ahead, rendered at the outgoing decoder's end and reported as
+    /// AutoMix2's; the queue moves on into the next track.
+    #[test]
+    fn automix2_plans_and_plays_a_transition_from_maps() {
+        use crate::automix2::structure::tests::synthetic_map;
+        let dir = std::env::temp_dir().join(format!("oxitide-am2-engine-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let (a_path, b_path) = (dir.join("a.wav"), dir.join("b.wav"));
+        click_wav(&a_path, 20.0, 120.0, 220.0);
+        click_wav(&b_path, 16.0, 122.0, 330.0);
+        let files: HashMap<String, std::path::PathBuf> =
+            [("a".to_string(), a_path), ("b".to_string(), b_path)].into();
+        let store = crate::automix2::MapStore::new(None, None);
+        let (a_item, b_item) = (local_item("a", 20), local_item("b", 16));
+        store.insert(&a_item.track_id, synthetic_map(20.0, 120.0, 4, |_| -12.0));
+        store.insert(&b_item.track_id, synthetic_map(16.0, 122.0, 4, |_| -12.0));
+        let engine = build_engine(
+            Arc::new(FileResolver {
+                files,
+                vanish: Vec::new(),
+                resolves: Arc::new(AtomicUsize::new(0)),
+            }),
+            Arc::new(crate::fetch::MapFetcher {
+                files: HashMap::new(),
+            }),
+            Box::new(PacedOutput {
+                inner: NullOutput::new(),
+                per_frame: TRANSITION_PACE,
+            }),
+            Quality::Lossless,
+        );
+        engine.set_automix2_maps(Some(store));
+        let mut settings = crossfade(4000, false);
+        settings.crossfade.automix2 = true;
+        engine.set_dsp(settings);
+        engine
+            .handle(EngineCmd::PlayTracks {
+                items: vec![a_item, b_item.clone()],
+                start: 0,
+            })
+            .unwrap();
+        wait_for(|| engine.state().last_transition.is_some());
+        let report = *engine.state().last_transition.unwrap();
+        let current = engine.state().current.map(|item| item.track_id);
+        engine.handle(EngineCmd::Clear).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let summary = report
+            .automix2
+            .as_ref()
+            .unwrap_or_else(|| panic!("{report:?}"));
+        assert!(
+            summary.overlap_ms > 0 || summary.recipe == crate::automix2::plan::Recipe::CutOnTheOne,
+            "{summary:?}"
+        );
+        assert_eq!(current, Some(b_item.track_id));
+    }
+
+    /// AutoMix2 on without maps: AutoMix plans the transition as before.
+    #[test]
+    fn automix2_without_maps_leaves_the_transition_to_automix() {
+        let mut settings = automix(1000, true, false, false);
+        settings.crossfade.automix2 = true;
+        let (_, report) = transition_with(settings, None);
+        assert!(report.automix2.is_none(), "{report:?}");
+        assert!(report.overlap_ms > 0, "{report:?}");
     }
 }

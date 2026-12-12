@@ -116,6 +116,12 @@ pub struct CrossfadeSettings {
     pub beat_match: bool,
     /// Where the overlap sits and how the tracks trade places (Track 7b.2).
     pub style: TransitionStyle,
+    /// AutoMix2 (experimental, AM2-D1): plan each transition from both
+    /// tracks' whole-track maps; AutoMix as configured above plays any
+    /// transition AutoMix2 cannot (no maps yet, a late render).
+    pub automix2: bool,
+    /// How far AutoMix2 may go (AM2 spec §4).
+    pub automix2_intensity: crate::automix2::plan::Intensity,
 }
 
 impl Default for CrossfadeSettings {
@@ -127,6 +133,8 @@ impl Default for CrossfadeSettings {
             resample: false,
             beat_match: false,
             style: TransitionStyle::Classic,
+            automix2: false,
+            automix2_intensity: crate::automix2::plan::Intensity::Balanced,
         }
     }
 }
@@ -604,6 +612,11 @@ impl Tail {
 
     pub fn is_done(&self) -> bool {
         self.cursor >= self.frames()
+    }
+
+    /// The source buffers were `i32` (exclusive output).
+    pub fn is_int(&self) -> bool {
+        self.int
     }
 
     pub fn shape(&self) -> MixShape {

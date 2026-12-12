@@ -106,6 +106,7 @@ pub fn v1_settings(system: &str) -> Option<CrossfadeSettings> {
         resample: true,
         beat_match: false,
         style: TransitionStyle::Classic,
+        ..CrossfadeSettings::default()
     };
     Some(match system {
         // Track 7's plain equal-power crossfade, 6 s.

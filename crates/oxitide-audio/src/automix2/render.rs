@@ -242,6 +242,206 @@ pub fn render_script(
     render_script_with(script, a, b, before_s, after_s, true)
 }
 
+/// The longest an echo may ring after the dry outgoing signal ends, and the
+/// level under which the outgoing deck counts as silent.
+const ECHO_MAX_S: f64 = 16.0;
+const SILENT: f32 = 1e-5;
+
+/// The outgoing deck as heard, from script time `from_t` until it falls
+/// silent (its echo included).
+#[derive(Debug, Clone)]
+pub struct Outgoing {
+    /// Interleaved, at `rate` with `channels`.
+    pub samples: Vec<f32>,
+    pub rate: u32,
+    pub channels: usize,
+    pub from_t: f64,
+    /// What the beat alignment did (Phrase Blends only).
+    pub alignment: Option<Alignment>,
+}
+
+impl Outgoing {
+    pub fn frames(&self) -> usize {
+        self.samples.len() / self.channels.max(1)
+    }
+
+    /// The frame index of script time `t` (clamped to the deck).
+    pub fn frame_at(&self, t: f64) -> usize {
+        (((t - self.from_t) * self.rate as f64).round().max(0.0) as usize).min(self.frames())
+    }
+}
+
+/// Render the outgoing deck of `script` from script time `from_t` (≤ 0): the
+/// time map (beats lined up on the audio first when `b` is given and the
+/// script is a Phrase Blend), conversion to `rate` / `channels`, the chain
+/// and the echo. It ends where it falls silent after its dry end.
+pub fn render_outgoing(
+    script: &TransitionScript,
+    a: DeckAudio,
+    b: Option<DeckAudio>,
+    rate: u32,
+    channels: usize,
+    from_t: f64,
+) -> Outgoing {
+    let ch = channels.max(1);
+    let r = rate as f64;
+    let (a_map, alignment) = match b {
+        Some(b) if script.recipe == Recipe::PhraseBlend => {
+            let (map, al) = align::refine(script, &a, &b);
+            (map, Some(al))
+        }
+        _ => (script.a_map.clone(), None),
+    };
+    // Retimed at its own rate, converted, then its chain.
+    let a_secs = (script.a_end_t - from_t).max(0.0) + 0.05;
+    let a_frames = (a_secs * a.rate as f64).round() as usize;
+    let a_raw = stretch(
+        a.samples, a.channels, a.rate, a.start_s, &a_map, from_t, a_frames,
+    );
+    let mut out = convert(a_raw, (a.rate, a.channels), (rate, ch));
+    let tail_s = if script.echo.is_some() {
+        ECHO_MAX_S
+    } else {
+        0.0
+    };
+    let frames = (((script.a_end_t + tail_s) - from_t) * r).round().max(0.0) as usize;
+    out.resize(frames * ch, 0.0);
+    // Past the dry end only the echo may sound: feed it silence.
+    let a_end_frame = (((script.a_end_t - from_t) * r).round().max(0.0) as usize).min(frames);
+    for s in out.iter_mut().skip(a_end_frame * ch) {
+        *s = 0.0;
+    }
+    let mut lines: Option<Vec<Echo>> = script
+        .echo
+        .as_ref()
+        .map(|e| vec![Echo::new((e.delay_s * r).round().max(1.0) as usize); ch]);
+    match (lines.as_mut(), script.echo.as_ref()) {
+        (Some(l), Some(spec)) => process(&mut out, ch, r, from_t, &script.a, Some((l, spec))),
+        _ => process(&mut out, ch, r, from_t, &script.a, None),
+    }
+    // Ends where it falls silent (never before the dry end).
+    let last_heard = out
+        .chunks_exact(ch)
+        .rposition(|f| f.iter().any(|s| s.abs() > SILENT))
+        .map_or(0, |i| i + 1);
+    out.truncate(last_heard.max(a_end_frame.min(frames)) * ch);
+    Outgoing {
+        samples: out,
+        rate,
+        channels: ch,
+        from_t,
+        alignment,
+    }
+}
+
+/// The incoming deck's automation, run block by block as its audio arrives
+/// (the engine's playback worker; the lab feeds it the whole deck). Frame 0
+/// is the incoming track's first frame, at script time `b_start_t`. The
+/// chain runs from there (its filters warm on the deck's own start); it is
+/// faded in over the `INTO_CHAIN_S` before the first lane change, and from
+/// `end_t − HANDBACK_S` it hands back to the raw samples. Done after `end_t`:
+/// from there every sample passes untouched.
+pub struct IncomingChain {
+    lanes: DeckLanes,
+    chain: Chain,
+    rate: f64,
+    ch: usize,
+    b_start_t: f64,
+    /// Script times of the fade into the chain, and of the hand-back.
+    into: (f64, f64),
+    back: (f64, f64),
+    frame: u64,
+    done: bool,
+}
+
+impl IncomingChain {
+    pub fn new(script: &TransitionScript, rate: u32, channels: usize) -> Self {
+        let r = rate as f64;
+        let ch = channels.max(1);
+        // The fade into the chain ends on the first change; one that would
+        // end at or before the deck's first frame means the chain is on from
+        // there (the deck enters through its automation).
+        let first = first_change(&script.b, None).unwrap_or(script.b_start_t);
+        Self {
+            lanes: script.b.clone(),
+            chain: Chain::new(&script.b, r, ch),
+            rate: r,
+            ch,
+            b_start_t: script.b_start_t,
+            into: (first - INTO_CHAIN_S, first),
+            back: (script.end_t - HANDBACK_S, script.end_t),
+            frame: 0,
+            done: false,
+        }
+    }
+
+    /// True once every later sample passes untouched.
+    pub fn is_done(&self) -> bool {
+        self.done
+    }
+
+    /// Process the next frames of the deck (interleaved) in place.
+    pub fn process(&mut self, x: &mut [f32]) {
+        if self.done {
+            return;
+        }
+        let ch = self.ch;
+        let frames = x.len() / ch;
+        let weight = |t: f64, (from, to): (f64, f64)| -> f64 {
+            if t <= from {
+                0.0
+            } else if t >= to {
+                1.0
+            } else {
+                (t - from) / (to - from).max(1e-9)
+            }
+        };
+        // Lanes are read once per block of the deck's own frame grid, so the
+        // result does not depend on how the audio arrives.
+        let mut f = 0;
+        while f < frames {
+            let abs = self.frame + f as u64;
+            let block_start = abs - abs % BLOCK as u64;
+            let end = (f + (block_start + BLOCK as u64 - abs) as usize).min(frames);
+            let t_block = self.b_start_t + block_start as f64 / self.rate;
+            let g = gains_at(&self.lanes, t_block);
+            for frame in f..end {
+                let t = self.b_start_t + (self.frame + frame as u64) as f64 / self.rate;
+                // Wet share: faded in, then handed back.
+                let wet = weight(t, self.into) * (1.0 - weight(t, self.back));
+                for c in 0..ch {
+                    let i = frame * ch + c;
+                    let raw = x[i] as f64;
+                    let mut v = raw;
+                    if self.chain.use_iso {
+                        v = self.chain.iso[c].process(v, g.low, g.mid, g.high);
+                    }
+                    if self.chain.use_hp {
+                        v = self.chain.hp[c].process(v, self.rate, g.hp, 0.707, SvfMode::High);
+                    }
+                    if self.chain.use_lp {
+                        v = self.chain.lp[c].process(v, self.rate, g.lp, 0.707, SvfMode::Low);
+                    }
+                    v *= g.gain;
+                    x[i] = (raw * (1.0 - wet) + v * wet) as f32;
+                }
+            }
+            f = end;
+        }
+        self.frame += frames as u64;
+        let t_next = self.b_start_t + self.frame as f64 / self.rate;
+        if t_next >= self.back.1 {
+            self.done = true;
+        }
+    }
+}
+
+/// One mixed sample while both decks sound.
+#[inline]
+pub fn mix_sample(outgoing: f32, incoming: f32) -> f32 {
+    soft_clip(outgoing as f64 + incoming as f64) as f32
+}
+
 /// `render_script`, with the beat alignment optional (the lab compares).
 pub fn render_script_with(
     script: &TransitionScript,
@@ -254,87 +454,42 @@ pub fn render_script_with(
     let (rate, ch) = (b.rate, b.channels.max(1));
     let r = rate as f64;
     let t_from = -before_s;
-    let t_to = script.end_t + after_s;
+    let outgoing = render_outgoing(script, a, align_beats.then_some(b), rate, ch, t_from);
+    let t_to = (script.end_t + after_s).max(t_from + outgoing.frames() as f64 / r);
     let frames = ((t_to - t_from) * r).round().max(0.0) as usize;
     let t0_frame = (before_s * r).round() as usize;
-
-    // A blend's paired beats are lined up on the audio first.
-    let (a_map, alignment) = if align_beats && script.recipe == Recipe::PhraseBlend {
-        let (map, al) = align::refine(script, &a, &b);
-        (map, Some(al))
-    } else {
-        (script.a_map.clone(), None)
-    };
-
-    // Outgoing deck: retimed at its own rate, converted, then its chain.
-    let a_secs = (script.a_end_t - t_from).max(0.0) + 0.05;
-    let a_frames = (a_secs * a.rate as f64).round() as usize;
-    let a_raw = stretch(
-        a.samples, a.channels, a.rate, a.start_s, &a_map, t_from, a_frames,
-    );
-    let mut out_deck = convert(a_raw, (a.rate, a.channels), (rate, ch));
+    let mut out_deck = outgoing.samples.clone();
     out_deck.resize(frames * ch, 0.0);
-    // Past the dry end only the echo may sound: feed it silence.
-    let a_end_frame = ((script.a_end_t - t_from) * r).round().max(0.0) as usize;
-    for s in out_deck.iter_mut().skip(a_end_frame * ch) {
-        *s = 0.0;
-    }
-    let mut lines: Option<Vec<Echo>> = script
-        .echo
-        .as_ref()
-        .map(|e| vec![Echo::new((e.delay_s * r).round().max(1.0) as usize); ch]);
-    match (lines.as_mut(), script.echo.as_ref()) {
-        (Some(l), Some(spec)) => process(&mut out_deck, ch, r, t_from, &script.a, Some((l, spec))),
-        _ => process(&mut out_deck, ch, r, t_from, &script.a, None),
-    }
 
-    // Incoming deck: raw from its entry, the chain until `end_t`, then a
-    // short hand-back to the raw samples.
-    let mut in_raw = vec![0f32; frames * ch];
+    // Incoming deck: raw from its entry, through its chain.
     let b_start_frame = ((script.b_start_t - t_from) * r).round().max(0.0) as usize;
     let b_first = ((script.b_entry_s - b.start_s) * b.rate as f64)
         .round()
         .max(0.0) as usize;
     let b_frames = b.samples.len() / b.channels.max(1);
     let b_ch = b.channels.max(1);
+    let mut in_deck = vec![0f32; frames * ch];
     for f in b_start_frame..frames {
         let src = b_first + (f - b_start_frame);
         if src >= b_frames {
             break;
         }
         for c in 0..ch {
-            in_raw[f * ch + c] = b.samples[src * b_ch + c.min(b_ch - 1)];
+            in_deck[f * ch + c] = b.samples[src * b_ch + c.min(b_ch - 1)];
         }
     }
-    let mut in_deck = in_raw.clone();
-    process(&mut in_deck, ch, r, t_from, &script.b, None);
-    let back_from = ((script.end_t - HANDBACK_S - t_from) * r).round().max(0.0) as usize;
-    let back_to = ((script.end_t - t_from) * r).round().max(0.0) as usize;
-    for f in back_from.min(frames)..frames {
-        let w = if f >= back_to {
-            1.0
-        } else {
-            (f - back_from) as f32 / (back_to - back_from).max(1) as f32
-        };
-        for c in 0..ch {
-            let i = f * ch + c;
-            in_deck[i] = in_deck[i] * (1.0 - w) + in_raw[i] * w;
-        }
-    }
+    let mut chain = IncomingChain::new(script, rate, ch);
+    chain.process(&mut in_deck[b_start_frame.min(frames) * ch..]);
 
-    // The mix: soft-clipped only while both decks sound.
-    let both_from = b_start_frame;
-    let echo_tail = script.echo.as_ref().map_or(0.0, |e| e.delay_s * 16.0);
-    let both_to =
-        (((script.overlap.1.max(script.a_end_t) + echo_tail) - t_from) * r).round() as usize;
+    // The mix: soft-clipped while both decks sound, i.e. from the incoming
+    // start until the outgoing deck has fallen silent.
+    let both = b_start_frame..outgoing.frames();
     let mix: Vec<f32> = (0..frames * ch)
         .map(|i| {
-            let f = i / ch;
-            let v = out_deck[i] as f64 + in_deck[i] as f64;
-            if f >= both_from && f < both_to {
-                soft_clip(v) as f32
+            if both.contains(&(i / ch)) {
+                mix_sample(out_deck[i], in_deck[i])
             } else {
-                v as f32
+                out_deck[i] + in_deck[i]
             }
         })
         .collect();
@@ -345,15 +500,79 @@ pub fn render_script_with(
         in_deck,
         mix,
         t0_frame,
-        alignment,
+        alignment: outgoing.alignment,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::automix2::plan::{plan, Intensity, PlanInput};
+    use crate::automix2::plan::{candidates, plan, Intensity, PlanInput};
     use crate::automix2::structure::{analyse, tests::synthetic_map};
+
+    fn noise(seed: u32, frames: usize) -> Vec<f32> {
+        let mut s = seed;
+        (0..frames * 2)
+            .map(|_| {
+                s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                ((s >> 9) as f32 / (1u32 << 23) as f32 - 0.5) * 0.4
+            })
+            .collect()
+    }
+
+    /// The engine feeds the incoming chain buffer by buffer; the lab feeds
+    /// it the whole deck. Both must hear the same samples.
+    #[test]
+    fn the_incoming_chain_does_not_depend_on_how_audio_arrives() {
+        let a = synthetic_map(200.0, 124.0, 8, |t| if t < 170.0 { -10.0 } else { -14.0 });
+        let b = synthetic_map(200.0, 126.0, 8, |_| -11.0);
+        let (sa, sb) = (analyse(&a), analyse(&b));
+        let inp = PlanInput {
+            a: &a,
+            sa: &sa,
+            b: &b,
+            sb: &sb,
+            intensity: Intensity::Bold,
+            a_earliest_s: 0.0,
+            b_latest_entry_s: 120.0,
+            recent: &[],
+        };
+        let mut seen = Vec::new();
+        for cand in candidates(&inp) {
+            if seen.contains(&cand.script.recipe) {
+                continue;
+            }
+            seen.push(cand.script.recipe);
+            let rate = 22_050u32;
+            let span = ((cand.script.end_t - cand.script.b_start_t + 0.5) * rate as f64) as usize;
+            let raw = noise(3, span);
+            let mut whole = raw.clone();
+            IncomingChain::new(&cand.script, rate, 2).process(&mut whole);
+            let mut parts = raw.clone();
+            let mut chain = IncomingChain::new(&cand.script, rate, 2);
+            let mut at = 0;
+            for (k, size) in [1usize, 31, 33, 1000, 4096, 7].iter().cycle().enumerate() {
+                if at >= span || k > 100_000 {
+                    break;
+                }
+                let n = (*size).min(span - at);
+                chain.process(&mut parts[at * 2..(at + n) * 2]);
+                at += n;
+            }
+            assert_eq!(whole, parts, "{:?}", cand.script.recipe);
+            assert!(chain.is_done(), "{:?}", cand.script.recipe);
+            // After `end_t` the deck is untouched.
+            let from =
+                ((cand.script.end_t - cand.script.b_start_t) * rate as f64).ceil() as usize + 1;
+            assert_eq!(
+                &whole[from * 2..],
+                &raw[from * 2..],
+                "{:?}",
+                cand.script.recipe
+            );
+        }
+        assert!(seen.len() >= 3, "{seen:?}");
+    }
 
     #[test]
     fn the_incoming_track_is_bit_exact_after_the_transition() {
