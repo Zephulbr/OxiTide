@@ -1,0 +1,478 @@
+//! AutoMix2 lab (AM2-D15): offline analysis, rendering and scoring of
+//! transitions. Dev-only; writes to the folders it is given, never to the app.
+//!
+//! ```text
+//! cargo run -p oxitide-audio --release --example automix2_lab -- analyze \
+//!     --models models/beat-this [--model small|full] --out lab-out/maps \
+//!     <file|folder|@list.txt>...
+//! ```
+
+mod audio;
+mod render;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
+
+use oxitide_audio::automix2::score::{score, ScoreInput, Scorecard};
+use oxitide_audio::automix2::{analyze_path, BeatModel, ModelSize, TrackMap};
+
+use audio::{decode_window, Keep};
+use render::{render_cut, render_v1, Render};
+
+const AUDIO_EXTS: [&str; 9] = [
+    "flac", "mp3", "m4a", "ogg", "opus", "wav", "aiff", "aif", "fmp4",
+];
+
+fn usage() -> ExitCode {
+    eprintln!(
+        "usage: automix2_lab analyze --models <dir> [--model small|full] --out <dir> <inputs>...\n\
+         inputs: audio files, folders (recursed), or @list.txt (one path per line)"
+    );
+    ExitCode::from(2)
+}
+
+struct Args {
+    flags: Vec<(String, String)>,
+    rest: Vec<String>,
+}
+
+impl Args {
+    fn parse(raw: impl Iterator<Item = String>) -> Self {
+        let mut flags = Vec::new();
+        let mut rest = Vec::new();
+        let mut it = raw.peekable();
+        while let Some(a) = it.next() {
+            if let Some(name) = a.strip_prefix("--") {
+                let value = it.next().unwrap_or_default();
+                flags.push((name.to_string(), value));
+            } else {
+                rest.push(a);
+            }
+        }
+        Self { flags, rest }
+    }
+
+    fn get(&self, name: &str) -> Option<&str> {
+        self.flags
+            .iter()
+            .rev()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+fn collect_inputs(inputs: &[String]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for input in inputs {
+        if let Some(list) = input.strip_prefix('@') {
+            match std::fs::read_to_string(list) {
+                Ok(text) => out.extend(
+                    text.trim_start_matches('\u{feff}')
+                        .lines()
+                        .map(str::trim)
+                        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                        .map(PathBuf::from),
+                ),
+                Err(e) => eprintln!("{list}: {e}"),
+            }
+            continue;
+        }
+        let path = PathBuf::from(input);
+        if path.is_dir() {
+            walk(&path, &mut out);
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
+
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    paths.sort();
+    for p in paths {
+        if p.is_dir() {
+            walk(&p, out);
+        } else if p
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| AUDIO_EXTS.contains(&e.to_ascii_lowercase().as_str()))
+        {
+            out.push(p);
+        }
+    }
+}
+
+/// A stable cache name for a path: its stem plus a short hash of the path.
+fn map_name(path: &Path) -> String {
+    let stem: String = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("track")
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(60)
+        .collect();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in path.to_string_lossy().bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100_0000_01b3);
+    }
+    format!("{stem}-{:08x}.map.json", h as u32)
+}
+
+fn analyze(args: &Args) -> ExitCode {
+    let (Some(models), Some(out)) = (args.get("models"), args.get("out")) else {
+        return usage();
+    };
+    let size = match args.get("model").unwrap_or("small") {
+        "full" => ModelSize::Full,
+        _ => ModelSize::Small,
+    };
+    let inputs = collect_inputs(&args.rest);
+    if inputs.is_empty() {
+        return usage();
+    }
+    let out = PathBuf::from(out);
+    if let Err(e) = std::fs::create_dir_all(&out) {
+        eprintln!("{}: {e}", out.display());
+        return ExitCode::FAILURE;
+    }
+    let t0 = Instant::now();
+    let mut model = match BeatModel::load(Path::new(models), size) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    eprintln!("model {} loaded in {:.2?}", size.label(), t0.elapsed());
+    let cancel = AtomicBool::new(false);
+    let (mut done, mut skipped, mut failed) = (0usize, 0usize, 0usize);
+    let mut index = Vec::new();
+    for (i, path) in inputs.iter().enumerate() {
+        let target = out.join(map_name(path));
+        if target.exists() && args.get("force").is_none() {
+            skipped += 1;
+            index.push(format!("{}\t{}", target.display(), path.display()));
+            continue;
+        }
+        let t = Instant::now();
+        match analyze_path(path, &mut model, &cancel) {
+            Ok(map) => {
+                let real = map.units.iter().filter(|u| u.real).count();
+                eprintln!(
+                    "[{}/{}] {:.1} s audio, {:.0} BPM, steady {:.2}, conf {:.2}, {} beats ({} units) in {:.2?}: {}",
+                    i + 1,
+                    inputs.len(),
+                    map.duration_s,
+                    map.tempo_bpm,
+                    map.steadiness,
+                    map.beat_confidence,
+                    real,
+                    map.units.len(),
+                    t.elapsed(),
+                    path.display()
+                );
+                if let Err(e) = std::fs::write(&target, map_json(&map)) {
+                    eprintln!("{}: {e}", target.display());
+                    failed += 1;
+                    continue;
+                }
+                index.push(format!("{}\t{}", target.display(), path.display()));
+                done += 1;
+            }
+            Err(e) => {
+                eprintln!(
+                    "[{}/{}] FAILED {}: {e}",
+                    i + 1,
+                    inputs.len(),
+                    path.display()
+                );
+                failed += 1;
+            }
+        }
+    }
+    let _ = std::fs::write(out.join("index.tsv"), index.join("\n"));
+    eprintln!(
+        "{done} mapped, {skipped} already there, {failed} failed, in {:.1?}",
+        t0.elapsed()
+    );
+    if failed > 0 {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn map_json(map: &TrackMap) -> String {
+    map.to_json()
+}
+
+/// The map of `path` from any of the map folders.
+fn load_map(dirs: &[PathBuf], path: &Path) -> Option<TrackMap> {
+    let name = map_name(path);
+    dirs.iter()
+        .map(|d| d.join(&name))
+        .find(|p| p.exists())
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|j| TrackMap::from_json(&j))
+}
+
+fn percentile(mut v: Vec<f32>, q: f64) -> Option<f64> {
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(|a, b| a.total_cmp(b));
+    let i = ((v.len() - 1) as f64 * q).round() as usize;
+    Some(v[i] as f64)
+}
+
+/// The outgoing track's body loudness near its end: the 75th percentile of
+/// its momentary loudness over the minute before its last audible moment.
+fn body_end(map: &TrackMap) -> Option<f64> {
+    let to = map.last_audible_s - 5.0;
+    let from = (to - 55.0).max(map.first_audible_s);
+    let v: Vec<f32> = (0..map.loudness_db.len())
+        .filter(|&k| {
+            let t = k as f64 * oxitide_audio::automix2::map::LOUDNESS_STEP_S;
+            t >= from && t <= to
+        })
+        .map(|k| map.loudness_db[k])
+        .collect();
+    percentile(v, 0.75)
+}
+
+/// The incoming track's body loudness near its start (its first minute).
+fn body_start(map: &TrackMap) -> Option<f64> {
+    let from = map.first_audible_s + 2.0;
+    let to = from + 58.0;
+    let v: Vec<f32> = (0..map.loudness_db.len())
+        .filter(|&k| {
+            let t = k as f64 * oxitide_audio::automix2::map::LOUDNESS_STEP_S;
+            t >= from && t <= to
+        })
+        .map(|k| map.loudness_db[k])
+        .collect();
+    percentile(v, 0.75)
+}
+
+fn read_pairs(path: &str) -> Vec<(PathBuf, PathBuf)> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        eprintln!("{path}: cannot read");
+        return Vec::new();
+    };
+    text.trim_start_matches('\u{feff}')
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| {
+            let mut it = l.split('\t');
+            Some((PathBuf::from(it.next()?), PathBuf::from(it.next()?)))
+        })
+        .collect()
+}
+
+/// Seconds of each track decoded for rendering, and context kept around the
+/// transition in a render.
+const WINDOW_S: f64 = 150.0;
+const CONTEXT_S: f64 = 20.0;
+
+fn render_cmd(args: &Args) -> ExitCode {
+    let (Some(pairs), Some(out)) = (args.get("pairs"), args.get("out")) else {
+        eprintln!(
+            "usage: automix2_lab render --pairs pairs.tsv --out <dir> --maps <dir>[,<dir>] \
+             [--systems cut,v1-classic,v1-auto,v1-owner] [--wav 1]"
+        );
+        return ExitCode::from(2);
+    };
+    let maps: Vec<PathBuf> = args
+        .get("maps")
+        .unwrap_or("")
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .collect();
+    let systems: Vec<String> = args
+        .get("systems")
+        .unwrap_or("cut,v1-classic,v1-auto,v1-owner")
+        .split(',')
+        .map(str::to_string)
+        .collect();
+    let write_wav = args.get("wav").is_some();
+    let out = PathBuf::from(out);
+    let _ = std::fs::create_dir_all(&out);
+    let pairs = read_pairs(pairs);
+    let mut csv = vec![score_header()];
+    let mut json = Vec::new();
+    for (i, (a_path, b_path)) in pairs.iter().enumerate() {
+        let t = Instant::now();
+        let a = match decode_window(a_path, Keep::Tail(WINDOW_S)) {
+            Ok(w) => w,
+            Err(e) => {
+                eprintln!("pair {i}: {e}");
+                continue;
+            }
+        };
+        let b = match decode_window(b_path, Keep::Head(WINDOW_S)) {
+            Ok(w) => w,
+            Err(e) => {
+                eprintln!("pair {i}: {e}");
+                continue;
+            }
+        };
+        let map_a = load_map(&maps, a_path);
+        let map_b = load_map(&maps, b_path);
+        for system in &systems {
+            let render = match system.as_str() {
+                "cut" => Some(render_cut(&a, &b, CONTEXT_S)),
+                s => render_v1(&a, &b, s, CONTEXT_S),
+            };
+            let Some(render) = render else {
+                eprintln!("unknown system {system}");
+                continue;
+            };
+            let card = score_render(&render, map_a.as_ref(), map_b.as_ref());
+            let row = score_row(i, a_path, b_path, &render, &card);
+            eprintln!(
+                "pair {i} {:<11} score {:5.1}  dip {:4.1} bump {:4.1} hole {:4.1}s bass {:4.1}s flam {} rough {:+.3} nov {:+.1} jerk {:.2} clip {:.4} cut {:.1}s  {}",
+                system,
+                card.composite,
+                card.loud_dip_lu,
+                card.loud_bump_lu,
+                card.energy_hole_s,
+                card.low_clash_s,
+                card.flam.map_or("  - ".into(), |f| format!("{f:.2}")),
+                card.roughness_x,
+                card.novelty_ratio,
+                card.jerk_ratio,
+                card.clip_share,
+                card.cut_s,
+                render.note
+            );
+            csv.push(row);
+            json.push(serde_json::json!({
+                "pair": i,
+                "a": a_path.display().to_string(),
+                "b": b_path.display().to_string(),
+                "system": system,
+                "overlap": [render.overlap.0, render.overlap.1],
+                "out_exit_s": render.out_exit_s,
+                "in_entry_s": render.in_entry_s,
+                "note": render.note,
+                "score": card,
+            }));
+            if write_wav {
+                let name = format!("p{i:03}-{system}.wav");
+                if let Err(e) = write_wav_file(&out.join(name), &render) {
+                    eprintln!("wav: {e}");
+                }
+            }
+        }
+        eprintln!("pair {i} done in {:.1?}", t.elapsed());
+    }
+    let _ = std::fs::write(out.join("scores.csv"), csv.join("\n"));
+    let _ = std::fs::write(
+        out.join("scores.json"),
+        serde_json::to_string_pretty(&json).unwrap_or_default(),
+    );
+    ExitCode::SUCCESS
+}
+
+fn write_wav_file(path: &Path, render: &Render) -> std::io::Result<()> {
+    audio::write_wav(path, &render.mix, render.channels, render.rate)
+}
+
+fn score_render(render: &Render, map_a: Option<&TrackMap>, map_b: Option<&TrackMap>) -> Scorecard {
+    let fallback = |deck: &[f32], from_s: f64, to_s: f64| -> f64 {
+        // Without a map: the deck's own 75th-percentile momentary level in a
+        // context window of the render.
+        let ch = render.channels;
+        let r = render.rate as f64;
+        let a = ((from_s * r) as usize * ch).min(deck.len());
+        let b = ((to_s * r) as usize * ch).min(deck.len());
+        let ms =
+            deck[a..b].iter().map(|&s| (s as f64).powi(2)).sum::<f64>() / (b - a).max(1) as f64;
+        -0.691 + 10.0 * (2.0 * ms).max(1e-12).log10()
+    };
+    let out_body = map_a
+        .and_then(body_end)
+        .unwrap_or_else(|| fallback(&render.out_deck, 0.0, render.overlap.0));
+    let in_body = map_b.and_then(body_start).unwrap_or_else(|| {
+        fallback(
+            &render.in_deck,
+            render.overlap.1,
+            render.frames() as f64 / render.rate as f64,
+        )
+    });
+    score(&ScoreInput {
+        rate: render.rate,
+        channels: render.channels,
+        out_deck: &render.out_deck,
+        in_deck: &render.in_deck,
+        mix: &render.mix,
+        overlap: render.overlap,
+        out_body_db: out_body,
+        in_body_db: in_body,
+        vocals: None,
+        cut_s: render.cut_s,
+        stretch_cost: 0.0,
+    })
+}
+
+fn score_header() -> String {
+    "pair,system,composite,loud_dip_lu,loud_bump_lu,energy_hole_s,low_clash_s,beat_phase_ms,flam,\
+     roughness_x,vocal_clash_s,novelty_ratio,jerk_ratio,clip_share,cut_s,stretch_cost,overlap_s,a,b,note"
+        .to_string()
+}
+
+fn score_row(i: usize, a: &Path, b: &Path, r: &Render, c: &Scorecard) -> String {
+    let opt = |v: Option<f64>| v.map_or(String::new(), |x| format!("{x:.4}"));
+    let quote = |s: &str| format!("\"{}\"", s.replace('"', "'"));
+    format!(
+        "{i},{},{:.2},{:.3},{:.3},{:.2},{:.2},{},{},{:.4},{:.2},{:.3},{:.3},{:.5},{:.2},{:.3},{:.2},{},{},{}",
+        r.system,
+        c.composite,
+        c.loud_dip_lu,
+        c.loud_bump_lu,
+        c.energy_hole_s,
+        c.low_clash_s,
+        opt(c.beat_phase_ms),
+        opt(c.flam),
+        c.roughness_x,
+        c.vocal_clash_s,
+        c.novelty_ratio,
+        c.jerk_ratio,
+        c.clip_share,
+        c.cut_s,
+        c.stretch_cost,
+        r.overlap.1 - r.overlap.0,
+        quote(&a.display().to_string()),
+        quote(&b.display().to_string()),
+        quote(&r.note),
+    )
+}
+
+fn main() -> ExitCode {
+    let mut raw = std::env::args().skip(1);
+    let Some(cmd) = raw.next() else {
+        return usage();
+    };
+    let args = Args::parse(raw);
+    match cmd.as_str() {
+        "analyze" => analyze(&args),
+        "render" => render_cmd(&args),
+        _ => usage(),
+    }
+}

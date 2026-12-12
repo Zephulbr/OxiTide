@@ -10,6 +10,7 @@
 
 pub mod beats;
 pub mod map;
+pub mod score;
 pub mod signal;
 
 use std::path::Path;
