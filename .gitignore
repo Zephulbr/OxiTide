@@ -31,3 +31,8 @@ Thumbs.db
 # Local env / secrets
 .env
 .env.*
+
+# AutoMix2 research: downloaded models, Python venv, lab output
+/models/
+/scripts/automix2/.venv/
+/lab-out/

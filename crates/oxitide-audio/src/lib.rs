@@ -5,6 +5,7 @@ pub mod asio_output;
 #[cfg(windows)]
 pub mod asio_sys;
 pub mod automix;
+pub mod automix2;
 #[cfg(test)]
 mod automix_v1;
 pub mod beat;

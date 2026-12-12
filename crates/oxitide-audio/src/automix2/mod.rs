@@ -1,0 +1,99 @@
+//! AutoMix2 (spec `2026-12-12-oxitide-automix2-design.md`): planned,
+//! phrase-aware transitions with a measured smoothness score. A separate
+//! feature beside AutoMix (`crate::automix`), which it falls back to and is
+//! benchmarked against; nothing here changes AutoMix's behaviour.
+//!
+//! - `signal`: shared DSP primitives (decimation, STFT, mel/chroma, peaks,
+//!   K-weighting).
+//! - `beats`: Beat This! beats and downbeats on `rten` (pure Rust).
+//! - `map`: the whole-track `TrackMap` the planner works from.
+
+pub mod beats;
+pub mod map;
+pub mod signal;
+
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+pub use beats::{BeatModel, BeatTrack, ModelSize};
+pub use map::{BeatUnit, MapAnalyzer, MapError, TrackMap, MAP_VERSION};
+
+use crate::decode::{PcmBuffer, PcmFormat, PcmSink, StreamInfo};
+
+/// Decode `path` as playback would: a TIDAL cache entry (`.fmp4`) through the
+/// stream decoder, anything else through the local-file path (gapless,
+/// symphonia's probe). For the lab and the map analysers.
+pub fn decode_path(path: &Path, sink: &mut dyn PcmSink) -> crate::Result<()> {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if ext == "fmp4" {
+        let file = std::fs::File::open(path)
+            .map_err(|e| crate::Error::File(format!("{}: {e}", path.display())))?;
+        crate::decode::run(file, "mp4", sink)
+    } else {
+        crate::local::open(path, None, |_| {})?.decode(sink)
+    }
+}
+
+/// Feeds decoded buffers to a `MapAnalyzer`; stops on a cancel.
+struct MapSink<'a> {
+    analyzer: Option<MapAnalyzer>,
+    cancel: &'a AtomicBool,
+    failed: Option<MapError>,
+}
+
+impl PcmSink for MapSink<'_> {
+    fn preferred_format(&self) -> PcmFormat {
+        PcmFormat::F32
+    }
+
+    fn on_stream_info(&mut self, info: &StreamInfo) -> crate::Result<()> {
+        match MapAnalyzer::new(info.sample_rate, info.channels as usize) {
+            Ok(a) => {
+                self.analyzer = Some(a);
+                Ok(())
+            }
+            Err(e) => {
+                self.failed = Some(e);
+                Err(crate::Error::Decode("invalid sample format".into()))
+            }
+        }
+    }
+
+    fn on_samples(&mut self, buf: PcmBuffer) -> crate::Result<()> {
+        if self.cancel.load(Ordering::Relaxed) {
+            self.failed = Some(MapError::Cancelled);
+            return Err(crate::Error::Decode("mapping cancelled".into()));
+        }
+        if let Some(a) = self.analyzer.as_mut() {
+            a.push_pcm(&buf);
+        }
+        Ok(())
+    }
+}
+
+/// Map a file (local, or a TIDAL cache entry). Blocking; run it on a thread
+/// of its own.
+pub fn analyze_path(
+    path: &Path,
+    model: &mut BeatModel,
+    cancel: &AtomicBool,
+) -> Result<TrackMap, MapError> {
+    let mut sink = MapSink {
+        analyzer: None,
+        cancel,
+        failed: None,
+    };
+    let decoded = decode_path(path, &mut sink);
+    if let Some(e) = sink.failed {
+        return Err(e);
+    }
+    decoded.map_err(MapError::File)?;
+    let analyzer = sink.analyzer.ok_or_else(|| {
+        MapError::File(crate::Error::File(format!("{}: no audio", path.display())))
+    })?;
+    analyzer.finish(model)
+}
