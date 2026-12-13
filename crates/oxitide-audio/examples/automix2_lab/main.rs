@@ -15,7 +15,7 @@ use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use oxitide_audio::automix2::plan::{reference_out_db, Recipe};
+use oxitide_audio::automix2::plan::{reference_in_db, reference_out_db, Recipe};
 use oxitide_audio::automix2::score::{score, ScoreInput, Scorecard};
 use oxitide_audio::automix2::structure::{analyse, Structure};
 use oxitide_audio::automix2::{analyze_path, BeatModel, ModelSize, TrackMap};
@@ -230,29 +230,6 @@ fn load_map(dirs: &[PathBuf], path: &Path) -> Option<TrackMap> {
         .find(|p| p.exists())
         .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|j| TrackMap::from_json(&j))
-}
-
-fn percentile(mut v: Vec<f32>, q: f64) -> Option<f64> {
-    if v.is_empty() {
-        return None;
-    }
-    v.sort_by(|a, b| a.total_cmp(b));
-    let i = ((v.len() - 1) as f64 * q).round() as usize;
-    Some(v[i] as f64)
-}
-
-/// The incoming track's body loudness near its start (its first minute).
-fn body_start(map: &TrackMap) -> Option<f64> {
-    let from = map.first_audible_s + 2.0;
-    let to = from + 58.0;
-    let v: Vec<f32> = (0..map.loudness_db.len())
-        .filter(|&k| {
-            let t = k as f64 * oxitide_audio::automix2::map::LOUDNESS_STEP_S;
-            t >= from && t <= to
-        })
-        .map(|k| map.loudness_db[k])
-        .collect();
-    percentile(v, 0.75)
 }
 
 fn read_pairs(path: &str) -> Vec<(PathBuf, PathBuf)> {
@@ -471,19 +448,21 @@ fn score_render(
             deck[a..b].iter().map(|&s| (s as f64).powi(2)).sum::<f64>() / (b - a).max(1) as f64;
         -0.691 + 10.0 * (2.0 * ms).max(1e-12).log10()
     };
-    // Every system is held to the same reference: the outgoing level just
-    // before its own exit, floored at the body − 6 dB (AutoMix2's planner
-    // uses the same rule).
+    // Every system is held to the same reference (AutoMix2's planner uses the
+    // same rules): the outgoing level just before its own exit, floored at
+    // the body − 6 dB, and the incoming level from its own entry on.
     let out_body = map_a
         .map(|m| reference_out_db(m, &analyse(m), render.out_exit_s))
         .unwrap_or_else(|| fallback(&render.out_deck, 0.0, render.overlap.0));
-    let in_body = map_b.and_then(body_start).unwrap_or_else(|| {
-        fallback(
-            &render.in_deck,
-            render.overlap.1,
-            render.frames() as f64 / render.rate as f64,
-        )
-    });
+    let in_body = map_b
+        .map(|m| reference_in_db(m, &analyse(m), render.in_entry_s))
+        .unwrap_or_else(|| {
+            fallback(
+                &render.in_deck,
+                render.overlap.1,
+                render.frames() as f64 / render.rate as f64,
+            )
+        });
     score(&ScoreInput {
         rate: render.rate,
         channels: render.channels,

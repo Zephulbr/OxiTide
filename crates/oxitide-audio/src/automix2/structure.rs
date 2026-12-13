@@ -110,6 +110,15 @@ fn percentile(mut v: Vec<f32>, q: f64) -> f32 {
     v[((v.len() - 1) as f64 * q).round() as usize]
 }
 
+/// A track's level from `entry_s` on: the 75th percentile of its momentary
+/// loudness over the minute from 2 s after it. From the first audible moment
+/// this is `Structure::body_start_db`; a later entry joins the music where it
+/// is, louder or quieter than the opening.
+pub fn level_from_db(map: &TrackMap, entry_s: f64) -> f32 {
+    let from = entry_s.max(map.first_audible_s) + 2.0;
+    percentile(loudness_between(map, from, from + 58.0), 0.75)
+}
+
 fn loudness_between(map: &TrackMap, from: f64, to: f64) -> Vec<f32> {
     let a = (from / LOUDNESS_STEP_S).max(0.0) as usize;
     let b = ((to / LOUDNESS_STEP_S) as usize).min(map.loudness_db.len());
@@ -296,10 +305,7 @@ pub fn analyse(map: &TrackMap) -> Structure {
         loudness_between(map, map.last_audible_s - 60.0, map.last_audible_s - 5.0),
         0.75,
     );
-    let body_start_db = percentile(
-        loudness_between(map, map.first_audible_s + 2.0, map.first_audible_s + 60.0),
-        0.75,
-    );
+    let body_start_db = level_from_db(map, map.first_audible_s);
     let ending = ending_of(map, body_end_db);
     let opening = opening_of(map, body_start_db);
     Structure {

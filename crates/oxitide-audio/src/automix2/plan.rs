@@ -12,7 +12,7 @@ use super::dsp::{Lane, HP_OFF_HZ, KILL_DB, LP_OFF_HZ};
 use super::map::TrackMap;
 use super::score::{dissonance_sets, own_dissonance};
 use super::stretch::TimeMap;
-use super::structure::{EndingKind, Structure, STEADY_CONF};
+use super::structure::{level_from_db, EndingKind, Structure, STEADY_CONF};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -225,10 +225,11 @@ fn ibi(map: &TrackMap, from: f64, to: f64) -> f64 {
 }
 
 /// The gain that makes the incoming track enter at the level the outgoing
-/// one has at the exit (`reference_out_db`), never a boost over 3 dB, at most
-/// −9 dB.
-fn match_db(a: &TrackMap, sa: &Structure, sb: &Structure, exit_pos: f64) -> f64 {
-    (reference_out_db(a, sa, exit_pos) - sb.body_start_db as f64).clamp(-9.0, 3.0)
+/// one has at the exit (`reference_out_db` against `reference_in_db`), never
+/// a boost over 3 dB, at most −9 dB.
+fn match_db(inp: &PlanInput, exit_pos: f64, entry_s: f64) -> f64 {
+    (reference_out_db(inp.a, inp.sa, exit_pos) - reference_in_db(inp.b, inp.sb, entry_s))
+        .clamp(-9.0, 3.0)
 }
 
 fn bar_index_at(s: &Structure, t: f64) -> Option<usize> {
@@ -375,7 +376,7 @@ fn phrase_blend(
     } else {
         (t_sw - beat * 2.0, t_sw + beat * 2.0)
     };
-    let m = match_db(a, sa, sb, x);
+    let m = match_db(inp, x, y);
     let len = t_end - t_ov;
     // A vocal entering on the incoming side: the outgoing mids must be down
     // by then.
@@ -489,7 +490,7 @@ fn cut_on_the_one(inp: &PlanInput, ka: usize, kb: usize) -> Option<TransitionScr
         (plain_map(a_start), x - a_start)
     };
     let beat = ibi_b;
-    let m = match_db(a, sa, sb, x);
+    let m = match_db(inp, x, y);
     let a_lanes = DeckLanes {
         gain_db: Lane::from(&[(t_cut, 0.0), (t_cut + beat, KILL_DB)]),
         low_db: Lane::from(&[(t_cut, 0.0), (t_cut + 0.02, KILL_DB)]),
@@ -557,7 +558,7 @@ fn echo_out(inp: &PlanInput, ka: usize, entry: f64, bars_after: usize) -> Option
     if b_start_t < t_x - ibi_a {
         return None;
     }
-    let m = match_db(a, sa, sb, x);
+    let m = match_db(inp, x, entry);
     let a_lanes = DeckLanes {
         gain_db: Lane::from(&[(t_x, 0.0), (t_x + ibi_a / 8.0, KILL_DB)]),
         ..DeckLanes::unity()
@@ -602,9 +603,8 @@ fn echo_out(inp: &PlanInput, ka: usize, entry: f64, bars_after: usize) -> Option
 /// Filter Hand-off: the outgoing track closes down through a low-pass while
 /// the incoming one opens up through a high-pass, at equal loudness.
 fn filter_handoff(inp: &PlanInput, x: f64, len: f64, entry: f64) -> Option<TransitionScript> {
-    let (sa, sb) = (inp.sa, inp.sb);
     let a_start = x.max(inp.a_earliest_s);
-    let m = match_db(inp.a, sa, sb, a_start);
+    let m = match_db(inp, a_start, entry);
     let a_lanes = DeckLanes {
         gain_db: Lane::from(&[(0.7 * len, 0.0), (len, KILL_DB)]),
         lp_hz: Lane::from(&[(0.0, LP_OFF_HZ), (len, 300.0)]),
@@ -678,7 +678,7 @@ fn beat_segue(inp: &PlanInput, entry: f64) -> Option<TransitionScript> {
     let a_end_t = sa.ending.last_audible_s - a_start + 0.05;
     // After the ending dies away the incoming track is a fresh start: match it
     // to the outgoing level before the ending, never boosted.
-    let m = match_db(a, sa, sb, last_beat).min(0.0);
+    let m = match_db(inp, last_beat, entry).min(0.0);
     let b_lanes = DeckLanes {
         gain_db: Lane::from(&[
             (b_start_t, KILL_DB),
@@ -712,7 +712,7 @@ fn beat_segue(inp: &PlanInput, entry: f64) -> Option<TransitionScript> {
 /// Long Fade: an equal-loudness fade over `len` seconds with a slight tilt.
 fn long_fade(inp: &PlanInput, x: f64, len: f64, entry: f64) -> Option<TransitionScript> {
     let a_start = x.max(inp.a_earliest_s);
-    let m = match_db(inp.a, inp.sa, inp.sb, a_start);
+    let m = match_db(inp, a_start, entry);
     // Equal-power in amplitude (cos / sin), sampled into the lanes.
     let steps = 12;
     let a_gain: Vec<(f64, f64)> = (0..=steps)
@@ -867,7 +867,7 @@ const LEVEL_HALF_WINDOW_S: f64 = 1.5;
 fn level_track(inp: &PlanInput, s: &TransitionScript, lo: f64, hi: f64) -> Vec<(f64, f64, f64)> {
     let (a, b, sa, sb) = (inp.a, inp.b, inp.sa, inp.sb);
     let bo = reference_out_db(a, sa, s.a_map.at(s.overlap.0));
-    let bi = sb.body_start_db as f64;
+    let bi = reference_in_db(b, sb, s.b_entry_s);
     let mut out = Vec::new();
     let mut t = lo;
     while t <= hi {
@@ -968,7 +968,7 @@ fn predict(inp: &PlanInput, s: &TransitionScript) -> Vec<(&'static str, f64)> {
     let hi = s.overlap.1.max(s.a_end_t) + 3.0;
     let (bo, bi) = (
         reference_out_db(a, sa, s.a_map.at(s.overlap.0)),
-        sb.body_start_db as f64,
+        reference_in_db(b, sb, s.b_entry_s),
     );
     let floor = bo.min(bi) - 10.0;
     let mut loud: Vec<(f64, f64, f64)> = Vec::new(); // (t, mix, reference)
@@ -1187,6 +1187,20 @@ pub fn reference_out_db(a: &TrackMap, sa: &Structure, exit_pos: f64) -> f64 {
     v.sort_by(|x, y| x.total_cmp(y));
     let local = v[v.len() / 2] as f64;
     local.max(sa.body_end_db as f64 - 6.0)
+}
+
+/// The level a transition should reach on the incoming side: the incoming
+/// track's level from its entry on (`structure::level_from_db`). Entering at
+/// the start that is its body's start level; an entry deeper in (an intro
+/// skipped, a chorus) joins the music there. Measured from the opening
+/// instead, an entry on a loud riff after a quiet intro read as a 14 LU bump
+/// (session 1b, 2026-12-13).
+pub fn reference_in_db(b: &TrackMap, sb: &Structure, entry_s: f64) -> f64 {
+    if entry_s <= b.first_audible_s + 0.5 {
+        sb.body_start_db as f64
+    } else {
+        level_from_db(b, entry_s) as f64
+    }
 }
 
 /// Timbre distance between two regions: MFCC distance (scaled) plus chroma
@@ -1624,6 +1638,23 @@ mod tests {
         let s_amb = analyse(&ambient);
         let cands = candidates(&input(&a, &sa, &ambient, &s_amb, &[]));
         assert!((inner_fade_prior(&cands) - 0.1).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_incoming_reference_follows_the_entry() {
+        // A minute of quiet intro, then the band comes in 16 dB louder.
+        let b = synthetic_map(240.0, 120.0, 8, |t| if t < 62.0 { -24.0 } else { -8.0 });
+        let sb = analyse(&b);
+        // From the start: the opening's level, as before.
+        assert_eq!(reference_in_db(&b, &sb, 0.0), sb.body_start_db as f64);
+        assert!(
+            (sb.body_start_db + 24.0).abs() < 0.5,
+            "{}",
+            sb.body_start_db
+        );
+        // Entering on the band: its level, not the intro's.
+        let late = reference_in_db(&b, &sb, 64.0);
+        assert!((late + 8.0).abs() < 0.5, "{late}");
     }
 
     fn term(s: &TransitionScript, name: &str) -> f64 {
