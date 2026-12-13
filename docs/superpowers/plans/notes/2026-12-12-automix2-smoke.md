@@ -1,4 +1,4 @@
-# AutoMix2: blind session 1 and live smoke (owner)
+# AutoMix2: blind sessions 1 and 1b, and live smoke (owner)
 
 - **Status:** Open (owner). Nothing here has been run by a person yet.
 - **Plan:** `plans/2026-12-12-automix2.md` (tasks C2 and E2); branch `research/automix2`.
@@ -14,14 +14,26 @@ merged). About 45–60 minutes; it saves as you go, so it can be split over seve
 2. Open `http://127.0.0.1:8765/` in your browser (it only listens on this PC).
 3. Each page holds the same song change made several ways, under letters, in a random order. Play each version from
    its start; press **M** the moment you notice the music moving to the next song; rate it from *jarring* to
-   *seamless*; tick any fault you heard. Some pages come back later on purpose.
+   *seamless*; say **how mixed** it sounded (*not mixed*: one song fades or cuts into the next; *partly mixed*; *mixed
+   like a DJ*: both songs playing together, in time); tick any fault you heard. Some pages come back later on purpose.
 4. When done (or after any sitting), stop the server with Ctrl+C. The analysis is
    `py -I scripts/automix2/analyze_ratings.py lab-out/session-1 --out lab-out/session-1/report.md --weights lab-out/session-1/weights.json`
-   (or ask Claude to run it): per-system ratings, how consistent the repeats were, when the change was noticed, the
-   faults, and the score's weights fitted to your ratings.
+   (or ask Claude to run it): per-system ratings, how consistent the repeats were, when the change was noticed, how
+   mixed each version sounded, the faults, and the score's weights fitted to your ratings.
 
 - [ ] Session 1 rated (pages: __ of 19)
 - [ ] Report read; weights applied to the score (Claude)
+
+## Blind session 1b (blends against fades and cuts)
+
+Session 1 holds no beat-matched blend at all (on shuffled pairs AutoMix2 rarely finds one), so it cannot tell whether
+you prefer real mixes. Session 1b (`lab-out/session-1b/`, 10 pages: 8 tempo-compatible song pairs and 2 hidden
+repeats, 40 clips, about 21 minutes of audio) puts the same pair side by side as a beat-matched Phrase Blend, a long
+fade, a cut on the one, AutoMix2's own choice (Balanced) and your AutoMix settings. Four of the eight blends lock
+the drums within ~6–12 ms, four are typical at 16–29 ms. Same steps as session 1, with `lab-out/session-1b` in
+place of `lab-out/session-1` (run one session's server at a time).
+
+- [ ] Session 1b rated (pages: __ of 10)
 
 ## Live smoke (the app)
 
