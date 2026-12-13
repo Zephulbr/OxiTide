@@ -158,13 +158,10 @@ pub fn features(samples: &[f32], rate: f64) -> VocalFeatures {
     }
 }
 
-/// The network built into the app (`scripts/automix2/train_vocal.py`; about
-/// 70k parameters).
+/// The network built into the app: about 70k parameters, trained by
+/// `scripts/automix2/train_vocal.py` on HTDemucs's vocal stem (plan C3; its
+/// accuracy is in the plan's notes). `vocal_reference.json` pins its logits.
 static NETWORK: &[u8] = include_bytes!("vocal.onnx");
-/// Whether `NETWORK` is the trained network. While false it is a stand-in
-/// with the same layers (for the runtime test), and maps say their vocals
-/// are unknown.
-const TRAINED: bool = false;
 
 /// The network (ONNX), on rten.
 pub struct VocalModel {
@@ -172,11 +169,8 @@ pub struct VocalModel {
 }
 
 impl VocalModel {
-    /// The network built into the app (an error until it is trained).
+    /// The network built into the app.
     pub fn embedded() -> Result<Self, String> {
-        if !TRAINED {
-            return Err("the vocal network is not trained yet".into());
-        }
         Self::from_static(NETWORK)
     }
 

@@ -17,9 +17,9 @@ use super::signal::{
 };
 use crate::decode::PcmBuffer;
 
-/// Bumped whenever a map's content or meaning changes (to 2 when the trained
-/// vocal network lands: `vocal::TRAINED`).
-pub const MAP_VERSION: u32 = 1;
+/// Bumped whenever a map's content or meaning changes (2, 2026-12-13: vocal
+/// activity from the trained network; version-1 maps say vocals are unknown).
+pub const MAP_VERSION: u32 = 2;
 /// The momentary loudness curve's step and window.
 pub const LOUDNESS_STEP_S: f64 = 0.1;
 const MOMENTARY_S: f64 = 0.4;

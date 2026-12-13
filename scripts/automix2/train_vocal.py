@@ -15,10 +15,10 @@ on the crop only, as the maps run it.
       --feat lab-out/vocal/feat --teacher lab-out/vocal/teacher \
       --set lab-out/vocal/set.tsv --out lab-out/vocal/model
 
-Writes vocal.onnx, reference.json (a fixed input and the network's logits, for
-the Rust test that checks rten reads the model as PyTorch does) and
-report.md (frame and half-second accuracy on the validation and test
-artists, against the teacher).
+Writes vocal.onnx, vocal.pt (the PyTorch weights), reference.json (a fixed
+input and the network's logits, for the Rust test that checks rten reads the
+model as PyTorch does) and report.md (frame and half-second accuracy on the
+validation and test artists, against the teacher).
 """
 
 import argparse
@@ -217,7 +217,12 @@ def main():
             if split != "train" and subset:
                 results[f"{split}, {source} ({len(subset)})"] = evaluate(model, subset)
 
-    # Export, and a fixed input with its logits for the Rust test.
+    # Export, and a fixed input with its logits for the Rust test. In eval
+    # mode: `evaluate` leaves the model training, and a training-mode forward
+    # pass normalises with the batch's own statistics (the first trained
+    # network's reference was computed so and missed rten by up to 6 logits).
+    model.eval()
+    torch.save(model.state_dict(), os.path.join(args.out, "vocal.pt"))
     onnx_path = os.path.join(args.out, "vocal.onnx")
     dummy = torch.zeros(1, 1, MEL, 200)
     torch.onnx.export(model, dummy, onnx_path, input_names=["mel"], output_names=["logits"],
