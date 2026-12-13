@@ -127,7 +127,11 @@ def main():
             ks = np.arange(int(np.ceil(start * FPS)), min(n_frames, int(end * FPS) + 1))
             vocal_db[ks] = frame_db(vocals, ks, a)
             mix_db[ks] = frame_db(seg, ks, a)
-        np.savez_compressed(target, vocal_db=vocal_db, mix_db=mix_db)
+        # Written aside and renamed, so a stop mid-write leaves no file that
+        # a restart would take as done.
+        part = os.path.join(args.out, f"{name}.part.npz")
+        np.savez_compressed(part, vocal_db=vocal_db, mix_db=mix_db)
+        os.replace(part, target)
         done += 1
         took = time.time() - t0
         print(f"{name}: {audio_s:.0f}s of audio in {took:.1f}s "
