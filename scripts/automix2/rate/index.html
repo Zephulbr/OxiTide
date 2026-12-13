@@ -55,6 +55,10 @@
   .faults { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { font-size: 13px; padding: 3px 10px; border-radius: 999px; }
   .chip[aria-pressed="true"] { background: var(--warn); border-color: var(--warn); color: #1a1010; }
+  .feel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .feel .label { color: var(--muted); font-size: 13px; margin-right: 4px; }
+  .feel button { font-size: 13px; padding: 3px 12px; }
+  .feel button[aria-checked="true"] { background: var(--accent-2); border-color: var(--accent-2); color: #0f1d18; font-weight: 600; }
   .hint { color: var(--muted); font-size: 13px; }
   textarea { width: 100%; min-height: 60px; background: var(--panel); color: var(--text); border: 1px solid var(--line);
              border-radius: var(--radius); padding: 10px 12px; font: inherit; resize: vertical; }
@@ -77,6 +81,7 @@
     <ol>
       <li>Play each version from the start. Press <kbd>M</kbd> (or <b>Mark change</b>) the moment you notice the music moving to the next song. Don't press it if you never notice.</li>
       <li>Rate how smooth and pleasing the change felt, from <i>jarring</i> to <i>seamless</i>. Compare the versions on the page with each other.</li>
+      <li>Say how mixed it sounded: <i>not mixed</i> (one song fades or cuts into the next), <i>partly mixed</i>, or <i>mixed like a DJ</i> (both songs playing together, in time, handing over the music). This is separate from smoothness: a smooth fade is still not mixed.</li>
       <li>Tick a fault if you heard one. That's optional, but it helps tune the system.</li>
     </ol>
     <p>Keys: <kbd>1</kbd>–<kbd>9</kbd> play a version, <kbd>Space</kbd> pause or resume, <kbd>M</kbd> mark, <kbd>←</kbd>/<kbd>→</kbd> skip 5 s. Use your usual volume and the same headphones or speakers for the whole session. Everything is saved as you go, so you can stop and come back later.</p>
@@ -110,6 +115,7 @@ const FAULTS = [
   ["vocals", "Vocals clash"], ["warble", "Warbly or processed"], ["key", "Off-key"],
 ];
 const SCALE = ["Jarring", "Noticeable", "Okay", "Smooth", "Seamless"];
+const FEEL = [["fade", "Not mixed"], ["part", "Partly mixed"], ["mixed", "Mixed like a DJ"]];
 const ICON_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>';
 const ICON_PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
 
@@ -142,7 +148,7 @@ function position(c) {
 }
 
 function saveClip(c) {
-  post({ kind: "clip", page, clip: c.id, rating: c.rating, faults: [...c.faults], marks: c.marks,
+  post({ kind: "clip", page, clip: c.id, rating: c.rating, feel: c.feel, faults: [...c.faults], marks: c.marks,
          plays: c.plays, heard_to_end: c.heardToEnd, listened_s: Math.round(c.listened * 10) / 10 });
 }
 
@@ -221,14 +227,15 @@ function renderClip(c) {
   c.value.classList.toggle("unset", c.rating === null);
   c.slider.setAttribute("aria-valuetext", c.rating === null ? "not rated"
     : c.rating + ", " + SCALE[Math.min(4, Math.floor(c.rating / 20))]);
+  c.feelBtns.forEach((b) => b.setAttribute("aria-checked", String(b.dataset.feel === c.feel)));
   renderTime(c);
   updateNav();
 }
 
 function updateNav() {
-  const missing = clips.filter((c) => c.rating === null).length;
+  const missing = clips.filter((c) => c.rating === null || c.feel === null).length;
   $("next").disabled = missing > 0;
-  $("next").title = missing ? missing + " version(s) still to rate" : "";
+  $("next").title = missing ? missing + " version(s) still to rate (smoothness and how mixed)" : "";
   $("prev").disabled = page === 0;
 }
 
@@ -247,6 +254,10 @@ function build(c, i) {
       <div class="rating"><input type="range" min="0" max="100" step="1" aria-label="Rating for ${c.letter}"><span class="value"></span></div>
       <div class="scale">${SCALE.map((s) => `<span>${s}</span>`).join("")}</div>
     </div>
+    <div class="feel" role="radiogroup" aria-label="How mixed did ${c.letter} sound?">
+      <span class="label">How mixed:</span>
+      ${FEEL.map(([key, label]) => `<button role="radio" data-feel="${key}">${label}</button>`).join("")}
+    </div>
     <div class="faults"></div>`;
   c.el = el;
   c.playBtn = el.querySelector(".play");
@@ -256,6 +267,10 @@ function build(c, i) {
   c.time = el.querySelector(".time");
   c.slider = el.querySelector("input");
   c.value = el.querySelector(".value");
+  c.feelBtns = [...el.querySelectorAll(".feel button")];
+  c.feelBtns.forEach((b) => {
+    b.onclick = () => { c.feel = b.dataset.feel; renderClip(c); saveClip(c); };
+  });
   c.slider.value = c.rating === null ? 50 : c.rating;
   const save = debounce(() => saveClip(c), 400);
   c.playBtn.onclick = () => toggle(c);
@@ -306,7 +321,8 @@ async function showPage(n) {
   clips = session.pages[page].clips.map((spec, i) => {
     const prev = saved.clips[page + ":" + spec.id] || {};
     return { id: spec.id, url: spec.url, dur: spec.dur, letter: String.fromCharCode(65 + i),
-             rating: prev.rating ?? null, faults: new Set(prev.faults || []), marks: prev.marks || [],
+             rating: prev.rating ?? null, feel: prev.feel ?? null,
+             faults: new Set(prev.faults || []), marks: prev.marks || [],
              plays: prev.plays || 0, heardToEnd: !!prev.heard_to_end, listened: prev.listened_s || 0,
              seeked: (prev.plays || 0) > 0, pos: 0, src: null, buffer: null };
   });

@@ -8,7 +8,8 @@ Usage:
 
 Reads key.json and ratings.jsonl (the last record per clip counts). Reports:
 per-system ratings and wins, the hidden repeats' consistency, when the change
-was noticed ("mark the change", first listens only), ticked faults, how well
+was noticed ("mark the change", first listens only), how mixed each version
+sounded (per system and per AutoMix2 recipe), ticked faults, how well
 the hand-set composite ranks the versions on each page, and a fit of the
 composite's term weights to the ratings: a pairwise logistic model on the
 versions of each page, non-negative and pulled toward the hand weights,
@@ -137,11 +138,23 @@ def load(session):
         rows.append({
             "page": k["page"], "pair": k["pair"], "clip": clip_id, "systems": k["systems"],
             "repeat_of": key["pages"][k["page"]]["repeat_of"], "rating": float(r["rating"]),
+            "feel": r.get("feel"), "recipe": recipe_of(k.get("note", "")),
             "faults": r.get("faults", []), "marks": r.get("marks", []), "touch_s": k["touch_s"],
             "overlap": k["overlap"], "pens": penalties(k["score"]),
             "composite": k["score"].get("composite", 0.0),
         })
     return key, rows
+
+
+# "How mixed did it sound?" (the page's second question), as a number.
+FEEL = {"fade": 0, "part": 1, "mixed": 2}
+RECIPES = ("phrase_blend", "cut_on_the_one", "echo_out", "filter_handoff", "beat_segue", "long_fade")
+
+
+def recipe_of(note):
+    """An AutoMix2 render's recipe (its note starts with it), else "-"."""
+    word = note.split(" ", 1)[0] if note else ""
+    return word if word in RECIPES else "-"
 
 
 def simulate(session, seed):
@@ -158,8 +171,11 @@ def simulate(session, seed):
         for clip_id, k in key["clips"].items():
             rating = composite(penalties(k["score"]), taste) + rng.gauss(0, 6)
             mark = k["overlap"][0] + rng.uniform(0.5, 4.0)
+            recipe = recipe_of(k.get("note", ""))
+            feel = ("mixed" if recipe == "phrase_blend"
+                    else "part" if k["overlap"][1] - k["overlap"][0] > 6.0 else "fade")
             f.write(json.dumps({"kind": "clip", "page": k["page"], "clip": clip_id,
-                                "rating": int(max(0, min(100, round(rating)))),
+                                "rating": int(max(0, min(100, round(rating)))), "feel": feel,
                                 "faults": ["dip"] if k["score"].get("loud_dip_lu", 0) > 6 else [],
                                 "marks": [{"t": round(mark, 2), "first": True}], "plays": 1,
                                 "heard_to_end": True, "listened_s": 40}) + "\n")
@@ -320,6 +336,36 @@ def main():
         say(f"| {s} | {n} | {noticed / n:.0%} | {early / n:.0%} | "
             f"{(st.median(delays) if delays else float('nan')):.1f} |")
     say("")
+
+    # How mixed it sounded (the owner's target: mixing, not fading).
+    say("## How mixed it sounded (first showings)\n")
+    say("| system | answered | not mixed | partly | mixed like a DJ | mean (0–2) |")
+    say("|---|---|---|---|---|---|")
+    for s in systems:
+        v = [FEEL[r["feel"]] for r in by_sys[s] if r["feel"] in FEEL]
+        if v:
+            say(f"| {s} | {len(v)} | {v.count(0) / len(v):.0%} | {v.count(1) / len(v):.0%} | "
+                f"{v.count(2) / len(v):.0%} | {st.mean(v):.2f} |")
+    say("")
+    flat_feel = [r for r in rows if r["page"] in first_pages and r["feel"] in FEEL]
+    if flat_feel:
+        say("Smoothness by how mixed it sounded:\n")
+        say("| sounded | versions | mean rating |")
+        say("|---|---|---|")
+        for name, k in FEEL.items():
+            v = [r["rating"] for r in flat_feel if FEEL[r["feel"]] == k]
+            if v:
+                say(f"| {name} | {len(v)} | {st.mean(v):.1f} |")
+        say("")
+        say("AutoMix2 versions by recipe:\n")
+        say("| recipe | versions | mean rating | mean mixed (0–2) |")
+        say("|---|---|---|---|")
+        for recipe in RECIPES:
+            v = [r for r in flat_feel if r["recipe"] == recipe]
+            if v:
+                say(f"| {recipe} | {len(v)} | {st.mean(r['rating'] for r in v):.1f} | "
+                    f"{st.mean(FEEL[r['feel']] for r in v):.2f} |")
+        say("")
 
     # Faults.
     say("## Faults ticked (share of versions)\n")

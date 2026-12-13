@@ -91,6 +91,10 @@ def main():
     ap.add_argument("--shard", default="0/1", help="i/n: every n-th track from the i-th")
     ap.add_argument("--excerpt-s", type=float, default=EXCERPT_S)
     args = ap.parse_args()
+    # Logs are usually redirected to files, whose default Windows code page
+    # cannot print every track name (a Japanese title once killed a worker).
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
     if args.threads:
         torch.set_num_threads(args.threads)
     shard, shards = (int(v) for v in args.shard.split("/"))

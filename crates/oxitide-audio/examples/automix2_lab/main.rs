@@ -281,7 +281,7 @@ fn render_cmd(args: &Args) -> ExitCode {
         eprintln!(
             "usage: automix2_lab render --pairs pairs.tsv --out <dir> --maps <dir>[,<dir>] \
              [--systems cut,v1-classic,v1-auto,v1-owner,am2-subtle,am2-balanced,am2-bold] \
-             [--wav 1] [--verify 3] [--only <recipe>] [--vocal-score all|final|none]"
+             [--wav 1] [--verify 3] [--only <recipe>] [--as <name>] [--vocal-score all|final|none]"
         );
         return ExitCode::from(2);
     };
@@ -301,6 +301,11 @@ fn render_cmd(args: &Args) -> ExitCode {
     let write_wav = args.get("wav").is_some();
     let verify: usize = args.get("verify").and_then(|v| v.parse().ok()).unwrap_or(3);
     let only = args.get("only");
+    let shown_as = args.get("as");
+    if shown_as.is_some() && systems.len() != 1 {
+        eprintln!("--as names one system: give exactly one in --systems");
+        return ExitCode::from(2);
+    }
     // Where vocal clashes are measured: `all` (default), `final` (the verify
     // step is blind to them, as before vocals existed: reproduces older runs'
     // choices while their final scores measure vocals), `none`.
@@ -355,10 +360,16 @@ fn render_cmd(args: &Args) -> ExitCode {
                 }
                 s => render_v1(&a, &b, s, CONTEXT_S),
             };
-            let Some(render) = render else {
+            let Some(mut render) = render else {
                 eprintln!("pair {i}: {system} produced nothing");
                 continue;
             };
+            // `--as`: the one system under another name (forced recipes kept
+            // apart from the planner's own choice in a listening session).
+            if let Some(name) = shown_as {
+                render.system = name.to_string();
+            }
+            let system = render.system.clone();
             let card = score_render(&render, map_a.as_ref(), map_b.as_ref(), final_vocals);
             let row = score_row(i, a_path, b_path, &render, &card);
             eprintln!(
