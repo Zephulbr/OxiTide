@@ -281,7 +281,7 @@ fn render_cmd(args: &Args) -> ExitCode {
         eprintln!(
             "usage: automix2_lab render --pairs pairs.tsv --out <dir> --maps <dir>[,<dir>] \
              [--systems cut,v1-classic,v1-auto,v1-owner,am2-subtle,am2-balanced,am2-bold] \
-             [--wav 1] [--verify 3] [--only <recipe>]"
+             [--wav 1] [--verify 3] [--only <recipe>] [--vocal-score all|final|none]"
         );
         return ExitCode::from(2);
     };
@@ -301,6 +301,12 @@ fn render_cmd(args: &Args) -> ExitCode {
     let write_wav = args.get("wav").is_some();
     let verify: usize = args.get("verify").and_then(|v| v.parse().ok()).unwrap_or(3);
     let only = args.get("only");
+    // Where vocal clashes are measured: `all` (default), `final` (the verify
+    // step is blind to them, as before vocals existed: reproduces older runs'
+    // choices while their final scores measure vocals), `none`.
+    let vocal_score = args.get("vocal-score").unwrap_or("all");
+    let verify_vocals = vocal_score == "all";
+    let final_vocals = vocal_score != "none";
     let out = PathBuf::from(out);
     let _ = std::fs::create_dir_all(&out);
     let pairs = read_pairs(pairs);
@@ -337,7 +343,7 @@ fn render_cmd(args: &Args) -> ExitCode {
                     };
                     let recent = recents.entry(system.clone()).or_default();
                     let scorer = |r: &Render, _: &TrackMap, _: &Structure| {
-                        score_render(r, Some(ma), Some(mb)).composite
+                        score_render(r, Some(ma), Some(mb), verify_vocals).composite
                     };
                     render_am2(&a, &b, ma, mb, s, CONTEXT_S, verify, recent, only, &scorer).map(
                         |(r, recipe)| {
@@ -353,7 +359,7 @@ fn render_cmd(args: &Args) -> ExitCode {
                 eprintln!("pair {i}: {system} produced nothing");
                 continue;
             };
-            let card = score_render(&render, map_a.as_ref(), map_b.as_ref());
+            let card = score_render(&render, map_a.as_ref(), map_b.as_ref(), final_vocals);
             let row = score_row(i, a_path, b_path, &render, &card);
             eprintln!(
                 "pair {i} {:<11} score {:5.1}  dip {:4.1} bump {:4.1} hole {:4.1}s bass {:4.1}s flam {} rough {:+.3} nov {:+.1} jerk {:.2} clip {:.4} cut {:.1}s  {}",
@@ -424,10 +430,15 @@ fn vocal_model() -> Option<&'static oxitide_audio::automix2::vocal::VocalModel> 
         .as_ref()
 }
 
-fn score_render(render: &Render, map_a: Option<&TrackMap>, map_b: Option<&TrackMap>) -> Scorecard {
+fn score_render(
+    render: &Render,
+    map_a: Option<&TrackMap>,
+    map_b: Option<&TrackMap>,
+    vocals: bool,
+) -> Scorecard {
     // Vocals as heard, from the rendered decks themselves: the same measure
     // for every system, whatever its maps knew.
-    let heard = vocal_model().and_then(|model| {
+    let heard = vocal_model().filter(|_| vocals).and_then(|model| {
         oxitide_audio::automix2::vocal::heard(
             model,
             &render.out_deck,
@@ -817,29 +828,51 @@ fn main() -> ExitCode {
 
 /// Adds vocal activity to maps made before it existed (version 1), from each
 /// track's audio, without tracking its beats again (nothing else in a map
-/// changed with version 2): `vocals --maps <dir> <inputs>...`.
+/// changed with version 2): `vocals --maps <dir> [--blank 1] <inputs>...`.
+/// `--blank 1` (no inputs) brings every map in the folder to the current
+/// version with its vocals unknown: copies of older maps that plan exactly as
+/// they did (the lab's re-scoring of earlier runs).
 fn vocals_cmd(args: &Args) -> ExitCode {
     use oxitide_audio::automix2::{vocal, MAP_VERSION};
     let Some(dir) = args.get("maps") else {
-        eprintln!("usage: automix2_lab vocals --maps <dir> <inputs>...");
+        eprintln!("usage: automix2_lab vocals --maps <dir> (--blank 1 | <inputs>...)");
         return ExitCode::from(2);
     };
+    let dir = PathBuf::from(dir);
+    let read = |file: &Path| -> Option<TrackMap> {
+        let json = std::fs::read_to_string(file).ok()?;
+        serde_json::from_str(&json)
+            .map_err(|e| eprintln!("{}: {e}", file.display()))
+            .ok()
+    };
+    if args.get("blank").is_some() {
+        let mut done = 0;
+        let files = std::fs::read_dir(&dir).into_iter().flatten().flatten();
+        for file in files.map(|e| e.path()) {
+            if !file.to_string_lossy().ends_with(".map.json") {
+                continue;
+            }
+            let Some(mut map) = read(&file) else {
+                continue;
+            };
+            map.version = MAP_VERSION;
+            map.vocals = false;
+            map.units.iter_mut().for_each(|u| u.vocal = 0.0);
+            if map.is_valid() && std::fs::write(&file, map.to_json()).is_ok() {
+                done += 1;
+            }
+        }
+        eprintln!("{done} maps blanked");
+        return ExitCode::SUCCESS;
+    }
     let Some(model) = vocal_model() else {
         return ExitCode::FAILURE;
     };
-    let dir = PathBuf::from(dir);
     let (mut done, mut skipped) = (0, 0);
     for path in collect_inputs(&args.rest) {
         let file = dir.join(map_name(&path));
-        let Ok(json) = std::fs::read_to_string(&file) else {
+        let Some(mut map) = read(&file) else {
             continue;
-        };
-        let mut map: TrackMap = match serde_json::from_str(&json) {
-            Ok(m) => m,
-            Err(e) => {
-                eprintln!("{}: {e}", file.display());
-                continue;
-            }
         };
         if map.version == MAP_VERSION && map.vocals {
             skipped += 1;
