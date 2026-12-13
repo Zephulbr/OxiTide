@@ -104,7 +104,9 @@ def main():
     # Hidden repeats: copies of some pages, placed in the second half and at
     # least 5 pages after the original (skipped when the session is too short).
     order = list(chosen)
-    for p in rng.sample(chosen, min(args.repeats, len(chosen))):
+    # Only pages early enough to come back 5 or more pages later.
+    placeable = chosen[: max(0, len(chosen) - 5)]
+    for p in rng.sample(placeable, min(args.repeats, len(placeable))):
         for _ in range(100):
             at = rng.randint(len(order) // 2, len(order))
             if at - order.index(p) >= 5:

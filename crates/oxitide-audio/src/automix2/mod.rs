@@ -11,6 +11,7 @@
 //! - `plan`: candidates × recipes, costed from predicted scorecard terms.
 //! - `render`: plays a `TransitionScript` (with `stretch`, `dsp`, `align`).
 //! - `score`: the scorecard of a rendered transition.
+//! - `vocal`: vocal activity per frame and beat (a small network on `rten`).
 
 pub mod align;
 pub mod beats;
@@ -23,13 +24,14 @@ pub mod signal;
 pub mod store;
 pub mod stretch;
 pub mod structure;
+pub mod vocal;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use beats::{BeatModel, BeatTrack, ModelSize};
 pub use map::{BeatUnit, MapAnalyzer, MapError, TrackMap, MAP_VERSION};
-pub use store::{MapStatus, MapStore};
+pub use store::{clear_map_cache, MapStatus, MapStore};
 
 /// What an AutoMix2 transition did, for the readout and the transition log
 /// (`TransitionReport::automix2`).
@@ -110,13 +112,8 @@ impl PcmSink for MapSink<'_> {
     }
 }
 
-/// Map a file (local, or a TIDAL cache entry). Blocking; run it on a thread
-/// of its own.
-pub fn analyze_path(
-    path: &Path,
-    model: &mut BeatModel,
-    cancel: &AtomicBool,
-) -> Result<TrackMap, MapError> {
+/// Decode a file into a `MapAnalyzer`.
+fn decode_for_map(path: &Path, cancel: &AtomicBool) -> Result<MapAnalyzer, MapError> {
     let mut sink = MapSink {
         analyzer: None,
         cancel,
@@ -127,8 +124,22 @@ pub fn analyze_path(
         return Err(e);
     }
     decoded.map_err(MapError::File)?;
-    let analyzer = sink.analyzer.ok_or_else(|| {
-        MapError::File(crate::Error::File(format!("{}: no audio", path.display())))
-    })?;
-    analyzer.finish(model)
+    sink.analyzer
+        .ok_or_else(|| MapError::File(crate::Error::File(format!("{}: no audio", path.display()))))
+}
+
+/// Map a file (local, or a TIDAL cache entry). Blocking; run it on a thread
+/// of its own.
+pub fn analyze_path(
+    path: &Path,
+    model: &mut BeatModel,
+    cancel: &AtomicBool,
+) -> Result<TrackMap, MapError> {
+    decode_for_map(path, cancel)?.finish(model)
+}
+
+/// A file as the maps hear it: analysis-rate mono, its rate, and the
+/// track's length in seconds (the lab's vocal features).
+pub fn decode_mono(path: &Path) -> Result<(Vec<f32>, u32, f64), MapError> {
+    Ok(decode_for_map(path, &AtomicBool::new(false))?.into_mono())
 }

@@ -2266,6 +2266,19 @@ fn require_player(state: &AppState) -> Result<Arc<Player>, String> {
         .ok_or_else(|| "playback is not ready".to_string())
 }
 
+/// AutoMix2's maps (AM2-D3) are cached beside the audio cache, in a folder of
+/// their own (the audio cache only touches its own files), and "Clear cache"
+/// (now or on exit) clears them with it.
+pub(crate) fn automix2_maps_dir(cache: &DiskCache) -> std::path::PathBuf {
+    cache.dir().join("automix2")
+}
+
+/// Clears the audio cache and AutoMix2's maps.
+pub(crate) fn clear_disk_cache(cache: &DiskCache) {
+    cache.clear();
+    oxitide_audio::automix2::clear_map_cache(&automix2_maps_dir(cache));
+}
+
 /// Build the app's playback engine: the router as its resolver, the output, the
 /// media sessions, Discord and the event subscribers. It runs once at startup,
 /// on its own thread (`main.rs`); nothing else builds an engine (V2-D2).
@@ -2279,9 +2292,7 @@ pub(crate) fn build_player(
     // (V2-D24). TIDAL's resolver lives in the registry, built at sign-in.
     let local = sources.local();
     let resolver = Arc::new(crate::sources::Router::new(sources));
-    // AutoMix2's maps (AM2-D3) are cached beside the audio cache, in a
-    // folder of their own (the audio cache only touches its own files).
-    let automix2_maps = cache.dir().join("automix2");
+    let automix2_maps = automix2_maps_dir(&cache);
     let engine = Engine::new(
         resolver,
         || Arc::new(HttpFetcher::default()),
@@ -5062,7 +5073,8 @@ pub fn open_config_folder(app: tauri::AppHandle) -> Result<(), String> {
 
 #[tauri::command(async)]
 pub fn clear_cache(state: State<'_, AppState>) -> Result<(), String> {
-    require_cache(&state)?.clear();
+    let cache = require_cache(&state)?;
+    clear_disk_cache(&cache);
     Ok(())
 }
 

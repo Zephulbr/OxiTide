@@ -26,6 +26,14 @@ use super::map::TrackMap;
 const MEMORY_MAPS: usize = 12;
 /// Requests waiting at most; older ones are dropped.
 const QUEUE_MAX: usize = 4;
+/// The disk cache's size at most (a map is about 170 KB gzipped, so some
+/// 1,500 tracks). Over it, the least recently used maps go until it is back
+/// under `DISK_TRIM_TO` of it, so a full cache is not scanned on every map.
+const DISK_BUDGET: u64 = 256 * 1024 * 1024;
+const DISK_TRIM_TO: f64 = 0.9;
+/// File name endings of a map and of one being written.
+const MAP_SUFFIX: &str = ".map.json.gz";
+const PART_SUFFIX: &str = ".map.json.part";
 
 /// What the store is doing, for the Settings readout.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -71,7 +79,66 @@ fn file_name(key: &str) -> String {
         h ^= *b as u64;
         h = h.wrapping_mul(0x0100_0000_01b3);
     }
-    format!("{h:016x}.map.json.gz")
+    format!("{h:016x}{MAP_SUFFIX}")
+}
+
+/// Removes every map in the disk cache folder `dir` (the app's "Clear
+/// cache", now or on exit). Memory is left alone: it holds a few maps at
+/// most and goes with the process.
+pub fn clear_map_cache(dir: &Path) {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in read.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.ends_with(MAP_SUFFIX) || name.ends_with(PART_SUFFIX) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Keeps the maps in `dir` within `budget` bytes: when over, the least
+/// recently used go (by modification time, which a read refreshes) until
+/// the rest fit in `DISK_TRIM_TO` of it.
+fn trim_disk(dir: &Path, budget: u64) {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut maps: Vec<(std::time::SystemTime, u64, PathBuf)> = read
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(MAP_SUFFIX))
+        .filter_map(|entry| {
+            let meta = entry.metadata().ok()?;
+            Some((
+                meta.modified().unwrap_or(std::time::UNIX_EPOCH),
+                meta.len(),
+                entry.path(),
+            ))
+        })
+        .collect();
+    let mut total: u64 = maps.iter().map(|(_, size, _)| size).sum();
+    if total <= budget {
+        return;
+    }
+    let target = (budget as f64 * DISK_TRIM_TO) as u64;
+    maps.sort_by_key(|(modified, _, _)| *modified);
+    for (_, size, path) in maps {
+        if total <= target {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(size);
+        }
+    }
+}
+
+/// Marks a map in the disk cache as just used, for `trim_disk`.
+fn touch(path: &Path) {
+    let _ = std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .and_then(|file| file.set_modified(std::time::SystemTime::now()));
 }
 
 /// The model to load from `dir`: the full one when present, else the small.
@@ -189,12 +256,14 @@ impl Shared {
 
     fn read_disk(&self, key: &str) -> Option<TrackMap> {
         let path = self.dir.as_ref()?.join(file_name(key));
-        let file = std::fs::File::open(path).ok()?;
+        let file = std::fs::File::open(&path).ok()?;
         let mut json = String::new();
         flate2::read::GzDecoder::new(file)
             .read_to_string(&mut json)
             .ok()?;
-        TrackMap::from_json(&json)
+        let map = TrackMap::from_json(&json)?;
+        touch(&path);
+        Some(map)
     }
 
     fn write_disk(&self, key: &str, map: &TrackMap) {
@@ -209,7 +278,7 @@ impl Shared {
             gz.finish()?.sync_all()
         });
         match written.and_then(|_| std::fs::rename(&part, &path)) {
-            Ok(()) => {}
+            Ok(()) => trim_disk(dir, DISK_BUDGET),
             Err(e) => {
                 let _ = std::fs::remove_file(&part);
                 tracing::warn!("AutoMix2 map cache write failed: {e}");
@@ -320,6 +389,50 @@ mod tests {
         assert!(mem
             .get(&TrackRef::new("local", &format!("t{}", MEMORY_MAPS + 2)).unwrap())
             .is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_disk_cache_keeps_the_recently_used_maps_within_its_budget() {
+        let dir = temp_dir("trim");
+        let map = synthetic_map(60.0, 120.0, 8, |_| -10.0);
+        let store = MapStore::new(None, Some(dir.clone()));
+        let tracks: Vec<TrackRef> = (0..3)
+            .map(|i| TrackRef::new("local", &format!("t{i}")).unwrap())
+            .collect();
+        for track in &tracks {
+            store.insert(track, map.clone());
+        }
+        let path_of = |i: usize| dir.join(file_name(&key_of(&tracks[i])));
+        // Oldest first: t0, t1, t2.
+        let base = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        for i in 0..3 {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(path_of(i))
+                .unwrap()
+                .set_modified(base + std::time::Duration::from_secs(i as u64))
+                .unwrap();
+        }
+        // Reading t0 from disk (a fresh store: nothing in memory) makes it
+        // the most recently used.
+        assert!(MapStore::new(None, Some(dir.clone()))
+            .get(&tracks[0])
+            .is_some());
+        let size = std::fs::metadata(path_of(0)).unwrap().len();
+        // Room for two and a bit: trimming to 90% leaves two, so t1 goes.
+        trim_disk(&dir, size * 2 + size / 2);
+        assert!(path_of(0).is_file());
+        assert!(!path_of(1).is_file());
+        assert!(path_of(2).is_file());
+        // Within the budget nothing goes.
+        trim_disk(&dir, size * 2);
+        assert!(path_of(0).is_file() && path_of(2).is_file());
+        // "Clear cache" takes the rest, and leaves other files alone.
+        std::fs::write(dir.join("other.txt"), b"x").unwrap();
+        clear_map_cache(&dir);
+        assert!(!path_of(0).is_file() && !path_of(2).is_file());
+        assert!(dir.join("other.txt").is_file());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

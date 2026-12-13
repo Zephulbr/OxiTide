@@ -916,7 +916,7 @@ fn run_exit_work(app_handle: &tauri::AppHandle) {
     let config = state.config();
     if config.cache.clear_on_exit {
         if let Some(cache) = state.cache() {
-            cache.clear();
+            commands::clear_disk_cache(&cache);
         }
     }
     // Last: a scan stops within a second, and the flushes above must not wait for it.

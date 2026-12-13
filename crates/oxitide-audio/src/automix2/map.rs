@@ -234,6 +234,14 @@ impl MapAnalyzer {
         }
     }
 
+    /// The analysis-rate mono, its rate, and the track's length in seconds,
+    /// without the analysis (the lab's vocal features).
+    pub fn into_mono(mut self) -> (Vec<f32>, u32, f64) {
+        self.decim.finish(&mut self.mono);
+        let duration_s = self.frames as f64 / self.rate as f64;
+        (self.mono, self.rate / self.factor, duration_s)
+    }
+
     /// Track beats and summarise the track.
     pub fn finish(mut self, model: &mut BeatModel) -> Result<TrackMap, MapError> {
         self.decim.finish(&mut self.mono);

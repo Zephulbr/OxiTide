@@ -391,13 +391,20 @@ fn render_cmd(args: &Args) -> ExitCode {
             }
         }
         eprintln!("pair {i} done in {:.1?}", t.elapsed());
+        // After every pair, so a run that is stopped part way still leaves
+        // the scores of the pairs it finished.
+        write_scores(&out, &csv, &json);
     }
+    write_scores(&out, &csv, &json);
+    ExitCode::SUCCESS
+}
+
+fn write_scores(out: &Path, csv: &[String], json: &[serde_json::Value]) {
     let _ = std::fs::write(out.join("scores.csv"), csv.join("\n"));
     let _ = std::fs::write(
         out.join("scores.json"),
-        serde_json::to_string_pretty(&json).unwrap_or_default(),
+        serde_json::to_string_pretty(json).unwrap_or_default(),
     );
-    ExitCode::SUCCESS
 }
 
 fn write_wav_file(path: &Path, render: &Render) -> std::io::Result<()> {
@@ -776,6 +783,64 @@ fn main() -> ExitCode {
         "explain" => explain_cmd(&args),
         "align" => align_cmd(&args),
         "attacks" => attacks_cmd(&args),
+        "vfeatures" => vfeatures_cmd(&args),
         _ => usage(),
     }
+}
+
+/// The vocal model's input features for each file, as `<name>.vfeat.npy`
+/// (`frames × MEL` float32), with `index.tsv` (name, path, seconds, frames,
+/// analysis rate): what `scripts/automix2/vocal_teacher.py` labels and
+/// `train_vocal.py` trains on. The same code computes them in the maps.
+fn vfeatures_cmd(args: &Args) -> ExitCode {
+    use oxitide_audio::automix2::vocal;
+    let Some(out) = args.get("out") else {
+        eprintln!("usage: automix2_lab vfeatures --out <dir> <inputs>...");
+        return ExitCode::from(2);
+    };
+    let out = PathBuf::from(out);
+    let _ = std::fs::create_dir_all(&out);
+    let mut index = Vec::new();
+    for path in collect_inputs(&args.rest) {
+        let t = Instant::now();
+        let (mono, rate, duration_s) = match oxitide_audio::automix2::decode_mono(&path) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("{}: {e}", path.display());
+                continue;
+            }
+        };
+        let feats = vocal::features(&mono, rate as f64);
+        let name = map_name(&path).trim_end_matches(".map.json").to_string();
+        let file = out.join(format!("{name}.vfeat.npy"));
+        if let Err(e) = write_npy(&file, feats.frames, vocal::MEL, &feats.data) {
+            eprintln!("{}: {e}", file.display());
+            continue;
+        }
+        index.push(format!(
+            "{name}\t{}\t{duration_s:.3}\t{}\t{rate}",
+            path.display(),
+            feats.frames
+        ));
+        eprintln!("{name}: {} frames in {:.1?}", feats.frames, t.elapsed());
+    }
+    let _ = std::fs::write(out.join("index.tsv"), index.join("\n") + "\n");
+    ExitCode::SUCCESS
+}
+
+/// A float32 `.npy` (format 1.0) of `rows × cols`, row-major.
+fn write_npy(path: &Path, rows: usize, cols: usize, data: &[f32]) -> std::io::Result<()> {
+    let dict = format!("{{'descr': '<f4', 'fortran_order': False, 'shape': ({rows}, {cols}), }}");
+    // Magic, version and length (10 bytes), the dict, padding and a newline:
+    // a multiple of 64 bytes in all.
+    let pad = (64 - (10 + dict.len() + 1) % 64) % 64;
+    let header = format!("{dict}{}\n", " ".repeat(pad));
+    let mut bytes = Vec::with_capacity(10 + header.len() + data.len() * 4);
+    bytes.extend_from_slice(b"\x93NUMPY\x01\x00");
+    bytes.extend_from_slice(&(header.len() as u16).to_le_bytes());
+    bytes.extend_from_slice(header.as_bytes());
+    for v in data {
+        bytes.extend_from_slice(&v.to_le_bytes());
+    }
+    std::fs::write(path, bytes)
 }
