@@ -854,6 +854,113 @@ fn deck_loudness(map: &TrackMap, unit: usize, bands: &[f64; 5]) -> f64 {
     u.loud_db as f64 + 10.0 * (now / raw).log10()
 }
 
+/// The level trim (loudness continuity, the scorecard's volume axis): most it
+/// takes off, the excess it leaves, and its grid.
+const TRIM_MAX_DB: f64 = 6.0;
+const TRIM_TOLERANCE_DB: f64 = 0.5;
+const TRIM_STEP_S: f64 = 0.5;
+/// Half the window the trim (and the dip and bump terms) average over.
+const LEVEL_HALF_WINDOW_S: f64 = 1.5;
+
+/// The predicted mix level and the level it should hold, every `STEP_S`
+/// over `[lo, hi]`: the dip and bump model of `predict`, without the echo.
+fn level_track(inp: &PlanInput, s: &TransitionScript, lo: f64, hi: f64) -> Vec<(f64, f64, f64)> {
+    let (a, b, sa, sb) = (inp.a, inp.b, inp.sa, inp.sb);
+    let bo = reference_out_db(a, sa, s.a_map.at(s.overlap.0));
+    let bi = sb.body_start_db as f64;
+    let mut out = Vec::new();
+    let mut t = lo;
+    while t <= hi {
+        let la = if t < s.a_end_t {
+            deck_bands(a, s.a_map.at(t), &s.a, t)
+                .map_or(-120.0, |(bands, i)| deck_loudness(a, i, &bands))
+        } else {
+            -120.0
+        };
+        let lb = if t >= s.b_start_t {
+            deck_bands(b, s.b_entry_s + (t - s.b_start_t), &s.b, t)
+                .map_or(-120.0, |(bands, i)| deck_loudness(b, i, &bands))
+        } else {
+            -120.0
+        };
+        let mix = 10.0
+            * (10f64.powf(la / 10.0) + 10f64.powf(lb / 10.0))
+                .max(1e-12)
+                .log10();
+        let frac = ((t - s.overlap.0) / (s.overlap.1 - s.overlap.0).max(1e-3)).clamp(0.0, 1.0);
+        out.push((t, mix, bo + frac * (bi - bo)));
+        t += STEP_S;
+    }
+    out
+}
+
+/// `base + extra`, both piecewise linear: exact on the union of their
+/// breakpoints. A killed point stays killed.
+fn add_lanes(base: &Lane, extra: &Lane) -> Lane {
+    let mut ts: Vec<f64> = base
+        .points
+        .iter()
+        .chain(&extra.points)
+        .map(|p| p.0)
+        .collect();
+    ts.sort_by(|x, y| x.total_cmp(y));
+    ts.dedup_by(|x, y| (*x - *y).abs() < 1e-9);
+    Lane {
+        points: ts
+            .into_iter()
+            .map(|t| {
+                let v = base.at(t);
+                (
+                    t,
+                    if v <= KILL_DB {
+                        v
+                    } else {
+                        (v + extra.at(t)).max(KILL_DB)
+                    },
+                )
+            })
+            .collect(),
+    }
+}
+
+/// Takes a predicted bump out of an overlap: where the mix, averaged as the
+/// bump term averages it, rises over the level the transition should hold,
+/// both decks come down together (their balance stays as planned). Only
+/// cuts, never boosts; zero outside the overlap, so the incoming track still
+/// ends untouched. Phrase Blends measured +1.8 LU in the lab without it
+/// (2026-12-13, 28 blends), against 0.4–0.7 LU for the other recipes.
+fn trim_overlap_level(inp: &PlanInput, s: &mut TransitionScript) {
+    let (o0, o1) = s.overlap;
+    if o1 - o0 < 2.0 * TRIM_STEP_S {
+        return;
+    }
+    let track = level_track(inp, s, o0 - LEVEL_HALF_WINDOW_S, o1 + LEVEL_HALF_WINDOW_S);
+    let w = (LEVEL_HALF_WINDOW_S / STEP_S).round() as usize;
+    let excess_at = |t: f64| -> f64 {
+        let i = (((t - track[0].0) / STEP_S).round().max(0.0) as usize).min(track.len() - 1);
+        let (lo_i, hi_i) = (i.saturating_sub(w), (i + w + 1).min(track.len()));
+        let p: f64 = track[lo_i..hi_i]
+            .iter()
+            .map(|l| 10f64.powf(l.1 / 10.0))
+            .sum::<f64>()
+            / (hi_i - lo_i) as f64;
+        (10.0 * p.max(1e-12).log10() - track[i].2 - TRIM_TOLERANCE_DB).clamp(0.0, TRIM_MAX_DB)
+    };
+    let n = ((o1 - o0) / TRIM_STEP_S).ceil() as usize;
+    let mut points = vec![(o0, 0.0)];
+    for k in 1..n {
+        let t = o0 + k as f64 * TRIM_STEP_S;
+        points.push((t, -excess_at(t)));
+    }
+    points.push((o1, 0.0));
+    if points.iter().all(|p| p.1 > -0.1) {
+        return;
+    }
+    let trim = Lane::from(&points);
+    s.a.gain_db = add_lanes(&s.a.gain_db, &trim);
+    s.b.gain_db = add_lanes(&s.b.gain_db, &trim);
+}
+
 /// The predicted scorecard terms of a script, from the maps.
 fn predict(inp: &PlanInput, s: &TransitionScript) -> Vec<(&'static str, f64)> {
     let (a, b, sa, sb) = (inp.a, inp.b, inp.sa, inp.sb);
@@ -1065,7 +1172,7 @@ fn predict(inp: &PlanInput, s: &TransitionScript) -> Vec<(&'static str, f64)> {
         ("cue", cue),
         ("variety", variety),
         ("abrupt", abrupt),
-        ("prior", recipe_prior(inp.intensity, s.recipe)),
+        ("prior", prior(inp, s)),
     ]
 }
 
@@ -1125,7 +1232,42 @@ fn timbre_contrast(a: &TrackMap, a0: f64, a1: f64, b: &TrackMap, b0: f64, b1: f6
 }
 
 /// The owner's target as a prior (owner, 2026-12-12: "Adaptive DJ" — long
-/// blends when a pair fits; Subtle keeps the songs): a small cost per recipe.
+/// blends when a pair fits, a short musical hand-off on a downbeat when it
+/// doesn't; Subtle keeps the songs): a small cost per recipe, and more for a
+/// fade that crosses two steady beats, the "just a fade" the owner found in
+/// AutoMix (2026-12-13: such fades won 21 of 46 corpus pairs at Balanced).
+fn prior(inp: &PlanInput, s: &TransitionScript) -> f64 {
+    let base = recipe_prior(inp.intensity, s.recipe);
+    if !matches!(s.recipe, Recipe::LongFade | Recipe::FilterHandoff) {
+        return base;
+    }
+    let extra = match inp.intensity {
+        Intensity::Subtle => return base,
+        Intensity::Balanced => FADE_OVER_BEATS_BALANCED,
+        Intensity::Bold => FADE_OVER_BEATS_BOLD,
+    };
+    if fade_crosses_beats(inp, s) {
+        base + extra
+    } else {
+        base
+    }
+}
+
+/// Extra prior for a fade over two steady beats.
+const FADE_OVER_BEATS_BALANCED: f64 = 0.3;
+const FADE_OVER_BEATS_BOLD: f64 = 0.4;
+/// The span of each track a fade is judged on, at least.
+const FADE_JUDGE_S: f64 = 4.0;
+
+/// Whether both tracks keep a steady beat where a fade overlaps them.
+fn fade_crosses_beats(inp: &PlanInput, s: &TransitionScript) -> bool {
+    let len = (s.overlap.1 - s.overlap.0).max(FADE_JUDGE_S);
+    let xa = s.a_map.at(s.overlap.0);
+    let yb = s.b_entry_s + (s.overlap.0 - s.b_start_t).max(0.0);
+    steady_share(inp.a, xa, xa + len) >= MIN_REGION_STEADY
+        && steady_share(inp.b, yb, yb + len) >= MIN_REGION_STEADY
+}
+
 fn recipe_prior(intensity: Intensity, recipe: Recipe) -> f64 {
     use Recipe::*;
     match intensity {
@@ -1276,6 +1418,12 @@ pub fn candidates(inp: &PlanInput) -> Vec<Candidate> {
     let mut out: Vec<Candidate> = scripts
         .into_iter()
         .map(|mut script| {
+            if matches!(
+                script.recipe,
+                Recipe::PhraseBlend | Recipe::LongFade | Recipe::FilterHandoff
+            ) {
+                trim_overlap_level(inp, &mut script);
+            }
             let terms = predict(inp, &script);
             let cost = cost_of(&terms);
             script.report.cost = cost;
@@ -1423,6 +1571,124 @@ mod tests {
         let cands = candidates(&input(&a, &sa, &b, &sb, &[]));
         assert!(!cands.is_empty());
         assert!(cands.iter().all(|c| c.script.recipe != Recipe::PhraseBlend));
+    }
+
+    fn prior_term(c: &Candidate) -> f64 {
+        c.script
+            .report
+            .terms
+            .iter()
+            .find(|(n, _)| n == "prior")
+            .map(|t| t.1)
+            .unwrap()
+    }
+
+    /// The prior of the fade that starts deepest inside the outgoing body
+    /// (the cheapest fades may start after its last beat).
+    fn inner_fade_prior(cands: &[Candidate]) -> f64 {
+        let fade = cands
+            .iter()
+            .filter(|c| c.script.recipe == Recipe::LongFade)
+            .min_by(|x, y| x.script.a_start_s.total_cmp(&y.script.a_start_s))
+            .expect("a fade");
+        prior_term(fade)
+    }
+
+    #[test]
+    fn a_fade_over_two_steady_beats_costs_more_unless_subtle() {
+        let a = synthetic_map(200.0, 90.0, 8, |_| -10.0);
+        let b = other_song(synthetic_map(200.0, 140.0, 8, |_| -10.0));
+        let (sa, sb) = (analyse(&a), analyse(&b));
+        let mut inp = input(&a, &sa, &b, &sb, &[]);
+        let balanced = candidates(&inp);
+        let fade = inner_fade_prior(&balanced);
+        assert!(
+            (fade - (0.1 + FADE_OVER_BEATS_BALANCED)).abs() < 1e-9,
+            "{fade}"
+        );
+        // The beat-aware hand-offs keep their own prior.
+        let cut = balanced
+            .iter()
+            .find(|c| c.script.recipe == Recipe::CutOnTheOne)
+            .expect("a cut");
+        assert!((prior_term(cut) - 0.2).abs() < 1e-9);
+        inp.intensity = Intensity::Subtle;
+        assert_eq!(inner_fade_prior(&candidates(&inp)), 0.0);
+
+        // A beatless incoming track: a fade is the natural way in.
+        let mut ambient = other_song(synthetic_map(200.0, 140.0, 8, |_| -10.0));
+        for u in &mut ambient.units {
+            u.real = false;
+            u.conf = 0.1;
+        }
+        let s_amb = analyse(&ambient);
+        let cands = candidates(&input(&a, &sa, &ambient, &s_amb, &[]));
+        assert!((inner_fade_prior(&cands) - 0.1).abs() < 1e-9);
+    }
+
+    fn term(s: &TransitionScript, name: &str) -> f64 {
+        s.report
+            .terms
+            .iter()
+            .find(|(n, _)| n == name)
+            .map_or(0.0, |t| t.1)
+    }
+
+    #[test]
+    fn the_level_trim_takes_the_bump_out_of_a_blend_and_leaves_the_end_untouched() {
+        // Equally loud bodies: both full at the swap is where blends bump.
+        let a = synthetic_map(200.0, 124.0, 8, |_| -10.0);
+        let b = other_song(synthetic_map(200.0, 126.0, 8, |_| -10.0));
+        let (sa, sb) = (analyse(&a), analyse(&b));
+        let inp = input(&a, &sa, &b, &sb, &[]);
+        let blend = candidates(&inp)
+            .into_iter()
+            .find(|c| c.script.recipe == Recipe::PhraseBlend)
+            .expect("a blend")
+            .script;
+        assert_eq!(blend.report.why, "1:1");
+        // The same script as the recipe builds it, then 4 dB too much of the
+        // incoming deck through the middle of the overlap.
+        let (ka, kb) = (
+            bar_index_at(&sa, blend.report.exit_s).unwrap(),
+            bar_index_at(&sb, blend.report.entry_s).unwrap(),
+        );
+        let mut raw = phrase_blend(&inp, ka, kb, blend.report.bars.unwrap(), Relation::Same)
+            .expect("the blend again");
+        let (o0, o1) = raw.overlap;
+        let len = o1 - o0;
+        raw.b.gain_db = add_lanes(
+            &raw.b.gain_db,
+            &Lane::from(&[
+                (o0, 0.0),
+                (o0 + 0.3 * len, 4.0),
+                (o1 - 0.3 * len, 4.0),
+                (o1, 0.0),
+            ]),
+        );
+        let bump_of =
+            |s: &TransitionScript| predict(&inp, s).iter().find(|t| t.0 == "bump").unwrap().1;
+        let mut trimmed = raw.clone();
+        trim_overlap_level(&inp, &mut trimmed);
+        let (before, after) = (bump_of(&raw), bump_of(&trimmed));
+        assert!(before > 2.0, "the bumped blend: {before}");
+        assert!(after < before - 1.5, "trimmed {after} vs {before}");
+        // Both decks come down together, only inside the overlap, never up.
+        let mut t = o0 - 2.0;
+        while t < trimmed.end_t + 2.0 {
+            let da = trimmed.a.gain_db.at(t) - raw.a.gain_db.at(t);
+            let db = trimmed.b.gain_db.at(t) - raw.b.gain_db.at(t);
+            assert!(da <= 1e-9 && db <= 1e-9, "no boost at {t}: {da} {db}");
+            if t < o0 || t > o1 {
+                assert!(da.abs() < 1e-9 && db.abs() < 1e-9, "untouched at {t}");
+            } else if raw.a.gain_db.at(t) > KILL_DB && raw.b.gain_db.at(t) > KILL_DB {
+                assert!((da - db).abs() < 1e-6, "balance kept at {t}: {da} {db}");
+            }
+            t += 0.05;
+        }
+        assert_eq!(trimmed.b.gain_db.at(trimmed.end_t), 0.0);
+        // The planner's own blend went through the trim: no bump left.
+        assert!(term(&blend, "bump") <= 1.0, "{}", term(&blend, "bump"));
     }
 
     #[test]

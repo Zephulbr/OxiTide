@@ -3,7 +3,7 @@
 Usage:
   python -I make_session.py --runs <run dir>[,<run dir>...] --out <session dir>
       [--systems cut,v1-owner,am2-subtle,am2-balanced,am2-bold]
-      [--pages 16] [--repeats 3] [--seed 1] [--title "..."]
+      [--pages 16] [--repeats 3] [--seed 1] [--title "..."] [--only-pairs 3,7,12]
 
 Each run dir holds a lab `render --wav 1` output (scores.json and
 p<NNN>-<system>.wav). A page is one song pair: every listed system's version
@@ -85,11 +85,16 @@ def main():
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--title", default="AutoMix2 listening session")
+    ap.add_argument("--only-pairs", default="",
+                    help="comma-separated pair numbers to draw the pages from")
     args = ap.parse_args()
 
     systems = args.systems.split(",")
     found = load_runs(args.runs.split(","))
     pairs = sorted({p for (p, _) in found})
+    if args.only_pairs:
+        allowed = {int(p) for p in args.only_pairs.split(",")}
+        pairs = [p for p in pairs if p in allowed]
     complete = [p for p in pairs if all((p, s) in found for s in systems)]
     if not complete:
         sys.exit("no pair has every system rendered")

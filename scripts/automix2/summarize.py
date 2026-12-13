@@ -13,8 +13,8 @@ import sys
 from collections import defaultdict
 
 TERMS = ["loud_dip_lu", "loud_bump_lu", "energy_hole_s", "low_clash_s", "flam",
-         "beat_phase_ms", "roughness_x", "novelty_ratio", "jerk_ratio", "clip_share",
-         "cut_s", "stretch_cost", "overlap_s"]
+         "beat_phase_ms", "roughness_x", "vocal_clash_s", "novelty_ratio", "jerk_ratio",
+         "clip_share", "cut_s", "stretch_cost", "overlap_s"]
 
 
 def num(v):

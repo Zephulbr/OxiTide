@@ -5,7 +5,8 @@
 //! relative to its own beats over the overlap (the peak of the
 //! beat-synchronous average of its onset envelope: one drummer's jitter
 //! averages out, the common offset does not), and the outgoing map moves by
-//! the difference. A track without a clear common attack is left alone.
+//! the difference. A track without a clear common attack stays on its beats;
+//! the other still moves onto its own attacks.
 
 use super::dsp::{Svf, SvfMode};
 use super::plan::TransitionScript;
@@ -330,11 +331,16 @@ pub fn refine(script: &TransitionScript, a: &DeckAudio, b: &DeckAudio) -> (TimeM
     let b_beats: Vec<f64> = pairs.iter().map(|p| p.2).collect();
     let outgoing = attack_offset(a, &a_beats);
     let incoming = attack_offset(b, &b_beats);
-    let clear = match (outgoing, incoming) {
-        (Some(x), Some(y)) if trusted(a, &a_beats, outgoing) && trusted(b, &b_beats, incoming) => {
-            Some((x.offset_s, y.offset_s))
-        }
-        _ => None,
+    // A side whose attacks are not clear stays on its beats (offset 0) while
+    // the other side still moves onto its own attacks: two independent
+    // offsets of ~15 ms leave ~21 ms between the drums, one ~15 ms
+    // (E1: one side was unclear in two blends of three on rock).
+    let side = |d: &DeckAudio, beats: &[f64], attack: Option<Attack>| {
+        trusted(d, beats, attack).then(|| attack.map_or(0.0, |x| x.offset_s))
+    };
+    let clear = match (side(a, &a_beats, outgoing), side(b, &b_beats, incoming)) {
+        (None, None) => None,
+        (x, y) => Some((x.unwrap_or(0.0), y.unwrap_or(0.0))),
     };
     let mut applied_s = clear.map_or(0.0, |(x, y)| x - y);
     let (mut beats_moved, mut moved_sum) = (0usize, 0.0);
@@ -490,15 +496,70 @@ mod tests {
         }
     }
 
-    #[test]
-    fn steady_noise_has_no_clear_attack() {
+    fn noise(secs: usize) -> Vec<f32> {
         let mut s = 7u32;
-        let x: Vec<f32> = (0..RATE as usize * 8 * 2)
+        (0..RATE as usize * secs * 2)
             .map(|_| {
                 s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 ((s >> 9) as f32 / (1u32 << 23) as f32 - 0.5) * 0.3
             })
-            .collect();
+            .collect()
+    }
+
+    #[test]
+    fn a_clear_drummer_is_aligned_even_when_the_other_side_is_not() {
+        use crate::automix2::plan::{DeckLanes, PlanReport, Recipe};
+        // The outgoing drummer hits 18 ms after the beats; the incoming
+        // side has nothing to find. (Silence: a held chord or noise can read
+        // as "clear" over a dozen beats, clarity ~1.5–2.5, E1.)
+        let a = hits(0.018, 0.5, 30.0, |_| 0.0);
+        let b = vec![0f32; RATE as usize * 30 * 2];
+        let da = DeckAudio {
+            samples: &a,
+            channels: 2,
+            rate: RATE,
+            start_s: 0.0,
+        };
+        let db = DeckAudio {
+            samples: &b,
+            channels: 2,
+            rate: RATE,
+            start_s: 0.0,
+        };
+        // Output t plays the outgoing track at 10 + t; the incoming track
+        // starts at t = 4; both pulses are 0.5 s, paired over t in [4, 10].
+        let mut points = vec![(-120.0, -110.0)];
+        points.extend((0..=20).map(|k| (0.5 * k as f64, 10.0 + 0.5 * k as f64)));
+        let script = TransitionScript {
+            recipe: Recipe::PhraseBlend,
+            a_start_s: 10.0,
+            a_map: TimeMap { points },
+            a_end_t: 10.0,
+            b_start_t: 4.0,
+            b_entry_s: 0.0,
+            end_t: 10.0,
+            overlap: (4.0, 10.0),
+            a: DeckLanes::unity(),
+            b: DeckLanes::unity(),
+            echo: None,
+            report: PlanReport::default(),
+        };
+        let (map, al) = refine(&script, &da, &db);
+        let b_beats: Vec<f64> = (0..=12).map(|k| 0.5 * k as f64).collect();
+        assert!(!trusted(&db, &b_beats, al.incoming), "{al:?}");
+        assert!((al.applied_s - 0.018).abs() < 0.003, "{al:?}");
+        // Inside the overlap the outgoing attacks now land on the beats.
+        for t in [5.0, 7.5, 9.5] {
+            let pos = map.at(t);
+            assert!((pos - (10.0 + t + 0.018)).abs() < 0.004, "{t}: {pos}");
+        }
+        // Before the glide's start nothing moved.
+        assert!((map.at(-1.0) - 9.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn steady_noise_has_no_clear_attack() {
+        let x = noise(8);
         let d = DeckAudio {
             samples: &x,
             channels: 2,
