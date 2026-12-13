@@ -158,12 +158,28 @@ pub fn features(samples: &[f32], rate: f64) -> VocalFeatures {
     }
 }
 
-/// The trained network (ONNX).
+/// The network built into the app (`scripts/automix2/train_vocal.py`; about
+/// 70k parameters).
+static NETWORK: &[u8] = include_bytes!("vocal.onnx");
+/// Whether `NETWORK` is the trained network. While false it is a stand-in
+/// with the same layers (for the runtime test), and maps say their vocals
+/// are unknown.
+const TRAINED: bool = false;
+
+/// The network (ONNX), on rten.
 pub struct VocalModel {
     model: rten::Model,
 }
 
 impl VocalModel {
+    /// The network built into the app (an error until it is trained).
+    pub fn embedded() -> Result<Self, String> {
+        if !TRAINED {
+            return Err("the vocal network is not trained yet".into());
+        }
+        Self::from_static(NETWORK)
+    }
+
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, String> {
         rten::Model::load(bytes)
             .map(|model| Self { model })
@@ -178,13 +194,22 @@ impl VocalModel {
 
     /// Vocal probability per feature frame.
     pub fn frame_probs(&self, feats: &VocalFeatures) -> Result<Vec<f32>, String> {
+        self.chunked_probs(feats, CHUNK, CONTEXT)
+    }
+
+    fn chunked_probs(
+        &self,
+        feats: &VocalFeatures,
+        chunk: usize,
+        context: usize,
+    ) -> Result<Vec<f32>, String> {
         let t = feats.frames;
         let mut out = Vec::with_capacity(t);
         let mut start = 0;
         while start < t {
-            let end = (start + CHUNK).min(t);
-            let lo = start.saturating_sub(CONTEXT);
-            let hi = (end + CONTEXT).min(t);
+            let end = (start + chunk).min(t);
+            let lo = start.saturating_sub(context);
+            let hi = (end + context).min(t);
             let logits = self.run(feats, lo, hi)?;
             out.extend(
                 logits[start - lo..end - lo]
@@ -223,6 +248,49 @@ impl VocalModel {
         }
         Ok(logits)
     }
+}
+
+/// A deck counts fully as heard within this many dB of the other deck, and
+/// not at all 10 dB further under it.
+const HEARD_DB: f64 = 6.0;
+
+/// Each deck's vocal activity as heard in a rendered transition, one value
+/// per `score::CURVE_STEP_S` from the render's start (`ScoreInput::vocals`):
+/// the network's probability on the deck's own audio (as rendered: faded,
+/// filtered, stretched), times how audible the deck is against the other.
+/// Decks are interleaved `channels` at `rate`.
+pub fn heard(
+    model: &VocalModel,
+    out_deck: &[f32],
+    in_deck: &[f32],
+    channels: usize,
+    rate: u32,
+) -> Result<(Vec<f32>, Vec<f32>), String> {
+    let step = super::score::CURVE_STEP_S;
+    let ch = channels.max(1);
+    let frames = out_deck.len().min(in_deck.len()) / ch;
+    let steps = (frames as f64 / rate as f64 / step) as usize;
+    let probs = |deck: &[f32]| -> Result<Vec<f32>, String> {
+        let (mono, arate) = super::score::mono_at_analysis_rate(deck, ch, rate);
+        model.frame_probs(&features(&mono, arate))
+    };
+    let level_db = |deck: &[f32], k: usize| -> f64 {
+        let a = ((k as f64 * step * rate as f64) as usize * ch).min(deck.len());
+        let b = (((k + 1) as f64 * step * rate as f64) as usize * ch).min(deck.len());
+        let ms =
+            deck[a..b].iter().map(|&s| (s as f64).powi(2)).sum::<f64>() / (b - a).max(1) as f64;
+        10.0 * (ms + 1e-12).log10()
+    };
+    let audible = |rel_db: f64| ((rel_db + HEARD_DB + 10.0) / 10.0).clamp(0.0, 1.0) as f32;
+    let (pa, pb) = (probs(out_deck)?, probs(in_deck)?);
+    let (mut a, mut b) = (Vec::with_capacity(steps), Vec::with_capacity(steps));
+    for k in 0..steps {
+        let (la, lb) = (level_db(out_deck, k), level_db(in_deck, k));
+        let t = k as f64 * step;
+        a.push(mean_over(&pa, t, step) * audible(la - lb));
+        b.push(mean_over(&pb, t, step) * audible(lb - la));
+    }
+    Ok((a, b))
 }
 
 /// The mean of `probs` (one per frame) over the frames centred in
@@ -292,6 +360,64 @@ mod tests {
         let f = features(&vec![0.0; 22_050], 22_050.0);
         let floor = (FLOOR_DB - OFFSET_DB) / SCALE_DB;
         assert!(f.data.iter().all(|&v| (v - floor).abs() < 1e-6));
+    }
+
+    /// The fixed input `train_vocal.py` writes its reference logits for.
+    fn reference_input(frames: usize) -> VocalFeatures {
+        let mut data = vec![0f32; frames * MEL];
+        for f in 0..frames {
+            for m in 0..MEL {
+                data[f * MEL + m] = ((0.37 * m as f64 + 0.11 * f as f64).sin()
+                    * (0.05 * f as f64).cos()
+                    * 1.5) as f32;
+            }
+        }
+        VocalFeatures { frames, data }
+    }
+
+    #[test]
+    fn rten_reads_the_network_as_pytorch_does_and_chunks_change_nothing() {
+        #[derive(serde::Deserialize)]
+        struct Reference {
+            frames: usize,
+            logits: Vec<f32>,
+        }
+        let r: Reference = serde_json::from_str(include_str!("vocal_reference.json")).unwrap();
+        let feats = reference_input(r.frames);
+        let model = VocalModel::from_static(NETWORK).unwrap();
+        let logits = model.run(&feats, 0, r.frames).unwrap();
+        let worst = logits
+            .iter()
+            .zip(&r.logits)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0f32, f32::max);
+        assert!(worst < 2e-3, "rten vs PyTorch: {worst}");
+        // Chunks with context (more than the receptive field) read as one pass.
+        let whole = model.chunked_probs(&feats, r.frames, 0).unwrap();
+        let chunked = model.chunked_probs(&feats, 37, 48).unwrap();
+        let worst = whole
+            .iter()
+            .zip(&chunked)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0f32, f32::max);
+        assert_eq!(chunked.len(), r.frames);
+        assert!(worst < 1e-4, "chunked vs whole: {worst}");
+    }
+
+    #[test]
+    fn a_deck_that_cannot_be_heard_has_no_vocals() {
+        let rate = 44_100;
+        let tone: Vec<f32> = tone(rate as f64, 2.0, 0.5)
+            .into_iter()
+            .flat_map(|s| [s, s])
+            .collect();
+        let quiet: Vec<f32> = tone.iter().map(|s| s * 0.001).collect(); // −60 dB
+        let model = VocalModel::from_static(NETWORK).unwrap();
+        let (a, b) = heard(&model, &tone, &quiet, 2, rate).unwrap();
+        assert_eq!(a.len(), 20);
+        assert_eq!(b.len(), 20);
+        assert!(b.iter().all(|&v| v == 0.0), "{b:?}");
+        assert!(a.iter().all(|v| (0.0..=1.0).contains(v)));
     }
 
     #[test]

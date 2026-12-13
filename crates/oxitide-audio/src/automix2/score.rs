@@ -18,7 +18,7 @@ use super::signal::{
 /// Short-term (EBU R128) and momentary windows, and the curve step.
 const SHORT_TERM_S: f64 = 3.0;
 const MOMENTARY_S: f64 = 0.4;
-const CURVE_STEP_S: f64 = 0.1;
+pub const CURVE_STEP_S: f64 = 0.1;
 /// Seconds before and after the overlap the volume terms look at.
 const GUARD_S: f64 = 3.0;
 /// Both decks count as sounding together within this level difference (dB).
@@ -152,7 +152,7 @@ impl Scorecard {
 }
 
 /// Mono analysis-rate copy of an interleaved signal.
-fn mono_at_analysis_rate(x: &[f32], channels: usize, rate: u32) -> (Vec<f32>, f64) {
+pub(crate) fn mono_at_analysis_rate(x: &[f32], channels: usize, rate: u32) -> (Vec<f32>, f64) {
     let factor = decimation_factor(rate);
     let mut d = Decimator::new(factor);
     let mono: Vec<f32> = x

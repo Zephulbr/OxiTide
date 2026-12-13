@@ -9,6 +9,8 @@ use std::path::Path;
 
 use beat_this::{BeatThis, RtenRuntime, Runtime};
 
+use super::vocal::VocalModel;
+
 type RtenModel = <RtenRuntime as Runtime>::Model;
 
 /// The beat model's logit frame rate.
@@ -40,11 +42,15 @@ impl ModelSize {
     }
 }
 
-/// A loaded Beat This! pipeline. Not cheap to load (the full model is ~83
-/// MB); load once and reuse. `Send`, so it can live on a worker thread.
+/// A loaded Beat This! pipeline, with the vocal network beside it (the maps'
+/// two models). Not cheap to load (the full model is ~83 MB); load once and
+/// reuse. `Send`, so it can live on a worker thread.
 pub struct BeatModel {
     inner: BeatThis<RtenModel>,
     pub size: ModelSize,
+    /// None when the built-in network failed to load: maps then say their
+    /// vocals are unknown.
+    vocal: Option<VocalModel>,
 }
 
 /// Beats of a track, with a downbeat flag and confidences per beat.
@@ -66,7 +72,20 @@ impl BeatModel {
         let beat = dir.join(size.file_name());
         let inner = BeatThis::new(&RtenRuntime, &mel, &beat)
             .map_err(|e| format!("loading Beat This! from {}: {e}", dir.display()))?;
-        Ok(Self { inner, size })
+        let vocal = VocalModel::embedded()
+            .map_err(|e| tracing::warn!("AutoMix2 maps without vocals: {e}"))
+            .ok();
+        Ok(Self { inner, size, vocal })
+    }
+
+    /// The vocal network's probability per frame (`vocal::FPS`) for mono
+    /// `samples` at the maps' analysis `rate`; None when it cannot run.
+    pub fn vocal_probs(&self, samples: &[f32], rate: u32) -> Option<Vec<f32>> {
+        let model = self.vocal.as_ref()?;
+        model
+            .frame_probs(&super::vocal::features(samples, rate as f64))
+            .map_err(|e| tracing::warn!("AutoMix2 vocal network: {e}"))
+            .ok()
     }
 
     /// Track beats in mono `samples` at `rate` (resampled to 22.05 kHz

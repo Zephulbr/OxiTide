@@ -411,7 +411,33 @@ fn write_wav_file(path: &Path, render: &Render) -> std::io::Result<()> {
     audio::write_wav(path, &render.mix, render.channels, render.rate)
 }
 
+/// The built-in vocal network, loaded once (None if it fails: vocals unknown).
+fn vocal_model() -> Option<&'static oxitide_audio::automix2::vocal::VocalModel> {
+    static MODEL: std::sync::OnceLock<Option<oxitide_audio::automix2::vocal::VocalModel>> =
+        std::sync::OnceLock::new();
+    MODEL
+        .get_or_init(|| {
+            oxitide_audio::automix2::vocal::VocalModel::embedded()
+                .map_err(|e| eprintln!("vocal network: {e}"))
+                .ok()
+        })
+        .as_ref()
+}
+
 fn score_render(render: &Render, map_a: Option<&TrackMap>, map_b: Option<&TrackMap>) -> Scorecard {
+    // Vocals as heard, from the rendered decks themselves: the same measure
+    // for every system, whatever its maps knew.
+    let heard = vocal_model().and_then(|model| {
+        oxitide_audio::automix2::vocal::heard(
+            model,
+            &render.out_deck,
+            &render.in_deck,
+            render.channels,
+            render.rate,
+        )
+        .map_err(|e| eprintln!("vocals: {e}"))
+        .ok()
+    });
     let fallback = |deck: &[f32], from_s: f64, to_s: f64| -> f64 {
         // Without a map: the deck's own 75th-percentile momentary level in a
         // context window of the render.
@@ -445,7 +471,7 @@ fn score_render(render: &Render, map_a: Option<&TrackMap>, map_b: Option<&TrackM
         overlap: render.overlap,
         out_body_db: out_body,
         in_body_db: in_body,
-        vocals: None,
+        vocals: heard.as_ref().map(|(a, b)| (a.as_slice(), b.as_slice())),
         cut_s: render.cut_s,
         stretch_cost: render.stretch_cost,
     })
@@ -784,8 +810,76 @@ fn main() -> ExitCode {
         "align" => align_cmd(&args),
         "attacks" => attacks_cmd(&args),
         "vfeatures" => vfeatures_cmd(&args),
+        "vocals" => vocals_cmd(&args),
         _ => usage(),
     }
+}
+
+/// Adds vocal activity to maps made before it existed (version 1), from each
+/// track's audio, without tracking its beats again (nothing else in a map
+/// changed with version 2): `vocals --maps <dir> <inputs>...`.
+fn vocals_cmd(args: &Args) -> ExitCode {
+    use oxitide_audio::automix2::{vocal, MAP_VERSION};
+    let Some(dir) = args.get("maps") else {
+        eprintln!("usage: automix2_lab vocals --maps <dir> <inputs>...");
+        return ExitCode::from(2);
+    };
+    let Some(model) = vocal_model() else {
+        return ExitCode::FAILURE;
+    };
+    let dir = PathBuf::from(dir);
+    let (mut done, mut skipped) = (0, 0);
+    for path in collect_inputs(&args.rest) {
+        let file = dir.join(map_name(&path));
+        let Ok(json) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let mut map: TrackMap = match serde_json::from_str(&json) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("{}: {e}", file.display());
+                continue;
+            }
+        };
+        if map.version == MAP_VERSION && map.vocals {
+            skipped += 1;
+            continue;
+        }
+        let t = Instant::now();
+        let probs = oxitide_audio::automix2::decode_mono(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|(mono, rate, _)| model.frame_probs(&vocal::features(&mono, rate as f64)));
+        let probs = match probs {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("{}: {e}", path.display());
+                continue;
+            }
+        };
+        for u in &mut map.units {
+            u.vocal = vocal::mean_over(&probs, u.t, u.dur).clamp(0.0, 1.0);
+        }
+        map.vocals = true;
+        map.version = MAP_VERSION;
+        if !map.is_valid() {
+            eprintln!("{}: invalid after the update", file.display());
+            continue;
+        }
+        if let Err(e) = std::fs::write(&file, map.to_json()) {
+            eprintln!("{}: {e}", file.display());
+            continue;
+        }
+        let sung = map.units.iter().filter(|u| u.vocal > 0.5).count();
+        eprintln!(
+            "{}: {sung} of {} beats sung, in {:.1?}",
+            file.display(),
+            map.units.len(),
+            t.elapsed()
+        );
+        done += 1;
+    }
+    eprintln!("{done} maps updated, {skipped} already had vocals");
+    ExitCode::SUCCESS
 }
 
 /// The vocal model's input features for each file, as `<name>.vfeat.npy`

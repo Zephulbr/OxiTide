@@ -473,6 +473,7 @@ pub(crate) mod tests {
             steadiness: 1.0,
             beat_coverage: 1.0,
             beat_confidence: 0.95,
+            vocals: true,
             units,
         }
     }

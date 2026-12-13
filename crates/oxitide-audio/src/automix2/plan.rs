@@ -803,6 +803,41 @@ fn deck_bands(map: &TrackMap, pos: f64, lanes: &DeckLanes, t: f64) -> Option<([f
     Some((out, i))
 }
 
+/// Mean vocal activity of `map` over `[from, to)` seconds of the track,
+/// weighted by how much of each unit lies inside; 0 outside the track or
+/// when its vocals are unknown.
+fn vocal_over(map: &TrackMap, from: f64, to: f64) -> f64 {
+    if !map.vocals || to <= from {
+        return 0.0;
+    }
+    let (mut sum, mut len) = (0.0, 0.0);
+    for u in &map.units[map.unit_at(from)..] {
+        if u.t >= to {
+            break;
+        }
+        let inside = (u.t + u.dur).min(to) - u.t.max(from);
+        if inside > 0.0 {
+            sum += u.vocal as f64 * inside;
+            len += inside;
+        }
+    }
+    if len > 0.0 {
+        sum / (to - from).max(len)
+    } else {
+        0.0
+    }
+}
+
+/// Seconds either side of a cut that say whether it falls inside a sung
+/// line: singing just before it and just after it (in the track as written).
+const LINE_S: f64 = 0.75;
+
+/// How much a cut at `pos` on `map` falls inside a vocal line, 0..1: the
+/// voice is heard just before and the line goes on after.
+fn line_cut(map: &TrackMap, pos: f64) -> f64 {
+    vocal_over(map, pos - LINE_S, pos) * vocal_over(map, pos, pos + LINE_S)
+}
+
 /// Loudness of a deck's bands relative to its unit loudness (the bands carry
 /// the gains; the unit's own loudness anchors the absolute level).
 fn deck_loudness(map: &TrackMap, unit: usize, bands: &[f64; 5]) -> f64 {
@@ -836,6 +871,9 @@ fn predict(inp: &PlanInput, s: &TransitionScript) -> Vec<(&'static str, f64)> {
     let aligned = s.recipe == Recipe::PhraseBlend;
     let mut rhythm = 0.0;
     let echo_decay = s.echo.as_ref().map(|e| (e.delay_s, e.feedback));
+    // When the outgoing track stops being heard (15 dB under its reference,
+    // or its deck's end), for the cut-line term.
+    let mut a_gone_t: Option<f64> = None;
     let mut t = lo;
     while t <= hi {
         let a_pos = s.a_map.at(t);
@@ -872,6 +910,9 @@ fn predict(inp: &PlanInput, s: &TransitionScript) -> Vec<(&'static str, f64)> {
         let lb = b_now
             .as_ref()
             .map_or(-120.0, |(bands, i)| deck_loudness(b, *i, bands));
+        if a_gone_t.is_none() && t >= s.overlap.0 && t < s.a_end_t && la < bo - 15.0 {
+            a_gone_t = Some(t);
+        }
         let mix = 10.0
             * (10f64.powf(la / 10.0) + 10f64.powf(lb / 10.0))
                 .max(1e-12)
@@ -1003,6 +1044,12 @@ fn predict(inp: &PlanInput, s: &TransitionScript) -> Vec<(&'static str, f64)> {
     );
     let spread = (s.overlap.1 - s.overlap.0).max(0.0);
     let abrupt = contrast / (1.0 + spread / 4.0);
+    // A singer cut off mid-line (AM2-D5): where the outgoing track stops
+    // being heard, and where the incoming one starts. An echo carries the
+    // last words on, the DJ's way out of a line, so it counts half.
+    let a_gone = s.a_map.at(a_gone_t.unwrap_or(s.a_end_t).min(s.a_end_t));
+    let out_line = line_cut(a, a_gone) * if s.echo.is_some() { 0.5 } else { 1.0 };
+    let in_line = line_cut(b, s.b_entry_s);
     vec![
         ("dip", dip.clamp(0.0, 20.0)),
         ("bump", bump.clamp(0.0, 20.0)),
@@ -1010,6 +1057,7 @@ fn predict(inp: &PlanInput, s: &TransitionScript) -> Vec<(&'static str, f64)> {
         ("low_clash", clash),
         ("rhythm", rhythm),
         ("vocal", vocal),
+        ("vocal_cut", out_line + in_line),
         ("rough", rough.max(0.0)),
         ("beat_risk", beat_risk),
         ("glide", s.a_map.discomfort_s()),
@@ -1116,6 +1164,7 @@ fn term_weight(name: &str) -> (f64, f64) {
         "low_clash" => (0.8, 4.0),
         "rhythm" => (0.8, 4.0),
         "vocal" => (1.0, 2.0),
+        "vocal_cut" => (0.8, 1.0),
         "rough" => (0.6, 0.15),
         "beat_risk" => (1.2, 0.4),
         "glide" => (0.4, 4.0),
@@ -1248,6 +1297,25 @@ pub fn plan(inp: &PlanInput) -> Option<TransitionScript> {
 mod tests {
     use super::*;
     use crate::automix2::structure::{analyse, tests::synthetic_map};
+
+    #[test]
+    fn a_cut_inside_a_sung_line_is_seen() {
+        let mut m = synthetic_map(60.0, 120.0, 8, |_| -10.0);
+        // Sung from 10 s to 20 s.
+        for u in &mut m.units {
+            u.vocal = if (10.0..20.0).contains(&u.t) {
+                1.0
+            } else {
+                0.0
+            };
+        }
+        assert!(line_cut(&m, 15.0) > 0.9, "mid-line");
+        assert!(line_cut(&m, 20.0) < 0.05, "the line just ended");
+        assert!(line_cut(&m, 10.0) < 0.05, "before it starts");
+        // Unknown vocals cost nothing.
+        m.vocals = false;
+        assert_eq!(line_cut(&m, 15.0), 0.0);
+    }
 
     fn input<'a>(
         a: &'a TrackMap,

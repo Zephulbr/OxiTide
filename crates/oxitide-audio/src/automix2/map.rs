@@ -17,7 +17,8 @@ use super::signal::{
 };
 use crate::decode::PcmBuffer;
 
-/// Bumped whenever a map's content or meaning changes.
+/// Bumped whenever a map's content or meaning changes (to 2 when the trained
+/// vocal network lands: `vocal::TRAINED`).
 pub const MAP_VERSION: u32 = 1;
 /// The momentary loudness curve's step and window.
 pub const LOUDNESS_STEP_S: f64 = 0.1;
@@ -59,7 +60,8 @@ pub struct BeatUnit {
     pub attack: f32,
     pub chroma: [f32; 12],
     pub mfcc: [f32; MFCC],
-    /// Probability that a voice sings in this unit (0 until a detector runs).
+    /// Probability that a voice sings in this unit: the mean of the vocal
+    /// network's frames in it (0 when `TrackMap::vocals` is false).
     pub vocal: f32,
     /// Strongest partials of the unit's mean spectrum: `[Hz, magnitude]`.
     pub peaks: Vec<[f32; 2]>,
@@ -88,6 +90,10 @@ pub struct TrackMap {
     pub beat_coverage: f64,
     /// Mean rhythm confidence (`BeatUnit::conf`) of the tracked beats.
     pub beat_confidence: f64,
+    /// Vocal activity was estimated (`BeatUnit::vocal`); false when the
+    /// vocal network could not run, and vocals are unknown.
+    #[serde(default)]
+    pub vocals: bool,
     pub units: Vec<BeatUnit>,
 }
 
@@ -137,6 +143,7 @@ impl TrackMap {
                     && u.bands_db.iter().all(|v| v.is_finite())
                     && u.mfcc.iter().all(|v| v.is_finite())
                     && u.chroma.iter().all(|v| v.is_finite())
+                    && (0.0..=1.0).contains(&u.vocal)
             })
             && self.loudness_db.iter().all(|v| v.is_finite())
     }
@@ -251,6 +258,7 @@ impl MapAnalyzer {
         }
         let arate = self.rate / self.factor;
         let tracked = model.track(&self.mono, arate).map_err(MapError::Beats)?;
+        let vocal = model.vocal_probs(&self.mono, arate);
         let (first_audible_s, last_audible_s) = match (self.first_loud, self.last_loud) {
             (Some(a), Some(b)) => (
                 a as f64 / self.rate as f64,
@@ -269,6 +277,7 @@ impl MapAnalyzer {
                 channels: self.channels as u16,
                 first_audible_s,
                 last_audible_s,
+                vocal: vocal.as_deref(),
             },
         ))
     }
@@ -282,6 +291,8 @@ pub(crate) struct Summary<'a> {
     pub channels: u16,
     pub first_audible_s: f64,
     pub last_audible_s: f64,
+    /// The vocal network's probability per frame (`vocal::FPS`), when it ran.
+    pub vocal: Option<&'a [f32]>,
 }
 
 fn median(values: &mut [f64]) -> f64 {
@@ -557,7 +568,9 @@ pub(crate) fn summarise(mono: &[f32], arate: f64, tracked: &BeatTrack, s: Summar
                 attack,
                 chroma: maps.chroma(p),
                 mfcc: maps.mfcc(p),
-                vocal: 0.0,
+                vocal: s.vocal.map_or(0.0, |v| {
+                    super::vocal::mean_over(v, t, end - t).clamp(0.0, 1.0)
+                }),
                 peaks: maps.peaks(p).into_iter().map(|(hz, m)| [hz, m]).collect(),
             }
         })
@@ -601,6 +614,7 @@ pub(crate) fn summarise(mono: &[f32], arate: f64, tracked: &BeatTrack, s: Summar
         steadiness,
         beat_coverage,
         beat_confidence: beat_confidence.clamp(0.0, 1.0),
+        vocals: s.vocal.is_some(),
         units,
     }
 }
@@ -655,6 +669,7 @@ mod tests {
             channels: 1,
             first_audible_s: 0.0,
             last_audible_s: duration_s,
+            vocal: None,
         }
     }
 

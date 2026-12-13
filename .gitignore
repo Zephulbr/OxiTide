@@ -32,7 +32,8 @@ Thumbs.db
 .env
 .env.*
 
-# AutoMix2 research: downloaded models, Python venv, lab output
+# AutoMix2 research: downloaded models, Python venv and bytecode, lab output
 /models/
 /scripts/automix2/.venv/
+/scripts/automix2/__pycache__/
 /lab-out/
