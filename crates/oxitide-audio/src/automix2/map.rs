@@ -359,7 +359,7 @@ const REGULAR_TOL: f64 = 0.05;
 /// ±8 beats where the run is that long (the first and last beats of a run,
 /// where mixes happen, are extrapolated and need the longer window), else ±4.
 /// Gaps, tempo changes and isolated beats stay as tracked.
-fn smooth_beats(beats: &[f64]) -> Vec<f64> {
+pub fn smooth_beats(beats: &[f64]) -> Vec<f64> {
     let mut out = beats.to_vec();
     for i in 0..beats.len() {
         if let Some(fit) = [2 * SMOOTH_HALF, SMOOTH_HALF]

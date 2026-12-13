@@ -752,6 +752,38 @@ fn align_cmd(args: &Args) -> ExitCode {
         line += &format!("  {} → {}", f(heard(0, chunk)), f(heard(1, chunk)));
     }
     println!("{line}");
+    // Beat by beat as heard: each rendered deck's own attack at each pair,
+    // outgoing minus incoming, where both are clear.
+    let per_beat = |k: usize| -> Option<(f64, f64, f64, usize)> {
+        use oxitide_audio::automix2::align::beat_attacks;
+        let r = &renders[k];
+        let o = beat_attacks(&rendered(&r.out_deck, r.channels, r.rate), &out_times);
+        let i = beat_attacks(&rendered(&r.in_deck, r.channels, r.rate), &out_times);
+        let mut d: Vec<f64> = o
+            .iter()
+            .zip(&i)
+            .filter_map(|(o, i)| Some(((*o)? - (*i)?).abs() * 1000.0))
+            .collect();
+        if d.len() < 4 {
+            return None;
+        }
+        d.sort_by(f64::total_cmp);
+        let within = d.iter().filter(|&&x| x <= 10.0).count() as f64 / d.len() as f64;
+        Some((d[d.len() / 2], d[(d.len() - 1) * 9 / 10], within, d.len()))
+    };
+    let g = |v: Option<(f64, f64, f64, usize)>| {
+        v.map_or("-".to_string(), |(m, p, w, n)| {
+            format!(
+                "median {m:.1} p90 {p:.1} ms, {:.0}% within 10 ms ({n} beats)",
+                w * 100.0
+            )
+        })
+    };
+    println!(
+        "per beat |offset|: off {} | on {}",
+        g(per_beat(0)),
+        g(per_beat(1))
+    );
     println!(
         "{}",
         renders[1]
@@ -822,8 +854,118 @@ fn main() -> ExitCode {
         "attacks" => attacks_cmd(&args),
         "vfeatures" => vfeatures_cmd(&args),
         "vocals" => vocals_cmd(&args),
+        "beatdev" => beatdev_cmd(&args),
         _ => usage(),
     }
+}
+
+/// How closely beat times follow the drums, beat by beat (E1): each beat's
+/// own attack (`align::beat_attacks`) against the tracker's refined beats and
+/// against the maps' smoothed beats. Per grid: the median offset (what the
+/// alignment step removes) and the spread around it (what it cannot):
+/// median and 90th percentile of |offset − median|, ms.
+/// `beatdev --models <dir> [--model full|small] <inputs>...`
+fn beatdev_cmd(args: &Args) -> ExitCode {
+    use oxitide_audio::automix2::{align::beat_attacks, map::smooth_beats, render::DeckAudio};
+    let Some(models) = args.get("models") else {
+        eprintln!("usage: automix2_lab beatdev --models <dir> [--model full|small] <inputs>...");
+        return ExitCode::from(2);
+    };
+    let size = match args.get("model").unwrap_or("full") {
+        "small" => ModelSize::Small,
+        _ => ModelSize::Full,
+    };
+    let mut model = match BeatModel::load(Path::new(models), size) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let median = |mut v: Vec<f64>| -> f64 {
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).copied().unwrap_or(f64::NAN)
+    };
+    let spread = |devs: &[f64]| -> (f64, f64, f64) {
+        let centre = median(devs.to_vec());
+        let mut abs: Vec<f64> = devs.iter().map(|d| (d - centre).abs()).collect();
+        abs.sort_by(f64::total_cmp);
+        let p = |q: f64| abs[((abs.len() - 1) as f64 * q).round() as usize];
+        (centre * 1000.0, p(0.5) * 1000.0, p(0.9) * 1000.0)
+    };
+    println!(
+        "track\tbeats\tclear\traw_offset\traw_mad\traw_p90\tsmooth_offset\tsmooth_mad\tsmooth_p90"
+    );
+    let mut totals = Vec::new();
+    for path in collect_inputs(&args.rest) {
+        let (mono, rate, _) = match oxitide_audio::automix2::decode_mono(&path) {
+            Ok(m) => m,
+            Err(e) => {
+                eprintln!("{}: {e}", path.display());
+                continue;
+            }
+        };
+        let raw = match model.track(&mono, rate) {
+            Ok(t) => t.beats,
+            Err(e) => {
+                eprintln!("{}: {e}", path.display());
+                continue;
+            }
+        };
+        let smoothed = smooth_beats(&raw);
+        let deck = DeckAudio {
+            samples: &mono,
+            channels: 1,
+            rate,
+            start_s: 0.0,
+        };
+        let attacks = beat_attacks(&deck, &raw);
+        let devs = |grid: &[f64]| -> Vec<f64> {
+            attacks
+                .iter()
+                .zip(grid)
+                .filter_map(|(a, b)| a.map(|t| t - b))
+                .collect()
+        };
+        let (dr, ds) = (devs(&raw), devs(&smoothed));
+        if dr.len() < 16 {
+            eprintln!("{}: too few clear attacks ({})", path.display(), dr.len());
+            continue;
+        }
+        let (r, s) = (spread(&dr), spread(&ds));
+        let name: String = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().chars().take(40).collect())
+            .unwrap_or_default();
+        println!(
+            "{name}\t{}\t{}\t{:+.1}\t{:.1}\t{:.1}\t{:+.1}\t{:.1}\t{:.1}",
+            raw.len(),
+            dr.len(),
+            r.0,
+            r.1,
+            r.2,
+            s.0,
+            s.1,
+            s.2
+        );
+        totals.push((r, s));
+    }
+    if !totals.is_empty() {
+        let n = totals.len() as f64;
+        let mean = |v: Vec<f64>| v.iter().sum::<f64>() / n;
+        let raw_better = totals.iter().filter(|(r, s)| r.1 < s.1).count();
+        eprintln!(
+            "{} tracks: spread around the attacks, mean of medians raw {:.1} ms vs smoothed {:.1} ms; \
+             p90 raw {:.1} vs smoothed {:.1}; raw tighter on {raw_better} of {}",
+            totals.len(),
+            mean(totals.iter().map(|t| t.0 .1).collect()),
+            mean(totals.iter().map(|t| t.1 .1).collect()),
+            mean(totals.iter().map(|t| t.0 .2).collect()),
+            mean(totals.iter().map(|t| t.1 .2).collect()),
+            totals.len()
+        );
+    }
+    ExitCode::SUCCESS
 }
 
 /// Adds vocal activity to maps made before it existed (version 1), from each

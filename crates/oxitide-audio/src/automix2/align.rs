@@ -23,6 +23,13 @@ const CONTEXT_S: f64 = 0.1;
 const CLEAR: f64 = 1.6;
 /// Fewest beats an average is taken over.
 const MIN_BEATS: usize = 6;
+/// A fainter average (clarity from `CLEAR_MIN`) is trusted when the first and
+/// second halves of the beats, each on its own, put the attack within
+/// `HALVES_AGREE_S` of each other: busy mixes flatten the average while the
+/// offset stays steady (E1: on rock, a third of the blends fell under `CLEAR`
+/// with offsets of 25–40 ms left in).
+const CLEAR_MIN: f64 = 1.2;
+const HALVES_AGREE_S: f64 = 0.006;
 /// Spread of one track's attacks around their mean (a drummer's jitter).
 const JITTER_S: f64 = 0.004;
 
@@ -53,6 +60,10 @@ pub struct Alignment {
     pub incoming: Option<Attack>,
     /// The shift applied to the outgoing map over the overlap (s).
     pub applied_s: f64,
+    /// Paired beats moved further, one by one, onto each other's own
+    /// attacks, and the mean size of those moves (s).
+    pub beats_moved: usize,
+    pub mean_move_s: f64,
 }
 
 impl Alignment {
@@ -63,10 +74,12 @@ impl Alignment {
             })
         };
         format!(
-            "align out {} in {} shift {:+.0}ms",
+            "align out {} in {} shift {:+.0}ms, {} beats ±{:.0}ms",
             f(self.outgoing),
             f(self.incoming),
-            self.applied_s * 1000.0
+            self.applied_s * 1000.0,
+            self.beats_moved,
+            self.mean_move_s * 1000.0
         )
     }
 }
@@ -212,6 +225,85 @@ pub fn attack_offset(d: &DeckAudio, beats: &[f64]) -> Option<Attack> {
     })
 }
 
+/// Whether a track's attack offset over `beats` can be acted on: a clear
+/// average, or a fainter one that both halves of the beats agree on.
+fn trusted(d: &DeckAudio, beats: &[f64], attack: Option<Attack>) -> bool {
+    let Some(attack) = attack else {
+        return false;
+    };
+    if attack.clarity >= CLEAR {
+        return true;
+    }
+    if attack.clarity < CLEAR_MIN || beats.len() < 2 * MIN_BEATS {
+        return false;
+    }
+    let (early, late) = beats.split_at(beats.len() / 2);
+    match (attack_offset(d, early), attack_offset(d, late)) {
+        (Some(x), Some(y)) => (x.offset_s - y.offset_s).abs() <= HALVES_AGREE_S,
+        _ => false,
+    }
+}
+
+/// A single beat's attack counts as clear when its peak stands this far over
+/// the envelope's mean around it.
+const CLEAR_ONE: f64 = 3.0;
+
+/// Each beat's own attack time (on the track's timeline): the peak of the
+/// onset envelope within ±`SEARCH_S` of the beat, when it stands clear of
+/// the envelope around it; `None` otherwise. For the lab's check of how
+/// closely beat times follow the drums, beat by beat.
+pub fn beat_attacks(d: &DeckAudio, beats: &[f64]) -> Vec<Option<f64>> {
+    let lo = (CONTEXT_S / STEP_S).round() as usize;
+    beats
+        .iter()
+        .map(|&t| {
+            let env = envelope(d, t - SEARCH_S - CONTEXT_S, t + SEARCH_S + CONTEXT_S);
+            if env.len() <= 2 * lo + 2 {
+                return None;
+            }
+            let env = smooth(&env, 1.0);
+            let mean = env.iter().sum::<f64>() / env.len() as f64;
+            let (k, &top) = env[lo..env.len() - lo]
+                .iter()
+                .enumerate()
+                .max_by(|x, y| x.1.total_cmp(y.1))?;
+            (mean > 0.0 && top / mean >= CLEAR_ONE)
+                .then(|| t + (k + lo) as f64 * STEP_S - SEARCH_S - CONTEXT_S)
+        })
+        .collect()
+}
+
+/// A beat's own attack is used when it lies within this of where the
+/// track's common offset puts it (further: likely another instrument's
+/// onset).
+const PER_BEAT_MAX_S: f64 = 0.015;
+
+/// For each paired beat, how much later the outgoing track's own attack
+/// falls than the incoming one's, beyond the tracks' common offsets (`a_off`,
+/// `b_off`): a drummer's push and pull, which one offset per track cannot
+/// follow (E1: 8–13 ms of spread on live drums). A side whose attack is not
+/// clear, or too far from where the offset puts it, counts as on its beat.
+fn per_beat_shifts(
+    a: &DeckAudio,
+    b: &DeckAudio,
+    pairs: &[(usize, f64, f64)],
+    a_off: f64,
+    b_off: f64,
+) -> Vec<f64> {
+    let a_expect: Vec<f64> = pairs.iter().map(|p| p.1 + a_off).collect();
+    let b_expect: Vec<f64> = pairs.iter().map(|p| p.2 + b_off).collect();
+    let a_hits = beat_attacks(a, &a_expect);
+    let b_hits = beat_attacks(b, &b_expect);
+    let dev = |hit: &Option<f64>, expect: f64| {
+        hit.map(|t| t - expect)
+            .filter(|d| d.abs() <= PER_BEAT_MAX_S)
+            .unwrap_or(0.0)
+    };
+    (0..pairs.len())
+        .map(|k| dev(&a_hits[k], a_expect[k]) - dev(&b_hits[k], b_expect[k]))
+        .collect()
+}
+
 /// The overlap's paired beats as (outgoing, incoming) positions on each
 /// track's own timeline. Map points inside the overlap are the pairs (as
 /// `phrase_blend` makes them).
@@ -227,31 +319,47 @@ pub fn paired_beats(script: &TransitionScript) -> Vec<(usize, f64, f64)> {
         .collect()
 }
 
-/// The outgoing map shifted over the overlap so both tracks' attacks, not
-/// just their beats, coincide. The shift eases in over the glide before the
-/// overlap (it is a few milliseconds over several seconds).
+/// The outgoing map moved over the overlap so both tracks' attacks, not
+/// just their beats, coincide: first by the difference of the tracks' common
+/// offsets, eased in over the glide before the overlap (a few milliseconds
+/// over several seconds), then beat by beat onto each other's own attacks
+/// (`per_beat_shifts`; between paired beats the map stays linear).
 pub fn refine(script: &TransitionScript, a: &DeckAudio, b: &DeckAudio) -> (TimeMap, Alignment) {
     let pairs = paired_beats(script);
     let a_beats: Vec<f64> = pairs.iter().map(|p| p.1).collect();
     let b_beats: Vec<f64> = pairs.iter().map(|p| p.2).collect();
     let outgoing = attack_offset(a, &a_beats);
     let incoming = attack_offset(b, &b_beats);
-    let mut applied_s = match (outgoing, incoming) {
-        (Some(x), Some(y)) if x.clarity >= CLEAR && y.clarity >= CLEAR => x.offset_s - y.offset_s,
-        _ => 0.0,
+    let clear = match (outgoing, incoming) {
+        (Some(x), Some(y)) if trusted(a, &a_beats, outgoing) && trusted(b, &b_beats, incoming) => {
+            Some((x.offset_s, y.offset_s))
+        }
+        _ => None,
     };
+    let mut applied_s = clear.map_or(0.0, |(x, y)| x - y);
+    let (mut beats_moved, mut moved_sum) = (0usize, 0.0);
     let mut map = script.a_map.clone();
     // Ease the shift in over the points between script time 0 and the first
     // pair (the glide), so nothing before 0 changes; without such points
     // there is no room to ease, and the map stays.
     let first = pairs.first().map(|p| p.0);
     let start = map.points.iter().position(|p| p.0 >= 0.0);
-    match (first, start) {
-        (Some(first), Some(start)) if applied_s != 0.0 && first > start => {
+    match (first, start, clear) {
+        (Some(first), Some(start), Some((a_off, b_off))) if first > start => {
             let (t0, t1) = (map.points[start].0, map.points[first].0);
             for i in start + 1..map.points.len() {
                 let w = ((map.points[i].0 - t0) / (t1 - t0).max(1e-9)).clamp(0.0, 1.0);
                 map.points[i].1 += applied_s * w;
+            }
+            for (pair, shift) in pairs
+                .iter()
+                .zip(per_beat_shifts(a, b, &pairs, a_off, b_off))
+            {
+                if shift != 0.0 {
+                    map.points[pair.0].1 += shift;
+                    beats_moved += 1;
+                    moved_sum += shift.abs();
+                }
             }
             // Keep the map strictly increasing.
             for i in 1..map.points.len() {
@@ -268,6 +376,12 @@ pub fn refine(script: &TransitionScript, a: &DeckAudio, b: &DeckAudio) -> (TimeM
             outgoing,
             incoming,
             applied_s,
+            beats_moved,
+            mean_move_s: if beats_moved > 0 {
+                moved_sum / beats_moved as f64
+            } else {
+                0.0
+            },
         },
     )
 }
@@ -341,6 +455,42 @@ mod tests {
     }
 
     #[test]
+    fn each_beat_moves_onto_the_other_drummers_own_attack() {
+        // Both tracks hit ~10 ms after their beats on average, each drummer
+        // pushing and pulling differently; one outgoing beat hides a hit far
+        // off (another instrument's onset): it stays on its beat.
+        let ja = [0.0, 0.008, -0.006, 0.004, 0.030];
+        let jb = [0.005, -0.004, 0.0, -0.008, 0.002];
+        let a = hits(1.01, 0.5, 8.0, |k| ja[k % 5]);
+        let b = hits(1.01, 0.5, 8.0, |k| jb[k % 5]);
+        let da = DeckAudio {
+            samples: &a,
+            channels: 2,
+            rate: RATE,
+            start_s: 0.0,
+        };
+        let db = DeckAudio {
+            samples: &b,
+            channels: 2,
+            rate: RATE,
+            start_s: 0.0,
+        };
+        let pairs: Vec<(usize, f64, f64)> = (0..12)
+            .map(|k| (k, 1.0 + 0.5 * k as f64, 1.0 + 0.5 * k as f64))
+            .collect();
+        let shifts = per_beat_shifts(&da, &db, &pairs, 0.01, 0.01);
+        for (k, s) in shifts.iter().enumerate() {
+            let a_dev = if ja[k % 5].abs() <= PER_BEAT_MAX_S {
+                ja[k % 5]
+            } else {
+                0.0
+            };
+            let want = a_dev - jb[k % 5];
+            assert!((s - want).abs() < 0.002, "beat {k}: {s} vs {want}");
+        }
+    }
+
+    #[test]
     fn steady_noise_has_no_clear_attack() {
         let mut s = 7u32;
         let x: Vec<f32> = (0..RATE as usize * 8 * 2)
@@ -358,5 +508,6 @@ mod tests {
         let beats: Vec<f64> = (2..14).map(|k| 0.5 * k as f64).collect();
         let a = attack_offset(&d, &beats);
         assert!(a.is_none_or(|a| a.clarity < CLEAR), "{a:?}");
+        assert!(!trusted(&d, &beats, a), "{a:?}");
     }
 }
