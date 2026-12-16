@@ -181,18 +181,20 @@ describe("Sidebar sources: each expands on its own", () => {
     setup({ nowSource: "local", playing: true });
     const local = screen.getByRole("button", { name: t("nav.sourceWithStatus", { source: "Local", status: t("nav.source.playing") }) });
     expect(local.querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("playing");
-    expect(local.querySelector("[data-marker] .icon.lit svg")).toBeTruthy();
+    expect(local.querySelector("[data-marker] .icon.playing svg")).toBeTruthy();
+    // Never app.css's global lit-edge panel class, which draws a box.
+    expect(local.querySelector("[data-marker] .lit")).toBeNull();
     expect(local.querySelector(".np-mark")).toBeNull();
     const tidal = screen.getByRole("button", { name: "TIDAL" });
     expect(tidal.querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("none");
     expect(tidal.querySelector("[data-marker] .icon svg")).toBeTruthy();
-    expect(tidal.querySelector(".icon.lit")).toBeNull();
+    expect(tidal.querySelector(".icon.playing")).toBeNull();
   });
 
   it("keeps the icon coloured while paused, and says paused", () => {
     setup({ nowSource: "local", playing: false });
     const local = screen.getByRole("button", { name: t("nav.sourceWithStatus", { source: "Local", status: t("nav.source.paused") }) });
-    expect(local.querySelector(".icon.lit")).toBeTruthy();
+    expect(local.querySelector(".icon.playing")).toBeTruthy();
   });
 
   describe("one record in the sidebar", () => {

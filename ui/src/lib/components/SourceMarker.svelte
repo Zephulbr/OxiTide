@@ -58,7 +58,7 @@
   {#if icon && (marker === "none" || marker === "playing")}
     <!-- The icon stays put while the source plays, so it is still found at a glance; it takes
          the accent instead of giving way to the record (owner, 2026-12-16). -->
-    <span class="glyph icon" class:lit={marker === "playing"} in:appear out:vanish><Icon name={icon} size={18} /></span>
+    <span class="glyph icon" class:playing={marker === "playing"} in:appear out:vanish><Icon name={icon} size={18} /></span>
   {:else if marker === "playing"}
     <span class="glyph" in:appear out:vanish><NowPlayingMark playing={running} size={16} /></span>
   {:else if marker === "work"}
@@ -88,7 +88,8 @@
     display: grid;
     place-items: center;
   }
-  .icon.lit {
+  /* Not `.lit`: that is app.css's global lit-edge panel (a border and an edge gradient). */
+  .icon.playing {
     color: var(--accent);
   }
   .glide .icon {
@@ -134,7 +135,7 @@
     .dot.error {
       background: CanvasText;
     }
-    .icon.lit {
+    .icon.playing {
       color: Highlight;
     }
   }
