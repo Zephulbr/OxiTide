@@ -26,6 +26,7 @@
   import { playSource, type PlayFrom } from "../lib/playSource.svelte";
   import type { PlaylistRef, TrackRef } from "../lib/refs";
   import { rowToQueueItem, type TrackRow } from "../lib/rows";
+  import { sidebarLayout } from "../lib/sidebarLayout.svelte";
   import { sources } from "../lib/sources.svelte";
   import type { Toasts } from "../lib/toasts.svelte";
   import { trackFlags } from "../lib/trackFlags.svelte";
@@ -52,6 +53,9 @@
     playlistActions: PlaylistActions;
     toasts: Toasts;
   } = $props();
+
+  /// The sidebar's arrangement, which holds the playlists' pins.
+  const sidebar = sidebarLayout();
 
   /// The header's playlist before the store has answered: the first page carries it.
   let head = $state<PlaylistDto | null>(null);
@@ -324,6 +328,7 @@
       // The backend takes a backup set first and deletes nothing when that fails.
       await api.oxitidePlaylistDelete(id);
       oxitidePlaylists.drop(id);
+      sidebar.setPinned(id, false);
       toasts.show(t("playlist.deleted"), { severity: "success" });
       if (nav.canBack) nav.back();
       else nav.goto({ name: "explore" });
@@ -334,7 +339,15 @@
 
   function openMore(event: MouseEvent) {
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const pinned = sidebar.prefs.own.pinned.includes(id);
     const items: MenuItem[] = [
+      // Pins it to the top of the sidebar's OxiTide playlists (SB-D11).
+      {
+        id: "pin",
+        label: pinned ? t("nav.own.unpin") : t("nav.own.pin"),
+        icon: pinned ? "pin-off" : "pin",
+        run: () => sidebar.setPinned(id, !pinned),
+      },
       ...(m3u8
         ? [
             {
@@ -351,7 +364,7 @@
         label: t("playlist.delete"),
         icon: "trash-2",
         danger: true,
-        divider: m3u8 !== undefined,
+        divider: true,
         run: () => (confirmingDelete = true),
       },
     ];

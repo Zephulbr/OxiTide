@@ -1127,16 +1127,26 @@ in the sidebar, a page, and a place in the add-to-playlist picker. Nothing here 
 mode; every element reads the semantic tokens.
 
 - **Sidebar section** (`Sidebar.svelte`): under the shared pages and above the sources block
-  (§2.17), behind a 1px `--line` divider. The heading is the playlist heading of the TIDAL tree
-  (`--text-muted`, 12.5px, uppercase) reading "OxiTide playlists", with a 24px `+` icon button at
-  its right. Each playlist is a `nav-item` row of 6px by 9px padding at 14px: a 16px `list-music`
-  icon, the name (ellipsis), and the track count in 12px `--text-muted` at 80% with tabular
-  figures. The open playlist takes the accent tint of the current nav item; the playlist that is
-  playing takes the `--accent` label and the spinning now-playing mark in place of its icon. With
-  none made, a line in `--text-muted` says so. The section shows with TIDAL off or signed out,
-  because it depends on no source. The collapsed rail shows one `list-music` icon (tooltip "OxiTide
-  playlists"), which opens a menu of the playlists and *New playlist…*; the icon takes the accent
+  (§2.17), behind the 1px `--line` rule that holds Arrange sidebar's pencil. The heading is the
+  playlist heading of the TIDAL tree (`--text-muted`, 12.5px, uppercase) reading "OxiTide
+  playlists", with a 24px `+` icon button at its right. Each playlist is a `nav-item` row of 6px
+  by 9px padding at 14px: a 16px `list-music` icon (`pin` while pinned), the name (ellipsis), and
+  the track count in 12px `--text-muted` at 80% with tabular figures. The open playlist takes the
+  accent tint of the current nav item; the playlist that is playing takes the `--accent` label and
+  the spinning now-playing mark in place of its icon. With none made, a line in `--text-muted`
+  says so. The section shows with TIDAL off or signed out, because it depends on no source. The
+  collapsed rail shows one `list-music` icon (tooltip "OxiTide playlists"), which opens a menu of
+  the playlists (pinned first, with the `pin` icon) and *New playlist…*; the icon takes the accent
   tint while a playlist is open.
+- **The line and pins** (SB-D11, 2026-12-16): pinned playlists list first, then the rest by last
+  change, and the first five (the line's number, never fewer than the pins) show. Under them,
+  *Show more / Show less* in a source's pages' style (12.5px 500 `--text-muted`, indented 36px to
+  the names, a 16px chevron), with the hidden count in 12px at 80% tabular figures while
+  collapsed. The playlist played from, and the one open, stay listed in place past the line. A
+  drag resting on Show more shows a closed source's spring: the drop ring and wash, and in
+  Atmosphere the 20% accent sweep over 600 ms, then it opens. A row's right-click menu holds
+  *Open*, *Pin to top* / *Unpin* (`pin` / `pin-off`), a divider and *Arrange sidebar*; the
+  playlist page's "…" menu has the same pin item, first.
 - **Drop target** (a sidebar row): the TIDAL tree's recipe: a 14% accent wash with a 2px inset
   `--accent` ring while a drag that would be added is over it, 55% opacity for a refusal (rows
   dragged back from this playlist), `aria-busy` while an add runs, and a `Highlight` outline in
@@ -1480,18 +1490,19 @@ bar. Semantic tokens only; no mode branches. Icons: Lucide `cast` for casting an
   playing" and the device ending the cast itself ("Casting to <device> ended on the device", worded
   for both a stop on it and another app taking it over) as info.
 
-### 2.17 The sidebar's sources block (spec 2026-12-09, SB-D1–SB-D10)
+### 2.17 The sidebar's sources block (spec 2026-12-09, SB-D1–SB-D11)
 
 The sidebar runs, top to bottom:
 - the shared pages: Home, Explore, History and Settings (Home no longer hides with TIDAL);
-- a divider, then *OxiTide playlists* (§2.10);
-- the sources rule;
+- the playlists rule, then *OxiTide playlists* (§2.10);
+- a plain divider;
 - the sources block: one ordered list of sources, exactly one open.
 
 Every element reads the semantic tokens, and none branches on mode.
-- **Sources rule:** the 1px `--line` divider above the block, with Arrange sidebar's 24px `.mini`
-  pencil (14px icon) at its right end. The pencil is at opacity 0 until the pointer is over the
-  rule or the block, or it has the focus. The line then stops 30px short of it.
+- **Playlists rule:** the 1px `--line` divider above OxiTide playlists, with Arrange sidebar's 24px
+  `.mini` pencil (14px icon) at its right end (2026-12-16; it was the rule above the sources,
+  which is now plain). The pencil is at opacity 0 until the pointer is over the sidebar, or it has
+  the focus. The line then stops 30px short of it.
 - **Marker slot** (`SourceMarker.svelte`, the only place its look lives; `sourceStatus.ts` picks
   what it shows): a 20px box, the nav icon's column in Stacked and the flyout, so names line up
   with page labels; under the name in a Track key. No source colours and no glow (AR-1). By
@@ -1557,10 +1568,16 @@ Every element reads the semantic tokens, and none branches on mode.
   - **Flyout contents:** a head with the marker slot, the name and its state words over a `--line`
     rule, then every page as an 18px-icon item. A rule separates the pages under the line.
   - **Not in the rail:** TIDAL's tree; OxiTide playlists keep their one menu button.
-- **Arrange sidebar** (`SidebarArrange.svelte`) takes the block's place. The rest of the sidebar
-  rests at 38% opacity and is inert.
+- **Arrange sidebar** covers OxiTide playlists (`OwnArrange.svelte`) and the sources
+  (`SidebarArrange.svelte`), each in its place. The history row and the shared pages rest at 38%
+  opacity and are inert.
   - **Bar:** "Arrange sidebar" (13px 700) on an accent plate (8% wash, 24% inset ring) with
-    Reset (undo) and Done (check, `--accent`).
+    Reset (undo) and Done (check, `--accent`), where the playlists rule's pencil was.
+  - **OxiTide playlists:** the heading without its buttons, a 12px muted hint, then every playlist
+    as a 33px row with the line among them: a 26px pin toggle (16px `pin`; faint at 42% while
+    unpinned, `--accent` with a 30% accent fill while pinned), the name, the record if played
+    from (the name then `--accent`), and the grip on pinned rows only. Rows under the line are at
+    60%. Pinned rows and the line drag; unpinned rows do not.
   - **View pick:** "Show sources" with a Stacked | Switcher pair: a `--surface-2` well with a
     1px inset `--line`, the chosen half a 16% accent wash.
   - **Hint:** a 12px muted line.
@@ -1568,7 +1585,8 @@ Every element reads the semantic tokens, and none branches on mode.
     the marker slot, the name in small caps, a chevron (open: its pages show under it), the eye
     (`eye` / `eye-off`; a hidden source's row dims to 55%) and a grip.
   - **Pages:** the old edit mode's rows (33px, indented 8px): the trailing grip, 60% below the
-    line, and the line as a 2px accent rule captioned "Hidden below".
+    line, and the line as a 2px accent rule captioned "Hidden below" (`ArrangeLine.svelte`, shared
+    with the playlists).
   - **Dragging:** rows of either list drag with the edit mode's gesture. The lifted row is on
     `--surface-2` with `--shadow-panel` (a source also takes a 35% accent ring). Rows of other
     heights slide by the dragged row's pitch (`--dur-micro`, none under reduced motion) and snap
@@ -1615,7 +1633,7 @@ Every element reads the semantic tokens, and none branches on mode.
 | Window chrome (Windows) | Undecorated window: `WindowControls.svelte` caption buttons pinned top-right over every shell, `lib/titlebar.ts` drag band (top `--titlebar-h` = 32px; presses on non-controls drag, double-click maximizes). Shells without a top gutter (Mini, Rack, Rack mini) pad their top to `--titlebar-h`; the queue steps down under it. Close hover uses `--caption-close` (platform red). Snap Layouts: native overlay in `crates/oxitide-app/src/titlebar.rs`. Linux keeps the system frame. |
 | Covers | `ui/src/lib/components/Cover.svelte`, `ui/src/lib/artwork.ts` |
 | Source gate, onboarding, notices | `ui/src/lib/sourceGate.svelte.ts` (the view), `ui/src/views/Onboarding.svelte`, `ui/src/lib/components/{NoticeArea,TidalSignInForm,TidalSignInPanel,LocalFolderList}.svelte` |
-| Sidebar sources block | `ui/src/lib/components/{Sidebar,SourceNav,SidebarArrange,SourceMarker}.svelte`, `ui/src/lib/{sidebarLayout.svelte,sidebarPages,sourceStatus,navMotion,sortable.svelte,sortGeometry}.ts` |
+| Sidebar sources block | `ui/src/lib/components/{Sidebar,SourceNav,SidebarArrange,OwnArrange,ArrangeLine,SourceMarker}.svelte`, `ui/src/lib/{sidebarLayout.svelte,sidebarPages,sourceStatus,navMotion,sortable.svelte,sortGeometry}.ts` |
 | Source state chip, local Info panel, format line | `ui/src/lib/components/{SourceStateChip,LocalInfoPanel}.svelte` (the chip takes `state`, `message`, `activity`), `ui/src/lib/localFormat.ts` (the format line, the plate, the row badge, the size) |
 | Page that fails to draw | `ui/src/lib/RoutedPage.svelte`'s `svelte:boundary`: the shared `ErrorState` (message + Retry) in the page's place, padded 32px × 24px; Retry redraws the page. Every mode, no mode branch. |
 | Drag and drop | `ui/src/lib/dragDrop.svelte.ts` (controller, `dragSource` / `dropZone`), `ui/src/lib/components/DragGhost.svelte`, `ui/src/lib/playlistDrop.ts` |

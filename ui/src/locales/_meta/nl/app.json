@@ -3321,8 +3321,8 @@
   },
   "nav.arrange.resetLabel": {
     "status": "machine",
-    "source": "adbdfdce",
-    "draft": "a93f7a87"
+    "source": "9ca59eb6",
+    "draft": "6ffa1c06"
   },
   "nav.arrange.view": {
     "status": "machine",
@@ -3358,6 +3358,36 @@
     "status": "machine",
     "source": "606d79e7",
     "draft": "613b02ac"
+  },
+  "nav.arrange.ownHint": {
+    "status": "machine",
+    "source": "bc9a7149",
+    "draft": "6e338e90"
+  },
+  "nav.own.pin": {
+    "status": "machine",
+    "source": "e961fa7b",
+    "draft": "970c2c8a"
+  },
+  "nav.own.unpin": {
+    "status": "machine",
+    "source": "ee3c7161",
+    "draft": "1aaf1dd4"
+  },
+  "nav.own.pinNamed": {
+    "status": "machine",
+    "source": "7791a21e",
+    "draft": "dfdba323"
+  },
+  "nav.own.unpinNamed": {
+    "status": "machine",
+    "source": "7c9d88d3",
+    "draft": "ff9fe44c"
+  },
+  "nav.own.showMore": {
+    "status": "machine",
+    "source": "3ac21837",
+    "draft": "8e047ffb"
   },
   "folder.color.red": {
     "status": "machine",

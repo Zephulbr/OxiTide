@@ -54,7 +54,19 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
   - expanding Local: its pages fade in once the names have nearly arrived, with no drift or blur;
   - moving between two pages of one source glides the highlight; between Home and a source's
     page it fades across.
-- [ ] **Arrange sidebar** (the pencil at the end of the rule, or right-click a source's name):
+- [ ] **OxiTide playlists' line and pins** (2026-12-16):
+  - with more than five playlists, five show and Show more counts the rest; Show more / Show less
+    is remembered after a restart;
+  - right-click a playlist → *Pin to top*: it moves first with a pin icon; *Unpin* puts it back;
+    the playlist page's "…" menu does the same;
+  - playing a playlist under Show more, or opening one, keeps its row listed (with the record);
+  - dragging a track onto Show more and holding opens it, and the track drops onto a playlist;
+  - in the rail, the playlists menu lists pinned ones first.
+- [ ] **Arrange sidebar** (the pencil at the end of the rule above OxiTide playlists, a playlist's
+  menu, or right-click a source's name):
+  - the bar sits above the playlists; drag the line down to show them all, and up to just under
+    the pins; pin and unpin with each row's pin; drag a pinned row among the pins; Reset puts the
+    line back at five and keeps the pins;
   - drag Local above TIDAL; Settings → Sources shows the same order after Done;
   - Alt+Up/Down moves a source and a page;
   - the eye hides Local from the sidebar but leaves it on;

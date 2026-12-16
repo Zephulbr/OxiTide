@@ -8,6 +8,7 @@ import { menu } from "../lib/menu.svelte";
 import type { Nav } from "../lib/nav.svelte";
 import { oxitidePlaylists } from "../lib/oxitidePlaylists.svelte";
 import { playSource } from "../lib/playSource.svelte";
+import { sidebarLayout } from "../lib/sidebarLayout.svelte";
 import { fakePlayer } from "../lib/test/fakes";
 
 const api = vi.hoisted(() => ({
@@ -394,6 +395,7 @@ describe("renaming and deleting", () => {
   it("asks first, says a backup is taken, then deletes and goes back", async () => {
     api.oxitidePlaylist.mockResolvedValue(page([entry(0)]));
     api.oxitidePlaylistDelete.mockResolvedValue("20261123-playlist-delete");
+    sidebarLayout().setPinned(ID, true);
     const nav = setup();
     await screen.findByText("Song 1");
 
@@ -405,6 +407,8 @@ describe("renaming and deleting", () => {
     await waitFor(() => expect(api.oxitidePlaylistDelete).toHaveBeenCalledWith(ID));
     await waitFor(() => expect(nav.back).toHaveBeenCalledTimes(1));
     expect(toasts.show).toHaveBeenCalledWith(t("playlist.deleted"), { severity: "success" });
+    // Its pin goes with it.
+    expect(sidebarLayout().prefs.own.pinned).not.toContain(ID);
   });
 
   it("leaves the playlist and the page alone when the backup cannot be taken", async () => {
@@ -448,9 +452,9 @@ describe("exporting as M3U8", () => {
 
     await fireEvent.click(screen.getByTitle(t("detail.moreActions")));
     const items = menu.open?.items ?? [];
-    expect(items.map((item) => item.id)).toEqual(["export-m3u8", "delete"]);
-    expect(items[0].label).toBe(t("m3u8.export"));
-    items[0].run();
+    expect(items.map((item) => item.id)).toEqual(["pin", "export-m3u8", "delete"]);
+    expect(items[1].label).toBe(t("m3u8.export"));
+    items[1].run();
     expect(exporter.exportPlaylist).toHaveBeenCalledWith(ID);
   });
 
@@ -462,11 +466,30 @@ describe("exporting as M3U8", () => {
     expect(menu.open?.items.find((item) => item.id === "export-m3u8")?.disabled).toBe(true);
   });
 
-  it("leaves only Delete outside the app", async () => {
+  it("leaves the pin and Delete outside the app", async () => {
     api.oxitidePlaylist.mockResolvedValue(page([entry(0)]));
     setup();
     await screen.findByText("Song 1");
     await fireEvent.click(screen.getByTitle(t("detail.moreActions")));
-    expect(menu.open?.items.map((item) => item.id)).toEqual(["delete"]);
+    expect(menu.open?.items.map((item) => item.id)).toEqual(["pin", "delete"]);
+  });
+
+  it("pins the playlist to the top of the sidebar, then unpins it", async () => {
+    api.oxitidePlaylist.mockResolvedValue(page([entry(0)]));
+    setup();
+    await screen.findByText("Song 1");
+    const more = screen.getByTitle(t("detail.moreActions"));
+    await fireEvent.click(more);
+    const pin = menu.open?.items.find((item) => item.id === "pin");
+    expect(pin?.label).toBe(t("nav.own.pin"));
+    pin?.run();
+    expect(sidebarLayout().prefs.own.pinned).toContain(ID);
+    menu.close(false);
+    await fireEvent.click(more);
+    const unpin = menu.open?.items.find((item) => item.id === "pin");
+    expect(unpin?.label).toBe(t("nav.own.unpin"));
+    expect(unpin?.icon).toBe("pin-off");
+    unpin?.run();
+    expect(sidebarLayout().prefs.own.pinned).not.toContain(ID);
   });
 });

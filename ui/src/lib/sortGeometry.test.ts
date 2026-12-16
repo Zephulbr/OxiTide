@@ -24,6 +24,20 @@ describe("reordering rows of different heights", () => {
     expect(sortTarget(boxes, 1, -40)).toBe(1);
   });
 
+  it("reaches the last slot at the bound, not only past it", () => {
+    // Equal rows: the drag stops with the dragged middle level with the last one's.
+    const even = [0, 40, 80].map((top) => ({ top, height: 36 }));
+    expect(sortTarget(even, 0, dragBounds(even, 0).max)).toBe(2);
+    expect(sortTarget(even, 2, dragBounds(even, 2).min)).toBe(0);
+    expect(sortTarget(even, 1, 0)).toBe(1);
+  });
+
+  it("keeps a row within the rows it may land among", () => {
+    const even = [0, 40, 80, 120].map((top) => ({ top, height: 36 }));
+    expect(dragBounds(even, 2, 2, 3)).toEqual({ min: 0, max: 40 });
+    expect(dragBounds(even, 1, 0, 1)).toEqual({ min: -40, max: 0 });
+  });
+
   it("slides the rows in between by the dragged row's pitch", () => {
     // The tall row moved to the top: the first row slides down by its height plus the gap.
     expect(sortShift(boxes, 0, 1, 0)).toBe(104);

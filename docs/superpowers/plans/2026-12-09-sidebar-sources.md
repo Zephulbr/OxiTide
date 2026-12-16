@@ -78,6 +78,29 @@ From the side chat's prototype `record-and-pages.html` (spec "Revised 2026-12-16
 - **Tests:** `treeShowsPlaylist`, and five Sidebar cases (a listed row, a closed folder, an open
   folder, an OxiTide row, the rail).
 
+## Fourth commit: OxiTide playlists' line and pins (2026-12-16)
+
+From the side chat's prototype `own-playlists-pins.html` (SB-D11; amends SB-D7, SB-D8, SB-D9).
+- **Store:** `sidebarLayout` gains `own: { split, more, pinned }` (`normalizeOwn`), the pure
+  `arrangeOwn` (pins first, the line never above a pin) and `ownRestRows` (rows at rest, keeping
+  the played-from and open playlists), and `setOwnSplit`, `setOwnMore`, `setPinned` and `movePin`
+  (`reorderSubset`, so a pin the list lacks keeps its place). Reset puts the line back at five.
+- **Sidebar:** the rows at rest, Show more with its count and the drag spring, pinned rows' `pin`
+  icon, the row menu (`menuFor`), the rail's menu pinned first. The pencil moves to the rule
+  above the playlists; the bar, Done's focus and Esc move from `SidebarArrange` to `Sidebar`.
+- **Arrange:** `OwnArrange.svelte` (pin toggles, pinned rows and the line dragging within their
+  ranges); `ArrangeLine.svelte` is the line row both lists share. `createSortable` takes an
+  optional `range`, and `sortTarget` now reaches the last slot (a drag to the end stopped one row
+  short, since `dragBounds` stops it level with the last row's middle).
+- **Playlist page:** *Pin to top* / *Unpin* first in its "…" menu; deleting a playlist unpins it.
+- **Text:** `nav.own.*` and `nav.arrange.ownHint` are new; `nav.arrange.resetLabel` now names the
+  lines too. Machine drafts in every language.
+- **Tests:** the store's normalisation, ordering and methods; `sortGeometry`'s end slot and range;
+  Sidebar cases for the line and count, pins past the line, the row menu, the played-from and open
+  rows kept listed, pins before the list loads, the rail's menu, the Show more spring, and
+  Arrange (its bar, the line's keys and drag, pin toggles and pin order, Esc); the playlist page's
+  pin item and unpin on delete.
+
 ## Checks
 
 - `npm --prefix ui run check`

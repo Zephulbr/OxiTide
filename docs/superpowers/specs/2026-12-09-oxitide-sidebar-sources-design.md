@@ -10,6 +10,9 @@
 - **Revised 2026-12-16** (owner, from the side-chat prototype `record-and-pages.html`): one record
   in the sidebar. A row the sidebar lists holds it instead of its source (SB-D6). The page enter
   outside the sidebar becomes a fade with a 3px rise (DESIGN.md, arrival rules).
+- **Revised 2026-12-16, later** (owner, from the side-chat prototype `own-playlists-pins.html`):
+  OxiTide playlists get a line and pins (SB-D11), so a long list no longer pushes the sources
+  down. Arrange sidebar now covers them too (SB-D7), and storage gains them (SB-D8).
 - **Amends:** V2-D11 in `2026-10-17-oxitide-v2-modular-sources-design.md`. The sidebar still
   groups pages by source, OxiTide playlists still have their own section, and TIDAL's playlists
   stay under TIDAL. What changes is how the groups are shown and arranged. "Sidebar order and
@@ -118,9 +121,15 @@ over tiled icons. Rejected options:
   - **One component:** the look lives in `SourceMarker.svelte`; `lib/sourceStatus.ts` decides
     what it shows.
 
-- **SB-D7: Arrange sidebar.** There is one arrange mode for the sources block.
-  - **Ways in:** the pencil at the end of the rule above the sources (shown on hover or focus),
-    or right-clicking a source's name.
+- **SB-D7: Arrange sidebar.** There is one arrange mode for OxiTide playlists and the sources
+  block (revised 2026-12-16: it covered the sources only).
+  - **Ways in:** the pencil at the end of the rule above OxiTide playlists (shown while the
+    pointer is over the sidebar, or on focus), right-clicking a source's name, or "Arrange
+    sidebar" in an OxiTide playlist row's menu. The rule above the sources is plain.
+  - **The bar** (the mode's name, Reset, Done) sits where the pencil was, above the playlists.
+  - **OxiTide playlists** arrange in place, under their heading (which loses its new-playlist and
+    import buttons): a hint, then every playlist with the line among them (SB-D11). Below them
+    come the plain rule, the view choice, the sources' hint and the sources.
   - **Sources:** drag a source, or press Alt+Up/Down, to move it. This writes `[sources]` order
     through `set_source_order`, as Settings → Sources' arrows do. The move shows at once and
     goes back if the backend refuses it.
@@ -128,25 +137,58 @@ over tiled icons. Rejected options:
   - **Pages:** opening a source in the mode arranges its pages with the line, as My Collection's
     edit mode did. Pages under the line go under *Show more*.
   - **View:** the mode holds the choice "Show sources: Stacked | Switcher".
-  - **Reset:** puts every source's pages back and shows every source. It keeps the order, the
-    view, the open source and each Show more state.
-  - **Ending it:** Done or Esc. The rest of the sidebar rests (dimmed, inert) while arranging.
-    The rail has no arrange mode.
+  - **Reset:** puts every source's pages back, puts the playlists' line back at five, and shows
+    every source. It keeps the order, the view, the open source, each Show more state and the pins
+    (owner, 2026-12-16: pins are mostly set outside Arrange, and one button should not clear them
+    all).
+  - **Ending it:** Done or Esc, from anywhere in the mode. The history row and the shared pages
+    rest (dimmed, inert) while arranging. The rail has no arrange mode.
 
-- **SB-D8: storage.** The view, the hidden sources, the open source and each source's pages live
-  in localStorage `oxitide.sidebar-layout` (owner, 2026-12-09), beside where the collection
-  layout lived.
+- **SB-D8: storage.** The view, the hidden sources, the open source, each source's pages and
+  OxiTide playlists' `own: { split, more, pinned }` (SB-D11) live in localStorage
+  `oxitide.sidebar-layout` (owner, 2026-12-09), beside where the collection layout lived.
+  - **Normalized on read** like the rest: `split` an integer of 0 or more (else 5), `pinned`
+    distinct strings.
+  - **Pins of deleted playlists** are skipped when the sidebar reads them against the list, and
+    never pruned from storage then: before the list loads every pin would look stale, and a slow
+    first load would wipe them all. Deleting a playlist from its page unpins it.
   - **Migration:** on the first load the old `oxitide.collection-layout` becomes TIDAL's pages.
     Feed goes first, above the line, and the collection keeps its order, line and Show more state.
     The old key is left in place.
   - **Order:** the sources' order stays in config.
 
-- **SB-D9: playlists.** *OxiTide playlists* (cross-source) sit fixed above the sources block.
-  TIDAL's playlist tree sits inside TIDAL's section, after its pages (V2-D11). In the rail they
-  are the one OxiTide playlists menu button, and TIDAL's tree is not shown.
+- **SB-D9: playlists.** *OxiTide playlists* (cross-source) sit fixed above the sources block,
+  showing as many as their line keeps (SB-D11). TIDAL's playlist tree sits inside TIDAL's section,
+  after its pages (V2-D11). In the rail they are the one OxiTide playlists menu button (pinned
+  playlists first), and TIDAL's tree is not shown.
 
 - **SB-D10: the Rack keeps its shell.** Its library tray follows the order of TIDAL's pages.
   Feed is skipped, since it has its own selector key. The Rack looks the same as before.
+
+- **SB-D11: OxiTide playlists' line and pins (owner, 2026-12-16).** A long list of OxiTide
+  playlists pushed the sources down. They now show up to a line, as a source's pages do.
+  - **Order:** pinned playlists first, in pin order, then the rest in the backend's order (most
+    recently changed first). TIDAL's tree keeps its own sort and folders.
+  - **The line** holds a number, not a place: the first `max(split, pins)` rows show (at most the
+    whole list), five by default. Pins count toward it and always show; pinning does not change
+    the stored `split`. With more pins than `split`, the line sits right under the pins, and
+    unpinning puts it back at `split`.
+  - **Show more / Show less** sits under the rows, in a source's pages' style, and counts what it
+    holds while collapsed. Its state is stored. A dragged track resting on it for 600 ms opens it,
+    as on a closed source (SB-D5), so every playlist stays a drop target.
+  - **Kept listed:** the playlist played from, and the one open as the page, stay listed in their
+    place while the line would hide them. SB-D6's one record relies on this: an OxiTide playlist
+    always has a row.
+  - **A pinned row** shows a pin where the list icon was; the record still takes that place while
+    the queue was started from it.
+  - **Pinning:** a row's menu (right-click: Open, Pin to top or Unpin, then Arrange sidebar), the
+    playlist page's "…" menu, or the pin toggle on each row in Arrange.
+  - **In Arrange:** each row has its pin toggle (pressed while pinned), its name, the record if
+    played from, and a grip while pinned (no counts). Unpinned rows keep recency's order and do
+    not drag; their pin is faint. Pinned rows drag (or Alt+Up/Down) among the pins only, which
+    writes the pin order. The line is the pages' "Hidden below" row, with the same keys and
+    announcements; it moves from just under the last pin to the bottom (show all), and its index
+    is the new `split`. Rows under it are dimmed.
 
 ## Motion
 
@@ -192,7 +234,11 @@ everything at once. It lives in `lib/navMotion.ts`.
   (`nav.sourceWithStatus`), "Playing" or "Paused" while its record shows. The marker slot itself
   is hidden from assistive tech. A playlist row holding the record says it in its own name
   (`nav.playlistWithStatus`: "Late Night, Playing").
-- **Arrange mode:** announces each move in a live region. The view choice is a radio pair.
+- **Arrange mode:** announces each move in a live region. The view choice is a radio pair. A
+  playlist's pin is a toggle button (`aria-pressed`, named "Pin Road trip to the top" or "Unpin
+  Road trip", as the output devices' pins are).
+- **OxiTide playlists' Show more:** collapsed, its name carries the count ("Show more, 2
+  playlists hidden", `nav.own.showMore`); it is described by the section's heading.
 - **Forced colours:** the record and the ring draw in `Highlight`, the dots in `CanvasText`, the
   plate is framed in `Highlight` and the track in `GrayText`.
 

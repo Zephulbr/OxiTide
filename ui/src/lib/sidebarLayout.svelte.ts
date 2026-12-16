@@ -2,8 +2,8 @@ import { LAYOUT_KEY as COLLECTION_LAYOUT_KEY, normalizeLayout } from "./collecti
 import { pageCatalog, type PageCatalog } from "./sidebarPages";
 
 /// The sidebar's arrangement (spec 2026-12-09 sidebar sources): how the sources block is shown,
-/// which sources it hides, which one is open, and each source's pages with their line. The
-/// sources' order is not here: it is `[sources]` order (Settings → Sources, `set_source_order`).
+/// which sources it hides, which one is open, each source's pages with their line, and OxiTide's
+/// own playlists' line and pins. The sources' order is not here: it is `[sources]` order (Settings → Sources, `set_source_order`).
 export const SIDEBAR_LAYOUT_KEY = "oxitide.sidebar-layout";
 
 /// SB-D1: the one model shown two ways.
@@ -17,6 +17,18 @@ export interface PageLayout {
   more: boolean;
 }
 
+/// OxiTide's own playlists (SB-D11): how many show above the line, whether the rest (under
+/// "Show more") are expanded, and the pinned ones, in pin order. Pins are playlist ids as
+/// saved; `arrangeOwn` reads them against the list, so a deleted playlist's pin never shows.
+export interface OwnLayout {
+  split: number;
+  more: boolean;
+  pinned: string[];
+}
+
+/// How many OxiTide playlists show by default.
+export const OWN_SPLIT = 5;
+
 export interface SidebarLayoutPrefs {
   view: SourcesView;
   /// Source keys hidden from the sidebar. Hiding does not turn a source off.
@@ -29,6 +41,7 @@ export interface SidebarLayoutPrefs {
   expanded: string[] | null;
   /// Each source's pages by source key, as saved; `pages()` reads them against the catalog.
   pages: Record<string, PageLayout>;
+  own: OwnLayout;
 }
 
 /// An arrange-mode row: a page, or the line itself.
@@ -97,6 +110,41 @@ export function reorderSubset(full: readonly string[], subset: readonly string[]
   return full.map((key) => (inSubset.has(key) ? moved[next++] : key));
 }
 
+/// OxiTide's playlists in sidebar order (SB-D11).
+export interface OwnArrangement<T> {
+  /// The pinned playlists first, in pin order, then the rest in the list's own order (the
+  /// backend's: most recently changed first).
+  order: T[];
+  /// The pins that name a playlist in the list, in pin order.
+  pinned: string[];
+  /// Where the line sits: how many of `order` show above it. Pins always show, so it is never
+  /// fewer than the pins, and never more than the list.
+  split: number;
+}
+
+export function arrangeOwn<T extends { id: string }>(list: readonly T[], own: OwnLayout): OwnArrangement<T> {
+  const byId = new Map(list.map((item) => [item.id, item]));
+  const pinned = own.pinned.filter((id) => byId.has(id));
+  const pins = new Set(pinned);
+  const order = [...pinned.map((id) => byId.get(id) as T), ...list.filter((item) => !pins.has(item.id))];
+  return { order, pinned, split: Math.min(order.length, Math.max(own.split, pinned.length)) };
+}
+
+/// The rows the sidebar lists at rest: those above the line, or all of them with Show more
+/// expanded. A playlist in `keep` (the one played from, the one open) stays listed in its place
+/// while it would be hidden, so it always has a row (SB-D6). `hidden` is what Show more holds.
+export function ownRestRows<T extends { id: string }>(
+  arranged: OwnArrangement<T>,
+  more: boolean,
+  keep: readonly (string | null)[],
+): { rows: T[]; hidden: number; hasMore: boolean } {
+  const { order, split } = arranged;
+  const hasMore = order.length > split;
+  if (!hasMore || more) return { rows: order, hidden: 0, hasMore };
+  const rows = order.filter((item, i) => i < split || keep.includes(item.id));
+  return { rows, hidden: order.length - rows.length, hasMore };
+}
+
 const VIEWS: readonly SourcesView[] = ["stacked", "switcher"];
 /// Source keys are short identifiers (`valid_search_scope`'s shape in Rust).
 const KEY_SHAPE = /^[a-z0-9_-]{1,32}$/;
@@ -105,8 +153,27 @@ function isKey(value: unknown): value is string {
   return typeof value === "string" && KEY_SHAPE.test(value);
 }
 
+export function defaultOwn(): OwnLayout {
+  return { split: OWN_SPLIT, more: false, pinned: [] };
+}
+
+/// A saved own-playlists layout made safe: an integer split of 0 or more (else the default),
+/// and the pins as distinct strings. Pins are not checked against the list here: before the
+/// list loads, every pin would look stale.
+export function normalizeOwn(raw: unknown): OwnLayout {
+  const own = defaultOwn();
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return own;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.split === "number" && Number.isInteger(record.split) && record.split >= 0) own.split = record.split;
+  own.more = record.more === true;
+  if (Array.isArray(record.pinned)) {
+    own.pinned = [...new Set(record.pinned.filter((id): id is string => typeof id === "string" && id.length > 0))];
+  }
+  return own;
+}
+
 export function defaultSidebarLayout(): SidebarLayoutPrefs {
-  return { view: "stacked", hidden: [], open: null, expanded: null, pages: {} };
+  return { view: "stacked", hidden: [], open: null, expanded: null, pages: {}, own: defaultOwn() };
 }
 
 /// Saved data made safe, field by field; anything malformed takes its default.
@@ -133,6 +200,7 @@ export function normalizeSidebarLayout(raw: unknown): SidebarLayoutPrefs {
       };
     }
   }
+  prefs.own = normalizeOwn(record.own);
   return prefs;
 }
 
@@ -160,8 +228,17 @@ export interface SidebarLayout {
   setOpen(key: string, shown?: readonly string[]): void;
   /// Stacked: expands or collapses one source, leaving the others as they are (SB-D4).
   toggle(key: string, shown: readonly string[]): void;
-  /// Every source's pages and line back to the defaults, and every source shown. The view,
-  /// the open source, each Show more state and the sources' order are kept.
+  /// OxiTide playlists: puts the line where `split` playlists show above it.
+  setOwnSplit(split: number): void;
+  setOwnMore(more: boolean): void;
+  /// Pins a playlist (last among the pins) or unpins it.
+  setPinned(id: string, pinned: boolean): void;
+  /// Moves a pin within `shown`, the pins as the sidebar lists them (`arrangeOwn`'s). A saved
+  /// pin the list lacks keeps its place, so this never drops a pin of a list not yet loaded.
+  movePin(shown: readonly string[], from: number, to: number): void;
+  /// Every source's pages and line, and the playlists' line, back to the defaults, and every
+  /// source shown. The view, the open source, each Show more state, the pins and the sources'
+  /// order are kept.
   reset(): void;
 }
 
@@ -213,6 +290,11 @@ export function createSidebarLayout(storage: LayoutStorage): SidebarLayout {
     persist();
   }
 
+  function setOwn(next: OwnLayout) {
+    prefs = { ...prefs, own: next };
+    persist();
+  }
+
   return {
     get prefs() {
       return prefs;
@@ -259,13 +341,31 @@ export function createSidebarLayout(storage: LayoutStorage): SidebarLayout {
       }
       persist();
     },
+    setOwnSplit(split) {
+      const next = Math.max(0, Math.floor(split));
+      if (!Number.isFinite(next) || prefs.own.split === next) return;
+      setOwn({ ...prefs.own, split: next });
+    },
+    setOwnMore(more) {
+      if (prefs.own.more === more) return;
+      setOwn({ ...prefs.own, more });
+    },
+    setPinned(id, pinned) {
+      if (prefs.own.pinned.includes(id) === pinned) return;
+      setOwn({ ...prefs.own, pinned: pinned ? [...prefs.own.pinned, id] : prefs.own.pinned.filter((p) => p !== id) });
+    },
+    movePin(shown, from, to) {
+      if (from === to) return;
+      setOwn({ ...prefs.own, pinned: reorderSubset(prefs.own.pinned, shown, from, to) });
+    },
     reset() {
       const pages: Record<string, PageLayout> = {};
       for (const [key, saved] of Object.entries(prefs.pages)) {
         // Only the Show more state survives; the order and line come from the catalog.
         if (saved.more) pages[key] = { order: [], split: 0, more: true };
       }
-      prefs = { ...prefs, hidden: [], pages };
+      // Pins are mostly set outside Arrange; one button does not clear them all.
+      prefs = { ...prefs, hidden: [], pages, own: { ...prefs.own, split: OWN_SPLIT } };
       persist();
     },
   };
