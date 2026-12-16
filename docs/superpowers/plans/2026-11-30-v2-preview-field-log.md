@@ -133,3 +133,32 @@ The owner used `2.0.0-2` daily from 2026-11-30; the report over ~15 h of rows fo
   audio fetch and the TIDAL client move) and GPU use are not recorded.
 - **Not a code change:** dev runs from other branches use the same preview data folder as the
   installed preview (that is how `local.db` met a newer build's schema and was moved aside).
+
+## Follow-ups after two weeks (2026-12-16)
+
+The report over 2026-12-02 to 2026-12-16 (`2.0.0-2`, then `2.0.0-3` from 2026-12-06): about
+92 h of playback and 1,589 track changes in the installed build, gaps p50 44 ms (max 143 ms),
+one underrun (at a play start while the cast picker browsed, not at a track change), no
+dropout at a track change since the 2026-12-02 fix, no panic and no Windows error report.
+
+- **Dev runs read as the installed build's problems** (fixed in the report): 43 of the sessions
+  were `app:dev` runs in the shared folder, with every "page failed to draw", every script error
+  and most "crashed or killed" endings (many end at exactly 2 h, an agent's background-command
+  limit). The session row's `debug` flag tells them apart; the report leaves them out unless
+  `--dev` is given. They also cost a real rescan: on 2026-12-06 the installed `2.0.0-2` met a
+  `local.db` a dev build had migrated, moved it aside and rebuilt the index (the four
+  `local.db.newer-*` copies left behind were deleted with the owner's leave).
+- **"Paused, visible" webview CPU of 2–3 % (p95 22 %) on Settings and a playlist** was the window
+  in use, not an idle loop: a DevTools profile of the installed `2.0.0-3` on Album, Settings
+  (scrolled through) and a playlist at rest showed no timer, frame callback or animation, and
+  every WebView2 process read 0.00 %; synthetic mouse movement over Settings cost ~9 % of a core.
+  Samples now carry `ctx.input_idle_s`, and the report splits visible minutes into "in use"
+  and "left alone".
+- **Analysis minutes left untagged** (fixed): `busy` read `running` at the sampling instant,
+  false between two tracks; it now also counts a minute in which tracks finished.
+- **Noise** (fixed): symphonia's "skipped 4 bytes of junk" (once per TIDAL track, 1,750 rows)
+  is no longer written or counted; the `disk` row's `data` held the 2 GB default cache, so it
+  adds `own_mb` (data without the cache and logs) and the report shows that; slow commands and
+  long frames that span a hidden page (a 5-minute `system_clock`) are not recorded.
+- **Two installed sessions ended mid-track without a trace** (2026-12-03 ~18:42, 2026-12-07
+  ~23:09): no panic in the log, no Windows error report, no shutdown. Asked the owner; open.

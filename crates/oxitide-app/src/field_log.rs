@@ -206,8 +206,12 @@ impl FieldLog {
     }
 
     /// One WARN or ERROR event from the tracing layer: always counted,
-    /// written while the minute's budget lasts.
+    /// written while the minute's budget lasts. A known harmless warning is
+    /// neither (see [`harmless`]).
     fn log_event(&self, error: bool, target: &str, text: &str) {
+        if !error && harmless(target, text) {
+            return;
+        }
         let counter = if error {
             &self.shared.errors
         } else {
@@ -587,6 +591,49 @@ fn now_unix_ms() -> u128 {
         .unwrap_or(0)
 }
 
+/// Tracks analysed (or failed) at the last sample; `u64::MAX` before the first.
+static ANALYSED_AT_SAMPLE: AtomicU64 = AtomicU64::new(u64::MAX);
+
+/// Whether the audio analysis worked during the minute a sample closes: it
+/// runs now, or finished tracks since the last sample. `running` alone is an
+/// instant, false between two tracks, which left minutes of analysis untagged
+/// (2026-12-16 review). `last` holds the count at the last sample; markers
+/// read it without moving it.
+fn analysis_busy(last: &AtomicU64, running: bool, done: u64, sample: bool) -> bool {
+    let before = if sample {
+        last.swap(done, Ordering::Relaxed)
+    } else {
+        last.load(Ordering::Relaxed)
+    };
+    running || (before != u64::MAX && done > before)
+}
+
+/// Seconds since the last keyboard or mouse input anywhere on the desktop, so
+/// the report can tell a visible window someone uses from one left alone
+/// (hover and scrolling cost the webview CPU that an idle page does not).
+#[cfg(windows)]
+fn input_idle_s() -> Option<u64> {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut info = LASTINPUTINFO {
+        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: `info` is a live local with `cbSize` set, as the call requires.
+    if !unsafe { GetLastInputInfo(&mut info) }.as_bool() {
+        return None;
+    }
+    // SAFETY: no arguments; both counts are milliseconds since boot that wrap
+    // together every 49.7 days, so the wrapping difference is the idle time.
+    let now = unsafe { GetTickCount() };
+    Some(u64::from(now.wrapping_sub(info.dwTime)) / 1000)
+}
+
+#[cfg(not(windows))]
+fn input_idle_s() -> Option<u64> {
+    None
+}
+
 /// The context the sample and markers carry: window visibility, playback
 /// status and output, and for markers the track, position and stream.
 fn context(app: &tauri::AppHandle, detail: bool) -> Value {
@@ -596,6 +643,9 @@ fn context(app: &tauri::AppHandle, detail: bool) -> Value {
         "hidden".into(),
         crate::position_feed::window_hidden().into(),
     );
+    if let Some(idle) = input_idle_s() {
+        ctx.insert("input_idle_s".into(), idle.into());
+    }
     let state = app.state::<crate::state::AppState>();
     // Background work the CPU of this minute may belong to.
     if let Some(local) = state.sources.local() {
@@ -606,11 +656,11 @@ fn context(app: &tauri::AppHandle, detail: bool) -> Value {
         ) {
             busy.push("library_scan");
         }
-        if local
-            .analysis()
-            .is_some_and(|analysis| analysis.status().running)
-        {
-            busy.push("analysis");
+        if let Some(status) = local.analysis().map(|analysis| analysis.status()) {
+            let done = status.analysed + status.failed;
+            if analysis_busy(&ANALYSED_AT_SAMPLE, status.running, done, !detail) {
+                busy.push("analysis");
+            }
         }
         if !busy.is_empty() {
             ctx.insert("busy".into(), json!(busy));
@@ -738,17 +788,31 @@ struct DiskDirs {
 }
 
 impl DiskDirs {
+    /// `cache`, `data` and `logs` as measured (`data` holds the other two when
+    /// they are the default folders), and `own`: `data` without the cache and
+    /// logs folders, the app's own files (the report reads this one).
     fn row(&self, shared: &Shared) -> Map<String, Value> {
         let mut row = shared.row("disk");
+        let mut put = |name: &str, (bytes, files): (u64, u64)| {
+            row.insert(format!("{name}_mb"), (bytes / (1024 * 1024)).into());
+            row.insert(format!("{name}_files"), files.into());
+        };
         for (name, dir) in [
             ("cache", &self.cache),
             ("data", &self.data),
             ("logs", &self.logs),
         ] {
-            if let Some((bytes, files)) = dir.as_deref().map(dir_size) {
-                row.insert(format!("{name}_mb"), (bytes / (1024 * 1024)).into());
-                row.insert(format!("{name}_files"), files.into());
+            if let Some(dir) = dir {
+                put(name, dir_size(dir));
             }
+        }
+        if let Some(data) = &self.data {
+            let skip: Vec<&Path> = [&self.cache, &self.logs]
+                .into_iter()
+                .flatten()
+                .map(PathBuf::as_path)
+                .collect();
+            put("own", dir_size_without(data, &skip));
         }
         row
     }
@@ -757,6 +821,11 @@ impl DiskDirs {
 /// Bytes and files under `dir`, links not followed; unreadable parts count
 /// as nothing.
 fn dir_size(dir: &Path) -> (u64, u64) {
+    dir_size_without(dir, &[])
+}
+
+/// [`dir_size`] without the folders in `skip` (and what is under them).
+fn dir_size_without(dir: &Path, skip: &[&Path]) -> (u64, u64) {
     let mut bytes = 0;
     let mut files = 0;
     let mut stack = vec![dir.to_path_buf()];
@@ -769,7 +838,10 @@ fn dir_size(dir: &Path) -> (u64, u64) {
                 continue;
             };
             if meta.is_dir() {
-                stack.push(entry.path());
+                let path = entry.path();
+                if !skip.contains(&path.as_path()) {
+                    stack.push(path);
+                }
             } else if meta.is_file() {
                 bytes += meta.len();
                 files += 1;
@@ -839,6 +911,16 @@ pub fn finish() {
     if let Some(field) = FIELD.get() {
         field.finish();
     }
+}
+
+/// Warnings that say nothing is wrong, left out of the field log (the text log
+/// keeps them). Symphonia's probe skips the 4 bytes in front of every TIDAL
+/// stream's first box: one row per track used the minute's budget and buried
+/// the warnings that matter (2026-12-16 review: 1,750 rows in two weeks).
+fn harmless(target: &str, text: &str) -> bool {
+    target == "symphonia_core::formats::probe"
+        && text.starts_with("skipped ")
+        && text.contains(" bytes of junk at ")
 }
 
 /// The tracing layer: counts every WARN/ERROR event and writes it as a `log`
@@ -1136,6 +1218,43 @@ mod tests {
     }
 
     #[test]
+    fn the_probes_junk_warning_is_neither_written_nor_counted() {
+        let dir = temp_dir("junk");
+        let field = start(&dir, MAX_DAY_BYTES);
+        let probe = "symphonia_core::formats::probe";
+        field.log_event(false, probe, "skipped 4 bytes of junk at 0");
+        // The same words elsewhere, another probe warning, and an error stay.
+        field.log_event(
+            false,
+            "symphonia_bundle_flac::parser",
+            "skipped 4 bytes of junk at 0",
+        );
+        field.log_event(false, probe, "probe reached EOF at 12 bytes");
+        field.log_event(true, probe, "skipped 4 bytes of junk at 0");
+        let rows = rows(&field);
+        assert_eq!(of_kind(&rows, "log").len(), 3);
+        assert_eq!(field.shared.warns.load(Ordering::Relaxed), 2);
+        assert_eq!(field.shared.errors.load(Ordering::Relaxed), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn analysis_counts_for_the_minute_it_finished_tracks_in() {
+        let last = AtomicU64::new(u64::MAX);
+        // The first sample has nothing to compare with.
+        assert!(!analysis_busy(&last, false, 10, true));
+        assert!(analysis_busy(&last, true, 10, true));
+        // Between two tracks at the sampling instant, but tracks were done.
+        assert!(analysis_busy(&last, false, 14, true));
+        assert!(!analysis_busy(&last, false, 14, true));
+        // A marker reads without moving the count; fewer (tracks removed) is not work.
+        assert!(!analysis_busy(&last, false, 14, false));
+        assert!(analysis_busy(&last, false, 15, false));
+        assert!(analysis_busy(&last, false, 15, true));
+        assert!(!analysis_busy(&last, false, 9, true));
+    }
+
+    #[test]
     fn samples_carry_counters_and_the_exit_row_is_flushed() {
         let dir = temp_dir("sample");
         let field = FieldLog::start(
@@ -1285,5 +1404,30 @@ mod tests {
         assert_eq!(dir_size(&dir), (15, 2));
         assert_eq!(dir_size(&dir.join("missing")), (0, 0));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_disk_rows_own_size_leaves_out_the_cache_and_logs_inside_data() {
+        let logs_dir = temp_dir("disk-own-field");
+        let field = start(&logs_dir, MAX_DAY_BYTES);
+        let data = temp_dir("disk-own");
+        std::fs::create_dir_all(data.join("config/cache")).unwrap();
+        std::fs::create_dir_all(data.join("logs")).unwrap();
+        std::fs::write(data.join("config/config.toml"), [0u8; 3]).unwrap();
+        std::fs::write(data.join("config/cache/track"), [0u8; 1000]).unwrap();
+        std::fs::write(data.join("logs/today.log"), [0u8; 100]).unwrap();
+        let dirs = DiskDirs {
+            cache: Some(data.join("config/cache")),
+            data: Some(data.clone()),
+            logs: Some(data.join("logs")),
+        };
+        let row = dirs.row(&field.shared);
+        assert_eq!(row["data_files"], 3);
+        assert_eq!(row["cache_files"], 1);
+        assert_eq!(row["logs_files"], 1);
+        assert_eq!(row["own_files"], 1);
+        assert_eq!(dir_size_without(&data, &[&data.join("logs")]), (1003, 2));
+        let _ = std::fs::remove_dir_all(data);
+        let _ = std::fs::remove_dir_all(logs_dir);
     }
 }
