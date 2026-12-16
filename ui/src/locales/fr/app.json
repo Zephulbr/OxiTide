@@ -659,6 +659,7 @@
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "En cours de lecture",
   "nav.source.paused": "En pause",
+  "nav.playlistWithStatus": "{playlist}, {status}",
   "nav.sourcePages": "Pages de {source}",
   "nav.arrange.title": "Organiser la barre latérale",
   "nav.arrange.doneLabel": "Terminer l'organisation de la barre latérale",

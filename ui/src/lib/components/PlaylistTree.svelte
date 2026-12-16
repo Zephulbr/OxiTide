@@ -156,7 +156,13 @@
     {@const rowState = playlistRowState(playSource.playlistId === entry.uuid, isActive)}
     {@const drop = dropState(entry.uuid)}
     {@const adding = dragDrop.pending.has(playlistDropKey(entry.uuid))}
+    {@const marked = rowState === "source" || rowState === "source-active"}
+    <!-- The row the queue was started from says so in its name (its record is hidden from
+         screen readers); the source's name then no longer does (SB-D6). -->
     <button
+      aria-label={marked
+        ? t("nav.playlistWithStatus", { playlist: entry.title, status: t(playing ? "nav.source.playing" : "nav.source.paused") })
+        : undefined}
       class="row"
       class:rail
       class:active={rowState === "active" || rowState === "source-active"}
@@ -192,14 +198,14 @@
         />
         {#if adding}
           <span class="adding" aria-hidden="true"><span class="disc"></span></span>
-        {:else if rowState === "source" || rowState === "source-active"}
+        {:else if marked}
           <span class="playing-mark" aria-hidden="true"><NowPlayingMark {playing} size={16} /></span>
         {/if}
       </span>
       {#if !rail}
         <span class="text">
           <span class="label">{entry.title}</span>
-          <span class="count tnum">{entry.numberOfTracks} {entry.numberOfTracks === 1 ? "track" : "tracks"}</span>
+          <span class="count tnum">{t("common.trackCount", { count: entry.numberOfTracks })}</span>
         </span>
       {/if}
     </button>

@@ -21,8 +21,12 @@ export interface SidebarLayoutPrefs {
   view: SourcesView;
   /// Source keys hidden from the sidebar. Hiding does not turn a source off.
   hidden: string[];
-  /// The open source's key (exactly one is open, SB-D4); null until one has been opened.
+  /// The selected source's key, the one on the Switcher's and the rail's plate (SB-D4); null
+  /// until one has been opened.
   open: string | null;
+  /// Stacked: the sources shown expanded, each opened and closed on its own. Null until the
+  /// first one is toggled; until then the selected source is the expanded one.
+  expanded: string[] | null;
   /// Each source's pages by source key, as saved; `pages()` reads them against the catalog.
   pages: Record<string, PageLayout>;
 }
@@ -102,7 +106,7 @@ function isKey(value: unknown): value is string {
 }
 
 export function defaultSidebarLayout(): SidebarLayoutPrefs {
-  return { view: "stacked", hidden: [], open: null, pages: {} };
+  return { view: "stacked", hidden: [], open: null, expanded: null, pages: {} };
 }
 
 /// Saved data made safe, field by field; anything malformed takes its default.
@@ -115,6 +119,7 @@ export function normalizeSidebarLayout(raw: unknown): SidebarLayoutPrefs {
     prefs.hidden = [...new Set(record.hidden.filter(isKey))];
   }
   if (isKey(record.open)) prefs.open = record.open;
+  if (Array.isArray(record.expanded)) prefs.expanded = [...new Set(record.expanded.filter(isKey))];
   const pages = record.pages;
   if (typeof pages === "object" && pages !== null && !Array.isArray(pages)) {
     for (const [key, value] of Object.entries(pages as Record<string, unknown>)) {
@@ -150,7 +155,11 @@ export interface SidebarLayout {
   setMore(key: string, kind: string, more: boolean): void;
   setView(view: SourcesView): void;
   setHidden(key: string, hidden: boolean): void;
-  setOpen(key: string): void;
+  /// Selects a source (the plate's). Given `shown`, what Stacked shows expanded now, it also
+  /// expands the source there, keeping the others.
+  setOpen(key: string, shown?: readonly string[]): void;
+  /// Stacked: expands or collapses one source, leaving the others as they are (SB-D4).
+  toggle(key: string, shown: readonly string[]): void;
   /// Every source's pages and line back to the defaults, and every source shown. The view,
   /// the open source, each Show more state and the sources' order are kept.
   reset(): void;
@@ -229,9 +238,25 @@ export function createSidebarLayout(storage: LayoutStorage): SidebarLayout {
       prefs = { ...prefs, hidden: hidden ? [...prefs.hidden, key] : prefs.hidden.filter((k) => k !== key) };
       persist();
     },
-    setOpen(key) {
-      if (prefs.open === key) return;
-      prefs = { ...prefs, open: key };
+    setOpen(key, shown) {
+      // Selecting from the Switcher or the rail (no `shown`) leaves Stacked's set alone.
+      const expanded = shown === undefined ? prefs.expanded : shown.includes(key) ? [...shown] : [...shown, key];
+      const same =
+        expanded === prefs.expanded ||
+        (expanded !== null &&
+          prefs.expanded !== null &&
+          expanded.length === prefs.expanded.length &&
+          expanded.every((k) => prefs.expanded?.includes(k)));
+      if (prefs.open === key && same) return;
+      prefs = { ...prefs, open: key, expanded };
+      persist();
+    },
+    toggle(key, shown) {
+      if (shown.includes(key)) {
+        prefs = { ...prefs, expanded: shown.filter((k) => k !== key) };
+      } else {
+        prefs = { ...prefs, open: key, expanded: [...shown, key] };
+      }
       persist();
     },
     reset() {

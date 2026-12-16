@@ -659,6 +659,7 @@
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "Soi nyt",
   "nav.source.paused": "Tauolla",
+  "nav.playlistWithStatus": "{playlist}, {status}",
   "nav.sourcePages": "{source}: sivut",
   "nav.arrange.title": "Järjestä sivupalkki",
   "nav.arrange.doneLabel": "Lopeta sivupalkin järjestäminen",

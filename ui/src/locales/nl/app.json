@@ -659,6 +659,7 @@
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "Speelt nu",
   "nav.source.paused": "Gepauzeerd",
+  "nav.playlistWithStatus": "{playlist}, {status}",
   "nav.sourcePages": "Pagina's van {source}",
   "nav.arrange.title": "Zijbalk indelen",
   "nav.arrange.doneLabel": "Klaar met het indelen van de zijbalk",

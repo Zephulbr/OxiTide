@@ -18,25 +18,40 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
 
 - [ ] **Migration:** your old My Collection order and line show as TIDAL's pages, with Feed first,
   and Show more works.
-- [ ] **One source open (Stacked):**
-  - clicking Local's name opens it and closes TIDAL;
-  - opening a Local album from Home opens Local;
-  - opening a TIDAL album opens TIDAL.
+- [ ] **Following the page (Stacked):**
+  - opening a Local album from Home expands Local (TIDAL stays as it was);
+  - opening a TIDAL album expands TIDAL.
 - [ ] **Home and Explore** stay with TIDAL turned off in Settings → Sources.
+- [ ] **Icons and expanding** (2026-12-16):
+  - TIDAL's mark and Local's drive sit before their names in Stacked, the rail flyout and
+    Arrange; the playing source's icon turns the accent colour and stays (paused too); a ring
+    or dot takes its place;
+  - clicking a source's name expands or collapses only that source: both can be open, or none;
+    opening one of a source's pages expands it beside the other.
 - [ ] **Markers** (2026-12-10):
-  - the record shows on TIDAL while a TIDAL track plays, and on Local while a local one plays;
-    it turns while playing and stops, still shown, on pause;
+  - TIDAL's icon is coloured while a TIDAL track plays, and Local's while a local one plays
+    (paused too); in the Switcher and the rail the key shows the record, turning while playing;
   - a rescan fills Local's ring, with "Scanning n%" at the row's end; while a local track plays
-    the record shows instead and the words still count;
+    the coloured icon shows instead and the words still count;
   - unplugging a library drive shows the amber dot and "Drive not connected";
-  - nothing shows beside a source at rest.
+  - a source at rest shows only its icon.
+- [ ] **One record** (2026-12-16):
+  - play a TIDAL playlist from its sidebar row with TIDAL expanded: only the row's record turns,
+    and TIDAL's icon stays uncoloured (in the Switcher its name sits in the key's middle);
+  - collapse TIDAL (or select Local in the Switcher): TIDAL's icon colours (the key shows the
+    record); expand it again: back to the row;
+  - close the playlist's folder, or set the tree's filter so it hides the row: TIDAL's icon
+    colours; scrolling the row out of view leaves the record on the row;
+  - play an OxiTide playlist: only its row turns, whatever source is open;
+  - collapse to the rail (Ctrl+B): the source key turns; hovering the rail open moves it back;
+  - pause: only the row's record stops, and a screen reader reads the row as "…, Paused".
 - [ ] **Drag a track:** dragging one onto a closed source's name and holding it there shows the
   drop ring with a fill sweeping across, then opens the source, and the track drops onto one of
   its playlists.
 - [ ] **Opening a source (Stacked, Atmosphere):**
-  - scrolled to the bottom of TIDAL's playlists, clicking Local keeps Local's name where it was
+  - scrolled to the bottom of TIDAL's playlists, collapsing TIDAL keeps TIDAL's name where it was
     while everything glides into place; TIDAL's pages fade where they were;
-  - Local's pages fade in once the names have nearly arrived, with no drift or blur;
+  - expanding Local: its pages fade in once the names have nearly arrived, with no drift or blur;
   - moving between two pages of one source glides the highlight; between Home and a source's
     page it fades across.
 - [ ] **Arrange sidebar** (the pencil at the end of the rule, or right-click a source's name):
@@ -59,4 +74,8 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
   highlight jump, the record stays still).
 - [ ] **Light theme and contrast themes:** the track and plate still read; in a Windows contrast
   theme the plate is framed and the record and ring use the highlight colour.
+- [ ] **Page enter** (2026-12-16): any page opened from the sidebar fades in with a barely
+  visible 3px rise, quicker than before, and its title never looks blurred while it settles. The
+  same goes for lists arriving under a header (Albums, Playlists), Home's and an artist's
+  shelves, and Now Playing's staggered columns. With reduced motion, pages simply appear.
 - [ ] **Hi-Fi Rack:** the library tray follows TIDAL's page order.

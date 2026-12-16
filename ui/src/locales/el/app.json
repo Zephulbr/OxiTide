@@ -659,6 +659,7 @@
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "Παίζει τώρα",
   "nav.source.paused": "Σε παύση",
+  "nav.playlistWithStatus": "{playlist}, {status}",
   "nav.sourcePages": "Σελίδες της πηγής {source}",
   "nav.arrange.title": "Οργάνωση πλαϊνής στήλης",
   "nav.arrange.doneLabel": "Τέλος οργάνωσης της πλαϊνής στήλης",

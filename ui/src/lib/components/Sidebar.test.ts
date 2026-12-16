@@ -2,17 +2,24 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
-import type { SourceInfo } from "../api";
+import type { CollectionEntry, OxitidePlaylist, SourceInfo } from "../api";
 import type { CollectionActions } from "../collectionActions.svelte";
 import type { CollectionTree } from "../collection.svelte";
 import { t } from "../i18n.svelte";
 import type { Nav } from "../nav.svelte";
+import { oxitidePlaylists } from "../oxitidePlaylists.svelte";
 import type { PlaylistActions } from "../playlists.svelte";
+import { playSource } from "../playSource.svelte";
 import { morePages, shownPages, sidebarLayout } from "../sidebarLayout.svelte";
 import { sources } from "../sources.svelte";
 import Sidebar from "./Sidebar.svelte";
 
-const api = vi.hoisted(() => ({ setSourceOrder: vi.fn() }));
+const api = vi.hoisted(() => ({
+  setSourceOrder: vi.fn(),
+  setPlaySource: vi.fn(async () => {}),
+  // Owned playlists draw a collage from their first tracks.
+  getPlaylistTracksPage: vi.fn(async () => ({ items: [], total: 0 })),
+}));
 vi.mock("../api", () => ({ api }));
 vi.mock("../viewData", () => ({ prefetchIntent: () => ({}) }));
 vi.mock("../edgeFade", () => ({ edgeFade: () => ({}) }));
@@ -21,6 +28,10 @@ vi.mock("../playlistView.svelte", () => ({
 }));
 
 const layout = sidebarLayout();
+
+/// A TIDAL playlist at the root, and a folder that holds it.
+const late = { kind: "playlist", uuid: "late", title: "Late Night", owned: false, numberOfTracks: 12 } as CollectionEntry;
+const folder = { kind: "folder", id: "f1", name: "Evenings", totalNumberOfItems: 1 } as CollectionEntry;
 
 function source(key: "tidal" | "local"): SourceInfo {
   return {
@@ -38,14 +49,23 @@ function setup({
   nowSource = null as string | null,
   playing = false,
   onError = vi.fn(),
+  root = [] as CollectionEntry[],
+  expanded = [] as string[],
+  rail = false,
 } = {}) {
   const nav = { route, goto: vi.fn(), canBack: false, canForward: false } as unknown as Nav & {
     goto: ReturnType<typeof vi.fn>;
   };
-  const collection = { root: [], error: null } as unknown as CollectionTree;
+  const collection = {
+    root,
+    error: "",
+    children: (id: string) => (id === "f1" ? [late] : null),
+    isExpanded: (id: string) => expanded.includes(id),
+    isLoading: () => false,
+  } as unknown as CollectionTree;
   render(Sidebar, {
     nav,
-    rail: false,
+    rail,
     onToggleRail: () => {},
     collection,
     playlistActions: {} as PlaylistActions,
@@ -96,7 +116,7 @@ beforeEach(() => {
   layout.reset();
   layout.setView("stacked");
   layout.setMore("tidal", "tidal", false);
-  layout.setOpen("tidal");
+  layout.setOpen("tidal", []);
   sources.apply([source("tidal"), source("local")]);
   api.setSourceOrder.mockReset();
 });
@@ -106,7 +126,7 @@ afterEach(() => {
   sources.apply([]);
 });
 
-describe("Sidebar sources: one open at a time", () => {
+describe("Sidebar sources: each expands on its own", () => {
   it("shows the open source's pages above the line and folds the rest under Show more", async () => {
     setup();
     expect(tidalPages()).toEqual(["Feed", "Playlists", "Albums", "Tracks", "Save for Later"]);
@@ -116,37 +136,121 @@ describe("Sidebar sources: one open at a time", () => {
     expect(layout.pages("tidal", "tidal").more).toBe(true);
   });
 
-  it("opens a source from its name, closing the other", async () => {
+  it("expands a source from its name, leaving the other open", async () => {
     setup();
     const local = screen.getByRole("button", { name: "Local" });
     expect(local.getAttribute("aria-expanded")).toBe("false");
     await fireEvent.click(local);
     expect(local.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByRole("button", { name: t("route.folders") })).toBeTruthy();
-    expect(tidalPages()).not.toContain("Feed");
+    expect(screen.getByRole("button", { name: "TIDAL" }).getAttribute("aria-expanded")).toBe("true");
+    expect(tidalPages()).toContain("Feed");
     expect(layout.prefs.open).toBe("local");
   });
 
-  it("opens the source of the page shown", () => {
+  it("collapses only the source clicked, and expands it again", async () => {
+    setup();
+    await fireEvent.click(screen.getByRole("button", { name: "Local" }));
+    const tidal = screen.getByRole("button", { name: "TIDAL" });
+    await fireEvent.click(tidal);
+    expect(tidal.getAttribute("aria-expanded")).toBe("false");
+    expect(tidalPages()).not.toContain("Feed");
+    expect(screen.getByRole("button", { name: "Local" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: t("route.folders") })).toBeTruthy();
+    await fireEvent.click(tidal);
+    expect(tidal.getAttribute("aria-expanded")).toBe("true");
+    expect(layout.prefs.expanded).toEqual(["local", "tidal"]);
+  });
+
+  it("lets both sources close", async () => {
+    setup();
+    await fireEvent.click(screen.getByRole("button", { name: "TIDAL" }));
+    expect(screen.getByRole("button", { name: "TIDAL" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: "Local" }).getAttribute("aria-expanded")).toBe("false");
+    expect(layout.prefs.expanded).toEqual([]);
+  });
+
+  it("opens the source of the page shown, beside the one already open", () => {
     setup({ route: { name: "album", id: "local:abc" } });
     expect(screen.getByRole("button", { name: "Local" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "TIDAL" }).getAttribute("aria-expanded")).toBe("true");
     expect(layout.prefs.open).toBe("local");
   });
 
-  it("shows the record on the source playing, and names it", () => {
+  it("colours the playing source's icon instead of hiding it, and names it", () => {
     setup({ nowSource: "local", playing: true });
     const local = screen.getByRole("button", { name: t("nav.sourceWithStatus", { source: "Local", status: t("nav.source.playing") }) });
     expect(local.querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("playing");
-    expect(local.querySelector(".np-mark")).toBeTruthy();
+    expect(local.querySelector("[data-marker] .icon.playing svg")).toBeTruthy();
+    // Never app.css's global lit-edge panel class, which draws a box.
+    expect(local.querySelector("[data-marker] .lit")).toBeNull();
+    expect(local.querySelector(".np-mark")).toBeNull();
     const tidal = screen.getByRole("button", { name: "TIDAL" });
     expect(tidal.querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("none");
-    expect(tidal.querySelector(".np-mark")).toBeNull();
+    expect(tidal.querySelector("[data-marker] .icon svg")).toBeTruthy();
+    expect(tidal.querySelector(".icon.playing")).toBeNull();
   });
 
-  it("keeps the record while paused, and says paused", () => {
+  it("keeps the icon coloured while paused, and says paused", () => {
     setup({ nowSource: "local", playing: false });
     const local = screen.getByRole("button", { name: t("nav.sourceWithStatus", { source: "Local", status: t("nav.source.paused") }) });
-    expect(local.querySelector(".np-mark")).toBeTruthy();
+    expect(local.querySelector(".icon.playing")).toBeTruthy();
+  });
+
+  describe("one record in the sidebar", () => {
+    const road: OxitidePlaylist = { id: "oxitide:road", name: "Road", description: "", created_at: 0, updated_at: 0, count: 3 };
+    const playingFrom = (id: string) =>
+      playSource.restore({ kind: "playlist", name: "", route: { name: "playlist", id }, track_ids: [] });
+    const marker = (name: string) =>
+      screen.getByRole("button", { name }).querySelector("[data-marker]")?.getAttribute("data-marker");
+    const rowName = (playlist: string) =>
+      t("nav.playlistWithStatus", { playlist, status: t("nav.source.playing") });
+
+    afterEach(() => {
+      playSource.restore(null);
+      oxitidePlaylists.drop("oxitide:road");
+    });
+
+    it("puts the record on a listed TIDAL row, not on TIDAL", async () => {
+      playingFrom("late");
+      setup({ nowSource: "tidal", playing: true, root: [late] });
+      const row = screen.getByRole("button", { name: rowName("Late Night") });
+      expect(row.querySelector(".np-mark")).toBeTruthy();
+      expect(marker("TIDAL")).toBe("none");
+      // Collapsing TIDAL hides its tree, so TIDAL takes the record back.
+      await fireEvent.click(screen.getByRole("button", { name: "TIDAL" }));
+      expect(screen.queryByRole("button", { name: rowName("Late Night") })).toBeNull();
+      expect(marker(t("nav.sourceWithStatus", { source: "TIDAL", status: t("nav.source.playing") }))).toBe("playing");
+    });
+
+    it("leaves the record on TIDAL while the row sits in a closed folder", () => {
+      playingFrom("late");
+      setup({ nowSource: "tidal", playing: true, root: [folder] });
+      expect(marker(t("nav.sourceWithStatus", { source: "TIDAL", status: t("nav.source.playing") }))).toBe("playing");
+    });
+
+    it("moves it to the row once its folder is open", () => {
+      playingFrom("late");
+      setup({ nowSource: "tidal", playing: true, root: [folder], expanded: ["f1"] });
+      expect(screen.getByRole("button", { name: rowName("Late Night") })).toBeTruthy();
+      expect(marker("TIDAL")).toBe("none");
+    });
+
+    it("puts it on an OxiTide playlist row whatever source is open", () => {
+      oxitidePlaylists.apply(road);
+      playingFrom("oxitide:road");
+      layout.setOpen("local");
+      setup({ nowSource: "local", playing: true });
+      expect(screen.getByRole("button", { name: rowName("Road") }).querySelector(".np-mark")).toBeTruthy();
+      expect(marker("Local")).toBe("none");
+    });
+
+    it("keeps it on the source key in the rail", () => {
+      oxitidePlaylists.apply(road);
+      playingFrom("oxitide:road");
+      setup({ nowSource: "tidal", playing: true, rail: true, root: [late] });
+      expect(marker(t("nav.sourceWithStatus", { source: "TIDAL", status: t("nav.source.playing") }))).toBe("playing");
+    });
   });
 
   it("shows the Switcher as a tab list, its pages under the row", async () => {

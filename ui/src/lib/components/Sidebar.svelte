@@ -16,6 +16,8 @@
   import { oxitidePlaylists } from "../oxitidePlaylists.svelte";
   import { oxitidePlaylistDropZone, playlistDropKey } from "../playlistDrop";
   import { isOxitidePlaylistRef } from "../refs";
+  import { treeShowsPlaylist } from "../playlistSort";
+  import { playlistView } from "../playlistView.svelte";
   import { playSource, playlistRowState } from "../playSource.svelte";
   import { reorderSubset, sidebarLayout } from "../sidebarLayout.svelte";
   import { pageCatalog, routeSourceKey } from "../sidebarPages";
@@ -152,21 +154,39 @@
     ordered.filter((entry) => entry.state !== "disabled" && pageCatalog(entry.kind) !== undefined),
   );
   const shown = $derived(arrangeable.filter((entry) => !layout.prefs.hidden.includes(entry.key)));
-  /// Exactly one source is open: the chosen one while it shows, else the first.
+  /// The selected source while it shows, else the first: the one on the Switcher's and the
+  /// rail's plate.
   const openKey = $derived(
     shown.some((entry) => entry.key === layout.prefs.open) ? layout.prefs.open : (shown[0]?.key ?? null),
   );
+  /// Stacked: the sources shown expanded, each opened and closed on its own (SB-D4). Until the
+  /// first toggle, the selected one.
+  const expandedKeys = $derived(
+    (layout.prefs.expanded ?? (openKey === null ? [] : [openKey])).filter((key) =>
+      shown.some((entry) => entry.key === key),
+    ),
+  );
+  const stacked = $derived(layout.prefs.view === "stacked" && !rail);
 
+  /// A click on a source: in Stacked it expands or collapses that one; in the Switcher and the
+  /// rail it selects it.
   function openSource(key: string) {
-    layout.setOpen(key);
+    if (stacked) layout.toggle(key, expandedKeys);
+    else layout.setOpen(key);
   }
 
-  /// The open source follows the page: opening a Local album from Home opens Local.
+  /// A drag resting on a closed source opens it (SB-D5): in Stacked, expanded beside the others.
+  function springSource(key: string) {
+    layout.setOpen(key, stacked ? expandedKeys : undefined);
+  }
+
+  /// The open source follows the page: opening a Local album from Home opens Local (in Stacked,
+  /// expanded beside the others).
   $effect(() => {
     const key = routeSourceKey(nav.route);
     if (key === null) return;
     untrack(() => {
-      if (shown.some((entry) => entry.key === key)) layout.setOpen(key);
+      if (shown.some((entry) => entry.key === key)) layout.setOpen(key, stacked ? expandedKeys : undefined);
     });
   });
 
@@ -223,6 +243,28 @@
   const ownOpen = $derived(
     nav.route.name === "playlist" && isOxitidePlaylistRef(nav.route.id) ? nav.route.id : null,
   );
+
+  // ---- One record in the sidebar (SB-D6) ----
+
+  const playlistPrefs = playlistView();
+  /// The playlist the queue was started from has a row the sidebar lists: an OxiTide playlist
+  /// (always listed), or a TIDAL playlist while TIDAL is open and its tree draws the row (not
+  /// inside a closed folder, not filtered out). A row scrolled out of view still counts, so the
+  /// record never jumps while scrolling. The rail lists no rows: its source key keeps the record.
+  const rowHoldsRecord = $derived.by(() => {
+    const id = playSource.playlistId;
+    if (rail || id === null) return false;
+    if (own.some((p) => p.id === id)) return true;
+    if (arrange || collection.error) return false;
+    // TIDAL's tree shows under TIDAL while it is expanded (Stacked) or selected (the Switcher).
+    const tidalOpen = shown.some(
+      (entry) => entry.kind === "tidal" && (stacked ? expandedKeys.includes(entry.key) : entry.key === openKey),
+    );
+    return tidalOpen && treeShowsPlaylist(collection, playlistPrefs.prefs.filter, id);
+  });
+  /// The source that shows the record: the current track's, unless a listed row holds it. Its
+  /// marker then falls through to its next state (the ring, a dot, or nothing).
+  const recordSource = $derived(rowHoldsRecord ? null : nowSource);
 
   function dropStateOf(id: string): "target" | "refused" | null {
     if (dragDrop.targetKey !== playlistDropKey(id)) return null;
@@ -355,7 +397,11 @@
             {@const state = playlistRowState(playSource.playlistId === p.id, active)}
             {@const drop = dropStateOf(p.id)}
             {@const adding = dragDrop.pending.has(playlistDropKey(p.id))}
+            {@const marked = state === "source" || state === "source-active"}
             <button
+              aria-label={marked
+                ? t("nav.playlistWithStatus", { playlist: p.name, status: t(playing ? "nav.source.playing" : "nav.source.paused") })
+                : undefined}
               class="nav-item own-row"
               class:active={state === "active" || state === "source-active"}
               class:source={state === "source" || state === "source-active"}
@@ -369,7 +415,7 @@
               use:dragSource={() => ({ kind: "collection", target: { kind: "playlist", id: p.id, title: p.name } })}
               title={p.name}
             >
-              {#if state === "source" || state === "source-active"}
+              {#if marked}
                 <NowPlayingMark {playing} size={16} />
               {:else}
                 <Icon name="list-music" size={16} />
@@ -413,7 +459,7 @@
           view={layout.prefs.view}
           {layout}
           initialOpen={openKey}
-          {nowSource}
+          nowSource={recordSource}
           {playing}
           onMoveSource={(from, to) => void moveSource(from, to)}
           onDone={stopArranging}
@@ -426,9 +472,11 @@
           view={layout.prefs.view}
           list={shown}
           {openKey}
+          expanded={expandedKeys}
           onOpen={openSource}
+          onSpring={springSource}
           onArrange={startArranging}
-          {nowSource}
+          nowSource={recordSource}
           {playing}
           {collection}
           {playlistActions}

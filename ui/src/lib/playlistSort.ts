@@ -82,3 +82,27 @@ export function filterCollectionEntries(
   }
   return entries.filter((entry) => isPlaylist(entry) && !entry.owned);
 }
+
+/// The parts of the sidebar's collection tree that decide which rows it draws.
+export interface ShownTree {
+  readonly root: readonly CollectionEntry[];
+  children(folderId: string): readonly CollectionEntry[] | null;
+  isExpanded(folderId: string): boolean;
+}
+
+/// Whether the sidebar's playlist tree draws playlist `uuid`'s row: at the root or inside
+/// folders that are all expanded, and kept by the filter (as `PlaylistTree` renders them).
+/// A row scrolled out of view still counts.
+export function treeShowsPlaylist(tree: ShownTree, filter: PlaylistFilter, uuid: string): boolean {
+  const visit = (entries: readonly CollectionEntry[], depth: number): boolean => {
+    for (const entry of filterCollectionEntries(entries, filter)) {
+      if (entry.kind === "folder") {
+        if (depth < 32 && tree.isExpanded(entry.id) && visit(tree.children(entry.id) ?? [], depth + 1)) return true;
+      } else if (entry.uuid === uuid) {
+        return true;
+      }
+    }
+    return false;
+  };
+  return visit(tree.root, 0);
+}

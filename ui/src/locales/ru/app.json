@@ -659,6 +659,7 @@
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "Сейчас играет",
   "nav.source.paused": "Пауза",
+  "nav.playlistWithStatus": "{playlist}, {status}",
   "nav.sourcePages": "Страницы источника {source}",
   "nav.arrange.title": "Настроить панель",
   "nav.arrange.doneLabel": "Завершить настройку боковой панели",

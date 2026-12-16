@@ -31,7 +31,8 @@
     layout: SidebarLayout;
     /// The source whose pages show at the start (the open one).
     initialOpen: string | null;
-    /// The source of the current track, playing or paused.
+    /// The source that shows the record: the current track's (playing or paused), or null while
+    /// a listed playlist row holds it (one record in the sidebar, SB-D6).
     nowSource: string | null;
     /// Playback is running (turns the record).
     playing?: boolean;
@@ -201,7 +202,7 @@
             onclick={() => toggle(entry.key)}
             onkeydown={(event) => onSourceKey(event, i)}
           >
-            <SourceMarker marker={status.marker} progress={status.progress} running={playing} />
+            <SourceMarker marker={status.marker} progress={status.progress} running={playing} icon={pageCatalog(entry.kind)?.icon} />
             <span class="name">{nameOf(entry)}</span>
             <Icon name={open ? "chevron-down" : "chevron-right"} size={15} />
           </button>
