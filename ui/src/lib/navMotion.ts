@@ -194,7 +194,9 @@ export function plateAt(track: HTMLElement | null): DOMRect | null {
   return plate ? plate.getBoundingClientRect() : null;
 }
 
-/// Slides the (new) plate from where the old one was: transform only, keys being equal width.
+/// Slides the (new) plate from where the old one was: transform only. Keys of equal size only
+/// move; a plate between options of different widths (the choice control) also scales from the
+/// old size, from its top-left corner.
 export function slidePlate(track: HTMLElement | null, from: DOMRect | null, motion: boolean): Animation | null {
   const plate = track?.querySelector<HTMLElement>("[data-plate]");
   if (!motion || !from || !plate || !animates(plate)) return null;
@@ -202,10 +204,16 @@ export function slidePlate(track: HTMLElement | null, from: DOMRect | null, moti
   const dx = from.left - to.left;
   const dy = from.top - to.top;
   if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return null;
-  return plate.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
-    duration: PLATE_MS,
-    easing: EASE_IN_OUT,
-  });
+  const sx = to.width > 0 ? from.width / to.width : 1;
+  const sy = to.height > 0 ? from.height / to.height : 1;
+  const scale = Math.abs(sx - 1) > 0.005 || Math.abs(sy - 1) > 0.005 ? ` scale(${sx}, ${sy})` : "";
+  return plate.animate(
+    [
+      { transform: `translate(${dx}px, ${dy}px)${scale}`, transformOrigin: "0 0" },
+      { transform: "none", transformOrigin: "0 0" },
+    ],
+    { duration: PLATE_MS, easing: EASE_IN_OUT },
+  );
 }
 
 // ---- The current page's pill: it glides within a group, swaps between groups ----

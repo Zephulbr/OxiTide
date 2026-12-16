@@ -12,6 +12,7 @@
   import { playlistView } from "../playlistView.svelte";
   import ArrangeLine from "./ArrangeLine.svelte";
   import Icon from "./Icon.svelte";
+  import Segmented from "./settings/Segmented.svelte";
   import SourceMarker from "./SourceMarker.svelte";
   import TreeLineArrange from "./TreeLineArrange.svelte";
 
@@ -132,19 +133,6 @@
     pageListEl?.querySelector<HTMLElement>(`[data-page-row="${row}"]`)?.focus();
   }
 
-  // ---- Stacked or Switcher: a radio pair, the arrows switch ----
-
-  const VIEWS: readonly SourcesView[] = ["stacked", "switcher"];
-
-  async function onViewKey(event: KeyboardEvent) {
-    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
-    event.preventDefault();
-    const next = view === "stacked" ? "switcher" : "stacked";
-    layout.setView(next);
-    await tick();
-    document.querySelector<HTMLElement>(`[data-view="${next}"]`)?.focus();
-  }
-
   $effect(() => () => {
     sourceSort.cancel();
     pageSort.cancel();
@@ -153,20 +141,17 @@
 
 <div class="arrange">
   <div class="view-pick">
-    <span id="arrange-view-label">{t("nav.arrange.view")}</span>
-    <div class="seg" role="radiogroup" aria-labelledby="arrange-view-label">
-      {#each VIEWS as option (option)}
-        <button
-          role="radio"
-          data-view={option}
-          class:on={view === option}
-          aria-checked={view === option}
-          tabindex={view === option ? 0 : -1}
-          onclick={() => layout.setView(option)}
-          onkeydown={onViewKey}
-        >{option === "stacked" ? t("nav.arrange.stacked") : t("nav.arrange.switcher")}</button>
-      {/each}
-    </div>
+    <span aria-hidden="true">{t("nav.arrange.view")}</span>
+    <Segmented
+      size="small"
+      value={view}
+      options={[
+        { value: "stacked", label: t("nav.arrange.stacked") },
+        { value: "switcher", label: t("nav.arrange.switcher") },
+      ]}
+      label={t("nav.arrange.view")}
+      onchange={(next) => layout.setView(next)}
+    />
   </div>
 
   <p class="hint" id="arrange-hint">{t("nav.arrange.hint")}</p>
@@ -294,29 +279,6 @@
     color: var(--text);
     font-size: 12.5px;
     font-weight: 600;
-  }
-  .seg {
-    display: flex;
-    padding: 2px;
-    border-radius: var(--radius-control);
-    background: var(--surface-2);
-    box-shadow: inset 0 0 0 1px var(--line);
-  }
-  .seg button {
-    padding: 3px 8px;
-    border-radius: calc(var(--radius-control) - 2px);
-    color: var(--text-muted);
-    font-size: 11.5px;
-    font-weight: 700;
-  }
-  .seg button.on {
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
-    color: var(--text);
-  }
-  @media (forced-colors: active) {
-    .seg button.on {
-      outline: 1px solid Highlight;
-    }
   }
   .hint {
     margin: 6px 9px 4px;

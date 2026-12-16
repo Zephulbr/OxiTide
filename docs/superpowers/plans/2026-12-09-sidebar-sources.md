@@ -126,6 +126,14 @@ One commit each.
   beside the wordmark (`.top-btn`, 26px), and the history row goes. Settings stays with the
   shared pages; the footer (variant B) was built and shown, then dropped. Test: the top row's
   buttons and their absence in the rail.
+- **#3, one choice control and one tab row (DESIGN §2.18):** `Segmented` takes the Track look (a
+  sunken track, a raised plate with a 16% accent wash, the owner's pick of three in the real
+  app), two sizes, `value` null, and radio semantics with a roving tab stop; it replaces the
+  hand-built copies in `HistoryStats`, `PlaylistPicker` and `SidebarArrange`. `slidePlate` now
+  also scales from the old plate's size. `Tabs.svelte` replaces History's and ArtistAll's rows
+  (ArtistAll's sliding underline, now transform only). `rack.css` hides the plate. Tests moved
+  from `aria-pressed` buttons to radios; new ones for the roving stop, the arrows, the mixed
+  state and `Tabs`.
 
 ## Checks
 

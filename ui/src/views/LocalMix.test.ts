@@ -257,7 +257,7 @@ describe("a similar mix that cannot be made", () => {
     expect((screen.getByRole("button", { name: t("local.mix.saveAsPlaylist") }) as HTMLButtonElement).disabled).toBe(
       true,
     );
-    expect(screen.queryByRole("group", { name: "Track order" })).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Track order" })).toBeNull();
     const jump = screen.queryByRole("button", { name: "Open the setting" });
     if (reason !== "analysis_off") {
       expect(jump).toBeNull();
@@ -410,13 +410,13 @@ describe("the flow order control", () => {
     const { playlistActions } = mount();
     await waitFor(() => expect(screen.getByText("Song 1")).toBeTruthy());
     expect(api.localMix.mock.calls[0]).toEqual(["genre:jazz", { offset: 0, limit: 200 }]);
-    const group = screen.getByRole("group", { name: "Track order" });
-    expect(within(group).getByRole("button", { name: "Mix order" }).getAttribute("aria-pressed")).toBe("true");
+    const group = screen.getByRole("radiogroup", { name: "Track order" });
+    expect(within(group).getByRole("radio", { name: "Mix order" }).getAttribute("aria-checked")).toBe("true");
 
-    await fireEvent.click(within(group).getByRole("button", { name: "Flow order" }));
+    await fireEvent.click(within(group).getByRole("radio", { name: "Flow order" }));
     await waitFor(() => expect(titles()).toEqual(["Song 3", "Song 1", "Song 2"]));
     expect(api.localMix.mock.calls[1]).toEqual(["genre:jazz", { offset: 0, limit: 200 }, "flow"]);
-    expect(within(group).getByRole("button", { name: "Flow order" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(group).getByRole("radio", { name: "Flow order" }).getAttribute("aria-checked")).toBe("true");
 
     await fireEvent.click(document.querySelector(".btn-play") as HTMLElement);
     await waitFor(() => expect(api.playTracks).toHaveBeenCalledTimes(1));
@@ -456,7 +456,7 @@ describe("the flow order control", () => {
     );
     mount();
     await waitFor(() => expect(screen.getByText("Song 1")).toBeTruthy());
-    await fireEvent.click(screen.getByRole("button", { name: "Flow order" }));
+    await fireEvent.click(screen.getByRole("radio", { name: "Flow order" }));
     expect(titles()).toEqual(["Song 1", "Song 2", "Song 3"]);
     await fireEvent.click(document.querySelector(".btn-play") as HTMLElement);
     expect(api.playTracks).not.toHaveBeenCalled();
@@ -474,15 +474,15 @@ describe("the flow order control", () => {
     );
     mount();
     await waitFor(() => expect(screen.getByText("Song 1")).toBeTruthy());
-    await fireEvent.click(screen.getByRole("button", { name: "Flow order" }));
-    await fireEvent.click(screen.getByRole("button", { name: "Mix order" }));
+    await fireEvent.click(screen.getByRole("radio", { name: "Flow order" }));
+    await fireEvent.click(screen.getByRole("radio", { name: "Mix order" }));
     await fireEvent.click(document.querySelector(".btn-play") as HTMLElement);
     await waitFor(() => expect(api.playTracks).toHaveBeenCalledTimes(1));
     expect(api.playTracks.mock.calls[0][0][0].track_id).toBe("local:t1");
     finish();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(titles()).toEqual(["Song 1", "Song 2", "Song 3"]);
-    expect(screen.getByRole("button", { name: "Mix order" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("radio", { name: "Mix order" }).getAttribute("aria-checked")).toBe("true");
   });
 
   it("goes back to the order it shows when the other cannot be read", async () => {
@@ -491,9 +491,9 @@ describe("the flow order control", () => {
     );
     mount();
     await waitFor(() => expect(screen.getByText("Song 1")).toBeTruthy());
-    await fireEvent.click(screen.getByRole("button", { name: "Flow order" }));
+    await fireEvent.click(screen.getByRole("radio", { name: "Flow order" }));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Mix order" }).getAttribute("aria-pressed")).toBe("true"),
+      expect(screen.getByRole("radio", { name: "Mix order" }).getAttribute("aria-checked")).toBe("true"),
     );
     expect(titles()).toEqual(["Song 1", "Song 2", "Song 3"]);
     expect((toasts as unknown as { show: ReturnType<typeof vi.fn> }).show).toHaveBeenCalledWith(
@@ -509,6 +509,6 @@ describe("the flow order control", () => {
     api.localMix.mockResolvedValue(page([track(1)], 1, { id, kind, parts: { band: "calm" } }));
     mount({ id });
     await waitFor(() => expect(screen.getByText("Song 1")).toBeTruthy());
-    expect(screen.queryByRole("group", { name: "Track order" })).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Track order" })).toBeNull();
   });
 });

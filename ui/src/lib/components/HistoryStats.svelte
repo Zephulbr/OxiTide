@@ -28,6 +28,7 @@
   import type { Toasts } from "../toasts.svelte";
   import { trackFlags } from "../trackFlags.svelte";
   import Cover from "./Cover.svelte";
+  import Segmented from "./settings/Segmented.svelte";
 
   /// History's Stats tab: an all-time masthead with a fan of the top album
   /// covers, the 30-day listening chart beside a "when you listen" read of the
@@ -331,10 +332,16 @@
           <h3>{t("stats.last30")}</h3>
           <span class="muted tnum sub">{t("stats.average", { value: formatValue(average) })}</span>
         </div>
-        <div class="segmented" role="group" aria-label={t("stats.chartValue")}>
-          <button type="button" aria-pressed={metric === "time"} onclick={() => (metric = "time")}>{t("stats.time")}</button>
-          <button type="button" aria-pressed={metric === "plays"} onclick={() => (metric = "plays")}>{t("table.column.plays")}</button>
-        </div>
+        <Segmented
+          size="small"
+          value={metric}
+          options={[
+            { value: "time", label: t("stats.time") },
+            { value: "plays", label: t("table.column.plays") },
+          ]}
+          label={t("stats.chartValue")}
+          onchange={(next) => (metric = next)}
+        />
       </header>
       <div
         class="chart"
@@ -650,29 +657,6 @@
     display: flex;
     flex-direction: column;
   }
-  .segmented {
-    display: inline-flex;
-    padding: 2px;
-    border-radius: 99px;
-    background: var(--surface-2);
-    border: 1px solid var(--line);
-  }
-  .segmented button {
-    height: 26px;
-    padding: 0 12px;
-    border-radius: 99px;
-    color: var(--text-muted);
-    font-size: 12.5px;
-    font-weight: 600;
-  }
-  .segmented button:hover {
-    color: var(--text);
-  }
-  .segmented button[aria-pressed="true"] {
-    background: var(--surface-3);
-    color: var(--text);
-  }
-
   .chart {
     position: relative;
     display: flex;

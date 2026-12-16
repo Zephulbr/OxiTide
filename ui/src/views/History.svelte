@@ -19,6 +19,7 @@
   import ErrorState from "../lib/components/ErrorState.svelte";
   import HistoryStats from "../lib/components/HistoryStats.svelte";
   import Loading from "../lib/components/Loading.svelte";
+  import Tabs from "../lib/components/Tabs.svelte";
   import { edgeFade } from "../lib/edgeFade";
   import { t, type MessageKey } from "../lib/i18n.svelte";
 
@@ -123,16 +124,14 @@
     <h2>{t("route.history")}</h2>
     {#if tab === "recent" && total > 0}<span class="muted count tnum">{total} {total === 1 ? "play" : "plays"}</span>{/if}
   </header>
-  <nav class="tabs" aria-label={t("history.sections")}>
-    {#each TABS as entry (entry.id)}
-      <button
-        class="tab"
-        class:active={tab === entry.id}
-        aria-current={tab === entry.id ? "page" : undefined}
-        onclick={() => selectTab(entry.id)}
-      >{t(entry.label)}</button>
-    {/each}
-  </nav>
+  <div class="tabs-slot">
+    <Tabs
+      items={TABS.map((entry) => ({ id: entry.id, label: t(entry.label) }))}
+      current={tab}
+      label={t("history.sections")}
+      onselect={selectTab}
+    />
+  </div>
 
   {#if tab === "recent"}
     <div class="tab-body edge-fade" use:edgeFade={{ watchChildren: true }}>
@@ -206,34 +205,9 @@
   .page-head {
     margin-bottom: 14px;
   }
-  /* Same tabs as the artist catalogue (ArtistAll). */
-  .tabs {
-    display: flex;
-    gap: 26px;
+  /* The shared section tabs (Tabs.svelte), as on the artist catalogue. */
+  .tabs-slot {
     margin: 0 0 8px;
-    border-bottom: 1px solid var(--line);
-  }
-  .tab {
-    position: relative;
-    height: 38px;
-    padding: 0 2px;
-    color: var(--text-muted);
-    font-size: 14px;
-    font-weight: 600;
-  }
-  .tab:hover,
-  .tab.active {
-    color: var(--text);
-  }
-  .tab.active::after {
-    content: "";
-    position: absolute;
-    right: 0;
-    bottom: -1px;
-    left: 0;
-    height: 2px;
-    border-radius: 2px;
-    background: var(--accent);
   }
   /* A size container: the list's own width (the sidebar, a docked queue and
      Rack's display narrow it) decides when the album column goes. */

@@ -286,6 +286,10 @@
 :root[data-mode="rack"] .rack-main [role="tablist"] {
   margin: 4px 0 20px;
 }
+/* The choice control's sliding plate is the other shells' look; here the lamp shows the choice. */
+:root[data-mode="rack"] .rack-main .segmented .plate {
+  display: none;
+}
 /* The search scope: the rack keeps its keys in their tray, so Explore's lip
    (the outline drawn round field and lip, and the sliding thumb) and the
    light behind a search field (Explore's and Home's) go. The field is the

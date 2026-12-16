@@ -190,7 +190,7 @@ holding hairline-separated `SettingRow`s — label and help text left, control r
 for wide controls; a row wraps by its own width (flex-wrap), so the same row works full-width,
 in a half-width column card, or in a narrow window. The page-level nav switch uses a
 container query on `.settings`, not a viewport one. Controls are one family: `Toggle`/`ToggleRow` (native checkbox over a drawn switch; the
-whole row toggles), `Segmented` (2–4 short choices; keeps the `.segmented`/`.active` hooks),
+whole row toggles), `Segmented` (2–4 short choices, the Track look, §2.18; keeps the `.segmented`/`.active` hooks),
 `Select` (longer lists or options with a hint line; the `SortSelect` panel recipe, flips
 upward near the window bottom), `Slider` (filled track, `origin="center"` for gains, vertical
 for the EQ bank), `NumberField` (clamps and writes back), `Button` (the `.tool-btn` recipe plus
@@ -1647,6 +1647,33 @@ Every element reads the semantic tokens, and none branches on mode.
   playlist folders' spring), so its playlists take the drop. During the dwell the name shows the
   drop ring and wash (2px `--accent` inset, 14% accent) and, with motion, a 20% accent fill sweeps
   across it left to right (`scaleX`, linear, 600 ms); a `Highlight` outline in forced colours.
+
+### 2.18 One choice control and one tab row (2026-12-16, side chat #3)
+
+- **Choice control** (`settings/Segmented.svelte`, 2–4 exclusive options): the sidebar's Track
+  look. A recessed track (`--surface-sunken` + `--shadow-sunken`, 3px padding, radius
+  `--radius-control` + 3px) holds the options; the chosen one sits on a plate: `--surface-raised`
+  with a 16% `--accent` wash over it and `--shadow-raised` (owner, 2026-12-16: the wash reads on
+  Settings' light glass cards, where a neutral plate was faint, and gives the control its own
+  look). The chosen label is `--text` 600, its icon `--accent`; the others `--text-muted`. With
+  motion (`appearance.navMotion`) the plate slides to the next choice and scales from the old
+  option's size (transform only, `--dur-view`, `--ease-in-out`).
+  - **Sizes:** regular (5px 12px, 13px) for Settings and pages; small (2px track, 3px 8px, 11.5px
+    700) for tight spots: History's chart, the playlist picker's duplicates, Arrange's
+    Stacked | Switcher.
+  - **Semantics:** one radio group with a roving tab stop (the chosen option, else the first);
+    the arrows, Home and End move and choose, and never reach the transport shortcuts. `value`
+    null chooses none (the picker's mixed duplicates).
+  - **Forced colours:** no plate; the chosen option takes `Highlight` / `HighlightText`, the
+    track a `GrayText` frame. **Rack:** its light-bar keys restyle `.segmented` / `.active`, and
+    the plate is hidden there.
+  - The sidebar's Track keys stay their own taller control on the same sunken / raised tokens.
+- **Section tabs** (`Tabs.svelte`): History's and an artist's sections. Text buttons (14px 600,
+  38px, 26px apart) over a 1px `--line`; the current one `--text`, underlined by a 2px `--accent`
+  line that slides to the next tab (transform only: `translateX` and `scaleX` from a fixed width,
+  `--dur-state`; none on first placement or with reduced motion; `Highlight` in forced colours).
+  Each tab is a route, so it is navigation with `aria-current`, not a tab list. Settings'
+  category list and Now Playing's spine are vertical navigation and stay their own.
 
 ## 3. Where things live
 

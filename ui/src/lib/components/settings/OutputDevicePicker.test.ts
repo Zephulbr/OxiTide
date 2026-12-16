@@ -128,7 +128,7 @@ describe("OutputDevicePicker", () => {
   it("sets the selected device's own mode; ASIO has none", async () => {
     setList();
     await renderPicker();
-    await fireEvent.click(screen.getByRole("button", { name: "Shared" }));
+    await fireEvent.click(screen.getByRole("radio", { name: "Shared" }));
     expect(mocks.api.setDeviceMode).toHaveBeenCalledWith("dac", "shared");
 
     setList({ selected: "asio:Topping" });
@@ -160,7 +160,7 @@ describe("OutputDevicePicker", () => {
     expect(beforeExclusive).toHaveBeenCalledTimes(2);
 
     // Turning the selected shared device exclusive.
-    await fireEvent.click(screen.getByRole("button", { name: "Exclusive" }));
+    await fireEvent.click(screen.getByRole("radio", { name: "Exclusive" }));
     expect(beforeExclusive).toHaveBeenCalledTimes(3);
     expect(mocks.api.setDeviceMode).not.toHaveBeenCalled();
     beforeExclusive.mock.calls[2][0]();

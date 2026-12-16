@@ -54,8 +54,8 @@ function toggle(name: string): HTMLInputElement {
 }
 
 function option(name: string): HTMLButtonElement {
-  const group = screen.getByRole("group", { name: "When I quit while casting" });
-  return within(group).getByRole("button", { name }) as HTMLButtonElement;
+  const group = screen.getByRole("radiogroup", { name: "When I quit while casting" });
+  return within(group).getByRole("radio", { name }) as HTMLButtonElement;
 }
 
 async function mount() {
@@ -84,9 +84,9 @@ describe("TIDAL Connect settings", () => {
     await mount();
     expect(toggle("Show Connect devices").checked).toBe(false);
     expect(toggle("Keep a cast log").checked).toBe(false);
-    expect(option("Ask").getAttribute("aria-pressed")).toBe("true");
-    expect(option("Stop the device").getAttribute("aria-pressed")).toBe("false");
-    expect(option("Leave it playing").getAttribute("aria-pressed")).toBe("false");
+    expect(option("Ask").getAttribute("aria-checked")).toBe("true");
+    expect(option("Stop the device").getAttribute("aria-checked")).toBe("false");
+    expect(option("Leave it playing").getAttribute("aria-checked")).toBe("false");
     expect(screen.getByText("What happens to the device when you quit OxiTide during a cast.")).toBeTruthy();
     expect(screen.queryByText(/may stop after a while/)).toBeNull();
     expect(screen.getByText(/EQ, crossfade, AutoMix, ReplayGain and bit-perfect output don't apply/)).toBeTruthy();
@@ -97,7 +97,7 @@ describe("TIDAL Connect settings", () => {
     await mount();
     expect(toggle("Show Connect devices").checked).toBe(true);
     expect(toggle("Keep a cast log").checked).toBe(true);
-    expect(option("Leave it playing").getAttribute("aria-pressed")).toBe("true");
+    expect(option("Leave it playing").getAttribute("aria-checked")).toBe("true");
     expect(
       screen.getByText("The device keeps playing after OxiTide closes, but it may stop after a while."),
     ).toBeTruthy();
@@ -129,7 +129,7 @@ describe("TIDAL Connect settings", () => {
       { settings: { on_quit: "leave", show_devices: true, cast_log: true } },
     ]);
     expect(toggle("Show Connect devices").checked).toBe(true);
-    expect(option("Leave it playing").getAttribute("aria-pressed")).toBe("true");
+    expect(option("Leave it playing").getAttribute("aria-checked")).toBe("true");
   });
 
   it("puts the value back and says why when a write fails", async () => {

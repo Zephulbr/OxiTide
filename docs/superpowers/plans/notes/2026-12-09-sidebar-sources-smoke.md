@@ -62,6 +62,11 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
   - playing a playlist under Show more, or opening one, keeps its row listed (with the record);
   - dragging a track onto Show more and holding opens it, and the track drops onto a playlist;
   - in the rail, the playlists menu lists pinned ones first.
+- [ ] **Choice controls and tabs** (2026-12-16): Settings → Appearance's Theme and Mode, History's
+  Time | Plays, the playlist picker's Keep one | Add both and Arrange's Stacked | Switcher all
+  show the recessed track with the accent-washed plate, which slides to a new choice; Tab reaches
+  the chosen option and the arrows choose; History's and an artist's tabs slide their underline;
+  in the Hi-Fi Rack the choices are still light-bar keys with no plate.
 - [ ] **Top row** (2026-12-16): back and forward sit between the wordmark and the collapse
   button, with their tooltips and Alt+←/→; no separate row under the wordmark; in the rail only
   the collapse button shows over the logo.

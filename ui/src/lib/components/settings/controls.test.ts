@@ -6,6 +6,7 @@ import Select from "./Select.svelte";
 import Segmented from "./Segmented.svelte";
 import Slider from "./Slider.svelte";
 import NumberField from "./NumberField.svelte";
+import Tabs from "../Tabs.svelte";
 
 // jsdom has no layout, so it does not implement scrollIntoView.
 Element.prototype.scrollIntoView = vi.fn();
@@ -104,9 +105,69 @@ describe("Segmented", () => {
       ],
       onchange,
     });
-    expect(screen.getByRole("button", { name: "Dark" }).getAttribute("aria-pressed")).toBe("true");
-    await fireEvent.click(screen.getByRole("button", { name: "Light" }));
+    expect(screen.getByRole("radio", { name: "Dark" }).getAttribute("aria-checked")).toBe("true");
+    await fireEvent.click(screen.getByRole("radio", { name: "Light" }));
     expect(onchange).toHaveBeenCalledWith("light");
+  });
+
+  it("is one radio group with a roving tab stop: the arrows move and choose", async () => {
+    const onchange = vi.fn();
+    render(Segmented, {
+      value: "b",
+      label: "Pick",
+      options: [
+        { value: "a", label: "A" },
+        { value: "b", label: "B" },
+        { value: "c", label: "C" },
+      ],
+      onchange,
+    });
+    const group = screen.getByRole("radiogroup", { name: "Pick" });
+    const radios = screen.getAllByRole("radio");
+    expect(radios.map((radio) => radio.getAttribute("tabindex"))).toEqual(["-1", "0", "-1"]);
+    // The plate sits under the chosen option only.
+    expect(radios[1].querySelector("[data-plate]")).toBeTruthy();
+    expect(radios[0].querySelector("[data-plate]")).toBeNull();
+    await fireEvent.keyDown(group, { key: "ArrowRight" });
+    expect(onchange).toHaveBeenLastCalledWith("c");
+    await fireEvent.keyDown(group, { key: "Home" });
+    expect(onchange).toHaveBeenLastCalledWith("a");
+  });
+
+  it("chooses none in a mixed state, and Tab then reaches the first option", () => {
+    render(Segmented, {
+      value: null,
+      label: "Mixed",
+      options: [
+        { value: "keep", label: "Keep" },
+        { value: "both", label: "Both" },
+      ],
+      onchange: vi.fn(),
+      size: "small",
+    });
+    const radios = screen.getAllByRole("radio");
+    expect(radios.map((radio) => radio.getAttribute("aria-checked"))).toEqual(["false", "false"]);
+    expect(radios[0].getAttribute("tabindex")).toBe("0");
+    expect(screen.getByRole("radiogroup").classList.contains("small")).toBe(true);
+  });
+});
+
+describe("Tabs", () => {
+  it("marks the current section and reports a choice", async () => {
+    const onselect = vi.fn();
+    render(Tabs, {
+      items: [
+        { id: "stats", label: "Stats" },
+        { id: "recent", label: "Recent" },
+      ],
+      current: "stats",
+      label: "History sections",
+      onselect,
+    });
+    const nav = screen.getByRole("navigation", { name: "History sections" });
+    expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe("Stats");
+    await fireEvent.click(screen.getByRole("button", { name: "Recent" }));
+    expect(onselect).toHaveBeenCalledWith("recent");
   });
 });
 

@@ -73,12 +73,13 @@ describe("PlaylistPicker: duplicates step", () => {
     render(PlaylistPicker, { actions, onnavigate: vi.fn() });
 
     expect(screen.getByText("Road Trip")).toBeTruthy();
-    const row = screen.getByRole("group", { name: "T2: keep one or add both" });
+    const row = screen.getByRole("radiogroup", { name: "T2: keep one or add both" });
     await fireEvent.click(row.querySelectorAll("button")[1]);
     expect(actions.setChoice).toHaveBeenCalledWith(2, true);
-    // Mixed rows: neither "All" half is pressed.
-    const all = screen.getByRole("group", { name: "All duplicates" });
-    expect(all.querySelectorAll('[aria-pressed="true"]')).toHaveLength(0);
+    // Mixed rows: neither "All" half is chosen, and Tab still reaches the first.
+    const all = screen.getByRole("radiogroup", { name: "All duplicates" });
+    expect(all.querySelectorAll('[aria-checked="true"]')).toHaveLength(0);
+    expect(all.querySelector("button")?.getAttribute("tabindex")).toBe("0");
 
     await fireEvent.click(screen.getByRole("button", { name: "Add 1 copy" }));
     expect(actions.confirmDuplicates).toHaveBeenCalledTimes(1);
