@@ -101,9 +101,12 @@ describe("saved sidebar layouts", () => {
     expect(prefs.view).toBe("switcher");
     expect(prefs.hidden).toEqual(["local"]);
     expect(prefs.open).toBe("local");
+    expect(prefs.closed).toBe(false);
     expect(Object.keys(prefs.pages)).toEqual(["tidal"]);
     expect(normalizeSidebarLayout({ view: "grid" }).view).toBe("stacked");
-    expect(normalizeSidebarLayout(null)).toEqual({ view: "stacked", hidden: [], open: null, pages: {} });
+    expect(normalizeSidebarLayout({ closed: true }).closed).toBe(true);
+    expect(normalizeSidebarLayout({ closed: "yes" }).closed).toBe(false);
+    expect(normalizeSidebarLayout(null)).toEqual({ view: "stacked", hidden: [], open: null, closed: false, pages: {} });
   });
 
   it("turns the old My Collection layout into TIDAL's pages, Feed first and shown", () => {

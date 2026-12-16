@@ -438,7 +438,7 @@
       onfocusout={onFlyFocusOut}
     >
       <div class="fly-head" aria-hidden="true">
-        <SourceMarker marker={status.marker} progress={status.progress} running={playing} />
+        <SourceMarker marker={status.marker} progress={status.progress} running={playing} icon={catalog?.icon} />
         <span class="source-name">{nameOf(flyEntry)}</span>
         {#if status.text}<span class="status">{status.text}</span>{/if}
       </div>
@@ -527,7 +527,7 @@
         use:dropZone={springZone(entry.key, open)}
         use:menuFor={sourceMenu}
       >
-        <SourceMarker marker={status.marker} progress={status.progress} running={playing} />
+        <SourceMarker marker={status.marker} progress={status.progress} running={playing} icon={pageCatalog(entry.kind)?.icon} />
         <span class="source-name">{nameOf(entry)}</span>
         {#if status.text}<span class="status" title={entry.message}>{status.text}</span>{/if}
       </button>
@@ -635,11 +635,9 @@
     background: var(--surface-2);
     color: var(--text);
   }
+  /* The open source's name keeps the hover too: a click closes it. */
   .source-head.open {
     color: var(--text);
-  }
-  .source-head.open:hover {
-    background: none;
   }
   .source-name,
   .key-name {

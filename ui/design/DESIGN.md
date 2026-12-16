@@ -1503,7 +1503,10 @@ Every element reads the semantic tokens, and none branches on mode.
     clockwise to the progress over a `--text-muted` 32% track; a steady 30% while the size is not
     known. `--marker-progress` is a registered number (tokens.css), so with motion it moves on
     over 400 ms linear;
-  - **at rest:** nothing; the slot is empty.
+  - **at rest:** the source's icon (18px, the row's colour; TIDAL's mark, `hard-drive` for
+    Local, as in Settings → Sources), in Stacked, the flyout's head and Arrange (owner,
+    2026-12-16). Any state above takes its place, with the same fades. A Track key shows nothing
+    at rest, so its name stays centred.
   - A playing source that also scans shows the record, and its words still say "Scanning 42%".
   - **One record in the sidebar** (2026-12-16): when the row the queue was started from is
     listed (an OxiTide playlist; a TIDAL playlist while TIDAL is open and its tree draws the row,
@@ -1516,7 +1519,8 @@ Every element reads the semantic tokens, and none branches on mode.
     dots `CanvasText`.
 - **Stacked** (default): each source is a row with its 8px by 9px padding, the marker slot, then its name
   (11.5px, 800, 0.14em tracking, uppercase). A closed row is `--text-muted` with the
-  `--surface-2` hover. The open row is `--text` and has no hover.
+  `--surface-2` hover. The open row is `--text` and keeps the hover: clicking it closes it, and
+  every source then shows as one row until one is opened or the page moves to one.
   - **State words:** sit at the row's end in 11.5px 600 `--text-muted` tabular figures ("Scanning
     42%", "Offline", "Drive not connected"), with the detail as the tooltip.
   - **The open source's column:** its pages (nav items), then *Show more / Show less* (12.5px 500,

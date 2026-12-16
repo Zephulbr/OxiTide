@@ -59,6 +59,10 @@ over tiled icons. Rejected options:
 - **SB-D4: one source open, following the page.** Clicking a source's name or key opens it. The
   open source also follows the route: opening a Local album from Home opens Local. The open
   source is remembered. A hidden source never opens.
+  - **Closing (Stacked, owner 2026-12-16):** clicking the open source's name closes it, so every
+    source shows as one row. Opening a source, or moving to one of its pages, ends that. The
+    Switcher and the rail always have one key on the plate (`closed` in the stored layout is
+    Stacked's only).
 
 - **SB-D5: dragging a track opens a source.** A drag that rests on a closed source's name or key
   for 600 ms opens it (the playlist folders' spring), so its playlists become drop targets.
@@ -78,7 +82,9 @@ over tiled icons. Rejected options:
   - **a flat 6px `--warning` dot** when the source needs the user (signed out, offline, a drive
     away, needs setup);
   - **a flat 6px `--danger` dot** when it failed;
-  - **nothing** at rest.
+  - **at rest, the source's icon** (TIDAL's mark, a hard drive for Local) in Stacked, the
+    flyout's head and Arrange; nothing in a Track key (owner, 2026-12-16: the rows looked bare
+    without it). Any state above takes the icon's place.
 
   Only one shows, by this precedence: needs-the-user or failed, then playing, then work. A source
   that plays while it scans shows the record, and its words still say "Scanning 42%". The sidebar

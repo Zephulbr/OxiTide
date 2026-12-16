@@ -147,6 +147,28 @@ describe("Sidebar sources: one open at a time", () => {
     expect(layout.prefs.open).toBe("local");
   });
 
+  it("closes the open source on a second click, and opens it again", async () => {
+    setup();
+    const tidal = screen.getByRole("button", { name: "TIDAL" });
+    await fireEvent.click(tidal);
+    expect(tidal.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: "Local" }).getAttribute("aria-expanded")).toBe("false");
+    expect(tidalPages()).toEqual([]);
+    expect(layout.prefs.closed).toBe(true);
+    await fireEvent.click(tidal);
+    expect(tidal.getAttribute("aria-expanded")).toBe("true");
+    expect(layout.prefs.closed).toBe(false);
+  });
+
+  it("shows each source's icon at rest, and the record in its place", () => {
+    setup({ nowSource: "local", playing: true });
+    const tidal = screen.getByRole("button", { name: "TIDAL" });
+    expect(tidal.querySelector("[data-marker] svg")).toBeTruthy();
+    const local = screen.getByRole("button", { name: t("nav.sourceWithStatus", { source: "Local", status: t("nav.source.playing") }) });
+    expect(local.querySelectorAll("[data-marker] .np-mark")).toHaveLength(1);
+    expect(local.querySelector("[data-marker] .icon")).toBeNull();
+  });
+
   it("opens the source of the page shown", () => {
     setup({ route: { name: "album", id: "local:abc" } });
     expect(screen.getByRole("button", { name: "Local" }).getAttribute("aria-expanded")).toBe("true");

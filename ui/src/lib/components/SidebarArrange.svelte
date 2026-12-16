@@ -202,7 +202,7 @@
             onclick={() => toggle(entry.key)}
             onkeydown={(event) => onSourceKey(event, i)}
           >
-            <SourceMarker marker={status.marker} progress={status.progress} running={playing} />
+            <SourceMarker marker={status.marker} progress={status.progress} running={playing} icon={pageCatalog(entry.kind)?.icon} />
             <span class="name">{nameOf(entry)}</span>
             <Icon name={open ? "chevron-down" : "chevron-right"} size={15} />
           </button>

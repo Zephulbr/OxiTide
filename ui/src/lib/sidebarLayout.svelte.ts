@@ -21,8 +21,11 @@ export interface SidebarLayoutPrefs {
   view: SourcesView;
   /// Source keys hidden from the sidebar. Hiding does not turn a source off.
   hidden: string[];
-  /// The open source's key (exactly one is open, SB-D4); null until one has been opened.
+  /// The open source's key (one is open, SB-D4); null until one has been opened.
   open: string | null;
+  /// Stacked only: the open source was clicked shut, so every source shows as one row. The
+  /// Switcher and the rail still put `open` on the plate. Opening any source clears it.
+  closed: boolean;
   /// Each source's pages by source key, as saved; `pages()` reads them against the catalog.
   pages: Record<string, PageLayout>;
 }
@@ -102,7 +105,7 @@ function isKey(value: unknown): value is string {
 }
 
 export function defaultSidebarLayout(): SidebarLayoutPrefs {
-  return { view: "stacked", hidden: [], open: null, pages: {} };
+  return { view: "stacked", hidden: [], open: null, closed: false, pages: {} };
 }
 
 /// Saved data made safe, field by field; anything malformed takes its default.
@@ -115,6 +118,7 @@ export function normalizeSidebarLayout(raw: unknown): SidebarLayoutPrefs {
     prefs.hidden = [...new Set(record.hidden.filter(isKey))];
   }
   if (isKey(record.open)) prefs.open = record.open;
+  prefs.closed = record.closed === true;
   const pages = record.pages;
   if (typeof pages === "object" && pages !== null && !Array.isArray(pages)) {
     for (const [key, value] of Object.entries(pages as Record<string, unknown>)) {
@@ -150,7 +154,10 @@ export interface SidebarLayout {
   setMore(key: string, kind: string, more: boolean): void;
   setView(view: SourcesView): void;
   setHidden(key: string, hidden: boolean): void;
+  /// Opens a source (and ends a Stacked close).
   setOpen(key: string): void;
+  /// Stacked: closes the open source, so every source shows as one row (SB-D4).
+  close(): void;
   /// Every source's pages and line back to the defaults, and every source shown. The view,
   /// the open source, each Show more state and the sources' order are kept.
   reset(): void;
@@ -230,8 +237,13 @@ export function createSidebarLayout(storage: LayoutStorage): SidebarLayout {
       persist();
     },
     setOpen(key) {
-      if (prefs.open === key) return;
-      prefs = { ...prefs, open: key };
+      if (prefs.open === key && !prefs.closed) return;
+      prefs = { ...prefs, open: key, closed: false };
+      persist();
+    },
+    close() {
+      if (prefs.closed) return;
+      prefs = { ...prefs, closed: true };
       persist();
     },
     reset() {

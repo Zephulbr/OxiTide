@@ -2,20 +2,25 @@
   import { cubicInOut, cubicOut } from "svelte/easing";
   import { appearance } from "../appearance.svelte";
   import type { SourceMarker } from "../sourceStatus";
+  import Icon, { type IconName } from "./Icon.svelte";
   import NowPlayingMark from "./NowPlayingMark.svelte";
 
   /// A source's marker slot in the sidebar (spec 2026-12-09 sidebar sources, SB-D6): the
   /// now-playing record while the current track comes from the source (turning while playback
   /// runs, still when paused), a ring that fills clockwise while the source works, a flat
-  /// `--warning` dot when it needs the user, a `--danger` dot when it failed, and nothing at
-  /// rest (`sourceStatus` decides which). No source colours and no glow (AR-1). It is
+  /// `--warning` dot when it needs the user, a `--danger` dot when it failed, and at rest the
+  /// source's icon where one is given (Stacked, the flyout, Arrange; a Track key shows nothing at
+  /// rest). `sourceStatus` decides which. No source colours and no glow (AR-1). It is
   /// decorative: the row or key around it names the source and its state.
   let {
     marker,
     progress = null,
     running = false,
+    icon = null,
   }: {
     marker: SourceMarker;
+    /// The source's icon, shown while the marker is "none" (the state glyphs take its place).
+    icon?: IconName | null;
     /// The work's progress (0 to 1); null while its size is not known.
     progress?: number | null;
     /// Playback is running (the record turns).
@@ -55,6 +60,8 @@
     <span class="glyph ring" style:--marker-progress={progress ?? UNKNOWN} in:appear out:vanish></span>
   {:else if marker === "attention" || marker === "error"}
     <span class="glyph dot" class:error={marker === "error"} in:appear out:vanish></span>
+  {:else if icon}
+    <span class="glyph icon" in:appear out:vanish><Icon name={icon} size={18} /></span>
   {/if}
 </span>
 
@@ -71,6 +78,11 @@
   .glyph {
     grid-area: 1 / 1;
     display: block;
+  }
+  /* The resting icon takes the row's colour, like a page's icon. */
+  .icon {
+    display: grid;
+    place-items: center;
   }
   /* The work ring: a conic fill masked to a ~2px stroke, the done part in the text colour over
      a faint track. The progress glides between ticks (a registered number, tokens.css). */

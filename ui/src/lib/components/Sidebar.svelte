@@ -154,13 +154,19 @@
     ordered.filter((entry) => entry.state !== "disabled" && pageCatalog(entry.kind) !== undefined),
   );
   const shown = $derived(arrangeable.filter((entry) => !layout.prefs.hidden.includes(entry.key)));
-  /// Exactly one source is open: the chosen one while it shows, else the first.
-  const openKey = $derived(
+  /// The chosen source while it shows, else the first: the one the Switcher's and the rail's
+  /// plate sits under.
+  const chosenKey = $derived(
     shown.some((entry) => entry.key === layout.prefs.open) ? layout.prefs.open : (shown[0]?.key ?? null),
   );
+  /// The open source. In Stacked, clicking the open source's name closes it, and then none is
+  /// open until a source is opened or the page moves to one (SB-D4).
+  const openKey = $derived(layout.prefs.view === "stacked" && !rail && layout.prefs.closed ? null : chosenKey);
 
+  /// A click on a source: opens it, or in Stacked closes it when it is the open one.
   function openSource(key: string) {
-    layout.setOpen(key);
+    if (key === openKey && layout.prefs.view === "stacked" && !rail) layout.close();
+    else layout.setOpen(key);
   }
 
   /// The open source follows the page: opening a Local album from Home opens Local.

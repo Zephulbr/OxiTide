@@ -23,13 +23,17 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
   - opening a Local album from Home opens Local;
   - opening a TIDAL album opens TIDAL.
 - [ ] **Home and Explore** stay with TIDAL turned off in Settings → Sources.
+- [ ] **Icons and closing** (2026-12-16): TIDAL's mark and Local's drive sit before their names in
+  Stacked, the rail flyout and Arrange; the record, ring or dot takes the icon's place. Clicking
+  the open source's name closes it (both rows closed); clicking it again, or opening one of its
+  pages, opens it.
 - [ ] **Markers** (2026-12-10):
   - the record shows on TIDAL while a TIDAL track plays, and on Local while a local one plays;
     it turns while playing and stops, still shown, on pause;
   - a rescan fills Local's ring, with "Scanning n%" at the row's end; while a local track plays
     the record shows instead and the words still count;
   - unplugging a library drive shows the amber dot and "Drive not connected";
-  - nothing shows beside a source at rest.
+  - a source at rest shows only its icon.
 - [ ] **One record** (2026-12-16):
   - play a TIDAL playlist from its sidebar row with TIDAL open: only the row's record turns, and
     TIDAL's name has none (in the Switcher its name sits in the key's middle);

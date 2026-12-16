@@ -19,6 +19,9 @@ export interface SidebarPage {
 /// A source kind's pages: every key once in the default order, and how many sit above the
 /// line by default.
 export interface PageCatalog {
+  /// The source's icon, in its marker slot while the source has nothing to show (SB-D6): the
+  /// same one Settings → Sources and the search scope name it with.
+  readonly icon: IconName;
   readonly keys: readonly string[];
   readonly split: number;
   readonly pages: Readonly<Record<string, SidebarPage>>;
@@ -40,6 +43,7 @@ function page(key: string, icon: IconName, label: () => string, also?: Route["na
 /// TIDAL: Feed, then My Collection's pages. Feed joined TIDAL's pages with the sources block
 /// (it was a top item that hid with TIDAL); the default line keeps Feed and today's four shown.
 const TIDAL_PAGES: PageCatalog = {
+  icon: "tidal",
   keys: ["feed", ...COLLECTION_KEYS],
   split: DEFAULT_SPLIT + 1,
   pages: {
@@ -54,6 +58,7 @@ const TIDAL_PAGES: PageCatalog = {
 };
 
 const LOCAL_PAGES: PageCatalog = {
+  icon: "hard-drive",
   keys: ["local-albums", "local-artists", "local-tracks", "local-folders", "local-tag-health"],
   split: 5,
   pages: {
