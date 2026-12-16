@@ -131,6 +131,40 @@ afterEach(() => {
   sources.apply([]);
 });
 
+describe("the sidebar's top row", () => {
+  it("holds back and forward beside the wordmark, before the collapse button", async () => {
+    const { nav } = setup();
+    const top = document.querySelector(".top")!;
+    const back = screen.getByRole("button", { name: t("nav.back") });
+    const forward = screen.getByRole("button", { name: t("nav.forward") });
+    expect(top.contains(back) && top.contains(forward)).toBe(true);
+    expect([...top.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual([
+      t("nav.back"),
+      t("nav.forward"),
+      t("nav.collapseSidebar"),
+    ]);
+    expect(document.querySelector(".history")).toBeNull();
+    // Nothing to go back to yet.
+    expect((back as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    render(Sidebar, {
+      nav: { ...nav, canBack: true, back: vi.fn() } as unknown as Nav,
+      rail: false,
+      onToggleRail: () => {},
+      collection: { root: [], error: "", children: () => null, isExpanded: () => false, isLoading: () => false } as unknown as CollectionTree,
+      playlistActions: {} as PlaylistActions,
+      actions: {} as CollectionActions,
+    });
+    const again = screen.getByRole("button", { name: t("nav.back") }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+  });
+
+  it("leaves them out of the rail", () => {
+    setup({ rail: true });
+    expect(screen.queryByRole("button", { name: t("nav.back") })).toBeNull();
+  });
+});
+
 describe("Sidebar sources: each expands on its own", () => {
   it("shows the open source's pages above the line and folds the rest under Show more", async () => {
     setup();

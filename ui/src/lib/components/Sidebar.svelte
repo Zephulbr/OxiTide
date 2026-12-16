@@ -372,10 +372,16 @@
         <Logo size={28} />{#if !rail}OxiTide{/if}
       </h1>
       <div class="top-actions">
+        <!-- Back and forward sit by the wordmark (2026-12-16; they had a row of their own).
+             While arranging they rest with the shared pages. -->
+        {#if !rail}
+          <button class="top-btn" disabled={!nav.canBack || arrange} onclick={() => nav.back()} title={t("nav.backHint", { key: "Alt+←" })} aria-label={t("nav.back")}><Icon name="chevron-left" size={18} /></button>
+          <button class="top-btn" disabled={!nav.canForward || arrange} onclick={() => nav.forward()} title={t("nav.forwardHint", { key: "Alt+→" })} aria-label={t("nav.forward")}><Icon name="chevron-right" size={18} /></button>
+        {/if}
         <!-- Labelled from the collapsed state: on a hover-expanded rail it pins
              the sidebar open. -->
         <button
-          class="collapse"
+          class="collapse top-btn"
           onclick={onToggleRail}
           aria-label={collapsed ? t("nav.expandSidebar") : t("nav.collapseSidebar")}
           title={t(collapsed ? "nav.expandSidebarHint" : "nav.collapseSidebarHint", { key: "Ctrl+B" })}
@@ -383,15 +389,8 @@
       </div>
     </div>
 
-    <!-- While arranging, the history row and the shared pages rest (dimmed and inert). -->
+    <!-- While arranging, the shared pages rest (dimmed and inert). -->
     <div class="shared" class:resting={arrange} inert={arrange}>
-      {#if !rail}
-        <div class="history">
-          <button disabled={!nav.canBack} onclick={() => nav.back()} title={t("nav.backHint", { key: "Alt+←" })} aria-label={t("nav.back")}><Icon name="chevron-left" /></button>
-          <button disabled={!nav.canForward} onclick={() => nav.forward()} title={t("nav.forwardHint", { key: "Alt+→" })} aria-label={t("nav.forward")}><Icon name="chevron-right" /></button>
-        </div>
-      {/if}
-
       <!-- Shared by every source (V2-D11): the combined Home, Explore (every source's search,
            T32), History and Settings. TIDAL's Feed is one of TIDAL's pages. -->
       <div class="shared-pages" data-pill-group>
@@ -627,7 +626,7 @@
   .top-actions {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
   }
   .wordmark {
     display: flex;
@@ -648,10 +647,21 @@
     letter-spacing: 0.01em;
     transition: opacity var(--dur-micro) var(--ease-enter);
   }
-  .history {
-    display: flex;
-    gap: 4px;
-    margin-bottom: 8px;
+  /* Back, forward and collapse beside the wordmark: 26px squares, 2px apart. (In the rail the
+     collapse button covers the logo instead, below.) */
+  .sidebar:not(.rail) .top-btn {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: var(--radius-control);
+  }
+  .sidebar:not(.rail) .top-btn:not(:disabled):hover {
+    background: var(--surface-2);
+  }
+  .top-btn:disabled {
+    opacity: 0.38;
   }
   .nav-item {
     display: flex;

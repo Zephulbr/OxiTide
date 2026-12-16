@@ -1496,6 +1496,10 @@ bar. Semantic tokens only; no mode branches. Icons: Lucide `cast` for casting an
 ### 2.17 The sidebar's sources block (spec 2026-12-09, SB-D1–SB-D12)
 
 The sidebar runs, top to bottom:
+- the top row: the wordmark, then back, forward and collapse as 26px squares 2px apart (18px
+  chevrons; `--surface-2` on hover, 38% while disabled). Back and forward joined this row on
+  2026-12-16 (owner, side chat #5, variant A); their own row went, freeing about 32px. The rail
+  keeps only the collapse button over the logo;
 - the shared pages: Home, Explore, History and Settings (Home no longer hides with TIDAL);
 - the playlists rule, then *OxiTide playlists* (§2.10);
 - a plain divider;
@@ -1583,7 +1587,7 @@ Every element reads the semantic tokens, and none branches on mode.
     rule, then every page as an 18px-icon item. A rule separates the pages under the line.
   - **Not in the rail:** TIDAL's tree; OxiTide playlists keep their one menu button.
 - **Arrange sidebar** covers OxiTide playlists (`OwnArrange.svelte`) and the sources
-  (`SidebarArrange.svelte`), each in its place. The history row and the shared pages rest at 38%
+  (`SidebarArrange.svelte`), each in its place. Back and forward disable, and the shared pages rest at 38%
   opacity and are inert.
   - **Bar:** "Arrange sidebar" (13px 700) on an accent plate (8% wash, 24% inset ring) with
     Reset (undo) and Done (check, `--accent`), where the playlists rule's pencil was.

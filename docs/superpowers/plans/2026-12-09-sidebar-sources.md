@@ -122,6 +122,10 @@ One commit each.
   cases (five shown and the count, a folder as one, the played-from playlist kept with the
   record, the holding folder kept with the record on TIDAL until it opens, the spring, Arrange
   and Reset).
+- **#5, the top row (variant A, owner's pick):** back and forward move into `.top-actions`
+  beside the wordmark (`.top-btn`, 26px), and the history row goes. Settings stays with the
+  shared pages; the footer (variant B) was built and shown, then dropped. Test: the top row's
+  buttons and their absence in the rail.
 
 ## Checks
 

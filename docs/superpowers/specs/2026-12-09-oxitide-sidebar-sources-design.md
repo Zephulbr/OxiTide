@@ -54,7 +54,12 @@ over tiled icons. Rejected options:
   open instead.
 
 - **SB-D2: shared pages on top, each source's pages under it.**
-  - **Top of the sidebar:** Home, Explore, History and Settings, shared by every source.
+  - **Top of the sidebar:** back and forward beside the wordmark (revised 2026-12-16, side chat
+    #5: they had a row of their own), then Home, Explore, History and Settings, shared by every
+    source. The owner chose this (variant A) over moving Settings to a footer pinned at the
+    bottom (variant B), after screenshots of both in the real app: the lines keep the sidebar
+    short, and the footer cost scroll room on small windows and left the gear alone at the
+    rail's bottom.
     - Home is the combined Home, so it shows whatever sources are on. It used to hide with TIDAL.
     - Explore holds every source's search.
   - **TIDAL's pages:** Feed, then My Collection's pages. Feed was a top item that hid with TIDAL.
@@ -149,8 +154,8 @@ over tiled icons. Rejected options:
     every source. It keeps the order, the view, the open source, each Show more state and the pins
     (owner, 2026-12-16: pins are mostly set outside Arrange, and one button should not clear them
     all).
-  - **Ending it:** Done or Esc, from anywhere in the mode. The history row and the shared pages
-    rest (dimmed, inert) while arranging. The rail has no arrange mode.
+  - **Ending it:** Done or Esc, from anywhere in the mode. Back and forward disable and the
+    shared pages rest (dimmed, inert) while arranging. The rail has no arrange mode.
 
 - **SB-D8: storage.** The view, the hidden sources, the open source, each source's pages,
   OxiTide playlists' `own: { split, more, pinned }`, TIDAL's tree's `trees` (SB-D11) and

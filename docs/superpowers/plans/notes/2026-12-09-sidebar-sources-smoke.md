@@ -62,6 +62,9 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
   - playing a playlist under Show more, or opening one, keeps its row listed (with the record);
   - dragging a track onto Show more and holding opens it, and the track drops onto a playlist;
   - in the rail, the playlists menu lists pinned ones first.
+- [ ] **Top row** (2026-12-16): back and forward sit between the wordmark and the collapse
+  button, with their tooltips and Alt+←/→; no separate row under the wordmark; in the rail only
+  the collapse button shows over the logo.
 - [ ] **Chevron** (2026-12-16): in Stacked, pointing at a source's name (or tabbing to it) shows a
   chevron at the row's end, right while closed; opening the source turns it down.
 - [ ] **TIDAL's playlists' line** (2026-12-16): five top-level entries show (MISC counts as one),
