@@ -62,6 +62,8 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
   - playing a playlist under Show more, or opening one, keeps its row listed (with the record);
   - dragging a track onto Show more and holding opens it, and the track drops onto a playlist;
   - in the rail, the playlists menu lists pinned ones first.
+- [ ] **Chevron** (2026-12-16): in Stacked, pointing at a source's name (or tabbing to it) shows a
+  chevron at the row's end, right while closed; opening the source turns it down.
 - [ ] **Tag health's count** (2026-12-16): with tag issues, Tag health shows an amber dot and a
   bold number (track counts stay muted); move Tag health under Local's line in Arrange and the
   dot and number sit on Show more; collapse Local and nothing shows; right-click Tag health →

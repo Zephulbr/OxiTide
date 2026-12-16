@@ -580,6 +580,9 @@
         <SourceMarker marker={status.marker} progress={status.progress} running={playing} icon={pageCatalog(entry.kind)?.icon} />
         <span class="source-name">{nameOf(entry)}</span>
         {#if status.text}<span class="status" title={entry.message}>{status.text}</span>{/if}
+        <!-- Says the name opens and closes (hover and keyboard focus); `aria-expanded` says it to
+             assistive tech. -->
+        <span class="chev" aria-hidden="true"><Icon name="chevron-right" size={14} /></span>
       </button>
       {#if open}
         <div
@@ -731,6 +734,34 @@
     font-variant-numeric: tabular-nums;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* Stacked's disclosure chevron (2026-12-16): at the row's end (after any state words), shown on
+     hover and keyboard focus, pointing right while closed and down while open. Its slot is kept
+     while hidden, so the words never shift under the pointer. */
+  .chev {
+    display: grid;
+    flex: none;
+    place-items: center;
+    margin-left: -5px;
+    color: var(--text-muted);
+    opacity: 0;
+  }
+  .source-head:hover .chev,
+  .source-head:focus-visible .chev {
+    opacity: 1;
+  }
+  .source-head.open .chev {
+    transform: rotate(90deg);
+  }
+  .glide .chev {
+    transition:
+      transform var(--dur-state) var(--ease-in-out),
+      opacity var(--dur-micro) var(--ease-enter);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .glide .chev {
+      transition: none;
+    }
   }
   .source-pages {
     display: flex;

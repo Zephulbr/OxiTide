@@ -38,7 +38,10 @@ over tiled icons. Rejected options:
   one selected. It shows in one of two ways:
   - **Stacked (the default):** each source is a row with its name in small caps. An expanded
     source shows its pages, then its own playlists, under its name; a collapsed source is one
-    row. Each expands on its own (SB-D4, revised 2026-12-16).
+    row. Each expands on its own (SB-D4, revised 2026-12-16). On hover and keyboard focus a
+    chevron at the row's end (after its state words) shows that the name opens: right while
+    closed, turning down while open (owner, 2026-12-16, side chat #7). The Switcher's keys and the
+    rail have none.
   - **Switcher (Track keys, 2026-12-10):** the sources are equal keys in one recessed track, and
     the open source sits on a raised plate that slides from key to key. Each name rests at its
     key's middle; when the key has something in its marker slot (SB-D6), the name moves up and
@@ -232,6 +235,8 @@ everything at once. It lives in `lib/navMotion.ts`.
 - **The Switcher and the rail:** the plate slides from the old key to the new one (transform only,
   `--dur-view`, `--ease-in-out`; the first placement is instant). In the Switcher the old and new
   pages cross-fade in place, as in Stacked.
+- **Stacked's chevron** turns 90° over `--dur-state` as its source opens or closes (transform
+  only).
 - **The push:** a name moves up 9px (8px in the rail) over 260 ms ease-in-out when its key gets a
   marker; the marker fades in over 150 ms while it rises 5px from 0.8 scale, 80 ms late, so the
   name moves first. A leaving marker fades out over 150 ms while the name returns.

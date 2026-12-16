@@ -110,6 +110,9 @@ One commit each.
   (`issueMenu`). `sidebarLayout` stores `issueCount`; Local's Settings card has the matching
   switch. Tests: `SidebarTagHealth` (look, Show more, closed source, hiding, the flyout),
   `SourcesPanel` (the switch), `sidebarLayout` (normalising).
+- **#7, the chevron:** Stacked's source head ends in a `.chev` (`chevron-right`, 14px), shown on
+  hover and `:focus-visible`, rotated 90° while open (`.glide` transition). Test: in Stacked heads
+  only.
 
 ## Checks
 

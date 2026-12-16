@@ -1544,6 +1544,12 @@ Every element reads the semantic tokens, and none branches on mode.
   moving to a source's page expands it beside the others.
   - **State words:** sit at the row's end in 11.5px 600 `--text-muted` tabular figures ("Scanning
     42%", "Offline", "Drive not connected"), with the detail as the tooltip.
+  - **Chevron** (2026-12-16): a 14px `chevron-right` in `--text-muted` at the row's very end
+    (after the state words, 6px from them), shown on hover and keyboard focus so a closed name
+    reads as something that opens. It points right while closed and turns down while open: a 90°
+    rotate over `--dur-state`, `--ease-in-out` (transform only; none in Studio or with reduced
+    motion). Its slot is kept while hidden, so the words never shift. Not in the Switcher (its keys
+    are tabs) or the rail.
   - **The open source's column:** its pages (nav items), then *Show more / Show less* (12.5px 500,
     indented to the labels, with a chevron) when pages sit under the line, then for TIDAL the
     *Playlists* heading with `+` and the view button, then the tree. 6px of air follows before the

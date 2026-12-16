@@ -166,6 +166,23 @@ describe("Sidebar sources: each expands on its own", () => {
     expect(layout.prefs.expanded).toEqual(["local", "tidal"]);
   });
 
+  it("gives each Stacked name a chevron, turned while open, and none to the Switcher's or rail's keys", async () => {
+    setup();
+    const tidal = screen.getByRole("button", { name: "TIDAL" });
+    const local = screen.getByRole("button", { name: "Local" });
+    expect(tidal.lastElementChild?.classList.contains("chev")).toBe(true);
+    expect(local.querySelector(".chev")?.getAttribute("aria-hidden")).toBe("true");
+    expect(tidal.classList.contains("open")).toBe(true);
+    expect(local.classList.contains("open")).toBe(false);
+    cleanup();
+    layout.setView("switcher");
+    setup();
+    expect(document.querySelector(".chev")).toBeNull();
+    cleanup();
+    setup({ rail: true });
+    expect(document.querySelector(".chev")).toBeNull();
+  });
+
   it("lets both sources close", async () => {
     setup();
     await fireEvent.click(screen.getByRole("button", { name: "TIDAL" }));
