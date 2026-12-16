@@ -3389,6 +3389,16 @@
     "source": "3ac21837",
     "draft": "8e047ffb"
   },
+  "nav.tree.showMore": {
+    "status": "machine",
+    "source": "9727376d",
+    "draft": "f989f001"
+  },
+  "nav.sourcePlaylists": {
+    "status": "machine",
+    "source": "dd2a688a",
+    "draft": "ddc7bc38"
+  },
   "folder.color.red": {
     "status": "machine",
     "source": "ba19e9c3",

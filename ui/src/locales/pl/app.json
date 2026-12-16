@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "Przypnij {playlist} na górze",
   "nav.own.unpinNamed": "Odepnij: {playlist}",
   "nav.own.showMore": "Pokaż więcej, {count, plural, one {# ukryta playlista} few {# ukryte playlisty} many {# ukrytych playlist} other {# ukrytej playlisty}}",
+  "nav.tree.showMore": "Pokaż więcej, {count, plural, one {# ukryta playlista lub folder} few {# ukryte playlisty i foldery} many {# ukrytych playlist i folderów} other {# ukrytej playlisty lub folderu}}",
+  "nav.sourcePlaylists": "Playlisty: {source}",
   "folder.color.red": "Czerwony",
   "folder.color.orange": "Pomarańczowy",
   "folder.color.yellow": "Żółty",

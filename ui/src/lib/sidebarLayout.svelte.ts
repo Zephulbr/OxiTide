@@ -29,6 +29,17 @@ export interface OwnLayout {
 /// How many OxiTide playlists show by default.
 export const OWN_SPLIT = 5;
 
+/// A source's playlist tree (SB-D11, TIDAL's): how many top-level entries show above the line (a
+/// folder counts as one), and whether the rest (under "Show more") are expanded.
+export interface TreeLayout {
+  split: number;
+  more: boolean;
+}
+
+/// How many top-level entries of a playlist tree show by default: as many as OxiTide playlists.
+/// Its rows are taller (44px covers), so five already fill about the height of nine own rows.
+export const TREE_SPLIT = 5;
+
 export interface SidebarLayoutPrefs {
   view: SourcesView;
   /// Source keys hidden from the sidebar. Hiding does not turn a source off.
@@ -42,6 +53,8 @@ export interface SidebarLayoutPrefs {
   /// Each source's pages by source key, as saved; `pages()` reads them against the catalog.
   pages: Record<string, PageLayout>;
   own: OwnLayout;
+  /// Each source's playlist tree by source key (TIDAL's), as saved; `tree()` reads them.
+  trees: Record<string, TreeLayout>;
   /// Tag health's issue count shows in the sidebar (a to-do: the warning dot and the number).
   /// Settings' card keeps its count either way.
   issueCount: boolean;
@@ -140,11 +153,23 @@ export function ownRestRows<T extends { id: string }>(
   arranged: OwnArrangement<T>,
   more: boolean,
   keep: readonly (string | null)[],
-): { rows: T[]; hidden: number; hasMore: boolean } {
-  const { order, split } = arranged;
+): LineRows<T> {
+  return lineRows(arranged.order, arranged.split, more, (item) => keep.includes(item.id));
+}
+
+/// A list cut by a line: what shows, how many Show more holds, and whether there is a Show more.
+export interface LineRows<T> {
+  rows: T[];
+  hidden: number;
+  hasMore: boolean;
+}
+
+/// The rows a line lets show at rest: the first `split`, or all with Show more expanded. A row
+/// `kept` stays listed in its place while it would be hidden (SB-D6, SB-D11).
+export function lineRows<T>(order: readonly T[], split: number, more: boolean, kept: (item: T) => boolean): LineRows<T> {
   const hasMore = order.length > split;
-  if (!hasMore || more) return { rows: order, hidden: 0, hasMore };
-  const rows = order.filter((item, i) => i < split || keep.includes(item.id));
+  if (!hasMore || more) return { rows: [...order], hidden: 0, hasMore };
+  const rows = order.filter((item, i) => i < split || kept(item));
   return { rows, hidden: order.length - rows.length, hasMore };
 }
 
@@ -175,8 +200,27 @@ export function normalizeOwn(raw: unknown): OwnLayout {
   return own;
 }
 
+/// A saved tree line made safe: an integer split of 0 or more (else the default).
+export function normalizeTree(raw: unknown): TreeLayout {
+  const tree: TreeLayout = { split: TREE_SPLIT, more: false };
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return tree;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.split === "number" && Number.isInteger(record.split) && record.split >= 0) tree.split = record.split;
+  tree.more = record.more === true;
+  return tree;
+}
+
 export function defaultSidebarLayout(): SidebarLayoutPrefs {
-  return { view: "stacked", hidden: [], open: null, expanded: null, pages: {}, own: defaultOwn(), issueCount: true };
+  return {
+    view: "stacked",
+    hidden: [],
+    open: null,
+    expanded: null,
+    pages: {},
+    own: defaultOwn(),
+    trees: {},
+    issueCount: true,
+  };
 }
 
 /// Saved data made safe, field by field; anything malformed takes its default.
@@ -204,6 +248,12 @@ export function normalizeSidebarLayout(raw: unknown): SidebarLayoutPrefs {
     }
   }
   prefs.own = normalizeOwn(record.own);
+  const trees = record.trees;
+  if (typeof trees === "object" && trees !== null && !Array.isArray(trees)) {
+    for (const [key, value] of Object.entries(trees as Record<string, unknown>)) {
+      if (isKey(key)) prefs.trees[key] = normalizeTree(value);
+    }
+  }
   prefs.issueCount = record.issueCount !== false;
   return prefs;
 }
@@ -242,9 +292,13 @@ export interface SidebarLayout {
   movePin(shown: readonly string[], from: number, to: number): void;
   /// Shows or hides Tag health's issue count in the sidebar (Reset keeps it).
   setIssueCount(show: boolean): void;
-  /// Every source's pages and line, and the playlists' line, back to the defaults, and every
-  /// source shown. The view, the open source, each Show more state, the pins and the sources'
-  /// order are kept.
+  /// A source's playlist tree line (the defaults until set).
+  tree(key: string): TreeLayout;
+  setTreeSplit(key: string, split: number): void;
+  setTreeMore(key: string, more: boolean): void;
+  /// Every source's pages and line, the playlists' line and each tree's line back to the
+  /// defaults, and every source shown. The view, the open source, each Show more state, the pins
+  /// and the sources' order are kept.
   reset(): void;
 }
 
@@ -298,6 +352,15 @@ export function createSidebarLayout(storage: LayoutStorage): SidebarLayout {
 
   function setOwn(next: OwnLayout) {
     prefs = { ...prefs, own: next };
+    persist();
+  }
+
+  function treeOf(key: string): TreeLayout {
+    return prefs.trees[key] ?? { split: TREE_SPLIT, more: false };
+  }
+
+  function setTree(key: string, next: TreeLayout) {
+    prefs = { ...prefs, trees: { ...prefs.trees, [key]: next } };
     persist();
   }
 
@@ -369,14 +432,28 @@ export function createSidebarLayout(storage: LayoutStorage): SidebarLayout {
       prefs = { ...prefs, issueCount: show };
       persist();
     },
+    tree: treeOf,
+    setTreeSplit(key, split) {
+      const next = Math.max(0, Math.floor(split));
+      const current = treeOf(key);
+      if (!Number.isFinite(next) || current.split === next) return;
+      setTree(key, { ...current, split: next });
+    },
+    setTreeMore(key, more) {
+      const current = treeOf(key);
+      if (current.more === more) return;
+      setTree(key, { ...current, more });
+    },
     reset() {
       const pages: Record<string, PageLayout> = {};
       for (const [key, saved] of Object.entries(prefs.pages)) {
         // Only the Show more state survives; the order and line come from the catalog.
         if (saved.more) pages[key] = { order: [], split: 0, more: true };
       }
+      const trees: Record<string, TreeLayout> = {};
+      for (const [key, saved] of Object.entries(prefs.trees)) trees[key] = { split: TREE_SPLIT, more: saved.more };
       // Pins are mostly set outside Arrange; one button does not clear them all.
-      prefs = { ...prefs, hidden: [], pages, own: { ...prefs.own, split: OWN_SPLIT } };
+      prefs = { ...prefs, hidden: [], pages, own: { ...prefs.own, split: OWN_SPLIT }, trees };
       persist();
     },
   };

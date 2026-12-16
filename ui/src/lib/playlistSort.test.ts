@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CollectionEntry, Playlist } from "./api";
 import {
+  entryHolds,
   filterCollectionEntries,
   parseTidalTime,
   sortCollectionEntries,
@@ -246,5 +247,15 @@ describe("treeShowsPlaylist", () => {
 
   it("does not find a playlist the tree does not hold", () => {
     expect(treeShowsPlaylist(tree(["f", "g"]), "all", "elsewhere")).toBe(false);
+  });
+
+  it("says which top-level entry holds a playlist, at any depth, expanded or not", () => {
+    const t = tree([]);
+    const [f, top] = t.root;
+    expect(entryHolds(t, top, "top")).toBe(true);
+    expect(entryHolds(t, f, "deep")).toBe(true);
+    expect(entryHolds(t, f, "top")).toBe(false);
+    // An unloaded folder holds nothing it can show.
+    expect(entryHolds({ children: () => null }, f, "deep")).toBe(false);
   });
 });

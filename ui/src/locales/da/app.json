@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "Fastgør {playlist} øverst",
   "nav.own.unpinNamed": "Frigør {playlist}",
   "nav.own.showMore": "Vis mere, {count, plural, one {# skjult playliste} other {# skjulte playlister}}",
+  "nav.tree.showMore": "Vis mere, {count, plural, one {# skjult playliste eller mappe} other {# skjulte playlister og mapper}}",
+  "nav.sourcePlaylists": "Playlister for {source}",
   "folder.color.red": "Rød",
   "folder.color.orange": "Orange",
   "folder.color.yellow": "Gul",

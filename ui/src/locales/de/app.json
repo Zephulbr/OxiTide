@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "{playlist} oben anheften",
   "nav.own.unpinNamed": "{playlist} lösen",
   "nav.own.showMore": "Mehr anzeigen, {count, plural, one {# Playlist ausgeblendet} other {# Playlists ausgeblendet}}",
+  "nav.tree.showMore": "Mehr anzeigen, {count, plural, one {# Playlist oder Ordner ausgeblendet} other {# Playlists und Ordner ausgeblendet}}",
+  "nav.sourcePlaylists": "Playlists von {source}",
   "folder.color.red": "Rot",
   "folder.color.orange": "Orange",
   "folder.color.yellow": "Gelb",

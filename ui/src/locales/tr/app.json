@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "En üste sabitle: {playlist}",
   "nav.own.unpinNamed": "Sabitlemeyi kaldır: {playlist}",
   "nav.own.showMore": "Daha fazla göster, {count, plural, one {# gizli çalma listesi} other {# gizli çalma listesi}}",
+  "nav.tree.showMore": "Daha fazla göster, {count, plural, one {# gizli çalma listesi veya klasör} other {# gizli çalma listesi ve klasör}}",
+  "nav.sourcePlaylists": "{source} çalma listeleri",
   "folder.color.red": "Kırmızı",
   "folder.color.orange": "Turuncu",
   "folder.color.yellow": "Sarı",

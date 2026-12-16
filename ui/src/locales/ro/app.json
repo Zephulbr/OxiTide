@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "Fixează {playlist} sus",
   "nav.own.unpinNamed": "Anulează fixarea pentru {playlist}",
   "nav.own.showMore": "Arată mai multe, {count, plural, one {# playlist ascuns} few {# playlisturi ascunse} other {# de playlisturi ascunse}}",
+  "nav.tree.showMore": "Arată mai multe, {count, plural, one {# playlist sau dosar ascuns} few {# playlisturi și dosare ascunse} other {# de playlisturi și dosare ascunse}}",
+  "nav.sourcePlaylists": "Playlisturile sursei {source}",
   "folder.color.red": "Roșu",
   "folder.color.orange": "Portocaliu",
   "folder.color.yellow": "Galben",

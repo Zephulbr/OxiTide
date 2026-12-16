@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "{playlist} bovenaan vastzetten",
   "nav.own.unpinNamed": "{playlist} losmaken",
   "nav.own.showMore": "Meer tonen, {count, plural, one {# verborgen playlist} other {# verborgen playlists}}",
+  "nav.tree.showMore": "Meer tonen, {count, plural, one {# verborgen playlist of map} other {# verborgen playlists en mappen}}",
+  "nav.sourcePlaylists": "Playlists van {source}",
   "folder.color.red": "Rood",
   "folder.color.orange": "Oranje",
   "folder.color.yellow": "Geel",

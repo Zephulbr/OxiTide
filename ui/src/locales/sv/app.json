@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "Fäst {playlist} överst",
   "nav.own.unpinNamed": "Lossa {playlist}",
   "nav.own.showMore": "Visa mer, {count, plural, one {# dold spellista} other {# dolda spellistor}}",
+  "nav.tree.showMore": "Visa mer, {count, plural, one {# dold spellista eller mapp} other {# dolda spellistor och mappar}}",
+  "nav.sourcePlaylists": "Spellistor för {source}",
   "folder.color.red": "Röd",
   "folder.color.orange": "Orange",
   "folder.color.yellow": "Gul",

@@ -4,13 +4,16 @@ import {
   LINE,
   OWN_SPLIT,
   SIDEBAR_LAYOUT_KEY,
+  TREE_SPLIT,
   arrangeOwn,
   createSidebarLayout,
   fromRows,
+  lineRows,
   migrateCollectionLayout,
   morePages,
   moveItem,
   normalizeOwn,
+  normalizeTree,
   normalizePages,
   normalizeSidebarLayout,
   ownRestRows,
@@ -138,6 +141,35 @@ describe("OxiTide playlists' order and line", () => {
   });
 });
 
+describe("a playlist tree's line", () => {
+  it("cuts a list at the line, keeping a held row listed in its place", () => {
+    const order = ["a", "b", "c", "d", "e", "f"];
+    expect(lineRows(order, 2, false, () => false)).toEqual({ rows: ["a", "b"], hidden: 4, hasMore: true });
+    expect(lineRows(order, 2, false, (item) => item === "e")).toEqual({ rows: ["a", "b", "e"], hidden: 3, hasMore: true });
+    expect(lineRows(order, 2, true, () => false).rows).toHaveLength(6);
+    expect(lineRows(order, 9, false, () => false)).toEqual({ rows: order, hidden: 0, hasMore: false });
+  });
+
+  it("reads saved trees, defaulting the line to five", () => {
+    expect(normalizeTree(undefined)).toEqual({ split: TREE_SPLIT, more: false });
+    expect(normalizeTree({ split: 3, more: true })).toEqual({ split: 3, more: true });
+    expect(normalizeTree({ split: -2 }).split).toBe(TREE_SPLIT);
+    const prefs = normalizeSidebarLayout({ trees: { tidal: { split: 8 }, "Bad Key": { split: 1 } } });
+    expect(prefs.trees).toEqual({ tidal: { split: 8, more: false } });
+  });
+
+  it("moves the tree's line and Show more, and Reset puts the line back, keeping Show more", () => {
+    const storage = fakeStorage();
+    const layout = createSidebarLayout(storage);
+    expect(layout.tree("tidal")).toEqual({ split: 5, more: false });
+    layout.setTreeSplit("tidal", 9);
+    layout.setTreeMore("tidal", true);
+    expect(storage.saved()).toMatchObject({ trees: { tidal: { split: 9, more: true } } });
+    layout.reset();
+    expect(layout.tree("tidal")).toEqual({ split: 5, more: true });
+  });
+});
+
 describe("saved sidebar layouts", () => {
   it("reads each field and drops anything malformed", () => {
     const prefs = normalizeSidebarLayout({
@@ -161,6 +193,7 @@ describe("saved sidebar layouts", () => {
       expanded: null,
       pages: {},
       own: { split: 5, more: false, pinned: [] },
+      trees: {},
       issueCount: true,
     });
     expect(normalizeSidebarLayout({ issueCount: false }).issueCount).toBe(false);

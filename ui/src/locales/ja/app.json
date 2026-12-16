@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "{playlist}を上部にピン留め",
   "nav.own.unpinNamed": "{playlist}のピン留めを外す",
   "nav.own.showMore": "さらに表示、{count, plural, other {非表示のプレイリスト#件}}",
+  "nav.tree.showMore": "さらに表示、{count, plural, other {非表示のプレイリストとフォルダ#件}}",
+  "nav.sourcePlaylists": "{source}のプレイリスト",
   "folder.color.red": "レッド",
   "folder.color.orange": "オレンジ",
   "folder.color.yellow": "イエロー",

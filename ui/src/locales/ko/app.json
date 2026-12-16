@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "맨 위에 고정: {playlist}",
   "nav.own.unpinNamed": "고정 해제: {playlist}",
   "nav.own.showMore": "더 보기, {count, plural, other {숨겨진 플레이리스트 #개}}",
+  "nav.tree.showMore": "더 보기, {count, plural, other {숨겨진 플레이리스트와 폴더 #개}}",
+  "nav.sourcePlaylists": "{source} 플레이리스트",
   "folder.color.red": "빨강",
   "folder.color.orange": "주황",
   "folder.color.yellow": "노랑",

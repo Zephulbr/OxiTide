@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "{playlist} kitűzése felülre",
   "nav.own.unpinNamed": "Kitűzés megszüntetése: {playlist}",
   "nav.own.showMore": "Több, {count, plural, one {# rejtett lejátszási lista} other {# rejtett lejátszási lista}}",
+  "nav.tree.showMore": "Több, {count, plural, one {# rejtett lejátszási lista vagy mappa} other {# rejtett lejátszási lista és mappa}}",
+  "nav.sourcePlaylists": "{source} lejátszási listái",
   "folder.color.red": "Piros",
   "folder.color.orange": "Narancs",
   "folder.color.yellow": "Sárga",

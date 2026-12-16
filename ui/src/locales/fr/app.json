@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "Épingler {playlist} en haut",
   "nav.own.unpinNamed": "Désépingler {playlist}",
   "nav.own.showMore": "Afficher plus, {count, plural, one {# playlist masquée} many {# de playlists masquées} other {# playlists masquées}}",
+  "nav.tree.showMore": "Afficher plus, {count, plural, one {# playlist ou dossier masqué} many {# de playlists et dossiers masqués} other {# playlists et dossiers masqués}}",
+  "nav.sourcePlaylists": "Playlists de {source}",
   "folder.color.red": "Rouge",
   "folder.color.orange": "Orange",
   "folder.color.yellow": "Jaune",

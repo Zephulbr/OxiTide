@@ -113,6 +113,15 @@ One commit each.
 - **#7, the chevron:** Stacked's source head ends in a `.chev` (`chevron-right`, 14px), shown on
   hover and `:focus-visible`, rotated 90° while open (`.glide` transition). Test: in Stacked heads
   only.
+- **TIDAL tree's line (SB-D11):** `sidebarLayout` gains `trees` (`normalizeTree`, `tree`,
+  `setTreeSplit`, `setTreeMore`; Reset puts the line back at five) and the generic `lineRows`
+  (`ownRestRows` now uses it). `playlistSort` gains `shownEntries` (the tree's filter and sort,
+  shared with `PlaylistTree`) and `entryHolds`. `SourceNav.treeLine` cuts the root and passes
+  the rows to `PlaylistTree`; Show more follows with a size count and the spring.
+  `TreeLineArrange.svelte` arranges the line under TIDAL's pages. Tests: the helpers, and Sidebar
+  cases (five shown and the count, a folder as one, the played-from playlist kept with the
+  record, the holding folder kept with the record on TIDAL until it opens, the spring, Arrange
+  and Reset).
 
 ## Checks
 

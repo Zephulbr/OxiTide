@@ -64,6 +64,10 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
   - in the rail, the playlists menu lists pinned ones first.
 - [ ] **Chevron** (2026-12-16): in Stacked, pointing at a source's name (or tabbing to it) shows a
   chevron at the row's end, right while closed; opening the source turns it down.
+- [ ] **TIDAL's playlists' line** (2026-12-16): five top-level entries show (MISC counts as one),
+  Show more counts the rest; play a playlist from under Show more and it stays listed; drag a
+  track onto Show more and hold it to open it; in Arrange, open TIDAL and move the tree's line;
+  Reset puts it back at five.
 - [ ] **Tag health's count** (2026-12-16): with tag issues, Tag health shows an amber dot and a
   bold number (track counts stay muted); move Tag health under Local's line in Arrange and the
   dot and number sit on Show more; collapse Local and nothing shows; right-click Tag health →

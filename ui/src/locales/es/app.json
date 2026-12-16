@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "Fijar {playlist} arriba",
   "nav.own.unpinNamed": "Dejar de fijar {playlist}",
   "nav.own.showMore": "Mostrar más, {count, plural, one {# playlist oculta} many {# de playlists ocultas} other {# playlists ocultas}}",
+  "nav.tree.showMore": "Mostrar más, {count, plural, one {# playlist o carpeta oculta} many {# de playlists y carpetas ocultas} other {# playlists y carpetas ocultas}}",
+  "nav.sourcePlaylists": "Playlists de {source}",
   "folder.color.red": "Rojo",
   "folder.color.orange": "Naranja",
   "folder.color.yellow": "Amarillo",

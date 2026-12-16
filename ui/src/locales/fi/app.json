@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "Kiinnitä {playlist} ylös",
   "nav.own.unpinNamed": "Irrota: {playlist}",
   "nav.own.showMore": "Näytä lisää, {count, plural, one {# piilotettu soittolista} other {# piilotettua soittolistaa}}",
+  "nav.tree.showMore": "Näytä lisää, {count, plural, one {# piilotettu soittolista tai kansio} other {# piilotettua soittolistaa ja kansiota}}",
+  "nav.sourcePlaylists": "{source}: soittolistat",
   "folder.color.red": "Punainen",
   "folder.color.orange": "Oranssi",
   "folder.color.yellow": "Keltainen",

@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "Закрепить «{playlist}» вверху",
   "nav.own.unpinNamed": "Открепить: {playlist}",
   "nav.own.showMore": "Показать ещё, {count, plural, one {# скрытый плейлист} few {# скрытых плейлиста} many {# скрытых плейлистов} other {# скрытого плейлиста}}",
+  "nav.tree.showMore": "Показать ещё, {count, plural, one {# скрытый плейлист или папка} few {# скрытых плейлиста и папки} many {# скрытых плейлистов и папок} other {# скрытого плейлиста или папки}}",
+  "nav.sourcePlaylists": "Плейлисты источника {source}",
   "folder.color.red": "Красный",
   "folder.color.orange": "Оранжевый",
   "folder.color.yellow": "Жёлтый",

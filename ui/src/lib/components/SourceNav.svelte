@@ -12,10 +12,13 @@
   import type { Nav } from "../nav.svelte";
   import { createNavGlide, plateAt, slidePlate, type GlideSnapshot } from "../navMotion";
   import type { PlaylistActions } from "../playlists.svelte";
+  import { playlistRecency } from "../playlistRecency.svelte";
+  import { entryHolds, shownEntries } from "../playlistSort";
   import { playlistView } from "../playlistView.svelte";
   import { playlistViewMenuItems } from "../playlistViewMenu";
+  import { playSource } from "../playSource.svelte";
   import { portal } from "../portal";
-  import { morePages, shownPages, type SidebarLayout, type SourcesView } from "../sidebarLayout.svelte";
+  import { lineRows, morePages, shownPages, type SidebarLayout, type SourcesView } from "../sidebarLayout.svelte";
   import { pageActive, pageCatalog, type SidebarPage } from "../sidebarPages";
   import { sources, type SourceEntry } from "../sources.svelte";
   import { sourceStatus, type SourceStatus } from "../sourceStatus";
@@ -222,6 +225,31 @@
   // ---- TIDAL's playlist tree header ----
 
   const playlistViewPrefs = playlistView();
+  const recency = playlistRecency();
+
+  /// A source's playlist tree cut by its line (SB-D11): its top-level entries as sorted and
+  /// filtered (a folder counts as one), the first `split` shown. The playlist played from, the
+  /// one open, or the top-level folder holding either (among the folders loaded), and the folder
+  /// open as the page stay listed past the line, so SB-D6's row still holds the record.
+  function treeLine(key: string) {
+    const top = shownEntries(collection.root, playlistViewPrefs.prefs, (uuid) => recency.rank(uuid));
+    const route = nav.route;
+    const held = [playSource.playlistId, route.name === "playlist" ? route.id : null].filter((id) => id !== null);
+    const openFolder = route.name === "folder" ? route.id : null;
+    const tree = layout.tree(key);
+    return lineRows(
+      top,
+      tree.split,
+      tree.more,
+      (entry) => (entry.kind === "folder" && entry.id === openFolder) || held.some((id) => entryHolds(collection, entry, id)),
+    );
+  }
+
+  /// A dragged track resting on the tree's Show more opens it, as on a closed source (SB-D5).
+  function treeMoreZone(key: string, more: boolean): DropZone {
+    const zone = `tree-more:${key}`;
+    return more ? { key: zone } : { key: zone, spring: { ms: SPRING_MS, open: () => layout.setTreeMore(key, true) } };
+  }
 
   function showAtButton(event: MouseEvent, items: MenuItem[]) {
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -419,7 +447,7 @@
   {#if entry.kind === "tidal"}
     <!-- TIDAL's own playlists stay in TIDAL's section (V2-D11). -->
     <div class="playlist-head">
-      <span class="playlist-title">{t("route.playlists")}</span>
+      <span class="playlist-title" id="source-playlists-{entry.key}">{t("route.playlists")}</span>
       <button class="mini" onclick={openCreateMenu} title={t("nav.newPlaylistOrFolder")} aria-label={t("nav.newPlaylistOrFolder")}>
         <Icon name="plus" size={16} />
       </button>
@@ -431,7 +459,25 @@
       {#if collection.error}
         <p class="muted tree-error">{collection.error}</p>
       {:else}
-        <PlaylistTree entries={collection.root} {collection} {nav} {actions} rail={false} {playing} {playlistActions} />
+        {@const line = treeLine(entry.key)}
+        {@const more = layout.tree(entry.key).more}
+        <PlaylistTree entries={line.rows} {collection} {nav} {actions} rail={false} {playing} {playlistActions} />
+        {#if line.hasMore && (more || line.hidden > 0)}
+          <!-- The count is a size (SB-D12): how many top-level entries Show more holds. -->
+          <button
+            class="more"
+            class:arming={dragDrop.springing === `tree-more:${entry.key}`}
+            aria-expanded={more}
+            aria-label={more ? undefined : t("nav.tree.showMore", { count: line.hidden })}
+            aria-describedby="source-playlists-{entry.key}"
+            onclick={() => layout.setTreeMore(entry.key, !more)}
+            use:dropZone={treeMoreZone(entry.key, more)}
+          >
+            <span class="more-label">{more ? t("nav.showLess") : t("nav.showMore")}</span>
+            {#if !more}<span class="more-count tnum" aria-hidden="true">{line.hidden}</span>{/if}
+            <Icon name={more ? "chevron-up" : "chevron-down"} size={16} />
+          </button>
+        {/if}
       {/if}
     </div>
   {/if}
@@ -773,10 +819,12 @@
 
   /* Show more / Show less under a source's shown pages. */
   .more {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 8px;
     width: 100%;
+    border-radius: var(--radius-control);
     padding: 6px 9px 6px 40px;
     color: var(--text-muted);
     font-size: 12.5px;
@@ -788,6 +836,11 @@
   }
   .more-label {
     flex: 1;
+  }
+  /* A size: how many entries the tree's Show more holds (SB-D12). */
+  .more-count {
+    font-size: 12px;
+    opacity: 0.8;
   }
 
   /* Switcher: the sources as equal keys in a recessed track (they wrap to a second row when
@@ -872,7 +925,8 @@
   /* A dragged track resting on a closed source: the drop ring and wash (the playlists' own),
      and with motion a fill sweeping across the name over the spring's dwell before it opens. */
   .source-head.arming,
-  .key.arming {
+  .key.arming,
+  .more.arming {
     background: color-mix(in srgb, var(--accent) 14%, transparent);
     box-shadow: inset 0 0 0 2px var(--accent);
     color: var(--text);

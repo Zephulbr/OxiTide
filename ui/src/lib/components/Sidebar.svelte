@@ -537,6 +537,7 @@
           initialOpen={openKey}
           nowSource={recordSource}
           {playing}
+          {collection}
           onMoveSource={(from, to) => void moveSource(from, to)}
         />
       {:else}

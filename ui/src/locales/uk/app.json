@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "Закріпити «{playlist}» вгорі",
   "nav.own.unpinNamed": "Відкріпити «{playlist}»",
   "nav.own.showMore": "Показати більше, {count, plural, one {# прихований плейлист} few {# приховані плейлисти} many {# прихованих плейлистів} other {# прихованого плейлиста}}",
+  "nav.tree.showMore": "Показати більше, {count, plural, one {# прихований плейлист або тека} few {# приховані плейлисти й теки} many {# прихованих плейлистів і тек} other {# прихованого плейлиста або теки}}",
+  "nav.sourcePlaylists": "Плейлисти джерела {source}",
   "folder.color.red": "Червоний",
   "folder.color.orange": "Помаранчевий",
   "folder.color.yellow": "Жовтий",

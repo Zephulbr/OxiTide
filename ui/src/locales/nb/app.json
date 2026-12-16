@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "Fest {playlist} øverst",
   "nav.own.unpinNamed": "Løsne {playlist}",
   "nav.own.showMore": "Vis mer, {count, plural, one {# skjult spilleliste} other {# skjulte spillelister}}",
+  "nav.tree.showMore": "Vis mer, {count, plural, one {# skjult spilleliste eller mappe} other {# skjulte spillelister og mapper}}",
+  "nav.sourcePlaylists": "Spillelister for {source}",
   "folder.color.red": "Rød",
   "folder.color.orange": "Oransje",
   "folder.color.yellow": "Gul",

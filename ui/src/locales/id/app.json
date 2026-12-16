@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "Sematkan {playlist} di atas",
   "nav.own.unpinNamed": "Lepas sematan {playlist}",
   "nav.own.showMore": "Tampilkan lainnya, {count, plural, other {# playlist tersembunyi}}",
+  "nav.tree.showMore": "Tampilkan lainnya, {count, plural, other {# playlist dan folder tersembunyi}}",
+  "nav.sourcePlaylists": "Playlist {source}",
   "folder.color.red": "Merah",
   "folder.color.orange": "Oranye",
   "folder.color.yellow": "Kuning",

@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "Pin {playlist} to the top",
   "nav.own.unpinNamed": "Unpin {playlist}",
   "nav.own.showMore": "Show more, {count, plural, one {# playlist hidden} other {# playlists hidden}}",
+  "nav.tree.showMore": "Show more, {count, plural, one {# playlist or folder hidden} other {# playlists and folders hidden}}",
+  "nav.sourcePlaylists": "{source} playlists",
   "folder.color.red": "Red",
   "folder.color.orange": "Orange",
   "folder.color.yellow": "Yellow",

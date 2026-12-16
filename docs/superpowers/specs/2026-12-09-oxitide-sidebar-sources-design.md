@@ -14,7 +14,7 @@
   OxiTide playlists get a line and pins (SB-D11), so a long list no longer pushes the sources
   down. Arrange sidebar now covers them too (SB-D7), and storage gains them (SB-D8). Tag health's
   issue count becomes a to-do, apart from sizes, and can be hidden (SB-D12, prototype
-  `counts.html`).
+  `counts.html`). TIDAL's playlist tree gets a line as well, without pins (SB-D11).
 - **Amends:** V2-D11 in `2026-10-17-oxitide-v2-modular-sources-design.md`. The sidebar still
   groups pages by source, OxiTide playlists still have their own section, and TIDAL's playlists
   stay under TIDAL. What changes is how the groups are shown and arranged. "Sidebar order and
@@ -142,15 +142,19 @@ over tiled icons. Rejected options:
   - **Pages:** opening a source in the mode arranges its pages with the line, as My Collection's
     edit mode did. Pages under the line go under *Show more*.
   - **View:** the mode holds the choice "Show sources: Stacked | Switcher".
-  - **Reset:** puts every source's pages back, puts the playlists' line back at five, and shows
+  - **TIDAL's tree:** opening TIDAL also shows its playlists' line among the tree's top-level
+    entries (SB-D11).
+  - **Reset:** puts every source's pages back, puts the playlists' and TIDAL tree's lines back at
+    five, and shows
     every source. It keeps the order, the view, the open source, each Show more state and the pins
     (owner, 2026-12-16: pins are mostly set outside Arrange, and one button should not clear them
     all).
   - **Ending it:** Done or Esc, from anywhere in the mode. The history row and the shared pages
     rest (dimmed, inert) while arranging. The rail has no arrange mode.
 
-- **SB-D8: storage.** The view, the hidden sources, the open source, each source's pages and
-  OxiTide playlists' `own: { split, more, pinned }` (SB-D11) live in localStorage
+- **SB-D8: storage.** The view, the hidden sources, the open source, each source's pages,
+  OxiTide playlists' `own: { split, more, pinned }`, TIDAL's tree's `trees` (SB-D11) and
+  `issueCount` (SB-D12) live in localStorage
   `oxitide.sidebar-layout` (owner, 2026-12-09), beside where the collection layout lived.
   - **Normalized on read** like the rest: `split` an integer of 0 or more (else 5), `pinned`
     distinct strings.
@@ -194,6 +198,21 @@ over tiled icons. Rejected options:
     writes the pin order. The line is the pages' "Hidden below" row, with the same keys and
     announcements; it moves from just under the last pin to the bottom (show all), and its index
     is the new `split`. Rows under it are dimmed.
+  - **TIDAL's playlist tree gets a line too, without pins** (owner, 2026-12-16). Folders and the
+    sort already order it, pins would override the chosen sort, and they would exist only in
+    OxiTide.
+    - The line cuts the tree's **top-level entries** as sorted and filtered; a folder counts as
+      one. Five show by default: the tree's rows are taller (44px covers), so five already take
+      about the height of nine of OxiTide's rows.
+    - **Kept listed past it:** the playlist played from, or the top-level folder holding it (among
+      the folders loaded), the playlist open as the page, and the folder open as the page. SB-D6
+      still holds: a playlist inside a closed folder hands the record to TIDAL's name or key, and
+      once the folder opens its row takes it.
+    - **Show more** under the tree, in the pages' style; its count is a size (SB-D12), and a
+      dragged track resting on it opens it.
+    - **In Arrange,** the line sits under TIDAL's pages, among the tree's top-level entries (which
+      do not move). Reset puts it back at five and keeps Show more.
+    - Stored as `trees: { [sourceKey]: { split, more } }` in `oxitide.sidebar-layout`.
 
 - **SB-D12: sizes and to-dos (owner, 2026-12-16, prototype `counts.html`, option 1).** A size
   ("Test 5": five tracks; Show more's hidden playlists) and a to-do (Tag health's issues) looked the

@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "將 {playlist} 置頂",
   "nav.own.unpinNamed": "取消置頂 {playlist}",
   "nav.own.showMore": "顯示更多，{count, plural, other {已隱藏 # 個播放清單}}",
+  "nav.tree.showMore": "顯示更多，{count, plural, other {已隱藏 # 個播放清單和資料夾}}",
+  "nav.sourcePlaylists": "{source}的播放清單",
   "folder.color.red": "紅色",
   "folder.color.orange": "橘色",
   "folder.color.yellow": "黃色",

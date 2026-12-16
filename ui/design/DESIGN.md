@@ -1554,6 +1554,11 @@ Every element reads the semantic tokens, and none branches on mode.
     indented to the labels, with a chevron) when pages sit under the line, then for TIDAL the
     *Playlists* heading with `+` and the view button, then the tree. 6px of air follows before the
     next source's name.
+  - **The tree's line** (SB-D11, 2026-12-16): the tree's first five top-level entries show (a
+    folder counts as one; the line is set in Arrange), the playlist played from or open (or the
+    top-level folder holding it) stays listed past it, and the same *Show more / Show less*
+    follows the tree, with the hidden count as a size (12px, 80%, tabular) while collapsed. A
+    drag resting on it shows a closed source's spring, then opens it.
 - **Switcher (Track keys):** the sources are keys in a recessed track: 3px padding, 2px gaps, an
   11px radius, `--surface-sunken` with `--shadow-sunken` (a shaded well and a 1px inset `--line`).
   - **Keys:** equal width (`flex: 1 1 0`), 48px tall, `--radius-control`. Each is at least as wide
@@ -1596,6 +1601,10 @@ Every element reads the semantic tokens, and none branches on mode.
   - **Pages:** the old edit mode's rows (33px, indented 8px): the trailing grip, 60% below the
     line, and the line as a 2px accent rule captioned "Hidden below" (`ArrangeLine.svelte`, shared
     with the playlists).
+  - **TIDAL's tree** (`TreeLineArrange.svelte`): under TIDAL's pages, a "Playlists" heading (12px
+    600 uppercase `--text-muted`), then the tree's top-level entries as 33px rows (a 16px
+    `folder` or `list-music` icon and the name, no grip; 60% under the line) with the line among
+    them. Only the line moves.
   - **Dragging:** rows of either list drag with the edit mode's gesture. The lifted row is on
     `--surface-2` with `--shadow-panel` (a source also takes a 35% accent ring). Rows of other
     heights slide by the dragged row's pitch (`--dur-micro`, none under reduced motion) and snap

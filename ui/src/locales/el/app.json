@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "Καρφίτσωμα της λίστας {playlist} στην κορυφή",
   "nav.own.unpinNamed": "Ξεκαρφίτσωμα: {playlist}",
   "nav.own.showMore": "Εμφάνιση περισσότερων, {count, plural, one {# κρυφή λίστα} other {# κρυφές λίστες}}",
+  "nav.tree.showMore": "Εμφάνιση περισσότερων, {count, plural, one {# κρυφή λίστα ή φάκελος} other {# κρυφές λίστες και φάκελοι}}",
+  "nav.sourcePlaylists": "Λίστες αναπαραγωγής της πηγής {source}",
   "folder.color.red": "Κόκκινο",
   "folder.color.orange": "Πορτοκαλί",
   "folder.color.yellow": "Κίτρινο",

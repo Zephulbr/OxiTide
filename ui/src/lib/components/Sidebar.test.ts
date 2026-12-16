@@ -121,6 +121,7 @@ beforeEach(() => {
   layout.setOpen("tidal", []);
   for (const id of layout.prefs.own.pinned) layout.setPinned(id, false);
   layout.setOwnMore(false);
+  layout.setTreeMore("tidal", false);
   sources.apply([source("tidal"), source("local")]);
   api.setSourceOrder.mockReset();
 });
@@ -507,6 +508,106 @@ describe("OxiTide playlists: the line and pins", () => {
       expect(document.querySelector(".arrange-bar")).toBeNull();
       expect(document.activeElement?.getAttribute("aria-label")).toBe(t("nav.arrange.title"));
     });
+  });
+});
+
+describe("TIDAL's playlist tree: the line", () => {
+  /// Seven TIDAL playlists, T1 to T7 (the mocked view sorts A to Z).
+  const tidalLists = Array.from(
+    { length: 7 },
+    (_, i) => ({ kind: "playlist", uuid: `t${i + 1}`, title: `T${i + 1}`, owned: true, numberOfTracks: 3 }) as CollectionEntry,
+  );
+  const treeRows = () =>
+    [...document.querySelectorAll<HTMLElement>("#source-pages-tidal .tree button.row")].map((row) => row.title);
+  const playingFrom = (id: string) =>
+    playSource.restore({ kind: "playlist", name: "", route: { name: "playlist", id }, track_ids: [] });
+
+  afterEach(() => playSource.restore(null));
+
+  it("shows five top-level entries and folds the rest under Show more, with their count", async () => {
+    setup({ root: tidalLists });
+    expect(treeRows()).toEqual(["T1", "T2", "T3", "T4", "T5"]);
+    const more = screen.getByRole("button", { name: t("nav.tree.showMore", { count: 2 }) });
+    expect(more.querySelector(".more-count")?.textContent).toBe("2");
+    // A size, not a to-do.
+    expect(more.querySelector(".todo")).toBeNull();
+    await fireEvent.click(more);
+    expect(treeRows()).toHaveLength(7);
+    expect(layout.tree("tidal").more).toBe(true);
+  });
+
+  it("counts a folder as one, and keeps the playlist played from listed past the line, holding the record", () => {
+    playingFrom("t7");
+    setup({ root: [folder, ...tidalLists], nowSource: "tidal", playing: true });
+    expect(treeRows()).toEqual(["Evenings", "T1", "T2", "T3", "T4", "T7"]);
+    expect(
+      screen.getByRole("button", { name: t("nav.playlistWithStatus", { playlist: "T7", status: t("nav.source.playing") }) }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "TIDAL" }).querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("none");
+  });
+
+  it("keeps the folder holding the playlist played from; the record stays on TIDAL while it is closed", () => {
+    layout.setTreeSplit("tidal", 0);
+    playingFrom("late");
+    setup({ root: [...tidalLists, folder], nowSource: "tidal", playing: true });
+    expect(treeRows()).toEqual(["Evenings"]);
+    expect(
+      screen.getByRole("button", { name: t("nav.sourceWithStatus", { source: "TIDAL", status: t("nav.source.playing") }) }),
+    ).toBeTruthy();
+    cleanup();
+    setup({ root: [...tidalLists, folder], nowSource: "tidal", playing: true, expanded: ["f1"] });
+    expect(treeRows()).toEqual(["Evenings", "Late Night"]);
+    expect(screen.getByRole("button", { name: "TIDAL" }).querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("none");
+  });
+
+  it("opens Show more when a dragged track rests on it", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
+    const elementFromPoint = document.elementFromPoint;
+    try {
+      setup({ root: tidalLists });
+      const source = document.createElement("div");
+      document.body.append(source);
+      const handle = dragSource(source, () => ({ kind: "tracks", tracks: [] }));
+      const more = screen.getByRole("button", { name: t("nav.tree.showMore", { count: 2 }) });
+      document.elementFromPoint = vi.fn(() => more);
+      pointer("pointerdown", source, 0);
+      const move = new MouseEvent("pointermove", { bubbles: true, clientX: 30, clientY: 30 });
+      Object.defineProperty(move, "pointerType", { value: "mouse" });
+      window.dispatchEvent(move);
+      vi.advanceTimersByTime(600);
+      expect(layout.tree("tidal").more).toBe(true);
+      dragDrop.cancel();
+      pointer("pointerup", window, 30);
+      vi.runOnlyPendingTimers();
+      handle.destroy();
+      source.remove();
+    } finally {
+      document.elementFromPoint = elementFromPoint;
+      vi.useRealTimers();
+    }
+  });
+
+  it("arranges the line with TIDAL's pages, and Reset puts it back at five", async () => {
+    setup({ root: tidalLists });
+    await startArranging();
+    const list = screen.getByRole("list", { name: t("nav.sourcePlaylists", { source: "TIDAL" }) });
+    expect([...list.querySelectorAll("li")].map((li) => (li.querySelector('[data-tree-row="line"]') ? "|" : li.textContent?.trim()))).toEqual([
+      "T1",
+      "T2",
+      "T3",
+      "T4",
+      "T5",
+      "|",
+      "T6",
+      "T7",
+    ]);
+    const line = list.querySelector<HTMLElement>('[data-tree-row="line"]')!;
+    await fireEvent.keyDown(line, { key: "ArrowDown", altKey: true });
+    await tick();
+    expect(layout.tree("tidal").split).toBe(6);
+    expect(document.activeElement?.getAttribute("data-tree-row")).toBe("line");
+    await fireEvent.click(screen.getByRole("button", { name: t("nav.arrange.resetLabel") }));
+    expect(layout.tree("tidal").split).toBe(5);
   });
 });
 

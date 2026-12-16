@@ -677,6 +677,8 @@
   "nav.own.pinNamed": "Připnout {playlist} nahoru",
   "nav.own.unpinNamed": "Odepnout {playlist}",
   "nav.own.showMore": "Zobrazit více, {count, plural, one {# skrytý playlist} few {# skryté playlisty} many {# skrytého playlistu} other {# skrytých playlistů}}",
+  "nav.tree.showMore": "Zobrazit více, {count, plural, one {# skrytý playlist nebo složka} few {# skryté playlisty a složky} many {# skrytého playlistu a složky} other {# skrytých playlistů a složek}}",
+  "nav.sourcePlaylists": "Playlisty zdroje {source}",
   "folder.color.red": "Červená",
   "folder.color.orange": "Oranžová",
   "folder.color.yellow": "Žlutá",

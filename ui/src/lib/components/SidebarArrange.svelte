@@ -6,9 +6,14 @@
   import { createSortable } from "../sortable.svelte";
   import { sources, type SourceEntry } from "../sources.svelte";
   import { sourceStatus } from "../sourceStatus";
+  import type { CollectionTree } from "../collection.svelte";
+  import { playlistRecency } from "../playlistRecency.svelte";
+  import { shownEntries } from "../playlistSort";
+  import { playlistView } from "../playlistView.svelte";
   import ArrangeLine from "./ArrangeLine.svelte";
   import Icon from "./Icon.svelte";
   import SourceMarker from "./SourceMarker.svelte";
+  import TreeLineArrange from "./TreeLineArrange.svelte";
 
   /// Arrange sidebar's sources part (spec 2026-12-09 sidebar sources, SB-D7). Drag a source (or
   /// Alt+Up/Down) to move it, which writes the sources' order; the eye hides it from the
@@ -23,8 +28,11 @@
     initialOpen,
     nowSource,
     playing = false,
+    collection,
     onMoveSource,
   }: {
+    /// TIDAL's playlist tree, whose line arranges with TIDAL's pages.
+    collection: CollectionTree;
     /// Every source the sidebar can show, hidden ones included, in order.
     list: readonly SourceEntry[];
     hidden: readonly string[];
@@ -40,6 +48,9 @@
     /// Moves a source within `list`; the caller writes the full order.
     onMoveSource: (from: number, to: number) => void;
   } = $props();
+
+  const treeView = playlistView();
+  const recency = playlistRecency();
 
   let expanded = $state<string | null>(null);
   let sourceListEl = $state<HTMLElement | null>(null);
@@ -237,6 +248,17 @@
               </li>
             {/each}
           </ul>
+          {#if entry.kind === "tidal" && !collection.error}
+            <!-- TIDAL's playlist tree: only its line moves, with the pages' gesture (SB-D11). -->
+            <p class="tree-head">{t("route.playlists")}</p>
+            <TreeLineArrange
+              entries={shownEntries(collection.root, treeView.prefs, (uuid) => recency.rank(uuid))}
+              split={layout.tree(entry.key).split}
+              label={t("nav.sourcePlaylists", { source: nameOf(entry) })}
+              describedBy="arrange-hint"
+              onSplit={(split) => layout.setTreeSplit(entry.key, split)}
+            />
+          {/if}
         {/if}
       </li>
     {/each}
@@ -441,6 +463,16 @@
     color: var(--text);
     opacity: 1;
     box-shadow: var(--shadow-panel);
+  }
+  /* The tree's heading inside Arrange: the at-rest playlist heading's type, indented with the
+     pages. */
+  .tree-head {
+    margin: 8px 0 0 17px;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
   .sr-only {
     position: absolute;
