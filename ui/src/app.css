@@ -138,15 +138,16 @@ body.dragging [data-drop-refused] * {
 /* `> .page:not(.covered)`: a page hidden under Now Playing must not reshape
    .main around Now Playing. */
 .main:has(> .page:not(.covered) .view-fill) { padding-bottom: 0; }
-/* Route enter: the incoming page settles in (opacity + 8px rise) while the
-   outgoing one is replaced immediately, so there is no dual-layout crossfade.
+/* Route enter: the incoming page fades in with a small rise (`--rise`, 3px)
+   over `--dur-state` while the outgoing one is replaced immediately, so there
+   is no dual-layout crossfade. A bigger rise read as a blur on the titles.
    `height: 100%` preserves the `.view-fill` height contract. */
 .page {
   height: 100%;
   /* `backwards` (not `both`): after the enter finishes the animation stops
      applying, so the page stops being a containing block for position:fixed
      children (modals must anchor to the viewport). */
-  animation: page-in var(--dur-view) var(--ease-enter) backwards;
+  animation: page-in var(--dur-state) var(--ease-enter) backwards;
 }
 /* Ready-gated enter: while a view shows only its loading state the rise is
    held back, and it plays when the content replaces it (the animation starts
@@ -159,11 +160,11 @@ body.dragging [data-drop-refused] * {
   animation: none;
 }
 /* Content arriving under a page header that is already up (library lists,
-   Feed, Mixes): it rises in as one piece instead of snapping in under the
-   spinner. Views apply it only when the content had to load; a cached visit
-   renders complete and rides the page's own enter. */
+   Feed, Mixes): it fades in as one piece, with the page's small rise, instead
+   of snapping in under the spinner. Views apply it only when the content had
+   to load; a cached visit renders complete and rides the page's own enter. */
 .arrive {
-  animation: arrive var(--dur-view) var(--ease-enter) backwards;
+  animation: arrive var(--dur-state) var(--ease-enter) backwards;
 }
 @keyframes arrive {
   from {
@@ -186,7 +187,7 @@ body.dragging [data-drop-refused] * {
 @keyframes page-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(var(--rise));
   }
   to {
     opacity: 1;

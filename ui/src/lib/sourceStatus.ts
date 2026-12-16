@@ -2,7 +2,7 @@ import type { SourceActivity, SourceState } from "./api";
 import { t, type MessageKey } from "./i18n.svelte";
 
 /// What a source's marker slot shows (SB-D6): the now-playing record while the current track
-/// comes from it (paused too), a filling ring while it works (a scan, indexing, analysis), a
+/// comes from it (paused too) and no listed playlist row holds the record, a filling ring while it works (a scan, indexing, analysis), a
 /// `--warning` dot when it needs the user, a `--danger` dot when it failed, and nothing at rest.
 export type SourceMarker = "none" | "playing" | "work" | "attention" | "error";
 
@@ -56,7 +56,9 @@ export function sourceStatus(
   state: SourceState,
   message: string | undefined,
   activity: SourceActivity | undefined,
-  /// The current track comes from this source (playing or paused).
+  /// The source holds the record: the current track comes from it (playing or paused) and no
+  /// row the sidebar lists holds the record instead (one record in the sidebar; the sidebar
+  /// decides that and passes false here).
   current: boolean,
   /// Playback is running.
   running = true,

@@ -659,6 +659,7 @@
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "Právě hraje",
   "nav.source.paused": "Pozastaveno",
+  "nav.playlistWithStatus": "{playlist}, {status}",
   "nav.sourcePages": "Stránky zdroje {source}",
   "nav.arrange.title": "Uspořádat panel",
   "nav.arrange.doneLabel": "Dokončit uspořádání postranního panelu",

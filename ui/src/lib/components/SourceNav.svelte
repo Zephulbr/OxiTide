@@ -60,7 +60,9 @@
     openKey: string | null;
     onOpen: (key: string) => void;
     onArrange: () => void;
-    /// The source of the current track (playing or paused); null while there is none.
+    /// The source that shows the record: the current track's (playing or paused); null while
+    /// there is none, or while a listed playlist row holds the record (one record in the
+    /// sidebar, SB-D6).
     nowSource: string | null;
     /// Playback is running (turns the records).
     playing: boolean;

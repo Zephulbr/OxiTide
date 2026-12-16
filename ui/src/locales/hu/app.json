@@ -659,6 +659,7 @@
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "Most szól",
   "nav.source.paused": "Szüneteltetve",
+  "nav.playlistWithStatus": "{playlist}, {status}",
   "nav.sourcePages": "{source} oldalai",
   "nav.arrange.title": "Oldalsáv rendezése",
   "nav.arrange.doneLabel": "Az oldalsáv rendezésének befejezése",

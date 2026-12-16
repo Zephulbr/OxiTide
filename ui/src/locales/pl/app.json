@@ -659,6 +659,7 @@
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "Teraz gra",
   "nav.source.paused": "Wstrzymano",
+  "nav.playlistWithStatus": "{playlist}, {status}",
   "nav.sourcePages": "Strony: {source}",
   "nav.arrange.title": "Rozmieść pasek boczny",
   "nav.arrange.doneLabel": "Zakończ rozmieszczanie paska bocznego",

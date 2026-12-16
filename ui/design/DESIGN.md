@@ -669,14 +669,18 @@ grid.
 | `--dur-mood` | 1200 ms | colour glides on track change, in 36 steps (30 a second): the colour tokens are inherited from the root, so each change restyles the page, and a per-frame glide grew the renderer's heap on every track change |
 
 Easings: `--ease-enter` (entrances, hover/state changes), `--ease-exit` (exits),
-`--ease-in-out` (two-way glides); linear only for spins. `--rise` (10px, 0 under reduced
-motion) is the entrance travel for content arriving in place.
+`--ease-in-out` (two-way glides); linear only for spins. `--rise` (3px, 0 under reduced
+motion) is the entrance travel for content arriving in place: the page enter, `.arrive`,
+the shelves, Now Playing's columns (× 1.2) and the player bar (× 0.4). It was 10px (and
+the page enter 8px); the owner chose a fade with a 3px rise (2026-12-16), because a bigger
+rise blurred page titles as they moved.
 
 **Arrival rules (page changes).** Content enters once, when it is ready, in page order:
-- Route enter: the page rises (8px, `--dur-view`, `--ease-enter`). While a view shows
-  only its loading state (`.page > .loading:only-child`) the rise is held and plays when
-  the content replaces it, so a spinner never rises in ahead of a page that then snaps
-  in. A page with anything beside its spinner (a header) rises at mount instead.
+- Route enter: the page fades in with a `--rise` (3px) rise, over `--dur-state` (180 ms)
+  with `--ease-enter`; none under reduced motion. While a view shows only its loading
+  state (`.page > .loading:only-child`) the enter is held and plays when the content
+  replaces it, so a spinner never rises in ahead of a page that then snaps in. A page
+  with anything beside its spinner (a header) enters at mount instead.
 - Explore holds its chips, "New to you" and TIDAL's rows until both its history-based
   parts and the explore rows settle (2.5 s cap), then they rise in together; the title
   and search field stay put.
@@ -698,7 +702,7 @@ motion) is the entrance travel for content arriving in place.
   a background refresh that changes something updates in place.
 - Library lists under an already-risen header (Feed, Albums, Playlists, Mixes, Profiles)
   bring their content and header count in together with `.arrive` (app.css: `--rise`,
-  `--dur-view`) when they had to load. A count's space is held while loading (no "0"
+  `--dur-state`, the page enter's fade) when they had to load. A count's space is held while loading (no "0"
   flash). Re-sorting Playlists keeps the grid up and FLIP-glides the cards to their new
   places (320 ms) instead of swapping the grid for a spinner.
 - Covers do not fade on load. WebView2 defers load events for lazy images, so a cover can
@@ -1501,6 +1505,13 @@ Every element reads the semantic tokens, and none branches on mode.
     over 400 ms linear;
   - **at rest:** nothing; the slot is empty.
   - A playing source that also scans shows the record, and its words still say "Scanning 42%".
+  - **One record in the sidebar** (2026-12-16): when the row the queue was started from is
+    listed (an OxiTide playlist; a TIDAL playlist while TIDAL is open and its tree draws the row,
+    scrolled out of view or not), that row holds the record and the source's slot falls through
+    to its next state. Its words do not change. Opening TIDAL hands the record to the row and
+    opening another source hands it back, through the marker's own fade and the key's push. The
+    rail lists no rows, so there the source key keeps it. The row's accessible name then says
+    "Playing" or "Paused" (`nav.playlistWithStatus`).
   - **Forced colours:** the record and the ring in `Highlight` (the ring's track `GrayText`), the
     dots `CanvasText`.
 - **Stacked** (default): each source is a row with its 8px by 9px padding, the marker slot, then its name
@@ -1570,6 +1581,11 @@ Every element reads the semantic tokens, and none branches on mode.
     150 ms while rising 5px from 0.8 scale, 80 ms late; a leaving one fades out over 150 ms.
   - **The page pill** glides to the new row within its group (180 ms `--ease-in-out`), and between
     groups fades out in one and in at the other (130 ms).
+  - **The record's hand-over** between a source and a row (one record in the sidebar) adds no
+    motion of its own: the source's marker leaves with its 150 ms fade (in the Switcher its name
+    glides back to the middle), and the row's record comes and goes with the row.
+  - **Outside the sidebar,** the page that opens fades in with a 3px rise over `--dur-state`
+    (§2.3, arrival rules), so the sidebar's motion and the page's settle together.
 - **Drag a track** onto a closed source's name or key and rest 600 ms: the source opens (the
   playlist folders' spring), so its playlists take the drop. During the dwell the name shows the
   drop ring and wash (2px `--accent` inset, 14% accent) and, with motion, a 20% accent fill sweeps

@@ -5,6 +5,7 @@ import {
   parseTidalTime,
   sortCollectionEntries,
   sortPlaylistsByRecency,
+  treeShowsPlaylist,
   type CollectionSortOptions,
 } from "./playlistSort";
 
@@ -216,5 +217,34 @@ describe("filterCollectionEntries", () => {
     const filtered = filterCollectionEntries(entries, "owned");
     expect(ids(entries)).toEqual(["f", "owned", "followed"]);
     expect(filtered).not.toBe(entries);
+  });
+});
+
+describe("treeShowsPlaylist", () => {
+  const tree = (expanded: string[]) => ({
+    root: [folder("f"), entry("top"), entry("followed", { owned: false })] as CollectionEntry[],
+    children: (id: string) => (id === "f" ? ([folder("g"), entry("inner")] as CollectionEntry[]) : id === "g" ? [entry("deep")] : null),
+    isExpanded: (id: string) => expanded.includes(id),
+  });
+
+  it("finds a row at the root", () => {
+    expect(treeShowsPlaylist(tree([]), "all", "top")).toBe(true);
+  });
+
+  it("finds a row only when every folder above it is expanded", () => {
+    expect(treeShowsPlaylist(tree([]), "all", "inner")).toBe(false);
+    expect(treeShowsPlaylist(tree(["f"]), "all", "inner")).toBe(true);
+    expect(treeShowsPlaylist(tree(["g"]), "all", "deep")).toBe(false);
+    expect(treeShowsPlaylist(tree(["f", "g"]), "all", "deep")).toBe(true);
+  });
+
+  it("skips a row the filter hides", () => {
+    expect(treeShowsPlaylist(tree([]), "owned", "followed")).toBe(false);
+    expect(treeShowsPlaylist(tree(["f"]), "followed", "inner")).toBe(false);
+    expect(treeShowsPlaylist(tree([]), "followed", "followed")).toBe(true);
+  });
+
+  it("does not find a playlist the tree does not hold", () => {
+    expect(treeShowsPlaylist(tree(["f", "g"]), "all", "elsewhere")).toBe(false);
   });
 });

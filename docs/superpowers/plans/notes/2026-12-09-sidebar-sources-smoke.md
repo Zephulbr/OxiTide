@@ -30,6 +30,15 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
     the record shows instead and the words still count;
   - unplugging a library drive shows the amber dot and "Drive not connected";
   - nothing shows beside a source at rest.
+- [ ] **One record** (2026-12-16):
+  - play a TIDAL playlist from its sidebar row with TIDAL open: only the row's record turns, and
+    TIDAL's name has none (in the Switcher its name sits in the key's middle);
+  - open Local: the record moves to TIDAL's name or key; open TIDAL again: back to the row;
+  - close the playlist's folder, or set the tree's filter so it hides the row: the record moves to
+    TIDAL; scrolling the row out of view leaves it on the row;
+  - play an OxiTide playlist: only its row turns, whatever source is open;
+  - collapse to the rail (Ctrl+B): the source key turns; hovering the rail open moves it back;
+  - pause: only the row's record stops, and a screen reader reads the row as "…, Paused".
 - [ ] **Drag a track:** dragging one onto a closed source's name and holding it there shows the
   drop ring with a fill sweeping across, then opens the source, and the track drops onto one of
   its playlists.
@@ -59,4 +68,8 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
   highlight jump, the record stays still).
 - [ ] **Light theme and contrast themes:** the track and plate still read; in a Windows contrast
   theme the plate is framed and the record and ring use the highlight colour.
+- [ ] **Page enter** (2026-12-16): any page opened from the sidebar fades in with a barely
+  visible 3px rise, quicker than before, and its title never looks blurred while it settles. The
+  same goes for lists arriving under a header (Albums, Playlists), Home's and an artist's
+  shelves, and Now Playing's staggered columns. With reduced motion, pages simply appear.
 - [ ] **Hi-Fi Rack:** the library tray follows TIDAL's page order.

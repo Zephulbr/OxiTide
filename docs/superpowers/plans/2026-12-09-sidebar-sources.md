@@ -63,6 +63,21 @@ From the side chat's approved mocks (spec "Revised 2026-12-10"; SB-D1, SB-D5, SB
 - **Tests:** `sourceStatus`, `navMotion`, and the record, paused and rail plate cases in `Sidebar`
   and `SidebarSources`.
 
+## Third commit: one record, and the page enter (2026-12-16)
+
+From the side chat's prototype `record-and-pages.html` (spec "Revised 2026-12-16"; SB-D6).
+- **One record:** `Sidebar.svelte` works out `rowHoldsRecord` (the queue's playlist row is listed:
+  an OxiTide playlist, or a TIDAL playlist with TIDAL open whose row the tree draws,
+  `playlistSort.treeShowsPlaylist`) and then passes SourceNav and Arrange no `nowSource`. The
+  rail always leaves it on the source. A playlist row holding the record names its state (new
+  `nav.playlistWithStatus`, drafts from each language's `nav.sourceWithStatus`); the tree's track
+  count moves to `common.trackCount`.
+- **Page enter:** `--rise` goes from 10px to 3px. `page-in` uses it too, and `page-in` and
+  `.arrive` run over `--dur-state` instead of `--dur-view`. The shelves, Now Playing (× 1.2) and
+  the player bar (× 0.4) follow the token.
+- **Tests:** `treeShowsPlaylist`, and five Sidebar cases (a listed row, a closed folder, an open
+  folder, an OxiTide row, the rail).
+
 ## Checks
 
 - `npm --prefix ui run check`

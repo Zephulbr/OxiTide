@@ -659,6 +659,7 @@
   "nav.sourceWithStatus": "{source}, {status}",
   "nav.source.playing": "Redă acum",
   "nav.source.paused": "În pauză",
+  "nav.playlistWithStatus": "{playlist}, {status}",
   "nav.sourcePages": "Paginile sursei {source}",
   "nav.arrange.title": "Aranjează bara laterală",
   "nav.arrange.doneLabel": "Termină aranjarea barei laterale",

@@ -16,6 +16,8 @@
   import { oxitidePlaylists } from "../oxitidePlaylists.svelte";
   import { oxitidePlaylistDropZone, playlistDropKey } from "../playlistDrop";
   import { isOxitidePlaylistRef } from "../refs";
+  import { treeShowsPlaylist } from "../playlistSort";
+  import { playlistView } from "../playlistView.svelte";
   import { playSource, playlistRowState } from "../playSource.svelte";
   import { reorderSubset, sidebarLayout } from "../sidebarLayout.svelte";
   import { pageCatalog, routeSourceKey } from "../sidebarPages";
@@ -224,6 +226,25 @@
     nav.route.name === "playlist" && isOxitidePlaylistRef(nav.route.id) ? nav.route.id : null,
   );
 
+  // ---- One record in the sidebar (SB-D6) ----
+
+  const playlistPrefs = playlistView();
+  /// The playlist the queue was started from has a row the sidebar lists: an OxiTide playlist
+  /// (always listed), or a TIDAL playlist while TIDAL is open and its tree draws the row (not
+  /// inside a closed folder, not filtered out). A row scrolled out of view still counts, so the
+  /// record never jumps while scrolling. The rail lists no rows: its source key keeps the record.
+  const rowHoldsRecord = $derived.by(() => {
+    const id = playSource.playlistId;
+    if (rail || id === null) return false;
+    if (own.some((p) => p.id === id)) return true;
+    if (arrange || collection.error) return false;
+    const open = shown.find((entry) => entry.key === openKey);
+    return open?.kind === "tidal" && treeShowsPlaylist(collection, playlistPrefs.prefs.filter, id);
+  });
+  /// The source that shows the record: the current track's, unless a listed row holds it. Its
+  /// marker then falls through to its next state (the ring, a dot, or nothing).
+  const recordSource = $derived(rowHoldsRecord ? null : nowSource);
+
   function dropStateOf(id: string): "target" | "refused" | null {
     if (dragDrop.targetKey !== playlistDropKey(id)) return null;
     return dragDrop.verdict?.ok ? "target" : "refused";
@@ -355,7 +376,11 @@
             {@const state = playlistRowState(playSource.playlistId === p.id, active)}
             {@const drop = dropStateOf(p.id)}
             {@const adding = dragDrop.pending.has(playlistDropKey(p.id))}
+            {@const marked = state === "source" || state === "source-active"}
             <button
+              aria-label={marked
+                ? t("nav.playlistWithStatus", { playlist: p.name, status: t(playing ? "nav.source.playing" : "nav.source.paused") })
+                : undefined}
               class="nav-item own-row"
               class:active={state === "active" || state === "source-active"}
               class:source={state === "source" || state === "source-active"}
@@ -369,7 +394,7 @@
               use:dragSource={() => ({ kind: "collection", target: { kind: "playlist", id: p.id, title: p.name } })}
               title={p.name}
             >
-              {#if state === "source" || state === "source-active"}
+              {#if marked}
                 <NowPlayingMark {playing} size={16} />
               {:else}
                 <Icon name="list-music" size={16} />
@@ -413,7 +438,7 @@
           view={layout.prefs.view}
           {layout}
           initialOpen={openKey}
-          {nowSource}
+          nowSource={recordSource}
           {playing}
           onMoveSource={(from, to) => void moveSource(from, to)}
           onDone={stopArranging}
@@ -428,7 +453,7 @@
           {openKey}
           onOpen={openSource}
           onArrange={startArranging}
-          {nowSource}
+          nowSource={recordSource}
           {playing}
           {collection}
           {playlistActions}
