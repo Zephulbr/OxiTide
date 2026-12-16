@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "Não foi possível gravar o arquivo.",
   "route.tagHealth": "Saúde das tags",
   "nav.tagHealthCount": "{label}, {count, plural, one {# problema} many {# de problemas} other {# problemas}}",
+  "nav.showMoreIssues": "Mostrar mais, {label}: {count, plural, one {# problema} many {# de problemas} other {# problemas}}",
+  "nav.tagHealth.hideCount": "Ocultar o número de problemas",
+  "nav.tagHealth.showCount": "Mostrar o número de problemas",
   "tagHealth.summary": "{tracks, plural, one {# arquivo} many {# de arquivos} other {# arquivos}} verificados: {count, plural, one {# problema} many {# de problemas} other {# problemas}}",
   "tagHealth.fileCount": "{count, plural, one {# arquivo} many {# de arquivos} other {# arquivos}}",
   "tagHealth.kind.missingTitle": "Título ausente",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Saúde das tags",
   "tagHealth.settings.description": "{count, plural, =0 {Nenhum problema encontrado nas tags dos seus arquivos Local.} one {# problema encontrado nas tags dos seus arquivos Local.} many {# de problemas encontrados nas tags dos seus arquivos Local.} other {# problemas encontrados nas tags dos seus arquivos Local.}}",
   "tagHealth.settings.open": "Revisar",
+  "tagHealth.settings.sidebarCount": "Mostrar o número de problemas na barra lateral",
+  "tagHealth.settings.sidebarCountDescription": "Um ponto e o número de problemas ao lado de Saúde das tags.",
   "settings.keywords.tagHealth": "tags metadados problemas ausente duplicado inconsistente corrigir capa ano gênero ignorar"
 }

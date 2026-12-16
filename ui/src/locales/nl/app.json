@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "Het bestand kon niet worden geschreven.",
   "route.tagHealth": "Taggezondheid",
   "nav.tagHealthCount": "{label}, {count, plural, one {# probleem} other {# problemen}}",
+  "nav.showMoreIssues": "Meer tonen, {label}: {count, plural, one {# probleem} other {# problemen}}",
+  "nav.tagHealth.hideCount": "Aantal problemen verbergen",
+  "nav.tagHealth.showCount": "Aantal problemen tonen",
   "tagHealth.summary": "{tracks, plural, one {# bestand} other {# bestanden}} gecontroleerd: {count, plural, one {# probleem} other {# problemen}}",
   "tagHealth.fileCount": "{count, plural, one {# bestand} other {# bestanden}}",
   "tagHealth.kind.missingTitle": "Titel ontbreekt",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Taggezondheid",
   "tagHealth.settings.description": "{count, plural, =0 {Geen problemen gevonden in de tags van je Lokaal-bestanden.} one {# probleem gevonden in de tags van je Lokaal-bestanden.} other {# problemen gevonden in de tags van je Lokaal-bestanden.}}",
   "tagHealth.settings.open": "Bekijken",
+  "tagHealth.settings.sidebarCount": "Aantal problemen in de zijbalk tonen",
+  "tagHealth.settings.sidebarCountDescription": "Een stip en het aantal problemen naast Taggezondheid.",
   "settings.keywords.tagHealth": "tags metadata problemen ontbreekt dubbel inconsistent herstellen hoes jaar genre negeren"
 }

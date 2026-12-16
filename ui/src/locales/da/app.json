@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "Filen kunne ikke skrives.",
   "route.tagHealth": "Tag-sundhed",
   "nav.tagHealthCount": "{label}, {count, plural, one {# problem} other {# problemer}}",
+  "nav.showMoreIssues": "Vis mere, {label}: {count, plural, one {# problem} other {# problemer}}",
+  "nav.tagHealth.hideCount": "Skjul antallet af problemer",
+  "nav.tagHealth.showCount": "Vis antallet af problemer",
   "tagHealth.summary": "{tracks, plural, one {# fil} other {# filer}} tjekket: {count, plural, one {# problem} other {# problemer}}",
   "tagHealth.fileCount": "{count, plural, one {# fil} other {# filer}}",
   "tagHealth.kind.missingTitle": "Titel mangler",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Tag-sundhed",
   "tagHealth.settings.description": "{count, plural, =0 {Ingen problemer fundet i tags på dine Lokal-filer.} one {# problem fundet i tags på dine Lokal-filer.} other {# problemer fundet i tags på dine Lokal-filer.}}",
   "tagHealth.settings.open": "Gennemgå",
+  "tagHealth.settings.sidebarCount": "Vis antallet af problemer i sidepanelet",
+  "tagHealth.settings.sidebarCountDescription": "En prik og antallet af problemer ved Tag-sundhed.",
   "settings.keywords.tagHealth": "tags metadata problemer mangler dublet inkonsistent rette cover år genre ignorer"
 }

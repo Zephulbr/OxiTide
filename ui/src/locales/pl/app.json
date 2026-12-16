@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "Nie udało się zapisać pliku.",
   "route.tagHealth": "Stan tagów",
   "nav.tagHealthCount": "{label}, {count, plural, one {# problem} few {# problemy} many {# problemów} other {# problemu}}",
+  "nav.showMoreIssues": "Pokaż więcej, {label}: {count, plural, one {# problem} few {# problemy} many {# problemów} other {# problemu}}",
+  "nav.tagHealth.hideCount": "Ukryj liczbę problemów",
+  "nav.tagHealth.showCount": "Pokaż liczbę problemów",
   "tagHealth.summary": "Sprawdzono {tracks, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}: {count, plural, one {# problem} few {# problemy} many {# problemów} other {# problemu}}",
   "tagHealth.fileCount": "{count, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}",
   "tagHealth.kind.missingTitle": "Brak tytułu",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Stan tagów",
   "tagHealth.settings.description": "{count, plural, =0 {Nie znaleziono problemów w tagach Twoich plików Lokalne.} one {Znaleziono # problem w tagach Twoich plików Lokalne.} few {Znaleziono # problemy w tagach Twoich plików Lokalne.} many {Znaleziono # problemów w tagach Twoich plików Lokalne.} other {Znaleziono # problemu w tagach Twoich plików Lokalne.}}",
   "tagHealth.settings.open": "Przejrzyj",
+  "tagHealth.settings.sidebarCount": "Pokazuj liczbę problemów na pasku bocznym",
+  "tagHealth.settings.sidebarCountDescription": "Kropka i liczba problemów obok Stanu tagów.",
   "settings.keywords.tagHealth": "tagi metadane problemy brak duplikat niespójne napraw okładka rok gatunek ignoruj"
 }

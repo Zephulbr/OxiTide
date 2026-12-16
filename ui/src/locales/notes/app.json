@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "Generic reason a file was not saved.",
   "route.tagHealth": "Page name (window title, sidebar entry and page heading) of the page that lists problems in the tags of the user's own music files (a missing title, differing years, a name spelled two ways) and offers fixes. Keep it short.",
   "nav.tagHealthCount": "Accessible name of the sidebar entry for the tag health page while issues are listed. {label} is the entry's own name (\"Tag health\"); {count} is how many issues were found.",
+  "nav.showMoreIssues": "Accessible name of a source's Show more button in the sidebar while it hides the tag health entry, which has issues; the button then shows the issue count. Start with the same words as nav.showMore. {label} is the entry's name (\"Tag health\"); {count} is how many issues were found. Translate the words inside {…} after \"one\"/\"other\", keep the keywords.",
+  "nav.tagHealth.hideCount": "Item in the menu that opens on right-clicking the sidebar's Tag health entry: stop showing the dot and number of tag issues beside it. Short.",
+  "nav.tagHealth.showCount": "The same menu item while the count is hidden: show it again. Short.",
   "tagHealth.summary": "Line under the page heading: how many issues were found, in how many music files the check looked at. \"file\" is an audio file on the user's drive.",
   "tagHealth.fileCount": "How many music files one issue covers, shown on its row. \"file\" is an audio file on the user's drive.",
   "tagHealth.kind.missingTitle": "Heading of a group of issues: files that have no title tag.",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Label of the row on the Local source's card in Settings that shows how many tag issues were found and opens the tag health page.",
   "tagHealth.settings.description": "Description under the Tag health row in Settings. {count} is how many issues were found.",
   "tagHealth.settings.open": "Button on the Tag health row in Settings: opens the tag health page.",
+  "tagHealth.settings.sidebarCount": "Switch label under the Tag health row in Settings → Sources → Local: whether the sidebar shows how many tag issues there are beside its Tag health entry. Use the words of nav.tagHealth.showCount.",
+  "tagHealth.settings.sidebarCountDescription": "Description under tagHealth.settings.sidebarCount: what the switch shows in the sidebar (a small amber dot, then the number).",
   "settings.keywords.tagHealth": "Search keywords (English, lower case, space separated) for the Tag health row in Settings. Translate them into words a user of that language would type; add local synonyms."
 }

@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "Le fichier n’a pas pu être écrit.",
   "route.tagHealth": "État des tags",
   "nav.tagHealthCount": "{label}, {count, plural, one {# problème} many {# de problèmes} other {# problèmes}}",
+  "nav.showMoreIssues": "Afficher plus, {label}: {count, plural, one {# problème} many {# de problèmes} other {# problèmes}}",
+  "nav.tagHealth.hideCount": "Masquer le nombre de problèmes",
+  "nav.tagHealth.showCount": "Afficher le nombre de problèmes",
   "tagHealth.summary": "Vérification de {tracks, plural, one {# fichier} many {# de fichiers} other {# fichiers}} : {count, plural, one {# problème} many {# de problèmes} other {# problèmes}}",
   "tagHealth.fileCount": "{count, plural, one {# fichier} many {# de fichiers} other {# fichiers}}",
   "tagHealth.kind.missingTitle": "Titre manquant",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "État des tags",
   "tagHealth.settings.description": "{count, plural, =0 {Aucun problème trouvé dans les tags de vos fichiers Local.} one {# problème trouvé dans les tags de vos fichiers Local.} many {# de problèmes trouvés dans les tags de vos fichiers Local.} other {# problèmes trouvés dans les tags de vos fichiers Local.}}",
   "tagHealth.settings.open": "Examiner",
+  "tagHealth.settings.sidebarCount": "Afficher le nombre de problèmes dans la barre latérale",
+  "tagHealth.settings.sidebarCountDescription": "Un point et le nombre de problèmes à côté de État des tags.",
   "settings.keywords.tagHealth": "tags métadonnées problèmes manquant doublon incohérent corriger pochette année genre ignorer"
 }

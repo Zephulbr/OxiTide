@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "No se pudo escribir el archivo.",
   "route.tagHealth": "Estado de las etiquetas",
   "nav.tagHealthCount": "{label}, {count, plural, one {# problema} many {# de problemas} other {# problemas}}",
+  "nav.showMoreIssues": "Mostrar más, {label}: {count, plural, one {# problema} many {# de problemas} other {# problemas}}",
+  "nav.tagHealth.hideCount": "Ocultar el número de problemas",
+  "nav.tagHealth.showCount": "Mostrar el número de problemas",
   "tagHealth.summary": "Se revisaron {tracks, plural, one {# archivo} many {# de archivos} other {# archivos}}: {count, plural, one {# problema} many {# de problemas} other {# problemas}}",
   "tagHealth.fileCount": "{count, plural, one {# archivo} many {# de archivos} other {# archivos}}",
   "tagHealth.kind.missingTitle": "Falta el título",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Estado de las etiquetas",
   "tagHealth.settings.description": "{count, plural, =0 {No se encontraron problemas en las etiquetas de tus archivos Local.} one {Se encontró # problema en las etiquetas de tus archivos Local.} many {Se encontraron # de problemas en las etiquetas de tus archivos Local.} other {Se encontraron # problemas en las etiquetas de tus archivos Local.}}",
   "tagHealth.settings.open": "Revisar",
+  "tagHealth.settings.sidebarCount": "Mostrar el número de problemas en la barra lateral",
+  "tagHealth.settings.sidebarCountDescription": "Un punto y el número de problemas junto a Estado de las etiquetas.",
   "settings.keywords.tagHealth": "etiquetas metadatos problemas falta duplicado incoherente corregir carátula año género ignorar"
 }

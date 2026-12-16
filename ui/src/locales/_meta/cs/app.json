@@ -8504,6 +8504,21 @@
     "source": "39affbf9",
     "draft": "d3414b48"
   },
+  "nav.showMoreIssues": {
+    "status": "machine",
+    "source": "bb4a9ae9",
+    "draft": "11ef3acb"
+  },
+  "nav.tagHealth.hideCount": {
+    "status": "machine",
+    "source": "8733e131",
+    "draft": "3c426ca9"
+  },
+  "nav.tagHealth.showCount": {
+    "status": "machine",
+    "source": "c5604ac8",
+    "draft": "d65cbc6d"
+  },
   "tagHealth.summary": {
     "status": "machine",
     "source": "c1af0ce0",
@@ -8848,6 +8863,16 @@
     "status": "machine",
     "source": "aff0766a",
     "draft": "d46da09f"
+  },
+  "tagHealth.settings.sidebarCount": {
+    "status": "machine",
+    "source": "03346eb3",
+    "draft": "dcc4e42d"
+  },
+  "tagHealth.settings.sidebarCountDescription": {
+    "status": "machine",
+    "source": "6d3ed837",
+    "draft": "531b6234"
   },
   "settings.keywords.tagHealth": {
     "status": "machine",

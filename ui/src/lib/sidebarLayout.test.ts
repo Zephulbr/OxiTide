@@ -161,7 +161,10 @@ describe("saved sidebar layouts", () => {
       expanded: null,
       pages: {},
       own: { split: 5, more: false, pinned: [] },
+      issueCount: true,
     });
+    expect(normalizeSidebarLayout({ issueCount: false }).issueCount).toBe(false);
+    expect(normalizeSidebarLayout({ issueCount: "no" }).issueCount).toBe(true);
   });
 
   it("reads OxiTide playlists' line, Show more and pins", () => {

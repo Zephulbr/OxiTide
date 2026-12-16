@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "Fișierul nu a putut fi scris.",
   "route.tagHealth": "Starea etichetelor",
   "nav.tagHealthCount": "{label}, {count, plural, one {# problemă} few {# probleme} other {# de probleme}}",
+  "nav.showMoreIssues": "Arată mai multe, {label}: {count, plural, one {# problemă} few {# probleme} other {# de probleme}}",
+  "nav.tagHealth.hideCount": "Ascunde numărul de probleme",
+  "nav.tagHealth.showCount": "Arată numărul de probleme",
   "tagHealth.summary": "Verificat {tracks, plural, one {# fișier} few {# fișiere} other {# de fișiere}}: {count, plural, one {# problemă} few {# probleme} other {# de probleme}}",
   "tagHealth.fileCount": "{count, plural, one {# fișier} few {# fișiere} other {# de fișiere}}",
   "tagHealth.kind.missingTitle": "Titlu lipsă",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Starea etichetelor",
   "tagHealth.settings.description": "{count, plural, =0 {Nu s-au găsit probleme în etichetele fișierelor tale Local.} one {Găsite în etichetele fișierelor tale Local: # problemă.} few {Găsite în etichetele fișierelor tale Local: # probleme.} other {Găsite în etichetele fișierelor tale Local: # de probleme.}}",
   "tagHealth.settings.open": "Verifică",
+  "tagHealth.settings.sidebarCount": "Arată numărul de probleme în bara laterală",
+  "tagHealth.settings.sidebarCountDescription": "Un punct și numărul de probleme lângă Starea etichetelor.",
   "settings.keywords.tagHealth": "etichete metadate probleme lipsă duplicat inconsecvent corectează copertă an gen ignoră"
 }

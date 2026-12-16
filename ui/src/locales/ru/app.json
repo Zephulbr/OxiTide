@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "Не удалось записать файл.",
   "route.tagHealth": "Состояние тегов",
   "nav.tagHealthCount": "{label}, {count, plural, one {# проблема} few {# проблемы} many {# проблем} other {# проблемы}}",
+  "nav.showMoreIssues": "Показать ещё, {label}: {count, plural, one {# проблема} few {# проблемы} many {# проблем} other {# проблемы}}",
+  "nav.tagHealth.hideCount": "Скрыть число проблем",
+  "nav.tagHealth.showCount": "Показать число проблем",
   "tagHealth.summary": "Проверено {tracks, plural, one {# файл} few {# файла} many {# файлов} other {# файла}}: {count, plural, one {# проблема} few {# проблемы} many {# проблем} other {# проблемы}}",
   "tagHealth.fileCount": "{count, plural, one {# файл} few {# файла} many {# файлов} other {# файла}}",
   "tagHealth.kind.missingTitle": "Нет названия",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Состояние тегов",
   "tagHealth.settings.description": "{count, plural, =0 {В тегах ваших файлов «Локальная» проблем не найдено.} one {Найдено в тегах ваших файлов «Локальная»: # проблема.} few {Найдено в тегах ваших файлов «Локальная»: # проблемы.} many {Найдено в тегах ваших файлов «Локальная»: # проблем.} other {Найдено в тегах ваших файлов «Локальная»: # проблемы.}}",
   "tagHealth.settings.open": "Проверить",
+  "tagHealth.settings.sidebarCount": "Показывать число проблем на боковой панели",
+  "tagHealth.settings.sidebarCountDescription": "Точка и число проблем рядом с «Состоянием тегов».",
   "settings.keywords.tagHealth": "теги метаданные проблемы нет дубликат несоответствие исправить обложка год жанр игнорировать"
 }

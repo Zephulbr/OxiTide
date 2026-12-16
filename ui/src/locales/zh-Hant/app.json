@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "無法寫入該檔案。",
   "route.tagHealth": "標籤狀態",
   "nav.tagHealthCount": "{label}，{count, plural, other {# 個問題}}",
+  "nav.showMoreIssues": "顯示更多，{label}：{count, plural, other {# 個問題}}",
+  "nav.tagHealth.hideCount": "隱藏問題數量",
+  "nav.tagHealth.showCount": "顯示問題數量",
   "tagHealth.summary": "已檢查 {tracks, plural, other {# 個檔案}}：{count, plural, other {# 個問題}}",
   "tagHealth.fileCount": "{count, plural, other {# 個檔案}}",
   "tagHealth.kind.missingTitle": "缺少標題",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "標籤狀態",
   "tagHealth.settings.description": "{count, plural, =0 {在您本機檔案的標籤中沒有發現問題。} other {在您本機檔案的標籤中發現 # 個問題。}}",
   "tagHealth.settings.open": "檢視",
+  "tagHealth.settings.sidebarCount": "在側邊欄中顯示問題數量",
+  "tagHealth.settings.sidebarCountDescription": "在「標籤狀態」旁顯示一個圓點和問題數量。",
   "settings.keywords.tagHealth": "標籤 中繼資料 問題 缺少 重複 不一致 修復 封面 年份 曲風 忽略"
 }

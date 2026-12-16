@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "Filen kunde inte skrivas.",
   "route.tagHealth": "Taggars hälsa",
   "nav.tagHealthCount": "{label}, {count, plural, one {# problem} other {# problem}}",
+  "nav.showMoreIssues": "Visa mer, {label}: {count, plural, one {# problem} other {# problem}}",
+  "nav.tagHealth.hideCount": "Dölj antalet problem",
+  "nav.tagHealth.showCount": "Visa antalet problem",
   "tagHealth.summary": "{tracks, plural, one {# fil} other {# filer}} kontrollerades: {count, plural, one {# problem} other {# problem}}",
   "tagHealth.fileCount": "{count, plural, one {# fil} other {# filer}}",
   "tagHealth.kind.missingTitle": "Titel saknas",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Taggars hälsa",
   "tagHealth.settings.description": "{count, plural, =0 {Inga problem hittades i taggarna i dina Lokal-filer.} one {# problem hittades i taggarna i dina Lokal-filer.} other {# problem hittades i taggarna i dina Lokal-filer.}}",
   "tagHealth.settings.open": "Granska",
+  "tagHealth.settings.sidebarCount": "Visa antalet problem i sidopanelen",
+  "tagHealth.settings.sidebarCountDescription": "En prick och antalet problem vid Taggars hälsa.",
   "settings.keywords.tagHealth": "taggar metadata problem saknas dubblett inkonsekvent åtgärda omslag år genre ignorera"
 }

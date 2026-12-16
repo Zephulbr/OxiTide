@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "无法写入该文件。",
   "route.tagHealth": "标签状态",
   "nav.tagHealthCount": "{label}，{count, plural, other {# 个问题}}",
+  "nav.showMoreIssues": "显示更多，{label}：{count, plural, other {# 个问题}}",
+  "nav.tagHealth.hideCount": "隐藏问题数量",
+  "nav.tagHealth.showCount": "显示问题数量",
   "tagHealth.summary": "已检查 {tracks, plural, other {# 个文件}}：{count, plural, other {# 个问题}}",
   "tagHealth.fileCount": "{count, plural, other {# 个文件}}",
   "tagHealth.kind.missingTitle": "缺少标题",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "标签状态",
   "tagHealth.settings.description": "{count, plural, =0 {在您本地文件的标签中没有发现问题。} other {在您本地文件的标签中发现 # 个问题。}}",
   "tagHealth.settings.open": "查看",
+  "tagHealth.settings.sidebarCount": "在侧边栏中显示问题数量",
+  "tagHealth.settings.sidebarCountDescription": "在“标签状态”旁显示一个圆点和问题数量。",
   "settings.keywords.tagHealth": "标签 元数据 问题 缺少 重复 不一致 修复 封面 年份 流派 忽略"
 }

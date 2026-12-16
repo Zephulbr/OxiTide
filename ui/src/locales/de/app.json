@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "Die Datei konnte nicht geschrieben werden.",
   "route.tagHealth": "Tag-Zustand",
   "nav.tagHealthCount": "{label}, {count, plural, one {# Problem} other {# Probleme}}",
+  "nav.showMoreIssues": "Mehr anzeigen, {label}: {count, plural, one {# Problem} other {# Probleme}}",
+  "nav.tagHealth.hideCount": "Anzahl der Probleme ausblenden",
+  "nav.tagHealth.showCount": "Anzahl der Probleme anzeigen",
   "tagHealth.summary": "{count, plural, one {# Problem} other {# Probleme}} in {tracks, plural, one {# Datei} other {# Dateien}} geprüft",
   "tagHealth.fileCount": "{count, plural, one {# Datei} other {# Dateien}}",
   "tagHealth.kind.missingTitle": "Titel fehlt",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Tag-Zustand",
   "tagHealth.settings.description": "{count, plural, =0 {In den Tags deiner lokalen Dateien wurden keine Probleme gefunden.} one {# Problem in den Tags deiner lokalen Dateien gefunden.} other {# Probleme in den Tags deiner lokalen Dateien gefunden.}}",
   "tagHealth.settings.open": "Prüfen",
+  "tagHealth.settings.sidebarCount": "Anzahl der Probleme in der Seitenleiste anzeigen",
+  "tagHealth.settings.sidebarCountDescription": "Ein Punkt und die Anzahl der Probleme neben „Tag-Zustand“.",
   "settings.keywords.tagHealth": "tag zustand metadaten probleme fehler fehlend doppelt uneinheitlich korrigieren cover jahr genre ignorieren"
 }

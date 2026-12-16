@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "Dosya yazılamadı.",
   "route.tagHealth": "Etiket sağlığı",
   "nav.tagHealthCount": "{label}, {count, plural, one {# sorun} other {# sorun}}",
+  "nav.showMoreIssues": "Daha fazla göster, {label}: {count, plural, one {# sorun} other {# sorun}}",
+  "nav.tagHealth.hideCount": "Sorun sayısını gizle",
+  "nav.tagHealth.showCount": "Sorun sayısını göster",
   "tagHealth.summary": "{tracks, plural, one {# dosya} other {# dosya}} denetlendi: {count, plural, one {# sorun} other {# sorun}}",
   "tagHealth.fileCount": "{count, plural, one {# dosya} other {# dosya}}",
   "tagHealth.kind.missingTitle": "Başlık eksik",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Etiket sağlığı",
   "tagHealth.settings.description": "{count, plural, =0 {Yerel dosyalarınızın etiketlerinde sorun bulunamadı.} one {Yerel dosyalarınızın etiketlerinde # sorun bulundu.} other {Yerel dosyalarınızın etiketlerinde # sorun bulundu.}}",
   "tagHealth.settings.open": "İncele",
+  "tagHealth.settings.sidebarCount": "Sorun sayısını kenar çubuğunda göster",
+  "tagHealth.settings.sidebarCountDescription": "Etiket sağlığının yanında bir nokta ve sorun sayısı.",
   "settings.keywords.tagHealth": "etiket metadata sorun eksik yinelenen tutarsız düzelt kapak yıl tür yoksay"
 }

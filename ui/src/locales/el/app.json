@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "Το αρχείο δεν μπόρεσε να γραφτεί.",
   "route.tagHealth": "Υγεία ετικετών",
   "nav.tagHealthCount": "{label}, {count, plural, one {# πρόβλημα} other {# προβλήματα}}",
+  "nav.showMoreIssues": "Εμφάνιση περισσότερων, {label}: {count, plural, one {# πρόβλημα} other {# προβλήματα}}",
+  "nav.tagHealth.hideCount": "Απόκρυψη του αριθμού προβλημάτων",
+  "nav.tagHealth.showCount": "Εμφάνιση του αριθμού προβλημάτων",
   "tagHealth.summary": "Ελέγχθηκαν {tracks, plural, one {# αρχείο} other {# αρχεία}}: {count, plural, one {# πρόβλημα} other {# προβλήματα}}",
   "tagHealth.fileCount": "{count, plural, one {# αρχείο} other {# αρχεία}}",
   "tagHealth.kind.missingTitle": "Λείπει ο τίτλος",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Υγεία ετικετών",
   "tagHealth.settings.description": "{count, plural, =0 {Δεν βρέθηκαν προβλήματα στις ετικέτες των αρχείων της Τοπικής βιβλιοθήκης.} one {Βρέθηκαν στις ετικέτες των αρχείων της Τοπικής βιβλιοθήκης: # πρόβλημα.} other {Βρέθηκαν στις ετικέτες των αρχείων της Τοπικής βιβλιοθήκης: # προβλήματα.}}",
   "tagHealth.settings.open": "Έλεγχος",
+  "tagHealth.settings.sidebarCount": "Εμφάνιση του αριθμού προβλημάτων στην πλαϊνή στήλη",
+  "tagHealth.settings.sidebarCountDescription": "Μια κουκκίδα και ο αριθμός των προβλημάτων δίπλα στην Υγεία ετικετών.",
   "settings.keywords.tagHealth": "ετικέτες μεταδεδομένα προβλήματα λείπει διπλότυπο ασυνέπεια διόρθωση εξώφυλλο έτος είδος παράβλεψη"
 }

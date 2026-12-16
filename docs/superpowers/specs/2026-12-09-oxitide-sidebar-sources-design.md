@@ -12,7 +12,9 @@
   outside the sidebar becomes a fade with a 3px rise (DESIGN.md, arrival rules).
 - **Revised 2026-12-16, later** (owner, from the side-chat prototype `own-playlists-pins.html`):
   OxiTide playlists get a line and pins (SB-D11), so a long list no longer pushes the sources
-  down. Arrange sidebar now covers them too (SB-D7), and storage gains them (SB-D8).
+  down. Arrange sidebar now covers them too (SB-D7), and storage gains them (SB-D8). Tag health's
+  issue count becomes a to-do, apart from sizes, and can be hidden (SB-D12, prototype
+  `counts.html`).
 - **Amends:** V2-D11 in `2026-10-17-oxitide-v2-modular-sources-design.md`. The sidebar still
   groups pages by source, OxiTide playlists still have their own section, and TIDAL's playlists
   stay under TIDAL. What changes is how the groups are shown and arranged. "Sidebar order and
@@ -189,6 +191,23 @@ over tiled icons. Rejected options:
     writes the pin order. The line is the pages' "Hidden below" row, with the same keys and
     announcements; it moves from just under the last pin to the bottom (show all), and its index
     is the new `split`. Rows under it are dimmed.
+
+- **SB-D12: sizes and to-dos (owner, 2026-12-16, prototype `counts.html`, option 1).** A size
+  ("Test 5": five tracks; Show more's hidden playlists) and a to-do (Tag health's issues) looked the
+  same. Sizes stay as built. A to-do gets SourceMarker's 6px warning dot before it and its number
+  at full strength, and shows nothing at 0.
+  - **Under the line:** while Tag health sits under its source's line, its dot and number move
+    onto that Show more, whose accessible name then carries them (`nav.showMoreIssues`: "Show
+    more, Tag health: 3 issues"). Opened, Tag health carries them again.
+  - **A closed source shows none:** a dot on a source's name already means it needs setup or is
+    offline (SB-D6), and tag problems do not borrow it. The rail's flyout lists every page, so Tag
+    health keeps its own there.
+  - **Hiding it:** right-clicking Tag health (in the sidebar or the flyout) offers *Hide the issue
+    count* / *Show the issue count*, and a switch under Tag health on Local's Settings card does
+    the same. Hidden, the sidebar shows no dot and no number anywhere (Show more included) and the
+    entry's name is plain "Tag health"; the Settings card keeps its count. It is stored as
+    `issueCount` in `oxitide.sidebar-layout` (UI-only, like the rest of the sidebar's choices;
+    Reset keeps it).
 
 ## Motion
 

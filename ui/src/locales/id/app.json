@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "File tidak dapat ditulis.",
   "route.tagHealth": "Kesehatan tag",
   "nav.tagHealthCount": "{label}, {count, plural, other {# masalah}}",
+  "nav.showMoreIssues": "Tampilkan lainnya, {label}: {count, plural, other {# masalah}}",
+  "nav.tagHealth.hideCount": "Sembunyikan jumlah masalah",
+  "nav.tagHealth.showCount": "Tampilkan jumlah masalah",
   "tagHealth.summary": "{tracks, plural, other {# file}} diperiksa: {count, plural, other {# masalah}}",
   "tagHealth.fileCount": "{count, plural, other {# file}}",
   "tagHealth.kind.missingTitle": "Judul tidak ada",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Kesehatan tag",
   "tagHealth.settings.description": "{count, plural, =0 {Tidak ada masalah di tag file Lokal Anda.} other {# masalah ditemukan di tag file Lokal Anda.}}",
   "tagHealth.settings.open": "Tinjau",
+  "tagHealth.settings.sidebarCount": "Tampilkan jumlah masalah di bilah samping",
+  "tagHealth.settings.sidebarCountDescription": "Titik dan jumlah masalah di samping Kesehatan tag.",
   "settings.keywords.tagHealth": "tag metadata masalah tidak ada ganda tidak konsisten perbaiki sampul tahun genre abaikan"
 }

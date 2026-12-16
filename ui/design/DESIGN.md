@@ -1271,11 +1271,14 @@ branches on mode; everything reads the semantic tokens.
 renders like any Local page, in the semantic tokens and the shared controls; no mode changes it.
 
 - **Entry points**: the sidebar's *Tag health* entry (one of Local's pages), with the issue count as
-  a quiet 12px tabular figure on the right (80% opacity, like a playlist's count; none at 0), its
-  name carrying it ("Tag health, 3 issues"); in the collapsed rail it is in Local's flyout, count
-  and all; and a *Tag health* row on Local's card in
-  Settings → Sources, whose description gives the count and whose *Review* button opens the page. The
-  Hi-Fi Rack shell has no sidebar, so there the Settings row is the way in.
+  a to-do (§2.17, SB-D12: the 6px `--warning` dot, a 6px gap, then the number in 12px 700 `--text`
+  tabular figures; none at 0), its name carrying it ("Tag health, 3 issues"). Under its source's
+  line, the dot and number move onto that Show more ("Show more, Tag health: 3 issues"). In the
+  collapsed rail it is in Local's flyout, count and all. Right-clicking it offers *Hide the issue
+  count* / *Show the issue count*, as does a switch under the *Tag health* row on Local's card in
+  Settings → Sources; hidden, the sidebar shows no dot or number anywhere. The card's description
+  gives the count either way, and its *Review* button opens the page. The Hi-Fi Rack shell has no
+  sidebar, so there the Settings row is the way in.
 - **Page**: the usual heading with a 14px line under it ("3 issues in 120 files checked"). The issues
   are grouped by kind, 16 kinds in a fixed order. A kind is a 15px 600-weight heading button (a
   16px chevron, its name, a pill count on `--surface-3`) that folds its group, with a 13px
@@ -1490,7 +1493,7 @@ bar. Semantic tokens only; no mode branches. Icons: Lucide `cast` for casting an
   playing" and the device ending the cast itself ("Casting to <device> ended on the device", worded
   for both a stop on it and another app taking it over) as info.
 
-### 2.17 The sidebar's sources block (spec 2026-12-09, SB-D1–SB-D11)
+### 2.17 The sidebar's sources block (spec 2026-12-09, SB-D1–SB-D12)
 
 The sidebar runs, top to bottom:
 - the shared pages: Home, Explore, History and Settings (Home no longer hides with TIDAL);
@@ -1591,6 +1594,12 @@ Every element reads the semantic tokens, and none branches on mode.
     `--surface-2` with `--shadow-panel` (a source also takes a 35% accent ring). Rows of other
     heights slide by the dragged row's pitch (`--dur-micro`, none under reduced motion) and snap
     into place on release.
+- **Counts: sizes and to-dos** (SB-D12, 2026-12-16): a size (a playlist's track count, how many
+  playlists Show more holds) is a muted 12px tabular number at 80%. A to-do (Tag health's issues)
+  is the marker's 6px `--warning` dot (`CanvasText` in forced colours), a 6px gap, and the number
+  in 12px 700 `--text` tabular figures; nothing at 0. While Tag health sits under its source's
+  line, the to-do moves onto that Show more (between the label and the chevron). A closed source
+  shows none: the dot on a source's name means the source needs the user. The user can hide it.
 - **Current page:** the shared pages and each source's pages draw the 12% accent tint as a pill of
   their own under the row's content (`.pill`, `data-pill-group` on the group), so it can glide.
 - **Motion** (`lib/navMotion.ts`): only transform and opacity; nothing animates its height. All of

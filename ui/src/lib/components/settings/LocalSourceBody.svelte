@@ -6,6 +6,7 @@
   import { errorMessage } from "../../errors";
   import { i18n, t } from "../../i18n.svelte";
   import { libraryErrorMessage } from "../../localLibrary";
+  import { sidebarLayout } from "../../sidebarLayout.svelte";
   import { sources, type SourceEntry } from "../../sources.svelte";
   import { tagHealth } from "../../tagHealth.svelte";
   import type { Toasts } from "../../toasts.svelte";
@@ -24,7 +25,7 @@
   /// track counts, *Remove*, and the switch to read an external disk that does not say it is
   /// an SSD while music plays from it), *Add folder*, *Rescan*, *Forget missing…* and the folder-art
   /// preference, the analysis toggles and progress (V2-D28), the hour the mixes reshuffle at
-  /// (V2-D15), and the Tag health link.
+  /// (V2-D15), and the Tag health link with the switch for its sidebar count.
   let {
     entry,
     config,
@@ -41,6 +42,8 @@
     onError: (failure: unknown) => void;
     toasts: Toasts;
   } = $props();
+
+  const sidebar = sidebarLayout();
 
   let roots = $state<LocalRootDto[]>([]);
   let loadError = $state("");
@@ -337,6 +340,15 @@
     <Button icon="shield-check" onclick={onOpenTagHealth}>{t("tagHealth.settings.open")}</Button>
   {/if}
 </SettingRow>
+<!-- The sidebar's to-do count by Tag health (stored with the sidebar's layout, as its right-click
+     item is); this card keeps its own count either way. -->
+<ToggleRow
+  id="local-tag-health-count"
+  label={t("tagHealth.settings.sidebarCount")}
+  description={t("tagHealth.settings.sidebarCountDescription")}
+  checked={sidebar.prefs.issueCount}
+  onchange={(show) => sidebar.setIssueCount(show)}
+/>
 
 <details class="group" bind:open={artworkOpen}>
   {@render foldHead(t("sources.local.group.artwork"), artworkSummary, artworkOpen)}

@@ -101,6 +101,16 @@ From the side chat's prototype `own-playlists-pins.html` (SB-D11; amends SB-D7, 
   Arrange (its bar, the line's keys and drag, pin toggles and pin order, Esc); the playlist page's
   pin item and unpin on delete.
 
+## 2026-12-16 series (side chat items #6, #7, the TIDAL tree's line, #5, #3)
+
+One commit each.
+- **#6, sizes and to-dos (SB-D12):** `SourceNav` draws Tag health's count as a to-do (`.todo`: the
+  warning dot, then the number at full strength), moves it onto Show more while Tag health is
+  under the line (`nav.showMoreIssues`), and gives Tag health a right-click item to hide it
+  (`issueMenu`). `sidebarLayout` stores `issueCount`; Local's Settings card has the matching
+  switch. Tests: `SidebarTagHealth` (look, Show more, closed source, hiding, the flyout),
+  `SourcesPanel` (the switch), `sidebarLayout` (normalising).
+
 ## Checks
 
 - `npm --prefix ui run check`

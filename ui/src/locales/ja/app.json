@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "ファイルを書き込めませんでした。",
   "route.tagHealth": "タグの状態",
   "nav.tagHealthCount": "{label}、{count, plural, other {#件の問題}}",
+  "nav.showMoreIssues": "さらに表示、{label}：{count, plural, other {#件の問題}}",
+  "nav.tagHealth.hideCount": "問題の件数を隠す",
+  "nav.tagHealth.showCount": "問題の件数を表示",
   "tagHealth.summary": "{tracks, plural, other {#個のファイル}}を調査：{count, plural, other {#件の問題}}",
   "tagHealth.fileCount": "{count, plural, other {#個のファイル}}",
   "tagHealth.kind.missingTitle": "タイトルなし",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "タグの状態",
   "tagHealth.settings.description": "{count, plural, =0 {ローカルのファイルのタグに問題は見つかりませんでした。} other {ローカルのファイルのタグで#件の問題が見つかりました。}}",
   "tagHealth.settings.open": "確認",
+  "tagHealth.settings.sidebarCount": "サイドバーに問題の件数を表示",
+  "tagHealth.settings.sidebarCountDescription": "タグの状態の横に点と問題の件数を表示します。",
   "settings.keywords.tagHealth": "タグ メタデータ 問題 欠落 重複 不一致 修正 カバー 年 ジャンル 無視"
 }

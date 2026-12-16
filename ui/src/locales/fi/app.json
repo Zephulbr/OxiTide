@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "Tiedostoa ei voitu kirjoittaa.",
   "route.tagHealth": "Tunnisteiden kunto",
   "nav.tagHealthCount": "{label}, {count, plural, one {# ongelma} other {# ongelmaa}}",
+  "nav.showMoreIssues": "Näytä lisää, {label}: {count, plural, one {# ongelma} other {# ongelmaa}}",
+  "nav.tagHealth.hideCount": "Piilota ongelmien määrä",
+  "nav.tagHealth.showCount": "Näytä ongelmien määrä",
   "tagHealth.summary": "Tarkistettu {tracks, plural, one {# tiedosto} other {# tiedostoa}}: {count, plural, one {# ongelma} other {# ongelmaa}}",
   "tagHealth.fileCount": "{count, plural, one {# tiedosto} other {# tiedostoa}}",
   "tagHealth.kind.missingTitle": "Nimi puuttuu",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Tunnisteiden kunto",
   "tagHealth.settings.description": "{count, plural, =0 {Paikallinen-tiedostojesi tunnisteista ei löytynyt ongelmia.} one {# ongelma löytyi Paikallinen-tiedostojesi tunnisteista.} other {# ongelmaa löytyi Paikallinen-tiedostojesi tunnisteista.}}",
   "tagHealth.settings.open": "Tarkista",
+  "tagHealth.settings.sidebarCount": "Näytä ongelmien määrä sivupalkissa",
+  "tagHealth.settings.sidebarCountDescription": "Piste ja ongelmien määrä Tunnisteiden kunto -kohdan vieressä.",
   "settings.keywords.tagHealth": "tunnisteet metadata ongelmat puuttuu kaksoiskappale epäjohdonmukainen korjaa kansi vuosi lajityyppi ohita"
 }

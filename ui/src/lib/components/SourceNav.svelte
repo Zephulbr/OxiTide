@@ -86,6 +86,29 @@
 
   const openEntry = $derived(list.find((entry) => entry.key === openKey) ?? null);
 
+  // ---- Tag health's to-do (SB-D12) ----
+
+  const TAG_HEALTH = "local-tag-health";
+  /// Tag health's issue count as the sidebar shows it: none while the user hid it.
+  const issues = $derived(layout.prefs.issueCount ? tagHealth.count : 0);
+
+  function issueMenuItems(): MenuItem[] {
+    const shown = layout.prefs.issueCount;
+    return [
+      {
+        id: "issue-count",
+        label: shown ? t("nav.tagHealth.hideCount") : t("nav.tagHealth.showCount"),
+        icon: shown ? "eye-off" : "eye",
+        run: () => layout.setIssueCount(!shown),
+      },
+    ];
+  }
+
+  /// Right-clicking Tag health hides or shows its count; other pages keep no menu.
+  function issueMenu(node: HTMLElement, page: SidebarPage) {
+    return page.key === TAG_HEALTH ? menuFor(node, issueMenuItems) : undefined;
+  }
+
   function nameOf(entry: SourceEntry): string {
     return entry.kind === "local" ? t("source.local") : entry.name;
   }
@@ -325,7 +348,7 @@
 
 {#snippet pageButton(page: SidebarPage, inFlyout = false)}
   {@const active = pageActive(page, nav.route)}
-  {@const count = page.key === "local-tag-health" ? tagHealth.count : 0}
+  {@const count = page.key === TAG_HEALTH ? issues : 0}
   {@const named = count > 0 ? t("nav.tagHealthCount", { label: page.label, count }) : page.label}
   {#if inFlyout}
     <button
@@ -336,10 +359,11 @@
       aria-current={active ? "page" : undefined}
       onclick={() => goFromFly(page)}
       use:prefetchIntent={page.route}
+      use:issueMenu={page}
       aria-label={named}
     >
       <Icon name={page.icon} size={18} /><span class="label">{page.label}</span>
-      {#if count > 0}<span class="nav-count tnum">{count}</span>{/if}
+      {#if count > 0}<span class="todo tnum">{count}</span>{/if}
     </button>
   {:else}
     <button
@@ -348,12 +372,13 @@
       aria-current={active ? "page" : undefined}
       onclick={() => nav.goto(page.route)}
       use:prefetchIntent={page.route}
+      use:issueMenu={page}
       title={named}
       aria-label={named}
     >
       {#if active}<span class="pill" data-pill aria-hidden="true"></span>{/if}
       <Icon name={page.icon} /><span class="label">{page.label}</span>
-      {#if count > 0}<span class="nav-count tnum">{count}</span>{/if}
+      {#if count > 0}<span class="todo tnum">{count}</span>{/if}
     </button>
   {/if}
 {/snippet}
@@ -371,12 +396,16 @@
         {@render pageButton(catalog.pages[key])}
       {/each}
       {#if morePages(arrangement).length > 0}
+        <!-- Tag health's to-do moves onto the Show more that hides it. -->
+        {@const held = !arrangement.more && morePages(arrangement).includes(TAG_HEALTH) ? issues : 0}
         <button
           class="more"
           onclick={() => layout.setMore(entry.key, entry.kind, !arrangement.more)}
           aria-expanded={arrangement.more}
+          aria-label={held > 0 ? t("nav.showMoreIssues", { label: catalog.pages[TAG_HEALTH].label, count: held }) : undefined}
         >
-          <span>{arrangement.more ? t("nav.showLess") : t("nav.showMore")}</span>
+          <span class="more-label">{arrangement.more ? t("nav.showLess") : t("nav.showMore")}</span>
+          {#if held > 0}<span class="todo tnum">{held}</span>{/if}
           <Icon name={arrangement.more ? "chevron-up" : "chevron-down"} size={16} />
         </button>
         {#if arrangement.more}
@@ -627,11 +656,29 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .nav-count {
+  /* A to-do count (Tag health's issues, SB-D12): the marker's 6px warning dot, then the number at
+     full strength. Sizes (track counts, hidden playlists) stay muted; nothing shows at 0. */
+  .todo {
+    display: inline-flex;
     flex: none;
+    align-items: center;
+    gap: 6px;
     margin-left: auto;
+    color: var(--text);
     font-size: 12px;
-    opacity: 0.8;
+    font-weight: 700;
+  }
+  .todo::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--warning);
+  }
+  @media (forced-colors: active) {
+    .todo::before {
+      background: CanvasText;
+    }
   }
 
   /* A source's name: small caps, the open one at full strength. Its state, when it has one to
@@ -697,7 +744,7 @@
   .more {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 8px;
     width: 100%;
     padding: 6px 9px 6px 40px;
     color: var(--text-muted);
@@ -707,6 +754,9 @@
   }
   .more:hover {
     color: var(--text);
+  }
+  .more-label {
+    flex: 1;
   }
 
   /* Switcher: the sources as equal keys in a recessed track (they wrap to a second row when

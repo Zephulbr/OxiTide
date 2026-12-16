@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "The file could not be written.",
   "route.tagHealth": "Tag health",
   "nav.tagHealthCount": "{label}, {count, plural, one {# issue} other {# issues}}",
+  "nav.showMoreIssues": "Show more, {label}: {count, plural, one {# issue} other {# issues}}",
+  "nav.tagHealth.hideCount": "Hide the issue count",
+  "nav.tagHealth.showCount": "Show the issue count",
   "tagHealth.summary": "{count, plural, one {# issue} other {# issues}} in {tracks, plural, one {# file} other {# files}} checked",
   "tagHealth.fileCount": "{count, plural, one {# file} other {# files}}",
   "tagHealth.kind.missingTitle": "Missing title",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Tag health",
   "tagHealth.settings.description": "{count, plural, =0 {No issues found in the tags of your Local files.} one {# issue found in the tags of your Local files.} other {# issues found in the tags of your Local files.}}",
   "tagHealth.settings.open": "Review",
+  "tagHealth.settings.sidebarCount": "Show the issue count in the sidebar",
+  "tagHealth.settings.sidebarCountDescription": "A dot and the number of issues beside Tag health.",
   "settings.keywords.tagHealth": "tag health metadata problems issues missing duplicate inconsistent fix cover year genre ignore"
 }

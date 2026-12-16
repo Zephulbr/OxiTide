@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "Non è stato possibile scrivere il file.",
   "route.tagHealth": "Stato dei tag",
   "nav.tagHealthCount": "{label}, {count, plural, one {# problema} many {# di problemi} other {# problemi}}",
+  "nav.showMoreIssues": "Mostra altro, {label}: {count, plural, one {# problema} many {# di problemi} other {# problemi}}",
+  "nav.tagHealth.hideCount": "Nascondi il numero di problemi",
+  "nav.tagHealth.showCount": "Mostra il numero di problemi",
   "tagHealth.summary": "Controllati {tracks, plural, one {# file} many {# di file} other {# file}}: {count, plural, one {# problema} many {# di problemi} other {# problemi}}",
   "tagHealth.fileCount": "{count, plural, one {# file} many {# di file} other {# file}}",
   "tagHealth.kind.missingTitle": "Titolo mancante",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Stato dei tag",
   "tagHealth.settings.description": "{count, plural, =0 {Nessun problema trovato nei tag dei tuoi file Locale.} one {# problema trovato nei tag dei tuoi file Locale.} many {# di problemi trovati nei tag dei tuoi file Locale.} other {# problemi trovati nei tag dei tuoi file Locale.}}",
   "tagHealth.settings.open": "Controlla",
+  "tagHealth.settings.sidebarCount": "Mostra il numero di problemi nella barra laterale",
+  "tagHealth.settings.sidebarCountDescription": "Un punto e il numero di problemi accanto a Stato dei tag.",
   "settings.keywords.tagHealth": "tag metadati problemi mancante duplicato incoerente correggere copertina anno genere ignorare"
 }

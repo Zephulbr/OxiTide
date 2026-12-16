@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "파일을 쓸 수 없습니다.",
   "route.tagHealth": "태그 상태",
   "nav.tagHealthCount": "{label}, {count, plural, other {#개의 문제}}",
+  "nav.showMoreIssues": "더 보기, {label}: {count, plural, other {#개의 문제}}",
+  "nav.tagHealth.hideCount": "문제 수 숨기기",
+  "nav.tagHealth.showCount": "문제 수 표시",
   "tagHealth.summary": "{tracks, plural, other {#개의 파일}} 검사: {count, plural, other {#개의 문제}}",
   "tagHealth.fileCount": "{count, plural, other {#개의 파일}}",
   "tagHealth.kind.missingTitle": "제목 없음",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "태그 상태",
   "tagHealth.settings.description": "{count, plural, =0 {로컬 파일의 태그에서 문제를 찾지 못했습니다.} other {로컬 파일의 태그에서 발견됨: #개의 문제}}",
   "tagHealth.settings.open": "검토",
+  "tagHealth.settings.sidebarCount": "사이드바에 문제 수 표시",
+  "tagHealth.settings.sidebarCountDescription": "태그 상태 옆에 점과 문제 수를 표시합니다.",
   "settings.keywords.tagHealth": "태그 메타데이터 문제 누락 중복 불일치 수정 커버 연도 장르 무시"
 }

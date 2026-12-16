@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "Soubor se nepodařilo zapsat.",
   "route.tagHealth": "Stav tagů",
   "nav.tagHealthCount": "{label}, {count, plural, one {# problém} few {# problémy} many {# problému} other {# problémů}}",
+  "nav.showMoreIssues": "Zobrazit více, {label}: {count, plural, one {# problém} few {# problémy} many {# problému} other {# problémů}}",
+  "nav.tagHealth.hideCount": "Skrýt počet problémů",
+  "nav.tagHealth.showCount": "Zobrazit počet problémů",
   "tagHealth.summary": "Zkontrolováno {tracks, plural, one {# soubor} few {# soubory} many {# souboru} other {# souborů}}: {count, plural, one {# problém} few {# problémy} many {# problému} other {# problémů}}",
   "tagHealth.fileCount": "{count, plural, one {# soubor} few {# soubory} many {# souboru} other {# souborů}}",
   "tagHealth.kind.missingTitle": "Chybí název",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Stav tagů",
   "tagHealth.settings.description": "{count, plural, =0 {V tagách vašich souborů Místní nebyly nalezeny žádné problémy.} one {Nalezeno # problém v tagách vašich souborů Místní.} few {Nalezeno # problémy v tagách vašich souborů Místní.} many {Nalezeno # problému v tagách vašich souborů Místní.} other {Nalezeno # problémů v tagách vašich souborů Místní.}}",
   "tagHealth.settings.open": "Zkontrolovat",
+  "tagHealth.settings.sidebarCount": "Zobrazovat počet problémů v postranním panelu",
+  "tagHealth.settings.sidebarCountDescription": "Tečka a počet problémů vedle položky Stav tagů.",
   "settings.keywords.tagHealth": "tagy metadata problémy chybí duplicita nekonzistentní opravit obal rok žánr ignorovat"
 }

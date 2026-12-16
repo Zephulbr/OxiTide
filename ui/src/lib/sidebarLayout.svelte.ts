@@ -42,6 +42,9 @@ export interface SidebarLayoutPrefs {
   /// Each source's pages by source key, as saved; `pages()` reads them against the catalog.
   pages: Record<string, PageLayout>;
   own: OwnLayout;
+  /// Tag health's issue count shows in the sidebar (a to-do: the warning dot and the number).
+  /// Settings' card keeps its count either way.
+  issueCount: boolean;
 }
 
 /// An arrange-mode row: a page, or the line itself.
@@ -173,7 +176,7 @@ export function normalizeOwn(raw: unknown): OwnLayout {
 }
 
 export function defaultSidebarLayout(): SidebarLayoutPrefs {
-  return { view: "stacked", hidden: [], open: null, expanded: null, pages: {}, own: defaultOwn() };
+  return { view: "stacked", hidden: [], open: null, expanded: null, pages: {}, own: defaultOwn(), issueCount: true };
 }
 
 /// Saved data made safe, field by field; anything malformed takes its default.
@@ -201,6 +204,7 @@ export function normalizeSidebarLayout(raw: unknown): SidebarLayoutPrefs {
     }
   }
   prefs.own = normalizeOwn(record.own);
+  prefs.issueCount = record.issueCount !== false;
   return prefs;
 }
 
@@ -236,6 +240,8 @@ export interface SidebarLayout {
   /// Moves a pin within `shown`, the pins as the sidebar lists them (`arrangeOwn`'s). A saved
   /// pin the list lacks keeps its place, so this never drops a pin of a list not yet loaded.
   movePin(shown: readonly string[], from: number, to: number): void;
+  /// Shows or hides Tag health's issue count in the sidebar (Reset keeps it).
+  setIssueCount(show: boolean): void;
   /// Every source's pages and line, and the playlists' line, back to the defaults, and every
   /// source shown. The view, the open source, each Show more state, the pins and the sources'
   /// order are kept.
@@ -357,6 +363,11 @@ export function createSidebarLayout(storage: LayoutStorage): SidebarLayout {
     movePin(shown, from, to) {
       if (from === to) return;
       setOwn({ ...prefs.own, pinned: reorderSubset(prefs.own.pinned, shown, from, to) });
+    },
+    setIssueCount(show) {
+      if (prefs.issueCount === show) return;
+      prefs = { ...prefs, issueCount: show };
+      persist();
     },
     reset() {
       const pages: Record<string, PageLayout> = {};

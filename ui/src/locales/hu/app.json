@@ -1700,6 +1700,9 @@
   "tagEditor.fail.other": "A fájlt nem sikerült megírni.",
   "route.tagHealth": "Címkék állapota",
   "nav.tagHealthCount": "{label}, {count, plural, one {# probléma} other {# probléma}}",
+  "nav.showMoreIssues": "Több, {label}: {count, plural, one {# probléma} other {# probléma}}",
+  "nav.tagHealth.hideCount": "Problémák számának elrejtése",
+  "nav.tagHealth.showCount": "Problémák számának megjelenítése",
   "tagHealth.summary": "{tracks, plural, one {# fájl} other {# fájl}} ellenőrizve: {count, plural, one {# probléma} other {# probléma}}",
   "tagHealth.fileCount": "{count, plural, one {# fájl} other {# fájl}}",
   "tagHealth.kind.missingTitle": "Hiányzó cím",
@@ -1769,5 +1772,7 @@
   "tagHealth.settings.label": "Címkék állapota",
   "tagHealth.settings.description": "{count, plural, =0 {Nem találtunk problémát a Helyi fájljaid címkéiben.} one {# probléma található a Helyi fájljaid címkéiben.} other {# probléma található a Helyi fájljaid címkéiben.}}",
   "tagHealth.settings.open": "Áttekintés",
+  "tagHealth.settings.sidebarCount": "Problémák számának megjelenítése az oldalsávon",
+  "tagHealth.settings.sidebarCountDescription": "Egy pont és a problémák száma a Címkék állapota mellett.",
   "settings.keywords.tagHealth": "címkék metaadatok problémák hiányzik duplikált eltérő javítás borító év műfaj mellőzés"
 }
