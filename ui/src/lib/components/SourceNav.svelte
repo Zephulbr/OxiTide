@@ -25,9 +25,9 @@
   import SourceMarker from "./SourceMarker.svelte";
 
   /// The sidebar's sources block (spec 2026-12-09 sidebar sources): one ordered list of
-  /// sources with exactly one open, shown Stacked (each source a row, the open one's pages
-  /// under it) or as a Switcher (the sources as keys in a recessed track, the open one on a
-  /// raised plate, its pages under the track). Both fold to the rail, a column of small keys,
+  /// sources, shown Stacked (each source a row that expands to its pages on its own) or as a
+  /// Switcher (the sources as keys in a recessed track, the selected one on a raised plate, its
+  /// pages under the track). Both fold to the rail, a column of small keys,
   /// where pointing at a source opens a flyout of its pages. The order, visibility and pages
   /// come from the caller and `layout`.
   let {
@@ -37,7 +37,9 @@
     view,
     list,
     openKey,
+    expanded,
     onOpen,
+    onSpring,
     onArrange,
     nowSource,
     playing,
@@ -57,8 +59,14 @@
     view: SourcesView;
     /// The sources the sidebar shows, in order.
     list: readonly SourceEntry[];
+    /// The selected source: the Switcher's and the rail's plate.
     openKey: string | null;
+    /// Stacked: the sources shown expanded, each toggled on its own.
+    expanded: readonly string[];
+    /// A click on a source's name or key (Stacked toggles it; the others select it).
     onOpen: (key: string) => void;
+    /// A drag rested on a closed source: open it.
+    onSpring: (key: string) => void;
     onArrange: () => void;
     /// The source that shows the record: the current track's (playing or paused); null while
     /// there is none, or while a listed playlist row holds the record (one record in the
@@ -99,7 +107,7 @@
   /// dwell runs the name shows the drop ring, and (with motion) a fill sweeps across it.
   const SPRING_MS = 600;
   function springZone(key: string, open: boolean): DropZone {
-    return open ? { key: `source:${key}` } : { key: `source:${key}`, spring: { ms: SPRING_MS, open: () => onOpen(key) } };
+    return open ? { key: `source:${key}` } : { key: `source:${key}`, spring: { ms: SPRING_MS, open: () => onSpring(key) } };
   }
   function arming(key: string): boolean {
     return dragDrop.springing === `source:${key}`;
@@ -111,11 +119,16 @@
   /// The Switcher's or the rail's track, whose plate slides to the opened key.
   let track = $state<HTMLElement | null>(null);
   const glider = createNavGlide();
-  const change = $derived(`${openKey}|${list.map((entry) => entry.key).join(",")}`);
+  /// The pages blocks the layout shows: the expanded sources' in Stacked, the selected one's
+  /// in the Switcher, none in the rail.
+  const pagesKeys = $derived(rail ? [] : view === "stacked" ? expanded : openKey === null ? [] : [openKey]);
+  const change = $derived(`${openKey}|${pagesKeys.join(",")}|${list.map((entry) => entry.key).join(",")}`);
   const shape = $derived(`${view}|${rail}`);
   /// The layout the DOM shows now (view and rail), so a change of it is shown without motion.
   let shownShape: string | null = null;
-  let taken: { shape: string | null; glide: GlideSnapshot; pagesKey: string | null; plate: DOMRect | null } | null = null;
+  /// The source whose name was clicked last: it keeps its place on screen while the rest glides.
+  let clicked: string | null = null;
+  let taken: { shape: string | null; glide: GlideSnapshot; pagesKeys: string[]; plate: DOMRect | null } | null = null;
 
   function blocks(): Map<string, HTMLElement> {
     const found = new Map<string, HTMLElement>();
@@ -125,8 +138,13 @@
     return found;
   }
 
-  function pagesShown(): HTMLElement | null {
-    return root?.querySelector<HTMLElement>("[data-pages-key]") ?? null;
+  function pagesShown(): HTMLElement[] {
+    return [...(root?.querySelectorAll<HTMLElement>("[data-pages-key]") ?? [])];
+  }
+
+  function toggleSource(key: string) {
+    clicked = key;
+    onOpen(key);
   }
 
   // Before the DOM changes: where the names are, where the plate is, and a copy of the pages
@@ -134,20 +152,21 @@
   $effect.pre(() => {
     void change;
     void shape;
+    const next = pagesKeys;
     untrack(() => {
       if (!root || !scroller) return;
       const pages = pagesShown();
-      const leaving = pages && pages.dataset.pagesKey !== openKey ? [pages] : [];
+      const leaving = pages.filter((element) => !next.includes(element.dataset.pagesKey ?? ""));
       taken = {
         shape: shownShape,
         glide: glider.capture({ scroller, items: blocks() }, leaving),
-        pagesKey: pages?.dataset.pagesKey ?? null,
+        pagesKeys: pages.map((element) => element.dataset.pagesKey ?? ""),
         plate: plateAt(track),
       };
     });
   });
 
-  // After it: the opened name holds its place, what stayed glides, the old pages fade where
+  // After it: the clicked name holds its place, what stayed glides, the old pages fade where
   // they were, the new ones fade in, and the plate slides. A change of view or of the rail
   // simply shows the new layout.
   $effect(() => {
@@ -155,15 +174,16 @@
     const now = shape;
     untrack(() => {
       const before = taken;
+      const anchor = clicked;
       taken = null;
+      clicked = null;
       shownShape = now;
       if (!before || !root || !scroller || before.shape !== now) return;
-      const pages = pagesShown();
-      const entering = pages && pages.dataset.pagesKey !== before.pagesKey ? [pages] : [];
+      const entering = pagesShown().filter((element) => !before.pagesKeys.includes(element.dataset.pagesKey ?? ""));
       glider.play(before.glide, {
         scroller,
         items: blocks(),
-        anchor: view === "stacked" && !rail ? openKey : null,
+        anchor: view === "stacked" && !rail ? (anchor ?? openKey) : null,
         layer: ghosts,
         entering,
         motion: appearance.navMotion,
@@ -512,9 +532,10 @@
   {/if}
 {:else}
   {#each list as entry (entry.key)}
-    {@const open = entry.key === openKey}
+    {@const open = expanded.includes(entry.key)}
     {@const status = statusOf(entry)}
-    <!-- Each source moves as one block, so an opened source's pages travel with its name. -->
+    <!-- Each source moves as one block, so an opened source's pages travel with its name. Each
+         name expands or collapses its own source (SB-D4). -->
     <div class="source" data-source-key={entry.key}>
       <button
         class="source-head"
@@ -523,7 +544,7 @@
         aria-expanded={open}
         aria-controls={open ? `source-pages-${entry.key}` : undefined}
         aria-label={labelOf(entry, status)}
-        onclick={() => onOpen(entry.key)}
+        onclick={() => toggleSource(entry.key)}
         use:dropZone={springZone(entry.key, open)}
         use:menuFor={sourceMenu}
       >

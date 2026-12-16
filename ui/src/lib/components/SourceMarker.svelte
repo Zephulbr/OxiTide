@@ -8,9 +8,10 @@
   /// A source's marker slot in the sidebar (spec 2026-12-09 sidebar sources, SB-D6): the
   /// now-playing record while the current track comes from the source (turning while playback
   /// runs, still when paused), a ring that fills clockwise while the source works, a flat
-  /// `--warning` dot when it needs the user, a `--danger` dot when it failed, and at rest the
-  /// source's icon where one is given (Stacked, the flyout, Arrange; a Track key shows nothing at
-  /// rest). `sourceStatus` decides which. No source colours and no glow (AR-1). It is
+  /// `--warning` dot when it needs the user, a `--danger` dot when it failed, and nothing at
+  /// rest. Where the source's icon is given (Stacked, the flyout, Arrange) the icon shows at
+  /// rest, and while the source plays it takes the accent in place of the record; the ring and
+  /// the dots still take its place. `sourceStatus` decides which. No source colours and no glow (AR-1). It is
   /// decorative: the row or key around it names the source and its state.
   let {
     marker,
@@ -54,14 +55,16 @@
 </script>
 
 <span class="marker" class:glide={appearance.navMotion} data-marker={marker} aria-hidden="true">
-  {#if marker === "playing"}
+  {#if icon && (marker === "none" || marker === "playing")}
+    <!-- The icon stays put while the source plays, so it is still found at a glance; it takes
+         the accent instead of giving way to the record (owner, 2026-12-16). -->
+    <span class="glyph icon" class:lit={marker === "playing"} in:appear out:vanish><Icon name={icon} size={18} /></span>
+  {:else if marker === "playing"}
     <span class="glyph" in:appear out:vanish><NowPlayingMark playing={running} size={16} /></span>
   {:else if marker === "work"}
     <span class="glyph ring" style:--marker-progress={progress ?? UNKNOWN} in:appear out:vanish></span>
   {:else if marker === "attention" || marker === "error"}
     <span class="glyph dot" class:error={marker === "error"} in:appear out:vanish></span>
-  {:else if icon}
-    <span class="glyph icon" in:appear out:vanish><Icon name={icon} size={18} /></span>
   {/if}
 </span>
 
@@ -79,10 +82,17 @@
     grid-area: 1 / 1;
     display: block;
   }
-  /* The resting icon takes the row's colour, like a page's icon. */
+  /* The icon takes the row's colour, like a page's icon, and the accent while the source plays
+     (as a playing playlist row's label does). */
   .icon {
     display: grid;
     place-items: center;
+  }
+  .icon.lit {
+    color: var(--accent);
+  }
+  .glide .icon {
+    transition: color var(--dur-state) var(--ease-in-out);
   }
   /* The work ring: a conic fill masked to a ~2px stroke, the done part in the text colour over
      a faint track. The progress glides between ticks (a registered number, tokens.css). */
@@ -123,6 +133,9 @@
     .dot,
     .dot.error {
       background: CanvasText;
+    }
+    .icon.lit {
+      color: Highlight;
     }
   }
 </style>

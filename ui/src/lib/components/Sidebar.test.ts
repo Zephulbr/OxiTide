@@ -116,7 +116,7 @@ beforeEach(() => {
   layout.reset();
   layout.setView("stacked");
   layout.setMore("tidal", "tidal", false);
-  layout.setOpen("tidal");
+  layout.setOpen("tidal", []);
   sources.apply([source("tidal"), source("local")]);
   api.setSourceOrder.mockReset();
 });
@@ -126,7 +126,7 @@ afterEach(() => {
   sources.apply([]);
 });
 
-describe("Sidebar sources: one open at a time", () => {
+describe("Sidebar sources: each expands on its own", () => {
   it("shows the open source's pages above the line and folds the rest under Show more", async () => {
     setup();
     expect(tidalPages()).toEqual(["Feed", "Playlists", "Albums", "Tracks", "Save for Later"]);
@@ -136,59 +136,63 @@ describe("Sidebar sources: one open at a time", () => {
     expect(layout.pages("tidal", "tidal").more).toBe(true);
   });
 
-  it("opens a source from its name, closing the other", async () => {
+  it("expands a source from its name, leaving the other open", async () => {
     setup();
     const local = screen.getByRole("button", { name: "Local" });
     expect(local.getAttribute("aria-expanded")).toBe("false");
     await fireEvent.click(local);
     expect(local.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByRole("button", { name: t("route.folders") })).toBeTruthy();
-    expect(tidalPages()).not.toContain("Feed");
+    expect(screen.getByRole("button", { name: "TIDAL" }).getAttribute("aria-expanded")).toBe("true");
+    expect(tidalPages()).toContain("Feed");
     expect(layout.prefs.open).toBe("local");
   });
 
-  it("closes the open source on a second click, and opens it again", async () => {
+  it("collapses only the source clicked, and expands it again", async () => {
     setup();
+    await fireEvent.click(screen.getByRole("button", { name: "Local" }));
     const tidal = screen.getByRole("button", { name: "TIDAL" });
     await fireEvent.click(tidal);
     expect(tidal.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.getByRole("button", { name: "Local" }).getAttribute("aria-expanded")).toBe("false");
-    expect(tidalPages()).toEqual([]);
-    expect(layout.prefs.closed).toBe(true);
+    expect(tidalPages()).not.toContain("Feed");
+    expect(screen.getByRole("button", { name: "Local" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: t("route.folders") })).toBeTruthy();
     await fireEvent.click(tidal);
     expect(tidal.getAttribute("aria-expanded")).toBe("true");
-    expect(layout.prefs.closed).toBe(false);
+    expect(layout.prefs.expanded).toEqual(["local", "tidal"]);
   });
 
-  it("shows each source's icon at rest, and the record in its place", () => {
-    setup({ nowSource: "local", playing: true });
-    const tidal = screen.getByRole("button", { name: "TIDAL" });
-    expect(tidal.querySelector("[data-marker] svg")).toBeTruthy();
-    const local = screen.getByRole("button", { name: t("nav.sourceWithStatus", { source: "Local", status: t("nav.source.playing") }) });
-    expect(local.querySelectorAll("[data-marker] .np-mark")).toHaveLength(1);
-    expect(local.querySelector("[data-marker] .icon")).toBeNull();
+  it("lets both sources close", async () => {
+    setup();
+    await fireEvent.click(screen.getByRole("button", { name: "TIDAL" }));
+    expect(screen.getByRole("button", { name: "TIDAL" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: "Local" }).getAttribute("aria-expanded")).toBe("false");
+    expect(layout.prefs.expanded).toEqual([]);
   });
 
-  it("opens the source of the page shown", () => {
+  it("opens the source of the page shown, beside the one already open", () => {
     setup({ route: { name: "album", id: "local:abc" } });
     expect(screen.getByRole("button", { name: "Local" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "TIDAL" }).getAttribute("aria-expanded")).toBe("true");
     expect(layout.prefs.open).toBe("local");
   });
 
-  it("shows the record on the source playing, and names it", () => {
+  it("colours the playing source's icon instead of hiding it, and names it", () => {
     setup({ nowSource: "local", playing: true });
     const local = screen.getByRole("button", { name: t("nav.sourceWithStatus", { source: "Local", status: t("nav.source.playing") }) });
     expect(local.querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("playing");
-    expect(local.querySelector(".np-mark")).toBeTruthy();
+    expect(local.querySelector("[data-marker] .icon.lit svg")).toBeTruthy();
+    expect(local.querySelector(".np-mark")).toBeNull();
     const tidal = screen.getByRole("button", { name: "TIDAL" });
     expect(tidal.querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("none");
-    expect(tidal.querySelector(".np-mark")).toBeNull();
+    expect(tidal.querySelector("[data-marker] .icon svg")).toBeTruthy();
+    expect(tidal.querySelector(".icon.lit")).toBeNull();
   });
 
-  it("keeps the record while paused, and says paused", () => {
+  it("keeps the icon coloured while paused, and says paused", () => {
     setup({ nowSource: "local", playing: false });
     const local = screen.getByRole("button", { name: t("nav.sourceWithStatus", { source: "Local", status: t("nav.source.paused") }) });
-    expect(local.querySelector(".np-mark")).toBeTruthy();
+    expect(local.querySelector(".icon.lit")).toBeTruthy();
   });
 
   describe("one record in the sidebar", () => {
@@ -211,8 +215,8 @@ describe("Sidebar sources: one open at a time", () => {
       const row = screen.getByRole("button", { name: rowName("Late Night") });
       expect(row.querySelector(".np-mark")).toBeTruthy();
       expect(marker("TIDAL")).toBe("none");
-      // Opening Local closes TIDAL's tree, so TIDAL takes the record back.
-      await fireEvent.click(screen.getByRole("button", { name: "Local" }));
+      // Collapsing TIDAL hides its tree, so TIDAL takes the record back.
+      await fireEvent.click(screen.getByRole("button", { name: "TIDAL" }));
       expect(screen.queryByRole("button", { name: rowName("Late Night") })).toBeNull();
       expect(marker(t("nav.sourceWithStatus", { source: "TIDAL", status: t("nav.source.playing") }))).toBe("playing");
     });

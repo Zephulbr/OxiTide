@@ -1497,30 +1497,37 @@ Every element reads the semantic tokens, and none branches on mode.
   with page labels; under the name in a Track key. No source colours and no glow (AR-1). By
   precedence:
   - **needs the user / failed:** a flat 6px dot, `--warning` / `--danger`;
-  - **the current track comes from the source** (paused too): the record, `NowPlayingMark` at
-    16px (turning while playback runs, easing to a stop on pause, still without ambient motion);
+  - **the current track comes from the source** (paused too): where the slot has the source's
+    icon (Stacked, the flyout, Arrange), the icon takes `--accent` (`Highlight` in forced
+    colours, a `--dur-state` colour change) and stays put, so the source is still found at a
+    glance (owner, 2026-12-16; the record hid it). In a Track key, the record, `NowPlayingMark`
+    at 16px (turning while playback runs, easing to a stop on pause, still without ambient
+    motion);
   - **working:** a 13px ring, a ~2px stroke (conic fill under a radial mask) in `--text` that fills
     clockwise to the progress over a `--text-muted` 32% track; a steady 30% while the size is not
     known. `--marker-progress` is a registered number (tokens.css), so with motion it moves on
     over 400 ms linear;
   - **at rest:** the source's icon (18px, the row's colour; TIDAL's mark, `hard-drive` for
     Local, as in Settings → Sources), in Stacked, the flyout's head and Arrange (owner,
-    2026-12-16). Any state above takes its place, with the same fades. A Track key shows nothing
-    at rest, so its name stays centred.
-  - A playing source that also scans shows the record, and its words still say "Scanning 42%".
+    2026-12-16). The ring and the dots take its place, with the same fades; playing colours it.
+    A Track key shows nothing at rest, so its name stays centred.
+  - A playing source that also scans shows that it plays (the coloured icon, or the record),
+    and its words still say "Scanning 42%".
   - **One record in the sidebar** (2026-12-16): when the row the queue was started from is
-    listed (an OxiTide playlist; a TIDAL playlist while TIDAL is open and its tree draws the row,
-    scrolled out of view or not), that row holds the record and the source's slot falls through
-    to its next state. Its words do not change. Opening TIDAL hands the record to the row and
-    opening another source hands it back, through the marker's own fade and the key's push. The
+    listed (an OxiTide playlist; a TIDAL playlist while TIDAL is expanded, or selected in the
+    Switcher, and its tree draws the row, scrolled out of view or not), that row holds the
+    record and the source's slot falls through to its next state (its icon uncoloured). Its
+    words do not change. Expanding TIDAL hands the mark to the row and collapsing it hands it
+    back, through the icon's colour change, the marker's own fade and the key's push. The
     rail lists no rows, so there the source key keeps it. The row's accessible name then says
     "Playing" or "Paused" (`nav.playlistWithStatus`).
   - **Forced colours:** the record and the ring in `Highlight` (the ring's track `GrayText`), the
     dots `CanvasText`.
 - **Stacked** (default): each source is a row with its 8px by 9px padding, the marker slot, then its name
   (11.5px, 800, 0.14em tracking, uppercase). A closed row is `--text-muted` with the
-  `--surface-2` hover. The open row is `--text` and keeps the hover: clicking it closes it, and
-  every source then shows as one row until one is opened or the page moves to one.
+  `--surface-2` hover. An expanded row is `--text` and keeps the hover. Each name expands or
+  collapses its own source, so any number can be open, none included (owner, 2026-12-16);
+  moving to a source's page expands it beside the others.
   - **State words:** sit at the row's end in 11.5px 600 `--text-muted` tabular figures ("Scanning
     42%", "Offline", "Drive not connected"), with the detail as the tooltip.
   - **The open source's column:** its pages (nav items), then *Show more / Show less* (12.5px 500,

@@ -154,27 +154,39 @@
     ordered.filter((entry) => entry.state !== "disabled" && pageCatalog(entry.kind) !== undefined),
   );
   const shown = $derived(arrangeable.filter((entry) => !layout.prefs.hidden.includes(entry.key)));
-  /// The chosen source while it shows, else the first: the one the Switcher's and the rail's
-  /// plate sits under.
-  const chosenKey = $derived(
+  /// The selected source while it shows, else the first: the one on the Switcher's and the
+  /// rail's plate.
+  const openKey = $derived(
     shown.some((entry) => entry.key === layout.prefs.open) ? layout.prefs.open : (shown[0]?.key ?? null),
   );
-  /// The open source. In Stacked, clicking the open source's name closes it, and then none is
-  /// open until a source is opened or the page moves to one (SB-D4).
-  const openKey = $derived(layout.prefs.view === "stacked" && !rail && layout.prefs.closed ? null : chosenKey);
+  /// Stacked: the sources shown expanded, each opened and closed on its own (SB-D4). Until the
+  /// first toggle, the selected one.
+  const expandedKeys = $derived(
+    (layout.prefs.expanded ?? (openKey === null ? [] : [openKey])).filter((key) =>
+      shown.some((entry) => entry.key === key),
+    ),
+  );
+  const stacked = $derived(layout.prefs.view === "stacked" && !rail);
 
-  /// A click on a source: opens it, or in Stacked closes it when it is the open one.
+  /// A click on a source: in Stacked it expands or collapses that one; in the Switcher and the
+  /// rail it selects it.
   function openSource(key: string) {
-    if (key === openKey && layout.prefs.view === "stacked" && !rail) layout.close();
+    if (stacked) layout.toggle(key, expandedKeys);
     else layout.setOpen(key);
   }
 
-  /// The open source follows the page: opening a Local album from Home opens Local.
+  /// A drag resting on a closed source opens it (SB-D5): in Stacked, expanded beside the others.
+  function springSource(key: string) {
+    layout.setOpen(key, stacked ? expandedKeys : undefined);
+  }
+
+  /// The open source follows the page: opening a Local album from Home opens Local (in Stacked,
+  /// expanded beside the others).
   $effect(() => {
     const key = routeSourceKey(nav.route);
     if (key === null) return;
     untrack(() => {
-      if (shown.some((entry) => entry.key === key)) layout.setOpen(key);
+      if (shown.some((entry) => entry.key === key)) layout.setOpen(key, stacked ? expandedKeys : undefined);
     });
   });
 
@@ -244,8 +256,11 @@
     if (rail || id === null) return false;
     if (own.some((p) => p.id === id)) return true;
     if (arrange || collection.error) return false;
-    const open = shown.find((entry) => entry.key === openKey);
-    return open?.kind === "tidal" && treeShowsPlaylist(collection, playlistPrefs.prefs.filter, id);
+    // TIDAL's tree shows under TIDAL while it is expanded (Stacked) or selected (the Switcher).
+    const tidalOpen = shown.some(
+      (entry) => entry.kind === "tidal" && (stacked ? expandedKeys.includes(entry.key) : entry.key === openKey),
+    );
+    return tidalOpen && treeShowsPlaylist(collection, playlistPrefs.prefs.filter, id);
   });
   /// The source that shows the record: the current track's, unless a listed row holds it. Its
   /// marker then falls through to its next state (the ring, a dot, or nothing).
@@ -457,7 +472,9 @@
           view={layout.prefs.view}
           list={shown}
           {openKey}
+          expanded={expandedKeys}
           onOpen={openSource}
+          onSpring={springSource}
           onArrange={startArranging}
           nowSource={recordSource}
           {playing}
