@@ -51,7 +51,7 @@ current system and must be updated in the same change that alters it.
 | Text / secondary text | `--text`, `--text-muted` | ≥ 4.5:1 on their surface |
 | Accent + text on accent | `--accent`, `--on-accent` | Dynamic (Full by default) over the brand warm white; Rack: lamp |
 | Surfaces | `--surface-1..3`, `--surface-float` | Raised layers; float = menus/popovers |
-| Sunken / raised pair | `--surface-sunken` + `--shadow-sunken`, `--surface-raised` + `--shadow-raised` | A control set into its surface (a shaded well with a `--line` inset) and a plate raised on it (a small dark drop shadow and a light inset edge; never a glow): the sidebar's Switcher track and plate (§2.17). Light theme: a faint warm well and a near-white plate; Studio Neutral/Black lift the plate without the warm tint; forced colours: `Canvas`, no shadows |
+| Sunken / raised pair | `--surface-sunken` + `--shadow-sunken`, `--surface-raised` + `--shadow-raised` | A control set into its surface (a shaded well with a `--line` inset) and a plate raised on it, lit from above (owner, 2026-12-16, "more depth"): a 1px light line along its top edge, a crisp 1px contact shadow, a soft 2px/6px drop shadow and a faint light rim; never a glow. The sidebar's Track keys and the choice control (§2.17, §2.18), whose plates both add a 16% accent wash. Light theme: a faint warm well and a near-white plate with a white top edge; Studio Neutral lifts the plate without the warm tint; Studio Black keeps only the top edge and rim (a shadow does not show on black); forced colours: `Canvas`, no shadows |
 | Hairlines | `--line`, `--edge-lit` | |
 | Resting depth | `--shadow-panel`, `--shadow-cover` | Neutral dark drop shadows (warm-ink and softer in light); never accent-coloured, so never a glow |
 | Semantic | `--danger`, `--success`, `--warning` | Fixed, never cover-derived |
@@ -1569,9 +1569,10 @@ Every element reads the semantic tokens, and none branches on mode.
     as its name, so keys that do not fit wrap to a second row (`flex-wrap`, no JS). The name is
     10.5px, 800, 0.08em tracking, uppercase, centred, with an ellipsis; closed keys are
     `--text-muted` (`--text` on hover), the open key `--text`.
-  - **The plate:** the open key sits on a raised plate, `--surface-raised` with `--shadow-raised`
-    (a small drop shadow and a light inset edge). In forced colours it is framed in `Highlight`
-    and the track in `GrayText`.
+  - **The plate:** the open key sits on a raised plate, the choice control's (§2.18):
+    `--surface-raised` with a 16% `--accent` wash and `--shadow-raised` (lit from above: a light
+    top edge, a contact shadow and a soft drop shadow; owner, 2026-12-16). In forced colours it is
+    framed in `Highlight` and the track in `GrayText`.
   - **The push:** a name rests at its key's middle. When the key has something in its marker slot,
     the name sits 9px up and the marker 9px below the middle.
   - **State words:** the open source's words sit on a 12px 600 `--text-muted` line under the
@@ -1653,9 +1654,10 @@ Every element reads the semantic tokens, and none branches on mode.
 - **Choice control** (`settings/Segmented.svelte`, 2–4 exclusive options): the sidebar's Track
   look. A recessed track (`--surface-sunken` + `--shadow-sunken`, 3px padding, radius
   `--radius-control` + 3px) holds the options; the chosen one sits on a plate: `--surface-raised`
-  with a 16% `--accent` wash over it and `--shadow-raised` (owner, 2026-12-16: the wash reads on
-  Settings' light glass cards, where a neutral plate was faint, and gives the control its own
-  look). The chosen label is `--text` 600, its icon `--accent`; the others `--text-muted`. With
+  with a 16% `--accent` wash over it and `--shadow-raised`, lit from above (owner, 2026-12-16: the
+  wash reads on Settings' light glass cards, where a neutral plate was faint, and gives the
+  control its own look; the deeper shadow makes it a key standing out of its well). The
+  sidebar's Track keys use the same plate. The chosen label is `--text` 600, its icon `--accent`; the others `--text-muted`. With
   motion (`appearance.navMotion`) the plate slides to the next choice and scales from the old
   option's size (transform only, `--dur-view`, `--ease-in-out`).
   - **Sizes:** regular (5px 12px, 13px) for Settings and pages; small (2px track, 3px 8px, 11.5px
@@ -1667,7 +1669,7 @@ Every element reads the semantic tokens, and none branches on mode.
   - **Forced colours:** no plate; the chosen option takes `Highlight` / `HighlightText`, the
     track a `GrayText` frame. **Rack:** its light-bar keys restyle `.segmented` / `.active`, and
     the plate is hidden there.
-  - The sidebar's Track keys stay their own taller control on the same sunken / raised tokens.
+  - The sidebar's Track keys stay their own taller control, with the same track and plate.
 - **Section tabs** (`Tabs.svelte`): History's and an artist's sections. Text buttons (14px 600,
   38px, 26px apart) over a 1px `--line`; the current one `--text`, underlined by a 2px `--accent`
   line that slides to the next tab (transform only: `translateX` and `scaleX` from a fixed width,

@@ -877,11 +877,15 @@
   .key.open {
     color: var(--text);
   }
+  /* The plate: the choice control's own (settings/Segmented.svelte, DESIGN §2.18), the raised
+     surface with a 16% accent wash and the raised shadow, so every sliding plate matches. */
   .plate {
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    background: var(--surface-raised);
+    background:
+      linear-gradient(color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent) 16%, transparent)),
+      var(--surface-raised);
     box-shadow: var(--shadow-raised);
     pointer-events: none;
   }
