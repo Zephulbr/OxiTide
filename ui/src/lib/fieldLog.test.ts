@@ -122,6 +122,27 @@ describe("field log (UI)", () => {
     expect(h.sent[0][0]).toMatchObject({ kind: "invoke_error", command: "local_add_folder" });
   });
 
+  it("drops slow calls and long frames that spanned a hidden window, keeps their failures", () => {
+    log.start();
+    log.noteVisibility(true);
+    log.observeInvoke("system_clock", 300_000, undefined);
+    log.longFrame(frame(290_000));
+    h.advance(300_000);
+    log.noteVisibility(false);
+    // Shown again 2 s ago: a 3 s call or frame began while hidden.
+    h.advance(2_000);
+    log.observeInvoke("system_clock", 3_000, undefined);
+    log.longFrame(frame(3_000));
+    log.observeInvoke("get_lyrics", 3_000, "api error 500");
+    void log.flush();
+    expect(h.sent[0].map((e) => e.kind)).toEqual(["invoke_error"]);
+    // Begun after the window came back: timed as usual.
+    log.observeInvoke("get_lyrics", SLOW_INVOKE_MS + 1, undefined);
+    log.longFrame(frame(LONG_FRAME_MS + 1));
+    void log.flush();
+    expect(h.sent[1].map((e) => e.kind)).toEqual(["invoke_slow", "long_frame"]);
+  });
+
   it("keeps long frames only past the threshold, at most 30 a minute", () => {
     log.start();
     log.longFrame(frame(LONG_FRAME_MS - 1));

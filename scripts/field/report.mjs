@@ -6,11 +6,14 @@
 // resources by state, UI long frames and errors, slow or failed commands,
 // grouped warnings, and every "Mark a problem" with what surrounded it.
 //
-//   node scripts/field/report.mjs [--dir <logs>] [--days n | --since YYYY-MM-DD] [--json]
+//   node scripts/field/report.mjs [--dir <logs>] [--days n | --since YYYY-MM-DD] [--dev] [--json]
 //
-// <logs> defaults to the preview's logs folder. Field numbers are not gate
-// evidence (they come from a busy desktop); they say where to look, and the
-// perf harness measures it (docs/agents/perf.md).
+// <logs> defaults to the preview's logs folder. Dev runs (`app:dev`, whose
+// session row says `debug: true`) share that folder; they are left out unless
+// `--dev` is given, since their reloads, stops and half-edited pages are not
+// the installed build's. Field numbers are not gate evidence (they come from
+// a busy desktop); they say where to look, and the perf harness measures it
+// (docs/agents/perf.md).
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -27,6 +30,9 @@ export const MARKER_AFTER_MS = 1 * MINUTE;
 const AUDIBLE_GAP_MS = 100;
 /// Samples further apart than this are not one interval (the PC slept).
 const MAX_SAMPLE_GAP_MS = 5 * MINUTE;
+/// A visible window whose sample saw input this recently was being used that
+/// minute (hover and scrolling cost the webview CPU an idle page does not).
+export const IN_USE_S = 60;
 
 export function defaultLogsDir(platform = process.platform, env = process.env) {
   if (platform === "win32") return join(env.APPDATA ?? join(homedir(), "AppData", "Roaming"), "OxiTide Preview", "logs");
@@ -140,6 +146,20 @@ export function cleanLogRow(row) {
   return { ...row, target: target ?? row.target, message };
 }
 
+/// The sessions whose session row says they were dev runs (`debug: true`).
+export function devSessions(rows) {
+  return new Set(rows.filter((r) => r.kind === "session" && r.debug === true).map((r) => r.s));
+}
+
+/// The rows without the dev runs' (2026-12-16 review: dev runs made up most
+/// of the "crashes" and every script error), and how many of those sessions
+/// had rows from `from` on.
+export function withoutDevRuns(rows, from = -Infinity) {
+  const dev = devSessions(rows);
+  const inRange = new Set(rows.filter((r) => dev.has(r.s) && r.t >= from).map((r) => r.s));
+  return { rows: rows.filter((r) => !dev.has(r.s)), left_out: inRange.size };
+}
+
 /// A session that ended during startup while a second launch was handed to
 /// a running copy: the running one has a `second_launch` row (from
 /// 2026-12-02), or, in older logs, was simply running then.
@@ -170,6 +190,7 @@ export function summarize(rows, text = []) {
     return {
       s,
       version: start?.version ?? null,
+      dev: start?.debug === true,
       start: start?.t ?? list[0].t,
       end: list[list.length - 1].t,
       exit: list.some((r) => r.kind === "exit"),
@@ -181,6 +202,7 @@ export function summarize(rows, text = []) {
   const sessions = infos.map((info) => ({
     s: info.s,
     version: info.version,
+    dev: info.dev,
     start: info.start,
     end: info.end,
     hours: (info.end - info.start) / HOUR,
@@ -356,7 +378,9 @@ function resourceSummary(bySession) {
       // the player's.
       const ctx = b.ctx ?? {};
       const busy = Array.isArray(ctx.busy) && ctx.busy.length ? ` + ${ctx.busy.map((w) => w.replace("_", " ")).join(", ")}` : "";
-      const state = `${ctx.status ?? "unknown"}${ctx.hidden ? ", hidden" : ""}${busy}`;
+      // A visible window, from 2026-12-16: used this minute or left alone.
+      const use = !ctx.hidden && typeof ctx.input_idle_s === "number" ? (ctx.input_idle_s < IN_USE_S ? ", in use" : ", left alone") : "";
+      const state = `${ctx.status ?? "unknown"}${ctx.hidden ? ", hidden" : use}${busy}`;
       intervals.push({
         state,
         app_pct: pct("app"),
@@ -386,19 +410,28 @@ function resourceSummary(bySession) {
 }
 
 /// The folders' sizes: the latest `disk` row, and the change since the
-/// first one in the range.
-function diskSummary(rows) {
+/// first row in the range that has the same figure. `data` holds the cache
+/// and logs when they are the default folders, so from 2026-12-16 the app's
+/// own files are `own` (data without them), shown in its place.
+export function diskSummary(rows) {
   if (!rows.length) return null;
-  const first = rows[0];
   const last = rows[rows.length - 1];
-  const parts = ["cache", "data", "logs"].map((name) => ({
-    name,
-    mb: last[`${name}_mb`] ?? null,
-    files: last[`${name}_files`] ?? null,
-    change_mb: typeof last[`${name}_mb`] === "number" && typeof first[`${name}_mb`] === "number" ? last[`${name}_mb`] - first[`${name}_mb`] : null,
-  }));
-  return { at: last.t, since: first.t, parts };
+  const names = typeof last.own_mb === "number" ? ["cache", "own", "logs"] : ["cache", "data", "logs"];
+  const parts = names.map((name) => {
+    const key = `${name}_mb`;
+    const first = rows.find((r) => typeof r[key] === "number");
+    return {
+      name,
+      mb: last[key] ?? null,
+      files: last[`${name}_files`] ?? null,
+      since: first?.t ?? null,
+      change_mb: typeof last[key] === "number" && first ? last[key] - first[key] : null,
+    };
+  });
+  return { at: last.t, parts };
 }
+
+const DISK_LABELS = { cache: "cache", data: "data (cache and logs included)", own: "data (without cache and logs)", logs: "logs" };
 
 // ---- Output ---------------------------------------------------------------
 
@@ -442,7 +475,7 @@ function rowLine(r) {
     case "second_launch":
       return `${at}  second launch (focused this copy)`;
     case "disk":
-      return `${at}  disk cache ${r.cache_mb ?? "?"} MB, data ${r.data_mb ?? "?"} MB`;
+      return `${at}  disk cache ${r.cache_mb ?? "?"} MB, data ${r.own_mb ?? r.data_mb ?? "?"} MB`;
     case "js_error":
     case "rejection":
       return `${at}  ${r.kind}: ${r.message}${r.source ? ` @ ${r.source}` : ""}`;
@@ -461,10 +494,11 @@ export function render(report) {
     return out.join("\n");
   }
   line(`# Field log: ${localTime(report.range.from)} to ${localTime(report.range.to)}`);
+  if (report.devLeftOut) line(`(${report.devLeftOut} dev-run session(s) left out; --dev includes them)`);
   line();
   line("## Sessions");
   for (const s of report.sessions) {
-    line(`- ${localTime(s.start)}  v${s.version ?? "?"}  ${num(s.hours, 1)} h  ${s.ending}`);
+    line(`- ${localTime(s.start)}  v${s.version ?? "?"}${s.dev ? " (dev run)" : ""}  ${num(s.hours, 1)} h  ${s.ending}`);
   }
   line();
   line("## Startup (ms since the process started)");
@@ -506,7 +540,7 @@ export function render(report) {
     line(`- On disk at ${localTime(disk.at)}:`);
     for (const p of disk.parts) {
       if (p.mb === null) continue;
-      line(`  - ${p.name}: ${p.mb} MB in ${p.files} files${p.change_mb ? ` (${p.change_mb > 0 ? "+" : ""}${p.change_mb} MB since ${localTime(disk.since)})` : ""}`);
+      line(`  - ${DISK_LABELS[p.name]}: ${p.mb} MB in ${p.files} files${p.change_mb ? ` (${p.change_mb > 0 ? "+" : ""}${p.change_mb} MB since ${localTime(p.since)})` : ""}`);
     }
   }
   line();
@@ -544,13 +578,14 @@ export function render(report) {
 // ---- Command line ---------------------------------------------------------
 
 export function parseArgs(argv) {
-  const options = { dir: null, days: 7, since: null, json: false };
+  const options = { dir: null, days: 7, since: null, json: false, dev: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--dir") options.dir = argv[++i];
     else if (arg === "--days") options.days = Number(argv[++i]);
     else if (arg === "--since") options.since = argv[++i];
     else if (arg === "--json") options.json = true;
+    else if (arg === "--dev") options.dev = true;
     else throw new Error(`unknown argument ${arg}`);
   }
   if (!Number.isFinite(options.days) || options.days <= 0) throw new Error("--days takes a positive number");
@@ -571,7 +606,7 @@ function main() {
   try {
     options = parseArgs(process.argv.slice(2));
   } catch (e) {
-    console.error(`${e.message}\nusage: report.mjs [--dir <logs>] [--days n | --since YYYY-MM-DD] [--json]`);
+    console.error(`${e.message}\nusage: report.mjs [--dir <logs>] [--days n | --since YYYY-MM-DD] [--dev] [--json]`);
     process.exit(2);
   }
   const dir = options.dir ?? defaultLogsDir();
@@ -580,11 +615,16 @@ function main() {
     process.exit(2);
   }
   const from = cutoff(options);
-  const { rows, text, bad } = readLogs(dir);
+  const read = readLogs(dir);
+  const { text, bad } = read;
+  // Whether a session was a dev run is in its session row, which can be
+  // older than the range: decide on every row read, then cut the range.
+  const kept = options.dev ? { rows: read.rows, left_out: 0 } : withoutDevRuns(read.rows, from);
   const report = summarize(
-    rows.filter((r) => r.t >= from),
+    kept.rows.filter((r) => r.t >= from),
     text.filter((l) => l.t >= from),
   );
+  report.devLeftOut = kept.left_out;
   if (options.json) {
     console.log(JSON.stringify({ ...report, unreadableLines: bad }, null, 2));
   } else {

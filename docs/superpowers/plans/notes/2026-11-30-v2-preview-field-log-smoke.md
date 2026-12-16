@@ -55,6 +55,10 @@ branch): **OxiTide Preview** NSIS and MSI under `target/release/bundle/`. Use th
       while it runs writes `second_launch`, and the report lists that second process as "second
       launch, handed to the running copy"; during a local scan or analysis the samples' `ctx.busy`
       names it.
+- [ ] (2026-12-16 build) Samples carry `ctx.input_idle_s`, and the report's visible states read
+      "in use" while you move the mouse over the window and "left alone" after a minute without
+      input; the `disk` row has `own_mb`; no "skipped 4 bytes of junk" rows appear while TIDAL
+      plays; the report's header counts the dev runs it left out.
 - [ ] Quit from the tray: the last row of the session is `exit`. End the process in Task Manager on
       another run: that session has no `exit` row.
 - [ ] `node scripts/field/report.mjs` prints the sessions (one "crashed or killed"), time to first

@@ -4,6 +4,7 @@ import {
   cleanLogRow,
   cutoff,
   defaultLogsDir,
+  diskSummary,
   MARKER_BEFORE_MS,
   normalize,
   parseArgs,
@@ -12,6 +13,7 @@ import {
   quantile,
   render,
   summarize,
+  withoutDevRuns,
 } from "./report.mjs";
 
 const T0 = Date.parse("2026-11-30T12:00:00Z");
@@ -203,6 +205,61 @@ test("background work, I/O, handles and disk usage", () => {
   assert.ok(out.includes("handles 500 → 620"));
 });
 
+test("dev runs are left out by their session row, wherever their rows fall", () => {
+  const rows = [
+    { t: min(0), s: "app", kind: "session", debug: false },
+    { t: min(0), s: "dev", kind: "session", debug: true },
+    { t: min(0), s: "old", kind: "session" },
+    { t: min(5), s: "dev", kind: "js_error", message: "Button is not defined" },
+    { t: min(30), s: "app", kind: "sample" },
+    { t: min(30), s: "dev", kind: "sample" },
+  ];
+  const kept = withoutDevRuns(rows);
+  assert.deepEqual([...new Set(kept.rows.map((r) => r.s))], ["app", "old"]);
+  assert.equal(kept.left_out, 1);
+  // Counted only when the dev run has rows in the range.
+  assert.equal(withoutDevRuns(rows, min(31)).left_out, 0);
+  const report = summarize(rows);
+  assert.deepEqual(report.sessions.filter((s) => s.dev).map((s) => s.s), ["dev"]);
+  report.devLeftOut = 0;
+  assert.ok(render(report).includes("(dev run)"));
+  const clean = summarize(kept.rows);
+  clean.devLeftOut = kept.left_out;
+  const out = render(clean);
+  assert.ok(out.includes("1 dev-run session(s) left out"));
+  assert.ok(!out.includes("Button is not defined"));
+});
+
+test("a visible window's minutes split into in use and left alone", () => {
+  const s = "use";
+  const rows = [{ t: min(0), s, kind: "session" }];
+  for (let i = 0; i <= 4; i++) {
+    const ctx = { status: "paused", hidden: i === 4, input_idle_s: i < 2 ? 5 : 600 };
+    rows.push({ t: min(i), s, kind: "sample", web_cpu_ms: i * 6000, ctx });
+  }
+  // Older samples carry no input time and keep the plain state.
+  rows.push({ t: min(5), s, kind: "sample", web_cpu_ms: 30_000, ctx: { status: "paused" } });
+  const states = summarize(rows).resources.byState.map((st) => `${st.state} ${st.minutes}`).sort();
+  assert.deepEqual(states, ["paused 1", "paused, hidden 1", "paused, in use 1", "paused, left alone 2"]);
+});
+
+test("disk shows the app's own files once rows carry them, compared like with like", () => {
+  const rows = [
+    { t: min(0), kind: "disk", cache_mb: 2000, cache_files: 400, data_mb: 2100, data_files: 500 },
+    { t: min(10), kind: "disk", cache_mb: 2010, cache_files: 401, data_mb: 2125, data_files: 520, own_mb: 50, own_files: 100 },
+    { t: min(20), kind: "disk", cache_mb: 2020, cache_files: 402, data_mb: 2140, data_files: 530, own_mb: 55, own_files: 110 },
+  ];
+  const disk = diskSummary(rows);
+  assert.deepEqual(disk.parts.map((p) => p.name), ["cache", "own", "logs"]);
+  const own = disk.parts.find((p) => p.name === "own");
+  assert.equal(own.mb, 55);
+  assert.equal(own.change_mb, 5);
+  assert.equal(own.since, min(10));
+  assert.equal(disk.parts.find((p) => p.name === "cache").change_mb, 20);
+  // Rows from before 2026-12-16 keep showing data.
+  assert.deepEqual(diskSummary(rows.slice(0, 1)).parts.map((p) => p.name), ["cache", "data", "logs"]);
+});
+
 test("CPU, IPC and memory by state come from consecutive samples", () => {
   const { rows } = fixture();
   const { resources } = summarize(rows);
@@ -252,7 +309,8 @@ test("the rendered report names every section and the marker", () => {
 });
 
 test("arguments, the range and the default folder", () => {
-  assert.deepEqual(parseArgs(["--days", "3", "--json"]), { dir: null, days: 3, since: null, json: true });
+  assert.deepEqual(parseArgs(["--days", "3", "--json"]), { dir: null, days: 3, since: null, json: true, dev: false });
+  assert.equal(parseArgs(["--dev"]).dev, true);
   assert.throws(() => parseArgs(["--days", "0"]));
   assert.throws(() => parseArgs(["--nope"]));
   assert.equal(cutoff({ days: 1, since: null }, T0), T0 - 86_400_000);

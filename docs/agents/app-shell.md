@@ -103,8 +103,19 @@ Read before touching `crates/oxitide-app`: efficiency rules, the phone remote, t
     `second_launch` marks the single-instance handoff, so the report does not call the second
     process a crash. Bridged `log` events (symphonia, lofty) take their target from `log.target`
     and drop `log.file`/`line`/`module_path`.
-  - **Reading it:** `node scripts/field/report.mjs [--days n] [--json]`. Field numbers are not
-    gate evidence (`docs/agents/perf.md`).
+  - **Since 2026-12-16:** `ctx.input_idle_s` is the seconds since the last keyboard or mouse
+    input on the desktop (Windows `GetLastInputInfo`), so the report splits a visible window's
+    minutes into "in use" and "left alone": hover and scrolling cost the webview CPU, and an idle
+    page costs none (a profile of every page at rest read 0.00 %). `busy` counts `analysis` for
+    a minute in which tracks finished, not only when one runs at the sampling instant. The
+    `disk` row adds `own_mb`/`own_files`, the data folder without the cache and logs folders
+    inside it. `harmless()` drops known no-problem warnings before they are counted
+    (symphonia's "skipped 4 bytes of junk", once per TIDAL track). The UI does not time a call
+    or frame that spans a stretch with the page hidden (the webview was suspended).
+  - **Reading it:** `node scripts/field/report.mjs [--days n] [--dev] [--json]`. Dev runs
+    (`app:dev`) share the Preview's logs folder; their session row says `debug: true`, and the
+    report leaves them out unless `--dev` is given. Field numbers are not gate evidence
+    (`docs/agents/perf.md`).
   - Preview text logs keep 14 days (`Identity.log_files_kept`), release builds 5.
 - Distribution (Track 12, spec `2026-10-13-oxitide-track12-distribution-design.md`, runbook `docs/release.md`): `.github/workflows/ci.yml` runs the Rust and UI gates on Windows + Ubuntu 22.04 (UI build first: `generate_context!` needs `ui/dist`); `release.yml` turns a `vX.Y.Z` tag into a **draft** release via `scripts/release/` (`check-version.mjs`, `make-manifest.mjs`; tests: `node --test scripts/release/release.test.mjs`). The version lives only in the workspace `Cargo.toml` (`[workspace.package]`): `tauri.conf.json` and `ui/package.json` carry none (Tauri falls back to Cargo's), and `check-version.mjs` fails if either gains one. The AUR recipe is a template (`packaging/aur/PKGBUILD.in`) that `make-pkgbuild.mjs` renders from the tag and attaches to the draft release. Updater artifacts come only from the `tauri.release.conf.json` overlay (so local `app:build` needs no key). They are the bare installers and AppImage (`createUpdaterArtifacts: true`), so `tauri-plugin-updater` is built **without** its `zip` feature (no archive extraction, no `zip` crate): never switch the overlay to `"v1Compatible"` (zipped/tarred artifacts) without turning that feature back on, or installed copies cannot apply the update. Self-update lives in `crates/oxitide-app/src/updater.rs` (`tauri-plugin-updater`, called from Rust; thin commands in `commands.rs`, all `NOT_EXPOSED` to the phone remote; `[updates] check_on_start`). Windows shutdown work is `run_exit_work` in `main.rs` — the Windows updater ends the process without `RunEvent::Exit`, so install calls it first. The updater minisign key is not a code-signing certificate; Windows code signing is deferred.
 

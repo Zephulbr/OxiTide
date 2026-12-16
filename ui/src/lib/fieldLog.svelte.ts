@@ -86,6 +86,22 @@ export function createFieldLog(deps: FieldLogDeps = browserDeps) {
   /// Script errors already sent this minute, by message: repeats are counted.
   let seenErrors = new Map<string, { minute: number }>();
   const cleanups: Array<() => void> = [];
+  /// The page is hidden (window in the tray or minimized), and when it was last
+  /// shown again. A hidden webview is throttled or suspended, so a call or frame
+  /// that spans a hidden stretch timed the suspension, not the app (2026-12-16
+  /// review: a 5-minute `system_clock`).
+  let hidden = false;
+  let shownAt = 0;
+
+  function noteVisibility(nowHidden: boolean) {
+    if (hidden && !nowHidden) shownAt = deps.now();
+    hidden = nowHidden;
+  }
+
+  /// Something that took `ms` and just ended overlapped a hidden stretch.
+  function spansHidden(ms: number): boolean {
+    return hidden || shownAt > deps.now() - ms;
+  }
 
   function allow(family: Family): boolean {
     const minute = Math.floor(deps.now() / 60_000);
@@ -138,7 +154,7 @@ export function createFieldLog(deps: FieldLogDeps = browserDeps) {
     const rounded = Math.round(ms);
     if (error !== undefined) {
       if (allow("invoke")) push({ kind: "invoke_error", command, ms: rounded, message: rawError(error), route });
-    } else if (ms >= SLOW_INVOKE_MS && !UNTIMED.has(command)) {
+    } else if (ms >= SLOW_INVOKE_MS && !UNTIMED.has(command) && !spansHidden(ms)) {
       if (allow("invoke")) push({ kind: "invoke_slow", command, ms: rounded, route });
     }
   }
@@ -154,7 +170,7 @@ export function createFieldLog(deps: FieldLogDeps = browserDeps) {
   }
 
   function longFrame(entry: PerformanceEntry) {
-    if (entry.duration < LONG_FRAME_MS || !allow("frame")) return;
+    if (entry.duration < LONG_FRAME_MS || spansHidden(entry.duration) || !allow("frame")) return;
     const blocking = (entry as PerformanceEntry & { blockingDuration?: number }).blockingDuration;
     push({
       kind: "long_frame",
@@ -196,7 +212,8 @@ export function createFieldLog(deps: FieldLogDeps = browserDeps) {
       scriptError("rejection", rawError(reason), undefined, trimStack((reason as { stack?: unknown } | null)?.stack));
     };
     const onHide = () => {
-      if (document.visibilityState === "hidden") void flush();
+      noteVisibility(document.visibilityState === "hidden");
+      if (hidden) void flush();
     };
     const onPageHide = () => void flush();
     window.addEventListener("error", onError);
@@ -229,6 +246,7 @@ export function createFieldLog(deps: FieldLogDeps = browserDeps) {
     active = true;
     setInvokeObserver(observeInvoke);
     if (typeof window !== "undefined") {
+      noteVisibility(document.visibilityState === "hidden");
       watchFrames();
       watchErrors();
     }
@@ -296,6 +314,7 @@ export function createFieldLog(deps: FieldLogDeps = browserDeps) {
     observeInvoke,
     longFrame,
     scriptError,
+    noteVisibility,
   };
 }
 
