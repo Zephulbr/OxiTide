@@ -11,6 +11,10 @@ the Switcher's plate and cross-fade, the Stacked glide from the bottom of TIDAL'
 70 and 200 ms), the rail keys, the page pill, the drag dwell's sweep, and the light theme and
 Studio Black by their tokens.
 
+The 2026-12-17 additions (PRs #51 and #52, from the side chat's prototypes) were approved from
+dev-app screenshots before each commit; their checks are under "Added 2026-12-17", and the lines
+they changed above are updated to match.
+
 Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
 `../2026-12-09-sidebar-sources.md`.
 
@@ -30,7 +34,8 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
     opening one of a source's pages expands it beside the other.
 - [ ] **Markers** (2026-12-10):
   - TIDAL's icon is coloured while a TIDAL track plays, and Local's while a local one plays
-    (paused too); in the Switcher and the rail the key shows the record, turning while playing;
+    (paused too); in the Switcher the key shows the record, turning while playing, and on the
+    rail the key's logo takes the accent;
   - a rescan fills Local's ring, with "Scanning n%" at the row's end; while a local track plays
     the coloured icon shows instead and the words still count;
   - unplugging a library drive shows the amber dot and "Drive not connected";
@@ -43,7 +48,8 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
   - close the playlist's folder, or set the tree's filter so it hides the row: TIDAL's icon
     colours; scrolling the row out of view leaves the record on the row;
   - play an OxiTide playlist: only its row turns, whatever source is open;
-  - collapse to the rail (Ctrl+B): the source key turns; hovering the rail open moves it back;
+  - collapse to the rail (Ctrl+B): the source key's logo colours; hovering the rail open moves
+    the record back to the row;
   - pause: only the row's record stops, and a screen reader reads the row as "…, Paused".
 - [ ] **Drag a track:** dragging one onto a closed source's name and holding it there shows the
   drop ring with a fill sweeping across, then opens the source, and the track drops onto one of
@@ -57,8 +63,8 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
 - [ ] **OxiTide playlists' line and pins** (2026-12-16):
   - with more than five playlists, five show and Show more counts the rest; Show more / Show less
     is remembered after a restart;
-  - right-click a playlist → *Pin to top*: it moves first with a pin icon; *Unpin* puts it back;
-    the playlist page's "…" menu does the same;
+  - right-click a playlist → *Pin to top*: it moves first with a pin at the row's end; *Unpin*
+    puts it back; the playlist page's "…" menu does the same;
   - playing a playlist under Show more, or opening one, keeps its row listed (with the record);
   - dragging a track onto Show more and holding opens it, and the track drops onto a playlist;
   - in the rail, the playlists menu lists pinned ones first.
@@ -81,11 +87,11 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
   dot and number sit on Show more; collapse Local and nothing shows; right-click Tag health →
   *Hide the issue count* hides it everywhere (Settings → Sources → Local's switch follows), and
   Settings' card still gives the count.
-- [ ] **Arrange sidebar** (the pencil at the end of the rule above OxiTide playlists, a playlist's
-  menu, or right-click a source's name):
-  - the bar sits above the playlists; drag the line down to show them all, and up to just under
-    the pins; pin and unpin with each row's pin; drag a pinned row among the pins; Reset puts the
-    line back at five and keeps the pins;
+- [ ] **Arrange sidebar** (the pencil at the end of the first rule, under Settings; a playlist's
+  menu; or right-click a source's name):
+  - open the Playlists section's chevron: drag the line down to show them all, and up to just
+    under the pins; pin and unpin with each row's pin; drag a pinned row among the pins; Reset puts
+    the line back at five and keeps the pins;
   - drag Local above TIDAL; Settings → Sources shows the same order after Done;
   - Alt+Up/Down moves a source and a page;
   - the eye hides Local from the sidebar but leaves it on;
@@ -98,7 +104,8 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
   - the arrow keys move between them;
   - a scanning source's words show under the track.
 - [ ] **Rail (Ctrl+B):**
-  - each source a small key, the open one on the plate, the record under the playing one;
+  - each source a small key, the open one on the plate (the playing one's logo: "Added
+    2026-12-17");
   - pointing at one opens its flyout (with hover panels off);
   - Enter on a key opens the flyout with the focus in it, and Esc returns it.
 - [ ] **Studio:** nothing in the block moves (names jump, pages appear in place, the plate and the
@@ -110,3 +117,65 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
   same goes for lists arriving under a header (Albums, Playlists), Home's and an artist's
   shelves, and Now Playing's staggered columns. With reduced motion, pages simply appear.
 - [ ] **Hi-Fi Rack:** the library tray follows TIDAL's page order.
+
+## Added 2026-12-17: playlist rows, rail logos, depth, Arrange (PRs #51 and #52)
+
+- [ ] **OxiTide playlist rows:** each looks like a TIDAL playlist row, a cover with the name over
+  its size:
+  - a playlist with four or more different covers among its first entries shows four of them
+    2×2, one with fewer its first cover, an empty one the blank tile (as an empty TIDAL playlist);
+  - remove a playlist's first track, or move another album's track to the top: its cover follows;
+  - a pinned row ends in a quiet pin; playing one puts the record over its cover;
+  - Show more under them lines up with TIDAL's.
+- [ ] **Rail logos (Ctrl+B):**
+  - each source key shows its logo (TIDAL's mark, Local's drive) in place of its name, with the
+    same tooltip and flyout;
+  - while a source plays, its logo turns the accent and stays put, with no record;
+  - a rescan's ring, or the amber dot of an unplugged library drive, sits under the logo, which
+    moves up for it;
+  - in a Windows contrast theme the playing logo is the highlight colour.
+- [ ] **Raised keys and wells:**
+  - buttons in Settings and on page toolbars are raised keys lit from above; pressed, one goes
+    1px down; primary buttons keep the accent fill;
+  - a dropdown's key is raised and sinks while its list is open;
+  - text and search fields are a deeper well with a lit lower edge; focus is a thin accent ring
+    inside the field, not a glow.
+- [ ] **Switches** (Settings):
+  - a well with a plate that slides left (off, with an O) and right (the accent, with an I); only
+    the plate carries a mark, and the new one shows as the plate arrives;
+  - a click, Space or the switch's label toggles it;
+  - size: if it reads small beside its text, note it (52 × 28 is the next size up);
+  - with reduced motion the marks don't fade; in a contrast theme the well is framed and the
+    plate is the highlight colour while on; the Hi-Fi Rack keeps its lamp key.
+- [ ] **Sliders** (Settings and the player bar's volume):
+  - a well with an accent plate whose end is the handle (a small grip, no separate knob); drag,
+    click and the arrow keys move it, and a screen reader reads the value;
+  - the equalizer's gains run from the middle, and its vertical bands work the same;
+  - while exclusive output holds the volume at 100% its plate is muted;
+  - the seek bar is unchanged; in a contrast theme the well is framed and the plate is the
+    highlight colour; the Hi-Fi Rack keeps its faders.
+- [ ] **Volume glow** (PR #52): hovering the volume, in the player bar and the mini player, brings
+  up the accent glow around its well; none while exclusive output holds it at 100%.
+- [ ] **Open lists:**
+  - a Settings dropdown or a sort menu opens 6px under its key on glass: what is behind it blurs,
+    the edge is lit, and the chosen option sits on the plate with even air above and beside it;
+  - it fades in with a small drop (rising when it opens upward); with reduced motion it simply
+    appears;
+  - right-click menus use the same glass;
+  - in Studio Black, the Hi-Fi Rack and contrast themes it is a solid sheet.
+- [ ] **Playlists in Arrange:** Arrange sidebar lists a "Playlists" section among the sources,
+  with its icon, a chevron, the eye and a grip:
+  - its chevron opens the pins and the line;
+  - drag it, or Alt+Up/Down, above, between or below the sources: after Done, Stacked shows the
+    playlists exactly there;
+  - in the Switcher and on the rail they show above the sources when first, and under them
+    otherwise; back in Stacked they return to their place;
+  - the eye hides them and the rail's playlists button; they stay in the add-to-playlist menu
+    and in search;
+  - Reset shows them again and keeps their place; the pencil stays on the first rule wherever
+    they are.
+- [ ] **Arrange's (i):**
+  - beside "Arrange sidebar", an (i) shows how it works on hover or keyboard focus;
+  - a click keeps it open, and a second click, Esc or a click elsewhere closes it; the first Esc
+    closes the tip, the next ends Arrange;
+  - the sidebar's text doesn't show through the tip.
