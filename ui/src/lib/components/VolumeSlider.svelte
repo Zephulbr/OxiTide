@@ -91,6 +91,17 @@
     flex: 1;
     min-width: 0;
   }
+  /* On hover the volume picks up the play button's accent glow around its well, as the old
+     track did (owner, 2026-12-17: the plate slider had lost it). Not while held at 100%. */
+  .well {
+    transition: box-shadow var(--dur-state) var(--ease-enter);
+  }
+  .volume:not(.fixed) .plate-range:hover .well {
+    box-shadow:
+      var(--shadow-sunken),
+      0 1px 0 var(--lip),
+      0 0 9px color-mix(in srgb, var(--accent) 80%, transparent);
+  }
 
   /* Held at 100% (ASIO): the level reads full in a muted plate, dimmed, and takes no
      input. The slider's own disabled dimming is replaced by the whole control's. */
