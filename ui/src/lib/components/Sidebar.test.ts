@@ -5,7 +5,9 @@ import { tick } from "svelte";
 import type { CollectionEntry, OxitidePlaylist, SourceInfo } from "../api";
 import type { CollectionActions } from "../collectionActions.svelte";
 import type { CollectionTree } from "../collection.svelte";
+import { dragDrop, dragSource } from "../dragDrop.svelte";
 import { t } from "../i18n.svelte";
+import { menu } from "../menu.svelte";
 import type { Nav } from "../nav.svelte";
 import { oxitidePlaylists } from "../oxitidePlaylists.svelte";
 import type { PlaylistActions } from "../playlists.svelte";
@@ -117,6 +119,9 @@ beforeEach(() => {
   layout.setView("stacked");
   layout.setMore("tidal", "tidal", false);
   layout.setOpen("tidal", []);
+  for (const id of layout.prefs.own.pinned) layout.setPinned(id, false);
+  layout.setOwnMore(false);
+  layout.setTreeMore("tidal", false);
   sources.apply([source("tidal"), source("local")]);
   api.setSourceOrder.mockReset();
 });
@@ -124,6 +129,40 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   sources.apply([]);
+});
+
+describe("the sidebar's top row", () => {
+  it("holds back and forward beside the wordmark, before the collapse button", async () => {
+    const { nav } = setup();
+    const top = document.querySelector(".top")!;
+    const back = screen.getByRole("button", { name: t("nav.back") });
+    const forward = screen.getByRole("button", { name: t("nav.forward") });
+    expect(top.contains(back) && top.contains(forward)).toBe(true);
+    expect([...top.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual([
+      t("nav.back"),
+      t("nav.forward"),
+      t("nav.collapseSidebar"),
+    ]);
+    expect(document.querySelector(".history")).toBeNull();
+    // Nothing to go back to yet.
+    expect((back as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    render(Sidebar, {
+      nav: { ...nav, canBack: true, back: vi.fn() } as unknown as Nav,
+      rail: false,
+      onToggleRail: () => {},
+      collection: { root: [], error: "", children: () => null, isExpanded: () => false, isLoading: () => false } as unknown as CollectionTree,
+      playlistActions: {} as PlaylistActions,
+      actions: {} as CollectionActions,
+    });
+    const again = screen.getByRole("button", { name: t("nav.back") }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+  });
+
+  it("leaves them out of the rail", () => {
+    setup({ rail: true });
+    expect(screen.queryByRole("button", { name: t("nav.back") })).toBeNull();
+  });
 });
 
 describe("Sidebar sources: each expands on its own", () => {
@@ -160,6 +199,23 @@ describe("Sidebar sources: each expands on its own", () => {
     await fireEvent.click(tidal);
     expect(tidal.getAttribute("aria-expanded")).toBe("true");
     expect(layout.prefs.expanded).toEqual(["local", "tidal"]);
+  });
+
+  it("gives each Stacked name a chevron, turned while open, and none to the Switcher's or rail's keys", async () => {
+    setup();
+    const tidal = screen.getByRole("button", { name: "TIDAL" });
+    const local = screen.getByRole("button", { name: "Local" });
+    expect(tidal.lastElementChild?.classList.contains("chev")).toBe(true);
+    expect(local.querySelector(".chev")?.getAttribute("aria-hidden")).toBe("true");
+    expect(tidal.classList.contains("open")).toBe(true);
+    expect(local.classList.contains("open")).toBe(false);
+    cleanup();
+    layout.setView("switcher");
+    setup();
+    expect(document.querySelector(".chev")).toBeNull();
+    cleanup();
+    setup({ rail: true });
+    expect(document.querySelector(".chev")).toBeNull();
   });
 
   it("lets both sources close", async () => {
@@ -265,6 +321,327 @@ describe("Sidebar sources: each expands on its own", () => {
     expect(layout.prefs.open).toBe("local");
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Local");
     expect(screen.getByRole("button", { name: t("route.folders") })).toBeTruthy();
+  });
+});
+
+describe("OxiTide playlists: the line and pins", () => {
+  /// Seven playlists, `List 0` the most recently changed (the backend's order).
+  const lists = Array.from(
+    { length: 7 },
+    (_, i): OxitidePlaylist => ({ id: `oxitide:p${i}`, name: `List ${i}`, description: "", created_at: 0, updated_at: 0, count: i }),
+  );
+  /// The store puts each applied playlist first, so the last applied leads.
+  const load = () => [...lists].reverse().forEach((p) => oxitidePlaylists.apply(p));
+  const group = () => screen.getByRole("group", { name: t("nav.oxitidePlaylists") });
+  const shown = () => [...group().querySelectorAll<HTMLElement>("button")].map((row) => row.title);
+  const row = (name: string) => group().querySelector<HTMLElement>(`button[title="${name}"]`)!;
+
+  afterEach(() => {
+    for (const p of lists) oxitidePlaylists.drop(p.id);
+    playSource.restore(null);
+    menu.close(false);
+  });
+
+  it("shows five, pinned first with a pin, and folds the rest under Show more with their count", async () => {
+    load();
+    layout.setPinned("oxitide:p6", true);
+    setup();
+    expect(shown()).toEqual(["List 6", "List 0", "List 1", "List 2", "List 3"]);
+    expect(row("List 6").querySelector("svg")?.innerHTML).toContain("M12 17v5");
+    expect(row("List 0").querySelector("svg")?.innerHTML).not.toContain("M12 17v5");
+    const more = screen.getByRole("button", { name: t("nav.own.showMore", { count: 2 }) });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    expect(more.textContent).toContain("2");
+    await fireEvent.click(more);
+    expect(shown()).toHaveLength(7);
+    expect(layout.prefs.own.more).toBe(true);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("shows every pin even past the line, which then sits under them", () => {
+    load();
+    layout.setOwnSplit(1);
+    for (const id of ["oxitide:p5", "oxitide:p4", "oxitide:p3"]) layout.setPinned(id, true);
+    setup();
+    expect(shown()).toEqual(["List 5", "List 4", "List 3"]);
+    // Pinning leaves the saved line where it was.
+    expect(layout.prefs.own.split).toBe(1);
+  });
+
+  it("pins and unpins a playlist from its row's menu", async () => {
+    load();
+    setup();
+    await fireEvent.contextMenu(row("List 4"));
+    const items = menu.open?.items ?? [];
+    expect(items.map((item) => item.id)).toEqual(["open", "pin", "arrange-sidebar"]);
+    expect(items[1]).toMatchObject({ label: t("nav.own.pin"), icon: "pin" });
+    items[1].run();
+    await tick();
+    expect(layout.prefs.own.pinned).toEqual(["oxitide:p4"]);
+    expect(shown()[0]).toBe("List 4");
+    menu.close(false);
+    await fireEvent.contextMenu(row("List 4"));
+    expect(menu.open?.items[1]).toMatchObject({ label: t("nav.own.unpin"), icon: "pin-off" });
+  });
+
+  it("keeps the playlist played from listed past the line, holding the record", () => {
+    load();
+    playSource.restore({ kind: "playlist", name: "", route: { name: "playlist", id: "oxitide:p6" }, track_ids: [] });
+    setup({ nowSource: "local", playing: true });
+    expect(shown()).toEqual(["List 0", "List 1", "List 2", "List 3", "List 4", "List 6"]);
+    const playingRow = screen.getByRole("button", {
+      name: t("nav.playlistWithStatus", { playlist: "List 6", status: t("nav.source.playing") }),
+    });
+    expect(playingRow.querySelector(".np-mark")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Local" }).querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("none");
+    expect(screen.getByRole("button", { name: t("nav.own.showMore", { count: 1 }) })).toBeTruthy();
+  });
+
+  it("keeps the playlist open as the page listed past the line", () => {
+    load();
+    setup({ route: { name: "playlist", id: "oxitide:p5" } });
+    expect(shown()).toContain("List 5");
+    expect(row("List 5").getAttribute("aria-current")).toBe("page");
+  });
+
+  it("keeps the pins of a list that has not loaded yet", async () => {
+    layout.setPinned("oxitide:p3", true);
+    setup();
+    expect(oxitidePlaylists.loaded).toBe(false);
+    expect(shown()).toEqual([]);
+    expect(layout.prefs.own.pinned).toEqual(["oxitide:p3"]);
+    load();
+    await tick();
+    expect(shown()[0]).toBe("List 3");
+    expect(layout.prefs.own.pinned).toEqual(["oxitide:p3"]);
+  });
+
+  it("lists pinned playlists first in the rail's menu", async () => {
+    load();
+    layout.setPinned("oxitide:p2", true);
+    setup({ rail: true });
+    await fireEvent.click(screen.getByRole("button", { name: t("nav.oxitidePlaylists") }));
+    const items = menu.open?.items ?? [];
+    expect(items[0]).toMatchObject({ label: "List 2", icon: "pin" });
+    expect(items[1]).toMatchObject({ label: "List 0", icon: "list-music" });
+  });
+
+  it("opens Show more when a dragged track rests on it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
+    const elementFromPoint = document.elementFromPoint;
+    try {
+      load();
+      setup();
+      const source = document.createElement("div");
+      document.body.append(source);
+      const handle = dragSource(source, () => ({ kind: "tracks", tracks: [] }));
+      const more = screen.getByRole("button", { name: t("nav.own.showMore", { count: 2 }) });
+      document.elementFromPoint = vi.fn(() => more);
+      pointer("pointerdown", source, 0);
+      const move = new MouseEvent("pointermove", { bubbles: true, clientX: 30, clientY: 30 });
+      Object.defineProperty(move, "pointerType", { value: "mouse" });
+      window.dispatchEvent(move);
+      vi.advanceTimersByTime(300);
+      expect(layout.prefs.own.more).toBe(false);
+      vi.advanceTimersByTime(300);
+      expect(layout.prefs.own.more).toBe(true);
+      dragDrop.cancel();
+      pointer("pointerup", window, 30);
+      vi.runOnlyPendingTimers();
+      handle.destroy();
+      source.remove();
+    } finally {
+      document.elementFromPoint = elementFromPoint;
+      vi.useRealTimers();
+    }
+  });
+
+  describe("in Arrange sidebar", () => {
+    const line = () => document.querySelector<HTMLElement>('[data-own-row="line"]')!;
+    const arrangeRows = () =>
+      [...screen.getByRole("list", { name: t("nav.oxitidePlaylists") }).querySelectorAll("li")].map((li) =>
+        li.querySelector('[data-own-row="line"]') ? "|" : (li.querySelector(".name")?.textContent ?? ""),
+      );
+
+    it("puts its bar above the playlists, which lose their minis and show the line", async () => {
+      load();
+      layout.setPinned("oxitide:p6", true);
+      setup();
+      await startArranging();
+      const bar = document.querySelector(".arrange-bar")!;
+      const head = document.getElementById("own-playlists-head")!;
+      expect(bar.compareDocumentPosition(head) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(document.activeElement?.getAttribute("aria-label")).toBe(t("nav.arrange.doneLabel"));
+      expect(screen.queryByRole("button", { name: t("picker.newPlaylist") })).toBeNull();
+      expect(screen.getByText(t("nav.arrange.ownHint"))).toBeTruthy();
+      expect(arrangeRows()).toEqual(["List 6", "List 0", "List 1", "List 2", "List 3", "|", "List 4", "List 5"]);
+      // The rule above the sources is plain now: one way in, the pencil above the playlists.
+      expect(screen.queryByRole("button", { name: t("nav.arrange.title") })).toBeNull();
+    });
+
+    it("moves the line with Alt+Up/Down, never above a pin, and Reset keeps the pins", async () => {
+      load();
+      layout.setPinned("oxitide:p6", true);
+      setup();
+      await startArranging();
+      await fireEvent.keyDown(line(), { key: "ArrowDown", altKey: true });
+      await tick();
+      expect(layout.prefs.own.split).toBe(6);
+      expect(document.activeElement).toBe(line());
+      for (let i = 0; i < 8; i++) {
+        await fireEvent.keyDown(line(), { key: "ArrowUp", altKey: true });
+        await tick();
+      }
+      expect(layout.prefs.own.split).toBe(1);
+      expect(arrangeRows().slice(0, 2)).toEqual(["List 6", "|"]);
+      await fireEvent.click(screen.getByRole("button", { name: t("nav.arrange.resetLabel") }));
+      expect(layout.prefs.own).toMatchObject({ split: 5, pinned: ["oxitide:p6"] });
+    });
+
+    it("pins with a row's toggle and reorders pins only among the pins", async () => {
+      load();
+      layout.setPinned("oxitide:p6", true);
+      setup();
+      await startArranging();
+      const toggle = screen.getByRole("button", { name: t("nav.own.pinNamed", { playlist: "List 2" }) });
+      expect(toggle.getAttribute("aria-pressed")).toBe("false");
+      await fireEvent.click(toggle);
+      expect(layout.prefs.own.pinned).toEqual(["oxitide:p6", "oxitide:p2"]);
+      expect(screen.getByRole("button", { name: t("nav.own.unpinNamed", { playlist: "List 2" }) }).getAttribute("aria-pressed")).toBe("true");
+      // Unpinned rows have no grip to move them.
+      expect(document.querySelector('[data-own-row="oxitide:p0"]')).toBeNull();
+      const second = document.querySelector<HTMLElement>('[data-own-row="oxitide:p2"]')!;
+      await fireEvent.keyDown(second, { key: "ArrowDown", altKey: true });
+      expect(layout.prefs.own.pinned).toEqual(["oxitide:p6", "oxitide:p2"]);
+      await fireEvent.keyDown(second, { key: "ArrowUp", altKey: true });
+      await tick();
+      expect(layout.prefs.own.pinned).toEqual(["oxitide:p2", "oxitide:p6"]);
+    });
+
+    it("drags the line to the bottom to show every playlist", async () => {
+      load();
+      setup();
+      await startArranging();
+      layOut(screen.getByRole("list", { name: t("nav.oxitidePlaylists") }));
+      // The line is row 5 (y 190..226); drag it down past every playlist.
+      pointer("pointerdown", line(), 200);
+      pointer("pointermove", window, 250);
+      pointer("pointermove", window, 600);
+      await tick();
+      pointer("pointerup", window, 600);
+      await tick();
+      expect(layout.prefs.own.split).toBe(7);
+    });
+
+    it("ends with Esc from the playlists and puts the focus back on the pencil", async () => {
+      load();
+      setup();
+      await startArranging();
+      await fireEvent.keyDown(line(), { key: "Escape" });
+      await tick();
+      expect(document.querySelector(".arrange-bar")).toBeNull();
+      expect(document.activeElement?.getAttribute("aria-label")).toBe(t("nav.arrange.title"));
+    });
+  });
+});
+
+describe("TIDAL's playlist tree: the line", () => {
+  /// Seven TIDAL playlists, T1 to T7 (the mocked view sorts A to Z).
+  const tidalLists = Array.from(
+    { length: 7 },
+    (_, i) => ({ kind: "playlist", uuid: `t${i + 1}`, title: `T${i + 1}`, owned: true, numberOfTracks: 3 }) as CollectionEntry,
+  );
+  const treeRows = () =>
+    [...document.querySelectorAll<HTMLElement>("#source-pages-tidal .tree button.row")].map((row) => row.title);
+  const playingFrom = (id: string) =>
+    playSource.restore({ kind: "playlist", name: "", route: { name: "playlist", id }, track_ids: [] });
+
+  afterEach(() => playSource.restore(null));
+
+  it("shows five top-level entries and folds the rest under Show more, with their count", async () => {
+    setup({ root: tidalLists });
+    expect(treeRows()).toEqual(["T1", "T2", "T3", "T4", "T5"]);
+    const more = screen.getByRole("button", { name: t("nav.tree.showMore", { count: 2 }) });
+    expect(more.querySelector(".more-count")?.textContent).toBe("2");
+    // A size, not a to-do.
+    expect(more.querySelector(".todo")).toBeNull();
+    await fireEvent.click(more);
+    expect(treeRows()).toHaveLength(7);
+    expect(layout.tree("tidal").more).toBe(true);
+  });
+
+  it("counts a folder as one, and keeps the playlist played from listed past the line, holding the record", () => {
+    playingFrom("t7");
+    setup({ root: [folder, ...tidalLists], nowSource: "tidal", playing: true });
+    expect(treeRows()).toEqual(["Evenings", "T1", "T2", "T3", "T4", "T7"]);
+    expect(
+      screen.getByRole("button", { name: t("nav.playlistWithStatus", { playlist: "T7", status: t("nav.source.playing") }) }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "TIDAL" }).querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("none");
+  });
+
+  it("keeps the folder holding the playlist played from; the record stays on TIDAL while it is closed", () => {
+    layout.setTreeSplit("tidal", 0);
+    playingFrom("late");
+    setup({ root: [...tidalLists, folder], nowSource: "tidal", playing: true });
+    expect(treeRows()).toEqual(["Evenings"]);
+    expect(
+      screen.getByRole("button", { name: t("nav.sourceWithStatus", { source: "TIDAL", status: t("nav.source.playing") }) }),
+    ).toBeTruthy();
+    cleanup();
+    setup({ root: [...tidalLists, folder], nowSource: "tidal", playing: true, expanded: ["f1"] });
+    expect(treeRows()).toEqual(["Evenings", "Late Night"]);
+    expect(screen.getByRole("button", { name: "TIDAL" }).querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("none");
+  });
+
+  it("opens Show more when a dragged track rests on it", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
+    const elementFromPoint = document.elementFromPoint;
+    try {
+      setup({ root: tidalLists });
+      const source = document.createElement("div");
+      document.body.append(source);
+      const handle = dragSource(source, () => ({ kind: "tracks", tracks: [] }));
+      const more = screen.getByRole("button", { name: t("nav.tree.showMore", { count: 2 }) });
+      document.elementFromPoint = vi.fn(() => more);
+      pointer("pointerdown", source, 0);
+      const move = new MouseEvent("pointermove", { bubbles: true, clientX: 30, clientY: 30 });
+      Object.defineProperty(move, "pointerType", { value: "mouse" });
+      window.dispatchEvent(move);
+      vi.advanceTimersByTime(600);
+      expect(layout.tree("tidal").more).toBe(true);
+      dragDrop.cancel();
+      pointer("pointerup", window, 30);
+      vi.runOnlyPendingTimers();
+      handle.destroy();
+      source.remove();
+    } finally {
+      document.elementFromPoint = elementFromPoint;
+      vi.useRealTimers();
+    }
+  });
+
+  it("arranges the line with TIDAL's pages, and Reset puts it back at five", async () => {
+    setup({ root: tidalLists });
+    await startArranging();
+    const list = screen.getByRole("list", { name: t("nav.sourcePlaylists", { source: "TIDAL" }) });
+    expect([...list.querySelectorAll("li")].map((li) => (li.querySelector('[data-tree-row="line"]') ? "|" : li.textContent?.trim()))).toEqual([
+      "T1",
+      "T2",
+      "T3",
+      "T4",
+      "T5",
+      "|",
+      "T6",
+      "T7",
+    ]);
+    const line = list.querySelector<HTMLElement>('[data-tree-row="line"]')!;
+    await fireEvent.keyDown(line, { key: "ArrowDown", altKey: true });
+    await tick();
+    expect(layout.tree("tidal").split).toBe(6);
+    expect(document.activeElement?.getAttribute("data-tree-row")).toBe("line");
+    await fireEvent.click(screen.getByRole("button", { name: t("nav.arrange.resetLabel") }));
+    expect(layout.tree("tidal").split).toBe(5);
   });
 });
 

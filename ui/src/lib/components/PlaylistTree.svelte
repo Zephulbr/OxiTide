@@ -13,7 +13,7 @@
   import { collaboratorsDialog } from "../collaborators.svelte";
   import type { Nav } from "../nav.svelte";
   import { playlistRecency } from "../playlistRecency.svelte";
-  import { filterCollectionEntries, sortCollectionEntries } from "../playlistSort";
+  import { shownEntries } from "../playlistSort";
   import { playlistView } from "../playlistView.svelte";
   import { playSource, playlistRowState } from "../playSource.svelte";
   import Icon from "./Icon.svelte";
@@ -53,13 +53,7 @@
 
   // Folders first, then the selected sort/filter; reactive so pressing Play or
   // changing the header menu reorders the tree immediately.
-  const rows = $derived(
-    sortCollectionEntries(filterCollectionEntries(entries, view.prefs.filter), {
-      sort: view.prefs.sort,
-      dir: view.prefs.dir,
-      rank: (uuid) => recency.rank(uuid),
-    }),
-  );
+  const rows = $derived(shownEntries(entries, view.prefs, (uuid) => recency.rank(uuid)));
 
   function openFolder(id: string, label: string) {
     nav.goto({ name: "folder", id, label });

@@ -5,6 +5,7 @@ import type { ComponentProps } from "svelte";
 import type { AnalysisStatus, Config, LocalRootDto, SourceInfo, SourceState } from "../../api";
 import { systemClock } from "../../clock.svelte";
 import type { Toasts } from "../../toasts.svelte";
+import { sidebarLayout } from "../../sidebarLayout.svelte";
 import { sources } from "../../sources.svelte";
 import { tagHealth } from "../../tagHealth.svelte";
 import { issue, report } from "../../tagHealthFixtures";
@@ -176,6 +177,21 @@ describe("Local's tag health row", () => {
     expect(row.textContent).toContain(t("tagHealth.settings.description", { count: 2 }));
     await fireEvent.click(within(row).getByRole("button", { name: t("tagHealth.settings.open") }));
     expect(onOpenTagHealth).toHaveBeenCalledTimes(1);
+  });
+
+  it("has a switch for the sidebar's count, and keeps its own count either way", async () => {
+    mocks.api.localTagHealth.mockResolvedValue(report({ issues: [issue("missing_title", "A")] }));
+    await tagHealth.refresh();
+    const layout = sidebarLayout();
+    layout.setIssueCount(true);
+    renderPanel();
+    const toggle = screen.getByRole("checkbox", { name: t("tagHealth.settings.sidebarCount") }) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    await fireEvent.click(toggle);
+    expect(layout.prefs.issueCount).toBe(false);
+    const row = document.querySelector('[data-source-card="local"] [data-setting="local-tag-health"]') as HTMLElement;
+    expect(row.textContent).toContain(t("tagHealth.settings.description", { count: 1 }));
+    layout.setIssueCount(true);
   });
 
   it("says nothing about the count while no check has finished, rather than a false all-clear", async () => {

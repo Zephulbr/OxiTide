@@ -3321,8 +3321,8 @@
   },
   "nav.arrange.resetLabel": {
     "status": "machine",
-    "source": "adbdfdce",
-    "draft": "45201403"
+    "source": "9ca59eb6",
+    "draft": "dd100e59"
   },
   "nav.arrange.view": {
     "status": "machine",
@@ -3358,6 +3358,46 @@
     "status": "machine",
     "source": "606d79e7",
     "draft": "a00c81b6"
+  },
+  "nav.arrange.ownHint": {
+    "status": "machine",
+    "source": "bc9a7149",
+    "draft": "a0842f24"
+  },
+  "nav.own.pin": {
+    "status": "machine",
+    "source": "e961fa7b",
+    "draft": "625ba24d"
+  },
+  "nav.own.unpin": {
+    "status": "machine",
+    "source": "ee3c7161",
+    "draft": "275e379d"
+  },
+  "nav.own.pinNamed": {
+    "status": "machine",
+    "source": "7791a21e",
+    "draft": "46123bf3"
+  },
+  "nav.own.unpinNamed": {
+    "status": "machine",
+    "source": "7c9d88d3",
+    "draft": "64af88c7"
+  },
+  "nav.own.showMore": {
+    "status": "machine",
+    "source": "3ac21837",
+    "draft": "979d7ca4"
+  },
+  "nav.tree.showMore": {
+    "status": "machine",
+    "source": "9727376d",
+    "draft": "06957c87"
+  },
+  "nav.sourcePlaylists": {
+    "status": "machine",
+    "source": "dd2a688a",
+    "draft": "11708e33"
   },
   "folder.color.red": {
     "status": "machine",
@@ -8464,6 +8504,21 @@
     "source": "39affbf9",
     "draft": "da804c5c"
   },
+  "nav.showMoreIssues": {
+    "status": "machine",
+    "source": "bb4a9ae9",
+    "draft": "0933bd28"
+  },
+  "nav.tagHealth.hideCount": {
+    "status": "machine",
+    "source": "8733e131",
+    "draft": "d8120804"
+  },
+  "nav.tagHealth.showCount": {
+    "status": "machine",
+    "source": "c5604ac8",
+    "draft": "5fd77277"
+  },
   "tagHealth.summary": {
     "status": "machine",
     "source": "c1af0ce0",
@@ -8808,6 +8863,16 @@
     "status": "machine",
     "source": "aff0766a",
     "draft": "5efbcc5e"
+  },
+  "tagHealth.settings.sidebarCount": {
+    "status": "machine",
+    "source": "03346eb3",
+    "draft": "5a31f110"
+  },
+  "tagHealth.settings.sidebarCountDescription": {
+    "status": "machine",
+    "source": "6d3ed837",
+    "draft": "833d2e48"
   },
   "settings.keywords.tagHealth": {
     "status": "machine",

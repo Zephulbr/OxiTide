@@ -2,14 +2,21 @@ import { describe, expect, it } from "vitest";
 import { LAYOUT_KEY } from "./collectionLayout.svelte";
 import {
   LINE,
+  OWN_SPLIT,
   SIDEBAR_LAYOUT_KEY,
+  TREE_SPLIT,
+  arrangeOwn,
   createSidebarLayout,
   fromRows,
+  lineRows,
   migrateCollectionLayout,
   morePages,
   moveItem,
+  normalizeOwn,
+  normalizeTree,
   normalizePages,
   normalizeSidebarLayout,
+  ownRestRows,
   reorderSubset,
   shownPages,
   toRows,
@@ -90,6 +97,79 @@ describe("the sources' order", () => {
   });
 });
 
+describe("OxiTide playlists' order and line", () => {
+  /// The backend's order: most recently changed first.
+  const list = ["a", "b", "c", "d", "e", "f", "g"].map((id) => ({ id }));
+  const ids = (items: readonly { id: string }[]) => items.map((item) => item.id);
+  const own = (split: number, pinned: string[] = [], more = false) => ({ split, more, pinned });
+
+  it("puts pins first, in pin order, then the rest by recency", () => {
+    const arranged = arrangeOwn(list, own(5, ["f", "c"]));
+    expect(ids(arranged.order)).toEqual(["f", "c", "a", "b", "d", "e", "g"]);
+    expect(arranged.pinned).toEqual(["f", "c"]);
+    expect(arranged.split).toBe(5);
+  });
+
+  it("skips the pins of playlists the list lacks, without forgetting them", () => {
+    const layout = own(5, ["gone", "d"]);
+    const arranged = arrangeOwn(list, layout);
+    expect(arranged.pinned).toEqual(["d"]);
+    expect(ids(arranged.order).slice(0, 2)).toEqual(["d", "a"]);
+    expect(layout.pinned).toEqual(["gone", "d"]);
+    // A list not loaded yet: nothing shows, every pin stays saved.
+    expect(arrangeOwn([], layout)).toEqual({ order: [], pinned: [], split: 0 });
+  });
+
+  it("never puts the line above a pin, nor past the list", () => {
+    expect(arrangeOwn(list, own(1, ["a", "b", "c"])).split).toBe(3);
+    expect(arrangeOwn(list, own(0)).split).toBe(0);
+    expect(arrangeOwn(list, own(50)).split).toBe(7);
+  });
+
+  it("lists the rows above the line and counts the rest under Show more", () => {
+    const rest = ownRestRows(arrangeOwn(list, own(3)), false, []);
+    expect(ids(rest.rows)).toEqual(["a", "b", "c"]);
+    expect(rest).toMatchObject({ hidden: 4, hasMore: true });
+    expect(ids(ownRestRows(arrangeOwn(list, own(3)), true, []).rows)).toHaveLength(7);
+    expect(ownRestRows(arrangeOwn(list, own(7)), false, [])).toMatchObject({ hidden: 0, hasMore: false });
+  });
+
+  it("keeps the playlist played from, and the one open, listed in their place", () => {
+    const rest = ownRestRows(arrangeOwn(list, own(2)), false, ["f", null, "d"]);
+    expect(ids(rest.rows)).toEqual(["a", "b", "d", "f"]);
+    expect(rest.hidden).toBe(3);
+  });
+});
+
+describe("a playlist tree's line", () => {
+  it("cuts a list at the line, keeping a held row listed in its place", () => {
+    const order = ["a", "b", "c", "d", "e", "f"];
+    expect(lineRows(order, 2, false, () => false)).toEqual({ rows: ["a", "b"], hidden: 4, hasMore: true });
+    expect(lineRows(order, 2, false, (item) => item === "e")).toEqual({ rows: ["a", "b", "e"], hidden: 3, hasMore: true });
+    expect(lineRows(order, 2, true, () => false).rows).toHaveLength(6);
+    expect(lineRows(order, 9, false, () => false)).toEqual({ rows: order, hidden: 0, hasMore: false });
+  });
+
+  it("reads saved trees, defaulting the line to five", () => {
+    expect(normalizeTree(undefined)).toEqual({ split: TREE_SPLIT, more: false });
+    expect(normalizeTree({ split: 3, more: true })).toEqual({ split: 3, more: true });
+    expect(normalizeTree({ split: -2 }).split).toBe(TREE_SPLIT);
+    const prefs = normalizeSidebarLayout({ trees: { tidal: { split: 8 }, "Bad Key": { split: 1 } } });
+    expect(prefs.trees).toEqual({ tidal: { split: 8, more: false } });
+  });
+
+  it("moves the tree's line and Show more, and Reset puts the line back, keeping Show more", () => {
+    const storage = fakeStorage();
+    const layout = createSidebarLayout(storage);
+    expect(layout.tree("tidal")).toEqual({ split: 5, more: false });
+    layout.setTreeSplit("tidal", 9);
+    layout.setTreeMore("tidal", true);
+    expect(storage.saved()).toMatchObject({ trees: { tidal: { split: 9, more: true } } });
+    layout.reset();
+    expect(layout.tree("tidal")).toEqual({ split: 5, more: true });
+  });
+});
+
 describe("saved sidebar layouts", () => {
   it("reads each field and drops anything malformed", () => {
     const prefs = normalizeSidebarLayout({
@@ -106,7 +186,31 @@ describe("saved sidebar layouts", () => {
     expect(normalizeSidebarLayout({ view: "grid" }).view).toBe("stacked");
     expect(normalizeSidebarLayout({ expanded: ["local", "local", 3, "tidal"] }).expanded).toEqual(["local", "tidal"]);
     expect(normalizeSidebarLayout({ expanded: "local" }).expanded).toBeNull();
-    expect(normalizeSidebarLayout(null)).toEqual({ view: "stacked", hidden: [], open: null, expanded: null, pages: {} });
+    expect(normalizeSidebarLayout(null)).toEqual({
+      view: "stacked",
+      hidden: [],
+      open: null,
+      expanded: null,
+      pages: {},
+      own: { split: 5, more: false, pinned: [] },
+      trees: {},
+      issueCount: true,
+    });
+    expect(normalizeSidebarLayout({ issueCount: false }).issueCount).toBe(false);
+    expect(normalizeSidebarLayout({ issueCount: "no" }).issueCount).toBe(true);
+  });
+
+  it("reads OxiTide playlists' line, Show more and pins", () => {
+    expect(normalizeSidebarLayout({ own: { split: 2, more: true, pinned: ["a", "b", "a", 3, ""] } }).own).toEqual({
+      split: 2,
+      more: true,
+      pinned: ["a", "b"],
+    });
+    expect(normalizeOwn({ split: 0 }).split).toBe(0);
+    // Not an integer of 0 or more: the default five.
+    for (const split of [-1, 2.5, "3", null, Number.NaN]) expect(normalizeOwn({ split }).split).toBe(OWN_SPLIT);
+    expect(normalizeOwn({ more: "yes", pinned: "a" })).toEqual({ split: 5, more: false, pinned: [] });
+    expect(normalizeOwn([])).toEqual({ split: 5, more: false, pinned: [] });
   });
 
   it("turns the old My Collection layout into TIDAL's pages, Feed first and shown", () => {
@@ -182,6 +286,36 @@ describe("the sidebar layout store", () => {
     expect(layout.prefs.hidden).toEqual([]);
     expect(layout.prefs.view).toBe("switcher");
     expect(layout.prefs.open).toBe("local");
+  });
+
+  it("pins, unpins and moves the playlists' line, and saves them", () => {
+    const storage = fakeStorage();
+    const layout = createSidebarLayout(storage);
+    layout.setPinned("a", true);
+    layout.setPinned("b", true);
+    layout.setPinned("a", true);
+    layout.setOwnSplit(2);
+    layout.setOwnMore(true);
+    expect(storage.saved()).toMatchObject({ own: { split: 2, more: true, pinned: ["a", "b"] } });
+    layout.setPinned("a", false);
+    layout.setOwnSplit(-4);
+    expect(layout.prefs.own).toEqual({ split: 0, more: true, pinned: ["b"] });
+  });
+
+  it("moves a pin among the ones shown, leaving a pin the list lacks in its place", () => {
+    const layout = createSidebarLayout(fakeStorage({ [SIDEBAR_LAYOUT_KEY]: JSON.stringify({ own: { pinned: ["a", "gone", "b", "c"] } }) }));
+    // The sidebar shows a, b, c: moving c to the top keeps "gone" saved.
+    layout.movePin(["a", "b", "c"], 2, 0);
+    expect(layout.prefs.own.pinned).toEqual(["c", "gone", "a", "b"]);
+  });
+
+  it("resets the playlists' line to five, keeping the pins and Show more", () => {
+    const layout = createSidebarLayout(fakeStorage());
+    layout.setPinned("a", true);
+    layout.setOwnSplit(1);
+    layout.setOwnMore(true);
+    layout.reset();
+    expect(layout.prefs.own).toEqual({ split: OWN_SPLIT, more: true, pinned: ["a"] });
   });
 
   it("has no pages for a kind without a catalog", () => {

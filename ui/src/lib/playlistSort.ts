@@ -90,9 +90,27 @@ export interface ShownTree {
   isExpanded(folderId: string): boolean;
 }
 
+/// One level of the sidebar's tree as it draws it: filtered, then sorted (folders first).
+export function shownEntries(
+  entries: readonly CollectionEntry[],
+  view: { sort: PlaylistSortKey; dir: SortDirection; filter: PlaylistFilter },
+  rank: (uuid: string) => number,
+): CollectionEntry[] {
+  return sortCollectionEntries(filterCollectionEntries(entries, view.filter), { sort: view.sort, dir: view.dir, rank });
+}
+
+/// Whether a tree entry is the playlist `uuid`, or a folder holding it at any depth among the
+/// folders loaded so far. The tree's line keeps such a top-level entry listed (SB-D11).
+export function entryHolds(tree: Pick<ShownTree, "children">, entry: CollectionEntry, uuid: string, depth = 0): boolean {
+  if (entry.kind !== "folder") return entry.uuid === uuid;
+  if (depth >= 32) return false;
+  return (tree.children(entry.id) ?? []).some((child) => entryHolds(tree, child, uuid, depth + 1));
+}
+
 /// Whether the sidebar's playlist tree draws playlist `uuid`'s row: at the root or inside
 /// folders that are all expanded, and kept by the filter (as `PlaylistTree` renders them).
-/// A row scrolled out of view still counts.
+/// A row scrolled out of view still counts. The tree's line never hides it: it keeps the
+/// playlist played from, or the top-level folder holding it, listed (SB-D11).
 export function treeShowsPlaylist(tree: ShownTree, filter: PlaylistFilter, uuid: string): boolean {
   const visit = (entries: readonly CollectionEntry[], depth: number): boolean => {
     for (const entry of filterCollectionEntries(entries, filter)) {

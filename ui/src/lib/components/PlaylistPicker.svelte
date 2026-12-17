@@ -9,6 +9,7 @@
   import Cover from "./Cover.svelte";
   import Icon from "./Icon.svelte";
   import Modal from "./Modal.svelte";
+  import Segmented from "./settings/Segmented.svelte";
   import { t, tSplit } from "../i18n.svelte";
 
   let {
@@ -105,9 +106,17 @@
 <!-- Keep one / Add both, for one duplicate (`label` names it) or all of them.
      Neither half is pressed when the rows are mixed. -->
 {#snippet segmented(keep: boolean, both: boolean, onKeep: () => void, onBoth: () => void, label?: string)}
-  <span class="seg" role="group" aria-label={label ? t("picker.duplicateChoice", { title: label }) : t("picker.allDuplicates")}>
-    <button class:on={keep} aria-pressed={keep} onclick={onKeep}>{t("picker.keepOne")}</button>
-    <button class:on={both} aria-pressed={both} onclick={onBoth}>{t("picker.addBoth")}</button>
+  <span class="seg">
+    <Segmented
+      size="small"
+      value={keep ? "keep" : both ? "both" : null}
+      options={[
+        { value: "keep", label: t("picker.keepOne") },
+        { value: "both", label: t("picker.addBoth") },
+      ]}
+      label={label ? t("picker.duplicateChoice", { title: label }) : t("picker.allDuplicates")}
+      onchange={(choice) => (choice === "keep" ? onKeep() : onBoth())}
+    />
   </span>
 {/snippet}
 
@@ -548,32 +557,10 @@
   .dupe-artist {
     font-size: 13px;
   }
-  /* Keep one / Add both: a two-part switch; the chosen half is filled. */
+  /* Keep one / Add both: the shared choice control, kept at its own width. */
   .seg {
     flex: 0 0 auto;
     display: inline-flex;
-    padding: 2px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--surface-2);
-  }
-  .seg button {
-    padding: 5px 11px;
-    border-radius: 999px;
-    color: var(--text-muted);
-    font-size: 12.5px;
-    font-weight: 600;
-    white-space: nowrap;
-    transition:
-      background var(--dur-micro) var(--ease-enter),
-      color var(--dur-micro) var(--ease-enter);
-  }
-  .seg button:hover:not(.on) {
-    color: var(--text);
-  }
-  .seg button.on {
-    background: var(--accent);
-    color: var(--on-accent);
   }
   .create {
     min-width: min(460px, 76vw);

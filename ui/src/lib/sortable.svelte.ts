@@ -21,6 +21,8 @@ export interface Sortable {
 export function createSortable(options: {
   list: () => HTMLElement | null;
   onMove: (from: number, to: number) => void;
+  /// The indexes the row at `index` may land on, first and last; the whole list by default.
+  range?: (index: number) => readonly [number, number];
 }): Sortable {
   let held: { index: number; x: number; y: number; boxes: SlotBox[]; min: number; max: number } | null = null;
   let drag = $state<{ from: number; to: number; dy: number } | null>(null);
@@ -51,7 +53,8 @@ export function createSortable(options: {
       return { top: rect.top, height: rect.height };
     });
     if (!boxes[index]) return;
-    const { min, max } = dragBounds(boxes, index);
+    const [lo, hi] = options.range?.(index) ?? [0, boxes.length - 1];
+    const { min, max } = dragBounds(boxes, index, lo, hi);
     held = { index, x: event.clientX, y: event.clientY, boxes, min, max };
     dragged = false;
     listen(true);

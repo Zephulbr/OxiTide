@@ -78,6 +78,63 @@ From the side chat's prototype `record-and-pages.html` (spec "Revised 2026-12-16
 - **Tests:** `treeShowsPlaylist`, and five Sidebar cases (a listed row, a closed folder, an open
   folder, an OxiTide row, the rail).
 
+## Fourth commit: OxiTide playlists' line and pins (2026-12-16)
+
+From the side chat's prototype `own-playlists-pins.html` (SB-D11; amends SB-D7, SB-D8, SB-D9).
+- **Store:** `sidebarLayout` gains `own: { split, more, pinned }` (`normalizeOwn`), the pure
+  `arrangeOwn` (pins first, the line never above a pin) and `ownRestRows` (rows at rest, keeping
+  the played-from and open playlists), and `setOwnSplit`, `setOwnMore`, `setPinned` and `movePin`
+  (`reorderSubset`, so a pin the list lacks keeps its place). Reset puts the line back at five.
+- **Sidebar:** the rows at rest, Show more with its count and the drag spring, pinned rows' `pin`
+  icon, the row menu (`menuFor`), the rail's menu pinned first. The pencil moves to the rule
+  above the playlists; the bar, Done's focus and Esc move from `SidebarArrange` to `Sidebar`.
+- **Arrange:** `OwnArrange.svelte` (pin toggles, pinned rows and the line dragging within their
+  ranges); `ArrangeLine.svelte` is the line row both lists share. `createSortable` takes an
+  optional `range`, and `sortTarget` now reaches the last slot (a drag to the end stopped one row
+  short, since `dragBounds` stops it level with the last row's middle).
+- **Playlist page:** *Pin to top* / *Unpin* first in its "…" menu; deleting a playlist unpins it.
+- **Text:** `nav.own.*` and `nav.arrange.ownHint` are new; `nav.arrange.resetLabel` now names the
+  lines too. Machine drafts in every language.
+- **Tests:** the store's normalisation, ordering and methods; `sortGeometry`'s end slot and range;
+  Sidebar cases for the line and count, pins past the line, the row menu, the played-from and open
+  rows kept listed, pins before the list loads, the rail's menu, the Show more spring, and
+  Arrange (its bar, the line's keys and drag, pin toggles and pin order, Esc); the playlist page's
+  pin item and unpin on delete.
+
+## 2026-12-16 series (side chat items #6, #7, the TIDAL tree's line, #5, #3)
+
+One commit each.
+- **#6, sizes and to-dos (SB-D12):** `SourceNav` draws Tag health's count as a to-do (`.todo`: the
+  warning dot, then the number at full strength), moves it onto Show more while Tag health is
+  under the line (`nav.showMoreIssues`), and gives Tag health a right-click item to hide it
+  (`issueMenu`). `sidebarLayout` stores `issueCount`; Local's Settings card has the matching
+  switch. Tests: `SidebarTagHealth` (look, Show more, closed source, hiding, the flyout),
+  `SourcesPanel` (the switch), `sidebarLayout` (normalising).
+- **#7, the chevron:** Stacked's source head ends in a `.chev` (`chevron-right`, 14px), shown on
+  hover and `:focus-visible`, rotated 90° while open (`.glide` transition). Test: in Stacked heads
+  only.
+- **TIDAL tree's line (SB-D11):** `sidebarLayout` gains `trees` (`normalizeTree`, `tree`,
+  `setTreeSplit`, `setTreeMore`; Reset puts the line back at five) and the generic `lineRows`
+  (`ownRestRows` now uses it). `playlistSort` gains `shownEntries` (the tree's filter and sort,
+  shared with `PlaylistTree`) and `entryHolds`. `SourceNav.treeLine` cuts the root and passes
+  the rows to `PlaylistTree`; Show more follows with a size count and the spring.
+  `TreeLineArrange.svelte` arranges the line under TIDAL's pages. Tests: the helpers, and Sidebar
+  cases (five shown and the count, a folder as one, the played-from playlist kept with the
+  record, the holding folder kept with the record on TIDAL until it opens, the spring, Arrange
+  and Reset).
+- **#5, the top row (variant A, owner's pick):** back and forward move into `.top-actions`
+  beside the wordmark (`.top-btn`, 26px), and the history row goes. Settings stays with the
+  shared pages; the footer (variant B) was built and shown, then dropped. Test: the top row's
+  buttons and their absence in the rail.
+- **#3, one choice control and one tab row (DESIGN §2.18):** `Segmented` takes the Track look (a
+  sunken track, a raised plate with a 16% accent wash, the owner's pick of three in the real
+  app), two sizes, `value` null, and radio semantics with a roving tab stop; it replaces the
+  hand-built copies in `HistoryStats`, `PlaylistPicker` and `SidebarArrange`. `slidePlate` now
+  also scales from the old plate's size. `Tabs.svelte` replaces History's and ArtistAll's rows
+  (ArtistAll's sliding underline, now transform only). `rack.css` hides the plate. Tests moved
+  from `aria-pressed` buttons to radios; new ones for the roving stop, the arrows, the mixed
+  state and `Tabs`.
+
 ## Checks
 
 - `npm --prefix ui run check`

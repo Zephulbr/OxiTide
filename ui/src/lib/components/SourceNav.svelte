@@ -12,10 +12,13 @@
   import type { Nav } from "../nav.svelte";
   import { createNavGlide, plateAt, slidePlate, type GlideSnapshot } from "../navMotion";
   import type { PlaylistActions } from "../playlists.svelte";
+  import { playlistRecency } from "../playlistRecency.svelte";
+  import { entryHolds, shownEntries } from "../playlistSort";
   import { playlistView } from "../playlistView.svelte";
   import { playlistViewMenuItems } from "../playlistViewMenu";
+  import { playSource } from "../playSource.svelte";
   import { portal } from "../portal";
-  import { morePages, shownPages, type SidebarLayout, type SourcesView } from "../sidebarLayout.svelte";
+  import { lineRows, morePages, shownPages, type SidebarLayout, type SourcesView } from "../sidebarLayout.svelte";
   import { pageActive, pageCatalog, type SidebarPage } from "../sidebarPages";
   import { sources, type SourceEntry } from "../sources.svelte";
   import { sourceStatus, type SourceStatus } from "../sourceStatus";
@@ -85,6 +88,29 @@
   } = $props();
 
   const openEntry = $derived(list.find((entry) => entry.key === openKey) ?? null);
+
+  // ---- Tag health's to-do (SB-D12) ----
+
+  const TAG_HEALTH = "local-tag-health";
+  /// Tag health's issue count as the sidebar shows it: none while the user hid it.
+  const issues = $derived(layout.prefs.issueCount ? tagHealth.count : 0);
+
+  function issueMenuItems(): MenuItem[] {
+    const shown = layout.prefs.issueCount;
+    return [
+      {
+        id: "issue-count",
+        label: shown ? t("nav.tagHealth.hideCount") : t("nav.tagHealth.showCount"),
+        icon: shown ? "eye-off" : "eye",
+        run: () => layout.setIssueCount(!shown),
+      },
+    ];
+  }
+
+  /// Right-clicking Tag health hides or shows its count; other pages keep no menu.
+  function issueMenu(node: HTMLElement, page: SidebarPage) {
+    return page.key === TAG_HEALTH ? menuFor(node, issueMenuItems) : undefined;
+  }
 
   function nameOf(entry: SourceEntry): string {
     return entry.kind === "local" ? t("source.local") : entry.name;
@@ -199,6 +225,31 @@
   // ---- TIDAL's playlist tree header ----
 
   const playlistViewPrefs = playlistView();
+  const recency = playlistRecency();
+
+  /// A source's playlist tree cut by its line (SB-D11): its top-level entries as sorted and
+  /// filtered (a folder counts as one), the first `split` shown. The playlist played from, the
+  /// one open, or the top-level folder holding either (among the folders loaded), and the folder
+  /// open as the page stay listed past the line, so SB-D6's row still holds the record.
+  function treeLine(key: string) {
+    const top = shownEntries(collection.root, playlistViewPrefs.prefs, (uuid) => recency.rank(uuid));
+    const route = nav.route;
+    const held = [playSource.playlistId, route.name === "playlist" ? route.id : null].filter((id) => id !== null);
+    const openFolder = route.name === "folder" ? route.id : null;
+    const tree = layout.tree(key);
+    return lineRows(
+      top,
+      tree.split,
+      tree.more,
+      (entry) => (entry.kind === "folder" && entry.id === openFolder) || held.some((id) => entryHolds(collection, entry, id)),
+    );
+  }
+
+  /// A dragged track resting on the tree's Show more opens it, as on a closed source (SB-D5).
+  function treeMoreZone(key: string, more: boolean): DropZone {
+    const zone = `tree-more:${key}`;
+    return more ? { key: zone } : { key: zone, spring: { ms: SPRING_MS, open: () => layout.setTreeMore(key, true) } };
+  }
 
   function showAtButton(event: MouseEvent, items: MenuItem[]) {
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -325,7 +376,7 @@
 
 {#snippet pageButton(page: SidebarPage, inFlyout = false)}
   {@const active = pageActive(page, nav.route)}
-  {@const count = page.key === "local-tag-health" ? tagHealth.count : 0}
+  {@const count = page.key === TAG_HEALTH ? issues : 0}
   {@const named = count > 0 ? t("nav.tagHealthCount", { label: page.label, count }) : page.label}
   {#if inFlyout}
     <button
@@ -336,10 +387,11 @@
       aria-current={active ? "page" : undefined}
       onclick={() => goFromFly(page)}
       use:prefetchIntent={page.route}
+      use:issueMenu={page}
       aria-label={named}
     >
       <Icon name={page.icon} size={18} /><span class="label">{page.label}</span>
-      {#if count > 0}<span class="nav-count tnum">{count}</span>{/if}
+      {#if count > 0}<span class="todo tnum">{count}</span>{/if}
     </button>
   {:else}
     <button
@@ -348,12 +400,13 @@
       aria-current={active ? "page" : undefined}
       onclick={() => nav.goto(page.route)}
       use:prefetchIntent={page.route}
+      use:issueMenu={page}
       title={named}
       aria-label={named}
     >
       {#if active}<span class="pill" data-pill aria-hidden="true"></span>{/if}
       <Icon name={page.icon} /><span class="label">{page.label}</span>
-      {#if count > 0}<span class="nav-count tnum">{count}</span>{/if}
+      {#if count > 0}<span class="todo tnum">{count}</span>{/if}
     </button>
   {/if}
 {/snippet}
@@ -371,12 +424,16 @@
         {@render pageButton(catalog.pages[key])}
       {/each}
       {#if morePages(arrangement).length > 0}
+        <!-- Tag health's to-do moves onto the Show more that hides it. -->
+        {@const held = !arrangement.more && morePages(arrangement).includes(TAG_HEALTH) ? issues : 0}
         <button
           class="more"
           onclick={() => layout.setMore(entry.key, entry.kind, !arrangement.more)}
           aria-expanded={arrangement.more}
+          aria-label={held > 0 ? t("nav.showMoreIssues", { label: catalog.pages[TAG_HEALTH].label, count: held }) : undefined}
         >
-          <span>{arrangement.more ? t("nav.showLess") : t("nav.showMore")}</span>
+          <span class="more-label">{arrangement.more ? t("nav.showLess") : t("nav.showMore")}</span>
+          {#if held > 0}<span class="todo tnum">{held}</span>{/if}
           <Icon name={arrangement.more ? "chevron-up" : "chevron-down"} size={16} />
         </button>
         {#if arrangement.more}
@@ -390,7 +447,7 @@
   {#if entry.kind === "tidal"}
     <!-- TIDAL's own playlists stay in TIDAL's section (V2-D11). -->
     <div class="playlist-head">
-      <span class="playlist-title">{t("route.playlists")}</span>
+      <span class="playlist-title" id="source-playlists-{entry.key}">{t("route.playlists")}</span>
       <button class="mini" onclick={openCreateMenu} title={t("nav.newPlaylistOrFolder")} aria-label={t("nav.newPlaylistOrFolder")}>
         <Icon name="plus" size={16} />
       </button>
@@ -402,7 +459,25 @@
       {#if collection.error}
         <p class="muted tree-error">{collection.error}</p>
       {:else}
-        <PlaylistTree entries={collection.root} {collection} {nav} {actions} rail={false} {playing} {playlistActions} />
+        {@const line = treeLine(entry.key)}
+        {@const more = layout.tree(entry.key).more}
+        <PlaylistTree entries={line.rows} {collection} {nav} {actions} rail={false} {playing} {playlistActions} />
+        {#if line.hasMore && (more || line.hidden > 0)}
+          <!-- The count is a size (SB-D12): how many top-level entries Show more holds. -->
+          <button
+            class="more"
+            class:arming={dragDrop.springing === `tree-more:${entry.key}`}
+            aria-expanded={more}
+            aria-label={more ? undefined : t("nav.tree.showMore", { count: line.hidden })}
+            aria-describedby="source-playlists-{entry.key}"
+            onclick={() => layout.setTreeMore(entry.key, !more)}
+            use:dropZone={treeMoreZone(entry.key, more)}
+          >
+            <span class="more-label">{more ? t("nav.showLess") : t("nav.showMore")}</span>
+            {#if !more}<span class="more-count tnum" aria-hidden="true">{line.hidden}</span>{/if}
+            <Icon name={more ? "chevron-up" : "chevron-down"} size={16} />
+          </button>
+        {/if}
       {/if}
     </div>
   {/if}
@@ -551,6 +626,9 @@
         <SourceMarker marker={status.marker} progress={status.progress} running={playing} icon={pageCatalog(entry.kind)?.icon} />
         <span class="source-name">{nameOf(entry)}</span>
         {#if status.text}<span class="status" title={entry.message}>{status.text}</span>{/if}
+        <!-- Says the name opens and closes (hover and keyboard focus); `aria-expanded` says it to
+             assistive tech. -->
+        <span class="chev" aria-hidden="true"><Icon name="chevron-right" size={14} /></span>
       </button>
       {#if open}
         <div
@@ -627,11 +705,29 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .nav-count {
+  /* A to-do count (Tag health's issues, SB-D12): the marker's 6px warning dot, then the number at
+     full strength. Sizes (track counts, hidden playlists) stay muted; nothing shows at 0. */
+  .todo {
+    display: inline-flex;
     flex: none;
+    align-items: center;
+    gap: 6px;
     margin-left: auto;
+    color: var(--text);
     font-size: 12px;
-    opacity: 0.8;
+    font-weight: 700;
+  }
+  .todo::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--warning);
+  }
+  @media (forced-colors: active) {
+    .todo::before {
+      background: CanvasText;
+    }
   }
 
   /* A source's name: small caps, the open one at full strength. Its state, when it has one to
@@ -685,6 +781,34 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* Stacked's disclosure chevron (2026-12-16): at the row's end (after any state words), shown on
+     hover and keyboard focus, pointing right while closed and down while open. Its slot is kept
+     while hidden, so the words never shift under the pointer. */
+  .chev {
+    display: grid;
+    flex: none;
+    place-items: center;
+    margin-left: -5px;
+    color: var(--text-muted);
+    opacity: 0;
+  }
+  .source-head:hover .chev,
+  .source-head:focus-visible .chev {
+    opacity: 1;
+  }
+  .source-head.open .chev {
+    transform: rotate(90deg);
+  }
+  .glide .chev {
+    transition:
+      transform var(--dur-state) var(--ease-in-out),
+      opacity var(--dur-micro) var(--ease-enter);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .glide .chev {
+      transition: none;
+    }
+  }
   .source-pages {
     display: flex;
     flex-direction: column;
@@ -695,10 +819,12 @@
 
   /* Show more / Show less under a source's shown pages. */
   .more {
+    position: relative;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 8px;
     width: 100%;
+    border-radius: var(--radius-control);
     padding: 6px 9px 6px 40px;
     color: var(--text-muted);
     font-size: 12.5px;
@@ -707,6 +833,14 @@
   }
   .more:hover {
     color: var(--text);
+  }
+  .more-label {
+    flex: 1;
+  }
+  /* A size: how many entries the tree's Show more holds (SB-D12). */
+  .more-count {
+    font-size: 12px;
+    opacity: 0.8;
   }
 
   /* Switcher: the sources as equal keys in a recessed track (they wrap to a second row when
@@ -743,11 +877,15 @@
   .key.open {
     color: var(--text);
   }
+  /* The plate: the choice control's own (settings/Segmented.svelte, DESIGN §2.18), the raised
+     surface with a 16% accent wash and the raised shadow, so every sliding plate matches. */
   .plate {
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    background: var(--surface-raised);
+    background:
+      linear-gradient(color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent) 16%, transparent)),
+      var(--surface-raised);
     box-shadow: var(--shadow-raised);
     pointer-events: none;
   }
@@ -791,7 +929,8 @@
   /* A dragged track resting on a closed source: the drop ring and wash (the playlists' own),
      and with motion a fill sweeping across the name over the spring's dwell before it opens. */
   .source-head.arming,
-  .key.arming {
+  .key.arming,
+  .more.arming {
     background: color-mix(in srgb, var(--accent) 14%, transparent);
     box-shadow: inset 0 0 0 2px var(--accent);
     color: var(--text);

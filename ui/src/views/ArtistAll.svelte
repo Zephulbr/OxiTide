@@ -14,6 +14,7 @@
   import Loading from "../lib/components/Loading.svelte";
   import { edgeFade } from "../lib/edgeFade";
   import MediaCard from "../lib/components/MediaCard.svelte";
+  import Tabs from "../lib/components/Tabs.svelte";
   import TrackTable from "../lib/components/TrackTable.svelte";
   import type { ArtistTab, Nav } from "../lib/nav.svelte";
   import { cardRowFromPageItem, type CardRow } from "../lib/cardRows";
@@ -135,24 +136,6 @@
     tab === "albums" || tab === "eps" || tab === "appears" ? tab : null,
   );
 
-  let tabsEl = $state<HTMLElement | null>(null);
-  let indicator = $state({ left: 0, width: 0 });
-
-  // Slide the underline to the active tab; observing the buttons keeps the
-  // line aligned through resize and font swaps.
-  $effect(() => {
-    const row = tabsEl;
-    const active = row?.querySelector<HTMLButtonElement>(`button[data-tab="${tab}"]`);
-    if (!row || !active) return;
-    const update = () => {
-      indicator = { left: active.offsetLeft, width: active.offsetWidth };
-    };
-    update();
-    const observer = new ResizeObserver(update);
-    for (const button of row.querySelectorAll("button")) observer.observe(button);
-    return () => observer.disconnect();
-  });
-
   async function loadArtist() {
     if (artistId === null) return;
     artistError = "";
@@ -252,23 +235,14 @@
     <h2>{artist?.name ?? "Artist"}</h2>
   </div>
 
-  <nav class="tabs" aria-label={t("artist.sections")} bind:this={tabsEl}>
-    {#each TABS as entry (entry.id)}
-      <button
-        class:active={tab === entry.id}
-        data-tab={entry.id}
-        aria-current={tab === entry.id ? "page" : undefined}
-        onclick={() => nav.replace({ name: "artist-all", id, tab: entry.id })}
-      >{t(entry.label)}</button>
-    {/each}
-    {#if indicator.width > 0}
-      <span
-        class="tab-underline"
-        style:left="{indicator.left}px"
-        style:width="{indicator.width}px"
-      ></span>
-    {/if}
-  </nav>
+  <div class="tabs-slot">
+    <Tabs
+      items={TABS.map((entry) => ({ id: entry.id, label: t(entry.label) }))}
+      current={tab}
+      label={t("artist.sections")}
+      onselect={(next) => nav.replace({ name: "artist-all", id, tab: next })}
+    />
+  </div>
 
 {#if tab === "tracks"}
   <div class="list-head">
@@ -387,38 +361,8 @@
     font-size: var(--page-title-size, 32px);
     line-height: 1.1;
   }
-  .tabs {
-    position: relative;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 26px;
+  .tabs-slot {
     margin-bottom: 16px;
-    border-bottom: 1px solid var(--line);
-  }
-  .tabs button {
-    position: relative;
-    height: 38px;
-    padding: 0 2px;
-    color: var(--text-muted);
-    font-size: 14px;
-    font-weight: 600;
-  }
-  .tabs button:hover {
-    color: var(--text);
-  }
-  .tabs button.active {
-    color: var(--text);
-  }
-  .tab-underline {
-    position: absolute;
-    bottom: -1px;
-    left: 0;
-    height: 2px;
-    border-radius: 2px;
-    background: var(--accent);
-    transition:
-      left var(--dur-state) var(--ease-in-out),
-      width var(--dur-state) var(--ease-in-out);
   }
   .tab-body {
     flex: 1 1 auto;

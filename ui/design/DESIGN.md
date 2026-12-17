@@ -51,7 +51,7 @@ current system and must be updated in the same change that alters it.
 | Text / secondary text | `--text`, `--text-muted` | ≥ 4.5:1 on their surface |
 | Accent + text on accent | `--accent`, `--on-accent` | Dynamic (Full by default) over the brand warm white; Rack: lamp |
 | Surfaces | `--surface-1..3`, `--surface-float` | Raised layers; float = menus/popovers |
-| Sunken / raised pair | `--surface-sunken` + `--shadow-sunken`, `--surface-raised` + `--shadow-raised` | A control set into its surface (a shaded well with a `--line` inset) and a plate raised on it (a small dark drop shadow and a light inset edge; never a glow): the sidebar's Switcher track and plate (§2.17). Light theme: a faint warm well and a near-white plate; Studio Neutral/Black lift the plate without the warm tint; forced colours: `Canvas`, no shadows |
+| Sunken / raised pair | `--surface-sunken` + `--shadow-sunken`, `--surface-raised` + `--shadow-raised` | A control set into its surface (a shaded well with a `--line` inset) and a plate raised on it, lit from above (owner, 2026-12-16, "more depth"): a 1px light line along its top edge, a crisp 1px contact shadow, a soft 2px/6px drop shadow and a faint light rim; never a glow. The sidebar's Track keys and the choice control (§2.17, §2.18), whose plates both add a 16% accent wash. Light theme: a faint warm well and a near-white plate with a white top edge; Studio Neutral lifts the plate without the warm tint; Studio Black keeps only the top edge and rim (a shadow does not show on black); forced colours: `Canvas`, no shadows |
 | Hairlines | `--line`, `--edge-lit` | |
 | Resting depth | `--shadow-panel`, `--shadow-cover` | Neutral dark drop shadows (warm-ink and softer in light); never accent-coloured, so never a glow |
 | Semantic | `--danger`, `--success`, `--warning` | Fixed, never cover-derived |
@@ -190,7 +190,7 @@ holding hairline-separated `SettingRow`s — label and help text left, control r
 for wide controls; a row wraps by its own width (flex-wrap), so the same row works full-width,
 in a half-width column card, or in a narrow window. The page-level nav switch uses a
 container query on `.settings`, not a viewport one. Controls are one family: `Toggle`/`ToggleRow` (native checkbox over a drawn switch; the
-whole row toggles), `Segmented` (2–4 short choices; keeps the `.segmented`/`.active` hooks),
+whole row toggles), `Segmented` (2–4 short choices, the Track look, §2.18; keeps the `.segmented`/`.active` hooks),
 `Select` (longer lists or options with a hint line; the `SortSelect` panel recipe, flips
 upward near the window bottom), `Slider` (filled track, `origin="center"` for gains, vertical
 for the EQ bank), `NumberField` (clamps and writes back), `Button` (the `.tool-btn` recipe plus
@@ -1128,16 +1128,26 @@ in the sidebar, a page, and a place in the add-to-playlist picker. Nothing here 
 mode; every element reads the semantic tokens.
 
 - **Sidebar section** (`Sidebar.svelte`): under the shared pages and above the sources block
-  (§2.17), behind a 1px `--line` divider. The heading is the playlist heading of the TIDAL tree
-  (`--text-muted`, 12.5px, uppercase) reading "OxiTide playlists", with a 24px `+` icon button at
-  its right. Each playlist is a `nav-item` row of 6px by 9px padding at 14px: a 16px `list-music`
-  icon, the name (ellipsis), and the track count in 12px `--text-muted` at 80% with tabular
-  figures. The open playlist takes the accent tint of the current nav item; the playlist that is
-  playing takes the `--accent` label and the spinning now-playing mark in place of its icon. With
-  none made, a line in `--text-muted` says so. The section shows with TIDAL off or signed out,
-  because it depends on no source. The collapsed rail shows one `list-music` icon (tooltip "OxiTide
-  playlists"), which opens a menu of the playlists and *New playlist…*; the icon takes the accent
+  (§2.17), behind the 1px `--line` rule that holds Arrange sidebar's pencil. The heading is the
+  playlist heading of the TIDAL tree (`--text-muted`, 12.5px, uppercase) reading "OxiTide
+  playlists", with a 24px `+` icon button at its right. Each playlist is a `nav-item` row of 6px
+  by 9px padding at 14px: a 16px `list-music` icon (`pin` while pinned), the name (ellipsis), and
+  the track count in 12px `--text-muted` at 80% with tabular figures. The open playlist takes the
+  accent tint of the current nav item; the playlist that is playing takes the `--accent` label and
+  the spinning now-playing mark in place of its icon. With none made, a line in `--text-muted`
+  says so. The section shows with TIDAL off or signed out, because it depends on no source. The
+  collapsed rail shows one `list-music` icon (tooltip "OxiTide playlists"), which opens a menu of
+  the playlists (pinned first, with the `pin` icon) and *New playlist…*; the icon takes the accent
   tint while a playlist is open.
+- **The line and pins** (SB-D11, 2026-12-16): pinned playlists list first, then the rest by last
+  change, and the first five (the line's number, never fewer than the pins) show. Under them,
+  *Show more / Show less* in a source's pages' style (12.5px 500 `--text-muted`, indented 36px to
+  the names, a 16px chevron), with the hidden count in 12px at 80% tabular figures while
+  collapsed. The playlist played from, and the one open, stay listed in place past the line. A
+  drag resting on Show more shows a closed source's spring: the drop ring and wash, and in
+  Atmosphere the 20% accent sweep over 600 ms, then it opens. A row's right-click menu holds
+  *Open*, *Pin to top* / *Unpin* (`pin` / `pin-off`), a divider and *Arrange sidebar*; the
+  playlist page's "…" menu has the same pin item, first.
 - **Drop target** (a sidebar row): the TIDAL tree's recipe: a 14% accent wash with a 2px inset
   `--accent` ring while a drag that would be added is over it, 55% opacity for a refusal (rows
   dragged back from this playlist), `aria-busy` while an add runs, and a `Highlight` outline in
@@ -1262,11 +1272,14 @@ branches on mode; everything reads the semantic tokens.
 renders like any Local page, in the semantic tokens and the shared controls; no mode changes it.
 
 - **Entry points**: the sidebar's *Tag health* entry (one of Local's pages), with the issue count as
-  a quiet 12px tabular figure on the right (80% opacity, like a playlist's count; none at 0), its
-  name carrying it ("Tag health, 3 issues"); in the collapsed rail it is in Local's flyout, count
-  and all; and a *Tag health* row on Local's card in
-  Settings → Sources, whose description gives the count and whose *Review* button opens the page. The
-  Hi-Fi Rack shell has no sidebar, so there the Settings row is the way in.
+  a to-do (§2.17, SB-D12: the 6px `--warning` dot, a 6px gap, then the number in 12px 700 `--text`
+  tabular figures; none at 0), its name carrying it ("Tag health, 3 issues"). Under its source's
+  line, the dot and number move onto that Show more ("Show more, Tag health: 3 issues"). In the
+  collapsed rail it is in Local's flyout, count and all. Right-clicking it offers *Hide the issue
+  count* / *Show the issue count*, as does a switch under the *Tag health* row on Local's card in
+  Settings → Sources; hidden, the sidebar shows no dot or number anywhere. The card's description
+  gives the count either way, and its *Review* button opens the page. The Hi-Fi Rack shell has no
+  sidebar, so there the Settings row is the way in.
 - **Page**: the usual heading with a 14px line under it ("3 issues in 120 files checked"). The issues
   are grouped by kind, 16 kinds in a fixed order. A kind is a 15px 600-weight heading button (a
   16px chevron, its name, a pill count on `--surface-3`) that folds its group, with a 13px
@@ -1481,18 +1494,23 @@ bar. Semantic tokens only; no mode branches. Icons: Lucide `cast` for casting an
   playing" and the device ending the cast itself ("Casting to <device> ended on the device", worded
   for both a stop on it and another app taking it over) as info.
 
-### 2.17 The sidebar's sources block (spec 2026-12-09, SB-D1–SB-D10)
+### 2.17 The sidebar's sources block (spec 2026-12-09, SB-D1–SB-D12)
 
 The sidebar runs, top to bottom:
+- the top row: the wordmark, then back, forward and collapse as 26px squares 2px apart (18px
+  chevrons; `--surface-2` on hover, 38% while disabled). Back and forward joined this row on
+  2026-12-16 (owner, side chat #5, variant A); their own row went, freeing about 32px. The rail
+  keeps only the collapse button over the logo;
 - the shared pages: Home, Explore, History and Settings (Home no longer hides with TIDAL);
-- a divider, then *OxiTide playlists* (§2.10);
-- the sources rule;
+- the playlists rule, then *OxiTide playlists* (§2.10);
+- a plain divider;
 - the sources block: one ordered list of sources, exactly one open.
 
 Every element reads the semantic tokens, and none branches on mode.
-- **Sources rule:** the 1px `--line` divider above the block, with Arrange sidebar's 24px `.mini`
-  pencil (14px icon) at its right end. The pencil is at opacity 0 until the pointer is over the
-  rule or the block, or it has the focus. The line then stops 30px short of it.
+- **Playlists rule:** the 1px `--line` divider above OxiTide playlists, with Arrange sidebar's 24px
+  `.mini` pencil (14px icon) at its right end (2026-12-16; it was the rule above the sources,
+  which is now plain). The pencil is at opacity 0 until the pointer is over the sidebar, or it has
+  the focus. The line then stops 30px short of it.
 - **Marker slot** (`SourceMarker.svelte`, the only place its look lives; `sourceStatus.ts` picks
   what it shows): a 20px box, the nav icon's column in Stacked and the flyout, so names line up
   with page labels; under the name in a Track key. No source colours and no glow (AR-1). By
@@ -1531,19 +1549,31 @@ Every element reads the semantic tokens, and none branches on mode.
   moving to a source's page expands it beside the others.
   - **State words:** sit at the row's end in 11.5px 600 `--text-muted` tabular figures ("Scanning
     42%", "Offline", "Drive not connected"), with the detail as the tooltip.
+  - **Chevron** (2026-12-16): a 14px `chevron-right` in `--text-muted` at the row's very end
+    (after the state words, 6px from them), shown on hover and keyboard focus so a closed name
+    reads as something that opens. It points right while closed and turns down while open: a 90°
+    rotate over `--dur-state`, `--ease-in-out` (transform only; none in Studio or with reduced
+    motion). Its slot is kept while hidden, so the words never shift. Not in the Switcher (its keys
+    are tabs) or the rail.
   - **The open source's column:** its pages (nav items), then *Show more / Show less* (12.5px 500,
     indented to the labels, with a chevron) when pages sit under the line, then for TIDAL the
     *Playlists* heading with `+` and the view button, then the tree. 6px of air follows before the
     next source's name.
+  - **The tree's line** (SB-D11, 2026-12-16): the tree's first five top-level entries show (a
+    folder counts as one; the line is set in Arrange), the playlist played from or open (or the
+    top-level folder holding it) stays listed past it, and the same *Show more / Show less*
+    follows the tree, with the hidden count as a size (12px, 80%, tabular) while collapsed. A
+    drag resting on it shows a closed source's spring, then opens it.
 - **Switcher (Track keys):** the sources are keys in a recessed track: 3px padding, 2px gaps, an
   11px radius, `--surface-sunken` with `--shadow-sunken` (a shaded well and a 1px inset `--line`).
   - **Keys:** equal width (`flex: 1 1 0`), 48px tall, `--radius-control`. Each is at least as wide
     as its name, so keys that do not fit wrap to a second row (`flex-wrap`, no JS). The name is
     10.5px, 800, 0.08em tracking, uppercase, centred, with an ellipsis; closed keys are
     `--text-muted` (`--text` on hover), the open key `--text`.
-  - **The plate:** the open key sits on a raised plate, `--surface-raised` with `--shadow-raised`
-    (a small drop shadow and a light inset edge). In forced colours it is framed in `Highlight`
-    and the track in `GrayText`.
+  - **The plate:** the open key sits on a raised plate, the choice control's (§2.18):
+    `--surface-raised` with a 16% `--accent` wash and `--shadow-raised` (lit from above: a light
+    top edge, a contact shadow and a soft drop shadow; owner, 2026-12-16). In forced colours it is
+    framed in `Highlight` and the track in `GrayText`.
   - **The push:** a name rests at its key's middle. When the key has something in its marker slot,
     the name sits 9px up and the marker 9px below the middle.
   - **State words:** the open source's words sit on a 12px 600 `--text-muted` line under the
@@ -1558,10 +1588,16 @@ Every element reads the semantic tokens, and none branches on mode.
   - **Flyout contents:** a head with the marker slot, the name and its state words over a `--line`
     rule, then every page as an 18px-icon item. A rule separates the pages under the line.
   - **Not in the rail:** TIDAL's tree; OxiTide playlists keep their one menu button.
-- **Arrange sidebar** (`SidebarArrange.svelte`) takes the block's place. The rest of the sidebar
-  rests at 38% opacity and is inert.
+- **Arrange sidebar** covers OxiTide playlists (`OwnArrange.svelte`) and the sources
+  (`SidebarArrange.svelte`), each in its place. Back and forward disable, and the shared pages rest at 38%
+  opacity and are inert.
   - **Bar:** "Arrange sidebar" (13px 700) on an accent plate (8% wash, 24% inset ring) with
-    Reset (undo) and Done (check, `--accent`).
+    Reset (undo) and Done (check, `--accent`), where the playlists rule's pencil was.
+  - **OxiTide playlists:** the heading without its buttons, a 12px muted hint, then every playlist
+    as a 33px row with the line among them: a 26px pin toggle (16px `pin`; faint at 42% while
+    unpinned, `--accent` with a 30% accent fill while pinned), the name, the record if played
+    from (the name then `--accent`), and the grip on pinned rows only. Rows under the line are at
+    60%. Pinned rows and the line drag; unpinned rows do not.
   - **View pick:** "Show sources" with a Stacked | Switcher pair: a `--surface-2` well with a
     1px inset `--line`, the chosen half a 16% accent wash.
   - **Hint:** a 12px muted line.
@@ -1569,11 +1605,22 @@ Every element reads the semantic tokens, and none branches on mode.
     the marker slot, the name in small caps, a chevron (open: its pages show under it), the eye
     (`eye` / `eye-off`; a hidden source's row dims to 55%) and a grip.
   - **Pages:** the old edit mode's rows (33px, indented 8px): the trailing grip, 60% below the
-    line, and the line as a 2px accent rule captioned "Hidden below".
+    line, and the line as a 2px accent rule captioned "Hidden below" (`ArrangeLine.svelte`, shared
+    with the playlists).
+  - **TIDAL's tree** (`TreeLineArrange.svelte`): under TIDAL's pages, a "Playlists" heading (12px
+    600 uppercase `--text-muted`), then the tree's top-level entries as 33px rows (a 16px
+    `folder` or `list-music` icon and the name, no grip; 60% under the line) with the line among
+    them. Only the line moves.
   - **Dragging:** rows of either list drag with the edit mode's gesture. The lifted row is on
     `--surface-2` with `--shadow-panel` (a source also takes a 35% accent ring). Rows of other
     heights slide by the dragged row's pitch (`--dur-micro`, none under reduced motion) and snap
     into place on release.
+- **Counts: sizes and to-dos** (SB-D12, 2026-12-16): a size (a playlist's track count, how many
+  playlists Show more holds) is a muted 12px tabular number at 80%. A to-do (Tag health's issues)
+  is the marker's 6px `--warning` dot (`CanvasText` in forced colours), a 6px gap, and the number
+  in 12px 700 `--text` tabular figures; nothing at 0. While Tag health sits under its source's
+  line, the to-do moves onto that Show more (between the label and the chevron). A closed source
+  shows none: the dot on a source's name means the source needs the user. The user can hide it.
 - **Current page:** the shared pages and each source's pages draw the 12% accent tint as a pill of
   their own under the row's content (`.pill`, `data-pill-group` on the group), so it can glide.
 - **Motion** (`lib/navMotion.ts`): only transform and opacity; nothing animates its height. All of
@@ -1603,6 +1650,34 @@ Every element reads the semantic tokens, and none branches on mode.
   drop ring and wash (2px `--accent` inset, 14% accent) and, with motion, a 20% accent fill sweeps
   across it left to right (`scaleX`, linear, 600 ms); a `Highlight` outline in forced colours.
 
+### 2.18 One choice control and one tab row (2026-12-16, side chat #3)
+
+- **Choice control** (`settings/Segmented.svelte`, 2–4 exclusive options): the sidebar's Track
+  look. A recessed track (`--surface-sunken` + `--shadow-sunken`, 3px padding, radius
+  `--radius-control` + 3px) holds the options; the chosen one sits on a plate: `--surface-raised`
+  with a 16% `--accent` wash over it and `--shadow-raised`, lit from above (owner, 2026-12-16: the
+  wash reads on Settings' light glass cards, where a neutral plate was faint, and gives the
+  control its own look; the deeper shadow makes it a key standing out of its well). The
+  sidebar's Track keys use the same plate. The chosen label is `--text` 600, its icon `--accent`; the others `--text-muted`. With
+  motion (`appearance.navMotion`) the plate slides to the next choice and scales from the old
+  option's size (transform only, `--dur-view`, `--ease-in-out`).
+  - **Sizes:** regular (5px 12px, 13px) for Settings and pages; small (2px track, 3px 8px, 11.5px
+    700) for tight spots: History's chart, the playlist picker's duplicates, Arrange's
+    Stacked | Switcher.
+  - **Semantics:** one radio group with a roving tab stop (the chosen option, else the first);
+    the arrows, Home and End move and choose, and never reach the transport shortcuts. `value`
+    null chooses none (the picker's mixed duplicates).
+  - **Forced colours:** no plate; the chosen option takes `Highlight` / `HighlightText`, the
+    track a `GrayText` frame. **Rack:** its light-bar keys restyle `.segmented` / `.active`, and
+    the plate is hidden there.
+  - The sidebar's Track keys stay their own taller control, with the same track and plate.
+- **Section tabs** (`Tabs.svelte`): History's and an artist's sections. Text buttons (14px 600,
+  38px, 26px apart) over a 1px `--line`; the current one `--text`, underlined by a 2px `--accent`
+  line that slides to the next tab (transform only: `translateX` and `scaleX` from a fixed width,
+  `--dur-state`; none on first placement or with reduced motion; `Highlight` in forced colours).
+  Each tab is a route, so it is navigation with `aria-current`, not a tab list. Settings'
+  category list and Now Playing's spine are vertical navigation and stay their own.
+
 ## 3. Where things live
 
 | Concern | Location |
@@ -1616,7 +1691,7 @@ Every element reads the semantic tokens, and none branches on mode.
 | Window chrome (Windows) | Undecorated window: `WindowControls.svelte` caption buttons pinned top-right over every shell, `lib/titlebar.ts` drag band (top `--titlebar-h` = 32px; presses on non-controls drag, double-click maximizes). Shells without a top gutter (Mini, Rack, Rack mini) pad their top to `--titlebar-h`; the queue steps down under it. Close hover uses `--caption-close` (platform red). Snap Layouts: native overlay in `crates/oxitide-app/src/titlebar.rs`. Linux keeps the system frame. |
 | Covers | `ui/src/lib/components/Cover.svelte`, `ui/src/lib/artwork.ts` |
 | Source gate, onboarding, notices | `ui/src/lib/sourceGate.svelte.ts` (the view), `ui/src/views/Onboarding.svelte`, `ui/src/lib/components/{NoticeArea,TidalSignInForm,TidalSignInPanel,LocalFolderList}.svelte` |
-| Sidebar sources block | `ui/src/lib/components/{Sidebar,SourceNav,SidebarArrange,SourceMarker}.svelte`, `ui/src/lib/{sidebarLayout.svelte,sidebarPages,sourceStatus,navMotion,sortable.svelte,sortGeometry}.ts` |
+| Sidebar sources block | `ui/src/lib/components/{Sidebar,SourceNav,SidebarArrange,OwnArrange,ArrangeLine,SourceMarker}.svelte`, `ui/src/lib/{sidebarLayout.svelte,sidebarPages,sourceStatus,navMotion,sortable.svelte,sortGeometry}.ts` |
 | Source state chip, local Info panel, format line | `ui/src/lib/components/{SourceStateChip,LocalInfoPanel}.svelte` (the chip takes `state`, `message`, `activity`), `ui/src/lib/localFormat.ts` (the format line, the plate, the row badge, the size) |
 | Page that fails to draw | `ui/src/lib/RoutedPage.svelte`'s `svelte:boundary`: the shared `ErrorState` (message + Retry) in the page's place, padded 32px × 24px; Retry redraws the page. Every mode, no mode branch. |
 | Drag and drop | `ui/src/lib/dragDrop.svelte.ts` (controller, `dragSource` / `dropZone`), `ui/src/lib/components/DragGhost.svelte`, `ui/src/lib/playlistDrop.ts` |

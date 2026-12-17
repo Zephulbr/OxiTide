@@ -6,13 +6,21 @@
   import { createSortable } from "../sortable.svelte";
   import { sources, type SourceEntry } from "../sources.svelte";
   import { sourceStatus } from "../sourceStatus";
+  import type { CollectionTree } from "../collection.svelte";
+  import { playlistRecency } from "../playlistRecency.svelte";
+  import { shownEntries } from "../playlistSort";
+  import { playlistView } from "../playlistView.svelte";
+  import ArrangeLine from "./ArrangeLine.svelte";
   import Icon from "./Icon.svelte";
+  import Segmented from "./settings/Segmented.svelte";
   import SourceMarker from "./SourceMarker.svelte";
+  import TreeLineArrange from "./TreeLineArrange.svelte";
 
-  /// Arrange sidebar (spec 2026-12-09 sidebar sources, SB-D7): one mode for the whole sources
-  /// block. Drag a source (or Alt+Up/Down) to move it, which writes the sources' order; the eye
-  /// hides it from the sidebar; opening a source arranges its pages with the line, as My
-  /// Collection's edit mode did. It also picks Stacked or Switcher. Esc or Done ends it.
+  /// Arrange sidebar's sources part (spec 2026-12-09 sidebar sources, SB-D7). Drag a source (or
+  /// Alt+Up/Down) to move it, which writes the sources' order; the eye hides it from the
+  /// sidebar; opening a source arranges its pages with the line, as My Collection's edit mode
+  /// did. It also picks Stacked or Switcher. The mode's bar (Reset, Done), Esc and OxiTide's
+  /// playlists are the sidebar's.
   let {
     list,
     hidden,
@@ -21,9 +29,11 @@
     initialOpen,
     nowSource,
     playing = false,
+    collection,
     onMoveSource,
-    onDone,
   }: {
+    /// TIDAL's playlist tree, whose line arranges with TIDAL's pages.
+    collection: CollectionTree;
     /// Every source the sidebar can show, hidden ones included, in order.
     list: readonly SourceEntry[];
     hidden: readonly string[];
@@ -38,18 +48,18 @@
     playing?: boolean;
     /// Moves a source within `list`; the caller writes the full order.
     onMoveSource: (from: number, to: number) => void;
-    onDone: () => void;
   } = $props();
 
+  const treeView = playlistView();
+  const recency = playlistRecency();
+
   let expanded = $state<string | null>(null);
-  let doneButton = $state<HTMLButtonElement | null>(null);
   let sourceListEl = $state<HTMLElement | null>(null);
   let pageListEl = $state<HTMLElement | null>(null);
   let announce = $state("");
 
   onMount(() => {
     expanded = initialOpen;
-    doneButton?.focus();
   });
 
   const expandedEntry = $derived(list.find((entry) => entry.key === expanded) ?? null);
@@ -123,58 +133,25 @@
     pageListEl?.querySelector<HTMLElement>(`[data-page-row="${row}"]`)?.focus();
   }
 
-  // ---- Stacked or Switcher: a radio pair, the arrows switch ----
-
-  const VIEWS: readonly SourcesView[] = ["stacked", "switcher"];
-
-  async function onViewKey(event: KeyboardEvent) {
-    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
-    event.preventDefault();
-    const next = view === "stacked" ? "switcher" : "stacked";
-    layout.setView(next);
-    await tick();
-    document.querySelector<HTMLElement>(`[data-view="${next}"]`)?.focus();
-  }
-
-  function onKey(event: KeyboardEvent) {
-    if (event.key !== "Escape" || event.defaultPrevented) return;
-    event.preventDefault();
-    onDone();
-  }
-
   $effect(() => () => {
     sourceSort.cancel();
     pageSort.cancel();
   });
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="arrange" onkeydown={onKey}>
-  <div class="bar">
-    <span class="title">{t("nav.arrange.title")}</span>
-    <button class="mini" onclick={() => layout.reset()} title={t("nav.collection.reset")} aria-label={t("nav.arrange.resetLabel")}>
-      <Icon name="undo-2" size={16} />
-    </button>
-    <button class="mini done" bind:this={doneButton} onclick={onDone} title={t("common.done")} aria-label={t("nav.arrange.doneLabel")}>
-      <Icon name="check" size={16} />
-    </button>
-  </div>
-
+<div class="arrange">
   <div class="view-pick">
-    <span id="arrange-view-label">{t("nav.arrange.view")}</span>
-    <div class="seg" role="radiogroup" aria-labelledby="arrange-view-label">
-      {#each VIEWS as option (option)}
-        <button
-          role="radio"
-          data-view={option}
-          class:on={view === option}
-          aria-checked={view === option}
-          tabindex={view === option ? 0 : -1}
-          onclick={() => layout.setView(option)}
-          onkeydown={onViewKey}
-        >{option === "stacked" ? t("nav.arrange.stacked") : t("nav.arrange.switcher")}</button>
-      {/each}
-    </div>
+    <span aria-hidden="true">{t("nav.arrange.view")}</span>
+    <Segmented
+      size="small"
+      value={view}
+      options={[
+        { value: "stacked", label: t("nav.arrange.stacked") },
+        { value: "switcher", label: t("nav.arrange.switcher") },
+      ]}
+      label={t("nav.arrange.view")}
+      onchange={(next) => layout.setView(next)}
+    />
   </div>
 
   <p class="hint" id="arrange-hint">{t("nav.arrange.hint")}</p>
@@ -230,19 +207,13 @@
             {#each rows as row, j (row)}
               <li class="slot" data-slot class:lifted={pageSort.dragging?.from === j} style:transform={pageSort.transform(j)}>
                 {#if row === LINE}
-                  <button
-                    class="page-row line-row"
+                  <ArrangeLine
+                    lifted={pageSort.dragging?.from === j}
                     data-page-row={row}
-                    aria-label={t("nav.collection.lineLabel")}
                     aria-describedby="arrange-hint"
                     onpointerdown={(event) => pageSort.press(event, j)}
                     onkeydown={(event) => onPageKey(event, j)}
-                  >
-                    <span class="rule"></span>
-                    <span class="rule-label">{t("nav.collection.hiddenBelow")}</span>
-                    <span class="rule"></span>
-                    <Icon name="grip-vertical" size={16} />
-                  </button>
+                  />
                 {:else}
                   {@const page = catalog.pages[row]}
                   <button
@@ -262,6 +233,17 @@
               </li>
             {/each}
           </ul>
+          {#if entry.kind === "tidal" && !collection.error}
+            <!-- TIDAL's playlist tree: only its line moves, with the pages' gesture (SB-D11). -->
+            <p class="tree-head">{t("route.playlists")}</p>
+            <TreeLineArrange
+              entries={shownEntries(collection.root, treeView.prefs, (uuid) => recency.rank(uuid))}
+              split={layout.tree(entry.key).split}
+              label={t("nav.sourcePlaylists", { source: nameOf(entry) })}
+              describedBy="arrange-hint"
+              onSplit={(split) => layout.setTreeSplit(entry.key, split)}
+            />
+          {/if}
         {/if}
       </li>
     {/each}
@@ -275,23 +257,6 @@
     flex-direction: column;
     gap: 2px;
   }
-  /* The mode's bar: its name with Reset and Done, on an accent-edged plate. */
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    padding: 5px 5px 5px 10px;
-    border-radius: var(--radius-control);
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 24%, transparent);
-    color: var(--text);
-    font-size: 13px;
-    font-weight: 700;
-  }
-  .title {
-    flex: 1;
-    min-width: 0;
-  }
   .mini {
     display: grid;
     place-items: center;
@@ -304,42 +269,16 @@
     background: var(--surface-2);
     color: var(--text);
   }
-  .mini.done {
-    color: var(--accent);
-  }
   .view-pick {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 6px;
-    margin: 8px 2px 2px 9px;
+    margin: 2px 2px 2px 9px;
     color: var(--text);
     font-size: 12.5px;
     font-weight: 600;
-  }
-  .seg {
-    display: flex;
-    padding: 2px;
-    border-radius: var(--radius-control);
-    background: var(--surface-2);
-    box-shadow: inset 0 0 0 1px var(--line);
-  }
-  .seg button {
-    padding: 3px 8px;
-    border-radius: calc(var(--radius-control) - 2px);
-    color: var(--text-muted);
-    font-size: 11.5px;
-    font-weight: 700;
-  }
-  .seg button.on {
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
-    color: var(--text);
-  }
-  @media (forced-colors: active) {
-    .seg button.on {
-      outline: 1px solid Highlight;
-    }
   }
   .hint {
     margin: 6px 9px 4px;
@@ -487,24 +426,12 @@
     opacity: 1;
     box-shadow: var(--shadow-panel);
   }
-  .line-row {
-    gap: 8px;
-    color: var(--accent);
-  }
-  .line-row:hover,
-  .line-row:focus-visible,
-  .slot.lifted > .line-row {
-    color: var(--accent);
-  }
-  .rule {
-    flex: 1;
-    height: 2px;
-    border-radius: 1px;
-    background: currentColor;
-    opacity: 0.55;
-  }
-  .rule-label {
-    font-size: 11.5px;
+  /* The tree's heading inside Arrange: the at-rest playlist heading's type, indented with the
+     pages. */
+  .tree-head {
+    margin: 8px 0 0 17px;
+    color: var(--text-muted);
+    font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;
