@@ -671,6 +671,8 @@
   "nav.arrange.sourceLabel": "{source}, {hidden, select, yes {ascunsă din bara laterală} other {afișată în bara laterală}}. Enter îi deschide paginile; Alt+Săgeată sus sau Alt+Săgeată jos o mută",
   "nav.arrange.sourceMoved": "{source} mutată pe poziția {position, number} din {total, number}",
   "nav.arrange.showSource": "Arată {source} în bara laterală",
+  "nav.arrange.ownSection": "Playlisturi",
+  "nav.arrange.ownLabel": "Playlisturi OxiTide, {hidden, select, yes {ascunse din bara laterală} other {afișate în bara laterală}}. Enter deschide cele fixate și linia; Alt+Săgeată sus sau Alt+Săgeată jos le mută",
   "nav.arrange.ownHint": "Playlisturile fixate rămân sus. Trage linia ca să alegi câte se văd; restul sunt sub Arată mai multe.",
   "nav.own.pin": "Fixează sus",
   "nav.own.unpin": "Anulează fixarea",

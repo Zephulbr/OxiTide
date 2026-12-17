@@ -16,8 +16,9 @@
   issue count becomes a to-do, apart from sizes, and can be hidden (SB-D12, prototype
   `counts.html`). TIDAL's playlist tree gets a line as well, without pins (SB-D11).
 - **Revised 2026-12-17** (owner, from the side-chat prototypes `rows-and-rail.html` and
-  `depth-*.html`): OxiTide playlists take TIDAL's playlist row (SB-D11), and the rail's keys show
-  their sources' logos (SB-D1).
+  `depth-*.html`): OxiTide playlists take TIDAL's playlist row (SB-D11), the rail's keys show
+  their sources' logos (SB-D1), and the playlists become a section of Arrange that can sit
+  anywhere among the sources (SB-D7, SB-D8, SB-D9).
 - **Amends:** V2-D11 in `2026-10-17-oxitide-v2-modular-sources-design.md`. The sidebar still
   groups pages by source, OxiTide playlists still have their own section, and TIDAL's playlists
   stay under TIDAL. What changes is how the groups are shown and arranged. "Sidebar order and
@@ -146,6 +147,12 @@ over tiled icons. Rejected options:
   - **OxiTide playlists** arrange in place, under their heading (which loses its new-playlist and
     import buttons): a hint, then every playlist with the line among them (SB-D11). Below them
     come the plain rule, the view choice, the sources' hint and the sources.
+    *Revised 2026-12-17 (owner, `depth-and-arrange.html`, `depth-round-two.html`):* they are a
+    section in the sources' list, with the sources' controls: a "Playlists" row (`list-music`;
+    "OxiTide playlists" as its label and tooltip), a chevron that opens their pins and line, the
+    eye and a grip. Drag or Alt+Up/Down moves it anywhere among the sources. The eye hides them at
+    rest (they stay in the add-to-playlist menu and search). The pencil sits on the first rule
+    under the shared pages, whatever comes under it. Section rows are raised keys.
   - **Sources:** drag a source, or press Alt+Up/Down, to move it. This writes `[sources]` order
     through `set_source_order`, as Settings → Sources' arrows do. The move shows at once and
     goes back if the backend refuses it.
@@ -175,12 +182,17 @@ over tiled icons. Rejected options:
   - **Migration:** on the first load the old `oxitide.collection-layout` becomes TIDAL's pages.
     Feed goes first, above the line, and the collection keeps its order, line and Show more state.
     The old key is left in place.
-  - **Order:** the sources' order stays in config.
+  - **Order:** the sources' order stays in config. The playlists' place among them is `ownAt`
+    (how many of Arrange's sources, hidden ones included, come before them; 0 by default) and
+    their eye `ownHidden`, both here (2026-12-17). Reset shows them again and keeps the place.
 
 - **SB-D9: playlists.** *OxiTide playlists* (cross-source) sit fixed above the sources block,
   showing as many as their line keeps (SB-D11). TIDAL's playlist tree sits inside TIDAL's section,
   after its pages (V2-D11). In the rail they are the one OxiTide playlists menu button (pinned
-  playlists first), and TIDAL's tree is not shown.
+  playlists first), and TIDAL's tree is not shown. *Revised 2026-12-17 (owner):* they are a
+  section that can sit above, between or below the sources (SB-D7). Stacked shows them exactly
+  there. The Switcher and the rail take the first source's place, so the playlists show above them
+  only when first, and under them otherwise; only the display changes, the place is kept.
 
 - **SB-D10: the Rack keeps its shell.** Its library tray follows the order of TIDAL's pages.
   Feed is skipped, since it has its own selector key. The Rack looks the same as before.

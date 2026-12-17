@@ -671,6 +671,8 @@
   "nav.arrange.sourceLabel": "{source}, {hidden, select, yes {hidden from the sidebar} other {shown in the sidebar}}. Enter opens its pages; Alt+Up or Alt+Down moves it",
   "nav.arrange.sourceMoved": "{source} moved to position {position, number} of {total, number}",
   "nav.arrange.showSource": "Show {source} in the sidebar",
+  "nav.arrange.ownSection": "Playlists",
+  "nav.arrange.ownLabel": "OxiTide playlists, {hidden, select, yes {hidden from the sidebar} other {shown in the sidebar}}. Enter opens their pins and line; Alt+Up or Alt+Down moves them",
   "nav.arrange.ownHint": "Pinned playlists stay on top. Drag the line to choose how many show; the rest go under Show more.",
   "nav.own.pin": "Pin to top",
   "nav.own.unpin": "Unpin",

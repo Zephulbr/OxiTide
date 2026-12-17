@@ -671,6 +671,8 @@
   "nav.arrange.sourceLabel": "{source}, {hidden, select, yes {ukryte na pasku bocznym} other {widoczne na pasku bocznym}}. Enter otwiera jego strony; Alt+strzałka w górę lub Alt+strzałka w dół je przesuwa",
   "nav.arrange.sourceMoved": "{source} przeniesiono na pozycję {position, number} z {total, number}",
   "nav.arrange.showSource": "Pokaż {source} na pasku bocznym",
+  "nav.arrange.ownSection": "Playlisty",
+  "nav.arrange.ownLabel": "Playlisty OxiTide, {hidden, select, yes {ukryte na pasku bocznym} other {widoczne na pasku bocznym}}. Enter otwiera przypięte i linię; Alt+strzałka w górę lub Alt+strzałka w dół je przesuwa",
   "nav.arrange.ownHint": "Przypięte playlisty zostają na górze. Przeciągnij linię, aby wybrać, ile ich widać; reszta jest w „Pokaż więcej”.",
   "nav.own.pin": "Przypnij na górze",
   "nav.own.unpin": "Odepnij",

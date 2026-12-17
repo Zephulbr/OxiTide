@@ -671,6 +671,8 @@
   "nav.arrange.sourceLabel": "{source}, {hidden, select, yes {oculta na barra lateral} other {exibida na barra lateral}}. Enter abre suas páginas; Alt+Seta para cima ou Alt+Seta para baixo para mover",
   "nav.arrange.sourceMoved": "{source} movida para a posição {position, number} de {total, number}",
   "nav.arrange.showSource": "Mostrar {source} na barra lateral",
+  "nav.arrange.ownSection": "Playlists",
+  "nav.arrange.ownLabel": "Playlists do OxiTide, {hidden, select, yes {ocultas na barra lateral} other {exibidas na barra lateral}}. Enter abre as fixadas e a linha; Alt+Seta para cima ou Alt+Seta para baixo para mover",
   "nav.arrange.ownHint": "As playlists fixadas ficam no topo. Arraste a linha para escolher quantas aparecem; o resto fica em Mostrar mais.",
   "nav.own.pin": "Fixar no topo",
   "nav.own.unpin": "Desafixar",

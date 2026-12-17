@@ -671,6 +671,8 @@
   "nav.arrange.sourceLabel": "{source}, {hidden, select, yes {disembunyikan dari bilah sisi} other {ditampilkan di bilah sisi}}. Enter membuka halamannya; Alt+Atas atau Alt+Bawah memindahkannya",
   "nav.arrange.sourceMoved": "{source} dipindahkan ke posisi {position, number} dari {total, number}",
   "nav.arrange.showSource": "Tampilkan {source} di bilah sisi",
+  "nav.arrange.ownSection": "Playlist",
+  "nav.arrange.ownLabel": "Playlist OxiTide, {hidden, select, yes {disembunyikan dari bilah sisi} other {ditampilkan di bilah sisi}}. Enter membuka yang disematkan dan garisnya; Alt+Atas atau Alt+Bawah memindahkannya",
   "nav.arrange.ownHint": "Playlist yang disematkan tetap di atas. Seret garis pemisah untuk memilih berapa yang ditampilkan; sisanya ada di Tampilkan lainnya.",
   "nav.own.pin": "Sematkan di atas",
   "nav.own.unpin": "Lepas sematan",

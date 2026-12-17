@@ -122,6 +122,8 @@ beforeEach(() => {
   for (const id of layout.prefs.own.pinned) layout.setPinned(id, false);
   layout.setOwnMore(false);
   layout.setTreeMore("tidal", false);
+  // Reset keeps the playlists' place: first again.
+  layout.setOwnAt(0);
   sources.apply([source("tidal"), source("local")]);
   api.setSourceOrder.mockReset();
 });
@@ -476,20 +478,31 @@ describe("OxiTide playlists: the line and pins", () => {
       [...screen.getByRole("list", { name: t("nav.oxitidePlaylists") }).querySelectorAll("li")].map((li) =>
         li.querySelector('[data-own-row="line"]') ? "|" : (li.querySelector(".name")?.textContent ?? ""),
       );
+    /// The playlists are a section among the sources (2026-12-17): opening it shows their pins
+    /// and line.
+    const openOwnSection = async () => {
+      await fireEvent.click(document.querySelector<HTMLElement>('[data-source-row="@own"]')!);
+      await tick();
+    };
 
-    it("puts its bar above the playlists, which lose their minis and show the line", async () => {
+    it("puts its bar above the playlists' section, which opens to their pins and line", async () => {
       load();
       layout.setPinned("oxitide:p6", true);
       setup();
       await startArranging();
       const bar = document.querySelector(".arrange-bar")!;
-      const head = document.getElementById("own-playlists-head")!;
-      expect(bar.compareDocumentPosition(head) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const section = document.querySelector<HTMLElement>('[data-source-row="@own"]')!;
+      expect(bar.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(section.title).toBe(t("nav.oxitidePlaylists"));
+      expect(section.textContent).toContain(t("nav.arrange.ownSection"));
       expect(document.activeElement?.getAttribute("aria-label")).toBe(t("nav.arrange.doneLabel"));
       expect(screen.queryByRole("button", { name: t("picker.newPlaylist") })).toBeNull();
+      expect(section.getAttribute("aria-expanded")).toBe("false");
+      await openOwnSection();
+      expect(section.getAttribute("aria-expanded")).toBe("true");
       expect(screen.getByText(t("nav.arrange.ownHint"))).toBeTruthy();
       expect(arrangeRows()).toEqual(["List 6", "List 0", "List 1", "List 2", "List 3", "|", "List 4", "List 5"]);
-      // The rule above the sources is plain now: one way in, the pencil above the playlists.
+      // The rule under the shared pages holds the one way in, the pencil; Arrange's bar took it.
       expect(screen.queryByRole("button", { name: t("nav.arrange.title") })).toBeNull();
     });
 
@@ -498,6 +511,7 @@ describe("OxiTide playlists: the line and pins", () => {
       layout.setPinned("oxitide:p6", true);
       setup();
       await startArranging();
+      await openOwnSection();
       await fireEvent.keyDown(line(), { key: "ArrowDown", altKey: true });
       await tick();
       expect(layout.prefs.own.split).toBe(6);
@@ -517,6 +531,7 @@ describe("OxiTide playlists: the line and pins", () => {
       layout.setPinned("oxitide:p6", true);
       setup();
       await startArranging();
+      await openOwnSection();
       const toggle = screen.getByRole("button", { name: t("nav.own.pinNamed", { playlist: "List 2" }) });
       expect(toggle.getAttribute("aria-pressed")).toBe("false");
       await fireEvent.click(toggle);
@@ -536,6 +551,7 @@ describe("OxiTide playlists: the line and pins", () => {
       load();
       setup();
       await startArranging();
+      await openOwnSection();
       layOut(screen.getByRole("list", { name: t("nav.oxitidePlaylists") }));
       // The line is row 5 (y 190..226); drag it down past every playlist.
       pointer("pointerdown", line(), 200);
@@ -551,6 +567,7 @@ describe("OxiTide playlists: the line and pins", () => {
       load();
       setup();
       await startArranging();
+      await openOwnSection();
       await fireEvent.keyDown(line(), { key: "Escape" });
       await tick();
       expect(document.querySelector(".arrange-bar")).toBeNull();
@@ -703,10 +720,47 @@ describe("Arrange sidebar", () => {
     await fireEvent.keyDown(tidal, { key: "ArrowDown", altKey: true });
     await tick();
     expect(api.setSourceOrder).toHaveBeenCalledWith(["local", "tidal"]);
-    // The move shows at once, before the backend answers.
+    // The move shows at once, before the backend answers; the playlists keep their place, first.
     const rows = [...document.querySelectorAll("[data-source-row]")].map((row) => row.getAttribute("data-source-row"));
-    expect(rows).toEqual(["local", "tidal"]);
+    expect(rows).toEqual(["@own", "local", "tidal"]);
     await vi.waitFor(() => expect(sources.list.map((entry) => entry.key)).toEqual(["local", "tidal"]));
+  });
+
+  it("moves OxiTide's playlists among the sources without writing the sources' order", async () => {
+    setup();
+    await startArranging();
+    const own = () => document.querySelector<HTMLElement>('[data-source-row="@own"]')!;
+    await fireEvent.keyDown(own(), { key: "ArrowDown", altKey: true });
+    await tick();
+    expect(layout.prefs.ownAt).toBe(1);
+    expect(api.setSourceOrder).not.toHaveBeenCalled();
+    expect([...document.querySelectorAll("[data-source-row]")].map((row) => row.getAttribute("data-source-row"))).toEqual([
+      "tidal",
+      "@own",
+      "local",
+    ]);
+    expect(document.activeElement).toBe(own());
+    // Stacked at rest shows them there: after TIDAL's block, before Local's.
+    await fireEvent.click(screen.getByRole("button", { name: t("nav.arrange.doneLabel") }));
+    await tick();
+    const blocks = [...document.querySelectorAll("[data-source-key]")].map((block) => block.getAttribute("data-source-key"));
+    expect(blocks).toEqual(["tidal", "@own", "local"]);
+  });
+
+  it("hides OxiTide's playlists at rest with their eye", async () => {
+    oxitidePlaylists.apply({ id: "oxitide:road", name: "Road", description: "", created_at: 0, updated_at: 0, count: 3, covers: [] });
+    setup();
+    expect(screen.getByText("Road")).toBeTruthy();
+    await startArranging();
+    const eye = screen.getByRole("button", { name: t("nav.arrange.showSource", { source: t("nav.oxitidePlaylists") }) });
+    await fireEvent.click(eye);
+    expect(layout.prefs.ownHidden).toBe(true);
+    await fireEvent.click(screen.getByRole("button", { name: t("nav.arrange.doneLabel") }));
+    await tick();
+    expect(screen.queryByText("Road")).toBeNull();
+    // The pencil stays on the first rule.
+    expect(screen.getByRole("button", { name: t("nav.arrange.title") })).toBeTruthy();
+    oxitidePlaylists.drop("oxitide:road");
   });
 
   it("puts a refused reorder back and reports it", async () => {
@@ -717,7 +771,7 @@ describe("Arrange sidebar", () => {
     await vi.waitFor(() => expect(onError).toHaveBeenCalled());
     await tick();
     const rows = [...document.querySelectorAll("[data-source-row]")].map((row) => row.getAttribute("data-source-row"));
-    expect(rows).toEqual(["tidal", "local"]);
+    expect(rows).toEqual(["@own", "tidal", "local"]);
   });
 
   it("hides a source from the sidebar with its eye, without turning it off", async () => {

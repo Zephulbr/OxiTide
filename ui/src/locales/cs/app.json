@@ -671,6 +671,8 @@
   "nav.arrange.sourceLabel": "{source}, {hidden, select, yes {skryto v postranním panelu} other {zobrazeno v postranním panelu}}. Enter otevře jeho stránky; přesunete jej pomocí Alt+šipka nahoru nebo Alt+šipka dolů",
   "nav.arrange.sourceMoved": "Zdroj {source} přesunut na pozici {position, number} z {total, number}",
   "nav.arrange.showSource": "Zobrazit {source} v postranním panelu",
+  "nav.arrange.ownSection": "Playlisty",
+  "nav.arrange.ownLabel": "Playlisty OxiTide, {hidden, select, yes {skryté v postranním panelu} other {zobrazené v postranním panelu}}. Enter otevře připnuté a čáru; přesunete je pomocí Alt+šipka nahoru nebo Alt+šipka dolů",
   "nav.arrange.ownHint": "Připnuté playlisty zůstávají nahoře. Přetažením čáry zvolíte, kolik se jich zobrazí; ostatní jsou pod Zobrazit více.",
   "nav.own.pin": "Připnout nahoru",
   "nav.own.unpin": "Odepnout",

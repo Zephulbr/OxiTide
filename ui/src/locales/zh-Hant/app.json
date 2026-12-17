@@ -671,6 +671,8 @@
   "nav.arrange.sourceLabel": "{source}，{hidden, select, yes {已在側邊欄中隱藏} other {已在側邊欄中顯示}}。按 Enter 開啟其頁面；按 Alt+↑ 或 Alt+↓ 移動",
   "nav.arrange.sourceMoved": "{source}已移至第 {position, number} 位，共 {total, number} 項",
   "nav.arrange.showSource": "在側邊欄中顯示{source}",
+  "nav.arrange.ownSection": "播放清單",
+  "nav.arrange.ownLabel": "OxiTide 播放清單，{hidden, select, yes {已在側邊欄中隱藏} other {已在側邊欄中顯示}}。按 Enter 開啟置頂項目和分隔線；按 Alt+↑ 或 Alt+↓ 移動",
   "nav.arrange.ownHint": "置頂的播放清單會留在最上方。拖曳分隔線可選擇顯示幾個；其餘的位於「顯示更多」中。",
   "nav.own.pin": "置頂",
   "nav.own.unpin": "取消置頂",

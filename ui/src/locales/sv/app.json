@@ -671,6 +671,8 @@
   "nav.arrange.sourceLabel": "{source}, {hidden, select, yes {dold i sidofältet} other {visas i sidofältet}}. Enter öppnar dess sidor; Alt+Uppil eller Alt+Nedpil flyttar den",
   "nav.arrange.sourceMoved": "{source} flyttad till plats {position, number} av {total, number}",
   "nav.arrange.showSource": "Visa {source} i sidofältet",
+  "nav.arrange.ownSection": "Spellistor",
+  "nav.arrange.ownLabel": "OxiTide-spellistor, {hidden, select, yes {dolda i sidofältet} other {visas i sidofältet}}. Enter öppnar fästa listor och linjen; Alt+Uppil eller Alt+Nedpil flyttar dem",
   "nav.arrange.ownHint": "Fästa spellistor stannar överst. Dra linjen för att välja hur många som visas; resten ligger under Visa mer.",
   "nav.own.pin": "Fäst överst",
   "nav.own.unpin": "Lossa",

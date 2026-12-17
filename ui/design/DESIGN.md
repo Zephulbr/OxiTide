@@ -1128,8 +1128,10 @@ OxiTide's own playlists (V2-D21) hold tracks from any source. They have a sectio
 in the sidebar, a page, and a place in the add-to-playlist picker. Nothing here branches on
 mode; every element reads the semantic tokens.
 
-- **Sidebar section** (`Sidebar.svelte`): under the shared pages and above the sources block
-  (§2.17), behind the 1px `--line` rule that holds Arrange sidebar's pencil. The heading is the
+- **Sidebar section** (`Sidebar.svelte`): a section among the sources (2026-12-17, §2.17): first
+  by default, under the rule that holds Arrange sidebar's pencil, and anywhere above, between or
+  below the sources once moved in Arrange, with a `--line` rule on each side that faces a source.
+  The heading is the
   playlist heading of the TIDAL tree (`--text-muted`, 12.5px, uppercase) reading "OxiTide
   playlists", with a 24px `+` icon button at its right. Each playlist is the TIDAL tree's playlist
   row (2026-12-17, owner; `TreeRow.svelte`, which both lists use): 5px by 9px padding, no gap
@@ -1508,15 +1510,20 @@ The sidebar runs, top to bottom:
   2026-12-16 (owner, side chat #5, variant A); their own row went, freeing about 32px. The rail
   keeps only the collapse button over the logo;
 - the shared pages: Home, Explore, History and Settings (Home no longer hides with TIDAL);
-- the playlists rule, then *OxiTide playlists* (§2.10);
-- a plain divider;
-- the sources block: one ordered list of sources, exactly one open.
+- the first rule, holding Arrange sidebar's pencil;
+- the sources block: one ordered list of sources, with *OxiTide playlists* (§2.10) as a section
+  among them (first by default; 2026-12-17), each section parted from the next by a rule.
 
 Every element reads the semantic tokens, and none branches on mode.
-- **Playlists rule:** the 1px `--line` divider above OxiTide playlists, with Arrange sidebar's 24px
-  `.mini` pencil (14px icon) at its right end (2026-12-16; it was the rule above the sources,
-  which is now plain). The pencil is at opacity 0 until the pointer is over the sidebar, or it has
-  the focus. The line then stops 30px short of it.
+- **First rule:** the 1px `--line` divider under the shared pages, with Arrange sidebar's 24px
+  `.mini` pencil (14px icon) at its right end. It stays the first rule whatever sits under it
+  (2026-12-17: the playlists can move down or be hidden). The pencil is at opacity 0 until the
+  pointer is over the sidebar, or it has the focus. The line then stops 30px short of it.
+- **The playlists among the sources** (2026-12-17): Stacked shows OxiTide playlists exactly where
+  Arrange put them, as one more block that glides with the sources. The Switcher and the rail
+  take the first source's place, so the playlists show above them only when they come first, and
+  under them (after the open source's pages) otherwise; their stored place is kept. The eye hides
+  them at rest, the rail's button too; they stay in the add-to-playlist menu and in search.
 - **Marker slot** (`SourceMarker.svelte`, the only place its look lives; `sourceStatus.ts` picks
   what it shows): a 20px box, the nav icon's column in Stacked and the flyout, so names line up
   with page labels; under the name in a Track key. No source colours and no glow (AR-1). By
@@ -1608,15 +1615,19 @@ Every element reads the semantic tokens, and none branches on mode.
   opacity and are inert.
   - **Bar:** "Arrange sidebar" (13px 700) on an accent plate (8% wash, 24% inset ring) with
     Reset (undo) and Done (check, `--accent`), where the playlists rule's pencil was.
-  - **OxiTide playlists:** the heading without its buttons, a 12px muted hint, then every playlist
-    as a 33px row with the line among them: a 26px pin toggle (16px `pin`; faint at 42% while
+  - **OxiTide playlists** are a section in the sources' list (2026-12-17): a section row with the
+    `list-music` icon in the marker's 20px box, "Playlists" in the sources' small caps (the label
+    and tooltip say "OxiTide playlists"; the full name did not fit), a chevron, the eye and a
+    grip. Drag or Alt+Up/Down moves it anywhere among the sources. Opened, it shows a 12px muted
+    hint, then every playlist as a 33px row with the line among them: a 26px pin toggle (16px `pin`; faint at 42% while
     unpinned, `--accent` with a 30% accent fill while pinned), the name, the record if played
     from (the name then `--accent`), and the grip on pinned rows only. Rows under the line are at
     60%. Pinned rows and the line drag; unpinned rows do not.
   - **View pick:** "Show sources" with a Stacked | Switcher pair: a `--surface-2` well with a
     1px inset `--line`, the chosen half a 16% accent wash.
   - **Hint:** a 12px muted line.
-  - **Source rows:** 36px raised rows (`--surface-1`, 1px inset `--line`), 4px apart, each with
+  - **Source rows:** 36px raised keys (`--surface-raised` + `--shadow-raised`, 2026-12-17; the
+    lifted one adds `--shadow-panel`), 4px apart, each with
     the marker slot, the name in small caps, a chevron (open: its pages show under it), the eye
     (`eye` / `eye-off`; a hidden source's row dims to 55%) and a grip.
   - **Pages:** the old edit mode's rows (33px, indented 8px): the trailing grip, 60% below the

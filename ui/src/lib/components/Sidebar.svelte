@@ -19,7 +19,14 @@
   import { treeShowsPlaylist } from "../playlistSort";
   import { playlistView } from "../playlistView.svelte";
   import { playSource, playlistRowState } from "../playSource.svelte";
-  import { arrangeOwn, ownRestRows, reorderSubset, sidebarLayout } from "../sidebarLayout.svelte";
+  import {
+    applySubsetOrder,
+    arrangeOwn,
+    moveSection as moveSection_,
+    ownRestRows,
+    ownShownAt,
+    sidebarLayout,
+  } from "../sidebarLayout.svelte";
   import { pageCatalog, routeSourceKey } from "../sidebarPages";
   import { sources, type SourceEntry } from "../sources.svelte";
   import Icon from "./Icon.svelte";
@@ -192,16 +199,30 @@
     });
   });
 
-  /// Moves a source among the ones the sidebar lists; the others keep their places in the
-  /// full order, which Settings → Sources shows too.
-  async function moveSource(from: number, to: number) {
-    if (from === to) return;
-    const keys = reorderSubset(
-      ordered.map((entry) => entry.key),
+  /// Where OxiTide's playlists show among the sources shown (their stored place counts the
+  /// hidden ones too, so hiding a source never moves them).
+  const ownAt = $derived(
+    ownShownAt(
       arrangeable.map((entry) => entry.key),
-      from,
-      to,
-    );
+      layout.prefs.hidden,
+      layout.prefs.ownAt,
+    ),
+  );
+
+  /// Moves a section in Arrange's list (the sources, with the playlists at their place). The
+  /// playlists' place is stored here; a change of the sources' own order goes to config, where
+  /// the sources the sidebar does not list keep their places (Settings → Sources shows it too).
+  function moveSection(from: number, to: number) {
+    if (from === to) return;
+    const subset = arrangeable.map((entry) => entry.key);
+    const next = moveSection_(subset, layout.prefs.ownAt, from, to);
+    layout.setOwnAt(next.ownAt);
+    if (next.keys.some((key, i) => key !== subset[i])) {
+      void writeOrder(applySubsetOrder(ordered.map((entry) => entry.key), subset, next.keys));
+    }
+  }
+
+  async function writeOrder(keys: string[]) {
     orderOverride = keys;
     pendingOrders += 1;
     try {
@@ -402,48 +423,53 @@
       </div>
     </div>
 
-    <!-- OxiTide's own playlists (V2-D21, V2-D11): cross-source, so they sit above the
-         sources block, which they do not belong to. Always shown: they depend on no source. -->
+    <!-- The first rule under the shared pages holds the way into Arrange sidebar, whatever sits
+         under it (2026-12-17: the playlists may sit anywhere among the sources, or be hidden). -->
     {#if rail}
       <div class="divider" role="separator"></div>
-      <button
-        class="nav-item"
-        class:active={ownOpen !== null}
-        aria-current={ownOpen !== null ? "page" : undefined}
-        aria-haspopup="menu"
-        onclick={openOwnMenu}
-        title={t("nav.oxitidePlaylists")}
-        aria-label={t("nav.oxitidePlaylists")}
-      >
-        <Icon name="list-music" />
-      </button>
+    {:else if arrange}
+      <!-- Arrange sidebar's bar sits where its pencil was, over everything it arranges. -->
+      <div class="arrange-bar">
+        <span class="arrange-title">{t("nav.arrange.title")}</span>
+        <button class="mini" onclick={() => layout.reset()} title={t("nav.collection.reset")} aria-label={t("nav.arrange.resetLabel")}>
+          <Icon name="undo-2" size={16} />
+        </button>
+        <button class="mini done" bind:this={doneButton} onclick={stopArranging} title={t("common.done")} aria-label={t("nav.arrange.doneLabel")}>
+          <Icon name="check" size={16} />
+        </button>
+      </div>
     {:else}
-      {#if arrange}
-        <!-- Arrange sidebar's bar sits where its pencil was, over everything it arranges. -->
-        <div class="arrange-bar">
-          <span class="arrange-title">{t("nav.arrange.title")}</span>
-          <button class="mini" onclick={() => layout.reset()} title={t("nav.collection.reset")} aria-label={t("nav.arrange.resetLabel")}>
-            <Icon name="undo-2" size={16} />
-          </button>
-          <button class="mini done" bind:this={doneButton} onclick={stopArranging} title={t("common.done")} aria-label={t("nav.arrange.doneLabel")}>
-            <Icon name="check" size={16} />
-          </button>
-        </div>
+      <div class="own-rule">
+        <span class="rule-line"></span>
+        <button
+          class="mini arrange-toggle"
+          bind:this={arrangeButton}
+          onclick={startArranging}
+          title={t("nav.arrange.title")}
+          aria-label={t("nav.arrange.title")}
+        >
+          <Icon name="pencil" size={14} />
+        </button>
+      </div>
+    {/if}
+    <!-- OxiTide's own playlists (V2-D21, V2-D11): a section among the sources (2026-12-17),
+         drawn where it sits (SourceNav places it), with a rule toward each source beside it.
+         On the rail they are one menu button. -->
+    {#snippet ownSection(above: boolean, below: boolean)}
+      {#if above}<div class="divider" role="separator"></div>{/if}
+      {#if rail}
+        <button
+          class="nav-item"
+          class:active={ownOpen !== null}
+          aria-current={ownOpen !== null ? "page" : undefined}
+          aria-haspopup="menu"
+          onclick={openOwnMenu}
+          title={t("nav.oxitidePlaylists")}
+          aria-label={t("nav.oxitidePlaylists")}
+        >
+          <Icon name="list-music" />
+        </button>
       {:else}
-        <!-- The rule above OxiTide's playlists holds the way into Arrange sidebar. -->
-        <div class="own-rule">
-          <span class="rule-line"></span>
-          <button
-            class="mini arrange-toggle"
-            bind:this={arrangeButton}
-            onclick={startArranging}
-            title={t("nav.arrange.title")}
-            aria-label={t("nav.arrange.title")}
-          >
-            <Icon name="pencil" size={14} />
-          </button>
-        </div>
-      {/if}
       <div class="playlist-head">
         <span class="playlist-title" id="own-playlists-head">{t("nav.oxitidePlaylists")}</span>
         {#if !arrange}
@@ -463,9 +489,6 @@
           {/if}
         {/if}
       </div>
-      {#if arrange && own.length > 0}
-        <OwnArrange arranged={ownArranged} {layout} playingFrom={playSource.playlistId} {playing} />
-      {:else}
         <div class="own" role="group" aria-labelledby="own-playlists-head">
           {#each ownRest.rows as p (p.id)}
             {@const route = { name: "playlist", id: p.id } as Route}
@@ -526,9 +549,17 @@
           </button>
         {/if}
       {/if}
-    {/if}
+      {#if below}<div class="divider" role="separator"></div>{/if}
+    {/snippet}
 
-    <div class="divider" role="separator"></div>
+    <!-- Arrange's playlists section, opened: their pins and line (SB-D11). -->
+    {#snippet ownArrange()}
+      {#if own.length > 0}
+        <OwnArrange arranged={ownArranged} {layout} playingFrom={playSource.playlistId} {playing} />
+      {:else if oxitidePlaylists.loaded}
+        <p class="muted own-empty">{t("nav.oxitideEmpty")}</p>
+      {/if}
+    {/snippet}
 
     <div class="sources">
       {#if arrange}
@@ -541,7 +572,8 @@
           nowSource={recordSource}
           {playing}
           {collection}
-          onMoveSource={(from, to) => void moveSource(from, to)}
+          onMoveSection={moveSection}
+          ownBody={ownArrange}
         />
       {:else}
         <SourceNav
@@ -563,6 +595,8 @@
           {layout}
           scroller={scrollEl}
           ghosts={ghostEl}
+          own={layout.prefs.ownHidden ? undefined : ownSection}
+          {ownAt}
         />
       {/if}
     </div>

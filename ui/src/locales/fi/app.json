@@ -671,6 +671,8 @@
   "nav.arrange.sourceLabel": "{source}, {hidden, select, yes {piilotettu sivupalkista} other {näkyy sivupalkissa}}. Enter avaa sen sivut; Alt+Ylänuoli tai Alt+Alanuoli siirtää sitä",
   "nav.arrange.sourceMoved": "{source} siirretty paikalle {position, number} / {total, number}",
   "nav.arrange.showSource": "Näytä {source} sivupalkissa",
+  "nav.arrange.ownSection": "Soittolistat",
+  "nav.arrange.ownLabel": "OxiTide-soittolistat, {hidden, select, yes {piilotettu sivupalkista} other {näkyvät sivupalkissa}}. Enter avaa kiinnitetyt ja viivan; Alt+Ylänuoli tai Alt+Alanuoli siirtää niitä",
   "nav.arrange.ownHint": "Kiinnitetyt soittolistat pysyvät ylimpänä. Valitse vetämällä viivaa, montako näytetään; loput ovat Näytä lisää -kohdan alla.",
   "nav.own.pin": "Kiinnitä ylös",
   "nav.own.unpin": "Irrota",

@@ -671,6 +671,8 @@
   "nav.arrange.sourceLabel": "{source}, {hidden, select, yes {verborgen in de zijbalk} other {getoond in de zijbalk}}. Enter opent de pagina's; Alt+pijl-omhoog of Alt+pijl-omlaag verplaatst de bron",
   "nav.arrange.sourceMoved": "{source} verplaatst naar positie {position, number} van {total, number}",
   "nav.arrange.showSource": "{source} tonen in de zijbalk",
+  "nav.arrange.ownSection": "Playlists",
+  "nav.arrange.ownLabel": "OxiTide-playlists, {hidden, select, yes {verborgen in de zijbalk} other {getoond in de zijbalk}}. Enter opent de vastgezette playlists en de lijn; Alt+pijl-omhoog of Alt+pijl-omlaag verplaatst ze",
   "nav.arrange.ownHint": "Vastgezette playlists blijven bovenaan. Sleep de lijn om te kiezen hoeveel er zichtbaar zijn; de rest staat onder Meer tonen.",
   "nav.own.pin": "Bovenaan vastzetten",
   "nav.own.unpin": "Losmaken",

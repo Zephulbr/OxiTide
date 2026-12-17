@@ -671,6 +671,8 @@
   "nav.arrange.sourceLabel": "{source}, {hidden, select, yes {nascosta nella barra laterale} other {mostrata nella barra laterale}}. Invio apre le sue pagine; Alt+Su o Alt+Giù la sposta",
   "nav.arrange.sourceMoved": "{source} spostata in posizione {position, number} di {total, number}",
   "nav.arrange.showSource": "Mostra {source} nella barra laterale",
+  "nav.arrange.ownSection": "Playlist",
+  "nav.arrange.ownLabel": "Playlist di OxiTide, {hidden, select, yes {nascoste nella barra laterale} other {mostrate nella barra laterale}}. Invio apre le playlist fissate e la linea; Alt+Su o Alt+Giù le sposta",
   "nav.arrange.ownHint": "Le playlist fissate restano in alto. Trascina la linea per scegliere quante mostrarne; le altre vanno in Mostra altro.",
   "nav.own.pin": "Fissa in alto",
   "nav.own.unpin": "Sblocca",

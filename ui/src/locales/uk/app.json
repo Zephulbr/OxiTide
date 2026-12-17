@@ -671,6 +671,8 @@
   "nav.arrange.sourceLabel": "{source}, {hidden, select, yes {приховано з бічної панелі} other {показано в бічній панелі}}. Enter відкриває його сторінки; Alt+↑ або Alt+↓ переміщує його",
   "nav.arrange.sourceMoved": "{source} переміщено на позицію {position, number} із {total, number}",
   "nav.arrange.showSource": "Показати {source} у бічній панелі",
+  "nav.arrange.ownSection": "Плейлисти",
+  "nav.arrange.ownLabel": "Плейлисти OxiTide, {hidden, select, yes {приховано з бічної панелі} other {показано в бічній панелі}}. Enter відкриває закріплені та лінію; Alt+↑ або Alt+↓ переміщує їх",
   "nav.arrange.ownHint": "Закріплені плейлисти залишаються вгорі. Перетягніть лінію, щоб вибрати, скільки їх видно; решта — у розділі «Показати більше».",
   "nav.own.pin": "Закріпити вгорі",
   "nav.own.unpin": "Відкріпити",

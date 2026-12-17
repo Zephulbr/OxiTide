@@ -3359,6 +3359,16 @@
     "source": "606d79e7",
     "draft": "1b1f5fcc"
   },
+  "nav.arrange.ownSection": {
+    "status": "machine",
+    "source": "dcd0a4d2",
+    "draft": "00728a0c"
+  },
+  "nav.arrange.ownLabel": {
+    "status": "machine",
+    "source": "ef764a1a",
+    "draft": "41b6288a"
+  },
   "nav.arrange.ownHint": {
     "status": "machine",
     "source": "bc9a7149",

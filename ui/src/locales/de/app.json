@@ -671,6 +671,8 @@
   "nav.arrange.sourceLabel": "{source}, {hidden, select, yes {in der Seitenleiste ausgeblendet} other {in der Seitenleiste angezeigt}}. Enter öffnet die Seiten; Alt+Pfeil nach oben oder Alt+Pfeil nach unten verschiebt die Quelle",
   "nav.arrange.sourceMoved": "{source} an Position {position, number} von {total, number} verschoben",
   "nav.arrange.showSource": "{source} in der Seitenleiste anzeigen",
+  "nav.arrange.ownSection": "Playlists",
+  "nav.arrange.ownLabel": "OxiTide-Playlists, {hidden, select, yes {in der Seitenleiste ausgeblendet} other {in der Seitenleiste angezeigt}}. Enter öffnet ihre Pins und die Linie; Alt+Pfeil nach oben oder Alt+Pfeil nach unten verschiebt sie",
   "nav.arrange.ownHint": "Angeheftete Playlists bleiben oben. Die Linie ziehen, um zu wählen, wie viele angezeigt werden; der Rest steht unter „Mehr anzeigen“.",
   "nav.own.pin": "Oben anheften",
   "nav.own.unpin": "Lösen",

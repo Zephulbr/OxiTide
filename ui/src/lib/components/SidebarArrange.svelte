@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, type Snippet } from "svelte";
   import { t } from "../i18n.svelte";
-  import { LINE, toRows, type SidebarLayout, type SourcesView } from "../sidebarLayout.svelte";
+  import { LINE, OWN_SECTION, sectionRows, toRows, type SidebarLayout, type SourcesView } from "../sidebarLayout.svelte";
   import { pageCatalog } from "../sidebarPages";
   import { createSortable } from "../sortable.svelte";
   import { sources, type SourceEntry } from "../sources.svelte";
@@ -16,11 +16,12 @@
   import SourceMarker from "./SourceMarker.svelte";
   import TreeLineArrange from "./TreeLineArrange.svelte";
 
-  /// Arrange sidebar's sources part (spec 2026-12-09 sidebar sources, SB-D7). Drag a source (or
-  /// Alt+Up/Down) to move it, which writes the sources' order; the eye hides it from the
+  /// Arrange sidebar's sections (spec 2026-12-09 sidebar sources, SB-D7): the sources and
+  /// OxiTide's playlists (2026-12-17), in one list. Drag a section (or Alt+Up/Down) to move it,
+  /// which writes the sources' order and the playlists' place; the eye hides it from the
   /// sidebar; opening a source arranges its pages with the line, as My Collection's edit mode
-  /// did. It also picks Stacked or Switcher. The mode's bar (Reset, Done), Esc and OxiTide's
-  /// playlists are the sidebar's.
+  /// did, and opening the playlists arranges their pins and line (`ownBody`). It also picks
+  /// Stacked or Switcher. The mode's bar (Reset, Done) and Esc are the sidebar's.
   let {
     list,
     hidden,
@@ -30,7 +31,8 @@
     nowSource,
     playing = false,
     collection,
-    onMoveSource,
+    onMoveSection,
+    ownBody,
   }: {
     /// TIDAL's playlist tree, whose line arranges with TIDAL's pages.
     collection: CollectionTree;
@@ -46,8 +48,11 @@
     nowSource: string | null;
     /// Playback is running (turns the record).
     playing?: boolean;
-    /// Moves a source within `list`; the caller writes the full order.
-    onMoveSource: (from: number, to: number) => void;
+    /// Moves a section within `sectionRows(list, ownAt)`; the caller writes the sources' full
+    /// order and the playlists' place.
+    onMoveSection: (from: number, to: number) => void;
+    /// OxiTide's playlists' pins and line, shown while their section is open.
+    ownBody: Snippet;
   } = $props();
 
   const treeView = playlistView();
@@ -68,14 +73,29 @@
     return entry.kind === "local" ? t("source.local") : entry.name;
   }
 
-  // ---- Sources ----
+  // ---- Sections: the sources and OxiTide's playlists ----
+
+  /// The sections in order: the sources, with the playlists at their place.
+  const sections = $derived(sectionRows(list.map((entry) => entry.key), layout.prefs.ownAt));
+  const byKey = $derived(new Map(list.map((entry) => [entry.key, entry])));
+
+  /// A section's name as announcements and labels say it.
+  function sectionName(key: string): string {
+    if (key === OWN_SECTION) return t("nav.oxitidePlaylists");
+    const entry = byKey.get(key);
+    return entry ? nameOf(entry) : key;
+  }
+
+  function moved(key: string, to: number) {
+    announce = t("nav.arrange.sourceMoved", { source: sectionName(key), position: to + 1, total: sections.length });
+  }
 
   const sourceSort = createSortable({
     list: () => sourceListEl,
     onMove: (from, to) => {
-      const entry = list[from];
-      onMoveSource(from, to);
-      announce = t("nav.arrange.sourceMoved", { source: nameOf(entry), position: to + 1, total: list.length });
+      const key = sections[from];
+      onMoveSection(from, to);
+      moved(key, to);
     },
   });
 
@@ -88,12 +108,12 @@
     if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
     event.preventDefault();
     const to = index + (event.key === "ArrowUp" ? -1 : 1);
-    if (to < 0 || to >= list.length) return;
-    const entry = list[index];
-    onMoveSource(index, to);
+    if (to < 0 || to >= sections.length) return;
+    const key = sections[index];
+    onMoveSection(index, to);
     await tick();
-    announce = t("nav.arrange.sourceMoved", { source: nameOf(entry), position: to + 1, total: list.length });
-    sourceListEl?.querySelector<HTMLElement>(`[data-source-row="${entry.key}"]`)?.focus();
+    moved(key, to);
+    sourceListEl?.querySelector<HTMLElement>(`[data-source-row="${key}"]`)?.focus();
   }
 
   // ---- The open source's pages, with the line ----
@@ -163,7 +183,48 @@
     bind:this={sourceListEl}
     aria-label={t("nav.sources")}
   >
-    {#each list as entry, i (entry.key)}
+    {#each sections as key, i (key)}
+      {@const entry = byKey.get(key)}
+      {#if key === OWN_SECTION}
+        {@const isHidden = layout.prefs.ownHidden}
+        {@const open = expanded === key}
+        <!-- OxiTide's playlists: a section like a source's, named short ("Playlists" fits where
+             "OxiTide playlists" does not); the label and tooltip say it in full. -->
+        <li class="slot" data-slot class:lifted={sourceSort.dragging?.from === i} style:transform={sourceSort.transform(i)}>
+          <div class="source-row" class:hidden-source={isHidden}>
+            <button
+              class="grab"
+              data-source-row={key}
+              aria-expanded={open}
+              aria-label={t("nav.arrange.ownLabel", { hidden: isHidden ? "yes" : "no" })}
+              aria-describedby="arrange-hint"
+              title={t("nav.oxitidePlaylists")}
+              onpointerdown={(event) => sourceSort.press(event, i)}
+              onclick={() => toggle(key)}
+              onkeydown={(event) => onSourceKey(event, i)}
+            >
+              <span class="section-icon"><Icon name="list-music" size={18} /></span>
+              <span class="name">{t("nav.arrange.ownSection")}</span>
+              <Icon name={open ? "chevron-down" : "chevron-right"} size={15} />
+            </button>
+            <button
+              class="mini eye"
+              aria-pressed={!isHidden}
+              aria-label={t("nav.arrange.showSource", { source: t("nav.oxitidePlaylists") })}
+              title={t("nav.arrange.showSource", { source: t("nav.oxitidePlaylists") })}
+              onclick={() => layout.setOwnHidden(!isHidden)}
+            >
+              <Icon name={isHidden ? "eye-off" : "eye"} size={16} />
+            </button>
+            <span class="grip" aria-hidden="true" onpointerdown={(event) => sourceSort.press(event, i)}>
+              <Icon name="grip-vertical" size={16} />
+            </span>
+          </div>
+          {#if open}
+            <div class="own-body">{@render ownBody()}</div>
+          {/if}
+        </li>
+      {:else if entry}
       {@const isHidden = hidden.includes(entry.key)}
       {@const open = expanded === entry.key}
       {@const status = sourceStatus(entry.state, entry.message, sources.activity(entry.key), nowSource === entry.key, playing)}
@@ -246,6 +307,7 @@
           {/if}
         {/if}
       </li>
+      {/if}
     {/each}
   </ul>
   <div class="sr-only" aria-live="polite">{announce}</div>
@@ -314,16 +376,19 @@
     z-index: 1;
   }
 
-  /* A source: a raised row with its marker slot, name, eye and grip. */
+  /* A section (a source, or OxiTide's playlists): a raised key with its marker slot, name, eye
+     and grip (2026-12-17: something you pick up and move is raised). Lifted, it adds the panel
+     shadow and a 35% accent ring. */
   .source-row {
     display: flex;
     align-items: center;
     gap: 2px;
     height: 36px;
     padding-right: 4px;
+    border: 1px solid transparent;
     border-radius: var(--radius-control);
-    background: var(--surface-1);
-    box-shadow: inset 0 0 0 1px var(--line);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-raised);
     color: var(--text);
   }
   .source-row.hidden-source .grab,
@@ -331,10 +396,23 @@
     opacity: 0.55;
   }
   .slot.lifted > .source-row {
-    background: var(--surface-2);
+    background: linear-gradient(var(--surface-2), var(--surface-2)), var(--surface-raised);
     box-shadow:
+      var(--shadow-raised),
       inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent),
       var(--shadow-panel);
+  }
+  /* The playlists' icon, in the marker slot's 20px box, so its name lines up with the sources'. */
+  .section-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    color: var(--text-muted);
+  }
+  .own-body {
+    margin: 4px 0 2px 8px;
   }
   .grab {
     display: flex;

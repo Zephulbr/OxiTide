@@ -671,6 +671,8 @@
   "nav.arrange.sourceLabel": "{source}、{hidden, select, yes {サイドバーで非表示} other {サイドバーで表示}}。Enterでページを開きます。Alt+↑またはAlt+↓で移動します",
   "nav.arrange.sourceMoved": "{source}を{total, number}件中{position, number}番目に移動しました",
   "nav.arrange.showSource": "サイドバーに{source}を表示",
+  "nav.arrange.ownSection": "プレイリスト",
+  "nav.arrange.ownLabel": "OxiTide プレイリスト、{hidden, select, yes {サイドバーで非表示} other {サイドバーで表示}}。Enterでピン留めと区切り線を開きます。Alt+↑またはAlt+↓で移動します",
   "nav.arrange.ownHint": "ピン留めしたプレイリストは上部に残ります。区切り線をドラッグして表示する数を選びます。残りは「さらに表示」に入ります。",
   "nav.own.pin": "上部にピン留め",
   "nav.own.unpin": "ピン留めを外す",

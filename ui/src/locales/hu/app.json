@@ -671,6 +671,8 @@
   "nav.arrange.sourceLabel": "{source}, {hidden, select, yes {rejtve az oldalsávon} other {látható az oldalsávon}}. Az Enter megnyitja az oldalait; Alt+Fel vagy Alt+Le billentyűvel mozgatható",
   "nav.arrange.sourceMoved": "{source} áthelyezve: {position, number}. hely, összesen {total, number}",
   "nav.arrange.showSource": "{source} megjelenítése az oldalsávon",
+  "nav.arrange.ownSection": "Lejátszási listák",
+  "nav.arrange.ownLabel": "OxiTide-lejátszási listák, {hidden, select, yes {rejtve az oldalsávon} other {láthatók az oldalsávon}}. Az Enter megnyitja a kitűzötteket és a vonalat; Alt+Fel vagy Alt+Le billentyűvel mozgathatók",
   "nav.arrange.ownHint": "A kitűzött lejátszási listák felül maradnak. Húzd a vonalat, hogy eldöntsd, hány látszik; a többi a Több alatt van.",
   "nav.own.pin": "Kitűzés felülre",
   "nav.own.unpin": "Kitűzés megszüntetése",

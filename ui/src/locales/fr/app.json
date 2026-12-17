@@ -671,6 +671,8 @@
   "nav.arrange.sourceLabel": "{source}, {hidden, select, yes {masquée dans la barre latérale} other {affichée dans la barre latérale}}. Entrée ouvre ses pages ; Alt+Haut ou Alt+Bas la déplace",
   "nav.arrange.sourceMoved": "{source} déplacée à la position {position, number} sur {total, number}",
   "nav.arrange.showSource": "Afficher {source} dans la barre latérale",
+  "nav.arrange.ownSection": "Playlists",
+  "nav.arrange.ownLabel": "Playlists OxiTide, {hidden, select, yes {masquées dans la barre latérale} other {affichées dans la barre latérale}}. Entrée ouvre leurs épingles et la ligne ; Alt+Haut ou Alt+Bas les déplace",
   "nav.arrange.ownHint": "Les playlists épinglées restent en haut. Faites glisser la ligne pour choisir combien s’affichent ; les autres sont dans Afficher plus.",
   "nav.own.pin": "Épingler en haut",
   "nav.own.unpin": "Désépingler",

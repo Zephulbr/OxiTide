@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import { prefetchIntent } from "../viewData";
   import { appearance } from "../appearance.svelte";
   import type { CollectionActions } from "../collectionActions.svelte";
@@ -52,7 +52,16 @@
     layout,
     scroller = null,
     ghosts = null,
+    own,
+    ownAt = 0,
   }: {
+    /// OxiTide's playlists' section (2026-12-17), drawn with a rule toward each source beside it
+    /// (`above`, `below`); none while their eye hides them. Stacked shows it at `ownAt` among the
+    /// sources, gliding with them; the Switcher and the rail take the first source's place, so it
+    /// shows above them at 0 and under them otherwise (the place is kept for Stacked).
+    own?: Snippet<[boolean, boolean]>;
+    /// How many of `list` come before the playlists.
+    ownAt?: number;
     nav: Nav;
     /// Collapsed to the icon rail (and not peeking open).
     rail: boolean;
@@ -511,6 +520,10 @@
 {/snippet}
 
 <div class="source-nav" class:glide={appearance.navMotion} bind:this={root}>
+<!-- The Switcher and the rail: the playlists show above the sources only when they come first. -->
+{#if own && (rail || view === "switcher") && ownAt === 0}
+  {@render own(false, list.length > 0)}
+{/if}
 {#if rail}
   <!-- The rail: a column of small keys, the open source on the plate. -->
   <div class="track rail-track" bind:this={track}>
@@ -626,7 +639,12 @@
     {/if}
   {/if}
 {:else}
-  {#each list as entry (entry.key)}
+  {#each list as entry, i (entry.key)}
+    {#if own && i === ownAt}
+      <!-- OxiTide's playlists at their place among the sources: one more block, so it glides
+           with them when a source above opens or closes. -->
+      <div class="own-block" data-source-key="@own">{@render own(i > 0, true)}</div>
+    {/if}
     {@const open = expanded.includes(entry.key)}
     {@const status = statusOf(entry)}
     <!-- Each source moves as one block, so an opened source's pages travel with its name. Each
@@ -664,6 +682,13 @@
       {/if}
     </div>
   {/each}
+{/if}
+{#if own && !(rail || view === "switcher") && list.length > 0 && ownAt >= list.length}
+  <div class="own-block" data-source-key="@own">{@render own(true, false)}</div>
+{:else if own && (rail || view === "switcher") && ownAt > 0}
+  {@render own(list.length > 0, false)}
+{:else if own && list.length === 0 && !(rail || view === "switcher")}
+  {@render own(false, false)}
 {/if}
 </div>
 

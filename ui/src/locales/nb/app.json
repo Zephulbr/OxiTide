@@ -671,6 +671,8 @@
   "nav.arrange.sourceLabel": "{source}, {hidden, select, yes {skjult i sidepanelet} other {vises i sidepanelet}}. Enter åpner sidene; Alt+pil opp eller Alt+pil ned flytter den",
   "nav.arrange.sourceMoved": "{source} flyttet til plass {position, number} av {total, number}",
   "nav.arrange.showSource": "Vis {source} i sidepanelet",
+  "nav.arrange.ownSection": "Spillelister",
+  "nav.arrange.ownLabel": "OxiTide-spillelister, {hidden, select, yes {skjult i sidepanelet} other {vises i sidepanelet}}. Enter åpner festede lister og linjen; Alt+pil opp eller Alt+pil ned flytter dem",
   "nav.arrange.ownHint": "Festede spillelister blir liggende øverst. Dra streken for å velge hvor mange som vises; resten ligger under Vis mer.",
   "nav.own.pin": "Fest øverst",
   "nav.own.unpin": "Løsne",
