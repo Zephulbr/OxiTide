@@ -305,7 +305,20 @@ describe("Sidebar sources: each expands on its own", () => {
       oxitidePlaylists.apply(road);
       playingFrom("oxitide:road");
       setup({ nowSource: "tidal", playing: true, rail: true, root: [late] });
-      expect(marker(t("nav.sourceWithStatus", { source: "TIDAL", status: t("nav.source.playing") }))).toBe("playing");
+      // The rail key's logo takes the accent (2026-12-17): no record there, and it does not move.
+      const key = screen.getByRole("button", { name: t("nav.sourceWithStatus", { source: "TIDAL", status: t("nav.source.playing") }) });
+      expect(key.querySelector(".rail-logo")?.classList.contains("playing")).toBe(true);
+      expect(key.querySelector(".rail-logo")?.classList.contains("lifted")).toBe(false);
+      expect(marker(t("nav.sourceWithStatus", { source: "TIDAL", status: t("nav.source.playing") }))).toBe("none");
+    });
+
+    it("puts a rail key's work ring centred under its logo, which moves up for it", () => {
+      sources.apply([source("tidal"), { ...source("local"), activity: { kind: "scanning", done: 1, total: 4 } }]);
+      setup({ rail: true });
+      const key = screen.getByRole("button", { name: /^Local/ });
+      expect(key.querySelector(".rail-logo.lifted svg")).not.toBeNull();
+      expect(key.querySelector(".rail-under [data-marker]")?.getAttribute("data-marker")).toBe("work");
+      expect(key.querySelector(".key-name")).toBeNull();
     });
   });
 

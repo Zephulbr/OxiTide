@@ -490,6 +490,26 @@
   <span class="key-marker"><SourceMarker marker={status.marker} progress={status.progress} running={playing} /></span>
 {/snippet}
 
+{#snippet railFace(entry: SourceEntry, open: boolean, status: SourceStatus)}
+  <!-- A rail key shows its source's logo (2026-12-17): the logo is all that names the source
+       here, so it never gives way. Playing colours it; the work ring and the dots sit centred
+       under it, the logo moving up to make room (owner: "centered below the logo"). -->
+  {@const icon = pageCatalog(entry.kind)?.icon}
+  {@const under = status.marker === "playing" ? "none" : status.marker}
+  {#if open}<span class="plate" data-plate aria-hidden="true"></span>{/if}
+  {#if icon}
+    <span class="rail-logo" class:playing={status.marker === "playing"} class:lifted={under !== "none"} aria-hidden="true"
+      ><Icon name={icon} size={20} /></span
+    >
+    <span class="rail-under">
+      <SourceMarker marker={under} progress={status.progress} small />
+    </span>
+  {:else}
+    <span class="key-name">{nameOf(entry)}</span>
+    <span class="key-marker"><SourceMarker marker={status.marker} progress={status.progress} running={playing} /></span>
+  {/if}
+{/snippet}
+
 <div class="source-nav" class:glide={appearance.navMotion} bind:this={root}>
 {#if rail}
   <!-- The rail: a column of small keys, the open source on the plate. -->
@@ -500,7 +520,7 @@
       <button
         class="key rail-key"
         class:open
-        class:marked={status.marker !== "none"}
+        class:marked={!pageCatalog(entry.kind)?.icon && status.marker !== "none"}
         bind:this={railButtons[entry.key]}
         aria-haspopup="menu"
         aria-expanded={flyKey === entry.key}
@@ -510,7 +530,7 @@
         onpointerenter={() => pointAt(entry.key)}
         onpointerleave={() => flyIntent.leave()}
       >
-        {@render keyFace(entry, open, status)}
+        {@render railFace(entry, open, status)}
       </button>
     {/each}
   </div>
@@ -1025,6 +1045,43 @@
   }
   .rail-key .key-marker {
     transform: translateY(8px);
+  }
+  /* The logo, centred, in the key's colour; the accent while its source plays (no record and
+     no push on the rail). */
+  .rail-logo {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+  }
+  .rail-logo.playing {
+    color: var(--accent);
+  }
+  /* With a ring or a dot the logo moves 6px up, as a key's name does (the push), and the
+     marker sits centred 2px under it, inside the 44px key. */
+  .rail-logo.lifted {
+    transform: translateY(-6px);
+  }
+  .glide .rail-logo {
+    transition:
+      transform 260ms var(--ease-in-out),
+      color var(--dur-state) var(--ease-in-out);
+  }
+  /* The work ring and the dots: a 12px box centred under the logo. */
+  .rail-under {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 1;
+    display: grid;
+    margin: -6px 0 0 -6px;
+    transform: translateY(12px);
+    pointer-events: none;
+  }
+  @media (forced-colors: active) {
+    .rail-logo.playing {
+      color: Highlight;
+    }
   }
   /* The flyout beside the rail: the menu surface, its source's name on top. */
   .source-flyout {

@@ -1543,7 +1543,7 @@ Every element reads the semantic tokens, and none branches on mode.
     record and the source's slot falls through to its next state (its icon uncoloured). Its
     words do not change. Expanding TIDAL hands the mark to the row and collapsing it hands it
     back, through the icon's colour change, the marker's own fade and the key's push. The
-    rail lists no rows, so there the source key keeps it. The row's accessible name then says
+    rail lists no rows, so there the source key keeps it, as its coloured logo. The row's accessible name then says
     "Playing" or "Paused" (`nav.playlistWithStatus`).
   - **Forced colours:** the record and the ring in `Highlight` (the ring's track `GrayText`), the
     dots `CanvasText`.
@@ -1584,8 +1584,17 @@ Every element reads the semantic tokens, and none branches on mode.
   - **State words:** the open source's words sit on a 12px 600 `--text-muted` line under the
     track. Its pages follow.
 - **Rail:** the same Track keys, small and in one column: a 2px-padded track (10px radius), 44px
-  keys with 2px of side padding, the name 9px at 0.02em (ellipsis), pushed 8px up over its
-  marker. The open one is on the plate.
+  keys with 2px of side padding. The open one is on the plate.
+  - **Logos** (2026-12-17, owner, prototype `rows-and-rail.html` option A): each key shows its
+    source's catalog icon (TIDAL's mark, `hard-drive` for Local) at 20px, centred, in place of
+    the 9px name. The key keeps its label (name and state), tooltip and flyout. A source with no
+    icon would keep the name, pushed 8px up over its marker.
+  - **Playing:** the logo stays put and takes `--accent` (`Highlight` in forced colours, a
+    `--dur-state` colour change); no record, no push.
+  - **Work ring and dots:** centred under the logo (owner), in a 12px box with a 10px ring: the
+    logo moves 6px up (the push, 260 ms) and the marker sits 2px under it, inside the 44px key.
+    It never takes the logo's place, since on the rail the logo alone names the source. Same
+    precedence as the marker slot.
   - **Flyout:** pointing at a source (hover intent: 140 ms in, 260 ms out; off while hover panels
     peek the rail) or clicking it opens a 200px flyout beside the rail. It uses the context menu's
     surface (`--surface-float`, `--glass-blur`, 1px `--line`, `--shadow-panel`) and is kept

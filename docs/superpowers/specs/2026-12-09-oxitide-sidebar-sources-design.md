@@ -16,7 +16,8 @@
   issue count becomes a to-do, apart from sizes, and can be hidden (SB-D12, prototype
   `counts.html`). TIDAL's playlist tree gets a line as well, without pins (SB-D11).
 - **Revised 2026-12-17** (owner, from the side-chat prototypes `rows-and-rail.html` and
-  `depth-*.html`): OxiTide playlists take TIDAL's playlist row (SB-D11).
+  `depth-*.html`): OxiTide playlists take TIDAL's playlist row (SB-D11), and the rail's keys show
+  their sources' logos (SB-D1).
 - **Amends:** V2-D11 in `2026-10-17-oxitide-v2-modular-sources-design.md`. The sidebar still
   groups pages by source, OxiTide playlists still have their own section, and TIDAL's playlists
   stay under TIDAL. What changes is how the groups are shown and arranged. "Sidebar order and
@@ -53,7 +54,10 @@ over tiled icons. Rejected options:
   plate (owner, 2026-12-10; it was a lamp over the name). Pointing at a source opens a flyout of
   its pages, with the hover-intent timings (140 ms in, 260 ms out). A click opens the flyout too,
   and from the keyboard the flyout takes the focus. While hover panels are on, the rail peeks
-  open instead.
+  open instead. *Revised 2026-12-17 (owner, `rows-and-rail.html` option A):* a rail key shows its
+  source's logo in place of the name. Playing colours the logo; the work ring and the dots sit
+  centred under it (the logo moves up for them), never in its place, since the logo is all that
+  names the source there.
 
 - **SB-D2: shared pages on top, each source's pages under it.**
   - **Top of the sidebar:** back and forward beside the wordmark (revised 2026-12-16, side chat
@@ -267,7 +271,7 @@ everything at once. It lives in `lib/navMotion.ts`.
   pages cross-fade in place, as in Stacked.
 - **Stacked's chevron** turns 90° over `--dur-state` as its source opens or closes (transform
   only).
-- **The push:** a name moves up 9px (8px in the rail) over 260 ms ease-in-out when its key gets a
+- **The push:** a name moves up 9px (a rail key's logo 6px, for a ring or a dot only) over 260 ms ease-in-out when its key gets a
   marker; the marker fades in over 150 ms while it rises 5px from 0.8 scale, 80 ms late, so the
   name moves first. A leaving marker fades out over 150 ms while the name returns.
 - **The work ring** moves on with the progress (a registered number, 400 ms linear).
