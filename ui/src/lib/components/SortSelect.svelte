@@ -189,8 +189,13 @@
   .panel button.active:not(.selected) {
     background: var(--surface-2);
   }
+  /* The chosen option sits on the choice control's plate (Segmented, §2.18). */
   .panel button.selected {
-    background: var(--surface-2);
+    border-radius: 6px;
+    background:
+      linear-gradient(color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent) 16%, transparent)),
+      var(--surface-raised);
+    box-shadow: var(--shadow-raised);
     font-weight: 600;
   }
   /* Windows contrast themes (A-3): as Select. */

@@ -96,6 +96,12 @@
   --surface-float: #141210;
   --line: rgba(255, 255, 255, 0.07);
   --edge-lit: linear-gradient(135deg, var(--line), var(--line));
+  /* Rack skins its own keys and readouts; these reach what it leaves alone. */
+  --lip: rgba(255, 255, 255, 0.05);
+  --inset-deep: rgb(0 0 0 / 0.6);
+  --well-deep: rgb(0 0 0 / 0.4);
+  --glass-fill: var(--surface-float);
+  --shadow-glass: 0 2px 6px rgb(0 0 0 / 0.6), 0 16px 36px rgb(0 0 0 / 0.6);
   --glare-alpha: 0.08;
   /* Page-link tiles: dim, near-neutral plates rather than coloured posters. */
   --link-wash-l: 0.42;

@@ -872,7 +872,9 @@
     display: flex;
     flex-wrap: wrap;
     gap: 2px;
-    padding: 3px;
+    /* 1px higher than centred, as the choice control's: the plate's shadow fills the gap
+       under it (owner, 2026-12-17). */
+    padding: 2px 3px 4px;
     border-radius: 11px;
     background: var(--surface-sunken);
     box-shadow: var(--shadow-sunken);
@@ -1025,7 +1027,7 @@
   .rail-track {
     flex-direction: column;
     flex-wrap: nowrap;
-    padding: 2px;
+    padding: 1px 2px 3px;
     border-radius: 10px;
   }
   .rail-key {

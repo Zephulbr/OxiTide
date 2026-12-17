@@ -52,6 +52,7 @@ current system and must be updated in the same change that alters it.
 | Accent + text on accent | `--accent`, `--on-accent` | Dynamic (Full by default) over the brand warm white; Rack: lamp |
 | Surfaces | `--surface-1..3`, `--surface-float` | Raised layers; float = menus/popovers |
 | Sunken / raised pair | `--surface-sunken` + `--shadow-sunken`, `--surface-raised` + `--shadow-raised` | A control set into its surface (a shaded well with a `--line` inset) and a plate raised on it, lit from above (owner, 2026-12-16, "more depth"): a 1px light line along its top edge, a crisp 1px contact shadow, a soft 2px/6px drop shadow and a faint light rim; never a glow. The sidebar's Track keys and the choice control (§2.17, §2.18), whose plates both add a 16% accent wash. Light theme: a faint warm well and a near-white plate with a white top edge; Studio Neutral lifts the plate without the warm tint; Studio Black keeps only the top edge and rim (a shadow does not show on black); forced colours: `Canvas`, no shadows |
+| Wells and glass | `--well-deep`, `--inset-deep`, `--lip`, `--glass-fill`, `--shadow-glass` | Fields' deeper well and the open list's glass (§2.19) |
 | Hairlines | `--line`, `--edge-lit` | |
 | Resting depth | `--shadow-panel`, `--shadow-cover` | Neutral dark drop shadows (warm-ink and softer in light); never accent-coloured, so never a glow |
 | Semantic | `--danger`, `--success`, `--warning` | Fixed, never cover-derived |
@@ -1569,7 +1570,7 @@ Every element reads the semantic tokens, and none branches on mode.
     top-level folder holding it) stays listed past it, and the same *Show more / Show less*
     follows the tree, with the hidden count as a size (12px, 80%, tabular) while collapsed. A
     drag resting on it shows a closed source's spring, then opens it.
-- **Switcher (Track keys):** the sources are keys in a recessed track: 3px padding, 2px gaps, an
+- **Switcher (Track keys):** the sources are keys in a recessed track: 2px 3px 4px padding (§2.18's plate gaps), 2px gaps, an
   11px radius, `--surface-sunken` with `--shadow-sunken` (a shaded well and a 1px inset `--line`).
   - **Keys:** equal width (`flex: 1 1 0`), 48px tall, `--radius-control`. Each is at least as wide
     as its name, so keys that do not fit wrap to a second row (`flex-wrap`, no JS). The name is
@@ -1583,7 +1584,7 @@ Every element reads the semantic tokens, and none branches on mode.
     the name sits 9px up and the marker 9px below the middle.
   - **State words:** the open source's words sit on a 12px 600 `--text-muted` line under the
     track. Its pages follow.
-- **Rail:** the same Track keys, small and in one column: a 2px-padded track (10px radius), 44px
+- **Rail:** the same Track keys, small and in one column: a 1px 2px 3px-padded track (10px radius), 44px
   keys with 2px of side padding. The open one is on the plate.
   - **Logos** (2026-12-17, owner, prototype `rows-and-rail.html` option A): each key shows its
     source's catalog icon (TIDAL's mark, `hard-drive` for Local) at 20px, centred, in place of
@@ -1667,7 +1668,7 @@ Every element reads the semantic tokens, and none branches on mode.
 ### 2.18 One choice control and one tab row (2026-12-16, side chat #3)
 
 - **Choice control** (`settings/Segmented.svelte`, 2–4 exclusive options): the sidebar's Track
-  look. A recessed track (`--surface-sunken` + `--shadow-sunken`, 3px padding, radius
+  look. A recessed track (`--surface-sunken` + `--shadow-sunken`, 2px 3px 4px padding, radius
   `--radius-control` + 3px) holds the options; the chosen one sits on a plate: `--surface-raised`
   with a 16% `--accent` wash over it and `--shadow-raised`, lit from above (owner, 2026-12-16: the
   wash reads on Settings' light glass cards, where a neutral plate was faint, and gives the
@@ -1675,7 +1676,7 @@ Every element reads the semantic tokens, and none branches on mode.
   sidebar's Track keys use the same plate. The chosen label is `--text` 600, its icon `--accent`; the others `--text-muted`. With
   motion (`appearance.navMotion`) the plate slides to the next choice and scales from the old
   option's size (transform only, `--dur-view`, `--ease-in-out`).
-  - **Sizes:** regular (5px 12px, 13px) for Settings and pages; small (2px track, 3px 8px, 11.5px
+  - **Sizes:** regular (5px 12px, 13px) for Settings and pages; small (1px 2px 3px track, 3px 8px, 11.5px
     700) for tight spots: History's chart, the playlist picker's duplicates, Arrange's
     Stacked | Switcher.
   - **Semantics:** one radio group with a roving tab stop (the chosen option, else the first);
@@ -1691,6 +1692,34 @@ Every element reads the semantic tokens, and none branches on mode.
   `--dur-state`; none on first placement or with reduced motion; `Highlight` in forced colours).
   Each tab is a route, so it is navigation with `aria-current`, not a tab list. Settings'
   category list and Now Playing's spine are vertical navigation and stay their own.
+- **The plate's gaps** (owner, 2026-12-17): a plate in a track sits 1px higher than centred, 2px
+  over and 4px under it (1px and 3px in the small size and the rail): its drop shadow fills the gap
+  under it and the well's shade widens the gap over it, so a true centre read low. The choice
+  control, the Switcher's track and the rail's.
+
+### 2.19 Depth on the controls (2026-12-17, side chat, prototypes `depth-*.html`)
+
+The rule (owner): what you press is a raised key lit from above; what you type into or slide along
+is a well; the plate means chosen, on, or how much. Every control keeps a transparent 1px border,
+so contrast themes still frame it. Rack skins its own keys and readouts and is not changed.
+- **Buttons** (`.tool-btn` in app.css, settings `Button`): raised keys, `--surface-raised` +
+  `--shadow-raised`, with a `--surface-2` wash on hover. Pressed (`:active`) a key goes 1px down
+  and its light goes flat (a 1px inset `--line` only). Primary keeps the accent fill on the same
+  key; danger keeps its tint.
+- **Dropdown keys** (settings `Select`, `SortSelect`; they share the field class for their size):
+  raised keys, sunken (`--surface-sunken` + `--shadow-sunken`) while their list is open.
+- **The chosen option** in an open list sits on the choice control's plate: a 16% accent wash
+  over `--surface-raised`, `--shadow-raised`, 6px radius, 600.
+- **Fields and search** (`.search-input`: settings text fields, page filters, track filters,
+  Settings' search): a deeper well: `--well-deep`, with `inset 0 1px 3px var(--inset-deep)`, a 1px
+  inset `--line` and a lit lower lip (`0 1px 0 var(--lip)`); hover washes it with `--surface-1`.
+  Focus adds a 1.5px inset ring of the accent at 70% in place of the old glow. The choice
+  control's track stays the plain sunken well. Profile editor's fields keep their own recipe.
+- **Tokens** (per mode and theme): `--lip`, `--inset-deep`, `--well-deep`, `--glass-fill` and
+  `--shadow-glass` (the open list's). Dark: a warm 7% lip, a 38% black shade, a 26% black well;
+  light: a white lip, a 20% warm-ink shade, a 10% warm-ink well. Studio Black: a black well with
+  no shade and an 8% lip. Studio has no blur, so `--glass-fill` is its opaque `--surface-float`
+  (Rack too). Forced colours: `Canvas`, no shadows.
 
 ## 3. Where things live
 
