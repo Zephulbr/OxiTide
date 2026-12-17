@@ -239,7 +239,16 @@ impl Ui {
 
 // ---- the rig ----
 
-struct Silent;
+/// Every track is unavailable, so the PC skips on at once; it records what it was asked
+/// for, which is what the PC tried to play (`state` events may merge a skipped item away).
+#[derive(Clone, Default)]
+struct Silent(Arc<Mutex<Vec<TrackRef>>>);
+
+impl Silent {
+    fn resolved(&self) -> Vec<TrackRef> {
+        self.0.lock().unwrap().clone()
+    }
+}
 
 impl oxitide_core::Playback for Silent {
     fn resolve(
@@ -247,6 +256,7 @@ impl oxitide_core::Playback for Silent {
         track: &TrackRef,
         _quality: Quality,
     ) -> Result<oxitide_core::Resolved, oxitide_core::SourceError> {
+        self.0.lock().unwrap().push(track.clone());
         Err(oxitide_core::SourceError::Unavailable(format!(
             "silent: {track}"
         )))
@@ -280,6 +290,7 @@ struct Rig {
     cloud: Cloud,
     client: TidalClient,
     engine: Engine,
+    silent: Silent,
     finder: Arc<FakeFinder>,
     ui: Arc<Ui>,
     known: Arc<KnownDevices>,
@@ -357,8 +368,9 @@ async fn rig() -> Rig {
         },
         Arc::new(MemoryStore::default()),
     );
+    let silent = Silent::default();
     let engine = Engine::new(
-        Arc::new(Silent),
+        Arc::new(silent.clone()),
         || Arc::new(oxitide_audio::fetch::HttpFetcher::default()),
         Box::new(oxitide_audio::output::NullOutput::new()),
         Quality::High,
@@ -395,6 +407,7 @@ async fn rig() -> Rig {
         cloud,
         client,
         engine,
+        silent,
         finder,
         ui,
         known,
@@ -763,10 +776,6 @@ impl LocalPlays {
     fn count(&self) -> usize {
         self.0.lock().unwrap().len()
     }
-
-    fn first(&self) -> Option<LocalPlay> {
-        self.0.lock().unwrap().first().cloned()
-    }
 }
 
 fn local_plays(engine: &Engine) -> LocalPlays {
@@ -1008,15 +1017,29 @@ async fn a_pc_output_picked_while_casting_moves_playback_to_the_pc() {
     assert_eq!(applied.load(Ordering::SeqCst), 2);
     assert_eq!(plays.count(), 0);
 
-    // Playing on the device: plays on on the PC, from the handed-back item.
+    // Playing on the device: plays on on the PC, from the handed-back item. The rig's
+    // tracks are unavailable, so the PC skips past it at once: the handed-back point is
+    // read between the stop and the play (`apply`), and what the PC played is what it
+    // asked its source for. Not necessarily first: the next item's prefetch starts with
+    // it and may ask sooner.
     let rig = self::rig().await;
     rig.cast_second_item(true).await;
-    let plays = local_plays(&rig.engine);
-    rig.controller.to_pc(&rig.engine, || {});
+    let asked_before = rig.silent.resolved().len();
+    let handed_back = Mutex::new(None);
+    rig.controller.to_pc(&rig.engine, || {
+        let state = rig.engine.state();
+        *handed_back.lock().unwrap() =
+            Some((state.current.map(|item| item.track_id), state.position_ms));
+    });
     assert!(rig.engine.state().cast.is_none());
-    let (track, position) = plays.first().expect("the PC plays");
+    let (track, position) = handed_back.lock().unwrap().take().expect("applied");
     assert_eq!(track, Some(TrackRef::tidal(2)), "the handed-back item");
     assert!(position >= 1_000, "{position}");
+    let silent = &rig.silent;
+    eventually("the PC plays the handed-back item", || {
+        silent.resolved()[asked_before..].contains(&TrackRef::tidal(2))
+    })
+    .await;
     assert!(rig.events().contains(&CastEvent::stopped(StopReason::ToPc)));
 }
 
