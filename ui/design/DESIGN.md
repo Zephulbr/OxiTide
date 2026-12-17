@@ -1715,6 +1715,16 @@ so contrast themes still frame it. Rack skins its own keys and readouts and is n
   inset `--line` and a lit lower lip (`0 1px 0 var(--lip)`); hover washes it with `--surface-1`.
   Focus adds a 1.5px inset ring of the accent at 70% in place of the old glow. The choice
   control's track stays the plain sunken well. Profile editor's fields keep their own recipe.
+- **Switch** (`settings/Toggle.svelte`, the plate switch): a 50 × 26 well (9px radius,
+  `--surface-sunken` + `--shadow-sunken`) with two 22 × 20 slots; a 22 × 20 plate (6px radius, 3px
+  in from the sides, 1px higher than centred) moves to the slot that is set, with the choice
+  control's motion (`--dur-view`, `--ease-in-out`). Off: the plate on the left, a raised key.
+  On: on the right, `--accent` with `--shadow-raised`. Only the plate carries a mark (owner): a
+  drawn O (r 3.4 in a 12px box) in `--text` while off, an I (a 10px bar) in `--on-accent` while
+  on; the empty slot shows nothing. The outgoing mark fades in 110ms, the incoming one over 140ms
+  after 90ms, as the plate arrives; none with reduced motion. The marks are `aria-hidden`; the
+  control stays a native checkbox with its label. Forced colours: a `CanvasText` frame, the plate
+  `ButtonText` off and `Highlight` on, the marks `Canvas`. Rack keeps its lamp key without marks.
 - **Tokens** (per mode and theme): `--lip`, `--inset-deep`, `--well-deep`, `--glass-fill` and
   `--shadow-glass` (the open list's). Dark: a warm 7% lip, a 38% black shade, a 26% black well;
   light: a white lip, a 20% warm-ink shade, a 10% warm-ink well. Studio Black: a black well with

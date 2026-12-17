@@ -449,6 +449,10 @@
 :root[data-mode="rack"] .rack-main .switch.on .knob {
   background: #0b0a09;
 }
+/* The lamp is the mark here: the plate switch's O and I go. */
+:root[data-mode="rack"] .rack-main .switch .mark {
+  display: none;
+}
 :root[data-mode="rack"] .rack-main .set-section h3 {
   margin: 0;
 }
