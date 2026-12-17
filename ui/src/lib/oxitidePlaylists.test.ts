@@ -7,7 +7,7 @@ const A: PlaylistRef = "oxitide:11111111-1111-4111-8111-111111111111";
 const B: PlaylistRef = "oxitide:22222222-2222-4222-8222-222222222222";
 
 function playlist(id: PlaylistRef, name: string, count = 0): OxitidePlaylist {
-  return { id, name, description: "", created_at: 1, updated_at: 1, count };
+  return { id, name, description: "", created_at: 1, updated_at: 1, count, covers: [] };
 }
 
 /// A store whose load answers `answers` in turn and whose listener the test can call.

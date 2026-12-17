@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { LAYOUT_KEY } from "./collectionLayout.svelte";
 import {
   LINE,
+  OWN_SECTION,
   OWN_SPLIT,
   SIDEBAR_LAYOUT_KEY,
   TREE_SPLIT,
+  applySubsetOrder,
   arrangeOwn,
   createSidebarLayout,
   fromRows,
@@ -12,12 +14,15 @@ import {
   migrateCollectionLayout,
   morePages,
   moveItem,
+  moveSection,
   normalizeOwn,
   normalizeTree,
   normalizePages,
   normalizeSidebarLayout,
   ownRestRows,
+  ownShownAt,
   reorderSubset,
+  sectionRows,
   shownPages,
   toRows,
 } from "./sidebarLayout.svelte";
@@ -193,11 +198,45 @@ describe("saved sidebar layouts", () => {
       expanded: null,
       pages: {},
       own: { split: 5, more: false, pinned: [] },
+      ownAt: 0,
+      ownHidden: false,
       trees: {},
       issueCount: true,
     });
     expect(normalizeSidebarLayout({ issueCount: false }).issueCount).toBe(false);
     expect(normalizeSidebarLayout({ issueCount: "no" }).issueCount).toBe(true);
+  });
+
+  it("reads the playlists' place among the sources and their eye", () => {
+    expect(normalizeSidebarLayout({ ownAt: 2, ownHidden: true })).toMatchObject({ ownAt: 2, ownHidden: true });
+    // Not an integer of 0 or more: first, as before the playlists could move.
+    for (const ownAt of [-1, 1.5, "1", null]) expect(normalizeSidebarLayout({ ownAt }).ownAt).toBe(0);
+    expect(normalizeSidebarLayout({ ownHidden: "yes" }).ownHidden).toBe(false);
+  });
+
+  it("moves sections: the playlists among the sources, and the sources past them", () => {
+    expect(sectionRows(["tidal", "local"], 0)).toEqual([OWN_SECTION, "tidal", "local"]);
+    expect(sectionRows(["tidal", "local"], 9)).toEqual(["tidal", "local", OWN_SECTION]);
+    // The playlists down one: between the two, the sources' order unchanged.
+    expect(moveSection(["tidal", "local"], 0, 0, 1)).toEqual({ keys: ["tidal", "local"], ownAt: 1 });
+    // A source moved up past the playlists takes their place before it.
+    expect(moveSection(["tidal", "local"], 1, 2, 0)).toEqual({ keys: ["local", "tidal"], ownAt: 2 });
+    // Hidden sources still count for the stored place, not for where it shows.
+    expect(ownShownAt(["tidal", "local", "jelly"], ["tidal"], 2)).toBe(1);
+    expect(ownShownAt(["tidal", "local"], [], 0)).toBe(0);
+    // A new subset order goes into the full order around the sources the sidebar lacks.
+    expect(applySubsetOrder(["tidal", "off", "local"], ["tidal", "local"], ["local", "tidal"])).toEqual(["local", "off", "tidal"]);
+  });
+
+  it("hides and shows the playlists, stores their place, and Reset shows them but keeps the place", () => {
+    const storage = fakeStorage();
+    const layout = createSidebarLayout(storage);
+    layout.setOwnAt(2);
+    layout.setOwnHidden(true);
+    expect(storage.saved()).toMatchObject({ ownAt: 2, ownHidden: true });
+    layout.reset();
+    expect(layout.prefs.ownHidden).toBe(false);
+    expect(layout.prefs.ownAt).toBe(2);
   });
 
   it("reads OxiTide playlists' line, Show more and pins", () => {

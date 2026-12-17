@@ -73,7 +73,6 @@
   $effect(() => () => sort.cancel());
 </script>
 
-<p class="hint" id="own-arrange-hint">{t("nav.arrange.ownHint")}</p>
 <ul
   class="list"
   class:dragging={sort.dragging !== null}
@@ -87,7 +86,7 @@
         <ArrangeLine
           lifted={sort.dragging?.from === j}
           data-own-row={LINE}
-          aria-describedby="own-arrange-hint"
+          aria-describedby="arrange-tip"
           onpointerdown={(event) => sort.press(event, j)}
           onkeydown={(event) => onKey(event, j)}
         />
@@ -109,7 +108,7 @@
               class="grab"
               data-own-row={row.id}
               aria-label={t("nav.collection.rowLabel", { item: row.name, state: "shown" })}
-              aria-describedby="own-arrange-hint"
+              aria-describedby="arrange-tip"
               onpointerdown={(event) => sort.press(event, j)}
               onkeydown={(event) => onKey(event, j)}
             >
@@ -129,12 +128,6 @@
 <div class="sr-only" aria-live="polite">{announce}</div>
 
 <style>
-  .hint {
-    margin: 0 9px 4px;
-    color: var(--text-muted);
-    font-size: 12px;
-    line-height: 1.4;
-  }
   .list {
     display: flex;
     flex-direction: column;

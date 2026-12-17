@@ -122,6 +122,8 @@ beforeEach(() => {
   for (const id of layout.prefs.own.pinned) layout.setPinned(id, false);
   layout.setOwnMore(false);
   layout.setTreeMore("tidal", false);
+  // Reset keeps the playlists' place: first again.
+  layout.setOwnAt(0);
   sources.apply([source("tidal"), source("local")]);
   api.setSourceOrder.mockReset();
 });
@@ -254,7 +256,7 @@ describe("Sidebar sources: each expands on its own", () => {
   });
 
   describe("one record in the sidebar", () => {
-    const road: OxitidePlaylist = { id: "oxitide:road", name: "Road", description: "", created_at: 0, updated_at: 0, count: 3 };
+    const road: OxitidePlaylist = { id: "oxitide:road", name: "Road", description: "", created_at: 0, updated_at: 0, count: 3, covers: [] };
     const playingFrom = (id: string) =>
       playSource.restore({ kind: "playlist", name: "", route: { name: "playlist", id }, track_ids: [] });
     const marker = (name: string) =>
@@ -305,7 +307,20 @@ describe("Sidebar sources: each expands on its own", () => {
       oxitidePlaylists.apply(road);
       playingFrom("oxitide:road");
       setup({ nowSource: "tidal", playing: true, rail: true, root: [late] });
-      expect(marker(t("nav.sourceWithStatus", { source: "TIDAL", status: t("nav.source.playing") }))).toBe("playing");
+      // The rail key's logo takes the accent (2026-12-17): no record there, and it does not move.
+      const key = screen.getByRole("button", { name: t("nav.sourceWithStatus", { source: "TIDAL", status: t("nav.source.playing") }) });
+      expect(key.querySelector(".rail-logo")?.classList.contains("playing")).toBe(true);
+      expect(key.querySelector(".rail-logo")?.classList.contains("lifted")).toBe(false);
+      expect(marker(t("nav.sourceWithStatus", { source: "TIDAL", status: t("nav.source.playing") }))).toBe("none");
+    });
+
+    it("puts a rail key's work ring centred under its logo, which moves up for it", () => {
+      sources.apply([source("tidal"), { ...source("local"), activity: { kind: "scanning", done: 1, total: 4 } }]);
+      setup({ rail: true });
+      const key = screen.getByRole("button", { name: /^Local/ });
+      expect(key.querySelector(".rail-logo.lifted svg")).not.toBeNull();
+      expect(key.querySelector(".rail-under [data-marker]")?.getAttribute("data-marker")).toBe("work");
+      expect(key.querySelector(".key-name")).toBeNull();
     });
   });
 
@@ -328,7 +343,7 @@ describe("OxiTide playlists: the line and pins", () => {
   /// Seven playlists, `List 0` the most recently changed (the backend's order).
   const lists = Array.from(
     { length: 7 },
-    (_, i): OxitidePlaylist => ({ id: `oxitide:p${i}`, name: `List ${i}`, description: "", created_at: 0, updated_at: 0, count: i }),
+    (_, i): OxitidePlaylist => ({ id: `oxitide:p${i}`, name: `List ${i}`, description: "", created_at: 0, updated_at: 0, count: i, covers: [] }),
   );
   /// The store puts each applied playlist first, so the last applied leads.
   const load = () => [...lists].reverse().forEach((p) => oxitidePlaylists.apply(p));
@@ -347,8 +362,9 @@ describe("OxiTide playlists: the line and pins", () => {
     layout.setPinned("oxitide:p6", true);
     setup();
     expect(shown()).toEqual(["List 6", "List 0", "List 1", "List 2", "List 3"]);
-    expect(row("List 6").querySelector("svg")?.innerHTML).toContain("M12 17v5");
-    expect(row("List 0").querySelector("svg")?.innerHTML).not.toContain("M12 17v5");
+    // The pin ends a pinned row; the cover stays the playlist's.
+    expect(row("List 6").querySelector(".pin-mark svg")?.innerHTML).toContain("M12 17v5");
+    expect(row("List 0").querySelector(".pin-mark")).toBeNull();
     const more = screen.getByRole("button", { name: t("nav.own.showMore", { count: 2 }) });
     expect(more.getAttribute("aria-expanded")).toBe("false");
     expect(more.textContent).toContain("2");
@@ -462,20 +478,32 @@ describe("OxiTide playlists: the line and pins", () => {
       [...screen.getByRole("list", { name: t("nav.oxitidePlaylists") }).querySelectorAll("li")].map((li) =>
         li.querySelector('[data-own-row="line"]') ? "|" : (li.querySelector(".name")?.textContent ?? ""),
       );
+    /// The playlists are a section among the sources (2026-12-17): opening it shows their pins
+    /// and line.
+    const openOwnSection = async () => {
+      await fireEvent.click(document.querySelector<HTMLElement>('[data-source-row="@own"]')!);
+      await tick();
+    };
 
-    it("puts its bar above the playlists, which lose their minis and show the line", async () => {
+    it("puts its bar above the playlists' section, which opens to their pins and line", async () => {
       load();
       layout.setPinned("oxitide:p6", true);
       setup();
       await startArranging();
       const bar = document.querySelector(".arrange-bar")!;
-      const head = document.getElementById("own-playlists-head")!;
-      expect(bar.compareDocumentPosition(head) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const section = document.querySelector<HTMLElement>('[data-source-row="@own"]')!;
+      expect(bar.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(section.title).toBe(t("nav.oxitidePlaylists"));
+      expect(section.textContent).toContain(t("nav.arrange.ownSection"));
       expect(document.activeElement?.getAttribute("aria-label")).toBe(t("nav.arrange.doneLabel"));
       expect(screen.queryByRole("button", { name: t("picker.newPlaylist") })).toBeNull();
-      expect(screen.getByText(t("nav.arrange.ownHint"))).toBeTruthy();
+      expect(section.getAttribute("aria-expanded")).toBe("false");
+      await openOwnSection();
+      expect(section.getAttribute("aria-expanded")).toBe("true");
+      // How it works is the (i)'s tip, which every draggable row is described by.
+      expect(line().getAttribute("aria-describedby")).toBe("arrange-tip");
       expect(arrangeRows()).toEqual(["List 6", "List 0", "List 1", "List 2", "List 3", "|", "List 4", "List 5"]);
-      // The rule above the sources is plain now: one way in, the pencil above the playlists.
+      // The rule under the shared pages holds the one way in, the pencil; Arrange's bar took it.
       expect(screen.queryByRole("button", { name: t("nav.arrange.title") })).toBeNull();
     });
 
@@ -484,6 +512,7 @@ describe("OxiTide playlists: the line and pins", () => {
       layout.setPinned("oxitide:p6", true);
       setup();
       await startArranging();
+      await openOwnSection();
       await fireEvent.keyDown(line(), { key: "ArrowDown", altKey: true });
       await tick();
       expect(layout.prefs.own.split).toBe(6);
@@ -503,6 +532,7 @@ describe("OxiTide playlists: the line and pins", () => {
       layout.setPinned("oxitide:p6", true);
       setup();
       await startArranging();
+      await openOwnSection();
       const toggle = screen.getByRole("button", { name: t("nav.own.pinNamed", { playlist: "List 2" }) });
       expect(toggle.getAttribute("aria-pressed")).toBe("false");
       await fireEvent.click(toggle);
@@ -522,6 +552,7 @@ describe("OxiTide playlists: the line and pins", () => {
       load();
       setup();
       await startArranging();
+      await openOwnSection();
       layOut(screen.getByRole("list", { name: t("nav.oxitidePlaylists") }));
       // The line is row 5 (y 190..226); drag it down past every playlist.
       pointer("pointerdown", line(), 200);
@@ -537,6 +568,7 @@ describe("OxiTide playlists: the line and pins", () => {
       load();
       setup();
       await startArranging();
+      await openOwnSection();
       await fireEvent.keyDown(line(), { key: "Escape" });
       await tick();
       expect(document.querySelector(".arrange-bar")).toBeNull();
@@ -689,10 +721,82 @@ describe("Arrange sidebar", () => {
     await fireEvent.keyDown(tidal, { key: "ArrowDown", altKey: true });
     await tick();
     expect(api.setSourceOrder).toHaveBeenCalledWith(["local", "tidal"]);
-    // The move shows at once, before the backend answers.
+    // The move shows at once, before the backend answers; the playlists keep their place, first.
     const rows = [...document.querySelectorAll("[data-source-row]")].map((row) => row.getAttribute("data-source-row"));
-    expect(rows).toEqual(["local", "tidal"]);
+    expect(rows).toEqual(["@own", "local", "tidal"]);
     await vi.waitFor(() => expect(sources.list.map((entry) => entry.key)).toEqual(["local", "tidal"]));
+  });
+
+  it("explains arranging in an (i) tip: hover or focus shows it, a click keeps it, Esc and a click elsewhere close it", async () => {
+    setup();
+    await startArranging();
+    const info = screen.getByRole("button", { name: t("nav.arrange.tipLabel") });
+    const tip = document.getElementById("arrange-tip")!;
+    expect(info.getAttribute("aria-controls")).toBe("arrange-tip");
+    // Hidden, but in the document: the rows' description.
+    expect(tip.hidden).toBe(true);
+    expect(tip.textContent).toBe(t("nav.arrange.tip"));
+    expect(document.querySelector('[data-source-row="tidal"]')?.getAttribute("aria-describedby")).toBe("arrange-tip");
+    await fireEvent.pointerEnter(info);
+    expect(tip.hidden).toBe(false);
+    expect(info.getAttribute("aria-expanded")).toBe("true");
+    await fireEvent.pointerLeave(info);
+    expect(tip.hidden).toBe(true);
+    // A click keeps it open after the pointer leaves.
+    await fireEvent.click(info);
+    await fireEvent.pointerLeave(info);
+    expect(tip.hidden).toBe(false);
+    // Esc closes the tip first, and leaves Arrange open.
+    await fireEvent.keyDown(info, { key: "Escape" });
+    expect(tip.hidden).toBe(true);
+    expect(document.querySelector(".arrange-bar")).not.toBeNull();
+    await fireEvent.focus(info);
+    expect(tip.hidden).toBe(false);
+    // A second click closes it, even while the (i) keeps the focus.
+    await fireEvent.click(info);
+    await fireEvent.click(info);
+    expect(tip.hidden).toBe(true);
+    await fireEvent.click(info);
+    expect(tip.hidden).toBe(false);
+    await fireEvent.pointerDown(document.body);
+    expect(tip.hidden).toBe(true);
+  });
+
+  it("moves OxiTide's playlists among the sources without writing the sources' order", async () => {
+    setup();
+    await startArranging();
+    const own = () => document.querySelector<HTMLElement>('[data-source-row="@own"]')!;
+    await fireEvent.keyDown(own(), { key: "ArrowDown", altKey: true });
+    await tick();
+    expect(layout.prefs.ownAt).toBe(1);
+    expect(api.setSourceOrder).not.toHaveBeenCalled();
+    expect([...document.querySelectorAll("[data-source-row]")].map((row) => row.getAttribute("data-source-row"))).toEqual([
+      "tidal",
+      "@own",
+      "local",
+    ]);
+    expect(document.activeElement).toBe(own());
+    // Stacked at rest shows them there: after TIDAL's block, before Local's.
+    await fireEvent.click(screen.getByRole("button", { name: t("nav.arrange.doneLabel") }));
+    await tick();
+    const blocks = [...document.querySelectorAll("[data-source-key]")].map((block) => block.getAttribute("data-source-key"));
+    expect(blocks).toEqual(["tidal", "@own", "local"]);
+  });
+
+  it("hides OxiTide's playlists at rest with their eye", async () => {
+    oxitidePlaylists.apply({ id: "oxitide:road", name: "Road", description: "", created_at: 0, updated_at: 0, count: 3, covers: [] });
+    setup();
+    expect(screen.getByText("Road")).toBeTruthy();
+    await startArranging();
+    const eye = screen.getByRole("button", { name: t("nav.arrange.showSource", { source: t("nav.oxitidePlaylists") }) });
+    await fireEvent.click(eye);
+    expect(layout.prefs.ownHidden).toBe(true);
+    await fireEvent.click(screen.getByRole("button", { name: t("nav.arrange.doneLabel") }));
+    await tick();
+    expect(screen.queryByText("Road")).toBeNull();
+    // The pencil stays on the first rule.
+    expect(screen.getByRole("button", { name: t("nav.arrange.title") })).toBeTruthy();
+    oxitidePlaylists.drop("oxitide:road");
   });
 
   it("puts a refused reorder back and reports it", async () => {
@@ -703,7 +807,7 @@ describe("Arrange sidebar", () => {
     await vi.waitFor(() => expect(onError).toHaveBeenCalled());
     await tick();
     const rows = [...document.querySelectorAll("[data-source-row]")].map((row) => row.getAttribute("data-source-row"));
-    expect(rows).toEqual(["tidal", "local"]);
+    expect(rows).toEqual(["@own", "tidal", "local"]);
   });
 
   it("hides a source from the sidebar with its eye, without turning it off", async () => {

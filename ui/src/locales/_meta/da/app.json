@@ -3339,10 +3339,15 @@
     "source": "5b019e6e",
     "draft": "aae3bab2"
   },
-  "nav.arrange.hint": {
+  "nav.arrange.tip": {
     "status": "machine",
-    "source": "772bab2f",
-    "draft": "bc469739"
+    "source": "230741b3",
+    "draft": "4bc8083d"
+  },
+  "nav.arrange.tipLabel": {
+    "status": "machine",
+    "source": "cc147659",
+    "draft": "e78bc84c"
   },
   "nav.arrange.sourceLabel": {
     "status": "machine",
@@ -3359,10 +3364,15 @@
     "source": "606d79e7",
     "draft": "283a435b"
   },
-  "nav.arrange.ownHint": {
+  "nav.arrange.ownSection": {
     "status": "machine",
-    "source": "bc9a7149",
-    "draft": "fda01a55"
+    "source": "dcd0a4d2",
+    "draft": "17cd49be"
+  },
+  "nav.arrange.ownLabel": {
+    "status": "machine",
+    "source": "ef764a1a",
+    "draft": "db5ec2e6"
   },
   "nav.own.pin": {
     "status": "machine",

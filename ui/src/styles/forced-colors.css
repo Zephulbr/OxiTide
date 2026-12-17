@@ -36,6 +36,11 @@
     --surface-raised: Canvas !important;
     --shadow-sunken: none !important;
     --shadow-raised: none !important;
+    --well-deep: Canvas !important;
+    --glass-fill: Canvas !important;
+    --inset-deep: transparent !important;
+    --lip: transparent !important;
+    --shadow-glass: none !important;
     --selection-bg: Highlight !important;
     --player-veil-top: Canvas !important;
     --player-veil: Canvas !important;

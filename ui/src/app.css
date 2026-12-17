@@ -366,51 +366,60 @@ body.dragging [data-drop-refused] * {
   initial-value: 0;
 }
 
-/* Search/filter fields (Explore, track filters): one shared recipe so every
-   text field reads as the same object. Components only add sizing. Focus uses
-   a soft accent wash + faint glow instead of a hard accent border. */
+/* Depth on the controls (2026-12-17, owner): what you press is a raised key lit
+   from above, what you type into is a well, and the plate means chosen. The
+   border stays, transparent, so contrast themes still frame every control. */
+
+/* Search/filter fields (track filters, page filters, settings text fields): one
+   shared recipe so every text field reads as the same object, a deep well with a
+   lit lower lip. Components only add sizing. Focus draws a 1.5px accent ring
+   inside the well. */
 .search-input {
   padding: 9px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: var(--surface-2);
+  background: var(--well-deep);
+  box-shadow: inset 0 1px 3px var(--inset-deep), inset 0 0 0 1px var(--line), 0 1px 0 var(--lip);
   color: var(--text);
   transition:
     background var(--dur-state) var(--ease-enter),
-    border-color var(--dur-state) var(--ease-enter),
     box-shadow var(--dur-state) var(--ease-enter);
 }
 .search-input::placeholder {
   color: var(--text-muted);
 }
 .search-input:hover {
-  background: var(--surface-3);
+  background: linear-gradient(var(--surface-1), var(--surface-1)), var(--well-deep);
 }
 /* `:focus-within`: on an input it is its own focus; on a field drawn as a box
    around a bare input (SearchField with controls at its end) it is the input's. */
 .search-input:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
-  background: color-mix(in srgb, var(--accent) 8%, var(--surface-2));
-  box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 16%, transparent);
+  background: var(--well-deep);
+  box-shadow:
+    inset 0 1px 3px var(--inset-deep),
+    inset 0 0 0 1px var(--line),
+    0 1px 0 var(--lip),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
-/* Tool buttons: the field recipe above as a button (icon + label), so page
-   toolbars read as one row of the same objects as their search and sort
-   fields. */
+/* Tool buttons (page toolbars, settings `Button`): raised keys. Pressed, a key
+   goes down 1px and its light goes flat. */
 .tool-btn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 9px 14px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: var(--surface-2);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
   color: var(--text);
   font-size: 13.5px;
   font-weight: 500;
   white-space: nowrap;
   transition:
     background var(--dur-state) var(--ease-enter),
+    box-shadow var(--dur-micro) var(--ease-enter),
     transform var(--dur-micro) var(--ease-enter);
 }
 .tool-btn svg {
@@ -418,7 +427,187 @@ body.dragging [data-drop-refused] * {
   color: var(--text-muted);
 }
 .tool-btn:hover:not(:disabled) {
-  background: var(--surface-3);
+  background: linear-gradient(var(--surface-2), var(--surface-2)), var(--surface-raised);
+}
+.tool-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* The plate slider (settings `Slider`, the player bar's volume): a 14px well and a
+   raised accent plate inset 2px, whose end is the handle (a 2 x 6px grip). The
+   native range stays on top, transparent, with a 16px thumb, so the keyboard,
+   `aria-valuetext` and the pointer are the browser's. `--lo` / `--hi` (0 to 1)
+   are where the plate starts and ends: 0 to the value, or the middle to the
+   value (`back` when the value is left of the middle, the grip then on the left).
+   The plate always covers the thumb, so its shortest is the 16px handle. */
+.plate-range {
+  --thumb: 16px;
+  position: relative;
+  height: 24px;
+}
+.plate-range .well {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 14px;
+  margin-top: -7px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--surface-sunken);
+  box-shadow: var(--shadow-sunken), 0 1px 0 var(--lip);
+}
+.plate-range .fill {
+  position: absolute;
+  top: 50%;
+  left: calc((100% - var(--thumb)) * var(--lo) + 2px);
+  width: calc((100% - var(--thumb)) * (var(--hi) - var(--lo)) + var(--thumb) - 4px);
+  height: 10px;
+  margin-top: -5px;
+  border-radius: 5px;
+  background: var(--accent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 1px 1px rgb(0 0 0 / 0.3), 0 1px 3px rgb(0 0 0 / 0.2);
+  transition: filter var(--dur-micro) var(--ease-enter);
+}
+.plate-range .fill::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  width: 2px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--on-accent) 55%, transparent);
+}
+.plate-range.back .fill::after {
+  right: auto;
+  left: 5px;
+}
+.plate-range:hover .fill {
+  filter: brightness(1.07);
+}
+.plate-range input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.plate-range input::-webkit-slider-runnable-track {
+  height: 24px;
+}
+.plate-range input::-webkit-slider-thumb {
+  width: var(--thumb);
+  height: 24px;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.plate-range:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 7px;
+}
+.plate-range:has(input:disabled) {
+  opacity: 0.4;
+}
+.plate-range input:disabled {
+  cursor: default;
+}
+/* Contrast themes (A-3): a framed well and a Highlight plate. */
+@media (forced-colors: active) {
+  .plate-range {
+    forced-color-adjust: none;
+  }
+  .plate-range .well {
+    border-color: CanvasText;
+    background: Canvas;
+    box-shadow: none;
+  }
+  .plate-range .fill {
+    background: Highlight;
+    box-shadow: none;
+  }
+  .plate-range .fill::after {
+    background: HighlightText;
+  }
+  .plate-range:has(input:focus-visible) {
+    outline-color: Highlight;
+  }
+  .plate-range:has(input:disabled) {
+    opacity: 1;
+  }
+  .plate-range:has(input:disabled) .well {
+    border-color: GrayText;
+  }
+  .plate-range:has(input:disabled) .fill {
+    background: GrayText;
+  }
+}
+
+/* An open list (settings `Select`, `SortSelect`): glass 6px under its key. A 7%
+   accent tint over `--glass-fill` (the opaque `--surface-float` where there is no
+   blur), the lit edge, and `--shadow-glass`: a lit top line over a deep drop. 12px
+   corners, concentric with the chosen option's 6px plate; the top padding is 1px
+   less, since the plate's lit edge reads as height (owner, 2026-12-17). It opens
+   with a 170ms fade, a 4px drop and a 0.98 scale (rising when it opens upward). */
+.list-glass {
+  --list-tint: color-mix(in srgb, var(--accent) 7%, var(--glass-fill));
+  padding: 4px 5px 5px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background:
+    linear-gradient(var(--list-tint), var(--list-tint)) padding-box,
+    var(--edge-lit) border-box;
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  box-shadow: var(--shadow-glass);
+  transform-origin: top right;
+  animation: list-drop 170ms var(--ease-enter);
+}
+.list-glass.up {
+  transform-origin: bottom right;
+  animation-name: list-rise;
+}
+@keyframes list-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+@keyframes list-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .list-glass {
+    animation: none;
+  }
+}
+
+/* Dropdown keys (settings `Select`, `SortSelect`): the field class keeps their
+   sizing, but they are keys you press. While the list is open the key is held
+   down: sunken. */
+.search-input.select {
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-raised);
+}
+.search-input.select:hover {
+  background: linear-gradient(var(--surface-2), var(--surface-2)), var(--surface-raised);
+}
+.search-input.select:focus-within {
+  box-shadow: var(--shadow-raised);
+}
+.search-input.select[aria-expanded="true"] {
+  background: var(--surface-sunken);
+  box-shadow: var(--shadow-sunken);
 }
 
 /* Page header for list/collection views (Playlists, Profiles, History,

@@ -89,18 +89,20 @@
 </div>
 
 <style>
-  /* The track: a shaded well set into its surface (the sunken / raised pair, DESIGN §2.1). */
+  /* The track: a shaded well set into its surface (the sunken / raised pair, DESIGN §2.1). The
+     plate sits 1px higher than centred: its drop shadow fills the gap under it and the well's
+     shade widens the gap over it, so a true centre reads low (owner, 2026-12-17). */
   .segmented {
     display: inline-flex;
     flex-wrap: wrap;
     gap: 2px;
-    padding: 3px;
+    padding: 2px 3px 4px;
     border-radius: calc(var(--radius-control) + 3px);
     background: var(--surface-sunken);
     box-shadow: var(--shadow-sunken);
   }
   .segmented.small {
-    padding: 2px;
+    padding: 1px 2px 3px;
     border-radius: calc(var(--radius-control) + 2px);
   }
   button {

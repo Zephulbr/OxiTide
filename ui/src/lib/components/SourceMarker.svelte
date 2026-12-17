@@ -18,7 +18,10 @@
     progress = null,
     running = false,
     icon = null,
+    small = false,
   }: {
+    /// Under a rail key's logo (2026-12-17): a 12px box and a 10px ring.
+    small?: boolean;
     marker: SourceMarker;
     /// The source's icon, shown while the marker is "none" (the state glyphs take its place).
     icon?: IconName | null;
@@ -54,7 +57,7 @@
   }
 </script>
 
-<span class="marker" class:glide={appearance.navMotion} data-marker={marker} aria-hidden="true">
+<span class="marker" class:glide={appearance.navMotion} class:small data-marker={marker} aria-hidden="true">
   {#if icon && (marker === "none" || marker === "playing")}
     <!-- The icon stays put while the source plays, so it is still found at a glance; it takes
          the accent instead of giving way to the record (owner, 2026-12-16). -->
@@ -110,6 +113,16 @@
   }
   .glide .ring {
     transition: --marker-progress 400ms linear;
+  }
+  .small {
+    width: 12px;
+    height: 12px;
+  }
+  .small .ring {
+    width: 10px;
+    height: 10px;
+    -webkit-mask: radial-gradient(circle, transparent 3.2px, #000 3.7px);
+    mask: radial-gradient(circle, transparent 3.2px, #000 3.7px);
   }
   .dot {
     width: 6px;

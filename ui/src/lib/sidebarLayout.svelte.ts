@@ -53,6 +53,13 @@ export interface SidebarLayoutPrefs {
   /// Each source's pages by source key, as saved; `pages()` reads them against the catalog.
   pages: Record<string, PageLayout>;
   own: OwnLayout;
+  /// Where OxiTide's playlists sit among the sources (2026-12-17): how many of Arrange's
+  /// sources (hidden ones included) come before them. 0, first, by default. The sources'
+  /// order itself stays in config; this is kept beside it.
+  ownAt: number;
+  /// The playlists' eye: hidden from the sidebar at rest (they stay in the add-to-playlist
+  /// menu and in search).
+  ownHidden: boolean;
   /// Each source's playlist tree by source key (TIDAL's), as saved; `tree()` reads them.
   trees: Record<string, TreeLayout>;
   /// Tag health's issue count shows in the sidebar (a to-do: the warning dot and the number).
@@ -124,6 +131,42 @@ export function reorderSubset(full: readonly string[], subset: readonly string[]
   const inSubset = new Set(subset);
   let next = 0;
   return full.map((key) => (inSubset.has(key) ? moved[next++] : key));
+}
+
+/// OxiTide's playlists as a section among the sources, in Arrange's list. Not a source key
+/// (`@` is outside their shape), so it never collides with one.
+export const OWN_SECTION = "@own";
+
+/// Arrange's sections: the sources' keys with OxiTide's playlists at `ownAt` (clamped).
+export function sectionRows(keys: readonly string[], ownAt: number): string[] {
+  const at = Math.max(0, Math.min(keys.length, ownAt));
+  return [...keys.slice(0, at), OWN_SECTION, ...keys.slice(at)];
+}
+
+/// A section moved from one index of `sectionRows` to another: the sources' new order and
+/// the playlists' new place. Moving a source past the playlists moves the playlists' place.
+export function moveSection(
+  keys: readonly string[],
+  ownAt: number,
+  from: number,
+  to: number,
+): { keys: string[]; ownAt: number } {
+  const rows = moveItem(sectionRows(keys, ownAt), from, to);
+  return { keys: rows.filter((row) => row !== OWN_SECTION), ownAt: rows.indexOf(OWN_SECTION) };
+}
+
+/// Where the playlists show among the sources the sidebar shows (hidden ones left out): as
+/// many as come before them in Arrange's list. The stored place never changes for it.
+export function ownShownAt(keys: readonly string[], hidden: readonly string[], ownAt: number): number {
+  return keys.slice(0, Math.max(0, ownAt)).filter((key) => !hidden.includes(key)).length;
+}
+
+/// The full source order with `subset`'s slots taking `next`'s order (the same keys): a
+/// source the sidebar does not list keeps its place.
+export function applySubsetOrder(full: readonly string[], subset: readonly string[], next: readonly string[]): string[] {
+  const inSubset = new Set(subset);
+  let at = 0;
+  return full.map((key) => (inSubset.has(key) ? next[at++] : key));
 }
 
 /// OxiTide's playlists in sidebar order (SB-D11).
@@ -218,6 +261,8 @@ export function defaultSidebarLayout(): SidebarLayoutPrefs {
     expanded: null,
     pages: {},
     own: defaultOwn(),
+    ownAt: 0,
+    ownHidden: false,
     trees: {},
     issueCount: true,
   };
@@ -248,6 +293,8 @@ export function normalizeSidebarLayout(raw: unknown): SidebarLayoutPrefs {
     }
   }
   prefs.own = normalizeOwn(record.own);
+  if (typeof record.ownAt === "number" && Number.isInteger(record.ownAt) && record.ownAt >= 0) prefs.ownAt = record.ownAt;
+  prefs.ownHidden = record.ownHidden === true;
   const trees = record.trees;
   if (typeof trees === "object" && trees !== null && !Array.isArray(trees)) {
     for (const [key, value] of Object.entries(trees as Record<string, unknown>)) {
@@ -292,13 +339,17 @@ export interface SidebarLayout {
   movePin(shown: readonly string[], from: number, to: number): void;
   /// Shows or hides Tag health's issue count in the sidebar (Reset keeps it).
   setIssueCount(show: boolean): void;
+  /// Puts OxiTide's playlists after `at` of Arrange's sources.
+  setOwnAt(at: number): void;
+  /// The playlists' eye: hides them from the sidebar at rest, or shows them.
+  setOwnHidden(hidden: boolean): void;
   /// A source's playlist tree line (the defaults until set).
   tree(key: string): TreeLayout;
   setTreeSplit(key: string, split: number): void;
   setTreeMore(key: string, more: boolean): void;
   /// Every source's pages and line, the playlists' line and each tree's line back to the
-  /// defaults, and every source shown. The view, the open source, each Show more state, the pins
-  /// and the sources' order are kept.
+  /// defaults, and every source and the playlists shown. The view, the open source, each Show
+  /// more state, the pins, the sources' order and the playlists' place are kept.
   reset(): void;
 }
 
@@ -432,6 +483,17 @@ export function createSidebarLayout(storage: LayoutStorage): SidebarLayout {
       prefs = { ...prefs, issueCount: show };
       persist();
     },
+    setOwnAt(at) {
+      const next = Math.max(0, Math.floor(at));
+      if (!Number.isFinite(next) || prefs.ownAt === next) return;
+      prefs = { ...prefs, ownAt: next };
+      persist();
+    },
+    setOwnHidden(hidden) {
+      if (prefs.ownHidden === hidden) return;
+      prefs = { ...prefs, ownHidden: hidden };
+      persist();
+    },
     tree: treeOf,
     setTreeSplit(key, split) {
       const next = Math.max(0, Math.floor(split));
@@ -453,7 +515,8 @@ export function createSidebarLayout(storage: LayoutStorage): SidebarLayout {
       const trees: Record<string, TreeLayout> = {};
       for (const [key, saved] of Object.entries(prefs.trees)) trees[key] = { split: TREE_SPLIT, more: saved.more };
       // Pins are mostly set outside Arrange; one button does not clear them all.
-      prefs = { ...prefs, hidden: [], pages, own: { ...prefs.own, split: OWN_SPLIT }, trees };
+      // Every section shows again, the playlists too; their place is part of the order, kept.
+      prefs = { ...prefs, hidden: [], ownHidden: false, pages, own: { ...prefs.own, split: OWN_SPLIT }, trees };
       persist();
     },
   };

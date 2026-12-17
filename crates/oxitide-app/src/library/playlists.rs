@@ -16,17 +16,18 @@
 //! negative positions and flips them back ([`place`]), because the primary key
 //! `(playlist_id, position)` is checked row by row.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use oxitide_audio::queue::QueueItem;
 use oxitide_core::refs::is_reserved_source;
-use oxitide_core::{Page, Paged, PlaylistRef, TrackRef};
+use oxitide_core::refs::lenient;
+use oxitide_core::{ArtRef, Page, Paged, PlaylistRef, TrackRef};
 use oxitide_local::db::rusqlite::{
     self, params, Connection, OptionalExtension, Transaction, TransactionBehavior,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::admin::{self, on_plain_thread};
 use super::backup::Reason;
@@ -61,7 +62,15 @@ pub struct PlaylistDto {
     pub updated_at: i64,
     /// The entries it holds.
     pub count: u32,
+    /// Up to [`COVER_ARTS`] different covers from its first entries' snapshots, in
+    /// position order: what the sidebar row's mosaic shows.
+    pub covers: Vec<ArtRef>,
 }
+
+/// How many covers a playlist's mosaic takes.
+const COVER_ARTS: usize = 4;
+/// How far into a playlist its covers are looked for (the page header reads as far).
+const COVER_SCAN: i64 = 40;
 
 /// One entry of a playlist.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -203,6 +212,7 @@ fn dto_of(row: PlaylistRow) -> Option<PlaylistDto> {
             created_at,
             updated_at,
             count: u32::try_from(count).unwrap_or(u32::MAX),
+            covers: Vec::new(),
         }),
         _ => {
             tracing::warn!("a stored playlist has an id that is not an OxiTide ref: {id:?}");
@@ -219,7 +229,49 @@ fn read_one(connection: &Connection, id: &str) -> rusqlite::Result<Option<Playli
             playlist_row,
         )
         .optional()?;
-    Ok(row.and_then(dto_of))
+    let Some(mut playlist) = row.and_then(dto_of) else {
+        return Ok(None);
+    };
+    playlist.covers = covers(connection, Some(id))?.remove(id).unwrap_or_default();
+    Ok(Some(playlist))
+}
+
+/// Only the cover of a stored snapshot, read as leniently as the whole item is.
+#[derive(Deserialize)]
+struct SnapshotCover {
+    #[serde(default, with = "lenient::opt_art")]
+    cover: Option<ArtRef>,
+}
+
+/// The covers of one playlist, or of every playlist, in one query: up to
+/// [`COVER_ARTS`] different ones from its first [`COVER_SCAN`] entries, in position
+/// order. A snapshot that does not read gives no cover.
+fn covers(
+    connection: &Connection,
+    id: Option<&str>,
+) -> rusqlite::Result<HashMap<String, Vec<ArtRef>>> {
+    let mut statement = connection.prepare_cached(
+        "SELECT playlist_id, snapshot FROM playlist_entries
+         WHERE position < ?1 AND (?2 IS NULL OR playlist_id = ?2)
+         ORDER BY playlist_id, position",
+    )?;
+    let mut rows = statement.query(params![COVER_SCAN, id])?;
+    let mut found: HashMap<String, Vec<ArtRef>> = HashMap::new();
+    while let Some(row) = rows.next()? {
+        let playlist: String = row.get(0)?;
+        let covers = found.entry(playlist).or_default();
+        if covers.len() >= COVER_ARTS {
+            continue;
+        }
+        let snapshot: String = row.get(1)?;
+        let Ok(SnapshotCover { cover: Some(cover) }) = serde_json::from_str(&snapshot) else {
+            continue;
+        };
+        if !covers.contains(&cover) {
+            covers.push(cover);
+        }
+    }
+    Ok(found)
 }
 
 fn exists(connection: &Connection, id: &str) -> rusqlite::Result<bool> {
@@ -257,10 +309,17 @@ pub(crate) async fn list(library: &Library) -> Result<Vec<PlaylistDto>, String> 
             let rows = statement
                 .query_map([], playlist_row)?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
-            Ok(rows)
+            let mut covers = covers(connection, None)?;
+            Ok(rows
+                .into_iter()
+                .filter_map(dto_of)
+                .map(|mut playlist| {
+                    playlist.covers = covers.remove(playlist.id.as_str()).unwrap_or_default();
+                    playlist
+                })
+                .collect())
         })
         .await
-        .map(|rows| rows.into_iter().filter_map(dto_of).collect())
         .map_err(store_error)
 }
 
@@ -904,6 +963,70 @@ mod tests {
         ) -> T {
             self.run(self.store().read(job)).expect("read")
         }
+    }
+
+    /// A TIDAL item whose cover is `art` (a small number made into a cover uuid), or none.
+    fn with_cover(number: u64, art: Option<u8>) -> QueueItem {
+        QueueItem {
+            cover: art.map(art_of),
+            ..tidal(number)
+        }
+    }
+
+    fn art_of(art: u8) -> ArtRef {
+        ArtRef::from_legacy_str(&format!("00000000-0000-4000-8000-0000000000{art:02x}")).unwrap()
+    }
+
+    #[test]
+    fn the_list_carries_up_to_four_different_covers_from_the_first_entries() {
+        let harness = Harness::new("pl-covers");
+        let mixed = harness.create(
+            "Mixed",
+            vec![
+                with_cover(1, Some(1)),
+                with_cover(2, None),
+                with_cover(3, Some(1)),
+                with_cover(4, Some(2)),
+                with_cover(5, Some(3)),
+                with_cover(6, Some(4)),
+                with_cover(7, Some(5)),
+            ],
+        );
+        let wanted: Vec<ArtRef> = (1..=4).map(art_of).collect();
+        assert_eq!(
+            mixed.covers, wanted,
+            "four, in order, repeats and gaps skipped"
+        );
+        let one = harness.create("One", vec![with_cover(8, Some(9)), with_cover(9, Some(9))]);
+        assert_eq!(one.covers, vec![art_of(9)]);
+        let empty = harness.create("Empty", Vec::new());
+        assert!(empty.covers.is_empty());
+
+        let listed = harness.run(list(&harness.store())).expect("list");
+        let covers_of = |name: &str| {
+            listed
+                .iter()
+                .find(|playlist| playlist.name == name)
+                .map(|playlist| playlist.covers.clone())
+                .unwrap()
+        };
+        assert_eq!(covers_of("Mixed"), wanted);
+        assert_eq!(covers_of("One"), vec![art_of(9)]);
+        assert!(covers_of("Empty").is_empty());
+
+        // An edit moves them: the first entry goes, so the mosaic starts at the next cover.
+        harness.remove(&mixed.id, vec![0]).expect("remove");
+        let listed = harness.run(list(&harness.store())).expect("list");
+        let after = &listed.iter().find(|p| p.id == mixed.id).unwrap().covers;
+        assert_eq!(
+            after,
+            &(1..=4).map(art_of).collect::<Vec<_>>(),
+            "1 is still third"
+        );
+        harness.remove(&mixed.id, vec![1]).expect("remove");
+        let listed = harness.run(list(&harness.store())).expect("list");
+        let after = &listed.iter().find(|p| p.id == mixed.id).unwrap().covers;
+        assert_eq!(after, &(2..=5).map(art_of).collect::<Vec<_>>());
     }
 
     fn ids(items: &[PlaylistDto]) -> Vec<String> {

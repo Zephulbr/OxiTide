@@ -27,6 +27,8 @@
   --surface-3: #2b241c;
   --surface-float: #2b241c;
   --edge-lit: linear-gradient(135deg, var(--line), var(--line));
+  /* No blur in Studio: an open list is the opaque sheet. */
+  --glass-fill: var(--surface-float);
   /* Instrument is matte: half the specular punch. */
   --glare-alpha: 0.1;
   --link-wash-a: 0.38;
@@ -59,6 +61,9 @@
   --shadow-raised:
     inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 1px rgb(0 0 0 / 0.34), 0 2px 6px rgb(0 0 0 / 0.28),
     inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --shadow-glass:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 1px rgb(0 0 0 / 0.4),
+    0 4px 10px rgb(0 0 0 / 0.32), 0 20px 44px rgb(0 0 0 / 0.55);
   --dyn-secondary: #121212;
   --dyn-backdrop: #151515;
   --room-top: #181818;
@@ -86,6 +91,13 @@
   --surface-sunken: #000000;
   --surface-raised: #1a1a1a;
   --shadow-raised: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  /* The field's well likewise: black, its hairline and a faint lip, no shade. */
+  --well-deep: #000000;
+  --inset-deep: transparent;
+  --lip: rgba(255, 255, 255, 0.08);
+  --shadow-glass:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 1px 1px rgb(0 0 0 / 0.6),
+    0 4px 10px rgb(0 0 0 / 0.5), 0 20px 44px rgb(0 0 0 / 0.7);
   --dyn-secondary: #000000;
   --dyn-backdrop: #000000;
   --room-top: #000000;

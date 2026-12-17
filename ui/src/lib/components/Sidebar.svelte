@@ -8,10 +8,10 @@
   import type { Nav } from "../nav.svelte";
   import type { CollectionActions } from "../collectionActions.svelte";
   import type { CollectionTree } from "../collection.svelte";
-  import { menu, menuFor, type MenuItem } from "../menu.svelte";
+  import { menu, type MenuItem } from "../menu.svelte";
   import { capturePill, playPill, type PillSnapshot } from "../navMotion";
   import type { PlaylistActions } from "../playlists.svelte";
-  import { dragDrop, dragSource, dropZone, type DropZone } from "../dragDrop.svelte";
+  import { dragDrop, dropZone, type DropZone } from "../dragDrop.svelte";
   import { getM3u8Transfer } from "../m3u8Transfer.svelte";
   import { oxitidePlaylists } from "../oxitidePlaylists.svelte";
   import { oxitidePlaylistDropZone, playlistDropKey } from "../playlistDrop";
@@ -19,15 +19,23 @@
   import { treeShowsPlaylist } from "../playlistSort";
   import { playlistView } from "../playlistView.svelte";
   import { playSource, playlistRowState } from "../playSource.svelte";
-  import { arrangeOwn, ownRestRows, reorderSubset, sidebarLayout } from "../sidebarLayout.svelte";
+  import {
+    applySubsetOrder,
+    arrangeOwn,
+    moveSection as moveSection_,
+    ownRestRows,
+    ownShownAt,
+    sidebarLayout,
+  } from "../sidebarLayout.svelte";
   import { pageCatalog, routeSourceKey } from "../sidebarPages";
   import { sources, type SourceEntry } from "../sources.svelte";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
-  import NowPlayingMark from "./NowPlayingMark.svelte";
   import OwnArrange from "./OwnArrange.svelte";
+  import OxitidePlaylistCover from "./OxitidePlaylistCover.svelte";
   import SidebarArrange from "./SidebarArrange.svelte";
   import SourceNav from "./SourceNav.svelte";
+  import TreeRow from "./TreeRow.svelte";
   import { t } from "../i18n.svelte";
 
   let {
@@ -191,16 +199,30 @@
     });
   });
 
-  /// Moves a source among the ones the sidebar lists; the others keep their places in the
-  /// full order, which Settings → Sources shows too.
-  async function moveSource(from: number, to: number) {
-    if (from === to) return;
-    const keys = reorderSubset(
-      ordered.map((entry) => entry.key),
+  /// Where OxiTide's playlists show among the sources shown (their stored place counts the
+  /// hidden ones too, so hiding a source never moves them).
+  const ownAt = $derived(
+    ownShownAt(
       arrangeable.map((entry) => entry.key),
-      from,
-      to,
-    );
+      layout.prefs.hidden,
+      layout.prefs.ownAt,
+    ),
+  );
+
+  /// Moves a section in Arrange's list (the sources, with the playlists at their place). The
+  /// playlists' place is stored here; a change of the sources' own order goes to config, where
+  /// the sources the sidebar does not list keep their places (Settings → Sources shows it too).
+  function moveSection(from: number, to: number) {
+    if (from === to) return;
+    const subset = arrangeable.map((entry) => entry.key);
+    const next = moveSection_(subset, layout.prefs.ownAt, from, to);
+    layout.setOwnAt(next.ownAt);
+    if (next.keys.some((key, i) => key !== subset[i])) {
+      void writeOrder(applySubsetOrder(ordered.map((entry) => entry.key), subset, next.keys));
+    }
+  }
+
+  async function writeOrder(keys: string[]) {
     orderOverride = keys;
     pendingOrders += 1;
     try {
@@ -236,12 +258,42 @@
     arrangeButton?.focus();
   }
 
-  /// Esc ends Arrange from anywhere in it (a drag in progress takes its own Esc first).
+  /// Esc ends Arrange from anywhere in it (a drag in progress takes its own Esc first; an open
+  /// tip takes it before Arrange does).
   function onArrangeKey(event: KeyboardEvent) {
     if (!arrange || event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
+    if (tipShown) {
+      closeTip();
+      return;
+    }
     void stopArranging();
   }
+
+  // ---- Arrange's tip: how arranging works ----
+
+  let tipButton = $state<HTMLButtonElement | null>(null);
+  let tipHover = $state(false);
+  let tipFocus = $state(false);
+  /// A click keeps it open (touch has no hover), until Esc, a second click or a click elsewhere.
+  let tipPinned = $state(false);
+  const tipShown = $derived(arrange && (tipPinned || tipHover || tipFocus));
+
+  function closeTip() {
+    tipPinned = false;
+    tipHover = false;
+    tipFocus = false;
+  }
+
+  function onWindowPointerDown(event: PointerEvent) {
+    if (!tipShown || !(event.target instanceof Node)) return;
+    if (tipButton?.contains(event.target) || document.getElementById("arrange-tip")?.contains(event.target)) return;
+    closeTip();
+  }
+
+  $effect(() => {
+    if (!arrange) untrack(closeTip);
+  });
 
   // ---- OxiTide's own playlists ----
 
@@ -348,6 +400,8 @@
   }
 </script>
 
+<svelte:window onpointerdown={onWindowPointerDown} />
+
 {#snippet navItem(route: Route, label: string, icon: "home" | "search" | "history" | "settings", title: string = label)}
   {@const active = nav.route.name === route.name}
   <button class="nav-item pilled" class:active aria-current={active ? "page" : undefined} onclick={() => nav.goto(route)} {title} aria-label={label}>
@@ -401,48 +455,71 @@
       </div>
     </div>
 
-    <!-- OxiTide's own playlists (V2-D21, V2-D11): cross-source, so they sit above the
-         sources block, which they do not belong to. Always shown: they depend on no source. -->
+    <!-- The first rule under the shared pages holds the way into Arrange sidebar, whatever sits
+         under it (2026-12-17: the playlists may sit anywhere among the sources, or be hidden). -->
     {#if rail}
       <div class="divider" role="separator"></div>
-      <button
-        class="nav-item"
-        class:active={ownOpen !== null}
-        aria-current={ownOpen !== null ? "page" : undefined}
-        aria-haspopup="menu"
-        onclick={openOwnMenu}
-        title={t("nav.oxitidePlaylists")}
-        aria-label={t("nav.oxitidePlaylists")}
-      >
-        <Icon name="list-music" />
-      </button>
+    {:else if arrange}
+      <!-- Arrange sidebar's bar sits where its pencil was, over everything it arranges. -->
+      <div class="arrange-bar">
+        <span class="arrange-title">{t("nav.arrange.title")}</span>
+        <!-- How arranging works, in a tip (2026-12-17): it opens on hover and keyboard focus,
+             a click keeps it open (touch), and Esc or a click elsewhere closes it. The text stays
+             in the document while hidden: the rows' `aria-describedby` points at it. -->
+        <button
+          class="mini tip-toggle"
+          bind:this={tipButton}
+          aria-expanded={tipShown}
+          aria-controls="arrange-tip"
+          aria-label={t("nav.arrange.tipLabel")}
+          onpointerenter={() => (tipHover = true)}
+          onpointerleave={() => (tipHover = false)}
+          onfocus={() => (tipFocus = true)}
+          onblur={() => (tipFocus = false)}
+          onclick={() => (tipPinned ? closeTip() : (tipPinned = true))}
+        >
+          <Icon name="info" size={16} />
+        </button>
+        <p id="arrange-tip" class="arrange-tip" hidden={!tipShown}>{t("nav.arrange.tip")}</p>
+        <button class="mini" onclick={() => layout.reset()} title={t("nav.collection.reset")} aria-label={t("nav.arrange.resetLabel")}>
+          <Icon name="undo-2" size={16} />
+        </button>
+        <button class="mini done" bind:this={doneButton} onclick={stopArranging} title={t("common.done")} aria-label={t("nav.arrange.doneLabel")}>
+          <Icon name="check" size={16} />
+        </button>
+      </div>
     {:else}
-      {#if arrange}
-        <!-- Arrange sidebar's bar sits where its pencil was, over everything it arranges. -->
-        <div class="arrange-bar">
-          <span class="arrange-title">{t("nav.arrange.title")}</span>
-          <button class="mini" onclick={() => layout.reset()} title={t("nav.collection.reset")} aria-label={t("nav.arrange.resetLabel")}>
-            <Icon name="undo-2" size={16} />
-          </button>
-          <button class="mini done" bind:this={doneButton} onclick={stopArranging} title={t("common.done")} aria-label={t("nav.arrange.doneLabel")}>
-            <Icon name="check" size={16} />
-          </button>
-        </div>
+      <div class="own-rule">
+        <span class="rule-line"></span>
+        <button
+          class="mini arrange-toggle"
+          bind:this={arrangeButton}
+          onclick={startArranging}
+          title={t("nav.arrange.title")}
+          aria-label={t("nav.arrange.title")}
+        >
+          <Icon name="pencil" size={14} />
+        </button>
+      </div>
+    {/if}
+    <!-- OxiTide's own playlists (V2-D21, V2-D11): a section among the sources (2026-12-17),
+         drawn where it sits (SourceNav places it), with a rule toward each source beside it.
+         On the rail they are one menu button. -->
+    {#snippet ownSection(above: boolean, below: boolean)}
+      {#if above}<div class="divider" role="separator"></div>{/if}
+      {#if rail}
+        <button
+          class="nav-item"
+          class:active={ownOpen !== null}
+          aria-current={ownOpen !== null ? "page" : undefined}
+          aria-haspopup="menu"
+          onclick={openOwnMenu}
+          title={t("nav.oxitidePlaylists")}
+          aria-label={t("nav.oxitidePlaylists")}
+        >
+          <Icon name="list-music" />
+        </button>
       {:else}
-        <!-- The rule above OxiTide's playlists holds the way into Arrange sidebar. -->
-        <div class="own-rule">
-          <span class="rule-line"></span>
-          <button
-            class="mini arrange-toggle"
-            bind:this={arrangeButton}
-            onclick={startArranging}
-            title={t("nav.arrange.title")}
-            aria-label={t("nav.arrange.title")}
-          >
-            <Icon name="pencil" size={14} />
-          </button>
-        </div>
-      {/if}
       <div class="playlist-head">
         <span class="playlist-title" id="own-playlists-head">{t("nav.oxitidePlaylists")}</span>
         {#if !arrange}
@@ -462,9 +539,6 @@
           {/if}
         {/if}
       </div>
-      {#if arrange && own.length > 0}
-        <OwnArrange arranged={ownArranged} {layout} playingFrom={playSource.playlistId} {playing} />
-      {:else}
         <div class="own" role="group" aria-labelledby="own-playlists-head">
           {#each ownRest.rows as p (p.id)}
             {@const route = { name: "playlist", id: p.id } as Route}
@@ -473,32 +547,35 @@
             {@const drop = dropStateOf(p.id)}
             {@const adding = dragDrop.pending.has(playlistDropKey(p.id))}
             {@const marked = state === "source" || state === "source-active"}
-            <button
-              aria-label={marked
+            <!-- TIDAL's playlist row (2026-12-17): the cover is the entries' mosaic, and a pinned
+                 row ends in a pin. -->
+            <TreeRow
+              title={p.name}
+              count={p.count}
+              label={marked
                 ? t("nav.playlistWithStatus", { playlist: p.name, status: t(playing ? "nav.source.playing" : "nav.source.paused") })
                 : undefined}
-              class="nav-item own-row"
-              class:active={state === "active" || state === "source-active"}
-              class:source={state === "source" || state === "source-active"}
-              class:drop-target={drop === "target"}
-              class:drop-refused={drop === "refused"}
-              data-drop-refused={drop === "refused" ? "" : undefined}
-              aria-busy={adding || undefined}
-              aria-current={active ? "page" : undefined}
+              active={state === "active" || state === "source-active"}
+              source={marked}
+              current={active}
+              {drop}
+              {adding}
+              {marked}
+              {playing}
               onclick={() => nav.goto(route)}
-              use:dropZone={oxitidePlaylistDropZone(p, playlistActions, () => nav.goto(route))}
-              use:dragSource={() => ({ kind: "collection", target: { kind: "playlist", id: p.id, title: p.name } })}
-              use:menuFor={() => ownRowMenu(p)}
-              title={p.name}
+              zone={oxitidePlaylistDropZone(p, playlistActions, () => nav.goto(route))}
+              drag={() => ({ kind: "collection", target: { kind: "playlist", id: p.id, title: p.name }, cover: p.covers[0] ?? null })}
+              menu={() => ownRowMenu(p)}
             >
-              {#if marked}
-                <NowPlayingMark {playing} size={16} />
-              {:else}
-                <Icon name={ownPinned.has(p.id) ? "pin" : "list-music"} size={16} />
-              {/if}
-              <span class="own-name">{p.name}</span>
-              <span class="own-count tnum">{p.count}</span>
-            </button>
+              {#snippet thumb()}
+                <OxitidePlaylistCover arts={p.covers} size={160} radius={6} />
+              {/snippet}
+              {#snippet trailing()}
+                {#if ownPinned.has(p.id)}
+                  <span class="pin-mark" aria-hidden="true"><Icon name="pin" size={14} /></span>
+                {/if}
+              {/snippet}
+            </TreeRow>
           {/each}
           {#if own.length === 0 && oxitidePlaylists.loaded}
             <p class="muted own-empty">{t("nav.oxitideEmpty")}</p>
@@ -522,9 +599,17 @@
           </button>
         {/if}
       {/if}
-    {/if}
+      {#if below}<div class="divider" role="separator"></div>{/if}
+    {/snippet}
 
-    <div class="divider" role="separator"></div>
+    <!-- Arrange's playlists section, opened: their pins and line (SB-D11). -->
+    {#snippet ownArrange()}
+      {#if own.length > 0}
+        <OwnArrange arranged={ownArranged} {layout} playingFrom={playSource.playlistId} {playing} />
+      {:else if oxitidePlaylists.loaded}
+        <p class="muted own-empty">{t("nav.oxitideEmpty")}</p>
+      {/if}
+    {/snippet}
 
     <div class="sources">
       {#if arrange}
@@ -537,7 +622,8 @@
           nowSource={recordSource}
           {playing}
           {collection}
-          onMoveSource={(from, to) => void moveSource(from, to)}
+          onMoveSection={moveSection}
+          ownBody={ownArrange}
         />
       {:else}
         <SourceNav
@@ -559,6 +645,8 @@
           {layout}
           scroller={scrollEl}
           ghosts={ghostEl}
+          own={layout.prefs.ownHidden ? undefined : ownSection}
+          {ownAt}
         />
       {/if}
     </div>
@@ -770,9 +858,53 @@
     font-size: 13px;
     font-weight: 700;
   }
+  .arrange-bar {
+    position: relative;
+  }
   .arrange-title {
-    flex: 1;
+    flex: 0 1 auto;
     min-width: 0;
+  }
+  /* The (i) sits beside the title; Reset and Done keep the bar's end. */
+  .tip-toggle {
+    margin-right: auto;
+  }
+  .tip-toggle[aria-expanded="true"] {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  /* The tip, under the bar: the floating recipe on a solid sheet (8% accent over the opaque
+     `--bg`), since it sits over the sidebar's own text, which any see-through fill let show.
+     The edge and the lift are the open list's (DESIGN §2.19). */
+  .arrange-tip {
+    --tip-fill: color-mix(in srgb, var(--accent) 8%, var(--bg));
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    z-index: 40;
+    margin: 0;
+    padding: 9px 11px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    background:
+      linear-gradient(var(--tip-fill), var(--tip-fill)) padding-box,
+      var(--edge-lit) border-box;
+    backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+    box-shadow: var(--shadow-glass);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.45;
+    animation: list-drop 170ms var(--ease-enter);
+  }
+  .arrange-tip[hidden] {
+    display: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .arrange-tip {
+      animation: none;
+    }
   }
   .mini.done {
     color: var(--accent);
@@ -804,53 +936,26 @@
     background: var(--surface-2);
     color: var(--text);
   }
-  /* OxiTide's playlists: compact rows (name, count) in the nav-item look. The open
-     page takes the accent tint, the playing source the accent label and mark, and a
-     drag over a row the same ring the TIDAL tree's rows draw. */
+  /* OxiTide's playlists: TIDAL's playlist rows (TreeRow), no gap between them, as in
+     the tree. A pinned row ends in a quiet pin, centred on the two lines of text. */
   .own {
     display: flex;
     flex-direction: column;
-    gap: 2px;
     flex-shrink: 0;
   }
-  .own-row {
-    gap: 11px;
-    padding: 6px 9px;
-    font-size: 14px;
-  }
-  .own-row :global(svg) {
+  .pin-mark {
+    display: grid;
     flex: none;
-  }
-  .own-name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .own-count {
-    flex: none;
-    font-size: 12px;
+    color: var(--text-muted);
     opacity: 0.8;
-  }
-  .own-row.source {
-    color: var(--accent);
-  }
-  .own-row.drop-target {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-    box-shadow: inset 0 0 0 2px var(--accent);
-    color: var(--text);
-  }
-  .own-row.drop-refused {
-    opacity: 0.55;
   }
   .own-empty {
     margin: 0;
     padding: 2px 9px 6px;
     font-size: 12.5px;
   }
-  /* Show more / Show less under the playlists shown, as under a source's pages; the label lines
-     up with the names. Collapsed, it counts what it holds. */
+  /* Show more / Show less under the playlists shown, as under TIDAL's tree (its label at
+     40px). Collapsed, it counts what it holds. */
   .more {
     position: relative;
     display: flex;
@@ -858,7 +963,7 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    padding: 6px 9px 6px 36px;
+    padding: 6px 9px 6px 40px;
     border-radius: var(--radius-control);
     color: var(--text-muted);
     font-size: 12.5px;
@@ -899,7 +1004,6 @@
     }
   }
   @media (forced-colors: active) {
-    .own-row.drop-target,
     .more.arming {
       outline: 2px solid Highlight;
       outline-offset: -2px;

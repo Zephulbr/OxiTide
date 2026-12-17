@@ -159,7 +159,7 @@
     <span class="chevron" aria-hidden="true"><Icon name="chevron-down" size={14} /></span>
   </button>
   {#if open}
-    <div bind:this={panel} class="panel" class:up={flipUp}>
+    <div bind:this={panel} class="panel list-glass" class:up={flipUp}>
       {#if search}
         <label class="filter">
           <Icon name="search" size={14} />
@@ -253,9 +253,8 @@
   .select[aria-expanded="true"] .chevron {
     transform: rotate(180deg);
   }
-  /* The floating-overlay recipe shared with ContextMenu and SortSelect. */
+  /* The glass is app.css's `.list-glass` (shared with SortSelect); this places it. */
   .panel {
-    --menu-fill: color-mix(in srgb, var(--accent) 8%, var(--surface-float));
     position: absolute;
     top: calc(100% + 6px);
     right: 0;
@@ -266,14 +265,6 @@
     min-width: max(100%, 220px);
     max-width: 380px;
     max-height: 364px;
-    padding: 4px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-control);
-    background:
-      linear-gradient(var(--menu-fill), var(--menu-fill)) padding-box,
-      var(--edge-lit) border-box;
-    backdrop-filter: blur(var(--glass-blur));
-    box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
     outline: none;
   }
   .panel.up {
@@ -328,7 +319,7 @@
     justify-content: space-between;
     gap: 12px;
     padding: 7px 10px;
-    border-radius: 4px;
+    border-radius: 6px;
     text-align: left;
   }
   .text {
@@ -350,11 +341,16 @@
     flex: 0 0 auto;
     color: var(--accent);
   }
-  .panel button.active:not(.selected),
-  .panel button.selected {
+  .panel button.active:not(.selected) {
     background: var(--surface-2);
   }
+  /* The chosen option sits on the choice control's plate (Segmented, §2.18). */
   .panel button.selected {
+    border-radius: 6px;
+    background:
+      linear-gradient(color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent) 16%, transparent)),
+      var(--surface-raised);
+    box-shadow: var(--shadow-raised);
     font-weight: 600;
   }
   /* Windows contrast themes (A-3): the chosen option takes the system

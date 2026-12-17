@@ -64,7 +64,7 @@ beforeAll(() => {
 const ID = "oxitide:11111111-1111-4111-8111-111111111111" as const;
 
 function playlist(count: number, overrides: Partial<PlaylistDto> = {}): PlaylistDto {
-  return { id: ID, name: "Road trip", description: "For the car", created_at: 1, updated_at: 2, count, ...overrides };
+  return { id: ID, name: "Road trip", description: "For the car", created_at: 1, updated_at: 2, count, covers: [], ...overrides };
 }
 
 function entry(position: number, track = `tidal:${position + 1}`, title = `Song ${position + 1}`): OxitidePlaylistEntry {

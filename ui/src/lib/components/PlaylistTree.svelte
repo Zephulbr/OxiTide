@@ -2,11 +2,10 @@
   import type { CollectionEntry, Playlist } from "../api";
   import type { CollectionActions } from "../collectionActions.svelte";
   import type { CollectionTree } from "../collection.svelte";
-  import { dragDrop, dragSource, dropZone, type DropZone } from "../dragDrop.svelte";
+  import { dragDrop, type DropZone } from "../dragDrop.svelte";
   import type { DragPayload } from "../dragPayload";
   import { playlistDropKey, playlistDropZone } from "../playlistDrop";
   import type { PlaylistActions } from "../playlists.svelte";
-  import { menuFor } from "../menu.svelte";
   import { folderMeta } from "../folderMeta.svelte";
   import { collectionFolderMenuItems, collectionPlaylistMenuItems } from "../menus";
   import { later } from "../later.svelte";
@@ -18,9 +17,9 @@
   import { playSource, playlistRowState } from "../playSource.svelte";
   import Icon from "./Icon.svelte";
   import Loading from "./Loading.svelte";
-  import NowPlayingMark from "./NowPlayingMark.svelte";
   import PlaylistCover from "./PlaylistCover.svelte";
   import PlaylistTree from "./PlaylistTree.svelte";
+  import TreeRow from "./TreeRow.svelte";
   import { t } from "../i18n.svelte";
 
   let {
@@ -103,28 +102,31 @@
 
 {#each rows as entry (entry.kind === "folder" ? `f:${entry.id}` : `p:${entry.uuid}`)}
   {#if entry.kind === "folder"}
-    <button
-      class="row"
-      class:rail
-      class:active={nav.route.name === "folder" && nav.route.id === entry.id}
-      aria-current={nav.route.name === "folder" && nav.route.id === entry.id ? "page" : undefined}
+    {@const open = nav.route.name === "folder" && nav.route.id === entry.id}
+    <TreeRow
+      title={entry.name}
+      {rail}
+      active={open}
+      current={open}
       onclick={() => (rail ? nav.goto({ name: "playlists" }) : void collection.toggleFolder(entry.id))}
-      use:dropZone={folderZone(entry.id)}
-      use:menuFor={() =>
+      zone={folderZone(entry.id)}
+      menu={() =>
         collectionFolderMenuItems({
           folder: entry,
           open: () => openFolder(entry.id, entry.name),
           rename: () => actions.openRenameFolder(entry),
           remove: () => actions.openRemove(entry),
         })}
-      title={entry.name}
     >
-      <span class="thumb folder" class:tinted={colors.hue(entry.id) !== null} style:--hue={colors.hue(entry.id) ?? undefined}><Icon name="folder" size={rail ? 20 : 18} /></span>
-      {#if !rail}
-        <span class="label">{entry.name}</span>
+      {#snippet thumb()}
+        <span class="folder" class:tinted={colors.hue(entry.id) !== null} style:--hue={colors.hue(entry.id) ?? undefined}
+          ><Icon name="folder" size={rail ? 20 : 18} /></span
+        >
+      {/snippet}
+      {#snippet trailing()}
         <Icon name={collection.isExpanded(entry.id) ? "chevron-down" : "chevron-right"} size={16} />
-      {/if}
-    </button>
+      {/snippet}
+    </TreeRow>
     {#if !rail && collection.isExpanded(entry.id)}
       {#if collection.isLoading(entry.id)}
         <div class="tree-note"><Loading /></div>
@@ -153,23 +155,24 @@
     {@const marked = rowState === "source" || rowState === "source-active"}
     <!-- The row the queue was started from says so in its name (its record is hidden from
          screen readers); the source's name then no longer does (SB-D6). -->
-    <button
-      aria-label={marked
+    <TreeRow
+      title={entry.title}
+      count={entry.numberOfTracks}
+      label={marked
         ? t("nav.playlistWithStatus", { playlist: entry.title, status: t(playing ? "nav.source.playing" : "nav.source.paused") })
         : undefined}
-      class="row"
-      class:rail
-      class:active={rowState === "active" || rowState === "source-active"}
-      class:source={rowState === "source" || rowState === "source-active"}
-      class:drop-target={drop === "target"}
-      class:drop-refused={drop === "refused"}
-      data-drop-refused={drop === "refused" ? "" : undefined}
-      aria-busy={adding || undefined}
-      aria-current={isActive ? "page" : undefined}
+      {rail}
+      active={rowState === "active" || rowState === "source-active"}
+      source={marked}
+      current={isActive}
+      {drop}
+      {adding}
+      {marked}
+      {playing}
       onclick={() => openPlaylist(entry.uuid)}
-      use:dropZone={playlistZone(entry)}
-      use:dragSource={() => playlistPayload(entry)}
-      use:menuFor={() =>
+      zone={playlistZone(entry)}
+      drag={() => playlistPayload(entry)}
+      menu={() =>
         collectionPlaylistMenuItems({
           playlist: entry,
           open: () => openPlaylist(entry.uuid),
@@ -179,161 +182,23 @@
           later: { active: later.has("playlist", entry.uuid), toggle: () => void later.toggle("playlist", entry.uuid) },
           collaborators: () => collaboratorsDialog.open({ uuid: entry.uuid, title: entry.title }),
         })}
-      title={entry.title}
     >
-      <span class="thumb">
-        <PlaylistCover
-          owned={entry.owned}
-          playlist={entry.uuid}
-          image={entry.squareImage}
-          size={80}
-          radius={6}
-          alt=""
-        />
-        {#if adding}
-          <span class="adding" aria-hidden="true"><span class="disc"></span></span>
-        {:else if marked}
-          <span class="playing-mark" aria-hidden="true"><NowPlayingMark {playing} size={16} /></span>
-        {/if}
-      </span>
-      {#if !rail}
-        <span class="text">
-          <span class="label">{entry.title}</span>
-          <span class="count tnum">{t("common.trackCount", { count: entry.numberOfTracks })}</span>
-        </span>
-      {/if}
-    </button>
+      {#snippet thumb()}
+        <PlaylistCover owned={entry.owned} playlist={entry.uuid} image={entry.squareImage} size={80} radius={6} alt="" />
+      {/snippet}
+    </TreeRow>
   {/if}
 {/each}
 
 <style>
-  .row {
-    /* Full tree rows carry a two-line label (title over track count), so
-       the cover grows to its height; the collapsed rail keeps the list
-       thumb size its centring is built on. */
-    --tree-thumb: calc(var(--thumb-size) + 14px);
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    width: 100%;
-    padding: 5px 9px;
-    border-radius: var(--radius-control);
-    color: var(--text-muted);
-    text-align: left;
-  }
-  .row:hover {
-    background: var(--surface-2);
-    color: var(--text);
-  }
-  .row.active {
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-    color: var(--accent);
-  }
-  /* The playback source: accent label + play glyph on the cover. It gets the
-     row background only when it is also the open playlist (.active), so the
-     open highlight is never lost to the playing marker; a source-only row
-     still takes the hover surface tint. */
-  .row.source {
-    color: var(--accent);
-  }
-  .thumb {
-    position: relative;
-    flex: 0 0 auto;
+  /* The rows themselves are TreeRow's. A folder's icon sits centred in the cover square;
+     a user-picked folder colour (lib/folderMeta) tints the icon only. */
+  .folder {
     display: grid;
     place-items: center;
-    width: var(--tree-thumb);
-    height: var(--tree-thumb);
-    border-radius: 6px;
-    overflow: hidden;
   }
-  .row.rail {
-    --tree-thumb: calc(var(--thumb-size) + 2px);
-    padding: 6px 9px;
-  }
-  /* A user-picked folder colour (lib/folderMeta), on the icon only. */
-  .thumb.folder.tinted {
+  .folder.tinted {
     color: oklch(var(--folder-l) var(--folder-c) var(--hue));
-  }
-  .playing-mark {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    background: color-mix(in srgb, var(--bg) 55%, transparent);
-  }
-  /* Drop targets (drag-to-playlist spec §7): an accent ring on the row a drop
-     would add to; a refusing row dims. */
-  .row.drop-target {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-    box-shadow: inset 0 0 0 2px var(--accent);
-    color: var(--text);
-  }
-  .row.drop-refused {
-    opacity: 0.55;
-  }
-  /* Windows contrast themes (A-3): tints and the inset ring are dropped, so
-     the open playlist and a drop target are framed in Highlight. */
-  @media (forced-colors: active) {
-    .row.active {
-      outline: 1px solid Highlight;
-      outline-offset: -1px;
-    }
-    .row.drop-target {
-      outline: 2px solid Highlight;
-      outline-offset: -2px;
-    }
-  }
-  /* An add in flight: a small spinning disc over the cover. */
-  .adding {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    background: color-mix(in srgb, var(--bg) 55%, transparent);
-  }
-  .adding .disc {
-    width: 14px;
-    height: 14px;
-    border: 2px solid var(--line);
-    border-top-color: var(--accent);
-    border-radius: 50%;
-    animation: adding-spin 0.9s linear infinite;
-  }
-  @keyframes adding-spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-  .text {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 1px;
-    min-width: 0;
-    line-height: 1.3;
-  }
-  /* Names lead (full text colour, heavier, a touch larger) so they stand
-     apart from the muted track counts; the open / playing rows keep their
-     accent. */
-  .label {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--text);
-    font-size: 14.5px;
-    font-weight: 550;
-  }
-  .row.active .label,
-  .row.source .label {
-    color: inherit;
-  }
-  .count {
-    font-size: 12px;
-    color: var(--text-muted);
-    opacity: 0.8;
-    white-space: nowrap;
   }
   .nested {
     margin-left: 14px;

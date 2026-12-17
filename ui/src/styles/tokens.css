@@ -68,6 +68,21 @@
     inset 0 1px 0 rgba(255, 240, 225, 0.14), 0 1px 1px rgb(0 0 0 / 0.32), 0 2px 6px rgb(0 0 0 / 0.26),
     inset 0 0 0 1px rgba(255, 240, 225, 0.07);
   --edge-lit: linear-gradient(135deg, rgba(255, 240, 225, 0.28), rgba(255, 240, 225, 0.06) 45%, rgba(0, 0, 0, 0.35));
+  /* Depth on the controls (2026-12-17): what you press is a raised key (the pair
+     above); what you type into is a deeper well: `--well-deep` with an
+     `--inset-deep` shade and a lit lower `--lip`. An open list floats on glass:
+     `--glass-fill` under the blur (the opaque `--surface-float` where there is
+     no blur) and `--shadow-glass`, a lit top edge over a deep drop. */
+  --lip: rgba(255, 240, 225, 0.07);
+  --inset-deep: rgb(0 0 0 / 0.38);
+  --well-deep: rgb(0 0 0 / 0.26);
+  --glass-fill: rgba(23, 18, 14, 0.5);
+  /* A lit top edge and rim, a crisp contact shadow and a deep drop: over bright art,
+     where a soft drop barely shows, the edge and the contact keep it lifted (owner,
+     2026-12-17, the context menu's "crisper lift"). */
+  --shadow-glass:
+    inset 0 1px 0 rgba(255, 240, 225, 0.22), inset 0 0 0 1px rgba(255, 240, 225, 0.07), 0 1px 1px rgb(0 0 0 / 0.4),
+    0 4px 10px rgb(0 0 0 / 0.32), 0 20px 44px rgb(0 0 0 / 0.55);
   /* Resting depth, not light: plain dark drop shadows (never accent-coloured,
      so they are not AR-1 glows). `panel` lifts cards/panels off the backdrop;
      `cover` seats artwork on it. */

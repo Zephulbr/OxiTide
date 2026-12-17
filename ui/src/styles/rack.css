@@ -96,6 +96,12 @@
   --surface-float: #141210;
   --line: rgba(255, 255, 255, 0.07);
   --edge-lit: linear-gradient(135deg, var(--line), var(--line));
+  /* Rack skins its own keys and readouts; these reach what it leaves alone. */
+  --lip: rgba(255, 255, 255, 0.05);
+  --inset-deep: rgb(0 0 0 / 0.6);
+  --well-deep: rgb(0 0 0 / 0.4);
+  --glass-fill: var(--surface-float);
+  --shadow-glass: 0 2px 6px rgb(0 0 0 / 0.6), 0 16px 36px rgb(0 0 0 / 0.6);
   --glare-alpha: 0.08;
   /* Page-link tiles: dim, near-neutral plates rather than coloured posters. */
   --link-wash-l: 0.42;
@@ -397,6 +403,22 @@
   background: linear-gradient(to right, #3a3a3a 0%, #575757 38%, #1a1a1a 44%, var(--rack-lamp) 47%, var(--rack-lamp) 53%, #1a1a1a 56%, #575757 62%, #3a3a3a 100%);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.75), inset 0 1px 1px rgba(255, 255, 255, 0.18);
 }
+/* The plate slider (app.css `.plate-range`) is the other shells' look: here the
+   range is the fader again, so its well and plate go and the input shows. */
+:root[data-mode="rack"] .rack-main .plate-range .well,
+:root[data-mode="rack"] .rack-main .plate-range .fill {
+  display: none;
+}
+:root[data-mode="rack"] .rack-main .plate-range input {
+  opacity: 1;
+}
+:root[data-mode="rack"] .rack-main .plate-range input::-webkit-slider-runnable-track {
+  height: 5px;
+}
+:root[data-mode="rack"] .rack-main .plate-range input::-webkit-slider-thumb {
+  width: 13px;
+  height: 22px;
+}
 :root[data-mode="rack"] .rack-main input[type="range"]::-moz-range-track {
   height: 5px;
   border-radius: 2px;
@@ -442,6 +464,10 @@
 }
 :root[data-mode="rack"] .rack-main .switch.on .knob {
   background: #0b0a09;
+}
+/* The lamp is the mark here: the plate switch's O and I go. */
+:root[data-mode="rack"] .rack-main .switch .mark {
+  display: none;
 }
 :root[data-mode="rack"] .rack-main .set-section h3 {
   margin: 0;

@@ -10,7 +10,7 @@ import M3u8Report from "./M3u8Report.svelte";
 const ID: PlaylistRef = "oxitide:11111111-1111-4111-8111-111111111111";
 
 function playlist(): OxitidePlaylist {
-  return { id: ID, name: "Road trip", description: "", created_at: 1, updated_at: 1, count: 2 };
+  return { id: ID, name: "Road trip", description: "", created_at: 1, updated_at: 1, count: 2, covers: [] };
 }
 
 function miss(line: number, overrides: Partial<M3u8ImportMiss> = {}): M3u8ImportMiss {
