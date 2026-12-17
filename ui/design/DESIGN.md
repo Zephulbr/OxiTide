@@ -1752,7 +1752,8 @@ so contrast themes still frame it. Rack skins its own keys and readouts and is n
   `aria-valuetext` and the pointer are the browser's, and the plate always covers the thumb.
   From the middle (`origin="center"`, the equalizer's gains) the plate runs from the middle to
   the value, the grip at the value end; the vertical equalizer rotates the whole slider. The
-  volume held at 100% (exclusive output) shows a `--text-muted` plate. Forced colours: a
+  volume keeps its hover glow, a 9px `--accent` at 80% around the well (owner, 2026-12-17), and
+  held at 100% (exclusive output) shows a `--text-muted` plate and no glow. Forced colours: a
   `CanvasText` frame and a `Highlight` plate. Rack keeps its faders (the well and plate hide).
   The seek stays the bar's edge line and wave (owner, 2026-12-17).
 - **Open list** (`.list-glass` in app.css: settings `Select`, `SortSelect`): glass 6px under its
