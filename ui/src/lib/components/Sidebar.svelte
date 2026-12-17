@@ -258,12 +258,42 @@
     arrangeButton?.focus();
   }
 
-  /// Esc ends Arrange from anywhere in it (a drag in progress takes its own Esc first).
+  /// Esc ends Arrange from anywhere in it (a drag in progress takes its own Esc first; an open
+  /// tip takes it before Arrange does).
   function onArrangeKey(event: KeyboardEvent) {
     if (!arrange || event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
+    if (tipShown) {
+      closeTip();
+      return;
+    }
     void stopArranging();
   }
+
+  // ---- Arrange's tip: how arranging works ----
+
+  let tipButton = $state<HTMLButtonElement | null>(null);
+  let tipHover = $state(false);
+  let tipFocus = $state(false);
+  /// A click keeps it open (touch has no hover), until Esc, a second click or a click elsewhere.
+  let tipPinned = $state(false);
+  const tipShown = $derived(arrange && (tipPinned || tipHover || tipFocus));
+
+  function closeTip() {
+    tipPinned = false;
+    tipHover = false;
+    tipFocus = false;
+  }
+
+  function onWindowPointerDown(event: PointerEvent) {
+    if (!tipShown || !(event.target instanceof Node)) return;
+    if (tipButton?.contains(event.target) || document.getElementById("arrange-tip")?.contains(event.target)) return;
+    closeTip();
+  }
+
+  $effect(() => {
+    if (!arrange) untrack(closeTip);
+  });
 
   // ---- OxiTide's own playlists ----
 
@@ -370,6 +400,8 @@
   }
 </script>
 
+<svelte:window onpointerdown={onWindowPointerDown} />
+
 {#snippet navItem(route: Route, label: string, icon: "home" | "search" | "history" | "settings", title: string = label)}
   {@const active = nav.route.name === route.name}
   <button class="nav-item pilled" class:active aria-current={active ? "page" : undefined} onclick={() => nav.goto(route)} {title} aria-label={label}>
@@ -431,6 +463,24 @@
       <!-- Arrange sidebar's bar sits where its pencil was, over everything it arranges. -->
       <div class="arrange-bar">
         <span class="arrange-title">{t("nav.arrange.title")}</span>
+        <!-- How arranging works, in a tip (2026-12-17): it opens on hover and keyboard focus,
+             a click keeps it open (touch), and Esc or a click elsewhere closes it. The text stays
+             in the document while hidden: the rows' `aria-describedby` points at it. -->
+        <button
+          class="mini tip-toggle"
+          bind:this={tipButton}
+          aria-expanded={tipShown}
+          aria-controls="arrange-tip"
+          aria-label={t("nav.arrange.tipLabel")}
+          onpointerenter={() => (tipHover = true)}
+          onpointerleave={() => (tipHover = false)}
+          onfocus={() => (tipFocus = true)}
+          onblur={() => (tipFocus = false)}
+          onclick={() => (tipPinned ? closeTip() : (tipPinned = true))}
+        >
+          <Icon name="info" size={16} />
+        </button>
+        <p id="arrange-tip" class="arrange-tip" hidden={!tipShown}>{t("nav.arrange.tip")}</p>
         <button class="mini" onclick={() => layout.reset()} title={t("nav.collection.reset")} aria-label={t("nav.arrange.resetLabel")}>
           <Icon name="undo-2" size={16} />
         </button>
@@ -808,9 +858,53 @@
     font-size: 13px;
     font-weight: 700;
   }
+  .arrange-bar {
+    position: relative;
+  }
   .arrange-title {
-    flex: 1;
+    flex: 0 1 auto;
     min-width: 0;
+  }
+  /* The (i) sits beside the title; Reset and Done keep the bar's end. */
+  .tip-toggle {
+    margin-right: auto;
+  }
+  .tip-toggle[aria-expanded="true"] {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  /* The tip, under the bar: the floating recipe on a solid sheet (8% accent over the opaque
+     `--bg`), since it sits over the sidebar's own text, which any see-through fill let show.
+     The edge and the lift are the open list's (DESIGN §2.19). */
+  .arrange-tip {
+    --tip-fill: color-mix(in srgb, var(--accent) 8%, var(--bg));
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    z-index: 40;
+    margin: 0;
+    padding: 9px 11px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    background:
+      linear-gradient(var(--tip-fill), var(--tip-fill)) padding-box,
+      var(--edge-lit) border-box;
+    backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+    box-shadow: var(--shadow-glass);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.45;
+    animation: list-drop 170ms var(--ease-enter);
+  }
+  .arrange-tip[hidden] {
+    display: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .arrange-tip {
+      animation: none;
+    }
   }
   .mini.done {
     color: var(--accent);

@@ -1618,14 +1618,22 @@ Every element reads the semantic tokens, and none branches on mode.
   - **OxiTide playlists** are a section in the sources' list (2026-12-17): a section row with the
     `list-music` icon in the marker's 20px box, "Playlists" in the sources' small caps (the label
     and tooltip say "OxiTide playlists"; the full name did not fit), a chevron, the eye and a
-    grip. Drag or Alt+Up/Down moves it anywhere among the sources. Opened, it shows a 12px muted
-    hint, then every playlist as a 33px row with the line among them: a 26px pin toggle (16px `pin`; faint at 42% while
+    grip. Drag or Alt+Up/Down moves it anywhere among the sources. Opened, it shows every
+    playlist as a 33px row with the line among them: a 26px pin toggle (16px `pin`; faint at 42% while
     unpinned, `--accent` with a 30% accent fill while pinned), the name, the record if played
     from (the name then `--accent`), and the grip on pinned rows only. Rows under the line are at
     60%. Pinned rows and the line drag; unpinned rows do not.
   - **View pick:** "Show sources" with a Stacked | Switcher pair: a `--surface-2` well with a
     1px inset `--line`, the chosen half a 16% accent wash.
-  - **Hint:** a 12px muted line.
+  - **How it works** (2026-12-17): one sentence in a tip behind an (i), a 24px `.mini` `info`
+    button beside the bar's title (`aria-expanded`, `aria-controls`; `--surface-2` while open).
+    It opens on hover and keyboard focus; a click keeps it open (touch) and a second click, Esc
+    (before Esc ends Arrange) or a click elsewhere closes it. The tip hangs 6px under the bar,
+    full width: 12.5px 500 `--text` on a solid sheet (an 8% accent tint over `--bg`: it covers the
+    sidebar's own text, which any see-through fill let show), the `--edge-lit` border, 12px
+    corners, `--shadow-glass`, and the open list's 170ms drop. Hidden, it stays in the document:
+    every draggable row's `aria-describedby` points at it. It replaced the sources' and the
+    playlists' hint lines.
   - **Source rows:** 36px raised keys (`--surface-raised` + `--shadow-raised`, 2026-12-17; the
     lifted one adds `--shadow-panel`), 4px apart, each with
     the marker slot, the name in small caps, a chevron (open: its pages show under it), the eye

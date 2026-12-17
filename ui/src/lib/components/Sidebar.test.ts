@@ -500,7 +500,8 @@ describe("OxiTide playlists: the line and pins", () => {
       expect(section.getAttribute("aria-expanded")).toBe("false");
       await openOwnSection();
       expect(section.getAttribute("aria-expanded")).toBe("true");
-      expect(screen.getByText(t("nav.arrange.ownHint"))).toBeTruthy();
+      // How it works is the (i)'s tip, which every draggable row is described by.
+      expect(line().getAttribute("aria-describedby")).toBe("arrange-tip");
       expect(arrangeRows()).toEqual(["List 6", "List 0", "List 1", "List 2", "List 3", "|", "List 4", "List 5"]);
       // The rule under the shared pages holds the one way in, the pencil; Arrange's bar took it.
       expect(screen.queryByRole("button", { name: t("nav.arrange.title") })).toBeNull();
@@ -724,6 +725,41 @@ describe("Arrange sidebar", () => {
     const rows = [...document.querySelectorAll("[data-source-row]")].map((row) => row.getAttribute("data-source-row"));
     expect(rows).toEqual(["@own", "local", "tidal"]);
     await vi.waitFor(() => expect(sources.list.map((entry) => entry.key)).toEqual(["local", "tidal"]));
+  });
+
+  it("explains arranging in an (i) tip: hover or focus shows it, a click keeps it, Esc and a click elsewhere close it", async () => {
+    setup();
+    await startArranging();
+    const info = screen.getByRole("button", { name: t("nav.arrange.tipLabel") });
+    const tip = document.getElementById("arrange-tip")!;
+    expect(info.getAttribute("aria-controls")).toBe("arrange-tip");
+    // Hidden, but in the document: the rows' description.
+    expect(tip.hidden).toBe(true);
+    expect(tip.textContent).toBe(t("nav.arrange.tip"));
+    expect(document.querySelector('[data-source-row="tidal"]')?.getAttribute("aria-describedby")).toBe("arrange-tip");
+    await fireEvent.pointerEnter(info);
+    expect(tip.hidden).toBe(false);
+    expect(info.getAttribute("aria-expanded")).toBe("true");
+    await fireEvent.pointerLeave(info);
+    expect(tip.hidden).toBe(true);
+    // A click keeps it open after the pointer leaves.
+    await fireEvent.click(info);
+    await fireEvent.pointerLeave(info);
+    expect(tip.hidden).toBe(false);
+    // Esc closes the tip first, and leaves Arrange open.
+    await fireEvent.keyDown(info, { key: "Escape" });
+    expect(tip.hidden).toBe(true);
+    expect(document.querySelector(".arrange-bar")).not.toBeNull();
+    await fireEvent.focus(info);
+    expect(tip.hidden).toBe(false);
+    // A second click closes it, even while the (i) keeps the focus.
+    await fireEvent.click(info);
+    await fireEvent.click(info);
+    expect(tip.hidden).toBe(true);
+    await fireEvent.click(info);
+    expect(tip.hidden).toBe(false);
+    await fireEvent.pointerDown(document.body);
+    expect(tip.hidden).toBe(true);
   });
 
   it("moves OxiTide's playlists among the sources without writing the sources' order", async () => {

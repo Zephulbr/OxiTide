@@ -3339,10 +3339,15 @@
     "source": "5b019e6e",
     "draft": "8e323b8b"
   },
-  "nav.arrange.hint": {
+  "nav.arrange.tip": {
     "status": "machine",
-    "source": "772bab2f",
-    "draft": "5f7679e1"
+    "source": "230741b3",
+    "draft": "695909da"
+  },
+  "nav.arrange.tipLabel": {
+    "status": "machine",
+    "source": "cc147659",
+    "draft": "a2abb2c5"
   },
   "nav.arrange.sourceLabel": {
     "status": "machine",
@@ -3368,11 +3373,6 @@
     "status": "machine",
     "source": "ef764a1a",
     "draft": "9c58b9ea"
-  },
-  "nav.arrange.ownHint": {
-    "status": "machine",
-    "source": "bc9a7149",
-    "draft": "291decb1"
   },
   "nav.own.pin": {
     "status": "machine",

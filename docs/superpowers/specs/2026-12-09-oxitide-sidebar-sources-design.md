@@ -152,7 +152,9 @@ over tiled icons. Rejected options:
     "OxiTide playlists" as its label and tooltip), a chevron that opens their pins and line, the
     eye and a grip. Drag or Alt+Up/Down moves it anywhere among the sources. The eye hides them at
     rest (they stay in the add-to-playlist menu and search). The pencil sits on the first rule
-    under the shared pages, whatever comes under it. Section rows are raised keys.
+    under the shared pages, whatever comes under it. Section rows are raised keys. The two hint
+    lines become one sentence in an (i) tip beside the bar's title (opens on hover and focus, a
+    click keeps it; Esc or a click elsewhere closes it), which the rows are described by.
   - **Sources:** drag a source, or press Alt+Up/Down, to move it. This writes `[sources]` order
     through `set_source_order`, as Settings → Sources' arrows do. The move shows at once and
     goes back if the backend refuses it.

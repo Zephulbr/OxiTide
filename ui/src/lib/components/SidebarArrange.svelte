@@ -174,7 +174,6 @@
     />
   </div>
 
-  <p class="hint" id="arrange-hint">{t("nav.arrange.hint")}</p>
 
   <ul
     class="sources"
@@ -197,7 +196,7 @@
               data-source-row={key}
               aria-expanded={open}
               aria-label={t("nav.arrange.ownLabel", { hidden: isHidden ? "yes" : "no" })}
-              aria-describedby="arrange-hint"
+              aria-describedby="arrange-tip"
               title={t("nav.oxitidePlaylists")}
               onpointerdown={(event) => sourceSort.press(event, i)}
               onclick={() => toggle(key)}
@@ -235,7 +234,7 @@
             data-source-row={entry.key}
             aria-expanded={open}
             aria-label={t("nav.arrange.sourceLabel", { source: nameOf(entry), hidden: isHidden ? "yes" : "no" })}
-            aria-describedby="arrange-hint"
+            aria-describedby="arrange-tip"
             onpointerdown={(event) => sourceSort.press(event, i)}
             onclick={() => toggle(entry.key)}
             onkeydown={(event) => onSourceKey(event, i)}
@@ -271,7 +270,7 @@
                   <ArrangeLine
                     lifted={pageSort.dragging?.from === j}
                     data-page-row={row}
-                    aria-describedby="arrange-hint"
+                    aria-describedby="arrange-tip"
                     onpointerdown={(event) => pageSort.press(event, j)}
                     onkeydown={(event) => onPageKey(event, j)}
                   />
@@ -282,7 +281,7 @@
                     class:below={j > lineIndex}
                     data-page-row={row}
                     aria-label={t("nav.collection.rowLabel", { item: page.label, state: j < lineIndex ? "shown" : "hidden" })}
-                    aria-describedby="arrange-hint"
+                    aria-describedby="arrange-tip"
                     onpointerdown={(event) => pageSort.press(event, j)}
                     onkeydown={(event) => onPageKey(event, j)}
                   >
@@ -301,7 +300,7 @@
               entries={shownEntries(collection.root, treeView.prefs, (uuid) => recency.rank(uuid))}
               split={layout.tree(entry.key).split}
               label={t("nav.sourcePlaylists", { source: nameOf(entry) })}
-              describedBy="arrange-hint"
+              describedBy="arrange-tip"
               onSplit={(split) => layout.setTreeSplit(entry.key, split)}
             />
           {/if}
@@ -341,12 +340,6 @@
     color: var(--text);
     font-size: 12.5px;
     font-weight: 600;
-  }
-  .hint {
-    margin: 6px 9px 4px;
-    color: var(--text-muted);
-    font-size: 12px;
-    line-height: 1.4;
   }
 
   .sources,
