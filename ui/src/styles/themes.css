@@ -36,7 +36,9 @@
   --inset-deep: rgb(42 33 26 / 0.2);
   --well-deep: rgba(42, 33, 26, 0.1);
   --glass-fill: rgba(250, 246, 240, 0.6);
-  --shadow-glass: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 6px rgb(42 33 26 / 0.14), 0 16px 36px rgb(42 33 26 / 0.2);
+  --shadow-glass:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 0 0 1px rgba(42, 33, 26, 0.06), 0 1px 1px rgb(42 33 26 / 0.22),
+    0 4px 10px rgb(42 33 26 / 0.14), 0 20px 44px rgb(42 33 26 / 0.22);
   --glare-alpha: 0.10;
   --grain-alpha: 0.025;
   --shadow-panel: 0 1px 2px rgb(42 33 26 / 0.1), 0 8px 22px rgb(42 33 26 / 0.12);

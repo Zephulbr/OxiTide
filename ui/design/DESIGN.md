@@ -1736,6 +1736,18 @@ so contrast themes still frame it. Rack skins its own keys and readouts and is n
   volume held at 100% (exclusive output) shows a `--text-muted` plate. Forced colours: a
   `CanvasText` frame and a `Highlight` plate. Rack keeps its faders (the well and plate hide).
   The seek stays the bar's edge line and wave (owner, 2026-12-17).
+- **Open list** (`.list-glass` in app.css: settings `Select`, `SortSelect`): glass 6px under its
+  key. A 7% accent tint over `--glass-fill`, the `--edge-lit` border, `blur(var(--glass-blur))
+  saturate(1.6)`, and `--shadow-glass`: a lit top edge and a faint light rim, a crisp 1px contact
+  shadow, a 4px/10px drop and a 20px/44px one (owner, 2026-12-17: over bright art a soft drop
+  barely showed, so the edge and the contact keep it lifted). 12px corners and `4px 5px 5px`
+  padding: concentric with the chosen option's 6px plate, 1px less on top since the plate's lit
+  edge reads as height. Options have 6px corners. It opens with a 170ms fade, a 4px drop and a
+  0.98 scale (rising when it opens upward); none with reduced motion. Where there is no blur
+  (Studio, Rack, contrast themes) `--glass-fill` is the opaque `--surface-float`. Rejected
+  (owner): opening over the key ("moves too much") and a sheet with a well.
+  - **The context menu** takes the same material (fill, blur, `--shadow-glass`) and keeps its
+    own size, 6px padding and opening.
 - **Tokens** (per mode and theme): `--lip`, `--inset-deep`, `--well-deep`, `--glass-fill` and
   `--shadow-glass` (the open list's). Dark: a warm 7% lip, a 38% black shade, a 26% black well;
   light: a white lip, a 20% warm-ink shade, a 10% warm-ink well. Studio Black: a black well with

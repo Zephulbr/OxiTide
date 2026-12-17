@@ -229,7 +229,9 @@
 
 <style>
   .menu {
-    --menu-fill: color-mix(in srgb, var(--accent) 8%, var(--surface-float));
+    /* The open list's glass material (app.css `.list-glass`, DESIGN §2.19); the menu keeps
+       its own size, padding and opening. */
+    --menu-fill: color-mix(in srgb, var(--accent) 7%, var(--glass-fill));
     position: fixed;
     z-index: 50;
     display: flex;
@@ -249,10 +251,8 @@
     background:
       linear-gradient(var(--menu-fill), var(--menu-fill)) padding-box,
       var(--edge-lit) border-box;
-    backdrop-filter: blur(var(--glass-blur));
-    box-shadow:
-      0 16px 40px rgb(0 0 0 / 0.45),
-      0 2px 6px rgb(0 0 0 / 0.3);
+    backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+    box-shadow: var(--shadow-glass);
     outline: none;
     transform-origin: top left;
     animation: menu-in var(--dur-state) var(--ease-enter);

@@ -104,7 +104,7 @@
   {#if open}
     <div
       bind:this={panel}
-      class="panel"
+      class="panel list-glass"
       role="listbox"
       tabindex="-1"
       aria-label={label}
@@ -151,10 +151,8 @@
     place-items: center;
     color: var(--text-muted);
   }
-  /* The floating-overlay recipe shared with ContextMenu and the Explore
-     suggestions, so the dropdown reads as one overlay family. */
+  /* The glass is app.css's `.list-glass` (shared with settings `Select`); this places it. */
   .panel {
-    --menu-fill: color-mix(in srgb, var(--accent) 8%, var(--surface-float));
     position: absolute;
     top: calc(100% + 6px);
     right: 0;
@@ -162,14 +160,6 @@
     display: flex;
     flex-direction: column;
     min-width: 100%;
-    padding: 4px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-control);
-    background:
-      linear-gradient(var(--menu-fill), var(--menu-fill)) padding-box,
-      var(--edge-lit) border-box;
-    backdrop-filter: blur(var(--glass-blur));
-    box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
     outline: none;
   }
   .panel button {
@@ -178,7 +168,7 @@
     justify-content: space-between;
     gap: 10px;
     padding: 6px 10px;
-    border-radius: 4px;
+    border-radius: 6px;
     text-align: left;
     white-space: nowrap;
   }

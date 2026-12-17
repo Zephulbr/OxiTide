@@ -551,6 +551,47 @@ body.dragging [data-drop-refused] * {
   }
 }
 
+/* An open list (settings `Select`, `SortSelect`): glass 6px under its key. A 7%
+   accent tint over `--glass-fill` (the opaque `--surface-float` where there is no
+   blur), the lit edge, and `--shadow-glass`: a lit top line over a deep drop. 12px
+   corners, concentric with the chosen option's 6px plate; the top padding is 1px
+   less, since the plate's lit edge reads as height (owner, 2026-12-17). It opens
+   with a 170ms fade, a 4px drop and a 0.98 scale (rising when it opens upward). */
+.list-glass {
+  --list-tint: color-mix(in srgb, var(--accent) 7%, var(--glass-fill));
+  padding: 4px 5px 5px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background:
+    linear-gradient(var(--list-tint), var(--list-tint)) padding-box,
+    var(--edge-lit) border-box;
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  box-shadow: var(--shadow-glass);
+  transform-origin: top right;
+  animation: list-drop 170ms var(--ease-enter);
+}
+.list-glass.up {
+  transform-origin: bottom right;
+  animation-name: list-rise;
+}
+@keyframes list-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+@keyframes list-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .list-glass {
+    animation: none;
+  }
+}
+
 /* Dropdown keys (settings `Select`, `SortSelect`): the field class keeps their
    sizing, but they are keys you press. While the list is open the key is held
    down: sunken. */
