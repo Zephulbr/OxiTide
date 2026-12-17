@@ -52,7 +52,9 @@ usable with no TIDAL account.
 detection, full-track beat grids (V2-D28); plain-text lyrics editing and the "other tags" panel
 with raw tag editing (V2-D39); the Rack INPUT selector (V2-D41, 2.1 or later); looked-up artist
 pictures from TIDAL and missing covers from MusicBrainz / the Cover Art Archive (V2-D44, owner,
-2026-12-05).
+2026-12-05); a translucent background for Atmosphere (Acrylic, maybe Mica, a tint slider; Linux in
+the owner's Linux pass) and Cover / Custom / System accents for Atmosphere and Studio (owner,
+2026-12-17; spec `2026-12-17-oxitide-translucent-atmosphere-design.md`).
 
 **Out of V2.0 (2.x or later):** Jellyfin (first 2.x source), Qobuz (research-gated), NAS/SMB
 libraries as Local folders (use Jellyfin), live folder watching, Opus / APE / WavPack / DSD,
