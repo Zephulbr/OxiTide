@@ -2,7 +2,8 @@
 
 **Status:** Built on `v2/ui-polish` (from `release/2.x`), tasks T1–T8 of
 `plans/2026-12-08-v2-ui-polish.md`, each checked in the dev app over WebView2's debugging port;
-owner smoke open. Tick each line with what was exercised.
+merged into `release/2.x`. Owner smoke passed 2026-12-17: all 43 checks below, the follow-ups
+included.
 
 Before starting: a signed-in TIDAL account, Local with at least one folder on a USB drive, and the
 tag health page showing at least one issue with a one-click fix.
@@ -127,29 +128,29 @@ Owner smoke follow-up, 2026-12-09 (one cover showed little of what a drive holds
 Owner smoke follow-up, 2026-12-09 (Metallica's page showed one cover; the letter tags and row
 looked off):
 
-- [ ] Local → Metallica (or any pictureless artist with four covers): the page's portrait is the
+- [x] Local → Metallica (or any pictureless artist with four covers): the page's portrait is the
       same 2×2 collage as on the grid.
-- [ ] Local → Artists and Profiles (name order): each letter's first artist has a large outlined
+- [x] Local → Artists and Profiles (name order): each letter's first artist has a large outlined
       letter behind it, framing the picture; hovering the artist brings the outline up.
-- [ ] The rail on the right lists only letters with artists, all one size. Moving the pointer down
+- [x] The rail on the right lists only letters with artists, all one size. Moving the pointer down
       it magnifies the letters near it like a dock. The letter in view is in the accent on a pill
       that glides as you scroll; a click scrolls to that letter, focuses its first artist and
       flares its outline. With Windows' reduced motion on, nothing glides or grows.
 
 ## T7: tag health
 
-- [ ] A row's fix button says its change ("Set album artist to “…”", "Number tracks in order");
+- [x] A row's fix button says its change ("Set album artist to “…”", "Number tracks in order");
       a long value is cut, with the whole text on hover. Clicking it still shows the change first
       and writes only on Apply.
-- [ ] Edit tags… opens the editor with the change filled in; Ignore is the quiet text button.
-- [ ] In a wide window the actions sit by their album (the list stops at 960px).
+- [x] Edit tags… opens the editor with the change filled in; Ignore is the quiet text button.
+- [x] In a wide window the actions sit by their album (the list stops at 960px).
 
 ## T8: Settings → Sources
 
-- [ ] The cards stack full width. Each header holds the state chip, Default or Make default, the
+- [x] The cards stack full width. Each header holds the state chip, Default or Make default, the
       arrows and the switch; Make default and the arrows work, and focus stays on the arrow used.
-- [ ] TIDAL's Account row says "Signed in as <your profile>"; TIDAL has no Remove.
-- [ ] Local: Artwork and Analysis are folded with a summary; searching "missing covers" opens
+- [x] TIDAL's Account row says "Signed in as <your profile>"; TIDAL has no Remove.
+- [x] Local: Artwork and Analysis are folded with a summary; searching "missing covers" opens
       Artwork and rings the row.
-- [ ] Turn one source off: its card says its favorites stay; the other's switch locks with the
+- [x] Turn one source off: its card says its favorites stay; the other's switch locks with the
       reason.
