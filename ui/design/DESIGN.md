@@ -1130,19 +1130,24 @@ mode; every element reads the semantic tokens.
 - **Sidebar section** (`Sidebar.svelte`): under the shared pages and above the sources block
   (§2.17), behind the 1px `--line` rule that holds Arrange sidebar's pencil. The heading is the
   playlist heading of the TIDAL tree (`--text-muted`, 12.5px, uppercase) reading "OxiTide
-  playlists", with a 24px `+` icon button at its right. Each playlist is a `nav-item` row of 6px
-  by 9px padding at 14px: a 16px `list-music` icon (`pin` while pinned), the name (ellipsis), and
-  the track count in 12px `--text-muted` at 80% with tabular figures. The open playlist takes the
-  accent tint of the current nav item; the playlist that is playing takes the `--accent` label and
-  the spinning now-playing mark in place of its icon. With none made, a line in `--text-muted`
-  says so. The section shows with TIDAL off or signed out, because it depends on no source. The
+  playlists", with a 24px `+` icon button at its right. Each playlist is the TIDAL tree's playlist
+  row (2026-12-17, owner; `TreeRow.svelte`, which both lists use): 5px by 9px padding, no gap
+  between rows, a cover of `--thumb-size` + 14px (6px radius), then the name in 14.5px 550
+  `--text` (ellipsis) over its size (`common.trackCount`, 12px `--text-muted` at 80%, tabular).
+  The cover is `OxitidePlaylistCover` from the list's own `covers` (up to four different covers
+  from the first 40 entries, read with the list): a 2×2 mosaic with four, else the first whole,
+  else the blank tile of an empty TIDAL playlist. A pinned row ends in a 14px `pin` in
+  `--text-muted` at 80%, centred on the two lines; unpinned rows show none. The open playlist takes
+  the tree's 12% accent tint; the playlist played from takes the `--accent` label and the record
+  over its cover on a 55% `--bg` scrim. Rows are 54px (34px before; five rows grow about 100px,
+  65px at Compact). With none made, a line in `--text-muted` says so. The section shows with TIDAL off or signed out, because it depends on no source. The
   collapsed rail shows one `list-music` icon (tooltip "OxiTide playlists"), which opens a menu of
   the playlists (pinned first, with the `pin` icon) and *New playlist…*; the icon takes the accent
   tint while a playlist is open.
 - **The line and pins** (SB-D11, 2026-12-16): pinned playlists list first, then the rest by last
   change, and the first five (the line's number, never fewer than the pins) show. Under them,
-  *Show more / Show less* in a source's pages' style (12.5px 500 `--text-muted`, indented 36px to
-  the names, a 16px chevron), with the hidden count in 12px at 80% tabular figures while
+  *Show more / Show less* as under TIDAL's tree (12.5px 500 `--text-muted`, its label at 40px, a
+  16px chevron), with the hidden count in 12px at 80% tabular figures while
   collapsed. The playlist played from, and the one open, stay listed in place past the line. A
   drag resting on Show more shows a closed source's spring: the drop ring and wash, and in
   Atmosphere the 20% accent sweep over 600 ms, then it opens. A row's right-click menu holds

@@ -16,7 +16,7 @@ const own = vi.hoisted(() => ({ list: [] as unknown[], loaded: true }));
 vi.mock("../oxitidePlaylists.svelte", () => ({ oxitidePlaylists: own }));
 
 function mine(id: string, name: string, count: number): OxitidePlaylist {
-  return { id: `oxitide:${id}`, name, description: "", created_at: 1, updated_at: 1, count };
+  return { id: `oxitide:${id}`, name, description: "", created_at: 1, updated_at: 1, count, covers: [] };
 }
 
 function tidalPlaylist(uuid: string, title: string): Playlist {

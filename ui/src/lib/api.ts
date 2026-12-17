@@ -1341,6 +1341,8 @@ export interface OxitidePlaylist {
   updated_at: number;
   /** The entries it holds. */
   count: number;
+  /** Up to four different covers from its first entries, in position order (the row's mosaic). */
+  covers: ArtRef[];
 }
 /** One entry of a playlist. `snapshot` is the item as it was added: what the row shows when its
  *  source is off or `track` no longer resolves. */

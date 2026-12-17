@@ -254,7 +254,7 @@ describe("Sidebar sources: each expands on its own", () => {
   });
 
   describe("one record in the sidebar", () => {
-    const road: OxitidePlaylist = { id: "oxitide:road", name: "Road", description: "", created_at: 0, updated_at: 0, count: 3 };
+    const road: OxitidePlaylist = { id: "oxitide:road", name: "Road", description: "", created_at: 0, updated_at: 0, count: 3, covers: [] };
     const playingFrom = (id: string) =>
       playSource.restore({ kind: "playlist", name: "", route: { name: "playlist", id }, track_ids: [] });
     const marker = (name: string) =>
@@ -328,7 +328,7 @@ describe("OxiTide playlists: the line and pins", () => {
   /// Seven playlists, `List 0` the most recently changed (the backend's order).
   const lists = Array.from(
     { length: 7 },
-    (_, i): OxitidePlaylist => ({ id: `oxitide:p${i}`, name: `List ${i}`, description: "", created_at: 0, updated_at: 0, count: i }),
+    (_, i): OxitidePlaylist => ({ id: `oxitide:p${i}`, name: `List ${i}`, description: "", created_at: 0, updated_at: 0, count: i, covers: [] }),
   );
   /// The store puts each applied playlist first, so the last applied leads.
   const load = () => [...lists].reverse().forEach((p) => oxitidePlaylists.apply(p));
@@ -347,8 +347,9 @@ describe("OxiTide playlists: the line and pins", () => {
     layout.setPinned("oxitide:p6", true);
     setup();
     expect(shown()).toEqual(["List 6", "List 0", "List 1", "List 2", "List 3"]);
-    expect(row("List 6").querySelector("svg")?.innerHTML).toContain("M12 17v5");
-    expect(row("List 0").querySelector("svg")?.innerHTML).not.toContain("M12 17v5");
+    // The pin ends a pinned row; the cover stays the playlist's.
+    expect(row("List 6").querySelector(".pin-mark svg")?.innerHTML).toContain("M12 17v5");
+    expect(row("List 0").querySelector(".pin-mark")).toBeNull();
     const more = screen.getByRole("button", { name: t("nav.own.showMore", { count: 2 }) });
     expect(more.getAttribute("aria-expanded")).toBe("false");
     expect(more.textContent).toContain("2");

@@ -8,10 +8,10 @@
   import type { Nav } from "../nav.svelte";
   import type { CollectionActions } from "../collectionActions.svelte";
   import type { CollectionTree } from "../collection.svelte";
-  import { menu, menuFor, type MenuItem } from "../menu.svelte";
+  import { menu, type MenuItem } from "../menu.svelte";
   import { capturePill, playPill, type PillSnapshot } from "../navMotion";
   import type { PlaylistActions } from "../playlists.svelte";
-  import { dragDrop, dragSource, dropZone, type DropZone } from "../dragDrop.svelte";
+  import { dragDrop, dropZone, type DropZone } from "../dragDrop.svelte";
   import { getM3u8Transfer } from "../m3u8Transfer.svelte";
   import { oxitidePlaylists } from "../oxitidePlaylists.svelte";
   import { oxitidePlaylistDropZone, playlistDropKey } from "../playlistDrop";
@@ -24,10 +24,11 @@
   import { sources, type SourceEntry } from "../sources.svelte";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
-  import NowPlayingMark from "./NowPlayingMark.svelte";
   import OwnArrange from "./OwnArrange.svelte";
+  import OxitidePlaylistCover from "./OxitidePlaylistCover.svelte";
   import SidebarArrange from "./SidebarArrange.svelte";
   import SourceNav from "./SourceNav.svelte";
+  import TreeRow from "./TreeRow.svelte";
   import { t } from "../i18n.svelte";
 
   let {
@@ -473,32 +474,35 @@
             {@const drop = dropStateOf(p.id)}
             {@const adding = dragDrop.pending.has(playlistDropKey(p.id))}
             {@const marked = state === "source" || state === "source-active"}
-            <button
-              aria-label={marked
+            <!-- TIDAL's playlist row (2026-12-17): the cover is the entries' mosaic, and a pinned
+                 row ends in a pin. -->
+            <TreeRow
+              title={p.name}
+              count={p.count}
+              label={marked
                 ? t("nav.playlistWithStatus", { playlist: p.name, status: t(playing ? "nav.source.playing" : "nav.source.paused") })
                 : undefined}
-              class="nav-item own-row"
-              class:active={state === "active" || state === "source-active"}
-              class:source={state === "source" || state === "source-active"}
-              class:drop-target={drop === "target"}
-              class:drop-refused={drop === "refused"}
-              data-drop-refused={drop === "refused" ? "" : undefined}
-              aria-busy={adding || undefined}
-              aria-current={active ? "page" : undefined}
+              active={state === "active" || state === "source-active"}
+              source={marked}
+              current={active}
+              {drop}
+              {adding}
+              {marked}
+              {playing}
               onclick={() => nav.goto(route)}
-              use:dropZone={oxitidePlaylistDropZone(p, playlistActions, () => nav.goto(route))}
-              use:dragSource={() => ({ kind: "collection", target: { kind: "playlist", id: p.id, title: p.name } })}
-              use:menuFor={() => ownRowMenu(p)}
-              title={p.name}
+              zone={oxitidePlaylistDropZone(p, playlistActions, () => nav.goto(route))}
+              drag={() => ({ kind: "collection", target: { kind: "playlist", id: p.id, title: p.name }, cover: p.covers[0] ?? null })}
+              menu={() => ownRowMenu(p)}
             >
-              {#if marked}
-                <NowPlayingMark {playing} size={16} />
-              {:else}
-                <Icon name={ownPinned.has(p.id) ? "pin" : "list-music"} size={16} />
-              {/if}
-              <span class="own-name">{p.name}</span>
-              <span class="own-count tnum">{p.count}</span>
-            </button>
+              {#snippet thumb()}
+                <OxitidePlaylistCover arts={p.covers} size={160} radius={6} />
+              {/snippet}
+              {#snippet trailing()}
+                {#if ownPinned.has(p.id)}
+                  <span class="pin-mark" aria-hidden="true"><Icon name="pin" size={14} /></span>
+                {/if}
+              {/snippet}
+            </TreeRow>
           {/each}
           {#if own.length === 0 && oxitidePlaylists.loaded}
             <p class="muted own-empty">{t("nav.oxitideEmpty")}</p>
@@ -804,53 +808,26 @@
     background: var(--surface-2);
     color: var(--text);
   }
-  /* OxiTide's playlists: compact rows (name, count) in the nav-item look. The open
-     page takes the accent tint, the playing source the accent label and mark, and a
-     drag over a row the same ring the TIDAL tree's rows draw. */
+  /* OxiTide's playlists: TIDAL's playlist rows (TreeRow), no gap between them, as in
+     the tree. A pinned row ends in a quiet pin, centred on the two lines of text. */
   .own {
     display: flex;
     flex-direction: column;
-    gap: 2px;
     flex-shrink: 0;
   }
-  .own-row {
-    gap: 11px;
-    padding: 6px 9px;
-    font-size: 14px;
-  }
-  .own-row :global(svg) {
+  .pin-mark {
+    display: grid;
     flex: none;
-  }
-  .own-name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .own-count {
-    flex: none;
-    font-size: 12px;
+    color: var(--text-muted);
     opacity: 0.8;
-  }
-  .own-row.source {
-    color: var(--accent);
-  }
-  .own-row.drop-target {
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-    box-shadow: inset 0 0 0 2px var(--accent);
-    color: var(--text);
-  }
-  .own-row.drop-refused {
-    opacity: 0.55;
   }
   .own-empty {
     margin: 0;
     padding: 2px 9px 6px;
     font-size: 12.5px;
   }
-  /* Show more / Show less under the playlists shown, as under a source's pages; the label lines
-     up with the names. Collapsed, it counts what it holds. */
+  /* Show more / Show less under the playlists shown, as under TIDAL's tree (its label at
+     40px). Collapsed, it counts what it holds. */
   .more {
     position: relative;
     display: flex;
@@ -858,7 +835,7 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    padding: 6px 9px 6px 36px;
+    padding: 6px 9px 6px 40px;
     border-radius: var(--radius-control);
     color: var(--text-muted);
     font-size: 12.5px;
@@ -899,7 +876,6 @@
     }
   }
   @media (forced-colors: active) {
-    .own-row.drop-target,
     .more.arming {
       outline: 2px solid Highlight;
       outline-offset: -2px;

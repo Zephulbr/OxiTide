@@ -7,7 +7,7 @@ import type { PlaylistRef } from "./refs";
 const ID: PlaylistRef = "oxitide:11111111-1111-4111-8111-111111111111";
 
 function playlist(count = 3): OxitidePlaylist {
-  return { id: ID, name: "Road trip", description: "", created_at: 1, updated_at: 1, count };
+  return { id: ID, name: "Road trip", description: "", created_at: 1, updated_at: 1, count, covers: [] };
 }
 
 function miss(line: number, overrides: Partial<M3u8ImportMiss> = {}): M3u8ImportMiss {

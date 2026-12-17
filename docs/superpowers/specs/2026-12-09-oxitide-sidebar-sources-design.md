@@ -15,6 +15,8 @@
   down. Arrange sidebar now covers them too (SB-D7), and storage gains them (SB-D8). Tag health's
   issue count becomes a to-do, apart from sizes, and can be hidden (SB-D12, prototype
   `counts.html`). TIDAL's playlist tree gets a line as well, without pins (SB-D11).
+- **Revised 2026-12-17** (owner, from the side-chat prototypes `rows-and-rail.html` and
+  `depth-*.html`): OxiTide playlists take TIDAL's playlist row (SB-D11).
 - **Amends:** V2-D11 in `2026-10-17-oxitide-v2-modular-sources-design.md`. The sidebar still
   groups pages by source, OxiTide playlists still have their own section, and TIDAL's playlists
   stay under TIDAL. What changes is how the groups are shown and arranged. "Sidebar order and
@@ -194,7 +196,11 @@ over tiled icons. Rejected options:
     place while the line would hide them. SB-D6's one record relies on this: an OxiTide playlist
     always has a row.
   - **A pinned row** shows a pin where the list icon was; the record still takes that place while
-    the queue was started from it.
+    the queue was started from it. *Revised 2026-12-17 (owner, side-chat prototype
+    `rows-and-rail.html`):* OxiTide playlists take TIDAL's playlist row, so the two lists look
+    alike: a cover (the entries' mosaic, from up to four covers the list read carries) over which
+    the record sits, the name over its size. The pin moves to the row's end, a quiet mark on
+    pinned rows only. Rows grow from 34px to 54px; the line's default stays at five.
   - **Pinning:** a row's menu (right-click: Open, Pin to top or Unpin, then Arrange sidebar), the
     playlist page's "…" menu, or the pin toggle on each row in Arrange.
   - **In Arrange:** each row has its pin toggle (pressed while pinned), its name, the record if
@@ -207,8 +213,8 @@ over tiled icons. Rejected options:
     sort already order it, pins would override the chosen sort, and they would exist only in
     OxiTide.
     - The line cuts the tree's **top-level entries** as sorted and filtered; a folder counts as
-      one. Five show by default: the tree's rows are taller (44px covers), so five already take
-      about the height of nine of OxiTide's rows.
+      one. Five show by default: the tree's rows are taller (44px covers), so five already took
+      about the height of nine of OxiTide's rows (before those took the same row, 2026-12-17).
     - **Kept listed past it:** the playlist played from, or the top-level folder holding it (among
       the folders loaded), the playlist open as the page, and the folder open as the page. SB-D6
       still holds: a playlist inside a closed folder hands the record to TIDAL's name or key, and

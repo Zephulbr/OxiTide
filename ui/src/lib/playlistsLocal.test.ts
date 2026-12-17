@@ -37,7 +37,7 @@ function fakeStore() {
     refresh: vi.fn(),
     apply: vi.fn(),
     drop: vi.fn(),
-    create: vi.fn(async (name: string) => ({ ...mine, name, description: "", created_at: 1, updated_at: 1, count: 1 })),
+    create: vi.fn(async (name: string) => ({ ...mine, name, description: "", created_at: 1, updated_at: 1, count: 1, covers: [] })),
   } as unknown as OxitidePlaylists & { apply: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
 }
 
@@ -122,7 +122,7 @@ describe("the add-to-playlist picker", () => {
   it("adds every pending row to an OxiTide playlist as queue items, repeats included", async () => {
     const store = fakeStore();
     const shown = toasts();
-    vi.mocked(api.oxitidePlaylistAdd).mockResolvedValue({ ...mine, description: "", created_at: 1, updated_at: 2, count: 3 });
+    vi.mocked(api.oxitidePlaylistAdd).mockResolvedValue({ ...mine, description: "", created_at: 1, updated_at: 2, covers: [], count:3 });
     const actions = createPlaylistActions(shown, store);
     actions.openPicker([library, tidal, library]);
     await actions.addToOxitide(mine);
@@ -188,7 +188,7 @@ describe("the add-to-playlist picker", () => {
 
   it("asks before a drop of several tracks, then adds them to the OxiTide playlist", async () => {
     const store = fakeStore();
-    vi.mocked(api.oxitidePlaylistAdd).mockResolvedValue({ ...mine, description: "", created_at: 1, updated_at: 2, count: 2 });
+    vi.mocked(api.oxitidePlaylistAdd).mockResolvedValue({ ...mine, description: "", created_at: 1, updated_at: 2, covers: [], count:2 });
     const actions = createPlaylistActions(toasts(), store);
     await actions.addTracksToOxitide(mine, [library, tidal], { confirm: true, from: "An album" });
     expect(actions.step).toBe("confirm");
@@ -201,7 +201,7 @@ describe("the add-to-playlist picker", () => {
   });
 
   it("adds a single dropped track at once", async () => {
-    vi.mocked(api.oxitidePlaylistAdd).mockResolvedValue({ ...mine, description: "", created_at: 1, updated_at: 2, count: 1 });
+    vi.mocked(api.oxitidePlaylistAdd).mockResolvedValue({ ...mine, description: "", created_at: 1, updated_at: 2, covers: [], count:1 });
     const actions = createPlaylistActions(toasts(), fakeStore());
     await actions.addTracksToOxitide(mine, async () => [library], { confirm: true });
     expect(api.oxitidePlaylistAdd).toHaveBeenCalledTimes(1);
