@@ -937,7 +937,11 @@ impl LocalSource {
         } else {
             self.measures.clear();
         }
-        let stopped = self.host().is_none_or(|host| host.shutdown());
+        // Not the app-exit bound: the thread closes `local.db` as it ends, and the
+        // caller deletes the file next.
+        let stopped = self
+            .host()
+            .is_none_or(|host| host.shutdown_within(STOP_WAIT));
         {
             let mut opening = write(&self.opening);
             opening.error = Some(RESTART_FOR_LOCAL.to_owned());

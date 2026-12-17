@@ -361,7 +361,12 @@ impl ScanHost {
         self.shutdown_within(SHUTDOWN_WAIT)
     }
 
-    fn shutdown_within(&self, wait: Duration) -> bool {
+    /// [`Self::shutdown`] with its own bound. The thread holds the last handle on
+    /// the index, so it ends only once `local.db` has closed: its writer joined, its
+    /// connections closed and the WAL checkpointed. A slow disk can take longer than
+    /// [`SHUTDOWN_WAIT`] over that, and removing Local, which deletes the file next,
+    /// waits for it with this.
+    pub fn shutdown_within(&self, wait: Duration) -> bool {
         self.control.stop.store(true, Ordering::SeqCst);
         // Closing the queue wakes the thread at once.
         drop(lock(&self.jobs).take());
