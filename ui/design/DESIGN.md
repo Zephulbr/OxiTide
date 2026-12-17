@@ -1725,6 +1725,17 @@ so contrast themes still frame it. Rack skins its own keys and readouts and is n
   after 90ms, as the plate arrives; none with reduced motion. The marks are `aria-hidden`; the
   control stays a native checkbox with its label. Forced colours: a `CanvasText` frame, the plate
   `ButtonText` off and `Highlight` on, the marks `Canvas`. Rack keeps its lamp key without marks.
+- **Slider** (`.plate-range` in app.css: settings `Slider` and the player bar's volume): a 14px
+  well (7px radius, sunken, with the lit `--lip` under it) and an `--accent` plate inset 2px
+  (5px radius, a 30% white top edge and a small drop), whose end is the handle: a 2 × 6px grip in
+  `--on-accent` at 55%. No separate knob; the shortest plate is the 16px handle. Hover brightens
+  the plate 7%. The native range sits on top, transparent, with a 16px thumb, so the keyboard,
+  `aria-valuetext` and the pointer are the browser's, and the plate always covers the thumb.
+  From the middle (`origin="center"`, the equalizer's gains) the plate runs from the middle to
+  the value, the grip at the value end; the vertical equalizer rotates the whole slider. The
+  volume held at 100% (exclusive output) shows a `--text-muted` plate. Forced colours: a
+  `CanvasText` frame and a `Highlight` plate. Rack keeps its faders (the well and plate hide).
+  The seek stays the bar's edge line and wave (owner, 2026-12-17).
 - **Tokens** (per mode and theme): `--lip`, `--inset-deep`, `--well-deep`, `--glass-fill` and
   `--shadow-glass` (the open list's). Dark: a warm 7% lip, a 38% black shade, a 26% black well;
   light: a white lip, a 20% warm-ink shade, a 10% warm-ink well. Studio Black: a black well with

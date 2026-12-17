@@ -403,6 +403,22 @@
   background: linear-gradient(to right, #3a3a3a 0%, #575757 38%, #1a1a1a 44%, var(--rack-lamp) 47%, var(--rack-lamp) 53%, #1a1a1a 56%, #575757 62%, #3a3a3a 100%);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.75), inset 0 1px 1px rgba(255, 255, 255, 0.18);
 }
+/* The plate slider (app.css `.plate-range`) is the other shells' look: here the
+   range is the fader again, so its well and plate go and the input shows. */
+:root[data-mode="rack"] .rack-main .plate-range .well,
+:root[data-mode="rack"] .rack-main .plate-range .fill {
+  display: none;
+}
+:root[data-mode="rack"] .rack-main .plate-range input {
+  opacity: 1;
+}
+:root[data-mode="rack"] .rack-main .plate-range input::-webkit-slider-runnable-track {
+  height: 5px;
+}
+:root[data-mode="rack"] .rack-main .plate-range input::-webkit-slider-thumb {
+  width: 13px;
+  height: 22px;
+}
 :root[data-mode="rack"] .rack-main input[type="range"]::-moz-range-track {
   height: 5px;
   border-radius: 2px;

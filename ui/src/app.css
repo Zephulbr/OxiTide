@@ -434,6 +434,123 @@ body.dragging [data-drop-refused] * {
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
+/* The plate slider (settings `Slider`, the player bar's volume): a 14px well and a
+   raised accent plate inset 2px, whose end is the handle (a 2 x 6px grip). The
+   native range stays on top, transparent, with a 16px thumb, so the keyboard,
+   `aria-valuetext` and the pointer are the browser's. `--lo` / `--hi` (0 to 1)
+   are where the plate starts and ends: 0 to the value, or the middle to the
+   value (`back` when the value is left of the middle, the grip then on the left).
+   The plate always covers the thumb, so its shortest is the 16px handle. */
+.plate-range {
+  --thumb: 16px;
+  position: relative;
+  height: 24px;
+}
+.plate-range .well {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 14px;
+  margin-top: -7px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--surface-sunken);
+  box-shadow: var(--shadow-sunken), 0 1px 0 var(--lip);
+}
+.plate-range .fill {
+  position: absolute;
+  top: 50%;
+  left: calc((100% - var(--thumb)) * var(--lo) + 2px);
+  width: calc((100% - var(--thumb)) * (var(--hi) - var(--lo)) + var(--thumb) - 4px);
+  height: 10px;
+  margin-top: -5px;
+  border-radius: 5px;
+  background: var(--accent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 1px 1px rgb(0 0 0 / 0.3), 0 1px 3px rgb(0 0 0 / 0.2);
+  transition: filter var(--dur-micro) var(--ease-enter);
+}
+.plate-range .fill::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  width: 2px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--on-accent) 55%, transparent);
+}
+.plate-range.back .fill::after {
+  right: auto;
+  left: 5px;
+}
+.plate-range:hover .fill {
+  filter: brightness(1.07);
+}
+.plate-range input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.plate-range input::-webkit-slider-runnable-track {
+  height: 24px;
+}
+.plate-range input::-webkit-slider-thumb {
+  width: var(--thumb);
+  height: 24px;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.plate-range:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 7px;
+}
+.plate-range:has(input:disabled) {
+  opacity: 0.4;
+}
+.plate-range input:disabled {
+  cursor: default;
+}
+/* Contrast themes (A-3): a framed well and a Highlight plate. */
+@media (forced-colors: active) {
+  .plate-range {
+    forced-color-adjust: none;
+  }
+  .plate-range .well {
+    border-color: CanvasText;
+    background: Canvas;
+    box-shadow: none;
+  }
+  .plate-range .fill {
+    background: Highlight;
+    box-shadow: none;
+  }
+  .plate-range .fill::after {
+    background: HighlightText;
+  }
+  .plate-range:has(input:focus-visible) {
+    outline-color: Highlight;
+  }
+  .plate-range:has(input:disabled) {
+    opacity: 1;
+  }
+  .plate-range:has(input:disabled) .well {
+    border-color: GrayText;
+  }
+  .plate-range:has(input:disabled) .fill {
+    background: GrayText;
+  }
+}
+
 /* Dropdown keys (settings `Select`, `SortSelect`): the field class keeps their
    sizing, but they are keys you press. While the list is open the key is held
    down: sunken. */

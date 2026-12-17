@@ -17,7 +17,6 @@
   const volume = $derived(shownVolume(player.state));
   const muted = $derived(volume === 0);
   const icon = $derived(fixed ? "lock" : volumeIcon(volume));
-  const level = $derived(`${volume * 100}%`);
   const FIXED_HINT = $derived(t("volume.fixed"));</script>
 
 <div class="volume" class:fixed style:width={width} title={fixed ? FIXED_HINT : undefined}>
@@ -31,7 +30,10 @@
     title={fixed ? FIXED_HINT : muted ? t("volume.unmute") : t("volume.mute")}
     aria-pressed={fixed ? undefined : muted}
   ><Icon name={icon} size={iconSize} /></button>
-  <div class="track" style:--level={level}>
+  <!-- The plate slider (app.css `.plate-range`), as in Settings. -->
+  <div class="plate-range" style:--lo="0" style:--hi={volume}>
+    <span class="well" aria-hidden="true"></span>
+    <span class="fill" aria-hidden="true"></span>
     <input
       type="range" min="0" max="1" step="0.01" value={volume} data-perf-volume
       disabled={fixed}
@@ -84,103 +86,34 @@
     transform: none;
   }
 
-  /* Pill track with a thumbless level fill: accent up to the value, `--line`
-     after — the same track color as the seek bar. Fixed 8px; on hover it
-     only picks up the play button's accent glow. */
-  .track {
-    position: relative;
+  /* The well, the plate and the input are app.css's `.plate-range`. */
+  .plate-range {
     flex: 1;
     min-width: 0;
-    height: 8px;
-    border-radius: 999px;
-    background: linear-gradient(
-      to right,
-      var(--accent) var(--level, 100%),
-      var(--line) var(--level, 100%)
-    );
-    transition: box-shadow var(--dur-state) var(--ease-enter);
-  }
-  .track:hover {
-    box-shadow: 0 0 9px color-mix(in srgb, var(--accent) 80%, transparent);
-  }
-  /* Fixed: a full but muted fill, no glow, no pointer. */
-  .fixed .track {
-    background: var(--text-muted);
-    opacity: 0.5;
-  }
-  .fixed .track:hover {
-    box-shadow: none;
-  }
-  .fixed .track input {
-    cursor: default;
   }
 
-  /* The input is an invisible hit area over the track; the thumb stays hidden
-     (keyboard focus shows the ring instead). */
-  .track input {
-    position: absolute;
-    inset: -8px 0;
-    width: 100%;
-    height: auto;
-    margin: 0;
-    -webkit-appearance: none;
-    appearance: none;
-    background: transparent;
-    cursor: pointer;
-  }
-  .track input::-webkit-slider-runnable-track {
-    background: transparent;
-  }
-  .track input::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    width: 0;
-    height: 0;
-  }
-  .track input:focus-visible {
-    outline: none;
-  }
-  .track:has(input:focus-visible) {
-    outline: 2px solid var(--accent);
-    outline-offset: 3px;
-  }
-
-  /* Held at 100% (ASIO): the level reads full, dimmed, and takes no input. */
+  /* Held at 100% (ASIO): the level reads full in a muted plate, dimmed, and takes no
+     input. The slider's own disabled dimming is replaced by the whole control's. */
   .fixed {
     opacity: 0.55;
   }
+  .fixed .plate-range {
+    opacity: 1;
+  }
+  .fixed .fill {
+    background: var(--text-muted);
+  }
   .fixed .mute,
-  .fixed .track input {
+  .fixed .plate-range input {
     cursor: not-allowed;
   }
   .fixed .mute:hover {
     background: none;
     color: var(--text-muted);
   }
-  .fixed .track:hover {
-    box-shadow: none;
-  }
-  /* Windows contrast themes (A-3): the level is a gradient forcing would
-     drop, so the track paints itself: Highlight up to the level, framed. */
   @media (forced-colors: active) {
-    .track {
-      forced-color-adjust: none;
-      border: 1px solid CanvasText;
-      background: linear-gradient(
-        to right,
-        Highlight var(--level, 100%),
-        Canvas var(--level, 100%)
-      );
-    }
-    .track:hover {
-      box-shadow: none;
-    }
-    .fixed .track {
-      border-color: GrayText;
+    .fixed .fill {
       background: GrayText;
-      opacity: 1;
-    }
-    .track:has(input:focus-visible) {
-      outline-color: Highlight;
     }
     .mute.on {
       color: Highlight;
