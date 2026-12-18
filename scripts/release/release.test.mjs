@@ -309,6 +309,12 @@ test("the manifest carries the tag's notes and the newest releases", () => {
   }
 });
 
+test("releases pass the notes to the manifest and never use the smoke overlay", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8");
+  assert.match(workflow, /make-manifest\.mjs[^\n]*--notes-dir docs\/release-notes/);
+  assert.doesNotMatch(workflow, /tauri\.smoke\.conf/);
+});
+
 test("main takes released versions only", () => {
   assert.equal(mainProblem("1.1.12"), null);
   assert.equal(mainProblem("2.0.0"), null, "the 2.0 release itself");

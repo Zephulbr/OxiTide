@@ -42,7 +42,7 @@
 | UF-D14 | **After an update.** `config\updates.json` also keeps `notes_seen`, the last version whose notes were shown. On start, when the running version is newer: within the same major, a toast "Updated to OxiTide X." with **What's new**; for a new major (2.0), the What's new sheet opens once by itself (owner, 2026-12-18). `notes_seen` moves to the running version once the toast or sheet has shown. The sheet lists the bundled entries above `notes_seen` up to the running version, titled "What's new in X.Y.Z" ("Welcome to OxiTide 2.0" for a major), with All release notes and **Got it** in the footer. A fresh install (no config files yet) records the version silently. The first 1.2.0 start after an older version (config present, no `updates.json`) shows the running version only. |
 | UF-D15 | **Settings → System → Updates.** Row 1 "OxiTide ‹installed›" has one status line and one action: Check for updates; Review update; Show (while downloading); Restart to update; Don't restart (after-track armed). Row 2 "Release notes", "What changed in this version and the ones before it.", opens the history sheet: the bundled entries, the installed one tagged Installed, and All releases on GitHub. Row 3 is the existing "Check for updates when OxiTide starts". Rows 1–2 are in the settings search index. Installs that can't update themselves (deb/AUR) keep their reason line and still get Release notes. |
 | UF-D16 | **Language.** All chrome text goes through `t()` in every shipped language (machine drafts through `apply-draft.mjs`, as for any new string). Release notes stay English, like TIDAL's own text (owner, 2026-12-18). |
-| UF-D17 | **Testing hooks** (§5): a Developer card in Settings only in dev builds; `OXITIDE_UPDATE_ENDPOINT` honoured only in debug builds; a local manifest server in `scripts/smoke/`; a smoke-only Tauri config overlay for an end-to-end install between two locally signed builds. None of these ship in, or change, a release build. |
+| UF-D17 | **Testing hooks** (§5): a Developer card in Settings only in dev builds; `OXITIDE_UPDATE_ENDPOINT` and `OXITIDE_UPDATE_AS_VERSION` honoured only in debug builds; a local manifest server in `scripts/smoke/`; a smoke-only Tauri config overlay for an end-to-end install between two locally signed builds. None of these ship in, or change, a release build. |
 
 ## 3. Architecture
 
@@ -58,9 +58,10 @@
 ### Rust (`crates/oxitide-app`)
 
 - `updater.rs`: `UpdateInfo` gains `changelog: Vec<ReleaseEntry>` (the same shape as the
-  parser's, serde DTOs mirrored in `api.ts`); `filter_changelog(raw, installed, offered)` with
-  `semver` ordering. `AppState` holds the found `Update` (as today) plus a download state:
-  idle, downloading (abort handle) or ready (bytes).
+  parser's, serde DTOs mirrored in `api.ts`) and `skipped`; `changelog_between(raw,
+  installed, offered)` orders with `update_state::compare_versions` (`X.Y.Z` and numeric
+  prereleases; no new crate). `AppState.update` holds the found `Update` with its download:
+  idle, running (a cancel `Notify` and the last progress) or ready (the bytes).
 - `update_state.rs`: `config\updates.json` (`skipped`, `notes_seen`) and
   `config\update_resume.json`, both tolerant of missing or corrupt files (they reset to
   empty, like the other state files).
@@ -71,8 +72,11 @@
   (sync: the found update and phase, so a page reload, e.g. from `auth_restore`, recovers
   the badge), `skip_update` (sync), `get_whats_new` / `mark_notes_seen` (sync). Sync ones are
   listed in `SYNC_COMMANDS` with their reasons.
-- Startup: the debug-only endpoint override (`UpdaterBuilder::endpoints`), the skip check on
-  the startup path, and reading the resume file after the session restore.
+- Startup: the What's new decision in `main()` before the config loads, the debug-only
+  overrides (`OXITIDE_UPDATE_ENDPOINT` → `UpdaterBuilder::endpoints`; `OXITIDE_UPDATE_AS_VERSION`
+  → a `version_comparator` and the changelog's lower bound), and the skip check on the
+  startup path. The UI reads the resume file (`take_update_resume`) before it restores the
+  session and resumes playback after.
 
 ### UI (`ui/`)
 
@@ -113,11 +117,13 @@
   - **A, dev build, no release:** Settings → Developer → Simulate a 1.x / 2.0 update and
     Show What's new. Covers every screen and state with the bundled notes and a fake
     download. Restart opens What's new instead of installing.
-  - **B, the real check:** `node scripts/smoke/update-server.mjs --version 9.9.9` serves a
-    `latest.json` built by `make-manifest.mjs` from the real notes on `127.0.0.1`; run the
-    dev app with `OXITIDE_UPDATE_ENDPOINT=http://127.0.0.1:8787/latest.json` (the plugin
-    accepts `http` in debug builds). Covers the plugin parse, `raw_json`, the version
-    filtering, skip, and the startup path.
+  - **B, the real check:** `node scripts/smoke/update-server.mjs` serves a `latest.json`
+    built by `make-manifest.mjs` from the real notes on `127.0.0.1`, offering the newest
+    notes version; run the dev app with
+    `OXITIDE_UPDATE_ENDPOINT=http://127.0.0.1:8787/latest.json` (the plugin accepts `http` in
+    debug builds) and `OXITIDE_UPDATE_AS_VERSION=<an older version>`, so it checks as that
+    install. Covers the plugin parse, `raw_json`, the version filtering, skip, the startup
+    path and a failed download (no installer is served).
   - **C, a real install:** two release builds signed with the owner's key, built with the
     smoke overlay `tauri.smoke.conf.json` (endpoint on `127.0.0.1`, insecure transport
     allowed; never published): install N, serve N+1, then walk through download, signature

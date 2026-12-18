@@ -173,6 +173,15 @@ How changes move between them:
 - Local unsigned build (no key needed): `npm --prefix ui run app:build`. Local signed build:
   set `TAURI_SIGNING_PRIVATE_KEY` to the key path and add
   `-- --config crates/oxitide-app/tauri.release.conf.json`.
+- **Testing the update flow locally** (spec `2026-12-18-oxitide-update-flow-design.md` §5,
+  checklist `plans/notes/2026-12-18-update-flow-smoke.md`): `scripts/smoke/update-server.mjs`
+  serves a manifest built from the real notes on `127.0.0.1:8787`. A dev build points at it with
+  `OXITIDE_UPDATE_ENDPOINT` and `OXITIDE_UPDATE_AS_VERSION` (both ignored by release builds). For
+  a real install between two locally signed release builds, add
+  `--config crates/oxitide-app/tauri.smoke.conf.json` (endpoint on `127.0.0.1`, plain HTTP
+  allowed) to both builds. **Never publish a build made with the smoke overlay**: it would look
+  for updates on the user's own machine. `release.test.mjs` fails if the release workflow
+  mentions it.
 - To test the pipeline without a real release, push a tag like `v0.0.0-test` on a throwaway branch
   after temporarily setting the `Cargo.toml` version to match, or run the pieces locally:
   `node --test scripts/release/release.test.mjs` and

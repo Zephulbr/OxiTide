@@ -27,6 +27,9 @@ const STARTUP_CHECK_DELAY: Duration = Duration::from_secs(10);
 /// The plugin accepts `http://` endpoints in debug builds.
 const ENDPOINT_OVERRIDE_VAR: &str = "OXITIDE_UPDATE_ENDPOINT";
 
+/// Debug builds only: the version a check acts as if installed (tier B).
+const INSTALLED_OVERRIDE_VAR: &str = "OXITIDE_UPDATE_AS_VERSION";
+
 /// What the UI needs to decide whether to offer updates at all.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct UpdateSupport {
@@ -232,6 +235,21 @@ fn endpoint_override() -> Option<tauri::Url> {
     }
 }
 
+/// Debug builds only: check (and pick the notes) as if this older version
+/// were installed, so a local manifest built from the real notes offers
+/// something to a dev build (spec §5, tier B).
+fn installed_override() -> Option<String> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    let value = std::env::var(INSTALLED_OVERRIDE_VAR).ok()?;
+    if compare_versions(&value, &value).is_none() {
+        tracing::warn!("{INSTALLED_OVERRIDE_VAR} is not a version: {value}");
+        return None;
+    }
+    Some(value)
+}
+
 fn updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
     let mut builder = app.updater_builder();
     if let Some(url) = endpoint_override() {
@@ -239,6 +257,12 @@ fn updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
         builder = builder
             .endpoints(vec![url])
             .map_err(|e| format!("update: {e}"))?;
+    }
+    if let Some(installed) = installed_override() {
+        tracing::warn!("update check acts as if {installed} were installed");
+        builder = builder.version_comparator(move |_, release| {
+            compare_versions(&release.version.to_string(), &installed) == Some(Ordering::Greater)
+        });
     }
     builder.build().map_err(|e| format!("update: {e}"))
 }
@@ -269,12 +293,13 @@ pub fn changelog_between(
 }
 
 fn info_for(update: &tauri_plugin_updater::Update, skipped: Option<&str>) -> UpdateInfo {
+    let installed = installed_override().unwrap_or_else(|| update.current_version.clone());
     UpdateInfo {
         version: update.version.clone(),
-        current_version: update.current_version.clone(),
+        changelog: changelog_between(&update.raw_json, &installed, &update.version),
+        current_version: installed,
         notes: update.body.clone().filter(|body| !body.trim().is_empty()),
         date: update.date.map(|date| date.to_string()),
-        changelog: changelog_between(&update.raw_json, &update.current_version, &update.version),
         skipped: skipped == Some(update.version.as_str()),
     }
 }
