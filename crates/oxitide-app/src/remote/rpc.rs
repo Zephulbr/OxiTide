@@ -901,7 +901,14 @@ mod tests {
         "rename_remote_device",
         "get_update_support",
         "check_for_update",
+        "download_update",
+        "cancel_update_download",
         "install_update",
+        "get_update_status",
+        "skip_update",
+        "get_whats_new",
+        "mark_notes_seen",
+        "take_update_resume",
         "set_update_check_on_start",
     ];
 

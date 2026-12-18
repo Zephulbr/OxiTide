@@ -3632,9 +3632,58 @@ pub async fn check_for_update(
     crate::updater::check(&app).await
 }
 
+/// Download the found update in the background (progress: `update_progress`).
 #[tauri::command]
-pub async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
-    crate::updater::install(&app).await
+pub async fn download_update(app: tauri::AppHandle) -> Result<(), String> {
+    crate::updater::download(&app).await
+}
+
+#[tauri::command]
+pub fn cancel_update_download(state: State<'_, AppState>) {
+    crate::updater::cancel_download(&state);
+}
+
+/// Install the downloaded update and restart; `resume` continues playback in
+/// the relaunched build.
+#[tauri::command]
+pub async fn install_update(app: tauri::AppHandle, resume: bool) -> Result<(), String> {
+    crate::updater::install(&app, resume).await
+}
+
+/// The found update and its phase, so a page reload picks the badge up again.
+#[tauri::command]
+pub fn get_update_status(state: State<'_, AppState>) -> crate::updater::UpdateStatus {
+    crate::updater::status(&state)
+}
+
+#[tauri::command]
+pub fn skip_update(state: State<'_, AppState>, version: String) -> Result<(), String> {
+    crate::updater::skip(&state, &version)
+}
+
+/// What's new on this start (decided at launch; `None` once shown).
+#[tauri::command]
+pub fn get_whats_new(state: State<'_, AppState>) -> Option<crate::update_state::WhatsNew> {
+    state
+        .whats_new
+        .lock()
+        .unwrap()
+        .clone()
+        .filter(|w| w.mode != crate::update_state::WhatsNewMode::None)
+}
+
+/// The notes of the running version have shown: remember it.
+#[tauri::command]
+pub fn mark_notes_seen(state: State<'_, AppState>) -> Result<(), String> {
+    *state.whats_new.lock().unwrap() = None;
+    crate::update_state::update(|s| s.notes_seen = Some(env!("CARGO_PKG_VERSION").to_string()))
+}
+
+/// Whether this start follows an install that asked to continue playback.
+/// True for the first call only.
+#[tauri::command]
+pub fn take_update_resume() -> bool {
+    crate::updater::take_resume()
 }
 
 #[tauri::command]
@@ -3879,6 +3928,15 @@ mod tests {
         "set_snap_target",
         "get_update_support",
         "set_update_check_on_start",
+        // Update bookkeeping: a lock read or a tiny JSON write each, ordered
+        // with the clicks that make them (skip, then a re-check).
+        "cancel_update_download",
+        "get_update_status",
+        "skip_update",
+        "get_whats_new",
+        "mark_notes_seen",
+        // Reads and deletes one small file, once per start.
+        "take_update_resume",
         "get_logs_dir",
         "open_logs_folder",
     ];
