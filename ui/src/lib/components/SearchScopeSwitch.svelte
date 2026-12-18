@@ -63,8 +63,12 @@
      fill as one shape with its field (Explore's `.outline`); the keys sit in
      the lip's neck and foot, clear of its side lines. */
   .lip {
+    --plate-wash: color-mix(in srgb, var(--tone) 22%, transparent);
     display: flex;
     padding: 4px 6px 6px;
+  }
+  .lip[data-source-tone="all"] {
+    --plate-wash: transparent;
   }
   .keys {
     position: relative;
@@ -72,7 +76,10 @@
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
   }
-  /* One column wide, moved by the picked option's index. */
+  /* One column wide, moved by the picked option's index. The choice control's
+     raised plate (DESIGN §2.19; 2026-12-18, owner: it had a flat fill and a
+     ring), washed with the picked source's colour, plain on All. The wash is an
+     inset shadow over the raised surface, so it fades with the shadows. */
   .thumb {
     position: absolute;
     top: 0;
@@ -80,12 +87,13 @@
     left: 0;
     width: calc(100% / var(--n));
     border-radius: 999px;
-    background: color-mix(in srgb, var(--tone) 22%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 42%, transparent);
+    background: var(--surface-raised);
+    box-shadow:
+      var(--shadow-raised),
+      inset 0 0 0 999px var(--plate-wash);
     transform: translateX(calc(100% * var(--at)));
     transition:
       transform calc(var(--dur-view) * 1.5) var(--ease-enter),
-      background var(--dur-view) var(--ease-enter),
       box-shadow var(--dur-view) var(--ease-enter);
   }
   button {

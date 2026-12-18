@@ -580,8 +580,10 @@ Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
   motion the shape changes at once and only the content fades. Home, which has no lip, keeps the
   dropdown.
 - **The thumb** is a pill one column wide (the options are equal columns, so it moves by index in CSS,
-  never by a measured width). It takes the picked source's colour: a 22% `--tone` fill, a 42% inset
-  ring, and the picked option's icon in `--tone`. On All it is neutral. It glides over 1.5 × `--dur-view`.
+  never by a measured width). It is the choice control's raised plate (2026-12-18, owner, §2.19: a
+  22% `--tone` fill and a 42% inset ring before): `--surface-raised` with `--shadow-raised`, washed
+  with the picked source's colour (22% `--tone`, an inset shadow so it fades with the shadows), and
+  the picked option's icon in `--tone`. On All it is the plain plate. It glides over 1.5 × `--dur-view`.
 - **Source colours:** `--source-tidal` (#5ecde4; light #12839a) and `--source-local` (#e0a062; light
   #a8621f) in tokens.css / themes.css. `data-source-tone="<kind>"` maps them onto `--tone` (app.css); a
   source with no colour of its own takes `--text-muted`. Fixed, not the cover accent, so the sources stay
@@ -619,8 +621,9 @@ field's end, so Home's masthead stays one row. It holds the same options and rem
 Explore's, and a submitted search opens Explore on it.
 - **The pills:** in a recess of the field (2px padding, `--bg` at 40%), each option is its 14px icon on
   a 26px pill. Only the picked one opens its name (12.5px/600; the width opens over 1.5 ×
-  `--dur-view`, capped at 80px) on a 26% `--tone` fill, with its icon in `--tone`. The others name
-  themselves in their tooltip and accessible name.
+  `--dur-view`, capped at 80px) on Explore's raised plate (2026-12-18; a 26% `--tone` fill before):
+  `--surface-raised`, `--shadow-raised` and a 22% `--tone` wash (plain on All), with its icon in
+  `--tone`. The others name themselves in their tooltip and accessible name.
 - **The field** is then drawn as a box (the `.search-input` well, §2.19) around a bare input, followed
   by the × and the pills, so they never cover the text. Its focus is Explore's: the well's ring in the
   scope's colour (`--field-ring`) and the light's rise. It has no drop shadow (a well is sunken; the
