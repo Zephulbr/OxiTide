@@ -161,7 +161,7 @@
   {#if open}
     <div bind:this={panel} class="panel list-glass" class:up={flipUp}>
       {#if search}
-        <label class="filter">
+        <label class="filter search-input">
           <Icon name="search" size={14} />
           <input
             bind:this={field}
@@ -279,14 +279,17 @@
     outline: none;
   }
   /* The filter field: a quiet row above the options, not a second input box. */
+  /* The list's filter: the shared well (app.css `.search-input`, DESIGN §2.19;
+     2026-12-18) around its icon and a bare input, with the options' 6px corners
+     and the accent ring while it has focus. */
   .filter {
     display: flex;
     flex: none;
     align-items: center;
     gap: 8px;
     margin-bottom: 4px;
-    padding: 6px 10px;
-    border-bottom: 1px solid var(--line);
+    padding: 7px 10px;
+    border-radius: 6px;
     color: var(--text-muted);
     cursor: text;
   }
@@ -304,8 +307,11 @@
   .filter input::placeholder {
     color: var(--text-muted);
   }
-  .filter:focus-within {
-    border-bottom-color: var(--accent);
+  @media (forced-colors: active) {
+    .filter:focus-within {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
   .empty {
     margin: 0;

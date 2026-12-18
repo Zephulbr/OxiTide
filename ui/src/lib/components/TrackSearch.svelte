@@ -50,7 +50,7 @@
 </script>
 
 <div class="search-row" bind:this={root}>
-  <div class="track-search" class:open>
+  <div class="track-search" class:open class:search-input={open}>
     <button
       class="toggle"
       bind:this={toggleButton}
@@ -92,29 +92,38 @@
     align-items: center;
     gap: 8px;
   }
-  /* One element that morphs from a 48px icon button into a search pill: the
-     container's width transitions, the icon stays put, the field fades in. */
+  /* One element that morphs from a 48px icon button into a search field: the
+     container's width transitions, the icon stays put, the field fades in.
+     Closed, it is Shuffle's button beside it; open, the shared well (app.css
+     `.search-input`, DESIGN §2.19; 2026-12-18, owner: it had an accent glow),
+     with its accent ring while it has focus. */
   .track-search {
     display: flex;
     align-items: center;
     flex: 0 0 auto;
     width: 48px;
     height: 48px;
+    padding: 0;
     overflow: hidden;
-    border: 1px solid var(--line);
     border-radius: var(--radius-control);
-    background: var(--surface-2);
     transition:
       width var(--dur-state) var(--ease-in-out),
       background var(--dur-state) var(--ease-enter),
       border-color var(--dur-state) var(--ease-enter),
       box-shadow var(--dur-state) var(--ease-enter);
   }
+  .track-search:not(.open) {
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+  }
   .track-search.open {
     width: min(240px, 26vw);
-    border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
-    background: color-mix(in srgb, var(--accent) 8%, var(--surface-2));
-    box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  @media (forced-colors: active) {
+    .track-search.open:focus-within {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
   .toggle {
     display: grid;

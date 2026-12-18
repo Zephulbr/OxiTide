@@ -615,11 +615,13 @@
   <ScopeLight {options} value={activeScope} />
   {#if options.length > 0 && lipWidth && lipHeight}
     <!-- The field and its lip drawn as one outline (one CSS shape, so no line
-         crosses the join and the translucent fill never doubles): its fill, the
-         focus wash just inside its edge, and its line. -->
+         crosses the join and the translucent fill never doubles), as the shared
+         well: the lit lip under it, its fill, the shade inside its top edge, and
+         its line. -->
     <div class="outline" aria-hidden="true">
+      <div class="lit"><div></div></div>
       <div class="fill"></div>
-      <div class="bleed"><div><div></div></div></div>
+      <div class="shade"><div><div></div></div></div>
       <div class="edge"></div>
     </div>
   {/if}
@@ -843,7 +845,7 @@
      first row; under it the fillet, the lip and the fillet, centred between
      two equal wings. Only the lip's keys and the pocket take a z-index. */
   .slab {
-    --fill: var(--surface-2);
+    --fill: var(--well-deep);
     --edge: var(--line);
     --fillet: 9px;
     --field-h: 48px;
@@ -852,7 +854,6 @@
     position: relative;
     display: grid;
     transition:
-      --scope-bleed var(--dur-state) var(--ease-enter),
       --pocket-flat var(--dur-state) var(--ease-enter),
       --pocket-slide var(--dur-view) var(--ease-enter) calc(var(--dur-state) / 2);
   }
@@ -864,18 +865,22 @@
     position: relative;
     grid-area: 1 / 1 / 2 / -1;
   }
-  /* Hover lifts the whole outline's fill, as the shared field recipe does
-     (app.css `.search-input`). Focus (owner pick, 2026-12-08): the outline
-     takes the scope's colour (the muted text colour on All), its colour
-     bleeds a little way in, and the light behind rises (ScopeLight). The
-     outline is the focus ring, so the input draws none. */
+  /* The outline is the shared well (app.css `.search-input`, DESIGN §2.19;
+     2026-12-18, owner): `--well-deep`, its shade, the line and the lit lip.
+     Hover washes it with `--surface-1`, as the recipe does. Focus (owner pick,
+     2026-12-08): the line becomes the well's 1.5px ring in the scope's colour
+     (the muted text colour on All; it replaced an inward wash of it), and the
+     light behind rises (ScopeLight). The outline is the focus ring, so the
+     input draws none. */
   .slab:has(:global(.search-bar-input:hover)) {
-    --fill: var(--surface-3);
+    --fill: linear-gradient(var(--surface-1), var(--surface-1)), var(--well-deep);
   }
   .slab:has(:global(.search-bar-input:focus)) {
-    --fill: var(--surface-3);
+    --fill: var(--well-deep);
     --edge: color-mix(in srgb, var(--tone) 70%, transparent);
-    --scope-bleed: color-mix(in srgb, var(--tone) 24%, transparent);
+  }
+  .slab:has(:global(.search-bar-input:focus)) .outline {
+    --d: 1.5px;
   }
   /* The pocket (owner idea, 2026-12-08): while the field offers recent
      searches, the lip's sides slide out to the field's (owner follow-up:
@@ -887,20 +892,20 @@
     --pocket-slide: 1;
     --pocket-flat: 1;
     transition:
-      --scope-bleed var(--dur-state) var(--ease-enter),
       --pocket-slide var(--dur-view) var(--ease-enter),
       --pocket-flat var(--dur-state) var(--ease-enter) calc(var(--dur-view) * 0.75);
   }
   @media (prefers-reduced-motion: reduce) {
     .slab,
     .slab.open {
-      transition: --scope-bleed var(--dur-state) var(--ease-enter);
+      transition: none;
     }
   }
-  /* The outline is one CSS shape (`shape()`), drawn three times: the fill, the
-     focus wash (everything outside the shape, blurred 5px like a 10px inset
-     shadow, then clipped to the inside) and the 1px line (the shape less the
-     same shape 1px in). Its corners: the field's (`--radius-control`), a 9px
+  /* The outline is one CSS shape (`shape()`), drawn four times: the lit lip (the
+     shape 1px lower, less the shape itself), the fill, the shade (everything
+     outside the shape 1px lower, blurred 1.5px like the recipe's 3px inset
+     shadow, then clipped to the inside) and the line (the shape less the same
+     shape `--d` in: 1px, the 1.5px ring while focused). Its corners: the field's (`--radius-control`), a 9px
      concave fillet each side of the lip, the lip's 16px foot. The lip's
      x-positions come from its width (`--lip-w`), rounded to whole pixels so
      the lines stay crisp, and its foot from its height (`--lip-h`, so a chip
@@ -981,19 +986,9 @@
     position: absolute;
     inset: 0;
   }
-  .fill {
-    background: var(--fill);
-    clip-path: shape(from var(--R) 0, var(--shape));
-    transition: background var(--dur-state) var(--ease-enter);
-  }
-  .bleed {
-    clip-path: shape(from var(--R) 0, var(--shape));
-  }
-  .bleed > div {
-    filter: blur(5px);
-  }
-  .bleed > div > div {
-    background: var(--scope-bleed);
+  /* Everything but the shape, for the lip and the shade. */
+  .lit,
+  .shade > div > div {
     clip-path: shape(
       evenodd from -40px -40px,
       hline to calc(100% + 40px),
@@ -1003,6 +998,29 @@
       move to var(--R) 0,
       var(--shape)
     );
+  }
+  .lit > div {
+    background: var(--lip);
+    clip-path: shape(from var(--R) 0, var(--shape));
+    transform: translateY(1px);
+  }
+  .fill {
+    background: var(--fill);
+    clip-path: shape(from var(--R) 0, var(--shape));
+    transition: background var(--dur-state) var(--ease-enter);
+  }
+  .shade {
+    clip-path: shape(from var(--R) 0, var(--shape));
+  }
+  .shade > div {
+    filter: blur(1.5px);
+  }
+  /* The spread paints past the box (still inside the clip), so the shade also
+     falls in from the field's top and sides. */
+  .shade > div > div {
+    background: var(--inset-deep);
+    box-shadow: 0 0 0 40px var(--inset-deep);
+    transform: translateY(1px);
   }
   .edge {
     background: var(--edge);

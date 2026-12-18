@@ -178,7 +178,7 @@
   }
   /* Under the title, bottom-aligned with the cover, so the track list starts
      right below the cover. Resting width is the cover's, so Play/Shuffle keep
-     their size; the search pill can still grow the row when it expands
+     their size; the playlist's search can still grow the row when it expands
      (max-content, not fixed). */
   .transport {
     display: flex;

@@ -245,6 +245,8 @@
     flex: 1;
     min-width: 0;
   }
+  /* The shared well (app.css `.search-input`, DESIGN §2.19; 2026-12-18, owner: the
+     search bars take the new fields' look), at the hero's size. */
   .search-bar-input {
     flex: 1;
     min-width: 0;
@@ -252,7 +254,6 @@
     padding-left: 44px;
     padding-right: 42px;
     font-size: 15px;
-    box-shadow: var(--shadow-panel);
   }
   /* The page draws the outline and fill; the border stays, clear, so the
      text sits where a framed field's does. */
@@ -270,31 +271,18 @@
   .unframed:focus-visible {
     outline: none;
   }
-  /* A scoped field's focus (Home's launcher): the outline takes the scope's
-     colour, the muted text colour on All, and a wash of it bleeds inwards
-     (app.css `--scope-bleed`; Explore's outline does the same). */
+  /* A scoped field's focus (Home's launcher; owner pick, 2026-12-08): the well's
+     ring takes the scope's colour, the muted text colour on All (Explore's
+     outline does the same). The ring replaced an inward wash of it (2026-12-18). */
   .search-bar {
-    --focus-tone: var(--text-muted);
+    --field-ring: var(--text-muted);
   }
   .search-bar[data-source-tone] {
-    --focus-tone: var(--tone);
-  }
-  .framed .box {
-    transition:
-      background var(--dur-state) var(--ease-enter),
-      border-color var(--dur-state) var(--ease-enter),
-      --scope-bleed var(--dur-state) var(--ease-enter);
-  }
-  .framed .box:focus-within {
-    --scope-bleed: color-mix(in srgb, var(--focus-tone) 24%, transparent);
-    border-color: color-mix(in srgb, var(--focus-tone) 70%, transparent);
-    background: var(--surface-3);
-    box-shadow:
-      inset 0 0 10px var(--scope-bleed),
-      var(--shadow-panel);
+    --field-ring: var(--tone);
   }
   @media (forced-colors: active) {
-    .unframed:focus-visible {
+    .unframed:focus-visible,
+    .framed .box:focus-within {
       outline: 2px solid Highlight;
     }
   }
@@ -337,16 +325,14 @@
   .search-bar[data-source-tone] {
     --search-icon-color: var(--tone);
   }
-  /* A field with controls at its end: the box is the field, sized like the
-     input above; the input inside is bare and the controls follow it. */
+  /* A field with controls at its end: the box is the field (the same well),
+     sized like the input above; the input inside is bare and the controls
+     follow it. */
   .framed .box {
     gap: 4px;
     height: 48px;
     padding: 0 5px 0 44px;
     font-size: 15px;
-    box-shadow:
-      inset 0 0 10px var(--scope-bleed),
-      var(--shadow-panel);
   }
   .compact.framed .box {
     height: 40px;
