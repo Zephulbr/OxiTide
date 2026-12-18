@@ -1,6 +1,16 @@
 /// How long the sleep timer fades before pausing (spec §6.2).
 export const SLEEP_FADE_MS = 5000;
 
+/// Whether an end-of-track action (the sleep timer, an update set to install
+/// "after this track") should start its fade now: once the fade plus the
+/// crossfade lead is all that is left. The engine stops crossfading once the
+/// fade starts, so firing a lead early keeps the fade on this track.
+export function endOfTrackDue(positionMs: number, durationMs: number, leadMs = 0): boolean {
+  if (durationMs === 0) return false;
+  const remaining = durationMs - positionMs;
+  return remaining > 0 && remaining <= SLEEP_FADE_MS + Math.max(0, leadMs);
+}
+
 export type SleepTimerMode = "off" | "duration" | "end-of-track";
 
 export interface SleepTimer {
@@ -92,11 +102,8 @@ export function createSleepTimer(fire: (fadeMs: number) => void): SleepTimer {
       cancel();
       return;
     }
-    if (mode !== "end-of-track" || !playing || durationMs === 0) return;
-    // The engine stops crossfading once the fade starts, so firing a lead
-    // early keeps the fade on this track.
-    const remaining = durationMs - positionMs;
-    if (remaining > 0 && remaining <= SLEEP_FADE_MS + Math.max(0, leadMs)) fireOnce();
+    if (mode !== "end-of-track" || !playing) return;
+    if (endOfTrackDue(positionMs, durationMs, leadMs)) fireOnce();
   }
 
   return {
