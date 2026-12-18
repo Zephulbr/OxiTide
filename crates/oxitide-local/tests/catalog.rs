@@ -669,6 +669,7 @@ async fn an_artist_picture_is_the_cover_of_their_own_albums() {
         .catalog
         .artists(&ArtistQuery {
             include_track_artists: true,
+            sort: oxitide_core::ArtistSort::Name,
             page: page(0, 100),
         })
         .await
@@ -973,6 +974,7 @@ async fn the_artist_list_is_album_artists_unless_track_artists_are_asked_for() {
 
     let (album_artists, total) = names(ArtistQuery {
         include_track_artists: false,
+        sort: oxitide_core::ArtistSort::Name,
         page: page(0, 100),
     })
     .await;
@@ -992,6 +994,7 @@ async fn the_artist_list_is_album_artists_unless_track_artists_are_asked_for() {
 
     let (with_tracks, total) = names(ArtistQuery {
         include_track_artists: true,
+        sort: oxitide_core::ArtistSort::Name,
         page: page(0, 100),
     })
     .await;
@@ -1012,12 +1015,96 @@ async fn the_artist_list_is_album_artists_unless_track_artists_are_asked_for() {
         .catalog
         .artists(&ArtistQuery {
             include_track_artists: false,
+            sort: oxitide_core::ArtistSort::Name,
             page: page(2, 1),
         })
         .await
         .unwrap();
     assert_eq!(second.items[0].name, "Artist C");
     assert_eq!(second.total, 5);
+}
+
+/// The artists page's Date added: newest first by the day an artist's first track
+/// arrived, so an artist who has been there all along stays put when a new album of
+/// theirs arrives. Ties (the shelf's files, which carry no added time) go by name.
+#[tokio::test]
+async fn date_added_lists_the_artist_whose_first_track_arrived_last_first() {
+    let library = shelf();
+    let r = &library.root;
+    let i = &library.index;
+    add(
+        i,
+        r,
+        "Middle/01 M.flac",
+        on_album(
+            song("M", "Middle", 1),
+            "Middle Album",
+            Some("Middle"),
+            2020,
+            &[],
+        ),
+        40,
+    );
+    add(
+        i,
+        r,
+        "Newcomer/01 N.flac",
+        on_album(
+            song("N", "Newcomer", 1),
+            "New Album",
+            Some("Newcomer"),
+            2021,
+            &[],
+        ),
+        41,
+    );
+    add(
+        i,
+        r,
+        "Later/01 Late.flac",
+        on_album(
+            song("Late", "Artist A", 1),
+            "Later",
+            Some("Artist A"),
+            2022,
+            &[],
+        ),
+        42,
+    );
+    i.note_added(vec![
+        (location(r, "Middle/01 M.flac"), 1_000),
+        (location(r, "Newcomer/01 N.flac"), 2_000),
+        (location(r, "Later/01 Late.flac"), 3_000),
+    ])
+    .unwrap();
+
+    let listed = library
+        .catalog
+        .artists(&ArtistQuery {
+            include_track_artists: false,
+            sort: oxitide_core::ArtistSort::RecentlyAdded,
+            page: page(0, 100),
+        })
+        .await
+        .unwrap();
+    let names: Vec<_> = listed
+        .items
+        .iter()
+        .map(|artist| artist.name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Newcomer",
+            "Middle",
+            "Artist A",
+            "artist b",
+            "Artist C",
+            "Unknown",
+            "Various Artists"
+        ]
+    );
+    assert_eq!(listed.total, 7);
 }
 
 /// UP-D5: an album with no album artist whose files all credit one artist is that
@@ -1072,6 +1159,7 @@ async fn an_album_without_an_album_artist_takes_its_sole_track_artist() {
     let listed = catalog
         .artists(&ArtistQuery {
             include_track_artists: false,
+            sort: oxitide_core::ArtistSort::Name,
             page: page(0, 100),
         })
         .await
@@ -2170,6 +2258,7 @@ async fn twenty_thousand_locations_query_times() {
     let artists = catalog
         .artists(&ArtistQuery {
             include_track_artists: true,
+            sort: oxitide_core::ArtistSort::Name,
             page: page(0, 100),
         })
         .await

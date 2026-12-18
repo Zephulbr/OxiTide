@@ -541,8 +541,8 @@
   },
   "settings.trackSortMemory.label": {
     "status": "machine",
-    "source": "645646f7",
-    "draft": "1606c029"
+    "source": "d7132b12",
+    "draft": "f5d080e2"
   },
   "settings.playerBarStyle.label": {
     "status": "machine",
@@ -1861,18 +1861,18 @@
   },
   "settings.opt.sortMemoryHelp.page": {
     "status": "machine",
-    "source": "c5a436e1",
-    "draft": "8637d601"
+    "source": "3f73b4f1",
+    "draft": "a50d4124"
   },
   "settings.opt.sortMemoryHelp.session": {
     "status": "machine",
-    "source": "a11f5932",
-    "draft": "748bdd97"
+    "source": "6498d608",
+    "draft": "0229da65"
   },
   "settings.opt.sortMemoryHelp.always": {
     "status": "machine",
-    "source": "2bb98340",
-    "draft": "1555b251"
+    "source": "674d5f61",
+    "draft": "cdf852d4"
   },
   "settings.opt.cover.disc": {
     "status": "machine",
@@ -2556,8 +2556,8 @@
   },
   "settings.keywords.trackSortMemory": {
     "status": "machine",
-    "source": "0c527245",
-    "draft": "2e65bd73"
+    "source": "bdafffd8",
+    "draft": "de3f7f0d"
   },
   "settings.keywords.playerBarStyle": {
     "status": "machine",
@@ -5808,6 +5808,41 @@
     "status": "machine",
     "source": "eb5e0798",
     "draft": "ac50b0cb"
+  },
+  "artists.jumpKey": {
+    "status": "machine",
+    "source": "e97db3b3",
+    "draft": "3fd24706"
+  },
+  "artists.section.numbers": {
+    "status": "machine",
+    "source": "7c619e2b",
+    "draft": "4bc2bcad"
+  },
+  "artists.section.other": {
+    "status": "machine",
+    "source": "d7d225f2",
+    "draft": "c62073e5"
+  },
+  "artists.facts": {
+    "status": "machine",
+    "source": "d071409b",
+    "draft": "e972fec6"
+  },
+  "artists.albumLine": {
+    "status": "machine",
+    "source": "2a224943",
+    "draft": "1b235e47"
+  },
+  "artists.mostPlayed": {
+    "status": "machine",
+    "source": "e7f81bd3",
+    "draft": "02d0b620"
+  },
+  "artists.openArtist": {
+    "status": "machine",
+    "source": "f687d181",
+    "draft": "a8aef377"
   },
   "profiles.empty": {
     "status": "machine",

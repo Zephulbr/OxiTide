@@ -68,12 +68,25 @@ pub struct AlbumQuery {
     pub page: Page,
 }
 
+/// Artist-list order. `Name` is the default; `RecentlyAdded` puts the artist
+/// whose first track arrived last first (newest first, no direction).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtistSort {
+    #[default]
+    Name,
+    RecentlyAdded,
+}
+
 /// The artist list's request, one page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtistQuery {
     /// Adds featured and track-only artists to the album-artist list
     /// (V2-D41).
     pub include_track_artists: bool,
+    /// The order; absent means by name, as before it existed.
+    #[serde(default)]
+    pub sort: ArtistSort,
     pub page: Page,
 }
 
@@ -348,6 +361,7 @@ mod tests {
         assert_eq!(
             serde_json::to_value(ArtistQuery {
                 include_track_artists: true,
+                sort: ArtistSort::RecentlyAdded,
                 page: Page {
                     offset: 10,
                     limit: 5,
@@ -356,8 +370,19 @@ mod tests {
             .unwrap(),
             json!({
                 "include_track_artists": true,
+                "sort": "recently_added",
                 "page": { "offset": 10, "limit": 5 },
             })
+        );
+        // A request from before the order existed (the phone page) reads as by name.
+        assert_eq!(
+            serde_json::from_value::<ArtistQuery>(json!({
+                "include_track_artists": false,
+                "page": { "offset": 0, "limit": 5 },
+            }))
+            .unwrap()
+            .sort,
+            ArtistSort::Name
         );
         assert_eq!(
             serde_json::to_value(TrackQuery {

@@ -1,12 +1,13 @@
 <script lang="ts">
   import { appearance } from "../appearance.svelte";
   import type { ArtRef } from "../refs";
-  import Cover from "./Cover.svelte";
+  import ArtistPortrait from "./ArtistPortrait.svelte";
 
-  /// One artist in an artists grid (TIDAL's Artists page, Local's Artists page): a round
-  /// portrait with the name centred under it. In the Hi-Fi Rack it is a record, the portrait
-  /// being the label on a vinyl disc. Without `onclick` the card is not a button (an own
-  /// profile with no artist page).
+  /// One artist in an artists grid (TIDAL's Artists page, Local's Artists page, in Date
+  /// added order): a round portrait (`ArtistPortrait`) with the name centred under it, on
+  /// up to two lines (the whole name on hover). In the Hi-Fi Rack it is a record, the
+  /// portrait being the label on a vinyl disc. Without `onclick` the card is not a button
+  /// (an own profile with no artist page).
   let {
     picture,
     covers = [],
@@ -27,21 +28,15 @@
 
 {#snippet body()}
   <span class="record" aria-hidden="true">
-    {#if covers.length === 4}
-      <span class="label collage">
-        {#each covers as cover, i (i)}<Cover uuid={cover} size={160} radius={0} alt="" />{/each}
-      </span>
-    {:else}
-      <span class="label"><Cover uuid={picture} size={320} radius={160} alt="" /></span>
-    {/if}
+    <span class="label"><ArtistPortrait {picture} {covers} {name} /></span>
   </span>
   {#if sub}
     <span class="caption">
-      <span class="title">{name}</span>
+      <span class="title" title={name}>{name}</span>
       <span class="sub">{sub}</span>
     </span>
   {:else}
-    <span class="title">{name}</span>
+    <span class="title" title={name}>{name}</span>
   {/if}
 {/snippet}
 
@@ -89,22 +84,6 @@
     overflow: hidden;
     border-radius: 50%;
     background: var(--surface-3);
-  }
-  .label :global(.cover) {
-    width: 100%;
-    height: 100%;
-  }
-  /* Four covers, two by two, inside the same circle. */
-  .collage {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
-  }
-  .collage :global(.cover),
-  .collage :global(img) {
-    min-width: 0;
-    min-height: 0;
-    object-fit: cover;
   }
   /* Hover: only the image eases in, inside its circle. */
   .label :global(img) {
@@ -162,15 +141,20 @@
   .vinyl.card:hover .record::before {
     transform: rotate(48deg);
   }
-  /* Albums' caption type. The name underlines on hover like every other
-     name link (NameLink). */
+  /* Albums' caption type, on up to two lines: a long name wraps instead of cutting
+     off after a word or two. The name underlines on hover like every other name
+     link (NameLink). */
   .title {
+    display: -webkit-box;
     max-width: 100%;
     font-size: 15px;
     font-weight: 600;
+    line-height: 1.25;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
     text-underline-offset: 2px;
   }
   .card:hover .title {

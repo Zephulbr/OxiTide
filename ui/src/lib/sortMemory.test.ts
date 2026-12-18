@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createSortMemory, MODE_KEY, SORTS_KEY } from "./sortMemory.svelte";
+import { CHOICES_KEY, createSortMemory, MODE_KEY, SORTS_KEY } from "./sortMemory.svelte";
 
 function fakeStorage(initial: Record<string, string> = {}) {
   const data = new Map(Object.entries(initial));
@@ -64,5 +64,29 @@ describe("sortMemory", () => {
     expect(memory.get("badKey")).toBeUndefined();
     expect(memory.get("dupes")).toBeUndefined();
     expect(createSortMemory(fakeStorage({ [MODE_KEY]: "bogus" })).mode).toBe("session");
+  });
+
+  it("remembers the artist pages' sort choice under the same setting", () => {
+    const storage = fakeStorage();
+    const memory = createSortMemory(storage);
+    memory.setChoice("artists:local", "date");
+    expect(memory.choice("artists:local")).toBe("date");
+    expect(memory.choice("artists:tidal")).toBeUndefined();
+    expect(storage.data.has(CHOICES_KEY)).toBe(false);
+
+    memory.setMode("always");
+    expect(JSON.parse(storage.data.get(CHOICES_KEY)!)).toEqual({ "artists:local": "date" });
+    const reopened = createSortMemory(storage);
+    expect(reopened.choice("artists:local")).toBe("date");
+
+    reopened.setMode("page");
+    expect(storage.data.has(CHOICES_KEY)).toBe(false);
+    expect(reopened.choice("artists:local")).toBeUndefined();
+    reopened.setChoice("artists:local", "name");
+    expect(reopened.choice("artists:local")).toBeUndefined();
+    // A stored value that is not text is dropped.
+    const odd = createSortMemory(fakeStorage({ [MODE_KEY]: "always", [CHOICES_KEY]: '{"a":1,"b":"name"}' }));
+    expect(odd.choice("a")).toBeUndefined();
+    expect(odd.choice("b")).toBe("name");
   });
 });

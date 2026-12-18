@@ -3957,6 +3957,21 @@ pub fn get_stats(
     })
 }
 
+/// An artist's most played tracks from the play history, most plays first (the
+/// Artists page's panel); empty with the history off.
+#[tauri::command(async)]
+pub fn get_artist_top_plays(
+    state: State<'_, AppState>,
+    artist: ArtistRef,
+    limit: usize,
+) -> Result<Vec<crate::history::TopTrack>, String> {
+    let limit = limit.clamp(1, 50);
+    Ok(match state.history() {
+        Some(store) => store.artist_top_tracks(&artist, limit),
+        None => Vec::new(),
+    })
+}
+
 #[tauri::command(async)]
 pub fn clear_history(state: State<'_, AppState>) -> Result<(), String> {
     if let Some(store) = state.history() {
@@ -8632,6 +8647,7 @@ mod tests {
 
         let artists = bounded_artist_query(ArtistQuery {
             include_track_artists: true,
+            sort: oxitide_core::ArtistSort::Name,
             page: wide,
         });
         assert_eq!(
@@ -8695,6 +8711,7 @@ mod tests {
             &key,
             ArtistQuery {
                 include_track_artists: true,
+                sort: oxitide_core::ArtistSort::Name,
                 page: Page {
                     offset: 40,
                     limit: 0,
@@ -8792,6 +8809,7 @@ mod tests {
                     &source,
                     ArtistQuery {
                         include_track_artists: false,
+                        sort: oxitide_core::ArtistSort::Name,
                         page,
                     },
                 )

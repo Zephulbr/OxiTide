@@ -17,8 +17,9 @@ pub mod summary;
 
 pub use error::SourceError;
 pub use library::{
-    AlbumDetail, AlbumQuery, AlbumSort, ArtistDetail, ArtistQuery, FavoriteRefs, Favorites,
-    FolderEntry, Library, Page, Paged, Search, SearchHits, SortDirection, TrackQuery, TrackSort,
+    AlbumDetail, AlbumQuery, AlbumSort, ArtistDetail, ArtistQuery, ArtistSort, FavoriteRefs,
+    Favorites, FolderEntry, Library, Page, Paged, Search, SearchHits, SortDirection, TrackQuery,
+    TrackSort,
 };
 pub use quality::{AudioFormat, Quality};
 pub use refs::{

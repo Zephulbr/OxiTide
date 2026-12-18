@@ -11,8 +11,8 @@ use std::path::Path;
 
 use oxitide_core::{
     AlbumDetail, AlbumQuery, AlbumRef, AlbumSort, AlbumSummary, ArtRef, ArtistDetail, ArtistLink,
-    ArtistQuery, ArtistRef, ArtistSummary, AudioFormat, Page, Paged, Ref, RefKind, ReplayGain,
-    SearchHits, SortDirection, TrackQuery, TrackRef, TrackSort, TrackSummary,
+    ArtistQuery, ArtistRef, ArtistSort, ArtistSummary, AudioFormat, Page, Paged, Ref, RefKind,
+    ReplayGain, SearchHits, SortDirection, TrackQuery, TrackRef, TrackSort, TrackSummary,
 };
 use rusqlite::{named_params, types::Type, Connection, OptionalExtension, Row, ToSql};
 
@@ -768,6 +768,16 @@ fn album_order(sort: AlbumSort, direction: SortDirection) -> String {
     format!("{key}, a.id ASC")
 }
 
+/// When an artist's first track arrived, in Unix seconds, for the artist list's
+/// newest-first order: the earliest added time of any track credited to it. A track
+/// keeps its time across moves (`track_added`); a file without one gives its own
+/// `added_at`, and a row from before that column its modification time.
+const ARTIST_ADDED: &str = "(SELECT MIN(COALESCE(ta.added_at, l.added_at, l.mtime / 1000000000))
+    FROM location_artists la
+    JOIN locations l ON l.id = la.location_id
+    LEFT JOIN track_added ta ON ta.track_id = l.track_id
+    WHERE la.artist_id = ar.id AND l.track_id IS NOT NULL)";
+
 /// The order of a track table. Recently added is the track's own row order:
 /// a track row is created when its first copy is indexed.
 fn track_order(sort: TrackSort, direction: SortDirection) -> String {
@@ -1226,7 +1236,7 @@ impl Index {
     /// One page of the artist list: album artists by default, every credited
     /// artist with `include_track_artists` (V2-D41). An album's sole track artist
     /// counts as its album artist when it has none (UP-D5). Artists are ordered by
-    /// name.
+    /// name, or newest first by the day their first track arrived (`ARTIST_ADDED`).
     pub fn artist_page(&self, query: &ArtistQuery) -> Result<Paged<ArtistSummary>, Error> {
         let filter = format!(
             "EXISTS (SELECT 1 FROM location_artists la
@@ -1246,11 +1256,17 @@ impl Index {
             &format!("SELECT COUNT(*) FROM artists ar WHERE {filter}"),
             &[(":all", &all)],
         )?;
+        let order = match query.sort {
+            ArtistSort::Name => "ar.name COLLATE NOCASE, ar.id".to_owned(),
+            ArtistSort::RecentlyAdded => {
+                format!("{ARTIST_ADDED} DESC, ar.name COLLATE NOCASE, ar.id")
+            }
+        };
         let rows = collect_rows(
             &connection,
             &format!(
                 "SELECT ar.id, ar.name FROM artists ar WHERE {filter}
-                 ORDER BY ar.name COLLATE NOCASE, ar.id LIMIT :limit OFFSET :offset"
+                 ORDER BY {order} LIMIT :limit OFFSET :offset"
             ),
             &[(":all", &all), (":limit", &limit), (":offset", &offset)],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),

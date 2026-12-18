@@ -415,34 +415,57 @@ Shuffle, Play next, Add to queue, Add to playlist, Favorite for albums, Go to ar
 link). Tracks, artists and action cards (`playButton`, e.g. Home's radios) stay one
 button. Feed releases keep their own card (`FeedTimeline`), whose
 hover is still `--surface-2`; the whole card opens the album, and the same accent play
-button (a sibling laid over the cover's bottom-right) plays it. Profiles
-use Albums' shelf (24px inset, eight columns stepping down by container query, album
-tile padding and caption type) and draw each artist as a round portrait (`ArtistRecord`, shared
-with the Local Artists page; the name centred under it); in Rack only
-(`appearance.vinylRecords`) it is a **record** (portrait as the label on a vinyl disc;
-`--vinyl*` material tokens, black in every theme). Hover only zooms the image inside its circle
-and underlines the name like a `NameLink` (no card wash or lift). In name order (UP plan T6,
-`ArtistLetterGrid`, shared with Local's Artists) the artists flow in one grid (rows 30px apart, the
-first held 26px under the header, so each letter has clear space to rise into). Each letter's first
-artist has its letter drawn behind it: the display face at 800, 118% of the cell's width (`cqi`),
-rising from the portrait's top left so the outline frames the circle. The outline is the glyph's
-edge only, 1.25px of `--accent` at 50% opacity, drawn by an SVG filter (the glyph grown, less
-itself), because a text stroke traces every contour of the variable font and shows the overlaps
-inside letters (the A's bar, the R's leg). The portrait's circle is masked out of the letter, so a
-see-through placeholder never shows it. Hovering or focusing that artist brings it to 85%; the
-letter jumped to flares to full once (900ms). A rail on the right, sticky
-16px from the top, lists only the letters present, one 22px slot each, all 12px 700
-`--text-muted` at rest; the letter in view is `--accent` on an accent pill (18%) that glides
-between slots (`--dur-view`). Under the pointer the rail magnifies like a dock: each letter grows
-from its right edge up to 1.7× with nearness (within about three letters) and leans left, the
-pill fading while it does. Choosing a letter scrolls its first artist to the centre and focuses it;
-with one letter there is no rail. Reduced motion drops the glide, the dock, the lean and the
-flare. An
-artist with no picture but four album covers of its own (Local) shows them as a 2×2 collage in
-the circle instead of one cropped cover, and so does its page's 260px portrait (`ArtistHero`'s
-`covers`); the hero's blurred backdrop and tint keep the first cover.
+button (a sibling laid over the cover's bottom-right) plays it. **The Artists pages**
+(TIDAL's Profiles and Local's Artists; the 2026-12-18 redesign, which replaced UP plan T6's
+outline letters and rail) take their layout from the sort. **Date added** (TIDAL's default; Local
+newest first by the day an artist's first track arrived) uses Albums' shelf (`ArtistGrid`: 24px
+inset, eight columns stepping down by container query, 18px by 14px apart) and draws each artist
+as a round portrait (`ArtistRecord`; the name centred under it on up to two lines, the whole name
+on hover); in Rack only (`appearance.vinylRecords`) it is a **record** (portrait as the label on a
+vinyl disc; `--vinyl*` material tokens, black in every theme). Hover only zooms the image inside
+its circle and underlines the name like a `NameLink` (no card wash or lift). Dates have no
+letters, so the grid has none. **Name A–Z and Z–A** (Local's default) are an index with a panel
+(`ArtistIndex`): a 300px list on the left and the panel beside it, 24px apart; below 760px of page
+(the queue dock on a small window) the panel gives way and the list stands alone. The list's
+sections each have their letter in a 34px column of its own, so letters never collide whatever
+the window: the display face at 800, 22px, `--text` at 40%, sticky 8px from the top while its
+section scrolls by, and a hairline (`--line`) with 8px either side between sections. Sections are
+"#" first (a name that starts with a number or a symbol, in number order), A to Z, then a globe
+for every name in another script; a leading "The" files under the next word and is set lighter
+(500, `--text-muted`), and a Latin letter with no plain form files under the letter it sorts
+with (Ø under O, Ł under L). Each row is a 40px portrait and the name (14.5px 650, up to two
+lines), 6px 10px padding, 10px corners; hover is `--surface-1`, and the artist the panel shows is
+an accent wash (16%) with a 1px accent ring (28%). The panel follows the pointer once it rests
+90ms on a row, and the keyboard's focus at once; a click opens the artist's page. Arrows, Page
+Up/Down, Home and End move between rows (one tab stop, roving), and a typed letter jumps to its
+section. A section's letter opens the **jump** (`LetterPicker`) over the list's visible part:
+every section as one big letter, four across in 62px by 64px keys (the display face at 800,
+40px, its artist count under it at 11px 650 `--text-muted`), always the same 28 keys ("#", A to
+Z, the globe), so each sits in the same place every time. A section with no artists is `--text`
+at 16% and cannot be picked; the section it opened from takes `--accent`; hover is a
+`--surface-2` pill. Its sheet is `--bg` at 80% with a 6px blur, a hairline and
+`--radius-sheet`, rising in from 98% (none with reduced motion). Arrows move, Enter picks, Esc
+closes; picking scrolls the section to the top and focuses its first artist. The **panel**
+(`ArtistSpotlight`), sticky 16px from the top, is the artist page hero at panel size: the
+palette tint (Dynamic colour), the blurred photo (backdrop art) and the scrim, under a 140px
+portrait, the "Artist" kicker (11px 700, 0.14em, uppercase), the name in the display face at
+34px, Local's counts (13px `--text-muted`), and Play (`--accent`), Shuffle and Open as 34px
+pills. Under them its albums, uncropped (60px covers, two across, one under 420px of panel),
+then three tracks: the user's most played for Local (from the play history, with each one's play
+count), TIDAL's top tracks for TIDAL (with their length). Small headings are 11px 700 uppercase
+`--text-muted`. While an artist's albums load, four quiet 68px placeholders hold their place.
+Play plays TIDAL's top tracks, or every Local track of the artist in album order; a track plays
+from itself. An artist with no picture but four album covers of its own (Local) shows them as a
+2×2 collage in the circle instead of one cropped cover, with a gap between the covers (2.4% of
+the portrait, at least 1px, the room's `--bg`) so they read as four records; and so does its
+page's 260px portrait (`ArtistHero`'s `covers`); the hero's blurred backdrop and tint keep the
+first cover. An artist with neither shows the initial of the name it files under (the display
+face at 800, 42% of the circle, `--text-muted` on `--surface-3`) instead of a music note
+(`ArtistPortrait`, shared by the grid, the index and the panel). Both pages remember their sort
+under the track lists' setting ("Remember sorting").
 The account's **own profile** leads the page: the same record, captioned with the name over
-a muted 12px "Your profile" line. It is first in the grid in both orders. It does not wait on the favorites: while they load, or
+a muted 12px "Your profile" line. It is first in the grid in Date added, and the first row of the
+index, with no letter, in name order. It does not wait on the favorites: while they load, or
 if they fail, it stands in that same first place with the `Loading` line or the error 18px
 below it. It opens the artist that is the profile's page. TIDAL
 keeps no separate user page, so an account without one gets a static card that does not
@@ -1024,13 +1047,14 @@ branches on mode.
   the Tracks page's: Shuffle, Play, then *Add to queue*, the 32px round outline buttons. A folder
   with tracks fills the view (the table scrolls); one with only subfolders is a plain scrolling page.
 - **The Local pages match TIDAL's** (each element is the TIDAL page's own, not a look-alike):
-  - *Artists* draws each artist as `ArtistRecord` (`lib/components/ArtistRecord.svelte`), the card
-    TIDAL's Artists page uses: the round portrait with the name centred under it, a record in Rack.
+  - *Artists* is TIDAL's Artists page (see Profiles above): by name (its default) the index with its
+    panel (`ArtistIndex`), by Date added (newest first by the day an artist's first track arrived;
+    the library sorts it) the grid of `ArtistRecord`s.
   - *Albums* and *Artists* hold the count's line while loading (hidden, so the header never moves) and
     the grid rises in (`.arrive`). Each has TIDAL's filter box (`.search-input.page-filter`, the same
     folding: "beyonce" finds Beyoncé), over every album or artist (the rest load first, as the Tracks
-    table's filter does), and TIDAL's "No … match" line. *Artists* sorts A to Z or Z to A (TIDAL's
-    name orders) in TIDAL's letter grid (`ArtistLetterGrid`: letter tags and the jump row).
+    table's filter does), and TIDAL's "No … match" line. *Artists* in name order loads every artist
+    first too: the index's sections and the jump's counts need them all.
   - *A Local album* has TIDAL's stats line (the year when tagged, the track count, the length), the
     *Add* (`list-plus`) action, and one "Volume N" section per disc of a multi-disc album.
   - *A Local artist* is a scrolling page (as TIDAL's) under TIDAL's `ArtistHero`: the portrait,

@@ -141,6 +141,8 @@ describe("track view sort data and memory", () => {
       setMode: vi.fn(),
       get: (key: string) => saved.get(key),
       set: vi.fn(),
+      choice: () => undefined,
+      setChoice: vi.fn(),
     };
     const view = createTrackView(() => SOURCE, undefined, { memoryKey: "favorites", memory });
 

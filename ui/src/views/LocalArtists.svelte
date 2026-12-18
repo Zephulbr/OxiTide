@@ -1,8 +1,11 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api, LOCAL_ART_CHANGED_EVENT, type ArtistSummary } from "../lib/api";
+  import type { IndexArtist } from "../lib/artistIndex";
   import { groupArtists, visibleArtists, type ArtistSort } from "../lib/artistSort";
-  import ArtistLetterGrid from "../lib/components/ArtistLetterGrid.svelte";
+  import { clearSpotlights } from "../lib/artistSpotlight";
+  import ArtistGrid from "../lib/components/ArtistGrid.svelte";
+  import ArtistIndex from "../lib/components/ArtistIndex.svelte";
   import ArtistRecord from "../lib/components/ArtistRecord.svelte";
   import { follow } from "../lib/follow";
   import EmptyState from "../lib/components/EmptyState.svelte";
@@ -12,31 +15,52 @@
   import { searchNeedle } from "../lib/searchText";
   import { endReached } from "../lib/endReached";
   import { createPagedList } from "../lib/libraryPager.svelte";
-  import { LOCAL_SOURCE, libraryErrorMessage, openLocalSetup } from "../lib/localLibrary";
+  import { LOCAL_SOURCE, libraryErrorMessage, memoizedBy, openLocalSetup } from "../lib/localLibrary";
   import type { Nav } from "../lib/nav.svelte";
+  import { sortMemory } from "../lib/sortMemory.svelte";
   import { sources } from "../lib/sources.svelte";
   import { tagEditor } from "../lib/tagEditor.svelte";
+  import type { Toasts } from "../lib/toasts.svelte";
   import { t } from "../lib/i18n.svelte";
 
-  let { nav }: { nav: Nav } = $props();
+  let { nav, toasts }: { nav: Nav; toasts: Toasts } = $props();
 
   /// Off: album artists only. On: also the artists who appear only on tracks.
   let showAll = $state(false);
 
+  /// Name A–Z (the default), Z–A, or Date added: newest first by the day an artist's
+  /// first track arrived. Remembered like a track list's sort (Settings, "Remember sorting").
+  const SORT_KEY = "artists:local";
+  const SORTS: readonly ArtistSort[] = ["date", "name", "name-desc"];
+  const remembered = sortMemory()?.choice(SORT_KEY);
+  let sortMode = $state<ArtistSort>(SORTS.includes(remembered as ArtistSort) ? (remembered as ArtistSort) : "name");
+  /// The library's own order: by name (the page sorts the names itself), or by date.
+  const libraryOrder = $derived(sortMode === "date" ? "recently_added" : "name");
+
   const list = createPagedList<ArtistSummary>((offset, limit) =>
-    api.libraryArtists(LOCAL_SOURCE, { include_track_artists: showAll, page: { offset, limit } }),
+    api.libraryArtists(LOCAL_SOURCE, { include_track_artists: showAll, sort: libraryOrder, page: { offset, limit } }),
   );
 
   const local = $derived(sources.get(LOCAL_SOURCE));
 
-  /// TIDAL's Artists filter and name orders, over the loaded artists (the library pages them A
-  /// to Z): a filter or Z to A needs every artist, so the rest load first, as on the Tracks page.
+  /// TIDAL's Artists filter and orders, over the loaded artists. The name index needs every
+  /// artist (its sections and the jump's counts; "The …" files under the next word, so it
+  /// can come from any page) and so does a filter, so the rest load first, as on the
+  /// Tracks page. Date added pages in as the list scrolls.
   let query = $state("");
-  let sortMode = $state<Extract<ArtistSort, "name" | "name-desc">>("name");
-  const needAll = $derived(searchNeedle(query) !== "" || sortMode === "name-desc");
+  const needAll = $derived(sortMode !== "date" || searchNeedle(query) !== "");
   const shown = $derived(visibleArtists(list.items, query, sortMode));
-  /// Name order reads as crates, one divider per letter (TIDAL's name order).
-  const groups = $derived(groupArtists(shown));
+  const indexOf = memoizedBy(
+    (artist: ArtistSummary): IndexArtist => ({
+      key: artist.artist,
+      ref: artist.artist,
+      name: artist.name,
+      picture: artist.art,
+      covers: artist.covers ?? [],
+    }),
+  );
+  /// Name order reads as an index, one section per letter.
+  const groups = $derived(sortMode === "date" ? null : groupArtists(shown.map(indexOf)));
 
   function loadAllIfNeeded() {
     if (needAll) void list.ensureAll();
@@ -52,6 +76,13 @@
     loadAllIfNeeded();
   }
 
+  function setSort(value: ArtistSort) {
+    const before = libraryOrder;
+    sortMode = value;
+    sortMemory()?.setChoice(SORT_KEY, value);
+    if (libraryOrder !== before) restart();
+  }
+
   function loadMoreIfIdle() {
     if (!list.loading && !list.done) void list.loadMore();
   }
@@ -61,7 +92,14 @@
   });
 
   // The tag editor saved files: artists may have been renamed, merged or split.
-  $effect(() => tagEditor.onSaved(() => untrack(restart)));
+  $effect(() =>
+    tagEditor.onSaved(() =>
+      untrack(() => {
+        clearSpotlights();
+        restart();
+      }),
+    ),
+  );
 
   // Pictures were looked up or forgotten (V2-D44).
   $effect(() => {
@@ -90,11 +128,12 @@
     <SortSelect
       value={sortMode}
       options={[
+        { value: "date", label: t("table.column.added") },
         { value: "name", label: t("sort.option.nameAz") },
         { value: "name-desc", label: t("sort.option.nameZa") },
       ]}
       label={t("profiles.sortLabel")}
-      onchange={(value) => (sortMode = value as "name" | "name-desc")}
+      onchange={(value) => setSort(value as ArtistSort)}
     />
     <button
       class="toggle"
@@ -120,17 +159,30 @@
   {:else if shown.length === 0 && list.error === ""}
     <p class="muted no-match">{t("profiles.noMatch", { query: query.trim() })}</p>
   {:else}
-    <!-- TIDAL's Artists page: one flowing grid in name order, a letter tag on each letter's
-         first artist (ArtistLetterGrid; ArtistRecord: a round portrait, the name under it). -->
-    {#snippet record(artist: ArtistSummary)}
-      <ArtistRecord
-        picture={artist.art}
-        covers={artist.covers}
-        name={artist.name}
-        onclick={() => nav.goto({ name: "artist", id: artist.artist })}
+    {#if groups}
+      <!-- Name order: the index and its panel (ArtistIndex, shared with TIDAL's Artists). -->
+      <ArtistIndex
+        {groups}
+        {toasts}
+        onOpen={(artist) => {
+          if (artist.ref) nav.goto({ name: "artist", id: artist.ref });
+        }}
+        onOpenRoute={(route) => nav.goto(route)}
+        arrive
       />
-    {/snippet}
-    <ArtistLetterGrid {groups} key={(artist) => artist.artist} cell={record} arrive />
+    {:else}
+      <!-- Date added: the round portraits in one plain grid (ArtistRecord), as on TIDAL's Artists. -->
+      <ArtistGrid arrive>
+        {#each shown as artist (artist.artist)}
+          <ArtistRecord
+            picture={artist.art}
+            covers={artist.covers}
+            name={artist.name}
+            onclick={() => nav.goto({ name: "artist", id: artist.artist })}
+          />
+        {/each}
+      </ArtistGrid>
+    {/if}
     {#if list.error !== ""}
       <ErrorState message={libraryErrorMessage(list.error)} onRetry={loadMoreIfIdle} />
     {:else if !list.done}
@@ -143,6 +195,7 @@
   .artists {
     container-type: inline-size;
     padding-inline: 24px;
+    padding-bottom: 32px;
   }
   .no-match {
     margin-top: 48px;

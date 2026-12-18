@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+import { t } from "../lib/i18n.svelte";
 import type { Nav } from "../lib/nav.svelte";
+import { sortMemory } from "../lib/sortMemory.svelte";
+import { installMemoryStorage } from "../lib/test/memoryStorage";
 import { clearViewCache } from "../lib/viewCache";
 import Profiles from "./Profiles.svelte";
 
@@ -40,19 +43,28 @@ vi.mock("../lib/api", async (importOriginal) => {
   return { ...actual, api };
 });
 
+beforeAll(() => {
+  installMemoryStorage();
+});
+
 beforeEach(() => {
   clearViewCache();
   favorites.mode = "list";
+  // The sort is remembered for the session: each test starts in Date added.
+  sortMemory()?.setChoice("artists:tidal", "date");
 });
 afterEach(cleanup);
 
+const toasts = { show: vi.fn(), toasts: [] } as never;
 const nav = () => ({ goto: vi.fn(), route: { name: "profiles" } }) as unknown as Nav & { goto: ReturnType<typeof vi.fn> };
+/// The page's props: a nav that records where it goes, and toasts.
+const props = (n = nav()) => ({ nav: n, toasts });
 
 describe("Profiles: the own profile", () => {
   it("leads the grid, opens its artist page and is not listed twice", async () => {
     me.profile = { userId: 42, name: "Vee", artistId: 7 };
     const n = nav();
-    render(Profiles, { nav: n });
+    render(Profiles, props(n));
     const caption = await screen.findByText("Your profile");
     const card = caption.closest(".card") as HTMLElement;
     expect(card.tagName).toBe("BUTTON");
@@ -66,7 +78,7 @@ describe("Profiles: the own profile", () => {
 
   it("without an artist, shows the profile but links nowhere", async () => {
     me.profile = { userId: 42, name: "Vee" };
-    render(Profiles, { nav: nav() });
+    render(Profiles, props());
     const caption = await screen.findByText("Your profile");
     const card = caption.closest(".card") as HTMLElement;
     expect(card.tagName).toBe("DIV");
@@ -76,7 +88,7 @@ describe("Profiles: the own profile", () => {
 
   it("is left out when TIDAL has no profile", async () => {
     me.profile = null;
-    render(Profiles, { nav: nav() });
+    render(Profiles, props());
     await screen.findByText("Artist One");
     await waitFor(() => expect(screen.queryByText("Your profile")).toBeNull());
   });
@@ -84,7 +96,7 @@ describe("Profiles: the own profile", () => {
   it("shows while the favorites are still loading (issue #10)", async () => {
     me.profile = { userId: 42, name: "Vee", artistId: 7 };
     favorites.mode = "never";
-    render(Profiles, { nav: nav() });
+    render(Profiles, props());
     const caption = await screen.findByText("Your profile");
     expect(caption.closest(".card")?.tagName).toBe("BUTTON");
     expect(screen.getByRole("status")).toBeTruthy();
@@ -94,7 +106,7 @@ describe("Profiles: the own profile", () => {
   it("shows over the error when the favorites fail", async () => {
     me.profile = { userId: 42, name: "Vee", artistId: 7 };
     favorites.mode = "fail";
-    render(Profiles, { nav: nav() });
+    render(Profiles, props());
     await screen.findByText(/api error 500/);
     expect(screen.getByText("Your profile")).toBeTruthy();
   });
@@ -105,7 +117,7 @@ describe("Profiles: the own profile", () => {
   it("draws a list that repeats an artist, once each", async () => {
     me.profile = null;
     favorites.mode = "repeat";
-    render(Profiles, { nav: nav() });
+    render(Profiles, props());
     await screen.findByText("Artist Two");
     expect(screen.getAllByText("Artist One")).toHaveLength(1);
     expect(screen.getByText("2 artists")).toBeTruthy();
@@ -114,10 +126,36 @@ describe("Profiles: the own profile", () => {
 
   it("follows the search filter", async () => {
     me.profile = { userId: 42, name: "Vee" };
-    render(Profiles, { nav: nav() });
+    render(Profiles, props());
     await screen.findByText("Your profile");
     await fireEvent.input(screen.getByLabelText("Search artists"), { target: { value: "artist one" } });
     expect(screen.queryByText("Your profile")).toBeNull();
     expect(screen.getByText("Artist One")).toBeTruthy();
+  });
+});
+
+describe("Profiles: name order", () => {
+  it("lists the artists as an index, the own profile first, and remembers the order", async () => {
+    me.profile = { userId: 42, name: "Vee", artistId: 7 };
+    const n = nav();
+    const { container, unmount } = render(Profiles, props(n));
+    await screen.findByText("Artist One");
+    await fireEvent.click(screen.getByRole("button", { name: t("profiles.sortLabel") }));
+    await fireEvent.click(screen.getByRole("option", { name: t("sort.option.nameAz") }));
+
+    // No grid of records: an index, its own profile first and with no letter.
+    await waitFor(() => expect(container.querySelector(".artist-index")).not.toBeNull());
+    expect(container.querySelector(".card")).toBeNull();
+    const rows = [...container.querySelectorAll<HTMLButtonElement>("button.row")];
+    expect(rows.map((row) => row.querySelector(".nm")?.textContent)).toEqual(["Own Artist", "Artist One"]);
+    expect([...container.querySelectorAll("section.sec")].map((s) => s.getAttribute("data-section"))).toEqual(["A"]);
+    await fireEvent.click(rows[1]);
+    expect(n.goto).toHaveBeenCalledWith({ name: "artist", id: "tidal:3" });
+
+    // Back on the page, it opens in name order again.
+    unmount();
+    const again = render(Profiles, props());
+    await screen.findByText("Artist One");
+    expect(again.container.querySelector(".artist-index")).not.toBeNull();
   });
 });
