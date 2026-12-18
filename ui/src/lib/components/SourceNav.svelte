@@ -21,7 +21,7 @@
   import { lineRows, morePages, shownPages, type SidebarLayout, type SourcesView } from "../sidebarLayout.svelte";
   import { pageActive, pageCatalog, type SidebarPage } from "../sidebarPages";
   import { sources, type SourceEntry } from "../sources.svelte";
-  import { sourceStatus, type SourceStatus } from "../sourceStatus";
+  import { showsCurrent, sourceStatus, type SourceStatus } from "../sourceStatus";
   import { tagHealth } from "../tagHealth.svelte";
   import Icon from "./Icon.svelte";
   import PlaylistTree from "./PlaylistTree.svelte";
@@ -45,6 +45,7 @@
     onSpring,
     onArrange,
     nowSource,
+    recordHeld = false,
     playing,
     collection,
     playlistActions,
@@ -80,10 +81,11 @@
     /// A drag rested on a closed source: open it.
     onSpring: (key: string) => void;
     onArrange: () => void;
-    /// The source that shows the record: the current track's (playing or paused); null while
-    /// there is none, or while a listed playlist row holds the record (one record in the
-    /// sidebar, SB-D6).
+    /// The current track's source (playing or paused); null while there is none.
     nowSource: string | null;
+    /// A listed playlist row holds the record (one record in the sidebar, SB-D6): a source
+    /// shown with the record lets it go; one shown with its logo keeps the logo coloured.
+    recordHeld?: boolean;
     /// Playback is running (turns the records).
     playing: boolean;
     collection: CollectionTree;
@@ -125,9 +127,16 @@
     return entry.kind === "local" ? t("source.local") : entry.name;
   }
 
+  function iconOf(entry: SourceEntry) {
+    return pageCatalog(entry.kind)?.icon;
+  }
+
   /// Reads the source's activity, so only the expressions that show it re-run on a scan's ticks.
-  function statusOf(entry: SourceEntry): SourceStatus {
-    return sourceStatus(entry.state, entry.message, sources.activity(entry.key), nowSource === entry.key, playing);
+  /// `drawsRecord`: the view shows playing as the record (a source without a logo, outside the
+  /// Switcher), which a listed playlist row then holds instead.
+  function statusOf(entry: SourceEntry, drawsRecord = !iconOf(entry)): SourceStatus {
+    const current = showsCurrent(nowSource === entry.key, drawsRecord, recordHeld);
+    return sourceStatus(entry.state, entry.message, sources.activity(entry.key), current, playing);
   }
 
   /// The source's accessible name: its name, and its state when it has one to say.
@@ -492,11 +501,33 @@
   {/if}
 {/snippet}
 
+{#snippet keyBadge(status: SourceStatus)}
+  <!-- The work ring or a dot, just after what the key shows; playing colours it instead. -->
+  <span class="key-badge">
+    <SourceMarker marker={status.marker === "playing" ? "none" : status.marker} progress={status.progress} small />
+  </span>
+{/snippet}
+
 {#snippet keyFace(entry: SourceEntry, open: boolean, status: SourceStatus)}
+  <!-- A key shows its source's logo, its name, or the name resting on the logo (2026-12-18,
+       Arrange's "Keys show"); a source with no logo shows its name. Playing colours what it
+       shows (the logo where there is one); no record, no push. -->
+  {@const icon = iconOf(entry)}
+  {@const shows = icon ? layout.prefs.keys : "name"}
   <!-- The plate sits under the open key and slides to the next one opened. -->
   {#if open}<span class="plate" data-plate aria-hidden="true"></span>{/if}
-  <span class="key-name">{nameOf(entry)}</span>
-  <span class="key-marker"><SourceMarker marker={status.marker} progress={status.progress} running={playing} /></span>
+  <span class="key-face" class:playing={status.marker === "playing"} data-shows={shows}>
+    {#if shows !== "logo"}
+      <span class="key-word"
+        ><span class="key-name">{nameOf(entry)}</span>{#if shows === "name"}{@render keyBadge(status)}{/if}</span
+      >
+    {/if}
+    {#if icon && shows !== "name"}
+      <span class="key-logo" aria-hidden="true"
+        ><Icon name={icon} size={shows === "both" ? 20 : 22} />{@render keyBadge(status)}</span
+      >
+    {/if}
+  </span>
 {/snippet}
 
 {#snippet railFace(entry: SourceEntry, open: boolean, status: SourceStatus)}
@@ -592,6 +623,7 @@
     <!-- svelte-ignore a11y_interactive_supports_focus -->
     <div
       class="track keys"
+      class:compact={layout.prefs.keys !== "both"}
       role="tablist"
       aria-label={t("nav.sources")}
       tabindex="-1"
@@ -600,11 +632,10 @@
     >
       {#each list as entry (entry.key)}
         {@const open = entry.key === openKey}
-        {@const status = statusOf(entry)}
+        {@const status = statusOf(entry, false)}
         <button
           class="key"
           class:open
-          class:marked={status.marker !== "none"}
           class:arming={arming(entry.key)}
           id="source-tab-{entry.key}"
           role="tab"
@@ -622,7 +653,7 @@
       {/each}
     </div>
     {#if openEntry}
-      {@const status = statusOf(openEntry)}
+      {@const status = statusOf(openEntry, false)}
       {#if status.text}<p class="key-status" title={openEntry.message}>{status.text}</p>{/if}
       {#key openEntry.key}
         <div
@@ -889,9 +920,9 @@
   }
 
   /* Switcher: the sources as equal keys in a recessed track (they wrap to a second row when
-     their names do not fit, SB-D3); the open one sits on a raised plate. Each name rests at its
-     key's middle; when the key has something in its marker slot the name moves up 9px and the
-     marker sits 9px below the middle. */
+     their names do not fit, SB-D3); the open one sits on a raised plate. Each key shows its
+     source's logo, its name, or the name resting on the logo, centred: 48px keys with both,
+     36px (Arrange's source rows) with one. */
   .track {
     position: relative;
     display: flex;
@@ -920,6 +951,9 @@
     color: var(--text-muted);
     line-height: 12px;
   }
+  .keys.compact .key {
+    height: 36px;
+  }
   .key:hover,
   .key.open {
     color: var(--text);
@@ -941,13 +975,56 @@
     z-index: 1;
     max-width: 100%;
     overflow: hidden;
-    font-size: 10.5px;
+    font-size: 12px;
     letter-spacing: 0.08em;
     text-overflow: ellipsis;
   }
-  .key.marked .key-name {
-    transform: translateY(-9px);
+  /* What a Switcher key shows (2026-12-18, owner). The logo is 22px alone and 20px under
+     the name, which rests 1px over it (the logos' own top space makes that read as about
+     4px). Playing colours the logo, or the name where it shows alone. */
+  .key-face {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    max-width: 100%;
   }
+  .key-word,
+  .key-logo {
+    position: relative;
+    display: grid;
+    place-items: center;
+    max-width: 100%;
+  }
+  .key-word + .key-logo {
+    margin-top: 1px;
+  }
+  .key-face.playing .key-logo,
+  .key-face.playing[data-shows="name"] .key-name {
+    color: var(--accent);
+  }
+  .glide .key-face .key-name,
+  .glide .key-logo {
+    transition: color var(--dur-state) var(--ease-in-out);
+  }
+  /* The work ring or a dot: the small marker (12px box, 10px ring), 5px after the logo, or
+     the name where it shows alone, centred on it. */
+  .key-badge {
+    position: absolute;
+    top: 50%;
+    left: calc(100% + 5px);
+    display: grid;
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+  @media (forced-colors: active) {
+    .key-face.playing .key-logo,
+    .key-face.playing[data-shows="name"] .key-name {
+      color: Highlight;
+    }
+  }
+  /* A rail key without a logo: its name, pushed up over the marker (below). */
   .key-marker {
     position: absolute;
     top: 50%;

@@ -5,7 +5,7 @@
   import { pageCatalog } from "../sidebarPages";
   import { createSortable } from "../sortable.svelte";
   import { sources, type SourceEntry } from "../sources.svelte";
-  import { sourceStatus } from "../sourceStatus";
+  import { showsCurrent, sourceStatus } from "../sourceStatus";
   import type { CollectionTree } from "../collection.svelte";
   import { playlistRecency } from "../playlistRecency.svelte";
   import { shownEntries } from "../playlistSort";
@@ -21,7 +21,8 @@
   /// which writes the sources' order and the playlists' place; the eye hides it from the
   /// sidebar; opening a source arranges its pages with the line, as My Collection's edit mode
   /// did, and opening the playlists arranges their pins and line (`ownBody`). It also picks
-  /// Stacked or Switcher. The mode's bar (Reset, Done) and Esc are the sidebar's.
+  /// Stacked or Switcher, and what the Switcher's keys show. The mode's bar (Reset, Done) and
+  /// Esc are the sidebar's.
   let {
     list,
     hidden,
@@ -29,6 +30,7 @@
     layout,
     initialOpen,
     nowSource,
+    recordHeld = false,
     playing = false,
     collection,
     onMoveSection,
@@ -43,9 +45,11 @@
     layout: SidebarLayout;
     /// The source whose pages show at the start (the open one).
     initialOpen: string | null;
-    /// The source that shows the record: the current track's (playing or paused), or null while
-    /// a listed playlist row holds it (one record in the sidebar, SB-D6).
+    /// The current track's source (playing or paused); null while there is none.
     nowSource: string | null;
+    /// A listed playlist row holds the record (one record in the sidebar, SB-D6): a source
+    /// with no logo lets it go; one with its logo keeps the logo coloured.
+    recordHeld?: boolean;
     /// Playback is running (turns the record).
     playing?: boolean;
     /// Moves a section within `sectionRows(list, ownAt)`; the caller writes the sources' full
@@ -160,10 +164,10 @@
 </script>
 
 <div class="arrange">
-  <div class="view-pick">
+  <div class="pick">
     <span aria-hidden="true">{t("nav.arrange.view")}</span>
     <Segmented
-      size="small"
+      size="medium"
       value={view}
       options={[
         { value: "stacked", label: t("nav.arrange.stacked") },
@@ -173,7 +177,23 @@
       onchange={(next) => layout.setView(next)}
     />
   </div>
-
+  {#if view === "switcher"}
+    <!-- What the Switcher's keys show (2026-12-18); only while the Switcher is picked. -->
+    <div class="pick">
+      <span aria-hidden="true">{t("nav.arrange.keys")}</span>
+      <Segmented
+        size="medium"
+        value={layout.prefs.keys}
+        options={[
+          { value: "logo", label: t("nav.arrange.keysLogo") },
+          { value: "name", label: t("nav.arrange.keysName") },
+          { value: "both", label: t("nav.arrange.keysBoth") },
+        ]}
+        label={t("nav.arrange.keys")}
+        onchange={(next) => layout.setKeys(next)}
+      />
+    </div>
+  {/if}
 
   <ul
     class="sources"
@@ -226,7 +246,9 @@
       {:else if entry}
       {@const isHidden = hidden.includes(entry.key)}
       {@const open = expanded === entry.key}
-      {@const status = sourceStatus(entry.state, entry.message, sources.activity(entry.key), nowSource === entry.key, playing)}
+      {@const icon = pageCatalog(entry.kind)?.icon}
+      {@const current = showsCurrent(nowSource === entry.key, !icon, recordHeld)}
+      {@const status = sourceStatus(entry.state, entry.message, sources.activity(entry.key), current, playing)}
       <li class="slot" data-slot class:lifted={sourceSort.dragging?.from === i} style:transform={sourceSort.transform(i)}>
         <div class="source-row" class:hidden-source={isHidden}>
           <button
@@ -239,7 +261,7 @@
             onclick={() => toggle(entry.key)}
             onkeydown={(event) => onSourceKey(event, i)}
           >
-            <SourceMarker marker={status.marker} progress={status.progress} running={playing} icon={pageCatalog(entry.kind)?.icon} />
+            <SourceMarker marker={status.marker} progress={status.progress} running={playing} {icon} />
             <span class="name">{nameOf(entry)}</span>
             <Icon name={open ? "chevron-down" : "chevron-right"} size={15} />
           </button>
@@ -330,16 +352,35 @@
     background: var(--surface-2);
     color: var(--text);
   }
-  .view-pick {
+  /* A pick (Show sources, Keys show; 2026-12-18, owner): a 2px accent rule on its left (the
+     bar's colour, Arrange's), the label above, the choice control under it. */
+  .pick {
+    position: relative;
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: flex-start;
     gap: 6px;
-    margin: 2px 2px 2px 9px;
+    margin: 10px 2px 0 9px;
     color: var(--text);
     font-size: 12.5px;
     font-weight: 600;
+  }
+  .pick::before {
+    content: "";
+    position: absolute;
+    top: 1px;
+    bottom: 1px;
+    left: -9px;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--accent);
+  }
+  .pick > span {
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .pick + .sources {
+    margin-top: 12px;
   }
 
   .sources,

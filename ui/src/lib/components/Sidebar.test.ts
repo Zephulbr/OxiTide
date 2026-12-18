@@ -117,6 +117,7 @@ beforeAll(() => {
 beforeEach(() => {
   layout.reset();
   layout.setView("stacked");
+  layout.setKeys("both");
   layout.setMore("tidal", "tidal", false);
   layout.setOpen("tidal", []);
   for (const id of layout.prefs.own.pinned) layout.setPinned(id, false);
@@ -263,35 +264,41 @@ describe("Sidebar sources: each expands on its own", () => {
       screen.getByRole("button", { name }).querySelector("[data-marker]")?.getAttribute("data-marker");
     const rowName = (playlist: string) =>
       t("nav.playlistWithStatus", { playlist, status: t("nav.source.playing") });
+    const playingName = (source: string) => t("nav.sourceWithStatus", { source, status: t("nav.source.playing") });
 
     afterEach(() => {
       playSource.restore(null);
       oxitidePlaylists.drop("oxitide:road");
     });
 
-    it("puts the record on a listed TIDAL row, not on TIDAL", async () => {
+    it("puts the record at a listed TIDAL row's end, and TIDAL's logo stays coloured", async () => {
       playingFrom("late");
       setup({ nowSource: "tidal", playing: true, root: [late] });
       const row = screen.getByRole("button", { name: rowName("Late Night") });
-      expect(row.querySelector(".np-mark")).toBeTruthy();
-      expect(marker("TIDAL")).toBe("none");
-      // Collapsing TIDAL hides its tree, so TIDAL takes the record back.
-      await fireEvent.click(screen.getByRole("button", { name: "TIDAL" }));
+      // At the row's end (2026-12-18), no longer over the cover.
+      expect(row.querySelector(".row-mark .np-mark")).toBeTruthy();
+      expect(row.querySelector(".thumb .np-mark")).toBeNull();
+      // The logo's colour is no record (2026-12-18): TIDAL keeps it, and the record shows once.
+      expect(marker(playingName("TIDAL"))).toBe("playing");
+      expect(document.querySelectorAll(".np-mark")).toHaveLength(1);
+      // Collapsing TIDAL hides its tree; TIDAL still shows that it plays.
+      await fireEvent.click(screen.getByRole("button", { name: playingName("TIDAL") }));
       expect(screen.queryByRole("button", { name: rowName("Late Night") })).toBeNull();
-      expect(marker(t("nav.sourceWithStatus", { source: "TIDAL", status: t("nav.source.playing") }))).toBe("playing");
+      expect(marker(playingName("TIDAL"))).toBe("playing");
     });
 
-    it("leaves the record on TIDAL while the row sits in a closed folder", () => {
+    it("shows no record while the row sits in a closed folder, TIDAL's logo coloured", () => {
       playingFrom("late");
       setup({ nowSource: "tidal", playing: true, root: [folder] });
-      expect(marker(t("nav.sourceWithStatus", { source: "TIDAL", status: t("nav.source.playing") }))).toBe("playing");
+      expect(marker(playingName("TIDAL"))).toBe("playing");
+      expect(document.querySelector(".np-mark")).toBeNull();
     });
 
-    it("moves it to the row once its folder is open", () => {
+    it("puts it on the row once its folder is open", () => {
       playingFrom("late");
       setup({ nowSource: "tidal", playing: true, root: [folder], expanded: ["f1"] });
-      expect(screen.getByRole("button", { name: rowName("Late Night") })).toBeTruthy();
-      expect(marker("TIDAL")).toBe("none");
+      expect(screen.getByRole("button", { name: rowName("Late Night") }).querySelector(".row-mark .np-mark")).toBeTruthy();
+      expect(marker(playingName("TIDAL"))).toBe("playing");
     });
 
     it("puts it on an OxiTide playlist row whatever source is open", () => {
@@ -299,8 +306,33 @@ describe("Sidebar sources: each expands on its own", () => {
       playingFrom("oxitide:road");
       layout.setOpen("local");
       setup({ nowSource: "local", playing: true });
-      expect(screen.getByRole("button", { name: rowName("Road") }).querySelector(".np-mark")).toBeTruthy();
-      expect(marker("Local")).toBe("none");
+      expect(screen.getByRole("button", { name: rowName("Road") }).querySelector(".row-mark .np-mark")).toBeTruthy();
+      expect(marker(playingName("Local"))).toBe("playing");
+    });
+
+    it("colours a Switcher key's logo while it plays, and puts the work ring after it", async () => {
+      sources.apply([source("tidal"), { ...source("local"), activity: { kind: "scanning", done: 1, total: 4 } }]);
+      layout.setView("switcher");
+      setup({ nowSource: "tidal", playing: true });
+      const [tidal, local] = screen.getAllByRole("tab");
+      // Both, the default: the name over the logo; the logo takes the accent, never a record.
+      expect(tidal.querySelector(".key-face")?.classList.contains("playing")).toBe(true);
+      expect(tidal.querySelector(".key-face")?.getAttribute("data-shows")).toBe("both");
+      expect(tidal.querySelector(".key-word .key-name")?.textContent).toBe("TIDAL");
+      expect(tidal.querySelector(".key-logo svg")).not.toBeNull();
+      expect(tidal.querySelector(".np-mark")).toBeNull();
+      expect(local.querySelector(".key-face")?.classList.contains("playing")).toBe(false);
+      expect(local.querySelector(".key-logo .key-badge [data-marker]")?.getAttribute("data-marker")).toBe("work");
+      // 48px keys with both; Logo or Name alone makes the track compact.
+      expect(tidal.closest(".keys")?.classList.contains("compact")).toBe(false);
+      layout.setKeys("logo");
+      await tick();
+      expect(tidal.querySelector(".key-name")).toBeNull();
+      expect(tidal.closest(".keys")?.classList.contains("compact")).toBe(true);
+      layout.setKeys("name");
+      await tick();
+      expect(tidal.querySelector(".key-logo")).toBeNull();
+      expect(local.querySelector(".key-word .key-badge [data-marker]")?.getAttribute("data-marker")).toBe("work");
     });
 
     it("keeps it on the source key in the rail", () => {
@@ -408,9 +440,20 @@ describe("OxiTide playlists: the line and pins", () => {
     const playingRow = screen.getByRole("button", {
       name: t("nav.playlistWithStatus", { playlist: "List 6", status: t("nav.source.playing") }),
     });
-    expect(playingRow.querySelector(".np-mark")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Local" }).querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("none");
+    expect(playingRow.querySelector(".row-mark .np-mark")).toBeTruthy();
+    // Local's logo stays coloured (2026-12-18); the row alone has the record.
+    const local = screen.getByRole("button", { name: t("nav.sourceWithStatus", { source: "Local", status: t("nav.source.playing") }) });
+    expect(local.querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("playing");
     expect(screen.getByRole("button", { name: t("nav.own.showMore", { count: 1 }) })).toBeTruthy();
+  });
+
+  it("ends a pinned row in its pin (shown on hover and focus, its place kept) and an unpinned one in nothing", () => {
+    load();
+    layout.setPinned("oxitide:p6", true);
+    setup();
+    expect(row("List 6").querySelector(".end .pin-mark")).not.toBeNull();
+    // Nothing at an unpinned row's end, so its name keeps the width.
+    expect(row("List 0").querySelector(".end")).toBeNull();
   });
 
   it("keeps the playlist open as the page listed past the line", () => {
@@ -587,6 +630,7 @@ describe("TIDAL's playlist tree: the line", () => {
     [...document.querySelectorAll<HTMLElement>("#source-pages-tidal .tree button.row")].map((row) => row.title);
   const playingFrom = (id: string) =>
     playSource.restore({ kind: "playlist", name: "", route: { name: "playlist", id }, track_ids: [] });
+  const tidalPlaying = t("nav.sourceWithStatus", { source: "TIDAL", status: t("nav.source.playing") });
 
   afterEach(() => playSource.restore(null));
 
@@ -607,23 +651,25 @@ describe("TIDAL's playlist tree: the line", () => {
     setup({ root: [folder, ...tidalLists], nowSource: "tidal", playing: true });
     expect(treeRows()).toEqual(["Evenings", "T1", "T2", "T3", "T4", "T7"]);
     expect(
-      screen.getByRole("button", { name: t("nav.playlistWithStatus", { playlist: "T7", status: t("nav.source.playing") }) }),
+      screen
+        .getByRole("button", { name: t("nav.playlistWithStatus", { playlist: "T7", status: t("nav.source.playing") }) })
+        .querySelector(".row-mark .np-mark"),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "TIDAL" }).querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("none");
+    expect(screen.getByRole("button", { name: tidalPlaying }).querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("playing");
   });
 
-  it("keeps the folder holding the playlist played from; the record stays on TIDAL while it is closed", () => {
+  it("keeps the folder holding the playlist played from; the row has the record once it is open", () => {
     layout.setTreeSplit("tidal", 0);
     playingFrom("late");
     setup({ root: [...tidalLists, folder], nowSource: "tidal", playing: true });
     expect(treeRows()).toEqual(["Evenings"]);
-    expect(
-      screen.getByRole("button", { name: t("nav.sourceWithStatus", { source: "TIDAL", status: t("nav.source.playing") }) }),
-    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: tidalPlaying })).toBeTruthy();
+    expect(document.querySelector(".np-mark")).toBeNull();
     cleanup();
     setup({ root: [...tidalLists, folder], nowSource: "tidal", playing: true, expanded: ["f1"] });
     expect(treeRows()).toEqual(["Evenings", "Late Night"]);
-    expect(screen.getByRole("button", { name: "TIDAL" }).querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("none");
+    expect(document.querySelectorAll(".row-mark .np-mark")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: tidalPlaying }).querySelector("[data-marker]")?.getAttribute("data-marker")).toBe("playing");
   });
 
   it("opens Show more when a dragged track rests on it", () => {
@@ -831,5 +877,25 @@ describe("Arrange sidebar", () => {
     expect(layout.prefs.view).toBe("switcher");
     await fireEvent.click(screen.getByRole("button", { name: t("nav.arrange.resetLabel") }));
     expect(shownPages(layout.pages("tidal", "tidal"))).toEqual(["feed", "playlists", "albums", "tracks", "later"]);
+  });
+
+  it("picks what the Switcher's keys show, only while the Switcher is picked", async () => {
+    setup();
+    await startArranging();
+    expect(screen.queryByRole("radiogroup", { name: t("nav.arrange.keys") })).toBeNull();
+    await fireEvent.click(screen.getByRole("radio", { name: t("nav.arrange.switcher") }));
+    const keys = screen.getByRole("radiogroup", { name: t("nav.arrange.keys") });
+    expect([...keys.querySelectorAll("[role=radio]")].map((radio) => radio.textContent?.trim())).toEqual([
+      t("nav.arrange.keysLogo"),
+      t("nav.arrange.keysName"),
+      t("nav.arrange.keysBoth"),
+    ]);
+    expect(screen.getByRole("radio", { name: t("nav.arrange.keysBoth") }).getAttribute("aria-checked")).toBe("true");
+    await fireEvent.click(screen.getByRole("radio", { name: t("nav.arrange.keysLogo") }));
+    expect(layout.prefs.keys).toBe("logo");
+    // Back to Stacked, the pick goes and the choice is kept.
+    await fireEvent.click(screen.getByRole("radio", { name: t("nav.arrange.stacked") }));
+    expect(screen.queryByRole("radiogroup", { name: t("nav.arrange.keys") })).toBeNull();
+    expect(layout.prefs.keys).toBe("logo");
   });
 });

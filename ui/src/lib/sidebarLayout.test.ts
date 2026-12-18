@@ -193,6 +193,7 @@ describe("saved sidebar layouts", () => {
     expect(normalizeSidebarLayout({ expanded: "local" }).expanded).toBeNull();
     expect(normalizeSidebarLayout(null)).toEqual({
       view: "stacked",
+      keys: "both",
       hidden: [],
       open: null,
       expanded: null,
@@ -205,6 +206,8 @@ describe("saved sidebar layouts", () => {
     });
     expect(normalizeSidebarLayout({ issueCount: false }).issueCount).toBe(false);
     expect(normalizeSidebarLayout({ issueCount: "no" }).issueCount).toBe(true);
+    expect(normalizeSidebarLayout({ keys: "logo" }).keys).toBe("logo");
+    expect(normalizeSidebarLayout({ keys: "icons" }).keys).toBe("both");
   });
 
   it("reads the playlists' place among the sources and their eye", () => {
@@ -313,17 +316,21 @@ describe("the sidebar layout store", () => {
     expect(layout.prefs.hidden).toEqual([]);
   });
 
-  it("resets the pages and shows every source, keeping the view, the open source and Show more", () => {
-    const layout = createSidebarLayout(fakeStorage());
+  it("resets the pages and shows every source, keeping the view, its keys, the open source and Show more", () => {
+    const storage = fakeStorage();
+    const layout = createSidebarLayout(storage);
     layout.movePage("tidal", "tidal", 0, 8);
     layout.setMore("tidal", "tidal", true);
     layout.setHidden("local", true);
     layout.setView("switcher");
+    layout.setKeys("logo");
+    expect(storage.saved()).toMatchObject({ keys: "logo" });
     layout.setOpen("local");
     layout.reset();
     expect(layout.pages("tidal", "tidal")).toEqual({ order: [...TIDAL.keys], split: TIDAL.split, more: true });
     expect(layout.prefs.hidden).toEqual([]);
     expect(layout.prefs.view).toBe("switcher");
+    expect(layout.prefs.keys).toBe("logo");
     expect(layout.prefs.open).toBe("local");
   });
 

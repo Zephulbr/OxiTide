@@ -91,8 +91,9 @@ Read before touching `ui/`: styling and modes, Hi-Fi Rack, Home/Explore/search, 
     - A new page is a catalog entry. Saved layouts gain it below the line on load.
     - A new source kind needs a catalog, or the sidebar leaves it out.
   - **Arrangement:** `lib/sidebarLayout.svelte.ts` (localStorage `oxitide.sidebar-layout`) holds
-    the view (Stacked or Switcher), the hidden sources, the open source and each source's pages
-    with their line. It migrates `oxitide.collection-layout` into TIDAL's pages once.
+    the view (Stacked or Switcher) and what the Switcher's keys show (`keys`: logo, name or both),
+    the hidden sources, the open source and each source's pages with their line. It migrates
+    `oxitide.collection-layout` into TIDAL's pages once.
     - The Rack's library tray reads TIDAL's order from it (`orderedLibraryKeys` skips Feed).
     - The sources' order is not in it: that is `[sources]` order. `Sidebar.svelte`'s
       `moveSource` writes it with `set_source_order` (`reorderSubset` keeps the sources the
@@ -106,6 +107,8 @@ Read before touching `ui/`: styling and modes, Hi-Fi Rack, Home/Explore/search, 
     - `lib/sourceStatus.ts`: what the slot shows, the state words and the accessible name, by
       precedence (needs-user/failed, then the current track's source, then work). `nowSource` is
       the current track's source whether it plays or is paused; `playing` only turns the record.
+      `recordHeld` says a listed playlist row holds the record: `showsCurrent` then drops the
+      playing state only where the source would draw the record (no logo), never a coloured logo.
   - **Open source:** exactly one shows. It follows the route through an effect in `Sidebar.svelte`,
     and a closed source's name is a `dropZone` spring (600 ms) for drags; `dragDrop.springing`
     names the zone whose dwell runs, which the name shows as the drop ring and a sweep.

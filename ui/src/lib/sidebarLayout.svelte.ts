@@ -9,6 +9,10 @@ export const SIDEBAR_LAYOUT_KEY = "oxitide.sidebar-layout";
 /// SB-D1: the one model shown two ways.
 export type SourcesView = "stacked" | "switcher";
 
+/// What the Switcher's keys show (2026-12-18): each source's logo, its name, or both (the name
+/// resting on the logo).
+export type SwitcherKeys = "logo" | "name" | "both";
+
 /// One source's pages: every page once, how many sit above the line (always shown), and
 /// whether the ones below it (under "Show more") are expanded.
 export interface PageLayout {
@@ -42,6 +46,8 @@ export const TREE_SPLIT = 5;
 
 export interface SidebarLayoutPrefs {
   view: SourcesView;
+  /// What the Switcher's keys show; kept while Stacked is picked.
+  keys: SwitcherKeys;
   /// Source keys hidden from the sidebar. Hiding does not turn a source off.
   hidden: string[];
   /// The selected source's key, the one on the Switcher's and the rail's plate (SB-D4); null
@@ -217,6 +223,7 @@ export function lineRows<T>(order: readonly T[], split: number, more: boolean, k
 }
 
 const VIEWS: readonly SourcesView[] = ["stacked", "switcher"];
+const KEYS: readonly SwitcherKeys[] = ["logo", "name", "both"];
 /// Source keys are short identifiers (`valid_search_scope`'s shape in Rust).
 const KEY_SHAPE = /^[a-z0-9_-]{1,32}$/;
 
@@ -256,6 +263,7 @@ export function normalizeTree(raw: unknown): TreeLayout {
 export function defaultSidebarLayout(): SidebarLayoutPrefs {
   return {
     view: "stacked",
+    keys: "both",
     hidden: [],
     open: null,
     expanded: null,
@@ -274,6 +282,7 @@ export function normalizeSidebarLayout(raw: unknown): SidebarLayoutPrefs {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return prefs;
   const record = raw as Record<string, unknown>;
   if (VIEWS.includes(record.view as SourcesView)) prefs.view = record.view as SourcesView;
+  if (KEYS.includes(record.keys as SwitcherKeys)) prefs.keys = record.keys as SwitcherKeys;
   if (Array.isArray(record.hidden)) {
     prefs.hidden = [...new Set(record.hidden.filter(isKey))];
   }
@@ -323,6 +332,7 @@ export interface SidebarLayout {
   movePage(key: string, kind: string, from: number, to: number): void;
   setMore(key: string, kind: string, more: boolean): void;
   setView(view: SourcesView): void;
+  setKeys(keys: SwitcherKeys): void;
   setHidden(key: string, hidden: boolean): void;
   /// Selects a source (the plate's). Given `shown`, what Stacked shows expanded now, it also
   /// expands the source there, keeping the others.
@@ -348,8 +358,9 @@ export interface SidebarLayout {
   setTreeSplit(key: string, split: number): void;
   setTreeMore(key: string, more: boolean): void;
   /// Every source's pages and line, the playlists' line and each tree's line back to the
-  /// defaults, and every source and the playlists shown. The view, the open source, each Show
-  /// more state, the pins, the sources' order and the playlists' place are kept.
+  /// defaults, and every source and the playlists shown. The view and what its keys show, the
+  /// open source, each Show more state, the pins, the sources' order and the playlists' place
+  /// are kept.
   reset(): void;
 }
 
@@ -433,6 +444,11 @@ export function createSidebarLayout(storage: LayoutStorage): SidebarLayout {
     setView(view) {
       if (prefs.view === view) return;
       prefs = { ...prefs, view };
+      persist();
+    },
+    setKeys(keys) {
+      if (prefs.keys === keys) return;
+      prefs = { ...prefs, keys };
       persist();
     },
     setHidden(key, hidden) {

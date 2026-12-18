@@ -1134,16 +1134,29 @@ mode; every element reads the semantic tokens.
   The heading is the
   playlist heading of the TIDAL tree (`--text-muted`, 12.5px, uppercase) reading "OxiTide
   playlists", with a 24px `+` icon button at its right. Each playlist is the TIDAL tree's playlist
-  row (2026-12-17, owner; `TreeRow.svelte`, which both lists use): 5px by 9px padding, no gap
-  between rows, a cover of `--thumb-size` + 14px (6px radius), then the name in 14.5px 550
-  `--text` (ellipsis) over its size (`common.trackCount`, 12px `--text-muted` at 80%, tabular).
-  The cover is `OxitidePlaylistCover` from the list's own `covers` (up to four different covers
-  from the first 40 entries, read with the list): a 2×2 mosaic with four, else the first whole,
-  else the blank tile of an empty TIDAL playlist. A pinned row ends in a 14px `pin` in
-  `--text-muted` at 80%, centred on the two lines; unpinned rows show none. The open playlist takes
-  the tree's 12% accent tint; the playlist played from takes the `--accent` label and the record
-  over its cover on a 55% `--bg` scrim. Rows are 54px (34px before; five rows grow about 100px,
-  65px at Compact). With none made, a line in `--text-muted` says so. The section shows with TIDAL off or signed out, because it depends on no source. The
+  row (2026-12-17, owner; `TreeRow.svelte`, which both lists use): 7px padding on every side
+  (2026-12-18, owner: 5px over and under but 9px beside it, the cover read as touching the row's
+  top and bottom), no gap between rows, a cover of `--thumb-size` + 14px (6px radius), then the
+  name in 14.5px 550 `--text` (ellipsis) over its size (`common.trackCount`, 12px `--text-muted`
+  at 80%, tabular). The cover is `OxitidePlaylistCover` from the list's own `covers` (up to four
+  different covers from the first 40 entries, read with the list): a 2×2 mosaic with four, else
+  the first whole, else the blank tile of an empty TIDAL playlist.
+  - **Depth** (2026-12-18, §2.19): a cover with art is seated on the surface, with the raised key's
+    light (`--shadow-raised`: a lit top edge and rim over the art, a contact and a soft drop shadow
+    under it), drawn by a layer over the art. A cover without art (`Cover`'s fallback) is a well
+    instead: `--surface-sunken` with `--shadow-sunken`. A folder's icon has neither. Rows stay
+    flat; the open one keeps its tint, with no plate (the plate means chosen).
+  - **The end of a row:** a pinned row ends in a 14px `pin` in `--text-muted` at 80%, centred on
+    the two lines, shown only while the pointer is on the row or it has the keyboard focus
+    (2026-12-18, a `--dur-micro` fade); its place is kept while hidden, so the name never shifts.
+    Unpinned rows have nothing there, so the name keeps the width.
+  - The open playlist takes the tree's 12% accent tint; the playlist played from takes the
+    `--accent` label and the record, `NowPlayingMark` at 22px, at the row's end, 8px after the pin
+    (2026-12-18, owner: the right side was empty, and the record no longer covers the art). On the
+    rail it stays over the cover at 16px on a 55% `--bg` scrim, and an add in flight keeps its
+    spinning disc over the cover.
+  - Rows are 58px (54px from 2026-12-17 to 2026-12-18; 34px before). With none made, a line in
+  `--text-muted` says so. The section shows with TIDAL off or signed out, because it depends on no source. The
   collapsed rail shows one `list-music` icon (tooltip "OxiTide playlists"), which opens a menu of
   the playlists (pinned first, with the `pin` icon) and *New playlist…*; the icon takes the accent
   tint while a playlist is open.
@@ -1508,7 +1521,9 @@ The sidebar runs, top to bottom:
 - the top row: the wordmark, then back, forward and collapse as 26px squares 2px apart (18px
   chevrons; `--surface-2` on hover, 38% while disabled). Back and forward joined this row on
   2026-12-16 (owner, side chat #5, variant A); their own row went, freeing about 32px. The rail
-  keeps only the collapse button over the logo;
+  keeps only the collapse button over the logo. 22px separate this row from Home (a 20px margin
+  and the column's 2px gap; 2026-12-18, owner: the pages started too close under the wordmark),
+  on the rail too, so nothing moves as the sidebar collapses or expands;
 - the shared pages: Home, Explore, History and Settings (Home no longer hides with TIDAL);
 - the first rule, holding Arrange sidebar's pencil;
 - the sources block: one ordered list of sources, with *OxiTide playlists* (§2.10) as a section
@@ -1526,15 +1541,15 @@ Every element reads the semantic tokens, and none branches on mode.
   them at rest, the rail's button too; they stay in the add-to-playlist menu and in search.
 - **Marker slot** (`SourceMarker.svelte`, the only place its look lives; `sourceStatus.ts` picks
   what it shows): a 20px box, the nav icon's column in Stacked and the flyout, so names line up
-  with page labels; under the name in a Track key. No source colours and no glow (AR-1). By
-  precedence:
+  with page labels; the small 12px box after a Track key's logo or name. No source colours and no
+  glow (AR-1). By precedence:
   - **needs the user / failed:** a flat 6px dot, `--warning` / `--danger`;
-  - **the current track comes from the source** (paused too): where the slot has the source's
-    icon (Stacked, the flyout, Arrange), the icon takes `--accent` (`Highlight` in forced
-    colours, a `--dur-state` colour change) and stays put, so the source is still found at a
-    glance (owner, 2026-12-16; the record hid it). In a Track key, the record, `NowPlayingMark`
-    at 16px (turning while playback runs, easing to a stop on pause, still without ambient
-    motion);
+  - **the current track comes from the source** (paused too): where the source shows its icon
+    (Stacked, the flyout, Arrange, the Track keys, the rail), the icon takes `--accent`
+    (`Highlight` in forced colours, a `--dur-state` colour change) and stays put, so the source is
+    still found at a glance (owner, 2026-12-16; the record hid it). A source with no icon would
+    show the record, `NowPlayingMark` at 16px (turning while playback runs, easing to a stop on
+    pause, still without ambient motion);
   - **working:** a 13px ring, a ~2px stroke (conic fill under a radial mask) in `--text` that fills
     clockwise to the progress over a `--text-muted` 32% track; a steady 30% while the size is not
     known. `--marker-progress` is a registered number (tokens.css), so with motion it moves on
@@ -1542,17 +1557,17 @@ Every element reads the semantic tokens, and none branches on mode.
   - **at rest:** the source's icon (18px, the row's colour; TIDAL's mark, `hard-drive` for
     Local, as in Settings → Sources), in Stacked, the flyout's head and Arrange (owner,
     2026-12-16). The ring and the dots take its place, with the same fades; playing colours it.
-    A Track key shows nothing at rest, so its name stays centred.
+    A Track key and a rail key show nothing in the slot at rest.
   - A playing source that also scans shows that it plays (the coloured icon, or the record),
     and its words still say "Scanning 42%".
-  - **One record in the sidebar** (2026-12-16): when the row the queue was started from is
-    listed (an OxiTide playlist; a TIDAL playlist while TIDAL is expanded, or selected in the
-    Switcher, and its tree draws the row, scrolled out of view or not), that row holds the
-    record and the source's slot falls through to its next state (its icon uncoloured). Its
-    words do not change. Expanding TIDAL hands the mark to the row and collapsing it hands it
-    back, through the icon's colour change, the marker's own fade and the key's push. The
-    rail lists no rows, so there the source key keeps it, as its coloured logo. The row's accessible name then says
-    "Playing" or "Paused" (`nav.playlistWithStatus`).
+  - **One record in the sidebar** (2026-12-16; 2026-12-18): when the row the queue was started
+    from is listed (an OxiTide playlist; a TIDAL playlist while TIDAL is expanded, or selected in
+    the Switcher, and its tree draws the row, scrolled out of view or not), that row holds the
+    record. A coloured icon is no record, so the source keeps it (2026-12-18, owner: the source
+    still plays, and the colour is how it is found); only a source shown with the record would
+    give it up and fall through to its next state (`showsCurrent`). The source's words and its
+    accessible name do not change. The row's accessible name then also says "Playing" or
+    "Paused" (`nav.playlistWithStatus`).
   - **Forced colours:** the record and the ring in `Highlight` (the ring's track `GrayText`), the
     dots `CanvasText`.
 - **Stacked** (default): each source is a row with its 8px by 9px padding, the marker slot, then its name
@@ -1579,16 +1594,26 @@ Every element reads the semantic tokens, and none branches on mode.
     drag resting on it shows a closed source's spring, then opens it.
 - **Switcher (Track keys):** the sources are keys in a recessed track: 2px 3px 4px padding (§2.18's plate gaps), 2px gaps, an
   11px radius, `--surface-sunken` with `--shadow-sunken` (a shaded well and a 1px inset `--line`).
-  - **Keys:** equal width (`flex: 1 1 0`), 48px tall, `--radius-control`. Each is at least as wide
-    as its name, so keys that do not fit wrap to a second row (`flex-wrap`, no JS). The name is
-    10.5px, 800, 0.08em tracking, uppercase, centred, with an ellipsis; closed keys are
+  - **Keys:** equal width (`flex: 1 1 0`), `--radius-control`. Each is at least as wide as what it
+    shows, so keys that do not fit wrap to a second row (`flex-wrap`, no JS). Closed keys are
     `--text-muted` (`--text` on hover), the open key `--text`.
+  - **What a key shows** (2026-12-18, owner; Arrange's "Keys show", `SidebarLayoutPrefs.keys`): **Both** (the default), the name over the source's logo
+    (its catalog icon: TIDAL's mark, `hard-drive` for Local) at 20px, the name resting 1px over it
+    (the logos' own top space makes that read as about 4px), in 48px keys; **Logo**, the logo
+    alone at 22px; **Name**, the name alone. With one of them the keys are 36px, the height of
+    Arrange's source rows. The name is 12px, 800, 0.08em tracking, uppercase, with an ellipsis. A
+    source with no logo shows its name. Every key keeps its name as its tooltip and its name and
+    state as its label.
+  - **Playing:** what the key shows takes `--accent` (`Highlight` in forced colours, a
+    `--dur-state` colour change): the logo, or the name where it shows alone. No record and no
+    push.
+  - **Work ring and dots:** the small marker (12px box, 10px ring), 5px after the logo, or the
+    name where it shows alone, centred on it, with the marker's own fades. Same precedence as the
+    marker slot.
   - **The plate:** the open key sits on a raised plate, the choice control's (§2.18):
     `--surface-raised` with a 16% `--accent` wash and `--shadow-raised` (lit from above: a light
     top edge, a contact shadow and a soft drop shadow; owner, 2026-12-16). In forced colours it is
     framed in `Highlight` and the track in `GrayText`.
-  - **The push:** a name rests at its key's middle. When the key has something in its marker slot,
-    the name sits 9px up and the marker 9px below the middle.
   - **State words:** the open source's words sit on a 12px 600 `--text-muted` line under the
     track. Its pages follow.
 - **Rail:** the same Track keys, small and in one column: a 1px 2px 3px-padded track (10px radius), 44px
@@ -1623,8 +1648,11 @@ Every element reads the semantic tokens, and none branches on mode.
     unpinned, `--accent` with a 30% accent fill while pinned), the name, the record if played
     from (the name then `--accent`), and the grip on pinned rows only. Rows under the line are at
     60%. Pinned rows and the line drag; unpinned rows do not.
-  - **View pick:** "Show sources" with a Stacked | Switcher pair: a `--surface-2` well with a
-    1px inset `--line`, the chosen half a 16% accent wash.
+  - **Picks** (2026-12-18, owner): "Show sources" with Stacked | Switcher, and, while the
+    Switcher is picked, "Keys show" with Logo | Name | Both. Each is the choice control's medium
+    size (§2.18) under its label (12.5px 600 `--text`, 6px over it), with a 2px `--accent` rule on
+    its left (Arrange's colour, the bar's), 9px from the label. 10px of air above the first, 12px
+    between them and 14px before the source rows. Reset keeps both picks.
   - **How it works** (2026-12-17): one sentence in a tip behind an (i), a 24px `.mini` `info`
     button beside the bar's title (`aria-expanded`, `aria-controls`; `--surface-2` while open).
     It opens on hover and keyboard focus; a click keeps it open (touch) and a second click, Esc
@@ -1670,13 +1698,15 @@ Every element reads the semantic tokens, and none branches on mode.
     names are 55% through their glide (40 ms when nothing moves). No drift, no stagger.
   - **Switcher and rail:** the plate slides between keys (transform only, `--dur-view`,
     `--ease-in-out`, first placement instant); the Switcher's pages cross-fade in place.
-  - **The push:** the name moves over 260 ms `--ease-in-out`; an incoming marker fades in over
-    150 ms while rising 5px from 0.8 scale, 80 ms late; a leaving one fades out over 150 ms.
+  - **The push** (the rail's): a logo or name moves over 260 ms `--ease-in-out`; an incoming
+    marker fades in over 150 ms while rising 5px from 0.8 scale, 80 ms late; a leaving one fades
+    out over 150 ms. A Track key's ring or dot comes and goes with the same fades, and nothing in
+    the key moves.
   - **The page pill** glides to the new row within its group (180 ms `--ease-in-out`), and between
     groups fades out in one and in at the other (130 ms).
   - **The record's hand-over** between a source and a row (one record in the sidebar) adds no
-    motion of its own: the source's marker leaves with its 150 ms fade (in the Switcher its name
-    glides back to the middle), and the row's record comes and goes with the row.
+    motion of its own: a source shown with the record lets it go with the marker's 150 ms fade,
+    and the row's record comes and goes with the row. A coloured logo stays.
   - **Outside the sidebar,** the page that opens fades in with a 3px rise over `--dur-state`
     (§2.3, arrival rules), so the sidebar's motion and the page's settle together.
 - **Drag a track** onto a closed source's name or key and rest 600 ms: the source opens (the
@@ -1696,8 +1726,9 @@ Every element reads the semantic tokens, and none branches on mode.
   motion (`appearance.navMotion`) the plate slides to the next choice and scales from the old
   option's size (transform only, `--dur-view`, `--ease-in-out`).
   - **Sizes:** regular (5px 12px, 13px) for Settings and pages; small (1px 2px 3px track, 3px 8px, 11.5px
-    700) for tight spots: History's chart, the playlist picker's duplicates, Arrange's
-    Stacked | Switcher.
+    700) for tight spots: History's chart, the playlist picker's duplicates; medium (the regular
+    track, 4px 11px, 11.5px 700; 2026-12-18) for Arrange's picks, where the small one felt
+    cramped.
   - **Semantics:** one radio group with a roving tab stop (the chosen option, else the first);
     the arrows, Home and End move and choose, and never reach the transport shortcuts. `value`
     null chooses none (the picker's mixed duplicates).

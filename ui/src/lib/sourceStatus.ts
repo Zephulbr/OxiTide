@@ -1,9 +1,10 @@
 import type { SourceActivity, SourceState } from "./api";
 import { t, type MessageKey } from "./i18n.svelte";
 
-/// What a source's marker slot shows (SB-D6): the now-playing record while the current track
-/// comes from it (paused too) and no listed playlist row holds the record, a filling ring while it works (a scan, indexing, analysis), a
-/// `--warning` dot when it needs the user, a `--danger` dot when it failed, and nothing at rest.
+/// What a source's marker slot shows (SB-D6): "playing" while the current track comes from it
+/// (paused too; its logo coloured, or the record where it has no logo and no listed playlist row
+/// holds the record), a filling ring while it works (a scan, indexing, analysis), a `--warning`
+/// dot when it needs the user, a `--danger` dot when it failed, and nothing at rest.
 export type SourceMarker = "none" | "playing" | "work" | "attention" | "error";
 
 export interface SourceStatus {
@@ -48,6 +49,14 @@ function work(activity: SourceActivity | undefined): { text: string; progress: n
   return null;
 }
 
+/// Whether a source shows that the current track comes from it (SB-D6, 2026-12-18). A source
+/// drawn with its logo shows it by colouring the logo, which is no record, so a listed playlist
+/// row holding the record leaves the logo coloured. A source drawn without one shows the record,
+/// which falls through to its next state while such a row holds it (one record in the sidebar).
+export function showsCurrent(current: boolean, drawsRecord: boolean, recordHeld: boolean): boolean {
+  return current && !(drawsRecord && recordHeld);
+}
+
 /// A source's status. The marker's precedence: a state that needs the user or a failure, then
 /// playing from it, then work. The words follow the same order but skip playing, so a scan
 /// still says how far it is under the record. Only one state is named, so no translated
@@ -56,9 +65,8 @@ export function sourceStatus(
   state: SourceState,
   message: string | undefined,
   activity: SourceActivity | undefined,
-  /// The source holds the record: the current track comes from it (playing or paused) and no
-  /// row the sidebar lists holds the record instead (one record in the sidebar; the sidebar
-  /// decides that and passes false here).
+  /// The source shows the current track as its own (playing or paused): `showsCurrent`, which
+  /// the sidebar works out.
   current: boolean,
   /// Playback is running.
   running = true,
