@@ -1,29 +1,34 @@
 /// Hover marquee for clipped single-line text (the player bar's title, artist
-/// and "From …" lines). Only while the pointer rests on the host (AR-2:
-/// nothing idles), never under reduced motion. At rest each line keeps its
-/// ellipsis; on hover a line that overflows slides slowly to its end, holds,
-/// slides back, holds, and repeats; on leave it eases home.
+/// and "From …" lines, the detail pages' titles). Only while the pointer rests
+/// on the host (AR-2: nothing idles), never under reduced motion. At rest each
+/// line keeps its ellipsis; on hover a line that overflows keeps it through a
+/// first hold, then slides to its end, holds, slides back, holds, and repeats;
+/// on leave it eases home. A line that overflows also carries its full text as
+/// a tooltip, so it can be read whole without waiting (or without motion).
 
 /// Travel speed, slow enough to read along.
 export const MARQUEE_SPEED_PX_S = 30;
-/// Pause at each end.
+/// Longest single pass: a very long line travels faster rather than longer.
+export const MARQUEE_MAX_TRAVEL_MS = 5000;
+/// Pause at each end, and before the first pass.
 export const MARQUEE_HOLD_MS = 1200;
 /// Lines that overflow by less than this keep their ellipsis.
 const MIN_OVERFLOW_PX = 3;
 
-/// One loop: hold at the start, travel out, hold at the end, travel back.
-/// Offsets are the keyframe positions of those four phases.
+/// One loop, after the first hold: travel out, hold at the end, travel back,
+/// hold at the start. Offsets are where those phases end.
 export function marqueeTiming(overflowPx: number) {
-  const travel = (overflowPx / MARQUEE_SPEED_PX_S) * 1000;
+  const travel = Math.min((overflowPx / MARQUEE_SPEED_PX_S) * 1000, MARQUEE_MAX_TRAVEL_MS);
   const duration = 2 * (MARQUEE_HOLD_MS + travel);
   return {
     duration,
-    offsets: [
-      MARQUEE_HOLD_MS / duration,
-      (MARQUEE_HOLD_MS + travel) / duration,
-      (2 * MARQUEE_HOLD_MS + travel) / duration,
-    ] as const,
+    offsets: [travel / duration, (travel + MARQUEE_HOLD_MS) / duration, (2 * travel + MARQUEE_HOLD_MS) / duration] as const,
   };
+}
+
+/// The line's text as one tooltip line.
+function fullText(text: HTMLElement) {
+  return (text.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
 /// Svelte action on the hover host. Lines are its `[data-marquee]`
@@ -31,6 +36,7 @@ export function marqueeTiming(overflowPx: number) {
 /// first element child is the text that moves.
 export function marquee(host: HTMLElement) {
   const reduce = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  let pending: ReturnType<typeof setTimeout> | undefined;
 
   function lines() {
     return [...host.querySelectorAll<HTMLElement>("[data-marquee]")]
@@ -43,36 +49,59 @@ export function marquee(host: HTMLElement) {
     text.style.display = "";
   }
 
-  function start() {
-    if (reduce()) return;
-    for (const { box, text } of lines()) {
-      if (typeof text.animate !== "function") continue;
-      for (const running of text.getAnimations()) running.cancel();
-      const overflow = box.scrollWidth - box.clientWidth;
-      if (overflow < MIN_OVERFLOW_PX) {
-        reset(box, text);
-        continue;
-      }
-      // Transforms need a box: the text is inline (so the ellipsis works) at
-      // rest and an inline-block, unclipped by the ellipsis, while it moves.
-      box.style.textOverflow = "clip";
-      text.style.display = "inline-block";
-      const { duration, offsets } = marqueeTiming(overflow);
-      const end = `translateX(${-overflow}px)`;
-      text.animate(
-        [
-          { transform: "translateX(0)", offset: 0 },
-          { transform: "translateX(0)", offset: offsets[0], easing: "ease-in-out" },
-          { transform: end, offset: offsets[1] },
-          { transform: end, offset: offsets[2], easing: "ease-in-out" },
-          { transform: "translateX(0)", offset: 1 },
-        ],
-        { duration, iterations: Infinity },
-      );
+  /// The tooltip is ours only where we set it: a line's own title is left be.
+  function setTooltip(box: HTMLElement, full: string | null) {
+    if (full) {
+      if (box.hasAttribute("title") && !("marqueeTitle" in box.dataset)) return;
+      box.title = full;
+      box.dataset.marqueeTitle = "";
+    } else if ("marqueeTitle" in box.dataset) {
+      box.removeAttribute("title");
+      delete box.dataset.marqueeTitle;
     }
   }
 
+  function slide(box: HTMLElement, text: HTMLElement, overflow: number) {
+    // Transforms need a box: the text is inline (so the ellipsis works) at
+    // rest and through the first hold, and an inline-block, unclipped by the
+    // ellipsis, once it moves.
+    box.style.textOverflow = "clip";
+    text.style.display = "inline-block";
+    const { duration, offsets } = marqueeTiming(overflow);
+    const end = `translateX(${-overflow}px)`;
+    text.animate(
+      [
+        { transform: "translateX(0)", offset: 0, easing: "ease-in-out" },
+        { transform: end, offset: offsets[0] },
+        { transform: end, offset: offsets[1], easing: "ease-in-out" },
+        { transform: "translateX(0)", offset: offsets[2] },
+        { transform: "translateX(0)", offset: 1 },
+      ],
+      { duration, iterations: Infinity },
+    );
+  }
+
+  function start() {
+    clearTimeout(pending);
+    const moving: { box: HTMLElement; text: HTMLElement; overflow: number }[] = [];
+    for (const { box, text } of lines()) {
+      if (typeof text.getAnimations === "function") for (const running of text.getAnimations()) running.cancel();
+      reset(box, text);
+      const overflow = box.scrollWidth - box.clientWidth;
+      const clipped = overflow >= MIN_OVERFLOW_PX;
+      setTooltip(box, clipped ? fullText(text) : null);
+      if (clipped && typeof text.animate === "function") moving.push({ box, text, overflow });
+    }
+    if (moving.length === 0 || reduce()) return;
+    pending = setTimeout(() => {
+      pending = undefined;
+      for (const { box, text, overflow } of moving) slide(box, text, overflow);
+    }, MARQUEE_HOLD_MS);
+  }
+
   function stop() {
+    clearTimeout(pending);
+    pending = undefined;
     for (const { box, text } of lines()) {
       if (typeof text.animate !== "function") continue;
       const running = text.getAnimations();
@@ -91,6 +120,7 @@ export function marquee(host: HTMLElement) {
   host.addEventListener("pointerleave", stop);
   return {
     destroy() {
+      clearTimeout(pending);
       host.removeEventListener("pointerenter", start);
       host.removeEventListener("pointerleave", stop);
     },

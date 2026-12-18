@@ -61,9 +61,10 @@ kicker and fan count use `--text` at 82% rather than muted.
   `lib/locatePlaying.svelte.ts`). The source is what
   started the queue (`lib/playSource.svelte.ts`), credited only for the tracks it queued;
   anything added later shows its own album. The three lines end in an ellipsis at rest;
-  hovering the block slides any that overflow slowly to their end (30 px/s, 1.2 s hold at
+  hovering the block keeps the ellipsis through a 1.2 s hold, then slides any that overflow
+  to their end (30 px/s, a pass capped at 5 s so very long lines go faster; 1.2 s hold at
   each end, looping) and eases them home on leave (`lib/marquee.ts`; never under reduced
-  motion). Right: the quality plate — one 26px pill,
+  motion). A line that overflows also shows its full text as a tooltip. Right: the quality plate — one 26px pill,
   hairline-split into tier (in the accent) · format (detailed mode:
   "16-bit · 44.1 kHz", AAC shows its bitrate) · output (✓ BP, tooltip
   "Bit Perfect", or DSP with its stages) · a chevron. It opens a menu upward, its right
