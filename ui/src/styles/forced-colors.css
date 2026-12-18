@@ -34,6 +34,7 @@
     --surface-chrome: Canvas !important;
     --surface-sunken: Canvas !important;
     --surface-raised: Canvas !important;
+    --surface-key: Canvas !important;
     --shadow-sunken: none !important;
     --shadow-raised: none !important;
     --well-deep: Canvas !important;

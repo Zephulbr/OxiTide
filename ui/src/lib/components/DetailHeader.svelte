@@ -187,6 +187,9 @@
     width: max-content;
     min-width: var(--art);
   }
+  /* Play and Shuffle are raised keys (DESIGN §2.19; 2026-12-18, owner): Play on
+     the accent, Shuffle on the key's fill (`--surface-key`), both with
+     `--shadow-raised`. Pressed, a key goes 1px down and its light goes flat. */
   .transport > button {
     display: inline-flex;
     align-items: center;
@@ -195,13 +198,20 @@
     flex: 1 1 calc((var(--art) - 68px) / 2);
     height: 48px;
     padding: 0 24px;
+    border: 1px solid transparent;
     border-radius: var(--radius-control);
+    box-shadow: var(--shadow-raised);
     font-weight: 600;
     transition:
       background var(--dur-micro) var(--ease-enter),
+      box-shadow var(--dur-micro) var(--ease-enter),
       color var(--dur-micro) var(--ease-enter),
       filter var(--dur-micro) var(--ease-enter),
       transform var(--dur-micro) var(--ease-enter);
+  }
+  .transport > button:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: inset 0 0 0 1px var(--line);
   }
   .btn-play {
     background: var(--accent);
@@ -214,13 +224,12 @@
     fill: currentColor;
   }
   .btn-shuffle {
-    background: var(--surface-2);
-    border: 1px solid var(--line);
+    background: var(--surface-key);
     color: var(--text-muted);
   }
   .btn-shuffle:hover:not(:disabled) {
     color: var(--text);
-    background: var(--surface-3);
+    background: linear-gradient(var(--surface-2), var(--surface-2)), var(--surface-key);
   }
   /* The page's own actions stay at the row's right end, level with Play. */
   .actions {

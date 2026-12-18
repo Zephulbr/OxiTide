@@ -61,7 +61,7 @@
   <form onsubmit={save}>
     <label>
       {t("device.nickname")}
-      <input bind:value={name} aria-label={t("device.nickname")} placeholder={device.name} maxlength="64" />
+      <input class="search-input" bind:value={name} aria-label={t("device.nickname")} placeholder={device.name} maxlength="64" />
       <span class="muted hint">{t("device.nicknameHint")}</span>
     </label>
     {#if icons}
@@ -109,16 +109,11 @@
   .field {
     margin-top: 14px;
   }
+  /* The shared field well (app.css `.search-input`, DESIGN §2.19; 2026-12-18),
+     sized here. */
   input {
     width: 100%;
     padding: 8px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-control);
-    background: var(--surface-2);
-    color: var(--text);
-  }
-  input::placeholder {
-    color: var(--text-muted);
   }
   .hint {
     font-size: 12px;

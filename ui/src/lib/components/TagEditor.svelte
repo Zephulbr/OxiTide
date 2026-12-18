@@ -242,6 +242,7 @@
                 <label class="field wide" class:touched={editor.touched.title}>
                   <span class="label">{t("table.column.title")}</span>
                   <input
+                    class="search-input"
                     value={values.title}
                     oninput={(event) => onText("title", event)}
                     autocomplete="off"
@@ -253,7 +254,7 @@
               {#each ["artists", "genres"] as const as key (key)}
                 <div class="field wide" class:touched={editor.touched[key]} class:invalid={editor.errors[key]}>
                   <span class="label" id={`tag-${key}`}>{key === "artists" ? t("info.artists") : t("tagEditor.field.genres")}</span>
-                  <div class="chips" aria-labelledby={`tag-${key}`}>
+                  <div class="chips search-input" aria-labelledby={`tag-${key}`}>
                     {#if !mixed(key)}
                       {#each values[key] as name (name)}
                         <span class="chip">
@@ -283,6 +284,7 @@
               <label class="field" class:touched={editor.touched.album}>
                 <span class="label">{t("table.column.album")}</span>
                 <input
+                  class="search-input"
                   value={values.album}
                   oninput={(event) => onText("album", event)}
                   placeholder={placeholder("album")}
@@ -293,6 +295,7 @@
               <label class="field" class:touched={editor.touched.albumArtist}>
                 <span class="label">{t("tagEditor.field.albumArtist")}</span>
                 <input
+                  class="search-input"
                   value={values.albumArtist}
                   oninput={(event) => onText("albumArtist", event)}
                   placeholder={placeholder("albumArtist")}
@@ -306,6 +309,7 @@
                     <span class="label" id={`tag-${number}`}>{t(label)}</span>
                     <div class="numbers">
                       <input
+                        class="search-input"
                         inputmode="numeric"
                         aria-labelledby={`tag-${number}`}
                         value={number === "trackNumber" && editor.numbering ? "" : values[number]}
@@ -317,6 +321,7 @@
                       />
                       <span class="of">{t("tagEditor.of")}</span>
                       <input
+                        class="search-input"
                         inputmode="numeric"
                         aria-label={t("tagEditor.of")}
                         value={number === "trackNumber" && editor.numbering ? "" : values[total]}
@@ -343,6 +348,7 @@
               <label class="field" class:touched={editor.touched.year} class:invalid={editor.errors.year}>
                 <span class="label">{t("tagEditor.field.year")}</span>
                 <input
+                  class="search-input"
                   value={values.year}
                   oninput={(event) => onText("year", event)}
                   placeholder={placeholder("year") || "2019-05-01"}
@@ -353,6 +359,7 @@
               <label class="field" class:touched={editor.touched.composer}>
                 <span class="label">{t("tagEditor.field.composer")}</span>
                 <input
+                  class="search-input"
                   value={values.composer}
                   oninput={(event) => onText("composer", event)}
                   placeholder={placeholder("composer")}
@@ -372,6 +379,7 @@
               <label class="field wide" class:touched={editor.touched.comment}>
                 <span class="label">{t("tagEditor.field.comment")}</span>
                 <textarea
+                  class="search-input"
                   rows="3"
                   value={values.comment}
                   oninput={(event) => onText("comment", event)}
@@ -525,34 +533,20 @@
   .field.touched .label {
     color: var(--accent);
   }
+  /* The fields are the shared well (app.css `.search-input`, DESIGN §2.19;
+     2026-12-18, owner): its hover wash and accent focus ring. This only sizes
+     them. The chips' box is one field around its chips and a bare input. */
   input:not([type="checkbox"]),
   textarea,
   .chips {
     width: 100%;
     min-width: 0;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-control);
-    background: var(--surface-2);
-    color: var(--text);
     font: inherit;
     font-size: 14px;
-    transition: border-color var(--dur-state) var(--ease-enter);
   }
   input:not([type="checkbox"]),
   textarea {
     padding: 8px 10px;
-  }
-  input:not([type="checkbox"]):hover,
-  textarea:hover,
-  .chips:hover {
-    border-color: color-mix(in srgb, var(--text) 24%, var(--line));
-  }
-  input:not([type="checkbox"]):focus-visible,
-  textarea:focus-visible,
-  .chips:focus-within {
-    border-color: var(--accent);
-    outline: 1px solid var(--accent);
-    outline-offset: -1px;
   }
   input::placeholder,
   textarea::placeholder {
@@ -562,8 +556,9 @@
     min-height: 68px;
     resize: vertical;
   }
+  /* An invalid field keeps its red edge round the well. */
   input.invalid,
-  .field.invalid input,
+  .field.invalid input.search-input,
   .field.invalid .chips {
     border-color: var(--danger);
   }

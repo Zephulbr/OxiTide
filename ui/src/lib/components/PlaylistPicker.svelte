@@ -219,7 +219,7 @@
             <p class="muted">{t("picker.createWith", { count: actions.pendingRows.length })}</p>
           {/if}
           <input
-            class="title-input"
+            class="title-input search-input"
             bind:value={name}
             maxlength={OXITIDE_PLAYLIST_NAME_MAX}
             placeholder={t("picker.titlePlaceholder")}
@@ -228,6 +228,7 @@
           />
           <div class="desc-wrap">
             <textarea
+              class="search-input"
               bind:value={description}
               placeholder={t("picker.descriptionPlaceholder")}
               aria-label={t("picker.descriptionLabel")}
@@ -257,7 +258,7 @@
           </div>
           <div class="fields">
             <input
-              class="title-input"
+              class="title-input search-input"
               bind:value={name}
               placeholder={t("picker.titlePlaceholder")}
               aria-label={t("picker.titleLabel")}
@@ -265,6 +266,7 @@
             />
             <div class="desc-wrap">
               <textarea
+                class="search-input"
                 bind:value={description}
                 placeholder={t("picker.descriptionPlaceholder")}
                 aria-label={t("picker.descriptionLabel")}
@@ -603,13 +605,11 @@
     flex-direction: column;
     gap: 12px;
   }
+  /* The name and description are the shared field well (app.css `.search-input`,
+     DESIGN §2.19; 2026-12-18), sized here. */
   .title-input {
     width: 100%;
     padding: 14px 12px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-control);
-    background: var(--surface-2);
-    color: var(--text);
     font: inherit;
     font-size: 15px;
     font-weight: 600;
@@ -627,10 +627,6 @@
     min-height: 132px;
     resize: vertical;
     padding: 12px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-control);
-    background: var(--surface-2);
-    color: var(--text);
     font: inherit;
   }
   .desc-wrap textarea::placeholder {

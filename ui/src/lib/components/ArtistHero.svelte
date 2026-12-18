@@ -387,19 +387,32 @@
     align-items: center;
     gap: 10px;
   }
+  /* Raised keys (DESIGN §2.19; 2026-12-18, owner): Play on the accent; Shuffle
+     and the heart on the key's fill over a dark glass (the hero's artwork can be
+     bright), all with `--shadow-raised`. Pressed, a key goes 1px down and its
+     light goes flat. */
   .transport > button {
+    --key-glass: color-mix(in srgb, var(--surface-float) 70%, transparent);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 10px;
     height: 52px;
     padding: 0 30px;
+    border: 1px solid transparent;
     border-radius: var(--radius-control);
+    box-shadow: var(--shadow-raised);
     font-size: 16px;
     font-weight: 600;
     transition:
       background var(--dur-micro) var(--ease-enter),
-      color var(--dur-micro) var(--ease-enter);
+      box-shadow var(--dur-micro) var(--ease-enter),
+      color var(--dur-micro) var(--ease-enter),
+      transform var(--dur-micro) var(--ease-enter);
+  }
+  .transport > button:active:not(:disabled) {
+    transform: translateY(1px);
+    box-shadow: inset 0 0 0 1px var(--line);
   }
   .btn-play {
     background: var(--accent);
@@ -412,13 +425,12 @@
     fill: currentColor;
   }
   .btn-shuffle {
-    background: color-mix(in srgb, var(--surface-float) 70%, transparent);
-    border: 1px solid var(--line);
+    background: linear-gradient(var(--surface-key), var(--surface-key)), var(--key-glass);
     color: var(--text-muted);
   }
   .btn-shuffle:hover:not(:disabled) {
     color: var(--text);
-    background: var(--surface-2);
+    background: linear-gradient(var(--surface-2), var(--surface-2)), linear-gradient(var(--surface-key), var(--surface-key)), var(--key-glass);
   }
   .transport > button:disabled {
     opacity: 0.5;
@@ -426,16 +438,15 @@
   .transport > .btn-favorite {
     width: 52px;
     padding: 0;
-    border: 1px solid var(--line);
     border-radius: 999px;
-    background: color-mix(in srgb, var(--surface-float) 70%, transparent);
+    background: linear-gradient(var(--surface-key), var(--surface-key)), var(--key-glass);
     color: var(--text-muted);
   }
   /* The heart's beat, pop and break are FavoriteHeart's; hovering takes the
      accent, as everywhere a heart is. */
   .btn-favorite:hover {
     color: var(--accent);
-    background: var(--surface-2);
+    background: linear-gradient(var(--surface-2), var(--surface-2)), linear-gradient(var(--surface-key), var(--surface-key)), var(--key-glass);
   }
   .btn-favorite.on {
     color: var(--accent);

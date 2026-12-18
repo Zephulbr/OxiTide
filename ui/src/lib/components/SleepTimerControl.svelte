@@ -118,7 +118,7 @@
   <Modal title={t("sleep.title")} onclose={() => (customOpen = false)}>
     <form class="custom" onsubmit={startCustom}>
       <label for="sleep-minutes">{t("sleep.customLabel", { min: 1, max: 1440 })}</label>
-      <input id="sleep-minutes" type="number" min="1" max="1440" step="1" bind:value={customMinutes} />
+      <input id="sleep-minutes" class="search-input" type="number" min="1" max="1440" step="1" bind:value={customMinutes} />
       <button type="submit" disabled={!customValid}>{t("sleep.start")}</button>
     </form>
   </Modal>

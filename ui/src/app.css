@@ -409,8 +409,9 @@ body.dragging [data-drop-refused] * {
   }
 }
 
-/* Tool buttons (page toolbars, settings `Button`): raised keys. Pressed, a key
-   goes down 1px and its light goes flat. */
+/* Tool buttons (page toolbars, settings `Button`): raised keys, on the key's
+   darker fill (`--surface-key`, 2026-12-18). Pressed, a key goes down 1px and its
+   light goes flat. */
 .tool-btn {
   display: inline-flex;
   align-items: center;
@@ -418,7 +419,7 @@ body.dragging [data-drop-refused] * {
   padding: 9px 14px;
   border: 1px solid transparent;
   border-radius: var(--radius-control);
-  background: var(--surface-raised);
+  background: var(--surface-key);
   box-shadow: var(--shadow-raised);
   color: var(--text);
   font-size: 13.5px;
@@ -434,7 +435,7 @@ body.dragging [data-drop-refused] * {
   color: var(--text-muted);
 }
 .tool-btn:hover:not(:disabled) {
-  background: linear-gradient(var(--surface-2), var(--surface-2)), var(--surface-raised);
+  background: linear-gradient(var(--surface-2), var(--surface-2)), var(--surface-key);
 }
 .tool-btn:active:not(:disabled) {
   transform: translateY(1px);
@@ -603,11 +604,11 @@ body.dragging [data-drop-refused] * {
    sizing, but they are keys you press. While the list is open the key is held
    down: sunken. */
 .search-input.select {
-  background: var(--surface-raised);
+  background: var(--surface-key);
   box-shadow: var(--shadow-raised);
 }
 .search-input.select:hover {
-  background: linear-gradient(var(--surface-2), var(--surface-2)), var(--surface-raised);
+  background: linear-gradient(var(--surface-2), var(--surface-2)), var(--surface-key);
 }
 .search-input.select:focus-within {
   box-shadow: var(--shadow-raised);

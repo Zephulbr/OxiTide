@@ -321,8 +321,8 @@ scale. Rack's display is also `.main` but resets both variables (`.main.rack-mai
 keeps its own page padding and small title labels (`rack/DESIGN.md`).
 
 **Detail headers** (`DetailHeader.svelte`: Album, Playlist, Mix, Track radio) put the cover beside one
-column as tall as the cover: the Play/Shuffle row (with the playlist's search: a 48px button
-like Shuffle that widens into the field well, §2.19, while open) sits on
+column as tall as the cover: the Play/Shuffle row (raised keys, §2.19; with the playlist's search:
+a 48px key like Shuffle that widens into the field well while open) sits on
 the cover's bottom edge, and the title block sits 28px above it, 10px apart top to bottom:
 stats (counts like "702 TRACKS" and "2 FANS" in `--accent`), the byline, then the title
 (`clamp(30px, 3.6vw, 48px)`) directly over the buttons; a long title ends in an ellipsis and
@@ -1216,9 +1216,9 @@ mode changes it.
   Composer, then Compilation and Comment across both. Below 600px of form width the cover sits
   beside its buttons above the fields; below 420px the fields are one column (container queries).
   Labels are 12px 500-weight `--text-muted`; a field that was touched turns its label `--accent`.
-  Inputs are 14px on `--surface-2` with a `--line` border and `--radius-control`; hover lifts the
-  border toward `--text`, focus draws it in `--accent`. A field with a problem takes a `--danger`
-  border and a 12px `--danger` line under it. The footer is the shared `DialogFooter` with the shared
+  Inputs are 14px in the field well (§2.19; 2026-12-18, owner: they were `--surface-2` boxes with a
+  `--line` border): its `--surface-1` hover wash and its 1.5px accent ring on focus. A field with a
+  problem takes a `--danger` border round the well and a 12px `--danger` line under it. The footer is the shared `DialogFooter` with the shared
   `Button`s (Cancel secondary, Save primary: the `.tool-btn` recipe every other button uses, which
   Rack skins as a key); the cover buttons are quiet rows that take `--surface-2` on hover.
 - **Several files**: a field they share shows its value; one they differ on is empty with the
@@ -1640,7 +1640,7 @@ Every element reads the semantic tokens, and none branches on mode.
     corners, `--shadow-glass`, and the open list's 170ms drop. Hidden, it stays in the document:
     every draggable row's `aria-describedby` points at it. It replaced the sources' and the
     playlists' hint lines.
-  - **Source rows:** 36px raised keys (`--surface-raised` + `--shadow-raised`, 2026-12-17; the
+  - **Source rows:** 36px raised keys (`--surface-key` + `--shadow-raised`, 2026-12-17, §2.19; the
     lifted one adds `--shadow-panel`), 4px apart, each with
     the marker slot, the name in small caps, a chevron (open: its pages show under it), the eye
     (`eye` / `eye-off`; a hidden source's row dims to 55%) and a grip.
@@ -1727,17 +1727,28 @@ Every element reads the semantic tokens, and none branches on mode.
 The rule (owner): what you press is a raised key lit from above; what you type into or slide along
 is a well; the plate means chosen, on, or how much. Every control keeps a transparent 1px border,
 so contrast themes still frame it. Rack skins its own keys and readouts and is not changed.
-- **Buttons** (`.tool-btn` in app.css, settings `Button`): raised keys, `--surface-raised` +
+- **Buttons** (`.tool-btn` in app.css, settings `Button`): raised keys, `--surface-key` +
   `--shadow-raised`, with a `--surface-2` wash on hover. Pressed (`:active`) a key goes 1px down
   and its light goes flat (a 1px inset `--line` only). Primary keeps the accent fill on the same
-  key; danger keeps its tint.
+  key; danger keeps its tint. A key's fill is darker than the plate's (owner, 2026-12-18: the grey
+  keys read too light; 4% in place of 11%), so the lit edge and the shadow carry it and what is
+  chosen stands out from what you press.
+- **Play and Shuffle** (2026-12-18, owner; `DetailHeader` on album, playlist, mix and radio pages,
+  and the artist page's hero): the same keys. Play keeps the accent fill, Shuffle the key's fill,
+  both `--shadow-raised` and the 1px press. A playlist's closed search button is Shuffle's key.
+  Over the artist's artwork, Shuffle and the heart lay the key's fill over a dark glass (70%
+  `--surface-float`), so they stay readable over bright art.
 - **Dropdown keys** (settings `Select`, `SortSelect`; they share the field class for their size):
-  raised keys, sunken (`--surface-sunken` + `--shadow-sunken`) while their list is open.
+  raised keys on the key's fill, sunken (`--surface-sunken` + `--shadow-sunken`) while their list
+  is open.
 - **The chosen option** in an open list sits on the choice control's plate: a 16% accent wash
   over `--surface-raised`, `--shadow-raised`, 6px radius, 600.
 - **Fields and search** (`.search-input`: settings text fields, page filters, track filters,
-  Settings' search; and since 2026-12-18, owner, every search bar: Home's and Explore's search,
-  a playlist's search once it opens, and a dropdown list's filter): a deeper well: `--well-deep`,
+  Settings' search; since 2026-12-18, owner, every search bar: Home's and Explore's search,
+  a playlist's search once it opens, and a dropdown list's filter; and every dialog's field: the
+  rename and new folder dialogs, the add-to-playlist picker's name and description, the device
+  nickname, the TIDAL sign-in's paste box, the sleep timer's minutes and the tag editor, whose
+  chips box is one well round its chips): a deeper well: `--well-deep`,
   with `inset 0 1px 3px var(--inset-deep)`, a 1px inset `--line` and a lit lower lip
   (`0 1px 0 var(--lip)`); hover washes it with `--surface-1`. Focus adds a 1.5px inset ring at 70%
   in place of the old glow: the accent, or the field's `--field-ring` (a scoped search field's
@@ -1785,6 +1796,9 @@ so contrast themes still frame it. Rack skins its own keys and readouts and is n
   light: a white lip, a 20% warm-ink shade, a 10% warm-ink well. Studio Black: a black well with
   no shade and an 8% lip. Studio has no blur, so `--glass-fill` is its opaque `--surface-float`
   (Rack too). Forced colours: `Canvas`, no shadows.
+  `--surface-key` (2026-12-18), a key's fill beside the plate's `--surface-raised`: dark 4% warm
+  light (11% for the plate), Studio 4% white; light keeps its white paper (the plate's 78%), and
+  Studio Black its `#1a1a1a` lift, since no shadow lifts a key there.
 
 ## 3. Where things live
 
