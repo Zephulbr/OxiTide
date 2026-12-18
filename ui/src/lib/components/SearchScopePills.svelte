@@ -65,6 +65,7 @@
     background: color-mix(in srgb, var(--bg) 40%, transparent);
   }
   button {
+    --plate-wash: color-mix(in srgb, var(--tone) 22%, transparent);
     display: inline-flex;
     align-items: center;
     height: 26px;
@@ -76,13 +77,23 @@
     white-space: nowrap;
     transition:
       background var(--dur-view) var(--ease-enter),
+      box-shadow var(--dur-view) var(--ease-enter),
       color var(--dur-state) var(--ease-enter);
+  }
+  button[data-source-tone="all"] {
+    --plate-wash: transparent;
   }
   button:hover:not(.active) {
     color: var(--text);
   }
+  /* The picked one sits on the choice control's raised plate (DESIGN §2.19;
+     2026-12-18, owner: it had a flat fill), washed with its source's colour,
+     plain on All; the wash is an inset shadow so it fades with the shadows. */
   button.active {
-    background: color-mix(in srgb, var(--tone) 26%, transparent);
+    background: var(--surface-raised);
+    box-shadow:
+      var(--shadow-raised),
+      inset 0 0 0 999px var(--plate-wash);
     color: var(--text);
   }
   button.active :global(svg) {

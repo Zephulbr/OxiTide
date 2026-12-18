@@ -321,7 +321,8 @@ scale. Rack's display is also `.main` but resets both variables (`.main.rack-mai
 keeps its own page padding and small title labels (`rack/DESIGN.md`).
 
 **Detail headers** (`DetailHeader.svelte`: Album, Playlist, Mix, Track radio) put the cover beside one
-column as tall as the cover: the Play/Shuffle row (with the playlist's search pill) sits on
+column as tall as the cover: the Play/Shuffle row (with the playlist's search: a 48px button
+like Shuffle that widens into the field well, §2.19, while open) sits on
 the cover's bottom edge, and the title block sits 28px above it, 10px apart top to bottom:
 stats (counts like "702 TRACKS" and "2 FANS" in `--accent`), the byline, then the title
 (`clamp(30px, 3.6vw, 48px)`) directly over the buttons; a long title ends in an ellipsis and
@@ -490,7 +491,7 @@ centred. Every page-link row uses tiles, even when it carries image ids (they ar
 square covers).
 
 **Explore header**: the title keeps the page-title step; under it the search field is
-the page's centred hero (48px, `min(680px, 100%)`, panel shadow), then one centred row of
+the page's centred hero (48px, `min(680px, 100%)`, the field well of §2.19), then one centred row of
 pill chips the same width (recent searches with the history icon, top artists from
 listening history with the user icon); chips that would wrap are clipped by the row's
 fixed height. With a scope switch they rest beside its lip instead (Scope switch below). Untitled quick-link rows (New, Top, HiRes, …) follow "New to you".
@@ -549,15 +550,17 @@ Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
   patched on). Explore draws them itself (`.outline`; the input is `SearchField`'s `frame={false}`,
   clear) as one CSS `shape()`: the field's `--radius-control` corners, a 9px concave fillet each side of
   the lip, the lip's foot with 16px bottom corners. One shape, so no hairline crosses the join and the
-  translucent `--surface-2` fill never doubles; the line is the shape less itself 1px in, and the lip's
-  edges are rounded to whole pixels so it stays crisp. Hover lifts the whole fill to `--surface-3`.
-  The light sits behind both.
-- **Focus** (owner pick "A + B's light + a bleed", 2026-12-08): the whole outline takes the scope's
-  colour (`--tone` at 70%; All `--text-muted`), its colour bleeds inwards (a 24% `--tone` wash,
-  `--scope-bleed`, registered in app.css so it fades: everything outside the shape in that colour,
-  blurred 5px like a 10px inset shadow and clipped to the inside, so it follows the fillets too), the
-  fill lifts to `--surface-3`, and the scope's light rises. The outline is the focus ring: the input
-  draws none (contrast themes keep a `Highlight` ring).
+  translucent fill never doubles; the line is the shape less itself 1px in, and the lip's edges are
+  rounded to whole pixels so it stays crisp. The light sits behind both.
+- **The well** (2026-12-18, owner: the search bars take the fields' look, §2.19): the shape is drawn
+  as the field recipe, field and lip together. A `--well-deep` fill; the shade (everything outside
+  the shape, 1px lower, in `--inset-deep`, blurred 1.5px like the recipe's 3px inset shadow and
+  clipped to the inside, so it follows the fillets too); the 1px `--line`; and the lit lip (the shape
+  1px lower, less itself, in `--lip`). Hover washes the fill with `--surface-1`.
+- **Focus** (owner pick "A + B's light", 2026-12-08; the ring 2026-12-18): the line becomes the
+  well's 1.5px ring in the scope's colour (`--tone` at 70%; All `--text-muted`), and the scope's light
+  rises. An inward wash of the colour (`--scope-bleed`) went with the glows. The outline is the focus
+  ring: the input draws none (contrast themes keep a `Highlight` ring).
 - **The pocket** (owner idea, 2026-12-08; it replaced the recent-searches dropdown, which looked out of
   place over the lip): for as long as the field has focus, typing included, once there is any recent
   search (owner, 2026-12-08: opening and closing as matches came and went was busy), both of the
@@ -577,8 +580,10 @@ Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
   motion the shape changes at once and only the content fades. Home, which has no lip, keeps the
   dropdown.
 - **The thumb** is a pill one column wide (the options are equal columns, so it moves by index in CSS,
-  never by a measured width). It takes the picked source's colour: a 22% `--tone` fill, a 42% inset
-  ring, and the picked option's icon in `--tone`. On All it is neutral. It glides over 1.5 × `--dur-view`.
+  never by a measured width). It is the choice control's raised plate (2026-12-18, owner, §2.19: a
+  22% `--tone` fill and a 42% inset ring before): `--surface-raised` with `--shadow-raised`, washed
+  with the picked source's colour (22% `--tone`, an inset shadow so it fades with the shadows), and
+  the picked option's icon in `--tone`. On All it is the plain plate. It glides over 1.5 × `--dur-view`.
 - **Source colours:** `--source-tidal` (#5ecde4; light #12839a) and `--source-local` (#e0a062; light
   #a8621f) in tokens.css / themes.css. `data-source-tone="<kind>"` maps them onto `--tone` (app.css); a
   source with no colour of its own takes `--text-muted`. Fixed, not the cover accent, so the sources stay
@@ -616,12 +621,13 @@ field's end, so Home's masthead stays one row. It holds the same options and rem
 Explore's, and a submitted search opens Explore on it.
 - **The pills:** in a recess of the field (2px padding, `--bg` at 40%), each option is its 14px icon on
   a 26px pill. Only the picked one opens its name (12.5px/600; the width opens over 1.5 ×
-  `--dur-view`, capped at 80px) on a 26% `--tone` fill, with its icon in `--tone`. The others name
-  themselves in their tooltip and accessible name.
-- **The field** is then drawn as a box (the `.search-input` recipe) around a bare input, followed by
-  the × and the pills, so they never cover the text. Its focus is Explore's: the border in the scope's
-  colour, the inward `--scope-bleed` wash (one inset shadow, the box being one piece) and the light's
-  rise.
+  `--dur-view`, capped at 80px) on Explore's raised plate (2026-12-18; a 26% `--tone` fill before):
+  `--surface-raised`, `--shadow-raised` and a 22% `--tone` wash (plain on All), with its icon in
+  `--tone`. The others name themselves in their tooltip and accessible name.
+- **The field** is then drawn as a box (the `.search-input` well, §2.19) around a bare input, followed
+  by the × and the pills, so they never cover the text. Its focus is Explore's: the well's ring in the
+  scope's colour (`--field-ring`) and the light's rise. It has no drop shadow (a well is sunken; the
+  panel shadow went on 2026-12-18), nor does the field without pills.
 - **Shared with Explore:** the field's icon and colour follow the scope, and the scope's light
   (`ScopeLight.svelte`, AR-11) sits behind the field in `.home-search`.
 
@@ -1761,10 +1767,16 @@ so contrast themes still frame it. Rack skins its own keys and readouts and is n
 - **The chosen option** in an open list sits on the choice control's plate: a 16% accent wash
   over `--surface-raised`, `--shadow-raised`, 6px radius, 600.
 - **Fields and search** (`.search-input`: settings text fields, page filters, track filters,
-  Settings' search): a deeper well: `--well-deep`, with `inset 0 1px 3px var(--inset-deep)`, a 1px
-  inset `--line` and a lit lower lip (`0 1px 0 var(--lip)`); hover washes it with `--surface-1`.
-  Focus adds a 1.5px inset ring of the accent at 70% in place of the old glow. The choice
-  control's track stays the plain sunken well. Profile editor's fields keep their own recipe.
+  Settings' search; and since 2026-12-18, owner, every search bar: Home's and Explore's search,
+  a playlist's search once it opens, and a dropdown list's filter): a deeper well: `--well-deep`,
+  with `inset 0 1px 3px var(--inset-deep)`, a 1px inset `--line` and a lit lower lip
+  (`0 1px 0 var(--lip)`); hover washes it with `--surface-1`. Focus adds a 1.5px inset ring at 70%
+  in place of the old glow: the accent, or the field's `--field-ring` (a scoped search field's
+  scope colour, §2.1's Scope switch). The ring is the focus: the app's 2px focus outline is off
+  on fields (owner, 2026-12-18: around the ring it read as a double border), and only contrast
+  themes, which drop the ring, draw a `Highlight` outline 2px inside the edge. Dropdown keys
+  keep the outline. The choice control's track stays the plain sunken well. Profile editor's
+  fields keep their own recipe.
 - **Switch** (`settings/Toggle.svelte`, the plate switch): a 50 × 26 well (9px radius,
   `--surface-sunken` + `--shadow-sunken`) with two 22 × 20 slots; a 22 × 20 plate (6px radius, 3px
   in from the sides, 1px higher than centred) moves to the slot that is set, with the choice

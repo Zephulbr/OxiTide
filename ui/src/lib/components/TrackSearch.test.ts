@@ -23,6 +23,14 @@ describe("TrackSearch", () => {
     expect(isOpen()).toBe(false);
   });
 
+  it("is a button while closed and the shared field well once open", async () => {
+    render(TrackSearch, { view: fakeView() });
+    const box = document.querySelector(".track-search")!;
+    expect(box.classList.contains("search-input")).toBe(false);
+    await fireEvent.click(screen.getByLabelText("Filter tracks"));
+    expect(box.classList.contains("search-input")).toBe(true);
+  });
+
   it("stays open on an outside click once text is typed, and the x closes it", async () => {
     const view = fakeView();
     render(TrackSearch, { view });
