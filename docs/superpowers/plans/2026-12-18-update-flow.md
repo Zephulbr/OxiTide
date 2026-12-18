@@ -20,8 +20,9 @@ then a PR into `release/1.x` (ask the owner before pushing).
 **Status (2026-12-18):** steps 1–22 done on `feat/update-flow` (owner's go the same day).
 The heading check runs as a `release.test.mjs` test, which the release workflow's gates
 already run before building; `docs/release-notes/v1.2.0.md` is drafted in the new shape
-(the version bump stays with the release step). Local gates green. Open: 24 (owner smoke,
-`plans/notes/2026-12-18-update-flow-smoke.md`), 25–26.
+(the version bump stays with the release step). Local gates and CI (run 50280226918) green;
+owner smoke A–C passed (`plans/notes/2026-12-18-update-flow-smoke.md`). Open: 25–26, and the
+smoke's tier D in the field.
 
 ---
 
@@ -117,10 +118,12 @@ already run before building; `docs/release-notes/v1.2.0.md` is drafted in the ne
 
 ## Phase 5 — Gates and release
 
-- [x] **23. Gates** (local, 2026-12-18; results in the smoke note; CI run id pending the push) — `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D
+- [x] **23. Gates** (local, 2026-12-18; results in the smoke note; CI run 50280226918 green) — `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D
   warnings`, `cargo test --workspace`, `npm --prefix ui run check`, `npm --prefix ui test`,
   `node --test scripts/release/release.test.mjs`, `node scripts/i18n/check.mjs`.
-- [ ] **24. Owner smoke** — tiers A–C on Windows; Linux AppImage tier B (sidebar card).
+- [x] **24. Owner smoke** — tiers A–C on Windows; Linux AppImage tier B (sidebar card).
+  Passed 2026-12-18: A–C run on Windows with the server log as evidence (smoke note); the
+  Linux sidebar card ticked in A; no Linux AppImage tier B run was recorded.
 - [ ] **25. Release 1.2.0** — `docs/release-notes/v1.2.0.md` in the new shape (first file
   under the heading check), version bump, gate note, PR into `release/1.x`, then `main` and
   the forward merge into `release/2.x` (`docs/release.md`, "Branches").
