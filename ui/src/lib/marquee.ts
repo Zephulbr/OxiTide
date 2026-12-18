@@ -2,7 +2,7 @@
 /// and "From …" lines, the detail pages' titles). Only while the pointer rests
 /// on the host (AR-2: nothing idles), never under reduced motion. At rest each
 /// line keeps its ellipsis; on hover a line that overflows keeps it through a
-/// first hold, then slides to its end, holds, slides back, holds, and repeats;
+/// short first pause, then slides to its end, holds, slides back, holds, and repeats;
 /// on leave it eases home. A line that overflows also carries its full text as
 /// a tooltip, so it can be read whole without waiting (or without motion).
 
@@ -10,8 +10,10 @@
 export const MARQUEE_SPEED_PX_S = 30;
 /// Longest single pass: a very long line travels faster rather than longer.
 export const MARQUEE_MAX_TRAVEL_MS = 5000;
-/// Pause at each end, and before the first pass.
+/// Pause at each end of a pass.
 export const MARQUEE_HOLD_MS = 1200;
+/// Pause before the first pass: short, so hovering reads as a response.
+export const MARQUEE_START_MS = 500;
 /// Lines that overflow by less than this keep their ellipsis.
 const MIN_OVERFLOW_PX = 3;
 
@@ -96,7 +98,7 @@ export function marquee(host: HTMLElement) {
     pending = setTimeout(() => {
       pending = undefined;
       for (const { box, text, overflow } of moving) slide(box, text, overflow);
-    }, MARQUEE_HOLD_MS);
+    }, MARQUEE_START_MS);
   }
 
   function stop() {

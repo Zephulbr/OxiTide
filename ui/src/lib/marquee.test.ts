@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MARQUEE_HOLD_MS, MARQUEE_MAX_TRAVEL_MS, MARQUEE_SPEED_PX_S, marquee, marqueeTiming } from "./marquee";
+import {
+  MARQUEE_HOLD_MS,
+  MARQUEE_MAX_TRAVEL_MS,
+  MARQUEE_SPEED_PX_S,
+  MARQUEE_START_MS,
+  marquee,
+  marqueeTiming,
+} from "./marquee";
 
 describe("marqueeTiming", () => {
   it("travels at a fixed reading speed with a hold at each end", () => {
@@ -56,14 +63,15 @@ describe("marquee action", () => {
     document.body.innerHTML = "";
   });
 
-  it("keeps the ellipsis through the first hold, then slides", () => {
+  it("keeps the ellipsis through the first pause, then slides", () => {
     const { host, box, inner, animate } = mount("Ado THE FIRST WORLD TOUR", 200);
     host.dispatchEvent(new Event("pointerenter"));
+    vi.advanceTimersByTime(MARQUEE_START_MS - 1);
     expect(box.style.textOverflow).toBe("");
     expect(inner.style.display).toBe("");
     expect(animate).not.toHaveBeenCalled();
 
-    vi.advanceTimersByTime(MARQUEE_HOLD_MS);
+    vi.advanceTimersByTime(1);
     expect(box.style.textOverflow).toBe("clip");
     expect(inner.style.display).toBe("inline-block");
     expect(animate).toHaveBeenCalledOnce();
@@ -73,7 +81,7 @@ describe("marquee action", () => {
     const { host, box, animate } = mount("Ado THE FIRST WORLD TOUR", 200);
     host.dispatchEvent(new Event("pointerenter"));
     host.dispatchEvent(new Event("pointerleave"));
-    vi.advanceTimersByTime(MARQUEE_HOLD_MS * 2);
+    vi.advanceTimersByTime(MARQUEE_START_MS * 2);
     expect(animate).not.toHaveBeenCalled();
     expect(box.style.textOverflow).toBe("");
   });
@@ -92,7 +100,7 @@ describe("marquee action", () => {
     reducedMotion = true;
     const { host, box, animate } = mount("Ado THE FIRST WORLD TOUR", 200);
     host.dispatchEvent(new Event("pointerenter"));
-    vi.advanceTimersByTime(MARQUEE_HOLD_MS * 2);
+    vi.advanceTimersByTime(MARQUEE_START_MS * 2);
     expect(box.title).toBe("Ado THE FIRST WORLD TOUR");
     expect(animate).not.toHaveBeenCalled();
     expect(box.style.textOverflow).toBe("");
@@ -108,7 +116,7 @@ describe("marquee action", () => {
     const { host, animate, action } = mount("Ado THE FIRST WORLD TOUR", 200);
     host.dispatchEvent(new Event("pointerenter"));
     action.destroy();
-    vi.advanceTimersByTime(MARQUEE_HOLD_MS * 2);
+    vi.advanceTimersByTime(MARQUEE_START_MS * 2);
     expect(animate).not.toHaveBeenCalled();
   });
 });
