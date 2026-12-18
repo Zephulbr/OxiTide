@@ -619,7 +619,7 @@
          well: the lit lip under it, its fill, the shade inside its top edge, and
          its line. -->
     <div class="outline" aria-hidden="true">
-      <div class="lit"><div></div></div>
+      <div class="lit-lip"><div></div></div>
       <div class="fill"></div>
       <div class="shade"><div><div></div></div></div>
       <div class="edge"></div>
@@ -986,8 +986,10 @@
     position: absolute;
     inset: 0;
   }
-  /* Everything but the shape, for the lip and the shade. */
-  .lit,
+  /* Everything but the shape, for the lip and the shade. Not `.lit`: that is
+     app.css's global lit-edge panel, whose fill and edge gradient then filled
+     the recesses either side of the lip. */
+  .lit-lip,
   .shade > div > div {
     clip-path: shape(
       evenodd from -40px -40px,
@@ -999,7 +1001,7 @@
       var(--shape)
     );
   }
-  .lit > div {
+  .lit-lip > div {
     background: var(--lip);
     clip-path: shape(from var(--R) 0, var(--shape));
     transform: translateY(1px);
