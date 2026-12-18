@@ -59,7 +59,7 @@
         {/if}
         {#if byline}<p class="subtitle">{@render byline()}</p>
         {:else if subtitle}<p class="subtitle">{subtitle}</p>{/if}
-        <!-- A long title ends in an ellipsis; hovering shows it whole as a
+        <!-- A long title fades out at its edge; hovering shows it whole as a
              tooltip and slides it along (lib/marquee.ts, as the player bar's lines). -->
         <h2 use:marquee><span class="title-line" data-marquee><span>{title}</span></span></h2>
       </div>
@@ -146,10 +146,10 @@
     line-height: 1.1;
   }
   .title-line {
+    --marquee-fade: 36px;
     display: block;
     overflow: hidden;
     white-space: nowrap;
-    text-overflow: ellipsis;
     padding-bottom: 0.1em;
   }
   .subtitle {

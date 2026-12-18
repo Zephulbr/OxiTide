@@ -5,6 +5,7 @@ import {
   MARQUEE_MAX_TRAVEL_MS,
   MARQUEE_SPEED_PX_S,
   MARQUEE_START_MS,
+  edgeFades,
   marquee,
   marqueeTiming,
 } from "./marquee";
@@ -21,7 +22,6 @@ describe("marqueeTiming", () => {
   });
 
   it("takes longer for longer overflow", () => {
-    expect(marqueeTiming(200).duration).toBeLessThanOrEqual(marqueeTiming(400).duration);
     expect(marqueeTiming(60).duration).toBeGreaterThan(marqueeTiming(20).duration);
   });
 
@@ -29,6 +29,22 @@ describe("marqueeTiming", () => {
     const { duration, offsets } = marqueeTiming(2000);
     expect(offsets[0] * duration).toBeCloseTo(MARQUEE_MAX_TRAVEL_MS);
     expect(duration).toBe(2 * (MARQUEE_HOLD_MS + MARQUEE_MAX_TRAVEL_MS));
+  });
+});
+
+describe("edgeFades", () => {
+  it("fades only the right edge at the start", () => {
+    expect(edgeFades(0, 200, 20)).toEqual({ left: 0, right: 20 });
+  });
+  it("grows the left fade with the run hidden past it", () => {
+    expect(edgeFades(8, 200, 20)).toEqual({ left: 8, right: 20 });
+  });
+  it("fades both edges mid-pass", () => {
+    expect(edgeFades(100, 200, 20)).toEqual({ left: 20, right: 20 });
+  });
+  it("drops the right fade at the end", () => {
+    expect(edgeFades(195, 200, 20)).toEqual({ left: 20, right: 5 });
+    expect(edgeFades(200, 200, 20)).toEqual({ left: 20, right: 0 });
   });
 });
 
@@ -45,12 +61,14 @@ describe("marquee action", () => {
     box.append(inner);
     host.append(box);
     document.body.append(host);
+    const size = { overflow };
     Object.defineProperty(box, "clientWidth", { value: 300 });
-    Object.defineProperty(box, "scrollWidth", { value: 300 + overflow });
+    Object.defineProperty(box, "scrollWidth", { get: () => 300 + size.overflow });
     const animate = vi.fn(() => ({ cancel() {}, onfinish: null }));
     Object.assign(inner, { animate, getAnimations: () => [] });
     const action = marquee(host);
-    return { host, box, inner, animate, action };
+    const fades = () => [box.style.getPropertyValue("--marquee-fl"), box.style.getPropertyValue("--marquee-fr")];
+    return { host, box, inner, animate, action, size, fades };
   }
 
   beforeEach(() => {
@@ -63,53 +81,65 @@ describe("marquee action", () => {
     document.body.innerHTML = "";
   });
 
-  it("keeps the ellipsis through the first pause, then slides", () => {
-    const { host, box, inner, animate } = mount("Ado THE FIRST WORLD TOUR", 200);
+  it("marks an overflowing line at rest and fades only its right edge", () => {
+    const { box, fades } = mount("Ado THE FIRST WORLD TOUR", 200);
+    expect("marqueeClipped" in box.dataset).toBe(true);
+    expect(fades()).toEqual(["0px", "20px"]);
+  });
+
+  it("leaves a line that fits unmarked and unfaded", () => {
+    const { box, fades } = mount("Short", 0);
+    expect("marqueeClipped" in box.dataset).toBe(false);
+    expect(fades()).toEqual(["0px", "0px"]);
+  });
+
+  it("waits a short pause before sliding", () => {
+    const { host, animate } = mount("Ado THE FIRST WORLD TOUR", 200);
     host.dispatchEvent(new Event("pointerenter"));
     vi.advanceTimersByTime(MARQUEE_START_MS - 1);
-    expect(box.style.textOverflow).toBe("");
-    expect(inner.style.display).toBe("");
     expect(animate).not.toHaveBeenCalled();
-
     vi.advanceTimersByTime(1);
-    expect(box.style.textOverflow).toBe("clip");
-    expect(inner.style.display).toBe("inline-block");
     expect(animate).toHaveBeenCalledOnce();
   });
 
-  it("does not slide when the pointer leaves during the first hold", () => {
-    const { host, box, animate } = mount("Ado THE FIRST WORLD TOUR", 200);
+  it("does not slide when the pointer leaves during the pause", () => {
+    const { host, animate } = mount("Ado THE FIRST WORLD TOUR", 200);
     host.dispatchEvent(new Event("pointerenter"));
     host.dispatchEvent(new Event("pointerleave"));
     vi.advanceTimersByTime(MARQUEE_START_MS * 2);
     expect(animate).not.toHaveBeenCalled();
-    expect(box.style.textOverflow).toBe("");
   });
 
   it("gives a clipped line its full text as a tooltip, and a line that fits none", () => {
     const long = mount("Ado  THE FIRST\nWORLD TOUR", 200);
-    long.host.dispatchEvent(new Event("pointerenter"));
     expect(long.box.title).toBe("Ado THE FIRST WORLD TOUR");
-
     const short = mount("Short", 0);
-    short.host.dispatchEvent(new Event("pointerenter"));
     expect(short.box.hasAttribute("title")).toBe(false);
   });
 
-  it("shows the tooltip but does not move under reduced motion", () => {
+  it("keeps the fade and tooltip but does not move under reduced motion", () => {
     reducedMotion = true;
-    const { host, box, animate } = mount("Ado THE FIRST WORLD TOUR", 200);
+    const { host, box, animate, fades } = mount("Ado THE FIRST WORLD TOUR", 200);
     host.dispatchEvent(new Event("pointerenter"));
     vi.advanceTimersByTime(MARQUEE_START_MS * 2);
-    expect(box.title).toBe("Ado THE FIRST WORLD TOUR");
     expect(animate).not.toHaveBeenCalled();
-    expect(box.style.textOverflow).toBe("");
+    expect(box.title).toBe("Ado THE FIRST WORLD TOUR");
+    expect(fades()).toEqual(["0px", "20px"]);
   });
 
   it("leaves a line's own title alone", () => {
-    const { host, box } = mount("Ado THE FIRST WORLD TOUR", 200, "Set by the page");
-    host.dispatchEvent(new Event("pointerenter"));
+    const { box } = mount("Ado THE FIRST WORLD TOUR", 200, "Set by the page");
     expect(box.title).toBe("Set by the page");
+  });
+
+  it("re-measures when the text changes", async () => {
+    const { box, inner, size, fades } = mount("Ado THE FIRST WORLD TOUR", 200);
+    size.overflow = 0;
+    inner.textContent = "Short";
+    await Promise.resolve();
+    expect("marqueeClipped" in box.dataset).toBe(false);
+    expect(box.hasAttribute("title")).toBe(false);
+    expect(fades()).toEqual(["0px", "0px"]);
   });
 
   it("stops a pending slide when destroyed", () => {

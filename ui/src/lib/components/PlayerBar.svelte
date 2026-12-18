@@ -711,16 +711,15 @@
       transform: translateY(calc(var(--rise) * 0.4));
     }
   }
+  /* The three lines fade at a clipped edge (app.css, lib/marquee.ts). */
   .title {
     font-size: 15px;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
   .artist {
     font-size: 12px;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
   .artist :global(.name-link:hover) {
@@ -733,7 +732,6 @@
     font-size: 11px;
     color: var(--text-muted);
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
   .from-label {
