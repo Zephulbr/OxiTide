@@ -23,8 +23,9 @@
     label: string;
     onchange: (value: T) => void;
     disabled?: boolean;
-    /// Regular for Settings and pages; small for tight spots (the sidebar's Arrange).
-    size?: "regular" | "small";
+    /// Regular for Settings and pages; small for tight spots; medium, the small type with more
+    /// room (the sidebar's Arrange).
+    size?: "regular" | "medium" | "small";
   } = $props();
 
   let track = $state<HTMLElement | null>(null);
@@ -66,7 +67,7 @@
 </script>
 
 <!-- svelte-ignore a11y_interactive_supports_focus -->
-<div class="segmented" class:small={size === "small"} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} onkeydown={onKeydown} bind:this={track}>
+<div class="segmented" class:small={size === "small"} class:medium={size === "medium"} role="radiogroup" aria-label={label} aria-disabled={disabled || undefined} onkeydown={onKeydown} bind:this={track}>
   {#each options as option, i (option.value)}
     {@const active = i === chosen}
     <button
@@ -82,7 +83,7 @@
       }}
     >
       {#if active}<span class="plate" data-plate aria-hidden="true"></span>{/if}
-      {#if option.icon}<Icon name={option.icon} size={size === "small" ? 12 : 14} />{/if}
+      {#if option.icon}<Icon name={option.icon} size={size === "regular" ? 14 : 12} />{/if}
       {option.label}
     </button>
   {/each}
@@ -119,12 +120,18 @@
     font-weight: 500;
     white-space: nowrap;
   }
-  .small button {
+  .small button,
+  .medium button {
     gap: 4px;
     padding: 3px 8px;
     border-radius: calc(var(--radius-control) - 1px);
     font-size: 11.5px;
     font-weight: 700;
+  }
+  /* Medium: the regular track, the small type, and 4px 11px options (Arrange's picks,
+     2026-12-18: the small options felt cramped there). */
+  .medium button {
+    padding: 4px 11px;
   }
   button:hover:not(.active):not(:disabled) {
     color: var(--text);
@@ -133,7 +140,8 @@
     color: var(--text);
     font-weight: 600;
   }
-  .small button.active {
+  .small button.active,
+  .medium button.active {
     font-weight: 700;
   }
   button.active :global(svg) {

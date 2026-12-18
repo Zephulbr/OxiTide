@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { t } from "./i18n.svelte";
-import { sourceStatus } from "./sourceStatus";
+import { showsCurrent, sourceStatus } from "./sourceStatus";
 
 const scanning = { kind: "scanning", done: 42, total: 100 } as const;
 
@@ -52,6 +52,15 @@ describe("a source's status in the sidebar", () => {
       text: t("source.state.signed_out"),
     });
     expect(sourceStatus("unavailable", undefined, scanning, true).marker).toBe("attention");
+  });
+
+  it("keeps a coloured logo while a playlist row holds the record; a record gives way", () => {
+    // Drawn with its logo: the colour is no record, so the row holding the record leaves it.
+    expect(showsCurrent(true, false, true)).toBe(true);
+    // Drawn with the record: one record in the sidebar, so the row has it.
+    expect(showsCurrent(true, true, true)).toBe(false);
+    expect(showsCurrent(true, true, false)).toBe(true);
+    expect(showsCurrent(false, false, false)).toBe(false);
   });
 
   it("shows a failure, with its detail in the label only", () => {

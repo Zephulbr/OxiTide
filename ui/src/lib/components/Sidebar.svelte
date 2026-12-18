@@ -57,7 +57,8 @@
     hoverExpand?: boolean;
     /// Playback is running (spins the playing playlist's mark).
     playing?: boolean;
-    /// The source key of the current track, playing or paused (its source shows the record).
+    /// The source key of the current track, playing or paused (its source shows it: its logo
+    /// coloured, or the record).
     nowSource?: string | null;
     /// A change the sidebar could not save (the sources' order).
     onError?: (failure: unknown) => void;
@@ -346,6 +347,8 @@
   /// (always listed), or a TIDAL playlist while TIDAL is open and its tree draws the row (not
   /// inside a closed folder, not filtered out). A row scrolled out of view still counts, so the
   /// record never jumps while scrolling. The rail lists no rows: its source key keeps the record.
+  /// That row then holds the record; a source drawn with its logo keeps the logo coloured, and
+  /// only one drawn with the record gives it up (`showsCurrent`).
   const rowHoldsRecord = $derived.by(() => {
     const id = playSource.playlistId;
     if (rail || id === null) return false;
@@ -357,9 +360,6 @@
     );
     return tidalOpen && treeShowsPlaylist(collection, playlistPrefs.prefs.filter, id);
   });
-  /// The source that shows the record: the current track's, unless a listed row holds it. Its
-  /// marker then falls through to its next state (the ring, a dot, or nothing).
-  const recordSource = $derived(rowHoldsRecord ? null : nowSource);
 
   function dropStateOf(id: string): "target" | "refused" | null {
     if (dragDrop.targetKey !== playlistDropKey(id)) return null;
@@ -401,6 +401,11 @@
 </script>
 
 <svelte:window onpointerdown={onWindowPointerDown} />
+
+<!-- A pinned playlist row's end: the pin, shown on the row's hover and keyboard focus. -->
+{#snippet pinMark()}
+  <span class="pin-mark" aria-hidden="true"><Icon name="pin" size={14} /></span>
+{/snippet}
 
 {#snippet navItem(route: Route, label: string, icon: "home" | "search" | "history" | "settings", title: string = label)}
   {@const active = nav.route.name === route.name}
@@ -566,14 +571,10 @@
               zone={oxitidePlaylistDropZone(p, playlistActions, () => nav.goto(route))}
               drag={() => ({ kind: "collection", target: { kind: "playlist", id: p.id, title: p.name }, cover: p.covers[0] ?? null })}
               menu={() => ownRowMenu(p)}
+              trailing={ownPinned.has(p.id) ? pinMark : undefined}
             >
               {#snippet thumb()}
                 <OxitidePlaylistCover arts={p.covers} size={160} radius={6} />
-              {/snippet}
-              {#snippet trailing()}
-                {#if ownPinned.has(p.id)}
-                  <span class="pin-mark" aria-hidden="true"><Icon name="pin" size={14} /></span>
-                {/if}
               {/snippet}
             </TreeRow>
           {/each}
@@ -619,7 +620,8 @@
           view={layout.prefs.view}
           {layout}
           initialOpen={openKey}
-          nowSource={recordSource}
+          {nowSource}
+          recordHeld={rowHoldsRecord}
           {playing}
           {collection}
           onMoveSection={moveSection}
@@ -637,7 +639,8 @@
           onOpen={openSource}
           onSpring={springSource}
           onArrange={startArranging}
-          nowSource={recordSource}
+          {nowSource}
+          recordHeld={rowHoldsRecord}
           {playing}
           {collection}
           {playlistActions}
@@ -705,11 +708,14 @@
   .shared.resting {
     opacity: 0.38;
   }
+  /* 22px between the top row and Home with the column's 2px gap (2026-12-18, owner: the
+     pages started too close under the wordmark). The rail keeps it, so nothing moves up or
+     down as the sidebar collapses or expands. */
   .top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 8px;
+    margin-bottom: 20px;
   }
   .top-actions {
     display: flex;
@@ -937,7 +943,9 @@
     color: var(--text);
   }
   /* OxiTide's playlists: TIDAL's playlist rows (TreeRow), no gap between them, as in
-     the tree. A pinned row ends in a quiet pin, centred on the two lines of text. */
+     the tree. A pinned row ends in a quiet pin, centred on the two lines of text, shown
+     while the pointer is on the row or it has the keyboard focus (2026-12-18). Its place
+     is kept while hidden, so the name never shifts. */
   .own {
     display: flex;
     flex-direction: column;
@@ -947,6 +955,11 @@
     display: grid;
     flex: none;
     color: var(--text-muted);
+    opacity: 0;
+    transition: opacity var(--dur-micro) var(--ease-enter);
+  }
+  .own :global(.row:hover .pin-mark),
+  .own :global(.row:focus-visible .pin-mark) {
     opacity: 0.8;
   }
   .own-empty {
@@ -1011,7 +1024,8 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .shared,
-    .arrange-toggle {
+    .arrange-toggle,
+    .pin-mark {
       transition: none;
     }
   }

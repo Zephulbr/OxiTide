@@ -105,6 +105,7 @@
     {@const open = nav.route.name === "folder" && nav.route.id === entry.id}
     <TreeRow
       title={entry.name}
+      cover={false}
       {rail}
       active={open}
       current={open}
@@ -154,7 +155,7 @@
     {@const adding = dragDrop.pending.has(playlistDropKey(entry.uuid))}
     {@const marked = rowState === "source" || rowState === "source-active"}
     <!-- The row the queue was started from says so in its name (its record is hidden from
-         screen readers); the source's name then no longer does (SB-D6). -->
+         screen readers). -->
     <TreeRow
       title={entry.title}
       count={entry.numberOfTracks}
@@ -205,6 +206,6 @@
   }
   /* Under the labels: row padding + cover + gap. */
   .tree-note {
-    padding-left: calc(9px + var(--thumb-size) + 14px + 11px);
+    padding-left: calc(7px + var(--thumb-size) + 14px + 11px);
   }
 </style>

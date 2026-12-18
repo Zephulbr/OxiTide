@@ -3339,6 +3339,26 @@
     "source": "5b019e6e",
     "draft": "d670daab"
   },
+  "nav.arrange.keys": {
+    "status": "machine",
+    "source": "8e54c72e",
+    "draft": "2e599292"
+  },
+  "nav.arrange.keysLogo": {
+    "status": "machine",
+    "source": "d707dc2f",
+    "draft": "c55d529a"
+  },
+  "nav.arrange.keysName": {
+    "status": "machine",
+    "source": "dcd1d522",
+    "draft": "8f3d3f1d"
+  },
+  "nav.arrange.keysBoth": {
+    "status": "machine",
+    "source": "b6c1d862",
+    "draft": "05fb74c7"
+  },
   "nav.arrange.tip": {
     "status": "machine",
     "source": "230741b3",
