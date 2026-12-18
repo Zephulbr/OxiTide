@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createSleepTimer, SLEEP_FADE_MS } from "./sleepTimer.svelte";
+import { createSleepTimer, endOfTrackDue, SLEEP_FADE_MS } from "./sleepTimer.svelte";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -118,5 +118,25 @@ describe("sleep timer", () => {
     timer.armEndOfTrack();
     expect(timer.remainingMs).toBeNull();
     expect(timer.totalMinutes).toBeNull();
+  });
+});
+
+describe("endOfTrackDue (shared with an update set to install after this track)", () => {
+  it("is due once the fade is all that is left", () => {
+    expect(endOfTrackDue(200_000 - SLEEP_FADE_MS - 1, 200_000)).toBe(false);
+    expect(endOfTrackDue(200_000 - SLEEP_FADE_MS, 200_000)).toBe(true);
+    expect(endOfTrackDue(199_999, 200_000)).toBe(true);
+  });
+
+  it("starts a crossfade's length earlier", () => {
+    expect(endOfTrackDue(200_000 - SLEEP_FADE_MS - 3_000, 200_000, 3_000)).toBe(true);
+    expect(endOfTrackDue(200_000 - SLEEP_FADE_MS - 3_001, 200_000, 3_000)).toBe(false);
+    // A negative lead counts as none.
+    expect(endOfTrackDue(200_000 - SLEEP_FADE_MS, 200_000, -500)).toBe(true);
+  });
+
+  it("is never due without a duration or past the end", () => {
+    expect(endOfTrackDue(0, 0)).toBe(false);
+    expect(endOfTrackDue(200_000, 200_000)).toBe(false);
   });
 });

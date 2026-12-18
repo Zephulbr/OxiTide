@@ -4,13 +4,15 @@
   import { focusTrap } from "../focusTrap";
   import { portal } from "../portal";
   import { t } from "../i18n.svelte";
-  import Icon from "./Icon.svelte";
+  import Icon, { type IconName } from "./Icon.svelte";
   let {
     title,
     onclose,
     form = false,
     width = 760,
     children,
+    icon,
+    wide = false,
   }: {
     title: string;
     onclose: () => void;
@@ -20,6 +22,11 @@
     form?: boolean;
     width?: number;
     children: Snippet;
+    /// An accent chip before the title (the settings-card chip).
+    icon?: IconName;
+    /// A 600px sheet whose content lays out as a column: the children manage
+    /// their own scrolling (a scrolling body over a fixed footer).
+    wide?: boolean;
   } = $props();
 
   let panel = $state<HTMLDivElement | null>(null);
@@ -41,6 +48,7 @@
   <div
     class="panel"
     class:form
+    class:wide
     style:--modal-width={form ? `${width}px` : undefined}
     role="dialog"
     aria-modal="true"
@@ -50,6 +58,7 @@
     bind:this={panel}
   >
     <header>
+      {#if icon}<span class="chip" aria-hidden="true"><Icon name={icon} size={16} /></span>{/if}
       <strong>{title}</strong>
       <button onclick={onclose} aria-label={t("common.close")}><Icon name="x" size={16} /></button>
     </header>
@@ -92,11 +101,31 @@
   .panel.form header {
     flex: none;
   }
+  .panel.wide {
+    display: flex;
+    flex-direction: column;
+    width: min(600px, 90vw);
+    max-width: none;
+    overflow: hidden;
+  }
   header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 12px;
     margin-bottom: 12px;
+  }
+  header > button {
+    margin-left: auto;
+  }
+  .chip {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-control);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--accent);
   }
   header strong {
     font-family: var(--font-display);

@@ -19,11 +19,6 @@
     "source": "16e438ca",
     "draft": "7a73952f"
   },
-  "app.openSettings": {
-    "status": "machine",
-    "source": "3f940108",
-    "draft": "4be7d659"
-  },
   "app.sessionExpired": {
     "status": "machine",
     "source": "cb6c283f",
@@ -1649,6 +1644,56 @@
     "source": "db39bbd4",
     "draft": "bb841c42"
   },
+  "settings.releaseNotes.help": {
+    "status": "machine",
+    "source": "1e8990ef",
+    "draft": "88a50600"
+  },
+  "settings.section.developer": {
+    "status": "machine",
+    "source": "3fb7b394",
+    "draft": "7be0c00e"
+  },
+  "settings.developer.badge": {
+    "status": "machine",
+    "source": "812a8f63",
+    "draft": "bb26bbdd"
+  },
+  "settings.developer.simulate.label": {
+    "status": "machine",
+    "source": "50ab8501",
+    "draft": "68c108f7"
+  },
+  "settings.developer.simulate.help": {
+    "status": "machine",
+    "source": "63a1b102",
+    "draft": "0489edde"
+  },
+  "settings.developer.simulate.minor": {
+    "status": "machine",
+    "source": "3e7a4ff8",
+    "draft": "6468babf"
+  },
+  "settings.developer.simulate.major": {
+    "status": "machine",
+    "source": "13abc19b",
+    "draft": "bc3f35f4"
+  },
+  "settings.developer.whatsNew.label": {
+    "status": "machine",
+    "source": "787f633c",
+    "draft": "8b915331"
+  },
+  "settings.developer.whatsNew.help": {
+    "status": "machine",
+    "source": "e03ebdb1",
+    "draft": "3b9b3682"
+  },
+  "settings.developer.show": {
+    "status": "machine",
+    "source": "0df6f1ca",
+    "draft": "17efc665"
+  },
   "settings.opt.theme.dark": {
     "status": "machine",
     "source": "60acc53f",
@@ -2788,6 +2833,11 @@
     "status": "machine",
     "source": "de90e45d",
     "draft": "9c834f1f"
+  },
+  "settings.keywords.releaseNotes": {
+    "status": "machine",
+    "source": "6bd4c27c",
+    "draft": "99c957b0"
   },
   "settings.keywords.shortcuts": {
     "status": "machine",
@@ -7004,35 +7054,215 @@
     "source": "9b632d16",
     "draft": "5f663496"
   },
-  "updates.install": {
-    "status": "machine",
-    "source": "b697d4f9",
-    "draft": "0c189f31"
-  },
-  "updates.downloading": {
-    "status": "machine",
-    "source": "8afa0c19",
-    "draft": "2500062c"
-  },
-  "updates.downloadingPercent": {
-    "status": "machine",
-    "source": "4291740f",
-    "draft": "4a6cd4cc"
-  },
   "updates.download": {
     "status": "machine",
     "source": "1c20b42f",
     "draft": "5e2d561d"
   },
-  "updates.confirmTitle": {
+  "updates.whatsNew": {
     "status": "machine",
-    "source": "b9b00ee9",
-    "draft": "50f5c989"
+    "source": "135e912e",
+    "draft": "affbcfaa"
   },
-  "updates.confirmMessage": {
+  "updates.updated": {
     "status": "machine",
-    "source": "3ebe49cf",
-    "draft": "87599b6b"
+    "source": "40cf6bd4",
+    "draft": "7c65bf30"
+  },
+  "updates.readyToast": {
+    "status": "machine",
+    "source": "a0d7f19a",
+    "draft": "1b6bda89"
+  },
+  "updates.restart": {
+    "status": "machine",
+    "source": "6b983a81",
+    "draft": "6167ee07"
+  },
+  "updates.skippedToast": {
+    "status": "machine",
+    "source": "9551b524",
+    "draft": "bf671b42"
+  },
+  "updates.scheduledToast": {
+    "status": "machine",
+    "source": "850ffe9b",
+    "draft": "3c7a8318"
+  },
+  "updates.badge.update": {
+    "status": "machine",
+    "source": "c1c1009d",
+    "draft": "3db34c3b"
+  },
+  "updates.badge.downloading": {
+    "status": "machine",
+    "source": "378a76cd",
+    "draft": "04c5ada7"
+  },
+  "updates.progress": {
+    "status": "machine",
+    "source": "2b9c9a54",
+    "draft": "2b9c9a54"
+  },
+  "updates.restartToUpdate": {
+    "status": "machine",
+    "source": "451d3a71",
+    "draft": "48235846"
+  },
+  "updates.afterThisTrack": {
+    "status": "machine",
+    "source": "431bcb04",
+    "draft": "92504e1a"
+  },
+  "updates.sheetTitle": {
+    "status": "machine",
+    "source": "26b7d217",
+    "draft": "26b7d217"
+  },
+  "updates.welcomeTitle": {
+    "status": "machine",
+    "source": "dfd7c2ac",
+    "draft": "eb5ab3a6"
+  },
+  "updates.whatsNewTitle": {
+    "status": "machine",
+    "source": "99e113fc",
+    "draft": "0a855c4b"
+  },
+  "updates.releaseNotes": {
+    "status": "machine",
+    "source": "1254829b",
+    "draft": "8d8b3ff1"
+  },
+  "updates.tag.new": {
+    "status": "machine",
+    "source": "18fdd549",
+    "draft": "569af1a4"
+  },
+  "updates.tag.thisVersion": {
+    "status": "machine",
+    "source": "fa74a1d8",
+    "draft": "efb45567"
+  },
+  "updates.tag.installed": {
+    "status": "machine",
+    "source": "f8b32f4e",
+    "draft": "c0593e3d"
+  },
+  "updates.beforeYouUpdate": {
+    "status": "machine",
+    "source": "63b660a8",
+    "draft": "af65e6f8"
+  },
+  "updates.noNotes": {
+    "status": "machine",
+    "source": "3cf00eb7",
+    "draft": "81ef16be"
+  },
+  "updates.note.available": {
+    "status": "machine",
+    "source": "ab58c826",
+    "draft": "e52595c7"
+  },
+  "updates.note.ready": {
+    "status": "machine",
+    "source": "75ac50b7",
+    "draft": "561feccb"
+  },
+  "updates.notesOnGitHub": {
+    "status": "machine",
+    "source": "7792bd48",
+    "draft": "ab49a41b"
+  },
+  "updates.skipVersion": {
+    "status": "machine",
+    "source": "6f4676c4",
+    "draft": "92c084f9"
+  },
+  "updates.later": {
+    "status": "machine",
+    "source": "73b6e48a",
+    "draft": "184c1a3a"
+  },
+  "updates.updateNow": {
+    "status": "machine",
+    "source": "63bf0452",
+    "draft": "b01aefb4"
+  },
+  "updates.size": {
+    "status": "machine",
+    "source": "e7a467ec",
+    "draft": "638a82e1"
+  },
+  "updates.keepListening": {
+    "status": "machine",
+    "source": "816d0156",
+    "draft": "b6ec8ce5"
+  },
+  "updates.restartNow": {
+    "status": "machine",
+    "source": "09af1002",
+    "draft": "553f32bd"
+  },
+  "updates.dontRestart": {
+    "status": "machine",
+    "source": "5e179e50",
+    "draft": "05428942"
+  },
+  "updates.allReleaseNotes": {
+    "status": "machine",
+    "source": "158151be",
+    "draft": "942d2b41"
+  },
+  "updates.gotIt": {
+    "status": "machine",
+    "source": "5ad3dbd1",
+    "draft": "565339bc"
+  },
+  "updates.allReleases": {
+    "status": "machine",
+    "source": "7af1f643",
+    "draft": "bc41badb"
+  },
+  "updates.issue": {
+    "status": "machine",
+    "source": "4e2c0c1d",
+    "draft": "7fb63340"
+  },
+  "updates.statusSkipped": {
+    "status": "machine",
+    "source": "01f5d55a",
+    "draft": "74fe3b64"
+  },
+  "updates.statusDownloading": {
+    "status": "machine",
+    "source": "14dc1abb",
+    "draft": "2f4842b8"
+  },
+  "updates.review": {
+    "status": "machine",
+    "source": "dea441e5",
+    "draft": "b5114331"
+  },
+  "updates.show": {
+    "status": "machine",
+    "source": "0df6f1ca",
+    "draft": "17efc665"
+  },
+  "notes.section.new": {
+    "status": "machine",
+    "source": "18fdd549",
+    "draft": "affbcfaa"
+  },
+  "notes.section.improvements": {
+    "status": "machine",
+    "source": "c3eb9e6f",
+    "draft": "e0951339"
+  },
+  "notes.section.fixes": {
+    "status": "machine",
+    "source": "59e59654",
+    "draft": "a05e98af"
   },
   "catjam.coat.white": {
     "status": "machine",

@@ -30,6 +30,7 @@
   import KeyringNotice from "../lib/components/KeyringNotice.svelte";
   import RemoteSettings from "../lib/components/RemoteSettings.svelte";
   import UpdatesSection from "../lib/components/UpdatesSection.svelte";
+  import DeveloperSection from "../lib/components/DeveloperSection.svelte";
   import Loading from "../lib/components/Loading.svelte";
   import AutoMixPanel from "../lib/components/settings/AutoMixPanel.svelte";
   import CastNotApplied from "../lib/components/settings/CastNotApplied.svelte";
@@ -1982,6 +1983,7 @@
             </div>
             <div class="col">
             <UpdatesSection />
+            {#if import.meta.env.DEV}<DeveloperSection />{/if}
 
             <SettingsSection title={t("settings.section.troubleshooting")} icon="file-text">
               <SettingRow id="logs" label={t("settings.logs.label")} description={logsDir || t("settings.logsUnavailable")}>

@@ -36,6 +36,8 @@
   import SidebarArrange from "./SidebarArrange.svelte";
   import SourceNav from "./SourceNav.svelte";
   import TreeRow from "./TreeRow.svelte";
+  import UpdateBadge from "./UpdateBadge.svelte";
+  import { updates } from "../updates.svelte";
   import { t } from "../i18n.svelte";
 
   let {
@@ -49,6 +51,7 @@
     playing = false,
     nowSource = null,
     onError,
+    updateCard = false,
   }: {
     nav: Nav;
     /// Collapsed to the icon rail (the user's choice or a narrow window).
@@ -62,6 +65,9 @@
     nowSource?: string | null;
     /// A change the sidebar could not save (the sources' order).
     onError?: (failure: unknown) => void;
+    /// The system frame has no caption band: a waiting update shows here,
+    /// under Settings (update flow spec UF-D7).
+    updateCard?: boolean;
     onToggleRail: () => void;
     collection: CollectionTree;
     playlistActions: PlaylistActions;
@@ -458,6 +464,7 @@
         {@render navItem({ name: "history", tab: "stats" }, t("route.history"), "history")}
         {@render navItem({ name: "settings" }, t("route.settings"), "settings")}
       </div>
+      {#if updateCard}<UpdateBadge {updates} placement="sidebar" {rail} />{/if}
     </div>
 
     <!-- The first rule under the shared pages holds the way into Arrange sidebar, whatever sits

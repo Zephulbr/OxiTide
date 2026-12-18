@@ -155,6 +155,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   e("start-mini", "system", "settings.section.windowAndStartup", "settings.startMini.label", "settings.keywords.startMini"),
   e("updates-check", "system", "settings.section.updates", "settings.updatesCheck.label", "settings.keywords.updatesCheck"),
   e("updates-start", "system", "settings.section.updates", "settings.updatesStart.label", "settings.keywords.updatesStart"),
+  e("release-notes", "system", "settings.section.updates", "updates.releaseNotes", "settings.keywords.releaseNotes"),
   ...HOTKEY_ACTIONS.map((a) =>
     entry(
       `hotkey-${a.id}`,

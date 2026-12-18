@@ -342,6 +342,12 @@ percentage (`appearance.scanRing`; the other modes fill the pill like water). Th
 are plain rows in the pane, with no Rack row skin, and *Restore…* is a light-bar key. The restore
 confirmation is the shared modal.
 
+Updates (1.2.0): the update sheet and the caption-band badge are the shared ones and take
+the Rack's accent and surfaces through tokens; the sheet's buttons are the settings
+`Button`, so they turn into light-bar keys like every other one. Rack has no sidebar, so
+under the system frame (no caption band) a waiting update shows only as the startup toast
+and in Setup → Updates.
+
 ## 8. Motion
 
 Light bars on 80 ms / off 350 ms; key tilt 80 ms; lamp colour glide 1.2 s; platter
