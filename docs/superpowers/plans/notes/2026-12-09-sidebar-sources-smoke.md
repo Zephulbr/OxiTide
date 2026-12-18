@@ -1,6 +1,10 @@
 # Sidebar sources block: owner smoke
 
-**Status:** open. Built on `v2/ui-polish` and checked in the dev app (Atmosphere):
+**Status:** passed 2026-12-18: the owner passed the smoke as a whole, every check ticked, the
+last ones after installing OxiTide Preview 2.0.0-3 (a local build of `release/2.x` at `0419dbff`,
+with PRs #55–#57).
+
+Built on `v2/ui-polish` and checked in the dev app (Atmosphere):
 - Stacked, with the old My Collection layout migrated into TIDAL's pages (Feed first);
 - Arrange sidebar;
 - the Switcher;
@@ -16,9 +20,9 @@ dev-app screenshots before each commit; their checks are under "Added 2026-12-17
 they changed above are updated to match.
 
 The 2026-12-18 additions (PRs #55, #56 and #57) were approved from HTML before/after mocks before
-each commit, and nobody has run the app against them yet. Their checks are under "Added
-2026-12-18", and the lines #55 made wrong above (the Switcher's record, one record, the row's pin
-and record) are updated to match.
+each commit, then ticked by the owner the same day. Their checks are under "Added 2026-12-18", and
+the lines #55 made wrong above (the Switcher's record, one record, the row's pin and record) are
+updated to match.
 
 Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
 `../2026-12-09-sidebar-sources.md`.
@@ -183,7 +187,7 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
     and in search;
   - Reset shows them again and keeps their place; the pencil stays on the first rule wherever
     they are.
-- [ ] **Arrange's (i):**
+- [x] **Arrange's (i):**
   - beside "Arrange sidebar", an (i) shows how it works on hover or keyboard focus;
   - a click keeps it open, and a second click, Esc or a click elsewhere closes it; the first Esc
     closes the tip, the next ends Arrange;
