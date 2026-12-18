@@ -168,10 +168,8 @@ fn main() {
     perf::mark("config_loaded");
     let state = AppState::default();
     state.set_config_problem(config_problem);
-    *state.whats_new.lock().unwrap() = Some(update_state::startup(
-        had_config,
-        env!("CARGO_PKG_VERSION"),
-    ));
+    *state.whats_new.lock().unwrap() =
+        Some(update_state::startup(had_config, env!("CARGO_PKG_VERSION")));
     let (token_store, keyring_status) = oxitide_tidal::token_store::select_token_store(
         &oxitide_tidal::token_store::SystemKeyringProbe,
     );

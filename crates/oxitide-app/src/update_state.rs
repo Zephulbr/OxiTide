@@ -109,7 +109,9 @@ pub fn update(change: impl FnOnce(&mut UpdateState)) -> Result<(), String> {
 
 /// The version the user skipped, if any.
 pub fn skipped() -> Option<String> {
-    updates_path().and_then(|path| load(&path)).and_then(|state| state.skipped)
+    updates_path()
+        .and_then(|path| load(&path))
+        .and_then(|state| state.skipped)
 }
 
 pub fn write_resume(path: &Path, marker: &ResumeMarker) -> Result<(), String> {
@@ -277,7 +279,11 @@ mod tests {
         assert_eq!(load(&path), Some(state));
         assert!(!dir.join("updates.json.tmp").exists());
         std::fs::write(&path, "{ not json").unwrap();
-        assert_eq!(load(&path), Some(UpdateState::default()), "corrupt reads as empty");
+        assert_eq!(
+            load(&path),
+            Some(UpdateState::default()),
+            "corrupt reads as empty"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -313,7 +319,10 @@ mod tests {
         assert!(resume_applies(&marker, "1.2.1", 1000 + 600));
         assert!(!resume_applies(&marker, "1.2.1", 1000 + 601), "too late");
         assert!(!resume_applies(&marker, "1.2.1", 999), "clock went back");
-        assert!(!resume_applies(&marker, "1.2.0", 1005), "the install did not happen");
+        assert!(
+            !resume_applies(&marker, "1.2.0", 1005),
+            "the install did not happen"
+        );
         let paused = ResumeMarker {
             resume: false,
             ..marker

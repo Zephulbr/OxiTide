@@ -224,7 +224,9 @@ fn endpoint_override() -> Option<tauri::Url> {
     match value.parse() {
         Ok(url) => Some(url),
         Err(e) => {
-            tracing::warn!("{ENDPOINT_OVERRIDE_VAR} is not a URL ({e}); using the release endpoint");
+            tracing::warn!(
+                "{ENDPOINT_OVERRIDE_VAR} is not a URL ({e}); using the release endpoint"
+            );
             None
         }
     }
@@ -343,7 +345,8 @@ pub async fn download(app: &AppHandle) -> Result<(), String> {
     let mut pending = state.update.lock().unwrap();
     // A newer check may have replaced the update meanwhile; only the download
     // this call started is settled here.
-    let ours = matches!(&pending.download, Download::Running { cancel: c, .. } if Arc::ptr_eq(c, &cancel));
+    let ours =
+        matches!(&pending.download, Download::Running { cancel: c, .. } if Arc::ptr_eq(c, &cancel));
     match result {
         Ok(bytes) if ours => {
             pending.download = Download::Ready { version, bytes };
@@ -432,15 +435,13 @@ pub async fn install(app: &AppHandle, resume: bool) -> Result<(), String> {
 /// Whether this start follows an install that asked to continue playback.
 /// Reads and deletes the resume file, so only the first caller gets `true`.
 pub fn take_resume() -> bool {
-    let Some(marker) = update_state::resume_path().and_then(|path| update_state::take_resume(&path))
+    let Some(marker) =
+        update_state::resume_path().and_then(|path| update_state::take_resume(&path))
     else {
         return false;
     };
-    let applies = update_state::resume_applies(
-        &marker,
-        env!("CARGO_PKG_VERSION"),
-        update_state::now_secs(),
-    );
+    let applies =
+        update_state::resume_applies(&marker, env!("CARGO_PKG_VERSION"), update_state::now_secs());
     tracing::info!(from = %marker.from, to = %marker.to, applies, "update resume file");
     applies
 }
@@ -535,7 +536,10 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(versions("1.2.0", "1.2.2"), ["1.2.2", "1.2.1"]);
-        assert_eq!(versions("1.1.9", "1.2.2"), ["1.2.2", "1.2.1", "1.2.0", "1.1.16"]);
+        assert_eq!(
+            versions("1.1.9", "1.2.2"),
+            ["1.2.2", "1.2.1", "1.2.0", "1.1.16"]
+        );
         assert_eq!(versions("1.2.1", "1.2.1"), Vec::<String>::new());
         assert_eq!(
             versions("1.2.0", "1.2.1"),
