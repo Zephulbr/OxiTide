@@ -129,3 +129,8 @@ smoke's tier D in the field.
   the forward merge into `release/2.x` (`docs/release.md`, "Branches").
 - [ ] **26. Follow-up** — at least one 1.2.x before 2.0 (UF-D1); `v2.0.0.md` gets its
   Before you update.
+  - 2026-12-19: `docs/release-notes/v2.0.0.md` drafted on `release/2.x` (branch
+    `docs/v2.0.0-notes`): Before you update states the one-way migration (backup
+    `config.v1-backup-<date>`, checked before converting; 1.x cannot read the converted
+    files; Preview adoption), plus New / Improvements from the V2 spec's scope. Owner review
+    and a final pass before tagging `v2.0.0`. Open: the 1.2.x.
