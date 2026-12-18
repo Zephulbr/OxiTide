@@ -421,7 +421,7 @@
     padding-right: 4px;
     border: 1px solid transparent;
     border-radius: var(--radius-control);
-    background: var(--surface-raised);
+    background: var(--surface-key);
     box-shadow: var(--shadow-raised);
     color: var(--text);
   }
@@ -430,7 +430,7 @@
     opacity: 0.55;
   }
   .slot.lifted > .source-row {
-    background: linear-gradient(var(--surface-2), var(--surface-2)), var(--surface-raised);
+    background: linear-gradient(var(--surface-2), var(--surface-2)), var(--surface-key);
     box-shadow:
       var(--shadow-raised),
       inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent),

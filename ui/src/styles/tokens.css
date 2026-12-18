@@ -64,6 +64,11 @@
   --surface-sunken: rgb(0 0 0 / 0.16);
   --shadow-sunken: inset 0 1px 2px rgb(0 0 0 / 0.3), inset 0 0 0 1px var(--line);
   --surface-raised: rgba(255, 240, 225, 0.11);
+  /* A key you press (buttons, dropdown keys, Arrange's rows): raised with
+     `--shadow-raised` but on a darker fill than the plate, so the lit edge and
+     the shadow carry it (owner, 2026-12-18). The plate keeps
+     `--surface-raised`, so what is chosen stands out from the keys. */
+  --surface-key: rgba(255, 240, 225, 0.04);
   --shadow-raised:
     inset 0 1px 0 rgba(255, 240, 225, 0.14), 0 1px 1px rgb(0 0 0 / 0.32), 0 2px 6px rgb(0 0 0 / 0.26),
     inset 0 0 0 1px rgba(255, 240, 225, 0.07);

@@ -94,7 +94,7 @@
   }
   /* One element that morphs from a 48px icon button into a search field: the
      container's width transitions, the icon stays put, the field fades in.
-     Closed, it is Shuffle's button beside it; open, the shared well (app.css
+     Closed, it is Shuffle's raised key beside it; open, the shared well (app.css
      `.search-input`, DESIGN §2.19; 2026-12-18, owner: it had an accent glow),
      with its accent ring while it has focus. */
   .track-search {
@@ -113,8 +113,12 @@
       box-shadow var(--dur-state) var(--ease-enter);
   }
   .track-search:not(.open) {
-    border: 1px solid var(--line);
-    background: var(--surface-2);
+    border: 1px solid transparent;
+    background: var(--surface-key);
+    box-shadow: var(--shadow-raised);
+  }
+  .track-search:not(.open):hover {
+    background: linear-gradient(var(--surface-2), var(--surface-2)), var(--surface-key);
   }
   .track-search.open {
     width: min(240px, 26vw);

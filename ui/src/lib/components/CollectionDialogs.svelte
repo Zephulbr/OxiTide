@@ -58,7 +58,7 @@
     >
       <label>
         {t("common.name")}
-        <input bind:value={name} aria-label={t("common.name")} />
+        <input class="search-input" bind:value={name} aria-label={t("common.name")} />
       </label>
       {#if isFolder}
         <div class="field">
@@ -68,6 +68,7 @@
         <label class="desc">
           {t("common.description")}
           <textarea
+            class="search-input"
             bind:value={description}
             aria-label={t("common.description")}
             rows="3"
@@ -95,7 +96,7 @@
     >
       <label>
         {t("common.name")}
-        <input bind:value={folderName} aria-label={t("collection.folderName")} />
+        <input class="search-input" bind:value={folderName} aria-label={t("collection.folderName")} />
       </label>
       <div class="field">
         <span>{t("collection.color")}</span>
@@ -178,14 +179,12 @@
   .hint {
     font-size: 12px;
   }
+  /* The shared field well (app.css `.search-input`, DESIGN §2.19; 2026-12-18),
+     sized here. */
   input,
   textarea {
     width: 100%;
     padding: 8px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-control);
-    background: var(--surface-2);
-    color: var(--text);
   }
   .actions {
     display: flex;

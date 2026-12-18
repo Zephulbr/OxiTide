@@ -103,7 +103,7 @@
           {t("login.pasteHint")}
         </p>
       {/if}
-      <input placeholder={t("login.pastePlaceholder")} aria-label={t("login.pastePlaceholder")} bind:value={redirect} />
+      <input class="search-input" placeholder={t("login.pastePlaceholder")} aria-label={t("login.pastePlaceholder")} bind:value={redirect} />
       <button class="secondary" onclick={complete} disabled={busy || !redirect}>
         {t("login.complete")}
       </button>
@@ -173,13 +173,11 @@
     margin: 0;
     line-height: 1.5;
   }
+  /* The shared field well (app.css `.search-input`, DESIGN §2.19; 2026-12-18),
+     sized here. */
   input {
     width: 100%;
     padding: 10px 12px;
-    border-radius: var(--radius-control);
-    background: var(--surface-2);
-    border: 1px solid var(--line);
-    color: var(--text);
   }
   .error {
     margin: 0;
