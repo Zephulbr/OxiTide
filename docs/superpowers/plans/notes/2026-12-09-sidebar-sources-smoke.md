@@ -80,21 +80,21 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
   show the recessed track with the accent-washed plate, which slides to a new choice; Tab reaches
   the chosen option and the arrows choose; History's and an artist's tabs slide their underline;
   in the Hi-Fi Rack the choices are still light-bar keys with no plate.
-- [ ] **Top row** (2026-12-16): back and forward sit between the wordmark and the collapse
+- [x] **Top row** (2026-12-16): back and forward sit between the wordmark and the collapse
   button, with their tooltips and Alt+←/→; no separate row under the wordmark; in the rail only
   the collapse button shows over the logo.
-- [ ] **Chevron** (2026-12-16): in Stacked, pointing at a source's name (or tabbing to it) shows a
+- [x] **Chevron** (2026-12-16): in Stacked, pointing at a source's name (or tabbing to it) shows a
   chevron at the row's end, right while closed; opening the source turns it down.
-- [ ] **TIDAL's playlists' line** (2026-12-16): five top-level entries show (MISC counts as one),
+- [x] **TIDAL's playlists' line** (2026-12-16): five top-level entries show (MISC counts as one),
   Show more counts the rest; play a playlist from under Show more and it stays listed; drag a
   track onto Show more and hold it to open it; in Arrange, open TIDAL and move the tree's line;
   Reset puts it back at five.
-- [ ] **Tag health's count** (2026-12-16): with tag issues, Tag health shows an amber dot and a
+- [x] **Tag health's count** (2026-12-16): with tag issues, Tag health shows an amber dot and a
   bold number (track counts stay muted); move Tag health under Local's line in Arrange and the
   dot and number sit on Show more; collapse Local and nothing shows; right-click Tag health →
   *Hide the issue count* hides it everywhere (Settings → Sources → Local's switch follows), and
   Settings' card still gives the count.
-- [ ] **Arrange sidebar** (the pencil at the end of the first rule, under Settings; a playlist's
+- [x] **Arrange sidebar** (the pencil at the end of the first rule, under Settings; a playlist's
   menu; or right-click a source's name):
   - open the Playlists section's chevron: drag the line down to show them all, and up to just
     under the pins; pin and unpin with each row's pin; drag a pinned row among the pins; Reset puts
@@ -105,30 +105,30 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
   - the line moves pages under Show more;
   - Reset brings back every page and source;
   - Esc ends the mode.
-- [ ] **Switcher (Track keys):**
+- [x] **Switcher (Track keys):**
   - the keys sit in a recessed track, the open one on a raised plate that slides to the next;
   - each key shows its source's name over its logo (Arrange's "Keys show": "Added 2026-12-18");
     the playing source's logo takes the accent, with no record;
   - the arrow keys move between them;
   - a scanning source's words show under the track.
-- [ ] **Rail (Ctrl+B):**
+- [x] **Rail (Ctrl+B):**
   - each source a small key, the open one on the plate (the playing one's logo: "Added
     2026-12-17");
   - pointing at one opens its flyout (with hover panels off);
   - Enter on a key opens the flyout with the focus in it, and Esc returns it.
-- [ ] **Studio:** nothing in the block moves (names jump, pages appear in place, the plate and the
+- [x] **Studio:** nothing in the block moves (names jump, pages appear in place, the plate and the
   highlight jump, the record stays still).
-- [ ] **Light theme and contrast themes:** the track and plate still read; in a Windows contrast
+- [x] **Light theme and contrast themes:** the track and plate still read; in a Windows contrast
   theme the plate is framed and the record and ring use the highlight colour.
-- [ ] **Page enter** (2026-12-16): any page opened from the sidebar fades in with a barely
+- [x] **Page enter** (2026-12-16): any page opened from the sidebar fades in with a barely
   visible 3px rise, quicker than before, and its title never looks blurred while it settles. The
   same goes for lists arriving under a header (Albums, Playlists), Home's and an artist's
   shelves, and Now Playing's staggered columns. With reduced motion, pages simply appear.
-- [ ] **Hi-Fi Rack:** the library tray follows TIDAL's page order.
+- [x] **Hi-Fi Rack:** the library tray follows TIDAL's page order.
 
 ## Added 2026-12-17: playlist rows, rail logos, depth, Arrange (PRs #51 and #52)
 
-- [ ] **OxiTide playlist rows:** each looks like a TIDAL playlist row, a cover with the name over
+- [x] **OxiTide playlist rows:** each looks like a TIDAL playlist row, a cover with the name over
   its size:
   - a playlist with four or more different covers among its first entries shows four of them
     2×2, one with fewer its first cover, an empty one the blank tile (as an empty TIDAL playlist);
@@ -136,43 +136,43 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
   - a pinned row ends in a quiet pin while you point at it; playing one puts the record at the
     row's end ("Added 2026-12-18");
   - Show more under them lines up with TIDAL's.
-- [ ] **Rail logos (Ctrl+B):**
+- [x] **Rail logos (Ctrl+B):**
   - each source key shows its logo (TIDAL's mark, Local's drive) in place of its name, with the
     same tooltip and flyout;
   - while a source plays, its logo turns the accent and stays put, with no record;
   - a rescan's ring, or the amber dot of an unplugged library drive, sits under the logo, which
     moves up for it;
   - in a Windows contrast theme the playing logo is the highlight colour.
-- [ ] **Raised keys and wells:**
+- [x] **Raised keys and wells:**
   - buttons in Settings and on page toolbars are raised keys lit from above; pressed, one goes
     1px down; primary buttons keep the accent fill;
   - a dropdown's key is raised and sinks while its list is open;
   - text and search fields are a deeper well with a lit lower edge; focus is a thin accent ring
     inside the field, not a glow.
-- [ ] **Switches** (Settings):
+- [x] **Switches** (Settings):
   - a well with a plate that slides left (off, with an O) and right (the accent, with an I); only
     the plate carries a mark, and the new one shows as the plate arrives;
   - a click, Space or the switch's label toggles it;
   - size: if it reads small beside its text, note it (52 × 28 is the next size up);
   - with reduced motion the marks don't fade; in a contrast theme the well is framed and the
     plate is the highlight colour while on; the Hi-Fi Rack keeps its lamp key.
-- [ ] **Sliders** (Settings and the player bar's volume):
+- [x] **Sliders** (Settings and the player bar's volume):
   - a well with an accent plate whose end is the handle (a small grip, no separate knob); drag,
     click and the arrow keys move it, and a screen reader reads the value;
   - the equalizer's gains run from the middle, and its vertical bands work the same;
   - while exclusive output holds the volume at 100% its plate is muted;
   - the seek bar is unchanged; in a contrast theme the well is framed and the plate is the
     highlight colour; the Hi-Fi Rack keeps its faders.
-- [ ] **Volume glow** (PR #52): hovering the volume, in the player bar and the mini player, brings
+- [x] **Volume glow** (PR #52): hovering the volume, in the player bar and the mini player, brings
   up the accent glow around its well; none while exclusive output holds it at 100%.
-- [ ] **Open lists:**
+- [x] **Open lists:**
   - a Settings dropdown or a sort menu opens 6px under its key on glass: what is behind it blurs,
     the edge is lit, and the chosen option sits on the plate with even air above and beside it;
   - it fades in with a small drop (rising when it opens upward); with reduced motion it simply
     appears;
   - right-click menus use the same glass;
   - in Studio Black, the Hi-Fi Rack and contrast themes it is a solid sheet.
-- [ ] **Playlists in Arrange:** Arrange sidebar lists a "Playlists" section among the sources,
+- [x] **Playlists in Arrange:** Arrange sidebar lists a "Playlists" section among the sources,
   with its icon, a chevron, the eye and a grip:
   - its chevron opens the pins and the line;
   - drag it, or Alt+Up/Down, above, between or below the sources: after Done, Stacked shows the
@@ -191,9 +191,9 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
 
 ## Added 2026-12-18: sidebar polish, search fields, dialog fields and keys (PRs #55, #56 and #57)
 
-- [ ] **Under the wordmark** (#55): about 22px of air between the top row and Home; collapsing to
+- [x] **Under the wordmark** (#55): about 22px of air between the top row and Home; collapsing to
   the rail and opening it again moves nothing up or down.
-- [ ] **Playlist rows** (#55, OxiTide's and TIDAL's):
+- [x] **Playlist rows** (#55, OxiTide's and TIDAL's):
   - each cover sits as far from the row's top and bottom as from its side (rows a little taller);
   - a cover with art looks seated (a lit top edge, a soft shadow); an empty playlist's cover is a
     sunken well; a folder's icon has neither;
@@ -201,7 +201,7 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
     over the cover; on the rail the record stays over the cover;
   - a pinned row's pin shows only while you point at the row or tab to it, and the name doesn't
     move when it appears.
-- [ ] **Switcher keys** (#55; pick the Switcher in Arrange):
+- [x] **Switcher keys** (#55; pick the Switcher in Arrange):
   - "Keys show" appears under "Show sources" only while the Switcher is picked; both picks have
     the accent line on their left, their label above and roomier options;
   - Both (the default): the name rests just over the logo, in the taller keys; Logo or Name alone
@@ -209,7 +209,7 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
   - the playing source's logo (or its name, in Name) takes the accent; a rescan's ring or an
     unplugged drive's dot sits just after it; no record in the keys;
   - the choice survives a restart and Reset, and going back to Stacked and then the Switcher.
-- [ ] **Search bars** (#56):
+- [x] **Search bars** (#56):
   - Home's and Explore's search are dark recessed fields with a lit lower edge; focused, a thin
     ring in the picked source's colour (muted on All) and the light behind rises; no glow, and no
     drop shadow under Home's;
@@ -218,15 +218,15 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
     colour, plain on All, and it slides or opens to a new pick;
   - a playlist page's search button widens into the same field when clicked;
   - a Settings dropdown with a search row (the language list) shows a small field at the top.
-- [ ] **No double border** (#56): focus any field (a track filter, a page filter, Settings' search
+- [x] **No double border** (#56): focus any field (a track filter, a page filter, Settings' search
   or a text field): one thin ring inside it, no second outline around it. In a Windows contrast
   theme a highlight-coloured outline shows inside the field instead.
-- [ ] **Dialog fields** (#57): the rename and new folder dialogs, the add-to-playlist picker's New
+- [x] **Dialog fields** (#57): the rename and new folder dialogs, the add-to-playlist picker's New
   playlist (name and description), a device's nickname, the TIDAL sign-in's paste box, the sleep
   timer's minutes and the tag editor all show the recessed field with the thin focus ring; in the
   tag editor the artists and genres box is one field round its chips, and a field with a problem
   keeps a red edge.
-- [ ] **Darker keys** (#57):
+- [x] **Darker keys** (#57):
   - grey buttons (Settings and page toolbars, dropdown keys, Arrange's source rows) are darker,
     carried by their lit top edge and shadow; chosen options (the switches' plates, a list's
     chosen option, an on/off switch's knob) stay brighter;
