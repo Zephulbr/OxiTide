@@ -256,6 +256,12 @@ read-only values (device, cache use, hotkeys) → VFD readouts. Rack group in Ap
 Deck face, Amp meters, Lamp colour (keys whose bars glow in their own colour; Cover's bar
 is a hue sweep), EQ unit, Lamp brightness.
 
+Updates (1.2.0): the update sheet and the caption-band badge are the shared ones and take
+the Rack's accent and surfaces through tokens; the sheet's buttons are the settings
+`Button`, so they turn into light-bar keys like every other one. Rack has no sidebar, so
+under the system frame (no caption band) a waiting update shows only as the startup toast
+and in Setup → Updates.
+
 ## 8. Motion
 
 Light bars on 80 ms / off 350 ms; key tilt 80 ms; lamp colour glide 1.2 s; platter

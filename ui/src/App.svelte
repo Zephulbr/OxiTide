@@ -54,6 +54,7 @@
   import { perfHooks } from "./lib/perfHooks";
   import { makeSyntheticTracks } from "./lib/perfFixture";
   import { errorMessage } from "./lib/errors";
+  import { showConfigProblem } from "./lib/configProblem";
   import { menu } from "./lib/menu.svelte";
   import {
     escapeTarget, isShortcutHandled, matchShortcut, matchZoomShortcut, type ShortcutAction,
@@ -86,8 +87,12 @@
   import { legacyPlaylistSource, parseSavedPlayFrom, playSource, type SavedPlayFrom } from "./lib/playSource.svelte";
   import { scrobbled } from "./lib/scrobbled.svelte";
   import { trackFlags } from "./lib/trackFlags.svelte";
-  import { api, FAVORITE_CHANGED_EVENT, SCROBBLE_AUTH_ERROR_EVENT, SCROBBLE_SCROBBLED_EVENT, UPDATE_AVAILABLE_EVENT, trackToQueueItem, type FavoriteChange, type QueueItem, type RepeatMode, type StreamMeta, type UpdateInfo } from "./lib/api";
+  import { api, FAVORITE_CHANGED_EVENT, SCROBBLE_AUTH_ERROR_EVENT, SCROBBLE_SCROBBLED_EVENT, trackToQueueItem, type FavoriteChange, type QueueItem, type RepeatMode, type StreamMeta } from "./lib/api";
   import type { QualityDisplay } from "./lib/quality";
+  import { updates } from "./lib/updates.svelte";
+  import { SLEEP_FADE_MS } from "./lib/sleepTimer.svelte";
+  import UpdateBadge from "./lib/components/UpdateBadge.svelte";
+  import UpdateSheet from "./lib/components/UpdateSheet.svelte";
 
   interface ExpiredSession {
     queue: QueueItem[];
@@ -355,15 +360,34 @@
     };
   });
 
+  /// "After this track" (update flow spec UF-D11): the sleep timer's fade, then
+  /// the queue moves to the next item, paused at its start, so the relaunched
+  /// build continues from there. False when nothing follows.
+  async function finishTrackForUpdate(): Promise<boolean> {
+    await api.fadeAndPause(SLEEP_FADE_MS);
+    await new Promise((resolve) => setTimeout(resolve, SLEEP_FADE_MS + 250));
+    const playback = player.state;
+    const index = playback.current_index ?? -1;
+    const count = playback.queue.length;
+    if (index < 0 || count === 0) return false;
+    const next =
+      playback.repeat === "one" ? index : index + 1 < count ? index + 1 : playback.repeat === "all" ? 0 : null;
+    if (next === null) return false;
+    await api.restoreSession($state.snapshot(playback.queue), next, 0, playback.shuffle, playback.repeat);
+    return true;
+  }
+
+  // Updates (the caption badge, the sheet, Settings → Updates): the startup
+  // check's toast, a found update kept across a page reload, and What's new
+  // after an update.
   $effect(() => {
-    const unlisten = listen<UpdateInfo>(UPDATE_AVAILABLE_EVENT, (event) => {
-      toasts.show(t("app.updateAvailable", { version: event.payload.version }), {
-        action: { label: t("app.openSettings"), run: () => nav.goto({ name: "settings" }) },
-      });
+    void updates.attach({
+      toast: (message, action) => toasts.show(message, action ? { action } : {}),
+      playing: () => player.state.playing,
+      finishTrack: finishTrackForUpdate,
     });
-    return () => {
-      unlisten.then((off) => off());
-    };
+    void updates.announceWhatsNew();
+    return () => updates.detach();
   });
 
   $effect(() => {
@@ -401,10 +425,22 @@
     );
   });
 
-  // Hidden to the tray the app holds position ticks back; end-of-track mode
-  // needs them, so it keeps them coming while armed.
+  // An update set to install "after this track" rides the same ticks.
   $effect(() => {
-    void api.setPositionFeedLive(sleepTimer.mode === "end-of-track").catch(() => {});
+    updates.observe(
+      player.state.position_ms,
+      player.state.duration_ms,
+      player.state.playing,
+      player.state.crossfade_ms,
+    );
+  });
+
+  // Hidden to the tray the app holds position ticks back; end-of-track mode
+  // and an update waiting for the track's end need them, so they keep them
+  // coming while armed.
+  $effect(() => {
+    const live = sleepTimer.mode === "end-of-track" || updates.phase === "scheduled";
+    void api.setPositionFeedLive(live).catch(() => {});
   });
 
   $effect(() => {
@@ -434,6 +470,7 @@
       void trackFlags.init();
       void perf.init();
       void mini.init();
+      void showConfigProblem(toasts);
     });
   });
 
@@ -591,6 +628,9 @@
 
   async function restoreSavedSession() {
     try {
+      // Read first, every time: the file goes on its first read, so a later
+      // page reload never resumes (update flow spec UF-D12).
+      const resume = await api.takeUpdateResume().catch(() => false);
       const session = await api.getRestoredSession();
       if (!session) return;
       if (session.queue.length === 0) {
@@ -606,6 +646,8 @@
         session.stream ?? null,
       );
       playSource.restore(parseSavedPlayFrom(session.play_from) ?? legacyPlaylistSource(session.play_source));
+      // Just updated with music playing: continue where it left off.
+      if (resume) await player.playPause();
     } catch (e) {
       error = String(e);
     }
@@ -896,6 +938,7 @@
       {playlistActions}
       actions={collectionActions}
       playing={player.state.playing}
+      updateCard={!customChrome}
     />
     <main class="main" id="main" tabindex="-1">
       {#if error}<p style="color:var(--danger)">{error}</p>{/if}
@@ -985,5 +1028,7 @@
 <TrackAnnouncer />
 <DragGhost />
 {#if customChrome}<WindowControls maximizable={!(loggedIn && mini.active)} />{/if}
+{#if customChrome && !(loggedIn && mini.active)}<UpdateBadge {updates} placement="caption" />{/if}
+<UpdateSheet {updates} />
 <ContextMenu {menu} />
 <PerfHud />

@@ -13,8 +13,9 @@ use crate::endpoint_volume::EndpointVolume;
 use crate::error::{Error, Result};
 use crate::gain::{scale_le_words, GainRamp, WordKind};
 use crate::output::{
-    exclusive_formats, exclusive_volume, platform, volume_gain, AudioOutput, AudioOutputSpec,
-    ExclusiveFallback, ExclusiveVolume, OutputMode, OutputStatus, VolumeControl,
+    aligned_period_frames, audio_client_error_name, exclusive_formats, exclusive_volume, platform,
+    volume_gain, AudioOutput, AudioOutputSpec, ExclusiveFallback, ExclusiveVolume, OutputMode,
+    OutputStatus, VolumeControl, AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED, EXCLUSIVE_ALIGN_BYTES,
     NO_DEVICE_VOLUME_ERROR, SOFTWARE_VOLUME_NOTICE,
 };
 use crate::ring::{self, pop_frames_le, push_samples, Starvation};
@@ -549,13 +550,50 @@ fn default_change_invalidates(
         && new_id != our_id
 }
 
-/// Try every negotiated exclusive format in order.
+/// The exclusive device buffer, in device periods (as shared mode's).
+const EXCLUSIVE_BUFFER_PERIODS: i64 = 4;
+
+/// A WASAPI failure with its HRESULT spelled out: the system message for the
+/// `AUDCLNT_E_*` codes is usually empty, and the code is what tells "not
+/// allowed" from "in use" from "unsupported" (issue #25).
+fn describe(e: &wasapi::WasapiError) -> String {
+    let wasapi::WasapiError::Windows(win) = e else {
+        return e.to_string();
+    };
+    let code = win.code().0 as u32;
+    match audio_client_error_name(code) {
+        Some(name) => format!("{name} (0x{code:08X})"),
+        None => format!("0x{code:08X} {}", win.message())
+            .trim_end()
+            .to_string(),
+    }
+}
+
+fn hresult(e: &wasapi::WasapiError) -> Option<u32> {
+    match e {
+        wasapi::WasapiError::Windows(win) => Some(win.code().0 as u32),
+        _ => None,
+    }
+}
+
+/// Try every negotiated exclusive format in order. The error lists why each
+/// one failed, for the log.
 fn try_exclusive(
     device: &wasapi::Device,
     spec: &AudioOutputSpec,
     def_time: i64,
+    min_time: i64,
 ) -> Result<wasapi::AudioClient> {
-    for format in exclusive_formats(&spec.info) {
+    let formats = exclusive_formats(&spec.info);
+    if formats.is_empty() {
+        return Err(Error::Output(format!(
+            "the stream ({:?}) is not 16- or 24-bit integer PCM",
+            spec.info.format
+        )));
+    }
+    let mut failures = Vec::new();
+    for format in formats {
+        let label = format!("{} Hz {}-bit in 32", format.sample_rate, format.valid_bits);
         let wave = WaveFormat::new(
             32,
             format.valid_bits as usize,
@@ -564,26 +602,89 @@ fn try_exclusive(
             format.channels as usize,
             None,
         );
-        let Ok(mut client) = device.get_iaudioclient() else {
-            continue;
+        let client = match device.get_iaudioclient() {
+            Ok(client) => client,
+            Err(e) => {
+                failures.push(format!("{label}: {}", describe(&e)));
+                continue;
+            }
         };
-        let Ok(accepted) = client.is_supported_exclusive_with_quirks(&wave) else {
-            continue;
+        let accepted = match client.is_supported_exclusive_with_quirks(&wave) {
+            Ok(accepted) => accepted,
+            Err(_) => {
+                // The quirks helper folds every refusal into "unsupported";
+                // the plain query keeps the device's own code.
+                let why = match client.is_supported(&wave, &wasapi::ShareMode::Exclusive) {
+                    Err(e) => describe(&e),
+                    Ok(_) => "no accepted channel layout".to_string(),
+                };
+                failures.push(format!("{label}: format refused, {why}"));
+                continue;
+            }
         };
-        // Polling exclusive supports more devices and avoids the documented
-        // USB-driver stutter of event-driven exclusive.
-        let mode = StreamMode::PollingExclusive {
-            buffer_duration_hns: def_time * 4,
-            period_hns: def_time,
-        };
-        if client
-            .initialize_client(&accepted, &Direction::Render, &mode)
-            .is_ok()
-        {
-            return Ok(client);
+        match initialize_exclusive(device, client, &accepted, def_time, min_time) {
+            Ok(client) => return Ok(client),
+            Err(why) => failures.push(format!("{label}: open failed, {why}")),
         }
     }
-    Err(Error::Output("no supported exclusive format".into()))
+    Err(Error::Output(failures.join("; ")))
+}
+
+/// Initialize an exclusive polling stream on a device period that fills
+/// whole 128-byte blocks. Should the device still ask for another size
+/// (`AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED`), retry once with the size it names,
+/// as the `IAudioClient::Initialize` documentation describes.
+fn initialize_exclusive(
+    device: &wasapi::Device,
+    mut client: wasapi::AudioClient,
+    format: &WaveFormat,
+    def_time: i64,
+    min_time: i64,
+) -> std::result::Result<wasapi::AudioClient, String> {
+    let rate = format.get_samplespersec() as i64;
+    let to_frames = |hns: i64| ((hns * rate) as f64 / 10_000_000.0).round() as u32;
+    let period_frames = aligned_period_frames(
+        to_frames(def_time),
+        format.get_blockalign(),
+        EXCLUSIVE_ALIGN_BYTES,
+        ((min_time * rate) as f64 / 10_000_000.0).ceil() as u32,
+    );
+    let period = wasapi::calculate_period_100ns(period_frames as i64, rate);
+    // Polling exclusive supports more devices and avoids the documented
+    // USB-driver stutter of event-driven exclusive.
+    let mode = StreamMode::PollingExclusive {
+        buffer_duration_hns: period * EXCLUSIVE_BUFFER_PERIODS,
+        period_hns: period,
+    };
+    let first = match client.initialize_client(format, &Direction::Render, &mode) {
+        Ok(()) => return Ok(client),
+        Err(e) => e,
+    };
+    if hresult(&first) != Some(AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED) {
+        return Err(describe(&first));
+    }
+    // After this failure the client reports the aligned size it wants; a
+    // fresh client must take it (one client initializes once).
+    let frames = client.get_buffer_size().map_err(|e| {
+        format!(
+            "{}, then no aligned size: {}",
+            describe(&first),
+            describe(&e)
+        )
+    })?;
+    let period = wasapi::calculate_period_100ns(frames as i64, rate);
+    tracing::info!(
+        "exclusive open asked for an aligned buffer: retrying with {frames} frames ({period} hns)"
+    );
+    let mut client = device.get_iaudioclient().map_err(|e| describe(&e))?;
+    let mode = StreamMode::PollingExclusive {
+        buffer_duration_hns: period,
+        period_hns: period,
+    };
+    client
+        .initialize_client(format, &Direction::Render, &mode)
+        .map(|()| client)
+        .map_err(|e| format!("{}, then {} on retry", describe(&first), describe(&e)))
 }
 
 fn open_shared(
@@ -636,7 +737,7 @@ fn setup_device(
     let (device, fell_back) = resolve_device(&enumerator, spec.device_id.as_deref())?;
     let resolved_id = device.get_id().ok();
 
-    let (def_time, _min_time) = device
+    let (def_time, min_time) = device
         .get_iaudioclient()
         .map_err(to_error)?
         .get_device_period()
@@ -644,18 +745,28 @@ fn setup_device(
 
     let mut status = OutputStatus::default();
     let (client, event) = match spec.mode {
-        OutputMode::Exclusive => match try_exclusive(&device, spec, def_time) {
+        OutputMode::Exclusive => match try_exclusive(&device, spec, def_time, min_time) {
             Ok(client) => {
                 status.mode = OutputMode::Exclusive;
                 status.bit_perfect = true;
                 (client, None)
             }
-            Err(_) => match spec.exclusive_fallback {
+            Err(e) => match spec.exclusive_fallback {
+                // The notice stays generic; the log says why, so a pasted
+                // diagnostics report can (issue #25).
                 ExclusiveFallback::Shared => {
+                    tracing::warn!(
+                        "exclusive open failed on {}: {e}; using shared output",
+                        device.get_friendlyname().unwrap_or_else(|_| "?".into())
+                    );
                     status.notice = Some("exclusive mode unavailable; using shared output".into());
                     open_shared(&device, spec, def_time)?
                 }
                 ExclusiveFallback::WarnOnly => {
+                    tracing::warn!(
+                        "exclusive open failed on {}: {e}",
+                        device.get_friendlyname().unwrap_or_else(|_| "?".into())
+                    );
                     return Err(Error::Output(
                         "exclusive mode is not supported by this output device".into(),
                     ));
@@ -954,6 +1065,40 @@ mod tests {
         std::thread::sleep(Duration::from_millis(200));
         out.flush().unwrap();
         out.stop().unwrap();
+    }
+
+    /// Exclusive at 44.1 kHz / 24-bit and 16-bit, the issue #25 stream; a
+    /// refusal fails with every format's reason. Needs a device that allows
+    /// exclusive control and nothing else holding it.
+    #[test]
+    #[ignore = "requires an audio device that allows exclusive mode"]
+    fn opens_the_default_device_exclusive_at_44_1_khz() {
+        platform::ensure_com().unwrap();
+        let enumerator = DeviceEnumerator::new().unwrap();
+        let device = enumerator.get_default_device(&Direction::Render).unwrap();
+        let (def_time, min_time) = device
+            .get_iaudioclient()
+            .unwrap()
+            .get_device_period()
+            .unwrap();
+        for bits in [24, 16] {
+            let spec = AudioOutputSpec {
+                device_id: None,
+                info: StreamInfo {
+                    sample_rate: 44100,
+                    channels: 2,
+                    bits_per_sample: bits,
+                    format: PcmFormat::I32 { bits },
+                },
+                mode: OutputMode::Exclusive,
+                exclusive_fallback: ExclusiveFallback::WarnOnly,
+            };
+            let client = try_exclusive(&device, &spec, def_time, min_time)
+                .unwrap_or_else(|e| panic!("{bits}-bit: {e}"));
+            let frames = client.get_buffer_size().unwrap();
+            println!("{bits}-bit: exclusive buffer {frames} frames");
+            assert_eq!(frames * 8 % EXCLUSIVE_ALIGN_BYTES, 0);
+        }
     }
 
     /// The device-gap watch (issue #20) must not count a steadily fed stream.

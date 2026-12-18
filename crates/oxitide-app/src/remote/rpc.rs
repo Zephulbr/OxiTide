@@ -749,6 +749,10 @@ mod tests {
         "get_playlist_tracks",
         "get_feed",
         "get_page",
+        // Desktop Home's Rewind link and listening-history row; the phone's
+        // Home has neither.
+        "get_home_extras",
+        "get_history_mixes",
         "get_artist_profile",
         // The own profile and its editor are desktop only; the phone's artist
         // page has no public-playlists shelf.
@@ -870,6 +874,11 @@ mod tests {
         "set_hotkey_capture",
         "set_cache_max_size_mb",
         "set_cache_clear_on_exit",
+        // Desktop storage settings and the startup config notice.
+        "set_cache_dir",
+        "pick_cache_dir",
+        "get_config_problem",
+        "open_config_folder",
         "get_logs_dir",
         "open_logs_folder",
         // The desktop pages' render-failure report; the phone has its own UI.
@@ -892,7 +901,14 @@ mod tests {
         "rename_remote_device",
         "get_update_support",
         "check_for_update",
+        "download_update",
+        "cancel_update_download",
         "install_update",
+        "get_update_status",
+        "skip_update",
+        "get_whats_new",
+        "mark_notes_seen",
+        "take_update_resume",
         "set_update_check_on_start",
     ];
 

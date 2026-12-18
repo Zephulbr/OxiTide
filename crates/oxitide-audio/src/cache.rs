@@ -59,7 +59,7 @@ impl DiskCache {
     /// Infallible: an unusable directory (cannot create/write) disables the
     /// cache instead of failing startup.
     pub fn new(dir: PathBuf, max_bytes: u64) -> Arc<Self> {
-        let usable = fs::create_dir_all(&dir).is_ok() && probe_writable(&dir);
+        let usable = dir_is_usable(&dir);
         if !usable {
             tracing::warn!(
                 "cache directory {} is unusable; caching disabled",
@@ -387,6 +387,12 @@ fn meta_of(entry: &Path) -> PathBuf {
 
 /// True when a file can be created in `dir` (and cleaned up): an existing
 /// read-only directory must not report itself usable.
+/// Whether a cache could live in `dir`: it exists or can be created, and a
+/// file can be written there. Creates the folder.
+pub fn dir_is_usable(dir: &Path) -> bool {
+    fs::create_dir_all(dir).is_ok() && probe_writable(dir)
+}
+
 fn probe_writable(dir: &Path) -> bool {
     let probe = dir.join(format!(".oxitide-probe-{}", std::process::id()));
     match OpenOptions::new().write(true).create_new(true).open(&probe) {

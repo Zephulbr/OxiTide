@@ -76,6 +76,9 @@ pub struct CacheStatusDto {
     /// The raw configured `cache.dir` ("" = default), so the UI can tell when
     /// the configured directory was rejected and a fallback is in use.
     pub configured_dir: String,
+    /// `configured_dir` was changed since startup; the open cache stays in
+    /// `dir` until the next start.
+    pub restart_pending: bool,
 }
 
 #[derive(Serialize)]
@@ -655,6 +658,26 @@ use oxitide_tidal::profiles::{EditableProfile, ProfileArt, ProfileEdit, UserProf
 pub async fn get_home(state: State<'_, AppState>) -> Result<Vec<PageSection>, String> {
     require_client(&state)?
         .home_page()
+        .await
+        .map_err(|e| state.fail_tidal(e))
+}
+
+/// Home's Rewind link and "Your listening history" row (TIDAL's v2 home feed).
+#[tauri::command]
+pub async fn get_home_extras(
+    state: State<'_, AppState>,
+) -> Result<oxitide_tidal::home::HomeExtras, String> {
+    require_client(&state)?
+        .home_extras()
+        .await
+        .map_err(|e| state.fail_tidal(e))
+}
+
+/// Every listening-history mix: the history row's View all.
+#[tauri::command]
+pub async fn get_history_mixes(state: State<'_, AppState>) -> Result<Vec<PageItem>, String> {
+    require_client(&state)?
+        .history_mixes()
         .await
         .map_err(|e| state.fail_tidal(e))
 }
@@ -2906,14 +2929,113 @@ pub fn get_audio_status(state: State<'_, AppState>) -> Result<AudioStatusDto, St
 #[tauri::command]
 pub fn get_cache_status(state: State<'_, AppState>) -> Result<CacheStatusDto, String> {
     let cache = require_cache(&state)?;
+    let configured_dir = state.config().cache.dir.trim().to_string();
     Ok(CacheStatusDto {
         dir: cache.dir().display().to_string(),
         used_bytes: cache.size_bytes(),
         pending_bytes: cache.pending_bytes(),
         max_bytes: cache.max_bytes(),
         usable: cache.usable(),
-        configured_dir: state.config().cache.dir.clone(),
+        restart_pending: configured_dir != state.cache_dir_at_start(),
+        configured_dir,
     })
+}
+
+/// The cache folder as typed or pasted: trimmed, without the quotes that
+/// Windows' "Copy as path" adds.
+fn clean_cache_dir(dir: &str) -> &str {
+    let dir = dir.trim();
+    dir.strip_prefix('"')
+        .and_then(|d| d.strip_suffix('"'))
+        .map_or(dir, str::trim)
+}
+
+/// Why a cache folder cannot be used, as a code the UI words: `relative`
+/// (not an absolute path) or `unusable` (cannot create it or write there).
+fn check_cache_dir(dir: &str) -> Result<(), String> {
+    if dir.is_empty() {
+        return Ok(());
+    }
+    let path = std::path::Path::new(dir);
+    if !path.is_absolute() {
+        return Err("relative".into());
+    }
+    if !oxitide_audio::cache::dir_is_usable(path) {
+        return Err("unusable".into());
+    }
+    Ok(())
+}
+
+/// Settings → Storage → Cache location (issue #24): saves `cache.dir`, which
+/// takes effect at the next start (the open cache serves the engine until
+/// then). An empty `dir` restores the default folder. Before this, the only
+/// way was editing config.toml, where a Windows path in double quotes broke
+/// the file and reset every setting.
+#[tauri::command]
+pub fn set_cache_dir(state: State<'_, AppState>, dir: String) -> Result<(), String> {
+    let dir = clean_cache_dir(&dir);
+    check_cache_dir(dir)?;
+    let mut config = state.config();
+    config.cache.dir = dir.to_string();
+    config.save()?;
+    state.set_config(config);
+    Ok(())
+}
+
+/// Settings → Cache → Location → Browse: the system folder picker, opened at
+/// the configured cache folder (else the one in use). Returns the chosen
+/// folder, or `None` when the picker is cancelled; it saves nothing, so the
+/// UI passes the folder to `set_cache_dir`, which checks it. Only Rust opens
+/// the dialog: the capability grants the webview no `dialog:` permission.
+#[tauri::command]
+pub async fn pick_cache_dir(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let state = app.state::<AppState>();
+    let configured = state.config().cache.dir.trim().to_string();
+    let start = if configured.is_empty() {
+        state.cache().map(|cache| cache.dir().display().to_string())
+    } else {
+        Some(configured)
+    };
+    let mut dialog = app.dialog().file().set_parent(&window);
+    if let Some(start) = start.filter(|dir| std::path::Path::new(dir).is_dir()) {
+        dialog = dialog.set_directory(start);
+    }
+    // The blocking call waits on a channel the dialog answers, so it runs on
+    // a blocking thread rather than holding an async runtime worker.
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_folder())
+        .await
+        .map_err(|e| e.to_string())?;
+    picked
+        .map(|path| {
+            path.into_path()
+                .map(|path| path.display().to_string())
+                .map_err(|e| e.to_string())
+        })
+        .transpose()
+}
+
+/// Why `config.toml` could not be read at startup, if it could not (the app
+/// then runs on defaults and the UI says so once per start).
+#[tauri::command]
+pub fn get_config_problem(state: State<'_, AppState>) -> Option<crate::config::ConfigProblem> {
+    state.config_problem()
+}
+
+/// Opens the folder that holds `config.toml` and its backups.
+#[tauri::command]
+pub fn open_config_folder(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let dir = crate::config::config_path()
+        .and_then(|path| path.parent().map(std::path::Path::to_path_buf))
+        .ok_or_else(|| "no config directory available".to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    app.opener()
+        .open_path(dir.display().to_string(), None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
@@ -3510,9 +3632,58 @@ pub async fn check_for_update(
     crate::updater::check(&app).await
 }
 
+/// Download the found update in the background (progress: `update_progress`).
 #[tauri::command]
-pub async fn install_update(app: tauri::AppHandle) -> Result<(), String> {
-    crate::updater::install(&app).await
+pub async fn download_update(app: tauri::AppHandle) -> Result<(), String> {
+    crate::updater::download(&app).await
+}
+
+#[tauri::command]
+pub fn cancel_update_download(state: State<'_, AppState>) {
+    crate::updater::cancel_download(&state);
+}
+
+/// Install the downloaded update and restart; `resume` continues playback in
+/// the relaunched build.
+#[tauri::command]
+pub async fn install_update(app: tauri::AppHandle, resume: bool) -> Result<(), String> {
+    crate::updater::install(&app, resume).await
+}
+
+/// The found update and its phase, so a page reload picks the badge up again.
+#[tauri::command]
+pub fn get_update_status(state: State<'_, AppState>) -> crate::updater::UpdateStatus {
+    crate::updater::status(&state)
+}
+
+#[tauri::command]
+pub fn skip_update(state: State<'_, AppState>, version: String) -> Result<(), String> {
+    crate::updater::skip(&state, &version)
+}
+
+/// What's new on this start (decided at launch; `None` once shown).
+#[tauri::command]
+pub fn get_whats_new(state: State<'_, AppState>) -> Option<crate::update_state::WhatsNew> {
+    state
+        .whats_new
+        .lock()
+        .unwrap()
+        .clone()
+        .filter(|w| w.mode != crate::update_state::WhatsNewMode::None)
+}
+
+/// The notes of the running version have shown: remember it.
+#[tauri::command]
+pub fn mark_notes_seen(state: State<'_, AppState>) -> Result<(), String> {
+    *state.whats_new.lock().unwrap() = None;
+    crate::update_state::update(|s| s.notes_seen = Some(env!("CARGO_PKG_VERSION").to_string()))
+}
+
+/// Whether this start follows an install that asked to continue playback.
+/// True for the first call only.
+#[tauri::command]
+pub fn take_update_resume() -> bool {
+    crate::updater::take_resume()
 }
 
 #[tauri::command]
@@ -3741,6 +3912,11 @@ mod tests {
         "set_close_to_tray",
         "set_cache_max_size_mb",
         "set_cache_clear_on_exit",
+        // A config writer; its check creates the folder and writes one probe
+        // file, which is quick on a local disk.
+        "set_cache_dir",
+        "get_config_problem",
+        "open_config_folder",
         "get_remote_status",
         "begin_remote_pairing",
         "cancel_remote_pairing",
@@ -3752,6 +3928,15 @@ mod tests {
         "set_snap_target",
         "get_update_support",
         "set_update_check_on_start",
+        // Update bookkeeping: a lock read or a tiny JSON write each, ordered
+        // with the clicks that make them (skip, then a re-check).
+        "cancel_update_download",
+        "get_update_status",
+        "skip_update",
+        "get_whats_new",
+        "mark_notes_seen",
+        // Reads and deletes one small file, once per start.
+        "take_update_resume",
         "get_logs_dir",
         "open_logs_folder",
     ];
@@ -4063,10 +4248,55 @@ mod tests {
             max_bytes: 100,
             usable: true,
             configured_dir: String::new(),
+            restart_pending: true,
         };
         let value = serde_json::to_value(&dto).unwrap();
         assert_eq!(value["used_bytes"], 10);
         assert_eq!(value["pending_bytes"], 5);
+        assert_eq!(value["restart_pending"], true);
+    }
+
+    #[test]
+    fn cache_dir_input_is_trimmed_and_unquoted() {
+        assert_eq!(clean_cache_dir("  D:\\Cache  "), "D:\\Cache");
+        assert_eq!(
+            clean_cache_dir("\"D:\\My Music\\Cache\""),
+            "D:\\My Music\\Cache"
+        );
+        assert_eq!(clean_cache_dir(" \" D:\\Cache \" "), "D:\\Cache");
+        assert_eq!(clean_cache_dir("\""), "\"");
+        assert_eq!(clean_cache_dir(""), "");
+    }
+
+    #[test]
+    fn cache_dir_check_wants_an_absolute_writable_folder() {
+        assert_eq!(check_cache_dir(""), Ok(()));
+        assert_eq!(check_cache_dir("cache"), Err("relative".into()));
+        let dir = std::env::temp_dir().join(format!("oxitide-cache-dir-{}", std::process::id()));
+        let nested = dir.join("a").join("b");
+        assert_eq!(check_cache_dir(&nested.display().to_string()), Ok(()));
+        assert!(nested.is_dir(), "the check creates the folder");
+        // A file where the folder should be.
+        let file = dir.join("file");
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(
+            check_cache_dir(&file.join("cache").display().to_string()),
+            Err("unusable".into())
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn config_problem_serializes_for_the_ui() {
+        let problem = crate::config::ConfigProblem {
+            message: "invalid escape sequence".into(),
+            line: Some(3),
+            backup: Some("C:\\x\\config.toml.bak".into()),
+        };
+        let value = serde_json::to_value(&problem).unwrap();
+        assert_eq!(value["message"], "invalid escape sequence");
+        assert_eq!(value["line"], 3);
+        assert_eq!(value["backup"], "C:\\x\\config.toml.bak");
     }
 
     #[test]

@@ -146,6 +146,22 @@ export interface PageItem {
   url?: string | null;
 }
 export interface PageSection { title: string; items: PageItem[]; kind: string }
+/// TIDAL's year-in-review site (`oxitide_tidal::home::RewindLink`): a
+/// `https://rewind.tidal.com/…` page for the browser, validated in Rust.
+export interface RewindLink {
+  title: string;
+  url: string;
+  /// The year it reviews, from the link's path.
+  year?: number | null;
+  /// The matching yearly history mix's cover (the shortcut has no art).
+  artwork?: string | null;
+}
+/// Home's parts of TIDAL's v2 home feed (`oxitide_tidal::home::HomeExtras`).
+export interface HomeExtras {
+  rewind?: RewindLink | null;
+  /// "Your listening history": all-time, yearly and monthly mixes.
+  history: PageItem[];
+}
 /// One release activity from an artist the user follows (v2 feed).
 export interface FeedActivity {
   id: number;
@@ -497,6 +513,14 @@ export interface CacheStatus {
   max_bytes: number;
   usable: boolean;
   configured_dir: string;
+  /// `configured_dir` changed since startup; it applies at the next start.
+  restart_pending: boolean;
+}
+/// Why config.toml could not be read at startup (`ConfigProblem` in config.rs).
+export interface ConfigProblem {
+  message: string;
+  line: number | null;
+  backup: string | null;
 }
 /// The jamming cat's coat (`CatjamCoat` in config.rs; frames in catjamSprite.ts).
 export type CatjamCoat = "white" | "black" | "ginger" | "grey" | "tuxedo" | "cream";
@@ -601,15 +625,46 @@ export interface UpdateSupport {
   current_version: string;
   check_on_start: boolean;
 }
+/** A kind of change in a release's notes, in display order (`updater.rs`). */
+export type ReleaseSectionKind = "new" | "improvements" | "fixes";
+/** One change: inline Markdown (bold, code, links) plus GitHub issue numbers. */
+export interface ReleaseItem { text: string; issues: number[] }
+export interface ReleaseSection { kind: ReleaseSectionKind; items: ReleaseItem[] }
+/** One release's notes, parsed by `scripts/release/notes.mjs` (manifest and bundle). */
+export interface ReleaseEntry {
+  version: string;
+  summary: string;
+  /** "Before you update" paragraphs; empty for most releases. */
+  before: string[];
+  sections: ReleaseSection[];
+}
 /** A newer release (`check_for_update`, the `update_available` event). */
 export interface UpdateInfo {
   version: string;
   current_version: string;
+  /** Plain-text notes (what builds before 1.2 showed). */
   notes: string | null;
   date: string | null;
+  /** Every release after the installed one, up to `version`, newest first. */
+  changelog: ReleaseEntry[];
+  /** The user chose "Skip this version" for exactly this version. */
+  skipped: boolean;
 }
 /** `update_progress` event while an update downloads. */
 export interface UpdateProgress { downloaded: number; total: number | null }
+/** `get_update_status`: the found update and where it stands. */
+export interface UpdateStatus {
+  update: UpdateInfo | null;
+  phase: "available" | "downloading" | "ready" | null;
+  progress: UpdateProgress | null;
+}
+/** `get_whats_new`: how What's new shows on this start (`update_state.rs`). */
+export interface WhatsNew {
+  mode: "toast" | "sheet";
+  /** Notes newer than this are shown; null shows only `current`. */
+  since: string | null;
+  current: string;
+}
 export const UPDATE_AVAILABLE_EVENT = "update_available";
 export const UPDATE_PROGRESS_EVENT = "update_progress";
 /** Phone remote preferences (`[remote]`, Track 11). */
@@ -803,6 +858,8 @@ export const api = {
   getFavoriteMixes: () => invoke<Mix[]>("get_favorite_mixes"),
   getMix: (id: string) => invoke<MixDetail>("get_mix", { id }),
   getForYou: () => invoke<PageSection[]>("get_for_you"),
+  getHomeExtras: () => invoke<HomeExtras>("get_home_extras"),
+  getHistoryMixes: () => invoke<PageItem[]>("get_history_mixes"),
   getTrackRadio: (trackId: number) => invoke<Track[]>("get_track_radio", { trackId }),
   getArtistRadio: (artistId: number) => invoke<Track[]>("get_artist_radio", { artistId }),
   getSimilarArtists: (artistId: number) => invoke<Artist[]>("get_similar_artists", { artistId }),
@@ -1031,7 +1088,14 @@ export const api = {
   setCacheClearOnExit: (enabled: boolean) =>
     invoke<void>("set_cache_clear_on_exit", { enabled }),
   getCacheStatus: () => invoke<CacheStatus>("get_cache_status"),
+  /// Saves the cache folder ("" = default) for the next start. Rejects with
+  /// "relative" or "unusable" when the folder cannot be used.
+  setCacheDir: (dir: string) => invoke<void>("set_cache_dir", { dir }),
+  /// The system folder picker; `null` when cancelled. Saves nothing.
+  pickCacheDir: () => invoke<string | null>("pick_cache_dir"),
   clearCache: () => invoke<void>("clear_cache"),
+  getConfigProblem: () => invoke<ConfigProblem | null>("get_config_problem"),
+  openConfigFolder: () => invoke<void>("open_config_folder"),
   getCustomTitlebar: () => invoke<boolean>("get_custom_titlebar"),
   setSnapTarget: (target: SnapTarget | null) => invoke<void>("set_snap_target", { target }),
   getLogsDir: () => invoke<string>("get_logs_dir"),
@@ -1044,7 +1108,15 @@ export const api = {
     invoke<CoverPalette>("analyze_cover", { uuid, theme }),
   getUpdateSupport: () => invoke<UpdateSupport>("get_update_support"),
   checkForUpdate: () => invoke<UpdateInfo | null>("check_for_update"),
-  installUpdate: () => invoke<void>("install_update"),
+  downloadUpdate: () => invoke<void>("download_update"),
+  cancelUpdateDownload: () => invoke<void>("cancel_update_download"),
+  /// Installs the downloaded update and restarts; `resume` continues playback.
+  installUpdate: (resume: boolean) => invoke<void>("install_update", { resume }),
+  getUpdateStatus: () => invoke<UpdateStatus>("get_update_status"),
+  skipUpdate: (version: string) => invoke<void>("skip_update", { version }),
+  getWhatsNew: () => invoke<WhatsNew | null>("get_whats_new"),
+  markNotesSeen: () => invoke<void>("mark_notes_seen"),
+  takeUpdateResume: () => invoke<boolean>("take_update_resume"),
   setUpdateCheckOnStart: (enabled: boolean) =>
     invoke<void>("set_update_check_on_start", { enabled }),
   getRemoteStatus: () => invoke<RemoteStatus>("get_remote_status"),

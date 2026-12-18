@@ -26,6 +26,8 @@
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
   import PlaylistTree from "./PlaylistTree.svelte";
+  import UpdateBadge from "./UpdateBadge.svelte";
+  import { updates } from "../updates.svelte";
   import { t } from "../i18n.svelte";
 
   let {
@@ -37,6 +39,7 @@
     playlistActions,
     actions,
     playing = false,
+    updateCard = false,
   }: {
     nav: Nav;
     /// Collapsed to the icon rail (the user's choice or a narrow window).
@@ -45,6 +48,9 @@
     hoverExpand?: boolean;
     /// Playback is running (spins the playing playlist's mark).
     playing?: boolean;
+    /// The system frame has no caption band: a waiting update shows here,
+    /// under Settings (update flow spec UF-D7).
+    updateCard?: boolean;
     onToggleRail: () => void;
     collection: CollectionTree;
     playlistActions: PlaylistActions;
@@ -364,6 +370,7 @@
     <button class="nav-item" class:active={nav.route.name === "settings"} aria-current={nav.route.name === "settings" ? "page" : undefined} onclick={() => nav.goto({ name: "settings" })} title={t("route.settings")} aria-label={t("route.settings")}>
       <Icon name="settings" />{#if !rail}<span>{t("route.settings")}</span>{/if}
     </button>
+    {#if updateCard}<UpdateBadge {updates} placement="sidebar" {rail} />{/if}
 
     <div class="divider" role="separator"></div>
 

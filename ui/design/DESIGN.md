@@ -198,6 +198,39 @@ setting is touched: Playback runs Streaming → Output → Volume leveling → E
 color not in Rack, AutoMix needs a crossfade). Rack skins the switch as a square lamp key in
 `rack.css`.
 
+Storage → Cache location (issue #24, 2026-12-04): `CacheLocation.svelte` shows the folder in
+use as a muted path box (`--surface-1`, hairline, selectable) with **Browse…** (folder; the
+system folder picker, 1.1.15), **Change** (pencil) and, when a folder is set, **Use default**
+(undo) beside it; they wrap under the path when narrow. A folder picked in Browse… saves
+straight away; cancelling the picker changes nothing.
+Change swaps the box for a `.search-input` field with Apply (primary) and Cancel; Escape
+cancels. A refusal shows as one `--danger` line under the field, which stays open. A saved
+change waits for the next start, shown as an info `Notice` under the row.
+
+**Updates (1.2.0, spec `2026-12-18-oxitide-update-flow-design.md`).** System → Updates is one
+row "OxiTide ‹version›" with one status line and one action (Check for updates; Review update,
+primary when not skipped; Show; Restart to update; Don't restart), a Release notes row and
+the startup toggle. Dev builds add a Developer card (flask chip, a muted uppercase "Dev
+builds only" header tag). The **update sheet** is the shared `Modal` with
+`wide` (600px, a column: the body scrolls over a hairline footer) and an icon chip before the
+20/750 title (`circle-arrow-up` review, `sparkles` What's new, `scroll-text` history); no
+subtitle. Versions stack with hairlines: a 15/750 version, an optional pill tag
+(accent 16% fill for New / This version, `--surface-3` muted for Installed) and a chevron.
+The newest is open; older ones show their summary clamped to one muted line. Each kind of
+change has its name centred between two 1px rules (`--text` at 20%), 14/700, and its items
+hang on a **timeline**: a 7px dot per item and a 2px line (the tone at 40%) between dots
+with a 5px gap at each. Tones: New `--accent`, Improvements `--text`, Fixes `--success`;
+the heading stays `--text`. Leads are bold `--text`; body text is `--text` mixed 86% with
+`--text-muted`; issue numbers are small `--surface-3` chips. A "Before you update" warning is a
+warning `Notice` over the list. The footer is one muted info line (or the download line
+with a `progress` bar in `--accent`) above a row: a muted link on the left and buttons on
+the right (quiet → secondary → primary). The **badge** is a 22px pill left of the caption
+buttons (`--accent` text on accent 14%, 32% border): an icon and "Update", a progress ring
+with the percentage, "Restart to update" or "After this track". Under the system frame it
+is a card below Settings in the sidebar (accent 10% fill, two lines and a 4px progress
+bar), an accent icon tile on the rail. Contrast themes give the pill, card and chips a
+`ButtonText`/`CanvasText` border and the timeline `CanvasText`.
+
 Phone remote card, Linux firewall (2026-11-05): when the status reports an active `ufw` or
 `firewalld` that does not (or may not) allow the port, a warning `Notice` inset below the card's
 rows names the firewall, says why a phone needs the TCP port, and shows the command as selectable
@@ -318,8 +351,9 @@ keeps its own page padding and small title labels (`rack/DESIGN.md`).
 column as tall as the cover: the Play/Shuffle row (with the playlist's search pill) sits on
 the cover's bottom edge, and the title block sits 28px above it, 10px apart top to bottom:
 stats (counts like "702 TRACKS" and "2 FANS" in `--accent`), the byline, then the title
-(`clamp(30px, 3.6vw, 48px)`) directly over the buttons; a long title ends in an ellipsis and
-slides along on hover (`lib/marquee.ts`, as the player bar's lines). The kicker (PLAYLIST / ALBUM / MIX) runs vertically down the cover's right
+(`clamp(30px, 3.6vw, 48px)`) directly over the buttons; a long title fades out at its right edge (no ellipsis), slides along on hover with each edge
+fading where letters are hidden, and shows its full text as a tooltip (`lib/marquee.ts`, as
+the player bar's lines; 36px fade). The kicker (PLAYLIST / ALBUM / MIX) runs vertically down the cover's right
 edge (reading top to bottom), centred on it. The page's actions (Edit, Favorite, Share, More, …) sit at the
 row's right end, level with Play. Nothing sits under the cover, so the track list starts
 right below it. The header is a size container and fits narrower columns in steps: below
@@ -348,6 +382,17 @@ the count under the title (`.title-block`: 14px at 62% text, 2px below) and a so
 a sort change glides the cards to their new places (`animate:flip`, 320ms, none under
 reduced motion).
 
+**Home's Rewind card** (`RewindCard.svelte`) links out to TIDAL's year-in-review site while
+TIDAL's feed carries it. It is one wide row under Jump back in (at most 560px): an 88px cover
+(the year's history-mix artwork, `--radius-card-sharp`, the media-card ring and shadow; a
+`sparkles` icon in `--accent` when there is none), an accent uppercase eyebrow, a 17px
+title, a muted hint, and a trailing `external-link` icon. It sits on `--surface-1` with a
+`--line` border; hover and focus raise it to `--surface-2`, warm the border toward
+`--accent` and lift the cover 2px. **Your listening history** (TIDAL's all-time, yearly
+and monthly mixes) is an ordinary mix carousel between Recently played and Made for you;
+its View all opens the `section` page (`source: "listeningHistory"`). Rewind and yearly
+mix covers come from `rewind.tidal.com`, which the CSP's `img-src` allows.
+
 **Media cards** (`MediaCard.svelte`: Home, Explore/For You sections, Mixes, Playlists,
 Albums, Artist, Purchases) share one card. Variants: `tile`, `carousel` (210px), `mini`
 (148px), `row`. Inside a `Carousel` the `carousel` and `mini` cards size to the row
@@ -370,7 +415,8 @@ a real button that plays the collection, and right-click / Shift+F10 opens a men
 Shuffle, Play next, Add to queue, Add to playlist, Favorite for albums, Go to artist, Copy
 link). Tracks, artists and action cards (`playButton`, e.g. Home's radios) stay one
 button. Feed releases keep their own card (`FeedTimeline`), whose
-hover is still `--surface-2`. Profiles
+hover is still `--surface-2`; the whole card opens the album, and the same accent play
+button (a sibling laid over the cover's bottom-right) plays it. Profiles
 use Albums' shelf (24px inset, eight columns stepping down by container query, album
 tile padding and caption type) and draw each artist as a round portrait; in Rack only
 (`appearance.vinylRecords`) it is a **record** (portrait as the label on a vinyl disc;

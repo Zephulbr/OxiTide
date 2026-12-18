@@ -32,6 +32,7 @@ mod thumbbar;
 mod titlebar;
 mod track_flags;
 mod tray;
+mod update_state;
 mod updater;
 mod webview_idle;
 mod window;
@@ -160,9 +161,15 @@ fn main() {
     init_logging();
     panic_log::install();
     perf::mark("logging_ready");
-    let config = config::Config::load();
+    // Before anything can write it: a config from an earlier run tells an
+    // update from a fresh install for What's new (update flow spec, UF-D14).
+    let had_config = config::config_path().is_some_and(|path| path.exists());
+    let (config, config_problem) = config::Config::load_reporting();
     perf::mark("config_loaded");
     let state = AppState::default();
+    state.set_config_problem(config_problem);
+    *state.whats_new.lock().unwrap() =
+        Some(update_state::startup(had_config, env!("CARGO_PKG_VERSION")));
     let (token_store, keyring_status) = oxitide_tidal::token_store::select_token_store(
         &oxitide_tidal::token_store::SystemKeyringProbe,
     );
@@ -175,6 +182,7 @@ fn main() {
     state.set_token_store(token_store);
     state.set_keyring_status(keyring_status.clone());
     state.set_cache(player::build_cache(&config));
+    state.set_cache_dir_at_start(config.cache.dir.trim().to_string());
     perf::mark("cache_ready");
     // One client (one connection pool and TLS setup) for the side services:
     // cover palettes, lyrics and scrobbling (Track 13). Clones share it.
@@ -241,6 +249,9 @@ fn main() {
         }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
+        // Rust-side only (`pick_cache_dir`); no `dialog:` permission in the
+        // capability, so the webview cannot open dialogs itself.
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -415,6 +426,8 @@ fn main() {
             commands::get_favorite_mixes,
             commands::get_mix,
             commands::get_for_you,
+            commands::get_home_extras,
+            commands::get_history_mixes,
             commands::get_track_radio,
             commands::get_artist_radio,
             commands::get_similar_artists,
@@ -554,12 +567,23 @@ fn main() {
             commands::set_close_to_tray,
             commands::get_update_support,
             commands::check_for_update,
+            commands::download_update,
+            commands::cancel_update_download,
             commands::install_update,
+            commands::get_update_status,
+            commands::skip_update,
+            commands::get_whats_new,
+            commands::mark_notes_seen,
+            commands::take_update_resume,
             commands::set_update_check_on_start,
             commands::set_hotkey,
             commands::set_hotkey_capture,
             commands::set_cache_max_size_mb,
             commands::set_cache_clear_on_exit,
+            commands::set_cache_dir,
+            commands::get_config_problem,
+            commands::open_config_folder,
+            commands::pick_cache_dir,
             commands::get_custom_titlebar,
             commands::set_snap_target,
             commands::get_logs_dir,
