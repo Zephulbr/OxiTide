@@ -1,11 +1,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildManifest, checksumLines } from "./make-manifest.mjs";
+import { buildManifest, checksumLines, releaseNotesFor } from "./make-manifest.mjs";
 import { versionProblems, workspaceVersion } from "./check-version.mjs";
 import { branchProblem, releaseBranch } from "./check-branch.mjs";
 import { mainProblem } from "./check-main.mjs";
 import { archPkgver, renderPkgbuild } from "./make-pkgbuild.mjs";
-import { readFileSync } from "node:fs";
+import {
+  CHANGELOG_LIMIT,
+  compareVersions,
+  headingProblems,
+  parseNotes,
+  plainText,
+  readNotesDir,
+  sectionKind,
+  selectEntries,
+  toItem,
+} from "./notes.mjs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const NOTES_DIR = fileURLToPath(new URL("../../docs/release-notes/", import.meta.url));
 
 const files = [
   "a/OxiTide_0.3.0_x64-setup.exe",
@@ -144,6 +160,153 @@ test("branch check rejects a tag off its existing release branch", () => {
   assert.match(branchProblem("v1.1.1", true, false), /not on release\/1\.x; 1\.x releases/);
   assert.equal(branchProblem("v2.0.0", false, false), null);
   assert.match(branchProblem("main", false, false), /not of the form/);
+});
+
+test("every release notes file parses for the app", () => {
+  const files = readNotesDir(NOTES_DIR);
+  assert.ok(files.length >= 19, "the notes directory was found");
+  for (const { version, markdown } of files) {
+    const entry = parseNotes(markdown, version);
+    assert.ok(entry.summary.length > 20, `${version} has a summary`);
+    assert.ok(entry.sections.length > 0, `${version} has a section`);
+    const all = JSON.stringify(entry);
+    assert.doesNotMatch(all, /unofficial, third-party|SHA256SUMS|SmartScreen/, `${version} keeps GitHub-only text out`);
+    assert.deepEqual(headingProblems(markdown, version), [], `${version} headings`);
+  }
+});
+
+test("headings map onto New, Improvements and Fixes", () => {
+  assert.equal(sectionKind("New"), "new");
+  assert.equal(sectionKind("New on Home"), "new");
+  assert.equal(sectionKind("Languages"), "new");
+  assert.equal(sectionKind("What's in 1.0"), "new");
+  assert.equal(sectionKind("Improvements"), "improvements");
+  assert.equal(sectionKind("Changes"), "improvements");
+  assert.equal(sectionKind("Fixes"), "fixes");
+  for (const dropped of ["Install", "Known limits", "Known limits and Linux", "Linux: work in progress", "Performance"]) {
+    assert.equal(sectionKind(dropped), null, dropped);
+  }
+});
+
+test("a parenthesised issue reference becomes a chip", () => {
+  const url = (n) => `https://github.com/o/r/issues/${n}`;
+  assert.deepEqual(toItem(`**Long titles** ([#54](${url(54)})). A title fades.`), {
+    text: "**Long titles**. A title fades.",
+    issues: [54],
+  });
+  assert.deepEqual(toItem(`It waited ([#7](${url(7)}), [#8](${url(8)})). Now it plays.`), {
+    text: "It waited. Now it plays.",
+    issues: [7, 8],
+  });
+  // A link that is part of the sentence stays where it is.
+  assert.deepEqual(toItem(`See [#9](${url(9)}) for more.`), { text: `See [#9](${url(9)}) for more.`, issues: [] });
+});
+
+test("parseNotes keeps the summary, Before you update and the shown sections", () => {
+  const md = [
+    "OxiTide 2.0 plays your own files.",
+    "",
+    "> OxiTide is an unofficial, third-party project.",
+    "",
+    "## Before you update",
+    "",
+    "The first start moves your library to a new format.",
+    "",
+    "## Fixes",
+    "",
+    "- **A fix.** Wrapped",
+    "  over two lines.",
+    "",
+    "## New",
+    "",
+    "- **Local files.** Add folders.",
+    "### Also new",
+    "- **Tags.** Edit them.",
+    "",
+    "## Known limits and Linux",
+    "",
+    "- Not shown.",
+    "### Not shown either",
+    "- Nope.",
+    "",
+    "## Install",
+    "",
+    "| a | b |",
+    "|---|---|",
+  ].join("\r\n");
+  const entry = parseNotes(md, "2.0.0");
+  assert.equal(entry.summary, "OxiTide 2.0 plays your own files.");
+  assert.deepEqual(entry.before, ["The first start moves your library to a new format."]);
+  assert.deepEqual(
+    entry.sections.map((s) => [s.kind, s.items.map((i) => i.text)]),
+    [
+      ["new", ["**Local files.** Add folders.", "**Tags.** Edit them."]],
+      ["fixes", ["**A fix.** Wrapped over two lines."]],
+    ],
+    "kinds in order, same kinds merged, wrapped lines joined, dropped parents drop their sub-headings",
+  );
+});
+
+test("from 1.2.0 on, notes use only the app's headings", () => {
+  const md = "Summary.\n\n## Changes\n\n- x\n\n### Sub\n\n## Fixes\n\n## Install\n\n## Known limits and Linux\n";
+  assert.deepEqual(headingProblems(md, "1.1.9"), [], "published files are never checked");
+  const problems = headingProblems(md, "1.2.0");
+  assert.equal(problems.length, 2);
+  assert.match(problems[0], /heading "Changes"/);
+  assert.match(problems[1], /sub-heading "Sub"/);
+  assert.deepEqual(headingProblems("S.\n\n## Before you update\n\n## New\n\n## Improvements\n", "2.0.0"), []);
+});
+
+test("versions compare numerically, prereleases before their release", () => {
+  assert.ok(compareVersions("1.10.0", "1.9.9") > 0);
+  assert.ok(compareVersions("1.1.16", "1.1.9") > 0);
+  assert.ok(compareVersions("2.0.0-1", "2.0.0") < 0);
+  assert.ok(compareVersions("2.0.0-2", "2.0.0-10") < 0);
+  assert.ok(compareVersions("2.0.0-0", "1.9.9") > 0);
+  assert.equal(compareVersions("1.2.0", "1.2.0"), 0);
+  assert.throws(() => compareVersions("1.2", "1.2.0"), /not a version/);
+});
+
+test("selectEntries is newest first, capped, without others' prereleases", () => {
+  const entries = ["1.1.9", "1.1.10", "2.0.0-1", "2.0.0-2", "1.2.0", "2.0.0", "2.1.0"].map((version) => ({ version }));
+  const pick = (upTo, limit) => selectEntries(entries, upTo, limit).map((e) => e.version);
+  assert.deepEqual(pick("2.0.0"), ["2.0.0", "1.2.0", "1.1.10", "1.1.9"]);
+  assert.deepEqual(pick("2.0.0-2"), ["2.0.0-2", "1.2.0", "1.1.10", "1.1.9"], "a prerelease build keeps its own");
+  assert.deepEqual(pick("1.2.0", 2), ["1.2.0", "1.1.10"]);
+});
+
+test("plainText is readable where pre-1.2 installs show it", () => {
+  const entry = parseNotes(
+    "OxiTide 1.2.0 shows **what's new**.\n\n## New\n\n- **Notes** ([#3](https://github.com/o/r/issues/3)). See `Settings` and [GitHub](https://github.com).\n",
+    "1.2.0",
+  );
+  assert.equal(plainText(entry), "OxiTide 1.2.0 shows what's new.\n\nNew\n- Notes. See Settings and GitHub. (#3)");
+});
+
+test("the manifest carries the tag's notes and the newest releases", () => {
+  const dir = mkdtempSync(join(tmpdir(), "oxitide-notes-"));
+  try {
+    for (let patch = 0; patch < CHANGELOG_LIMIT + 3; patch += 1) {
+      writeFileSync(join(dir, `v1.1.${patch}.md`), `OxiTide 1.1.${patch} fixes a thing.\n\n## Fixes\n\n- **Fix ${patch}.** Done.\n`);
+    }
+    writeFileSync(join(dir, "v2.0.0-1.md"), "A prerelease.\n\n## New\n\n- x\n");
+    writeFileSync(join(dir, "README.md"), "not a release");
+    const { notes, changelog } = releaseNotesFor(dir, "v1.1.17");
+    assert.match(notes, /^OxiTide 1\.1\.17 fixes a thing\.\n\nFixes\n- Fix 17\. Done\.$/);
+    assert.equal(changelog.length, CHANGELOG_LIMIT);
+    assert.equal(changelog[0].version, "1.1.17");
+    assert.equal(changelog.at(-1).version, `1.1.${17 - CHANGELOG_LIMIT + 1}`);
+
+    const missing = releaseNotesFor(dir, "v1.1.99");
+    assert.equal(missing.notes, "OxiTide 1.1.99", "no file for the tag keeps the old line");
+
+    const manifest = buildManifest({ files, tag: "v0.3.0", repo: "o/r", notes, changelog, pubDate: "", readText });
+    assert.equal(manifest.changelog, changelog);
+    const plain = buildManifest({ files, tag: "v0.3.0", repo: "o/r", notes: "n", pubDate: "", readText });
+    assert.equal("changelog" in plain, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("main takes released versions only", () => {

@@ -44,13 +44,54 @@ built by `.github/workflows/release.yml` from a version tag; nothing is uploaded
    the bundles, `latest.json`, `SHA256SUMS.txt`, and the AUR `PKGBUILD` (rendered from
    `packaging/aur/PKGBUILD.in` by `make-pkgbuild.mjs`, building the tagged source).
    The notes come from `docs/release-notes/vX.Y.Z.md` when that file exists at the tag (write it
-   before tagging), otherwise GitHub generates a list of changes.
+   before tagging, see "Release notes" below), otherwise GitHub generates a list of changes.
 4. Smoke the draft's installer on a clean machine, edit the notes if needed, then **publish**.
    Publishing is what makes `…/releases/latest/download/latest.json` resolve — installed copies
    only see the update after this step.
 5. Record the evidence in the release's gate note: the release run id, and for any gate item
    backed by a machine record, that record's id (a perf corpus id with `check.mjs`'s exit code, a
    CI run id). A tick without its id does not count as evidence (`AGENTS.md`, Workflow).
+
+## Release notes
+
+`docs/release-notes/vX.Y.Z.md` is the GitHub release body **and** what the app shows (spec
+`superpowers/specs/2026-12-18-oxitide-update-flow-design.md`). Write it before tagging, in this
+shape:
+
+```markdown
+OxiTide X.Y.Z <one or two sentences: what this release is about>.
+
+> OxiTide is an unofficial, third-party project. …
+
+## Before you update        (only when an update needs a warning, e.g. a one-way migration)
+
+## New
+- **Lead.** What you can do now. Issue links go after the lead: **Lead** ([#54](…)).
+
+## Improvements
+- **Lead.** What works better.
+
+## Fixes
+- **Lead.** What was wrong and is fixed.
+
+## Install
+…
+## Known limits and Linux
+…
+```
+
+- From 1.2.0 on, only those headings are allowed (and no `###`); `release.test.mjs` fails
+  otherwise. Leave out a section that has nothing in it. Older files are not rewritten: the
+  app maps their headings (`Changes` → Improvements, feature names → New).
+- The app shows the summary, Before you update and the three sections; the disclaimer,
+  Install, Known limits and tables stay on GitHub. An issue link in parentheses becomes a
+  chip at the end of its item.
+- `make-manifest.mjs --notes-dir docs/release-notes` (the release workflow passes it) puts
+  the newest 15 releases' parsed notes in `latest.json` (`changelog`, read by 1.2.0 and
+  later) and the tag's notes as plain text in `notes` (shown by older installs). The app
+  build bundles every file up to its own version for What's new and Settings → Release notes.
+- Preview what the app will get with
+  `node -e "import('./scripts/release/notes.mjs').then(m => console.log(JSON.stringify(m.loadEntries('docs/release-notes', 'X.Y.Z', 1), null, 2)))"`.
 
 ## Branches (from v1.0.1)
 
@@ -135,5 +176,5 @@ How changes move between them:
 - To test the pipeline without a real release, push a tag like `v0.0.0-test` on a throwaway branch
   after temporarily setting the `Cargo.toml` version to match, or run the pieces locally:
   `node --test scripts/release/release.test.mjs` and
-  `node scripts/release/make-manifest.mjs <bundleDir> <outDir> vX.Y.Z owner/repo` and
+  `node scripts/release/make-manifest.mjs <bundleDir> <outDir> vX.Y.Z owner/repo --notes-dir docs/release-notes` and
   `node scripts/release/make-pkgbuild.mjs vX.Y.Z <outDir>`.

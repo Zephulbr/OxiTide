@@ -125,7 +125,7 @@ jobs:
           path: artifacts
 
       - name: Write manifest and checksums
-        run: node scripts/release/make-manifest.mjs artifacts out "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY"
+        run: node scripts/release/make-manifest.mjs artifacts out "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" --notes-dir docs/release-notes
 
       - name: Render the AUR PKGBUILD
         run: node scripts/release/make-pkgbuild.mjs "$GITHUB_REF_NAME" out
