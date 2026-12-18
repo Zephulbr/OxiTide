@@ -25,19 +25,19 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
 
 ## Checklist
 
-- [ ] **Migration:** your old My Collection order and line show as TIDAL's pages, with Feed first,
+- [x] **Migration:** your old My Collection order and line show as TIDAL's pages, with Feed first,
   and Show more works.
-- [ ] **Following the page (Stacked):**
+- [x] **Following the page (Stacked):**
   - opening a Local album from Home expands Local (TIDAL stays as it was);
   - opening a TIDAL album expands TIDAL.
-- [ ] **Home and Explore** stay with TIDAL turned off in Settings → Sources.
-- [ ] **Icons and expanding** (2026-12-16):
+- [x] **Home and Explore** stay with TIDAL turned off in Settings → Sources.
+- [x] **Icons and expanding** (2026-12-16):
   - TIDAL's mark and Local's drive sit before their names in Stacked, the rail flyout and
     Arrange; the playing source's icon turns the accent colour and stays (paused too); a ring
     or dot takes its place;
   - clicking a source's name expands or collapses only that source: both can be open, or none;
     opening one of a source's pages expands it beside the other.
-- [ ] **Markers** (2026-12-10):
+- [x] **Markers** (2026-12-10):
   - TIDAL's icon is coloured while a TIDAL track plays, and Local's while a local one plays
     (paused too); in the Switcher the key's logo (or its name, in Name) takes the accent, and on
     the rail the key's logo does;
@@ -45,7 +45,7 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
     the coloured icon shows instead and the words still count;
   - unplugging a library drive shows the amber dot and "Drive not connected";
   - a source at rest shows only its icon.
-- [ ] **One record** (2026-12-16; 2026-12-18, PR #55: a coloured logo is no record):
+- [x] **One record** (2026-12-16; 2026-12-18, PR #55: a coloured logo is no record):
   - play a TIDAL playlist from its sidebar row with TIDAL expanded: the record turns at the row's
     end, and TIDAL's icon stays coloured (in the Switcher, TIDAL's key too);
   - collapse TIDAL (or select Local in the Switcher): the row and its record go, TIDAL's icon
@@ -58,16 +58,16 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
     shows the row's record again;
   - pause: the row's record stops, and a screen reader reads the row and the source as
     "…, Paused".
-- [ ] **Drag a track:** dragging one onto a closed source's name and holding it there shows the
+- [x] **Drag a track:** dragging one onto a closed source's name and holding it there shows the
   drop ring with a fill sweeping across, then opens the source, and the track drops onto one of
   its playlists.
-- [ ] **Opening a source (Stacked, Atmosphere):**
+- [x] **Opening a source (Stacked, Atmosphere):**
   - scrolled to the bottom of TIDAL's playlists, collapsing TIDAL keeps TIDAL's name where it was
     while everything glides into place; TIDAL's pages fade where they were;
   - expanding Local: its pages fade in once the names have nearly arrived, with no drift or blur;
   - moving between two pages of one source glides the highlight; between Home and a source's
     page it fades across.
-- [ ] **OxiTide playlists' line and pins** (2026-12-16):
+- [x] **OxiTide playlists' line and pins** (2026-12-16):
   - with more than five playlists, five show and Show more counts the rest; Show more / Show less
     is remembered after a restart;
   - right-click a playlist → *Pin to top*: it moves first, with a pin at the row's end while you
@@ -75,7 +75,7 @@ Spec `../../specs/2026-12-09-oxitide-sidebar-sources-design.md`, plan
   - playing a playlist under Show more, or opening one, keeps its row listed (with the record);
   - dragging a track onto Show more and holding opens it, and the track drops onto a playlist;
   - in the rail, the playlists menu lists pinned ones first.
-- [ ] **Choice controls and tabs** (2026-12-16): Settings → Appearance's Theme and Mode, History's
+- [x] **Choice controls and tabs** (2026-12-16): Settings → Appearance's Theme and Mode, History's
   Time | Plays, the playlist picker's Keep one | Add both and Arrange's Stacked | Switcher all
   show the recessed track with the accent-washed plate, which slides to a new choice; Tab reaches
   the chosen option and the arrows choose; History's and an artist's tabs slide their underline;
