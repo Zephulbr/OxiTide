@@ -1102,6 +1102,8 @@
   "artist.noPlaylists": "Niciun playlist cu acest artist.",
   "artist.releaseCount": "{count, plural, one {# lansare} few {# lansări} other {# de lansări}}",
   "artist.playlistCount": "{count, plural, one {# playlist} few {# playlisturi} other {# de playlisturi}}",
+  "artist.fans": "{count, plural, one {{number} fan} few {{number} fani} other {{number} de fani}}",
+  "artist.listeners": "{count, plural, one {{number} ascultător} few {{number} ascultători} other {{number} de ascultători}}",
   "artist.readMore": "Citește mai mult",
   "artist.favorite": "Adaugă artistul la favorite",
   "artist.unfavorite": "Elimină artistul din favorite",

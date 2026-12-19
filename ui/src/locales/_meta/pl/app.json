@@ -5514,6 +5514,16 @@
     "source": "3bef87a9",
     "draft": "363c2c64"
   },
+  "artist.fans": {
+    "status": "machine",
+    "source": "ec5924dd",
+    "draft": "0fc5a1c7"
+  },
+  "artist.listeners": {
+    "status": "machine",
+    "source": "cf7d0313",
+    "draft": "3ab1999a"
+  },
   "artist.readMore": {
     "status": "machine",
     "source": "83b79414",

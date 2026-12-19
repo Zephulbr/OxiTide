@@ -1102,6 +1102,8 @@
   "artist.noPlaylists": "Ingen spillelister med denne artisten.",
   "artist.releaseCount": "{count, plural, one {# utgivelse} other {# utgivelser}}",
   "artist.playlistCount": "{count, plural, one {# spilleliste} other {# spillelister}}",
+  "artist.fans": "{count, plural, one {{number} fan} other {{number} fans}}",
+  "artist.listeners": "{count, plural, one {{number} lytter} other {{number} lyttere}}",
   "artist.readMore": "Les mer",
   "artist.favorite": "Legg artisten til i favoritter",
   "artist.unfavorite": "Fjern artisten fra favoritter",

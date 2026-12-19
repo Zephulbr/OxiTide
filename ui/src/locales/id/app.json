@@ -1102,6 +1102,8 @@
   "artist.noPlaylists": "Tidak ada playlist dengan artis ini.",
   "artist.releaseCount": "{count, plural, other {# rilisan}}",
   "artist.playlistCount": "{count, plural, other {# playlist}}",
+  "artist.fans": "{count, plural, other {{number} penggemar}}",
+  "artist.listeners": "{count, plural, other {{number} pendengar}}",
   "artist.readMore": "Baca selengkapnya",
   "artist.favorite": "Favoritkan artis",
   "artist.unfavorite": "Hapus artis dari favorit",

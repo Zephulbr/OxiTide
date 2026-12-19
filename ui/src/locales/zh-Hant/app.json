@@ -1102,6 +1102,8 @@
   "artist.noPlaylists": "沒有包含此藝人的播放清單。",
   "artist.releaseCount": "{count, plural, other {# 張發行作品}}",
   "artist.playlistCount": "{count, plural, other {# 個播放清單}}",
+  "artist.fans": "{count, plural, other {{number} 位粉絲}}",
+  "artist.listeners": "{count, plural, other {{number} 位聽眾}}",
   "artist.readMore": "閱讀更多",
   "artist.favorite": "追蹤藝人",
   "artist.unfavorite": "取消追蹤藝人",

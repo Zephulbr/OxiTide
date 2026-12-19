@@ -198,7 +198,9 @@ impl TidalClient {
             .await
     }
 
-    /// Fans, external links, and biography from one public-OpenAPI call.
+    /// Fans, listeners, external links, and biography. Fans, links and bio
+    /// come from one public-OpenAPI call; listeners from the web player's
+    /// artist page, read beside it and best-effort ([`Self::artist_listeners`]).
     /// `TIDAL_SHARING` self-links and empty/duplicate hrefs are dropped;
     /// every field is optional.
     pub async fn artist_profile(&self, id: u64) -> Result<ArtistProfile> {
@@ -206,7 +208,12 @@ impl TidalClient {
             ("countryCode", self.session().country_code.clone()),
             ("include", "biography".to_string()),
         ];
-        let raw: OpenApiArtistProfile = self.get_openapi(&format!("artists/{id}"), &params).await?;
+        let path = format!("artists/{id}");
+        let (raw, listeners) = tokio::join!(
+            self.get_openapi::<OpenApiArtistProfile>(&path, &params),
+            self.artist_listeners(id)
+        );
+        let raw = raw?;
 
         let attributes = raw.data.and_then(|data| data.attributes);
         let mut seen = std::collections::HashSet::new();
@@ -247,10 +254,36 @@ impl TidalClient {
 
         Ok(ArtistProfile {
             number_of_followers: attributes.and_then(|attributes| attributes.number_of_followers),
+            listeners,
             external_links,
             bio,
             bio_segments,
         })
+    }
+
+    /// The listener count in the header of the web player's artist page
+    /// (internal v2 `artist/{id}`), which TIDAL's apps show labelled "fans"
+    /// whenever it is above 0 (the follower count is the OpenAPI one either
+    /// way; `plans/notes/2026-12-20-artist-listeners.md`). Best-effort:
+    /// the page needs the web client-version header, which TIDAL may start
+    /// checking, so any failure is logged and reads as `None`.
+    async fn artist_listeners(&self, id: u64) -> Option<u64> {
+        let params = [
+            ("countryCode", self.session().country_code.clone()),
+            ("locale", "en_US".to_string()),
+            ("deviceType", "BROWSER".to_string()),
+            ("platform", "WEB".to_string()),
+        ];
+        match self
+            .get_v2::<V2ArtistPage>(&format!("artist/{id}"), &params)
+            .await
+        {
+            Ok(page) => page.header.and_then(|header| header.listeners),
+            Err(e) => {
+                tracing::info!("artist listeners unavailable: {e}");
+                None
+            }
+        }
     }
 }
 
@@ -646,6 +679,20 @@ struct OpenApiCreditArtist {
 struct OpenApiCreditArtistData {
     #[serde(default)]
     id: String,
+}
+
+/// The web player's artist page (`v2/artist/{id}`), read for its header's
+/// listener count only; the rest of the page is skipped.
+#[derive(Debug, Deserialize)]
+struct V2ArtistPage {
+    #[serde(default)]
+    header: Option<V2ArtistHeader>,
+}
+
+#[derive(Debug, Deserialize)]
+struct V2ArtistHeader {
+    #[serde(default)]
+    listeners: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1168,6 +1215,89 @@ mod tests {
         assert_eq!(profile.number_of_followers, None);
         assert!(profile.external_links.is_empty());
         assert_eq!(profile.bio, None);
+    }
+
+    /// Listeners come from the web player's artist page header, asked for
+    /// the way the web player asks (client version, web params).
+    #[tokio::test]
+    async fn artist_profile_reads_listeners_from_the_artist_page() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/openapi/v2/artists/9"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": {"id": "9", "type": "artists", "attributes": {"numberOfFollowers": 346}}
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v2/artist/9"))
+            .and(wiremock::matchers::header(
+                "x-tidal-client-version",
+                crate::client::WEB_CLIENT_VERSION,
+            ))
+            .and(query_param("countryCode", "GR"))
+            .and(query_param("locale", "en_US"))
+            .and(query_param("deviceType", "BROWSER"))
+            .and(query_param("platform", "WEB"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "type": "ARTIST",
+                "header": {"type": "ARTIST", "followersAmount": 346, "followingsAmount": 0, "listeners": 877},
+                "items": [{"items": [{"following": false}]}]
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let profile = client(&server).artist_profile(9).await.unwrap();
+        assert_eq!(profile.number_of_followers, Some(346));
+        assert_eq!(profile.listeners, Some(877));
+    }
+
+    /// The artist page is best-effort: when it refuses (the 400 TIDAL gives
+    /// without a client version), the profile still loads, without listeners.
+    #[tokio::test]
+    async fn artist_profile_without_the_artist_page_has_no_listeners() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/openapi/v2/artists/9"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": {"id": "9", "type": "artists", "attributes": {"numberOfFollowers": 346}}
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v2/artist/9"))
+            .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+                "error": "BAD_REQUEST", "httpStatus": 400, "subStatus": 1002
+            })))
+            .mount(&server)
+            .await;
+        let profile = client(&server).artist_profile(9).await.unwrap();
+        assert_eq!(profile.number_of_followers, Some(346));
+        assert_eq!(profile.listeners, None);
+    }
+
+    /// A header without listeners (or a page without a header) is no count.
+    #[tokio::test]
+    async fn artist_profile_without_a_listener_count_has_none() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/openapi/v2/artists/9"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "data": {"id": "9", "type": "artists"}
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v2/artist/9"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "header": {"type": "ARTIST", "followersAmount": 0}
+            })))
+            .mount(&server)
+            .await;
+        assert_eq!(
+            client(&server).artist_profile(9).await.unwrap().listeners,
+            None
+        );
     }
 
     #[tokio::test]

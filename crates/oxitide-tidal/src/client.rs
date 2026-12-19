@@ -137,10 +137,15 @@ pub(crate) async fn decode_json<T: DeserializeOwned>(resp: reqwest::Response) ->
 /// The JSON:API media type the OpenAPI host requires on request bodies.
 const JSON_API: &str = "application/vnd.api+json";
 
-/// The v2 home endpoints (`home/feed/static`, `home/pages/…`) answer 400
-/// without an `x-tidal-client-version` header; any version string passes.
-/// Only those paths send it.
-pub(crate) const HOME_CLIENT_VERSION: &str = "2026.11.24";
+/// The v2 page endpoints the web player reads (`home/feed/static`,
+/// `home/pages/…`, `artist/{id}`) answer 400 (subStatus 1002) without an
+/// `x-tidal-client-version` header; any version string passes. Only the
+/// paths in [`WEB_PAGE_PATHS`] send it.
+pub(crate) const WEB_CLIENT_VERSION: &str = "2026.11.24";
+
+/// The v2 path prefixes that need [`WEB_CLIENT_VERSION`]. `artist/` is the
+/// web player's artist page (singular; v2 has no `artists/` resource).
+const WEB_PAGE_PATHS: [&str; 2] = ["home/", "artist/"];
 
 /// A write's request body.
 #[derive(Clone, Copy)]
@@ -717,12 +722,15 @@ impl TidalClient {
             base.trim_end_matches('/'),
             path.trim_start_matches('/')
         );
-        let home = base == self.v2_base_url.as_str() && path.starts_with("home/");
+        let web_page = base == self.v2_base_url.as_str()
+            && WEB_PAGE_PATHS
+                .iter()
+                .any(|prefix| path.trim_start_matches('/').starts_with(prefix));
         let mut attempt = 1;
         loop {
             let mut request = self.http.get(&url).bearer_auth(token).query(&query);
-            if home {
-                request = request.header("x-tidal-client-version", HOME_CLIENT_VERSION);
+            if web_page {
+                request = request.header("x-tidal-client-version", WEB_CLIENT_VERSION);
             }
             let result = request.send().await;
             let (reason, attempts) = match &result {
@@ -2122,14 +2130,16 @@ mod tests {
         assert_eq!(thing.value, 8);
     }
 
-    /// Only the v2 home endpoints get the client version header they demand.
+    /// Only the v2 page endpoints (home, artist) get the client version
+    /// header they demand.
     #[tokio::test]
-    async fn client_version_header_goes_to_v2_home_paths_only() {
+    async fn client_version_header_goes_to_v2_page_paths_only() {
         let server = MockServer::start().await;
         let responder = |req: &wiremock::Request| {
             let sent = req.headers.contains_key("x-tidal-client-version");
-            let home = req.url.path().starts_with("/v2/home/");
-            if sent == home {
+            let url_path = req.url.path();
+            let page = url_path.starts_with("/v2/home/") || url_path.starts_with("/v2/artist/");
+            if sent == page {
                 ResponseTemplate::new(200).set_body_json(serde_json::json!({"value": 1}))
             } else {
                 ResponseTemplate::new(400)
@@ -2147,7 +2157,7 @@ mod tests {
             tokens(),
             Arc::new(MemoryStore::default()),
         );
-        for path in ["home/feed/static", "things"] {
+        for path in ["home/feed/static", "artist/7", "artists/7", "things"] {
             let thing: Thing = client.get_v2(path, &[]).await.unwrap();
             assert_eq!(thing.value, 1, "{path}");
         }

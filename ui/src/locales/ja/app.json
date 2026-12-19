@@ -1102,6 +1102,8 @@
   "artist.noPlaylists": "このアーティストを含むプレイリストはありません。",
   "artist.releaseCount": "{count, plural, other {#件のリリース}}",
   "artist.playlistCount": "{count, plural, other {#個のプレイリスト}}",
+  "artist.fans": "{count, plural, other {ファン{number}人}}",
+  "artist.listeners": "{count, plural, other {リスナー{number}人}}",
   "artist.readMore": "続きを読む",
   "artist.favorite": "アーティストをお気に入りに追加",
   "artist.unfavorite": "アーティストをお気に入りから削除",
