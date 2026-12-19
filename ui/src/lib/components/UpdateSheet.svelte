@@ -8,6 +8,7 @@
   import { historyUpTo, releaseUrl, RELEASES_URL } from "../releaseNotes";
   import type { Updates } from "../updates.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
+  import InlineText from "./InlineText.svelte";
   import Modal from "./Modal.svelte";
   import ReleaseNotesList from "./ReleaseNotesList.svelte";
   import Button from "./settings/Button.svelte";
@@ -64,7 +65,7 @@
     <div class="body">
       {#if updates.sheet === "review" && info}
         {#each warnings as warning, i (i)}
-          <Notice kind="warning"><strong>{t("updates.beforeYouUpdate")}</strong> {warning}</Notice>
+          <Notice kind="warning"><strong>{t("updates.beforeYouUpdate")}</strong> <InlineText text={warning} /></Notice>
         {/each}
         {#if info.changelog.length > 0}
           <ReleaseNotesList entries={info.changelog} tag={t("updates.tag.new")} />

@@ -910,20 +910,29 @@ mod tests {
         "mark_notes_seen",
         "take_update_resume",
         "set_update_check_on_start",
+        // The going-back gate (1.2.1) runs before the app, never with a remote.
+        "get_going_back",
+        "going_back_apply",
+        "going_back_quit",
     ];
 
-    /// The command names inside `generate_handler![...]` in `main.rs`.
+    /// The command names inside `generate_handler![...]` in `main.rs` and in
+    /// the going-back gate app (`going_back.rs`).
     fn handler_commands() -> Vec<String> {
-        let main = include_str!("../main.rs");
-        let start = main
-            .find("generate_handler![")
-            .expect("generate_handler! in main.rs");
-        let body = &main[start..];
-        let end = body.find(']').unwrap();
-        body[..end]
-            .split(',')
-            .filter_map(|entry| entry.trim().strip_prefix("commands::"))
-            .map(|name| name.trim().to_string())
+        [include_str!("../main.rs"), include_str!("../going_back.rs")]
+            .into_iter()
+            .flat_map(|source| {
+                let start = source
+                    .find("generate_handler![")
+                    .expect("generate_handler! in the source");
+                let body = &source[start..];
+                let end = body.find(']').unwrap();
+                body[..end]
+                    .split(',')
+                    .filter_map(|entry| entry.trim().strip_prefix("commands::"))
+                    .map(|name| name.trim().to_string())
+                    .collect::<Vec<_>>()
+            })
             .collect()
     }
 
