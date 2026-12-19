@@ -634,6 +634,28 @@ pub enum CoverShape {
     Sleeve,
 }
 
+/// The record at the end of the sidebar's playing playlist row (2026-12-19):
+/// its left half shows, centred on the row's edge. Large is the cover's height
+/// (it follows the density); Medium is 30 px.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SidebarRecordSize {
+    Medium,
+    #[default]
+    Large,
+}
+
+/// How much of the sidebar record's visible half fades out toward the row's
+/// edge: Long fades all of it (Home's carousel edge), Medium keeps the first
+/// third solid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SidebarRecordFade {
+    #[default]
+    Long,
+    Medium,
+}
+
 /// How the player bar and the queue sit in the default shell (Atmosphere and
 /// Instrument; Rack has its own shell): docked to the window edges, or
 /// floating as inset cards over the page.
@@ -724,6 +746,9 @@ pub struct UiConfig {
     pub hover_panels: bool,
     /// Hairlines between the rows of track lists; default on.
     pub row_separators: bool,
+    /// The sidebar's playing record, one setting for every mode (not a look).
+    pub sidebar_record_size: SidebarRecordSize,
+    pub sidebar_record_fade: SidebarRecordFade,
     /// Close hides the window to the tray instead of exiting (QoL-D3).
     pub close_to_tray: bool,
     /// Icons on the output picker's rows and the quality menu; default on.
@@ -897,6 +922,8 @@ impl Default for UiConfig {
             catjam_scale: 125,
             hover_panels: false,
             row_separators: true,
+            sidebar_record_size: SidebarRecordSize::Large,
+            sidebar_record_fade: SidebarRecordFade::Long,
             close_to_tray: true,
             device_icons: true,
             language: SYSTEM_LANGUAGE.to_string(),
@@ -1341,6 +1368,8 @@ mod tests {
                 catjam_scale: 150,
                 hover_panels: true,
                 row_separators: false,
+                sidebar_record_size: SidebarRecordSize::Medium,
+                sidebar_record_fade: SidebarRecordFade::Medium,
                 close_to_tray: true,
                 device_icons: false,
                 language: "el".into(),
@@ -2038,11 +2067,15 @@ duration_ms = 4000
         config.ui.density = Density::Compact;
         config.ui.cover_shape = CoverShape::Sleeve;
         config.ui.queue_width = 400;
+        config.ui.sidebar_record_size = SidebarRecordSize::Medium;
+        config.ui.sidebar_record_fade = SidebarRecordFade::Medium;
         config.save_to(&path).unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains("typeface = \"inter\""), "{text}");
         assert!(text.contains("density = \"compact\""), "{text}");
         assert!(text.contains("cover_shape = \"sleeve\""), "{text}");
+        assert!(text.contains("sidebar_record_size = \"medium\""), "{text}");
+        assert!(text.contains("sidebar_record_fade = \"medium\""), "{text}");
         assert!(text.contains("queue_width = 400"), "{text}");
         assert_eq!(Config::load_from(&path), config);
         let _ = fs::remove_dir_all(dir);
@@ -2080,6 +2113,8 @@ duration_ms = 4000
         assert_eq!(config.ui.density, Density::Comfortable);
         assert_eq!(config.ui.cover_shape, CoverShape::Disc);
         assert_eq!(config.ui.queue_width, 320);
+        assert_eq!(config.ui.sidebar_record_size, SidebarRecordSize::Large);
+        assert_eq!(config.ui.sidebar_record_fade, SidebarRecordFade::Long);
         let _ = fs::remove_dir_all(dir);
     }
 

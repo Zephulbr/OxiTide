@@ -4,6 +4,7 @@
   import { menuFor, type MenuItem } from "../menu.svelte";
   import { t } from "../i18n.svelte";
   import NowPlayingMark from "./NowPlayingMark.svelte";
+  import SidebarRecord from "./SidebarRecord.svelte";
 
   /// One row of a sidebar playlist list: TIDAL's tree (its folders and playlists) and
   /// OxiTide's own playlists (2026-12-17) share it, so the two lists look alike. A cover
@@ -58,7 +59,8 @@
     /// An add in flight: a spinning disc over the cover.
     adding?: boolean;
     /// The record at the row's end, over the cover on the rail (the row the queue was started
-    /// from).
+    /// from). On a full row only its left half shows (`SidebarRecord`), centred on the row's
+    /// edge and fading out toward it.
     marked?: boolean;
     playing?: boolean;
     /// The accessible name, when it says more than the title.
@@ -104,7 +106,7 @@
     {#if trailing || marked}
       <span class="end">
         {@render trailing?.()}
-        {#if marked}<span class="row-mark" aria-hidden="true"><NowPlayingMark {playing} size={22} /></span>{/if}
+        {#if marked}<SidebarRecord {playing} />{/if}
       </span>
     {/if}
   {/if}
@@ -117,11 +119,13 @@
        built on. The cover sits 7px in on every side (2026-12-18: 5px over and under
        but 9px beside it read as touching the row's top and bottom). */
     --tree-thumb: calc(var(--thumb-size) + 14px);
+    /* SidebarRecord reaches through it to put its centre on the row's edge. */
+    --row-pad: 7px;
     display: flex;
     align-items: center;
     gap: 11px;
     width: 100%;
-    padding: 7px;
+    padding: var(--row-pad);
     border-radius: var(--radius-control);
     color: var(--text-muted);
     text-align: left;
@@ -190,9 +194,6 @@
     flex: none;
     align-items: center;
     gap: 8px;
-  }
-  .row-mark {
-    display: grid;
   }
   /* Drop targets (drag-to-playlist spec §7): an accent ring on the row a drop would
      add to; a refusing row dims. */

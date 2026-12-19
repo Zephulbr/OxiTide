@@ -1,6 +1,6 @@
 import {
   api, type AnalyzerStyle, type CatjamCoat, type InstrumentTone, type ModeLook, type PanelStyle,
-  type RackSettings,
+  type RackSettings, type SidebarRecordFade, type SidebarRecordSize,
 } from "./api";
 import { DEFAULT_CATJAM_SCALE, DEFAULT_COAT, clampCatjamScale, isCoat } from "./catjamSprite";
 import { language } from "./language.svelte";
@@ -121,6 +121,10 @@ export interface Appearance {
   readonly hoverPanels: boolean;
   /// Hairlines between track list rows; the root's `data-row-lines`.
   readonly rowSeparators: boolean;
+  /// The sidebar's playing record (TreeRow): its size and how much of it fades
+  /// toward the row's edge. One setting for every mode, not part of a look.
+  readonly sidebarRecordSize: SidebarRecordSize;
+  readonly sidebarRecordFade: SidebarRecordFade;
   /// Default shell only (Atmosphere, Instrument): the player bar and the
   /// queue dock to the window edges or float as inset cards.
   readonly playerBarStyle: PanelStyle;
@@ -166,12 +170,22 @@ export interface Appearance {
   setCatjamScale(percent: number): Promise<void>;
   setHoverPanels(enabled: boolean): Promise<void>;
   setRowSeparators(enabled: boolean): Promise<void>;
+  setSidebarRecordSize(size: SidebarRecordSize): Promise<void>;
+  setSidebarRecordFade(fade: SidebarRecordFade): Promise<void>;
   setPlayerBarStyle(style: PanelStyle): Promise<void>;
   setQueueStyle(style: PanelStyle): Promise<void>;
 }
 
 function isPanelStyle(value: unknown): value is PanelStyle {
   return value === "docked" || value === "floating";
+}
+
+function isRecordSize(value: unknown): value is SidebarRecordSize {
+  return value === "medium" || value === "large";
+}
+
+function isRecordFade(value: unknown): value is SidebarRecordFade {
+  return value === "long" || value === "medium";
 }
 
 function isInstrumentTone(value: unknown): value is InstrumentTone {
@@ -200,6 +214,8 @@ export function createAppearance(): Appearance {
   let catjamScale = $state(DEFAULT_CATJAM_SCALE);
   let hoverPanels = $state(false);
   let rowSeparators = $state(true);
+  let sidebarRecordSize = $state<SidebarRecordSize>("large");
+  let sidebarRecordFade = $state<SidebarRecordFade>("long");
   let playerBarStyle = $state<PanelStyle>("docked");
   let queueStyle = $state<PanelStyle>("docked");
   let rack = $state<RackSettings>(defaultRackSettings());
@@ -251,6 +267,8 @@ export function createAppearance(): Appearance {
       catjamScale = clampCatjamScale(config.ui.catjam_scale ?? DEFAULT_CATJAM_SCALE);
       hoverPanels = config.ui.hover_panels ?? false;
       rowSeparators = config.ui.row_separators ?? true;
+      if (isRecordSize(config.ui.sidebar_record_size)) sidebarRecordSize = config.ui.sidebar_record_size;
+      if (isRecordFade(config.ui.sidebar_record_fade)) sidebarRecordFade = config.ui.sidebar_record_fade;
       if (isPanelStyle(config.ui.player_bar_style)) playerBarStyle = config.ui.player_bar_style;
       if (isPanelStyle(config.ui.queue_style)) queueStyle = config.ui.queue_style;
       if (config.rack) rack = { ...defaultRackSettings(), ...config.rack };
@@ -360,6 +378,28 @@ export function createAppearance(): Appearance {
     }
   }
 
+  async function setSidebarRecordSize(size: SidebarRecordSize): Promise<void> {
+    const previous = sidebarRecordSize;
+    sidebarRecordSize = size;
+    try {
+      await api.setSidebarRecordSize(size);
+    } catch (error) {
+      sidebarRecordSize = previous;
+      throw error;
+    }
+  }
+
+  async function setSidebarRecordFade(fade: SidebarRecordFade): Promise<void> {
+    const previous = sidebarRecordFade;
+    sidebarRecordFade = fade;
+    try {
+      await api.setSidebarRecordFade(fade);
+    } catch (error) {
+      sidebarRecordFade = previous;
+      throw error;
+    }
+  }
+
   async function setPlayerBarStyle(style: PanelStyle): Promise<void> {
     const previous = playerBarStyle;
     playerBarStyle = style;
@@ -430,6 +470,8 @@ export function createAppearance(): Appearance {
     get catjamScale() { return catjamScale; },
     get hoverPanels() { return hoverPanels; },
     get rowSeparators() { return rowSeparators; },
+    get sidebarRecordSize() { return sidebarRecordSize; },
+    get sidebarRecordFade() { return sidebarRecordFade; },
     get playerBarStyle() { return playerBarStyle; },
     get queueStyle() { return queueStyle; },
     get dynamicColor() { return resolveDynamicColor(dynamicColorSetting, mode); },
@@ -479,6 +521,8 @@ export function createAppearance(): Appearance {
     setCatjamScale,
     setHoverPanels,
     setRowSeparators,
+    setSidebarRecordSize,
+    setSidebarRecordFade,
     setPlayerBarStyle,
     setQueueStyle,
   };

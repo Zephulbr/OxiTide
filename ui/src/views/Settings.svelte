@@ -52,6 +52,7 @@
   import SettingRow from "../lib/components/settings/SettingRow.svelte";
   import SettingsSection from "../lib/components/settings/SettingsSection.svelte";
   import SettingsSearch from "../lib/components/settings/SettingsSearch.svelte";
+  import SidebarRecordPicker from "../lib/components/settings/SidebarRecordPicker.svelte";
   import Slider from "../lib/components/settings/Slider.svelte";
   import Toggle from "../lib/components/settings/Toggle.svelte";
   import ToggleRow from "../lib/components/settings/ToggleRow.svelte";
@@ -1315,6 +1316,9 @@
                   options={COVER_OPTIONS}
                   onchange={(value) => appearance.setCoverShape(value).catch(apply)}
                 />
+              </SettingRow>
+              <SettingRow id="sidebar-record" label={t("settings.sidebarRecord.label")} stacked>
+                <SidebarRecordPicker playing={player.state.playing} onerror={apply} />
               </SettingRow>
               {#if sortMemoryStore}
                 <SettingRow

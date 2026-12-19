@@ -13,10 +13,14 @@
     label = null,
   }: {
     playing: boolean;
-    size?: number;
+    /// Pixels, or a CSS length (the sidebar's record takes the cover's height,
+    /// `var(--tree-thumb)`, so it follows the density).
+    size?: number | string;
     /// Accessible name; null when the host already says "now playing".
     label?: string | null;
   } = $props();
+
+  const length = $derived(typeof size === "number" ? `${size}px` : size);
 
   /// One turn per 2 s, so motion reads at glyph size.
   const TURN_MS = 2000;
@@ -163,10 +167,10 @@
   });
 </script>
 
-<span class="np-mark" bind:this={turn} style:width="{size}px" style:height="{size}px">
+<span class="np-mark" bind:this={turn} style:width={length} style:height={length}>
   <svg
-    width={size}
-    height={size}
+    width={typeof size === "number" ? size : "100%"}
+    height={typeof size === "number" ? size : "100%"}
     viewBox="0 0 24 24"
     role={label ? "img" : undefined}
     aria-label={label ?? undefined}

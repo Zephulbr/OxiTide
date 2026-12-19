@@ -514,6 +514,31 @@
     "source": "002e23c3",
     "draft": "212a0dc6"
   },
+  "settings.sidebarRecord.label": {
+    "status": "machine",
+    "source": "89a3cb91",
+    "draft": "acf6b7ec"
+  },
+  "settings.sidebarRecord.size": {
+    "status": "machine",
+    "source": "1af85190",
+    "draft": "fe4366fc"
+  },
+  "settings.sidebarRecord.fade": {
+    "status": "machine",
+    "source": "9efb597c",
+    "draft": "68ae8322"
+  },
+  "settings.sidebarRecordSize.label": {
+    "status": "machine",
+    "source": "77ea5e9d",
+    "draft": "746cd6aa"
+  },
+  "settings.sidebarRecordFade.label": {
+    "status": "machine",
+    "source": "04220ec7",
+    "draft": "9fc7b379"
+  },
   "settings.trackSortMemory.label": {
     "status": "machine",
     "source": "645646f7",
@@ -1859,6 +1884,26 @@
     "source": "4bad483c",
     "draft": "e74055b0"
   },
+  "settings.opt.recordSize.medium": {
+    "status": "machine",
+    "source": "8e588cd1",
+    "draft": "c306fb04"
+  },
+  "settings.opt.recordSize.large": {
+    "status": "machine",
+    "source": "ab80540d",
+    "draft": "f675a1a6"
+  },
+  "settings.opt.recordFade.long": {
+    "status": "machine",
+    "source": "d1d87c47",
+    "draft": "7255e070"
+  },
+  "settings.opt.recordFade.medium": {
+    "status": "machine",
+    "source": "8e588cd1",
+    "draft": "c306fb04"
+  },
   "settings.opt.panelStyle.docked": {
     "status": "machine",
     "source": "5e055c3d",
@@ -2503,6 +2548,11 @@
     "status": "machine",
     "source": "fbf6cd25",
     "draft": "e19ffe70"
+  },
+  "settings.keywords.sidebarRecord": {
+    "status": "machine",
+    "source": "198b0296",
+    "draft": "b10141ac"
   },
   "settings.keywords.trackSortMemory": {
     "status": "machine",

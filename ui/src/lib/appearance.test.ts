@@ -27,6 +27,8 @@ vi.mock("./api", () => ({
     setRackSettings: vi.fn(),
     setPlayerBarStyle: vi.fn(),
     setQueueStyle: vi.fn(),
+    setSidebarRecordSize: vi.fn(),
+    setSidebarRecordFade: vi.fn(),
   },
 }));
 
@@ -383,6 +385,61 @@ describe("panel styles", () => {
     await expect(appearance.setQueueStyle("floating")).rejects.toThrow("disk full");
     expect(appearance.playerBarStyle).toBe("docked");
     expect(appearance.queueStyle).toBe("docked");
+  });
+});
+
+describe("sidebar record", () => {
+  beforeEach(() => {
+    vi.stubGlobal("window", {
+      matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+    });
+    vi.stubGlobal("document", {
+      documentElement: { dataset: {}, style: { setProperty: () => {} } },
+    });
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: vi.fn() });
+    vi.mocked(api.setSidebarRecordSize).mockResolvedValue(undefined);
+    vi.mocked(api.setSidebarRecordFade).mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it("defaults to large with the long fade, reads the config, and the setters persist", async () => {
+    vi.mocked(api.getConfig).mockResolvedValue({
+      ui: { theme: "dark", sidebar_record_size: "medium", sidebar_record_fade: "medium" },
+    } as never);
+    const appearance = createAppearance();
+    expect(appearance.sidebarRecordSize).toBe("large");
+    expect(appearance.sidebarRecordFade).toBe("long");
+    await appearance.init();
+    expect(appearance.sidebarRecordSize).toBe("medium");
+    expect(appearance.sidebarRecordFade).toBe("medium");
+    await appearance.setSidebarRecordSize("large");
+    await appearance.setSidebarRecordFade("long");
+    expect(appearance.sidebarRecordSize).toBe("large");
+    expect(appearance.sidebarRecordFade).toBe("long");
+    expect(api.setSidebarRecordSize).toHaveBeenCalledWith("large");
+    expect(api.setSidebarRecordFade).toHaveBeenCalledWith("long");
+  });
+
+  it("an unknown or missing stored value keeps the default", async () => {
+    vi.mocked(api.getConfig).mockResolvedValue({ ui: { theme: "dark", sidebar_record_size: "huge" } } as never);
+    const appearance = createAppearance();
+    await appearance.init();
+    expect(appearance.sidebarRecordSize).toBe("large");
+    expect(appearance.sidebarRecordFade).toBe("long");
+  });
+
+  it("the setters roll back when persistence fails", async () => {
+    const appearance = createAppearance();
+    vi.mocked(api.setSidebarRecordSize).mockRejectedValueOnce(new Error("disk full"));
+    vi.mocked(api.setSidebarRecordFade).mockRejectedValueOnce(new Error("disk full"));
+    await expect(appearance.setSidebarRecordSize("medium")).rejects.toThrow("disk full");
+    await expect(appearance.setSidebarRecordFade("medium")).rejects.toThrow("disk full");
+    expect(appearance.sidebarRecordSize).toBe("large");
+    expect(appearance.sidebarRecordFade).toBe("long");
   });
 });
 

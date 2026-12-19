@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import type { CollectionEntry, OxitidePlaylist, SourceInfo } from "../api";
+import { appearance } from "../appearance.svelte";
 import type { CollectionActions } from "../collectionActions.svelte";
 import type { CollectionTree } from "../collection.svelte";
 import { dragDrop, dragSource } from "../dragDrop.svelte";
@@ -21,6 +22,8 @@ const api = vi.hoisted(() => ({
   setPlaySource: vi.fn(async () => {}),
   // Owned playlists draw a collage from their first tracks.
   getPlaylistTracksPage: vi.fn(async () => ({ items: [], total: 0 })),
+  setSidebarRecordSize: vi.fn(async () => {}),
+  setSidebarRecordFade: vi.fn(async () => {}),
 }));
 vi.mock("../api", () => ({ api }));
 vi.mock("../viewData", () => ({ prefetchIntent: () => ({}) }));
@@ -285,6 +288,25 @@ describe("Sidebar sources: each expands on its own", () => {
       await fireEvent.click(screen.getByRole("button", { name: playingName("TIDAL") }));
       expect(screen.queryByRole("button", { name: rowName("Late Night") })).toBeNull();
       expect(marker(playingName("TIDAL"))).toBe("playing");
+    });
+
+    it("draws the record at the size and fade Settings picked", async () => {
+      playingFrom("late");
+      setup({ nowSource: "tidal", playing: true, root: [late] });
+      const mark = () => screen.getByRole("button", { name: rowName("Late Night") }).querySelector(".row-mark");
+      // Large (the cover's height) with the long fade by default.
+      expect(mark()?.classList.contains("medium")).toBe(false);
+      expect(mark()?.classList.contains("held")).toBe(false);
+      try {
+        await appearance.setSidebarRecordSize("medium");
+        await appearance.setSidebarRecordFade("medium");
+        await tick();
+        expect(mark()?.classList.contains("medium")).toBe(true);
+        expect(mark()?.classList.contains("held")).toBe(true);
+      } finally {
+        await appearance.setSidebarRecordSize("large");
+        await appearance.setSidebarRecordFade("long");
+      }
     });
 
     it("shows no record while the row sits in a closed folder, TIDAL's logo coloured", () => {

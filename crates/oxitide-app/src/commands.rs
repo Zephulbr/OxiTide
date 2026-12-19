@@ -28,8 +28,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::artwork::PaletteDto;
 use crate::config::{
     clamp_catjam_scale, clamp_queue_width, CatjamCoat, Config, CoverShape, Density, DynamicColor,
-    InstrumentTone, ModeLook, PanelStyle, QualityDisplay, RackConfig, SourcesConfig, Theme,
-    Typeface, UiMode,
+    InstrumentTone, ModeLook, PanelStyle, QualityDisplay, RackConfig, SidebarRecordFade,
+    SidebarRecordSize, SourcesConfig, Theme, Typeface, UiMode,
 };
 use crate::library::admin::{self, on_plain_thread, BackupSetDto, NoticesDto};
 use crate::library::playlists::{self, PlaylistDetailDto, PlaylistDto};
@@ -5189,6 +5189,30 @@ pub fn set_cover_shape(state: State<'_, AppState>, shape: CoverShape) -> Result<
 }
 
 #[tauri::command]
+pub fn set_sidebar_record_size(
+    state: State<'_, AppState>,
+    size: SidebarRecordSize,
+) -> Result<(), String> {
+    let mut config = state.config();
+    config.ui.sidebar_record_size = size;
+    config.save()?;
+    state.set_config(config);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_sidebar_record_fade(
+    state: State<'_, AppState>,
+    fade: SidebarRecordFade,
+) -> Result<(), String> {
+    let mut config = state.config();
+    config.ui.sidebar_record_fade = fade;
+    config.save()?;
+    state.set_config(config);
+    Ok(())
+}
+
+#[tauri::command]
 pub fn set_dynamic_color(state: State<'_, AppState>, mode: DynamicColor) -> Result<(), String> {
     let mut config = state.config();
     config.ui.dynamic_color = mode;
@@ -6189,6 +6213,8 @@ mod tests {
         "set_position_feed_live",
         "set_hover_panels",
         "set_row_separators",
+        "set_sidebar_record_size",
+        "set_sidebar_record_fade",
         "set_player_bar_style",
         "set_queue_style",
         "set_smtc",
