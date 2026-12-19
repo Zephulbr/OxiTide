@@ -1204,6 +1204,7 @@ mod tests {
         "restore_playlist_items",
         "move_playlist_items",
         "get_stats",
+        "get_artist_top_plays",
         "clear_history",
         "set_history_enabled",
         "set_history_max_entries",

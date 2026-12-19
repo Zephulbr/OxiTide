@@ -1539,8 +1539,10 @@ export interface AlbumQuery {
   genre?: string;
   page: Page;
 }
+/** The artist list's order: by name (absent), or newest first by the day an artist's first track arrived. */
+export type ArtistListSort = "name" | "recently_added";
 /** The artist list's request; `include_track_artists` adds featured and track-only artists. */
-export interface ArtistQuery { include_track_artists: boolean; page: Page }
+export interface ArtistQuery { include_track_artists: boolean; sort?: ArtistListSort; page: Page }
 /** The track table's request. Given filters combine: a track matches each one that is set. */
 export interface TrackQuery {
   sort: TrackSort;
@@ -1871,6 +1873,9 @@ export const api = {
   getHistoryPage: (offset: number, limit: number) =>
     invoke<HistoryPage>("get_history_page", { offset, limit }),
   getStats: (offsetMinutes: number) => invoke<Stats>("get_stats", { offsetMinutes }),
+  /** An artist's most played tracks from the play history, most plays first (empty with it off). */
+  getArtistTopPlays: (artist: ArtistRef, limit: number) =>
+    invoke<StatsTopTrack[]>("get_artist_top_plays", { artist, limit }),
   clearHistory: () => invoke<void>("clear_history"),
   setHistoryEnabled: (enabled: boolean) => invoke<void>("set_history_enabled", { enabled }),
   setHistoryMaxEntries: (maxEntries: number) =>

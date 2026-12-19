@@ -200,13 +200,13 @@
     {:else if nav.route.name === "albums"}<CollectionAlbums {nav} />
     {:else if nav.route.name === "tracks"}<CollectionTracks {nav} {player} {favorites} {playlistActions} {toasts} />
     {:else if nav.route.name === "local-albums"}<LocalAlbums {nav} />
-    {:else if nav.route.name === "local-artists"}<LocalArtists {nav} />
+    {:else if nav.route.name === "local-artists"}<LocalArtists {nav} {toasts} />
     {:else if nav.route.name === "local-tracks"}<LocalTracks {nav} {player} {favorites} {toasts} {playlistActions} />
     {:else if nav.route.name === "local-folders"}<LocalFolders {nav} {player} {favorites} {toasts} {playlistActions} />
     {:else if nav.route.name === "local-folder"}<LocalFolders {nav} {player} {favorites} {toasts} {playlistActions} folderId={nav.route.id} folderLabel={nav.route.label ?? ""} trail={nav.route.trail ?? []} />
     {:else if nav.route.name === "local-tag-health"}<LocalTagHealth {nav} {toasts} />
     {:else if nav.route.name === "local-mix"}<LocalMix id={nav.route.id} {nav} {player} {favorites} {toasts} {playlistActions} />
-    {:else if nav.route.name === "profiles"}<Profiles {nav} />
+    {:else if nav.route.name === "profiles"}<Profiles {nav} {toasts} />
     {:else if nav.route.name === "mixes"}<Mixes {nav} {player} {toasts} />
     {:else if nav.route.name === "purchases"}<Purchases {nav} />
     {:else if nav.route.name === "later"}<SaveForLater {nav} {player} {favorites} {playlistActions} {toasts} kind={nav.route.kind} />

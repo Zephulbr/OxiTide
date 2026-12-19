@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use oxitide_audio::engine::EngineEvent;
 use oxitide_audio::queue::QueueItem;
 use oxitide_core::refs::lenient;
-use oxitide_core::{AlbumRef, ArtRef, ArtistLink, TrackRef};
+use oxitide_core::{AlbumRef, ArtRef, ArtistLink, ArtistRef, TrackRef};
 use oxitide_local::audio_key::LOCAL_SOURCE_KEY;
 use serde::{Deserialize, Serialize};
 
@@ -498,6 +498,16 @@ impl HistoryStore {
         compute_stats(&records, now_epoch(), offset_minutes)
     }
 
+    /// An artist's most played tracks, most plays first, at most `limit` (the Artists
+    /// page's panel): the plays whose credits name `artist`. The in-flight play is
+    /// left out, as for stats; a record without ids (older plays, names only) never
+    /// counts.
+    pub fn artist_top_tracks(&self, artist: &ArtistRef, limit: usize) -> Vec<TopTrack> {
+        self.flush();
+        let records = self.records.lock().unwrap();
+        artist_top_tracks(&records, artist, limit)
+    }
+
     /// Recorded plays per requested track ref (the in-flight play excluded, as
     /// for stats). Every requested ref is present; unplayed refs count 0.
     pub fn play_counts(&self, ids: &[TrackRef]) -> HashMap<TrackRef, u32> {
@@ -514,6 +524,55 @@ impl HistoryStore {
         }
         self.local_changed();
     }
+}
+
+fn artist_top_tracks(
+    records: &VecDeque<HistoryRecord>,
+    artist: &ArtistRef,
+    limit: usize,
+) -> Vec<TopTrack> {
+    let mut tracks = HashMap::new();
+    for record in records {
+        if record.artist_refs.iter().any(|link| &link.artist == artist) {
+            tally_track(&mut tracks, record);
+        }
+    }
+    ranked_tracks(tracks, limit)
+}
+
+/// Counts one play into its track's tally; the newest play names the track.
+fn tally_track(tracks: &mut HashMap<TrackRef, (TopTrack, i64)>, record: &HistoryRecord) {
+    let (track, newest) = tracks.entry(record.track_id.clone()).or_insert_with(|| {
+        let track = TopTrack {
+            track_id: record.track_id.clone(),
+            title: String::new(),
+            artist: String::new(),
+            album: String::new(),
+            cover: None,
+            plays: 0,
+            listened_ms: 0,
+        };
+        (track, i64::MIN)
+    });
+    track.plays += 1;
+    track.listened_ms += record.listened_ms;
+    if record.started_at >= *newest {
+        *newest = record.started_at;
+        track.title = record.title.clone();
+        track.artist = record.artist.clone();
+        track.album = record.album.clone();
+        if record.cover.is_some() {
+            track.cover = record.cover.clone();
+        }
+    }
+}
+
+/// The tallied tracks, most plays first (ties by title), at most `limit`.
+fn ranked_tracks(tracks: HashMap<TrackRef, (TopTrack, i64)>, limit: usize) -> Vec<TopTrack> {
+    let mut ranked: Vec<TopTrack> = tracks.into_values().map(|(track, _)| track).collect();
+    ranked.sort_by(|a, b| b.plays.cmp(&a.plays).then_with(|| a.title.cmp(&b.title)));
+    ranked.truncate(limit);
+    ranked
 }
 
 fn count_plays(records: &VecDeque<HistoryRecord>, ids: &[TrackRef]) -> HashMap<TrackRef, u32> {
@@ -746,29 +805,7 @@ pub fn compute_stats(records: &VecDeque<HistoryRecord>, now: i64, offset_minutes
                 .or_insert_with(|| Tally::new(record))
                 .add(record);
         }
-        let (track, newest) = tracks.entry(record.track_id.clone()).or_insert_with(|| {
-            let track = TopTrack {
-                track_id: record.track_id.clone(),
-                title: String::new(),
-                artist: String::new(),
-                album: String::new(),
-                cover: None,
-                plays: 0,
-                listened_ms: 0,
-            };
-            (track, i64::MIN)
-        });
-        track.plays += 1;
-        track.listened_ms += record.listened_ms;
-        if record.started_at >= *newest {
-            *newest = record.started_at;
-            track.title = record.title.clone();
-            track.artist = record.artist.clone();
-            track.album = record.album.clone();
-            if record.cover.is_some() {
-                track.cover = record.cover.clone();
-            }
-        }
+        tally_track(&mut tracks, record);
     }
 
     stats.distinct_tracks = tracks.len() as u64;
@@ -776,10 +813,7 @@ pub fn compute_stats(records: &VecDeque<HistoryRecord>, now: i64, offset_minutes
     stats.distinct_albums = albums.len() as u64;
     stats.top_artists = top_entries(artists);
     stats.top_albums = top_entries(albums);
-    let mut top_tracks: Vec<TopTrack> = tracks.into_values().map(|(track, _)| track).collect();
-    top_tracks.sort_by(|a, b| b.plays.cmp(&a.plays).then_with(|| a.title.cmp(&b.title)));
-    top_tracks.truncate(TOP_LIMIT);
-    stats.top_tracks = top_tracks;
+    stats.top_tracks = ranked_tracks(tracks, TOP_LIMIT);
     (stats.current_streak_days, stats.longest_streak_days) = streaks(&active_days, today);
 
     stats.daily = (0..DAILY_DAYS)
@@ -1646,6 +1680,42 @@ mod tests {
         assert_eq!(counts.len(), 2);
         assert_eq!(counts[&TrackRef::tidal(1)], 2);
         assert_eq!(counts[&TrackRef::tidal(3)], 0, "an unplayed id counts zero");
+    }
+
+    /// The Artists page's panel: an artist's plays by its id, whichever credit names it,
+    /// most plays first; a play that names the artist only by name does not count.
+    #[test]
+    fn artist_top_tracks_counts_the_plays_crediting_the_artist() {
+        let credited = |id: u64, artists: &[u64], at: i64| {
+            let mut played = record(id, "A", "X", at, 60_000);
+            played.artist_refs = artists
+                .iter()
+                .map(|artist| ArtistLink {
+                    artist: ArtistRef::tidal(*artist),
+                    name: format!("Artist {artist}"),
+                })
+                .collect();
+            played
+        };
+        let records = VecDeque::from(vec![
+            credited(1, &[7], 10),
+            credited(2, &[8, 7], 20),
+            credited(2, &[8, 7], 30),
+            credited(3, &[8], 40),
+            record(4, "Artist 7", "X", 50, 60_000),
+        ]);
+        let top = artist_top_tracks(&records, &ArtistRef::tidal(7), 10);
+        let ranked: Vec<_> = top.iter().map(|t| (t.track_id.clone(), t.plays)).collect();
+        assert_eq!(
+            ranked,
+            [(TrackRef::tidal(2), 2), (TrackRef::tidal(1), 1)],
+            "a featured credit counts; a name-only play does not"
+        );
+        assert_eq!(
+            artist_top_tracks(&records, &ArtistRef::tidal(7), 1).len(),
+            1
+        );
+        assert!(artist_top_tracks(&records, &ArtistRef::tidal(9), 10).is_empty());
     }
 
     #[test]

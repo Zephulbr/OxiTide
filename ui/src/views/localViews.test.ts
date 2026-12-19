@@ -6,8 +6,11 @@ import { t } from "../lib/i18n.svelte";
 import type { Favorites } from "../lib/favorites.svelte";
 import type { Nav } from "../lib/nav.svelte";
 import type { ArtRef } from "../lib/refs";
+import { clearSpotlights } from "../lib/artistSpotlight";
+import { sortMemory } from "../lib/sortMemory.svelte";
 import { tagEditor } from "../lib/tagEditor.svelte";
 import { fakePlayer } from "../lib/test/fakes";
+import { installMemoryStorage } from "../lib/test/memoryStorage";
 import LocalAlbum from "./LocalAlbum.svelte";
 import LocalAlbums from "./LocalAlbums.svelte";
 import LocalArtists from "./LocalArtists.svelte";
@@ -24,6 +27,8 @@ const api = vi.hoisted(() => ({
   libraryArtist: vi.fn(),
   playTracks: vi.fn(),
   queueAdd: vi.fn(),
+  getArtistTopPlays: vi.fn(),
+  getTrackSummaries: vi.fn(),
 }));
 
 /// The Local commands are the test's; anything else the views touch answers
@@ -47,11 +52,20 @@ beforeAll(() => {
   Element.prototype.animate ??= function () {
     return { cancel() {}, finish() {}, finished: Promise.resolve(), playState: "finished" } as unknown as Animation;
   };
+  Element.prototype.scrollIntoView ??= () => {};
+  installMemoryStorage();
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
   api.libraryGenres.mockResolvedValue([]);
+  api.libraryArtist.mockResolvedValue({ artist: { artist: "local:a1", name: "Band" }, albums: [] });
+  api.getArtistTopPlays.mockResolvedValue([]);
+  api.getTrackSummaries.mockResolvedValue([]);
+  // The artist pages remember their sort for the session, and the panel its answers:
+  // each test starts in name order with nothing loaded.
+  sortMemory()?.setChoice("artists:local", "name");
+  clearSpotlights();
 });
 afterEach(cleanup);
 
@@ -150,65 +164,106 @@ describe("Local albums", () => {
 });
 
 describe("Local artists", () => {
-  it("lists album artists by default and adds track artists when asked", async () => {
+  const sections = (container: HTMLElement) =>
+    [...container.querySelectorAll("section.sec")].map((section) => section.getAttribute("data-section"));
+
+  it("lists album artists by name by default and adds track artists when asked", async () => {
     api.libraryArtists.mockResolvedValue({ items: [], total: 0 });
-    render(LocalArtists, { nav: fakeNav() });
+    render(LocalArtists, { nav: fakeNav(), toasts });
     await waitFor(() => expect(api.libraryArtists).toHaveBeenCalled());
     expect(api.libraryArtists.mock.calls[0][1]).toEqual({
       include_track_artists: false,
+      sort: "name",
       page: { offset: 0, limit: 200 },
     });
     await fireEvent.click(screen.getByRole("button", { name: t("local.artists.showAll") }));
     await waitFor(() =>
       expect(api.libraryArtists).toHaveBeenLastCalledWith("local", {
         include_track_artists: true,
+        sort: "name",
         page: { offset: 0, limit: 200 },
       }),
     );
   });
 
-  it("shows each artist as TIDAL's Artists page does, and opens its page", async () => {
+  it("lists the artists as an index in name order, and opens an artist's page", async () => {
     api.libraryArtists.mockResolvedValue({ items: [{ artist: "local:a1", name: "Band" }], total: 1 });
     const nav = fakeNav();
-    render(LocalArtists, { nav });
-    const name = await screen.findByText("Band");
-    const card = name.closest(".card") as HTMLElement;
-    expect(card.tagName).toBe("BUTTON");
-    await fireEvent.click(card);
+    const { container } = render(LocalArtists, { nav, toasts });
+    await screen.findAllByText("Band");
+    expect(container.querySelector(".card")).toBeNull();
+    const row = container.querySelector<HTMLButtonElement>("button.row")!;
+    expect(row.textContent).toContain("Band");
+    await fireEvent.click(row);
     expect(nav.goto).toHaveBeenCalledWith({ name: "artist", id: "local:a1" });
   });
 
-  it("groups by letter, filters by name and sorts Z to A as TIDAL's Artists does", async () => {
+  it("files by section with The under the next word, jumps from a letter, filters and sorts Z to A", async () => {
     api.libraryArtists.mockResolvedValue({
       items: [
         { artist: "local:a1", name: "AC/DC" },
         { artist: "local:a2", name: "Aerosmith" },
         { artist: "local:a3", name: "Kansas" },
+        { artist: "local:a4", name: "The Animals" },
       ],
-      total: 3,
+      total: 4,
     });
-    const { container } = render(LocalArtists, { nav: fakeNav() });
-    await screen.findByText("Kansas");
-    // An outline letter behind each letter's first artist (ArtistLetterGrid), and a rail key per letter.
-    const letters = () => [...container.querySelectorAll(".letter-outline")].map((tag) => tag.textContent);
-    expect(letters()).toEqual(["A", "K"]);
-    const jumpRow = screen.getByRole("navigation", { name: t("artists.jumpTo") });
-    expect([...jumpRow.querySelectorAll("button")].map((key) => key.textContent)).toEqual(["A", "K"]);
-    // The rail marks the letter jumped to, and moves the focus to its first artist.
-    Element.prototype.scrollIntoView ??= () => {};
-    await fireEvent.click(screen.getByRole("button", { name: "K" }));
-    expect(screen.getByRole("button", { name: "K" }).getAttribute("aria-current")).toBe("location");
-    expect(screen.getByRole("button", { name: "A" }).getAttribute("aria-current")).toBeNull();
-    expect(document.activeElement?.closest("[data-letter]")?.getAttribute("data-letter")).toBe("K");
+    const { container } = render(LocalArtists, { nav: fakeNav(), toasts });
+    await screen.findAllByText("Kansas");
+    expect(sections(container)).toEqual(["A", "K"]);
+    const names = [...container.querySelectorAll("button.row .nm")].map((name) => name.textContent);
+    expect(names).toEqual(["AC/DC", "Aerosmith", "The Animals", "Kansas"]);
+    expect(container.querySelector("button.row .the")?.textContent).toBe("The");
+
+    // A section's letter opens the jump: every key, the empty ones disabled, each with its count.
+    await fireEvent.click(screen.getByRole("button", { name: `K, ${t("artists.jumpTo")}` }));
+    const picker = await screen.findByRole("dialog", { name: t("artists.jumpTo") });
+    const keys = [...picker.querySelectorAll<HTMLButtonElement>("button")];
+    expect(keys).toHaveLength(28);
+    expect(keys[0].getAttribute("aria-label")).toBe(t("artists.jumpKey", { section: t("artists.section.numbers"), count: 0 }));
+    expect(keys[0].disabled).toBe(true);
+    const k = screen.getByRole("button", { name: t("artists.jumpKey", { section: "K", count: 1 }) });
+    expect(k.classList.contains("on")).toBe(true);
+    expect(document.activeElement).toBe(k);
+    await fireEvent.click(k);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement?.textContent).toContain("Kansas"));
+
+    // Typing a letter in the list jumps there too.
+    await fireEvent.keyDown(document.activeElement!, { key: "a" });
+    await waitFor(() => expect(document.activeElement?.textContent).toContain("AC/DC"));
 
     await fireEvent.input(screen.getByLabelText(t("profiles.search")), { target: { value: "ac dc" } });
-    expect(screen.getByText("AC/DC")).toBeTruthy();
-    expect(screen.queryByText("Kansas")).toBeNull();
+    expect(screen.getAllByText("AC/DC").length).toBeGreaterThan(0);
+    expect(container.textContent).not.toContain("Kansas");
 
     await fireEvent.input(screen.getByLabelText(t("profiles.search")), { target: { value: "" } });
     await fireEvent.click(screen.getByRole("button", { name: t("profiles.sortLabel") }));
     await fireEvent.click(screen.getByRole("option", { name: t("sort.option.nameZa") }));
-    await waitFor(() => expect(letters()).toEqual(["K", "A"]));
+    await waitFor(() => expect(sections(container)).toEqual(["K", "A"]));
+  });
+
+  it("asks the library for Date added, draws the records, and remembers the order", async () => {
+    api.libraryArtists.mockResolvedValue({ items: [{ artist: "local:a1", name: "Band" }], total: 1 });
+    const first = render(LocalArtists, { nav: fakeNav(), toasts });
+    await screen.findAllByText("Band");
+    await fireEvent.click(screen.getByRole("button", { name: t("profiles.sortLabel") }));
+    await fireEvent.click(screen.getByRole("option", { name: t("table.column.added") }));
+    await waitFor(() =>
+      expect(api.libraryArtists).toHaveBeenLastCalledWith("local", {
+        include_track_artists: false,
+        sort: "recently_added",
+        page: { offset: 0, limit: 200 },
+      }),
+    );
+    await waitFor(() => expect(first.container.querySelector(".card")).not.toBeNull());
+    expect(first.container.querySelector(".artist-index")).toBeNull();
+
+    first.unmount();
+    api.libraryArtists.mockClear();
+    render(LocalArtists, { nav: fakeNav(), toasts });
+    await waitFor(() => expect(api.libraryArtists).toHaveBeenCalled());
+    expect(api.libraryArtists.mock.calls[0][1]).toEqual(expect.objectContaining({ sort: "recently_added" }));
   });
 
   it("draws an artist with four covers and no picture as a collage", async () => {
@@ -217,10 +272,48 @@ describe("Local artists", () => {
       items: [{ artist: "local:a1", name: "AC/DC", art: "local:c1", covers }],
       total: 1,
     });
-    const { container } = render(LocalArtists, { nav: fakeNav() });
-    await screen.findByText("AC/DC");
+    const { container } = render(LocalArtists, { nav: fakeNav(), toasts });
+    await screen.findAllByText("AC/DC");
     expect(container.querySelectorAll(".collage img, .collage .cover")).not.toHaveLength(0);
-    expect(container.querySelector(".label.collage")).not.toBeNull();
+    expect(container.querySelector(".portrait .collage")).not.toBeNull();
+  });
+
+  it("shows an artist with no picture by its initial, not a music note", async () => {
+    api.libraryArtists.mockResolvedValue({ items: [{ artist: "local:a1", name: "The Runaways" }], total: 1 });
+    const { container } = render(LocalArtists, { nav: fakeNav(), toasts });
+    await screen.findAllByText("Runaways", { exact: false });
+    expect(container.querySelector("button.row .portrait .initial")?.textContent).toBe("R");
+  });
+
+  it("shows the artist in the panel: albums uncropped, most played, and plays the artist", async () => {
+    api.libraryArtists.mockResolvedValue({ items: [{ artist: "local:a1", name: "Band" }], total: 1 });
+    api.libraryArtist.mockResolvedValue({
+      artist: { artist: "local:a1", name: "Band" },
+      albums: [{ ...album(1), year: 1999, track_count: 8 }],
+    });
+    api.libraryTracks.mockResolvedValue({ items: [track(1), track(2)], total: 2 });
+    api.getArtistTopPlays.mockResolvedValue([
+      { track_id: "local:t2", title: "Song 2", artist: "Band", album: "Album 1", plays: 5, listened_ms: 1 },
+    ]);
+    api.getTrackSummaries.mockResolvedValue([track(2)]);
+    render(LocalArtists, { nav: fakeNav(), toasts });
+
+    expect(await screen.findByText("Album 1")).toBeTruthy();
+    expect(screen.getByText(t("artists.albumLine", { year: "1999", count: 8 }))).toBeTruthy();
+    expect(screen.getByText(t("artists.facts", { albums: 1, tracks: 2 }))).toBeTruthy();
+    expect(screen.getByText(t("artists.mostPlayed"))).toBeTruthy();
+    expect(screen.getByText(t("stats.plays", { count: 5 }))).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: t("menu.play") }));
+    await waitFor(() => expect(api.playTracks).toHaveBeenCalled());
+    const [items, start] = api.playTracks.mock.calls[0];
+    expect(items.map((item: { track_id: string }) => item.track_id)).toEqual(["local:t1", "local:t2"]);
+    expect(start).toBe(0);
+
+    // A most played track plays the artist from that track.
+    await fireEvent.click(screen.getByTitle("Song 2"));
+    await waitFor(() => expect(api.playTracks).toHaveBeenCalledTimes(2));
+    expect(api.playTracks.mock.calls[1][1]).toBe(1);
   });
 });
 

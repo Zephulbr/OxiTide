@@ -741,6 +741,7 @@ fn main() {
             commands::fade_and_pause,
             commands::get_history_page,
             commands::get_stats,
+            commands::get_artist_top_plays,
             commands::clear_history,
             commands::set_history_enabled,
             commands::set_history_max_entries,

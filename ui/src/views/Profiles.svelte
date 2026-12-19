@@ -3,20 +3,25 @@
   import type { Artist } from "../lib/api";
   import { load as loadCached, peek } from "../lib/viewCache";
   import { favoriteArtistsSource, myProfileSource } from "../lib/viewData";
+  import type { IndexArtist } from "../lib/artistIndex";
   import { groupArtists, visibleArtists, type ArtistSort } from "../lib/artistSort";
+  import { memoizedBy } from "../lib/localLibrary";
   import { ownCard, type OwnCard, type OwnProfile } from "../lib/ownProfile";
   import { profilePicture } from "../lib/profilePicture.svelte";
+  import ArtistGrid from "../lib/components/ArtistGrid.svelte";
+  import ArtistIndex from "../lib/components/ArtistIndex.svelte";
   import ArtistRecord from "../lib/components/ArtistRecord.svelte";
-  import ArtistLetterGrid from "../lib/components/ArtistLetterGrid.svelte";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Loading from "../lib/components/Loading.svelte";
   import SortSelect from "../lib/components/SortSelect.svelte";
   import type { Nav } from "../lib/nav.svelte";
   import { tidalDtoRef } from "../lib/refs";
+  import { sortMemory } from "../lib/sortMemory.svelte";
+  import type { Toasts } from "../lib/toasts.svelte";
   import { t } from "../lib/i18n.svelte";
 
-  let { nav }: { nav: Nav } = $props();
+  let { nav, toasts }: { nav: Nav; toasts: Toasts } = $props();
 
   // Cached visits render complete on the first frame; a list that had to load
   // rises in (`.arrive`) with its count instead of snapping in.
@@ -27,7 +32,12 @@
   let loading = $state(cached === undefined);
   let error = $state("");
   let query = $state("");
-  let sortMode = $state<ArtistSort>("date");
+  /// Date added (the default), Name A–Z or Z–A, remembered like a track list's sort
+  /// (Settings, "Remember sorting").
+  const SORT_KEY = "artists:tidal";
+  const SORTS: readonly ArtistSort[] = ["date", "name", "name-desc"];
+  const remembered = sortMemory()?.choice(SORT_KEY);
+  let sortMode = $state<ArtistSort>(SORTS.includes(remembered as ArtistSort) ? (remembered as ArtistSort) : "date");
 
   // The account's own profile leads the page: it is never a favorite (TIDAL
   // has no following yourself), so the favorites list alone never shows it.
@@ -57,7 +67,35 @@
   );
 
   const shown = $derived(visibleArtists(others, query, sortMode));
-  const groups = $derived(sortMode === "date" ? null : groupArtists(shown));
+  const indexOf = memoizedBy(
+    (artist: Artist): IndexArtist => ({
+      key: tidalDtoRef(artist.id),
+      ref: tidalDtoRef(artist.id),
+      name: artist.name,
+      picture: artist.picture ?? artist.cover_fallback,
+      covers: [],
+    }),
+  );
+  /// Name order reads as an index, one section per letter.
+  const groups = $derived(sortMode === "date" ? null : groupArtists(shown.map(indexOf)));
+  /// The own profile leads the index too, with no letter.
+  const leadEntry = $derived<IndexArtist | null>(
+    mineShown
+      ? {
+          key: mineShown.artistId != null ? tidalDtoRef(mineShown.artistId) : "profile:me",
+          ref: mineShown.artistId != null ? tidalDtoRef(mineShown.artistId) : null,
+          name: mineShown.name,
+          picture: mineShown.picture,
+          covers: [],
+          sub: t("profile.yours"),
+        }
+      : null,
+  );
+
+  function setSort(value: ArtistSort) {
+    sortMode = value;
+    sortMemory()?.setChoice(SORT_KEY, value);
+  }
 
   async function load() {
     if (peek(source) === undefined) loading = true;
@@ -87,8 +125,8 @@
   });
 </script>
 
-<!-- Each artist is a round portrait (ArtistRecord; a record in the Hi-Fi Rack).
-     In name order the letters are crate dividers. -->
+<!-- In Date added order each artist is a round portrait (ArtistRecord; a record in
+     the Hi-Fi Rack); in name order the page is an index with a panel (ArtistIndex). -->
 {#snippet records(list: Artist[])}
   {#each list as artist (artist.id)}
     <ArtistRecord
@@ -138,7 +176,7 @@
         { value: "name-desc", label: t("sort.option.nameZa") },
       ]}
       label={t("profiles.sortLabel")}
-      onchange={(value) => (sortMode = value as ArtistSort)}
+      onchange={(value) => setSort(value as ArtistSort)}
     />
   </header>
 
@@ -147,7 +185,7 @@
        it. -->
   {#if loading || error}
     {#if mineShown}
-      <div class="grid pane own-row">{@render own(mineShown)}</div>
+      <div class="own-row"><ArtistGrid>{@render own(mineShown)}</ArtistGrid></div>
     {/if}
     <div class="status">
       {#if loading}
@@ -161,22 +199,24 @@
   {:else if shown.length === 0 && !mineShown}
     <p class="muted empty">{t("profiles.noMatch", { query: query.trim() })}</p>
   {:else if groups}
-    <!-- Name order: one flowing grid, a letter tag on each letter's first artist, the own
-         card leading (ArtistLetterGrid, shared with Local's Artists). -->
-    {#snippet record(artist: Artist)}{@render records([artist])}{/snippet}
-    {#snippet lead()}{#if mineShown}{@render own(mineShown)}{/if}{/snippet}
-    <ArtistLetterGrid
+    <!-- Name order: the index and its panel, the own profile leading (ArtistIndex,
+         shared with Local's Artists). -->
+    <ArtistIndex
       {groups}
-      key={(artist) => artist.id}
-      cell={record}
-      lead={mineShown ? lead : undefined}
+      lead={leadEntry}
+      {toasts}
+      onOpen={(artist) => {
+        if (artist.ref) nav.goto({ name: "artist", id: artist.ref });
+      }}
+      onOpenRoute={(route) => nav.goto(route)}
       {arrive}
     />
   {:else}
-    <div class="grid pane" class:arrive>
+    <!-- Date added: the round portraits in one plain grid, the own card first. -->
+    <ArtistGrid {arrive}>
       {#if mineShown}{@render own(mineShown)}{/if}
       {@render records(shown)}
-    </div>
+    </ArtistGrid>
   {/if}
 </div>
 
@@ -204,32 +244,6 @@
   }
   .empty {
     margin-top: 48px;
-  }
-  /* Albums' columns: eight across a wide window, stepping down as the column
-     narrows. A container query, not a JS count: the queue dock's glide
-     measures layout synchronously (AGENTS.md). */
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(var(--cols, 8), minmax(0, 1fr));
-    gap: 18px 14px;
-  }
-  @container (max-width: 1240px) {
-    .grid { --cols: 7; }
-  }
-  @container (max-width: 1080px) {
-    .grid { --cols: 6; }
-  }
-  @container (max-width: 920px) {
-    .grid { --cols: 5; }
-  }
-  @container (max-width: 760px) {
-    .grid { --cols: 4; }
-  }
-  @container (max-width: 600px) {
-    .grid { --cols: 3; }
-  }
-  @container (max-width: 440px) {
-    .grid { --cols: 2; }
   }
 
   /* The loading or error line under the own card while the favorites load. */
