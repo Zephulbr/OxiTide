@@ -507,11 +507,15 @@
   const showChips = $derived(chipsReady && !searching);
 
   /// The recent searches the field offers while it has focus. With a scope lip
-  /// the outline opens a pocket for them beside it (owner idea, 2026-12-08)
-  /// instead of the field's dropdown, and keeps it open for as long as the field
-  /// has focus, typing included, once there is any recent search at all.
+  /// the outline opens a pocket beside it (owner idea, 2026-12-08) instead of
+  /// the field's dropdown, for as long as the field has focus, typing included.
+  /// It opens with no recent search too (owner, 2026-12-19: after the recent
+  /// searches were cleared the field stayed shut while active): the recesses'
+  /// words stay put and the outline opens round them. The recent searches and
+  /// their clear-all are listed only while there are some.
   const recent = new RecentOffer();
-  const pocketOpen = $derived(options.length > 0 && recent.open && history.entries.length > 0);
+  const pocketOpen = $derived(options.length > 0 && recent.open);
+  const pocketList = $derived(pocketOpen && history.entries.length > 0);
 
   /// A recent search or a suggestion picked from the recesses: searched as the
   /// field's own pick is (recorded, run at once, the pocket closed).
@@ -531,7 +535,7 @@
   // The key the arrows are on stays in view in the pocket's row.
   $effect(() => {
     const index = recent.active;
-    if (index < 0 || !pocketOpen) return;
+    if (index < 0 || !pocketList) return;
     document.getElementById(`search-suggestion-${index}`)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   });
 
@@ -568,23 +572,28 @@
 
 {#snippet chipList(list: readonly { value: string; recent: boolean }[])}
   {#each list as chip (chip.value)}
+    <!-- A recent search keeps its history mark; an artist is the name alone
+         (owner, 2026-12-19: the person mark added nothing). -->
     <button
       type="button"
       class="chip"
+      class:plain={!chip.recent}
       onclick={() => pickChip(chip.value)}
       title={chip.recent ? t("search.again", { query: chip.value }) : t("search.for", { query: chip.value })}
     >
-      <Icon name={chip.recent ? "history" : "user"} size={13} />
+      {#if chip.recent}<Icon name="history" size={13} />{/if}
       <span>{chip.value}</span>
     </button>
   {/each}
 {/snippet}
 
-<!-- A recess's words (owner pick "B, with icons", 2026-12-08): one mark for the
-     kind, then the words, so they read apart from the round scope keys. A dot
-     and its word wrap together, so a clipped row never ends on a dot. -->
-{#snippet linkList(list: readonly { value: string; recent: boolean }[], mark: IconName)}
-  <span class="mark" aria-hidden="true"><Icon name={mark} size={13} /></span>
+<!-- A recess's words (owner pick "B, with icons", 2026-12-08): plain words, so
+     they read apart from the round scope keys; recent searches open with the
+     history mark, artists with none (owner, 2026-12-19: the person mark added
+     nothing). A dot and its word wrap together, so a clipped row never ends on
+     a dot. -->
+{#snippet linkList(list: readonly { value: string; recent: boolean }[], mark: IconName | null)}
+  {#if mark}<span class="mark" aria-hidden="true"><Icon name={mark} size={13} /></span>{/if}
   {#each list as chip, i (chip.value)}
     <span class="item">
       {#if i > 0}<span class="dot" aria-hidden="true">·</span>{/if}
@@ -608,6 +617,7 @@
 <div
   class="slab"
   class:open={pocketOpen}
+  class:listing={pocketList}
   data-source-tone={fieldTone ?? ALL}
   style:--lip-w={lipWidth ? `${lipWidth}px` : undefined}
   style:--lip-h={lipHeight ? `${lipHeight}px` : undefined}
@@ -645,10 +655,10 @@
     <div class="scope" bind:clientWidth={lipWidth} bind:clientHeight={lipHeight}>
       <SearchScopeSwitch value={activeScope} {options} label={t("search.tabs")} onchange={pick} />
     </div>
-    {#if pocketOpen}
+    {#if pocketList}
       <!-- The recent searches, in the pocket the outline opens beside the lip
-           while the field has focus. The field keeps focus and the keyboard;
-           the list is its combobox's listbox. -->
+           while the field has focus (while there are any). The field keeps
+           focus and the keyboard; the list is its combobox's listbox. -->
       <div class="pocket">
         <span class="mark" aria-hidden="true"><Icon name="history" size={13} /></span>
         <div id="search-suggestions" class="recents" role="listbox" aria-label={t("search.recent")}>
@@ -685,16 +695,17 @@
       <!-- The suggestions tucked into the recesses either side of the lip: the
            recent searches before it, the suggested artists after it. Each side
            keeps the one row that fits (CSS); a narrow field puts them back in one
-           row under the lip. While the pocket is open (typing included) the side
-           after the lip stays. -->
+           row under the lip. While the pocket is open (typing included) they
+           stay: the side before the lip hands over to the pocket's list when
+           there are recent searches. -->
       <div class="chips tray" role="group" aria-label={t("search.suggestions")}>
         {#if startChips.length > 0}
           <div class="side start">
-            {@render linkList(startChips, recentChips.length > 0 ? "history" : "user")}
+            {@render linkList(startChips, recentChips.length > 0 ? "history" : null)}
           </div>
         {/if}
         {#if endChips.length > 0}
-          <div class="side end">{@render linkList(endChips, "user")}</div>
+          <div class="side end">{@render linkList(endChips, null)}</div>
         {/if}
       </div>
     {/if}
@@ -882,11 +893,12 @@
   .slab:has(:global(.search-bar-input:focus)) .outline {
     --d: 1.5px;
   }
-  /* The pocket (owner idea, 2026-12-08): while the field offers recent
-     searches, the lip's sides slide out to the field's (owner follow-up:
-     both of them), then the steps they leave straighten into one line, so
-     the recesses become part of the field: the recent searches left of the
-     keys, the suggestion chips right of them. Closing runs it back. Two registered
+  /* The pocket (owner idea, 2026-12-08): while the field has focus (with or
+     without recent searches, 2026-12-19), the lip's sides slide out to the
+     field's (owner follow-up: both of them), then the steps they leave
+     straighten into one line, so the recesses become part of the field: the
+     recent searches (or the artists) left of the keys, the artists right of
+     them. Closing runs it back. Two registered
      numbers (app.css) drive it, and every stage of them is a valid shape. */
   .slab.open {
     --pocket-slide: 1;
@@ -1130,9 +1142,10 @@
     color: var(--text);
     text-decoration-color: color-mix(in srgb, var(--tone) 70%, transparent);
   }
-  /* The words before the lip hand over to the pocket's, which lie on the same
-     pixels, at once both ways, so nothing blinks. */
-  .open .side.start {
+  /* The words before the lip hand over to the pocket's recent searches, which
+     lie on the same pixels, at once both ways, so nothing blinks. With no
+     recent search the pocket lists nothing and they stay. */
+  .listing .side.start {
     visibility: hidden;
   }
   .scoped .row {
@@ -1198,7 +1211,7 @@
       overflow: hidden;
     }
     .side,
-    .open .side.start {
+    .listing .side.start {
       display: contents;
       visibility: visible;
     }
@@ -1218,6 +1231,10 @@
     transition:
       background var(--dur-state) var(--ease-enter),
       color var(--dur-state) var(--ease-enter);
+  }
+  /* An artist's chip has no mark, so the name sits centred. */
+  .chip.plain {
+    padding-inline: 12px;
   }
   .chip span {
     min-width: 0;

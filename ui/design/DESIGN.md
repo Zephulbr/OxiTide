@@ -562,14 +562,16 @@ Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
   rises. An inward wash of the colour (`--scope-bleed`) went with the glows. The outline is the focus
   ring: the input draws none (contrast themes keep a `Highlight` ring).
 - **The pocket** (owner idea, 2026-12-08; it replaced the recent-searches dropdown, which looked out of
-  place over the lip): for as long as the field has focus, typing included, once there is any recent
-  search (owner, 2026-12-08: opening and closing as matches came and went was busy), both of the
+  place over the lip): for as long as the field has focus, typing included (owner, 2026-12-08:
+  opening and closing as matches came and went was busy), with or without recent searches (owner,
+  2026-12-19: with none, after the clear-all, the field stayed shut while active), both of the
   lip's sides slide out to the field's sides (`--dur-view`) while the foot's 16px corners ease to the
   field's `--radius-control`, so the open shape's bottom corners match its top ones; then the steps
   they leave (the field's corners and the fillets) straighten into one line each (`--dur-state`,
   starting at 0.75 × `--dur-view`): both recesses become part of the field, the recent searches left
-  of the keys and the suggestions (top artists only, no recent search) right of them, which stay
-  while typing. It closes on Enter, a pick, Esc or leaving the field, and runs back, straightening
+  of the keys and the artists right of them, which stay while typing. With no recent search the
+  pocket lists nothing: the artists resting on both sides stay put and the outline opens round them,
+  with no ×. It closes on Enter, a pick, Esc or leaving the field, and runs back, straightening
   first. Esc closes it and keeps focus in the field; a click on the field opens it again. In the
   pocket the recent searches are the recess's words (below) on the very same pixels, so they stay put
   while the outline opens and closes round them, as the words after the lip do (owner smoke: a fade
@@ -601,13 +603,16 @@ Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
   (with no recent search yet, the artists split between the two). A tray over the lip's rows takes the
   slab's columns (`subgrid`); the wings' columns are `minmax(0, 1fr)`, so a long name never pushes the
   lip off centre. **Words, not chips** (owner pick "B, with icons", 2026-12-08: bordered chips read as
-  scope keys): each side opens with its kind's mark (`history`, `user`; 13px, `--text-muted`), then the
-  names as plain 12.5px words at 88% `--text` with a faint underline (22% `--text`, 3px offset), a muted
+  scope keys): the recent searches open with the `history` mark (13px, `--text-muted`) and the artists
+  with none (owner, 2026-12-19: the person mark added nothing, and without it a second name fits more
+  often), then the names as plain 12.5px words at 88% `--text` with a faint underline (22% `--text`, 3px offset), a muted
   dot between them; hovered, focused or picked with the arrow keys, a word takes a 16% `--tone` wash and
   a 70% `--tone` underline. A name is cut at 170px. The side before the lip starts under the field's
-  icon (17px in); the one after ends as far from the field's other side. Each side keeps the one row that
-  fits (a dot and its word wrap together). Under a 560px field (a container query on `.search-block`)
-  they go back to one row under the lip. Without a scope (one source), the chips stay a row of pills.
+  icon (17px in: the mark, or the first artist); the one after ends as far from the field's other side.
+  Each side keeps the whole names that fit in its one row (a dot and its word wrap together; a name
+  that would be cut is left out with the ones after it, in CSS). Under a 560px field (a container query on `.search-block`)
+  they go back to one row under the lip. Without a scope (one source), the chips stay a row of pills:
+  a recent search's keeps its `history` mark, an artist's is the name alone (12px each side).
   The type chips while searching stay a row under the lip, 6px further down so it has room of its own.
 - **Rack** keeps its light-bar keys in their tray: no drawn outline, thumb or light; the field is the rack's
   readout, the keys a row under it, and the suggestion chips a row under them (rack.css). **Contrast themes:**
