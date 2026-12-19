@@ -2,9 +2,8 @@
 
 - **Date:** 2026-12-19
 - **Owner:** V
-- **Status:** Draft for owner review. The decisions come from the owner (2026-12-19, in this thread
-  and a side chat) on mocks v4 and v5 (see §7). Nothing is implemented yet. Open: BK-D5's
-  optional "Use my 1.x settings instead".
+- **Status:** Agreed with the owner, 2026-12-19, on mock v5 (see §7), after reviews of mocks v1
+  to v4. Nothing is implemented yet; the 1.2.1 plan comes next.
 - **Parents:** `2026-10-17-oxitide-v2-modular-sources-design.md` (V2-D16 migration, V2-D31
   backups), `plans/2026-11-29-v2-m7-migration.md` (M7-D1 to M7-D7),
   `2026-12-18-oxitide-update-flow-design.md` (UF-D2 "Before you update").
@@ -94,9 +93,8 @@ Read from the code on 2026-12-19 (`release/2.x` at the v1.2.0 forward merge).
   4. take the queue from whichever side wrote it last (M7-D4).
   - Settings come from 2.0's data. One notice says so: "Your OxiTide 2.0 data is back:
     playlists, sources and settings as on <date>, plus the <n> plays you made in 1.x since."
-  - **Open (owner's call):** the notice may also offer "Use my 1.x settings instead", for
-    settings changed in 1.x in the meantime. It would apply the Settings part (not Sources)
-    from the 1.x data, as BK-D7 does. Without it, settings always come from 2.0.
+  - The notice offers no "Use my 1.x settings instead" (owner, 2026-12-19). Settings changed in
+    1.x in the meantime can still be brought in by hand from the new 1.x copy (BK-D12).
   - The set-aside folder is kept and listed under Earlier OxiTide data (BK-D14), where it can
     be deleted.
 
