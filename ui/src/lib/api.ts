@@ -574,6 +574,10 @@ export interface ModeLook {
   hover_panels: boolean;
   dynamic_color: "full" | "accent" | "off";
 }
+/// The sidebar's playing record (`SidebarRecordSize` / `SidebarRecordFade` in
+/// config.rs): one setting for every mode, not part of a look.
+export type SidebarRecordSize = "medium" | "large";
+export type SidebarRecordFade = "long" | "medium";
 /// Studio's dark surfaces (`InstrumentTone` in config.rs; Studio is the
 /// `instrument` mode id).
 export type InstrumentTone = "warm" | "neutral" | "black";
@@ -610,6 +614,9 @@ export interface Config {
     hover_panels: boolean;
     /// Hairlines between track list rows (default on).
     row_separators?: boolean;
+    /// The sidebar's playing record (defaults large, long fade).
+    sidebar_record_size?: SidebarRecordSize;
+    sidebar_record_fade?: SidebarRecordFade;
     close_to_tray: boolean;
     /// Icons on the output picker rows and the quality menu (default on).
     device_icons?: boolean;
@@ -2116,6 +2123,8 @@ export const api = {
   setPositionFeedLive: (live: boolean) => invoke<void>("set_position_feed_live", { live }),
   setHoverPanels: (enabled: boolean) => invoke<void>("set_hover_panels", { enabled }),
   setRowSeparators: (enabled: boolean) => invoke<void>("set_row_separators", { enabled }),
+  setSidebarRecordSize: (size: SidebarRecordSize) => invoke<void>("set_sidebar_record_size", { size }),
+  setSidebarRecordFade: (fade: SidebarRecordFade) => invoke<void>("set_sidebar_record_fade", { fade }),
   setPlayerBarStyle: (style: PanelStyle) => invoke<void>("set_player_bar_style", { style }),
   setQueueStyle: (style: PanelStyle) => invoke<void>("set_queue_style", { style }),
   setSmtc: (enabled: boolean) => invoke<void>("set_smtc", { enabled }),

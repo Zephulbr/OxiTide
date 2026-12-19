@@ -21,6 +21,8 @@
     type ReplayGainSettings,
     type ScrobbleServiceId,
     type ScrobbleStatusDto,
+    type SidebarRecordFade,
+    type SidebarRecordSize,
   } from "../lib/api";
   import { canToggle, queuedLabel, serviceLabel } from "../lib/scrobble";
   import ConfirmDialog from "../lib/components/ConfirmDialog.svelte";
@@ -257,6 +259,14 @@
   const COVER_OPTIONS: { value: CoverShape; label: string }[] = [
     { value: "disc", get label() { return t("settings.opt.cover.disc"); } },
     { value: "sleeve", get label() { return t("settings.opt.cover.sleeve"); } },
+  ];
+  const RECORD_SIZE_OPTIONS: { value: SidebarRecordSize; label: string }[] = [
+    { value: "medium", get label() { return t("settings.opt.recordSize.medium"); } },
+    { value: "large", get label() { return t("settings.opt.recordSize.large"); } },
+  ];
+  const RECORD_FADE_OPTIONS: { value: SidebarRecordFade; label: string }[] = [
+    { value: "long", get label() { return t("settings.opt.recordFade.long"); } },
+    { value: "medium", get label() { return t("settings.opt.recordFade.medium"); } },
   ];
   const PANEL_STYLE_OPTIONS: { value: PanelStyle; label: string }[] = [
     { value: "docked", get label() { return t("settings.opt.panelStyle.docked"); } },
@@ -1314,6 +1324,30 @@
                   value={appearance.coverShape}
                   options={COVER_OPTIONS}
                   onchange={(value) => appearance.setCoverShape(value).catch(apply)}
+                />
+              </SettingRow>
+              <SettingRow
+                id="sidebar-record-size"
+                label={t("settings.sidebarRecordSize.label")}
+                description={t("settings.sidebarRecordSize.description")}
+              >
+                <Segmented
+                  label={t("settings.sidebarRecordSize.label")}
+                  value={appearance.sidebarRecordSize}
+                  options={RECORD_SIZE_OPTIONS}
+                  onchange={(value) => appearance.setSidebarRecordSize(value).catch(apply)}
+                />
+              </SettingRow>
+              <SettingRow
+                id="sidebar-record-fade"
+                label={t("settings.sidebarRecordFade.label")}
+                description={t("settings.sidebarRecordFade.description")}
+              >
+                <Segmented
+                  label={t("settings.sidebarRecordFade.label")}
+                  value={appearance.sidebarRecordFade}
+                  options={RECORD_FADE_OPTIONS}
+                  onchange={(value) => appearance.setSidebarRecordFade(value).catch(apply)}
                 />
               </SettingRow>
               {#if sortMemoryStore}

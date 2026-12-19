@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import { dragSource, dropZone, type DropZone, type PayloadGetter } from "../dragDrop.svelte";
   import { menuFor, type MenuItem } from "../menu.svelte";
+  import { appearance } from "../appearance.svelte";
   import { t } from "../i18n.svelte";
   import NowPlayingMark from "./NowPlayingMark.svelte";
 
@@ -58,7 +59,8 @@
     /// An add in flight: a spinning disc over the cover.
     adding?: boolean;
     /// The record at the row's end, over the cover on the rail (the row the queue was started
-    /// from).
+    /// from). On a full row only its left half shows, centred on the row's edge and fading out
+    /// toward it; Settings picks its size and fade (`appearance.sidebarRecord*`).
     marked?: boolean;
     playing?: boolean;
     /// The accessible name, when it says more than the title.
@@ -104,7 +106,14 @@
     {#if trailing || marked}
       <span class="end">
         {@render trailing?.()}
-        {#if marked}<span class="row-mark" aria-hidden="true"><NowPlayingMark {playing} size={22} /></span>{/if}
+        {#if marked}
+          <span
+            class="row-mark"
+            class:medium={appearance.sidebarRecordSize === "medium"}
+            class:held={appearance.sidebarRecordFade === "medium"}
+            aria-hidden="true"
+          ><NowPlayingMark {playing} size="var(--record)" /></span>
+        {/if}
       </span>
     {/if}
   {/if}
@@ -117,11 +126,12 @@
        built on. The cover sits 7px in on every side (2026-12-18: 5px over and under
        but 9px beside it read as touching the row's top and bottom). */
     --tree-thumb: calc(var(--thumb-size) + 14px);
+    --row-pad: 7px;
     display: flex;
     align-items: center;
     gap: 11px;
     width: 100%;
-    padding: 7px;
+    padding: var(--row-pad);
     border-radius: var(--radius-control);
     color: var(--text-muted);
     text-align: left;
@@ -191,8 +201,27 @@
     align-items: center;
     gap: 8px;
   }
+  /* The record's left half (2026-12-19): its centre sits on the row's edge (the box reaches
+     through the row's padding), so it reads as a record going past the edge, and it fades out
+     toward that edge the way a card cut at Home's carousel edge does. Large is the cover's
+     height (it follows the density), Medium 30px; the long fade runs across the whole half,
+     the medium one keeps its first third solid. */
   .row-mark {
-    display: grid;
+    --record: var(--tree-thumb);
+    --record-solid: 0%;
+    display: block;
+    flex: none;
+    width: calc(var(--record) / 2);
+    height: var(--record);
+    margin-right: calc(-1 * var(--row-pad));
+    overflow: hidden;
+    mask-image: linear-gradient(to right, #000 var(--record-solid), transparent);
+  }
+  .row-mark.medium {
+    --record: 30px;
+  }
+  .row-mark.held {
+    --record-solid: 35%;
   }
   /* Drop targets (drag-to-playlist spec §7): an accent ring on the row a drop would
      add to; a refusing row dims. */

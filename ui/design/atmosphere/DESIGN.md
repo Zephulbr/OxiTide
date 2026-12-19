@@ -138,7 +138,9 @@ kicker and fan count use `--text` at 82% rather than muted.
   The turn is stepped: 60 steps a turn, 30 a second (6° each), which reads as smooth at glyph size and lets
   the page skip the frames between (a 144 Hz turn kept the whole page drawing every frame).
   Used on the playing track-table row (# column), beside the queue's current cover, and
-  over the sidebar's playing playlist cover (on a 55% `--bg` scrim).
+  at the end of the sidebar's playing playlist row, where only its left half shows, fading out
+  toward the row's edge (2026-12-19; size and fade in Settings, see the main DESIGN.md's sidebar
+  rows). On the collapsed rail it stays over the cover (on a 55% `--bg` scrim).
 - Playlists (`views/Playlists.svelte`): a 28px inset from the sidebar and window edge, eight tiles across a wide window (fewer per container query as it narrows) with seamless covers and no backing sheet; the cover lifts on hover and Shuffle (glass) + Play (accent) rise from its corner; the playing playlist carries the sidebar's now-playing mark and an accent name. Sorts: Recently updated, Recently played (`playlistRecency`), Name. Folders are a seamless mosaic of their playlists' first covers (`FolderArt.svelte`) with a glass folder badge; an empty folder is its icon on a wash. Folder colours and descriptions (`lib/folderMeta.svelte.ts`, local to the device; colour and description in the New / Edit folder dialogs (`FolderColorPicker.svelte` swatches), shown under the folder page title) tint the badge, the empty wash and the sidebar folder icon through `--folder-l` / `--folder-c`.
 - Home (`views/Home.svelte`): a display-weight time-of-day greeting, then Jump back in led
   by the continue-listening tiles (`HomeHero.svelte` — current or restored track, shown

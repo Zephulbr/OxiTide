@@ -85,6 +85,8 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   e("density", "appearance", "settings.section.typographyAndLayout", "settings.density.label", "settings.keywords.density"),
   e("row-separators", "appearance", "settings.section.typographyAndLayout", "settings.rowSeparators.label", "settings.keywords.rowSeparators"),
   e("cover-shape", "appearance", "settings.section.typographyAndLayout", "settings.coverShape.label", "settings.keywords.coverShape"),
+  e("sidebar-record-size", "appearance", "settings.section.typographyAndLayout", "settings.sidebarRecordSize.label", "settings.keywords.sidebarRecordSize"),
+  e("sidebar-record-fade", "appearance", "settings.section.typographyAndLayout", "settings.sidebarRecordFade.label", "settings.keywords.sidebarRecordFade"),
   e("track-sort-memory", "appearance", "settings.section.typographyAndLayout", "settings.trackSortMemory.label", "settings.keywords.trackSortMemory"),
   e("home-search", "appearance", "settings.section.typographyAndLayout", "settings.homeSearch.label", "settings.keywords.homeSearch"),
   e("player-bar-style", "appearance", "settings.section.typographyAndLayout", "settings.playerBarStyle.label", "settings.keywords.playerBarStyle", "notRack"),

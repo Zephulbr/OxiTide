@@ -67,6 +67,16 @@ const svgAngle = () => Number(/rotate\(([-\d.]+)/.exec(document.querySelector("g
 const live = () => animations.filter((a) => !a.cancelled);
 
 describe("NowPlayingMark", () => {
+  it("takes pixels, or a CSS length its drawing fills (the sidebar record's cover height)", () => {
+    render(NowPlayingMark, { playing: false, size: 22 });
+    expect(document.querySelector("svg")?.getAttribute("width")).toBe("22");
+    expect((document.querySelector(".np-mark") as HTMLElement).style.width).toBe("22px");
+    cleanup();
+    render(NowPlayingMark, { playing: false, size: "3em" });
+    expect(document.querySelector("svg")?.getAttribute("width")).toBe("100%");
+    expect((document.querySelector(".np-mark") as HTMLElement).style.width).toBe("3em");
+  });
+
   it("runs no frame loop and no animation while paused at rest", () => {
     render(NowPlayingMark, { playing: false });
     expect(queue).toHaveLength(0);

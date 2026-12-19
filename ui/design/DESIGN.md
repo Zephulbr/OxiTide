@@ -1187,10 +1187,16 @@ mode; every element reads the semantic tokens.
     (2026-12-18, a `--dur-micro` fade); its place is kept while hidden, so the name never shifts.
     Unpinned rows have nothing there, so the name keeps the width.
   - The open playlist takes the tree's 12% accent tint; the playlist played from takes the
-    `--accent` label and the record, `NowPlayingMark` at 22px, at the row's end, 8px after the pin
-    (2026-12-18, owner: the right side was empty, and the record no longer covers the art). On the
-    rail it stays over the cover at 16px on a 55% `--bg` scrim, and an add in flight keeps its
-    spinning disc over the cover.
+    `--accent` label and the record at the row's end, 8px after the pin (2026-12-18, owner: the
+    right side was empty, and the record no longer covers the art). Only its left half shows
+    (2026-12-19, owner): its centre sits on the row's edge (the box reaches through the row's
+    7px padding and clips the rest), and it fades out toward that edge with a mask gradient, the
+    way a card cut at Home's carousel edge does, so it reads as a record going past the edge.
+    Settings → Typography and layout picks it, one setting for every mode: *Sidebar record size*
+    Large (default: the cover's height, `--tree-thumb`, so it follows the density) or Medium (30px),
+    and *Sidebar record fade* Long (default: the whole visible half fades) or Medium (its first 35%
+    stays solid). On the rail it stays whole over the cover at 16px on a 55% `--bg` scrim, and an
+    add in flight keeps its spinning disc over the cover.
   - Rows are 58px (54px from 2026-12-17 to 2026-12-18; 34px before). With none made, a line in
   `--text-muted` says so. The section shows with TIDAL off or signed out, because it depends on no source. The
   collapsed rail shows one `list-music` icon (tooltip "OxiTide playlists"), which opens a menu of
