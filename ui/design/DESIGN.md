@@ -1192,11 +1192,15 @@ mode; every element reads the semantic tokens.
     (2026-12-19, owner): its centre sits on the row's edge (the box reaches through the row's
     7px padding and clips the rest), and it fades out toward that edge with a mask gradient, the
     way a card cut at Home's carousel edge does, so it reads as a record going past the edge.
-    Settings → Typography and layout picks it, one setting for every mode: *Sidebar record size*
-    Large (default: the cover's height, `--tree-thumb`, so it follows the density) or Medium (30px),
-    and *Sidebar record fade* Long (default: the whole visible half fades) or Medium (its first 35%
-    stays solid). On the rail it stays whole over the cover at 16px on a 55% `--bg` scrim, and an
-    add in flight keeps its spinning disc over the cover.
+    `SidebarRecord.svelte` draws it. Settings → Typography and layout picks it in one *Sidebar
+    record* row, one setting for every mode: a picture instead of help text (owner, 2026-12-19), a
+    sunken well holding one playing, open row (an accent-wash cover, bars in place of the name and
+    the track count, so there is no sample text) with the record as chosen, turning while
+    playback runs; beside it (under it when narrow) *Size*, Large (default: the cover's height,
+    `--tree-thumb`, so it follows the density) or Medium (30px), and *Fade*, Long (default: the
+    whole visible half fades) or Medium (its first 35% stays solid). On the rail it stays whole
+    over the cover at 16px on a 55% `--bg` scrim, and an add in flight keeps its spinning disc
+    over the cover.
   - Rows are 58px (54px from 2026-12-17 to 2026-12-18; 34px before). With none made, a line in
   `--text-muted` says so. The section shows with TIDAL off or signed out, because it depends on no source. The
   collapsed rail shows one `list-music` icon (tooltip "OxiTide playlists"), which opens a menu of
