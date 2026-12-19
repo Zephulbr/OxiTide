@@ -95,8 +95,11 @@ pub struct AppState {
     pub remote_lifecycle: tokio::sync::Mutex<()>,
     /// Paired phones (`remote.json`), loaded on first use.
     pub remote_devices: std::sync::OnceLock<Arc<crate::remote::pairing::DeviceStore>>,
-    /// The release `check_for_update` found, kept for `install_update`.
-    pub pending_update: Mutex<Option<tauri_plugin_updater::Update>>,
+    /// The release `check_for_update` found and its download (`updater.rs`).
+    pub update: Mutex<crate::updater::PendingUpdate>,
+    /// What's new on this start, decided before anything wrote the config
+    /// (`update_state::startup`); cleared once the notes have shown.
+    pub whats_new: Mutex<Option<crate::update_state::WhatsNew>>,
     /// Album release dates for track sorting, opened on first use.
     album_dates: std::sync::OnceLock<Arc<crate::album_dates::AlbumDatesStore>>,
     /// Collaborator invitations made this session (cleared on sign-out).

@@ -210,6 +210,30 @@ Change swaps the box for a `.search-input` field with Apply (primary) and Cancel
 cancels. A refusal shows as one `--danger` line under the field, which stays open. A saved
 change waits for the next start, shown as an info `Notice` under the row.
 
+**Updates (1.2.0, spec `2026-12-18-oxitide-update-flow-design.md`).** System → Updates is one
+row "OxiTide ‹version›" with one status line and one action (Check for updates; Review update,
+primary when not skipped; Show; Restart to update; Don't restart), a Release notes row and
+the startup toggle. Dev builds add a Developer card (flask chip, a muted uppercase "Dev
+builds only" header tag). The **update sheet** is the shared `Modal` with
+`wide` (600px, a column: the body scrolls over a hairline footer) and an icon chip before the
+20/750 title (`circle-arrow-up` review, `sparkles` What's new, `scroll-text` history); no
+subtitle. Versions stack with hairlines: a 15/750 version, an optional pill tag
+(accent 16% fill for New / This version, `--surface-3` muted for Installed) and a chevron.
+The newest is open; older ones show their summary clamped to one muted line. Each kind of
+change has its name centred between two 1px rules (`--text` at 20%), 14/700, and its items
+hang on a **timeline**: a 7px dot per item and a 2px line (the tone at 40%) between dots
+with a 5px gap at each. Tones: New `--accent`, Improvements `--text`, Fixes `--success`;
+the heading stays `--text`. Leads are bold `--text`; body text is `--text` mixed 86% with
+`--text-muted`; issue numbers are small `--surface-3` chips. A "Before you update" warning is a
+warning `Notice` over the list. The footer is one muted info line (or the download line
+with a `progress` bar in `--accent`) above a row: a muted link on the left and buttons on
+the right (quiet → secondary → primary). The **badge** is a 22px pill left of the caption
+buttons (`--accent` text on accent 14%, 32% border): an icon and "Update", a progress ring
+with the percentage, "Restart to update" or "After this track". Under the system frame it
+is a card below Settings in the sidebar (accent 10% fill, two lines and a 4px progress
+bar), an accent icon tile on the rail. Contrast themes give the pill, card and chips a
+`ButtonText`/`CanvasText` border and the timeline `CanvasText`.
+
 Phone remote card, Linux firewall (2026-11-05): when the status reports an active `ufw` or
 `firewalld` that does not (or may not) allow the port, a warning `Notice` inset below the card's
 rows names the firewall, says why a phone needs the TCP port, and shows the command as selectable
@@ -325,8 +349,9 @@ column as tall as the cover: the Play/Shuffle row (raised keys, §2.19; with the
 a 48px key like Shuffle that widens into the field well while open) sits on
 the cover's bottom edge, and the title block sits 28px above it, 10px apart top to bottom:
 stats (counts like "702 TRACKS" and "2 FANS" in `--accent`), the byline, then the title
-(`clamp(30px, 3.6vw, 48px)`) directly over the buttons; a long title ends in an ellipsis and
-slides along on hover (`lib/marquee.ts`, as the player bar's lines). The kicker (PLAYLIST / ALBUM / MIX) runs vertically down the cover's right
+(`clamp(30px, 3.6vw, 48px)`) directly over the buttons; a long title fades out at its right edge (no ellipsis), slides along on hover with each edge
+fading where letters are hidden, and shows its full text as a tooltip (`lib/marquee.ts`, as
+the player bar's lines; 36px fade). The kicker (PLAYLIST / ALBUM / MIX) runs vertically down the cover's right
 edge (reading top to bottom), centred on it. The page's actions (Edit, Favorite, Share, More, …) sit at the
 row's right end, level with Play. Nothing sits under the cover, so the track list starts
 right below it. The header is a size container and fits narrower columns in steps: below

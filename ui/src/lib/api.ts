@@ -688,15 +688,46 @@ export interface UpdateSupport {
   current_version: string;
   check_on_start: boolean;
 }
+/** A kind of change in a release's notes, in display order (`updater.rs`). */
+export type ReleaseSectionKind = "new" | "improvements" | "fixes";
+/** One change: inline Markdown (bold, code, links) plus GitHub issue numbers. */
+export interface ReleaseItem { text: string; issues: number[] }
+export interface ReleaseSection { kind: ReleaseSectionKind; items: ReleaseItem[] }
+/** One release's notes, parsed by `scripts/release/notes.mjs` (manifest and bundle). */
+export interface ReleaseEntry {
+  version: string;
+  summary: string;
+  /** "Before you update" paragraphs; empty for most releases. */
+  before: string[];
+  sections: ReleaseSection[];
+}
 /** A newer release (`check_for_update`, the `update_available` event). */
 export interface UpdateInfo {
   version: string;
   current_version: string;
+  /** Plain-text notes (what builds before 1.2 showed). */
   notes: string | null;
   date: string | null;
+  /** Every release after the installed one, up to `version`, newest first. */
+  changelog: ReleaseEntry[];
+  /** The user chose "Skip this version" for exactly this version. */
+  skipped: boolean;
 }
 /** `update_progress` event while an update downloads. */
 export interface UpdateProgress { downloaded: number; total: number | null }
+/** `get_update_status`: the found update and where it stands. */
+export interface UpdateStatus {
+  update: UpdateInfo | null;
+  phase: "available" | "downloading" | "ready" | null;
+  progress: UpdateProgress | null;
+}
+/** `get_whats_new`: how What's new shows on this start (`update_state.rs`). */
+export interface WhatsNew {
+  mode: "toast" | "sheet";
+  /** Notes newer than this are shown; null shows only `current`. */
+  since: string | null;
+  current: string;
+}
 export const UPDATE_AVAILABLE_EVENT = "update_available";
 export const UPDATE_PROGRESS_EVENT = "update_progress";
 /** `field_log_status`: the preview's field log (`field_log.rs`) and its folder. */
@@ -2123,7 +2154,15 @@ export const api = {
     invoke<CoverPalette>("analyze_cover", { uuid: art, theme }),
   getUpdateSupport: () => invoke<UpdateSupport>("get_update_support"),
   checkForUpdate: () => invoke<UpdateInfo | null>("check_for_update"),
-  installUpdate: () => invoke<void>("install_update"),
+  downloadUpdate: () => invoke<void>("download_update"),
+  cancelUpdateDownload: () => invoke<void>("cancel_update_download"),
+  /// Installs the downloaded update and restarts; `resume` continues playback.
+  installUpdate: (resume: boolean) => invoke<void>("install_update", { resume }),
+  getUpdateStatus: () => invoke<UpdateStatus>("get_update_status"),
+  skipUpdate: (version: string) => invoke<void>("skip_update", { version }),
+  getWhatsNew: () => invoke<WhatsNew | null>("get_whats_new"),
+  markNotesSeen: () => invoke<void>("mark_notes_seen"),
+  takeUpdateResume: () => invoke<boolean>("take_update_resume"),
   setUpdateCheckOnStart: (enabled: boolean) =>
     invoke<void>("set_update_check_on_start", { enabled }),
   getRemoteStatus: () => invoke<RemoteStatus>("get_remote_status"),

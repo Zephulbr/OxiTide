@@ -730,6 +730,27 @@ h3 {
     linear-gradient(#000, #000) right top / var(--scrollbar-w) 100% no-repeat;
 }
 
+/* Hover marquee lines (lib/marquee.ts): no ellipsis; a line that overflows
+   fades out at each edge where letters are hidden past it (the right edge at
+   rest), the action writing the widths as the text slides. `--marquee-fade`
+   is the full width, set per line by size. The text is an inline-block so
+   it can move. */
+[data-marquee] {
+  --marquee-fade: 20px;
+}
+[data-marquee] > :first-child {
+  display: inline-block;
+}
+[data-marquee][data-marquee-clipped] {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--marquee-fl, 0px),
+    #000 calc(100% - var(--marquee-fr, 0px)),
+    transparent 100%
+  );
+}
+
 /* Tinted edge: the same panel recipe without the light-to-dark key-light
    rim. A faint accent wash over the surface and an even accent hairline, so
    the panel takes the music's colour instead of a highlight. Home uses it. */

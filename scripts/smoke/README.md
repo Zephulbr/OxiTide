@@ -16,6 +16,7 @@ resource and the folder before it touches anything (`docs/agents/perf.md`, the I
 | `watch-log.ps1 [-Identity preview\|release]` | Tails the newest app log for network/underrun/error lines, with UTC stamps shown in local time. The file prefix follows the identity. | Same |
 | `glide-probe.mjs <port> <selector> [maxEls]` | Over the WebView2 CDP endpoint: records each matched element's rect every frame while the queue dock opens and closes, and reports how far each frame strays from the glide curve. | Queue dock glide checks (`docs/agents/ui.md`) |
 | `glide-steps.mjs <port>` | Lists elements whose height jumps by more than 8 px between two frames of the glide. | Same |
+| `update-server.mjs [--version X.Y.Z] [--bundle <dir>] [--port 8787]` | Serves an updater manifest built from the real release notes on `127.0.0.1`. Without `--bundle` a dev build points at it (`OXITIDE_UPDATE_ENDPOINT`, `OXITIDE_UPDATE_AS_VERSION`; debug builds only) to see a real offer; with `--bundle` it also hands out a locally signed build's installers. | Update flow smoke (`2026-12-18-update-flow-smoke.md`) |
 
 The CDP probes need a build with remote debugging on, as the perf harness runs it
 (`scripts/perf/run-scenario.ps1` sets `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`). They name no
