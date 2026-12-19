@@ -86,6 +86,9 @@ OxiTide X.Y.Z <one or two sentences: what this release is about>.
 - The app shows the summary, Before you update and the three sections; the disclaimer,
   Install, Known limits and tables stay on GitHub. An issue link in parentheses becomes a
   chip at the end of its item.
+- **Before you update is plain text**: no bold, code or links. OxiTide 1.2.0 shows those
+  items exactly as written, so `**` and backticks would show there. No HTML comments in a
+  notes file either: the parser keeps them as text.
 - `make-manifest.mjs --notes-dir docs/release-notes` (the release workflow passes it) puts
   the newest 15 releases' parsed notes in `latest.json` (`changelog`, read by 1.2.0 and
   later) and the tag's notes as plain text in `notes` (shown by older installs). The app
