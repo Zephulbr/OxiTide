@@ -3,7 +3,8 @@
 - **Date:** 2026-12-19
 - **Owner:** V
 - **Status:** Draft for owner review. The decisions come from the owner (2026-12-19, in this thread
-  and a side chat) on mock v4 (see §7). Nothing is implemented yet.
+  and a side chat) on mocks v4 and v5 (see §7). Nothing is implemented yet. Open: BK-D5's
+  optional "Use my 1.x settings instead".
 - **Parents:** `2026-10-17-oxitide-v2-modular-sources-design.md` (V2-D16 migration, V2-D31
   backups), `plans/2026-11-29-v2-m7-migration.md` (M7-D1 to M7-D7),
   `2026-12-18-oxitide-update-flow-design.md` (UF-D2 "Before you update").
@@ -93,6 +94,9 @@ Read from the code on 2026-12-19 (`release/2.x` at the v1.2.0 forward merge).
   4. take the queue from whichever side wrote it last (M7-D4).
   - Settings come from 2.0's data. One notice says so: "Your OxiTide 2.0 data is back:
     playlists, sources and settings as on <date>, plus the <n> plays you made in 1.x since."
+  - **Open (owner's call):** the notice may also offer "Use my 1.x settings instead", for
+    settings changed in 1.x in the meantime. It would apply the Settings part (not Sources)
+    from the 1.x data, as BK-D7 does. Without it, settings always come from 2.0.
   - The set-aside folder is kept and listed under Earlier OxiTide data (BK-D14), where it can
     be deleted.
 
@@ -141,36 +145,57 @@ Read from the code on 2026-12-19 (`release/2.x` at the v1.2.0 forward merge).
   - **Pick playlists** appears only when two or more playlists are missing: ticking Playlists
     lists them, all ticked.
 - **BK-D9 — More options… holds the one destructive choice.** A single danger button, "Put
-  everything back", under the line "Put everything back exactly as it was on <date>". The text
-  names what goes ("The 6 playlists and 18 plays added since Dec 15 are removed, and your
-  queue, settings and folders go back too. OxiTide restarts."). This is today's full restore,
-  with its pre-restore set. There is no per-part Replace; if one is wanted later, it goes here.
+  everything back…", under the line "Put everything back exactly as it was on <date>".
+  - The text is built from the parts that differ only. For example: "The 6 playlists and 18
+    plays added since Dec 15 are removed, Road trip comes back, and your queue and 4 settings
+    go back too. OxiTide restarts." It never names a part that says "Same as now".
+  - This is today's full restore, with its pre-restore set. There is no per-part Replace; if
+    one is wanted later, it goes here.
+- **BK-D9a — Putting everything back asks first (owner).** "Put everything back…" turns the
+  same dialog into a confirmation step; it never opens a second dialog on top. The step:
+  - is titled "Put everything back as it was on <date>?";
+  - lists what goes, from the differing parts only: the playlists by name (up to about six,
+    then "and N more"), the plays, the queue, the number of settings, the folders;
+  - says what comes back;
+  - says "Your current data is backed up first, so you can undo this from Backups." and that
+    OxiTide restarts.
+  - Its buttons are Cancel (back to the list) and a red "Put everything back". Ticks in the
+    list are ignored on this path.
 - **BK-D10 — A set taken before a change opens on undoing that change.** A set taken before
   deleting a playlist opens on "Bring back Road trip?", showing the playlist and "It comes back
   next to your playlists. Nothing else changes.", with Cancel and Bring back. The link
   "Restore something else from this backup…" opens the full list with Playlists ticked. The
   manifest gains the operation's subject (the playlist id and name), so the dialog knows what
   the change took.
+  - **Never two copies.** A playlist is identified by its id wherever it comes from.
+    - If the playlist is in Recently deleted (BK-D18), bringing it back from a backup
+      undeletes it there. The dialog says "It's in Recently deleted, so it comes back from
+      there, tracks and all."
+    - If it is already in your playlists, the row reads "Same as now".
 - **BK-D11 — Restore safely, restart only when needed.** The current data is backed up first
   (a pre-restore set, as today). Adding playlists, favorites or plays happens while the app
   runs. Replacing the queue, settings or sources, or putting everything back, restarts the app;
   the footer says so only when a ticked part needs it.
 - **BK-D12 — Bring in 1.x data is the same list.** "Bring in…" on the 1.x copy opens BK-D7's
-  list over that copy: queue and settings can be replaced, and playlists and sources are not in
-  1.x data. History reads "Already in your history" when every 1.x play is in yours, which is
+  list over that copy. It asks "What do you want to bring in from your 1.x data?". Queue and
+  settings can be replaced; playlists and sources are not in 1.x data. History reads "Already in your history" when every 1.x play is in yours, which is
   the normal case after the migration. So the dialog never offers a change that does nothing.
 
 ### 4.4 The Backups section
 
 - **BK-D13 — The list.** Settings → Storage → **Backups** (renamed from Library backups),
-  described in one sentence: "Your playlists, favorites, history, queue and settings, saved
-  every day and before a change."
+  described in one sentence: "Your playlists, favorites, history, queue, settings and library
+  folders, saved every day and before a change."
   - The first row says when the last backup ran and how many backups there are, with their
-    total size. An info button's tooltip carries the retention rule.
-  - One row per set, newest first. A daily set leads with a relative date ("Today, 19:13",
-    "Yesterday", then "Dec 15, 23:16"; no year). A set taken before a change leads with what
-    it was taken before ("Before deleting Road trip"). A set you made says "Made by you" and
-    that it stays until you delete it.
+    total size. Its info button carries the retention rule. It is a real button: it opens on
+    click, Enter and tap, closes on Escape, and the text is announced. Never hover only.
+  - One row per set, newest first.
+    - A daily set leads with a relative date: "Today, 19:13", "Yesterday", then "Dec 15,
+      23:16". There is no year in the current year; a set from an earlier year shows it
+      ("Nov 28, 2025, 14:40").
+    - A set taken before a change leads with what it was taken before ("Before deleting Road
+      trip").
+    - A set you made says "Made by you" and that it stays until you delete it.
   - Each set has a neutral leading icon: a calendar for daily sets, a bookmark before a
     change, a save mark for yours. Never a trash can.
   - The second line lists only what is inside: playlists, plays, size. Zero counts are left
@@ -183,8 +208,10 @@ Read from the code on 2026-12-19 (`release/2.x` at the v1.2.0 forward merge).
   copied on <date>": Bring in…, Show in folder, Delete…), and after a round trip the set-aside
   2.0 folder.
 - **BK-D15 — What can't be deleted, and the lock.**
-  - Locked: the newest set that restores (if the newest is damaged, the newest readable one),
-    and every set the degraded marker keeps.
+  - With no problem standing: the newest set that restores is locked (if the newest is
+    damaged, the newest readable one).
+  - While a problem stands (BK-D17): only the sets from before it are locked. The newest-set
+    rule does not apply then, because the newest set may hold the problem.
   - Every set that can't be deleted shows a lock, and its menu says why. Others don't.
   - A damaged set shows why it can't be restored and offers Delete… directly.
 - **BK-D16 — Delete says what goes.** The confirmation names the set and says what does not
@@ -193,13 +220,22 @@ Read from the code on 2026-12-19 (`release/2.x` at the v1.2.0 forward merge).
   playlist that is in no other set, not in the library and not in Recently deleted), it says so
   and offers "Bring back Road trip first…". Deleting the 1.x copy needs the box "I won't go back
   to OxiTide 1.x".
-- **BK-D17 — A problem with your playlists and favorites.** While the degraded marker stands,
-  the first row says since when, the sets taken after it say "Taken after the problem began",
-  the sets from before it are locked, and one button restores from the newest set before it.
+- **BK-D17 — A problem with your playlists and favorites.** While the degraded marker stands:
+  - the first row says since when;
+  - the sets taken after it say "Taken after the problem began", carry no lock and can be
+    deleted;
+  - the sets from before it are locked;
+  - one button restores from the newest set before it.
 - **BK-D18 — Recently deleted playlists.** A deleted OxiTide playlist stays in Recently deleted
-  for 30 days, whatever backup retention does, with Bring back and Delete now. The delete
-  confirmation's "This cannot be undone." becomes "It stays in Recently deleted for 30 days."
-  This answers a playlist quietly ageing out of every backup; retention itself is unchanged.
+  for 30 days, whatever backup retention does, with Bring back and Delete now. This answers a
+  playlist quietly ageing out of every backup; retention itself is unchanged.
+  - **Way in:** a "Recently deleted" row, with its count, at the end of the sidebar's OxiTide
+    playlists. It is shown only while something is in it. It opens a page of its own.
+  - **Scope:** OxiTide playlists only. Deleting a TIDAL playlist goes through TIDAL and stays
+    final, and its confirmation keeps saying so. An OxiTide playlist's delete confirmation
+    changes from "This cannot be undone." to "It stays in Recently deleted for 30 days."
+  - **Ids:** a playlist keeps its id while in Recently deleted, so bringing it back from there
+    or from a backup (BK-D10) restores the same playlist and never makes a second one.
 
 ### 4.5 Words and look
 
@@ -218,6 +254,16 @@ Read from the code on 2026-12-19 (`release/2.x` at the v1.2.0 forward merge).
   BK-D7's list. This covers a new PC, a 2.x-to-2.x move, and 1.x data from another PC (history
   added or, under More options, replaced). Export and Import sit in the section header's menu
   with Open folder.
+- **An import from another PC never copies what belongs to that PC:**
+  - **Library folders:** each path is checked. Only folders that exist here are added, and
+    the row says which are left out ("Adds E:\Music, the one of the backup's 2 folders that is
+    on this PC. D:\Music isn't here and is left out."). Your own folders stay. This is the one
+    case where folders are added, not replaced: another PC's list must never replace yours.
+  - **Settings:** "Changes 11 settings to the backup's." The output device, the ASIO driver,
+    the cache folder, hotkeys and the phone-remote port are skipped, and the row says they
+    stay as they are on this PC.
+  - **Local index and analysis:** local track ids come from the audio itself, so the index
+    saves analysis only for "tracks that are also on this PC", whatever folder they are in.
 - **Also copy daily backups to:** a second folder (OneDrive, USB, NAS).
 - **Daily backups to keep:** 3, 7, 14 or 30 (7 by default).
 - **Phones and devices** becomes a part. **Local index and analysis** travels in exports only.
@@ -234,17 +280,29 @@ security risk), scheduled backup times.
   - The adoption of a set-aside folder: history merge, queue rule, a new 1.x backup first.
   - Part diffs (counts and lines) and the merge rules.
   - The Settings / Sources split writing only its tables.
-  - Protection rules: newest readable, degraded marker.
+  - Protection rules: newest readable when no problem stands; only the sets from before it
+    while one does.
   - The "last copy" check, the manual reason outside the quotas, Recently deleted's 30 days.
-- **UI:** component tests for the list (nothing ticked, same-as-now rows without boxes, Pick
-  playlists only with two or more, the restart line) and for the delete confirmations.
+  - One playlist id from Recently deleted and from a backup never makes two playlists.
+  - 2.1: an import's path check, the skipped machine settings, the index matched by audio
+    key.
+- **UI:** component tests for:
+  - the list: nothing ticked, same-as-now rows without boxes, Pick playlists only with two
+    or more, the restart line;
+  - the rollback sentence built from the differing parts only;
+  - the confirmation step: same dialog, ticks ignored, Cancel back to the list;
+  - the retention info button by keyboard;
+  - the delete confirmations.
 - **Owner smoke:**
   - 1.2.1: 1.2.1 → 2.0 → back to 1.2.1 (put back) → 2.0 again (taken back).
   - 2.0 backups: restore one part, undo a playlist deletion, delete a set, the locked state.
 
 ## 7. Mock
 
-Mock v4 (local, gitignored) has scenes for the current section, the proposed list, the row
-menu, the locked state, restore with and without More options, undoing a change, delete,
-Recently deleted, the 1.x copy, 2.1, 1.2.1's dialog and 2.0 taking its data back. It also
-has a German toggle. This spec stands without it.
+Mock v5 (local, gitignored) has scenes for:
+- the current section, the proposed list, the row menu and the locked state;
+- restore, More options, and the Put everything back… confirmation;
+- undoing a change, delete, and Recently deleted with its sidebar way in;
+- the 1.x copy, 2.1 and its import, 1.2.1's dialog, and 2.0 taking its data back.
+
+It also has a German toggle. This spec stands without it.
