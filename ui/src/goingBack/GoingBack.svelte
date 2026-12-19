@@ -39,21 +39,22 @@
     return new Intl.DateTimeFormat(i18n.locale, { dateStyle: "long" }).format(date);
   }
 
-  const convertedOn = $derived(longDate(info?.converted_at ?? null));
+  // The one date shown: when 2.0 copied the 1.x data, in the question that offers it.
   const copiedOn = $derived(longDate(info?.backup_at ?? null));
 
   const title = $derived(
     info?.resume ? t("goingBack.titleResume") : info?.fresh ? t("goingBack.titleFresh") : t("goingBack.title"),
   );
 
-  /// The opening sentence; `date` is set when it has a date to show bold.
-  const lead = $derived.by((): { key: MessageKey; date: string | null } => {
-    if (info?.resume) {
-      return { key: info.resume === "put_back" ? "goingBack.leadResume" : "goingBack.leadResumeFresh", date: null };
-    }
-    if (!convertedOn) return { key: "goingBack.leadUndated", date: null };
-    return { key: info?.fresh ? "goingBack.leadFresh" : "goingBack.lead", date: convertedOn };
-  });
+  const lead = $derived<MessageKey>(
+    info?.resume
+      ? info.resume === "put_back"
+        ? "goingBack.leadResume"
+        : "goingBack.leadResumeFresh"
+      : info?.fresh
+        ? "goingBack.leadFresh"
+        : "goingBack.lead",
+  );
 
   async function go() {
     if (busy) return;
@@ -85,19 +86,14 @@
 
   {#if info}
     <div class="body">
-      <p>
-        {#if lead.date}{@render dated(lead.key, lead.date)}{:else}{t(lead.key)}{/if}
-      </p>
+      <p>{t(lead)}</p>
       {#if !info.resume}
         {#if info.has_backup}
-          <p>{t("goingBack.copyFound")}</p>
+          <p>
+            {#if copiedOn}{@render dated("goingBack.copyFound", copiedOn)}{:else}{t("goingBack.copyFoundUndated")}{/if}
+          </p>
           <ul class="steps">
-            <li>
-              <Icon name="rotate-ccw" size={14} />
-              <span>
-                {#if copiedOn}{@render dated("goingBack.restores", copiedOn)}{:else}{t("goingBack.restoresUndated")}{/if}
-              </span>
-            </li>
+            <li><Icon name="rotate-ccw" size={14} /><span>{t("goingBack.restores")}</span></li>
             <li><Icon name="layers" size={14} /><span>{t("goingBack.setAside")}</span></li>
           </ul>
         {:else}

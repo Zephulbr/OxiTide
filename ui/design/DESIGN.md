@@ -238,12 +238,14 @@ native frame, not maximizable) instead of the app: the window is the dialog, fil
 `Modal` panel (accent 8% over `--surface-float`). A 30px accent `history` chip before a 20/750
 display title; no subtitle, no close button, and Escape does nothing (the window's own close
 quits). The body (14px, 1.55 line height) scrolls over a hairline footer: an opening sentence
-with the date bold, the question, then two lines with 14px accent icons (`rotate-ccw` what
-comes back, `layers` 2.0's data set aside; `sparkles` for Start fresh). Without a copy an info
-`Notice` says TIDAL favorites and playlists stay. A failure is a warning `Notice` with the
-English reason on its own 12px muted line. Footer: an optional muted status line while it
-works, then Quit (secondary) and the primary (Put back my 1.x data with `rotate-ccw`, Start
-fresh, or Retry with `rotate-cw`), both disabled while it works; the primary takes focus.
+(no date), the question with the copy's date bold (the only date shown), then two lines with
+14px accent icons (`rotate-ccw` what comes back, `layers` 2.0's data kept; `sparkles` for
+Start fresh). Without a copy an info `Notice` says TIDAL favorites and playlists aren't
+affected. A failure is a warning `Notice` with the English reason on its own 12px muted line.
+Footer: an optional muted status line while it works, then Quit (secondary) and the primary
+(Restore my data with `rotate-ccw`, Start fresh, or Retry with `rotate-cw`), both disabled
+while it works; the primary takes focus. The words were simplified with the owner after the
+Sandbox smoke (2026-12-19): "converted" stays, the date sits in the question.
 
 Phone remote card, Linux firewall (2026-11-05): when the status reports an active `ufw` or
 `firewalld` that does not (or may not) allow the port, a warning `Notice` inset below the card's

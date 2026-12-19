@@ -10,7 +10,7 @@
 //! 1. `going-back.json` (the journal) present: an earlier choice did not
 //!    finish. It is finished now, without asking (`at_startup`).
 //! 2. `migration.json` present: the gate app runs instead of 1.x. Its one
-//!    window offers **Put back my 1.x data** (with a complete
+//!    window offers **Restore my data** (put back, with a complete
 //!    `config.v1-backup-*`) or **Start fresh**, and **Quit**.
 //!
 //! Both choices first move 2.0's data into `v2-set-aside-<YYYY-MM-DD>` in the
