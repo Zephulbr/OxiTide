@@ -244,6 +244,9 @@ describe("Explore search scope", () => {
     expect(screen.getAllByRole("option").map((o) => o.textContent?.trim())).toEqual(["Bonobo", "Air"]);
     const right = () => [...document.querySelectorAll(".side.end .link")].map((c) => c.textContent?.trim());
     await waitFor(() => expect(right()).toEqual(["Caribou"]));
+    // The recent searches open with the history mark; the artists have none.
+    expect(document.querySelector(".side.start .mark")).toBeTruthy();
+    expect(document.querySelector(".side.end .mark")).toBeNull();
 
     // Typing keeps it open with every recent search, the ones that match first,
     // and the suggestions after the lip.
@@ -272,6 +275,59 @@ describe("Explore search scope", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Clear recent searches" }));
     expect(history.entries).toEqual([]);
     expect(screen.queryByRole("listbox")).toBeNull();
+    // The field still has focus, so the outline stays open (owner, 2026-12-19:
+    // it shut and stayed shut), now round the artists alone.
+    expect(document.querySelector(".slab")?.classList.contains("open")).toBe(true);
+    expect(document.querySelector(".pocket")).toBeNull();
+    const left = () => [...document.querySelectorAll(".side.start .link")].map((c) => c.textContent?.trim());
+    await waitFor(() => expect(left()).toEqual(["Caribou"]));
+  });
+
+  it("opens round the artists while the field has focus with no recent search", async () => {
+    searchHistory().clear();
+    apiMock.getHistoryPage.mockResolvedValue({
+      items: ["Caribou", "Daft Punk"].map((artist, i) => ({
+        track_id: `tidal:${i + 1}`,
+        title: "T",
+        artist,
+        album: "A",
+        duration_secs: 1,
+        started_at: 0,
+        listened_ms: 1,
+        completed: true,
+      })),
+    });
+    mount(1);
+    const words = (side: string) => [...document.querySelectorAll(`.side.${side} .link`)].map((c) => c.textContent?.trim());
+    await waitFor(() => expect(words("end")).toEqual(["Daft Punk"]));
+    expect(words("start")).toEqual(["Caribou"]);
+    // The artists split between the recesses, with no mark on either side.
+    expect(document.querySelector(".tray .mark")).toBeNull();
+    const slab = () => document.querySelector(".slab");
+    expect(slab()?.classList.contains("open")).toBe(false);
+
+    const field = screen.getByRole("combobox");
+    await fireEvent.focus(field);
+    expect(slab()?.classList.contains("open")).toBe(true);
+    // Nothing to list or clear: no listbox, no clear-all, and the words before the
+    // lip stay where they rest.
+    expect(slab()?.classList.contains("listing")).toBe(false);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear recent searches" })).toBeNull();
+    expect(field.getAttribute("aria-expanded")).toBe("false");
+    expect(words("start")).toEqual(["Caribou"]);
+
+    // Typing keeps it open with both sides; Esc and leaving the field close it.
+    await fireEvent.input(field, { target: { value: "ca" } });
+    expect(slab()?.classList.contains("open")).toBe(true);
+    expect(words("start")).toEqual(["Caribou"]);
+    expect(words("end")).toEqual(["Daft Punk"]);
+    await fireEvent.keyDown(field, { key: "Escape" });
+    expect(slab()?.classList.contains("open")).toBe(false);
+    await fireEvent.click(field);
+    expect(slab()?.classList.contains("open")).toBe(true);
+    await fireEvent.blur(field);
+    expect(slab()?.classList.contains("open")).toBe(false);
   });
 
   it("has no switch while only one source searches, and searches that source alone", async () => {
@@ -279,6 +335,22 @@ describe("Explore search scope", () => {
     mount(1);
     expect(screen.queryByRole("button", { name: "All" })).toBeNull();
     expect(screen.getByRole("combobox").getAttribute("placeholder")).toBe("Search TIDAL");
+  });
+
+  it("marks only the recent searches among the chips under a field without a switch", async () => {
+    sources.apply([source("tidal", "TIDAL", "ready"), source("local", "Local", "disabled")]);
+    const history = searchHistory();
+    history.clear();
+    history.record("Air");
+    apiMock.getHistoryPage.mockResolvedValue({
+      items: [{ track_id: "tidal:1", title: "T", artist: "Caribou", album: "A", duration_secs: 1, started_at: 0, listened_ms: 1, completed: true }],
+    });
+    mount(1);
+    const chip = (name: string) => screen.getByRole("button", { name: new RegExp(name) });
+    await waitFor(() => expect(chip("Caribou")).toBeTruthy());
+    expect(chip("Air").querySelector("svg")).toBeTruthy();
+    expect(chip("Caribou").querySelector("svg")).toBeNull();
+    history.clear();
   });
 });
 
