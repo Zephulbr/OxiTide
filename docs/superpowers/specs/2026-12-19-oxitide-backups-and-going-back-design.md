@@ -62,14 +62,22 @@ Read from the code on 2026-12-19 (`release/2.x` at the v1.2.0 forward merge).
     when 2.0 converted the data, that 1.x can't read it fully, and that 2.0's data is kept.
   - Without one: **Start fresh** and **Quit**. 1.x starts with default settings and no
     history; TIDAL favorites and playlists are on TIDAL and stay.
-- **BK-D2 — Putting back sets 2.0's data aside whole.** Both choices first move everything
-  2.0 owns in the data root (`config/`, `migration.json`, `backups/`) into
-  `v2-set-aside-<YYYY-MM-DD>` in the same root, then:
-  - put back copies the newest complete `config.v1-backup-*` into `config/`, after checking
-    its manifest. The backup folder itself stays;
-  - start fresh leaves `config/` empty.
-  - Every step is a rename or a checked copy, recorded in a journal. A crash re-runs to the
-    same result. Nothing is deleted. The audio cache is not moved.
+- **BK-D2 — Putting back sets 2.0's data aside whole.** Both choices first move 2.0's data
+  into `v2-set-aside-<YYYY-MM-DD>` (`-2`, `-3`… when taken) in the data root. 2.0's data is:
+  - every entry of the config folder;
+  - on Windows, also `migration.*` and `backups/` in the data root, which there sits above
+    the config folder (on Linux the config folder is the data root);
+  - but not the audio cache files, `logs/`, local cover thumbnails (`cache/art`), the
+    `config.v1-backup-*` folders and earlier set-aside folders. These are the same
+    exclusions `migrate.rs` (`excluded`) makes, so both sides agree on what is data.
+
+  Then:
+  - put back copies the newest complete `config.v1-backup-*` into the config folder, after
+    checking every file against its `manifest.json`. The backup folder itself stays;
+  - start fresh leaves the config folder with only the excluded entries.
+  - Every step is a same-volume rename or a checked copy (`.tmp` and rename), recorded in a
+    journal. A crash re-runs to the same result. Nothing is deleted.
+  - The audio cache stays where it is: a cache that either version can refill.
 - **BK-D3 — Before you update items render their formatting.** `UpdateSheet.svelte` prints a
   Before you update item as raw text (`{warning}`), so bold and code show as `**` and
   backticks. Render it through `inlineTokens`, as the section items already are. 1.2.0
