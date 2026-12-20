@@ -9,7 +9,7 @@ import type {
   QueueItem,
   Track,
 } from "../lib/api";
-import { ARTIST_PICTURE_SIZE, artistArt, coverUrl, type CoverSize } from "../lib/artwork";
+import { artistArt, coverUrl, type CoverSize } from "../lib/artwork";
 import { isPlayableTrack, pageTrackInput } from "../lib/media";
 import type { RemoteRoute } from "./routes";
 import { routeForItem } from "./routes";
@@ -113,11 +113,13 @@ export function toQueueItem(row: RowTrack): QueueItem {
   };
 }
 
+/// The default 320 exists for album covers and for both artist-picture
+/// families (lib/artwork.ts), so a tile can take either.
 export function art(uuid: string | null | undefined, size: CoverSize = 320): string {
   return uuid ? coverUrl(uuid, size) : "";
 }
 
-/// An artist's picture, else TIDAL's album cover fallback.
+/// An artist's picture, else TIDAL's album cover fallback, at hero size.
 export function artistImage(artist: Artist): string {
   const { uuid, size } = artistArt(artist);
   return art(uuid, size);
@@ -142,7 +144,7 @@ export function tileForItem(item: PageItem, index: number): Tile {
     key: `${item.item_type}-${item.id || index}`,
     title: item.title,
     subtitle: item.subtitle ?? "",
-    image: art(item.artwork, round ? ARTIST_PICTURE_SIZE : 320),
+    image: art(item.artwork),
     round,
     route: routeForItem(item),
     track: isPlayableTrack(item) ? fromPageItem(item) : null,
@@ -167,7 +169,7 @@ export function artistTile(artist: Artist): Tile {
     key: `artist-${artist.id}`,
     title: artist.name,
     subtitle: t("kind.artist"),
-    image: artistImage(artist),
+    image: art(artist.picture ?? artist.cover_fallback),
     round: true,
     route: { name: "artist", id: artist.id },
     track: null,

@@ -34,10 +34,12 @@ export default defineConfig({
   build: {
     rollupOptions: {
       // The desktop shell plus the phone remote page (Track 11), served by
-      // the app's LAN server from the same embedded dist.
+      // the app's LAN server from the same embedded dist, and the going-back
+      // gate's page (1.2.1), a root of its own that loads none of the app.
       input: {
         main: fileURLToPath(new URL("./index.html", import.meta.url)),
         remote: fileURLToPath(new URL("./remote.html", import.meta.url)),
+        goingBack: fileURLToPath(new URL("./going-back.html", import.meta.url)),
       },
     },
   },

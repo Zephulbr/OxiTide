@@ -229,7 +229,23 @@ buttons (`--accent` text on accent 14%, 32% border): an icon and "Update", a pro
 with the percentage, "Restart to update" or "After this track". Under the system frame it
 is a card below Settings in the sidebar (accent 10% fill, two lines and a 4px progress
 bar), an accent icon tile on the rail. Contrast themes give the pill, card and chips a
-`ButtonText`/`CanvasText` border and the timeline `CanvasText`.
+`ButtonText`/`CanvasText` border and the timeline `CanvasText`. Before you update items render
+their bold leads and `code` like the list (1.2.1, BK-D3).
+
+**Going back from 2.0 (1.2.1, spec `2026-12-19-oxitide-backups-and-going-back-design.md`,
+mock v5).** When OxiTide 2.0 has converted the data, 1.x opens one small window (560×500,
+native frame, not maximizable) instead of the app: the window is the dialog, filled like a
+`Modal` panel (accent 8% over `--surface-float`). A 30px accent `history` chip before a 20/750
+display title; no subtitle, no close button, and Escape does nothing (the window's own close
+quits). The body (14px, 1.55 line height) scrolls over a hairline footer: an opening sentence
+(no date), the question with the copy's date bold (the only date shown), then two lines with
+14px accent icons (`rotate-ccw` what comes back, `layers` 2.0's data kept; `sparkles` for
+Start fresh). Without a copy an info `Notice` says TIDAL favorites and playlists aren't
+affected. A failure is a warning `Notice` with the English reason on its own 12px muted line.
+Footer: an optional muted status line while it works, then Quit (secondary) and the primary
+(Restore my data with `rotate-ccw`, Start fresh, or Retry with `rotate-cw`), both disabled
+while it works; the primary takes focus. The words were simplified with the owner after the
+Sandbox smoke (2026-12-19): "converted" stays, the date sits in the question.
 
 Phone remote card, Linux firewall (2026-11-05): when the status reports an active `ufw` or
 `firewalld` that does not (or may not) allow the port, a warning `Notice` inset below the card's

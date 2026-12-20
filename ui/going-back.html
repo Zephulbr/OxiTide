@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OxiTide</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- The going-back gate (1.2.1, going_back.rs): OxiTide 2.0 converted the
+         data, so the app shows only this page until the user chooses. It
+         draws in the saved look like index.html; nothing here reads the
+         config. -->
+    <script>
+      (function () {
+        var t = "dark", m = null, tone = null, lang = null;
+        try {
+          t = localStorage.getItem("oxitide.theme") || "dark";
+          m = localStorage.getItem("oxitide.mode");
+          tone = localStorage.getItem("oxitide.tone");
+          lang = localStorage.getItem("oxitide.language");
+        } catch (e) {}
+        if (t === "system") {
+          t = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        } else if (t !== "dark" && t !== "light") {
+          t = "dark";
+        }
+        var root = document.documentElement;
+        if (lang && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(lang)) {
+          root.lang = lang === "en-XA" ? "en" : lang;
+        }
+        root.dataset.theme = t;
+        root.style.colorScheme = m === "rack" ? "dark" : t;
+        if (m === "atmosphere" || m === "instrument" || m === "rack") root.dataset.mode = m;
+        if (tone === "warm" || tone === "neutral" || tone === "black") root.dataset.tone = tone;
+        if (/Linux/.test(navigator.userAgent)) root.dataset.platform = "linux";
+      })();
+    </script>
+    <style>
+      html { background: var(--bg, #17120e); }
+      html[data-theme="light"] { background: var(--bg, #f6f1ea); }
+    </style>
+  </head>
+  <body>
+    <div id="going-back"></div>
+    <script type="module" src="/src/goingBack/main.ts"></script>
+  </body>
+</html>

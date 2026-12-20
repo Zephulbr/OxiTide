@@ -7,8 +7,9 @@
   import { SvelteSet } from "svelte/reactivity";
   import { api, type ReleaseEntry } from "../api";
   import { t } from "../i18n.svelte";
-  import { inlineTokens, issueUrl, SECTION_LABEL } from "../releaseNotes";
+  import { issueUrl, SECTION_LABEL } from "../releaseNotes";
   import Icon from "./Icon.svelte";
+  import InlineText from "./InlineText.svelte";
 
   let {
     entries,
@@ -35,8 +36,6 @@
   }
 </script>
 
-{#snippet inline(text: string)}{#each inlineTokens(text) as token, k (k)}{#if token.kind === "bold"}<strong>{token.text}</strong>{:else if token.kind === "code"}<code>{token.text}</code>{:else if token.kind === "link"}<a href={token.href} onclick={(e) => open(e, token.href)}>{token.text}</a>{:else}{token.text}{/if}{/each}{/snippet}
-
 <div class="notes">
   {#each entries as entry, i (entry.version)}
     {@const isOpen = (i === 0) !== toggled.has(entry.version)}
@@ -46,7 +45,7 @@
         {#if i === 0 && tag}<span class="tag" class:muted={tagMuted}>{tag}</span>{/if}
         <span class="chev"><Icon name="chevron-down" size={16} /></span>
       </button>
-      <p class="summary">{@render inline(entry.summary)}</p>
+      <p class="summary"><InlineText text={entry.summary} /></p>
       {#if isOpen}
         {#each entry.sections as section (section.kind)}
           <section class="kind {section.kind}">
@@ -54,7 +53,7 @@
             <ul>
               {#each section.items as item, k (k)}
                 <li>
-                  {@render inline(item.text)}
+                  <InlineText text={item.text} />
                   {#each item.issues as issue (issue)}
                     <a
                       class="issue"

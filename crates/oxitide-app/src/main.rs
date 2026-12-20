@@ -9,6 +9,7 @@ mod device_caps;
 mod diagnostics;
 mod discord;
 mod engine_events;
+mod going_back;
 mod history;
 mod hotkeys;
 mod lrc;
@@ -161,6 +162,14 @@ fn main() {
     init_logging();
     panic_log::install();
     perf::mark("logging_ready");
+    let context = tauri::generate_context!();
+    // Data OxiTide 2.0 converted is never read here: a small gate app asks to
+    // put the 1.x copy back or start fresh (1.2.1, spec BK-D1). Before
+    // anything reads a config or state file.
+    if let Some(gate) = going_back::at_startup() {
+        going_back::run_gate(context, gate);
+        return;
+    }
     // Before anything can write it: a config from an earlier run tells an
     // update from a fresh install for What's new (update flow spec, UF-D14).
     let had_config = config::config_path().is_some_and(|path| path.exists());
@@ -607,7 +616,7 @@ fn main() {
             commands::revoke_remote_device,
             commands::resolve_remote_pair_request,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building OxiTide")
         .run(|app_handle, event| match event {
             tauri::RunEvent::WindowEvent {
