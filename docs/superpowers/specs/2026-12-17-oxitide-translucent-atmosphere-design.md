@@ -4,6 +4,10 @@
 - **Status:** draft, from a design chat with the owner on 2026-12-17. It is a 2.1 candidate (on
   `release/2.x`, after 2.0). The Windows spike (TA-D9) gates the plan. The grain and the tint's
   floor and default wait for the spike's screenshots (Open questions).
+- **Spike, 2026-12-20:** the Windows half has run (note
+  `docs/superpowers/plans/notes/2026-12-20-translucent-window-spike.md`). Acrylic, Mica and Mica Alt
+  draw and switch live once the boot background is transparent (TA-D7). An unclamped cover wash
+  fails (TA-D5). The owner's checks and the perf runs are open.
 - **Builds on:** the Atmosphere record (`2026-09-25-oxitide-2b-visual-foundation-atmosphere-design.md`,
   its §5.3 contrast chain) and rules addendum (`2026-10-15-oxitide-atmosphere-rules-addendum.md`),
   `ui/design/atmosphere/DESIGN.md`, and the Rack lamp's colour choice (RK-D8/RK-D9) for the
@@ -92,7 +96,10 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   so the contrast chain clamps the accent roles against a worst-case ground: the tint at its floor
   over the brightest backdrop for the dark theme (the darkest for light). On Windows that backdrop
   is DWM's own material tint, measured in the spike (over a white window and a black one). On
-  Linux it is plain white or black, because the compositor may not tint.
+  Linux it is plain white or black, because the compositor may not tint. The tint's own colour is
+  clamped as well: in the spike, a light cover wash at 45 % made the sidebar's muted labels all but
+  vanish, so the cover's backdrop colour is darkened before it tints, the job Album art's 55 %
+  scrim does.
 
 - **TA-D6: the window and the theme.**
   - **Transparency is set when the window is created.** The main window is created transparent
@@ -129,6 +136,11 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
     is drawn below the webview.
   - **Grain is undecided** (owner, 2026-12-17: "we would need to see how it looks"). Windows'
     acrylic already has its own noise texture, so the spike shows both.
+  - **The boot background is transparent under a material.** Setup paints the window and the
+    webview with the opaque boot colour (`window::boot_background`) so the first frame never
+    flashes white. In the spike that colour hid every material (a flat `#17120e`, or Chromium's dark
+    `#121212` under `color-scheme: dark`). With a material configured, setup sets it fully
+    transparent instead.
   - **First frame:** `index.html`'s first-frame script reads a mirrored `oxitide.material` from
     localStorage (like `oxitide.theme` / `.mode` / `.tone`) and leaves `--canvas` transparent, so a
     material window never flashes graphite. The config stays the source of truth. Tauri's
