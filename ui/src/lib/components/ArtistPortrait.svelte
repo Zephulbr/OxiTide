@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { CoverSize } from "../artwork";
+  import { artistPictureSize, type CoverSize } from "../artwork";
   import { sortName } from "../artistSort";
   import type { ArtRef } from "../refs";
   import Cover from "./Cover.svelte";
@@ -19,7 +19,9 @@
     picture: ArtRef | string | null | undefined;
     covers?: readonly ArtRef[];
     name: string;
-    /// The picture size asked for; a collage's covers ask for half.
+    /// About the size it is drawn at. The picture is asked for at the nearest size
+    /// every artist picture has (`artistPictureSize`: the 80px rows ask for 160);
+    /// a collage's covers ask for half.
     size?: CoverSize;
   } = $props();
 
@@ -36,7 +38,7 @@
       {#each covers as cover, i (i)}<Cover uuid={cover} size={half} radius={0} alt="" />{/each}
     </span>
   {:else if picture}
-    <Cover uuid={picture} {size} radius={9999} alt="" />
+    <Cover uuid={picture} size={artistPictureSize(size)} radius={9999} alt="" />
   {:else}
     <span class="initial">{initial}</span>
   {/if}

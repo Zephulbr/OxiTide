@@ -1,11 +1,23 @@
 import { parseRef } from "./refs";
 
-export type CoverSize = 80 | 160 | 320 | 480 | 640 | 1280;
+/// The sizes art is asked for. Local covers are rendered at the same steps
+/// (`local_art::SIZES` on the PC), so any of them works for a `local:` ref too.
+export type CoverSize = 80 | 160 | 320 | 480 | 640 | 750 | 1280;
 
-/// Artist pictures 403 at 640 on the CDN; the profileArt pipeline serves
-/// 160/320/480/750 (spike: 2026-10-03-artist-page-spike.md). Album covers
+/// Artist pictures come in two CDN families (checked live 2026-12-19):
+/// older ones are served only at 160/320/480/750 (403 at 640), newer uploads
+/// at 80/160/320/640/750/1080/1280 (403 at 480). Only 160, 320 and 750 work
+/// for both, so a picture is always asked for at one of them. Album covers
 /// keep using 640.
-export const ARTIST_PICTURE_SIZE: CoverSize = 480;
+export const ARTIST_PICTURE_SIZE: CoverSize = 750;
+
+/// The size to ask for an artist picture drawn at about `shown` px: the
+/// smallest of 160/320/750 that covers it, which both families serve.
+export function artistPictureSize(shown: CoverSize): CoverSize {
+  if (shown <= 160) return 160;
+  if (shown <= 320) return 320;
+  return ARTIST_PICTURE_SIZE;
+}
 
 /// An artist's image: the picture, else the album cover TIDAL falls back to.
 /// The fallback is an album image (403 at 480), so it pairs with 640.

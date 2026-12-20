@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, type PageTrackInput, type Stats, type StatsTopTrack } from "../api";
-  import { ARTIST_PICTURE_SIZE } from "../artwork";
+  import { artistPictureSize } from "../artwork";
   import { errorMessage } from "../errors";
   import { formatCount, formatListenTime } from "../format";
   import {
@@ -284,7 +284,7 @@
 {#snippet art(row: Row, size: 80 | 160 | 320)}
   <span class="art" class:round={row.round} class:square={row.sleeve}>
     {#if row.cover !== undefined}
-      <Cover uuid={row.cover} size={row.picture ? ARTIST_PICTURE_SIZE : size} radius={row.round ? 999 : row.sleeve ? 0 : 6} alt="" />
+      <Cover uuid={row.cover} size={row.picture ? artistPictureSize(size) : size} radius={row.round ? 999 : row.sleeve ? 0 : 6} alt="" />
     {/if}
   </span>
 {/snippet}
