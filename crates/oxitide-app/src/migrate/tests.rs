@@ -1113,3 +1113,26 @@ fn the_notice_reports_each_outcome_and_dismissal_is_stored() {
         "not json"
     );
 }
+
+/// 1.x's going-back gate (`going_back.rs`, 1.2.1) came over in the v1.2.1
+/// forward merge, but 2.x never runs it: data this build converts is taken
+/// back by 2.0 itself (BK-D5), and the first-run steps here must stay the
+/// first thing `main()` does after logging. A later forward merge must not
+/// bring the gate's call into 2.x's startup.
+#[test]
+fn main_never_runs_the_going_back_gate() {
+    let main = include_str!("../main.rs");
+    let body = &main[main.find("fn main()").expect("fn main")..];
+    assert!(
+        !body.contains("going_back::"),
+        "main() calls the going-back gate"
+    );
+    let at = |needle: &str| {
+        body.find(needle)
+            .unwrap_or_else(|| panic!("`{needle}` in main()"))
+    };
+    let migrate = at("migrate::run_at_startup();");
+    assert!(at("init_logging();") < migrate, "logging first");
+    assert!(migrate < at("config::config_path()"));
+    assert!(migrate < at("Config::load_reporting()"));
+}

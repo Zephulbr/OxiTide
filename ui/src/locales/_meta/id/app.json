@@ -7344,6 +7344,106 @@
     "source": "0df6f1ca",
     "draft": "956c416b"
   },
+  "goingBack.title": {
+    "status": "machine",
+    "source": "b25055ac",
+    "draft": "360678b3"
+  },
+  "goingBack.titleFresh": {
+    "status": "machine",
+    "source": "4a5cfbdc",
+    "draft": "aeaf08d4"
+  },
+  "goingBack.titleResume": {
+    "status": "machine",
+    "source": "17e766fe",
+    "draft": "e20c75b2"
+  },
+  "goingBack.lead": {
+    "status": "machine",
+    "source": "9b5b37e5",
+    "draft": "fae4493d"
+  },
+  "goingBack.leadFresh": {
+    "status": "machine",
+    "source": "224e1a7a",
+    "draft": "172ad2dd"
+  },
+  "goingBack.leadResume": {
+    "status": "machine",
+    "source": "0e979484",
+    "draft": "7d4822b9"
+  },
+  "goingBack.leadResumeFresh": {
+    "status": "machine",
+    "source": "dd8e8221",
+    "draft": "c469423f"
+  },
+  "goingBack.copyFound": {
+    "status": "machine",
+    "source": "a76ef7eb",
+    "draft": "46f36c5f"
+  },
+  "goingBack.copyFoundUndated": {
+    "status": "machine",
+    "source": "04aad9ea",
+    "draft": "693bd702"
+  },
+  "goingBack.noCopy": {
+    "status": "machine",
+    "source": "ac1155e4",
+    "draft": "59c17882"
+  },
+  "goingBack.restores": {
+    "status": "machine",
+    "source": "8ace45d4",
+    "draft": "b5647e03"
+  },
+  "goingBack.startsFresh": {
+    "status": "machine",
+    "source": "089146ba",
+    "draft": "e2c15488"
+  },
+  "goingBack.setAside": {
+    "status": "machine",
+    "source": "9b621a51",
+    "draft": "afc6571d"
+  },
+  "goingBack.tidalStays": {
+    "status": "machine",
+    "source": "49297287",
+    "draft": "34942f9b"
+  },
+  "goingBack.putBack": {
+    "status": "machine",
+    "source": "c602b7c7",
+    "draft": "139bc92c"
+  },
+  "goingBack.startFresh": {
+    "status": "machine",
+    "source": "652aceea",
+    "draft": "343f5db1"
+  },
+  "goingBack.quit": {
+    "status": "machine",
+    "source": "b3eb37ac",
+    "draft": "0d8b0e14"
+  },
+  "goingBack.puttingBack": {
+    "status": "machine",
+    "source": "ad6f4a2d",
+    "draft": "8b32c399"
+  },
+  "goingBack.settingAside": {
+    "status": "machine",
+    "source": "8b575660",
+    "draft": "206110e0"
+  },
+  "goingBack.failed": {
+    "status": "machine",
+    "source": "f2cb14ce",
+    "draft": "ad50e1ee"
+  },
   "notes.section.new": {
     "status": "machine",
     "source": "18fdd549",

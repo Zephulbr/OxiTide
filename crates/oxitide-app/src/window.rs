@@ -493,7 +493,13 @@ mod tests {
         );
         assert!(files.len() > 20, "the sources are listed");
         for file in files {
-            if file.file_name().is_some_and(|name| name == "window.rs") {
+            // `going_back.rs` is 1.x's gate (1.2.1), carried from the forward
+            // merge: its own small Tauri app with its own window, which this
+            // module's visibility never tracks, and which 2.x never runs.
+            if file
+                .file_name()
+                .is_some_and(|name| name == "window.rs" || name == "going_back.rs")
+            {
                 continue;
             }
             let text = std::fs::read_to_string(&file).unwrap();
