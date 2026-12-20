@@ -1102,6 +1102,8 @@
   "artist.noPlaylists": "Немає плейлистів із цим виконавцем.",
   "artist.releaseCount": "{count, plural, one {# реліз} few {# релізи} many {# релізів} other {# релізу}}",
   "artist.playlistCount": "{count, plural, one {# плейлист} few {# плейлисти} many {# плейлистів} other {# плейлиста}}",
+  "artist.fans": "{count, plural, one {{number} шанувальник} few {{number} шанувальники} many {{number} шанувальників} other {{number} шанувальника}}",
+  "artist.listeners": "{count, plural, one {{number} слухач} few {{number} слухачі} many {{number} слухачів} other {{number} слухача}}",
   "artist.readMore": "Читати далі",
   "artist.favorite": "Додати виконавця до улюблених",
   "artist.unfavorite": "Прибрати виконавця з улюблених",

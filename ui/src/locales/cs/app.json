@@ -1102,6 +1102,8 @@
   "artist.noPlaylists": "Žádné playlisty s tímto interpretem.",
   "artist.releaseCount": "{count, plural, one {# vydání} few {# vydání} many {# vydání} other {# vydání}}",
   "artist.playlistCount": "{count, plural, one {# playlist} few {# playlisty} many {# playlistu} other {# playlistů}}",
+  "artist.fans": "{count, plural, one {{number} fanoušek} few {{number} fanoušci} many {{number} fanouška} other {{number} fanoušků}}",
+  "artist.listeners": "{count, plural, one {{number} posluchač} few {{number} posluchači} many {{number} posluchače} other {{number} posluchačů}}",
   "artist.readMore": "Číst dál",
   "artist.favorite": "Přidat interpreta do oblíbených",
   "artist.unfavorite": "Odebrat interpreta z oblíbených",

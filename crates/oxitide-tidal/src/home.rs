@@ -296,7 +296,7 @@ mod tests {
             .and(path("/v2/home/feed/static"))
             .and(header(
                 "x-tidal-client-version",
-                crate::client::HOME_CLIENT_VERSION,
+                crate::client::WEB_CLIENT_VERSION,
             ))
             .and(query_param("deviceType", "BROWSER"))
             .and(query_param("platform", "WEB"))
@@ -334,7 +334,7 @@ mod tests {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/v2/home/pages/HISTORY_MIXES/view-all"))
-            .and(header("x-tidal-client-version", crate::client::HOME_CLIENT_VERSION))
+            .and(header("x-tidal-client-version", crate::client::WEB_CLIENT_VERSION))
             .and(query_param("locale", "en_US"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "title": "Your listening history", "itemLayout": "GRID",

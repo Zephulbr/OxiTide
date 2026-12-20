@@ -100,7 +100,10 @@ export interface ArtistExternalLink { site: string; url: string }
 export interface ArtistLink { ref: ArtistRef; name: string }
 export interface BioSegment { text: string; artistId?: number | null }
 export interface ArtistProfile {
+  /// Followers, shown as the hero's "fans".
   numberOfFollowers?: number | null;
+  /// Listeners from TIDAL's web artist page; absent when that read failed.
+  listeners?: number | null;
   externalLinks: ArtistExternalLink[];
   bio?: string | null;
   bioSegments?: BioSegment[] | null;

@@ -1102,6 +1102,8 @@
   "artist.noPlaylists": "Καμία λίστα αναπαραγωγής με αυτόν τον καλλιτέχνη.",
   "artist.releaseCount": "{count, plural, one {# κυκλοφορία} other {# κυκλοφορίες}}",
   "artist.playlistCount": "{count, plural, one {# λίστα αναπαραγωγής} other {# λίστες αναπαραγωγής}}",
+  "artist.fans": "{count, plural, one {{number} θαυμαστής} other {{number} θαυμαστές}}",
+  "artist.listeners": "{count, plural, one {{number} ακροατής} other {{number} ακροατές}}",
   "artist.readMore": "Περισσότερα",
   "artist.favorite": "Προσθήκη καλλιτέχνη στα αγαπημένα",
   "artist.unfavorite": "Αφαίρεση καλλιτέχνη από τα αγαπημένα",

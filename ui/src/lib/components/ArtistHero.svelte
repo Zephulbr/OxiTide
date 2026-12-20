@@ -14,7 +14,7 @@
   import FavoriteHeart, { toggledFx, type HeartFx } from "./FavoriteHeart.svelte";
   import Icon from "./Icon.svelte";
   import Modal from "./Modal.svelte";
-  import { t } from "../i18n.svelte";
+  import { t, tSplit } from "../i18n.svelte";
 
   /// TIDAL's artist page head, and a Local artist's (with no profile: no bio, links or fans).
   let {
@@ -39,7 +39,8 @@
     profile: ArtistProfile | null;
     /// The line over the name; "Your profile" on the account's own artist.
     kicker?: string;
-    /// The line beside the name where TIDAL's fan count goes ("2 albums"); the fans win.
+    /// The line beside the name where TIDAL's fan and listener counts go ("2 albums");
+    /// the counts win.
     stats?: string;
     disabled?: boolean;
     favorite?: { active: boolean; onToggle: () => void };
@@ -68,6 +69,9 @@
   let bioEl = $state<HTMLParagraphElement | null>(null);
 
   const fans = $derived(profile?.numberOfFollowers ?? null);
+  /// TIDAL's listeners, from its web artist page (best-effort, so often
+  /// absent). Hidden at 0, as TIDAL's own header does.
+  const listeners = $derived(profile?.listeners || null);
   const bioSegments = $derived(profile?.bioSegments ?? []);
   const links = $derived(
     (profile?.externalLinks ?? []).filter((link) => isHttpUrl(link.url) && !isTidalLink(link.url)),
@@ -130,6 +134,13 @@
   });
 </script>
 
+<!-- One count line: the translated sentence with its number in the accent
+     colour (the same colour as Play, from what is playing). -->
+{#snippet count(key: "artist.fans" | "artist.listeners", n: number)}
+  {@const [before, after] = tSplit(key, "number", { count: n })}
+  <p class="stats tnum">{before}<span class="count">{formatCount(n)}</span>{after}</p>
+{/snippet}
+
 <header class="artist-hero pane" style={heroStyle}>
   <div class="tint" aria-hidden="true"></div>
   {#if backdrop}
@@ -150,8 +161,17 @@
       <span class="kicker">{kicker ?? t("card.artist")}</span>
       <div class="name-row">
         <h2>{artist.name}</h2>
-        {#if fans !== null}
-          <p class="stats tnum">{formatCount(fans)} {fans === 1 ? "fan" : "fans"}</p>
+        {#if fans !== null || listeners !== null}
+          <!-- Fans on top (always loaded with the profile), listeners under
+               them, so a failed listeners read only drops the second line. -->
+          <div class="counts">
+            {#if fans !== null}
+              {@render count("artist.fans", fans)}
+            {/if}
+            {#if listeners !== null}
+              {@render count("artist.listeners", listeners)}
+            {/if}
+          </div>
         {:else if stats}
           <p class="stats tnum">{stats}</p>
         {/if}
@@ -356,11 +376,23 @@
     /* Small type on the lightest band of the scrim: stronger than muted. */
     color: color-mix(in oklab, var(--text) 82%, transparent);
   }
+  /* The counts' bottom line sits on the name's baseline, so the two-line
+     stack stays within the name's height (first baseline where `last
+     baseline` is unsupported). */
   .name-row {
     display: flex;
     align-items: baseline;
+    align-items: last baseline;
     gap: 16px;
     flex-wrap: wrap;
+  }
+  .counts {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .count {
+    color: var(--accent);
   }
   h2 {
     margin: 0;

@@ -208,8 +208,13 @@ pub struct BioSegment {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtistProfile {
+    /// Followers (the hero's "fans"), from the public OpenAPI.
     #[serde(default)]
     pub number_of_followers: Option<u64>,
+    /// Listeners from the web player's artist page header; `None` when that
+    /// best-effort read failed or TIDAL sent no count.
+    #[serde(default)]
+    pub listeners: Option<u64>,
     #[serde(default)]
     pub external_links: Vec<ArtistLink>,
     /// Cleaned biography text (no wimpLink/HTML), `None` when absent/empty.
@@ -618,6 +623,7 @@ mod tests {
     fn artist_profile_serializes_camel_case() {
         let profile = ArtistProfile {
             number_of_followers: Some(1106540),
+            listeners: Some(877),
             external_links: vec![ArtistLink {
                 site: "TWITTER".into(),
                 url: "https://twitter.com/acdc".into(),
@@ -627,6 +633,7 @@ mod tests {
         };
         let json = serde_json::to_value(&profile).unwrap();
         assert_eq!(json["numberOfFollowers"], 1106540);
+        assert_eq!(json["listeners"], 877);
         assert_eq!(json["externalLinks"][0]["site"], "TWITTER");
     }
 

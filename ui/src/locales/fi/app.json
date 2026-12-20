@@ -1102,6 +1102,8 @@
   "artist.noPlaylists": "Ei soittolistoja, joilla tämä artisti esiintyy.",
   "artist.releaseCount": "{count, plural, one {# julkaisu} other {# julkaisua}}",
   "artist.playlistCount": "{count, plural, one {# soittolista} other {# soittolistaa}}",
+  "artist.fans": "{count, plural, one {{number} fani} other {{number} fania}}",
+  "artist.listeners": "{count, plural, one {{number} kuuntelija} other {{number} kuuntelijaa}}",
   "artist.readMore": "Lue lisää",
   "artist.favorite": "Lisää artisti suosikkeihin",
   "artist.unfavorite": "Poista artisti suosikeista",

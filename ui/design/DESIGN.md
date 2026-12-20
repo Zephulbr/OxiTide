@@ -360,6 +360,16 @@ Play/Shuffle, the cover's bottom edge on the actions row; below 520px (a docked 
 small window) the cover, the text and the actions stack. Rack's smaller `--hero-size` caps
 each step.
 
+**Artist hero counts** (`ArtistHero.svelte`): beside the name, a two-line stack, "346 FANS"
+over "877 LISTENERS" (12px 600, 0.08em, uppercase, `--text` at 82%), each number in
+`--accent` like the detail headers' counts (the same colour as Play, from what is playing).
+The stack's bottom line sits on the name's baseline (`align-items: last baseline`), so the
+stack stays within the name's height; when the row wraps, it drops under the name. Fans are
+TIDAL's followers (the public API); listeners come from TIDAL's web artist page and are
+best-effort, so the second line is simply absent when that read fails or the count is 0
+(TIDAL's own header labels its listeners "fans"; OxiTide shows both under their own names).
+A Local artist, with no TIDAL profile, keeps its one stats line ("2 albums").
+
 **Track radio** (`views/Radio.svelte`, route `{ name: "radio", id }` with the seed track's
 id) is laid out like a mix page. The kicker is TRACK RADIO, the title is "{track} radio",
 the byline is the seed track's artists, and the cover is the seed track's album cover. It
@@ -1059,8 +1069,8 @@ branches on mode.
     *Add* (`list-plus`) action, and one "Volume N" section per disc of a multi-disc album.
   - *A Local artist* is a scrolling page (as TIDAL's) under TIDAL's `ArtistHero`: the portrait,
     its blurred backdrop and palette tint, the big name, Play, Shuffle and the heart, and *Artist mix*
-    among its actions. With no TIDAL profile there is no bio, links or fan count; the album count
-    takes the fans' place. Its *Albums* and *Tracks* sections sit under the app's `h3` with TIDAL's
+    among its actions. With no TIDAL profile there is no bio, links, fan or listener count; the
+    album count takes the counts' place. Its *Albums* and *Tracks* sections sit under the app's `h3` with TIDAL's
     shelf spacing (28px) and rise.
   - *A Local mix* and *a folder* fill the view with their track table, as TIDAL's mix does.
   - *Folders* (UP plan T5) shows the library folders as cards in a grid that wraps at 340px: an

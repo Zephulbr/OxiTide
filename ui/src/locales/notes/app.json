@@ -1112,6 +1112,8 @@
   "artist.noPlaylists": "Empty list.",
   "artist.releaseCount": "List count.",
   "artist.playlistCount": "List count.",
+  "artist.fans": "Small caps line beside the artist's name: how many people follow the artist on TIDAL (TIDAL's word is fans). {number} is the count already formatted (\"1.1M\"); {count} only picks the plural form. Keep {number} in the message; it is drawn in the accent colour.",
+  "artist.listeners": "Line under the fans count beside the artist's name: how many people listened to the artist, by TIDAL's count (no period is given, so do not add \"monthly\"). Not the same as fans/followers. {number} is the formatted count; {count} picks the plural form. Keep {number} in the message; it is drawn in the accent colour.",
   "artist.readMore": "Opens the full biography.",
   "artist.favorite": "Button (follow the artist).",
   "artist.unfavorite": "Button.",

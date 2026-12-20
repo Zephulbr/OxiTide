@@ -1102,6 +1102,8 @@
   "artist.noPlaylists": "Nincs lejátszási lista ezzel az előadóval.",
   "artist.releaseCount": "{count, plural, one {# kiadvány} other {# kiadvány}}",
   "artist.playlistCount": "{count, plural, one {# lejátszási lista} other {# lejátszási lista}}",
+  "artist.fans": "{count, plural, one {{number} rajongó} other {{number} rajongó}}",
+  "artist.listeners": "{count, plural, one {{number} hallgató} other {{number} hallgató}}",
   "artist.readMore": "Tovább",
   "artist.favorite": "Előadó hozzáadása a kedvencekhez",
   "artist.unfavorite": "Előadó eltávolítása a kedvencekből",

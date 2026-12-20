@@ -41,7 +41,8 @@ its own text readable. `ArtistHero.svelte` runs it top to bottom (20% → 50% �
 behind the big name, deepest behind the small bio and links), scaled by `--scrim` from
 `lib/heroScrim.ts` — the palette's worst-case OKLCH lightness, so deep palettes keep
 only a 0.3 floor (for the blurred photo) and pale ones get the full scrim. The small
-kicker and fan count use `--text` at 82% rather than muted.
+kicker and the fan/listener labels use `--text` at 82% rather than muted; the two numbers
+take `--accent`.
 
 ## 3. Layout
 

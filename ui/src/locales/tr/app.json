@@ -1102,6 +1102,8 @@
   "artist.noPlaylists": "Bu sanatçıyı içeren çalma listesi yok.",
   "artist.releaseCount": "{count, plural, one {# yayın} other {# yayın}}",
   "artist.playlistCount": "{count, plural, one {# çalma listesi} other {# çalma listesi}}",
+  "artist.fans": "{count, plural, one {{number} hayran} other {{number} hayran}}",
+  "artist.listeners": "{count, plural, one {{number} dinleyici} other {{number} dinleyici}}",
   "artist.readMore": "Devamını oku",
   "artist.favorite": "Sanatçıyı favorilere ekle",
   "artist.unfavorite": "Sanatçıyı favorilerden çıkar",

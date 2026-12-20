@@ -1102,6 +1102,8 @@
   "artist.noPlaylists": "没有包含该艺人的播放列表。",
   "artist.releaseCount": "{count, plural, other {# 张发行作品}}",
   "artist.playlistCount": "{count, plural, other {# 个播放列表}}",
+  "artist.fans": "{count, plural, other {{number} 位粉丝}}",
+  "artist.listeners": "{count, plural, other {{number} 位听众}}",
   "artist.readMore": "阅读更多",
   "artist.favorite": "收藏艺人",
   "artist.unfavorite": "取消收藏艺人",

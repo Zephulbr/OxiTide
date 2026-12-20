@@ -1102,6 +1102,8 @@
   "artist.noPlaylists": "No playlists with this artist.",
   "artist.releaseCount": "{count, plural, one {# release} other {# releases}}",
   "artist.playlistCount": "{count, plural, one {# playlist} other {# playlists}}",
+  "artist.fans": "{count, plural, one {{number} fan} other {{number} fans}}",
+  "artist.listeners": "{count, plural, one {{number} listener} other {{number} listeners}}",
   "artist.readMore": "Read more",
   "artist.favorite": "Favorite artist",
   "artist.unfavorite": "Unfavorite artist",

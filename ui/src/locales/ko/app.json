@@ -1102,6 +1102,8 @@
   "artist.noPlaylists": "이 아티스트가 포함된 플레이리스트가 없습니다.",
   "artist.releaseCount": "{count, plural, other {발매작 #개}}",
   "artist.playlistCount": "{count, plural, other {플레이리스트 #개}}",
+  "artist.fans": "{count, plural, other {팬 {number}명}}",
+  "artist.listeners": "{count, plural, other {청취자 {number}명}}",
   "artist.readMore": "더 읽기",
   "artist.favorite": "아티스트 즐겨찾기에 추가",
   "artist.unfavorite": "아티스트 즐겨찾기에서 삭제",

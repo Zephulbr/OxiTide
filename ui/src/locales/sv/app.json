@@ -1102,6 +1102,8 @@
   "artist.noPlaylists": "Inga spellistor med den här artisten.",
   "artist.releaseCount": "{count, plural, one {# utgivning} other {# utgivningar}}",
   "artist.playlistCount": "{count, plural, one {# spellista} other {# spellistor}}",
+  "artist.fans": "{count, plural, one {{number} fan} other {{number} fans}}",
+  "artist.listeners": "{count, plural, one {{number} lyssnare} other {{number} lyssnare}}",
   "artist.readMore": "Läs mer",
   "artist.favorite": "Lägg till artisten i favoriter",
   "artist.unfavorite": "Ta bort artisten från favoriter",
