@@ -47,6 +47,33 @@ and the perf runs are still open (Open, below).
    endpoint blocked until the session was dropped. Attaching to the foreground thread works instead.
    This matters only for scripted perf or screenshot runs.
 
+## Perf (q8), 2026-12-20
+
+The spike's release build (`b959f907`, `app:build:perf`), preview identity,
+`run-corpus.ps1 -Scenarios S5-atmosphere,S11 -Runs 3`. Every other window was minimized, so the app
+opened over the bare desktop with nothing covering it.
+
+- **Album art:** corpus `20261220-202640`, `check.mjs` exit 1. The one failure is S5-atmosphere's
+  `frame_p99_ms` worst run, 34.8 ms against the 33 ms budget.
+- **Acrylic, 45 % tint:** corpus `20261220-204702`, `check.mjs` exit 0.
+
+| | S5 webview CPU (median) | S5 app CPU | S5 p95 / p99, full scroll | S11 app / webview CPU |
+|---|---|---|---|---|
+| Album art | 21.0 % | 1.4 % | 7.1–7.2 / 20.9 ms | 0.7 / 0.4 % |
+| Acrylic 45 % | 17.6 % | 0.9 % | 7.1–7.2 / 20.9 ms | 0.7 / 0.4 % |
+
+- **Idle (S11) is identical.**
+- **Over the full scroll, Acrylic draws as smoothly as Album art.** The last sample window of each run
+  holds about 1,340 frames in both cases (p50 6.9 ms, which is 144 Hz). Acrylic costs about 16 %
+  less webview CPU, plausibly because the full-window 80 px cover blur is gone.
+- **The 13.8 ms p95 in Acrylic's `metrics.txt`** comes from the first ~5 s window of two of the three
+  runs (the start of the scroll). Album art's p99 failure is likewise one run's early window. Both
+  are within this machine's history: S5-atmosphere p99 read 34.7 and 41.7 ms in November corpora.
+- **Not measured:** DWM's own work for the material (`dwm.exe` is outside the harness), and whether
+  the window was active during the runs. An inactive Acrylic window may show its solid fallback.
+- **q4b stays open:** both corpora ran on a window created transparent, so neither is an opaque
+  baseline.
+
 ## Open
 
 - [ ] q2: the Snap Layouts flyout opens when hovering the maximize button (owner).
@@ -59,6 +86,7 @@ and the perf runs are still open (Open, below).
       plus maximized, snapped, a DPI change, and transparency effects off.
 - [ ] q6: drag and resize smoothness with Acrylic (owner, by hand).
 - [ ] q7: the grain, and the tint's floor and default (owner, from the panel).
-- [ ] q8: S5-atmosphere and S11 with a material against Album art, on a release build, while the PC
-      is otherwise idle.
+- [x] q8: S5-atmosphere and S11, Album art against Acrylic 45 % (corpora `20261220-202640`, exit 1,
+      and `20261220-204702`, exit 0; Perf, above). DWM's own cost and an active-window run are not
+      covered.
 - [ ] The light theme.
