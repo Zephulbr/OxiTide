@@ -46,6 +46,22 @@ and the perf runs are still open (Open, below).
 8. **Scripted captures:** a synthetic Alt tap, used to take the foreground, left WebView2's DevTools
    endpoint blocked until the session was dropped. Attaching to the foreground thread works instead.
    This matters only for scripted perf or screenshot runs.
+9. **Floating glass shows the content under it sharp** (owner report, 2026-12-20; examined on the
+   running spike). Under Acrylic, the floating queue card showed the track list's Quality column
+   ("44.1 kHz 16-bit") and its hearts sharp through its glass, and so did the player bar. It is not
+   a CSS or GPU fault: `backdrop-filter: blur(18px)` computes, no ancestor makes a backdrop root,
+   and GPU compositing is on (WebView2 157.0.4341.60). Three test boxes, white text under a
+   `blur(8px)` overlay:
+   - **A**, straight on the see-through page: the text stays readable, with a halo.
+   - **B**, in its own layer (`opacity: 0.999`) over see-through pixels only: fully sharp, with a
+     glow.
+   - **C**, on an opaque background: an unreadable smudge, the normal look.
+
+   Chromium paints the blurred copy over the original, not in its place. Over an opaque room the
+   copy is opaque and hides the original. Under a material it is translucent, so the original shows
+   through. No blur setting fixes this. → TA-D7: floating glass gets a base of the room colour
+   (near-opaque or solid, the owner chooses in the test build), and the scrolling page fades out
+   under the player bar.
 
 ## Perf (q8), 2026-12-20
 
@@ -90,3 +106,5 @@ opened over the bare desktop with nothing covering it.
       and `20261220-204702`, exit 0; Perf, above). DWM's own cost and an active-window run are not
       covered.
 - [ ] The light theme.
+- [ ] Floating glass under a material: near-opaque or solid (owner, in the test build), and how the
+      player bar's fade looks.

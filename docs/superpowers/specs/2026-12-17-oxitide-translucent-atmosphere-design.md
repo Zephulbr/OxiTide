@@ -131,9 +131,22 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   - A new flag (`--flag-material`, mirrored on `appearance` as a JS flag). Under it, the cover
     backdrop unmounts (`appearance.backdropArt` is false), so the full-window 80 px blur and the
     per-track cover decode stop. A fixed tint layer under everything paints the TA-D3 tint.
-  - **Glass blur stays.** The player bar, menus and the floating queue still blur the page content
-    that scrolls under them. CSS `backdrop-filter` sees only the page, never DWM's backdrop, which
-    is drawn below the webview.
+  - **Floating glass needs a base of its own** (corrected 2026-12-20, spike finding 9). Glass blur
+    works only over an opaque room. Chromium paints a blurred copy of the content behind the glass
+    over the original instead of replacing it; under a material the page is translucent, so the
+    copy is translucent too and the sharp content shows through. CSS `backdrop-filter` also never
+    sees DWM's backdrop, which is drawn below the webview. Under a material, glass that floats over
+    page content (the player bar, the floating queue card, menus, toasts, dialogs, notices) gets a
+    base of the room colour. The owner chooses between two treatments in the test build:
+    - **Near-opaque:** about 95 % of the room colour, with the blur kept, like WinUI's in-app
+      acrylic.
+    - **Solid:** the room colour, with no blur.
+  - **The material still shows** in the page's open areas and behind the sidebar and the docked
+    queue, which have no content behind them.
+  - **The player bar fades the page out** (owner, 2026-12-20). Under a material, the scrolling page
+    fades to nothing under the bar (a mask on the scroller), so nothing sharp sits behind it and
+    the bar can stay see-through to the material. This helps only the bar: the queue card and the
+    menus take the treatment above.
   - **Grain is undecided** (owner, 2026-12-17: "we would need to see how it looks"). Windows'
     acrylic already has its own noise texture, so the spike shows both.
   - **The boot background is transparent under a material.** Setup paints the window and the
