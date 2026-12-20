@@ -1,8 +1,9 @@
 # Artist pictures missing, fan count lower than TIDAL's
 
 **Status:** Picture fixed on `fix/artist-picture-size` (off `release/1.x` after v1.2.1), UI gates
-green locally, 2026-12-19; owner check in the app open. Fan count: cause found, what to show is
-the owner's call (open).
+green locally, 2026-12-19; owner check in the app open. Fan count: not a bug; the owner chose
+(2026-12-20) to show fans and listeners in 2.0 (`v2/artist-listeners`); 1.x keeps the follower
+count.
 
 Reported by the owner on 2026-12-19 with the artist "Overrated" (id `13886067`): no picture in
 the hero where TIDAL's apps show one, and "346 fans" where TIDAL shows 877.
@@ -52,3 +53,7 @@ internal v2 page (one more request per artist page, and a client-version header 
 start checking), and show listeners. Options for the owner: keep followers as they are (maybe
 relabel "fans" to "followers"); show TIDAL's number; or show both ("346 followers · 877
 listeners").
+
+Decision (2026-12-20): both, stacked beside the artist's name ("346 fans" over "877 listeners",
+the numbers in the accent colour). It is a feature, so it goes to 2.0 only
+(`plans/notes/2026-12-20-artist-listeners.md` on `release/2.x`); 1.x is unchanged.
