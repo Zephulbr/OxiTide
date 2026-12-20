@@ -676,7 +676,8 @@ downloads/sync.
     never recorded as a miss; a miss is asked again after 30 days.
   - **Kept in `local.db`** (schema 6, `fetched_art`: kind, subject, service, the art ref's source
     and id or none, how it matched, when). A TIDAL picture is a `tidal:<uuid>` ref the UI already
-    renders (artist pictures load at 480, never 640). A downloaded cover is stored by content hash
+    renders (artist pictures load at 160, 320 or 750 only, the sizes both of TIDAL's picture
+    families have: `artistPictureSize`, 2026-12-20). A downloaded cover is stored by content hash
     in the data folder (`fetched-art/`) and served by `oxiart` like a file's cover, so the webview
     gains no origin.
   - **Order:** a looked-up artist picture comes before the cover stand-in; a downloaded cover is

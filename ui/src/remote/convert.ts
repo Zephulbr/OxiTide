@@ -14,7 +14,7 @@ import type {
   TrackRef,
   TrackSummary,
 } from "../lib/api";
-import { ARTIST_PICTURE_SIZE, artistArt, coverUrl, type CoverSize } from "../lib/artwork";
+import { artistArt, coverUrl, type CoverSize } from "../lib/artwork";
 import { isPlayableTrack, pageTrackInput } from "../lib/media";
 import { artRefFromLegacy, LOCAL_SOURCE, parseRef, tidalDtoRef, tidalId, type ArtRef } from "../lib/refs";
 import type { RemoteRoute } from "./routes";
@@ -165,6 +165,8 @@ export function localCoverUrl(id: string, size: CoverSize): string {
 /// A remote cover (an `ArtRef` or a TIDAL DTO's bare uuid/url) as an image URL.
 /// TIDAL's forms are `coverUrl`'s; a `local:` ref is the PC's art route. The
 /// desktop's `coverUrl` is left alone: the phone has no `oxiart` protocol.
+/// The default 320 exists for album covers and for both artist-picture
+/// families (lib/artwork.ts), so a tile can take either.
 export function art(cover: string | null | undefined, size: CoverSize = 320): string {
   if (!cover) return "";
   const ref = parseRef(cover);
@@ -172,7 +174,7 @@ export function art(cover: string | null | undefined, size: CoverSize = 320): st
   return coverUrl(cover, size);
 }
 
-/// An artist's picture, else TIDAL's album cover fallback.
+/// An artist's picture, else TIDAL's album cover fallback, at hero size.
 export function artistImage(artist: Artist): string {
   const { uuid, size } = artistArt(artist);
   return art(artRefFromLegacy(uuid), size);
@@ -197,7 +199,7 @@ export function tileForItem(item: PageItem, index: number): Tile {
     key: `${item.item_type}-${item.id || index}`,
     title: item.title,
     subtitle: item.subtitle ?? "",
-    image: art(artRefFromLegacy(item.artwork), round ? ARTIST_PICTURE_SIZE : 320),
+    image: art(artRefFromLegacy(item.artwork)),
     round,
     route: routeForItem(item),
     track: isPlayableTrack(item) ? fromPageItem(item) : null,
@@ -222,7 +224,7 @@ export function artistTile(artist: Artist): Tile {
     key: `artist-${artist.id}`,
     title: artist.name,
     subtitle: t("kind.artist"),
-    image: artistImage(artist),
+    image: art(artRefFromLegacy(artist.picture ?? artist.cover_fallback)),
     round: true,
     route: { name: "artist", id: artist.id },
     track: null,

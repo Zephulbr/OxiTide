@@ -1,5 +1,41 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ARTIST_PICTURE_SIZE, artistArt, collageCovers, coverUrl } from "./artwork";
+import {
+  ARTIST_PICTURE_SIZE,
+  artistArt,
+  artistPictureSize,
+  collageCovers,
+  coverUrl,
+  type CoverSize,
+} from "./artwork";
+
+import localArt from "../../../crates/oxitide-app/src/local_art.rs?raw";
+
+/// The sizes both artist-picture CDN families serve (see artwork.ts).
+const SHARED_PICTURE_SIZES: CoverSize[] = [160, 320, 750];
+
+describe("CoverSize and the PC's Local cover steps", () => {
+  /// Every CoverSize: as a `Record` key list, a size added to the type and
+  /// missing here (or the reverse) fails the type check.
+  const EVERY_SIZE: Record<CoverSize, true> = {
+    80: true,
+    160: true,
+    320: true,
+    480: true,
+    640: true,
+    750: true,
+    1280: true,
+  };
+
+  /// `oxiart` and the phone's `/api/art` answer 400 to a size outside
+  /// `local_art::SIZES`, and a `local:` ref can be asked for at any CoverSize
+  /// (a Local artist's own cover at the hero's 750).
+  it("lists the same sizes as local_art::SIZES", () => {
+    const declared = /pub const SIZES: \[u32; \d+\] = \[([^\]]*)\];/.exec(localArt);
+    expect(declared, "local_art.rs declares SIZES").not.toBeNull();
+    const pc = declared![1].split(",").map((size) => Number(size.trim()));
+    expect(pc).toEqual(Object.keys(EVERY_SIZE).map(Number));
+  });
+});
 
 describe("artistArt", () => {
   it("prefers the picture at the artist size", () => {
@@ -23,16 +59,16 @@ describe("coverUrl", () => {
   });
 
   it("supports every sanctioned size", () => {
-    for (const size of [80, 160, 320, 480, 640, 1280] as const) {
+    for (const size of [80, 160, 320, 480, 640, 750, 1280] as const) {
       expect(coverUrl("u", size)).toContain(`/${size}x${size}.jpg`);
     }
   });
 
-  /// Artist pictures 403 at 640; the profileArt pipeline serves
-  /// 160/320/480/750 (spike: 2026-10-03-artist-page-spike.md).
-  it("uses a CDN-valid size for artist pictures", () => {
-    expect(ARTIST_PICTURE_SIZE).toBe(480);
-    expect(coverUrl("u", ARTIST_PICTURE_SIZE)).toContain("/480x480.jpg");
+  /// Older artist pictures 403 at 640 and newer ones at 480 (the Overrated
+  /// picture, 2026-12-19); only 160/320/750 exist in both families.
+  it("uses a size both artist-picture families serve", () => {
+    expect(ARTIST_PICTURE_SIZE).toBe(750);
+    expect(coverUrl("u", ARTIST_PICTURE_SIZE)).toContain("/750x750.jpg");
   });
 
   /// Review Focus: an empty uuid must not produce a broken-image request.
@@ -59,7 +95,7 @@ describe("coverUrl", () => {
 
   it("builds the same CDN url for a tidal art ref as for its uuid", () => {
     const uuid = "0f8fad5b-d9cb-469f-a165-70867728950e";
-    for (const size of [80, 160, 320, 480, 640, 1280] as const) {
+    for (const size of [80, 160, 320, 480, 640, 750, 1280] as const) {
       expect(coverUrl(`tidal:${uuid}`, size)).toBe(coverUrl(uuid, size));
     }
     expect(coverUrl(`tidal:${uuid}`, 640)).toBe(
@@ -111,8 +147,10 @@ describe("coverUrl for local art refs (V2-D30)", () => {
     delete globals.__TAURI_INTERNALS__;
   });
 
+  /// The same steps as `local_art::SIZES` on the PC, 750 included: a Local
+  /// artist's picture can be one of their covers, asked for at hero size.
   it("asks the runtime for the oxiart URL at each size step", () => {
-    const sizes = [80, 160, 320, 480, 640, 1280] as const;
+    const sizes = [80, 160, 320, 480, 640, 750, 1280] as const;
     for (const size of sizes) {
       expect(coverUrl(`local:${ID}`, size)).toBe(`http://oxiart.localhost/${ID}%2F${size}`);
     }
@@ -136,6 +174,23 @@ describe("coverUrl for local art refs (V2-D30)", () => {
   it("is empty without the desktop runtime, as on the phone page", () => {
     delete globals.__TAURI_INTERNALS__;
     expect(coverUrl(`local:${ID}`, 320)).toBe("");
+  });
+});
+
+describe("artistPictureSize", () => {
+  it("rounds a drawn size up to one both families serve", () => {
+    expect(artistPictureSize(80)).toBe(160);
+    expect(artistPictureSize(160)).toBe(160);
+    expect(artistPictureSize(320)).toBe(320);
+    expect(artistPictureSize(480)).toBe(750);
+    expect(artistPictureSize(640)).toBe(750);
+    expect(artistPictureSize(1280)).toBe(750);
+  });
+
+  it("never asks for 480 or 640", () => {
+    for (const shown of [80, 160, 320, 480, 640, 750, 1280] as const) {
+      expect(SHARED_PICTURE_SIZES).toContain(artistPictureSize(shown));
+    }
   });
 });
 

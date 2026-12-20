@@ -38,8 +38,10 @@ use crate::sources::local::LocalSource;
 /// `http://oxiart.localhost/<id>%2F<size>` on WebView2.
 pub const SCHEME: &str = "oxiart";
 
-/// The thumbnail sizes: the UI's `CoverSize` steps (`ui/src/lib/artwork.ts`).
-pub const SIZES: [u32; 6] = [80, 160, 320, 480, 640, 1280];
+/// The thumbnail sizes: the UI's `CoverSize` steps (`ui/src/lib/artwork.ts`). 750 is
+/// the artist hero's size (the one large size both TIDAL artist-picture families
+/// have), and a Local artist's picture can be one of their covers.
+pub const SIZES: [u32; 7] = [80, 160, 320, 480, 640, 750, 1280];
 
 /// The cache may hold this many bytes of thumbnails when it is trimmed. Once it
 /// is over the cap, startup trims it to 80 % of the cap, oldest first.

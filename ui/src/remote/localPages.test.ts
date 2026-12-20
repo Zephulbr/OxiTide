@@ -209,4 +209,17 @@ describe("A Local artist", () => {
     const links = screen.getAllByRole("link").map((link) => link.getAttribute("href"));
     expect(links).toEqual(["#/local/album/rec1", "#/local/album/rec2"]);
   });
+
+  /// A Local artist's own cover stands in for a picture; the hero asks for it at the
+  /// artist size, one of the PC's cover steps (`local_art::SIZES`).
+  it("asks for its picture at the artist size", async () => {
+    const libraryArtist = vi.fn(async () => ({
+      artist: { artist: "local:band1", name: "Band", art: `local:${HASH}` },
+      albums: [album(1)],
+    }));
+    mount(LocalArtist, { libraryArtist }, { id: "band1" });
+    await screen.findByText("Record 1");
+    const images = [...document.querySelectorAll("img")].map((img) => img.getAttribute("src"));
+    expect(images).toContain(`/api/art/${HASH}?s=750`);
+  });
 });

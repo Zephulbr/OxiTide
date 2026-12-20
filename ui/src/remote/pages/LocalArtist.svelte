@@ -20,7 +20,8 @@
 <div class="page">
   <Loader {load} key={id}>
     {#snippet children({ artist, albums })}
-      <!-- A picture looked up on TIDAL (V2-D44) has no 640 size: artist pictures use 480. -->
+      <!-- A picture looked up on TIDAL (V2-D44) lacks 480 or 640 by its family; 750 is one
+           both families have, and one of the PC's Local cover steps too. -->
       <DetailHead image={art(artist.art, ARTIST_PICTURE_SIZE)} title={artist.name} kind={t("kind.artist")} round />
       {#if albums.length === 0}
         <p class="muted">{t("common.empty")}</p>
