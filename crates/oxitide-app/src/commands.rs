@@ -5795,6 +5795,32 @@ pub fn set_update_check_on_start(state: State<'_, AppState>, enabled: bool) -> R
     Ok(())
 }
 
+// ---- Going back from 2.0 (1.2.1): the gate app's commands (`going_back.rs`) ----
+
+/// What OxiTide 2.0 left in the data root, for the going-back page.
+#[tauri::command]
+pub fn get_going_back(gate: State<'_, crate::going_back::Gate>) -> crate::going_back::GoingBackDto {
+    gate.dto()
+}
+
+/// Put the 1.x copy back or start fresh, then restart into 1.x. Renames and
+/// checked copies; a failure keeps the journal, so trying again continues.
+#[tauri::command(async)]
+pub fn going_back_apply(
+    app: tauri::AppHandle,
+    gate: State<'_, crate::going_back::Gate>,
+    choice: crate::going_back::Choice,
+) -> Result<(), String> {
+    gate.apply(choice)?;
+    app.request_restart();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn going_back_quit(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 #[tauri::command]
 pub fn get_logs_dir() -> String {
     crate::config::logs_dir()
@@ -6262,6 +6288,9 @@ mod tests {
         "mark_notes_seen",
         // Reads and deletes one small file, once per start.
         "take_update_resume",
+        // The going-back gate (1.2.1): a lock read, and a quit.
+        "get_going_back",
+        "going_back_quit",
         "get_logs_dir",
         "open_logs_folder",
         // TIDAL Connect (M6b T57). A memory read of `[connect]`, like `get_config`.

@@ -167,6 +167,25 @@ describe("update sheet", () => {
   });
 });
 
+describe("before you update", () => {
+  it("renders bold and code in its items, never the marks (BK-D3)", async () => {
+    const plain = NEWEST.before;
+    NEWEST.before = ["**Your 1.x data is copied first.** It goes to `config.v1-backup-<date>`."];
+    try {
+      const { updates } = await setup();
+      updates.openReview();
+      const dialog = await screen.findByRole("dialog", { name: "OxiTide 2.0.0" });
+      const alert = within(dialog).getByRole("alert");
+      const bold = [...alert.querySelectorAll("strong")].map((node) => node.textContent);
+      expect(bold).toEqual(["Before you update:", "Your 1.x data is copied first."]);
+      expect(alert.querySelector("code")?.textContent).toBe("config.v1-backup-<date>");
+      expect(alert.textContent).not.toMatch(/\*\*|`/);
+    } finally {
+      NEWEST.before = plain;
+    }
+  });
+});
+
 describe("update badge", () => {
   it("follows the update from available to ready", async () => {
     const { updates, progress, finish } = await setup();

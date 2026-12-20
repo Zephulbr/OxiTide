@@ -760,6 +760,22 @@ export interface FieldUiEvent {
 export type FieldMarkerSource = "shortcut" | "settings";
 /** Payload: the id of the marker the tray item just made. */
 export const FIELD_MARK_REQUESTED_EVENT = "field_mark_requested";
+export type GoingBackChoice = "put_back" | "start_fresh";
+/** `get_going_back`: what OxiTide 2.0 left in the data root (`going_back.rs`, 1.2.1). */
+export interface GoingBack {
+  /** When 2.0 converted the data (RFC 3339); null when its record didn't read. */
+  converted_at: string | null;
+  /** 2.0 found no 1.x data and started with its own. */
+  fresh: boolean;
+  /** A 1.x copy that checks out: Put back, otherwise Start fresh. */
+  has_backup: boolean;
+  /** When that copy was taken (RFC 3339). */
+  backup_at: string | null;
+  /** The choice of a run that didn't finish; only finishing it is offered. */
+  resume: GoingBackChoice | null;
+  /** Why finishing that run failed at this start. */
+  error: string | null;
+}
 /** Phone remote preferences (`[remote]`, Track 11). */
 export interface RemoteSettings {
   enabled: boolean;
@@ -2182,6 +2198,11 @@ export const api = {
   takeUpdateResume: () => invoke<boolean>("take_update_resume"),
   setUpdateCheckOnStart: (enabled: boolean) =>
     invoke<void>("set_update_check_on_start", { enabled }),
+  /// The going-back gate (1.2.1); only its own page calls these.
+  getGoingBack: () => invoke<GoingBack>("get_going_back"),
+  /// Resolves just before the app restarts into 1.x.
+  goingBackApply: (choice: GoingBackChoice) => invoke<void>("going_back_apply", { choice }),
+  goingBackQuit: () => invoke<void>("going_back_quit"),
   getRemoteStatus: () => invoke<RemoteStatus>("get_remote_status"),
   setRemoteEnabled: (enabled: boolean) => invoke<RemoteStatus>("set_remote_enabled", { enabled }),
   setRemoteSettings: (port: number, iface: string, approveNewDevices: boolean) =>
