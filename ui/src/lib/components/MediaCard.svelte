@@ -1,6 +1,6 @@
 <script lang="ts">
   import { appearance } from "../appearance.svelte";
-  import { getCardActions } from "../cardActions";
+  import { getCardActions, type CardActions } from "../cardActions";
   import type { CardRow } from "../cardRows";
   import { dragSource } from "../dragDrop.svelte";
   import type { DragPayload } from "../dragPayload";
@@ -46,7 +46,6 @@
   } = $props();
 
   const shape = $derived(card.shape);
-  const fullAlbum = $derived(card.full_album);
   const playable = $derived(card.track !== null);
   const showPlay = $derived(playable || playButton);
 
@@ -159,6 +158,21 @@
   {/if}
 {/snippet}
 
+<!-- The line under the title: a single says so first, then the artists (links on
+     a split card) or the subtitle. The separator is an expression, since Svelte
+     trims a block's outer spaces. -->
+{#snippet subline(openArtist?: CardActions["openArtist"])}
+  {@const linked = openArtist !== undefined && card.artists.length > 0}
+  {#if card.single || linked || card.subtitle}
+    <span class="sub muted"
+      >{#if card.single}{t("release.single")}{#if linked || card.subtitle}{" · "}{/if}{/if}{#if linked}<ArtistLinks
+          artists={card.artists}
+          onOpen={openArtist}
+        />{:else}{card.subtitle}{/if}</span
+    >
+  {/if}
+{/snippet}
+
 {#snippet body()}
   <span class="art" style:--thumb="{thumb}px">
     {@render artwork()}
@@ -168,7 +182,7 @@
   </span>
   <span class="text">
     <span class="title">{card.title}</span>
-    {#if card.subtitle}<span class="sub muted">{card.subtitle}</span>{/if}
+    {@render subline()}
   </span>
 {/snippet}
 
@@ -179,7 +193,7 @@
     class="media {variant} shape-{shape} split"
     role="group"
     aria-label={card.title}
-    class:full-album={fullAlbum}
+    class:record={card.record}
     class:playing
     class:blocked
     style:--card-tint={tint ?? undefined}
@@ -208,18 +222,14 @@
     </span>
     <span class="text">
       <span class="title"><NameLink label={card.title} onOpen={open} focusable={false} /></span>
-      {#if card.artists.length > 0}
-        <span class="sub muted"><ArtistLinks artists={card.artists} onOpen={actions.openArtist} /></span>
-      {:else if card.subtitle}
-        <span class="sub muted">{card.subtitle}</span>
-      {/if}
+      {@render subline(actions.openArtist)}
     </span>
   </div>
 {:else if onclick}
   <button
     type="button"
     class="media {variant} shape-{shape}"
-    class:full-album={fullAlbum}
+    class:record={card.record}
     class:playing
     class:blocked
     style:--card-tint={tint ?? undefined}
@@ -232,7 +242,7 @@
     use:dragSource={dragPayload}
   >{@render body()}</button>
 {:else}
-  <div class="media {variant} shape-{shape} inert" class:full-album={fullAlbum} class:playing class:blocked>{@render body()}</div>
+  <div class="media {variant} shape-{shape} inert" class:record={card.record} class:playing class:blocked>{@render body()}</div>
 {/if}
 
 <style>
@@ -258,9 +268,9 @@
   .shape-playlist {
     --art-radius: var(--radius-card-sharp);
   }
-  /* Full-length albums read as record sleeves: square corners. EPs, singles
-     and albums of unknown type keep the card radius. */
-  .full-album {
+  /* Albums and EPs read as record sleeves: square corners. Singles and
+     releases of unknown type keep the card radius. */
+  .record {
     --art-radius: 0;
   }
   .tile,

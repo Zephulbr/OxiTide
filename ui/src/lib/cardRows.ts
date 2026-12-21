@@ -1,6 +1,6 @@
 import type { AlbumSummary, ArtistLink, ArtistSummary, PageItem } from "./api";
 import type { CardTarget } from "./cardActions";
-import { isFullAlbum, pageTrackRef, shapeForItemType, type CardShape } from "./media";
+import { isRecord, isSingle, pageTrackRef, shapeForItemType, type CardShape } from "./media";
 import { routeForPageItem, type Route } from "./nav.svelte";
 import { artRefFromLegacy, tidalArtistLinks, type ArtRef, type TrackRef } from "./refs";
 
@@ -14,8 +14,10 @@ export interface CardRow {
   /// The cover, as `Cover` takes it: covers go through `coverUrl`.
   art: ArtRef | null;
   artists: ArtistLink[];
-  /// A full-length album, drawn with a square sleeve.
-  full_album: boolean;
+  /// An album or EP, drawn with a square sleeve.
+  record: boolean;
+  /// A single, which the line under the title names.
+  single: boolean;
   /// The item's id as its source gives it: a playlist's uuid, which its collage
   /// tiles are keyed by.
   id: string;
@@ -35,8 +37,8 @@ function targetOf(route: Route | null, title: string): CardTarget | null {
 }
 
 /// An album summary (a search row, a library album) as a card. Its id is its
-/// ref. The summary carries no release type, so the album is not drawn as a
-/// full-length sleeve.
+/// ref. The summary carries no release type, so the album is neither drawn
+/// as a square sleeve nor named a single.
 export function albumCardFromSummary(album: AlbumSummary): CardRow {
   return {
     shape: "album",
@@ -44,7 +46,8 @@ export function albumCardFromSummary(album: AlbumSummary): CardRow {
     subtitle: album.artist,
     art: album.art ?? null,
     artists: album.artists ?? [],
-    full_album: false,
+    record: false,
+    single: false,
     id: album.album,
     route: { name: "album", id: album.album },
     target: { kind: "album", id: album.album, title: album.title },
@@ -61,7 +64,8 @@ export function artistCardFromSummary(artist: ArtistSummary): CardRow {
     subtitle: null,
     art: artist.art ?? null,
     artists: [],
-    full_album: false,
+    record: false,
+    single: false,
     id: artist.artist,
     route: { name: "artist", id: artist.artist },
     target: null,
@@ -78,7 +82,8 @@ export function cardRowFromPageItem(item: PageItem): CardRow {
     subtitle: item.subtitle ?? null,
     art: artRefFromLegacy(item.artwork),
     artists: tidalArtistLinks(item.artist_refs ?? []),
-    full_album: isFullAlbum(item),
+    record: isRecord(item),
+    single: isSingle(item),
     id: item.id,
     route,
     target: targetOf(route, item.title),

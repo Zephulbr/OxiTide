@@ -17,14 +17,20 @@ export function shapeForItemType(itemType: string): CardShape {
   return "plain";
 }
 
-/// Full-length albums (not EPs or singles) get square-cornered covers. An
+/// Albums and EPs (records, not singles) get square-cornered covers. An
 /// unknown release type is not assumed to be one.
-export function isAlbumRelease(releaseType: string | null | undefined): boolean {
-  return upper(releaseType ?? "") === "ALBUM";
+export function isRecordRelease(releaseType: string | null | undefined): boolean {
+  const type = upper(releaseType ?? "");
+  return type === "ALBUM" || type === "EP";
 }
 
-export function isFullAlbum(item: PageItem): boolean {
-  return shapeForItemType(item.item_type) === "album" && isAlbumRelease(item.release_type);
+export function isRecord(item: PageItem): boolean {
+  return shapeForItemType(item.item_type) === "album" && isRecordRelease(item.release_type);
+}
+
+/// A release TIDAL types as a single; an unknown type is not one either.
+export function isSingle(item: PageItem): boolean {
+  return shapeForItemType(item.item_type) === "album" && upper(item.release_type ?? "") === "SINGLE";
 }
 
 function isTrackish(type: string): boolean {
