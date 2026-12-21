@@ -21,7 +21,7 @@
     label: string;
     onchange: (value: T) => void;
     picture: Snippet<[T]>;
-    /// Tiles of a set, small width that sit at the row's end; else they share the row's width.
+    /// Tiles beside the row's text (at most 300px, `SettingRow`); else they share the row's width.
     compact?: boolean;
   } = $props();
 
@@ -98,10 +98,6 @@
     border-radius: calc(var(--radius-control) + 5px);
     background: var(--surface-sunken);
     box-shadow: var(--shadow-sunken);
-  }
-  .compact {
-    flex: 0 1 auto;
-    grid-template-columns: repeat(var(--count), minmax(0, 104px));
   }
   button {
     position: relative;

@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Row separators",
   "settings.rowSeparators.description": "Thin lines between the rows of track lists.",
   "settings.homeSearch.label": "Search bar on Home",
-  "settings.homeSearch.description": "A search field under the greeting. Explore always has one.",
+  "settings.homeSearch.description": "A search field at the top of Home. Explore always has one.",
   "settings.coverShape.label": "Cover shape",
   "settings.coverShape.description": "How artwork is drawn on Now Playing.",
   "settings.sidebarRecord.label": "Sidebar record",

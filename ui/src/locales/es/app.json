@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Separadores de filas",
   "settings.rowSeparators.description": "Líneas finas entre las filas de las listas de canciones.",
   "settings.homeSearch.label": "Barra de búsqueda en Inicio",
-  "settings.homeSearch.description": "Un campo de búsqueda bajo el saludo. Explorar siempre tiene uno.",
+  "settings.homeSearch.description": "Un campo de búsqueda en la parte superior de Inicio. Explorar siempre tiene uno.",
   "settings.coverShape.label": "Forma de la portada",
   "settings.coverShape.description": "Cómo se muestra la portada en Reproduciendo ahora.",
   "settings.sidebarRecord.label": "Disco en la barra lateral",

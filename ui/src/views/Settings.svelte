@@ -1372,7 +1372,7 @@
                   onchange={(value) => appearance.setCoverShape(value).catch(apply)}
                   compact
                 >
-                  {#snippet picture(shape)}<CoverPicture {shape} />{/snippet}
+                  {#snippet picture(shape)}<CoverPicture {shape} bar={appearance.playerBarStyle} />{/snippet}
                 </PictureTiles>
               </SettingRow>
               <SettingRow id="sidebar-record" label={t("settings.sidebarRecord.label")} stacked>

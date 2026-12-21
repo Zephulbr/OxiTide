@@ -88,6 +88,12 @@
     gap: 10px;
     min-width: 0;
   }
+  /* A slider and the small picture tiles use the room beside the text, up to 300px. */
+  .control:has(> :global(:is(.slider, .tiles.compact))) {
+    flex: 1 1 230px;
+    justify-content: flex-end;
+    max-width: 300px;
+  }
   .below {
     flex: 1 1 100%;
     min-width: 0;

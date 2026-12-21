@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Separatoare de rânduri",
   "settings.rowSeparators.description": "Linii subțiri între rândurile listelor de piese.",
   "settings.homeSearch.label": "Bară de căutare pe Acasă",
-  "settings.homeSearch.description": "Un câmp de căutare sub salut. Explorează are mereu unul.",
+  "settings.homeSearch.description": "Un câmp de căutare în partea de sus a paginii Acasă. Explorează are mereu unul.",
   "settings.coverShape.label": "Forma copertei",
   "settings.coverShape.description": "Cum este desenată coperta în Se redă acum.",
   "settings.sidebarRecord.label": "Discul din bara laterală",

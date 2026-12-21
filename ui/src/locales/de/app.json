@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Zeilentrenner",
   "settings.rowSeparators.description": "Dünne Linien zwischen den Zeilen von Titellisten.",
   "settings.homeSearch.label": "Suchleiste auf der Startseite",
-  "settings.homeSearch.description": "Ein Suchfeld unter der Begrüßung. Entdecken hat immer eines.",
+  "settings.homeSearch.description": "Ein Suchfeld oben auf der Startseite. Entdecken hat immer eines.",
   "settings.coverShape.label": "Cover-Form",
   "settings.coverShape.description": "Wie Cover in „Aktueller Titel“ dargestellt werden.",
   "settings.sidebarRecord.label": "Platte in der Seitenleiste",

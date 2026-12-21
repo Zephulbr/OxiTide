@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Skillelinjer mellem rækker",
   "settings.rowSeparators.description": "Tynde linjer mellem rækkerne i nummerlister.",
   "settings.homeSearch.label": "Søgefelt på Hjem",
-  "settings.homeSearch.description": "Et søgefelt under hilsenen. Udforsk har altid et.",
+  "settings.homeSearch.description": "Et søgefelt øverst på Hjem. Udforsk har altid et.",
   "settings.coverShape.label": "Coverform",
   "settings.coverShape.description": "Hvordan coveret vises i Afspilles nu.",
   "settings.sidebarRecord.label": "Plade i sidepanelet",

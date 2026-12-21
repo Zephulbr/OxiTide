@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Séparateurs de lignes",
   "settings.rowSeparators.description": "De fines lignes entre les lignes des listes de titres.",
   "settings.homeSearch.label": "Barre de recherche dans Accueil",
-  "settings.homeSearch.description": "Un champ de recherche sous le message d’accueil. Explorer en a toujours un.",
+  "settings.homeSearch.description": "Un champ de recherche en haut de la page Accueil. Explorer en a toujours un.",
   "settings.coverShape.label": "Forme de la pochette",
   "settings.coverShape.description": "L’affichage de la pochette dans En cours de lecture.",
   "settings.sidebarRecord.label": "Disque dans la barre latérale",

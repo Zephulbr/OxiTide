@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Radavgränsare",
   "settings.rowSeparators.description": "Tunna linjer mellan raderna i låtlistor.",
   "settings.homeSearch.label": "Sökfält på Hem",
-  "settings.homeSearch.description": "Ett sökfält under hälsningen. Utforska har alltid ett.",
+  "settings.homeSearch.description": "Ett sökfält högst upp på Hem. Utforska har alltid ett.",
   "settings.coverShape.label": "Omslagets form",
   "settings.coverShape.description": "Hur omslaget ritas i Spelas nu.",
   "settings.sidebarRecord.label": "Skiva i sidofältet",

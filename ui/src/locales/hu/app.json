@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Sorelválasztók",
   "settings.rowSeparators.description": "Vékony vonalak a számlisták sorai között.",
   "settings.homeSearch.label": "Keresősáv a Kezdőlapon",
-  "settings.homeSearch.description": "Keresőmező az üdvözlés alatt. A Felfedezés oldalon mindig van egy.",
+  "settings.homeSearch.description": "Keresőmező a Kezdőlap tetején. A Felfedezés oldalon mindig van egy.",
   "settings.coverShape.label": "Borító alakja",
   "settings.coverShape.description": "Hogyan jelenjen meg a borító a Most szól nézetben.",
   "settings.sidebarRecord.label": "Lemez az oldalsávon",

@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "行の区切り線",
   "settings.rowSeparators.description": "曲リストの行の間に細い線を表示します。",
   "settings.homeSearch.label": "ホームの検索バー",
-  "settings.homeSearch.description": "あいさつの下に検索欄を表示します。「見つける」には常に検索欄があります。",
+  "settings.homeSearch.description": "ホームの上部に検索欄を表示します。「見つける」には常に検索欄があります。",
   "settings.coverShape.label": "カバーの形",
   "settings.coverShape.description": "再生中画面でのアートワークの表示方法です。",
   "settings.sidebarRecord.label": "サイドバーのレコード",

@@ -1900,7 +1900,9 @@ so contrast themes still frame it. Rack skins its own keys and readouts and is n
   the plate 7%. The native range sits on top, transparent, with a 16px thumb, so the keyboard,
   `aria-valuetext` and the pointer are the browser's, and the plate always covers the thumb.
   From the middle (`origin="center"`, the equalizer's gains) the plate runs from the middle to
-  the value, the grip at the value end; the vertical equalizer rotates the whole slider. The
+  the value, the grip at the value end; the vertical equalizer rotates the whole slider, with a
+  20px well, a 2 × 10px grip and a 148px run (`--well`, `--thumb`). In a settings row a slider
+  takes the room beside the text, up to 300px with its value (owner, 2026-12-21). The
   volume keeps its hover glow, a 9px `--accent` at 80% around the well (owner, 2026-12-17), and
   held at 100% (exclusive output) shows a `--text-muted` plate and no glow. Forced colours: a
   `CanvasText` frame and a `Highlight` plate. Rack keeps its faders (the well and plate hide).
@@ -1932,7 +1934,7 @@ An option gets a picture when the picture says it faster than words. Two forms, 
 - **Picture tiles** (`settings/PictureTiles.svelte`): the choice control with a picture over each
   name, for a look. The same radio group, keys (`lib/choiceKeys.ts`), well and sliding plate as
   `Segmented`; 6px between tiles, 5px 5px 7px round them, the plate at `--radius-control`.
-  *Compact* tiles are 104px and sit at the row's end (Cover shape); the others share the row's width
+  *Compact* tiles sit beside the row's text, at most 300px together (Cover shape); the others share the row's width
   (Mode, Tone, Dynamic color). An option's `hint` is its tooltip.
 - **One preview beside its controls** (`settings/Preview.svelte` with a `PreviewPick` per setting):
   a sunken well (170 to 300px, 8px padding; *bare* has none) and the names and controls in two shared
@@ -1941,13 +1943,22 @@ An option gets a picture when the picture says it faster than words. Two forms, 
   quality badge), ReplayGain, the sidebar record. A pick keeps its row's help text as its tooltip and
   for screen readers, and is a search target like a row.
 - **The pictures** (`settings/pictures/`) are drawn, never screenshots: semantic tokens, bars for text,
-  `aria-hidden`, and no motion beyond moving to a new choice (none with reduced motion). They follow
+  `aria-hidden`. They move only to a new choice or to act one out, never on their own, and without
+  glides under reduced motion. They follow
   the theme, the mode and the cover colour. What can come from the real thing does: Track lists takes
   `--row-height` and the lists' own badge function.
   - `MiniWindow` is the window at its real proportions. For another look (Mode, Tone) it carries
     `data-sample` with that look's `data-mode`, `data-tone` and `data-theme`: `tokens.css` starts a
     sample from the root's values again, so the look's own rules apply to it alone, and the page's
     cover colours are let through. `MiniRack` does the same with Rack's materials and its amber lamp.
+  - In Window layout the part a setting changes (player bar, queue, search field) turns to `--accent`
+    at 78% for 1.4s, then fades over 600ms. The search field sits where Home has it, at the top right,
+    but clear of a floating queue; there is no greeting, which read as a second field.
+  - "Expand panels on hover" is acted out once when it is turned on, and again when the pointer enters
+    the picture: the queue closes, a pointer opens the sidebar from its rail, then the queue from the
+    right edge (4.5s). At rest the sidebar is a rail.
+  - Cover shape is Now Playing in the same small window: the cover over its title, five lyric lines
+    with one lit, the player bar in its set style, no sidebar.
   - Tone's tiles are dark in the light theme too, because the tones are the dark theme's.
   - Dynamic color's cover is a fixed two-colour stand-in (`--source-local`, `--source-tidal`), so its
     three tiles differ whatever plays. Full differs from Accent-only in the quality label alone.

@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Pemisah baris",
   "settings.rowSeparators.description": "Garis tipis di antara baris daftar lagu.",
   "settings.homeSearch.label": "Bilah pencarian di Beranda",
-  "settings.homeSearch.description": "Kolom pencarian di bawah sapaan. Jelajahi selalu memilikinya.",
+  "settings.homeSearch.description": "Kolom pencarian di bagian atas Beranda. Jelajahi selalu memilikinya.",
   "settings.coverShape.label": "Bentuk sampul",
   "settings.coverShape.description": "Cara sampul ditampilkan di Sedang diputar.",
   "settings.sidebarRecord.label": "Piringan di bilah sisi",

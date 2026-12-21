@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Rivierottimet",
   "settings.rowSeparators.description": "Ohuet viivat kappaleluetteloiden rivien välissä.",
   "settings.homeSearch.label": "Hakukenttä Koti-sivulla",
-  "settings.homeSearch.description": "Hakukenttä tervehdyksen alla. Selaa-sivulla on aina hakukenttä.",
+  "settings.homeSearch.description": "Hakukenttä Koti-sivun yläreunassa. Selaa-sivulla on aina hakukenttä.",
   "settings.coverShape.label": "Kannen muoto",
   "settings.coverShape.description": "Miten kansikuva piirretään Nyt soi -näkymässä.",
   "settings.sidebarRecord.label": "Sivupalkin levy",

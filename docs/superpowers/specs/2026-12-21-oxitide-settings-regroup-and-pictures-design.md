@@ -1,7 +1,8 @@
 # Settings: regrouped, with pictures
 
 **Status:** Approved by the owner on a clickable mock (2026-12-21). Two pull requests into `release/2.x`: the
-moves (SP-D1 to SP-D7), then the pictures (SP-D8 to SP-D11).
+moves (SP-D1 to SP-D7), then the pictures (SP-D8 to SP-D16). SP-D12 to SP-D16 are the owner's notes from the first
+look in the app (2026-12-21).
 
 Settings has about 90 options. The owner asked for two things: small pictures on the options they suit, as the
 sidebar record has, and a look at where the options sit (their example: TIDAL Connect belongs under Connections).
@@ -29,6 +30,11 @@ key changes, and every row keeps its search id.
 | SP-D9 | **Two forms.** Picture tiles, where each option is its own picture, and one preview beside the controls that change it. | Two patterns keep the page calm. Options that act on one thing share its picture. |
 | SP-D10 | **Drawn from the semantic tokens,** with bars in place of text, and hidden from assistive technology. The help text a picture replaces stays for screen readers. | They follow the theme, mode and cover colour, and need no translation. |
 | SP-D11 | **Crossfade shows two tracks and one seam.** | The first mock had a third segment, for "Keep albums gapless"; the owner read it as a mistake. |
+| SP-D12 | **The search field sits at the top right, and the greeting goes** from the small window. The row's help text says "at the top of Home". | That is where Home has it; the greeting read as a second field. |
+| SP-D13 | **The part a setting changes turns to the accent colour for a moment** (asked for on the search field; the player bar and queue do the same). | It shows where to look. |
+| SP-D14 | **"Expand panels on hover" is acted out:** the sidebar closes to its rail, and a pointer opens it and then the queue. Once when turned on, and again with the pointer over the picture. | A still picture of an open panel did not explain it. |
+| SP-D15 | **Cover shape shows Now Playing,** with the lyrics and the player bar. | A bare disc did not say which page it is on. |
+| SP-D16 | **Sliders use the room in their row,** and the equalizer's faders are wider. | They were a fixed 125px in any card, and the faders 14px. |
 
 AutoMix styles have no picture until AutoMix2 settles them.
 

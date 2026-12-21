@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "列分隔線",
   "settings.rowSeparators.description": "在曲目清單的各列之間顯示細線。",
   "settings.homeSearch.label": "首頁搜尋列",
-  "settings.homeSearch.description": "在問候語下方顯示搜尋欄。探索頁一律有搜尋欄。",
+  "settings.homeSearch.description": "在首頁頂部顯示搜尋欄。探索頁一律有搜尋欄。",
   "settings.coverShape.label": "封面形狀",
   "settings.coverShape.description": "在「正在播放」中如何繪製封面。",
   "settings.sidebarRecord.label": "側邊欄唱片",

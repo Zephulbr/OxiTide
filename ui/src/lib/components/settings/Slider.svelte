@@ -79,8 +79,8 @@
     min-width: 0;
   }
   /* The well, the plate and the input are app.css's `.plate-range`. Its parts are all
-     positioned, so it takes the native range's 129px as its own width: rows that size to
-     their content keep the slider's old width, and it grows where there is room. */
+     positioned, so it needs a width of its own; in a row it grows with the control
+     (`SettingRow`). */
   .plate-range {
     flex: 1 1 auto;
     width: 129px;
@@ -95,19 +95,32 @@
   }
 
   /* Vertical: a fixed-height box holding the whole slider (well, plate and input) rotated
-     a quarter turn, so the keyboard stays native. */
+     a quarter turn, so the keyboard stays native. A fader is wider than a slider is tall
+     (owner, 2026-12-21). */
   .vertical {
     position: relative;
     justify-content: center;
-    width: 28px;
-    height: 132px;
+    width: 32px;
+    height: 148px;
   }
   .vertical .plate-range {
+    --thumb: 22px;
+    --well: 20px;
     position: absolute;
     top: 50%;
     left: 50%;
     flex: none;
-    width: 132px;
+    width: 148px;
     transform: translate(-50%, -50%) rotate(-90deg);
+  }
+  /* The grip of the wider plate. */
+  .vertical .fill::after {
+    right: 8px;
+    height: 10px;
+    margin-top: -5px;
+  }
+  .vertical .back .fill::after {
+    right: auto;
+    left: 8px;
   }
 </style>
