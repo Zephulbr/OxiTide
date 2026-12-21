@@ -201,7 +201,8 @@ The logic is `sources/tag_edit.rs` (tests beside it in `tag_edit/tests.rs`, over
 ## Tag health (V2 M5, T39)
 
 Spec V2-D40, V2-D32, V2-D39. The checks are `crates/oxitide-local/src/health/` (`mod.rs` the types and the
-kinds table, `load.rs` the rows, `analyze.rs` the per-album checks and the fixes, `numbers.rs`, `names.rs`, `split.rs`); the
+kinds table, `load.rs` the rows, `analyze.rs` the per-album checks and the fixes, `numbers.rs`, `names.rs`, `genres.rs`,
+`compilations.rs`, `split.rs`); the
 service, the cache and the commands' logic are `sources/tag_health.rs`; the ignores are
 `library/tag_health.rs`. **T39 writes no file**: a fix is the `[{ref, change}]` that `local_tags_write` takes.
 
@@ -214,8 +215,18 @@ service, the cache and the commands' logic are `sources/tag_health.rs`; the igno
   a library-wide group, its normalised name; **a subject, label and value hold tag values: never log them**.
 - **Spellings** (`names::loose`): two names are one written two ways when they differ only in case, spaces,
   punctuation, accents on Latin letters, `&` / "and", or a leading "The". The key only proposes (the index still groups
-  by `normalize_name`); a genre value that lists several ("Pop, Rock") is not compared. An artist gets a fix only when
+  by `normalize_name`); a genre value that lists several ("Pop, Rock") is not compared (next point). An artist gets a fix only when
   every file it changes credits that one artist, and joins the album artist's row when both are the same files.
+- **Several genres in one value** (`health/genres.rs`): one library-wide issue (`several_genres`, subject `genres`, no label, no
+  fix) with a row per distinct genre list. Each row has the genres as `parts`, `keep` for the ones *Tidy genres* starts with:
+  the last of a comma list (a path from wide to narrow), all of those joined by `/ | \`. `parts()` returns nothing for one
+  genre with a mark in its name (`Singer/Songwriter`, `Folk, World, & Country`, `N/A`); add such names there.
+- **Hints** (`IssueKind::is_hint`): `maybe_compilation` (`health/compilations.rs`: the title reads like one, five tracks or
+  more, not marked) is an ordinary issue in the report, but `answer` puts it in `hints` and it is never in `count` or the
+  event. Its fix sets the `compilation` flag. Only the flag, not the title, counts elsewhere.
+- **What a row shows**: `artist` (an issue about one album) and `art` (up to three covers) are filled in at the end
+  (`analyze::describe`). What the files say *now* is `local_tags_indexed(refs)` (`health::tags_of`): the index, no file is
+  opened, so hundreds answer in milliseconds; `local_tags_read` opens each file and is for the editor.
 - **Fixes only offer what the job accepts**: files with a `meta:` key are left out and counted
   (`skipped_meta`), a tie offers none, and a numbering or total that the editor's own validation would refuse
   (`number_above_total`, `total_without_number`) is not offered. Tests pin the wire shape by reading it with
@@ -234,7 +245,7 @@ service, the cache and the commands' logic are `sources/tag_health.rs`; the igno
   already had the table as `album_ref, issue`, never written, and the migration renames the columns).
   `remove_source` with its data deletes them all (`SourceRows.ignores`). An ignore of an issue that is gone stays
   and applies again if the issue returns.
-- Commands (async, `NOT_EXPOSED`): `local_tag_health`, `local_tag_health_ignore(subject, kind)`,
+- Commands (async, `NOT_EXPOSED`): `local_tag_health`, `local_tags_indexed(refs)`, `local_tag_health_ignore(subject, kind)`,
   `local_tag_health_unignore(subject, kind)`.
 
 ## Local mixes (V2 M6, T44)

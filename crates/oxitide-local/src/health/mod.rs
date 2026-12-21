@@ -27,7 +27,12 @@
 //! | `near_duplicate_album_title` | one album artist (or folder) | titles differ only in spelling (`names`: case, spaces, punctuation, accents, a leading "The") |
 //! | `near_duplicate_album_artist`, `near_duplicate_artist` | library | names differ only in spelling; one row when it is the same files' artist and album artist |
 //! | `near_duplicate_genre` | library | genres differ only in spelling |
+//! | `several_genres` | library, one issue | a value lists several genres (`genres`); each value carries its parts |
 //! | `not_reliable` | album or folder | the audio key is a `meta:` key (V2-D32) |
+//! | `maybe_compilation` | album | the title reads like a compilation's and the files are not marked as one (`compilations`); a hint |
+//!
+//! A hint ([`IssueKind::is_hint`]) may be right as it is: it is listed apart and never
+//! counted. It is ignored like any issue.
 //!
 //! # Flat folders
 //!
@@ -45,6 +50,8 @@
 //! runtime thread (V2-D23).
 
 mod analyze;
+mod compilations;
+mod genres;
 mod load;
 mod names;
 mod numbers;
@@ -53,9 +60,10 @@ mod split;
 #[cfg(test)]
 mod tests;
 
-use oxitide_core::{AlbumRef, TrackRef};
+use oxitide_core::{AlbumRef, ArtRef, TrackRef};
 use serde::Serialize;
 
+use crate::audio_key::LOCAL_SOURCE_KEY;
 use crate::index::{Error, Index};
 
 /// What the pass depends on besides the index.
@@ -98,12 +106,14 @@ pub enum IssueKind {
     NearDuplicateAlbumArtist,
     NearDuplicateArtist,
     NearDuplicateGenre,
+    SeveralGenres,
     NotReliable,
+    MaybeCompilation,
 }
 
 impl IssueKind {
     /// Every kind, in the order issues are listed.
-    pub const ALL: [IssueKind; 18] = [
+    pub const ALL: [IssueKind; 20] = [
         IssueKind::MissingTitle,
         IssueKind::MissingArtist,
         IssueKind::MissingAlbum,
@@ -121,8 +131,15 @@ impl IssueKind {
         IssueKind::NearDuplicateAlbumArtist,
         IssueKind::NearDuplicateArtist,
         IssueKind::NearDuplicateGenre,
+        IssueKind::SeveralGenres,
         IssueKind::NotReliable,
+        IssueKind::MaybeCompilation,
     ];
+
+    /// Whether it is only a hint: listed apart and never counted.
+    pub fn is_hint(self) -> bool {
+        self == IssueKind::MaybeCompilation
+    }
 
     /// The identifier as it is serialized and stored in the ignores.
     pub fn as_str(self) -> &'static str {
@@ -144,7 +161,9 @@ impl IssueKind {
             IssueKind::NearDuplicateAlbumArtist => "near_duplicate_album_artist",
             IssueKind::NearDuplicateArtist => "near_duplicate_artist",
             IssueKind::NearDuplicateGenre => "near_duplicate_genre",
+            IssueKind::SeveralGenres => "several_genres",
             IssueKind::NotReliable => "not_reliable",
+            IssueKind::MaybeCompilation => "maybe_compilation",
         }
     }
 }
@@ -162,12 +181,17 @@ pub struct Issue {
     /// The album, when the issue is about one album.
     pub album: Option<AlbumRef>,
     /// What the row calls its subject: the album's title as most of its files spell it,
-    /// the folder's path, or the commonest spelling of a name.
+    /// the folder's path, or the commonest spelling of a name. Empty for `several_genres`,
+    /// which is about no one thing.
     pub label: String,
+    /// Who the album is by, for an issue about one album.
+    pub artist: Option<String>,
+    /// Covers for the row, the one on most of the files first; at most [`ROW_COVERS`].
+    pub art: Vec<ArtRef>,
     /// The files the issue is about, in album order (disc, track, path).
     pub files: Vec<TrackRef>,
-    /// For an inconsistency or a near-duplicate: each value with its files, the most
-    /// common first. Empty for the other kinds.
+    /// For an inconsistency, a near-duplicate or `several_genres`: each value with its
+    /// files, the most common first. Empty for the other kinds.
     pub values: Vec<ValueCount>,
     /// The one-click fix, when the answer is clear.
     pub fix: Option<Fix>,
@@ -181,6 +205,17 @@ pub struct ValueCount {
     pub value: Option<String>,
     pub count: u32,
     pub files: Vec<TrackRef>,
+    /// `several_genres` only: the genres the value lists.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<GenrePart>,
+}
+
+/// One genre of a value that lists several.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GenrePart {
+    pub name: String,
+    /// Picked to begin with.
+    pub keep: bool,
 }
 
 /// Which one-click fix a [`Fix`] is.
@@ -197,6 +232,8 @@ pub enum FixKind {
     MostCommonSpelling,
     /// Embed the image in the files' folder as their front cover.
     UseFolderImage,
+    /// Mark the album's files as a compilation's.
+    MarkCompilation,
 }
 
 /// A one-click fix: the exact change, per file, that `local_tags_write` takes. Only
@@ -244,6 +281,8 @@ pub struct FixChange {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub genres: Option<Set<Vec<String>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub compilation: Option<Set<bool>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub front_cover: Option<Set<CoverFrom>>,
 }
 
@@ -259,6 +298,53 @@ pub enum Set<T> {
 #[serde(tag = "source", rename_all = "camelCase")]
 pub enum CoverFrom {
     Folder,
+}
+
+/// How many covers a row shows.
+pub const ROW_COVERS: usize = 3;
+
+/// Where a file's cover comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverNow {
+    None,
+    Embedded,
+    Folder,
+}
+
+/// What the index knows of one file's tags: what a fix would replace. The primary copy, as
+/// in the pass.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FileTags {
+    #[serde(rename = "ref")]
+    pub track: TrackRef,
+    pub file_name: String,
+    pub title: Option<String>,
+    pub artists: Vec<String>,
+    pub album: Option<String>,
+    pub album_ref: Option<AlbumRef>,
+    pub album_artist: Option<String>,
+    pub track_number: Option<u32>,
+    pub track_total: Option<u32>,
+    pub disc_number: Option<u32>,
+    pub disc_total: Option<u32>,
+    pub year: Option<u32>,
+    pub genres: Vec<String>,
+    pub compilation: bool,
+    pub art: Option<ArtRef>,
+    pub cover: CoverNow,
+}
+
+/// The tags of `tracks` as the index has them, in that order, so a dialog can show what a fix
+/// replaces without opening a file. A track that is not there is left out. Blocking.
+pub fn tags_of(index: &Index, tracks: &[TrackRef]) -> Result<Vec<FileTags>, Error> {
+    let mut connection = crate::index::open_reader(index.path())?;
+    let ids = tracks
+        .iter()
+        .filter(|track| track.source() == LOCAL_SOURCE_KEY)
+        .map(|track| track.id());
+    let files = load::read_some(&mut connection, ids)?;
+    Ok(files.iter().map(load::File::now).collect())
 }
 
 /// Runs the checks over the whole index. Blocking; see the module doc.

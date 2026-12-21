@@ -1378,6 +1378,7 @@ mod tests {
         // Tag health reads the whole Local library's tags and keeps the user's ignores
         // (V2-D40): desktop only.
         "local_tag_health",
+        "local_tags_indexed",
         "local_tag_health_ignore",
         "local_tag_health_unignore",
         // OxiTide playlist writes (V2-D21, V2-D26): desktop only. TIDAL's only allowlisted

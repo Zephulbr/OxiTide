@@ -29,7 +29,9 @@ fn track(album: &str, number: u32) -> File {
         year: Some(2001),
         genres: vec!["Rock".to_owned()],
         has_art: true,
+        art: Some(format!("art{album}")),
         art_from_folder: false,
+        compilation: false,
         credits: vec![credit("a-artist", "Artist")],
     }
 }
@@ -48,6 +50,14 @@ fn album(name: &str, count: u32) -> Vec<File> {
 
 fn run(files: Vec<File>) -> Vec<Issue> {
     analyze(files, Options::default())
+}
+
+/// The issues that are more than hints (a clean "Greatest Hits" still gets one).
+fn without_hints(issues: Vec<Issue>) -> Vec<Issue> {
+    issues
+        .into_iter()
+        .filter(|issue| !issue.kind.is_hint())
+        .collect()
 }
 
 fn of_kind(issues: &[Issue], kind: IssueKind) -> Vec<&Issue> {
@@ -612,7 +622,7 @@ fn two_bands_with_one_album_title_in_a_flat_folder_are_two_albums() {
         in_flat_folder("Kansas", "Leftoverture", 4, true),
     ]
     .concat();
-    assert_eq!(run(files), Vec::new());
+    assert_eq!(without_hints(run(files)), Vec::new());
 }
 
 #[test]
@@ -625,7 +635,7 @@ fn a_flat_folder_with_no_clash_never_writes_one_artist_to_anothers_files() {
         in_flat_folder("Kansas", "Leftoverture", 4, true),
     ]
     .concat();
-    assert_eq!(run(files), Vec::new());
+    assert_eq!(without_hints(run(files)), Vec::new());
 
     // A duet credited to the other one first ties the two together: still no fix.
     stray[0].credits = vec![
@@ -999,6 +1009,179 @@ fn a_genre_spelled_two_ways_is_written_one_way_beside_the_files_other_genres() {
 // ---------------------------------------------------------------------------
 // meta: keys
 
+fn picked(value: &str) -> Vec<(String, bool)> {
+    genres::parts(value)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|part| (part.name, part.keep))
+        .collect()
+}
+
+#[test]
+fn a_comma_list_starts_with_its_last_genre_and_joined_ones_with_all() {
+    let part = |name: &str, keep: bool| (name.to_owned(), keep);
+    assert_eq!(
+        picked("Pop, Rock, Metal"),
+        [part("Pop", false), part("Rock", false), part("Metal", true)]
+    );
+    assert_eq!(
+        picked("Hard Rock/Heavy Metal"),
+        [part("Hard Rock", true), part("Heavy Metal", true)]
+    );
+    assert_eq!(
+        picked("Rock | Blues"),
+        [part("Rock", true), part("Blues", true)]
+    );
+    // Both marks: the last step of the path, all of it.
+    assert_eq!(
+        picked("Pop, Rock/Metal"),
+        [part("Pop", false), part("Rock", true), part("Metal", true)]
+    );
+    // A genre named twice is one part, picked if either place picks it.
+    assert_eq!(
+        picked("Rock, Pop, rock"),
+        [part("Rock", true), part("Pop", false)]
+    );
+}
+
+#[test]
+fn a_value_that_is_one_genre_has_no_parts() {
+    for one in [
+        "Rock",
+        "R&B",
+        "Rock & Roll",
+        "Punk-Rock",
+        "Singer/Songwriter",
+        "Folk, World, & Country",
+        "Rock, and Roll",
+        "N/A",
+        "Top 1,000",
+        "Rock,",
+        "Rock/rock",
+    ] {
+        assert_eq!(genres::parts(one), None, "{one}");
+    }
+}
+
+#[test]
+fn values_with_several_genres_are_one_issue_with_a_row_per_genre_list() {
+    let mut files = album("One", 4);
+    files.extend(album("Two", 3));
+    for file in &mut files[..3] {
+        file.genres = vec!["Pop, Rock, Metal".to_owned()];
+    }
+    // The file's other genres are parts of its row, picked as they are.
+    files[4].genres = vec!["Live".to_owned(), "Hard Rock/Metal".to_owned()];
+    // A file the editor refuses is not in it.
+    files[5].track = "mOther".to_owned();
+    files[5].genres = vec!["Pop, Rock".to_owned()];
+    let issues = run(files);
+    let issue = only(&issues, IssueKind::SeveralGenres);
+    assert_eq!(
+        (issue.subject.as_str(), issue.label.as_str()),
+        ("genres", "")
+    );
+    assert_eq!(refs(issue), ["pOne01", "pOne02", "pOne03", "pTwo01"]);
+    assert!(issue.fix.is_none());
+    let rows: Vec<_> = issue
+        .values
+        .iter()
+        .map(|value| {
+            (
+                value.value.as_deref().unwrap(),
+                value.count,
+                value.parts.len(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [("Pop, Rock, Metal", 3, 3), ("Live; Hard Rock/Metal", 1, 3)]
+    );
+    assert!(issue.values[1].parts.iter().all(|part| part.keep));
+    assert_eq!(issue.art.len(), 2, "a cover of each album");
+    assert_eq!(issue.artist, None);
+}
+
+#[test]
+fn a_title_that_reads_like_a_compilations_is_a_hint_until_the_files_are_marked() {
+    for title in [
+        "Greatest Hits",
+        "The Very Best Of Artist",
+        "Artist: Best-Of",
+        "Grandes Éxitos",
+        "The Hits",
+        "The Essential Artist",
+        "ザ・ベスト",
+    ] {
+        assert!(compilations::reads_like_one(title), "{title}");
+    }
+    for title in [
+        "Hits",
+        "The Best",
+        "Besten",
+        "Collected Works",
+        "Goldfinger",
+    ] {
+        assert!(!compilations::reads_like_one(title), "{title}");
+    }
+
+    let mut files = album("Greatest Hits", 6);
+    files[0].compilation = true;
+    let issues = run(files.clone());
+    let hint = only(&issues, IssueKind::MaybeCompilation);
+    assert!(hint.kind.is_hint());
+    assert_eq!(hint.files.len(), 5, "the marked file has nothing to change");
+    assert_eq!(hint.artist.as_deref(), Some("Artist"));
+    let fix = hint.fix.as_ref().expect("a fix");
+    assert_eq!(fix.kind, FixKind::MarkCompilation);
+    assert!(edits(fix).iter().all(|(_, change)| *change
+        == FixChange {
+            compilation: Some(Set::Set(true)),
+            ..FixChange::default()
+        }));
+
+    for file in &mut files {
+        file.compilation = true;
+    }
+    assert_eq!(run(files), Vec::new());
+    // Two tracks of a longer one still say what it is; a single only sounds like one.
+    let kinds = |total: u32| -> usize {
+        let mut files = album("Best of You", 2);
+        for file in &mut files {
+            file.track_total = Some(total);
+        }
+        of_kind(&run(files), IssueKind::MaybeCompilation).len()
+    };
+    assert_eq!((kinds(16), kinds(2)), (1, 0));
+}
+
+#[test]
+fn an_issue_about_one_album_names_its_artist_and_a_library_wide_one_does_not() {
+    let mut files = album("One", 3);
+    files[0].year = None;
+    for file in &mut files[1..] {
+        file.year = None;
+    }
+    files.extend(album("Two", 2));
+    files[3].genres = vec!["rock".to_owned()];
+    files[4].genres = vec!["rock".to_owned()];
+    let issues = run(files);
+    let year = only(&issues, IssueKind::MissingYear);
+    assert_eq!(year.artist.as_deref(), Some("Artist"));
+    assert_eq!(
+        year.art.iter().map(|art| art.id()).collect::<Vec<_>>(),
+        ["artOne"]
+    );
+    let genre = only(&issues, IssueKind::NearDuplicateGenre);
+    assert_eq!(genre.artist, None);
+    // The cover on most of its files first.
+    assert_eq!(
+        genre.art.iter().map(|art| art.id()).collect::<Vec<_>>(),
+        ["artOne", "artTwo"]
+    );
+}
+
 #[test]
 fn meta_files_are_reported_and_left_out_of_every_fix_with_their_number() {
     let mut files = album("One", 5);
@@ -1219,6 +1402,49 @@ mod index {
         assert_eq!(meta.files[0].id(), AudioKey::Meta(3).id());
         drop(index);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_tags_of_some_tracks_are_read_from_the_index_in_the_order_asked() {
+        let (index, path) = open("tags-of");
+        put(
+            &index,
+            "A/01.flac",
+            AudioKey::Packets(1),
+            FileTags {
+                genres: vec!["Rock".to_owned(), "Pop".to_owned()],
+                ..tags("First", "Artist One", "Album", 1)
+            },
+            Some(ArtOrigin::Folder),
+        );
+        put(
+            &index,
+            "A/02.flac",
+            AudioKey::Packets(2),
+            tags("Second", "Artist Two", "Album", 2),
+            None,
+        );
+        let all = super::super::check(&index, Options::default()).unwrap();
+        assert_eq!(all.tracks, 2);
+        let of = |key: AudioKey| TrackRef::new(LOCAL_SOURCE_KEY, &key.id()).unwrap();
+        let wanted = [
+            of(AudioKey::Packets(2)),
+            TrackRef::tidal(9),
+            of(AudioKey::Packets(77)),
+            of(AudioKey::Packets(1)),
+        ];
+        let found = tags_of(&index, &wanted).unwrap();
+        let titles: Vec<_> = found.iter().map(|file| file.title.as_deref()).collect();
+        assert_eq!(titles, [Some("Second"), Some("First")]);
+        let first = &found[1];
+        assert_eq!(first.file_name, "01.flac");
+        assert_eq!(first.artists, ["Artist One"]);
+        assert_eq!(first.genres, ["Rock", "Pop"]);
+        assert_eq!(first.cover, CoverNow::Folder);
+        assert!(first.art.is_some() && first.album_ref.is_some() && !first.compilation);
+        assert_eq!(found[0].cover, CoverNow::None);
+        drop(index);
+        let _ = std::fs::remove_dir_all(path);
     }
 
     #[test]

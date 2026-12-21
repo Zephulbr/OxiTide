@@ -1402,46 +1402,60 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   Settings → Sources; hidden, the sidebar shows no dot or number anywhere. The card's description
   gives the count either way, and its *Review* button opens the page. The Hi-Fi Rack shell has no
   sidebar, so there the Settings row is the way in.
-- **Page**: the usual heading with a 14px line under it ("3 issues in 120 files checked"). The issues
-  are grouped by kind, 18 kinds in a fixed order. A kind is a 15px 600-weight heading button (a
-  16px chevron, its name, a pill count on `--surface-3`) that folds its group, with a 13px
-  `--text-muted` one-line explanation under it. The list and the Ignored section stop at 960px, so
-  on a wide window each row's actions sit by its album. Beneath each kind, one row per issue on a
-  two-column grid: the row's button (chevron, the album or folder as the issue calls it with
-  ellipsis, "12 files" in 12px `--text-muted`) and the actions, in order of weight:
-  - the one-click fix, where there is one, worded as its change ("Set year to 1969", "Set album
-    artist to “Aerosmith”", "Number tracks in order", "Use the folder image"; *Fix now* only for a
-    change no wording covers) as the primary compact `Button` with `wrench`. Its value is read from
-    the change itself, as the dialog reads it; a long one is cut with an ellipsis at 340px, the
-    whole text in the tooltip and the accessible name;
-  - *Edit tags…* with `pencil` (the secondary compact `Button`, the `.tool-btn` recipe), which opens
-    the tag editor with the change filled in;
-  - *Ignore*, a quiet text button (`eye-off`, 13px `--text-muted`, `--text` on hover).
-
-  `sparkles` is kept for local mixes and "similar". A hovered or open row sits on `--surface-2`.
-  Under 560px of page width (a container query) the actions drop under the label. An open row
-  lists, indented under the label, the values an
-  inconsistency found with how many files carry each ("1969 · 8 files", "Not set · 2 files"), then
-  the files by title (13px, ellipsis), 20 at first and *Show 50 more* below.
+- **Page** (redrawn 2026-12-22): the usual heading with a 14px line under it ("3 issues in 120 files
+  checked", then a 13px `clock` and how long ago), *Rescan* on the right (disabled while Local scans)
+  and, with two fixes or more, the primary *Review 3 fixes*. Heading, list and Ignored section stop at
+  960px. The issues are in sections by what they do to the library: *Splits your library* (one thing
+  under two names, several genres in one value), *Differs inside an album*, *Missing*, *Tags cannot be
+  edited*. A section is a 16px heading button (its name, a pill count on `--surface-3`, a 15px muted
+  chevron) that folds it, a 13px `--text-muted` line, and its rows in one panel (`--surface-1`, a
+  `--line` border, `--radius-card`, hairlines between rows).
+- **A row** (`TagHealthRow`): a 44px picture, the text, the action, a `…` menu.
+  - The picture (`TagThumb`): the album's cover; up to three covers as a stack when the issue is the
+    whole library's; a dashed square with the `image` icon when a cover is what is missing.
+  - The text: the title at 600, small print beside it (who the album is by, else the kind: "Genre
+    spelled two ways") and a 14px chevron; under it the values found as 12px chips on
+    `--surface-sunken` with their number of files, at most three and "8 more", the one the fix
+    writes with a check and a 60% accent outline; or, with no values, what is missing ("No cover in
+    1 file").
+  - One action leads: the one-click fix worded as its change ("Use “Punk Rock”", "Set year to 1969";
+    *Fix now* only for a change no wording covers) or *Tidy genres…*, primary with `wrench`; else
+    *Edit tags…*, secondary with `pencil`. The fix's value is read from the change itself, as the
+    dialog reads it; a long one is cut at 300px, the whole text in the tooltip and the accessible name.
+    The menu has the rest: *Edit tags…* and *Ignore*.
+  - A hovered or open row sits on `--surface-2`. Open, it explains the kind and lists the values with
+    their files, then the files by title, 20 at first and *Show 50 more*. Under 560px of page width (a
+    container query) the action drops under the text.
+- **Worth a look**: hints that may be right as they are, one row in a dashed panel with no fill, "Not
+  counted" beside the heading: "8 albums look like compilations" with *Mark as compilations…*. They are in
+  no count, and the page still says *Your tags look good* when only hints are left.
 - **Long lists**: only a window of rows is in the page (the first 100, 100 more whenever the end of the
   list scrolls into view), as the Local lists page, so thousands of issues stay smooth. A refresh keeps
-  which kinds are folded and which rows are open.
+  which sections are folded and which rows are open.
 - **Ignored**: a folded section at the end ("Ignored (4)", the same heading button) that opens to a
   muted explanation and one row each (label, kind, *Undo* with `undo-2`, the same compact `Button`).
 - **Empty states**: Local off or without folders (text and *Set up Local*), a library with no finished
   check yet, "Your tags look good" (an h2 with the number of files checked under it in `--text-muted`), and a failed read (the shared error line with *Retry*, above the last good list when there is
   one).
-- **Fix dialog** (`TagFixDialog.svelte`, the shared `Modal` in its `form` layout, 600px, 94vw at
-  most): the one-click fix shows its exact change before anything is written. The title and the
-  `DialogFooter` stay in view and only the change scrolls between them. A line says how many files it
-  changes, the issue's label follows in `--text-muted`, then a *The change* block on `--surface-2`
-  (`--line` border, `--radius-control`) of field and new value pairs (values 600-weight), and the files
-  by title as bordered rows (36px, alternate rows faintly on `--surface-2`). When every file gets its
-  own value (numbering) the block is replaced by "What changes in each file" and each file's row
-  carries its value on the right in tabular figures. A line says how many files are left out because
-  their identity depends on their tags. The footer holds Cancel and *Apply fix* (`wrench`), the shared
-  `Button` (secondary and primary), as the tag editor's does. While it runs the buttons are off and
-  the footer's 12px line reads "Saving 3 of 12…". The report is the tag editor's (§2.11): one 600-weight summary line, the files
+- **The dialog** (`TagFixDialog.svelte`, the shared `Modal` in its `form` layout, 620px, 94vw at
+  most, with an accent chip before the title) shows the exact change before anything is written. The
+  title and the `DialogFooter` stay in view and only the change scrolls between them. After a line
+  that says how many files change:
+  - *Apply this fix*: a block per album (`--line` border, `--radius-control`): its 34px cover, title,
+    artist and year and "12 files" on `--surface-2`, then field by field the old value struck through
+    in `--text-muted`, a 13px chevron and the new one at 600. Different old values each have a line with
+    their number of files. *Show the 12 files* lists the names; when more than four values differ
+    (numbering) the files are listed with a value each instead.
+  - *Review fixes*: a list with a 16px checkbox, the picture, what the issue is about and the same
+    old → new lines; an unticked one drops to 55%. The button counts the ticked ones.
+  - *Mark as compilations*: the same list of albums, without the lines.
+  - *Tidy genres*: a row per value ("Pop, Rock, Metal", its files and who most are by) with its genres as
+    26px pills: picked, a check and an accent outline on 16% accent; dropped, a well with the name
+    struck through. None picked says *Left as it is*.
+
+  A line says how many files are left out because their identity depends on their tags. The footer
+  holds Cancel and the primary button, the shared `Button`, as the tag editor's does. While it runs
+  the buttons are off and the footer's 12px line reads "Saving 3 of 12…". The report is the tag editor's (§2.11): one 600-weight summary line, the files
   that failed with their reasons in words, *Restore* and *Retry the failed files*. Another running
   job (busy) is a plain message on the confirmation, which stays open.
 - **Privacy**: a label, a value and a file's title are the user's own tags. They are shown as text and

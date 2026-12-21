@@ -1,4 +1,5 @@
-import type { TagEdit, TagHealth, TagHealthFix, TagHealthIssue, TagHealthKind } from "./api";
+import type { IndexedTags, TagEdit, TagHealth, TagHealthFix, TagHealthIssue, TagHealthKind } from "./api";
+import type { TrackRef } from "./refs";
 
 /// Fixtures of the tag health report for tests, with the fix shapes T39 pins in
 /// `sources/tag_health.rs` (`every_change_a_fix_can_make_is_one_the_tag_job_accepts`): the
@@ -20,9 +21,35 @@ export function issue(
     subject: `local:album-${label}`,
     album: null,
     label,
+    artist: null,
+    art: [],
     files: [`local:${label}-1`, `local:${label}-2`],
     values: [],
     fix: null,
+    ...over,
+  };
+}
+
+/// What the index says of one file (`local_tags_indexed`); by default a clean track of one album.
+export function indexed(ref: TrackRef, over: Partial<IndexedTags> = {}): IndexedTags {
+  const id = ref.slice(6);
+  return {
+    ref,
+    file_name: `${id}.flac`,
+    title: `Title of ${id}`,
+    artists: ["The Beatles"],
+    album: "Abbey Road",
+    album_ref: "local:abbey",
+    album_artist: "The Beatles",
+    track_number: 7,
+    track_total: 17,
+    disc_number: 1,
+    disc_total: 1,
+    year: 2019,
+    genres: ["Rock"],
+    compilation: false,
+    art: "local:art-abbey",
+    cover: "embedded",
     ...over,
   };
 }
@@ -57,6 +84,8 @@ export const FIXES = {
       edit("b", { trackNumber: { set: 2 } }),
       edit("c", { trackNumber: { set: 3 } }),
     ]),
+  compilation: (...ids: string[]) =>
+    fix("mark_compilation", ids.map((id) => edit(id, { compilation: { set: true } }))),
   folderImage: () =>
     fix("use_folder_image", [edit("a", { frontCover: { set: { source: "folder" } } }), edit("b", { frontCover: { set: { source: "folder" } } })]),
 };
@@ -65,6 +94,7 @@ export function report(over: Partial<TagHealth> = {}): TagHealth {
   const issues = over.issues ?? [];
   return {
     issues,
+    hints: [],
     ignored: [],
     count: issues.length,
     tracks: 120,

@@ -18,6 +18,7 @@ use std::collections::{HashMap, HashSet};
 use unicode_normalization::UnicodeNormalization;
 
 use super::analyze::{build_fix, hashed, leader, tally, values, Tally};
+use super::genres as several;
 use super::load::File;
 use super::split::Folders;
 use super::{FixChange, FixKind, Issue, IssueKind, Set};
@@ -259,14 +260,13 @@ fn artists(files: &[File]) -> Vec<Issue> {
 }
 
 /// Genres, across the library. A value that lists several genres in one ("Pop, Rock") is
-/// not a spelling of anything and is left out. The fix writes each file its own genres
+/// not a spelling of anything and is left out (`genres::several` reports it). The fix writes each file its own genres
 /// with the commonest spelling in place of the others, once.
 fn genres(files: &[File], issues: &mut Vec<Issue>) {
-    let several = |genre: &str| genre.contains(['/', ',', '|', '\\']);
     let groups = by_loose(files.iter().flat_map(|file| {
         file.genres
             .iter()
-            .filter(|genre| !several(genre))
+            .filter(|genre| several::parts(genre).is_none())
             .map(move |genre| (loose(genre), (file, genre.clone())))
     }));
     for (key, members) in groups {
@@ -337,6 +337,8 @@ fn group_issue(
         subject,
         album: None,
         label,
+        artist: None,
+        art: Vec::new(),
         files: ordered.iter().map(|file| file.track_ref()).collect(),
         values: values(tallies, |tally| Some(tally.key.clone())),
         fix,

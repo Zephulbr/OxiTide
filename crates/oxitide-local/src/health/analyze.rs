@@ -11,8 +11,8 @@ use xxhash_rust::xxh3::Xxh3;
 use super::load::File;
 use super::split::{self, Folders};
 use super::{
-    names, numbers, CoverFrom, Fix, FixChange, FixEdit, FixKind, Issue, IssueKind, Options, Set,
-    ValueCount,
+    compilations, genres, names, numbers, CoverFrom, Fix, FixChange, FixEdit, FixKind, Issue,
+    IssueKind, Options, Set, ValueCount, ROW_COVERS,
 };
 use crate::audio_key::LOCAL_SOURCE_KEY;
 use crate::base32::base32_encode;
@@ -90,6 +90,8 @@ pub(super) fn analyze(mut files: Vec<File>, options: Options) -> Vec<Issue> {
     }
     issues.extend(inconsistent_album_artists(&files, &folders));
     issues.extend(names::near_duplicates(&files, &folders));
+    issues.extend(genres::several(&files));
+    describe(&mut issues, &files);
 
     issues.sort_by(|a, b| {
         a.kind
@@ -98,6 +100,30 @@ pub(super) fn analyze(mut files: Vec<File>, options: Options) -> Vec<Issue> {
             .then_with(|| a.subject.cmp(&b.subject))
     });
     issues
+}
+
+/// Gives each issue what its row shows besides the label: covers, and for one album who it
+/// is by. An album with no album artist and several artists is by nobody in particular.
+fn describe(issues: &mut [Issue], files: &[File]) {
+    let by_track: HashMap<&str, &File> = files.iter().map(|f| (f.track.as_str(), f)).collect();
+    for issue in issues {
+        let own: Vec<&File> = issue
+            .files
+            .iter()
+            .filter_map(|track| by_track.get(track.id()).copied())
+            .collect();
+        let covers = tally(own.iter().filter_map(|file| Some((*file, file.art_ref()?))));
+        issue.art = covers
+            .into_iter()
+            .take(ROW_COVERS)
+            .map(|cover| cover.key)
+            .collect();
+        let one_album = issue.album.is_some() || issue.kind == IssueKind::InconsistentAlbumArtist;
+        if one_album && issue.kind != IssueKind::MissingAlbumArtist {
+            issue.artist = Some(commonest(own.iter().filter_map(|file| file.by())))
+                .filter(|by| !by.is_empty());
+        }
+    }
 }
 
 /// Disc, then track (a file without either last), then where the file is: the order an
@@ -157,6 +183,8 @@ pub(super) fn make(
         subject: group.subject.clone(),
         album: group.album.clone(),
         label: group.label.clone(),
+        artist: None,
+        art: Vec::new(),
         files: files.iter().map(|file| file.track_ref()).collect(),
         values,
         fix,
@@ -214,6 +242,7 @@ pub(super) fn values<K>(
             value: show(tally),
             count: u32::try_from(tally.files.len()).unwrap_or(u32::MAX),
             files: tally.files.iter().map(|file| file.track_ref()).collect(),
+            parts: Vec::new(),
         })
         .collect()
 }
@@ -300,6 +329,7 @@ fn album_checks(group: &Group<'_>, options: Options, folders: &Folders, issues: 
     inconsistent_genre(group, issues);
     inconsistent_disc_total(group, issues);
     inconsistent_track_total(group, issues);
+    compilations::check(group, issues);
 }
 
 /// Whether the index made this album from a folder that holds other albums too. An album

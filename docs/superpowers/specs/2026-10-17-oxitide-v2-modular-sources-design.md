@@ -593,6 +593,12 @@ downloads/sync.
     files. Near-duplicates also cover accents, punctuation inside a name, `&` / "and" and a leading
     "The", and are checked for genres too; an artist spelled two ways gets a one-click fix when each
     file credits that one artist. New check: an album with no year.
+  - **Amended 2026-12-22**. *Several genres in one value* ("Pop, Rock, Metal") is one issue, answered by
+    *Tidy genres*: the user picks each value's genres, a comma list starting with its last and a slash
+    list with all. *Worth a look* lists albums whose title reads like a compilation's and offers to set
+    the compilation flag; it is a hint, never counted, and only the flag has an effect (decade mixes
+    leave flagged albums out). The page is in sections, every fix shows old → new by album, and
+    *Review fixes* applies several at once, each with a tick.
 - **V2-D41 — Local pages** (agreed 2026-10-17).
   - **Sidebar group:** Albums (grid; sort by artist / title / year / recently added; genre filter
     chip), Artists (album artists by default, *Show all artists* toggle adds featured / track-only

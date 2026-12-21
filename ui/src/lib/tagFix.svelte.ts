@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import {
   api,
   LOCAL_TAGS_PROGRESS_EVENT,
-  type LocalTags,
+  type IndexedTags,
   type TagEdit,
   type TagFailure,
   type TagHealthIssue,
@@ -11,24 +11,28 @@ import {
   type TagRestored,
 } from "./api";
 import { errorMessage } from "./errors";
-import { createFileNames } from "./fileNames.svelte";
+import { SvelteSet } from "svelte/reactivity";
 import type { TrackRef } from "./refs";
 import { refusalCode, tagEditor } from "./tagEditor.svelte";
+import { mergeEdits, startingPicks, tidyEdits } from "./tagFixView";
+import { issueKey } from "./tagHealthIssues";
 
-/// The one-click fix of a tag health issue (V2-D40): the dialog's state. It shows the exact
-/// change first and writes nothing until the user confirms; then it runs the fix's own `edits`,
-/// unchanged, through T38's job (`local_tags_write`), and shows the job's report with the
-/// editor's words (`tagFailure.ts`). `TagFixDialog.svelte` is the one view of it.
-
-/// Files the confirmation lists at first, and how many more each *Show more* adds.
-export const FILES_FIRST = 20;
-export const FILES_MORE = 50;
+/// The tag health dialog's state (V2-D40). It shows the exact change first, old value beside
+/// new, and writes nothing until the user confirms; then it runs the edits through T38's job
+/// (`local_tags_write`) and shows the job's report with the editor's words (`tagFailure.ts`).
+/// `TagFixDialog.svelte` is the one view of it, in four modes:
+///
+/// - `fix`: one issue's one-click fix, its own `edits` unchanged;
+/// - `review`: the fixes of many issues, each with a tick;
+/// - `compilations`: the albums that look like compilations, each with a tick;
+/// - `tidy`: *Tidy genres*, where the user picks each value's genres.
 
 export type FixPhase = "closed" | "confirm" | "saving" | "report";
+export type FixMode = "fix" | "review" | "compilations" | "tidy";
 
 export interface TagFixDeps {
-  /// The files' titles and names, for listing them.
-  read(refs: TrackRef[]): Promise<LocalTags[]>;
+  /// What the index knows of the files: their names, albums and old values.
+  read(refs: TrackRef[]): Promise<IndexedTags[]>;
   write(job: string, edits: TagEdit[]): Promise<TagReport>;
   restore(ref: TrackRef): Promise<TagRestored>;
   /// Listens for the job's progress; resolves to the unlisten function.
@@ -39,7 +43,7 @@ export interface TagFixDeps {
 }
 
 const defaultDeps: TagFixDeps = {
-  read: (refs) => api.localTagsRead(refs),
+  read: (refs) => api.localTagsIndexed(refs),
   write: (job, edits) => api.localTagsWrite(job, edits),
   restore: (ref) => api.localTagsRestore(ref),
   onProgress: (handler) => listen<TagProgress>(LOCAL_TAGS_PROGRESS_EVENT, (event) => handler(event.payload)),
@@ -47,14 +51,22 @@ const defaultDeps: TagFixDeps = {
   notifySaved: (report) => tagEditor.notifySaved(report),
 };
 
+const hasFix = (issue: TagHealthIssue) => (issue.fix?.edits.length ?? 0) > 0;
+
 export function createTagFix(deps: TagFixDeps = defaultDeps) {
   let phase = $state<FixPhase>("closed");
-  let issue = $state.raw<TagHealthIssue | null>(null);
-  /// The names of the files listed, read a page at a time.
-  const files = createFileNames((refs) => deps.read(refs));
-  let shown = $state(FILES_FIRST);
+  let mode = $state<FixMode>("fix");
+  let issues = $state.raw<TagHealthIssue[]>([]);
+  /// The issues left out of `review` and `compilations`, by `issueKey`.
+  const unticked = new SvelteSet<string>();
+  /// *Tidy genres*: the genres picked for each value, in the issue's order of values.
+  let picks = $state.raw<string[][]>([]);
+  let now = $state.raw<ReadonlyMap<TrackRef, IndexedTags>>(new Map());
+  let nowLoaded = $state(false);
   let progress = $state<{ done: number; total: number; waiting: boolean } | null>(null);
   let jobError = $state("");
+  /// The edits of the last job, for *Retry*.
+  let ran: TagEdit[] = [];
   let saved = $state.raw<TrackRef[]>([]);
   let failed = $state.raw<TagFailure[]>([]);
   let restored = $state.raw<TrackRef[]>([]);
@@ -63,7 +75,18 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
   let run = 0;
   let unlisten: (() => void) | null = null;
 
-  const edits = $derived(issue?.fix?.edits ?? []);
+  const ticked = $derived(issues.filter((issue) => !unticked.has(issueKey(issue))));
+
+  /// What *Apply* writes.
+  const edits = $derived.by((): TagEdit[] => {
+    if (mode === "tidy") return tidyEdits(issues[0]?.values ?? [], picks);
+    // One fix is the fix's own array: nothing mapped, filtered or rebuilt.
+    if (ticked.length === 1) return ticked[0].fix?.edits ?? [];
+    return mergeEdits(ticked.map((issue) => issue.fix?.edits ?? []));
+  });
+
+  /// Files the fixes leave out because their identity depends on their tags.
+  const skipped = $derived(mode === "tidy" ? 0 : ticked.reduce((sum, issue) => sum + (issue.fix?.skipped_meta ?? 0), 0));
 
   function stopListening() {
     unlisten?.();
@@ -74,11 +97,14 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
     run += 1;
     stopListening();
     phase = "closed";
-    issue = null;
-    files.clear();
-    shown = FILES_FIRST;
+    issues = [];
+    unticked.clear();
+    picks = [];
+    now = new Map();
+    nowLoaded = false;
     progress = null;
     jobError = "";
+    ran = [];
     saved = [];
     failed = [];
     restored = [];
@@ -86,13 +112,48 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
     restoring = "";
   }
 
-  /// Opens the dialog for an issue that has a fix.
-  function open(next: TagHealthIssue) {
-    if (phase === "saving" || !next.fix || next.fix.edits.length === 0) return;
+  function begin(next: FixMode, list: TagHealthIssue[], refs: TrackRef[]) {
     reset();
-    issue = next;
+    mode = next;
+    issues = list;
     phase = "confirm";
-    void files.load(next.fix.edits.slice(0, FILES_FIRST).map((edit) => edit.ref));
+    void readNow(refs);
+  }
+
+  /// The old values, all at once: the index answers for hundreds of files in milliseconds.
+  /// Without them the dialog still shows every new value.
+  async function readNow(refs: TrackRef[]) {
+    const mine = run;
+    let files: IndexedTags[] = [];
+    try {
+      files = await deps.read(refs);
+    } catch {
+      // The files stay unnamed and their old values unknown; the view words both.
+    }
+    if (mine !== run) return;
+    now = new Map(files.map((file) => [file.ref, file]));
+    nowLoaded = true;
+  }
+
+  /// Opens the dialog for an issue that has a fix.
+  function open(issue: TagHealthIssue) {
+    if (phase === "saving" || !issue.fix || !hasFix(issue)) return;
+    begin("fix", [issue], issue.fix.edits.map((edit) => edit.ref));
+  }
+
+  /// Opens it on many issues' fixes, all ticked.
+  function openAll(next: "review" | "compilations", list: readonly TagHealthIssue[]) {
+    const fixable = list.filter(hasFix);
+    if (phase === "saving" || fixable.length === 0) return;
+    const refs = new Set(fixable.flatMap((issue) => issue.fix?.edits.map((edit) => edit.ref) ?? []));
+    begin(next, fixable, [...refs]);
+  }
+
+  /// Opens *Tidy genres* on the several-genres issue, each value with its starting picks.
+  function openTidy(issue: TagHealthIssue) {
+    if (phase === "saving" || issue.values.length === 0) return;
+    begin("tidy", [issue], [...issue.files]);
+    picks = issue.values.map(startingPicks);
   }
 
   function close() {
@@ -100,14 +161,24 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
     reset();
   }
 
-  /// Lists more of the files the fix touches.
-  function showMore() {
-    shown = Math.min(edits.length, shown + FILES_MORE);
-    void files.load(edits.slice(0, shown).map((edit) => edit.ref));
+  function toggle(issue: TagHealthIssue) {
+    if (phase !== "confirm") return;
+    const key = issueKey(issue);
+    if (unticked.has(key)) unticked.delete(key);
+    else unticked.add(key);
+  }
+
+  /// Picks or drops one genre of the value at `index`.
+  function togglePick(index: number, name: string) {
+    if (phase !== "confirm" || !picks[index]) return;
+    const own = picks[index];
+    const next = own.includes(name) ? own.filter((genre) => genre !== name) : [...own, name];
+    picks = picks.map((list, at) => (at === index ? next : list));
   }
 
   async function runJob(list: TagEdit[]) {
     jobError = "";
+    ran = list;
     progress = { done: 0, total: list.length, waiting: false };
     phase = "saving";
     const job = deps.newJob();
@@ -127,7 +198,6 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
       failed = report.failed;
       phase = "report";
       if (report.saved.length > 0) deps.notifySaved(report);
-      void files.load(report.failed.map((failure) => failure.ref).slice(0, FILES_FIRST));
     } catch (error) {
       if (mine !== run) return;
       // A refused job (busy, too many files) wrote nothing: back to the confirmation, with the reason.
@@ -142,19 +212,17 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
     }
   }
 
-  /// Confirmed: writes the fix's own edits, unchanged.
+  /// Confirmed: writes the edits.
   async function apply() {
-    const fix = issue?.fix;
-    if (phase !== "confirm" || !fix || fix.edits.length === 0) return;
-    await runJob(fix.edits);
+    if (phase !== "confirm" || edits.length === 0) return;
+    await runJob(edits);
   }
 
   /// Runs the files that failed again, with the same edits.
   async function retry() {
-    const fix = issue?.fix;
-    if (phase !== "report" || !fix || failed.length === 0) return;
+    if (phase !== "report" || failed.length === 0) return;
     const again = new Set(failed.map((failure) => failure.ref));
-    await runJob(fix.edits.filter((edit) => again.has(edit.ref)));
+    await runJob(ran.filter((edit) => again.has(edit.ref)));
   }
 
   async function restore(ref: TrackRef) {
@@ -181,17 +249,29 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
     get phase() {
       return phase;
     },
-    get issue() {
-      return issue;
+    get mode() {
+      return mode;
+    },
+    get issues() {
+      return issues;
+    },
+    get tickedCount() {
+      return ticked.length;
     },
     get edits() {
       return edits;
     },
-    get names() {
-      return files.names;
+    get skipped() {
+      return skipped;
     },
-    get shown() {
-      return shown;
+    get picks() {
+      return picks;
+    },
+    get now() {
+      return now;
+    },
+    get nowLoaded() {
+      return nowLoaded;
     },
     get progress() {
       return progress;
@@ -214,9 +294,13 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
     get restoring() {
       return restoring;
     },
+    isTicked: (issue: TagHealthIssue) => !unticked.has(issueKey(issue)),
     open,
+    openAll,
+    openTidy,
     close,
-    showMore,
+    toggle,
+    togglePick,
     apply,
     retry,
     restore,
