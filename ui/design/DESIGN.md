@@ -429,9 +429,10 @@ instead: a container query picks a whole-card count, and each card takes the wid
 leaves 0.4 of the next peeking past the edge (190–220px and 136–152px at usual widths),
 under the row's 72px edge fade. Every cover carries a 1px `--line` ring and `--shadow-cover`. Playlist
 covers keep sharp corners, and the old offset "stacked sleeve" box behind them is gone.
-Full-length albums (release type `ALBUM`, `media.isAlbumRelease`) have fully square covers
-(radius 0) everywhere they show as albums: cards, the album page header, search rows. EPs,
-singles and albums of unknown type keep the card radius.
+Records (release type `ALBUM` or `EP`, `media.isRecordRelease`) have fully square covers
+(radius 0) everywhere they show as albums: cards, the album page header, search rows.
+Singles and releases of unknown type keep the card radius. A single's card also says so
+before its artists or subtitle ("Single · Old Gods of Asgard"); an unknown type gets no label.
 Hover: the card's own cover colour (`--card-tint`, a registered colour, from
 `lib/coverTint.ts` → `analyze_cover`, prefetched as cards scroll into view; Local's album and
 artist cards too, from their `local:` cover, V2 M6 T48) spreads from

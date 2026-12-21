@@ -5,6 +5,7 @@
   import Loading from "../lib/components/Loading.svelte";
   import MediaCard from "../lib/components/MediaCard.svelte";
   import { cardRowFromPageItem } from "../lib/cardRows";
+  import { isSingle } from "../lib/media";
   import type { Nav } from "../lib/nav.svelte";
   import { t } from "../lib/i18n.svelte";
 
@@ -12,9 +13,11 @@
 
   let items = $state<PageItem[]>([]);
   /// The purchases as cards, converted once when the list arrives. A card
-  /// without a subtitle shows its type.
+  /// without a subtitle shows its type (a single's card already names it).
   const cards = $derived(
-    items.map((item) => cardRowFromPageItem(item.subtitle ? item : { ...item, subtitle: item.item_type })),
+    items.map((item) =>
+      cardRowFromPageItem(item.subtitle || isSingle(item) ? item : { ...item, subtitle: item.item_type }),
+    ),
   );
   let loading = $state(true);
   let error = $state("");

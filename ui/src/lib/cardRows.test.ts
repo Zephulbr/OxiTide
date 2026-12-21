@@ -16,7 +16,8 @@ describe("cardRowFromPageItem", () => {
       title: "Record",
       subtitle: "2019",
       art: "tidal:a1b2c3d4-0000-4000-8000-000000000001",
-      full_album: false,
+      record: false,
+      single: false,
       id: "42",
       route: { name: "album", id: "tidal:42" },
       target: { kind: "album", id: "tidal:42", title: "Record" },
@@ -24,9 +25,10 @@ describe("cardRowFromPageItem", () => {
     });
   });
 
-  it("marks a full-length album, not an EP", () => {
-    expect(cardRowFromPageItem(item({ release_type: "ALBUM" })).full_album).toBe(true);
-    expect(cardRowFromPageItem(item({ release_type: "EP" })).full_album).toBe(false);
+  it("marks albums and EPs as records, and singles as singles", () => {
+    expect(cardRowFromPageItem(item({ release_type: "ALBUM" }))).toMatchObject({ record: true, single: false });
+    expect(cardRowFromPageItem(item({ release_type: "EP" }))).toMatchObject({ record: true, single: false });
+    expect(cardRowFromPageItem(item({ release_type: "SINGLE" }))).toMatchObject({ record: false, single: true });
   });
 
   it("links the artists the item credits", () => {
@@ -101,7 +103,8 @@ describe("card rows from the shared summaries", () => {
       subtitle: "Local artist",
       art: "local:f3k9a",
       artists: [{ ref: "local:artist-1", name: "Local artist" }],
-      full_album: false,
+      record: false,
+      single: false,
       id: "local:album-1",
       route: { name: "album", id: "local:album-1" },
       target: { kind: "album", id: "local:album-1", title: "Local LP" },
@@ -116,7 +119,8 @@ describe("card rows from the shared summaries", () => {
       subtitle: null,
       art: null,
       artists: [],
-      full_album: false,
+      record: false,
+      single: false,
       id: "local:artist-1",
       route: { name: "artist", id: "local:artist-1" },
       target: null,
