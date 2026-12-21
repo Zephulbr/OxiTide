@@ -456,6 +456,24 @@ fn a_tie_has_no_commonest_value_and_so_no_fix() {
 }
 
 #[test]
+fn an_album_with_no_year_at_all_is_missing_it_and_does_not_differ() {
+    let mut files = album("One", 3);
+    for file in &mut files {
+        file.year = None;
+    }
+    let issues = run(files.clone());
+    assert_eq!(issues.len(), 1, "{issues:#?}");
+    let missing = only(&issues, IssueKind::MissingYear);
+    assert_eq!(missing.files.len(), 3);
+    assert_eq!(missing.fix, None);
+
+    files[0].year = Some(1968);
+    let issues = run(files);
+    assert!(of_kind(&issues, IssueKind::MissingYear).is_empty());
+    only(&issues, IssueKind::InconsistentYear);
+}
+
+#[test]
 fn a_missing_year_is_never_the_value_a_fix_writes() {
     let mut files = album("One", 5);
     for file in files.iter_mut().take(3) {
@@ -738,16 +756,36 @@ fn a_various_artists_album_does_not_take_in_an_artists_own_one() {
 // Near-duplicates
 
 #[test]
-fn loose_keys_ignore_case_spaces_and_trailing_punctuation_only() {
+fn loose_keys_are_a_name_without_its_spelling() {
     assert_eq!(loose("Beatles"), loose("beatles "));
     assert_eq!(loose("Beatles"), loose("Beatles."));
     assert_eq!(loose("R.E.M."), loose("R.E.M"));
-    assert_eq!(loose("  The   Beatles  "), loose("the beatles"));
+    assert_eq!(loose("  The   Beatles  "), loose("beatles"));
+    assert_eq!(loose("Beatles, The"), loose("The Beatles"));
+    assert_eq!(loose("Punk-Rock"), loose("Punk Rock"));
+    assert_eq!(loose("Mr. Mister"), loose("Mr Mister"));
+    assert_eq!(loose("Guns N\u{2019} Roses"), loose("Guns N Roses"));
+    assert_eq!(
+        loose("Blue \u{d6}yster Cult"),
+        loose("The Blue Oyster Cult")
+    );
+    assert_eq!(loose("Drum & Bass"), loose("Drum and Bass"));
+    assert_eq!(
+        loose("Florence + the Machine"),
+        loose("Florence & The Machine")
+    );
+    // No letters are joined, and a word is never dropped.
+    assert_eq!(loose("AC/DC"), loose("AC-DC"));
     assert_ne!(loose("AC/DC"), loose("ACDC"));
-    assert_ne!(loose("Mr. Mister"), loose("Mr Mister"));
-    // A name of nothing but punctuation keeps it.
+    assert_ne!(loose("Hits"), loose("Hits 2"));
+    assert_ne!(loose("+44"), loose("44"));
+    assert_eq!(loose("The The"), "the", "one word is always left");
+    // A name of little but punctuation keeps it.
     assert_eq!(loose("!!!"), "!!!");
     assert_ne!(loose("!!!"), loose("???"));
+    assert_ne!(loose("-M-"), loose("M"));
+    // Marks that make another letter stay: these are two words, not one.
+    assert_ne!(loose("\u{304c}\u{304f}"), loose("\u{304b}\u{304f}"));
 }
 
 #[test]
@@ -857,16 +895,105 @@ fn album_titles_with_no_album_artist_in_a_flat_folder_are_compared_per_artist() 
 }
 
 #[test]
-fn near_duplicate_track_artists_never_get_a_one_click_fix() {
-    let mut files = album("One", 3);
+fn near_duplicate_track_artists_get_a_fix_only_where_each_file_credits_that_one() {
+    let mut files = album("One", 4);
     files[0].credits = vec![credit("a-1", "Beatles")];
-    files[1].credits = vec![credit("a-2", "beatles ")];
-    files[2].credits = vec![credit("a-3", "Beatles.")];
-    let issues = run(files);
+    files[1].credits = vec![credit("a-1", "Beatles")];
+    files[2].credits = vec![credit("a-2", "beatles ")];
+    files[3].credits = vec![credit("a-3", "The Beatles")];
+    let issues = run(files.clone());
     let group = only(&issues, IssueKind::NearDuplicateArtist);
     assert_eq!(group.subject, "beatles");
     assert_eq!(group.values.len(), 3);
-    assert_eq!(group.fix, None);
+    let fix = group.fix.as_ref().unwrap();
+    let change = FixChange {
+        artists: Some(Set::Set(vec!["Beatles".to_owned()])),
+        ..FixChange::default()
+    };
+    assert_eq!(
+        edits(fix),
+        vec![
+            ("pOne03".to_owned(), change.clone()),
+            ("pOne04".to_owned(), change),
+        ]
+    );
+
+    // One of the odd ones credits a second artist: its list is for the editor.
+    files[3].credits.push(credit("a-4", "Billy Preston"));
+    assert_eq!(only(&run(files), IssueKind::NearDuplicateArtist).fix, None);
+}
+
+#[test]
+fn an_artist_spelled_two_ways_as_the_album_artist_too_is_one_row() {
+    // The owner's library: eight albums by the band, one by "The" band.
+    let mut files = Vec::new();
+    for (title, artist) in [
+        ("Spectres", "Blue \u{d6}yster Cult"),
+        ("Mirrors", "Blue \u{d6}yster Cult"),
+        ("Tyranny", "The Blue \u{d6}yster Cult"),
+    ] {
+        files.extend(in_flat_folder(artist, title, 3, true));
+    }
+    let issues = run(files.clone());
+    assert_eq!(issues.len(), 1, "{issues:#?}");
+    let group = only(&issues, IssueKind::NearDuplicateArtist);
+    assert_eq!(group.label, "Blue \u{d6}yster Cult");
+    assert_eq!(group.files.len(), 9);
+    let fix = group.fix.as_ref().unwrap();
+    assert_eq!(fix.edits.len(), 3);
+    assert_eq!(
+        fix.edits[0].change,
+        FixChange {
+            artists: Some(Set::Set(vec!["Blue \u{d6}yster Cult".to_owned()])),
+            ..album_artist("Blue \u{d6}yster Cult")
+        }
+    );
+
+    // An album artist to change on a file whose artist is right is a row of its own.
+    files[0].album_artist = Some("The Blue \u{d6}yster Cult".to_owned());
+    let issues = run(files);
+    only(&issues, IssueKind::NearDuplicateArtist);
+    only(&issues, IssueKind::NearDuplicateAlbumArtist);
+}
+
+#[test]
+fn a_genre_spelled_two_ways_is_written_one_way_beside_the_files_other_genres() {
+    let genres = |list: &[&str]| -> Vec<String> { list.iter().map(|g| (*g).to_owned()).collect() };
+    let mut files = Vec::new();
+    for (title, list) in [
+        ("A", &["Punk Rock"][..]),
+        ("B", &["Punk Rock"]),
+        ("C", &["Rock", "Punk-Rock"]),
+        ("D", &["punk rock", "Punk Rock", "Punk-Rock"]),
+        // Several genres in one value: not a spelling of either.
+        ("E", &["Hip-Hop/Rap"]),
+        ("F", &["Hip Hop, Rap"]),
+    ] {
+        let mut file = track(title, 1);
+        file.genres = genres(list);
+        files.push(file);
+    }
+    let issues = run(files);
+    let group = only(&issues, IssueKind::NearDuplicateGenre);
+    assert_eq!(
+        (group.subject.as_str(), group.label.as_str()),
+        ("punk rock", "Punk Rock")
+    );
+    assert_eq!(refs(group), ["pA01", "pB01", "pC01", "pD01"]);
+    let fix = group.fix.as_ref().unwrap();
+    assert_eq!(fix.kind, FixKind::MostCommonSpelling);
+    assert_eq!(fix.value.as_deref(), Some("Punk Rock"));
+    let set = |list: &[&str]| FixChange {
+        genres: Some(Set::Set(genres(list))),
+        ..FixChange::default()
+    };
+    assert_eq!(
+        edits(fix),
+        vec![
+            ("pC01".to_owned(), set(&["Rock", "Punk Rock"])),
+            ("pD01".to_owned(), set(&["Punk Rock"])),
+        ]
+    );
 }
 
 // ---------------------------------------------------------------------------

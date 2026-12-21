@@ -1148,6 +1148,7 @@ export type TagHealthKind =
   | "missing_title"
   | "missing_artist"
   | "missing_album"
+  | "missing_year"
   | "missing_cover"
   | "missing_track_number"
   | "duplicate_track_number"
@@ -1160,6 +1161,7 @@ export type TagHealthKind =
   | "near_duplicate_album_title"
   | "near_duplicate_album_artist"
   | "near_duplicate_artist"
+  | "near_duplicate_genre"
   | "not_reliable";
 /** One value of a field and the files that carry it; `value` is `null` when the field is missing. */
 export interface TagHealthValue {

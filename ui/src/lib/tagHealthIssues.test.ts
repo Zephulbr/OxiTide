@@ -21,6 +21,9 @@ describe("fixLabel", () => {
     expect(label(FIXES.year())).toBe(t("tagHealth.fixTo.year", { value: "1969" }));
     expect(label(FIXES.albumArtist())).toBe(t("tagHealth.fixTo.albumArtist", { value: "The Beatles" }));
     expect(label(FIXES.spelling())).toBe(t("tagHealth.fixTo.spelling", { value: "Abbey Road" }));
+    // One spelling, to two fields or among each file's other genres.
+    expect(label(FIXES.artistSpelling())).toBe(t("tagHealth.fixTo.spelling", { value: "Blue Öyster Cult" }));
+    expect(label(FIXES.genreSpelling())).toBe(t("tagHealth.fixTo.spelling", { value: "Punk Rock" }));
     expect(label(FIXES.numbering())).toBe(t("tagHealth.fixTo.numberInOrder"));
     expect(label(FIXES.folderImage())).toBe(t("tagHealth.fixTo.folderImage"));
     // A list of genres reads as one value ("Rock and Pop"), never a key or a raw array.
@@ -39,8 +42,8 @@ describe("fixLabel", () => {
 });
 
 describe("the kinds", () => {
-  it("has the sixteen kinds, each with a name and an explanation that are real messages", () => {
-    expect(KIND_ORDER).toHaveLength(16);
+  it("has the eighteen kinds, each with a name and an explanation that are real messages", () => {
+    expect(KIND_ORDER).toHaveLength(18);
     for (const kind of KIND_ORDER) {
       const { name, help } = KIND_TEXT[kind];
       // A message that is missing reads back as its key.
@@ -89,6 +92,7 @@ describe("what Fix… hands the editor", () => {
 
   it("is nothing when the files get different numbers, or when there is no fix", () => {
     expect(prefillFor(issue("duplicate_track_number", "A", { fix: FIXES.numbering() }))).toBeUndefined();
+    expect(prefillFor(issue("near_duplicate_genre", "A", { fix: FIXES.genreSpelling() }))).toBeUndefined();
     expect(prefillFor(issue("missing_title", "A"))).toBeUndefined();
     expect(prefillFor(issue("missing_title", "A", { fix: fix("most_common_value", []) }))).toBeUndefined();
   });

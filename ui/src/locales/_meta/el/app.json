@@ -9019,6 +9019,16 @@
     "source": "50e11943",
     "draft": "ca9050ec"
   },
+  "tagHealth.kind.missingYear": {
+    "status": "machine",
+    "source": "a4699e73",
+    "draft": "95d7db57"
+  },
+  "tagHealth.help.missingYear": {
+    "status": "machine",
+    "source": "4ef00d0a",
+    "draft": "a8f5327c"
+  },
   "tagHealth.kind.missingCover": {
     "status": "machine",
     "source": "5fbf66d4",
@@ -9116,8 +9126,8 @@
   },
   "tagHealth.help.nearDuplicateAlbumTitle": {
     "status": "machine",
-    "source": "e4ec27ab",
-    "draft": "a33ef424"
+    "source": "2eaa2e43",
+    "draft": "d48d47d9"
   },
   "tagHealth.kind.nearDuplicateAlbumArtist": {
     "status": "machine",
@@ -9126,8 +9136,8 @@
   },
   "tagHealth.help.nearDuplicateAlbumArtist": {
     "status": "machine",
-    "source": "e56fa414",
-    "draft": "bb2629e6"
+    "source": "d27d6cab",
+    "draft": "d5d8c7fe"
   },
   "tagHealth.kind.nearDuplicateArtist": {
     "status": "machine",
@@ -9136,8 +9146,18 @@
   },
   "tagHealth.help.nearDuplicateArtist": {
     "status": "machine",
-    "source": "616a419a",
-    "draft": "a2d61cc9"
+    "source": "201c5051",
+    "draft": "0f379632"
+  },
+  "tagHealth.kind.nearDuplicateGenre": {
+    "status": "machine",
+    "source": "5f44c0fb",
+    "draft": "43912a3a"
+  },
+  "tagHealth.help.nearDuplicateGenre": {
+    "status": "machine",
+    "source": "0bd72ae1",
+    "draft": "090b0268"
   },
   "tagHealth.kind.notReliable": {
     "status": "machine",

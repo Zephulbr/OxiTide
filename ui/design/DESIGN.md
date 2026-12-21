@@ -1403,7 +1403,7 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   gives the count either way, and its *Review* button opens the page. The Hi-Fi Rack shell has no
   sidebar, so there the Settings row is the way in.
 - **Page**: the usual heading with a 14px line under it ("3 issues in 120 files checked"). The issues
-  are grouped by kind, 16 kinds in a fixed order. A kind is a 15px 600-weight heading button (a
+  are grouped by kind, 18 kinds in a fixed order. A kind is a 15px 600-weight heading button (a
   16px chevron, its name, a pill count on `--surface-3`) that folds its group, with a 13px
   `--text-muted` one-line explanation under it. The list and the Ignored section stop at 960px, so
   on a wide window each row's actions sit by its album. Beneath each kind, one row per issue on a

@@ -212,6 +212,10 @@ service, the cache and the commands' logic are `sources/tag_health.rs`; the igno
 - **Kinds** are `IssueKind` (`snake_case` strings, the same strings the ignores store). A `subject` is an album
   ref, `folder:<id>` (files with no album), `albumdir:<id>` (files of one folder sharing an album title) or, for
   a library-wide group, its normalised name; **a subject, label and value hold tag values: never log them**.
+- **Spellings** (`names::loose`): two names are one written two ways when they differ only in case, spaces,
+  punctuation, accents on Latin letters, `&` / "and", or a leading "The". The key only proposes (the index still groups
+  by `normalize_name`); a genre value that lists several ("Pop, Rock") is not compared. An artist gets a fix only when
+  every file it changes credits that one artist, and joins the album artist's row when both are the same files.
 - **Fixes only offer what the job accepts**: files with a `meta:` key are left out and counted
   (`skipped_meta`), a tie offers none, and a numbering or total that the editor's own validation would refuse
   (`number_above_total`, `total_without_number`) is not offered. Tests pin the wire shape by reading it with

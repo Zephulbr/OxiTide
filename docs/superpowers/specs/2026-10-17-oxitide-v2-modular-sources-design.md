@@ -587,6 +587,12 @@ downloads/sync.
     stored per album + issue in `library.db` (so it is backed up) and listed under "Ignored" to undo.
   - Results recompute after each scan and save; the issue count shows on the sidebar entry and the
     Local card in Settings → Sources.
+  - **Amended 2026-12-21** (owner's library: 743 files in one folder). In a folder that holds several
+    albums, files of one title are one album only when they name the same artist and their track
+    numbers do not clash, and no fix writes one artist's name, year, genre or numbering to another's
+    files. Near-duplicates also cover accents, punctuation inside a name, `&` / "and" and a leading
+    "The", and are checked for genres too; an artist spelled two ways gets a one-click fix when each
+    file credits that one artist. New check: an album with no year.
 - **V2-D41 — Local pages** (agreed 2026-10-17).
   - **Sidebar group:** Albums (grid; sort by artist / title / year / recently added; genre filter
     chip), Artists (album artists by default, *Show all artists* toggle adds featured / track-only

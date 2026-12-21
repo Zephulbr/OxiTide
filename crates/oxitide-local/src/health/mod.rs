@@ -17,14 +17,16 @@
 //! |---|---|---|
 //! | `missing_title`, `missing_artist` | album or folder | a file has no title / no artist |
 //! | `missing_album` | folder | files with no album title |
+//! | `missing_year` | album | no file has a year (some without one is `inconsistent_year`) |
 //! | `missing_cover` | album | a file has no cover, or only a folder image (no embedded cover) |
 //! | `missing_track_number` | album | a file has no track number |
 //! | `duplicate_track_number` | album | two files of one disc share a number |
 //! | `missing_album_artist` | album | no album artist, more than one track artist |
 //! | `inconsistent_album_artist` | files of one folder with one album title | the album artist differs (or is missing on some); see below |
 //! | `inconsistent_year`, `_genre`, `_disc_total`, `_track_total` | album | the values differ |
-//! | `near_duplicate_album_title` | one album artist (or folder) | titles differ only by case, spaces or trailing punctuation |
-//! | `near_duplicate_album_artist`, `near_duplicate_artist` | library | names differ only by case, spaces or trailing punctuation |
+//! | `near_duplicate_album_title` | one album artist (or folder) | titles differ only in spelling (`names`: case, spaces, punctuation, accents, a leading "The") |
+//! | `near_duplicate_album_artist`, `near_duplicate_artist` | library | names differ only in spelling; one row when it is the same files' artist and album artist |
+//! | `near_duplicate_genre` | library | genres differ only in spelling |
 //! | `not_reliable` | album or folder | the audio key is a `meta:` key (V2-D32) |
 //!
 //! # Flat folders
@@ -82,6 +84,7 @@ pub enum IssueKind {
     MissingTitle,
     MissingArtist,
     MissingAlbum,
+    MissingYear,
     MissingCover,
     MissingTrackNumber,
     DuplicateTrackNumber,
@@ -94,15 +97,17 @@ pub enum IssueKind {
     NearDuplicateAlbumTitle,
     NearDuplicateAlbumArtist,
     NearDuplicateArtist,
+    NearDuplicateGenre,
     NotReliable,
 }
 
 impl IssueKind {
     /// Every kind, in the order issues are listed.
-    pub const ALL: [IssueKind; 16] = [
+    pub const ALL: [IssueKind; 18] = [
         IssueKind::MissingTitle,
         IssueKind::MissingArtist,
         IssueKind::MissingAlbum,
+        IssueKind::MissingYear,
         IssueKind::MissingCover,
         IssueKind::MissingTrackNumber,
         IssueKind::DuplicateTrackNumber,
@@ -115,6 +120,7 @@ impl IssueKind {
         IssueKind::NearDuplicateAlbumTitle,
         IssueKind::NearDuplicateAlbumArtist,
         IssueKind::NearDuplicateArtist,
+        IssueKind::NearDuplicateGenre,
         IssueKind::NotReliable,
     ];
 
@@ -124,6 +130,7 @@ impl IssueKind {
             IssueKind::MissingTitle => "missing_title",
             IssueKind::MissingArtist => "missing_artist",
             IssueKind::MissingAlbum => "missing_album",
+            IssueKind::MissingYear => "missing_year",
             IssueKind::MissingCover => "missing_cover",
             IssueKind::MissingTrackNumber => "missing_track_number",
             IssueKind::DuplicateTrackNumber => "duplicate_track_number",
@@ -136,6 +143,7 @@ impl IssueKind {
             IssueKind::NearDuplicateAlbumTitle => "near_duplicate_album_title",
             IssueKind::NearDuplicateAlbumArtist => "near_duplicate_album_artist",
             IssueKind::NearDuplicateArtist => "near_duplicate_artist",
+            IssueKind::NearDuplicateGenre => "near_duplicate_genre",
             IssueKind::NotReliable => "not_reliable",
         }
     }
@@ -218,6 +226,8 @@ pub struct FixEdit {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FixChange {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artists: Option<Set<Vec<String>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub album: Option<Set<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]

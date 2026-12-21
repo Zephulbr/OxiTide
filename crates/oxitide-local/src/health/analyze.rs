@@ -287,6 +287,15 @@ fn album_checks(group: &Group<'_>, options: Options, folders: &Folders, issues: 
         return;
     }
     numbers::check(group, issues);
+    if group.files.iter().all(|file| file.year.is_none()) {
+        issues.push(make(
+            IssueKind::MissingYear,
+            group,
+            &group.files,
+            Vec::new(),
+            None,
+        ));
+    }
     inconsistent_year(group, issues);
     inconsistent_genre(group, issues);
     inconsistent_disc_total(group, issues);

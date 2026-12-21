@@ -43,6 +43,14 @@ export const FIXES = {
     fix("most_common_spelling", [edit("a", { album: { set: "Abbey Road" } }), edit("b", { album: { set: "Abbey Road" } })], {
       value: "Abbey Road",
     }),
+  artistSpelling: () =>
+    fix("most_common_spelling", [edit("a", { artists: { set: ["Blue Öyster Cult"] }, albumArtist: { set: "Blue Öyster Cult" } })], {
+      value: "Blue Öyster Cult",
+    }),
+  genreSpelling: () =>
+    fix("most_common_spelling", [edit("a", { genres: { set: ["Punk Rock"] } }), edit("b", { genres: { set: ["Rock", "Punk Rock"] } })], {
+      value: "Punk Rock",
+    }),
   numbering: () =>
     fix("number_in_order", [
       edit("a", { trackNumber: { set: 1 } }),

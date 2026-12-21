@@ -799,6 +799,11 @@ mod tests {
                 front_cover: Some(Set::Set(CoverFrom::Folder)),
                 ..FixChange::default()
             },
+            FixChange {
+                artists: Some(Set::Set(vec!["The Beatles".to_owned()])),
+                album_artist: Some(Set::Set("The Beatles".to_owned())),
+                ..FixChange::default()
+            },
         ];
         let wire: Vec<serde_json::Value> = changes
             .iter()
@@ -828,6 +833,14 @@ mod tests {
                 "discTotal": {"set": 2},
                 "year": {"set": "1969"},
                 "genres": {"set": ["Rock", "Pop"]},
+            })
+        );
+
+        assert_eq!(
+            wire[5]["change"],
+            serde_json::json!({
+                "artists": {"set": ["The Beatles"]},
+                "albumArtist": {"set": "The Beatles"},
             })
         );
 

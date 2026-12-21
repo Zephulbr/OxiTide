@@ -12,6 +12,7 @@ export const KIND_TEXT: Record<TagHealthKind, { name: MessageKey; help: MessageK
   missing_title: { name: "tagHealth.kind.missingTitle", help: "tagHealth.help.missingTitle" },
   missing_artist: { name: "tagHealth.kind.missingArtist", help: "tagHealth.help.missingArtist" },
   missing_album: { name: "tagHealth.kind.missingAlbum", help: "tagHealth.help.missingAlbum" },
+  missing_year: { name: "tagHealth.kind.missingYear", help: "tagHealth.help.missingYear" },
   missing_cover: { name: "tagHealth.kind.missingCover", help: "tagHealth.help.missingCover" },
   missing_track_number: { name: "tagHealth.kind.missingTrackNumber", help: "tagHealth.help.missingTrackNumber" },
   duplicate_track_number: {
@@ -42,6 +43,7 @@ export const KIND_TEXT: Record<TagHealthKind, { name: MessageKey; help: MessageK
     help: "tagHealth.help.nearDuplicateAlbumArtist",
   },
   near_duplicate_artist: { name: "tagHealth.kind.nearDuplicateArtist", help: "tagHealth.help.nearDuplicateArtist" },
+  near_duplicate_genre: { name: "tagHealth.kind.nearDuplicateGenre", help: "tagHealth.help.nearDuplicateGenre" },
   not_reliable: { name: "tagHealth.kind.notReliable", help: "tagHealth.help.notReliable" },
 };
 
@@ -183,16 +185,20 @@ const SET_FIELD: Partial<Record<keyof TagChange, MessageKey>> = {
 
 /// The one-click fix's button says the change it makes ("Set year to 1969"), or `null` when
 /// the issue has none. The value comes from the change itself, as in the dialog, so the two
-/// cannot disagree; a change no wording covers falls back to *Fix now*.
+/// cannot disagree; a change no wording covers falls back to *Fix now*. A spelling is the fix's
+/// own value: it can go to two fields (an artist and the album artist) or sit among each
+/// file's other genres, so no one line of the change is it.
 export function fixLabel(issue: Pick<TagHealthIssue, "fix">): string | null {
   const fix = issue.fix;
   if (!fix) return null;
   if (fix.kind === "number_in_order") return t("tagHealth.fixTo.numberInOrder");
   if (fix.kind === "use_folder_image") return t("tagHealth.fixTo.folderImage");
+  if (fix.kind === "most_common_spelling" && fix.value !== null) {
+    return t("tagHealth.fixTo.spelling", { value: fix.value });
+  }
   const lines = sharedChange(fix.edits);
   if (lines?.length === 1) {
     const [line] = lines;
-    if (fix.kind === "most_common_spelling") return t("tagHealth.fixTo.spelling", { value: line.value });
     const key = SET_FIELD[line.field];
     if (key) return t(key, { value: line.value });
   }
