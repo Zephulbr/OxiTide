@@ -1,0 +1,35 @@
+# Welcome to OxiTide 2.0: owner smoke
+
+**Status:** open.
+
+- Spec: `docs/superpowers/specs/2026-12-22-oxitide-welcome-2-design.md`; design: `ui/design/DESIGN.md` §2.21.
+- Open it with Settings → System → Updates → **What's new in 2.0** (2.x builds), or in a dev build
+  (`npm --prefix ui run app:dev`) with Settings → Developer → **Major update**, then Update now and Restart now.
+
+## A. The screen
+
+- [ ] The sleeves are dealt out; sweeping across them brings each forward, and the room's colour follows only where
+      the pointer rests. No record shows.
+- [ ] A click on a sleeve or a name opens its page: the stack shrinks into the corner and that sleeve's record comes out.
+- [ ] Each step lights its line, acts itself out, and its arrow ends at the right part.
+- [ ] Pointing at a small sleeve lifts it and says "Go to …"; a click goes there. "Up next" reads as a button.
+- [ ] Arrange your sidebar: the pencil, dragging a row, an eye, Stacked and Switcher work, and the real sidebar is as
+      it was afterwards.
+- [ ] TIDAL Connect: Show Connect devices, a speaker, then Stop.
+- [ ] Arrow keys, Enter and Escape; Escape on a page goes back, on the start it closes. Music and volume do not react.
+- [ ] Release notes open over it, and closing them leaves it open.
+
+## B. "Try it", each from its own page
+
+- [ ] Add a folder: Settings, at the music folders.
+- [ ] Arrange my sidebar: the real sidebar starts arranging, also when it was collapsed.
+- [ ] Open the output menu: the real menu opens. With no track loaded: Settings, at the output devices.
+- [ ] Make a playlist: the dialog for a new playlist.
+
+## C. Around it
+
+- [ ] The smallest window, a maximized one, and a zoomed one (Ctrl + plus).
+- [ ] In Studio, in the light theme and in Hi-Fi Rack it looks the same; Rack shows no button on Arrange your sidebar
+      and TIDAL Connect.
+- [ ] Your language: the texts fit and read well.
+- [ ] The update itself: a 1.x install updated to 2.0 shows it once, after the login or setup, and not again.

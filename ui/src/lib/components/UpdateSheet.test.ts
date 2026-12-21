@@ -160,10 +160,35 @@ describe("update sheet", () => {
     expect(updates.sheet).toBeNull();
   });
 
-  it("a major update greets by name", async () => {
+  it("a major update without a Welcome screen greets by name", async () => {
+    const { updates } = await setup();
+    updates.showWhatsNew({ version: "3.0.0", major: true, entries: [NEWEST] });
+    expect(await screen.findByRole("dialog", { name: "Welcome to OxiTide 3.0" })).toBeTruthy();
+  });
+
+  it("2.0 has its own Welcome screen, whose Release notes open this sheet over it", async () => {
     const { updates } = await setup();
     updates.showWhatsNew({ version: "2.0.0", major: true, entries: [NEWEST] });
-    expect(await screen.findByRole("dialog", { name: "Welcome to OxiTide 2.0" })).toBeTruthy();
+    expect(updates.sheet).toBeNull();
+    expect(updates.welcome?.version).toBe("2.0.0");
+    updates.openWelcomeNotes();
+    expect(await screen.findByRole("dialog", { name: "What's new in 2.0.0" })).toBeTruthy();
+    updates.close();
+    expect(updates.welcome).not.toBeNull();
+    updates.closeWelcome();
+    expect(updates.welcome).toBeNull();
+  });
+
+  it("the Welcome screen's notes count as seen only once it shows", async () => {
+    const { updates } = await setup();
+    mocks.api.getWhatsNew.mockResolvedValueOnce({ mode: "sheet", since: "1.2.1", current: "2.0.0" } as never);
+    await updates.announceWhatsNew();
+    expect(updates.welcome?.version).toBe("2.0.0");
+    // It waits behind the login, setup or the mini player.
+    expect(mocks.api.markNotesSeen).not.toHaveBeenCalled();
+    updates.welcomeShown();
+    updates.welcomeShown();
+    expect(mocks.api.markNotesSeen).toHaveBeenCalledOnce();
   });
 });
 

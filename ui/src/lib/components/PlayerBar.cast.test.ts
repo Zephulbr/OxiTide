@@ -18,6 +18,7 @@ import { menu } from "../menu.svelte";
 import { outputDevices } from "../outputDeviceStore.svelte";
 import { playSource } from "../playSource.svelte";
 import { settingsJump, TIDAL_SIGN_IN_ROW } from "../settingsJump.svelte";
+import { outputMenuRequest } from "../shellRequests.svelte";
 import { createCastBackend, type CastBackend } from "../test/castBackend";
 import { fakePlayer, queueItem } from "../test/fakes";
 import ContextMenu from "./ContextMenu.svelte";
@@ -99,6 +100,19 @@ afterEach(() => {
   menu.close(false);
   playSource.set(null);
   vi.clearAllMocks();
+});
+
+describe("PlayerBar: asked for the output menu (the Welcome screen's button)", () => {
+  it("opens it from the quality badge, once", async () => {
+    await cast.loadSettings();
+    const { view } = setup();
+    outputMenuRequest.ask();
+    await screen.findByRole("menu");
+    expect(menu.open?.opener).toBe(plate(view.container));
+    expect(outputMenuRequest.pending).toBe(false);
+    menu.close();
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
 });
 
 describe("PlayerBar: the quality menu's Connect section", () => {

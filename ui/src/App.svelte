@@ -117,6 +117,11 @@
   import { SLEEP_FADE_MS } from "./lib/sleepTimer.svelte";
   import UpdateBadge from "./lib/components/UpdateBadge.svelte";
   import UpdateSheet from "./lib/components/UpdateSheet.svelte";
+  import Welcome from "./lib/welcome/Welcome.svelte";
+  import type { FeatureId } from "./lib/welcome/features";
+  import { shortVersion } from "./lib/releaseNotes";
+  import { openLocalSetup } from "./lib/localLibrary";
+  import { arrangeRequest, outputMenuRequest } from "./lib/shellRequests.svelte";
 
   interface ExpiredSession {
     queue: QueueItem[];
@@ -804,6 +809,44 @@
     nav.goto({ name: "settings" });
   }
 
+  /// The Welcome screen's features this shell has a place for. Rack has no sidebar to arrange, and
+  /// its amplifier has no output menu.
+  const welcomeLandings = $derived<readonly FeatureId[]>(
+    appearance.rackShell ? ["music", "playlists"] : ["music", "sidebar", "connect", "playlists"],
+  );
+
+  /// The Welcome screen closed; `landing` is the feature to try in the app itself.
+  async function leaveWelcome(landing: FeatureId | null) {
+    updates.closeWelcome();
+    if (landing === null) return;
+    // The app behind stops being inert first, or the place could not take the focus.
+    await tick();
+    nav.closeNowPlaying();
+    switch (landing) {
+      case "music":
+        openLocalSetup(nav);
+        break;
+      case "sidebar":
+        // Arranging needs the full sidebar; from here on its width is the user's choice.
+        railTouched = true;
+        sidebarRail = false;
+        arrangeRequest.ask();
+        break;
+      case "connect":
+        if (player.state.current) {
+          outputMenuRequest.ask();
+        } else {
+          // No track, no quality badge: the same devices are in Settings, under the outputs.
+          settingsJump.request("device");
+          nav.goto({ name: "settings" });
+        }
+        break;
+      case "playlists":
+        playlistActions.openCreateOxitide();
+        break;
+    }
+  }
+
   /// Setup is finished (Onboarding wrote `[ui] onboarded`): the app shows, on the default
   /// source's first page.
   async function onOnboardingDone() {
@@ -1232,6 +1275,15 @@
 <DragGhost />
 {#if customChrome}<WindowControls maximizable={!(appShown && mini.active)} />{/if}
 {#if customChrome && !(appShown && mini.active)}<UpdateBadge {updates} placement="caption" />{/if}
+{#if appShown && !booting && !mini.active && updates.welcome}
+  <Welcome
+    version={shortVersion(updates.welcome.version)}
+    landings={welcomeLandings}
+    onshown={updates.welcomeShown}
+    onnotes={updates.openWelcomeNotes}
+    onclose={(landing) => void leaveWelcome(landing)}
+  />
+{/if}
 <UpdateSheet {updates} />
 <ContextMenu {menu} />
 <PerfHud />
