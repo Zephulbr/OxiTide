@@ -811,7 +811,7 @@ pub fn valid_search_scope(value: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }
 
-/// One mode's Typography & layout and Dynamic color settings.
+/// One mode's text, layout and Dynamic color settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ModeLook {

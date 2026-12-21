@@ -1127,7 +1127,6 @@
             <div class="cols">
             <div class="col">
             <SettingsSection title={t("settings.section.lookAndFeel")} icon="palette">
-              <LanguagePicker onerror={apply} />
               <SettingRow
                 id="theme" label={t("settings.theme.label")}
                 description={appearance.theme === "system"
@@ -1179,10 +1178,156 @@
               {/if}
             </SettingsSection>
 
+            <SettingsSection title={t("settings.section.languageAndText")} icon="type">
+              <LanguagePicker onerror={apply} />
+              <SettingRow id="typeface" label={t("settings.typeface.label")} description={t("settings.typeface.description")}>
+                <Select
+                  label={t("settings.typeface.label")}
+                  value={appearance.typeface}
+                  options={TYPEFACE_OPTIONS}
+                  onchange={setTypeface}
+                />
+              </SettingRow>
+              {#if appearance.typeface === "custom"}
+                <SettingRow label={t("settings.customFont.label")} description={t("settings.customFont.description")} stacked>
+                  <div class="custom-font">
+                    <input
+                      class="search-input"
+                      list="font-choices"
+                      placeholder={t("settings.customFont.placeholder")}
+                      aria-label={t("settings.customFont.field")}
+                      bind:value={customDraft}
+                      oninput={() => validateFont(customDraft)}
+                    />
+                    <datalist id="font-choices">
+                      {#each fontChoices as family (family)}<option value={family}></option>{/each}
+                    </datalist>
+                    {#if queryLocalFonts}
+                      <Button onclick={browseFonts}>{t("settings.customFont.browse")}</Button>
+                    {/if}
+                    <Button variant="primary" onclick={applyCustomFont}>{t("settings.apply")}</Button>
+                  </div>
+                  <p style:font-family={fontStack("custom", customDraft)} class="font-preview">
+                    {t("settings.customFont.preview")}
+                  </p>
+                  {#if customNote}<p class="muted note">{customNote}</p>{/if}
+                </SettingRow>
+              {/if}
+              <SettingRow id="zoom" label={t("settings.zoom.label")} description={t("settings.zoom.description")}>
+                <Slider
+                  label={t("settings.zoom.label")}
+                  min={ZOOM_MIN}
+                  max={ZOOM_MAX}
+                  step={ZOOM_STEP}
+                  value={appearance.zoom}
+                  format={formatPercent}
+                  oncommit={(v) => appearance.setZoom(v).catch(apply)}
+                />
+              </SettingRow>
+            </SettingsSection>
+            </div>
+
+            <div class="col">
+            <SettingsSection title={t("settings.section.windowLayout")} icon="app-window">
+              {#if appearance.mode !== "rack"}
+                <SettingRow
+                  id="player-bar-style"
+                  label={t("settings.playerBarStyle.label")}
+                  description={t("settings.playerBarStyle.description")}
+                >
+                  <Segmented
+                    label={t("settings.playerBarStyle.label")}
+                    value={appearance.playerBarStyle}
+                    options={PANEL_STYLE_OPTIONS}
+                    onchange={(value) => appearance.setPlayerBarStyle(value).catch(apply)}
+                  />
+                </SettingRow>
+                <SettingRow
+                  id="queue-style"
+                  label={t("settings.queueStyle.label")}
+                  description={t("settings.queueStyle.description")}
+                >
+                  <Segmented
+                    label={t("settings.queueStyle.label")}
+                    value={appearance.queueStyle}
+                    options={PANEL_STYLE_OPTIONS}
+                    onchange={(value) => appearance.setQueueStyle(value).catch(apply)}
+                  />
+                </SettingRow>
+                <ToggleRow
+                  id="hover-panels" label={t("settings.hoverPanels.label")}
+                  description={t("settings.hoverPanels.description")}
+                  checked={appearance.hoverPanels}
+                  onchange={setHoverPanels}
+                />
+              {/if}
+              <ToggleRow
+                id="home-search" label={t("settings.homeSearch.label")}
+                description={t("settings.homeSearch.description")}
+                checked={homeSearchFlag.shown}
+                onchange={(enabled) => homeSearchFlag.setShown(enabled)}
+              />
+            </SettingsSection>
+
+            <SettingsSection title={t("settings.section.trackLists")} icon="layout-rows">
+              <SettingRow id="density" label={t("settings.density.label")} description={t("settings.density.description")}>
+                <Segmented
+                  label={t("settings.density.label")}
+                  value={appearance.density}
+                  options={DENSITY_OPTIONS}
+                  onchange={(value) => appearance.setDensity(value).catch(apply)}
+                />
+              </SettingRow>
+              <ToggleRow
+                id="row-separators" label={t("settings.rowSeparators.label")}
+                description={t("settings.rowSeparators.description")}
+                checked={appearance.rowSeparators}
+                onchange={(enabled) => appearance.setRowSeparators(enabled).catch(apply)}
+              />
+              <SettingRow
+                id="quality-badge" label={t("settings.qualityBadge.label")}
+                description={t("settings.qualityBadge.description")}
+              >
+                <Segmented
+                  label={t("settings.qualityBadge.label")}
+                  value={config.ui.quality_display}
+                  options={QUALITY_DISPLAY_OPTIONS}
+                  onchange={setDisplay}
+                />
+              </SettingRow>
+              {#if sortMemoryStore}
+                <SettingRow
+                  id="track-sort-memory"
+                  label={t("settings.trackSortMemory.label")}
+                  description={SORT_MEMORY_HELP[sortMemoryStore.mode]}
+                >
+                  <Segmented
+                    label={t("settings.trackSortMemory.label")}
+                    value={sortMemoryStore.mode}
+                    options={SORT_MEMORY_OPTIONS}
+                    onchange={(value) => sortMemoryStore.setMode(value)}
+                  />
+                </SettingRow>
+              {/if}
+            </SettingsSection>
+
+            <SettingsSection title={t("settings.section.coversAndRecords")} icon="disc-3">
+              <SettingRow id="cover-shape" label={t("settings.coverShape.label")} description={t("settings.coverShape.description")}>
+                <Segmented
+                  label={t("settings.coverShape.label")}
+                  value={appearance.coverShape}
+                  options={COVER_OPTIONS}
+                  onchange={(value) => appearance.setCoverShape(value).catch(apply)}
+                />
+              </SettingRow>
+              <SettingRow id="sidebar-record" label={t("settings.sidebarRecord.label")} stacked>
+                <SidebarRecordPicker playing={player.state.playing} onerror={apply} />
+              </SettingRow>
+            </SettingsSection>
             </div>
 
             {#if appearance.mode === "rack"}
-              <div class="col wide" style="order: 3">
+              <div class="col wide">
               <SettingsSection
                 title={t("settings.section.hiFiRack")}
                 description={t("settings.section.hiFiRack.description")}
@@ -1249,133 +1394,7 @@
               </div>
             {/if}
 
-            <div class="col" style="order: 2">
-            <SettingsSection title={t("settings.section.typographyAndLayout")} icon="type">
-              <SettingRow id="typeface" label={t("settings.typeface.label")} description={t("settings.typeface.description")}>
-                <Select
-                  label={t("settings.typeface.label")}
-                  value={appearance.typeface}
-                  options={TYPEFACE_OPTIONS}
-                  onchange={setTypeface}
-                />
-              </SettingRow>
-              {#if appearance.typeface === "custom"}
-                <SettingRow label={t("settings.customFont.label")} description={t("settings.customFont.description")} stacked>
-                  <div class="custom-font">
-                    <input
-                      class="search-input"
-                      list="font-choices"
-                      placeholder={t("settings.customFont.placeholder")}
-                      aria-label={t("settings.customFont.field")}
-                      bind:value={customDraft}
-                      oninput={() => validateFont(customDraft)}
-                    />
-                    <datalist id="font-choices">
-                      {#each fontChoices as family (family)}<option value={family}></option>{/each}
-                    </datalist>
-                    {#if queryLocalFonts}
-                      <Button onclick={browseFonts}>{t("settings.customFont.browse")}</Button>
-                    {/if}
-                    <Button variant="primary" onclick={applyCustomFont}>{t("settings.apply")}</Button>
-                  </div>
-                  <p style:font-family={fontStack("custom", customDraft)} class="font-preview">
-                    {t("settings.customFont.preview")}
-                  </p>
-                  {#if customNote}<p class="muted note">{customNote}</p>{/if}
-                </SettingRow>
-              {/if}
-              <SettingRow id="zoom" label={t("settings.zoom.label")} description={t("settings.zoom.description")}>
-                <Slider
-                  label={t("settings.zoom.label")}
-                  min={ZOOM_MIN}
-                  max={ZOOM_MAX}
-                  step={ZOOM_STEP}
-                  value={appearance.zoom}
-                  format={formatPercent}
-                  oncommit={(v) => appearance.setZoom(v).catch(apply)}
-                />
-              </SettingRow>
-              <SettingRow id="density" label={t("settings.density.label")} description={t("settings.density.description")}>
-                <Segmented
-                  label={t("settings.density.label")}
-                  value={appearance.density}
-                  options={DENSITY_OPTIONS}
-                  onchange={(value) => appearance.setDensity(value).catch(apply)}
-                />
-              </SettingRow>
-              <ToggleRow
-                id="row-separators" label={t("settings.rowSeparators.label")}
-                description={t("settings.rowSeparators.description")}
-                checked={appearance.rowSeparators}
-                onchange={(enabled) => appearance.setRowSeparators(enabled).catch(apply)}
-              />
-              <SettingRow id="cover-shape" label={t("settings.coverShape.label")} description={t("settings.coverShape.description")}>
-                <Segmented
-                  label={t("settings.coverShape.label")}
-                  value={appearance.coverShape}
-                  options={COVER_OPTIONS}
-                  onchange={(value) => appearance.setCoverShape(value).catch(apply)}
-                />
-              </SettingRow>
-              <SettingRow id="sidebar-record" label={t("settings.sidebarRecord.label")} stacked>
-                <SidebarRecordPicker playing={player.state.playing} onerror={apply} />
-              </SettingRow>
-              {#if sortMemoryStore}
-                <SettingRow
-                  id="track-sort-memory"
-                  label={t("settings.trackSortMemory.label")}
-                  description={SORT_MEMORY_HELP[sortMemoryStore.mode]}
-                >
-                  <Segmented
-                    label={t("settings.trackSortMemory.label")}
-                    value={sortMemoryStore.mode}
-                    options={SORT_MEMORY_OPTIONS}
-                    onchange={(value) => sortMemoryStore.setMode(value)}
-                  />
-                </SettingRow>
-              {/if}
-              <ToggleRow
-                id="home-search" label={t("settings.homeSearch.label")}
-                description={t("settings.homeSearch.description")}
-                checked={homeSearchFlag.shown}
-                onchange={(enabled) => homeSearchFlag.setShown(enabled)}
-              />
-              {#if appearance.mode !== "rack"}
-                <SettingRow
-                  id="player-bar-style"
-                  label={t("settings.playerBarStyle.label")}
-                  description={t("settings.playerBarStyle.description")}
-                >
-                  <Segmented
-                    label={t("settings.playerBarStyle.label")}
-                    value={appearance.playerBarStyle}
-                    options={PANEL_STYLE_OPTIONS}
-                    onchange={(value) => appearance.setPlayerBarStyle(value).catch(apply)}
-                  />
-                </SettingRow>
-                <SettingRow
-                  id="queue-style"
-                  label={t("settings.queueStyle.label")}
-                  description={t("settings.queueStyle.description")}
-                >
-                  <Segmented
-                    label={t("settings.queueStyle.label")}
-                    value={appearance.queueStyle}
-                    options={PANEL_STYLE_OPTIONS}
-                    onchange={(value) => appearance.setQueueStyle(value).catch(apply)}
-                  />
-                </SettingRow>
-                <ToggleRow
-                  id="hover-panels" label={t("settings.hoverPanels.label")}
-                  description={t("settings.hoverPanels.description")}
-                  checked={appearance.hoverPanels}
-                  onchange={setHoverPanels}
-                />
-              {/if}
-            </SettingsSection>
-            </div>
-
-            <div class="col wide" style="order: 4">
+            <div class="col wide">
             <SettingsSection title={t("settings.section.cat")} icon="paw-print">
               <ToggleRow
                 id="cat" label={t("settings.cat.label")}
@@ -1425,29 +1444,6 @@
 
             <div class="cols">
             <div class="col">
-            <SettingsSection title={t("settings.section.streaming")} icon="radio">
-              <SettingRow
-                id="quality-badge" label={t("settings.qualityBadge.label")}
-                description={t("settings.qualityBadge.description")}
-              >
-                <Segmented
-                  label={t("settings.qualityBadge.label")}
-                  value={config.ui.quality_display}
-                  options={QUALITY_DISPLAY_OPTIONS}
-                  onchange={setDisplay}
-                />
-              </SettingRow>
-            </SettingsSection>
-
-            <SettingsSection title={t("settings.section.queue")} icon="list-music">
-              <ToggleRow
-                id="autoplay" label={t("settings.autoplay.label")}
-                description={t("settings.autoplay.description")}
-                checked={config.playback.autoplay}
-                onchange={setAutoplay}
-              />
-            </SettingsSection>
-
             <SettingsSection title={t("settings.section.output")} icon="headphones">
               <SettingRow
                 id="device" label={t("settings.device.label")} stacked
@@ -1463,6 +1459,9 @@
               </SettingRow>
               <SettingRow id="connect-output" label={t("cast.section")} stacked>
                 <ConnectPicker {player} {toasts} />
+                {#snippet below()}
+                  <button class="link help-line" type="button" onclick={() => settingsJump.request("connect-devices")}>{t("cast.openSettings")}</button>
+                {/snippet}
               </SettingRow>
               {#if anyExclusive}
                 <SettingRow
@@ -1503,6 +1502,93 @@
               />
             {/if}
 
+            <SettingsSection
+              title={t("settings.section.equalizer")}
+              description={t("settings.section.equalizer.description")}
+              icon="sliders-vertical"
+            >
+              {#snippet actions()}
+                <Toggle label={t("settings.section.equalizer")} checked={dsp.eq.enabled} onchange={(enabled) => setEq({ enabled })} />
+              {/snippet}
+              {#if player.state.cast}<CastNotApplied />{/if}
+              <SettingRow id="eq-preset" label={t("settings.eqPreset.label")} disabled={!dsp.eq.enabled}>
+                <Select
+                  label={t("settings.eqPresetLabel")}
+                  disabled={!dsp.eq.enabled}
+                  value={matchPreset(dsp.eq.bands_db)}
+                  options={presetOptions}
+                  width={180}
+                  onchange={setPreset}
+                />
+                <Button
+                  icon="undo-2"
+                  disabled={!dsp.eq.enabled || matchPreset(dsp.eq.bands_db) === "flat"}
+                  onclick={() => setPreset("flat")}
+                >{t("settings.reset")}</Button>
+              </SettingRow>
+              <SettingRow id="eq-bands" label={t("settings.eqBands.label")} disabled={!dsp.eq.enabled} stacked>
+                <EqBands bands={dsp.eq.bands_db} disabled={!dsp.eq.enabled} onband={setBand} />
+              </SettingRow>
+              <ToggleRow
+                id="eq-auto-preamp" label={t("settings.eqAutoPreamp.label")}
+                description={t("settings.eqAutoPreamp.description")}
+                disabled={!dsp.eq.enabled}
+                checked={dsp.eq.auto_preamp}
+                onchange={(auto_preamp) => setEq({ auto_preamp })}
+              />
+              <SettingRow id="eq-preamp" label={t("settings.eqPreamp.label")} disabled={!dsp.eq.enabled}>
+                {#if dsp.eq.auto_preamp}
+                  <span class="readout">{formatDb(effectivePreamp(dsp.eq))}</span>
+                {:else}
+                  <Slider
+                    label={t("settings.eqPreampLabel")}
+                    origin="center"
+                    disabled={!dsp.eq.enabled}
+                    min={-EQ_MAX_DB}
+                    max={EQ_MAX_DB}
+                    step={DB_STEP}
+                    value={dsp.eq.preamp_db}
+                    format={formatDb}
+                    oninput={(v) => setEq({ preamp_db: clampDb(v, EQ_MAX_DB) })}
+                  />
+                {/if}
+              </SettingRow>
+            </SettingsSection>
+
+            <SettingsSection
+              title={t("settings.section.filtersAndLabels")}
+              description={t("settings.section.filtersAndLabels.description")}
+              icon="shield-check"
+            >
+              <ToggleRow
+                id="block-explicit" label={t("settings.blockExplicit.label")}
+                description={t("settings.blockExplicit.description")}
+                checked={config.content.block_explicit}
+                onchange={setBlockExplicit}
+              />
+              <ToggleRow
+                id="block-ai" label={t("settings.blockAi.label")}
+                description={t("settings.blockAi.description")}
+                checked={config.content.block_ai}
+                onchange={setBlockAi}
+              />
+              <ToggleRow
+                id="show-labels" label={t("settings.showLabels.label")}
+                description={t("settings.showLabels.description")}
+                checked={config.content.show_labels}
+                onchange={setShowLabels}
+              />
+            </SettingsSection>
+            {#if confirmingBlockExplicit}
+              <ConfirmDialog
+                title={t("settings.blockExplicit.label")}
+                message={t("settings.blockExplicit.confirm")}
+                onconfirm={() => applyBlockExplicit(true)}
+                oncancel={() => (confirmingBlockExplicit = false)}
+              />
+            {/if}
+            </div>
+            <div class="col">
             <SettingsSection
               title={t("settings.section.volumeLeveling")}
               description={t("settings.section.volumeLeveling.description")}
@@ -1567,64 +1653,15 @@
               />
             </SettingsSection>
 
-            <ConnectSettings {toasts} />
-            </div>
-            <div class="col">
-            <SettingsSection
-              title={t("settings.section.equalizer")}
-              description={t("settings.section.equalizer.description")}
-              icon="sliders-vertical"
-            >
-              {#snippet actions()}
-                <Toggle label={t("settings.section.equalizer")} checked={dsp.eq.enabled} onchange={(enabled) => setEq({ enabled })} />
-              {/snippet}
-              {#if player.state.cast}<CastNotApplied />{/if}
-              <SettingRow id="eq-preset" label={t("settings.eqPreset.label")} disabled={!dsp.eq.enabled}>
-                <Select
-                  label={t("settings.eqPresetLabel")}
-                  disabled={!dsp.eq.enabled}
-                  value={matchPreset(dsp.eq.bands_db)}
-                  options={presetOptions}
-                  width={180}
-                  onchange={setPreset}
-                />
-                <Button
-                  icon="undo-2"
-                  disabled={!dsp.eq.enabled || matchPreset(dsp.eq.bands_db) === "flat"}
-                  onclick={() => setPreset("flat")}
-                >{t("settings.reset")}</Button>
-              </SettingRow>
-              <SettingRow id="eq-bands" label={t("settings.eqBands.label")} disabled={!dsp.eq.enabled} stacked>
-                <EqBands bands={dsp.eq.bands_db} disabled={!dsp.eq.enabled} onband={setBand} />
-              </SettingRow>
+            <!-- Crossfade sits right above AutoMix, which builds on its length. Autoplay keeps
+                 working during a cast, so it comes before the line that says what does not. -->
+            <SettingsSection title={t("settings.section.betweenTracks")} icon="waves">
               <ToggleRow
-                id="eq-auto-preamp" label={t("settings.eqAutoPreamp.label")}
-                description={t("settings.eqAutoPreamp.description")}
-                disabled={!dsp.eq.enabled}
-                checked={dsp.eq.auto_preamp}
-                onchange={(auto_preamp) => setEq({ auto_preamp })}
+                id="autoplay" label={t("settings.autoplay.label")}
+                description={t("settings.autoplay.description")}
+                checked={config.playback.autoplay}
+                onchange={setAutoplay}
               />
-              <SettingRow id="eq-preamp" label={t("settings.eqPreamp.label")} disabled={!dsp.eq.enabled}>
-                {#if dsp.eq.auto_preamp}
-                  <span class="readout">{formatDb(effectivePreamp(dsp.eq))}</span>
-                {:else}
-                  <Slider
-                    label={t("settings.eqPreampLabel")}
-                    origin="center"
-                    disabled={!dsp.eq.enabled}
-                    min={-EQ_MAX_DB}
-                    max={EQ_MAX_DB}
-                    step={DB_STEP}
-                    value={dsp.eq.preamp_db}
-                    format={formatDb}
-                    oninput={(v) => setEq({ preamp_db: clampDb(v, EQ_MAX_DB) })}
-                  />
-                {/if}
-              </SettingRow>
-            </SettingsSection>
-
-            <!-- Crossfade sits right above AutoMix, which builds on its length. -->
-            <SettingsSection title={t("settings.section.crossfade")} icon="waves">
               {#if player.state.cast}<CastNotApplied />{/if}
               <SettingRow
                 id="crossfade" label={t("settings.crossfade.label")}
@@ -1667,40 +1704,6 @@
             </div>
             </div>
           </div>
-        {:else if tab === "content"}
-          <div id="settings-panel-content" role="tabpanel" aria-labelledby="settings-tab-content">
-            <Notice kind="info">
-              {t("settings.contentNotice")}
-            </Notice>
-            <SettingsSection title={t("settings.section.filtersAndLabels")} icon="shield-check">
-              <ToggleRow
-                id="block-explicit" label={t("settings.blockExplicit.label")}
-                description={t("settings.blockExplicit.description")}
-                checked={config.content.block_explicit}
-                onchange={setBlockExplicit}
-              />
-              <ToggleRow
-                id="block-ai" label={t("settings.blockAi.label")}
-                description={t("settings.blockAi.description")}
-                checked={config.content.block_ai}
-                onchange={setBlockAi}
-              />
-              <ToggleRow
-                id="show-labels" label={t("settings.showLabels.label")}
-                description={t("settings.showLabels.description")}
-                checked={config.content.show_labels}
-                onchange={setShowLabels}
-              />
-            </SettingsSection>
-            {#if confirmingBlockExplicit}
-              <ConfirmDialog
-                title={t("settings.blockExplicit.label")}
-                message={t("settings.blockExplicit.confirm")}
-                onconfirm={() => applyBlockExplicit(true)}
-                oncancel={() => (confirmingBlockExplicit = false)}
-              />
-            {/if}
-          </div>
         {:else if tab === "connections"}
           <div
             id="settings-panel-connections"
@@ -1710,9 +1713,9 @@
             <div class="cols">
             <div class="col">
             <SettingsSection
-              title={t("settings.section.scrobbling")}
-              description={t("settings.section.scrobbling.description")}
-              icon="audio-lines"
+              title={t("settings.section.sharing")}
+              description={t("settings.section.sharing.description")}
+              icon="share-2"
             >
               {#if scrobble}
                 <SettingRow
@@ -1795,22 +1798,15 @@
               {:else}
                 <SettingRow label={t("settings.loadingScrobblingStatus.label")} />
               {/if}
-            </SettingsSection>
-
-            <SettingsSection title={t("settings.section.presenceAndControls")} icon="radio">
               <ToggleRow
                 id="discord" label={t("settings.discord.label")}
                 description={t("settings.discord.description")}
                 checked={config.integrations.discord}
                 onchange={setDiscord}
               />
-              <ToggleRow
-                id="media-controls" label={t("settings.mediaControls.label")}
-                description={t("settings.mediaControls.description")}
-                checked={config.integrations.smtc}
-                onchange={setSmtc}
-              />
             </SettingsSection>
+
+            <ConnectSettings {toasts} />
             </div>
             <div class="col">
               <RemoteSettings />
@@ -1951,41 +1947,6 @@
               />
             </SettingsSection>
 
-            <SettingsSection
-              title={t("settings.section.globalHotkeys")}
-              description={t("settings.section.globalHotkeys.description")}
-              icon="keyboard"
-            >
-              {#each HOTKEY_ACTIONS as entry (entry.id)}
-                <SettingRow id={`hotkey-${entry.id}`} label={entry.label}>
-                  <kbd class:unset={!config.hotkeys[entry.id]}>
-                    {capture.recording === entry.id
-                      ? t("settings.hotkeyPress")
-                      : displayAccelerator(config.hotkeys[entry.id]) || t("settings.hotkeyUnset")}
-                  </kbd>
-                  <Button
-                    id={`hotkey-${entry.id}`}
-                    variant={capture.recording === entry.id ? "primary" : "secondary"}
-                    onclick={() => void capture.start(entry.id)}
-                  >{capture.recording === entry.id ? t("settings.hotkeyRecording") : t("settings.hotkeyRecord")}</Button>
-                  <Button
-                    disabled={!config.hotkeys[entry.id]}
-                    onclick={() => void saveHotkey(entry.id, "")}
-                  >{t("sort.clear")}</Button>
-                </SettingRow>
-              {/each}
-            </SettingsSection>
-            {#if hotkeyConflict}
-              <ConfirmDialog
-                title={t("settings.hotkeyConflict.title")}
-                message={t("settings.hotkeyConflict.message", { keys: displayAccelerator(hotkeyConflict.accelerator), other: actionLabel(hotkeyConflict.other), action: actionLabel(hotkeyConflict.action) })}
-                confirmLabel={t("settings.hotkeyConflict.confirm")}
-                onconfirm={confirmReassign}
-                oncancel={cancelReassign}
-              />
-            {/if}
-            </div>
-            <div class="col">
             <UpdatesSection />
             {#if import.meta.env.DEV}<DeveloperSection />{/if}
 
@@ -2014,7 +1975,47 @@
                 </SettingRow>
               {/if}
             </SettingsSection>
-
+            </div>
+            <div class="col">
+            <SettingsSection
+              title={t("settings.section.mediaKeysAndHotkeys")}
+              description={t("settings.section.globalHotkeys.description")}
+              icon="keyboard"
+            >
+              <ToggleRow
+                id="media-controls" label={t("settings.mediaControls.label")}
+                description={t("settings.mediaControls.description")}
+                checked={config.integrations.smtc}
+                onchange={setSmtc}
+              />
+              {#each HOTKEY_ACTIONS as entry (entry.id)}
+                <SettingRow id={`hotkey-${entry.id}`} label={entry.label}>
+                  <kbd class:unset={!config.hotkeys[entry.id]}>
+                    {capture.recording === entry.id
+                      ? t("settings.hotkeyPress")
+                      : displayAccelerator(config.hotkeys[entry.id]) || t("settings.hotkeyUnset")}
+                  </kbd>
+                  <Button
+                    id={`hotkey-${entry.id}`}
+                    variant={capture.recording === entry.id ? "primary" : "secondary"}
+                    onclick={() => void capture.start(entry.id)}
+                  >{capture.recording === entry.id ? t("settings.hotkeyRecording") : t("settings.hotkeyRecord")}</Button>
+                  <Button
+                    disabled={!config.hotkeys[entry.id]}
+                    onclick={() => void saveHotkey(entry.id, "")}
+                  >{t("sort.clear")}</Button>
+                </SettingRow>
+              {/each}
+            </SettingsSection>
+            {#if hotkeyConflict}
+              <ConfirmDialog
+                title={t("settings.hotkeyConflict.title")}
+                message={t("settings.hotkeyConflict.message", { keys: displayAccelerator(hotkeyConflict.accelerator), other: actionLabel(hotkeyConflict.other), action: actionLabel(hotkeyConflict.action) })}
+                confirmLabel={t("settings.hotkeyConflict.confirm")}
+                onconfirm={confirmReassign}
+                oncancel={cancelReassign}
+              />
+            {/if}
             </div>
             </div>
             <!-- Keyboard shortcuts span both columns: fifteen rows in one column would

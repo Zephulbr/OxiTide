@@ -130,18 +130,30 @@ describe("searchSettings", () => {
     }
   });
 
-  it("finds the TIDAL Connect rows on the Playback tab", () => {
+  it("finds the TIDAL Connect rows on the Connections tab", () => {
     const first = (query: string) => searchSettings(query, ctx)[0];
-    expect(first("show connect devices")).toMatchObject({ id: "connect-devices", tab: "playback" });
-    expect(first("firewall")).toMatchObject({ id: "connect-devices", tab: "playback" });
-    expect(first("quit while casting")).toMatchObject({ id: "connect-on-quit", tab: "playback" });
-    expect(first("forget device")).toMatchObject({ id: "connect-known", tab: "playback" });
-    expect(first("cast log")).toMatchObject({ id: "connect-log", tab: "playback" });
-    expect(first("cast report")).toMatchObject({ id: "connect-report", tab: "playback" });
+    expect(first("show connect devices")).toMatchObject({ id: "connect-devices", tab: "connections" });
+    expect(first("firewall")).toMatchObject({ id: "connect-devices", tab: "connections" });
+    expect(first("quit while casting")).toMatchObject({ id: "connect-on-quit", tab: "connections" });
+    expect(first("forget device")).toMatchObject({ id: "connect-known", tab: "connections" });
+    expect(first("cast log")).toMatchObject({ id: "connect-log", tab: "connections" });
+    expect(first("cast report")).toMatchObject({ id: "connect-report", tab: "connections" });
     const cast = searchSettings("cast", ctx).map((entry) => entry.id);
     for (const id of ["connect-devices", "connect-on-quit", "connect-known", "connect-log", "connect-report"]) {
       expect(cast).toContain(id);
     }
+  });
+
+  // The 2026-12-21 regrouping: each row is on its new tab, and still found by its own words.
+  it("finds the regrouped rows on their new tabs", () => {
+    const first = (query: string) => searchSettings(query, ctx)[0];
+    expect(first("quality badge")).toMatchObject({ id: "quality-badge", tab: "appearance" });
+    expect(first("block explicit")).toMatchObject({ id: "block-explicit", tab: "playback" });
+    expect(first("content labels")).toMatchObject({ id: "show-labels", tab: "playback" });
+    expect(first("media keys")).toMatchObject({ id: "media-controls", tab: "system" });
+    expect(first("scrobble")).toMatchObject({ id: "lastfm", tab: "connections" });
+    // Where to play is still chosen in Playback.
+    expect(SETTINGS_INDEX.find((entry) => entry.id === "connect-output")?.tab).toBe("playback");
   });
 
   it("gives the Local setup jump a row on the Sources tab", () => {

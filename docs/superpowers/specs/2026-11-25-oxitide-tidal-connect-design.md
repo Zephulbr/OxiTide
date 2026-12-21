@@ -95,8 +95,8 @@ to a known device.
   - mDNS browses while a picker with the Connect section is open, and for up to 5 s when a cast starts or reconnects. No socket is open otherwise, so idle cost is zero.
   - Devices are keyed by TXT `id`, shown by `fn`, and merged across addresses; the probe's rules apply, preferring a private LAN IPv4.
   - The last device is remembered by `id` and name so the picker can show it at once as "looking…".
-  - Every device a cast **started from the desktop** reached is also kept as a *known device* (`id` and name, at most 8, the oldest used dropped first) in `config\cast_devices.json`. Settings → Playback → TIDAL Connect lists them with *Forget*. This is the list the phone may cast to (TC-D12).
-- **TC-D9 — Settings → Playback → TIDAL Connect.**
+  - Every device a cast **started from the desktop** reached is also kept as a *known device* (`id` and name, at most 8, the oldest used dropped first) in `config\cast_devices.json`. Settings → Connections → TIDAL Connect lists them with *Forget*. This is the list the phone may cast to (TC-D12).
+- **TC-D9 — Settings → Connections → TIDAL Connect** (Settings → Playback until 2026-12-21, SP-D1).
   - "When I quit while casting": *Ask* (default), *Stop the device*, *Leave it playing*.
   - "Show Connect devices", **off by default** (owner, 2026-11-28: no firewall prompt for anyone without a Connect device); off hides the section, shows a one-line way to turn it on in the output menus instead, and never opens the mDNS socket.
 - **TC-D10 — Exits that cannot ask stop the cast.** These are the updater's install path, an OS shutdown or log-off, and a second instance's exit request.
@@ -265,7 +265,7 @@ device's address. They may name the device (its `fn`), and its TXT `id` appears 
   - A row shows the device name, a "looking…" state while browsing, and the reason a row is disabled ("This queue has no TIDAL tracks", "Sign in to TIDAL").
   - Selecting a row casts. A cast row shows a stop button.
 - **Casting banner:** a strip above the player bar's controls reads "Playing on <device>", with *Stop*. The rack mode's faceplate shows the same through tokens. Per-mode notes go in `ui/design/*/DESIGN.md`.
-- **Settings → Playback → TIDAL Connect:** the TC-D9 settings and a short explainer of what is not applied while casting.
+- **Settings → Connections → TIDAL Connect:** the TC-D9 settings and a short explainer of what is not applied while casting.
 - **Quit dialog** (TC-D3): through `lib/dialogs.svelte.ts`, with focus trapped, from both the window's close-to-quit and the tray's Quit.
 - **Icons:** Lucide `cast` for the section, `speaker` for device rows.
 - **First run:** the first browse may raise a Windows Firewall prompt for mDNS (UDP 5353). The section says "Allow OxiTide on private networks if Windows asks" until a device is first found.

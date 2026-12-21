@@ -176,18 +176,21 @@ describe("the player bar's cast slot", () => {
 // Each processing card of Settings → Playback carries the line (Settings.svelte is too
 // wide to mount here, so the source is read).
 describe("Settings → Playback", () => {
-  it("shows the line on volume leveling, the equalizer, crossfade and AutoMix", async () => {
+  it("shows the line on the equalizer, volume leveling, crossfade and AutoMix", async () => {
     const source = (await import("../../views/Settings.svelte?raw")).default;
     const cards = source.split("<SettingsSection").filter((card) => card.includes("<CastNotApplied />"));
     expect(cards).toHaveLength(4);
     for (const [card, id] of [
-      [cards[0], 'id="replaygain"'],
-      [cards[1], 'id="eq-preset"'],
+      [cards[0], 'id="eq-preset"'],
+      [cards[1], 'id="replaygain"'],
       [cards[2], 'id="crossfade"'],
       [cards[3], "<AutoMixPanel"],
     ]) {
       expect(card).toContain(id);
       expect(card).toContain("{#if player.state.cast}<CastNotApplied />{/if}");
     }
+    // Autoplay keeps working during a cast, so its row comes before the line.
+    expect(cards[2].indexOf('id="autoplay"')).toBeGreaterThan(-1);
+    expect(cards[2].indexOf('id="autoplay"')).toBeLessThan(cards[2].indexOf("<CastNotApplied />"));
   });
 });

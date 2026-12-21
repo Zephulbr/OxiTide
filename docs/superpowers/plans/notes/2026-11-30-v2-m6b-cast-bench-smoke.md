@@ -13,7 +13,7 @@
 
 Run the preview build of the integration branch (`npm --prefix ui run app:dev`, or the `app:build` installer). It
 is **OxiTide Preview**, with its own data folder (`%APPDATA%\OxiTide Preview`). The cast log is on by default in a
-preview (Settings → Playback → TIDAL Connect, *Keep a cast log*); it is
+preview (Settings → Connections → TIDAL Connect, *Keep a cast log*); it is
 `%APPDATA%\OxiTide Preview\logs\oxitide-preview-cast.jsonl` (Settings → *Open logs folder*). Keep it, with *Copy
 cast report*'s text and `bench-host`'s log: they are this smoke's evidence. Tick each item with one line on what
 was exercised (`AGENTS.md`, Workflow); a failure gets a line and a follow-up, not a tick.
@@ -84,7 +84,7 @@ Ctrl+C in `bench-host` (it logs `advertisement withdrawn`), then `Stop-Process -
       "Looking…", then turns into a normal row when found. Stop `bench-host` (Ctrl+C: its goodbye) and open the
       menu: after about 5 s the row reads "Not found" with *Search again*. Start `bench-host --advertise` again and
       press *Search again*: the row comes back. The firewall line no longer shows (a device is known).
-- [ ] Settings → Playback → TIDAL Connect lists "OxiTide bench" under the known devices; *Forget* removes it (the
+- [ ] Settings → Connections → TIDAL Connect lists "OxiTide bench" under the known devices; *Forget* removes it (the
       menu goes back to browsing only). Cast once more so it is known again.
 - [ ] Disabled reasons: signed out, a row reads "Sign in to TIDAL"; with a queue of Local tracks only, "This queue
       has no TIDAL tracks". Neither row casts.
@@ -203,7 +203,7 @@ Ctrl+C in `bench-host` (it logs `advertisement withdrawn`), then `Stop-Process -
 
 ## 8. The cast report
 
-- [ ] Settings → Playback → TIDAL Connect → *Copy cast report*: "Cast report copied"; the text lists the app
+- [ ] Settings → Connections → TIDAL Connect → *Copy cast report*: "Cast report copied"; the text lists the app
       version, identity, Windows version, a count per kind and the events. Search it and the `.jsonl` for the
       account's user id, the access token's first characters, any queue id, the bench's id `oxitide-bench-0001`
       and the addresses `bench-host` advertised (Setup 3): none appears; the device shows by its name only. Paste

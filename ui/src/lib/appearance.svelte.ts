@@ -285,7 +285,7 @@ export function createAppearance(): Appearance {
     void language.apply(savedLanguage);
   }
 
-  /// Each mode keeps its own Typography & layout and Dynamic color; the
+  /// Each mode keeps its own text, layout and Dynamic color; the
   /// backend swaps them on a mode switch and returns the new mode's.
   function applyLook(look: ModeLook) {
     typefaceSetting = look.typeface;

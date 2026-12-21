@@ -13,7 +13,7 @@
   import SettingsSection from "./SettingsSection.svelte";
   import ToggleRow from "./ToggleRow.svelte";
 
-  /// Settings → Playback → TIDAL Connect (TC-D3, TC-D8, TC-D9; spec §5.8, §8). Every
+  /// Settings → Connections → TIDAL Connect (TC-D3, TC-D8, TC-D9; spec §5.8, §8). Every
   /// change writes the whole `[connect]` object (`set_connect_settings`), optimistically,
   /// and puts the previous value back if the write fails. Until the first read answers,
   /// the controls show the defaults, disabled. The settings and the known devices live in

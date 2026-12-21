@@ -35,7 +35,7 @@ pub const BROWSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5
 /// The event that carries the whole device list while a browse runs.
 pub const DEVICES_CHANGED_EVENT: &str = "cast_devices_changed";
 
-/// Settings → Playback → TIDAL Connect (TC-D9). `cast_log` is the effective value: the
+/// Settings → Connections → TIDAL Connect (TC-D9). `cast_log` is the effective value: the
 /// stored choice, else the build's default (on in a preview, off in a release build).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectSettingsDto {
