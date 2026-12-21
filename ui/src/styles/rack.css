@@ -739,3 +739,12 @@
     outline-offset: -2px;
   }
 }
+
+/* Toasts: their fill is a wash made for glass, and there is no blur here, so the keys under one
+   showed through its text. The wash goes on the opaque sheet the menus use. */
+:root[data-mode="rack"] .toast {
+  background:
+    linear-gradient(var(--surface-3), var(--surface-3)) padding-box,
+    linear-gradient(var(--surface-float), var(--surface-float)) padding-box,
+    var(--edge-lit) border-box;
+}
