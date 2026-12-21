@@ -18,7 +18,7 @@ describe("SettingsSearch", () => {
     await fireEvent.input(box(), { target: { value: "font" } });
     const option = await screen.findByRole("option", { name: /Typeface/ });
     expect(option.textContent).toContain("Appearance");
-    expect(option.textContent).toContain("Typography & layout");
+    expect(option.textContent).toContain("Language & text");
     await fireEvent.keyDown(box(), { key: "Enter" });
     expect(onselect).toHaveBeenCalledWith(expect.objectContaining({ id: "typeface", tab: "appearance" }));
     expect(box().value).toBe("");

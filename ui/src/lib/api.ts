@@ -564,7 +564,7 @@ export interface ConfigProblem {
 export type CatjamCoat = "white" | "black" | "ginger" | "grey" | "tuxedo" | "cream";
 /// Player bar / queue placement in the default shell (`PanelStyle` in config.rs).
 export type PanelStyle = "docked" | "floating";
-/// One mode's Typography & layout and Dynamic color settings (`ModeLook` in
+/// One mode's text, layout and Dynamic color settings (`ModeLook` in
 /// config.rs); each mode keeps its own.
 export interface ModeLook {
   typeface: "auto" | "manrope" | "inter" | "system" | "custom";
@@ -2219,7 +2219,7 @@ export const api = {
   revokeRemoteDevice: (id: string) => invoke<void>("revoke_remote_device", { id }),
   resolveRemotePairRequest: (id: string, approve: boolean) =>
     invoke<boolean>("resolve_remote_pair_request", { id, approve }),
-  // TIDAL Connect (M6b T57/T58, T63/T64). Settings → Playback → TIDAL Connect uses the first
+  // TIDAL Connect (M6b T57/T58, T63/T64). Settings → Connections → TIDAL Connect uses the first
   // five; the output menus' Connect section uses the browse pair and the cast commands
   // (`lib/cast.svelte.ts`).
   getConnectSettings: () => invoke<ConnectSettingsDto>("get_connect_settings"),

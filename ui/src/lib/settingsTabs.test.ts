@@ -8,8 +8,8 @@ describe("nextTab", () => {
   it("steps forward", () => {
     expect(nextTab("appearance", 1)).toBe("playback");
   });
-  it("steps into the content tab after playback", () => {
-    expect(nextTab("playback", 1)).toBe("content");
+  it("steps into Connections after Playback (the Content tab is gone)", () => {
+    expect(nextTab("playback", 1)).toBe("connections");
   });
   it("steps backward", () => {
     expect(nextTab("storage", -1)).toBe("connections");

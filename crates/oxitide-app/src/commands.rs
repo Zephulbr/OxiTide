@@ -5945,7 +5945,7 @@ pub fn get_diagnostics(state: State<'_, AppState>) -> Result<String, String> {
     Ok(diagnostics::report(&inputs))
 }
 
-/// Settings → Playback → TIDAL Connect (TC-D9). `cast_log` is the effective value.
+/// Settings → Connections → TIDAL Connect (TC-D9). `cast_log` is the effective value.
 /// `NOT_EXPOSED`.
 #[tauri::command]
 pub fn get_connect_settings(

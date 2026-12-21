@@ -7,7 +7,6 @@ export const TAB_META: Record<SettingsTab, { label: string; icon: IconName }> = 
   sources: { get label() { return t("settings.tab.sources"); }, icon: "library" },
   appearance: { get label() { return t("settings.tab.appearance"); }, icon: "palette" },
   playback: { get label() { return t("settings.tab.playback"); }, icon: "headphones" },
-  content: { get label() { return t("settings.tab.content"); }, icon: "shield-check" },
   connections: { get label() { return t("settings.tab.connections"); }, icon: "link" },
   storage: { get label() { return t("settings.tab.storage"); }, icon: "hard-drive" },
   system: { get label() { return t("settings.tab.system"); }, icon: "monitor" },

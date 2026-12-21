@@ -22,8 +22,8 @@ log you send back holds none of them: it names your device but not its address, 
    whole address from the browser's address bar and paste it into OxiTide Preview's sign-in box. (Your normal
    OxiTide keeps its automatic sign-in; the preview leaves `tidal://` links alone so it never takes them over.)
 2. Make sure the WiiM is on and on the same network as the PC, and nothing else is playing on it.
-3. Turn the **cast log** on (it should already be on in this preview): **Settings → Playback → TIDAL Connect →
-   Keep a cast log**. It writes a small file, `oxitide-preview-cast.jsonl`, in OxiTide Preview's logs folder
+3. Turn the **cast log** on (it should already be on in this preview): **Settings → Connections → TIDAL Connect →
+   Keep a cast log** (in previews up to 2.0.0-3 it is under **Settings → Playback**). It writes a small file, `oxitide-preview-cast.jsonl`, in OxiTide Preview's logs folder
    (**Settings → Open logs folder**, or paste `%APPDATA%\OxiTide Preview\logs` into File Explorer's address bar).
 4. Queue some music from TIDAL: an album or a playlist of 20 tracks or more is ideal.
 
@@ -91,7 +91,7 @@ Only if you have the time (or the hardware); skip them otherwise.
 ## What to send back (in issue #11)
 
 1. Your notes: the step numbers and OK or what went wrong.
-2. The **cast report**: **Settings → Playback → TIDAL Connect → Copy cast report**, then paste it into the issue.
+2. The **cast report**: **Settings → Connections → TIDAL Connect → Copy cast report**, then paste it into the issue.
    It is plain text; you can read it before sending.
 3. If something failed, also attach the file `oxitide-preview-cast.jsonl` from the logs folder (step 3 of
    *Before you start*). It holds the same kind of lines as the report.

@@ -359,6 +359,26 @@
     "source": "ce700951",
     "draft": "7250dadd"
   },
+  "settings.section.languageAndText": {
+    "status": "machine",
+    "source": "309b6edb",
+    "draft": "89ec8f1c"
+  },
+  "settings.section.windowLayout": {
+    "status": "machine",
+    "source": "fde0b9f0",
+    "draft": "7abb7157"
+  },
+  "settings.section.trackLists": {
+    "status": "machine",
+    "source": "c6d57f8f",
+    "draft": "07da2a92"
+  },
+  "settings.section.coversAndRecords": {
+    "status": "machine",
+    "source": "eb39a2d7",
+    "draft": "b6a75df3"
+  },
   "settings.theme.label": {
     "status": "machine",
     "source": "efb52e71",
@@ -438,11 +458,6 @@
     "status": "machine",
     "source": "6519a8ab",
     "draft": "27d83afd"
-  },
-  "settings.section.typographyAndLayout": {
-    "status": "machine",
-    "source": "bb354b75",
-    "draft": "c787c460"
   },
   "settings.typeface.label": {
     "status": "machine",
@@ -639,11 +654,6 @@
     "source": "e19868f4",
     "draft": "dd8717c5"
   },
-  "settings.section.queue": {
-    "status": "machine",
-    "source": "3b2fe03e",
-    "draft": "77107d2a"
-  },
   "settings.autoplay.label": {
     "status": "machine",
     "source": "892aead9",
@@ -744,6 +754,11 @@
     "source": "a729a405",
     "draft": "608ca856"
   },
+  "settings.section.betweenTracks": {
+    "status": "machine",
+    "source": "5ccd6f0b",
+    "draft": "7def6f2f"
+  },
   "settings.eqPreset.label": {
     "status": "machine",
     "source": "7252e7ce",
@@ -768,11 +783,6 @@
     "status": "machine",
     "source": "700abaf1",
     "draft": "2c0f664b"
-  },
-  "settings.section.crossfade": {
-    "status": "machine",
-    "source": "d5fe512a",
-    "draft": "cb8e9840"
   },
   "settings.crossfade.label": {
     "status": "machine",
@@ -804,6 +814,21 @@
     "source": "de3c681c",
     "draft": "0b5e9aac"
   },
+  "settings.section.filtersAndLabels.description": {
+    "status": "machine",
+    "source": "5f228b00",
+    "draft": "bafd10bc"
+  },
+  "settings.section.sharing": {
+    "status": "machine",
+    "source": "bbedc70e",
+    "draft": "7e564575"
+  },
+  "settings.section.sharing.description": {
+    "status": "machine",
+    "source": "5eea9556",
+    "draft": "09897b5a"
+  },
   "settings.blockExplicit.label": {
     "status": "machine",
     "source": "f1e08259",
@@ -834,16 +859,6 @@
     "source": "65d671b2",
     "draft": "4ea96d35"
   },
-  "settings.section.scrobbling": {
-    "status": "machine",
-    "source": "c3884071",
-    "draft": "5fbca7eb"
-  },
-  "settings.section.scrobbling.description": {
-    "status": "machine",
-    "source": "34d617ea",
-    "draft": "aab82c19"
-  },
   "settings.lastfm.label": {
     "status": "machine",
     "source": "3825017d",
@@ -858,11 +873,6 @@
     "status": "machine",
     "source": "f3cbe039",
     "draft": "2d765694"
-  },
-  "settings.section.presenceAndControls": {
-    "status": "machine",
-    "source": "1ca45616",
-    "draft": "9a87215a"
   },
   "settings.discord.label": {
     "status": "machine",
@@ -1019,6 +1029,11 @@
     "source": "d118d903",
     "draft": "408224d2"
   },
+  "settings.section.mediaKeysAndHotkeys": {
+    "status": "machine",
+    "source": "51badc25",
+    "draft": "04adaaf8"
+  },
   "settings.closeToTray.label": {
     "status": "machine",
     "source": "c7ba65e5",
@@ -1038,11 +1053,6 @@
     "status": "machine",
     "source": "f18ebd9c",
     "draft": "28db1540"
-  },
-  "settings.section.globalHotkeys": {
-    "status": "machine",
-    "source": "66a96da6",
-    "draft": "5815063f"
   },
   "settings.section.globalHotkeys.description": {
     "status": "machine",
@@ -1328,6 +1338,11 @@
     "status": "machine",
     "source": "0283401c",
     "draft": "0c7f8eb9"
+  },
+  "cast.openSettings": {
+    "status": "machine",
+    "source": "743b1b2e",
+    "draft": "d97d0069"
   },
   "cast.browsing": {
     "status": "machine",
@@ -2219,11 +2234,6 @@
     "source": "f42d7e7c",
     "draft": "346ac4af"
   },
-  "settings.contentNotice": {
-    "status": "machine",
-    "source": "35dc33e0",
-    "draft": "6518b595"
-  },
   "settings.blockExplicit.confirm": {
     "status": "machine",
     "source": "7ec7a6cd",
@@ -2438,11 +2448,6 @@
     "status": "machine",
     "source": "2db1db07",
     "draft": "c3396195"
-  },
-  "settings.tab.content": {
-    "status": "machine",
-    "source": "47bd2907",
-    "draft": "21e5bce6"
   },
   "settings.tab.connections": {
     "status": "machine",
@@ -4416,8 +4421,8 @@
   },
   "table.trackHidden": {
     "status": "machine",
-    "source": "37218382",
-    "draft": "01a430e1"
+    "source": "61a58230",
+    "draft": "983035df"
   },
   "table.thisTrack": {
     "status": "machine",

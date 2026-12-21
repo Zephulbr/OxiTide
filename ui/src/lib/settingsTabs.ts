@@ -3,7 +3,6 @@ export const SETTINGS_TABS = [
   "sources",
   "appearance",
   "playback",
-  "content",
   "connections",
   "storage",
   "system",

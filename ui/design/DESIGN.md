@@ -34,7 +34,7 @@ current system and must be updated in the same change that alters it.
 4. **Feature flags** live as CSS numbers (`--flag-*`) for presentation gates and as JS
    getters on the `appearance` singleton for behaviour (`discSpin`, `waveSeek`,
    `rackShell`, …).
-5. **Each mode remembers its own Typography & layout and Dynamic colour**
+5. **Each mode remembers its own text, layout and Dynamic colour settings**
    (`ModeLook` in `config.rs`, `[ui.looks.<mode>]`): switching modes stores the
    current look under the mode being left and restores the next one's; a mode's
    first visit keeps the look it arrives with. Everything else (theme, tone, cat,
@@ -195,9 +195,13 @@ whole row toggles), `Segmented` (2–4 short choices, the Track look, §2.18; ke
 `Select` (longer lists or options with a hint line; the `SortSelect` panel recipe, flips
 upward near the window bottom), `Slider` (filled track, `origin="center"` for gains, vertical
 for the EQ bank), `NumberField` (clamps and writes back), `Button` (the `.tool-btn` recipe plus
-primary/danger), `Notice` (info/warning/success callout). Order within a tab is by how often a
-setting is touched: Playback runs Streaming → Output → Volume leveling → TIDAL Connect (the end of
-the first stack, the shorter one) → Equalizer → Crossfade → AutoMix. Sections hide controls that do not apply (fallback only while a device plays exclusive or ASIO, Dynamic
+primary/danger), `Notice` (info/warning/success callout). The tabs (spec
+`2026-12-21-oxitide-settings-regroup-and-pictures-design.md`) are Sources, Appearance, Playback,
+Connections, Storage and System. Order within a tab is by how often a setting is touched: Playback
+runs Output → Equalizer → Filters & labels in the first stack and Volume leveling → Between tracks →
+AutoMix in the second; Connections runs Sharing → TIDAL Connect, then Phone remote; System
+keeps its tall Media keys & hotkeys card alone in the second stack. TIDAL Connect's
+devices are listed in Playback → Output, with a link to its card. Sections hide controls that do not apply (fallback only while a device plays exclusive or ASIO, Dynamic
 color not in Rack, AutoMix needs a crossfade). Rack skins the switch as a square lamp key in
 `rack.css`.
 
@@ -577,7 +581,7 @@ up to 560px) opposite the greeting: the greeting on the content's left edge, the
 on its right edge, both centred on the title's line (the prompt stays under the title). A
 page under 760px wide (container query on `.home`) stacks it under the greeting. It has
 no panel of its own and no chips. Submitting opens Explore's results. Settings →
-Typography & layout → "Search bar on Home" hides it (on by default). Every mode styles
+Appearance → Window layout → "Search bar on Home" hides it (on by default). Every mode styles
 both fields through `.search-input`.
 
 **Search results** (`SearchResultsView.svelte`) replace the old all-in-one lists. While a
@@ -968,7 +972,7 @@ mode") with a "Don't show again" checkbox (`optOutLabel`).
   skips a track (play from a list, next, previous, a queue jump). The desktop `api` marks
   those commands (`lib/trackIntent.ts`); the engine's next `now_playing` takes the mark, so
   automatic advances, the phone remote and media keys stay silent. The text clears after 7 s.
-- **Interface zoom** (A-5): Settings → Appearance → Typography & layout → Zoom, 80–150 % in
+- **Interface zoom** (A-5): Settings → Appearance → Language & text → Zoom, 80–150 % in
   steps of 10, and Ctrl+= / Ctrl+− / Ctrl+0 (also on the sign-in screen and while typing).
   It is the webview's own zoom (`set_zoom`, `[ui] zoom`), so CSS pixels and every container
   or media query scale with it; layouts must hold at 150 % at the minimum window size. The
@@ -1242,7 +1246,7 @@ mode; every element reads the semantic tokens.
     (2026-12-19, owner): its centre sits on the row's edge (the box reaches through the row's
     7px padding and clips the rest), and it fades out toward that edge with a mask gradient, the
     way a card cut at Home's carousel edge does, so it reads as a record going past the edge.
-    `SidebarRecord.svelte` draws it. Settings → Typography and layout picks it in one *Sidebar
+    `SidebarRecord.svelte` draws it. Settings → Covers & records picks it in one *Sidebar
     record* row, one setting for every mode: a picture instead of help text (owner, 2026-12-19), a
     sunken well holding one playing, open row (an accent-wash cover, bars in place of the name and
     the track count, so there is no sample text) with the record as chosen, turning while
