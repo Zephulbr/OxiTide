@@ -21,11 +21,19 @@
 //! | `missing_track_number` | album | a file has no track number |
 //! | `duplicate_track_number` | album | two files of one disc share a number |
 //! | `missing_album_artist` | album | no album artist, more than one track artist |
-//! | `inconsistent_album_artist` | files of one folder with one album title | the album artist differs (or is missing on some) |
+//! | `inconsistent_album_artist` | files of one folder with one album title | the album artist differs (or is missing on some); see below |
 //! | `inconsistent_year`, `_genre`, `_disc_total`, `_track_total` | album | the values differ |
 //! | `near_duplicate_album_title` | one album artist (or folder) | titles differ only by case, spaces or trailing punctuation |
 //! | `near_duplicate_album_artist`, `near_duplicate_artist` | library | names differ only by case, spaces or trailing punctuation |
 //! | `not_reliable` | album or folder | the audio key is a `meta:` key (V2-D32) |
+//!
+//! # Flat folders
+//!
+//! A folder that holds several albums says nothing about which files belong together: two
+//! bands' "Greatest Hits" in it are two albums (`split`). So in such a folder files of one
+//! title count as one album only when they name the same artist and no two of them have
+//! one track number, an album artist is only ever written to files by that artist, and an
+//! album with no album artist that is really several gets no fix but that one.
 //!
 //! # One pass
 //!
@@ -38,6 +46,7 @@ mod analyze;
 mod load;
 mod names;
 mod numbers;
+mod split;
 
 #[cfg(test)]
 mod tests;

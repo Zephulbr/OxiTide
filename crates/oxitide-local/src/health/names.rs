@@ -14,6 +14,7 @@ use std::collections::HashMap;
 
 use super::analyze::{build_fix, hashed, leader, tally, values, Tally};
 use super::load::File;
+use super::split::Folders;
 use super::{FixChange, FixKind, Issue, IssueKind, Set};
 use crate::tags::normalize_name;
 
@@ -42,10 +43,10 @@ pub(super) fn loose(name: &str) -> String {
 }
 
 /// The three library-wide checks. `files` is in album order.
-pub(super) fn near_duplicates(files: &[File]) -> Vec<Issue> {
+pub(super) fn near_duplicates(files: &[File], folders: &Folders) -> Vec<Issue> {
     let mut issues = Vec::new();
     album_artists(files, &mut issues);
-    album_titles(files, &mut issues);
+    album_titles(files, folders, &mut issues);
     artists(files, &mut issues);
     issues
 }
@@ -95,15 +96,24 @@ fn album_artists(files: &[File], issues: &mut Vec<Issue>) {
     }
 }
 
-/// Album titles, among the files of one album artist (or, with none, of one folder):
-/// two artists who both made a "Greatest Hits" are not near-duplicates. The fix writes
-/// the commonest spelling to the others.
-fn album_titles(files: &[File], issues: &mut Vec<Issue>) {
+/// Album titles, among the files of one album artist (or, with none, of one folder, and in
+/// a folder of several albums of one track artist too): two artists who both made a
+/// "Greatest Hits" are not near-duplicates. The fix writes the commonest spelling to the
+/// others.
+fn album_titles(files: &[File], folders: &Folders, issues: &mut Vec<Issue>) {
     let groups = by_loose(files.iter().filter_map(|file| {
         let title = file.album_title_text()?;
         let scope = match file.album_artist_text() {
             Some(artist) => format!("aa:{}", loose(artist)),
-            None => hashed("dir", &[&file.folder_key()]),
+            None => {
+                let folder = file.folder_key();
+                let artist = if folders.is_one_album(&folder) {
+                    None
+                } else {
+                    file.first_artist()
+                };
+                hashed("dir", &[&folder, artist.as_deref().unwrap_or_default()])
+            }
         };
         Some((
             format!("{scope}\u{1f}{}", loose(title)),

@@ -201,7 +201,7 @@ The logic is `sources/tag_edit.rs` (tests beside it in `tag_edit/tests.rs`, over
 ## Tag health (V2 M5, T39)
 
 Spec V2-D40, V2-D32, V2-D39. The checks are `crates/oxitide-local/src/health/` (`mod.rs` the types and the
-kinds table, `load.rs` the rows, `analyze.rs` the per-album checks and the fixes, `numbers.rs`, `names.rs`); the
+kinds table, `load.rs` the rows, `analyze.rs` the per-album checks and the fixes, `numbers.rs`, `names.rs`, `split.rs`); the
 service, the cache and the commands' logic are `sources/tag_health.rs`; the ignores are
 `library/tag_health.rs`. **T39 writes no file**: a fix is the `[{ref, change}]` that `local_tags_write` takes.
 
@@ -216,6 +216,10 @@ service, the cache and the commands' logic are `sources/tag_health.rs`; the igno
   (`skipped_meta`), a tie offers none, and a numbering or total that the editor's own validation would refuse
   (`number_above_total`, `total_without_number`) is not offered. Tests pin the wire shape by reading it with
   `EditDto` and `TagEditing::prepare`.
+- **Flat folders** (`health/split.rs`): a folder that holds several albums does not say which files belong together, so there
+  files of one title are one album only when they name the same artist and no two share a disc and track number, an album
+  artist is written only to files by that artist, and an album with no album artist whose artists' numbers clash is only
+  asked for its album artist. The owner's library is one flat folder: test every new check against one that mixes artists.
 - **Recompute** (`TagHealth`): `note()` from the end of a scan that added, updated or removed a file (and the first
   scan of a run), from `AppTagEvents::finished` (a job or a restore), and after a folder removal or "forget
   missing". Notes are debounced (`Debounce`, pure over instants: quiet 1.5 s, at most 15 s after the first), so a

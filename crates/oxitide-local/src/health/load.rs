@@ -6,9 +6,9 @@ use std::collections::HashMap;
 use oxitide_core::TrackRef;
 use rusqlite::{Connection, TransactionBehavior};
 
+use super::names::loose;
 use crate::audio_key::LOCAL_SOURCE_KEY;
 use crate::index::ArtOrigin;
-use crate::tags::normalize_name;
 
 /// One track artist a file credits.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,11 +94,17 @@ impl File {
         present(&self.album_artist)
     }
 
-    /// The normalised album artist, `""` when there is none.
-    pub fn album_artist_key(&self) -> String {
-        self.album_artist_text()
-            .map(normalize_name)
-            .unwrap_or_default()
+    /// The album artist without its spelling ([`loose`]), `""` when there is none.
+    pub fn album_artist_loose(&self) -> String {
+        self.album_artist_text().map(loose).unwrap_or_default()
+    }
+
+    /// The first track artist without its spelling.
+    pub fn first_artist(&self) -> Option<String> {
+        self.credits
+            .first()
+            .map(|credit| loose(&credit.name))
+            .filter(|name| !name.is_empty())
     }
 }
 

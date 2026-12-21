@@ -564,6 +564,176 @@ fn a_spelling_difference_of_the_album_artist_is_not_a_split_album() {
     only(&issues, IssueKind::NearDuplicateAlbumArtist);
 }
 
+/// `count` tracks by `artist` on `title`, all in one folder with whatever else is there.
+fn in_flat_folder(artist: &str, title: &str, count: u32, album_artist: bool) -> Vec<File> {
+    (1..=count)
+        .map(|number| {
+            let mut file = track(title, number);
+            file.track = format!("p{artist}{title}{number:02}");
+            file.path = format!("{artist} - {title} - {number:02}.flac");
+            file.artist = Some(artist.to_owned());
+            file.credits = vec![credit(&format!("a-{artist}"), artist)];
+            if album_artist {
+                file.album_id = Some(format!("b{artist}{title}"));
+                file.album_artist = Some(artist.to_owned());
+            } else {
+                // With no album artist the index groups by folder and title.
+                file.album_id = Some(format!("bfolder{title}"));
+                file.album_artist = None;
+            }
+            file
+        })
+        .collect()
+}
+
+#[test]
+fn two_bands_with_one_album_title_in_a_flat_folder_are_two_albums() {
+    let files = [
+        in_flat_folder("Aerosmith", "Greatest Hits", 6, true),
+        in_flat_folder("Kansas", "Greatest Hits", 4, true),
+        in_flat_folder("Kansas", "Leftoverture", 4, true),
+    ]
+    .concat();
+    assert_eq!(run(files), Vec::new());
+}
+
+#[test]
+fn a_flat_folder_with_no_clash_never_writes_one_artist_to_anothers_files() {
+    // Five tracks of one and a stray track of the other, with numbers that do not clash.
+    let mut stray = in_flat_folder("Kansas", "Greatest Hits", 9, true).split_off(8);
+    let files = [
+        in_flat_folder("Aerosmith", "Greatest Hits", 5, true),
+        stray.clone(),
+        in_flat_folder("Kansas", "Leftoverture", 4, true),
+    ]
+    .concat();
+    assert_eq!(run(files), Vec::new());
+
+    // A duet credited to the other one first ties the two together: still no fix.
+    stray[0].credits = vec![
+        credit("a-Aerosmith", "Aerosmith"),
+        credit("a-Kansas", "Kansas"),
+    ];
+    let mut second = in_flat_folder("Kansas", "Greatest Hits", 8, true).split_off(7);
+    second.append(&mut stray);
+    let files = [
+        in_flat_folder("Aerosmith", "Greatest Hits", 5, true),
+        second,
+        in_flat_folder("Kansas", "Leftoverture", 4, true),
+    ]
+    .concat();
+    let issues = run(files);
+    assert_eq!(
+        only(&issues, IssueKind::InconsistentAlbumArtist).fix,
+        None,
+        "track 8 is by Kansas"
+    );
+}
+
+#[test]
+fn an_album_split_in_a_flat_folder_is_found_among_its_artists_files_only() {
+    let mut kansas = in_flat_folder("Kansas", "Greatest Hits", 4, true);
+    kansas[3].album_artist = None;
+    kansas[3].album_id = Some("bfolderGreatest Hits".to_owned());
+    let issues = run([
+        in_flat_folder("Aerosmith", "Greatest Hits", 6, true),
+        kansas,
+        in_flat_folder("Kansas", "Leftoverture", 4, true),
+    ]
+    .concat());
+    let split = only(&issues, IssueKind::InconsistentAlbumArtist);
+    assert_eq!(split.files.len(), 4, "Aerosmith's files are not in it");
+    let fix = split.fix.as_ref().unwrap();
+    assert_eq!(fix.value.as_deref(), Some("Kansas"));
+    assert_eq!(
+        edits(fix),
+        vec![("pKansasGreatest Hits04".to_owned(), album_artist("Kansas"))]
+    );
+}
+
+#[test]
+fn split_albums_of_one_title_in_a_flat_folder_have_subjects_of_their_own() {
+    let mut files = in_flat_folder("Kansas", "Leftoverture", 2, true);
+    for artist in ["Aerosmith", "Kansas"] {
+        let mut album = in_flat_folder(artist, "Greatest Hits", 4, true);
+        album[3].album_artist = None;
+        files.extend(album);
+    }
+    let issues = run(files);
+    let split = of_kind(&issues, IssueKind::InconsistentAlbumArtist);
+    assert_eq!(split.len(), 2);
+    assert_ne!(split[0].subject, split[1].subject);
+}
+
+#[test]
+fn an_album_with_no_album_artist_in_a_flat_folder_can_be_several() {
+    // The index makes one album of both bands' files: no album artist, one folder, one title.
+    let mut kansas = in_flat_folder("Kansas", "Greatest Hits", 4, false);
+    for file in &mut kansas {
+        file.year = Some(1984);
+        file.genres = vec!["Prog".to_owned()];
+        file.track_total = Some(4);
+    }
+    let issues = run([
+        in_flat_folder("Aerosmith", "Greatest Hits", 6, false),
+        kansas,
+        in_flat_folder("Kansas", "Leftoverture", 4, true),
+    ]
+    .concat());
+    // Not "year differs" or "duplicate track numbers", whose fixes would write one band's
+    // values to the other's files.
+    assert_eq!(issues.len(), 1, "{issues:#?}");
+    let missing = only(&issues, IssueKind::MissingAlbumArtist);
+    assert_eq!(missing.files.len(), 10);
+    let fix = missing.fix.as_ref().unwrap();
+    assert_eq!(fix.value.as_deref(), Some("Aerosmith"));
+    assert_eq!(fix.edits.len(), 6, "only Aerosmith's own files");
+    assert!(fix
+        .edits
+        .iter()
+        .all(|edit| edit.track.id().starts_with("pAerosmith")));
+}
+
+#[test]
+fn a_guest_track_in_a_flat_folder_leaves_the_album_artist_to_the_editor() {
+    let mut files = in_flat_folder("Ann", "Duets", 5, false);
+    files[4].credits = vec![credit("a-Bob", "Bob")];
+    files.extend(in_flat_folder("Ann", "Solo", 3, true));
+    let issues = run(files.clone());
+    assert_eq!(only(&issues, IssueKind::MissingAlbumArtist).fix, None);
+
+    // In a folder of its own the album is the folder: every file gets the album artist.
+    files.truncate(5);
+    let issues = run(files);
+    let fix = only(&issues, IssueKind::MissingAlbumArtist)
+        .fix
+        .as_ref()
+        .unwrap();
+    assert_eq!(fix.edits.len(), 5);
+}
+
+#[test]
+fn an_album_folder_whose_numbers_clash_is_reported_without_a_fix() {
+    let mut files = in_flat_folder("Queen", "Hits", 3, true);
+    files.extend(in_flat_folder("Bowie", "Hits", 2, true));
+    let issues = run(files);
+    let split = only(&issues, IssueKind::InconsistentAlbumArtist);
+    assert_eq!(split.files.len(), 5);
+    assert_eq!(split.fix, None);
+}
+
+#[test]
+fn a_various_artists_album_does_not_take_in_an_artists_own_one() {
+    let mut various = in_flat_folder("Various Artists", "Gold", 6, true);
+    for (index, file) in various.iter_mut().enumerate() {
+        let artist = ["Ann", "Bob"][index % 2];
+        file.credits = vec![credit(&format!("a-{artist}"), artist)];
+    }
+    let own = in_flat_folder("Ann", "Gold", 8, true).split_off(6);
+    let issues = run([various, own, in_flat_folder("Ann", "Solo", 2, true)].concat());
+    assert!(of_kind(&issues, IssueKind::InconsistentAlbumArtist).is_empty());
+}
+
 // ---------------------------------------------------------------------------
 // Near-duplicates
 
@@ -671,6 +841,19 @@ fn near_duplicate_album_titles_are_compared_within_one_album_artist() {
             ("pD01".to_owned(), album_title("Greatest Hits")),
         ]
     );
+}
+
+#[test]
+fn album_titles_with_no_album_artist_in_a_flat_folder_are_compared_per_artist() {
+    let mut files = in_flat_folder("Ann", "Hits", 3, false);
+    files.extend(in_flat_folder("Bob", "Hits!", 2, false));
+    files.extend(in_flat_folder("Bob", "Other", 2, true));
+    assert!(of_kind(&run(files.clone()), IssueKind::NearDuplicateAlbumTitle).is_empty());
+
+    files.extend(in_flat_folder("Ann", "hits", 5, false).split_off(4));
+    let issues = run(files);
+    let group = only(&issues, IssueKind::NearDuplicateAlbumTitle);
+    assert_eq!(group.files.len(), 4, "Ann's files only");
 }
 
 #[test]
