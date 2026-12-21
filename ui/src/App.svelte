@@ -814,10 +814,27 @@
     appearance.rackShell ? ["music", "playlists"] : ["music", "sidebar", "connect", "playlists"],
   );
 
+  /// The Welcome screen opened by itself and has closed: say where to find it again, once no dialog is
+  /// open. The new playlist's would outlast the toast, and a click on the toast would close it.
+  let sayFindAgain = $state(false);
+  $effect(() => {
+    if (!sayFindAgain || dialogs.count > 0) return;
+    untrack(() => {
+      sayFindAgain = false;
+      toasts.show(t("welcome.findAgain"));
+    });
+  });
+
   /// The Welcome screen closed; `landing` is the feature to try in the app itself.
   async function leaveWelcome(landing: FeatureId | null) {
-    updates.closeWelcome();
-    if (landing === null) return;
+    const say = updates.closeWelcome();
+    if (landing !== null) await tryFeature(landing);
+    // What it opened is on the screen by now.
+    await tick();
+    sayFindAgain = say;
+  }
+
+  async function tryFeature(landing: FeatureId) {
     // The app behind stops being inert first, or the place could not take the focus.
     await tick();
     nav.closeNowPlaying();

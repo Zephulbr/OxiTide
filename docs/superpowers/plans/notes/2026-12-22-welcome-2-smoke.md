@@ -28,11 +28,14 @@
 - [ ] Arrange my sidebar: the real sidebar starts arranging, also when it was collapsed.
 - [ ] Open the output menu: the real menu opens. With no track loaded: Settings, at the output devices.
 - [ ] Make a playlist: the dialog for a new playlist.
+- [ ] After closing, a message says "Find this again in Settings → System → Updates." (after Make a playlist, once that
+      dialog is closed). Opened from Settings, it closes without it.
 
 ## C. Around it
 
 - [ ] The smallest window, a maximized one, and a zoomed one (Ctrl + plus).
 - [ ] In Studio, in the light theme and in Hi-Fi Rack it looks the same; Rack shows no button on Arrange your sidebar
-      and TIDAL Connect.
+      and TIDAL Connect, but a line that says where to find that part. Casting works from there (Settings → Playback →
+      Output).
 - [ ] Your language: the texts fit and read well.
 - [ ] The update itself: a 1.x install updated to 2.0 shows it once, after the login or setup, and not again.

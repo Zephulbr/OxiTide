@@ -179,6 +179,16 @@ describe("update sheet", () => {
     expect(updates.welcome).toBeNull();
   });
 
+  it("closing the Welcome screen says where to find it again, unless it was opened from there", async () => {
+    const { updates } = await setup();
+    updates.showWhatsNew({ version: "2.0.0", major: true, entries: [NEWEST] });
+    expect(updates.closeWelcome()).toBe(true);
+    expect(updates.closeWelcome()).toBe(false);
+    updates.openWelcome();
+    expect(updates.welcome).not.toBeNull();
+    expect(updates.closeWelcome()).toBe(false);
+  });
+
   it("the Welcome screen's notes count as seen only once it shows", async () => {
     const { updates } = await setup();
     mocks.api.getWhatsNew.mockResolvedValueOnce({ mode: "sheet", since: "1.2.1", current: "2.0.0" } as never);

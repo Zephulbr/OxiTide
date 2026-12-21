@@ -20,6 +20,8 @@ export interface Feature {
   steps: readonly MessageKey[];
   /// The button that goes to the real place in the app.
   tryIt: MessageKey;
+  /// Said in that button's place where the shell has no such part (Hi-Fi Rack).
+  elsewhere?: MessageKey;
   icon: IconName;
   /// The screen's accent while the feature is in front (the cover colour's part).
   tint: string;
@@ -45,6 +47,7 @@ export const FEATURES: readonly Feature[] = [
     text: "welcome.sidebar.text",
     steps: ["welcome.sidebar.step1", "welcome.sidebar.step2", "welcome.sidebar.step3", "welcome.sidebar.step4"],
     tryIt: "welcome.sidebar.try",
+    elsewhere: "welcome.sidebar.rack",
     icon: "pencil",
     tint: "#f3a68c",
     room: 0.7,
@@ -55,6 +58,8 @@ export const FEATURES: readonly Feature[] = [
     text: "welcome.connect.text",
     steps: ["welcome.connect.step1", "welcome.connect.step2", "welcome.connect.step3", "welcome.connect.step4"],
     tryIt: "welcome.connect.try",
+    // Rack casts too: its devices are listed with the outputs, in Settings.
+    elsewhere: "welcome.connect.rack",
     icon: "cast",
     tint: "#7fd6e6",
     room: 0.8,

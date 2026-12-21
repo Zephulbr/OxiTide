@@ -30,7 +30,8 @@
   }: {
     /// "2.0", as the title says it.
     version: string;
-    /// The features whose real place this shell has: the others show no "try it" button.
+    /// The features whose real place this shell has: the others show no "try it" button, and say where
+    /// the part is instead.
     landings: readonly FeatureId[];
     onshown?: () => void;
     onnotes: () => void;
@@ -601,6 +602,8 @@
           {#if landings.includes(feature.id)}
             <!-- One accent key a page: on the last one that is Get started. -->
             <button class="key" class:primary={next !== undefined} onclick={() => close(feature.id)}><Icon name={feature.icon} size={17} />{t(feature.tryIt)}</button>
+          {:else if feature.elsewhere}
+            <p class="elsewhere"><Icon name="info" size={16} /><span>{t(feature.elsewhere)}</span></p>
           {/if}
         </div>
 
@@ -1027,6 +1030,18 @@
     margin: clamp(10px, 3.4cqh, 26px) 0 clamp(12px, 3.4cqh, 26px);
     padding: 0;
     list-style: none;
+  }
+  .elsewhere {
+    display: flex;
+    gap: 9px;
+    max-width: 72ch;
+    margin: 0;
+    color: var(--text-muted);
+    text-wrap: pretty;
+  }
+  .elsewhere > :global(svg) {
+    flex: none;
+    margin-top: 2px;
   }
   /* Like lyrics: one line lit, the rest waiting. */
   .line {

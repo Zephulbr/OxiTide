@@ -111,6 +111,8 @@ export function createUpdates(makeBackend: () => UpdateBackend = realBackend) {
   let welcome = $state<WhatsNewView | null>(null);
   /// It opened for a version whose notes are not marked as seen yet.
   let welcomeUnseen = false;
+  /// It opened by itself, not from Settings: closing it says where to find it again.
+  let welcomeByItself = false;
   let simulated = $state(false);
   /// The running build's version (the Release notes list runs up to it).
   let current = $state("");
@@ -311,6 +313,7 @@ export function createUpdates(makeBackend: () => UpdateBackend = realBackend) {
   function showWhatsNew(view: WhatsNewView) {
     if (view.major && majorOf(view.version) === WELCOME_MAJOR) {
       welcome = view;
+      welcomeByItself = true;
       sheet = null;
       return;
     }
@@ -320,6 +323,7 @@ export function createUpdates(makeBackend: () => UpdateBackend = realBackend) {
 
   /// Settings → Updates: the running major's Welcome screen again.
   function openWelcome() {
+    welcomeByItself = false;
     welcome = {
       version: current,
       major: true,
@@ -345,8 +349,11 @@ export function createUpdates(makeBackend: () => UpdateBackend = realBackend) {
     sheet = "whatsnew";
   }
 
-  function closeWelcome() {
+  /// True when closing it should say where to find it again.
+  function closeWelcome(): boolean {
+    const say = welcome !== null && welcomeByItself;
     welcome = null;
+    return say;
   }
 
   function close() {

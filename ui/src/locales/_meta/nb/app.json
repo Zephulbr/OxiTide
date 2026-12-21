@@ -9399,6 +9399,11 @@
     "source": "3ea1bac8",
     "draft": "e82f9beb"
   },
+  "welcome.findAgain": {
+    "status": "machine",
+    "source": "deb8e458",
+    "draft": "57047d12"
+  },
   "welcome.music.name": {
     "status": "machine",
     "source": "0e428d52",
@@ -9464,6 +9469,11 @@
     "source": "8bd2a934",
     "draft": "8916be0f"
   },
+  "welcome.sidebar.rack": {
+    "status": "machine",
+    "source": "0394d6eb",
+    "draft": "32c648e6"
+  },
   "welcome.connect.name": {
     "status": "machine",
     "source": "9950e307",
@@ -9498,6 +9508,11 @@
     "status": "machine",
     "source": "e4062b87",
     "draft": "ccd06a97"
+  },
+  "welcome.connect.rack": {
+    "status": "machine",
+    "source": "b40421bb",
+    "draft": "4b92b3a5"
   },
   "welcome.playlists.name": {
     "status": "machine",

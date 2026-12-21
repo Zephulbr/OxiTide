@@ -108,6 +108,14 @@ describe("the Welcome screen", () => {
     await fireEvent.click(sleeve("Arrange your sidebar"));
     await settle();
     expect(screen.queryByRole("button", { name: "Arrange my sidebar" })).toBeNull();
+    expect(screen.getByText("Hi-Fi Rack has no sidebar. This works in the Atmosphere and Studio modes.")).toBeTruthy();
+    await fireEvent.click(sleeve("TIDAL Connect"));
+    await settle();
+    expect(screen.getByText(/^Hi-Fi Rack has no quality badge\./).textContent).toContain("Settings → Playback → Output");
+    await fireEvent.click(sleeve("OxiTide playlists"));
+    await settle();
+    expect(screen.getByRole("button", { name: "Make a playlist" })).toBeTruthy();
+    expect(screen.queryByText(/Hi-Fi Rack/)).toBeNull();
   });
 
   it("works by keyboard: arrows, Enter, Escape back, Escape out, and never the app's shortcuts", async () => {

@@ -1986,7 +1986,8 @@ real tokens; its accent is the front feature's own colour, set as `--dyn-primary
 - **A feature's page:** its part of the app at its real place and size (the sidebar at the left edge, the menu over the
   player bar, a settings card), and beside it the name (up to 48/750) over its steps, set like lyrics: 21 to 27px/700,
   the lit one at full strength, the others at 60%. The steps play one after another (at least 3.2s each) until a click
-  or a key. In a sketch only what works is lit; the rest is dimmed to 38%. One accent key a page (*try it*; on the last page *Get started*).
+  or a key. In a sketch only what works is lit; the rest is dimmed to 38%. One accent key a page (*try it*; on the last page *Get started*). Where
+  the shell has no such part (Rack), a muted line with an `info` icon says where it is, in that key's place.
 - **The line:** 1.5px accent from the lit step to a ring round the part (1.5px at 85%, 9% fill), drawn in 340ms, ending
   in an open arrow turned the way the line arrives. It never crosses the steps' text or an open menu, and stays on
   its part while that moves or scrolls.
