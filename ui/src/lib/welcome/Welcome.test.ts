@@ -7,6 +7,7 @@ import type { FeatureId } from "./features";
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => null), convertFileSrc: (path: string) => path }));
 
+import { appearance } from "../appearance.svelte";
 import { dialogs } from "../dialogs.svelte";
 import { SIDEBAR_LAYOUT_KEY } from "../sidebarLayout.svelte";
 import { installMemoryStorage } from "../test/memoryStorage";
@@ -47,6 +48,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("the Welcome screen", () => {
@@ -148,12 +150,97 @@ describe("the Welcome screen", () => {
   });
 });
 
+describe("a page plays its steps", () => {
+  const steps = () => [...document.querySelectorAll(".line")].findIndex((line) => line.classList.contains("current"));
+
+  it("one after another, and stays on the last", async () => {
+    open();
+    await fireEvent.click(screen.getByRole("button", { name: "Show me around" }));
+    const seen: number[] = [];
+    for (let ms = 0; ms < 20_000; ms += 200) {
+      await settle(200);
+      if (steps() !== seen[seen.length - 1]) seen.push(steps());
+    }
+    expect(seen).toEqual([-1, 0, 1, 2]);
+    expect(heading()).toBe("Your own music");
+  });
+
+  it("until the user clicks something", async () => {
+    open();
+    await fireEvent.click(sleeve("Arrange your sidebar"));
+    await settle();
+    await fireEvent.pointerDown(screen.getByRole("heading", { name: "Arrange your sidebar" }));
+    await settle(20_000);
+    expect(steps()).toBe(0);
+  });
+
+  it("until the user presses a key", async () => {
+    open();
+    await fireEvent.click(sleeve("Arrange your sidebar"));
+    await settle();
+    await fireEvent.keyDown(document.activeElement!, { key: "Shift" });
+    await settle(4000);
+    expect(steps()).toBe(1);
+    await fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+    await settle(20_000);
+    expect(steps()).toBe(1);
+  });
+
+  it("not at all with reduced motion", async () => {
+    vi.spyOn(appearance, "reducedMotion", "get").mockReturnValue(true);
+    open();
+    await fireEvent.click(sleeve("OxiTide playlists"));
+    await settle(20_000);
+    expect(steps()).toBe(0);
+  });
+});
+
+describe("going back", () => {
+  it("Alt+Left and the mouse's Back lead to All features, and the app behind hears neither", async () => {
+    const { onclose } = open();
+    const app = vi.fn();
+    window.addEventListener("mousedown", app);
+    await fireEvent.click(sleeve("TIDAL Connect"));
+    await settle();
+    await fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft", altKey: true });
+    await settle();
+    expect(heading()).toBeUndefined();
+    await fireEvent.click(sleeve("TIDAL Connect"));
+    await settle();
+    await fireEvent.mouseDown(screen.getByRole("heading", { name: "TIDAL Connect" }), { button: 3 });
+    await settle();
+    expect(heading()).toBeUndefined();
+    // On the start there is nowhere further back.
+    await fireEvent.mouseDown(document.querySelector(".start h1")!, { button: 3 });
+    expect(await fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft", altKey: true })).toBe(false);
+    expect(onclose).not.toHaveBeenCalled();
+    expect(app).not.toHaveBeenCalled();
+    window.removeEventListener("mousedown", app);
+  });
+});
+
 describe("the TIDAL Connect page", () => {
+  it("leads back to the badge when its menu is closed", async () => {
+    open();
+    await fireEvent.click(sleeve("TIDAL Connect"));
+    await settle(900);
+    await fireEvent.click(screen.getByRole("button", { name: "The first time, turn on Show Connect devices." }));
+    await settle();
+    const badge = screen.getByRole("button", { name: "Streaming quality" });
+    await fireEvent.click(badge);
+    await settle();
+    expect(badge.getAttribute("aria-expanded")).toBe("false");
+    expect(current()).toBe("The quality badge in the player bar opens the output menu.");
+    await fireEvent.click(badge);
+    await settle();
+    expect(current()).toBe("The first time, turn on Show Connect devices.");
+  });
+
   it("opens on the menu, casts when a speaker is picked, and Stop ends the cast", async () => {
     open();
     await fireEvent.click(sleeve("TIDAL Connect"));
     await settle(900);
-    expect(current()).toBe("The first time, turn on Show Connect devices.");
+    expect(current()).toBe("The quality badge in the player bar opens the output menu.");
     await fireEvent.click(screen.getByRole("button", { name: /^Show Connect devices/ }));
     await settle();
     expect(current()).toBe("Pick a speaker or streamer.");
@@ -184,7 +271,18 @@ describe("the sidebar's page", () => {
     expect(lines()[0]).toBe("local");
     const practice = screen.getByRole("group", { name: /^A copy to try things in/ });
     await fireEvent.click(within(practice).getByRole("button", { name: "Show TIDAL in the sidebar" }));
+    await settle();
+    expect(current()).toBe("Click its eye to hide it.");
+    await fireEvent.keyDown(document.querySelector('[data-source-row="local"]')!, { key: "ArrowDown", altKey: true });
+    await settle();
+    expect(lines()[1]).toBe("local");
+    expect(current()).toBe("Drag a section to move it.");
+    // Opened, the playlists show with their pins and line, as in the app.
+    await fireEvent.click(document.querySelector('[data-source-row="@own"]')!);
+    expect(within(practice).getByRole("button", { name: "Pin Gym to the top" })).toBeTruthy();
     await fireEvent.click(within(practice).getByRole("radio", { name: "Switcher" }));
+    await settle();
+    expect(current()).toBe("Stack your sources, or switch between them.");
     await fireEvent.click(within(practice).getByRole("button", { name: "Done arranging the sidebar" }));
     await settle();
     expect(within(practice).queryByText("TIDAL")).toBeNull();

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import cargo from "../../../../Cargo.toml?raw";
 import { createCues } from "./cues";
 import { FEATURES, WAITING } from "./features";
 import { places, pose, sleeveAt, stackWidth } from "./stack";
@@ -135,8 +136,44 @@ describe("a step's timers", () => {
   });
 });
 
+describe("done with a step", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("comes at once when there was nothing to wait for", () => {
+    const done = vi.fn();
+    createCues(() => false).whenDone(done);
+    expect(done).toHaveBeenCalledOnce();
+  });
+
+  it("comes once, after the last timer, also one that another set", () => {
+    const cues = createCues(() => false);
+    const done = vi.fn();
+    cues.after(100, () => cues.after(100, () => {}));
+    cues.after(150, () => {});
+    cues.whenDone(done);
+    vi.advanceTimersByTime(199);
+    expect(done).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(done).toHaveBeenCalledOnce();
+  });
+
+  it("never comes for a step that was dropped", () => {
+    const cues = createCues(() => false);
+    const done = vi.fn();
+    cues.after(100, () => {});
+    cues.whenDone(done);
+    cues.clear();
+    vi.advanceTimersByTime(500);
+    expect(done).not.toHaveBeenCalled();
+  });
+});
+
 describe("the features", () => {
-  it("each open on one of their own steps", () => {
-    for (const feature of FEATURES) expect(feature.steps[feature.start]).toBeDefined();
+  // Tag editor and Mixes are blank sleeves for now (owner, 2026-12-21): 2.0 must not ship with them.
+  it("have no sleeve waiting for its page in a release", () => {
+    const version = /^version = "([^"]+)"/m.exec(cargo)?.[1] ?? "";
+    expect(version).toMatch(/^\d+\.\d+\.\d+/);
+    if (!version.includes("-")) expect(WAITING).toEqual([]);
   });
 });

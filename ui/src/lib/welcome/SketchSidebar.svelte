@@ -1,21 +1,25 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
   import { appearance } from "../appearance.svelte";
+  import type { OxitidePlaylist } from "../api";
   import type { CollectionTree } from "../collection.svelte";
   import { t, type MessageKey } from "../i18n.svelte";
   import {
     applySubsetOrder,
+    arrangeOwn,
     createSidebarLayout,
     moveSection,
     ownShownAt,
     sectionRows,
     shownPages,
     OWN_SECTION,
+    type SidebarLayout,
   } from "../sidebarLayout.svelte";
   import { pageCatalog } from "../sidebarPages";
   import type { SourceEntry } from "../sources.svelte";
   import Icon, { type IconName } from "../components/Icon.svelte";
   import Logo from "../components/Logo.svelte";
+  import OwnArrange from "../components/OwnArrange.svelte";
   import SidebarArrange from "../components/SidebarArrange.svelte";
   import { createCues } from "./cues";
   import type { SketchProps, Target } from "./features";
@@ -24,7 +28,7 @@
   /// The sidebar, for "Arrange your sidebar" and "OxiTide playlists": at its real place and size, with
   /// made-up contents. Arranging is the app's own (`SidebarArrange`) over a layout that is kept
   /// nowhere, so dragging, the eyes and Stacked or Switcher work without touching the real sidebar.
-  let { feature, cue, onstep, onpoint }: SketchProps & { feature: "sidebar" | "playlists" } = $props();
+  let { feature, cue, onstep, onpoint, onacted }: SketchProps & { feature: "sidebar" | "playlists" } = $props();
 
   const CAPS = { search: true, library: true, favorites: true, lyrics: true, artwork: true, tag_editing: false };
   const SOURCES: readonly SourceEntry[] = [
@@ -62,6 +66,8 @@
   let open = $state<string | null>("tidal");
   let arranging = $state(false);
   let playlists = $state.raw<readonly SketchPlaylist[]>(PLAYLISTS);
+  /// The section the user moved or hid last: the line goes to that one.
+  let hand = "local";
   /// The dragged tracks are over the new playlist.
   let dropping = $state(false);
   /// Two tracks on their way into the playlist: where the pill starts and ends.
@@ -72,6 +78,36 @@
   const ownAt = $derived(ownShownAt(order, layout.prefs.hidden, layout.prefs.ownAt));
   const switcher = $derived(layout.prefs.view === "switcher");
   const openEntry = $derived(shown.find((entry) => entry.key === open) ?? (switcher ? shown[0] : undefined));
+
+  /// The playlists with their pins and line, as Arrange leaves them.
+  const own = $derived(arrangeOwn(playlists, layout.prefs.own));
+  const ownRows = $derived(
+    arrangeOwn(
+      playlists.map(
+        ({ id, name, count }) =>
+          ({ id, name: t(name), description: "", created_at: 0, updated_at: 0, count, covers: [] }) as unknown as OxitidePlaylist,
+      ),
+      layout.prefs.own,
+    ),
+  );
+  /// The layout as Arrange's own controls change it: each of them is one of the page's steps.
+  const byHand = $derived.by((): SidebarLayout => {
+    const base = layout;
+    return Object.assign(Object.create(base) as SidebarLayout, {
+      setHidden(key: string, hidden: boolean) {
+        base.setHidden(key, hidden);
+        did(2, key);
+      },
+      setOwnHidden(hidden: boolean) {
+        base.setOwnHidden(hidden);
+        did(2, OWN_SECTION);
+      },
+      setView(view: Parameters<SidebarLayout["setView"]>[0]) {
+        base.setView(view);
+        did(3);
+      },
+    });
+  });
 
   const nameOf = (entry: SourceEntry) => (entry.kind === "local" ? t("source.local") : entry.name);
 
@@ -118,11 +154,11 @@
 
   /// Changes what the sketch shows; the rows it moves slide there, `lead` above the others. The line
   /// goes to `target`, measured where it comes to rest.
-  async function change(run: () => void, target?: Target | null, lead?: string) {
+  async function change(run: () => void, target?: Target, lead?: string) {
     const before = rows();
     run();
     await tick();
-    if (target !== undefined) onpoint(target);
+    if (target) onpoint(target);
     if (appearance.reducedMotion) return;
     for (const [key, now] of rows()) {
       const was = before.get(key);
@@ -181,7 +217,8 @@
     sidebar: [
       () => void change(() => reset(), PENCIL),
       (act) => {
-        const row = part(`${section("local")} .source-row`);
+        if (act) hand = "local";
+        const row = part(`${section(hand)} .source-row`);
         if (!act) {
           onpoint(row);
           return;
@@ -189,11 +226,21 @@
         void change(() => reset({ arranging: true }), row);
         cues.after(620, () => void change(() => moveTo(2, 0), row, "row-local"));
       },
-      () => {
-        void change(() => reset({ arranging: true, moved: true }), part(`${section(OWN_SECTION)} .eye`));
+      (act) => {
+        if (act) hand = OWN_SECTION;
+        const eye = part(`${section(hand)} .eye`);
+        if (!act) {
+          onpoint(eye);
+          return;
+        }
+        void change(() => reset({ arranging: true, moved: true }), eye);
         cues.after(620, () => layout.setOwnHidden(true));
       },
-      () => {
+      (act) => {
+        if (!act) {
+          onpoint(arranging ? VIEW : KEYS);
+          return;
+        }
         void change(() => reset({ arranging: true, moved: true, ownHidden: true, open: "local" }), VIEW);
         cues.after(620, () => void change(() => layout.setView("switcher"), VIEW));
         cues.after(1700, () => void change(() => (arranging = false), KEYS));
@@ -226,10 +273,11 @@
   $effect(() => {
     const { step, act } = cue;
     untrack(() => {
-      cues.clear();
-      flight = null;
-      dropping = false;
-      ACTS[feature][step]?.(act);
+      takeOver();
+      const run = ACTS[feature][step];
+      if (!run) return;
+      run(act);
+      if (act) cues.whenDone(onacted);
     });
   });
 
@@ -240,11 +288,29 @@
     dropping = false;
   }
 
+  /// The user did one of this page's steps by hand, to `key`'s section: that step lights.
+  function did(step: number, key = hand) {
+    if (feature !== "sidebar") return;
+    hand = key;
+    void tick().then(() => onstep(step));
+  }
+
   function startArranging() {
     takeOver();
-    void change(() => (arranging = true), feature === "sidebar" ? undefined : null).then(() => {
-      if (feature === "sidebar") onstep(1);
+    void change(() => (arranging = true)).then(() => did(1, "local"));
+  }
+
+  function stopArranging() {
+    takeOver();
+    void change(() => (arranging = false)).then(() => {
+      if (switcher) did(3);
     });
+  }
+
+  function moveByHand(from: number, to: number) {
+    const key = sectionRows(order, layout.prefs.ownAt)[from];
+    moveTo(from, to);
+    did(1, key);
   }
 
   /// The plus and the import button: on the playlists' page they are its own steps.
@@ -255,7 +321,7 @@
 
   function openSource(key: string) {
     takeOver();
-    void change(() => (open = !switcher && open === key ? null : key), null);
+    void change(() => (open = !switcher && open === key ? null : key));
   }
 </script>
 
@@ -270,7 +336,7 @@
       <Icon name="download" size={16} />
     </button>
   </div>
-  {#each playlists as playlist (playlist.id)}
+  {#each own.order.slice(0, own.split) as playlist (playlist.id)}
     <div class="row" class:drop={dropping && playlist.id === NEW_ID} data-list={playlist.id} data-glide="list-{playlist.id}">
       <span class="thumb" class:well={playlist.art === null}>
         {#if playlist.art}<WelcomeArt id={playlist.art} />{:else}<Icon name="list-music" size={18} />{/if}
@@ -309,26 +375,26 @@
     {#if arranging}
       <div class="arrange-bar">
         <span class="arrange-title">{t("nav.arrange.title")}</span>
-        <button class="mini" title={t("nav.collection.reset")} aria-label={t("nav.arrange.resetLabel")} onclick={() => { takeOver(); void change(() => reset({ arranging: true }), null); }}>
+        <button class="mini" title={t("nav.collection.reset")} aria-label={t("nav.arrange.resetLabel")} onclick={() => { takeOver(); void change(() => reset({ arranging: true })); }}>
           <Icon name="undo-2" size={16} />
         </button>
-        <button class="mini done" title={t("common.done")} aria-label={t("nav.arrange.doneLabel")} onclick={() => { takeOver(); void change(() => (arranging = false), null); }}>
+        <button class="mini done" title={t("common.done")} aria-label={t("nav.arrange.doneLabel")} onclick={stopArranging}>
           <Icon name="check" size={16} />
         </button>
       </div>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div onpointerdowncapture={() => { takeOver(); onpoint(null); }}>
+      <div onpointerdowncapture={takeOver}>
         <SidebarArrange
           {list}
           hidden={layout.prefs.hidden}
           view={layout.prefs.view}
-          {layout}
+          layout={byHand}
           initialOpen={null}
           nowSource={null}
           collection={NO_TREE}
-          onMoveSection={moveTo}
+          onMoveSection={moveByHand}
         >
-          {#snippet ownBody()}{/snippet}
+          {#snippet ownBody()}<OwnArrange arranged={ownRows} {layout} playingFrom={null} />{/snippet}
         </SidebarArrange>
       </div>
     {:else}

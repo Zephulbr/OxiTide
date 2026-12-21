@@ -47,6 +47,12 @@
   const LEAVE_MS = 120;
   /// The page's parts have arrived; the first step lights.
   const ARRIVE_MS = 430;
+  /// The steps play one after another: the next one comes this long after the last was acted out,
+  /// and no sooner than STEP_MS after it was lit.
+  const READ_MS = 1500;
+  const STEP_MS = 3200;
+  /// The longest glide in a sketch, with a little to spare.
+  const SETTLE_MS = 600;
 
   const title = $derived(t("updates.welcomeTitle", { version }));
   const reduced = $derived(appearance.reducedMotion);
@@ -165,6 +171,9 @@
     else moodTimer = setTimeout(set, delay);
   }
 
+  /// A pale sleeve would make a room too bright for the muted text on it.
+  const roomOf = (id: FeatureId) => FEATURES.find((entry) => entry.id === id)!.room;
+
   function covered(id: number) {
     layers = layers.filter((layer) => layer.id >= id);
   }
@@ -174,10 +183,30 @@
   let cue = $state.raw<Cue>({ step: -1, act: true });
   let lines = $state<(HTMLButtonElement | null)[]>([]);
   const pageCues = createCues(() => reduced);
+  /// The steps go on by themselves, until the user clicks or presses a key (owner, 2026-12-22). Never
+  /// with reduced motion.
+  let playing = false;
+  let stepSince = 0;
 
   function setStep(step: number, act = true) {
     pageCues.clear();
+    stepSince = Date.now();
     cue = { step, act };
+    void tick().then(() => reveal(lines[step], ".words", 16));
+  }
+
+  function onacted() {
+    if (!playing || !feature || cue.step >= feature.steps.length - 1) return;
+    const to = cue.step + 1;
+    pageCues.after(Math.max(READ_MS, stepSince + STEP_MS - Date.now()), () => setStep(to));
+  }
+
+  /// The step being acted out plays to its end; the next one waits to be asked for.
+  function stopPlaying() {
+    if (!playing) return;
+    playing = false;
+    // Before the first step is lit, that one still comes.
+    if (cue.step >= 0) pageCues.clear();
   }
 
   function openFeature(id: FeatureId) {
@@ -193,14 +222,16 @@
     drawn = null;
     follow(id);
     setStep(-1);
-    pageCues.after(ARRIVE_MS, () => setStep(FEATURES[index].start));
+    playing = !reduced;
+    pageCues.after(ARRIVE_MS, () => setStep(0));
     void tick().then(() => {
       park();
-      lines[FEATURES[index].start]?.focus({ preventScroll: true });
+      lines[0]?.focus({ preventScroll: true });
     });
   }
 
   function goHome() {
+    playing = false;
     pageCues.clear();
     openId = null;
     spread = "rest";
@@ -215,7 +246,7 @@
 
   function step(by: number) {
     if (!feature) return;
-    const from = cue.step < 0 ? feature.start : cue.step;
+    const from = Math.max(0, cue.step);
     const to = Math.max(0, Math.min(feature.steps.length - 1, from + by));
     setStep(to);
     lines[to]?.focus({ preventScroll: true });
@@ -238,36 +269,51 @@
   // ---- The line from the lit step to its part ----
 
   let target: Target | null = null;
+  /// `fresh` draws itself in; the same line (`id`) then only follows its two ends.
   let drawn = $state.raw<{ id: number; wire: Wire; ring: Box; radius: number; fresh: boolean } | null>(null);
   let drawnId = 0;
+  let sketch = $state<HTMLElement | null>(null);
+
+  /// In sight inside the list it scrolls in: the sidebar, or the steps in a short window.
+  function inSight(el: Element, scroller: string): boolean {
+    const list = el.closest(scroller);
+    if (!list) return true;
+    const box = el.getBoundingClientRect();
+    const frame = list.getBoundingClientRect();
+    const middle = (box.top + box.bottom) / 2;
+    return middle > frame.top && middle < frame.bottom;
+  }
+
+  /// Scrolls that list, and nothing else, until `el` shows, clear of its bottom by `below`.
+  function reveal(el: Element | null | undefined, scroller: string, below: number) {
+    const list = el?.closest(scroller);
+    if (!el || !list) return;
+    const box = el.getBoundingClientRect();
+    const frame = list.getBoundingClientRect();
+    if (box.top < frame.top) list.scrollTop -= frame.top - box.top + 8;
+    else if (box.bottom > frame.bottom - below) list.scrollTop += box.bottom - frame.bottom + below;
+  }
 
   function boxOf(rect: DOMRect): Box {
     const frame = root!.getBoundingClientRect();
     return { x: rect.left - frame.left, y: rect.top - frame.top, w: rect.width, h: rect.height };
   }
 
-  function draw(fresh: boolean) {
+  /// The line as things stand now; null while either end is missing or scrolled out of sight.
+  function trace() {
     const part = target?.el();
     const text = lines[cue.step]?.querySelector("span");
-    if (!root || !target || !part || !text) {
-      drawn = null;
-      return;
-    }
+    if (!root || !target || !part || !text) return null;
+    if (!inSight(part, ".scroll") || !inSight(text, ".words")) return null;
     const rects = [...text.getClientRects()].map(boxOf);
-    if (rects.length === 0) {
-      drawn = null;
-      return;
-    }
+    if (rects.length === 0) return null;
     const inner = boxOf(part.getBoundingClientRect());
     const pad = inner.h > 30 && inner.w > 60 ? 2 : 3;
     const ring = { x: inner.x - pad, y: inner.y - pad, w: inner.w + 2 * pad, h: inner.h + 2 * pad };
     const texts = lines.filter((line) => line !== null).map((line) => boxOf(line.querySelector("span")!.getBoundingClientRect()));
-    drawnId += fresh ? 1 : 0;
-    drawn = {
-      id: drawnId,
+    return {
       ring,
       radius: target.radius ?? 10,
-      fresh,
       wire: wire({
         target: ring,
         first: rects[0],
@@ -279,22 +325,61 @@
     };
   }
 
+  function draw(fresh: boolean) {
+    if (fresh) drawnId += 1;
+    const now = trace();
+    if (now === null) {
+      drawn = null;
+      return;
+    }
+    // A line that is drawing itself goes on doing so while it follows; one that was out of sight is
+    // simply there again.
+    const next = { ...now, id: drawnId, fresh: fresh || (drawn?.fresh ?? false) };
+    if (!fresh && JSON.stringify(next) === JSON.stringify(drawn)) return;
+    drawn = next;
+  }
+
+  /// Both ends can move under the line: a row glides or is dragged, a list scrolls, a part comes in.
+  /// It is measured every frame from the last such change until things have settled, then not at all.
+  let watchUntil = 0;
+  let frame = 0;
+  function watch(ms = SETTLE_MS) {
+    watchUntil = Math.max(watchUntil, performance.now() + ms);
+    if (frame === 0) frame = requestAnimationFrame(look);
+  }
+  function look() {
+    frame = 0;
+    if (target !== null) draw(false);
+    if (performance.now() < watchUntil) frame = requestAnimationFrame(look);
+  }
+
   const sketchProps: Omit<SketchProps, "cue"> = {
     onstep: (to) => setStep(to, false),
     onpoint: (to) => {
-      const same = drawn !== null && target?.el() === to?.el();
+      const part = to?.el();
+      const same = drawn !== null && target?.el() === part;
       target = to;
+      // The sidebar's last rows fade out over 60px.
+      reveal(part, ".scroll", 64);
       draw(!same);
+      watch();
     },
+    onacted,
   };
 
   $effect(() => {
     if (!root) return;
     const observer = new ResizeObserver(() => {
       park();
-      if (drawn) draw(false);
+      watch();
     });
     observer.observe(root);
+    return () => observer.disconnect();
+  });
+  $effect(() => {
+    if (!sketch) return;
+    const observer = new MutationObserver(() => watch());
+    observer.observe(sketch, { subtree: true, childList: true, characterData: true, attributeFilter: ["class", "style"] });
     return () => observer.disconnect();
   });
 
@@ -309,10 +394,20 @@
   /// goes back to where it was, unless the app takes it to the feature's place.
   const trap = { restore: true, initial: "self" as const };
 
-  /// Focus moved by script keeps showing its ring if the last one did, and the dialog's own does (it
-  /// opened by itself). Someone who points gets it back without one.
-  function unring() {
+  function onPointerDown() {
+    stopPlaying();
+    // Focus moved by script keeps showing its ring if the last one did, and the dialog's own does (it
+    // opened by itself). Someone who points gets it back without one.
     if (document.activeElement === root) root?.blur();
+  }
+
+  /// The mouse's Back means this screen's, not the app's behind it.
+  function onSideButton(event: MouseEvent) {
+    if (leaving || dialogs.count > 1 || (event.button !== 3 && event.button !== 4)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // One press can come as mousedown and auxclick: the second finds the start and does nothing.
+    if (event.button === 3 && feature) goHome();
   }
 
   function close(landing: FeatureId | null) {
@@ -325,7 +420,15 @@
 
   function onKeydown(event: KeyboardEvent) {
     // A dialog over this one (the release notes) or a control in a sketch has it first.
-    if (event.defaultPrevented || leaving || dialogs.count > 1 || menu.open !== null) return;
+    if (leaving || dialogs.count > 1) return;
+    if (!["Shift", "Control", "Alt", "Meta"].includes(event.key)) stopPlaying();
+    if (event.defaultPrevented || menu.open !== null) return;
+    if (event.altKey && !event.ctrlKey && !event.metaKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      // The app's Back and Forward.
+      event.preventDefault();
+      if (event.key === "ArrowLeft" && feature) goHome();
+      return;
+    }
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === "Escape") {
       event.preventDefault();
@@ -359,6 +462,7 @@
     pageCues.clear();
     clearTimeout(leaveTimer);
     clearTimeout(moodTimer);
+    cancelAnimationFrame(frame);
   });
 </script>
 
@@ -368,6 +472,8 @@
   onkeydowncapture={(event) => {
     if (!(event.target instanceof Node) || !root?.contains(event.target)) onKeydown(event);
   }}
+  onmousedowncapture={onSideButton}
+  onauxclickcapture={onSideButton}
 />
 
 <div
@@ -386,13 +492,14 @@
   style:--stack-width={WIDTH}
   bind:this={root}
   onkeydown={onKeydown}
-  onpointerdowncapture={unring}
+  onpointerdowncapture={onPointerDown}
+  onscrollcapture={() => watch(100)}
   use:focusTrap={trap}
   transition:fade={{ duration: reduced ? 0 : 240 }}
 >
   <div class="room" aria-hidden="true">
     {#each layers as layer (layer.id)}
-      <div class="layer" class:first={layer.id === 0} onanimationend={() => covered(layer.id)}><WelcomeArt id={layer.art} /></div>
+      <div class="layer" class:first={layer.id === 0} style:--light={roomOf(layer.art)} onanimationend={() => covered(layer.id)}><WelcomeArt id={layer.art} /></div>
     {/each}
   </div>
 
@@ -476,7 +583,7 @@
   {#if feature}
     {#key feature.id}
       <div class="feature" data-feature={feature.id}>
-        <div class="sketch">
+        <div class="sketch" bind:this={sketch}>
           {#if feature.id === "music"}<SketchLocal {cue} {...sketchProps} />
           {:else if feature.id === "connect"}<SketchOutput {cue} {...sketchProps} />
           {:else}<SketchSidebar feature={feature.id} {cue} {...sketchProps} />{/if}
@@ -551,7 +658,7 @@
     inset: 0;
     z-index: 9; /* over the app and its notices, under dialogs (10) */
     container: welcome / size;
-    overflow: hidden;
+    overflow: clip; /* not even by a focused part that lies outside */
     outline: none;
     background: var(--bg);
     color: var(--text);
@@ -578,7 +685,7 @@
   .layer {
     position: absolute;
     inset: 0;
-    filter: blur(80px) saturate(1.15);
+    filter: blur(80px) saturate(1.15) brightness(var(--light));
     transform: scale(1.25);
     animation: room-in var(--dur-mood) linear;
   }
@@ -930,7 +1037,7 @@
     line-height: 1.32;
     text-align: left;
     text-wrap: balance;
-    opacity: 0.5;
+    opacity: 0.6;
     transition: opacity var(--dur-view) var(--ease-in-out);
   }
   .line:active {
@@ -941,7 +1048,7 @@
     word-break: auto-phrase;
   }
   .line:hover {
-    opacity: 0.8;
+    opacity: 0.85;
   }
   .line.current {
     opacity: 1;
@@ -1127,6 +1234,57 @@
     [data-feature="sidebar"] .back,
     [data-feature="playlists"] .back {
       margin-left: 0;
+    }
+  }
+  /* Narrower than the smallest window (the app is zoomed in): the way on and out keeps its room, the
+     small stack gives its up. */
+  @container welcome (width < 600px) {
+    .feature {
+      --edge: 16px;
+    }
+    .words {
+      hyphens: auto;
+      overflow-wrap: anywhere;
+    }
+    h2 {
+      font-size: 24px;
+    }
+    [data-feature="connect"] .words {
+      --words-right: 304px;
+    }
+    [data-feature="sidebar"] .words,
+    [data-feature="playlists"] .words {
+      --words-left: calc(var(--sidebar-expanded-width) + 44px);
+    }
+    [data-feature="sidebar"] .tour,
+    [data-feature="playlists"] .tour {
+      left: calc(var(--sidebar-expanded-width) + 8px);
+      gap: 4px;
+    }
+    .corner {
+      display: none;
+    }
+    .fan.small {
+      visibility: hidden;
+    }
+    .key.next {
+      flex: 0 1 auto;
+      min-width: 0;
+    }
+    .direction {
+      min-width: 0;
+    }
+    .where,
+    .eyebrow {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .back {
+      flex: none;
+    }
+    .back > span {
+      display: none;
     }
   }
 

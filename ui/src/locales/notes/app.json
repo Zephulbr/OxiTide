@@ -1894,7 +1894,7 @@
   "welcome.sidebar.try": "Button that closes the welcome screen and starts Arrange sidebar in the app.",
   "welcome.connect.name": "Name of a new feature; TIDAL's name for playing on network speakers. Keep it.",
   "welcome.connect.text": "One-line description of \"TIDAL Connect\".",
-  "welcome.connect.step1": "Step 1 of \"TIDAL Connect\". The badge shows the streaming quality, such as MAX.",
+  "welcome.connect.step1": "Step 1 of \"TIDAL Connect\". The badge shows the streaming quality, such as MAX. The menu is already open beside this line, so say what opens it, not \"click\". Use the words of welcome.connect.try for the output menu.",
   "welcome.connect.step2": "Step 2 of \"TIDAL Connect\". \"Show Connect devices\" is the menu entry cast.turnOn: use the same words.",
   "welcome.connect.step3": "Step 3 of \"TIDAL Connect\". A streamer is a network audio player.",
   "welcome.connect.step4": "Step 4 of \"TIDAL Connect\": the device plays, OxiTide controls it.",

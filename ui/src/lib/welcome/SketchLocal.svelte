@@ -10,7 +10,7 @@
   import type { SketchProps, Target } from "./features";
 
   /// Local's card on Settings → Sources, for "Your own music": its state and its folders.
-  let { cue, onstep, onpoint }: SketchProps = $props();
+  let { cue, onstep, onpoint, onacted }: SketchProps = $props();
 
   const FOLDERS: readonly { name: MessageKey; path: string; usb: boolean }[] = isWindows()
     ? [
@@ -88,7 +88,10 @@
     const { step, act } = cue;
     untrack(() => {
       cues.clear();
-      ACTS[step]?.(act);
+      const run = ACTS[step];
+      if (!run) return;
+      run(act);
+      if (act) cues.whenDone(onacted);
     });
   });
 
@@ -220,7 +223,7 @@
     padding: 2px 8px;
     border-radius: 999px;
     background: var(--surface-3);
-    color: var(--text-muted);
+    color: color-mix(in srgb, var(--text) 80%, transparent); /* on three layers of surface, muted is too faint */
     font-size: 12px;
     font-weight: 600;
     white-space: nowrap;

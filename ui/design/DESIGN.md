@@ -1981,12 +1981,15 @@ real tokens; its accent is the front feature's own colour, set as `--dyn-primary
   wrapping when narrow, over the front feature's one line.
 - **Room:** the Backdrop's recipe (80px blur, the scrim, 1.2s linear) with a layer per colour. A new layer fades in
   *over* the old one, which goes once it is covered: two layers crossing would let the dark through halfway. The
-  pointer rests 280ms on a sleeve before its colour starts.
+  pointer rests 280ms on a sleeve before its colour starts. A sleeve gives the room only a share of its light (`room`,
+  0.38 for the palest to 0.8), so that `--text-muted` keeps 4.5:1 on every page.
 - **A feature's page:** its part of the app at its real place and size (the sidebar at the left edge, the menu over the
   player bar, a settings card), and beside it the name (up to 48/750) over its steps, set like lyrics: 21 to 27px/700,
-  the lit one at full strength, the others at 50%. One accent key a page (*try it*; on the last page *Get started*).
+  the lit one at full strength, the others at 60%. The steps play one after another (at least 3.2s each) until a click
+  or a key. In a sketch only what works is lit; the rest is dimmed to 38%. One accent key a page (*try it*; on the last page *Get started*).
 - **The line:** 1.5px accent from the lit step to a ring round the part (1.5px at 85%, 9% fill), drawn in 340ms, ending
-  in an open arrow turned the way the line arrives. It never crosses the steps' text or an open menu.
+  in an open arrow turned the way the line arrives. It never crosses the steps' text or an open menu, and stays on
+  its part while that moves or scrolls.
 - **The small stack:** 54px sleeves in the top right corner, the same elements in one transform (560ms). A record out of
   its sleeve means "this page is open", like the sidebar's "now playing": only that sleeve's is out, and none on the
   start. Pointing at another lifts it 14% and turns *Up next* into *Go to*. *Up next* is a raised key with a chevron.

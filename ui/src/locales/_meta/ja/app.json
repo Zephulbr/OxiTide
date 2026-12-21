@@ -9406,8 +9406,8 @@
   },
   "welcome.music.text": {
     "status": "machine",
-    "source": "8ae0d17c",
-    "draft": "3efbe185"
+    "source": "c573ce4f",
+    "draft": "04577232"
   },
   "welcome.music.step1": {
     "status": "machine",
@@ -9436,7 +9436,7 @@
   },
   "welcome.sidebar.text": {
     "status": "machine",
-    "source": "b98a187c",
+    "source": "5f07f1cc",
     "draft": "ba2928ec"
   },
   "welcome.sidebar.step1": {
@@ -9476,8 +9476,8 @@
   },
   "welcome.connect.step1": {
     "status": "machine",
-    "source": "69f8c768",
-    "draft": "6fad74e3"
+    "source": "01378266",
+    "draft": "7fbd3733"
   },
   "welcome.connect.step2": {
     "status": "machine",

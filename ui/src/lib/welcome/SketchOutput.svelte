@@ -11,9 +11,9 @@
   import WelcomeArt from "./WelcomeArt.svelte";
 
   /// The player bar and its output menu, for "TIDAL Connect", at their real place. The page opens with
-  /// the menu already open. Only the menu's Connect part is lit: the streaming qualities wait where
-  /// they are, dimmed as the sidebar's other rows are while arranging.
-  let { cue, onstep, onpoint }: SketchProps = $props();
+  /// the menu already open. Only the menu's Connect part, the badge and the cast's chip are lit, and
+  /// they work: the rest waits where it is, dimmed as the sidebar's other rows are while arranging.
+  let { cue, onstep, onpoint, onacted }: SketchProps = $props();
 
   const SPEAKERS: readonly MessageKey[] = ["welcome.sample.speaker1", "welcome.sample.speaker2"];
   const TRANSPORT: readonly IconName[] = ["shuffle", "skip-back", "pause", "skip-forward", "repeat"];
@@ -38,20 +38,12 @@
   /// The badge, past the open menu or straight down to it.
   const plate = () => part("plate", { arrival: menuOpen ? "around" : "above", radius: 20 });
 
-  const ACTS: readonly { set: () => void; target: () => Target }[] = [
-    { set: () => { setMenu(true); listed = false; playingOn = null; }, target: plate },
-    { set: () => { setMenu(true); listed = false; playingOn = null; }, target: () => part("show") },
-    { set: () => { setMenu(true); listed = true; playingOn = null; }, target: () => part("speaker") },
-    { set: () => { setMenu(false); listed = true; playingOn = SPEAKERS[0]; }, target: () => part("chip", { arrival: "above", radius: 20 }) },
+  const ACTS: readonly { menu: boolean; listed: boolean; on: MessageKey | null; target: () => Target }[] = [
+    { menu: true, listed: false, on: null, target: plate },
+    { menu: true, listed: false, on: null, target: () => part("show") },
+    { menu: true, listed: true, on: null, target: () => part("speaker") },
+    { menu: false, listed: true, on: SPEAKERS[0], target: () => part("chip", { arrival: "above", radius: 20 }) },
   ];
-
-  /// The menu settles before the line is measured to it.
-  const MENU_MS = 240;
-  let menuSince = performance.now();
-  function setMenu(open: boolean) {
-    if (open && !menuOpen) menuSince = performance.now();
-    menuOpen = open;
-  }
 
   $effect(() => {
     const { step, act } = cue;
@@ -59,22 +51,21 @@
       cues.clear();
       const now = ACTS[step];
       if (!now) return;
-      const shown = menuOpen;
-      if (act) now.set();
-      if (menuOpen !== shown) onpoint(null);
-      const wait = menuOpen ? Math.max(0, menuSince + MENU_MS - performance.now()) : 0;
-      cues.after(wait, () => void tick().then(() => onpoint(now.target())));
+      if (act) {
+        menuOpen = now.menu;
+        listed = now.listed;
+        playingOn = now.on;
+      }
+      void tick().then(() => onpoint(now.target()));
+      if (act) cues.whenDone(onacted);
     });
   });
 
   // Everything here works: the badge, the switch, the speakers and Stop.
   function toggleMenu() {
-    setMenu(!menuOpen);
-    if (menuOpen) onstep(listed ? 2 : 1);
-    else {
-      cues.clear();
-      onpoint(null);
-    }
+    menuOpen = !menuOpen;
+    // Closed, the way back in is the badge itself.
+    onstep(!menuOpen ? 0 : listed ? 2 : 1);
   }
   function showSpeakers() {
     listed = true;
@@ -83,7 +74,7 @@
   }
   function castTo(speaker: MessageKey) {
     playingOn = speaker;
-    setMenu(false);
+    menuOpen = false;
     onstep(3);
   }
   function stop() {
@@ -97,7 +88,7 @@
 <div class="output" bind:this={root} role="group" aria-label={t("welcome.practice")}>
   {#if menuOpen}
     <div class="menu">
-      <div class="qualities" aria-hidden="true">
+      <div class="qualities resting" aria-hidden="true">
         <div class="section">{t("player.streamingQuality")}</div>
         {#each [...QUALITY_TIERS].reverse() as tier (tier.value)}
           <div class="item" class:selected={tier.value === "max"}>
@@ -119,7 +110,7 @@
           <span class="text">{t("cast.turnOn")}<span class="detail">{t("cast.turnOnHint")}</span></span>
         </button>
       {/if}
-      <div class="item last"><Icon name="settings" size={16} /><span class="text">{t("player.outputSettings")}</span></div>
+      <div class="item last resting" aria-hidden="true"><Icon name="settings" size={16} /><span class="text">{t("player.outputSettings")}</span></div>
     </div>
   {/if}
 
@@ -129,7 +120,7 @@
       <span class="cover"><WelcomeArt id="connect" /></span>
       <span class="track"><span class="title">Slack Water</span><span class="artist">Harbour Line</span></span>
     </div>
-    <div class="zone center" aria-hidden="true">
+    <div class="zone center resting" aria-hidden="true">
       {#each TRANSPORT as icon (icon)}
         <span class="control" class:play={icon === "pause"}><Icon name={icon} size={18} /></span>
       {/each}
@@ -143,7 +134,7 @@
         {#if !casting}<span class="seg"><Icon name="check" size={11} />BP</span>{/if}
         <span class="chev"><Icon name="chevron-up" size={12} /></span>
       </button>
-      <span class="control" aria-hidden="true"><Icon name="minimize-2" size={18} /></span>
+      <span class="control resting" aria-hidden="true"><Icon name="minimize-2" size={18} /></span>
     </div>
   </div>
 </div>
@@ -310,7 +301,7 @@
       transform: translateY(4px) scale(0.97);
     }
   }
-  .qualities {
+  .resting {
     opacity: 0.38;
   }
   .section {

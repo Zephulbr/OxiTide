@@ -7,10 +7,12 @@ export interface Cue {
   act: boolean;
 }
 
-/// The timers of one acted-out step: `after` adds one, `clear` drops what is left when another step
-/// starts, the user takes over, or the page closes.
+/// The timers of one acted-out step: `after` adds one, `whenDone` runs once none is left (at once if
+/// there are none), and `clear` drops it all when another step starts, the user takes over, or the
+/// page closes.
 export interface Cues {
   after(ms: number, run: () => void): void;
+  whenDone(run: () => void): void;
   clear(): void;
 }
 
@@ -18,14 +20,36 @@ export interface Cues {
 const REDUCED_MS = 60;
 
 export function createCues(reduced: () => boolean): Cues {
-  let timers: ReturnType<typeof setTimeout>[] = [];
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  let done: (() => void) | null = null;
+
+  function settle() {
+    if (timers.size > 0 || done === null) return;
+    const run = done;
+    done = null;
+    run();
+  }
+
   return {
     after(ms, run) {
-      timers.push(setTimeout(run, reduced() ? Math.min(ms, REDUCED_MS) : ms));
+      const timer = setTimeout(
+        () => {
+          timers.delete(timer);
+          run();
+          settle();
+        },
+        reduced() ? Math.min(ms, REDUCED_MS) : ms,
+      );
+      timers.add(timer);
+    },
+    whenDone(run) {
+      done = run;
+      settle();
     },
     clear() {
       for (const timer of timers) clearTimeout(timer);
-      timers = [];
+      timers.clear();
+      done = null;
     },
   };
 }

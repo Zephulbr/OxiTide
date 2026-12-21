@@ -118,8 +118,7 @@
   import UpdateBadge from "./lib/components/UpdateBadge.svelte";
   import UpdateSheet from "./lib/components/UpdateSheet.svelte";
   import Welcome from "./lib/welcome/Welcome.svelte";
-  import type { FeatureId } from "./lib/welcome/features";
-  import { shortVersion } from "./lib/releaseNotes";
+  import { WELCOME_MAJOR, type FeatureId } from "./lib/welcome/features";
   import { openLocalSetup } from "./lib/localLibrary";
   import { arrangeRequest, outputMenuRequest } from "./lib/shellRequests.svelte";
 
@@ -1021,6 +1020,11 @@
       return;
     }
     if (action === "escape" && currentEscapeTarget() === null) return;
+    // Back and Forward would turn the page behind an open dialog.
+    if (overlayOpen && (action === "history-back" || action === "history-forward")) {
+      event.preventDefault();
+      return;
+    }
     if (
       !isShortcutHandled(action, {
         hasCurrent: player.state.current !== null,
@@ -1055,6 +1059,7 @@
     if (!appShown) return;
     if (event.button !== 3 && event.button !== 4) return;
     event.preventDefault();
+    if (dialogs.count > 0) return; // as for the keys
     const now = Date.now();
     if (now - sideButtonAt < 50) return;
     sideButtonAt = now;
@@ -1277,7 +1282,7 @@
 {#if customChrome && !(appShown && mini.active)}<UpdateBadge {updates} placement="caption" />{/if}
 {#if appShown && !booting && !mini.active && updates.welcome}
   <Welcome
-    version={shortVersion(updates.welcome.version)}
+    version={`${WELCOME_MAJOR}.0`}
     landings={welcomeLandings}
     onshown={updates.welcomeShown}
     onnotes={updates.openWelcomeNotes}

@@ -11,12 +11,15 @@
 - [ ] The sleeves are dealt out; sweeping across them brings each forward, and the room's colour follows only where
       the pointer rests. No record shows.
 - [ ] A click on a sleeve or a name opens its page: the stack shrinks into the corner and that sleeve's record comes out.
-- [ ] Each step lights its line, acts itself out, and its arrow ends at the right part.
+- [ ] The steps play one after another, at a pace you can read; a click or a key stops them. Each lights its line, acts
+      itself out, and its arrow stays on the right part.
 - [ ] Pointing at a small sleeve lifts it and says "Go to …"; a click goes there. "Up next" reads as a button.
-- [ ] Arrange your sidebar: the pencil, dragging a row, an eye, Stacked and Switcher work, and the real sidebar is as
-      it was afterwards.
+- [ ] Arrange your sidebar: the pencil, dragging a row, an eye, Stacked and Switcher work, each lights its own step, and
+      the real sidebar is as it was afterwards.
 - [ ] TIDAL Connect: Show Connect devices, a speaker, then Stop.
 - [ ] Arrow keys, Enter and Escape; Escape on a page goes back, on the start it closes. Music and volume do not react.
+- [ ] The mouse's Back button and Alt+Left lead to All features, and the page behind has not changed after closing.
+- [ ] The small grey texts are easy to read on every page.
 - [ ] Release notes open over it, and closing them leaves it open.
 
 ## B. "Try it", each from its own page
