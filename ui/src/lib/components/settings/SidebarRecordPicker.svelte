@@ -3,6 +3,8 @@
   import { appearance } from "../../appearance.svelte";
   import { t } from "../../i18n.svelte";
   import SidebarRecord from "../SidebarRecord.svelte";
+  import PreviewPick from "./PreviewPick.svelte";
+  import Preview from "./Preview.svelte";
   import Segmented from "./Segmented.svelte";
 
   /// Settings' sidebar record row (2026-12-19): a preview of a playing playlist row with the
@@ -21,54 +23,35 @@
   ];
 </script>
 
-<div class="record-pick">
-  <div class="well" aria-hidden="true">
+<Preview>
+  {#snippet picture()}
     <div class="sample">
       <span class="cover"></span>
       <span class="lines"><span class="name"></span><span class="count"></span></span>
       <SidebarRecord {playing} />
     </div>
-  </div>
-  <div class="picks">
-    <span class="key">{t("settings.sidebarRecord.size")}</span>
+  {/snippet}
+  <PreviewPick minor label={t("settings.sidebarRecord.size")}>
     <Segmented
       label={t("settings.sidebarRecordSize.label")}
       value={appearance.sidebarRecordSize}
       options={SIZE_OPTIONS}
       onchange={(value) => appearance.setSidebarRecordSize(value).catch(onerror)}
     />
-    <span class="key">{t("settings.sidebarRecord.fade")}</span>
+  </PreviewPick>
+  <PreviewPick minor label={t("settings.sidebarRecord.fade")}>
     <Segmented
       label={t("settings.sidebarRecordFade.label")}
       value={appearance.sidebarRecordFade}
       options={FADE_OPTIONS}
       onchange={(value) => appearance.setSidebarRecordFade(value).catch(onerror)}
     />
-  </div>
-</div>
+  </PreviewPick>
+</Preview>
 
 <style>
-  /* The preview beside the choices; under them once the row is too narrow. */
-  .record-pick {
-    display: flex;
-    flex: 1 1 100%;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px 18px;
-    min-width: 0;
-  }
-  /* A well holding one row as the sidebar draws the playing playlist when it is also open
-     (the accent tint, so the row's edge shows); the well runs on past that edge. */
-  .well {
-    flex: 1 1 200px;
-    min-width: 0;
-    max-width: 260px;
-    padding: 8px 12px 8px 8px;
-    border-radius: var(--radius-control);
-    background: var(--surface-sunken);
-    box-shadow: var(--shadow-sunken);
-  }
-  /* TreeRow's sizes: the cover at the density's row height, 7px padding, 11px gaps. */
+  /* One row as the sidebar draws the playing playlist when it is also open (the accent tint, so
+     the row's edge shows), at TreeRow's sizes: the cover at the density's row height, 7px padding, 11px gaps. */
   .sample {
     --tree-thumb: calc(var(--thumb-size) + 14px);
     --row-pad: 7px;
@@ -115,17 +98,6 @@
     height: 7px;
     background: var(--text-muted);
     opacity: 0.45;
-  }
-  .picks {
-    display: grid;
-    grid-template-columns: auto auto;
-    align-items: center;
-    gap: 8px 10px;
-  }
-  .key {
-    color: var(--text-muted);
-    font-size: 12.5px;
-    font-weight: 600;
   }
   /* Windows contrast themes (A-3): the tints are forced away, so the stand-ins draw in
      GrayText and the row takes a frame. */

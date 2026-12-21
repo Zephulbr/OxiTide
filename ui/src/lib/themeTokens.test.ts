@@ -95,3 +95,10 @@ describe("static contrast (light brand pair)", () => {
     ).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe("data-sample (a picture of a look, Settings' Mode and Tone tiles)", () => {
+  // Without it a tile would mix its look's few overrides with the page's own look.
+  it("starts from the root's values", () => {
+    expect(tokens.replaceAll("\r\n", "\n")).toContain("[data-sample],\n:root {");
+  });
+});

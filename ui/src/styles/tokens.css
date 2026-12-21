@@ -24,6 +24,10 @@
    moves on with the progress instead of jumping a step per tick. */
 @property --marker-progress { syntax: "<number>"; inherits: false; initial-value: 0; }
 
+/* `data-sample`: a picture of a look (Settings' Mode and Tone tiles). It
+   starts from these values again, not from the page's look, and then takes
+   the mode, theme and tone rules through its own `data-*` attributes. */
+[data-sample],
 :root {
   /* Base — Warm Graphite (spec §5.1) */
   --accent-brand: #f7f3ee;

@@ -192,6 +192,7 @@ for wide controls; a row wraps by its own width (flex-wrap), so the same row wor
 in a half-width column card, or in a narrow window. The page-level nav switch uses a
 container query on `.settings`, not a viewport one. Controls are one family: `Toggle`/`ToggleRow` (native checkbox over a drawn switch; the
 whole row toggles), `Segmented` (2–4 short choices, the Track look, §2.18; keeps the `.segmented`/`.active` hooks),
+`PictureTiles` and `Preview` (choices with a picture, §2.20),
 `Select` (longer lists or options with a hint line; the `SortSelect` panel recipe, flips
 upward near the window bottom), `Slider` (filled track, `origin="center"` for gains, vertical
 for the EQ bank), `NumberField` (clamps and writes back), `Button` (the `.tool-btn` recipe plus
@@ -1924,6 +1925,37 @@ so contrast themes still frame it. Rack skins its own keys and readouts and is n
   `--surface-key` (2026-12-18), a key's fill beside the plate's `--surface-raised`: dark 4% warm
   light (11% for the plate), Studio 4% white; light keeps its white paper (the plate's 78%), and
   Studio Black its `#1a1a1a` lift, since no shadow lifts a key there.
+
+### 2.20 Pictures in Settings (2026-12-21, owner; spec `2026-12-21-oxitide-settings-regroup-and-pictures-design.md`)
+
+An option gets a picture when the picture says it faster than words. Two forms, no third:
+- **Picture tiles** (`settings/PictureTiles.svelte`): the choice control with a picture over each
+  name, for a look. The same radio group, keys (`lib/choiceKeys.ts`), well and sliding plate as
+  `Segmented`; 6px between tiles, 5px 5px 7px round them, the plate at `--radius-control`.
+  *Compact* tiles are 104px and sit at the row's end (Cover shape); the others share the row's width
+  (Mode, Tone, Dynamic color). An option's `hint` is its tooltip.
+- **One preview beside its controls** (`settings/Preview.svelte` with a `PreviewPick` per setting):
+  a sunken well (170 to 300px, 8px padding; *bare* has none) and the names and controls in two shared
+  columns, under the well once the row is too narrow. Settings that change the same thing share one:
+  Window layout (player bar, queue, Search bar on Home, hover), Track lists (density, separators,
+  quality badge), ReplayGain, the sidebar record. A pick keeps its row's help text as its tooltip and
+  for screen readers, and is a search target like a row.
+- **The pictures** (`settings/pictures/`) are drawn, never screenshots: semantic tokens, bars for text,
+  `aria-hidden`, and no motion beyond moving to a new choice (none with reduced motion). They follow
+  the theme, the mode and the cover colour. What can come from the real thing does: Track lists takes
+  `--row-height` and the lists' own badge function.
+  - `MiniWindow` is the window at its real proportions. For another look (Mode, Tone) it carries
+    `data-sample` with that look's `data-mode`, `data-tone` and `data-theme`: `tokens.css` starts a
+    sample from the root's values again, so the look's own rules apply to it alone, and the page's
+    cover colours are let through. `MiniRack` does the same with Rack's materials and its amber lamp.
+  - Tone's tiles are dark in the light theme too, because the tones are the dark theme's.
+  - Dynamic color's cover is a fixed two-colour stand-in (`--source-local`, `--source-tidal`), so its
+    three tiles differ whatever plays. Full differs from Accent-only in the quality label alone.
+  - Crossfade is two tracks and one seam, 16 units a second in a 520-unit box, with the engine's
+    equal-power curves; ReplayGain is two albums of three tracks (`lib/settingsPictures.ts`).
+- Contrast themes: the wells and pictures keep their colours (the page's tokens are system colours
+  there) with a `GrayText` frame; the chosen tile is `Highlight`.
+- AutoMix's styles have none until AutoMix2 settles them.
 
 ## 3. Where things live
 
