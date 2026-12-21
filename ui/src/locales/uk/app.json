@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Роздільники рядків",
   "settings.rowSeparators.description": "Тонкі лінії між рядками списків треків.",
   "settings.homeSearch.label": "Рядок пошуку на Головній",
-  "settings.homeSearch.description": "Поле пошуку під привітанням. В Огляді воно є завжди.",
+  "settings.homeSearch.description": "Поле пошуку вгорі Головної. В Огляді воно є завжди.",
   "settings.coverShape.label": "Форма обкладинки",
   "settings.coverShape.description": "Як обкладинка відображається в «Зараз грає».",
   "settings.sidebarRecord.label": "Платівка на бічній панелі",

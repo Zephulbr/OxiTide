@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Oddělovače řádků",
   "settings.rowSeparators.description": "Tenké čáry mezi řádky seznamů skladeb.",
   "settings.homeSearch.label": "Vyhledávací pole na stránce Domů",
-  "settings.homeSearch.description": "Vyhledávací pole pod pozdravem. Stránka Procházet ho má vždy.",
+  "settings.homeSearch.description": "Vyhledávací pole nahoře na stránce Domů. Stránka Procházet ho má vždy.",
   "settings.coverShape.label": "Tvar obalu",
   "settings.coverShape.description": "Jak se obal vykreslí v Právě hraje.",
   "settings.sidebarRecord.label": "Deska v postranním panelu",

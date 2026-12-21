@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Separadores de linha",
   "settings.rowSeparators.description": "Traços finos entre as linhas das listas de faixas.",
   "settings.homeSearch.label": "Barra de busca no Início",
-  "settings.homeSearch.description": "Um campo de busca abaixo da saudação. Explorar sempre tem um.",
+  "settings.homeSearch.description": "Um campo de busca no topo do Início. Explorar sempre tem um.",
   "settings.coverShape.label": "Formato da capa",
   "settings.coverShape.description": "Como a capa é exibida em Tocando agora.",
   "settings.sidebarRecord.label": "Disco na barra lateral",

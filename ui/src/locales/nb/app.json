@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Radskillere",
   "settings.rowSeparators.description": "Tynne linjer mellom radene i sporlister.",
   "settings.homeSearch.label": "Søkefelt på Hjem",
-  "settings.homeSearch.description": "Et søkefelt under hilsenen. Utforsk har alltid et.",
+  "settings.homeSearch.description": "Et søkefelt øverst på Hjem. Utforsk har alltid et.",
   "settings.coverShape.label": "Omslagsform",
   "settings.coverShape.description": "Hvordan omslaget tegnes i Spilles nå.",
   "settings.sidebarRecord.label": "Plate i sidepanelet",

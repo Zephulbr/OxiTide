@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Разделители строк",
   "settings.rowSeparators.description": "Тонкие линии между строками в списках треков.",
   "settings.homeSearch.label": "Строка поиска на Главной",
-  "settings.homeSearch.description": "Поле поиска под приветствием. В Обзоре оно есть всегда.",
+  "settings.homeSearch.description": "Поле поиска вверху Главной. В Обзоре оно есть всегда.",
   "settings.coverShape.label": "Форма обложки",
   "settings.coverShape.description": "Как отображается обложка в «Сейчас играет».",
   "settings.sidebarRecord.label": "Пластинка на боковой панели",

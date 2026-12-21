@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "행 구분선",
   "settings.rowSeparators.description": "곡 목록의 행 사이에 얇은 선을 표시합니다.",
   "settings.homeSearch.label": "홈의 검색창",
-  "settings.homeSearch.description": "인사말 아래에 검색 필드를 표시합니다. 둘러보기에는 항상 있습니다.",
+  "settings.homeSearch.description": "홈 상단에 검색 필드를 표시합니다. 둘러보기에는 항상 있습니다.",
   "settings.coverShape.label": "커버 모양",
   "settings.coverShape.description": "지금 재생 중 화면에서 아트워크를 표시하는 방식입니다.",
   "settings.sidebarRecord.label": "사이드바 레코드",

@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "行分隔线",
   "settings.rowSeparators.description": "曲目列表各行之间的细线。",
   "settings.homeSearch.label": "首页搜索栏",
-  "settings.homeSearch.description": "在问候语下方显示搜索框。探索页始终有搜索框。",
+  "settings.homeSearch.description": "在首页顶部显示搜索框。探索页始终有搜索框。",
   "settings.coverShape.label": "封面形状",
   "settings.coverShape.description": "“正在播放”中封面的显示方式。",
   "settings.sidebarRecord.label": "侧边栏唱片",

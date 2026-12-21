@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Rijscheidingslijnen",
   "settings.rowSeparators.description": "Dunne lijnen tussen de rijen van nummerlijsten.",
   "settings.homeSearch.label": "Zoekbalk op Home",
-  "settings.homeSearch.description": "Een zoekveld onder de begroeting. Verkennen heeft er altijd een.",
+  "settings.homeSearch.description": "Een zoekveld bovenaan Home. Verkennen heeft er altijd een.",
   "settings.coverShape.label": "Vorm van hoes",
   "settings.coverShape.description": "Hoe de hoes in Speelt nu wordt getekend.",
   "settings.sidebarRecord.label": "Plaat in de zijbalk",

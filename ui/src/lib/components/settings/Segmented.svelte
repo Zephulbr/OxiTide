@@ -1,6 +1,7 @@
 <script lang="ts" generics="T extends string">
   import { tick, untrack } from "svelte";
   import { appearance } from "../../appearance.svelte";
+  import { choiceKey } from "../../choiceKeys";
   import { plateAt, slidePlate } from "../../navMotion";
   import Icon, { type IconName } from "../Icon.svelte";
 
@@ -48,16 +49,10 @@
   });
 
   async function onKeydown(event: KeyboardEvent) {
-    const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
-    if (!keys.includes(event.key) || disabled) return;
+    const next = choiceKey(event.key, stop, options.length);
+    if (next === null || disabled) return;
     event.preventDefault();
     event.stopPropagation();
-    const count = options.length;
-    const at = stop;
-    let next = at;
-    if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = count - 1;
-    else next = (at + (event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1) + count) % count;
     const option = options[next];
     if (!option) return;
     if (option.value !== value) onchange(option.value);

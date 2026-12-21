@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Separatori di riga",
   "settings.rowSeparators.description": "Linee sottili tra le righe degli elenchi di brani.",
   "settings.homeSearch.label": "Barra di ricerca nella Home",
-  "settings.homeSearch.description": "Un campo di ricerca sotto il saluto. Esplora ne ha sempre uno.",
+  "settings.homeSearch.description": "Un campo di ricerca in cima alla Home. Esplora ne ha sempre uno.",
   "settings.coverShape.label": "Forma della copertina",
   "settings.coverShape.description": "Come viene disegnata la copertina in In riproduzione.",
   "settings.sidebarRecord.label": "Disco nella barra laterale",

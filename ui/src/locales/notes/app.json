@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Settings row label (also a settings search result).",
   "settings.rowSeparators.description": "Help text under a settings row.",
   "settings.homeSearch.label": "Settings row label (also a settings search result): a toggle that shows or hides the search field on the Home page.",
-  "settings.homeSearch.description": "Help text under a settings row. \"Explore\" is the page name (route.explore).",
+  "settings.homeSearch.description": "Help text under a settings row. \"Home\" and \"Explore\" are page names (route.home, route.explore).",
   "settings.coverShape.label": "Settings row label (also a settings search result).",
   "settings.coverShape.description": "Help text under a settings row.",
   "settings.sidebarRecord.label": "Settings row label (also a settings search result). The record is the small spinning vinyl disc that marks the playlist now playing in the sidebar; only its left half shows, fading out at the row's right edge. The row shows a picture of it with two choices beside it.",

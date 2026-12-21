@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Satır ayırıcılar",
   "settings.rowSeparators.description": "Parça listelerinin satırları arasında ince çizgiler.",
   "settings.homeSearch.label": "Ana sayfada arama çubuğu",
-  "settings.homeSearch.description": "Karşılama mesajının altında bir arama alanı. Keşfet’te her zaman vardır.",
+  "settings.homeSearch.description": "Ana sayfanın üst kısmında bir arama alanı. Keşfet’te her zaman vardır.",
   "settings.coverShape.label": "Kapak şekli",
   "settings.coverShape.description": "Şimdi çalıyor ekranında kapağın nasıl çizileceği.",
   "settings.sidebarRecord.label": "Kenar çubuğundaki plak",

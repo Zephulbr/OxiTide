@@ -45,6 +45,16 @@
   import OutputDevicePicker from "../lib/components/settings/OutputDevicePicker.svelte";
   import Notice from "../lib/components/settings/Notice.svelte";
   import Segmented from "../lib/components/settings/Segmented.svelte";
+  import PreviewPick from "../lib/components/settings/PreviewPick.svelte";
+  import PictureTiles from "../lib/components/settings/PictureTiles.svelte";
+  import Preview from "../lib/components/settings/Preview.svelte";
+  import ColorStrip from "../lib/components/settings/pictures/ColorStrip.svelte";
+  import CoverPicture from "../lib/components/settings/pictures/CoverPicture.svelte";
+  import CrossfadePicture from "../lib/components/settings/pictures/CrossfadePicture.svelte";
+  import LevelingPicture from "../lib/components/settings/pictures/LevelingPicture.svelte";
+  import MiniRack from "../lib/components/settings/pictures/MiniRack.svelte";
+  import MiniWindow from "../lib/components/settings/pictures/MiniWindow.svelte";
+  import TrackListPicture from "../lib/components/settings/pictures/TrackListPicture.svelte";
   import { sortMemory, type SortMemoryMode } from "../lib/sortMemory.svelte";
   import { homeSearch } from "../lib/homeSearch.svelte";
   import Select from "../lib/components/settings/Select.svelte";
@@ -207,26 +217,16 @@
     { value: "light", get label() { return t("settings.opt.theme.light"); }, icon: "sun" },
     { value: "system", get label() { return t("settings.opt.theme.system"); }, icon: "monitor" },
   ];
-  const MODE_OPTIONS: { value: UiMode; label: string }[] = [
-    { value: "atmosphere", get label() { return t("settings.opt.mode.atmosphere"); } },
-    { value: "instrument", get label() { return t("settings.opt.mode.instrument"); } },
-    { value: "rack", label: "Hi-Fi Rack" },
+  const MODE_OPTIONS: { value: UiMode; label: string; hint: string }[] = [
+    { value: "atmosphere", get label() { return t("settings.opt.mode.atmosphere"); }, get hint() { return t("settings.opt.modeHelp.atmosphere"); } },
+    { value: "instrument", get label() { return t("settings.opt.mode.instrument"); }, get hint() { return t("settings.opt.modeHelp.instrument"); } },
+    { value: "rack", label: "Hi-Fi Rack", get hint() { return t("settings.opt.modeHelp.rack"); } },
   ];
-  const MODE_HELP: Record<UiMode, string> = {
-    get atmosphere() { return t("settings.opt.modeHelp.atmosphere"); },
-    get instrument() { return t("settings.opt.modeHelp.instrument"); },
-    get rack() { return t("settings.opt.modeHelp.rack"); },
-  };
-  const TONE_OPTIONS: { value: InstrumentTone; label: string }[] = [
-    { value: "warm", get label() { return t("settings.opt.tone.warm"); } },
-    { value: "neutral", get label() { return t("settings.opt.tone.neutral"); } },
-    { value: "black", get label() { return t("settings.opt.tone.black"); } },
+  const TONE_OPTIONS: { value: InstrumentTone; label: string; hint: string }[] = [
+    { value: "warm", get label() { return t("settings.opt.tone.warm"); }, get hint() { return t("settings.opt.toneHelp.warm"); } },
+    { value: "neutral", get label() { return t("settings.opt.tone.neutral"); }, get hint() { return t("settings.opt.toneHelp.neutral"); } },
+    { value: "black", get label() { return t("settings.opt.tone.black"); }, get hint() { return t("settings.opt.toneHelp.black"); } },
   ];
-  const TONE_HELP: Record<InstrumentTone, string> = {
-    get warm() { return t("settings.opt.toneHelp.warm"); },
-    get neutral() { return t("settings.opt.toneHelp.neutral"); },
-    get black() { return t("settings.opt.toneHelp.black"); },
-  };
   const DYNAMIC_OPTIONS: { value: DynamicColorSetting; label: string }[] = [
     { value: "full", get label() { return t("settings.opt.dynamic.full"); } },
     { value: "accent", get label() { return t("settings.opt.dynamic.accent"); } },
@@ -1140,40 +1140,54 @@
                   onchange={(value) => appearance.setTheme(value).catch(apply)}
                 />
               </SettingRow>
-              <SettingRow id="mode" label={t("settings.mode.label")} description={MODE_HELP[appearance.mode]}>
-                <Segmented
+              <!-- Each tile is drawn in its own look, so it needs no words; they are its tooltip. -->
+              <SettingRow id="mode" label={t("settings.mode.label")} stacked>
+                <PictureTiles
                   label={t("settings.mode.label")}
                   value={appearance.mode}
                   options={MODE_OPTIONS}
                   onchange={(value) => appearance.setMode(value).catch(apply)}
-                />
+                >
+                  {#snippet picture(mode)}
+                    {#if mode === "rack"}
+                      <MiniRack />
+                    {:else}
+                      <MiniWindow look={{ mode, tone: appearance.instrumentTone, theme: appearance.resolvedTheme }} />
+                    {/if}
+                  {/snippet}
+                </PictureTiles>
               </SettingRow>
               {#if appearance.mode === "instrument"}
+                <!-- The tones are the dark theme's, so the tiles are dark in the light one too. -->
                 <SettingRow
                   id="studio-tone" label={t("settings.studioTone.label")}
-                  description={appearance.resolvedTheme === "light"
-                    ? t("settings.studioTone.lightHelp")
-                    : TONE_HELP[appearance.instrumentTone]}
+                  description={appearance.resolvedTheme === "light" ? t("settings.studioTone.lightHelp") : undefined}
+                  stacked
                 >
-                  <Segmented
+                  <PictureTiles
                     label={t("settings.studioTone.label")}
                     value={appearance.instrumentTone}
                     options={TONE_OPTIONS}
                     onchange={(value) => appearance.setInstrumentTone(value).catch(apply)}
-                  />
+                  >
+                    {#snippet picture(tone)}<MiniWindow look={{ mode: "instrument", tone, theme: "dark" }} />{/snippet}
+                  </PictureTiles>
                 </SettingRow>
               {/if}
               {#if appearance.mode !== "rack"}
                 <SettingRow
                   id="dynamic-color" label={t("settings.dynamicColor.label")}
                   description={t("settings.dynamicColor.description")}
+                  stacked
                 >
-                  <Segmented
+                  <PictureTiles
                     label={t("settings.dynamicColor.label")}
                     value={appearance.dynamicColorSetting}
                     options={DYNAMIC_OPTIONS}
                     onchange={setDynamicColor}
-                  />
+                  >
+                    {#snippet picture(color)}<ColorStrip {color} />{/snippet}
+                  </PictureTiles>
                 </SettingRow>
               {/if}
             </SettingsSection>
@@ -1229,71 +1243,109 @@
 
             <div class="col">
             <SettingsSection title={t("settings.section.windowLayout")} icon="app-window">
-              {#if appearance.mode !== "rack"}
-                <SettingRow
-                  id="player-bar-style"
-                  label={t("settings.playerBarStyle.label")}
-                  description={t("settings.playerBarStyle.description")}
-                >
-                  <Segmented
-                    label={t("settings.playerBarStyle.label")}
-                    value={appearance.playerBarStyle}
-                    options={PANEL_STYLE_OPTIONS}
-                    onchange={(value) => appearance.setPlayerBarStyle(value).catch(apply)}
-                  />
-                </SettingRow>
-                <SettingRow
-                  id="queue-style"
-                  label={t("settings.queueStyle.label")}
-                  description={t("settings.queueStyle.description")}
-                >
-                  <Segmented
-                    label={t("settings.queueStyle.label")}
-                    value={appearance.queueStyle}
-                    options={PANEL_STYLE_OPTIONS}
-                    onchange={(value) => appearance.setQueueStyle(value).catch(apply)}
-                  />
-                </SettingRow>
+              {#if appearance.mode === "rack"}
                 <ToggleRow
-                  id="hover-panels" label={t("settings.hoverPanels.label")}
-                  description={t("settings.hoverPanels.description")}
-                  checked={appearance.hoverPanels}
-                  onchange={setHoverPanels}
+                  id="home-search" label={t("settings.homeSearch.label")}
+                  description={t("settings.homeSearch.description")}
+                  checked={homeSearchFlag.shown}
+                  onchange={(enabled) => homeSearchFlag.setShown(enabled)}
                 />
+              {:else}
+                <SettingRow stacked>
+                  <Preview note={t("settings.hoverPanels.description")}>
+                    {#snippet picture()}
+                      <MiniWindow
+                        bar={appearance.playerBarStyle}
+                        queue={appearance.queueStyle}
+                        hover={appearance.hoverPanels}
+                        search={homeSearchFlag.shown}
+                      />
+                    {/snippet}
+                    <PreviewPick
+                      id="player-bar-style"
+                      label={t("settings.playerBarStyle.label")}
+                      description={t("settings.playerBarStyle.description")}
+                    >
+                      <Segmented
+                        label={t("settings.playerBarStyle.label")}
+                        value={appearance.playerBarStyle}
+                        options={PANEL_STYLE_OPTIONS}
+                        onchange={(value) => appearance.setPlayerBarStyle(value).catch(apply)}
+                      />
+                    </PreviewPick>
+                    <PreviewPick
+                      id="queue-style"
+                      label={t("settings.queueStyle.label")}
+                      description={t("settings.queueStyle.description")}
+                    >
+                      <Segmented
+                        label={t("settings.queueStyle.label")}
+                        value={appearance.queueStyle}
+                        options={PANEL_STYLE_OPTIONS}
+                        onchange={(value) => appearance.setQueueStyle(value).catch(apply)}
+                      />
+                    </PreviewPick>
+                    <PreviewPick
+                      id="home-search" tag="label"
+                      label={t("settings.homeSearch.label")}
+                      description={t("settings.homeSearch.description")}
+                    >
+                      <Toggle
+                        label={t("settings.homeSearch.label")}
+                        checked={homeSearchFlag.shown}
+                        onchange={(enabled) => homeSearchFlag.setShown(enabled)}
+                      />
+                    </PreviewPick>
+                    <PreviewPick id="hover-panels" tag="label" label={t("settings.hoverPanels.label")}>
+                      <Toggle
+                        label={t("settings.hoverPanels.label")}
+                        checked={appearance.hoverPanels}
+                        onchange={setHoverPanels}
+                      />
+                    </PreviewPick>
+                  </Preview>
+                </SettingRow>
               {/if}
-              <ToggleRow
-                id="home-search" label={t("settings.homeSearch.label")}
-                description={t("settings.homeSearch.description")}
-                checked={homeSearchFlag.shown}
-                onchange={(enabled) => homeSearchFlag.setShown(enabled)}
-              />
             </SettingsSection>
 
             <SettingsSection title={t("settings.section.trackLists")} icon="layout-rows">
-              <SettingRow id="density" label={t("settings.density.label")} description={t("settings.density.description")}>
-                <Segmented
-                  label={t("settings.density.label")}
-                  value={appearance.density}
-                  options={DENSITY_OPTIONS}
-                  onchange={(value) => appearance.setDensity(value).catch(apply)}
-                />
-              </SettingRow>
-              <ToggleRow
-                id="row-separators" label={t("settings.rowSeparators.label")}
-                description={t("settings.rowSeparators.description")}
-                checked={appearance.rowSeparators}
-                onchange={(enabled) => appearance.setRowSeparators(enabled).catch(apply)}
-              />
-              <SettingRow
-                id="quality-badge" label={t("settings.qualityBadge.label")}
-                description={t("settings.qualityBadge.description")}
-              >
-                <Segmented
-                  label={t("settings.qualityBadge.label")}
-                  value={config.ui.quality_display}
-                  options={QUALITY_DISPLAY_OPTIONS}
-                  onchange={setDisplay}
-                />
+              <SettingRow stacked>
+                <Preview bare>
+                  {#snippet picture()}
+                    <TrackListPicture separators={appearance.rowSeparators} quality={config!.ui.quality_display} />
+                  {/snippet}
+                  <PreviewPick id="density" label={t("settings.density.label")} description={t("settings.density.description")}>
+                    <Segmented
+                      label={t("settings.density.label")}
+                      value={appearance.density}
+                      options={DENSITY_OPTIONS}
+                      onchange={(value) => appearance.setDensity(value).catch(apply)}
+                    />
+                  </PreviewPick>
+                  <PreviewPick
+                    id="row-separators" tag="label"
+                    label={t("settings.rowSeparators.label")}
+                    description={t("settings.rowSeparators.description")}
+                  >
+                    <Toggle
+                      label={t("settings.rowSeparators.label")}
+                      checked={appearance.rowSeparators}
+                      onchange={(enabled) => appearance.setRowSeparators(enabled).catch(apply)}
+                    />
+                  </PreviewPick>
+                  <PreviewPick
+                    id="quality-badge"
+                    label={t("settings.qualityBadge.label")}
+                    description={t("settings.qualityBadge.description")}
+                  >
+                    <Segmented
+                      label={t("settings.qualityBadge.label")}
+                      value={config.ui.quality_display}
+                      options={QUALITY_DISPLAY_OPTIONS}
+                      onchange={setDisplay}
+                    />
+                  </PreviewPick>
+                </Preview>
               </SettingRow>
               {#if sortMemoryStore}
                 <SettingRow
@@ -1313,12 +1365,15 @@
 
             <SettingsSection title={t("settings.section.coversAndRecords")} icon="disc-3">
               <SettingRow id="cover-shape" label={t("settings.coverShape.label")} description={t("settings.coverShape.description")}>
-                <Segmented
+                <PictureTiles
                   label={t("settings.coverShape.label")}
                   value={appearance.coverShape}
                   options={COVER_OPTIONS}
                   onchange={(value) => appearance.setCoverShape(value).catch(apply)}
-                />
+                  compact
+                >
+                  {#snippet picture(shape)}<CoverPicture {shape} bar={appearance.playerBarStyle} />{/snippet}
+                </PictureTiles>
               </SettingRow>
               <SettingRow id="sidebar-record" label={t("settings.sidebarRecord.label")} stacked>
                 <SidebarRecordPicker playing={player.state.playing} onerror={apply} />
@@ -1600,13 +1655,17 @@
                 description={dsp.replay_gain.mode === "album"
                   ? t("settings.replaygain.albumHelp")
                   : t("settings.replaygain.description")}
+                stacked
               >
-                <Segmented
-                  label={t("settings.replaygain.label")}
-                  value={dsp.replay_gain.mode}
-                  options={REPLAY_GAIN_OPTIONS}
-                  onchange={(mode) => setReplayGain({ mode })}
-                />
+                <Preview>
+                  {#snippet picture()}<LevelingPicture mode={dsp.replay_gain.mode} />{/snippet}
+                  <Segmented
+                    label={t("settings.replaygain.label")}
+                    value={dsp.replay_gain.mode}
+                    options={REPLAY_GAIN_OPTIONS}
+                    onchange={(mode) => setReplayGain({ mode })}
+                  />
+                </Preview>
               </SettingRow>
               <SettingRow
                 id="rg-preamp" label={t("settings.rgPreamp.label")}
@@ -1676,6 +1735,7 @@
                   format={formatCrossfade}
                   oninput={(duration_ms) => setCrossfade({ duration_ms })}
                 />
+                {#snippet below()}<CrossfadePicture durationMs={dsp.crossfade.duration_ms} />{/snippet}
               </SettingRow>
               <ToggleRow
                 id="gapless" label={t("settings.gapless.label")}

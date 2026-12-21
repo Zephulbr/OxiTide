@@ -451,6 +451,7 @@ body.dragging [data-drop-refused] * {
    The plate always covers the thumb, so its shortest is the 16px handle. */
 .plate-range {
   --thumb: 16px;
+  --well: 14px;
   position: relative;
   height: 24px;
 }
@@ -459,10 +460,10 @@ body.dragging [data-drop-refused] * {
   top: 50%;
   left: 0;
   right: 0;
-  height: 14px;
-  margin-top: -7px;
+  height: var(--well);
+  margin-top: calc(var(--well) / -2);
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: calc(var(--well) / 2);
   background: var(--surface-sunken);
   box-shadow: var(--shadow-sunken), 0 1px 0 var(--lip);
 }
@@ -471,9 +472,9 @@ body.dragging [data-drop-refused] * {
   top: 50%;
   left: calc((100% - var(--thumb)) * var(--lo) + 2px);
   width: calc((100% - var(--thumb)) * (var(--hi) - var(--lo)) + var(--thumb) - 4px);
-  height: 10px;
-  margin-top: -5px;
-  border-radius: 5px;
+  height: calc(var(--well) - 4px);
+  margin-top: calc(var(--well) / -2 + 2px);
+  border-radius: calc(var(--well) / 2 - 2px);
   background: var(--accent);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.3), 0 1px 1px rgb(0 0 0 / 0.3), 0 1px 3px rgb(0 0 0 / 0.2);
   transition: filter var(--dur-micro) var(--ease-enter);

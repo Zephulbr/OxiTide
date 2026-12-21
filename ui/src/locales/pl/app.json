@@ -102,7 +102,7 @@
   "settings.rowSeparators.label": "Separatory wierszy",
   "settings.rowSeparators.description": "Cienkie linie między wierszami list utworów.",
   "settings.homeSearch.label": "Pasek wyszukiwania na stronie głównej",
-  "settings.homeSearch.description": "Pole wyszukiwania pod powitaniem. Odkrywaj zawsze je ma.",
+  "settings.homeSearch.description": "Pole wyszukiwania u góry strony głównej. Odkrywaj zawsze je ma.",
   "settings.coverShape.label": "Kształt okładki",
   "settings.coverShape.description": "Jak okładka jest rysowana w widoku „Teraz odtwarzane”.",
   "settings.sidebarRecord.label": "Płyta na pasku bocznym",

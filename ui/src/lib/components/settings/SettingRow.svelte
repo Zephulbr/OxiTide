@@ -7,7 +7,8 @@
   /// longer fits beside the text it drops underneath, so the same row works
   /// in a wide single column, a half-width card, or a narrow window.
   /// `tag="label"` makes the whole row the click target of the single
-  /// control inside it (toggle rows).
+  /// control inside it (toggle rows). Without a `label` the row is a picture and its picks
+  /// (`Preview`), which carry the names.
   let {
     id,
     label,
@@ -20,7 +21,7 @@
   }: {
     /// Search target: the settings search scrolls to [data-setting=id].
     id?: string;
-    label: string;
+    label?: string;
     description?: string;
     stacked?: boolean;
     disabled?: boolean;
@@ -31,10 +32,12 @@
 </script>
 
 <svelte:element this={tag} class="row set-row" class:stacked class:disabled data-setting={id}>
-  <div class="text">
-    <span class="label">{label}</span>
-    {#if description}<span class="help">{description}</span>{/if}
-  </div>
+  {#if label}
+    <div class="text">
+      <span class="label">{label}</span>
+      {#if description}<span class="help">{description}</span>{/if}
+    </div>
+  {/if}
   {#if children}<div class="control">{@render children()}</div>{/if}
   {#if below}<div class="below">{@render below()}</div>{/if}
 </svelte:element>
@@ -84,6 +87,12 @@
     align-items: center;
     gap: 10px;
     min-width: 0;
+  }
+  /* A slider and the small picture tiles use the room beside the text, up to 300px. */
+  .control:has(> :global(:is(.slider, .tiles.compact))) {
+    flex: 1 1 230px;
+    justify-content: flex-end;
+    max-width: 300px;
   }
   .below {
     flex: 1 1 100%;
