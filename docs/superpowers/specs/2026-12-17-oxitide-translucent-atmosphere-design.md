@@ -89,7 +89,7 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
       held to 0.185–0.25 and chroma to 0.04–0.09. If the mean has almost no hue (chroma under 0.03),
       the accent's hue stands in, so a white cover with a red logo tints dark red. A cover with no
       colour at all takes the room colour.
-    - **Cover (vivid):** the same hue with a purer pigment, for more colour at the same alpha: on
+    - **Cover (vivid)**, labelled *Vivid* in Settings: the same hue with a purer pigment, for more colour at the same alpha: on
       average about 2.5 times as much at 15 % and 1.6 times at 45 %. Its lightness falls from 0.40 to
       0.27 as the alpha goes from 15 % to 45 %, and its chroma is up to 0.16 where sRGB allows it. At a
       low tint its contrast is about that of the bare material (3.3:1).

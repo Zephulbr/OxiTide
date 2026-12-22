@@ -5,8 +5,8 @@ glass and the tint in the test build on 2026-12-22 (findings 10 to 14). The hand
 (Open, below).
 
 - Spec: `docs/superpowers/specs/2026-12-17-oxitide-translucent-atmosphere-design.md`, TA-D9.
-- Branch: `spike/translucent-window`, local only and never merged (`1d06a168` to `6339774d`), on
-  `release/2.x` at `9b04fecc`.
+- Branch: `spike/translucent-window`, local only and never merged (`1d06a168` to `e03cfdab`), on
+  `release/2.x` at `9b04fecc`, with `cc5d68fe` merged in on 2026-12-22 for the Settings card.
 - Machine: Windows 11 build 26300, transparency effects on, energy saver off. Debug build, Atmosphere,
   dark theme, preview identity.
 - Screenshots stayed on the owner's machine. They show the owner's library, so they are not in the
