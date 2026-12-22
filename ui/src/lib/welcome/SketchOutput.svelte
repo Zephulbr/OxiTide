@@ -79,8 +79,8 @@
   }
   function stop() {
     playingOn = null;
-    cues.clear();
-    onpoint(null);
+    // As when the menu is closed: the way back in is the badge.
+    onstep(0);
     root?.querySelector<HTMLElement>("[data-part=plate]")?.focus();
   }
 </script>

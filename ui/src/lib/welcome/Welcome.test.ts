@@ -258,10 +258,27 @@ describe("the TIDAL Connect page", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Stop casting to Kitchen" }));
     await settle();
     expect(screen.queryByRole("button", { name: /^Stop casting/ })).toBeNull();
-    // The badge opens the list again.
-    await fireEvent.click(screen.getByRole("button", { name: "Streaming quality" }));
+    // Nothing plays there any more, so that step is not lit: the way back in is the badge.
+    const badge = screen.getByRole("button", { name: "Streaming quality" });
+    expect(current()).toBe("The quality badge in the player bar opens the output menu.");
+    expect(document.activeElement).toBe(badge);
+    // It opens the list again.
+    await fireEvent.click(badge);
     await settle();
+    expect(current()).toBe("Pick a speaker or streamer.");
     expect(screen.getByRole("button", { name: "Living room" })).toBeTruthy();
+  });
+
+  it("leads back to the badge when Stop ends the cast its last step acted out", async () => {
+    open();
+    await fireEvent.click(sleeve("TIDAL Connect"));
+    await settle(900);
+    await fireEvent.click(screen.getByRole("button", { name: "It plays there, and OxiTide is the remote." }));
+    await settle();
+    await fireEvent.click(screen.getByRole("button", { name: /^Stop casting/ }));
+    await settle(20_000);
+    expect(screen.queryByRole("button", { name: /^Stop casting/ })).toBeNull();
+    expect(current()).toBe("The quality badge in the player bar opens the output menu.");
   });
 });
 

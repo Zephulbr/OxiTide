@@ -16,7 +16,8 @@
 - [ ] Pointing at a small sleeve lifts it and says "Go to …"; a click goes there. "Up next" reads as a button.
 - [ ] Arrange your sidebar: the pencil, dragging a row, an eye, Stacked and Switcher work, each lights its own step, and
       the real sidebar is as it was afterwards.
-- [ ] TIDAL Connect: Show Connect devices, a speaker, then Stop.
+- [ ] TIDAL Connect: Show Connect devices, a speaker, then Stop. Stop lights the first step again, its arrow on the
+      quality badge, as closing the menu does.
 - [ ] Arrow keys, Enter and Escape; Escape on a page goes back, on the start it closes. Music and volume do not react.
 - [ ] The mouse's Back button and Alt+Left lead to All features, and the page behind has not changed after closing.
 - [ ] The small grey texts are easy to read on every page.
