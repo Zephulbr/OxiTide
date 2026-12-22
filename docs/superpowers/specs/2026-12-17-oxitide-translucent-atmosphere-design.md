@@ -2,12 +2,14 @@
 
 - **Date:** 2026-12-17
 - **Status:** draft, from a design chat with the owner on 2026-12-17. It is a 2.1 candidate (on
-  `release/2.x`, after 2.0). The Windows spike (TA-D9) gates the plan. The grain and the tint's
-  floor and default wait for the spike's screenshots (Open questions).
+  `release/2.x`, after 2.0). The Windows spike (TA-D9) gates the plan. The tint's floor and
+  default and a few others are still open (Open questions).
 - **Spike, 2026-12-20:** the Windows half has run (note
   `docs/superpowers/plans/notes/2026-12-20-translucent-window-spike.md`). Acrylic, Mica and Mica Alt
   draw and switch live once the boot background is transparent (TA-D7). An unclamped cover wash
-  fails (TA-D5). The owner's checks and the perf runs are open.
+  fails (TA-D5). The perf runs are in the note. The owner's hands-on checks are open.
+- **Owner's choices in the test build, 2026-12-22:** frosted floating glass (TA-D7), one recipe with
+  settings for every floating panel (TA-D11), no bar fade, and grain as a setting.
 - **Builds on:** the Atmosphere record (`2026-09-25-oxitide-2b-visual-foundation-atmosphere-design.md`,
   its §5.3 contrast chain) and rules addendum (`2026-10-15-oxitide-atmosphere-rules-addendum.md`),
   `ui/design/atmosphere/DESIGN.md`, and the Rack lamp's colour choice (RK-D8/RK-D9) for the
@@ -131,24 +133,27 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   - A new flag (`--flag-material`, mirrored on `appearance` as a JS flag). Under it, the cover
     backdrop unmounts (`appearance.backdropArt` is false), so the full-window 80 px blur and the
     per-track cover decode stop. A fixed tint layer under everything paints the TA-D3 tint.
-  - **Floating glass needs a base of its own** (corrected 2026-12-20, spike finding 9). Glass blur
-    works only over an opaque room. Chromium paints a blurred copy of the content behind the glass
-    over the original instead of replacing it; under a material the page is translucent, so the
-    copy is translucent too and the sharp content shows through. CSS `backdrop-filter` also never
-    sees DWM's backdrop, which is drawn below the webview. Under a material, glass that floats over
-    page content (the player bar, the floating queue card, menus, toasts, dialogs, notices) gets a
-    base of the room colour. The owner chooses between two treatments in the test build:
-    - **Near-opaque:** about 95 % of the room colour, with the blur kept, like WinUI's in-app
-      acrylic.
-    - **Solid:** the room colour, with no blur.
-  - **The material still shows** in the page's open areas and behind the sidebar and the docked
-    queue, which have no content behind them.
-  - **The player bar fades the page out** (owner, 2026-12-20). Under a material, the scrolling page
-    fades to nothing under the bar (a mask on the scroller), so nothing sharp sits behind it and
-    the bar can stay see-through to the material. This helps only the bar: the queue card and the
-    menus take the treatment above.
-  - **Grain is undecided** (owner, 2026-12-17: "we would need to see how it looks"). Windows'
-    acrylic already has its own noise texture, so the spike shows both.
+  - **Floating glass is frosted over the room colour** (owner, 2026-12-22; spike findings 9 and
+    10). Plain glass blur works only over an opaque room. Chromium paints a blurred copy of the
+    content behind the glass over the original instead of replacing it; under a material the page is
+    translucent, so the copy is translucent too and the sharp content shows through. CSS
+    `backdrop-filter` also never sees DWM's backdrop, which is drawn below the webview. The fix is
+    one more filter after the blur, an SVG filter that lays the room colour (`--bg`) under the
+    copy: `backdrop-filter: blur(…) url(#…)`. The copy is then opaque and covers the original, and
+    the glass looks as it does over Album art. Everything that floats over page content takes it:
+    the floating panels (TA-D11), menus, toasts, dialogs, notices and flyouts. The desktop does not
+    show through those surfaces (accepted by the owner).
+    - Where an engine does not apply `url()` in `backdrop-filter`, the fallback is a near-opaque
+      base (95 % of the room colour, blur kept). WebKitGTK is unchecked (TA-D10).
+    - Tried in the test build and not chosen: the near-opaque base everywhere, a solid base, a
+      queue card with the page cut out behind it so that only the material shows, and a mix of the
+      last with frosting.
+  - **The material still shows** in the page's open areas and behind the docked sidebar and the
+    docked queue, which have no content behind them.
+  - **No bar fade.** Fading the page out under the player bar (owner, 2026-12-20) is dropped: the
+    frosted bar does not need it (owner, 2026-12-22).
+  - **Grain becomes a setting** (owner, 2026-12-22), on or off. This replaces the Atmosphere
+    record's §10.1 rule that the grain is never a user setting.
   - **The boot background is transparent under a material.** Setup paints the window and the
     webview with the opaque boot colour (`window::boot_background`) so the first frame never
     flashes white. In the spike that colour hid every material (a flat `#17120e`, or Chromium's dark
@@ -195,14 +200,35 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   compositor's own rules apply (Hyprland, Blur my Shell). Either way the blur is the desktop's,
   with the user's own settings. The System accent reads the portal (TA-D4). That pass answers:
   how to reach the GTK and Wayland surface from Tauri, how to fall back on X11 without a
-  compositor, and what a translucent WebKitGTK window costs.
+  compositor, what a translucent WebKitGTK window costs, and whether WebKitGTK applies `url()` in
+  `backdrop-filter` (TA-D7; the near-opaque base if it does not).
 
+- **TA-D11: one glass for the floating panels, with settings** (owner, 2026-12-22). The hover
+  sidebar, the floating queue (the card and the narrow-window overlay) and the player bar take the
+  same frosted glass. Today they differ, although all three use the same 18 px blur: the hover
+  sidebar lays only a 5 % light wash over it (`--surface-1`), the player bar 66–86 % of the room
+  colour (`--player-veil`), and the queue card 82 % (`--surface-float`). That is why the sidebar
+  shows the page's colours and the queue barely does.
+  - **Dim:** how much room colour lies over the blurred page in those panels. One value for all
+    three.
+  - **Blur:** the blur radius, 18 px as now by default. It drives `--glass-blur`, so menus, dialogs
+    and toasts follow it. They keep their own fills, because they are small and must stay readable.
+  - **Bright covers are capped.** The panels' filter compresses the blurred page to at most mid grey
+    (at least mid grey in light), so a white cover cannot wash out the text at a lower dim. In the
+    worst case, muted text over a white cover, that gives a calculated contrast of about 3.8:1 at
+    55 % and 3.2:1 at 45 %; today's queue card gives about 4.2:1 at 82 % without the cap. The plan
+    sets the slider's floor from these numbers.
+  - **Over Album art too** (proposed). One recipe for both backgrounds means one pair of settings
+    and one look. It changes Atmosphere's default look: a clearer queue and a darker hover sidebar.
+  - The docked sidebar and the docked queue are not floating and keep `--surface-chrome`.
 ## Settings
 
 In Look & feel (`SettingsSection`, Atmosphere):
 - **Background:** Album art · Acrylic · Mica (Linux: Album art · Translucent), with the restart
   notice when it applies.
 - **Tint:** the slider, shown only with a material.
+- **Panel dim** and **Blur:** sliders for the floating panels (TA-D11).
+- **Grain:** on or off.
 
 In Atmosphere and Studio:
 - **Accent color:** Cover · System · Custom · OxiTide.
@@ -230,9 +256,12 @@ and flags, which carry into the post-V2 theme packs unchanged.
 
 ## Open questions (owner)
 
-1. Grain over the material: decided from the spike's screenshots.
-2. The tint's floor and default: decided from the screenshots.
+1. Grain's default over a material (the owner had it off in the test build).
+2. The tint's floor and default (45 % in the test build).
 3. Whether Mica ships beside Acrylic: decided after the spike (the owner leans towards offering it
    if it is cheap).
 4. The accent row's shape: one *Accent color* row with the cover's *Full* / *Accent* as a sub-choice
    (proposed here), or *Dynamic color* kept as it is beside a new row.
+5. Whether the shared panel glass and its settings apply over Album art as well (proposed), or only
+   under a material.
+6. The default dim (55 % proposed; the owner set 45 % in the test build) and the lowest dim offered.
