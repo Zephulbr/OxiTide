@@ -128,8 +128,8 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   This section first asked for accents clamped against the brightest possible backdrop with no tint.
   That cannot be met: over a black and white background even the lightest accent reaches only 4.1:1
   (calculated; plan, Facts). Instead (owner, 2026-12-23; plan, P-5), the accent roles are
-  fitted to 4.5:1 over Acrylic with no tint on an ordinary desktop (67 of 255 in the dark theme; the
-  plan measures light's). On Linux the Linux pass sets the ground, because the compositor may not
+  fitted to 4.5:1 over Acrylic with no tint on an ordinary desktop (67 of 255 in the dark theme, 148 in
+  light; note, finding 19). On Linux the Linux pass sets the ground, because the compositor may not
   tint. The tint's own colour is
   clamped as well: in the spike, a light cover wash at 45 % made the sidebar's muted labels all but
   vanish, so the cover's colour is held dark before it tints (TA-D3), the job Album art's 55 %
@@ -151,15 +151,16 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   - **Theme:** the app's resolved theme sets DWM's immersive dark mode, so the material's tint matches
     the UI. It follows theme changes live. The attribute is set directly: Tauri's `set_theme` would
     also fix the page's `prefers-color-scheme`, and the System theme would stop following Windows.
-  - **Inactive window:** DWM can swap the backdrop for a solid colour while the window is not
-    focused (Mica does). Whatever Acrylic does, the tint must look finished on top of it; the spike
-    records it.
+  - **Inactive window:** DWM replaces the material with one flat colour while the window is not focused
+    (Acrylic 84 of 255 in the dark theme, 211 in light; note, finding 18). **Proposed** (plan, P-10;
+    owner to confirm): Glass stays see-through, by painting the frame as active. If the owner prefers
+    Windows' own behaviour, the tint simply lies over the flat colour.
   - **When the system draws no material:** with Windows' *Transparency effects* off, in battery
     saver, or under a Windows contrast theme, Glass falls back to Atmosphere's album art, and to the
     forced-colours ground in a contrast theme, as now. Glass stays the chosen mode, a line in Settings
     says why, and it comes back by itself. The app follows the system's transparency and energy saver
-    states live (the plan's step 1 picks the API). On Linux, a display without a compositor (X11
-    without one) falls back the same way.
+    states live, through `UISettings` and `PowerManager` (note, finding 20). On Linux, a display without
+    a compositor (X11 without one) falls back the same way.
   - **The mini player** is the same window and takes the material too.
 
 - **TA-D7: tokens and layers.**
