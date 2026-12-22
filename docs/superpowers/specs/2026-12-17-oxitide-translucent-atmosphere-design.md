@@ -1,9 +1,10 @@
 # A translucent background for Atmosphere (design)
 
 - **Date:** 2026-12-17
-- **Status:** draft, from a design chat with the owner on 2026-12-17. It is a 2.1 candidate (on
-  `release/2.x`, after 2.0). The Windows spike (TA-D9) gates the plan. A few questions are still
-  open (Open questions).
+- **Status:** design settled for the dark theme (owner, 2026-12-22); nothing is built. It is a 2.1
+  candidate (on `release/2.x`, after 2.0). Plan: `docs/superpowers/plans/2026-12-23-v2.1-glass.md`.
+  Two questions are still open (Open questions), and TA-D5's accent rule waits for the owner (plan,
+  P-5).
 - **Spike, 2026-12-20:** the Windows half has run (note
   `docs/superpowers/plans/notes/2026-12-20-translucent-window-spike.md`). Acrylic, Mica and Mica Alt
   draw and switch live once the boot background is transparent (TA-D7). An unclamped cover wash
@@ -54,8 +55,9 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   - **Underneath it is Atmosphere over a material**, not a fourth stylesheet. It keeps Atmosphere's
     type, glass, lit edges, disc, wave seek and motion, and its rules (`data-mode="atmosphere"`); only
     the room under them changes. The change is made of tokens and flags, so components still never
-    branch on mode. Atmosphere (album art), Studio and Rack are unchanged. The config stores the mode
-    as `glass`; the plan sets the exact key, and how an older version reads it.
+    branch on mode. Atmosphere (album art), Studio and Rack are unchanged. In the config file Glass is
+    `mode = "atmosphere"` with `glass = true`: a 2.0 install would reject a mode it does not know and
+    reset every setting, and this way it shows Atmosphere (plan, P-2).
   - **Material:** **Acrylic** (default) or **Mica**, which takes the same path with one more effect
     value.
   - On Linux, Glass has no Material choice: the blur is the desktop's (TA-D10).
@@ -122,12 +124,13 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   - The Rack keeps its lamp; a System lamp could follow later. TA-D4 does not depend on the
     material and can ship first.
 
-- **TA-D5: contrast without seeing the background.** The app cannot read what is behind the window,
-  so the contrast chain clamps the accent roles against a worst-case ground: the material with no
-  tint over it, since the slider reaches 0 (TA-D3), over the brightest backdrop for the dark theme
-  (the darkest for light). On Windows that backdrop is DWM's own material tint. The plan measures it
-  over a white window and a black one; the spike has only the average over one desktop (67 of 255).
-  On Linux it is plain white or black, because the compositor may not tint. The tint's own colour is
+- **TA-D5: contrast without seeing the background.** The app cannot read what is behind the window.
+  This section first asked for accents clamped against the brightest possible backdrop with no tint.
+  That cannot be met: over a black and white background even the lightest accent reaches only 4.1:1
+  (calculated; plan, Facts). **Proposed instead** (plan, P-5; owner to confirm): the accent roles are
+  fitted to 4.5:1 over Acrylic with no tint on an ordinary desktop (67 of 255 in the dark theme; the
+  plan measures light's). On Linux the Linux pass sets the ground, because the compositor may not
+  tint. The tint's own colour is
   clamped as well: in the spike, a light cover wash at 45 % made the sidebar's muted labels all but
   vanish, so the cover's colour is held dark before it tints (TA-D3), the job Album art's 55 %
   scrim does.
@@ -145,16 +148,18 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   - If a Windows update ever breaks the live switch, the next step is to rebuild only the window
     (about 0.1 s for an empty page in the spike; playback lives in Rust and goes on), and a restart
     last.
-  - **Theme:** the app's resolved theme sets the window's theme (DWM's immersive dark mode), so the
-    material's tint matches the UI. It follows theme changes live.
+  - **Theme:** the app's resolved theme sets DWM's immersive dark mode, so the material's tint matches
+    the UI. It follows theme changes live. The attribute is set directly: Tauri's `set_theme` would
+    also fix the page's `prefers-color-scheme`, and the System theme would stop following Windows.
   - **Inactive window:** DWM can swap the backdrop for a solid colour while the window is not
     focused (Mica does). Whatever Acrylic does, the tint must look finished on top of it; the spike
     records it.
   - **When the system draws no material:** with Windows' *Transparency effects* off, in battery
     saver, or under a Windows contrast theme, Glass falls back to Atmosphere's album art, and to the
-    forced-colours ground in a contrast theme, as now. The app reads `EnableTransparency`
-    (HKCU `…\Themes\Personalize`) and follows changes to it. On Linux, a display without a
-    compositor (X11 without one) falls back the same way.
+    forced-colours ground in a contrast theme, as now. Glass stays the chosen mode, a line in Settings
+    says why, and it comes back by itself. The app follows the system's transparency and energy saver
+    states live (the plan's step 1 picks the API). On Linux, a display without a compositor (X11
+    without one) falls back the same way.
   - **The mini player** is the same window and takes the material too.
 
 - **TA-D7: tokens and layers.**
@@ -164,7 +169,9 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
     artist-hero scrims, the disc art), so those still read as solid.
   - A new flag (`--flag-material`, mirrored on `appearance` as a JS flag). Under it, the cover
     backdrop unmounts (`appearance.backdropArt` is false), so the full-window 80 px blur and the
-    per-track cover decode stop. A fixed tint layer under everything paints the TA-D3 tint.
+    per-track cover decode stop. The CSS flag `--flag-backdrop-art` stays 1, because the artist pages'
+    blurred photo hangs on it and stays. A fixed tint layer under everything paints the TA-D3 tint, in
+    sign-in and onboarding too.
   - **Floating glass is frosted over the room colour** (owner, 2026-12-22; spike findings 9 and
     10). Plain glass blur works only over an opaque room. Chromium paints a blurred copy of the
     content behind the glass over the original instead of replacing it; under a material the page is
@@ -193,8 +200,7 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
     transparent instead.
   - **First frame:** `index.html`'s first-frame script reads a mirrored `oxitide.material` from
     localStorage (like `oxitide.theme` / `.mode` / `.tone`) and leaves `--canvas` transparent, so a
-    material window never flashes graphite. The config stays the source of truth. Tauri's
-    `noRedirectionBitmap` guards against the white flash it warns of for transparent windows.
+    material window never flashes graphite. The config stays the source of truth.
   - **Light theme:** the same, with the paper tint over DWM's light material.
 
 - **TA-D8: performance.** This should cost less than Album art: no full-window blur and no cover
