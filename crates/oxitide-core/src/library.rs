@@ -107,6 +107,9 @@ pub struct TrackQuery {
     /// Only tracks on this album.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub album: Option<AlbumRef>,
+    /// Only tracks of this genre, by a name [`Library::genres`] or a [`GenreHit`] gave.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub genre: Option<String>,
     pub page: Page,
 }
 
@@ -178,6 +181,18 @@ pub struct SearchHits {
     pub tracks: Vec<TrackSummary>,
     pub albums: Vec<AlbumSummary>,
     pub artists: Vec<ArtistSummary>,
+    /// The genres whose name matched. Their tracks are not in `tracks`: a genre can hold most
+    /// of a library. Empty for a source that has no genres to search.
+    #[serde(default)]
+    pub genres: Vec<GenreHit>,
+}
+
+/// A genre a search matched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GenreHit {
+    pub name: String,
+    /// How many tracks [`TrackQuery::genre`] finds for it.
+    pub tracks: u32,
 }
 
 /// The favorites a source holds, by ref (V2-D12 / V2-D25).
@@ -391,6 +406,7 @@ mod tests {
                 filter: Some("prodigy".into()),
                 artist: Some(ArtistRef::tidal(3)),
                 album: Some(AlbumRef::tidal(2)),
+                genre: Some("Jazz".into()),
                 page: Page {
                     offset: 0,
                     limit: 50,
@@ -403,6 +419,7 @@ mod tests {
                 "filter": "prodigy",
                 "artist": "tidal:3",
                 "album": "tidal:2",
+                "genre": "Jazz",
                 "page": { "offset": 0, "limit": 50 },
             })
         );
@@ -426,6 +443,7 @@ mod tests {
         assert_eq!(read.filter, None);
         assert_eq!(read.artist, None);
         assert_eq!(read.album, None);
+        assert_eq!(read.genre, None);
         assert_eq!(read.sort, TrackSort::Title);
     }
 
@@ -555,6 +573,10 @@ mod tests {
                 tracks: vec![track()],
                 albums: vec![album()],
                 artists: vec![artist()],
+                genres: vec![GenreHit {
+                    name: "Pop Rock".into(),
+                    tracks: 9,
+                }],
             })
             .unwrap(),
             json!({
@@ -572,6 +594,7 @@ mod tests {
                     "compilation": false,
                 }],
                 "artists": [{ "artist": "tidal:3", "name": "Artist" }],
+                "genres": [{ "name": "Pop Rock", "tracks": 9 }],
             })
         );
         assert_eq!(
@@ -579,9 +602,10 @@ mod tests {
                 tracks: Vec::new(),
                 albums: Vec::new(),
                 artists: Vec::new(),
+                genres: Vec::new(),
             })
             .unwrap(),
-            json!({ "tracks": [], "albums": [], "artists": [] })
+            json!({ "tracks": [], "albums": [], "artists": [], "genres": [] })
         );
 
         let favorites = FavoriteRefs {

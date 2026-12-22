@@ -422,6 +422,7 @@ async fn artist_anchors(
                 filter: None,
                 artist: Some(artist.clone()),
                 album: None,
+                genre: None,
                 page: Page {
                     offset,
                     limit: ARTIST_PAGE,

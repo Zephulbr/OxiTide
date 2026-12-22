@@ -3097,6 +3097,7 @@ mod tests {
             album: None,
             artist: None,
             filter: None,
+            genre: None,
             page: Page {
                 offset: 0,
                 limit: 10,

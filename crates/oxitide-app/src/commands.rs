@@ -1892,11 +1892,14 @@ pub fn bounded_artist_query(mut query: ArtistQuery) -> ArtistQuery {
     query
 }
 
-/// Bounds a track query: the page is clamped, and a filter past
+/// Bounds a track query: the page is clamped, and a filter or a genre past
 /// `LIBRARY_TEXT_MAX_CHARS` is refused.
 pub fn bounded_track_query(mut query: TrackQuery) -> Result<TrackQuery, String> {
     if let Some(filter) = &query.filter {
         library_text("filter", filter)?;
+    }
+    if let Some(genre) = &query.genre {
+        library_text("genre", genre)?;
     }
     query.page = library_page(query.page);
     Ok(query)
@@ -8167,6 +8170,7 @@ mod tests {
             )],
             albums: Vec::new(),
             artists: Vec::new(),
+            genres: Vec::new(),
         }
     }
 
@@ -8710,11 +8714,25 @@ mod tests {
             filter: Some("f".repeat(201)),
             artist: None,
             album: None,
+            genre: None,
             page: wide,
         });
         assert_eq!(
             tracks,
             Err("filter must be at most 200 characters".to_string())
+        );
+        let tracks = bounded_track_query(TrackQuery {
+            sort: TrackSort::Title,
+            direction: SortDirection::Descending,
+            filter: None,
+            artist: None,
+            album: None,
+            genre: Some("g".repeat(201)),
+            page: wide,
+        });
+        assert_eq!(
+            tracks,
+            Err("genre must be at most 200 characters".to_string())
         );
     }
 
@@ -8775,6 +8793,7 @@ mod tests {
                 filter: Some("prodigy".into()),
                 artist: Some(ArtistRef::new("local", "3").unwrap()),
                 album: None,
+                genre: None,
                 page: wide,
             },
         )
@@ -8870,6 +8889,7 @@ mod tests {
                         filter: None,
                         artist: None,
                         album: None,
+                        genre: None,
                         page,
                     },
                 )
@@ -8907,6 +8927,7 @@ mod tests {
                 filter: Some("f".repeat(201)),
                 artist: None,
                 album: None,
+                genre: None,
                 page: Page {
                     offset: 0,
                     limit: 10,
@@ -8947,6 +8968,7 @@ mod tests {
                 tracks: vec![TrackSummary::new(TrackRef::tidal(1), "T", "A", 1)],
                 albums: Vec::new(),
                 artists: Vec::new(),
+                genres: Vec::new(),
             },
         };
         assert_eq!(
@@ -8963,6 +8985,7 @@ mod tests {
                     }],
                     "albums": [],
                     "artists": [],
+                    "genres": [],
                 },
             })
         );

@@ -1064,7 +1064,7 @@ fn a_value_that_is_one_genre_has_no_parts() {
 }
 
 #[test]
-fn values_with_several_genres_are_one_issue_with_a_row_per_genre_list() {
+fn values_with_several_genres_are_one_hint_with_a_row_per_genre_list() {
     let mut files = album("One", 4);
     files.extend(album("Two", 3));
     for file in &mut files[..3] {
@@ -1077,6 +1077,7 @@ fn values_with_several_genres_are_one_issue_with_a_row_per_genre_list() {
     files[5].genres = vec!["Pop, Rock".to_owned()];
     let issues = run(files);
     let issue = only(&issues, IssueKind::SeveralGenres);
+    assert!(issue.kind.is_hint(), "OxiTide reads the list as its genres");
     assert_eq!(
         (issue.subject.as_str(), issue.label.as_str()),
         ("genres", "")

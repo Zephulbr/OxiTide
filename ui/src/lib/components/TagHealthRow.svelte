@@ -3,217 +3,211 @@
   import type { ArtRef } from "../refs";
   import { t } from "../i18n.svelte";
   import { menu, type MenuItem } from "../menu.svelte";
+  import type { RowChange } from "../tagHealthIssues";
   import Icon from "./Icon.svelte";
   import TagThumb from "./TagThumb.svelte";
+  import ValueChange from "./ValueChange.svelte";
 
-  /// One row of the tag health page (V2-D40): the cover, what it is about, the values found (or
-  /// a line saying what is missing), the one action that leads and a menu with the rest. The
-  /// row opens to its details when it has any. Titles and values are tag values: text only.
+  /// One row of the tag health page (V2-D40). Closed, it shows what it is about and the change
+  /// itself (old value, new value, how many files). Open, its head names the problem, with the
+  /// one button that writes and a menu, and the rest of it is the answer (`TagBench`). A right
+  /// click opens the menu either way. Titles and values are tag values: text only.
   let {
     title,
     sub = "",
+    problem = title,
+    about = "",
+    help = "",
     art,
-    values = [],
-    more = 0,
-    evidence = "",
-    open = null,
+    change = null,
+    count = "",
+    done = "",
+    open = false,
     onToggle,
     menuItems,
     action,
     detail,
   }: {
     title: string;
-    /// Who or what kind of thing, in small print beside the title.
+    /// What kind of thing it is, in small print under the title.
     sub?: string;
+    /// The open row's title and small print: the problem, and what it is about.
+    problem?: string;
+    about?: string;
+    /// The problem in a sentence, as the open title's tooltip.
+    help?: string;
     art: readonly ArtRef[];
-    /// The values as chips; `keep` marks the one the fix writes.
-    values?: readonly { text: string; count?: number; keep?: boolean; unset?: boolean }[];
-    /// Values that are not shown.
-    more?: number;
-    /// The line under the title when there are no values.
-    evidence?: string;
-    /// Whether the details are open; `null` for a row with none.
-    open?: boolean | null;
-    onToggle?: () => void;
+    /// The change, at a glance; `null` for none.
+    change?: RowChange | null;
+    count?: string;
+    /// What was just done with it, in place of the change until the check has run again.
+    done?: string;
+    open?: boolean;
+    onToggle: () => void;
     menuItems: () => MenuItem[];
-    action?: Snippet<[string]>;
-    detail?: Snippet;
+    action?: Snippet;
+    detail: Snippet;
   } = $props();
-
-  const id = $props.id();
 
   function openMenu(event: MouseEvent) {
     const button = event.currentTarget as HTMLElement;
     const rect = button.getBoundingClientRect();
     menu.show(rect.right, rect.bottom + 4, menuItems(), button, { align: "end" });
   }
+
+  function onContextMenu(event: MouseEvent) {
+    event.preventDefault();
+    menu.show(event.clientX, event.clientY, menuItems(), event.currentTarget as HTMLElement);
+  }
 </script>
 
-{#snippet what()}
-  <TagThumb {art} />
-  <span class="text">
-    <span class="line">
-      <span class="label" id={`${id}-title`}>{title}</span>
-      {#if sub}<span class="sub">{sub}</span>{/if}
-      {#if open !== null}<span class="fold"><Icon name={open ? "chevron-up" : "chevron-down"} size={14} /></span>{/if}
-    </span>
-    {#if values.length > 0}
-      <span class="values">
-        {#each values as value, index (index)}
-          <span class="value" class:keep={value.keep} class:unset={value.unset}>
-            {#if value.keep}<Icon name="check" size={12} />{/if}
-            <span class="value-text">{value.text}</span>
-            {#if value.count !== undefined}<span class="value-count tnum">{value.count}</span>{/if}
-          </span>
-        {/each}
-        {#if more > 0}<span class="value">{t("tagHealth.more", { count: more })}</span>{/if}
-      </span>
-    {:else if evidence}
-      <span class="evidence">{evidence}</span>
-    {/if}
-  </span>
-{/snippet}
-
 <div class="row" class:open>
-  {#if open === null}
-    <div class="row-main">{@render what()}</div>
-  {:else}
-    <button type="button" class="row-main" aria-expanded={open} aria-labelledby={`${id}-title`} onclick={() => onToggle?.()}>
-      {@render what()}
+  <div class="head">
+    <button type="button" class="row-main" aria-expanded={open} onclick={onToggle} oncontextmenu={onContextMenu}>
+      <TagThumb {art} size={open ? 58 : 44} />
+      <span class="text">
+        <span class="label" title={open && help ? help : undefined}>{open ? problem : title}</span>
+        {#if open ? about : sub}<span class="sub">{open ? about : sub}</span>{/if}
+      </span>
+      {#if !open}
+        {#if done}
+          <span class="done"><span class="dot"><Icon name="check" size={13} /></span>{done}</span>
+        {:else}
+          {#if change}<span class="change"><ValueChange from={change.from} more={change.more} to={change.to} /></span>{/if}
+          {#if count}<span class="count tnum">{count}</span>{/if}
+        {/if}
+      {/if}
+      <span class="fold"><Icon name={open ? "chevron-up" : "chevron-down"} size={16} /></span>
     </button>
-  {/if}
-  <div class="actions">
-    {@render action?.(`${id}-title`)}
-    <button
-      type="button"
-      class="dots"
-      aria-label={t("detail.moreActions")}
-      title={t("detail.moreActions")}
-      aria-describedby={`${id}-title`}
-      aria-haspopup="menu"
-      onclick={openMenu}
-    >
-      <Icon name="ellipsis" size={16} />
-    </button>
+    {#if open}
+      <div class="actions">
+        {@render action?.()}
+        <button
+          type="button"
+          class="dots"
+          aria-label={t("detail.moreActions")}
+          title={t("detail.moreActions")}
+          aria-haspopup="menu"
+          onclick={openMenu}
+        >
+          <Icon name="ellipsis" size={16} />
+        </button>
+      </div>
+    {/if}
   </div>
-  {#if open && detail}<div class="detail">{@render detail()}</div>{/if}
+  {#if open}{@render detail()}{/if}
 </div>
 
 <style>
-  .row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+  .head {
+    display: flex;
     align-items: center;
-    gap: 2px 12px;
-    padding: 4px 8px 4px 12px;
+    gap: 10px;
   }
-  .row:hover,
+  /* The open one is a card of its own, so its songs do not run into the next row. */
   .row.open {
-    background: var(--surface-2);
+    margin: 8px;
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
+    border-radius: var(--radius-control);
+    background: var(--surface-1);
+  }
+  .open .head {
+    padding-right: 12px;
   }
   .row-main {
     display: flex;
+    flex: 1 1 auto;
     align-items: center;
-    gap: 12px;
+    gap: 13px;
     min-width: 0;
-    padding: 6px 0;
+    padding: 9px 14px;
     color: var(--text);
     font: inherit;
     text-align: left;
+  }
+  .open .row-main {
+    padding-block: 13px 12px;
+  }
+  .row-main:hover {
+    background: var(--surface-2);
+  }
+  .open .row-main:hover {
+    background: none;
+  }
+  /* The panel clips an outline drawn outside its rows. */
+  .row-main:focus-visible {
+    outline-offset: -2px;
   }
   .text {
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
-    gap: 5px;
+    gap: 1px;
     min-width: 0;
   }
-  .line {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    min-width: 0;
+  .open .text {
+    flex: 0 1 auto;
+  }
+  .label,
+  .sub {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .label {
-    min-width: 0;
-    overflow: hidden;
     font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  }
+  .open .label {
+    font-size: 16px;
+    letter-spacing: -0.01em;
   }
   .sub {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
     color: var(--text-muted);
     font-size: 12px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  }
+  .change {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .count {
+    flex: none;
+    min-width: 58px;
+    color: var(--text-muted);
+    font-size: 12.5px;
+    text-align: right;
   }
   .fold {
     display: inline-flex;
     flex: none;
-    align-self: center;
     color: var(--text-muted);
     opacity: 0.7;
   }
-  .row:hover .fold,
-  .row.open .fold {
+  .row-main:hover .fold {
     opacity: 1;
   }
-  .evidence {
-    color: var(--text-muted);
-    font-size: 12.5px;
-  }
-  .values {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px 6px;
-    min-width: 0;
-  }
-  /* A value found in the files: a small well, its number of files after it. The one the fix
-     writes has the accent's outline and a check. */
-  .value {
+  .done {
     display: inline-flex;
+    flex: none;
     align-items: center;
-    gap: 6px;
-    min-width: 0;
-    max-width: 100%;
-    padding: 2px 8px;
-    border-radius: 6px;
-    background: var(--surface-sunken);
-    box-shadow: var(--shadow-sunken);
-    color: var(--text-muted);
-    font-size: 12px;
+    gap: 9px;
+    font-size: 13px;
   }
-  .value-text {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .value-count {
-    flex: none;
-    font-weight: 700;
-    opacity: 0.8;
-  }
-  .value.keep {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
-    color: var(--text);
-  }
-  .value.keep :global(svg) {
-    flex: none;
-    color: var(--accent);
-  }
-  .value.unset .value-text {
-    font-style: italic;
+  .dot {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--on-accent);
   }
   .actions {
     display: flex;
+    flex: none;
     align-items: center;
-    justify-content: flex-end;
     gap: 6px;
-    min-width: 0;
+    margin-left: auto;
   }
   .dots {
     display: grid;
@@ -228,26 +222,31 @@
     background: var(--surface-3);
     color: var(--text);
   }
-  .detail {
-    grid-column: 1 / -1;
-    padding: 2px 0 10px 56px;
-  }
-  /* Narrow column: the actions drop under the text (a container query, not a JS width). */
-  @container (max-width: 560px) {
-    .row {
-      grid-template-columns: minmax(0, 1fr);
+  /* Narrow column: the change drops under the title, the button under the head. */
+  @container (max-width: 620px) {
+    .row:not(.open) .row-main {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr) auto;
+      gap: 5px 13px;
+    }
+    .change,
+    .done {
+      grid-column: 2;
+      grid-row: 2;
+    }
+    .count {
+      display: none;
+    }
+    .fold {
+      grid-column: 3;
+      grid-row: 1;
+    }
+    .open .head {
+      flex-wrap: wrap;
+      padding: 0 0 10px;
     }
     .actions {
-      justify-content: flex-start;
-      padding: 0 0 6px 56px;
-    }
-  }
-  @media (forced-colors: active) {
-    .value {
-      border: 1px solid GrayText;
-    }
-    .value.keep {
-      border-color: Highlight;
+      margin-left: 14px;
     }
   }
 </style>

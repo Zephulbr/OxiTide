@@ -46,7 +46,7 @@ function tracks(count: number): TrackSummary[] {
 const album: AlbumSummary = { album: "local:al1", title: "Back In Black", artist: "AC/DC", compilation: false };
 
 function hits(trackCount: number): SearchHits {
-  return { tracks: tracks(trackCount), albums: [album], artists: [] };
+  return { tracks: tracks(trackCount), albums: [album], artists: [], genres: [] };
 }
 
 function panel(overrides: Partial<PanelData>): PanelData {
@@ -110,8 +110,27 @@ describe("SourcePanel states", () => {
   });
 
   it("says when an answer is empty, and names the query", () => {
-    setup(panel({ block: sourceBlock({ tracks: [], albums: [], artists: [] }) }));
+    setup(panel({ block: sourceBlock({ tracks: [], albums: [], artists: [], genres: [] }) }));
     expect(screen.getByText("No results for “ac dc”")).toBeTruthy();
+  });
+});
+
+describe("SourcePanel genres", () => {
+  const genres = Array.from({ length: 10 }, (_, i) => ({ name: `Rock ${i}`, tracks: 100 - i }));
+
+  it("shows the genres that have the word, each opening its songs, and the rest on request", async () => {
+    const { nav } = setup(panel({ block: sourceBlock({ ...hits(1), genres }) }));
+    expect(screen.getAllByRole("button", { name: /^Rock \d/ })).toHaveLength(8);
+    await fireEvent.click(screen.getByRole("button", { name: "Rock 1 99" }));
+    expect(nav.goto).toHaveBeenCalledWith({ name: "local-tracks", genre: "Rock 1" });
+    await fireEvent.click(screen.getByRole("button", { name: "2 more" }));
+    expect(screen.getAllByRole("button", { name: /^Rock \d/ })).toHaveLength(10);
+  });
+
+  it("is an answer of its own when no song has the word in its name", () => {
+    setup(panel({ block: sourceBlock({ tracks: [], albums: [], artists: [], genres: genres.slice(0, 1) }) }));
+    expect(screen.queryByText("No results for “ac dc”")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Genres" })).toBeTruthy();
   });
 });
 
@@ -145,7 +164,7 @@ describe("SourcePanel results", () => {
   });
 
   it("says so when the chosen type has no rows", () => {
-    setup(panel({ block: sourceBlock({ tracks: tracks(2), albums: [], artists: [] }) }), { kind: "albums" });
+    setup(panel({ block: sourceBlock({ tracks: tracks(2), albums: [], artists: [], genres: [] }) }), { kind: "albums" });
     expect(screen.getByText("No albums for “ac dc”")).toBeTruthy();
   });
 });

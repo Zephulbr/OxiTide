@@ -1,8 +1,9 @@
 //! Values that list several genres in one (`Pop, Rock, Metal`, `Hard Rock/Heavy Metal`):
-//! some taggers and stores write a list, or the path to a genre, as one genre, and the index
-//! then has a genre of that name.
+//! some taggers and stores write a list, or the path to a genre, as one genre. OxiTide reads
+//! such a value as its parts (`every` in the filters and search, `listed` in the mixes), so it
+//! is a hint and no problem: only another player sees one genre of that name.
 //!
-//! Splitting is the user's choice (*Tidy genres*), so there is no one-click fix: the issue
+//! Splitting the files is the user's choice, so there is no one-click fix: the hint
 //! carries each value's parts and the ones to start with. A comma list is usually a path from
 //! the wide to the narrow (`Pop, Rock, Metal`), so its last part starts picked; genres
 //! joined by a slash, a bar or a backslash stand side by side, so all of them do.
@@ -48,6 +49,15 @@ pub fn listed(value: &str) -> Vec<String> {
             .filter(|part| part.keep)
             .map(|part| part.name)
             .collect(),
+        None => vec![value.to_owned()],
+    }
+}
+
+/// Every genre a value lists, or itself when it is one genre: what the album and track
+/// filters and search go by (`index::genres`).
+pub fn every(value: &str) -> Vec<String> {
+    match parts(value) {
+        Some(parts) => parts.into_iter().map(|part| part.name).collect(),
         None => vec![value.to_owned()],
     }
 }

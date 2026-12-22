@@ -1215,7 +1215,7 @@ export interface TagHealthIssue {
 export interface TagHealth {
   /** Not ignored. */
   issues: TagHealthIssue[];
-  /** What may be right as it is (`maybe_compilation`), not ignored: listed apart, never counted. */
+  /** What may be right as it is (`maybe_compilation`, `several_genres`), not ignored: listed apart, never counted. */
   hints: TagHealthIssue[];
   /** Ignored and still present, to be listed apart. */
   ignored: TagHealthIssue[];
@@ -1229,6 +1229,8 @@ export interface TagHealth {
 /** What the index knows of one file's tags (`local_tags_indexed`): what a fix would replace. */
 export interface IndexedTags {
   ref: TrackRef;
+  /** Whether the editor writes this file at all: not when its identity is its tags (V2-D32). */
+  editable: boolean;
   file_name: string;
   title: string | null;
   artists: string[];
@@ -1561,6 +1563,13 @@ export interface SearchHits {
   tracks: TrackSummary[];
   albums: AlbumSummary[];
   artists: ArtistSummary[];
+  /** The genres whose name matched; their tracks are not among `tracks`. */
+  genres: GenreHit[];
+}
+/** A genre a search matched, with how many tracks `TrackQuery.genre` finds for it. */
+export interface GenreHit {
+  name: string;
+  tracks: number;
 }
 /** One entry of `search_top`, in registry order (`commands::SourceHits`). */
 export interface SourceHits {
@@ -1611,6 +1620,8 @@ export interface TrackQuery {
   filter?: string;
   artist?: ArtistRef;
   album?: AlbumRef;
+  /** Only tracks of this genre, by a name `libraryGenres` or a `GenreHit` gave. */
+  genre?: string;
   page: Page;
 }
 /** One album page: its summary and its tracks in album order. */

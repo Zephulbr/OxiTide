@@ -14,21 +14,18 @@ import { errorMessage } from "./errors";
 import { SvelteSet } from "svelte/reactivity";
 import type { TrackRef } from "./refs";
 import { refusalCode, tagEditor } from "./tagEditor.svelte";
-import { mergeEdits, startingPicks, tidyEdits } from "./tagFixView";
+import { mergeEdits } from "./tagFixView";
 import { issueKey } from "./tagHealthIssues";
 
-/// The tag health dialog's state (V2-D40). It shows the exact change first, old value beside
-/// new, and writes nothing until the user confirms; then it runs the edits through T38's job
-/// (`local_tags_write`) and shows the job's report with the editor's words (`tagFailure.ts`).
-/// `TagFixDialog.svelte` is the one view of it, in four modes:
+/// Tag health's writes (V2-D40): the page's one job at a time, through the tag editor's job
+/// (`local_tags_write`), and its report in the editor's words (`tagFailure.ts`). Two ways in:
 ///
-/// - `fix`: one issue's one-click fix, its own `edits` unchanged;
-/// - `review`: the fixes of many issues, each with a tick;
-/// - `compilations`: the albums that look like compilations, each with a tick;
-/// - `tidy`: *Tidy genres*, where the user picks each value's genres.
+/// - `write`: the open row's edits, already on show there. The row says how it goes, and
+///   `TagFixDialog.svelte` opens only when a file failed;
+/// - `openAll`: *Review fixes*, the check's fixes of many issues with a tick each. Its dialog
+///   shows every change, old value beside new, and writes nothing until the user confirms.
 
 export type FixPhase = "closed" | "confirm" | "saving" | "report";
-export type FixMode = "fix" | "review" | "compilations" | "tidy";
 
 export interface TagFixDeps {
   /// What the index knows of the files: their names, albums and old values.
@@ -55,12 +52,11 @@ const hasFix = (issue: TagHealthIssue) => (issue.fix?.edits.length ?? 0) > 0;
 
 export function createTagFix(deps: TagFixDeps = defaultDeps) {
   let phase = $state<FixPhase>("closed");
-  let mode = $state<FixMode>("fix");
+  /// The job is an open row's: no dialog unless a file fails.
+  let inline = $state(false);
   let issues = $state.raw<TagHealthIssue[]>([]);
-  /// The issues left out of `review` and `compilations`, by `issueKey`.
+  /// The issues left out, by `issueKey`.
   const unticked = new SvelteSet<string>();
-  /// *Tidy genres*: the genres picked for each value, in the issue's order of values.
-  let picks = $state.raw<string[][]>([]);
   let now = $state.raw<ReadonlyMap<TrackRef, IndexedTags>>(new Map());
   let nowLoaded = $state(false);
   let progress = $state<{ done: number; total: number; waiting: boolean } | null>(null);
@@ -79,14 +75,13 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
 
   /// What *Apply* writes.
   const edits = $derived.by((): TagEdit[] => {
-    if (mode === "tidy") return tidyEdits(issues[0]?.values ?? [], picks);
     // One fix is the fix's own array: nothing mapped, filtered or rebuilt.
     if (ticked.length === 1) return ticked[0].fix?.edits ?? [];
     return mergeEdits(ticked.map((issue) => issue.fix?.edits ?? []));
   });
 
   /// Files the fixes leave out because their identity depends on their tags.
-  const skipped = $derived(mode === "tidy" ? 0 : ticked.reduce((sum, issue) => sum + (issue.fix?.skipped_meta ?? 0), 0));
+  const skipped = $derived(ticked.reduce((sum, issue) => sum + (issue.fix?.skipped_meta ?? 0), 0));
 
   function stopListening() {
     unlisten?.();
@@ -99,7 +94,7 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
     phase = "closed";
     issues = [];
     unticked.clear();
-    picks = [];
+    inline = false;
     now = new Map();
     nowLoaded = false;
     progress = null;
@@ -110,14 +105,6 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
     restored = [];
     restoreErrors = {};
     restoring = "";
-  }
-
-  function begin(next: FixMode, list: TagHealthIssue[], refs: TrackRef[]) {
-    reset();
-    mode = next;
-    issues = list;
-    phase = "confirm";
-    void readNow(refs);
   }
 
   /// The old values, all at once: the index answers for hundreds of files in milliseconds.
@@ -135,25 +122,15 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
     nowLoaded = true;
   }
 
-  /// Opens the dialog for an issue that has a fix.
-  function open(issue: TagHealthIssue) {
-    if (phase === "saving" || !issue.fix || !hasFix(issue)) return;
-    begin("fix", [issue], issue.fix.edits.map((edit) => edit.ref));
-  }
-
-  /// Opens it on many issues' fixes, all ticked.
-  function openAll(next: "review" | "compilations", list: readonly TagHealthIssue[]) {
+  /// Opens the dialog on many issues' fixes, all ticked.
+  function openAll(list: readonly TagHealthIssue[]) {
     const fixable = list.filter(hasFix);
     if (phase === "saving" || fixable.length === 0) return;
     const refs = new Set(fixable.flatMap((issue) => issue.fix?.edits.map((edit) => edit.ref) ?? []));
-    begin(next, fixable, [...refs]);
-  }
-
-  /// Opens *Tidy genres* on the several-genres issue, each value with its starting picks.
-  function openTidy(issue: TagHealthIssue) {
-    if (phase === "saving" || issue.values.length === 0) return;
-    begin("tidy", [issue], [...issue.files]);
-    picks = issue.values.map(startingPicks);
+    reset();
+    issues = fixable;
+    phase = "confirm";
+    void readNow([...refs]);
   }
 
   function close() {
@@ -166,14 +143,6 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
     const key = issueKey(issue);
     if (unticked.has(key)) unticked.delete(key);
     else unticked.add(key);
-  }
-
-  /// Picks or drops one genre of the value at `index`.
-  function togglePick(index: number, name: string) {
-    if (phase !== "confirm" || !picks[index]) return;
-    const own = picks[index];
-    const next = own.includes(name) ? own.filter((genre) => genre !== name) : [...own, name];
-    picks = picks.map((list, at) => (at === index ? next : list));
   }
 
   async function runJob(list: TagEdit[]) {
@@ -200,10 +169,10 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
       if (report.saved.length > 0) deps.notifySaved(report);
     } catch (error) {
       if (mine !== run) return;
-      // A refused job (busy, too many files) wrote nothing: back to the confirmation, with the reason.
+      // A refused job (busy, too many files) wrote nothing: back to where it came from, with the reason.
       const code = refusalCode(error);
       jobError = code || errorMessage(error);
-      phase = failed.length > 0 ? "report" : "confirm";
+      phase = failed.length > 0 ? "report" : inline ? "closed" : "confirm";
     } finally {
       if (mine === run) {
         stopListening();
@@ -216,6 +185,26 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
   async function apply() {
     if (phase !== "confirm" || edits.length === 0) return;
     await runJob(edits);
+  }
+
+  /// Writes an open row's edits; `names` is what the row knows of the files. Answers whether
+  /// every file was saved. A refused job leaves its reason in `jobError`; a file that failed
+  /// opens the dialog with the report.
+  async function write(list: TagEdit[], names: ReadonlyMap<TrackRef, IndexedTags>): Promise<boolean> {
+    if (phase === "saving" || list.length === 0) return false;
+    reset();
+    inline = true;
+    now = names;
+    nowLoaded = true;
+    await runJob(list);
+    if (phase !== "report" || failed.length > 0) return false;
+    reset();
+    return true;
+  }
+
+  /// Forgets a refused job's reason (another row was opened, or the choice changed).
+  function clearError() {
+    if (phase === "closed") jobError = "";
   }
 
   /// Runs the files that failed again, with the same edits.
@@ -249,8 +238,13 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
     get phase() {
       return phase;
     },
-    get mode() {
-      return mode;
+    /// Whether the dialog is on show: an open row's job needs it only for its failures.
+    get shown() {
+      return phase !== "closed" && (!inline || phase === "report" || failed.length > 0);
+    },
+    /// Whether an open row's job is running.
+    get writing() {
+      return inline && phase === "saving";
     },
     get issues() {
       return issues;
@@ -263,9 +257,6 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
     },
     get skipped() {
       return skipped;
-    },
-    get picks() {
-      return picks;
     },
     get now() {
       return now;
@@ -295,12 +286,11 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
       return restoring;
     },
     isTicked: (issue: TagHealthIssue) => !unticked.has(issueKey(issue)),
-    open,
     openAll,
-    openTidy,
+    write,
+    clearError,
     close,
     toggle,
-    togglePick,
     apply,
     retry,
     restore,

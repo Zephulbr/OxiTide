@@ -340,6 +340,36 @@ describe("Local tracks", () => {
   });
 });
 
+describe("Local tracks of one genre", () => {
+  const show = (genre?: string) => {
+    api.libraryTracks.mockResolvedValue({ items: [track(1)], total: 1 });
+    api.libraryGenres.mockResolvedValue(["Jazz", "Rock"]);
+    const nav = { ...fakeNav(), replace: vi.fn() } as unknown as Nav & { replace: ReturnType<typeof vi.fn> };
+    const view = render(LocalTracks, { genre, nav, player: fakePlayer(), favorites: fakeFavorites(), toasts });
+    return { nav, view };
+  };
+  const asked = () => api.libraryTracks.mock.calls.map(([, query]) => query.genre);
+
+  it("asks the library for the route's genre, and plays from it", async () => {
+    show("Rock");
+    await screen.findByText("Song 1");
+    expect(asked()).toEqual(["Rock"]);
+    await fireEvent.click(screen.getByRole("button", { name: t("artist.playAll") }));
+    await waitFor(() => expect(api.playTracks).toHaveBeenCalled());
+  });
+
+  it("writes a picked genre into the route, and reads the list again when the route changes", async () => {
+    const { nav, view } = show();
+    await screen.findByText("Song 1");
+    expect(asked()).toEqual([undefined]);
+    await fireEvent.click(await screen.findByRole("button", { name: t("local.albums.genreLabel") }));
+    await fireEvent.click(await screen.findByRole("option", { name: "Rock" }));
+    expect(nav.replace).toHaveBeenCalledWith({ name: "local-tracks", genre: "Rock" });
+    await view.rerender({ genre: "Rock" });
+    await waitFor(() => expect(asked()).toEqual([undefined, "Rock"]));
+  });
+});
+
 describe("Local folders", () => {
   it("opens a subfolder with its opaque id and its name", async () => {
     const jazz: FolderEntry = { kind: "folder", id: "f:Jazz/9", name: "Jazz" };

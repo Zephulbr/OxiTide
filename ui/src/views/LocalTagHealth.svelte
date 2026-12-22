@@ -1,23 +1,24 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { api, type TagHealthIssue } from "../lib/api";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Icon from "../lib/components/Icon.svelte";
   import Loading from "../lib/components/Loading.svelte";
   import Button from "../lib/components/settings/Button.svelte";
+  import TagBench from "../lib/components/TagBench.svelte";
   import TagFixDialog from "../lib/components/TagFixDialog.svelte";
   import TagHealthRow from "../lib/components/TagHealthRow.svelte";
   import { endReached } from "../lib/endReached";
   import { errorMessage } from "../lib/errors";
-  import { createFileNames } from "../lib/fileNames.svelte";
   import { relativeTime } from "../lib/historyTime";
   import { t } from "../lib/i18n.svelte";
   import { LOCAL_SOURCE, openLocalSetup } from "../lib/localLibrary";
   import type { MenuItem } from "../lib/menu.svelte";
   import type { Nav } from "../lib/nav.svelte";
-  import type { ArtRef, TrackRef } from "../lib/refs";
+  import type { ArtRef } from "../lib/refs";
   import { sources } from "../lib/sources.svelte";
+  import { ALBUMS_KEY, createTagBench } from "../lib/tagBench.svelte";
   import { tagEditor } from "../lib/tagEditor.svelte";
   import { createTagFix } from "../lib/tagFix.svelte";
   import { albumNames } from "../lib/tagFixView";
@@ -27,21 +28,21 @@
     SECTION_TEXT,
     canOpenEditor,
     editorTarget,
-    evidenceText,
-    fixLabel,
     groupBySection,
     issueKey,
     issueTitle,
+    rowChange,
+    rowFiles,
     type SectionId,
   } from "../lib/tagHealthIssues";
   import type { Toasts } from "../lib/toasts.svelte";
 
   /// The tag health page (V2-D40): the issues of the Local library's tags, in sections by what
-  /// they do to the library. A row shows what it is about (its cover, the values found and
-  /// how many files have each), one action that leads (the one-click fix, worded as its change,
-  /// *Tidy genres…*, or *Edit tags…*) and a menu with the rest. *Worth a look* holds hints,
-  /// which are never counted. Labels, values and files' names are tag values: shown as text,
-  /// never a key, an id or a log line.
+  /// they do to the library. A closed row shows its change (old value, new value, how many
+  /// files); a click opens it, one at a time, on the picker and the songs it changes
+  /// (`TagBench`), with the button that writes in its head. *Worth a look* holds hints, which are
+  /// never counted. Labels, values and files' names are tag values: shown as text, never a key,
+  /// an id or a log line.
   let { nav, toasts }: { nav: Nav; toasts: Toasts } = $props();
 
   /// Rows rendered at first, and how many more each time the end of the list scrolls in. A
@@ -49,11 +50,8 @@
   const ROWS_FIRST = 100;
   const ROWS_MORE = 100;
   const IGNORED_FIRST = 25;
-  /// Files an open row lists at first, and how many more each *Show more* adds.
-  const FILES_FIRST = 20;
-  const FILES_MORE = 50;
-  /// Values a row shows; the rest are a number.
-  const VALUES_SHOWN = 3;
+  /// Albums the compilations' row names; the rest are a number.
+  const NAMES_SHOWN = 2;
 
   const store = tagHealth;
   const view = $derived(store.view);
@@ -62,14 +60,14 @@
   const scanning = $derived(sources.activity(LOCAL_SOURCE).kind !== "none");
 
   const fix = createTagFix();
-  const fileNames = createFileNames();
-  const names = $derived(fileNames.names);
+  const bench = createTagBench();
 
   let limit = $state(ROWS_FIRST);
   /// Sections folded shut.
   let folded = $state<Partial<Record<SectionId, boolean>>>({});
-  /// Rows opened, by `issueKey`, with how many of their files are listed.
-  let opened = $state<Record<string, number>>({});
+  /// Rows whose files were just written, by their key, with how many: they say so until the
+  /// check has run again.
+  let done = $state<Record<string, number>>({});
   let ignoredOpen = $state(false);
   let ignoredLimit = $state(IGNORED_FIRST);
   /// Issues whose ignore or undo is in flight, by `issueKey`.
@@ -77,6 +75,9 @@
 
   const sections = $derived(groupBySection(report?.issues ?? []));
   const hints = $derived(report?.hints ?? []);
+  /// The likely compilations share one row; any other hint has its own.
+  const albums = $derived(hints.filter((issue) => issue.kind === "maybe_compilation"));
+  const otherHints = $derived(hints.filter((issue) => issue.kind !== "maybe_compilation"));
   const fixable = $derived((report?.issues ?? []).filter((issue) => (issue.fix?.edits.length ?? 0) > 0));
 
   /// The sections with the rows inside the window (`limit` rows over all of them): the page
@@ -99,50 +100,64 @@
     if (!complete) limit += ROWS_MORE;
   }
 
-  function toggleRow(issue: TagHealthIssue) {
-    const key = issueKey(issue);
-    if (opened[key]) delete opened[key];
-    else opened[key] = FILES_FIRST;
+  /// Opens a row, or closes it when it is the open one; not while a job writes the open one's.
+  function toggleRow(key: string, open: () => void) {
+    if (fix.writing) return;
+    fix.clearError();
+    if (bench.key === key) bench.close();
+    else open();
   }
 
-  function moreFiles(issue: TagHealthIssue) {
-    const key = issueKey(issue);
-    opened[key] = Math.min(issue.files.length, (opened[key] ?? FILES_FIRST) + FILES_MORE);
-  }
-
-  // The names of the files of every open row, a page at a time. Keyed on the rows, not on a
-  // click, so a refresh that brings new files to an open row names them too.
-  $effect(() => {
-    // Tracked, so names forgotten after a save are read again for the rows still open.
-    void fileNames.names;
-    const wanted: TrackRef[] = [];
-    for (const section of windowed) {
-      for (const issue of section.rows) {
-        const shownFiles = opened[issueKey(issue)] ?? 0;
-        if (shownFiles > 0) wanted.push(...issue.files.slice(0, shownFiles));
-      }
-    }
-    if (wanted.length > 0) untrack(() => void fileNames.load(wanted));
-  });
-
-  function fileName(ref: string): string {
-    const name = names[ref];
-    return name ? name : t("tagHealth.file.unknown");
-  }
-
-  /// Beside the title: who an album is by, else what kind of thing was found.
+  /// Small print: what kind of thing it is, and who an album is by. The kind stands alone when
+  /// the title is the kind.
   function subtitle(issue: TagHealthIssue): string {
-    if (issue.label === "") return t("tagHealth.fileCount", { count: issue.files.length });
-    return issue.values.length === 0 && issue.artist ? issue.artist : t(KIND_TEXT[issue.kind].name);
+    const kind = issue.label === "" ? "" : t(KIND_TEXT[issue.kind].name);
+    return [kind, issue.artist ?? ""].filter((part) => part !== "").join(" · ");
   }
 
-  function chips(issue: TagHealthIssue) {
-    return issue.values.slice(0, VALUES_SHOWN).map((entry) => ({
-      text: entry.value ?? t("tagHealth.value.notSet"),
-      count: entry.count,
-      keep: issue.fix?.value != null && entry.value?.trim() === issue.fix.value,
-      unset: entry.value === null,
-    }));
+  /// The open row's small print: what the problem is about.
+  function about(issue: TagHealthIssue): string {
+    if (issue.label === "") return t("tagHealth.fileCount", { count: issue.files.length });
+    return [issue.label, issue.artist ?? ""].filter((part) => part !== "").join(" · ");
+  }
+
+  /// The button that writes says how much it writes, since nothing asks again.
+  const applyText = $derived.by(() => {
+    if (fix.writing) {
+      const { progress } = fix;
+      if (!progress || progress.waiting) return t("tagEditor.waiting");
+      return t("tagEditor.saving", { done: Math.min(progress.done + 1, progress.total), total: progress.total });
+    }
+    if (wantsImage) return t("tagHealth.cover.choose");
+    if (bench.mode === "albums") return t("tagHealth.compilations.apply", { count: bench.ticked });
+    // Before anything is chosen, how many it would be.
+    return t("tagHealth.bench.apply", { count: bench.edits.length || bench.ticked });
+  });
+  /// A cover with no image in the folder and none chosen yet: the button asks for one.
+  const wantsImage = $derived(bench.mode === "cover" && bench.choice.cover === "file" && bench.choice.picked === null);
+
+  async function apply(event: MouseEvent) {
+    if (wantsImage) {
+      await pickImage();
+      return;
+    }
+    const row = (event.currentTarget as HTMLElement).closest(".row");
+    const { key, edits, now } = bench;
+    const count = edits.length;
+    if (!(await fix.write(edits, now))) return;
+    done[key] = count;
+    if (bench.key === key) bench.close();
+    // The button is gone with the open row: the focus stays on the row.
+    await tick();
+    row?.querySelector<HTMLElement>(".row-main")?.focus();
+  }
+
+  async function pickImage() {
+    try {
+      await bench.pickImage();
+    } catch (failure) {
+      toasts.show(errorMessage(failure), { severity: "error" });
+    }
   }
 
   function openEditor(issue: TagHealthIssue) {
@@ -150,9 +165,9 @@
     void tagEditor.open(refs, { prefill });
   }
 
-  function rowMenu(issue: TagHealthIssue, leads: boolean): MenuItem[] {
+  function rowMenu(issue: TagHealthIssue): MenuItem[] {
     const items: MenuItem[] = [];
-    if (leads && canOpenEditor(issue)) {
+    if (canOpenEditor(issue)) {
       items.push({ id: "edit", label: t("tagHealth.action.editTags"), icon: "pencil", run: () => openEditor(issue) });
     }
     items.push({
@@ -166,7 +181,7 @@
   }
 
   const hintMenu = (): MenuItem[] => [
-    { id: "ignore", label: t("tagHealth.action.ignore"), icon: "eye-off", run: () => void setIgnored(hints, true) },
+    { id: "ignore", label: t("tagHealth.action.ignore"), icon: "eye-off", run: () => void setIgnored(albums, true) },
   ];
 
   async function setIgnored(issues: readonly TagHealthIssue[], ignore: boolean) {
@@ -196,17 +211,65 @@
     }
   }
 
-  /// The covers of the hint row: the first few albums'.
-  const hintArt = $derived([...new Set(hints.flatMap((issue): ArtRef[] => issue.art.slice(0, 1)))]);
+  /// The covers of the compilations' row: the first few albums'.
+  const albumArt = $derived([...new Set(albums.flatMap((issue): ArtRef[] => issue.art.slice(0, 1)))]);
 
   // A fresh read on arrival (the boot read may be old); never inside a tracked scope.
   $effect(() => {
     untrack(() => void store.refresh());
   });
 
-  // Files were saved (by the editor or a fix): the names read before are stale.
-  $effect(() => tagEditor.onSaved(() => fileNames.clear()));
+  // The check ran again: what was just done is in its answer, and the open row takes the new one.
+  let seen = 0;
+  $effect(() => {
+    if (!report) return;
+    const { computed_at } = report;
+    const issues = [...report.issues, ...otherHints];
+    const compilations = albums;
+    untrack(() => {
+      if (computed_at !== seen) done = {};
+      seen = computed_at;
+      if (!fix.writing) void bench.sync(issues, compilations);
+    });
+  });
 </script>
+
+{#snippet applyButton()}
+  {#if bench.mode !== "locked"}
+    <Button
+      compact={false}
+      variant="primary"
+      disabled={fix.writing || !bench.loaded || (bench.edits.length === 0 && !wantsImage)}
+      onclick={(event) => void apply(event)}
+    >
+      {applyText}
+    </Button>
+  {/if}
+{/snippet}
+
+{#snippet openDetail()}
+  <TagBench {bench} {fix} onImage={() => void pickImage()} />
+{/snippet}
+
+{#snippet issueRow(issue: TagHealthIssue)}
+  {@const key = issueKey(issue)}
+  <TagHealthRow
+    title={issueTitle(issue)}
+    sub={subtitle(issue)}
+    problem={t(KIND_TEXT[issue.kind].name)}
+    about={about(issue)}
+    help={t(KIND_TEXT[issue.kind].help)}
+    art={issue.kind === "missing_cover" ? [] : issue.art}
+    change={rowChange(issue)}
+    count={t("tagHealth.fileCount", { count: rowFiles(issue) })}
+    done={key in done ? t("tagEditor.report.allSaved", { count: done[key] }) : ""}
+    open={bench.key === key}
+    onToggle={() => toggleRow(key, () => void bench.open(issue))}
+    menuItems={() => rowMenu(issue)}
+    action={applyButton}
+    detail={openDetail}
+  />
+{/snippet}
 
 {#snippet hintSection()}
   <section class="section">
@@ -214,21 +277,23 @@
       <h3>{t("tagHealth.section.look")}</h3>
       <span class="aside">{t("tagHealth.section.lookAside")}</span>
     </div>
-    <p class="help">{t("tagHealth.section.lookHelp")}</p>
     <div class="panel soft">
-      <TagHealthRow
-        title={t("tagHealth.compilations.found", { count: hints.length })}
-        art={hintArt}
-        values={albumNames(hints).slice(0, VALUES_SHOWN).map((text) => ({ text }))}
-        more={Math.max(0, hints.length - VALUES_SHOWN)}
-        menuItems={hintMenu}
-      >
-        {#snippet action(describedby)}
-          <Button icon="check" aria-describedby={describedby} onclick={() => fix.openAll("compilations", hints)}>
-            {t("tagHealth.compilations.open")}
-          </Button>
-        {/snippet}
-      </TagHealthRow>
+      {#each otherHints as issue (issueKey(issue))}
+        {@render issueRow(issue)}
+      {/each}
+      {#if albums.length > 0}
+        <TagHealthRow
+          title={t("tagHealth.compilations.found", { count: albums.length })}
+          art={albumArt}
+          change={{ from: albumNames(albums).slice(0, NAMES_SHOWN), more: Math.max(0, albums.length - NAMES_SHOWN) }}
+          done={ALBUMS_KEY in done ? t("tagEditor.report.allSaved", { count: done[ALBUMS_KEY] }) : ""}
+          open={bench.key === ALBUMS_KEY}
+          onToggle={() => toggleRow(ALBUMS_KEY, () => bench.openAlbums(albums))}
+          menuItems={hintMenu}
+          action={applyButton}
+          detail={openDetail}
+        />
+      {/if}
     </div>
   </section>
 {/snippet}
@@ -250,7 +315,7 @@
       </Button>
     {/if}
     {#if view === "ready" && fixable.length > 1}
-      <Button compact={false} variant="primary" icon="wrench" onclick={() => fix.openAll("review", fixable)}>
+      <Button compact={false} variant="primary" icon="wrench" onclick={() => fix.openAll(fixable)}>
         {t("tagHealth.review.open", { count: fixable.length })}
       </Button>
     {/if}
@@ -281,7 +346,6 @@
 
     <div class="list">
       {#each windowed as section (section.id)}
-        {@const text = SECTION_TEXT[section.id]}
         <section class="section">
           <div class="head">
             <h3>
@@ -291,82 +355,16 @@
                 aria-expanded={!folded[section.id]}
                 onclick={() => (folded[section.id] = !folded[section.id])}
               >
-                {t(text.name)}
+                {t(SECTION_TEXT[section.id])}
                 <span class="head-count tnum">{section.total}</span>
                 <span class="head-fold"><Icon name={folded[section.id] ? "chevron-right" : "chevron-down"} size={15} /></span>
               </button>
             </h3>
           </div>
           {#if !folded[section.id]}
-            <p class="help">{t(text.help)}</p>
             <div class="panel">
               {#each section.rows as issue (issueKey(issue))}
-                {@const shownFiles = opened[issueKey(issue)] ?? 0}
-                {@const fixText = fixLabel(issue)}
-                {@const leads = fixText !== null || issue.kind === "several_genres"}
-                <TagHealthRow
-                  title={issueTitle(issue)}
-                  sub={subtitle(issue)}
-                  art={issue.kind === "missing_cover" ? [] : issue.art}
-                  values={chips(issue)}
-                  more={Math.max(0, issue.values.length - VALUES_SHOWN)}
-                  evidence={evidenceText(issue)}
-                  open={shownFiles > 0}
-                  onToggle={() => toggleRow(issue)}
-                  menuItems={() => rowMenu(issue, leads)}
-                >
-                  {#snippet action(describedby)}
-                    <!-- The one-click fix says what it changes. A long value is cut with an
-                         ellipsis, the whole of it in the tooltip and the accessible name. -->
-                    {#if fixText !== null}
-                      <Button
-                        variant="primary"
-                        icon="wrench"
-                        class="fix-now"
-                        title={fixText}
-                        aria-describedby={describedby}
-                        onclick={() => fix.open(issue)}
-                      >
-                        <span class="fix-text">{fixText}</span>
-                      </Button>
-                    {:else if issue.kind === "several_genres"}
-                      <Button variant="primary" icon="wrench" aria-describedby={describedby} onclick={() => fix.openTidy(issue)}>
-                        {t("tagHealth.tidy.open")}
-                      </Button>
-                    {:else if canOpenEditor(issue)}
-                      <Button icon="pencil" aria-describedby={describedby} onclick={() => openEditor(issue)}>
-                        {t("tagHealth.action.editTags")}
-                      </Button>
-                    {/if}
-                  {/snippet}
-                  {#snippet detail()}
-                    <p class="detail-help">{t(KIND_TEXT[issue.kind].help)}</p>
-                    {#if issue.values.length > 0}
-                      <p class="detail-head">{t("tagHealth.values.heading")}</p>
-                      <ul class="values">
-                        {#each issue.values as entry, index (index)}
-                          <li>
-                            <span class="value" class:unset={entry.value === null}>
-                              {entry.value ?? t("tagHealth.value.notSet")}
-                            </span>
-                            <span class="muted tnum">{t("tagHealth.fileCount", { count: entry.count })}</span>
-                          </li>
-                        {/each}
-                      </ul>
-                    {/if}
-                    <p class="detail-head">{t("tagEditor.files", { count: issue.files.length })}</p>
-                    <ul class="file-list">
-                      {#each issue.files.slice(0, shownFiles) as ref (ref)}
-                        <li>{fileName(ref)}</li>
-                      {/each}
-                    </ul>
-                    {#if issue.files.length > shownFiles}
-                      <button type="button" class="more" onclick={() => moreFiles(issue)}>
-                        {t("tagHealth.showMore", { count: Math.min(issue.files.length - shownFiles, FILES_MORE) })}
-                      </button>
-                    {/if}
-                  {/snippet}
-                </TagHealthRow>
+                {@render issueRow(issue)}
               {/each}
             </div>
           {/if}
@@ -419,6 +417,7 @@
 </div>
 
 <TagFixDialog {fix} />
+<div class="sr-only" role="status">{Object.keys(done).length > 0 ? t("tagEditor.report.allSaved", { count: Object.values(done)[0] }) : ""}</div>
 
 <style>
   .health {
@@ -477,6 +476,7 @@
     flex-wrap: wrap;
     align-items: baseline;
     gap: 2px 10px;
+    margin-bottom: 8px;
   }
   .head h3,
   .ignored h3 {
@@ -534,54 +534,19 @@
     border-color: color-mix(in srgb, var(--text) 20%, transparent);
     background: none;
   }
-  /* The fix says its value; a long one (an album artist, a genre list) is cut, never the
-     row's label. The whole text is the button's tooltip and accessible name. */
-  .panel :global(.fix-now) {
-    max-width: min(300px, 100%);
-    min-width: 0;
-  }
-  .fix-text {
-    min-width: 0;
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
     overflow: hidden;
-    text-overflow: ellipsis;
+    clip-path: inset(50%);
     white-space: nowrap;
   }
-  .detail-help {
-    margin: 0;
-    color: var(--text-muted);
-    font-size: 13px;
-  }
-  .detail-head {
-    margin: 8px 0 4px;
-    color: var(--text-muted);
-    font-size: 12px;
-    font-weight: 600;
-  }
-  .values,
-  .file-list,
   .ignored-list {
     margin: 0;
     padding: 0;
     list-style: none;
     font-size: 13px;
-  }
-  .values li {
-    display: flex;
-    gap: 10px;
-    align-items: baseline;
-    padding: 2px 0;
-  }
-  .value {
-    overflow-wrap: anywhere;
-  }
-  .value.unset {
-    color: var(--text-muted);
-  }
-  .file-list li {
-    padding: 2px 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .more {
     margin-top: 4px;

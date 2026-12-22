@@ -6,41 +6,47 @@ import {
   KIND_ORDER,
   KIND_TEXT,
   SECTION_TEXT,
-  describeChange,
-  evidenceText,
   groupBySection,
   issueKey,
   issueTitle,
   canOpenEditor,
   editorTarget,
-  fixLabel,
   prefillFor,
-  sharedChange,
+  rowChange,
+  rowFiles,
 } from "./tagHealthIssues";
 
-describe("fixLabel", () => {
-  it("says the change each one-click fix makes, its value read from the change", () => {
-    const label = (f: ReturnType<(typeof FIXES)[keyof typeof FIXES]>) => fixLabel({ fix: f });
-    expect(label(FIXES.year())).toBe(t("tagHealth.fixTo.year", { value: "1969" }));
-    expect(label(FIXES.albumArtist())).toBe(t("tagHealth.fixTo.albumArtist", { value: "The Beatles" }));
-    expect(label(FIXES.spelling())).toBe(t("tagHealth.fixTo.spelling", { value: "Abbey Road" }));
-    // One spelling, to two fields or among each file's other genres.
-    expect(label(FIXES.artistSpelling())).toBe(t("tagHealth.fixTo.spelling", { value: "Blue Öyster Cult" }));
-    expect(label(FIXES.genreSpelling())).toBe(t("tagHealth.fixTo.spelling", { value: "Punk Rock" }));
-    expect(label(FIXES.numbering())).toBe(t("tagHealth.fixTo.numberInOrder"));
-    expect(label(FIXES.folderImage())).toBe(t("tagHealth.fixTo.folderImage"));
-    // A list of genres reads as one value ("Rock and Pop"), never a key or a raw array.
-    expect(label(FIXES.genres())).toMatch(/Rock.*Pop/);
-    expect(label(FIXES.genres())).not.toBe(t("tagHealth.action.fixNow"));
+describe("the change a closed row shows", () => {
+  const values = (...list: (string | null)[]) => list.map((value) => ({ value, count: 1, files: [] }));
+
+  it("is the old value and the one the check would write", () => {
+    const year = issue("inconsistent_year", "A", { values: values("1969", "1970", null), fix: FIXES.year() });
+    expect(rowChange(year)).toEqual({ from: ["1970"], more: 1, to: "1969" });
+    expect(rowFiles(year)).toBe(2);
+    // No values to show: the field is empty, and the check knows what goes there.
+    expect(rowChange(issue("missing_album_artist", "A", { fix: FIXES.albumArtist() }))).toEqual({ from: [null], more: 0, to: "The Beatles" });
   });
 
-  it("is null without a fix, and Fix now for a change no wording covers", () => {
-    expect(fixLabel({ fix: null })).toBeNull();
-    // Two fields at once, or a field with no wording of its own.
-    const two = fix("most_common_value", [edit("a", { year: { set: "1969" }, genres: { set: ["Rock"] } })]);
-    expect(fixLabel({ fix: two })).toBe(t("tagHealth.action.fixNow"));
-    const comment = fix("most_common_value", [edit("a", { comment: { clear: true } })]);
-    expect(fixLabel({ fix: comment })).toBe(t("tagHealth.action.fixNow"));
+  it("is open where there is no clear answer", () => {
+    expect(rowChange(issue("inconsistent_year", "A", { values: values("1969", "1970", "1971") }))).toEqual({ from: ["1969", "1970"], more: 1, to: null });
+    expect(rowChange(issue("missing_year", "A"))).toEqual({ from: [null], more: 0, to: null });
+    expect(rowChange(issue("duplicate_track_number", "A"))).toEqual({ from: [], more: 0, to: null });
+    expect(rowFiles(issue("missing_year", "A"))).toBe(2);
+  });
+
+  it("names the numbers' order and the folder's image, which have no one value", () => {
+    const order = t("tagHealth.fixTo.numberInOrder");
+    expect(rowChange(issue("missing_track_number", "A", { fix: FIXES.numbering() }))).toEqual({ from: [null], more: 0, to: order });
+    expect(rowChange(issue("duplicate_track_number", "A", { fix: FIXES.numbering() }))).toEqual({ from: [], more: 0, to: order });
+    expect(rowChange(issue("missing_cover", "A", { fix: FIXES.folderImage() }))).toEqual({ from: [null], more: 0, to: t("tagHealth.cover.folder") });
+  });
+
+  it("only sets values side by side where nothing has to change, and is nothing for locked files", () => {
+    const several = issue("several_genres", "", { values: values("Pop, Rock", "Hard Rock/AOR", "Pop/Rock") });
+    expect(rowChange(several)).toEqual({ from: ["Pop, Rock", "Hard Rock/AOR"], more: 1 });
+    const discs = issue("inconsistent_track_total", "A", { values: values("10", "12"), fix: fix("most_common_value", [edit("a", { trackTotal: { set: 10 } })]) });
+    expect(rowChange(discs)).toEqual({ from: ["10", "12"], more: 0 });
+    expect(rowChange(issue("not_reliable", "A"))).toBeNull();
   });
 });
 
@@ -71,15 +77,10 @@ describe("the kinds", () => {
     expect(sections[0].issues.map((entry) => entry.label)).toEqual(["Beatles", "Split", "Punk"]);
     expect(sections[2].issues.map((entry) => entry.label)).toEqual(["B", "A"]);
     expect(groupBySection([])).toEqual([]);
-    for (const { name, help } of Object.values(SECTION_TEXT)) {
-      expect(t(name)).not.toBe(name);
-      expect(t(help)).not.toBe(help);
-    }
+    for (const name of Object.values(SECTION_TEXT)) expect(t(name)).not.toBe(name);
   });
 
-  it("says what is missing on a row with no values, and names the one row with no label", () => {
-    expect(evidenceText(issue("missing_year", "A"))).toBe(t("tagHealth.found.noYear", { count: 2 }));
-    expect(evidenceText(issue("not_reliable", "A"))).toBe(t("tagHealth.fileCount", { count: 2 }));
+  it("names the one row with no label by its kind", () => {
     expect(issueTitle(issue("missing_year", "Abbey Road"))).toBe("Abbey Road");
     expect(issueTitle(issue("several_genres", ""))).toBe(t("tagHealth.kind.severalGenres"));
   });
@@ -139,40 +140,5 @@ describe("what Fix… hands the editor", () => {
     expect(canOpenEditor(issue("not_reliable", "A"))).toBe(false);
     expect(canOpenEditor(issue("several_genres", ""))).toBe(false);
     expect(canOpenEditor(issue("missing_title", "A"))).toBe(true);
-  });
-});
-
-describe("describing a change", () => {
-  it("names each field and its new value, in the editor's order", () => {
-    const lines = describeChange({
-      genres: { set: ["Rock", "Pop"] },
-      year: { set: "1969" },
-      discTotal: { set: 2 },
-    });
-    expect(lines).toEqual([
-      { field: "discTotal", label: t("tagHealth.field.discTotal"), value: "2" },
-      { field: "year", label: t("tagEditor.field.year"), value: "1969" },
-      // A list of names reads as the locale reads a list.
-      { field: "genres", label: t("tagEditor.field.genres"), value: "Rock and Pop" },
-    ]);
-  });
-
-  it("words a cleared field and a folder cover, never a path or a token", () => {
-    expect(describeChange({ comment: { clear: true } })).toEqual([
-      { field: "comment", label: t("tagEditor.field.comment"), value: t("tagHealth.fix.cleared") },
-    ]);
-    expect(describeChange({ frontCover: { set: { source: "folder" } } })).toEqual([
-      { field: "frontCover", label: t("tagEditor.cover.label"), value: t("tagEditor.cover.folderPending") },
-    ]);
-    expect(describeChange({ compilation: { set: true } })[0].value).toBe(t("tagHealth.value.yes"));
-  });
-
-  it("shows one block when every file gets the same change, and none to share otherwise", () => {
-    expect(sharedChange(FIXES.year().edits)).toEqual([
-      { field: "year", label: t("tagEditor.field.year"), value: "1969" },
-    ]);
-    expect(sharedChange(FIXES.numbering().edits)).toBeNull();
-    expect(sharedChange([])).toEqual([]);
-    expect(sharedChange([edit("a", { year: { set: "1" } }), edit("b", { year: { set: "2" } })])).toBeNull();
   });
 });

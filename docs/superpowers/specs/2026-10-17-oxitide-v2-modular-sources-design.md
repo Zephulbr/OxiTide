@@ -606,6 +606,16 @@ downloads/sync.
     the compilation flag; it is a hint, never counted, and only the flag has an effect (decade mixes
     leave flagged albums out). The page is in sections, every fix shows old → new by album, and
     *Review fixes* applies several at once, each with a tick.
+  - **Amended 2026-12-23** (owner, after trying it: an open row was a wall of text). A row shows its
+    change (old → new) and opens in place, one at a time: the values found are the picker, below them
+    the songs with what changes, the cover as the tick, and one button that says how many files it
+    writes and writes at once. Any value found can be kept, not only the commonest; where files
+    disagree or a value is missing one can be typed; titles start from the file names; a cover can be
+    chosen. The dialog stays for *Review fixes* and for files that failed. A value that lists several
+    genres counts as each of them in search, the Albums filter and a new filter on Tracks (the mixes
+    keep the most specific one), so it is no issue: splitting the files is a hint under *Worth a look*.
+    A search of Local names the genres that have the word, with their number of songs, above the songs
+    that have it in their own names.
 - **V2-D41 — Local pages** (agreed 2026-10-17).
   - **Sidebar group:** Albums (grid; sort by artist / title / year / recently added; genre filter
     chip), Artists (album artists by default, *Show all artists* toggle adds featured / track-only

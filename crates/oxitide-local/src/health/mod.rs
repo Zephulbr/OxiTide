@@ -60,6 +60,8 @@ mod split;
 #[cfg(test)]
 mod tests;
 
+/// Every genre a value lists, or itself when it is one genre.
+pub use genres::every as every_genre;
 /// The genres a value lists, as *Tidy genres* would start with them; the value itself when
 /// it is one genre. The mixes read a list this way, so "Pop, Rock, Metal" is in Metal.
 pub use genres::listed as listed_genres;
@@ -144,7 +146,7 @@ impl IssueKind {
 
     /// Whether it is only a hint: listed apart and never counted.
     pub fn is_hint(self) -> bool {
-        self == IssueKind::MaybeCompilation
+        matches!(self, IssueKind::MaybeCompilation | IssueKind::SeveralGenres)
     }
 
     /// The identifier as it is serialized and stored in the ignores.
@@ -324,6 +326,8 @@ pub enum CoverNow {
 pub struct FileTags {
     #[serde(rename = "ref")]
     pub track: TrackRef,
+    /// Whether the editor writes this file at all (V2-D32): not when its identity is its tags.
+    pub editable: bool,
     pub file_name: String,
     pub title: Option<String>,
     pub artists: Vec<String>,

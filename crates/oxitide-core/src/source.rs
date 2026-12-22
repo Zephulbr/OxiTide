@@ -510,6 +510,7 @@ mod tests {
                     .collect(),
                 albums: Vec::new(),
                 artists: Vec::new(),
+                genres: Vec::new(),
             })
         }
     }

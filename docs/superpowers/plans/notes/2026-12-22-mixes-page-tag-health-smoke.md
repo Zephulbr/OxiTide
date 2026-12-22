@@ -1,23 +1,33 @@
 # Mixes page and Tag health: smoke checks
 
-**Status:** open (built 2026-12-22 on `v2/tag-health-rules`; nothing here has been tried in the app yet)
+**Status:** open (built 2026-12-22, PR #82; the Tag health rows and genres in search redone 2026-12-23 on
+`v2/tag-health-visual` after the owner's first look, and not tried in the app yet)
 
 What the automated checks cannot see. The rules were also run over a copy of the owner's library
 (743 files) and history: *On repeat* 15 tracks, *Never played* 100 of the unplayed, 7 decades, 4 genres, 12 artists;
-Tag health 5 issues (Blue Öyster Cult and Punk Rock spelled two ways, 341 files with several genres in one value,
-one album with no year, one with no cover) and the likely compilations as a hint.
+Tag health 4 issues (Blue Öyster Cult and Punk Rock spelled two ways, one album with no year, one with no cover) and,
+as hints, 341 files with several genres in one value and the likely compilations.
 
 ## Tag health
 
-- [ ] The page opens with its sections; a row opens and closes, its `…` menu has *Edit tags…* and *Ignore*.
-- [ ] *Use “Punk Rock”*: the dialog shows the old and the new genre by album; *Apply fix* writes, the row goes, and a
-      second look at one of the files in the tag editor shows the new genre.
-- [ ] *Tidy genres…*: change one value's pick, leave one with none ("Left as it is"), apply. The files keep their other
-      tags; the genre mixes still make sense afterwards.
+- [ ] A closed row shows its change; a click opens it in place (one at a time), a right click and the open row's `…`
+      have *Edit tags…* and *Ignore*.
+- [ ] *Punk Rock*: pick the other spelling and back, leave a song out by its cover, *Change N files*. The row says it is
+      saved, then goes; one of the files in the tag editor shows the new genre.
+- [ ] *In-A-Gadda-Da-Vida*: type a year; the songs show it as it is typed, and the button waits for a whole year.
+- [ ] *Zeit*: *Choose an image…* opens the file dialog; the chosen image shows on the row before anything is written.
 - [ ] *Review fixes*: untick one; only the others are written.
-- [ ] *Mark as compilations…*: tick one or two; the 2020s mix no longer has their songs after the check runs again.
-- [ ] Ignore the *Worth a look* row, then bring one album back from *Ignored*.
+- [ ] *Several genres in one value* and the compilations are under *Worth a look* and not in the count. Split one value,
+      leave the others with none picked: only its files change, and their other tags stay.
+- [ ] Mark one or two albums as compilations; the 2020s mix no longer has their songs after the check runs again.
+- [ ] Ignore a row, then bring it back from *Ignored*.
 - [ ] *Rescan* is off while Local scans.
+
+## Genres in search
+
+- [ ] Search "rock" in Local and in All: the genres with their numbers, above songs with "rock" in their names. One opens
+      Tracks on that genre with the same number of songs; the filter there changes it; Back returns to the search.
+- [ ] Albums' genre filter lists Pop, Rock and Metal, and no "Pop, Rock, Metal".
 
 ## Mixes
 

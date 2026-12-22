@@ -76,6 +76,7 @@ const localHits: SearchHits = {
   tracks: [{ track: "local:tr1", title: "Local Song", artist: "AC/DC", duration_secs: 200, available: true }],
   albums: [],
   artists: [],
+  genres: [],
 };
 
 beforeEach(() => {
