@@ -73,7 +73,8 @@ glass in the test build on 2026-12-22 (findings 10 and 11). The hands-on checks 
     player bar share the glass, the dim and the blur radius. The filter also caps bright covers at
     mid grey. A 2.5 s page scroll with all three open, in the debug build at 144 Hz: p95 7.1 ms and
     p99 7.2 ms at 18 px, at 40 px (p99 7.1) and with the old glass. That is a quick check, not a
-    corpus: the harness has not run on this glass. → TA-D11.
+    corpus: the harness has not run on this glass. The owner set the defaults to 55 % dim and 28 px,
+    for every look with glass blur, Album art included. → TA-D11.
 ## Perf (q8), 2026-12-20
 
 The spike's release build (`b959f907`, `app:build:perf`), preview identity,
@@ -112,13 +113,13 @@ opened over the bare desktop with nothing covering it.
 - [ ] q5: the inactive look (not captured: OBS started, so the agent stopped taking the foreground),
       plus maximized, snapped, a DPI change, and transparency effects off.
 - [ ] q6: drag and resize smoothness with Acrylic (owner, by hand).
-- [ ] q7: the tint's floor and default, the dim's floor and default, and the grain's default
-      (owner, from the panel).
+- [ ] q7: the tint's floor and default, the dim's floor, and the grain's default (owner, from the
+      panel).
 - [x] q8: S5-atmosphere and S11, Album art against Acrylic 45 % (corpora `20261220-202640`, exit 1,
       and `20261220-204702`, exit 0; Perf, above). DWM's own cost and an active-window run are not
       covered.
 - [ ] The light theme.
 - [x] Floating glass under a material: frosted, one recipe for every floating panel, no bar fade
       (owner, in the test build, 2026-12-22).
-- [ ] The shared glass over Album art as well (owner).
+- [x] The shared glass over Album art as well: yes, at 55 % dim and 28 px (owner, 2026-12-22).
 - [ ] A perf corpus on the frosted glass (S5-atmosphere with the queue card open).

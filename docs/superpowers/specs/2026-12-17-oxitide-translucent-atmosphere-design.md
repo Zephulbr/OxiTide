@@ -210,16 +210,20 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   colour (`--player-veil`), and the queue card 82 % (`--surface-float`). That is why the sidebar
   shows the page's colours and the queue barely does.
   - **Dim:** how much room colour lies over the blurred page in those panels. One value for all
-    three.
-  - **Blur:** the blur radius, 18 px as now by default. It drives `--glass-blur`, so menus, dialogs
-    and toasts follow it. They keep their own fills, because they are small and must stay readable.
+    three, 55 % by default (owner, 2026-12-22).
+  - **Blur:** the blur radius, 28 px by default (owner, 2026-12-22; 18 px today). It drives
+    `--glass-blur`, so menus, dialogs and toasts follow it. They keep their own fills,
+    because they are small and must stay readable.
   - **Bright covers are capped.** The panels' filter compresses the blurred page to at most mid grey
     (at least mid grey in light), so a white cover cannot wash out the text at a lower dim. In the
     worst case, muted text over a white cover, that gives a calculated contrast of about 3.8:1 at
     55 % and 3.2:1 at 45 %; today's queue card gives about 4.2:1 at 82 % without the cap. The plan
     sets the slider's floor from these numbers.
-  - **Over Album art too** (proposed). One recipe for both backgrounds means one pair of settings
-    and one look. It changes Atmosphere's default look: a clearer queue and a darker hover sidebar.
+  - **Every look that has glass blur gets it** (owner, 2026-12-22). Today that is Atmosphere, light
+    and dark, over Album art as well as a material. The recipe hangs on the glass tokens, so a later
+    theme pack with glass gets it too. Studio and Rack have no glass blur (`--glass-blur: 0`) and
+    stay as they are, without these settings. This changes Atmosphere's default look over Album art:
+    a clearer queue, a darker hover sidebar and a softer blur.
   - The docked sidebar and the docked queue are not floating and keep `--surface-chrome`.
 ## Settings
 
@@ -227,7 +231,8 @@ In Look & feel (`SettingsSection`, Atmosphere):
 - **Background:** Album art · Acrylic · Mica (Linux: Album art · Translucent), with the restart
   notice when it applies.
 - **Tint:** the slider, shown only with a material.
-- **Panel dim** and **Blur:** sliders for the floating panels (TA-D11).
+- **Panel dim** (55 %) and **Blur** (28 px): sliders for the floating panels (TA-D11), shown with
+  any Background.
 - **Grain:** on or off.
 
 In Atmosphere and Studio:
@@ -262,6 +267,4 @@ and flags, which carry into the post-V2 theme packs unchanged.
    if it is cheap).
 4. The accent row's shape: one *Accent color* row with the cover's *Full* / *Accent* as a sub-choice
    (proposed here), or *Dynamic color* kept as it is beside a new row.
-5. Whether the shared panel glass and its settings apply over Album art as well (proposed), or only
-   under a material.
-6. The default dim (55 % proposed; the owner set 45 % in the test build) and the lowest dim offered.
+5. The lowest dim and the blur range the sliders offer.
