@@ -1,11 +1,12 @@
 # Translucent window spike (TA-D9)
 
 **Status:** in progress. The agent ran the Windows half on 2026-12-20. The owner chose the floating
-glass and the tint in the test build on 2026-12-22 (findings 10 to 14). The hands-on checks are open
-(Open, below).
+glass and the tint in the test build on 2026-12-22 (findings 10 to 14). The same day the restart
+question was settled: the window turns see-through live (15). The hands-on checks are open (Open,
+below).
 
 - Spec: `docs/superpowers/specs/2026-12-17-oxitide-translucent-atmosphere-design.md`, TA-D9.
-- Branch: `spike/translucent-window`, local only and never merged (`1d06a168` to `e03cfdab`), on
+- Branch: `spike/translucent-window`, local only and never merged (`1d06a168` to `5457a31f`), on
   `release/2.x` at `9b04fecc`, with `cc5d68fe` merged in on 2026-12-22 for the Settings card.
 - Machine: Windows 11 build 26300, transparency effects on, energy saver off. Debug build, Atmosphere,
   dark theme, preview identity.
@@ -17,6 +18,8 @@ glass and the tint in the test build on 2026-12-22 (findings 10 to 14). The hand
 - The main window is created transparent (`tauri.conf.json`).
 - `spike_set_material(kind, dark)` sets the window theme, then the window background, then the
   effect (`acrylic`, `mica`, `tabbed`, or none).
+- Since 2026-12-22: Glass as a mode in the real Settings, and the window created opaque (findings 15
+  and 16).
 - A test panel (Ctrl+Alt+M) controls the material, the tint (0–95 %, room or cover wash) and the
   grain. The look is kept in localStorage, which the first-frame script reads.
 - With a material on, the backdrop loads no cover.
@@ -99,6 +102,31 @@ glass and the tint in the test build on 2026-12-22 (findings 10 to 14). The hand
     its colour. A straight `0 .5` keeps the shift within 7°, leaves the white-cover contrast as it was
     (3.8:1 at 55 % dim) and raises it over coloured covers (orange 4.3 to 5.2). Panels over bright
     covers are a little darker for it. → TA-D11.
+15. **A window created opaque turns see-through live (q4), in about 1 ms** (2026-12-22). A small test
+    program with the app's crate versions, an undecorated and shadowed window, and a black and white
+    striped window behind it. Mean and spread of the luminance of a strip, read from the screen:
+
+    | Step | Mean | Spread |
+    |---|---|---|
+    | Created opaque | 18.8 | 0.0 |
+    | Acrylic with a clear background only | 0.0 | 0.0 |
+    | Acrylic, with `DwmEnableBlurBehindWindow` as well | 95.9 | 29.4 |
+    | Mica | 32.6 | 0.2 |
+    | Back to solid, even with a see-through page | 18.8 | 0.0 |
+    | Created transparent, Acrylic (for comparison) | 95.9 | 29.4 |
+
+    Five rounds gave the same numbers each time (0.5–1.4 ms a switch), and it held after a resize.
+    Rebuilding only the window and its webview took 92–121 ms with an empty page. The spike's app now
+    creates its window with `transparent: false` and does the same: an empty strip of Settings read a
+    mean of 81–85 in Glass (tint 0, no grain) and 4 in Studio Black, back and forth. → TA-D6.
+    The striped window also shows that Acrylic can be brighter than the average in finding 2: about
+    96 over half white and half black.
+16. **Opening rows smoothly needs the page to be quiet** (Settings, a mode change, 144 Hz, the
+    front end's production build). The rows themselves are cheap. What cost frames was the
+    `--dyn-*` fade on the root: 36 steps over 1200 ms, each restyling all ~1,000 elements in about
+    20 ms. With the fade and the palette's write held until the rows have settled, and the rows
+    starting 50 ms after the change, the frame time over seven mode changes went from a median of
+    7.2 and a p95 of 27.1 ms to 7.0 and 12.1 ms. → Settings.
 
 ## Perf (q8), 2026-12-20
 
@@ -132,9 +160,10 @@ opened over the bare desktop with nothing covering it.
 - [ ] q2: the Snap Layouts flyout opens when hovering the maximize button (owner).
 - [ ] q3: the creation flash, once the boot background is transparent at setup when a material is
       configured.
-- [ ] q4: can a window created *opaque* become transparent later? This decides the restart. It needs
-      a build with `transparent: false`.
-- [ ] q4b: what an always-transparent window costs without a material (perf).
+- [x] q4: can a window created *opaque* become transparent later? Yes, live and back, in about 1 ms, so
+      there is no restart (finding 15).
+- [x] q4b: what an always-transparent window costs without a material: no longer needed, since the
+      window is transparent only while Glass is on.
 - [ ] q5: the inactive look (not captured: OBS started, so the agent stopped taking the foreground),
       plus maximized, snapped, a DPI change, and transparency effects off.
 - [ ] q6: drag and resize smoothness with Acrylic (owner, by hand).
