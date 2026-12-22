@@ -10,7 +10,8 @@
   fails (TA-D5). The perf runs are in the note. The owner's hands-on checks are open.
 - **Owner's choices in the test build, 2026-12-22:** frosted floating glass (TA-D7), one recipe with
   settings for every floating panel (TA-D11), no bar fade, grain as a setting, and the tint's scale,
-  defaults and colours (TA-D3).
+  defaults and colours (TA-D3). Later the same day: it is a mode of its own in Settings, named
+  **Glass** (TA-D1), and the window turns see-through live, with no restart (TA-D6).
 - **Builds on:** the Atmosphere record (`2026-09-25-oxitide-2b-visual-foundation-atmosphere-design.md`,
   its §5.3 contrast chain) and rules addendum (`2026-10-15-oxitide-atmosphere-rules-addendum.md`),
   `ui/design/atmosphere/DESIGN.md`, and the Rack lamp's colour choice (RK-D8/RK-D9) for the
@@ -36,8 +37,9 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   Tauri's effect `color` does nothing, so any tint is ours to paint.
 - **Mica** (`DWMSBT_MAINWINDOW`) shows the wallpaper only, blurred and tinted. Other windows never
   show through it. Mica Alt is Tauri's `Effect::Tabbed`.
-- Both need a transparent window. Tauri's `transparent` is set when a window is created, while
-  `set_effects` can change the effect at runtime. Tauri does not support effects on Linux ("Linux:
+- Both need a transparent window. Tauri's `transparent` is set when a window is created, but on
+  Windows it is one DWM call and a clear background, which work on an open window too (TA-D6).
+  `set_effects` changes the effect at runtime. Tauri does not support effects on Linux ("Linux:
   Unsupported").
 - **Linux** has no system material that Tauri can apply. A transparent GTK window shows what is
   behind it, and any blur comes from the compositor: KWin's blur effect (which a window requests),
@@ -46,22 +48,25 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
 
 ## Decisions
 
-- **TA-D1: a Background option inside Atmosphere, not a fourth mode.** Atmosphere keeps its type,
-  glass, lit edges, disc, wave seek and motion. Only the room under them changes. The new
-  Background choice is **Album art** (today's room, the default), **Acrylic** or **Mica**. The
-  change is made of tokens and flags only, so components still never branch on mode. Studio and
-  Rack are unchanged.
-  - Acrylic is the main option (the owner's choice). Mica ships beside it if the spike shows it
-    costs nothing to keep: it takes the same path, with one more effect value.
-  - On Linux the choice is **Album art** or **Translucent**, with the blur supplied by the desktop
-    (TA-D10). Linux has no Mica equivalent.
+- **TA-D1: a fourth mode in Settings, *Glass*** (owner, 2026-12-22), beside Atmosphere, Studio and
+  Hi-Fi Rack. A separate card with a Background choice worked but cluttered Settings; as a mode, its
+  options show only when it is on, as Studio's Tone does.
+  - **Underneath it is Atmosphere over a material**, not a fourth stylesheet. It keeps Atmosphere's
+    type, glass, lit edges, disc, wave seek and motion, and its rules (`data-mode="atmosphere"`); only
+    the room under them changes. The change is made of tokens and flags, so components still never
+    branch on mode. Atmosphere (album art), Studio and Rack are unchanged. The config stores the mode
+    as `glass`; the plan sets the exact key, and how an older version reads it.
+  - **Material:** **Acrylic** (default) or **Mica**, which takes the same path with one more effect
+    value.
+  - On Linux, Glass has no Material choice: the blur is the desktop's (TA-D10).
+  - Names tried in the mock: Translucent, Frost, Skylight. "Acrylic" would be wrong under Mica.
 
 - **TA-D2: platforms.** Windows 11 build 22523 or later (the system-backdrop API) and Linux. On
-  Windows 10 and older Windows 11 builds the option is hidden (agreed by the owner). Windows ships
+  Windows 10 and older Windows 11 builds Glass is hidden (agreed by the owner). Windows ships
   first. The Linux half is done during the owner's planned Linux pass over the whole app, and
-  until then Linux hides the option.
+  until then Linux hides it.
 
-- **TA-D3: Tint and Tint color** (owner, 2026-12-22). Two settings, shown only with a material.
+- **TA-D3: Tint and Tint color** (owner, 2026-12-22). Two settings, shown only in Glass.
   - **Tint** sets how much colour lies over the material. The slider shows 0–100 and maps onto an
     alpha of 0–80 %. At 0 the user gets the system's own material, untouched. Above about 80 % the
     window looks like a solid colour, so that is the slider's 100.
@@ -89,8 +94,8 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
       held to 0.185–0.25 and chroma to 0.04–0.09. If the mean has almost no hue (chroma under 0.03),
       the accent's hue stands in, so a white cover with a red logo tints dark red. A cover with no
       colour at all takes the room colour.
-    - **Cover (vivid):** the same hue with a purer pigment, for more colour at the same alpha: on
-      average about 2.5 times as much at 15 % and 1.6 times at 45 %. Its lightness falls from 0.40 to
+    - **Cover (vivid)**, labelled *Vivid* in Settings: the same hue with a purer pigment, for more
+      colour at the same alpha: on average about 2.5 times as much at 15 % and 1.6 times at 45 %. Its lightness falls from 0.40 to
       0.27 as the alpha goes from 15 % to 45 %, and its chroma is up to 0.16 where sRGB allows it. At a
       low tint its contrast is about that of the bare material (3.3:1).
     - Both glide on track changes like today's 1200 ms crossfade, so the room still follows the
@@ -128,22 +133,25 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   scrim does.
 
 - **TA-D6: the window and the theme.**
-  - **Transparency is set when the window is created.** The main window is created transparent
-    whenever Background is a material, in any mode (Studio and Rack paint their opaque ground over
-    it), so switching modes never needs a restart. Switching between Album art and a material does
-    need one (accepted by the owner, 2026-12-17). The row then says the change takes effect after a
-    restart and offers *Restart now*. Switching between Acrylic and Mica is live (`set_effects`).
-    If the spike shows that the restart is easy to avoid (TA-D9 q4), it goes.
-  - To set transparency from `config.toml`, the main window gets `"create": false` in
-    `tauri.conf.json` and is built in setup from its own config entry, before `titlebar::install`.
-    The spike confirms that ordering.
+  - **The window is created solid and turns see-through live, only while Glass is on** (spike
+    finding 15; no restart, no reload, and no always-transparent window, which the owner wanted to
+    avoid). On: `DwmEnableBlurBehindWindow` with an empty region, which is all tao does for
+    `transparent: true` on Windows; then a fully clear window and webview background
+    (`set_background_color`), then the effect (`set_effects`). Off: the boot background, no effect, and
+    the same DWM call with `fEnable` false, after which the window is an ordinary opaque one. It takes
+    about a millisecond. Studio, Rack and Atmosphere therefore never pay for a transparent window.
+  - The window stays in `tauri.conf.json` with `transparent: false`. With Glass saved, setup makes the
+    same switch before the first show, in place of painting the opaque boot background (TA-D7).
+  - If a Windows update ever breaks the live switch, the next step is to rebuild only the window
+    (about 0.1 s for an empty page in the spike; playback lives in Rust and goes on), and a restart
+    last.
   - **Theme:** the app's resolved theme sets the window's theme (DWM's immersive dark mode), so the
     material's tint matches the UI. It follows theme changes live.
   - **Inactive window:** DWM can swap the backdrop for a solid colour while the window is not
     focused (Mica does). Whatever Acrylic does, the tint must look finished on top of it; the spike
     records it.
   - **When the system draws no material:** with Windows' *Transparency effects* off, in battery
-    saver, or under a Windows contrast theme, the room falls back to Album art, and to the
+    saver, or under a Windows contrast theme, Glass falls back to Atmosphere's album art, and to the
     forced-colours ground in a contrast theme, as now. The app reads `EnableTransparency`
     (HKCU `…\Themes\Personalize`) and follows changes to it. On Linux, a display without a
     compositor (X11 without one) falls back the same way.
@@ -176,7 +184,7 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
     docked queue, which have no content behind them.
   - **No bar fade.** Fading the page out under the player bar (owner, 2026-12-20) is dropped: the
     frosted bar does not need it (owner, 2026-12-22).
-  - **Grain becomes a setting** (owner, 2026-12-22), on or off. This replaces the Atmosphere
+  - **Grain becomes a setting** (owner, 2026-12-22), on by default. This replaces the Atmosphere
     record's §10.1 rule that the grain is never a user setting.
   - **The boot background is transparent under a material.** Setup paints the window and the
     webview with the opaque boot colour (`window::boot_background`) so the first frame never
@@ -208,7 +216,7 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
      still work with the window built in setup?
   4. Can a window created opaque become transparent later (webview `set_background_color` plus
      effects)? Does an always-transparent window cost anything in Studio or with Album art? Either
-     answer could remove the restart.
+     answer could remove the restart. (Answered: yes, live; TA-D6. The second no longer matters.)
   5. What does the material do when the window is inactive, maximized, snapped, moved across
      monitors with different DPI, or when the system turns transparency off?
   6. Are drag and resize smooth with Acrylic? (The 22523+ path should not lag; verify it.)
@@ -238,29 +246,52 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   - **Blur:** the blur radius, 28 px by default (owner, 2026-12-22; 18 px today). It drives
     `--glass-blur`, so menus, dialogs and toasts follow it. They keep their own fills,
     because they are small and must stay readable.
+    The slider runs 10–60 px: with no blur, the text behind a panel shows through sharp.
   - **Bright covers are capped.** The panels' filter compresses the blurred page to at most mid grey
     (at least mid grey in light), so a white cover cannot wash out the text at a lower dim. In the
     worst case, muted text over a white cover, that gives a calculated contrast of about 3.8:1 at
-    55 % and 3.2:1 at 45 %; today's queue card gives about 4.2:1 at 82 % without the cap. The plan
-    sets the slider's floor from these numbers.
+    55 % and 3.2:1 at 45 %; today's queue card gives about 4.2:1 at 82 % without the cap.
+    - **The cap is a straight line** (`feComponentTransfer` table `0 .5`; light `.5 1`). The spike's
+      first curve had a knee (`0 .42 .5`), which flattened a colour's bright channels together:
+      orange came out olive, sky blue teal and pink grey. The line keeps the hue, and the white-cover
+      numbers above are the same (note, finding 14).
+  - **The dim slider runs 10–90 %** (owner, 2026-12-22: below 10 % the text gets a little hard to
+    read, and more blur helps).
   - **Every look that has glass blur gets it** (owner, 2026-12-22). Today that is Atmosphere, light
     and dark, over Album art as well as a material. The recipe hangs on the glass tokens, so a later
     theme pack with glass gets it too. Studio and Rack have no glass blur (`--glass-blur: 0`) and
     stay as they are, without these settings. This changes Atmosphere's default look over Album art:
     a clearer queue, a darker hover sidebar and a softer blur.
   - The docked sidebar and the docked queue are not floating and keep `--surface-chrome`.
+
 ## Settings
 
-In Look & feel (`SettingsSection`, Atmosphere):
-- **Background:** Album art · Acrylic · Mica (Linux: Album art · Translucent), with the restart
-  notice when it applies.
-- **Tint:** the 0–100 slider, shown only with a material (Acrylic 25, Mica 55; TA-D3).
-- **Tint color:** Room · Cover · Cover (vivid), shown only with a material.
-- **Panel dim** (55 %) and **Blur** (28 px): sliders for the floating panels (TA-D11), shown with
-  any Background.
-- **Grain:** on or off.
+No new card (owner, 2026-12-22, from a clickable mock and the test build). The pictures follow
+DESIGN.md §2.20.
 
-In Atmosphere and Studio:
+In **Look & feel**:
+- **Mode:** a fourth picture tile, **Glass**, after Atmosphere: OxiTide's window on a drawn piece of
+  desktop, with another window partly behind it. It is always drawn in Glass's own look, in the
+  material that is set.
+- Under it, only while Glass is on: **Material** (compact tiles, Acrylic · Mica) and **Tint** (Room ·
+  Cover · Vivid over the 0–100 slider; TA-D3).
+- **Grain**, a switch, in Atmosphere and Glass. On by default (owner).
+
+In **Window layout**, beside the controls it already has:
+- **Panel dim** (10–90 %, 55) and **Panel blur** (10–60 px, 28), in Atmosphere and Glass (TA-D11).
+- The card's one preview shows them. It is drawn closer than before, at the proportions of a
+  1000 × 625 window (owner), with covers and text for the panels to lie over, and with their real
+  glass. Moving either slider outlines the panels it changes, and opens the hover sidebar if that is
+  on.
+
+**Rows open and close in place** (owner). An option that belongs to a mode grows from nothing, or
+shrinks to it, in 280 ms, and what is below glides with it, in both cards; its content fades in once
+there is room. Reduced motion makes it immediate. Three rules keep it at the display's rate (finding
+16): the rows start 50 ms after the change, once the page has taken its new look; the cover colours'
+1200 ms fade, which restyles the whole page at every step, waits until the rows have settled; and the
+buttons take their new text colour at once.
+
+In Atmosphere, Glass and Studio:
 - **Accent color:** Cover · System · Custom · OxiTide.
 - With Cover, the existing *Full* / *Accent* choice. With Custom, the picker.
 
@@ -286,10 +317,6 @@ and flags, which carry into the post-V2 theme packs unchanged.
 
 ## Open questions (owner)
 
-1. Grain's default over a material (the owner had it off in the test build).
-2. The light theme: the cover tints' ranges and both defaults are set for dark only.
-3. Whether Mica ships beside Acrylic: decided after the spike (the owner leans towards offering it
-   if it is cheap).
-4. The accent row's shape: one *Accent color* row with the cover's *Full* / *Accent* as a sub-choice
+1. The light theme: the cover tints' ranges and the defaults are set for dark only.
+2. The accent row's shape: one *Accent color* row with the cover's *Full* / *Accent* as a sub-choice
    (proposed here), or *Dynamic color* kept as it is beside a new row.
-5. The lowest dim and the blur range the sliders offer.
