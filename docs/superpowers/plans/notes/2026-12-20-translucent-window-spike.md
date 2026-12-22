@@ -160,6 +160,21 @@ read from the screen, no tint, 0 to 255.
     broadcast; Acrylic went on drawing, so what DWM does after the real switch in Windows' Settings is
     still to be seen. `EnergySaverStatusChanged` registers, but this PC has no energy saver to try. → TA-D6.
 
+21. **Staying see-through without the focus costs the compositor very little** (P-10, 2026-12-23). The same
+    test program, a 1200 x 800 window over a 1400 x 980 one, at 2560 x 1440 and 144 Hz on a Radeon RX
+    9070 XT, never focused. `dwm.exe`'s GPU use in percent of the card, three interleaved rounds of 1.7 s:
+
+    | Behind the window / the window's page | Solid | Flat (Windows' own) | See-through |
+    |---|---|---|---|
+    | Still / still | 0.6, 0.7, 1.0 | 0.6, 0.7, 1.3 | 0.7, 0.7, 0.7 |
+    | Still / one spinning disc | 1.3, 1.3, 1.4 | 1.4, 1.4, 1.5 | 1.4, 1.4, 1.7 |
+    | Moving / one spinning disc | 1.5, 1.5, 1.5 | 1.7, 1.7, 1.8 | 2.0, 2.0, 2.0 |
+
+    With still content behind it there is no clear difference. With content that changes at every frame it
+    costs about 0.3 points more than the flat colour. `dwm.exe`'s CPU fell from round to round in every
+    state (17 to 2 % of a core) and shows no difference beyond that noise. Not measured: a real game
+    running, other cards, a larger window. → P-10.
+
 ## Perf (q8), 2026-12-20
 
 The spike's release build (`b959f907`, `app:build:perf`), preview identity,
