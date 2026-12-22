@@ -47,6 +47,9 @@ pub enum TrackSort {
     Title,
     Artist,
     Album,
+    /// Album by album in order of release year, each in track order; tracks
+    /// with no year come last in either direction.
+    Year,
     RecentlyAdded,
 }
 
@@ -317,6 +320,7 @@ mod tests {
             (TrackSort::Title, "\"title\""),
             (TrackSort::Artist, "\"artist\""),
             (TrackSort::Album, "\"album\""),
+            (TrackSort::Year, "\"year\""),
             (TrackSort::RecentlyAdded, "\"recently_added\""),
         ] {
             assert_eq!(serde_json::to_string(&sort).unwrap(), text);

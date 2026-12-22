@@ -651,7 +651,6 @@
   "local.albums.genreLabel": "장르",
   "local.albums.allGenres": "모든 장르",
   "local.albums.sortYear": "연도",
-  "local.artists.showAll": "모든 아티스트 표시",
   "local.artists.count": "{count, plural, other {아티스트 #명}}",
   "local.folders.empty": "이 폴더는 비어 있습니다.",
   "local.folders.playFolder": "폴더 재생",

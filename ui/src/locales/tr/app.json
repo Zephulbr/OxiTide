@@ -651,7 +651,6 @@
   "local.albums.genreLabel": "Tür",
   "local.albums.allGenres": "Tüm türler",
   "local.albums.sortYear": "Yıl",
-  "local.artists.showAll": "Tüm sanatçıları göster",
   "local.artists.count": "{count, plural, one {# sanatçı} other {# sanatçı}}",
   "local.folders.empty": "Bu klasör boş.",
   "local.folders.playFolder": "Klasörü çal",

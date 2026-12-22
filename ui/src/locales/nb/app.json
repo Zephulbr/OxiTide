@@ -651,7 +651,6 @@
   "local.albums.genreLabel": "Sjanger",
   "local.albums.allGenres": "Alle sjangere",
   "local.albums.sortYear": "År",
-  "local.artists.showAll": "Vis alle artister",
   "local.artists.count": "{count, plural, one {# artist} other {# artister}}",
   "local.folders.empty": "Denne mappen er tom.",
   "local.folders.playFolder": "Spill av mappe",

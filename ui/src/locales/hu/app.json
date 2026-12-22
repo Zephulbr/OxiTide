@@ -651,7 +651,6 @@
   "local.albums.genreLabel": "Műfaj",
   "local.albums.allGenres": "Minden műfaj",
   "local.albums.sortYear": "Év",
-  "local.artists.showAll": "Összes előadó megjelenítése",
   "local.artists.count": "{count, plural, one {# előadó} other {# előadó}}",
   "local.folders.empty": "Ez a mappa üres.",
   "local.folders.playFolder": "Mappa lejátszása",

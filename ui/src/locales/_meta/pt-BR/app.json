@@ -3259,11 +3259,6 @@
     "source": "89f68325",
     "draft": "1c5b7004"
   },
-  "local.artists.showAll": {
-    "status": "machine",
-    "source": "0094d8b8",
-    "draft": "180144b1"
-  },
   "local.artists.count": {
     "status": "machine",
     "source": "4968f8ac",

@@ -651,7 +651,6 @@
   "local.albums.genreLabel": "ジャンル",
   "local.albums.allGenres": "すべてのジャンル",
   "local.albums.sortYear": "年",
-  "local.artists.showAll": "すべてのアーティストを表示",
   "local.artists.count": "{count, plural, other {# 人のアーティスト}}",
   "local.folders.empty": "このフォルダは空です。",
   "local.folders.playFolder": "フォルダを再生",

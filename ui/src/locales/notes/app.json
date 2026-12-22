@@ -662,7 +662,6 @@
   "local.albums.genreLabel": "Accessible name of the genre filter on the Local albums page.",
   "local.albums.allGenres": "First choice of the genre filter: no genre filter.",
   "local.albums.sortYear": "Album sort option: by release year.",
-  "local.artists.showAll": "Toggle on the Local artists page. On: also artists who appear only on tracks (featured artists), not only album artists.",
   "local.artists.count": "Count of artists on the Local artists page. Plural forms follow the language's rules.",
   "local.folders.empty": "Shown when a folder in the Local library holds no subfolders and no tracks.",
   "local.folders.playFolder": "Button on a Local folder: plays its tracks and those of its subfolders, in order.",
