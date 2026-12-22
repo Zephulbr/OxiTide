@@ -23,7 +23,7 @@ one album with no year, one with no cover) and the likely compilations as a hint
 
 - [ ] *Mixes* is after *Tracks* in the sidebar with the layout already saved (not under *Show more*), and has the
       cassette, as TIDAL's *Mixes & Radio* does.
-- [ ] A flow's waves (a bright line, hills behind it), the *Similar to* card's colour and the hover on the cards; the same covers on the mixes' own pages.
+- [ ] A flow's landscape of waves, the *Similar to* card's colour and the hover on the cards; the same covers on the mixes' own pages.
 - [ ] Play a song on TIDAL that is also in the library, twice in the month: it joins *On repeat* and leaves
       *Never played* shortly after it ends.
 - [ ] The artists' pictures (with the lookup on) or covers; an artist opens its mix.

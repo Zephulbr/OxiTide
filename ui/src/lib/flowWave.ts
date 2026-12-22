@@ -1,9 +1,9 @@
 import type { LocalSoundMixBand } from "./api";
 
 /// The picture on a flow mix's cover: one wave per band, long and low for calm, short and tall
-/// for lively. The wave itself is the nearest ridge, and the same wave runs back behind it as
-/// hills that shrink, rise and slide sideways, as they would with distance. Pure numbers for
-/// `FlowCover.svelte`, in a 160 × 160 box.
+/// for lively, repeated into the distance as a landscape. Each row shrinks, rises and slides
+/// sideways as it goes back, and hides what is behind it. Pure numbers for `FlowCover.svelte`,
+/// in a 160 × 160 box.
 
 export const FLOW_BOX = 160;
 
@@ -14,30 +14,25 @@ export interface Hill {
   body: string;
   /// How near: 0 is the farthest hill, 1 the nearest.
   near: number;
-  /// The heights its shading runs between: the top of its crests, the foot of its valleys.
-  crest: number;
-  foot: number;
 }
 
 interface Wave {
-  /// The ridge's wavelength, its swing, and how much that swing itself comes and goes.
+  /// The nearest hill's wavelength, its swing, and how much that swing itself comes and goes.
   length: number;
   swing: number;
   swell: number;
-  /// Where the ridge sits, and where the farthest hill does.
-  ridge: number;
-  horizon: number;
 }
 
 const WAVES: Record<LocalSoundMixBand, Wave> = {
-  calm: { length: 118, swing: 11, swell: 0.15, ridge: 84, horizon: 34 },
-  steady: { length: 56, swing: 19, swell: 0.2, ridge: 80, horizon: 34 },
-  lively: { length: 25, swing: 31, swell: 0.45, ridge: 79, horizon: 36 },
+  calm: { length: 118, swing: 10.1, swell: 0.15 },
+  steady: { length: 56, swing: 14.8, swell: 0.2 },
+  lively: { length: 27, swing: 22.6, swell: 0.42 },
 };
 
-const HILLS = 9;
-/// How far the nearest hill sits above the ridge, so its line stays clear of it.
-const GAP = 9;
+const HILLS = 11;
+/// The middle of the farthest hill, and of the nearest.
+const HORIZON = 34;
+const FRONT = 94;
 /// Points per wave: enough for round tops, whatever its length.
 const POINTS_PER_WAVE = 13;
 /// How far the lines run past the box on both sides.
@@ -58,8 +53,12 @@ function smooth(points: readonly (readonly [number, number])[]): string {
   return path;
 }
 
-/// The wave at one depth: `scale` 1 is the ridge, `y` its middle, `shift` how far along it starts.
-function hill(wave: Wave, scale: number, swing: number, y: number, shift: number, near: number): Hill {
+/// The wave at one depth.
+function hill(wave: Wave, near: number): Hill {
+  const scale = 0.42 + 0.58 * near ** 1.25;
+  // The rows close up towards the horizon.
+  const y = HORIZON + (FRONT - HORIZON) * near ** 1.5;
+  const shift = 2.6 * (1 - near);
   // Calm and steady waves shorten with distance; lively ones are too tight to.
   const squeeze = wave.length < 40 ? 1 : scale;
   const step = (wave.length * squeeze) / POINTS_PER_WAVE;
@@ -67,39 +66,19 @@ function hill(wave: Wave, scale: number, swing: number, y: number, shift: number
   for (let x = -BLEED; x < FLOW_BOX + BLEED + step; x += step) {
     const along = (x - FLOW_BOX / 2) / squeeze + FLOW_BOX / 2;
     const breath = 1 - wave.swell + wave.swell * Math.sin((along / FLOW_BOX) * Math.PI * 3 + 0.6);
-    points.push([x, y - Math.sin((along / wave.length) * 2 * Math.PI + shift) * swing * breath]);
+    points.push([x, y - Math.sin((along / wave.length) * 2 * Math.PI + shift) * wave.swing * scale * breath]);
   }
   const line = smooth(points);
-  const floor = FLOW_BOX + BLEED;
-  return {
-    line,
-    body: `${line}V${floor}H${-BLEED}Z`,
-    near,
-    crest: round(y - swing),
-    foot: round(y + swing + BLEED),
-  };
-}
-
-function draw(wave: Wave): Hill[] {
-  const hills: Hill[] = [];
-  for (let i = 0; i < HILLS; i += 1) {
-    const near = i / (HILLS - 1);
-    const scale = 0.42 + 0.5 * near ** 1.25;
-    // The rows close up towards the horizon.
-    const y = wave.horizon + (wave.ridge - GAP - wave.horizon) * near ** 1.45;
-    hills.push(hill(wave, scale, wave.swing * 0.8 * scale, y, 2.6 * (1 - near), near));
-  }
-  hills.push(hill(wave, 1, wave.swing, wave.ridge, 0, 1));
-  return hills;
+  return { line, body: `${line}V${FLOW_BOX + BLEED}H${-BLEED}Z`, near };
 }
 
 const drawn = new Map<LocalSoundMixBand, Hill[]>();
 
-/// A band's hills, farthest first; the last is the ridge. The same every time, so drawn once.
+/// A band's hills, farthest first. The same every time, so each is drawn once.
 export function flowHills(band: LocalSoundMixBand): readonly Hill[] {
   let hills = drawn.get(band);
   if (!hills) {
-    hills = draw(WAVES[band]);
+    hills = Array.from({ length: HILLS }, (_, i) => hill(WAVES[band], i / (HILLS - 1)));
     drawn.set(band, hills);
   }
   return hills;
