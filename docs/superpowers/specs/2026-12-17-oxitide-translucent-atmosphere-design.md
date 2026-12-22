@@ -3,8 +3,7 @@
 - **Date:** 2026-12-17
 - **Status:** design settled for the dark theme (owner, 2026-12-22); nothing is built. It is a 2.1
   candidate (on `release/2.x`, after 2.0). Plan: `docs/superpowers/plans/2026-12-23-v2.1-glass.md`.
-  Two questions are still open (Open questions), and TA-D5's accent rule waits for the owner (plan,
-  P-5).
+  Two questions are still open (Open questions).
 - **Spike, 2026-12-20:** the Windows half has run (note
   `docs/superpowers/plans/notes/2026-12-20-translucent-window-spike.md`). Acrylic, Mica and Mica Alt
   draw and switch live once the boot background is transparent (TA-D7). An unclamped cover wash
@@ -127,7 +126,7 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
 - **TA-D5: contrast without seeing the background.** The app cannot read what is behind the window.
   This section first asked for accents clamped against the brightest possible backdrop with no tint.
   That cannot be met: over a black and white background even the lightest accent reaches only 4.1:1
-  (calculated; plan, Facts). **Proposed instead** (plan, P-5; owner to confirm): the accent roles are
+  (calculated; plan, Facts). Instead (owner, 2026-12-23; plan, P-5), the accent roles are
   fitted to 4.5:1 over Acrylic with no tint on an ordinary desktop (67 of 255 in the dark theme; the
   plan measures light's). On Linux the Linux pass sets the ground, because the compositor may not
   tint. The tint's own colour is
