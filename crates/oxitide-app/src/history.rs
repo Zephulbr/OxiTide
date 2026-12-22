@@ -330,6 +330,11 @@ fn record_from(
 }
 
 /// Unix seconds (UTC).
+/// The first name of a display string ("A, B").
+fn first_of(artists: &str) -> String {
+    artists.split(", ").next().unwrap_or_default().to_owned()
+}
+
 fn now_epoch() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -389,23 +394,21 @@ impl HistoryStore {
 
     /// Registers the one observer of local plays (see the field). A second call is
     /// ignored.
-    pub fn set_local_observer(&self, observer: impl Fn() + Send + Sync + 'static) {
+    pub fn set_observer(&self, observer: impl Fn() + Send + Sync + 'static) {
         let _ = self.on_local_change.set(Box::new(observer));
     }
 
-    fn local_changed(&self) {
+    fn plays_changed(&self) {
         if let Some(observer) = self.on_local_change.get() {
             observer();
         }
     }
 
-    /// Queues a finalized play for the writer and tells the observer if it is a local one.
+    /// Queues a finalized play for the writer and tells the observer. A play of any source
+    /// counts: the local mixes match a streamed song to the library's own copy of it.
     fn append(&self, record: HistoryRecord) {
-        let local = record.track_id.is_source(LOCAL_SOURCE_KEY);
         let _ = self.tx.send(WriterMsg::Append(record));
-        if local {
-            self.local_changed();
-        }
+        self.plays_changed();
     }
 
     /// Every recorded play of a local track (the in-flight play excluded, as for stats),
@@ -418,6 +421,28 @@ impl HistoryStore {
             .filter(|record| record.track_id.is_source(LOCAL_SOURCE_KEY))
             .map(|record| LocalPlay {
                 track: record.track_id.clone(),
+                at: record.started_at,
+                completed: record.completed,
+            })
+            .collect()
+    }
+
+    /// Every recorded play of another source's track, by title and first artist, for the
+    /// mixes' matching (`mixes::rules::matched_plays`). Nothing leaves the process.
+    pub fn other_plays(&self) -> Vec<crate::mixes::rules::OtherPlay> {
+        self.flush();
+        let records = self.records.lock().unwrap();
+        records
+            .iter()
+            .filter(|record| !record.track_id.is_source(LOCAL_SOURCE_KEY))
+            .map(|record| crate::mixes::rules::OtherPlay {
+                title: record.title.clone(),
+                artist: record
+                    .artist_refs
+                    .first()
+                    .map(|link| link.name.clone())
+                    // Older records carry the names only, joined for one line.
+                    .unwrap_or_else(|| first_of(&record.artist)),
                 at: record.started_at,
                 completed: record.completed,
             })
@@ -522,7 +547,7 @@ impl HistoryStore {
         if self.tx.send(WriterMsg::Clear).is_ok() {
             self.flush();
         }
-        self.local_changed();
+        self.plays_changed();
     }
 }
 
@@ -1636,37 +1661,43 @@ mod tests {
         compute_stats(&VecDeque::from(records), now, offset_minutes)
     }
 
-    /// The local mixes hear a finished play of a local track and a cleared log, and nothing
-    /// about TIDAL plays; `local_plays` lists only the local records.
+    /// The local mixes hear every finished play and a cleared log; `local_plays` lists the
+    /// local records and `other_plays` the rest, by title and first artist.
     #[test]
-    fn the_local_observer_hears_local_plays_and_a_clear_only() {
+    fn the_observer_hears_plays_of_every_source_and_a_clear() {
         let dir = temp_dir();
         let store = store(&dir, 100, true);
         let heard = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&heard);
-        store.set_local_observer(move || {
+        store.set_observer(move || {
             counter.fetch_add(1, Ordering::SeqCst);
         });
 
         let mut local = record(1, "A", "X", 10, 60_000);
         local.track_id = TrackRef::new("local", "k1").unwrap();
         store.append(local.clone());
-        assert_eq!(heard.load(Ordering::SeqCst), 1);
-        store.append(record(2, "A", "X", 20, 60_000));
-        assert_eq!(
-            heard.load(Ordering::SeqCst),
-            1,
-            "a TIDAL play is not news to them"
-        );
+        let mut tidal = record(2, "A, B", "X", 20, 60_000);
+        store.append(tidal.clone());
+        tidal.artist_refs = vec![ArtistLink {
+            artist: ArtistRef::tidal(5),
+            name: "Earth, Wind & Fire".to_owned(),
+        }];
+        store.append(tidal.clone());
+        assert_eq!(heard.load(Ordering::SeqCst), 3);
 
         let plays = store.local_plays();
         assert_eq!(plays.len(), 1);
         assert_eq!(plays[0].track, local.track_id);
         assert_eq!((plays[0].at, plays[0].completed), (10, local.completed));
+        let others = store.other_plays();
+        let artists: Vec<&str> = others.iter().map(|play| play.artist.as_str()).collect();
+        // The links say where a name ends; an older record has only the joined line.
+        assert_eq!(artists, ["Earth, Wind & Fire", "A"]);
+        assert_eq!((others[0].title.clone(), others[0].at), (tidal.title, 20));
 
         store.clear();
-        assert_eq!(heard.load(Ordering::SeqCst), 2);
-        assert!(store.local_plays().is_empty());
+        assert_eq!(heard.load(Ordering::SeqCst), 4);
+        assert!(store.local_plays().is_empty() && store.other_plays().is_empty());
     }
 
     #[test]

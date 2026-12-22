@@ -11,7 +11,7 @@ vi.mock("./api", async (importOriginal) => ({
   api: { localMix: vi.fn(), localMixes: vi.fn(), playTracks: vi.fn(async () => {}), setPlaySource: vi.fn(async () => {}) },
 }));
 
-const mix: LocalMixShelf = { id: "decade:1990", kind: "decade", parts: { decade: 1990 }, track_count: 2, covers: [] };
+const mix: LocalMixShelf = { id: "decade:1990", kind: "decade", parts: { decade: 1990 }, track_count: 2, covers: [], artists: [] };
 const row = (n: number): TrackSummary => ({
   track: `local:t${n}`,
   title: `S${n}`,

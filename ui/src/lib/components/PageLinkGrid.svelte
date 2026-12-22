@@ -1,21 +1,21 @@
-<script lang="ts">
-  import type { PageItem } from "../api";
-  import { isDecadeRow, linkHues } from "../pageLinks";
+<script lang="ts" generics="T extends LinkTile">
+  import { linkHues, isDecadeRow, type LinkTile } from "../pageLinks";
 
   /// A row of page links (genres, moods, decades) as name tiles: TIDAL sends
   /// them without artwork, so each tile is a colour wash hued from its name.
   /// The grid wraps (no carousel); decade rows set their names as numerals.
+  /// Local's decade and genre mixes are the same tiles, with a line of artists under each.
   let {
     items,
     label,
     open,
+    decades = isDecadeRow(items),
   }: {
-    items: PageItem[];
+    items: readonly T[];
     label: string;
-    open: (item: PageItem) => (() => void) | undefined;
+    open: (item: T) => (() => void) | undefined;
+    decades?: boolean;
   } = $props();
-
-  const decades = $derived(isDecadeRow(items));
 </script>
 
 <ul class="links pane" class:decades aria-label={label}>
@@ -32,6 +32,7 @@
           <span class="name">{item.title}</span>
         </span>
       {/if}
+      {#if item.sub}<span class="sub">{item.sub}</span>{/if}
     </li>
   {/each}
 </ul>
@@ -110,6 +111,17 @@
     font-size: 15px;
     font-weight: 700;
     letter-spacing: -0.01em;
+  }
+  .sub {
+    display: -webkit-box;
+    margin-top: 6px;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    color: var(--text-muted);
+    font-size: 12.5px;
+    line-height: 1.35;
   }
   .decades .tile {
     align-items: center;

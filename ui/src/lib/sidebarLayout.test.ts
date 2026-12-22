@@ -55,17 +55,30 @@ describe("page layout helpers", () => {
       "local-albums",
       "local-artists",
       "local-tracks",
+      "local-mixes",
       "local-folders",
       "local-tag-health",
     ]);
   });
 
+  it("puts Mixes after Tracks in a layout saved before it, on Tracks' side of the line", () => {
+    const saved = { order: ["local-tag-health", "local-tracks", "local-albums", "local-artists", "local-folders"], split: 3, more: false };
+    const pages = normalizePages(saved, LOCAL);
+    expect(shownPages(pages)).toEqual(["local-tag-health", "local-tracks", "local-mixes", "local-albums"]);
+    const under = normalizePages({ ...saved, split: 1 }, LOCAL);
+    expect(shownPages(under)).toEqual(["local-tag-health"]);
+    expect(morePages(under)).toEqual(["local-tracks", "local-mixes", "local-albums", "local-artists", "local-folders"]);
+    // Saved once, it stays where the user puts it.
+    const moved = { order: ["local-mixes", "local-albums", "local-artists", "local-tracks", "local-folders", "local-tag-health"], split: 0, more: false };
+    expect(normalizePages(moved, LOCAL)).toEqual(moved);
+  });
+
   it("drops unknown and repeated pages and appends missing ones below the line", () => {
     const pages = normalizePages({ order: ["local-tracks", "bogus", "local-tracks", "local-albums"], split: 9, more: true }, LOCAL);
-    expect(pages.order.slice(0, 2)).toEqual(["local-tracks", "local-albums"]);
+    // Mixes joins Tracks; the others the save lacks start under Show more.
+    expect(shownPages(pages)).toEqual(["local-tracks", "local-mixes", "local-albums"]);
     expect(new Set(pages.order)).toEqual(new Set(LOCAL.keys));
-    // The split is clamped to the saved pages, so the new ones start under Show more.
-    expect(pages.split).toBe(2);
+    expect(pages.order).toHaveLength(LOCAL.keys.length);
     expect(pages.more).toBe(true);
   });
 
@@ -287,22 +300,23 @@ describe("the sidebar layout store", () => {
   it("survives corrupt data", () => {
     const layout = createSidebarLayout(fakeStorage({ [SIDEBAR_LAYOUT_KEY]: "{nope" }));
     expect(layout.prefs.view).toBe("stacked");
-    expect(layout.pages("local", "local").split).toBe(5);
+    expect(layout.pages("local", "local").split).toBe(LOCAL.split);
   });
 
   it("moves a page below the line and saves it", () => {
     const storage = fakeStorage();
     const layout = createSidebarLayout(storage);
-    // Rows: albums artists tracks folders tag-health | line
-    layout.movePage("local", "local", 0, 5);
+    // Rows: albums artists tracks mixes folders tag-health | line
+    layout.movePage("local", "local", 0, 6);
     expect(shownPages(layout.pages("local", "local"))).toEqual([
       "local-artists",
       "local-tracks",
+      "local-mixes",
       "local-folders",
       "local-tag-health",
     ]);
     expect(morePages(layout.pages("local", "local"))).toEqual(["local-albums"]);
-    expect(storage.saved()).toMatchObject({ pages: { local: { split: 4 } } });
+    expect(storage.saved()).toMatchObject({ pages: { local: { split: 5 } } });
   });
 
   it("hides and shows a source, sets the view and the open source", () => {

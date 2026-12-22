@@ -1286,8 +1286,13 @@ export interface LocalMixShelf {
   /** The tracks the mix plays (at most 100, a sound mix at most 50); also the `total` of its
    *  page, and 0 on an empty one. */
   track_count: number;
-  /** Up to four distinct local covers, in track order. */
+  /** Up to four distinct local covers, in track order. An artist mix has one of the artist's
+   *  own albums first. */
   covers: ArtRef[];
+  /** The artists most of its tracks are by, at most three. */
+  artists: string[];
+  /** An artist mix: the picture looked up for the artist (V2-D44), when there is one. */
+  picture?: ArtRef;
 }
 /** Why a mix page has no tracks (a *Similar vibe* mix that cannot be made). Data: the UI
  *  words it. `seed_not_analysed`: the seed waits for the analysis; `analysis_off`: it is not
@@ -2117,7 +2122,8 @@ export const api = {
   /** Takes an issue off the ignored list. */
   localTagHealthUnignore: (subject: string, kind: TagHealthKind) =>
     invoke<void>("local_tag_health_unignore", { subject, kind }),
-  /** The shelves the Local library and play history earn today, in Home's order. Empty with
+  /** The shelves the Local library and play history earn today (a TIDAL play counts for the
+   *  library's own copy of the song), in Home's order, then the artist mixes. Empty with
    *  Local off or not set up; a shelf below its minimum is not listed. Also on the phone. */
   localMixes: () => invoke<LocalMixShelf[]>("local_mixes"),
   /** One mix and a page of its tracks (limit clamped to 1..=200). `order` defaults to the day's;

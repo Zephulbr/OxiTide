@@ -192,6 +192,13 @@ downloads/sync.
   not lately), Never played, genre and decade mixes, More from this artist. Feature-based: "similar
   vibe" mixes from a seed track and mixes ordered for smooth AutoMix flow. With a ~750-track library
   the pool is small; external similarity (2.x) widens it.
+  **Amended 2026-12-22** (owner): the mixes have a page of their own, a Local page after Tracks (icon
+  `cassette-tape`, also on TIDAL's Mixes & Radio), and Home keeps one row of them. A play of a TIDAL
+  track always counts for the library's own copy of the song, matched by title and artist on this PC,
+  with no setting and nothing sent. Genre mixes read a list of genres as the genres it names and need
+  three artists, none with most of the tracks; decade mixes leave out albums flagged as compilations;
+  *Recently added* needs music added after the first scan. The artists played most have their mix on
+  the page.
 - **V2-D16 — migration.** One-way. When a preview data root exists the release build adopts it
   instead (V2-D4). Otherwise the 2.0 release build backs up the 1.x data root
   (`config.v1-backup-<date>`), then rewrites saved items with `TrackRef` (`123` → `tidal:123`) and

@@ -866,11 +866,12 @@ pub async fn local_tag_health_unignore(
 
 /// The local mixes on Home (V2-D15): the shelves the Local library and the play history earn
 /// today, in Home's order (`recent`, `on_repeat`, `rediscover`, `never_played`, the decades,
-/// the genres). Each carries its id, its kind, the data its title is made of (the UI words
-/// it), its track count and up to four covers. Empty with Local off or not set up; a shelf
+/// the genres), then the mixes of the artists played most. Each carries its id, its kind,
+/// the data its title is made of (the UI words it), its track count, up to four covers and
+/// the artists most of it is by. Empty with Local off or not set up; a shelf
 /// below its minimum is left out. Cached, recomputed after a scan that changed something
-/// and after a finished play of a local track (`local_mixes_changed`). Reads only the
-/// index and the history. Allowlisted for the phone (a browse, like `library_*`).
+/// and after a finished play (`local_mixes_changed`). A play of a TIDAL track counts for
+/// the library's own copy of the song, matched here. Reads only the index and the history. Allowlisted for the phone (a browse, like `library_*`).
 #[tauri::command]
 pub async fn local_mixes(
     state: State<'_, AppState>,

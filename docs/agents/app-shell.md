@@ -266,8 +266,18 @@ Spec V2-D15, V2-D11, V2-D23. The rows are `oxitide-local/src/mixes.rs`; the rule
 - **Rules.** Constants in `rules.rs`: a mix is at most 100 tracks (`MIX_LENGTH`); *Recently added*, *On repeat*,
   *Rediscover*, *Never played* need 10 (`MIN_SHELF_TRACKS`), *Genre* and *Decade* 25 (`MIN_GROUP_TRACKS`, at most 12
   genres); on repeat = at least 2 completed plays in the last 30 days; rediscover = at least 3 plays and the last one
-  older than 60 days; an artist mix needs 3 tracks. Only `local:` history records count and a dangling ref is skipped
-  (the rules start from the library's tracks). Genres are grouped by `normalize_name`, shown as the commonest spelling.
+  older than 60 days; an artist mix needs 3 tracks. A dangling ref is skipped (the rules start from the library's tracks).
+- **Plays of every source count** (owner, 2026-12-22; no setting). `HistoryStore::other_plays` gives the plays of other
+  sources by title and first artist, and `rules::matched_plays` makes them plays of the library's own copy: the same title
+  without notes that leave the recording what it is ("(2011 Remaster)", "(feat. …)"; a live take, remix or demo is another
+  recording) by an artist the file credits, both without spelling (`health::loose_name`). On several albums the one that is
+  no compilation wins, then the oldest. It is a text comparison in this process: **no id or title is sent anywhere**.
+- **What a group mix takes.** *Recently added* needs a track added more than a day after the library's first (the first scan
+  adds everything at once). A *Genre* mix reads a value that lists several genres as *Tidy genres* starts with it
+  (`health::listed_genres`), groups without spelling, and needs three artists with none on more than 60% of it. A *Decade*
+  leaves out files with the compilation flag (the flag only, never the title). `artist_shelves` (at most 12) are the artists
+  played most, one per spelling, the cover on most of their own albums first; `local_mixes` lists them after the others.
+  Every shelf names up to three `artists`; an artist mix also has the `picture` looked up for it, read when asked.
 - **Order.** *Recently added* keeps its meaning (newest first, an album together in disc/track order). Every other mix
   is a seeded shuffle: SHA-256 of the mixes' day and the mix id seeds an FNV/splitmix rank per track, so the same day
   shows the same list and tomorrow's differs; the seed never leaves the process. The artist mix is least played first,
@@ -280,8 +290,8 @@ Spec V2-D15, V2-D11, V2-D23. The rows are `oxitide-local/src/mixes.rs`; the rule
   feature `Win32_System_Time`; `localtime_r`'s `tm_gmtoff` on Linux; 0 elsewhere or on failure).
 - **Threads and recompute.** One plain thread (`oxitide-mixes`) reads the index on its own read-only connection
   (`oxitide_local::mixes::read`) and runs the rules. `note_index` (scan that changed something, first scan of a run,
-  tag job, folder removal, forget missing) re-reads the index; `note_plays` (a finished play of a local track, via
-  `HistoryStore::set_local_observer`, and a cleared history) re-runs the rules over the rows already read. Both are
+  tag job, folder removal, forget missing) re-reads the index; `note_plays` (a finished play of any source, via
+  `HistoryStore::set_observer`, and a cleared history) re-runs the rules over the rows already read. Both are
   debounced by tag health's `Debounce`. `stop_and_release` pauses the service before `local.db` is deleted, and removing
   Local clears it. The event is `local_mixes_changed` (no payload), sent when the shelves changed.
 - Commands (async): `local_mixes`, `local_mix(id, page)`, `local_artist_mix(artist_ref, page)`; all three are in the

@@ -1,5 +1,4 @@
-import { nothingLeftToAnalyse } from "./analysisStatus.svelte";
-import type { AnalysisStatus, LocalMixShelf, LocalSoundMixes, PageSection, SourceInfo } from "./api";
+import type { LocalMixShelf, LocalSoundMixes, PageSection, SourceInfo } from "./api";
 import { shapeForItemType } from "./media";
 import { tidalEnabled } from "./sourceGate";
 
@@ -30,17 +29,9 @@ export function tidalHome(sources: readonly Pick<SourceInfo, "key" | "state">[],
 export type HomeBlock =
   /// Local is on, its shelves have loaded, and there are none yet.
   | { kind: "local-empty" }
-  /// A carousel of mix cards. `fresh` leads Home, `more` follows TIDAL's personal rows.
-  | { kind: "local-shelves"; part: LocalShelvesPart; shelves: LocalMixShelf[] }
-  /// The sound mixes' own carousel (*Similar vibe* first, then the flow mixes, as sent).
-  | { kind: "local-sound"; shelves: LocalMixShelf[] }
-  /// No sound mix yet: the library is still being analysed (`analysed` of `needed`).
-  | { kind: "local-analysing"; analysed: number; needed: number }
-  /// No sound mix, and the library as it is cannot make one: nothing is left to analyse
-  /// and `analysed` is under `needed`.
-  | { kind: "local-sound-unreachable"; analysed: number; needed: number }
-  /// No sound mix yet, and *Analyse library*, which they need, is off.
-  | { kind: "local-analysis-off" }
+  /// The one carousel of Local's mixes, picked from all of them; its link opens the page with
+  /// the rest (`views/LocalMixes.svelte`).
+  | { kind: "local-mixes"; shelves: LocalMixShelf[] }
   /// TIDAL's personal rows: Jump back in, Recently played, Made for you, the feed, radios
   /// and the personal rows of TIDAL's own home.
   | { kind: "tidal-personal" }
@@ -49,61 +40,44 @@ export type HomeBlock =
   /// TIDAL's editorial rows, under the "From TIDAL" heading.
   | { kind: "tidal-editorial" };
 
-export type LocalShelvesPart = "fresh" | "more";
-
-/// The two shelves that lead Home; every other kind follows TIDAL's personal rows.
-const FRESH_KINDS: readonly LocalMixShelf["kind"][] = ["recent", "on_repeat"];
-
 export interface HomeInput {
   local: LocalHome;
   tidal: TidalHome;
-  /// Local's shelves in the backend's Home order (`local_mixes`).
+  /// Local's shelves in the backend's order (`local_mixes`).
   shelves: readonly LocalMixShelf[];
   /// The shelves have been read at least once, so "none yet" is true and not just early.
   shelvesLoaded: boolean;
   /// Local's sound mixes (`local_sound_mixes`); `null` until they have been read.
   sound: LocalSoundMixes | null;
-  /// *Analyse library* is on; `null` while the setting is not known.
-  analysisOn: boolean | null;
-  /// The analysis's progress (`local_analysis_status`); `null` until it has been read.
-  analysis: AnalysisStatus | null;
 }
 
-/// What stands where the sound mixes go: their carousel, a row saying why there is none yet,
-/// or nothing. `needed` is the backend's number; a library that has reached it and still has no
-/// sound mix gets no row, since neither more analysis nor the setting would be the reason.
-/// The row that counts up stands only while the count can still move: with nothing left to
-/// analyse it says what the mixes need instead. The status counts what `analysed` counts
-/// (this version's analyses) and is the newer of the two reads.
-function soundBlock({ sound, analysisOn, analysis }: HomeInput): HomeBlock | null {
-  if (sound === null) return null;
-  if (sound.shelves.length > 0) return { kind: "local-sound", shelves: sound.shelves };
-  if (sound.analysed >= sound.needed || analysisOn === null) return null;
-  if (!analysisOn) return { kind: "local-analysis-off" };
-  if (analysis !== null && nothingLeftToAnalyse(analysis) && analysis.analysed < sound.needed) {
-    return { kind: "local-sound-unreachable", analysed: analysis.analysed, needed: sound.needed };
-  }
-  return { kind: "local-analysing", analysed: sound.analysed, needed: sound.needed };
+/// The kinds Home's row takes, in its order, and how many of each: what the listener plays
+/// first, then what fits it by sound, then a few ways into the rest of the library.
+const HOME_ROW: readonly [LocalMixShelf["kind"], number][] = [
+  ["on_repeat", 1],
+  ["recent", 1],
+  ["similar", 2],
+  ["rediscover", 1],
+  ["never_played", 1],
+  ["flow", 3],
+  ["genre", 2],
+  ["decade", 2],
+];
+
+/// Home's row of Local's mixes. The Mixes page has them all.
+export function homeMixes(shelves: readonly LocalMixShelf[], sound: LocalSoundMixes | null): LocalMixShelf[] {
+  const all = [...shelves, ...(sound?.shelves ?? [])];
+  return HOME_ROW.flatMap(([kind, most]) => all.filter((shelf) => shelf.kind === kind).slice(0, most));
 }
 
 export function composeHome(input: HomeInput): HomeBlock[] {
   const blocks: HomeBlock[] = [];
-  const live = input.tidal === "live";
   if (input.local === "on") {
-    const fresh = input.shelves.filter((shelf) => FRESH_KINDS.includes(shelf.kind));
-    const more = input.shelves.filter((shelf) => !FRESH_KINDS.includes(shelf.kind));
-    const sound = soundBlock(input);
-    if (input.shelves.length === 0 && input.shelvesLoaded && sound?.kind !== "local-sound") {
-      blocks.push({ kind: "local-empty" });
-    }
-    if (fresh.length > 0) blocks.push({ kind: "local-shelves", part: "fresh", shelves: fresh });
-    if (live) blocks.push({ kind: "tidal-personal" });
-    if (more.length > 0) blocks.push({ kind: "local-shelves", part: "more", shelves: more });
-    if (sound) blocks.push(sound);
-  } else if (live) {
-    blocks.push({ kind: "tidal-personal" });
+    const mixes = homeMixes(input.shelves, input.sound);
+    if (mixes.length > 0) blocks.push({ kind: "local-mixes", shelves: mixes });
+    else if (input.shelvesLoaded) blocks.push({ kind: "local-empty" });
   }
-  if (live) blocks.push({ kind: "tidal-editorial" });
+  if (input.tidal === "live") blocks.push({ kind: "tidal-personal" }, { kind: "tidal-editorial" });
   else if (input.tidal === "signed_out") blocks.push({ kind: "tidal-invite" });
   return blocks;
 }

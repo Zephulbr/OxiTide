@@ -25,6 +25,10 @@ export interface PageCatalog {
   readonly keys: readonly string[];
   readonly split: number;
   readonly pages: Readonly<Record<string, SidebarPage>>;
+  /// Pages added after layouts could be saved, each with the page it belongs after: a saved
+  /// layout takes it in there, on that page's side of the line. Any other page a save lacks
+  /// goes below the line.
+  readonly joins?: Readonly<Record<string, string>>;
 }
 
 function page(key: string, icon: IconName, label: () => string, also?: Route["name"][]): SidebarPage {
@@ -59,12 +63,14 @@ const TIDAL_PAGES: PageCatalog = {
 
 const LOCAL_PAGES: PageCatalog = {
   icon: "hard-drive",
-  keys: ["local-albums", "local-artists", "local-tracks", "local-folders", "local-tag-health"],
-  split: 5,
+  keys: ["local-albums", "local-artists", "local-tracks", "local-mixes", "local-folders", "local-tag-health"],
+  split: 6,
+  joins: { "local-mixes": "local-tracks" },
   pages: {
     "local-albums": page("local-albums", "disc-3", () => t("route.albums")),
     "local-artists": page("local-artists", "user", () => t("route.artists")),
     "local-tracks": page("local-tracks", "music", () => t("route.tracks")),
+    "local-mixes": page("local-mixes", "cassette-tape", () => t("route.mixes"), ["local-mix"]),
     "local-folders": page("local-folders", "folder", () => t("route.folders"), ["local-folder"]),
     "local-tag-health": page("local-tag-health", "shield-check", () => t("route.tagHealth")),
   },
@@ -89,6 +95,7 @@ const LOCAL_ROUTES = new Set<Route["name"]>([
   "local-folders",
   "local-folder",
   "local-tag-health",
+  "local-mixes",
   "local-mix",
 ]);
 

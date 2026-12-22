@@ -117,8 +117,8 @@ describe("the sidebar's Tag health entry", () => {
 
   it("moves the count onto Show more while Tag health is under the line", async () => {
     await withReport(3);
-    // Rows: albums artists tracks folders tag-health | line: Tag health goes under it.
-    layout.movePage("local", "local", 4, 5);
+    // Rows: albums artists tracks mixes folders tag-health | line: Tag health goes under it.
+    layout.movePage("local", "local", 5, 6);
     setup();
     const named = t("nav.tagHealthCount", { label: t("route.tagHealth"), count: 3 });
     expect(screen.queryByRole("button", { name: named })).toBeNull();
@@ -151,7 +151,7 @@ describe("the sidebar's Tag health entry", () => {
     expect(layout.prefs.issueCount).toBe(false);
     expect(screen.getByRole("button", { name: t("route.tagHealth") }).querySelector(".todo")).toBeNull();
     // Under the line too: Show more keeps its plain name.
-    layout.movePage("local", "local", 4, 5);
+    layout.movePage("local", "local", 5, 6);
     await tick();
     expect(document.querySelector(".todo")).toBeNull();
     expect(screen.getByRole("button", { name: t("nav.showMore") })).toBeTruthy();

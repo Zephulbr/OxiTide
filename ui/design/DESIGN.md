@@ -1464,22 +1464,47 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
 ### 2.14 The combined Home and Local mixes (V2 M6, T45)
 
 - **Home is every source's.** Order, top to bottom: the masthead and Jump back in (unchanged), Local's
-  *fresh* shelves (Recently added, On repeat), TIDAL's personal rows, Local's other shelves (Rediscover,
-  Never played, decades, genres), then TIDAL's editorial rows under the "From TIDAL" eyebrow. Every
-  block is a `.block` shelf that rises in with the same stagger. With TIDAL signed out the last block is
-  one compact row (below); with Local off the page is what it was before.
+  one row ("Mixes from your library", at most 13 cards, *See all* opens the Mixes page), TIDAL's personal
+  rows, then TIDAL's editorial rows under the "From TIDAL" eyebrow. Every block is a `.block` shelf that
+  rises in with the same stagger. With TIDAL signed out the last block is one compact row (below); with
+  Local off the page is what it was before.
+- **The Mixes page** (`views/LocalMixes.svelte`, 2026-12-22; a Local page after *Tracks*, icon
+  `cassette-tape`, which TIDAL's *Mixes & Radio* has too): the page heading with a 14px line ("Made from
+  your files and what you play. New picks every day at 13:00."), then a section per family, each a 20px
+  heading with a 13px `--text-muted` note beside it and 30px below:
+  - *For you* and *By sound*: mix cards in a grid, five across, six from 1240px, then 4, 3 and 2 as the page
+    narrows (container queries). The grid runs 12px past the page's edge on both sides, so the covers line
+    up with the headings. A mix the plays do not make yet keeps its place after the others: a dashed
+    square with a `clock` and what it waits for, its name, "Not yet".
+  - *Artists*: round portraits (`ArtistPortrait`: the looked-up picture, else a cover of the artist's own),
+    eight across, with the name (13.5px 500, two lines) and "Artist mix"; they lift 3px on hover.
+  - *Decades* (oldest first, set as numerals) and *Genres*: Explore's tiles (`PageLinkGrid`), with the artists
+    most of the mix is by under each in 12.5px `--text-muted`.
 - **The mix card** (`LocalMixShelf.svelte`) is a carousel card (210px, 12px padding, the cover's radius
-  `--radius-card`) whose cover is `MixMosaic`: one cover fills the square; two sit side by side; three
-  are one tall left cell and two stacked; four make a 2×2. Cells are 1px apart on `--line`. No cover
-  draws `Cover`'s placeholder. Under it, the title (500 weight, one line, ellipsis) and the track
-  count in `--text-muted` 12.5px. The cover is the card's tab stop and opens the mix; the 40px accent
-  play button rises from the cover's bottom-right corner on hover or focus, like MediaCard's.
+  `--radius-card`) or, on the Mixes page, a grid cell. Its cover is by what the mix is (`MixCover`); under
+  it, the title (500 weight, one line, ellipsis) and the artists most of it is by in `--text-muted` 12.5px
+  (two lines; the track count when no artist is known). The cover is the card's tab stop and opens the mix;
+  the 40px accent play button rises from the cover's bottom-right corner on hover or focus, like MediaCard's.
+- **A mix's cover** (`MixCover`), on the card and the mix's page:
+  - `MixMosaic` for every mix that is a set of albums: one cover fills the square; two sit side by side;
+    three are one tall left cell and two stacked; four make a 2×2. Cells are 1px apart on `--line`. No cover
+    draws `Cover`'s placeholder.
+  - `FlowCover` for a flow: three round cords crossing a dark square in the band's hue (`--flow-calm` 235,
+    `--flow-steady` 165, `--flow-lively` 38), long and low for calm, short and tall for lively. The light is
+    above: each cord is seven strokes, narrower and lighter upwards, over four wide faint ones for its
+    shadow; the two behind are thinner, higher, darker and greyer. The lines fade out over the outer 14%. Three covers sit
+    small in the bottom-left corner, overlapping. Static SVG, no filter, no motion.
+  - `SeedCover` for *Similar vibe*: the song's cover in front (56% of the square), two of the mix's others
+    behind it, turned 5° and darkened, on the song's own colour (`coverTint`).
+
+  Both are pictures, so they stay dark in the light theme.
 - **The mix card's tint** (T47): the hover wash is MediaCard's (`--card-tint` at 34% fading to 15% and
   out), and its colour is the **most common colour of the mosaic's covers**. Each of the up-to-four
   covers goes through `coverTint` (its cache and queue, prefetched as the card scrolls into view;
   `local:` covers are analysed for this card), and `commonTint` groups the answers: colours within
   ΔE 0.08 of each other in OKLab count as one, the largest group wins, a tie goes to the first cover.
-  The accent stays until every cover has answered, and when none can be read. The card only: the mix
+  The accent stays until every cover has answered, and when none can be read. A *Similar vibe* card
+  asks for its song's cover only; a flow card has its band's hue and asks for none. The card only: the mix
   page header takes no tint. In forced colours the wash is gone and the button is ButtonFace.
 - **The compact rows** (TIDAL signed out; Local on with no shelf yet) are one line in a bordered
   `--surface-1` box (`--radius-card`, 12px/16px padding): a `--text-muted` sentence and, after it, a
@@ -1490,7 +1515,7 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   `log-in` badge (accent at 14% behind an `--accent` icon), "Sign in to TIDAL" as a 20px `h2`, the
   invitation sentence in `--text-muted`, and the primary `Button` (`log-in`, full size). Home never
   turns back into the full sign-in page; Sign in opens Settings at TIDAL's sign-in form.
-- **The mix page** is a Local list page: `DetailHeader` (kicker "Mix", the mosaic as its cover, the track
+- **The mix page** is a Local list page: `DetailHeader` (kicker "Mix", the mix's cover as above, the track
   count as its stats line, Play and Shuffle), *Save as playlist* beside them as a `DetailAction`, and
   the Local track table below. A mix that is gone shows an `EmptyState` heading and a button back to
   Home. A local artist's page gains an *Artist mix* `DetailAction` (`disc-3`, TIDAL's artist page
@@ -1498,23 +1523,18 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   tracks.
 - **Modes:** nothing here branches on mode. Atmosphere, Studio and Rack all take the page and the
   cards through the semantic tokens above; the Rack shell shows Home in its display unmodified.
-- **Phone:** *Local mixes* is a Library entry (sparkles) and a tile grid of the shelves (one cover, not the
+- **Phone:** *Local mixes* is a Library entry (`cassette-tape`, as TIDAL's mixes) and a tile grid of the shelves (one cover, not the
   mosaic), the mixes by sound after the others; the mix page is `DetailHead` plus the shared track list. A
   *Similar vibe* mix that cannot be made is the head (title) and one centred `--text-muted` sentence saying
   why; the phone has no order switch and no row menu entry.
-- **Mixes by sound** (T48) are their own carousel, headed "Mixes by sound", the same mix cards: the *Similar
-  vibe* ones first, then the flow mixes (Calm, Steady, Lively), in the order the PC sends. It sits after
-  Local's other shelves and before TIDAL's editorial rows (or the sign-in row).
-- **The analysing row** stands where that carousel would while there is no mix by sound yet and fewer tracks
-  are analysed than the mixes need: the compact row (bordered `--surface-1`, as above) with "More mixes
-  appear as your library is analysed: N of M", updating with the analysis (at most every five seconds). With
-  *Analyse library* off it says the mixes by sound need it and carries a `--surface-2` button, *Open the
-  setting*, which jumps to that row in Settings. Once enough is analysed and there is still no such mix, or
-  with Local off, nothing stands there.
-- **The unreachable row** (T50) is the same compact row, with no button, in place of the counting line once
-  nothing is left to analyse (every track analysed, failed or missing its file (T51), none waiting on a drive
-  that is away) and the library is still short: "Mixes by sound need at least N analysed tracks. Your library has M." It turns
-  back into the counting line when there is work again.
+- **By sound, with no such mix yet** (T48, T50; on the Mixes page only since 2026-12-22): a 13.5px
+  `--text-muted` line stands under the heading instead. While fewer tracks are analysed than the mixes need:
+  "More mixes appear as your library is analysed: N of M", updating with the analysis (at most every five
+  seconds). With *Analyse library* off, that the mixes need it, and *Open the setting* as a text link that
+  jumps to that row in Settings. Once nothing is left to analyse (every track analysed, failed or missing
+  its file (T51), none waiting on a drive that is away) and the library is still short: "Mixes by sound need
+  at least N analysed tracks. Your library has M." Once enough is analysed and there is still no such mix
+  the section is not there.
 - **The flow order switch** (T48): on a mix page, left of *Save as playlist* in the header's actions, the
   shared `Segmented` control "Mix order | Flow order" (Rack's light-bar keys come with its `.segmented`
   hook). Similar and flow mixes are made in flow order, so they have none. The rows stay while the other

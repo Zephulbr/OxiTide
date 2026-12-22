@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use oxitide_local::mixes::MixTrack;
 
 use super::features::MixFeatures;
-use super::rules::{self, Play, Shelf};
+use super::rules::{self, OtherPlay, Play, Shelf};
 use super::sound::{self, EmptyReason, Similar, SoundLibrary};
 use crate::sources::tag_health::Debounce;
 pub use crate::sources::tag_health::Timing;
@@ -46,6 +46,9 @@ pub trait MixHost: Send + Sync + 'static {
     fn analysis_on(&self) -> bool;
     /// The history's plays of local tracks. Blocking.
     fn plays(&self) -> Vec<Play>;
+    /// The history's plays of other sources, which count for the library's own copy of a
+    /// song (`rules::matched_plays`). Blocking.
+    fn other_plays(&self) -> Vec<OtherPlay>;
     /// Now, in Unix seconds.
     fn now(&self) -> i64;
     /// The local offset from UTC in force at `now`, seconds east.
@@ -75,6 +78,7 @@ pub struct MixSnapshot {
     /// The mixes' day of `now` (`rules::day_of`).
     day: i64,
     shelves: Vec<Shelf>,
+    artist_shelves: Vec<Shelf>,
     sound_shelves: Vec<Shelf>,
 }
 
@@ -87,6 +91,7 @@ impl MixSnapshot {
         day: i64,
     ) -> Self {
         let shelves = rules::compute(&library, &plays, now, day);
+        let artist_shelves = rules::artist_shelves(&library, &plays, now, day);
         let sound_shelves = sound::compute(&library, &plays, &sound, now, day);
         Self {
             library,
@@ -95,6 +100,7 @@ impl MixSnapshot {
             now,
             day,
             shelves,
+            artist_shelves,
             sound_shelves,
         }
     }
@@ -106,6 +112,11 @@ impl MixSnapshot {
     /// The rule shelves, in Home's order.
     pub fn shelves(&self) -> &[Shelf] {
         &self.shelves
+    }
+
+    /// The artist mixes the Mixes page lists (`rules::artist_shelves`).
+    pub fn artist_shelves(&self) -> &[Shelf] {
+        &self.artist_shelves
     }
 
     /// The sound shelves (`sound::compute`), in Home's order.
@@ -516,6 +527,7 @@ fn run(shared: &Shared) {
                     announce = forced
                         || state.cache.as_ref().is_none_or(|old| {
                             old.shelves != snapshot.shelves
+                                || old.artist_shelves != snapshot.artist_shelves
                                 || old.sound_shelves != snapshot.sound_shelves
                         });
                     state.cache = Some(Arc::new(snapshot));
@@ -564,7 +576,9 @@ fn pass(
             None => Arc::default(),
         },
     };
-    let plays = Arc::new(shared.host.plays());
+    let mut plays = shared.host.plays();
+    plays.extend(rules::matched_plays(&library, &shared.host.other_plays()));
+    let plays = Arc::new(plays);
     let now = shared.host.now();
     Ok(MixSnapshot::make(
         library,

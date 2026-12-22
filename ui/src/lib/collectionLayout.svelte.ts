@@ -19,7 +19,7 @@ export const COLLECTION_ITEMS: Record<CollectionKey, { label: string; icon: Icon
   albums: { get label() { return t("route.albums"); }, icon: "disc-3" },
   tracks: { get label() { return t("route.tracks"); }, icon: "music" },
   later: { get label() { return t("route.later"); }, icon: "bookmark" },
-  mixes: { get label() { return t("nav.mixesAndRadio"); }, icon: "disc-3" },
+  mixes: { get label() { return t("nav.mixesAndRadio"); }, icon: "cassette-tape" },
   profiles: { get label() { return t("nav.profiles"); }, icon: "heart" },
   purchases: { get label() { return t("route.purchases"); }, icon: "copy" },
 };

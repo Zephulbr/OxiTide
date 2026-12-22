@@ -1303,7 +1303,7 @@ pub fn open_at_startup(app: &AppHandle) {
     }
     if let Some(history) = state.history() {
         let observed = Arc::downgrade(&source);
-        history.set_local_observer(move || {
+        history.set_observer(move || {
             if let Some(source) = observed.upgrade() {
                 if let Some(service) = source.mixes() {
                     service.note_plays();
@@ -1505,6 +1505,14 @@ impl MixHost for LocalMixHost {
                     })
                     .collect()
             })
+            .unwrap_or_default()
+    }
+
+    fn other_plays(&self) -> Vec<crate::mixes::rules::OtherPlay> {
+        self.app
+            .state::<AppState>()
+            .history()
+            .map(|history| history.other_plays())
             .unwrap_or_default()
     }
 

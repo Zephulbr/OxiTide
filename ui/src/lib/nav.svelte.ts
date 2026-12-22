@@ -107,6 +107,8 @@ export type Route =
   | { name: "local-folder"; id: string; label?: string; trail?: FolderCrumb[] }
   /// The tag health page (V2-D40): the Local library's tag problems and their fixes.
   | { name: "local-tag-health" }
+  /// Every one of Local's mixes (V2-D15).
+  | { name: "local-mixes" }
   /// One of Local's mixes (V2-D15). `id` is the mix's own id (`recent`, `genre:jazz`,
   /// `decade:1990`, `artist:<id>`), not a ref; it is opaque text that may hold spaces.
   | { name: "local-mix"; id: string }
@@ -253,6 +255,8 @@ export function parseRoute(value: unknown): Route | null {
       return { name: "local-folders" };
     case "local-tag-health":
       return { name: "local-tag-health" };
+    case "local-mixes":
+      return { name: "local-mixes" };
     case "local-mix":
       return typeof record.id === "string" && record.id.length > 0 && record.id.length <= MAX_MIX_ID
         ? { name: "local-mix", id: record.id }

@@ -22,7 +22,7 @@ tints.coverTint.mockResolvedValue(null);
 const ART = (n: number) => `tidal:11111111-2222-3333-4444-55555555555${n}` as ArtRef;
 
 function mix(patch: Partial<MixDto>): MixDto {
-  return { id: "recent", kind: "recent", parts: {}, track_count: 42, covers: [], ...patch };
+  return { id: "recent", kind: "recent", parts: {}, track_count: 42, covers: [], artists: [], ...patch };
 }
 
 function show(shelf: MixDto) {
@@ -54,7 +54,13 @@ describe("the mix card's title", () => {
     }
   });
 
-  it("says how many tracks the mix plays, as a plural", () => {
+  it("names the artists most of the mix is by", () => {
+    show(mix({ artists: ["Nirvana", "Metallica", "Danzig"] }));
+    expect(screen.getByText("Nirvana, Metallica, Danzig")).toBeTruthy();
+    expect(screen.queryByText("42 tracks")).toBeNull();
+  });
+
+  it("says how many tracks it plays, as a plural, when no artist is known", () => {
     show(mix({ track_count: 1 }));
     expect(screen.getByText("1 track")).toBeTruthy();
     cleanup();
@@ -167,6 +173,14 @@ describe("the mix card's hover tint", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("is the band's own colour on a flow mix, which asks for none", async () => {
+    show(mix({ kind: "flow", id: "flow:calm", parts: { band: "calm" }, covers: four }));
+    const flow = screen.getByRole("group", { name: "Calm flow" });
+    await fireEvent.pointerEnter(flow);
+    expect(tints.coverTint).not.toHaveBeenCalled();
+    expect(flow.classList.contains("calm")).toBe(true);
   });
 
   it("asks nothing for a mix without covers", async () => {

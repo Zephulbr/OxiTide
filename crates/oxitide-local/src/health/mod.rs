@@ -60,6 +60,12 @@ mod split;
 #[cfg(test)]
 mod tests;
 
+/// The genres a value lists, as *Tidy genres* would start with them; the value itself when
+/// it is one genre. The mixes read a list this way, so "Pop, Rock, Metal" is in Metal.
+pub use genres::listed as listed_genres;
+/// A name without its spelling: case, accents, punctuation, a leading "The" (`names`).
+pub use names::loose as loose_name;
+
 use oxitide_core::{AlbumRef, ArtRef, TrackRef};
 use serde::Serialize;
 

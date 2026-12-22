@@ -40,6 +40,18 @@ pub(super) fn parts(value: &str) -> Option<Vec<GenrePart>> {
     (out.len() > 1).then_some(out)
 }
 
+/// The genres a value stands for: the ones it starts with, or itself when it is one genre.
+pub fn listed(value: &str) -> Vec<String> {
+    match parts(value) {
+        Some(parts) => parts
+            .into_iter()
+            .filter(|part| part.keep)
+            .map(|part| part.name)
+            .collect(),
+        None => vec![value.to_owned()],
+    }
+}
+
 /// The parts between commas, trimmed. `None` for a list in prose (`Folk, World, & Country`),
 /// which is one genre's name. A comma inside a number is no separator.
 fn split_commas(value: &str) -> Option<Vec<&str>> {

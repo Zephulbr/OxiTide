@@ -25,7 +25,7 @@ use super::{FixChange, FixKind, Issue, IssueKind, Set};
 use crate::tags::normalize_name;
 
 /// The loose key of a name; see the module doc.
-pub(super) fn loose(name: &str) -> String {
+pub fn loose(name: &str) -> String {
     let normal = normalize_name(name);
     let mut spaced = String::with_capacity(normal.len());
     for c in without_accents(&normal) {

@@ -13,7 +13,8 @@
 
 use std::collections::HashMap;
 
-use rusqlite::TransactionBehavior;
+use oxitide_core::ArtRef;
+use rusqlite::{OptionalExtension, TransactionBehavior};
 
 use crate::index::{open_reader, Error, Index};
 
@@ -31,12 +32,17 @@ pub struct MixArtist {
 pub struct MixTrack {
     /// The audio key id (the part of the ref after `local:`).
     pub track: String,
+    pub title: Option<String>,
     /// When the track was added, in Unix seconds: the earliest time any of its files was
     /// added (`track_added`), else the earliest `added_at` of its files, else the primary
     /// file's modification time (a row that no scan has filled yet).
     pub added_at: i64,
     /// The album id of the primary location.
     pub album: Option<String>,
+    /// The album artist as the file spells it.
+    pub album_artist: Option<String>,
+    /// The file marks its album as a compilation, whose year is not its songs'.
+    pub compilation: bool,
     pub disc_number: Option<u32>,
     pub track_number: Option<u32>,
     pub year: Option<u32>,
@@ -60,7 +66,8 @@ pub fn read(index: &Index) -> Result<Vec<MixTrack>, Error> {
                     COALESCE(ta.added_at,
                              (SELECT MIN(x.added_at) FROM locations x WHERE x.track_id = t.id),
                              l.mtime / 1000000000),
-                    l.album_id, l.year, l.genre, l.art_id, l.disc_number, l.track_number
+                    l.album_id, l.year, l.genre, l.art_id, l.disc_number, l.track_number,
+                    l.title, l.album_artist, l.compilation
              FROM tracks t
              JOIN locations l ON l.id = t.primary_location
              LEFT JOIN track_added ta ON ta.track_id = t.id
@@ -71,8 +78,11 @@ pub fn read(index: &Index) -> Result<Vec<MixTrack>, Error> {
             by_location.insert(row.get(0)?, tracks.len());
             tracks.push(MixTrack {
                 track: row.get(1)?,
+                title: row.get(9)?,
                 added_at: row.get(2)?,
                 album: row.get(3)?,
+                album_artist: row.get(10)?,
+                compilation: row.get(11)?,
                 disc_number: row.get(7)?,
                 track_number: row.get(8)?,
                 year: row.get(4)?,
@@ -102,6 +112,27 @@ pub fn read(index: &Index) -> Result<Vec<MixTrack>, Error> {
     }
     transaction.finish()?;
     Ok(tracks)
+}
+
+/// The pictures looked up for `artists` (ids; V2-D44), the newest answer of each. An artist
+/// with none is left out. Blocking, on its own read-only connection.
+pub fn artist_pictures(index: &Index, artists: &[String]) -> Result<Vec<(String, ArtRef)>, Error> {
+    let connection = open_reader(index.path())?;
+    let mut statement = connection.prepare(
+        "SELECT art_source, art_id FROM fetched_art
+         WHERE kind = 'artist' AND subject = ?1 AND art_id IS NOT NULL
+         ORDER BY checked_at DESC, service LIMIT 1",
+    )?;
+    let mut found = Vec::new();
+    for artist in artists {
+        let row: Option<(String, String)> = statement
+            .query_row([artist], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        if let Some(art) = row.and_then(|(source, id)| ArtRef::new(&source, &id).ok()) {
+            found.push((artist.clone(), art));
+        }
+    }
+    Ok(found)
 }
 
 /// The stored genre text is `"; "`-joined (`write::genre_text`).
