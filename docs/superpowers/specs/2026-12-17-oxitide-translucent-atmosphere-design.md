@@ -176,7 +176,7 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
     docked queue, which have no content behind them.
   - **No bar fade.** Fading the page out under the player bar (owner, 2026-12-20) is dropped: the
     frosted bar does not need it (owner, 2026-12-22).
-  - **Grain becomes a setting** (owner, 2026-12-22), on or off. This replaces the Atmosphere
+  - **Grain becomes a setting** (owner, 2026-12-22), on by default. This replaces the Atmosphere
     record's §10.1 rule that the grain is never a user setting.
   - **The boot background is transparent under a material.** Setup paints the window and the
     webview with the opaque boot colour (`window::boot_background`) so the first frame never
@@ -238,27 +238,40 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   - **Blur:** the blur radius, 28 px by default (owner, 2026-12-22; 18 px today). It drives
     `--glass-blur`, so menus, dialogs and toasts follow it. They keep their own fills,
     because they are small and must stay readable.
+    The slider runs 10–60 px: with no blur, the text behind a panel shows through sharp.
   - **Bright covers are capped.** The panels' filter compresses the blurred page to at most mid grey
     (at least mid grey in light), so a white cover cannot wash out the text at a lower dim. In the
     worst case, muted text over a white cover, that gives a calculated contrast of about 3.8:1 at
-    55 % and 3.2:1 at 45 %; today's queue card gives about 4.2:1 at 82 % without the cap. The plan
-    sets the slider's floor from these numbers.
+    55 % and 3.2:1 at 45 %; today's queue card gives about 4.2:1 at 82 % without the cap.
+    - **The cap is a straight line** (`feComponentTransfer` table `0 .5`; light `.5 1`). The spike's
+      first curve had a knee (`0 .42 .5`), which flattened a colour's bright channels together:
+      orange came out olive, sky blue teal and pink grey. The line keeps the hue, and the white-cover
+      numbers above are the same (note, finding 14).
+  - **The dim slider runs 10–90 %** (owner, 2026-12-22: below 10 % the text gets a little hard to
+    read, and more blur helps).
   - **Every look that has glass blur gets it** (owner, 2026-12-22). Today that is Atmosphere, light
     and dark, over Album art as well as a material. The recipe hangs on the glass tokens, so a later
     theme pack with glass gets it too. Studio and Rack have no glass blur (`--glass-blur: 0`) and
     stay as they are, without these settings. This changes Atmosphere's default look over Album art:
     a clearer queue, a darker hover sidebar and a softer blur.
   - The docked sidebar and the docked queue are not floating and keep `--surface-chrome`.
+
 ## Settings
 
-In Look & feel (`SettingsSection`, Atmosphere):
-- **Background:** Album art · Acrylic · Mica (Linux: Album art · Translucent), with the restart
-  notice when it applies.
-- **Tint:** the 0–100 slider, shown only with a material (Acrylic 25, Mica 55; TA-D3).
-- **Tint color:** Room · Cover · Cover (vivid), shown only with a material.
-- **Panel dim** (55 %) and **Blur** (28 px): sliders for the floating panels (TA-D11), shown with
-  any Background.
-- **Grain:** on or off.
+A card of its own in Appearance, **Background and glass**, shown in Atmosphere only (owner,
+2026-12-22, from a clickable mock). It uses the two picture forms of DESIGN.md §2.20:
+- **Background**, as picture tiles: Album art · Acrylic · Mica (Linux: Album art · Translucent). Each
+  tile is OxiTide's window on a drawn piece of desktop, with another window partly behind it: Album
+  art shows the cover's colours, Acrylic that desktop blurred, Mica one tone. The restart notice sits
+  under the tiles when it applies.
+- **One preview beside its controls.** The picture is the app window alone, without the desktop, at
+  the proportions of a small window (1000 × 625), so the panels and their blur are easy to see
+  (owner). The floating queue and the player bar lie over covers and text. The controls:
+  - **Tint color:** Room · Cover · Vivid, and **Tint:** 0–100 (Acrylic 25, Mica 55; TA-D3). Both only
+    with a material.
+  - **Panel dim** (10–90 %, 55) and **Panel blur** (10–60 px, 28): any Background (TA-D11).
+  - **Grain:** on by default (owner). The picture draws it stronger than the app does, or it would not
+    show at that size.
 
 In Atmosphere and Studio:
 - **Accent color:** Cover · System · Custom · OxiTide.
@@ -286,10 +299,8 @@ and flags, which carry into the post-V2 theme packs unchanged.
 
 ## Open questions (owner)
 
-1. Grain's default over a material (the owner had it off in the test build).
-2. The light theme: the cover tints' ranges and both defaults are set for dark only.
-3. Whether Mica ships beside Acrylic: decided after the spike (the owner leans towards offering it
-   if it is cheap).
-4. The accent row's shape: one *Accent color* row with the cover's *Full* / *Accent* as a sub-choice
+1. The light theme: the cover tints' ranges and the defaults are set for dark only.
+2. Whether Mica ships beside Acrylic: decided after the spike (the owner leans towards offering it
+   if it is cheap; the mock has it).
+3. The accent row's shape: one *Accent color* row with the cover's *Full* / *Accent* as a sub-choice
    (proposed here), or *Dynamic color* kept as it is beside a new row.
-5. The lowest dim and the blur range the sliders offer.
