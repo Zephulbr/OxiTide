@@ -1,11 +1,11 @@
 # Translucent window spike (TA-D9)
 
 **Status:** in progress. The agent ran the Windows half on 2026-12-20. The owner chose the floating
-glass in the test build on 2026-12-22 (findings 10 and 11). The hands-on checks are still open
+glass and the tint in the test build on 2026-12-22 (findings 10 to 13). The hands-on checks are open
 (Open, below).
 
 - Spec: `docs/superpowers/specs/2026-12-17-oxitide-translucent-atmosphere-design.md`, TA-D9.
-- Branch: `spike/translucent-window`, local only and never merged (`1d06a168` to `46e1bc26`), on
+- Branch: `spike/translucent-window`, local only and never merged (`1d06a168` to `6339774d`), on
   `release/2.x` at `9b04fecc`.
 - Machine: Windows 11 build 26300, transparency effects on, energy saver off. Debug build, Atmosphere,
   dark theme, preview identity.
@@ -20,7 +20,8 @@ glass in the test build on 2026-12-22 (findings 10 and 11). The hands-on checks 
 - A test panel (Ctrl+Alt+M) controls the material, the tint (0–95 %, room or cover wash) and the
   grain. The look is kept in localStorage, which the first-frame script reads.
 - With a material on, the backdrop loads no cover.
-- Later: the floating panels' shared glass, with dim and blur sliders (findings 10 and 11).
+- Later: the floating panels' shared glass, with dim and blur sliders (findings 10 and 11), and the
+  tuned, vivid and glow cover tints (finding 13).
 
 ## Findings
 
@@ -75,6 +76,24 @@ glass in the test build on 2026-12-22 (findings 10 and 11). The hands-on checks 
     p99 7.2 ms at 18 px, at 40 px (p99 7.1) and with the old glass. That is a quick check, not a
     corpus: the harness has not run on this glass. The owner set the defaults to 55 % dim and 28 px,
     for every look with glass blur, Album art included. → TA-D11.
+12. **The tint hides the desktop in step with its alpha** (from finding 2's numbers): the spread at
+    20, 45 and 70 % is 80, 55 and 30 % of the spread at 0 %. The blur radius does not change. A page
+    can only draw over DWM's material, not blend with it, so colour always costs some of the view.
+13. **The cover tint is tuned, with a vivid variant** (owner, 2026-12-22). The plain mean fails on
+    bright covers, and more tint makes it worse. Muted text, dark theme, calculated over Acrylic's
+    average (67) with the sidebar's 5 % light wash:
+
+    | Tint alpha | Room | Plain mean, white cover | Tuned | Vivid |
+    |---|---|---|---|---|
+    | 0 % | 3.3 | 3.3 | 3.3 | 3.3 |
+    | 15 % | 3.7 | – | 3.5–3.6 | 3.3–3.5 |
+    | 45 % | 4.5 | 1.1 | 4.1–4.2 | 4.0–4.4 |
+    | 80 % | 5.7 | – | 4.9–5.0 | – |
+
+    Vivid keeps about 2.5 times the colour of tuned at 15 % and 1.6 times at 45 %, averaged over eight
+    hues. A third variant gathered the colour at two corners and left the middle clear (Glow); it was
+    not chosen. The owner set the slider's scale (0–100 for 0–80 % alpha) and the defaults. → TA-D3.
+
 ## Perf (q8), 2026-12-20
 
 The spike's release build (`b959f907`, `app:build:perf`), preview identity,
@@ -113,12 +132,13 @@ opened over the bare desktop with nothing covering it.
 - [ ] q5: the inactive look (not captured: OBS started, so the agent stopped taking the foreground),
       plus maximized, snapped, a DPI change, and transparency effects off.
 - [ ] q6: drag and resize smoothness with Acrylic (owner, by hand).
-- [ ] q7: the tint's floor and default, the dim's floor, and the grain's default (owner, from the
-      panel).
+- [x] q7, the tint: no floor, 0–100 for 0–80 % alpha, Acrylic 25 and Mica 55, tint colours Room, Cover
+      and Cover (vivid) (owner, in the test build, dark theme, 2026-12-22).
+- [ ] q7, the rest: the dim's floor and the grain's default (owner, from the panel).
 - [x] q8: S5-atmosphere and S11, Album art against Acrylic 45 % (corpora `20261220-202640`, exit 1,
       and `20261220-204702`, exit 0; Perf, above). DWM's own cost and an active-window run are not
       covered.
-- [ ] The light theme.
+- [ ] The light theme, including the cover tints' ranges.
 - [x] Floating glass under a material: frosted, one recipe for every floating panel, no bar fade
       (owner, in the test build, 2026-12-22).
 - [x] The shared glass over Album art as well: yes, at 55 % dim and 28 px (owner, 2026-12-22).
