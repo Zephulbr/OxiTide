@@ -2,14 +2,15 @@
 
 - **Date:** 2026-12-17
 - **Status:** draft, from a design chat with the owner on 2026-12-17. It is a 2.1 candidate (on
-  `release/2.x`, after 2.0). The Windows spike (TA-D9) gates the plan. The tint's floor and
-  default and a few others are still open (Open questions).
+  `release/2.x`, after 2.0). The Windows spike (TA-D9) gates the plan. A few questions are still
+  open (Open questions).
 - **Spike, 2026-12-20:** the Windows half has run (note
   `docs/superpowers/plans/notes/2026-12-20-translucent-window-spike.md`). Acrylic, Mica and Mica Alt
   draw and switch live once the boot background is transparent (TA-D7). An unclamped cover wash
   fails (TA-D5). The perf runs are in the note. The owner's hands-on checks are open.
 - **Owner's choices in the test build, 2026-12-22:** frosted floating glass (TA-D7), one recipe with
-  settings for every floating panel (TA-D11), no bar fade, and grain as a setting.
+  settings for every floating panel (TA-D11), no bar fade, grain as a setting, and the tint's scale,
+  defaults and colours (TA-D3).
 - **Builds on:** the Atmosphere record (`2026-09-25-oxitide-2b-visual-foundation-atmosphere-design.md`,
   its §5.3 contrast chain) and rules addendum (`2026-10-15-oxitide-atmosphere-rules-addendum.md`),
   `ui/design/atmosphere/DESIGN.md`, and the Rack lamp's colour choice (RK-D8/RK-D9) for the
@@ -60,24 +61,46 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   first. The Linux half is done during the owner's planned Linux pass over the whole app, and
   until then Linux hides the option.
 
-- **TA-D3: a Tint slider.** One slider sets how much of Atmosphere's room colour lies over the
-  material. It shows 0–100 and maps onto an alpha between a floor and 95 %. The floor is the
-  readability guarantee, so no setting can make text unreadable:
-  - **Windows:** DWM tints the material itself, so the floor can sit low (to be set from the
-    spike's screenshots; 20 % to start with).
-  - **Linux:** the compositor may add no tint at all, so the floor starts at Atmosphere's
-    structural scrim minimum (55 %, record §5.3) and can come down only if the Linux pass shows
-    that it can. The blur and any noise or tint the compositor adds are the desktop's own settings
-    (KWin's blur strength, Hyprland's blur config): the app inherits them and does not override
-    them (owner, 2026-12-17). The slider sets only our tint.
-  - **Tint colour:** the room colour that belongs to the accent source. When the cover tints the
-    room (Dynamic color *Full*), the tint is the cover's backdrop wash (`--dyn-backdrop`) and
-    glides on track changes like today's 1200 ms crossfade, so the room still follows the music.
-    Otherwise it is the plain room colour (`--bg`: warm graphite, or warm paper in light).
+- **TA-D3: Tint and Tint color** (owner, 2026-12-22). Two settings, shown only with a material.
+  - **Tint** sets how much colour lies over the material. The slider shows 0–100 and maps onto an
+    alpha of 0–80 %. At 0 the user gets the system's own material, untouched. Above about 80 % the
+    window looks like a solid colour, so that is the slider's 100.
+    - **Defaults:** Acrylic 25 (20 % alpha), Mica 55 (44 % alpha). Each material keeps its own value,
+      so switching between them loses nothing.
+    - **Tint hides the desktop, it does not unblur it.** The blur radius is the system's and the app
+      cannot set it. The detail that shows through falls in step with the alpha (note, finding 2).
+    - **There is no readability floor.** At 0 the small muted text has a calculated contrast of
+      about 3.3:1 over Acrylic's average, and about 2:1 over a bright patch (main text 7.3:1 and
+      4.5:1). At Acrylic's default the muted text is at about 3.6:1 over the average. This is the
+      user's choice. With Room and Cover, more tint always improves it (dark theme; light is
+      unchecked).
+    - **Linux:** the same scale. The compositor may add no tint of its own, so the default starts at
+      Atmosphere's structural scrim minimum (55 % alpha, record §5.3), and the Linux pass decides
+      whether the low end needs a floor there. The blur and any noise or tint the compositor adds are
+      the desktop's own settings (KWin's blur strength, Hyprland's blur config): the app inherits
+      them and does not override them (owner, 2026-12-17).
+  - **Tint color** is **Room**, **Cover** (default) or **Cover (vivid)**. It does not depend on the
+    accent source (TA-D4), so a custom accent can sit over a cover tint and the other way round. The
+    cover's palette is therefore fetched whenever either of them needs it.
+    - **Room:** the plain room colour (`--bg`: warm graphite, or warm paper in light).
+    - **Cover:** the cover's hue, held near the room's lightness. The cover's plain mean
+      (`--dyn-backdrop`) is not used as it is: a white cover tints the window white, and then more
+      tint makes text harder to read (muted text at 1.1:1 at 45 %; TA-D5). In dark, OKLCH lightness is
+      held to 0.185–0.25 and chroma to 0.04–0.09. If the mean has almost no hue (chroma under 0.03),
+      the accent's hue stands in, so a white cover with a red logo tints dark red. A cover with no
+      colour at all takes the room colour.
+    - **Cover (vivid):** the same hue with a purer pigment, for more colour at the same alpha: on
+      average about 2.5 times as much at 15 % and 1.6 times at 45 %. Its lightness falls from 0.40 to
+      0.27 as the alpha goes from 15 % to 45 %, and its chroma is up to 0.16 where sRGB allows it. At a
+      low tint its contrast is about that of the bare material (3.3:1).
+    - Both glide on track changes like today's 1200 ms crossfade, so the room still follows the
+      music. The light theme's ranges are not tuned yet.
+    - Tried and not chosen: **Glow**, the colour gathered at two corners with the middle left clear.
 
 - **TA-D4: accent sources, in Atmosphere and Studio.** Both modes take Dynamic color today (*Full*,
   *Accent* or *Off*, per mode look). The accent gains two sources:
-  - **Cover:** today's behaviour, with *Full* (accent plus room wash) or *Accent* only.
+  - **Cover:** today's behaviour, with *Full* (accent plus room wash) or *Accent* only. Under a
+    material, Tint color sets the wash instead (TA-D3).
   - **Custom:** the user picks a colour with an OKLCH hue + chroma picker (the Rack lamp's shape)
     plus a hex field.
   - **System:** follows the operating system's accent, live. On Windows that is the
@@ -95,12 +118,13 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
     material and can ship first.
 
 - **TA-D5: contrast without seeing the background.** The app cannot read what is behind the window,
-  so the contrast chain clamps the accent roles against a worst-case ground: the tint at its floor
-  over the brightest backdrop for the dark theme (the darkest for light). On Windows that backdrop
-  is DWM's own material tint, measured in the spike (over a white window and a black one). On
-  Linux it is plain white or black, because the compositor may not tint. The tint's own colour is
+  so the contrast chain clamps the accent roles against a worst-case ground: the material with no
+  tint over it, since the slider reaches 0 (TA-D3), over the brightest backdrop for the dark theme
+  (the darkest for light). On Windows that backdrop is DWM's own material tint. The plan measures it
+  over a white window and a black one; the spike has only the average over one desktop (67 of 255).
+  On Linux it is plain white or black, because the compositor may not tint. The tint's own colour is
   clamped as well: in the spike, a light cover wash at 45 % made the sidebar's muted labels all but
-  vanish, so the cover's backdrop colour is darkened before it tints, the job Album art's 55 %
+  vanish, so the cover's colour is held dark before it tints (TA-D3), the job Album art's 55 %
   scrim does.
 
 - **TA-D6: the window and the theme.**
@@ -230,7 +254,8 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
 In Look & feel (`SettingsSection`, Atmosphere):
 - **Background:** Album art · Acrylic · Mica (Linux: Album art · Translucent), with the restart
   notice when it applies.
-- **Tint:** the slider, shown only with a material.
+- **Tint:** the 0–100 slider, shown only with a material (Acrylic 25, Mica 55; TA-D3).
+- **Tint color:** Room · Cover · Cover (vivid), shown only with a material.
 - **Panel dim** (55 %) and **Blur** (28 px): sliders for the floating panels (TA-D11), shown with
   any Background.
 - **Grain:** on or off.
@@ -262,7 +287,7 @@ and flags, which carry into the post-V2 theme packs unchanged.
 ## Open questions (owner)
 
 1. Grain's default over a material (the owner had it off in the test build).
-2. The tint's floor and default (45 % in the test build).
+2. The light theme: the cover tints' ranges and both defaults are set for dark only.
 3. Whether Mica ships beside Acrylic: decided after the spike (the owner leans towards offering it
    if it is cheap).
 4. The accent row's shape: one *Accent color* row with the cover's *Full* / *Accent* as a sub-choice
