@@ -12,8 +12,11 @@ const DAY: i64 = 20_833;
 fn row(id: &str, album: Option<&str>, artist: Option<&str>) -> MixTrack {
     MixTrack {
         track: id.to_owned(),
+        title: Some(format!("Song {id}")),
         added_at: 0,
         album: album.map(str::to_owned),
+        album_artist: None,
+        compilation: false,
         disc_number: None,
         track_number: None,
         year: None,

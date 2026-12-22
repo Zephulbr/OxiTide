@@ -29,6 +29,7 @@
   import LocalAlbum from "../views/LocalAlbum.svelte";
   import LocalArtist from "../views/LocalArtist.svelte";
   import LocalMix from "../views/LocalMix.svelte";
+  import LocalMixes from "../views/LocalMixes.svelte";
   import { untrack } from "svelte";
   import { api } from "./api";
   import ErrorState from "./components/ErrorState.svelte";
@@ -205,6 +206,7 @@
     {:else if nav.route.name === "local-folders"}<LocalFolders {nav} {player} {favorites} {toasts} {playlistActions} />
     {:else if nav.route.name === "local-folder"}<LocalFolders {nav} {player} {favorites} {toasts} {playlistActions} folderId={nav.route.id} folderLabel={nav.route.label ?? ""} trail={nav.route.trail ?? []} />
     {:else if nav.route.name === "local-tag-health"}<LocalTagHealth {nav} {toasts} />
+    {:else if nav.route.name === "local-mixes"}<LocalMixes {nav} {toasts} />
     {:else if nav.route.name === "local-mix"}<LocalMix id={nav.route.id} {nav} {player} {favorites} {toasts} {playlistActions} />
     {:else if nav.route.name === "profiles"}<Profiles {nav} {toasts} />
     {:else if nav.route.name === "mixes"}<Mixes {nav} {player} {toasts} />

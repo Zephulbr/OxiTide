@@ -5,9 +5,12 @@ import { FIXES, edit, fix, issue } from "./tagHealthFixtures";
 import {
   KIND_ORDER,
   KIND_TEXT,
+  SECTION_TEXT,
   describeChange,
-  groupByKind,
+  evidenceText,
+  groupBySection,
   issueKey,
+  issueTitle,
   canOpenEditor,
   editorTarget,
   fixLabel,
@@ -21,6 +24,9 @@ describe("fixLabel", () => {
     expect(label(FIXES.year())).toBe(t("tagHealth.fixTo.year", { value: "1969" }));
     expect(label(FIXES.albumArtist())).toBe(t("tagHealth.fixTo.albumArtist", { value: "The Beatles" }));
     expect(label(FIXES.spelling())).toBe(t("tagHealth.fixTo.spelling", { value: "Abbey Road" }));
+    // One spelling, to two fields or among each file's other genres.
+    expect(label(FIXES.artistSpelling())).toBe(t("tagHealth.fixTo.spelling", { value: "Blue Öyster Cult" }));
+    expect(label(FIXES.genreSpelling())).toBe(t("tagHealth.fixTo.spelling", { value: "Punk Rock" }));
     expect(label(FIXES.numbering())).toBe(t("tagHealth.fixTo.numberInOrder"));
     expect(label(FIXES.folderImage())).toBe(t("tagHealth.fixTo.folderImage"));
     // A list of genres reads as one value ("Rock and Pop"), never a key or a raw array.
@@ -39,8 +45,8 @@ describe("fixLabel", () => {
 });
 
 describe("the kinds", () => {
-  it("has the sixteen kinds, each with a name and an explanation that are real messages", () => {
-    expect(KIND_ORDER).toHaveLength(16);
+  it("has the twenty kinds, each with a name and an explanation that are real messages", () => {
+    expect(KIND_ORDER).toHaveLength(20);
     for (const kind of KIND_ORDER) {
       const { name, help } = KIND_TEXT[kind];
       // A message that is missing reads back as its key.
@@ -49,17 +55,33 @@ describe("the kinds", () => {
     }
   });
 
-  it("groups issues by kind in the page's order, each group in the order given", () => {
+  it("puts each issue in a section by what it does to the library, in the page's order", () => {
     const issues = [
-      issue("not_reliable", "Z"),
       issue("missing_title", "B"),
       issue("missing_title", "A"),
+      issue("inconsistent_album_artist", "Split"),
       issue("inconsistent_year", "Y"),
+      issue("near_duplicate_genre", "Punk"),
+      issue("near_duplicate_artist", "Beatles"),
+      issue("not_reliable", "Z"),
     ];
-    const groups = groupByKind(issues);
-    expect(groups.map((group) => group.kind)).toEqual(["missing_title", "inconsistent_year", "not_reliable"]);
-    expect(groups[0].issues.map((entry) => entry.label)).toEqual(["B", "A"]);
-    expect(groupByKind([])).toEqual([]);
+    const sections = groupBySection(issues);
+    expect(sections.map((section) => section.id)).toEqual(["splits", "differs", "missing", "locked"]);
+    // Artists lead the splits; the rest keep the order given.
+    expect(sections[0].issues.map((entry) => entry.label)).toEqual(["Beatles", "Split", "Punk"]);
+    expect(sections[2].issues.map((entry) => entry.label)).toEqual(["B", "A"]);
+    expect(groupBySection([])).toEqual([]);
+    for (const { name, help } of Object.values(SECTION_TEXT)) {
+      expect(t(name)).not.toBe(name);
+      expect(t(help)).not.toBe(help);
+    }
+  });
+
+  it("says what is missing on a row with no values, and names the one row with no label", () => {
+    expect(evidenceText(issue("missing_year", "A"))).toBe(t("tagHealth.found.noYear", { count: 2 }));
+    expect(evidenceText(issue("not_reliable", "A"))).toBe(t("tagHealth.fileCount", { count: 2 }));
+    expect(issueTitle(issue("missing_year", "Abbey Road"))).toBe("Abbey Road");
+    expect(issueTitle(issue("several_genres", ""))).toBe(t("tagHealth.kind.severalGenres"));
   });
 
   it("keys an issue by kind and subject, so a refresh keeps a row's state", () => {
@@ -89,6 +111,7 @@ describe("what Fix… hands the editor", () => {
 
   it("is nothing when the files get different numbers, or when there is no fix", () => {
     expect(prefillFor(issue("duplicate_track_number", "A", { fix: FIXES.numbering() }))).toBeUndefined();
+    expect(prefillFor(issue("near_duplicate_genre", "A", { fix: FIXES.genreSpelling() }))).toBeUndefined();
     expect(prefillFor(issue("missing_title", "A"))).toBeUndefined();
     expect(prefillFor(issue("missing_title", "A", { fix: fix("most_common_value", []) }))).toBeUndefined();
   });
@@ -114,6 +137,7 @@ describe("what Fix… hands the editor", () => {
 
   it("is not offered for files that cannot be identified reliably", () => {
     expect(canOpenEditor(issue("not_reliable", "A"))).toBe(false);
+    expect(canOpenEditor(issue("several_genres", ""))).toBe(false);
     expect(canOpenEditor(issue("missing_title", "A"))).toBe(true);
   });
 });

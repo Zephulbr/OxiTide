@@ -54,7 +54,7 @@ function mix(trackCount: number): { mix: LocalMixShelf; items: { items: never[];
       kind: "artist",
       parts: { artist: { ref: "local:band1", name: trackCount > 0 ? "Band" : "" } },
       track_count: trackCount,
-      covers: [],
+      covers: [], artists: [],
     },
     items: { items: [], total: trackCount },
   };

@@ -17,8 +17,8 @@
 //! # Recompute
 //!
 //! [`MixService::note_index`] (a scan that changed something, a tag job, a restore, a folder
-//! removed, missing tracks forgotten) and [`MixService::note_plays`] (a finished play of a
-//! local track, the history cleared) are debounced by the tag-health service's own
+//! removed, missing tracks forgotten) and [`MixService::note_plays`] (a finished play of
+//! any source, the history cleared) are debounced by the tag-health service's own
 //! [`Debounce`](crate::sources::tag_health::Debounce): one pass runs once the notes have
 //! been quiet, and at the latest after [`LONGEST_WAIT`](crate::sources::tag_health::LONGEST_WAIT).
 //! A play note re-reads only the history and re-runs the rules over the rows already
@@ -116,6 +116,11 @@ pub struct MixShelfDto {
     pub track_count: u32,
     /// Up to four distinct covers, in track order. Local art refs.
     pub covers: Vec<ArtRef>,
+    /// The artists most of its tracks are by, at most three.
+    pub artists: Vec<String>,
+    /// An artist mix: the picture looked up for the artist (V2-D44), when there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<ArtRef>,
 }
 
 /// One page of a mix.
@@ -191,6 +196,8 @@ fn dto_of(shelf: &Shelf, seed: Option<&TrackSummary>) -> MixShelfDto {
             .iter()
             .filter_map(|id| local_ref(ArtRef::new, id))
             .collect(),
+        artists: shelf.artists.clone(),
+        picture: None,
     }
 }
 
@@ -219,27 +226,58 @@ fn usable(state: &AppState) -> Option<std::sync::Arc<crate::sources::local::Loca
     (ready && source.mixes().is_some()).then_some(source)
 }
 
-/// `local_mixes`: the shelves the library and history earn today, in Home's order. Empty
-/// with Local off or not set up. Never blocks a runtime worker.
+/// `local_mixes`: the shelves the library and history earn today, in Home's order, then the
+/// artist mixes. Empty with Local off or not set up. Never blocks a runtime worker.
 pub async fn shelves(state: &AppState) -> Result<Vec<MixShelfDto>, String> {
     let Some(source) = usable(state) else {
         return Ok(Vec::new());
     };
-    let snapshot = on_plain_thread(move || {
-        source
+    on_plain_thread(move || {
+        let Some(snapshot) = source
             .mixes()
             .and_then(|service| service.current(service::FIRST_PASS_WAIT))
+        else {
+            return Vec::new();
+        };
+        let mut found: Vec<MixShelfDto> = snapshot
+            .shelves()
+            .iter()
+            .map(|shelf| dto_of(shelf, None))
+            .collect();
+        let pictures = artist_pictures(&source, snapshot.artist_shelves());
+        found.extend(snapshot.artist_shelves().iter().map(|shelf| {
+            let artist = shelf.parts.artist.as_ref().map(|(id, _)| id);
+            MixShelfDto {
+                picture: pictures
+                    .iter()
+                    .find(|(id, _)| Some(id) == artist)
+                    .map(|(_, art)| art.clone()),
+                ..dto_of(shelf, None)
+            }
+        }));
+        found
     })
-    .await?;
-    Ok(snapshot
-        .map(|snapshot| {
-            snapshot
-                .shelves()
-                .iter()
-                .map(|shelf| dto_of(shelf, None))
-                .collect()
-        })
-        .unwrap_or_default())
+    .await
+}
+
+/// The pictures looked up for the artists of `shelves`, by artist id. Read when asked, not
+/// with the pass: a lookup that ends changes no shelf. A failed read leaves them out.
+fn artist_pictures(
+    source: &crate::sources::local::LocalSource,
+    shelves: &[Shelf],
+) -> Vec<(String, ArtRef)> {
+    let ids: Vec<String> = shelves
+        .iter()
+        .filter_map(|shelf| shelf.parts.artist.as_ref().map(|(id, _)| id.clone()))
+        .collect();
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    source
+        .host()
+        .and_then(|host| host.index())
+        .and_then(|index| oxitide_local::mixes::artist_pictures(&index, &ids).ok())
+        .unwrap_or_default()
 }
 
 /// `local_sound_mixes`: the sound shelves Home lists, and the analysed count for its "N of
@@ -387,6 +425,8 @@ fn empty_artist_page(id: &str) -> Option<MixPageDto> {
             },
             track_count: 0,
             covers: Vec::new(),
+            artists: Vec::new(),
+            picture: None,
         },
         items: Paged {
             items: Vec::new(),

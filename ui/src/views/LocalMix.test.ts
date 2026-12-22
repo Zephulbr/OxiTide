@@ -73,7 +73,7 @@ const track = (n: number, available = true): TrackSummary => ({
 });
 
 function header(patch: Partial<LocalMixShelf> = {}): LocalMixShelf {
-  return { id: "genre:jazz", kind: "genre", parts: { genre: "Jazz" }, track_count: 3, covers: [], ...patch };
+  return { id: "genre:jazz", kind: "genre", parts: { genre: "Jazz" }, track_count: 3, covers: [], artists: [], ...patch };
 }
 
 function page(rows: TrackSummary[], total: number, patch: Partial<LocalMixShelf> = {}): LocalMixPage {

@@ -201,7 +201,8 @@ The logic is `sources/tag_edit.rs` (tests beside it in `tag_edit/tests.rs`, over
 ## Tag health (V2 M5, T39)
 
 Spec V2-D40, V2-D32, V2-D39. The checks are `crates/oxitide-local/src/health/` (`mod.rs` the types and the
-kinds table, `load.rs` the rows, `analyze.rs` the per-album checks and the fixes, `numbers.rs`, `names.rs`); the
+kinds table, `load.rs` the rows, `analyze.rs` the per-album checks and the fixes, `numbers.rs`, `names.rs`, `genres.rs`,
+`compilations.rs`, `split.rs`); the
 service, the cache and the commands' logic are `sources/tag_health.rs`; the ignores are
 `library/tag_health.rs`. **T39 writes no file**: a fix is the `[{ref, change}]` that `local_tags_write` takes.
 
@@ -212,10 +213,28 @@ service, the cache and the commands' logic are `sources/tag_health.rs`; the igno
 - **Kinds** are `IssueKind` (`snake_case` strings, the same strings the ignores store). A `subject` is an album
   ref, `folder:<id>` (files with no album), `albumdir:<id>` (files of one folder sharing an album title) or, for
   a library-wide group, its normalised name; **a subject, label and value hold tag values: never log them**.
+- **Spellings** (`names::loose`): two names are one written two ways when they differ only in case, spaces,
+  punctuation, accents on Latin letters, `&` / "and", or a leading "The". The key only proposes (the index still groups
+  by `normalize_name`); a genre value that lists several ("Pop, Rock") is not compared (next point). An artist gets a fix only when
+  every file it changes credits that one artist, and joins the album artist's row when both are the same files.
+- **Several genres in one value** (`health/genres.rs`): one library-wide issue (`several_genres`, subject `genres`, no label, no
+  fix) with a row per distinct genre list. Each row has the genres as `parts`, `keep` for the ones *Tidy genres* starts with:
+  the last of a comma list (a path from wide to narrow), all of those joined by `/ | \`. `parts()` returns nothing for one
+  genre with a mark in its name (`Singer/Songwriter`, `Folk, World, & Country`, `N/A`); add such names there.
+- **Hints** (`IssueKind::is_hint`): `maybe_compilation` (`health/compilations.rs`: the title reads like one, five tracks or
+  more, not marked) is an ordinary issue in the report, but `answer` puts it in `hints` and it is never in `count` or the
+  event. Its fix sets the `compilation` flag. Only the flag, not the title, counts elsewhere.
+- **What a row shows**: `artist` (an issue about one album) and `art` (up to three covers) are filled in at the end
+  (`analyze::describe`). What the files say *now* is `local_tags_indexed(refs)` (`health::tags_of`): the index, no file is
+  opened, so hundreds answer in milliseconds; `local_tags_read` opens each file and is for the editor.
 - **Fixes only offer what the job accepts**: files with a `meta:` key are left out and counted
   (`skipped_meta`), a tie offers none, and a numbering or total that the editor's own validation would refuse
   (`number_above_total`, `total_without_number`) is not offered. Tests pin the wire shape by reading it with
   `EditDto` and `TagEditing::prepare`.
+- **Flat folders** (`health/split.rs`): a folder that holds several albums does not say which files belong together, so there
+  files of one title are one album only when they name the same artist and no two share a disc and track number, an album
+  artist is written only to files by that artist, and an album with no album artist whose artists' numbers clash is only
+  asked for its album artist. The owner's library is one flat folder: test every new check against one that mixes artists.
 - **Recompute** (`TagHealth`): `note()` from the end of a scan that added, updated or removed a file (and the first
   scan of a run), from `AppTagEvents::finished` (a job or a restore), and after a folder removal or "forget
   missing". Notes are debounced (`Debounce`, pure over instants: quiet 1.5 s, at most 15 s after the first), so a
@@ -226,7 +245,7 @@ service, the cache and the commands' logic are `sources/tag_health.rs`; the igno
   already had the table as `album_ref, issue`, never written, and the migration renames the columns).
   `remove_source` with its data deletes them all (`SourceRows.ignores`). An ignore of an issue that is gone stays
   and applies again if the issue returns.
-- Commands (async, `NOT_EXPOSED`): `local_tag_health`, `local_tag_health_ignore(subject, kind)`,
+- Commands (async, `NOT_EXPOSED`): `local_tag_health`, `local_tags_indexed(refs)`, `local_tag_health_ignore(subject, kind)`,
   `local_tag_health_unignore(subject, kind)`.
 
 ## Local mixes (V2 M6, T44)
@@ -247,8 +266,18 @@ Spec V2-D15, V2-D11, V2-D23. The rows are `oxitide-local/src/mixes.rs`; the rule
 - **Rules.** Constants in `rules.rs`: a mix is at most 100 tracks (`MIX_LENGTH`); *Recently added*, *On repeat*,
   *Rediscover*, *Never played* need 10 (`MIN_SHELF_TRACKS`), *Genre* and *Decade* 25 (`MIN_GROUP_TRACKS`, at most 12
   genres); on repeat = at least 2 completed plays in the last 30 days; rediscover = at least 3 plays and the last one
-  older than 60 days; an artist mix needs 3 tracks. Only `local:` history records count and a dangling ref is skipped
-  (the rules start from the library's tracks). Genres are grouped by `normalize_name`, shown as the commonest spelling.
+  older than 60 days; an artist mix needs 3 tracks. A dangling ref is skipped (the rules start from the library's tracks).
+- **Plays of every source count** (owner, 2026-12-22; no setting). `HistoryStore::other_plays` gives the plays of other
+  sources by title and first artist, and `rules::matched_plays` makes them plays of the library's own copy: the same title
+  without notes that leave the recording what it is ("(2011 Remaster)", "(feat. …)"; a live take, remix or demo is another
+  recording) by an artist the file credits, both without spelling (`health::loose_name`). On several albums the one that is
+  no compilation wins, then the oldest. It is a text comparison in this process: **no id or title is sent anywhere**.
+- **What a group mix takes.** *Recently added* needs a track added more than a day after the library's first (the first scan
+  adds everything at once). A *Genre* mix reads a value that lists several genres as *Tidy genres* starts with it
+  (`health::listed_genres`), groups without spelling, and needs three artists with none on more than 60% of it. A *Decade*
+  leaves out files with the compilation flag (the flag only, never the title). `artist_shelves` (at most 12) are the artists
+  played most, one per spelling, the cover on most of their own albums first; `local_mixes` lists them after the others.
+  Every shelf names up to three `artists`; an artist mix also has the `picture` looked up for it, read when asked.
 - **Order.** *Recently added* keeps its meaning (newest first, an album together in disc/track order). Every other mix
   is a seeded shuffle: SHA-256 of the mixes' day and the mix id seeds an FNV/splitmix rank per track, so the same day
   shows the same list and tomorrow's differs; the seed never leaves the process. The artist mix is least played first,
@@ -261,8 +290,8 @@ Spec V2-D15, V2-D11, V2-D23. The rows are `oxitide-local/src/mixes.rs`; the rule
   feature `Win32_System_Time`; `localtime_r`'s `tm_gmtoff` on Linux; 0 elsewhere or on failure).
 - **Threads and recompute.** One plain thread (`oxitide-mixes`) reads the index on its own read-only connection
   (`oxitide_local::mixes::read`) and runs the rules. `note_index` (scan that changed something, first scan of a run,
-  tag job, folder removal, forget missing) re-reads the index; `note_plays` (a finished play of a local track, via
-  `HistoryStore::set_local_observer`, and a cleared history) re-runs the rules over the rows already read. Both are
+  tag job, folder removal, forget missing) re-reads the index; `note_plays` (a finished play of any source, via
+  `HistoryStore::set_observer`, and a cleared history) re-runs the rules over the rows already read. Both are
   debounced by tag health's `Debounce`. `stop_and_release` pauses the service before `local.db` is deleted, and removing
   Local clears it. The event is `local_mixes_changed` (no payload), sent when the shelves changed.
 - Commands (async): `local_mixes`, `local_mix(id, page)`, `local_artist_mix(artist_ref, page)`; all three are in the

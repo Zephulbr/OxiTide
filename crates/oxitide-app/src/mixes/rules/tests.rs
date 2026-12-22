@@ -7,16 +7,24 @@ use super::*;
 /// 2027-01-15 08:00:00 UTC. Nothing here reads a clock.
 const NOW: i64 = 1_799_999_999 + 1;
 
+/// By one of ten artists, by the last character of its id: a genre needs several.
 fn track(id: &str) -> MixTrack {
+    let last = &id[id.len() - 1..];
     MixTrack {
         track: id.to_owned(),
+        title: Some(format!("Song {id}")),
         added_at: 0,
         album: None,
+        album_artist: None,
+        compilation: false,
         disc_number: None,
         track_number: None,
         year: None,
         genres: Vec::new(),
-        artists: Vec::new(),
+        artists: vec![MixArtist {
+            id: format!("by-{last}"),
+            name: format!("Band {last}"),
+        }],
         art: None,
     }
 }
@@ -489,7 +497,7 @@ fn compute_lists_the_shelves_in_order_and_leaves_out_the_ones_below_their_minimu
     for n in 0..60 {
         let id = format!("t{n:03}");
         tracks.push(MixTrack {
-            added_at: i64::from(n),
+            added_at: i64::from(n) * DAY_SECS,
             year: Some(if n < 30 { 1994 } else { 2011 }),
             genres: vec![if n < 40 { "Rock" } else { "Jazz" }.to_owned()],
             art: Some(format!("art{}", n % 7)),
@@ -563,8 +571,10 @@ fn a_small_library_has_no_shelves() {
     let tracks = many("t", MIN_SHELF_TRACKS - 1, track);
     assert!(compute(&tracks, &[], NOW, utc(NOW)).is_empty());
     assert!(compute(&[], &[], NOW, utc(NOW)).is_empty());
-    // Exactly the minimum earns Recently added and Never played.
-    let tracks = many("t", MIN_SHELF_TRACKS, track);
+    assert!(artist_shelves(&tracks, &[], NOW, utc(NOW)).is_empty());
+    // Exactly the minimum earns Never played, and Recently added once a second day added some.
+    let mut tracks = many("t", MIN_SHELF_TRACKS, track);
+    tracks[0].added_at = 2 * DAY_SECS;
     let listed: Vec<String> = compute(&tracks, &[], NOW, utc(NOW))
         .into_iter()
         .map(|shelf| shelf.id)
@@ -614,4 +624,206 @@ fn an_artist_with_few_tracks_has_no_mix() {
     let tracks = vec![by("a", "ann", "Ann"), by("b", "ann", "Ann")];
     assert!(artist_mix(&tracks, &[], "ann", NOW, utc(NOW)).is_none());
     assert!(artist_mix(&tracks, &[], "nobody", NOW, utc(NOW)).is_none());
+}
+
+// --- the plays of other sources -----------------------------------------------
+
+fn song(id: &str, title: &str, artist: &str) -> MixTrack {
+    MixTrack {
+        title: Some(title.to_owned()),
+        ..by(id, &format!("id-{artist}"), artist)
+    }
+}
+
+fn streamed(title: &str, artist: &str, at: i64) -> OtherPlay {
+    OtherPlay {
+        title: title.to_owned(),
+        artist: artist.to_owned(),
+        at,
+        completed: true,
+    }
+}
+
+#[test]
+fn a_streamed_song_counts_for_the_librarys_copy_of_it() {
+    let tracks = [
+        song("a", "Come As You Are", "Nirvana"),
+        song(
+            "b",
+            "Don't Fear The Reaper (Remastered)",
+            "Blue Öyster Cult",
+        ),
+        song("c", "Enter Sandman", "Metallica"),
+    ];
+    let matched = |title: &str, artist: &str| -> Vec<String> {
+        matched_plays(&tracks, &[streamed(title, artist, 7)])
+            .iter()
+            .map(|play| play.track.id().to_owned())
+            .collect()
+    };
+    assert_eq!(matched("Come as You Are", "Nirvana"), ["a"]);
+    assert_eq!(matched("Come As You Are - 2021 Remaster", "Nirvana"), ["a"]);
+    assert_eq!(
+        matched("Enter Sandman (feat. Nobody) [Mono]", "Metallica"),
+        ["c"]
+    );
+    // Other spellings of the artist, and the note on the file's side.
+    assert_eq!(
+        matched("(Don’t Fear) The Reaper", "The Blue Oyster Cult"),
+        ["b"]
+    );
+    // Another recording, another artist, a song that is not here.
+    let none = Vec::<String>::new();
+    assert_eq!(matched("Come As You Are (Live)", "Nirvana"), none);
+    assert_eq!(matched("Enter Sandman - Live Version", "Metallica"), none);
+    assert_eq!(matched("Enter Sandman (Remix)", "Metallica"), none);
+    assert_eq!(matched("Come As You Are", "Beyoncé"), none);
+    assert_eq!(matched("Lithium", "Nirvana"), none);
+    assert_eq!(matched("", ""), none);
+
+    // A match is an ordinary play: twice in the month is On repeat, and it is not unplayed.
+    let plays = matched_plays(
+        &tracks,
+        &[
+            streamed("Come As You Are", "Nirvana", NOW - 50),
+            streamed("Come As You Are", "Nirvana", NOW - 90),
+        ],
+    );
+    let stats = PlayStats::new(&plays, NOW);
+    assert_eq!(ids(&on_repeat(&tracks, &stats)), ["a"]);
+    assert_eq!(ids(&never_played(&tracks, &stats)), ["b", "c"]);
+}
+
+#[test]
+fn a_song_on_several_albums_counts_for_the_original() {
+    let on = |id: &str, year: u32, compilation: bool| MixTrack {
+        year: Some(year),
+        compilation,
+        ..song(id, "Dream On", "Aerosmith")
+    };
+    let hit = |tracks: &[MixTrack]| {
+        matched_plays(tracks, &[streamed("Dream On", "Aerosmith", 1)])[0]
+            .track
+            .id()
+            .to_owned()
+    };
+    assert_eq!(
+        hit(&[on("late", 1993, false), on("first", 1973, false)]),
+        "first"
+    );
+    assert_eq!(
+        hit(&[on("hits", 1970, true), on("album", 1973, false)]),
+        "album"
+    );
+}
+
+// --- what the page asks of the rules ------------------------------------------
+
+#[test]
+fn recently_added_waits_for_music_added_after_the_first_scan() {
+    let first = many("a", 30, |id| added(id, 1_000));
+    let listed = |tracks: &[MixTrack]| {
+        compute(tracks, &[], NOW, utc(NOW))
+            .iter()
+            .any(|shelf| shelf.kind == MixKind::Recent)
+    };
+    assert!(!listed(&first), "one scan brought everything");
+    let mut slow = first.clone();
+    slow.push(added("z", 1_000 + FIRST_SCAN_SECS));
+    assert!(
+        !listed(&slow),
+        "the first scan of a big library takes hours"
+    );
+    slow.push(added("y", 1_001 + FIRST_SCAN_SECS));
+    assert!(listed(&slow));
+}
+
+#[test]
+fn a_genre_that_is_one_band_is_no_genre_mix() {
+    let of = |prefix: &str, count: usize, artist: &str, genre: &str| {
+        many(prefix, count, |id| MixTrack {
+            genres: vec![genre.to_owned()],
+            ..by(id, artist, artist)
+        })
+    };
+    // Two artists only; then three with one on 61 of 100.
+    let mut two = of("a", 30, "Kiss", "Glam");
+    two.extend(of("b", 30, "Slade", "Glam"));
+    assert!(genres(&two).is_empty());
+    let mut lopsided = of("a", 61, "Kiss", "Glam");
+    lopsided.extend(of("b", 20, "Slade", "Glam"));
+    lopsided.extend(of("c", 19, "Sweet", "Glam"));
+    assert!(genres(&lopsided).is_empty());
+    lopsided.extend(of("d", 2, "Sweet", "Glam"));
+    assert_eq!(genres(&lopsided).len(), 1);
+}
+
+#[test]
+fn a_value_with_several_genres_and_a_genre_spelled_two_ways_are_read_as_the_genres_they_are() {
+    let mut tracks = many("a", 15, |id| with_genres(id, &["Pop, Rock, Metal"]));
+    tracks.extend(many("b", 15, |id| with_genres(id, &["Heavy-Metal/metal"])));
+    tracks.extend(many("c", 20, |id| with_genres(id, &["Heavy Metal"])));
+    let found = genres(&tracks);
+    let listed: Vec<(&str, usize)> = found
+        .iter()
+        .map(|group| (group.name.as_str(), group.tracks.len()))
+        .collect();
+    assert_eq!(listed, [("Heavy Metal", 35), ("Metal", 30)]);
+}
+
+#[test]
+fn a_decade_leaves_out_what_is_marked_as_a_compilation() {
+    let mut tracks = many("a", MIN_GROUP_TRACKS, |id| from_year(id, Some(2021)));
+    assert_eq!(decades(&tracks).len(), 1);
+    tracks[0].compilation = true;
+    assert!(decades(&tracks).is_empty());
+}
+
+#[test]
+fn a_mix_names_the_artists_most_of_it_is_by() {
+    let mut tracks = many("a", 5, |id| by(id, "x", "The Kinks"));
+    tracks.extend(many("b", 4, |id| by(id, "y", "Kinks")));
+    tracks.extend(many("c", 6, |id| by(id, "z", "Free")));
+    tracks.extend(many("d", 3, |id| by(id, "w", "Bad Company")));
+    tracks.extend(many("e", 2, |id| by(id, "v", "Slade")));
+    let never = compute(&tracks, &[], NOW, utc(NOW));
+    assert_eq!(never[0].id, "never_played");
+    assert_eq!(never[0].artists.len(), NAMED_ARTISTS);
+    // Nine by the Kinks however they are spelled, then Free, then Bad Company.
+    assert_eq!(never[0].artists[0], "The Kinks", "as most files spell it");
+    assert_eq!(never[0].artists[1..], ["Free", "Bad Company"]);
+}
+
+#[test]
+fn the_artist_mixes_are_of_the_artists_played_most_each_once() {
+    let album = |prefix: &str, count: usize, id: &str, name: &str| {
+        many(prefix, count, |track| MixTrack {
+            album_artist: Some(name.to_owned()),
+            art: Some(format!("art-{prefix}")),
+            ..by(track, id, name)
+        })
+    };
+    let mut tracks = album("a", 4, "boc", "Blue Öyster Cult");
+    // Another spelling of the same band, a band with two tracks, and nobody's album.
+    tracks.extend(album("b", 3, "the-boc", "The Blue Öyster Cult"));
+    tracks.extend(album("c", 2, "two", "Two Songs"));
+    tracks.extend(album("d", 9, "va", "Various Artists"));
+    tracks.extend(album("e", 5, "kansas", "Kansas"));
+    tracks.extend(album("f", 6, "slade", "Slade"));
+    // Kansas on a soundtrack: the cover is still one of their own.
+    tracks.push(MixTrack {
+        album_artist: Some("Various Artists".to_owned()),
+        art: Some("art-soundtrack".to_owned()),
+        ..by("s1", "kansas", "Kansas")
+    });
+    let plays = [
+        play("e000", NOW - 10, true),
+        play("e001", NOW - 20, false),
+        play("a000", NOW - 30, true),
+    ];
+    let shelves = artist_shelves(&tracks, &plays, NOW, utc(NOW));
+    let listed: Vec<&str> = shelves.iter().map(|shelf| shelf.id.as_str()).collect();
+    assert_eq!(listed, ["artist:kansas", "artist:boc", "artist:slade"]);
+    assert_eq!(shelves[0].covers[0], "art-e");
+    assert_eq!(shelves[0].tracks.len(), 6);
 }

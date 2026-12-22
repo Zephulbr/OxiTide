@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LocalMixShelf, PageItem, PageSection } from "./api";
 import {
   composeHome,
+  homeMixes,
   isPersonalSection,
   localHome,
   splitHomeSections,
@@ -11,7 +12,7 @@ import {
 } from "./homeCompose";
 
 function shelf(kind: LocalMixShelf["kind"], id = kind as string): LocalMixShelf {
-  return { id, kind, parts: {}, track_count: 40, covers: [] };
+  return { id, kind, parts: {}, track_count: 40, covers: [], artists: [] };
 }
 
 function item(id: string, type: string): PageItem {
@@ -38,18 +39,11 @@ function compose(patch: Partial<HomeInput>): HomeBlock[] {
     shelves: HOME_ORDER,
     shelvesLoaded: true,
     sound: null,
-    analysisOn: null,
-    analysis: null,
     ...patch,
   });
 }
 
-/// The blocks as one readable line: `local:fresh(2)` is a shelf row with two cards.
-function outline(blocks: HomeBlock[]): string[] {
-  return blocks.map((block) =>
-    block.kind === "local-shelves" ? `local:${block.part}(${block.shelves.map((s) => s.kind).join(",")})` : block.kind,
-  );
-}
+const outline = (blocks: HomeBlock[]) => blocks.map((block) => block.kind);
 
 describe("the sources' states", () => {
   const info = (key: string, state: string) => ({ key, state }) as never;
@@ -73,48 +67,22 @@ describe("the sources' states", () => {
 });
 
 describe("composeHome", () => {
-  it("puts Local's fresh shelves first, TIDAL's personal rows next, the other Local shelves after, TIDAL's editorial last", () => {
-    expect(outline(compose({}))).toEqual([
-      "local:fresh(recent,on_repeat)",
-      "tidal-personal",
-      "local:more(rediscover,never_played,decade,genre)",
-      "tidal-editorial",
-    ]);
+  it("puts Local's one row first, TIDAL's personal rows next, TIDAL's editorial last", () => {
+    expect(outline(compose({}))).toEqual(["local-mixes", "tidal-personal", "tidal-editorial"]);
   });
 
-  it("is today's Home with Local off: TIDAL's personal rows, then its editorial rows", () => {
+  it("is TIDAL's Home with Local off", () => {
     expect(outline(compose({ local: "off", shelves: [], shelvesLoaded: false }))).toEqual([
       "tidal-personal",
       "tidal-editorial",
     ]);
-    // Even if shelves were somehow loaded, Local off shows none of them.
+    // Even if mixes were somehow loaded, Local off shows none of them.
     expect(outline(compose({ local: "off" }))).toEqual(["tidal-personal", "tidal-editorial"]);
   });
 
-  it("shows Local's shelves and one invitation when TIDAL is signed out", () => {
-    expect(outline(compose({ tidal: "signed_out" }))).toEqual([
-      "local:fresh(recent,on_repeat)",
-      "local:more(rediscover,never_played,decade,genre)",
-      "tidal-invite",
-    ]);
-  });
-
-  it("shows Local's shelves alone when TIDAL is off", () => {
-    expect(outline(compose({ tidal: "off" }))).toEqual([
-      "local:fresh(recent,on_repeat)",
-      "local:more(rediscover,never_played,decade,genre)",
-    ]);
-  });
-
-  it("leaves out a part with no shelf, keeping the order of the rest", () => {
-    const onlyMore = [shelf("genre", "genre:jazz")];
-    expect(outline(compose({ shelves: onlyMore }))).toEqual(["tidal-personal", "local:more(genre)", "tidal-editorial"]);
-    const onlyFresh = [shelf("on_repeat")];
-    expect(outline(compose({ shelves: onlyFresh }))).toEqual([
-      "local:fresh(on_repeat)",
-      "tidal-personal",
-      "tidal-editorial",
-    ]);
+  it("shows Local's row and one invitation when TIDAL is signed out, and the row alone with TIDAL off", () => {
+    expect(outline(compose({ tidal: "signed_out" }))).toEqual(["local-mixes", "tidal-invite"]);
+    expect(outline(compose({ tidal: "off" }))).toEqual(["local-mixes"]);
   });
 
   it("says there are no mixes yet only once the shelves have loaded and none exist", () => {
@@ -125,6 +93,38 @@ describe("composeHome", () => {
       "tidal-personal",
       "tidal-editorial",
     ]);
+    // A mix by sound is a mix.
+    const sound = { shelves: [shelf("flow", "flow:calm")], analysed: 7, needed: 7 };
+    expect(outline(compose({ shelves: [], sound, tidal: "off" }))).toEqual(["local-mixes"]);
+  });
+
+  it("picks a few of each kind for the row: what is played, what fits it by sound, then ways into the rest", () => {
+    const many = (kind: LocalMixShelf["kind"], count: number) =>
+      Array.from({ length: count }, (_, index) => shelf(kind, `${kind}:${index}`));
+    const shelves = [
+      shelf("recent"),
+      shelf("on_repeat"),
+      shelf("never_played"),
+      ...many("decade", 5),
+      ...many("genre", 5),
+      ...many("artist", 12),
+    ];
+    const sound = { shelves: [...many("similar", 2), ...many("flow", 3)], analysed: 7, needed: 7 };
+    expect(homeMixes(shelves, sound).map((mix) => mix.id)).toEqual([
+      "on_repeat",
+      "recent",
+      "similar:0",
+      "similar:1",
+      "never_played",
+      "flow:0",
+      "flow:1",
+      "flow:2",
+      "genre:0",
+      "genre:1",
+      "decade:0",
+      "decade:1",
+    ]);
+    expect(homeMixes(shelves, null)).toHaveLength(7);
   });
 
   it("shows nothing at all when no source can answer", () => {

@@ -1,28 +1,26 @@
-import { api, type LocalTags } from "./api";
+import { api, type IndexedTags } from "./api";
 import type { TrackRef } from "./refs";
 
-/// What a file is called in a list: its title, else its file name. `null` when neither could be
-/// read (the view words that). Both are tag values (or a user's file name): shown as text only.
-export function nameOf(file: LocalTags): string | null {
-  const title = file.tags?.title?.trim();
-  if (title) return title;
-  return file.file_name ?? null;
+/// What a file is called in a list: its title, else its file name. Both are tag values (or a
+/// user's file name): shown as text only.
+export function nameOf(file: Pick<IndexedTags, "title" | "file_name">): string {
+  return file.title?.trim() || file.file_name;
 }
 
 export interface FileNames {
   /// A ref → its name, `null` when the file could not be read. Absent until read.
   readonly names: Readonly<Record<string, string | null>>;
-  /// Reads the names of the refs not read yet (one `local_tags_read` for the lot: call it
+  /// Reads the names of the refs not read yet (one `local_tags_indexed` for the lot: call it
   /// with a page at a time).
   load(refs: readonly TrackRef[]): Promise<void>;
   /// Forgets what was read (the files were saved, or the list changed).
   clear(): void;
 }
 
-/// A cache of file names for the lists of tag health. The report carries refs only, and the
-/// backend reads a file's title from the file, so names are read lazily, a page at a time.
+/// A cache of file names for the lists of tag health. The report carries refs only, so names
+/// are read lazily, a page at a time.
 export function createFileNames(
-  read: (refs: TrackRef[]) => Promise<LocalTags[]> = (refs) => api.localTagsRead(refs),
+  read: (refs: TrackRef[]) => Promise<IndexedTags[]> = (refs) => api.localTagsIndexed(refs),
 ): FileNames {
   let names = $state.raw<Record<string, string | null>>({});
   let generation = 0;
@@ -38,7 +36,7 @@ export function createFileNames(
       if (wanted.length === 0) return;
       const mine = generation;
       for (const ref of wanted) pending.add(ref);
-      let files: LocalTags[] = [];
+      let files: IndexedTags[] = [];
       try {
         files = await read(wanted);
       } catch {

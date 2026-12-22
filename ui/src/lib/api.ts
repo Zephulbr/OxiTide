@@ -1148,6 +1148,7 @@ export type TagHealthKind =
   | "missing_title"
   | "missing_artist"
   | "missing_album"
+  | "missing_year"
   | "missing_cover"
   | "missing_track_number"
   | "duplicate_track_number"
@@ -1160,19 +1161,29 @@ export type TagHealthKind =
   | "near_duplicate_album_title"
   | "near_duplicate_album_artist"
   | "near_duplicate_artist"
-  | "not_reliable";
+  | "near_duplicate_genre"
+  | "several_genres"
+  | "not_reliable"
+  | "maybe_compilation";
 /** One value of a field and the files that carry it; `value` is `null` when the field is missing. */
 export interface TagHealthValue {
   value: string | null;
   count: number;
   files: TrackRef[];
+  /** `several_genres` only: the genres the value lists, `keep` for those picked to begin with. */
+  parts?: TagHealthGenrePart[];
+}
+export interface TagHealthGenrePart {
+  name: string;
+  keep: boolean;
 }
 export type TagHealthFixKind =
   | "most_common_value"
   | "set_album_artist"
   | "number_in_order"
   | "most_common_spelling"
-  | "use_folder_image";
+  | "use_folder_image"
+  | "mark_compilation";
 /** A one-click fix: pass `edits` to `localTagsWrite` unchanged. Only files that change are listed. */
 export interface TagHealthFix {
   kind: TagHealthFixKind;
@@ -1188,10 +1199,15 @@ export interface TagHealthIssue {
   /** An album ref, `folder:<id>`, `albumdir:<id>`, or a library-wide group's normalised name. */
   subject: string;
   album: AlbumRef | null;
+  /** Empty for `several_genres`, which is about no one thing. */
   label: string;
+  /** Who the album is by, for an issue about one album. */
+  artist: string | null;
+  /** Covers for the row (at most three), the one on most of the files first. */
+  art: ArtRef[];
   /** In album order. */
   files: TrackRef[];
-  /** Each value of an inconsistency or near-duplicate, the commonest first; empty otherwise. */
+  /** Each value of an inconsistency, a near-duplicate or `several_genres`, the commonest first; empty otherwise. */
   values: TagHealthValue[];
   fix: TagHealthFix | null;
 }
@@ -1199,6 +1215,8 @@ export interface TagHealthIssue {
 export interface TagHealth {
   /** Not ignored. */
   issues: TagHealthIssue[];
+  /** What may be right as it is (`maybe_compilation`), not ignored: listed apart, never counted. */
+  hints: TagHealthIssue[];
   /** Ignored and still present, to be listed apart. */
   ignored: TagHealthIssue[];
   /** `issues.length`. */
@@ -1207,6 +1225,25 @@ export interface TagHealth {
   tracks: number;
   /** Unix milliseconds; 0 when there was no pass (Local off or not set up). */
   computed_at: number;
+}
+/** What the index knows of one file's tags (`local_tags_indexed`): what a fix would replace. */
+export interface IndexedTags {
+  ref: TrackRef;
+  file_name: string;
+  title: string | null;
+  artists: string[];
+  album: string | null;
+  album_ref: AlbumRef | null;
+  album_artist: string | null;
+  track_number: number | null;
+  track_total: number | null;
+  disc_number: number | null;
+  disc_total: number | null;
+  year: number | null;
+  genres: string[];
+  compilation: boolean;
+  art: ArtRef | null;
+  cover: "none" | "embedded" | "folder";
 }
 /** After each recompute and each ignore change; `count` is the issues shown. */
 export interface TagHealthChanged {
@@ -1249,8 +1286,13 @@ export interface LocalMixShelf {
   /** The tracks the mix plays (at most 100, a sound mix at most 50); also the `total` of its
    *  page, and 0 on an empty one. */
   track_count: number;
-  /** Up to four distinct local covers, in track order. */
+  /** Up to four distinct local covers, in track order. An artist mix has one of the artist's
+   *  own albums first. */
   covers: ArtRef[];
+  /** The artists most of its tracks are by, at most three. */
+  artists: string[];
+  /** An artist mix: the picture looked up for the artist (V2-D44), when there is one. */
+  picture?: ArtRef;
 }
 /** Why a mix page has no tracks (a *Similar vibe* mix that cannot be made). Data: the UI
  *  words it. `seed_not_analysed`: the seed waits for the analysis; `analysis_off`: it is not
@@ -2071,13 +2113,17 @@ export const api = {
   /** The tag-health issues of the Local library (cached; the first call computes them), each
    *  with its one-click fix when there is one. Empty with Local off. Writes nothing. */
   localTagHealth: () => invoke<TagHealth>("local_tag_health"),
+  /** The tags of local tracks as the index has them, without opening a file (`localTagsRead`
+   *  reads the files). A track not in the index is left out. */
+  localTagsIndexed: (refs: TrackRef[]) => invoke<IndexedTags[]>("local_tags_indexed", { refs }),
   /** Sets an issue aside (stored in `library.db`, so it is backed up). */
   localTagHealthIgnore: (subject: string, kind: TagHealthKind) =>
     invoke<void>("local_tag_health_ignore", { subject, kind }),
   /** Takes an issue off the ignored list. */
   localTagHealthUnignore: (subject: string, kind: TagHealthKind) =>
     invoke<void>("local_tag_health_unignore", { subject, kind }),
-  /** The shelves the Local library and play history earn today, in Home's order. Empty with
+  /** The shelves the Local library and play history earn today (a TIDAL play counts for the
+   *  library's own copy of the song), in Home's order, then the artist mixes. Empty with
    *  Local off or not set up; a shelf below its minimum is not listed. Also on the phone. */
   localMixes: () => invoke<LocalMixShelf[]>("local_mixes"),
   /** One mix and a page of its tracks (limit clamped to 1..=200). `order` defaults to the day's;

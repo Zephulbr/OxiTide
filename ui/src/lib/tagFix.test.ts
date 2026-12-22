@@ -1,21 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import type { LocalTags, TagEdit, TagFailure, TagProgress, TagReport } from "./api";
+import type { TagEdit, TagFailure, TagHealthIssue, TagProgress, TagReport } from "./api";
 import type { TrackRef } from "./refs";
-import { FILES_FIRST, FILES_MORE, createTagFix, type TagFixDeps } from "./tagFix.svelte";
-import { FIXES, edit, fix, issue } from "./tagHealthFixtures";
+import { createTagFix, type TagFixDeps } from "./tagFix.svelte";
+import { FIXES, edit, fix, indexed, issue } from "./tagHealthFixtures";
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-const file = (ref: TrackRef, title: string | null): LocalTags => ({
-  ref,
-  file_name: `${ref.slice(6)}.flac`,
-  format: "flac",
-  editable: true,
-  reason: null,
-  error: null,
-  tags: title === null ? null : ({ title } as LocalTags["tags"]),
-  cover: null,
-});
 
 const report = (over: Partial<TagReport> = {}): TagReport => ({
   job: "j",
@@ -39,7 +28,7 @@ const failure = (ref: TrackRef, over: Partial<TagFailure> = {}): TagFailure => (
 function rig(write?: (job: string, edits: TagEdit[]) => Promise<TagReport>) {
   let progress: ((event: TagProgress) => void) | null = null;
   const deps: TagFixDeps = {
-    read: vi.fn(async (refs: TrackRef[]) => refs.map((ref) => file(ref, `Title of ${ref.slice(6)}`))),
+    read: vi.fn(async (refs: TrackRef[]) => refs.map((ref) => indexed(ref))),
     write: vi.fn(write ?? (async (_job: string, list: TagEdit[]) => report({ saved: list.map((entry) => entry.ref) }))),
     restore: vi.fn(async (ref) => ({ ref, favorites_moved: [] })),
     onProgress: vi.fn(async (handler) => {
@@ -53,7 +42,7 @@ function rig(write?: (job: string, edits: TagEdit[]) => Promise<TagReport>) {
 }
 
 describe("the one-click fix", () => {
-  it("opens only for an issue that has a fix, and reads the first files' titles", async () => {
+  it("opens only for an issue that has a fix, and reads what its files say now", async () => {
     const { fix: dialog, deps } = rig();
     dialog.open(issue("missing_title", "A"));
     expect(dialog.phase).toBe("closed");
@@ -63,28 +52,32 @@ describe("the one-click fix", () => {
     const entry = issue("inconsistent_year", "A", { fix: FIXES.year() });
     dialog.open(entry);
     expect(dialog.phase).toBe("confirm");
+    expect(dialog.mode).toBe("fix");
     expect(dialog.edits).toBe(entry.fix?.edits);
+    expect(dialog.nowLoaded).toBe(false);
     await settle();
     expect(deps.read).toHaveBeenCalledWith(["local:a", "local:b"]);
-    expect(dialog.names["local:a"]).toBe("Title of a");
+    expect(dialog.nowLoaded).toBe(true);
+    expect(dialog.now.get("local:a")?.year).toBe(2019);
   });
 
-  it("names a file by its title, else its file name, and lists more files a page at a time", async () => {
-    const many = Array.from({ length: 80 }, (_, index) => edit(`f${index}`, { year: { set: "1969" } }));
+  it("still opens, and still writes, when what the files say now cannot be read", async () => {
     const { fix: dialog, deps } = rig();
-    vi.mocked(deps.read).mockImplementation(async (refs) =>
-      refs.map((ref) => file(ref, ref === "local:f0" ? null : `T ${ref}`)),
-    );
-    dialog.open(issue("inconsistent_year", "A", { fix: fix("most_common_value", many) }));
+    vi.mocked(deps.read).mockRejectedValue(new Error("the library is closed"));
+    dialog.open(issue("inconsistent_year", "A", { fix: FIXES.year() }));
     await settle();
-    expect(dialog.shown).toBe(FILES_FIRST);
-    expect(vi.mocked(deps.read).mock.calls[0][0]).toHaveLength(FILES_FIRST);
-    expect(dialog.names["local:f0"]).toBe("f0.flac");
-    dialog.showMore();
+    expect(dialog.nowLoaded).toBe(true);
+    expect(dialog.now.size).toBe(0);
+    await dialog.apply();
+    expect(deps.write).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops an answer that belongs to a dialog closed since", async () => {
+    const { fix: dialog } = rig();
+    dialog.open(issue("inconsistent_year", "A", { fix: FIXES.year() }));
+    dialog.close();
     await settle();
-    expect(dialog.shown).toBe(FILES_FIRST + FILES_MORE);
-    // Only the files not read yet are asked for.
-    expect(vi.mocked(deps.read).mock.calls[1][0]).toHaveLength(FILES_MORE);
+    expect(dialog.now.size).toBe(0);
   });
 
   it("writes nothing until confirmed, then passes the fix's own edits, unchanged", async () => {
@@ -193,5 +186,103 @@ describe("the one-click fix", () => {
     await dialog.restore("local:a");
     expect(dialog.restoreErrors["local:a"]).toBe("original_exists");
     expect(dialog.failed).toHaveLength(1);
+  });
+});
+
+describe("several fixes at once", () => {
+  const year = () => issue("inconsistent_year", "Year", { fix: FIXES.year() });
+  const spelling = () =>
+    issue("near_duplicate_artist", "Artist", {
+      fix: fix("most_common_spelling", [
+        edit("b", { artists: { set: ["The Beatles"] } }),
+        edit("c", { artists: { set: ["The Beatles"] } }),
+      ]),
+    });
+
+  it("writes each file once, its changes joined, and only the ticked fixes", async () => {
+    const { fix: dialog, deps } = rig();
+    const list = [spelling(), issue("missing_year", "No fix"), year()];
+    dialog.openAll("review", list);
+    expect(dialog.issues).toHaveLength(2);
+    expect(dialog.tickedCount).toBe(2);
+    expect(dialog.edits).toEqual([
+      edit("b", { artists: { set: ["The Beatles"] }, year: { set: "1969" } }),
+      edit("c", { artists: { set: ["The Beatles"] } }),
+      edit("a", { year: { set: "1969" } }),
+    ]);
+
+    dialog.toggle(list[2]);
+    expect(dialog.isTicked(list[2])).toBe(false);
+    expect(dialog.edits).toBe(list[0].fix?.edits);
+    dialog.toggle(list[0]);
+    expect(dialog.edits).toEqual([]);
+    await dialog.apply();
+    expect(deps.write).not.toHaveBeenCalled();
+    dialog.toggle(list[2]);
+    await dialog.apply();
+    expect(vi.mocked(deps.write).mock.calls[0][1]).toBe(list[2].fix?.edits);
+  });
+
+  it("does not open with nothing to fix, and forgets the ticks when it closes", () => {
+    const { fix: dialog } = rig();
+    dialog.openAll("review", [issue("missing_year", "No fix")]);
+    expect(dialog.phase).toBe("closed");
+    const entry = year();
+    dialog.openAll("review", [entry, spelling()]);
+    dialog.toggle(entry);
+    dialog.close();
+    dialog.openAll("review", [entry, spelling()]);
+    expect(dialog.isTicked(entry)).toBe(true);
+  });
+});
+
+describe("Tidy genres", () => {
+  const several = (): TagHealthIssue =>
+    issue("several_genres", "", {
+      files: ["local:a", "local:b", "local:c"],
+      values: [
+        {
+          value: "Pop, Rock, Metal",
+          count: 2,
+          files: ["local:a", "local:b"],
+          parts: [
+            { name: "Pop", keep: false },
+            { name: "Rock", keep: false },
+            { name: "Metal", keep: true },
+          ],
+        },
+        {
+          value: "Hard Rock/AOR",
+          count: 1,
+          files: ["local:c"],
+          parts: [
+            { name: "Hard Rock", keep: true },
+            { name: "AOR", keep: true },
+          ],
+        },
+      ],
+    });
+
+  it("starts with the picks the check made and writes each value's genres one by one", async () => {
+    const { fix: dialog, deps } = rig();
+    dialog.openTidy(several());
+    expect(dialog.mode).toBe("tidy");
+    expect(dialog.picks).toEqual([["Metal"], ["Hard Rock", "AOR"]]);
+    // Picked last, still written in the value's own order.
+    dialog.togglePick(0, "Rock");
+    dialog.togglePick(1, "AOR");
+    await dialog.apply();
+    expect(vi.mocked(deps.write).mock.calls[0][1]).toEqual([
+      edit("a", { genres: { set: ["Rock", "Metal"] } }),
+      edit("b", { genres: { set: ["Rock", "Metal"] } }),
+      edit("c", { genres: { set: ["Hard Rock"] } }),
+    ]);
+  });
+
+  it("leaves the files of a value with no pick as they are", () => {
+    const { fix: dialog } = rig();
+    dialog.openTidy(several());
+    dialog.togglePick(0, "Metal");
+    expect(dialog.edits.map((entry) => entry.ref)).toEqual(["local:c"]);
   });
 });

@@ -9,9 +9,10 @@ use oxitide_core::AlbumRef;
 use xxhash_rust::xxh3::Xxh3;
 
 use super::load::File;
+use super::split::{self, Folders};
 use super::{
-    names, numbers, CoverFrom, Fix, FixChange, FixEdit, FixKind, Issue, IssueKind, Options, Set,
-    ValueCount,
+    compilations, genres, names, numbers, CoverFrom, Fix, FixChange, FixEdit, FixKind, Issue,
+    IssueKind, Options, Set, ValueCount, ROW_COVERS,
 };
 use crate::audio_key::LOCAL_SOURCE_KEY;
 use crate::base32::base32_encode;
@@ -29,6 +30,7 @@ pub(super) struct Group<'a> {
 /// Runs every check. `files` may come in any order.
 pub(super) fn analyze(mut files: Vec<File>, options: Options) -> Vec<Issue> {
     files.sort_by(|a, b| a.album_id.cmp(&b.album_id).then_with(|| album_order(a, b)));
+    let folders = Folders::new(&files);
     let mut issues = Vec::new();
 
     let mut albums: Vec<Group<'_>> = Vec::new();
@@ -63,7 +65,7 @@ pub(super) fn analyze(mut files: Vec<File>, options: Options) -> Vec<Issue> {
 
     for group in &albums {
         per_file(group, &mut issues);
-        album_checks(group, options, &mut issues);
+        album_checks(group, options, &folders, &mut issues);
     }
     for (key, files) in loose {
         let label = match files.first() {
@@ -86,8 +88,10 @@ pub(super) fn analyze(mut files: Vec<File>, options: Options) -> Vec<Issue> {
             None,
         ));
     }
-    issues.extend(inconsistent_album_artists(&files));
-    issues.extend(names::near_duplicates(&files));
+    issues.extend(inconsistent_album_artists(&files, &folders));
+    issues.extend(names::near_duplicates(&files, &folders));
+    issues.extend(genres::several(&files));
+    describe(&mut issues, &files);
 
     issues.sort_by(|a, b| {
         a.kind
@@ -96,6 +100,30 @@ pub(super) fn analyze(mut files: Vec<File>, options: Options) -> Vec<Issue> {
             .then_with(|| a.subject.cmp(&b.subject))
     });
     issues
+}
+
+/// Gives each issue what its row shows besides the label: covers, and for one album who it
+/// is by. An album with no album artist and several artists is by nobody in particular.
+fn describe(issues: &mut [Issue], files: &[File]) {
+    let by_track: HashMap<&str, &File> = files.iter().map(|f| (f.track.as_str(), f)).collect();
+    for issue in issues {
+        let own: Vec<&File> = issue
+            .files
+            .iter()
+            .filter_map(|track| by_track.get(track.id()).copied())
+            .collect();
+        let covers = tally(own.iter().filter_map(|file| Some((*file, file.art_ref()?))));
+        issue.art = covers
+            .into_iter()
+            .take(ROW_COVERS)
+            .map(|cover| cover.key)
+            .collect();
+        let one_album = issue.album.is_some() || issue.kind == IssueKind::InconsistentAlbumArtist;
+        if one_album && issue.kind != IssueKind::MissingAlbumArtist {
+            issue.artist = Some(commonest(own.iter().filter_map(|file| file.by())))
+                .filter(|by| !by.is_empty());
+        }
+    }
 }
 
 /// Disc, then track (a file without either last), then where the file is: the order an
@@ -155,6 +183,8 @@ pub(super) fn make(
         subject: group.subject.clone(),
         album: group.album.clone(),
         label: group.label.clone(),
+        artist: None,
+        art: Vec::new(),
         files: files.iter().map(|file| file.track_ref()).collect(),
         values,
         fix,
@@ -212,6 +242,7 @@ pub(super) fn values<K>(
             value: show(tally),
             count: u32::try_from(tally.files.len()).unwrap_or(u32::MAX),
             files: tally.files.iter().map(|file| file.track_ref()).collect(),
+            parts: Vec::new(),
         })
         .collect()
 }
@@ -275,14 +306,39 @@ fn per_file(group: &Group<'_>, issues: &mut Vec<Issue>) {
 // ---------------------------------------------------------------------------
 // Per album
 
-fn album_checks(group: &Group<'_>, options: Options, issues: &mut Vec<Issue>) {
+fn album_checks(group: &Group<'_>, options: Options, folders: &Folders, issues: &mut Vec<Issue>) {
+    let flat = flat_folder(group, folders);
     missing_cover(group, options, issues);
+    missing_album_artist(group, flat, issues);
+    if flat && split::numbers_clash(split::by_artist(&group.files).iter().map(Vec::as_slice)) {
+        // Several albums that only look like one: their years, genres and numbers differ
+        // because they should. The album artist, once set, parts them.
+        return;
+    }
     numbers::check(group, issues);
-    missing_album_artist(group, issues);
+    if group.files.iter().all(|file| file.year.is_none()) {
+        issues.push(make(
+            IssueKind::MissingYear,
+            group,
+            &group.files,
+            Vec::new(),
+            None,
+        ));
+    }
     inconsistent_year(group, issues);
     inconsistent_genre(group, issues);
     inconsistent_disc_total(group, issues);
     inconsistent_track_total(group, issues);
+    compilations::check(group, issues);
+}
+
+/// Whether the index made this album from a folder that holds other albums too. An album
+/// with no album artist is grouped by its folder and its title, so there it can hold the
+/// files of several albums.
+fn flat_folder(group: &Group<'_>, folders: &Folders) -> bool {
+    group.files.first().is_some_and(|file| {
+        file.album_artist_text().is_none() && !folders.is_one_album(&file.folder_key())
+    })
 }
 
 /// A file with no cover at all, or with only the folder's image (no embedded cover: the
@@ -323,7 +379,10 @@ fn missing_cover(group: &Group<'_>, options: Options, issues: &mut Vec<Issue>) {
 
 /// No album artist on an album whose tracks have more than one artist. The fix names
 /// the one artist that is on more than half the album's tracks, when there is one.
-fn missing_album_artist(group: &Group<'_>, issues: &mut Vec<Issue>) {
+///
+/// In a flat folder the other files may be another album. When their numbers say they are,
+/// the fix is for the artist's own files; when nothing says so, there is no fix.
+fn missing_album_artist(group: &Group<'_>, flat: bool, issues: &mut Vec<Issue>) {
     let lacking: Vec<&File> = group
         .files
         .iter()
@@ -365,10 +424,20 @@ fn missing_album_artist(group: &Group<'_>, issues: &mut Vec<Issue>) {
             if name.is_empty() {
                 return None;
             }
+            let (own, others): (Vec<&File>, Vec<&File>) = lacking
+                .iter()
+                .partition(|file| file.credits.iter().any(|credit| credit.artist == *id));
+            let targets = if !flat || others.is_empty() {
+                &lacking
+            } else if split::numbers_clash([own.as_slice(), others.as_slice()]) {
+                &own
+            } else {
+                return None;
+            };
             build_fix(
                 FixKind::SetAlbumArtist,
                 Some(name.clone()),
-                lacking.iter().map(|file| {
+                targets.iter().map(|file| {
                     (
                         *file,
                         FixChange {
@@ -593,7 +662,10 @@ fn inconsistent_track_total(group: &Group<'_>, issues: &mut Vec<Issue>) {
 /// is grouped by its album artist), so this is the "one album, two album artists" the
 /// user sees. Spelling-only differences are a near-duplicate album artist instead; this
 /// reports a real difference, or a missing album artist on some files.
-fn inconsistent_album_artists(files: &[File]) -> Vec<Issue> {
+///
+/// In a folder that holds several albums, only files that name the same artist are looked
+/// at together (`split`).
+fn inconsistent_album_artists(files: &[File], folders: &Folders) -> Vec<Issue> {
     let mut groups: HashMap<(String, String), Vec<&File>> = HashMap::new();
     for file in files {
         if let Some(title) = file.album_title_text() {
@@ -609,54 +681,88 @@ fn inconsistent_album_artists(files: &[File]) -> Vec<Issue> {
             continue;
         }
         group.sort_by(|a, b| album_order(a, b));
-        let tallies = tally(group.iter().map(|file| (*file, file.album_artist_key())));
-        if tallies.len() < 2 {
-            continue;
+        if folders.is_one_album(&folder) {
+            issues.extend(split_album(group, &[&folder, &title], false));
+        } else {
+            for part in split::by_artist(&group) {
+                issues.extend(split_album(part, &[&folder, &title], true));
+            }
         }
-        let spelling = |tally: &Tally<'_, String>| {
-            tally.files[0]
-                .album_artist_text()
-                .map(|text| text.trim().to_owned())
-        };
-        let fix = leader(&tallies)
-            .filter(|lead| !lead.key.is_empty())
-            .and_then(|lead| {
-                let name = commonest(
-                    lead.files
-                        .iter()
-                        .filter_map(|file| file.album_artist_text()),
-                );
-                build_fix(
-                    FixKind::MostCommonValue,
-                    Some(name.clone()),
-                    tallies
-                        .iter()
-                        .filter(|other| other.key != lead.key)
-                        .flat_map(|other| other.files.iter().copied())
-                        .map(|file| {
-                            (
-                                file,
-                                FixChange {
-                                    album_artist: Some(Set::Set(name.clone())),
-                                    ..FixChange::default()
-                                },
-                            )
-                        }),
-                )
-            });
-        let group_info = Group {
-            subject: hashed("albumdir", &[&folder, &title]),
-            album: None,
-            label: commonest(group.iter().filter_map(|file| file.album_title_text())),
-            files: group,
-        };
-        issues.push(make(
-            IssueKind::InconsistentAlbumArtist,
-            &group_info,
-            &group_info.files,
-            values(&tallies, spelling),
-            fix,
-        ));
     }
     issues
+}
+
+/// The issue of one album whose files name different album artists; none when they agree.
+/// `key` is the folder and the title. In a flat folder, files whose numbers clash are two
+/// albums and no issue, and the fix is offered only when every file it changes is by the
+/// artist it writes. Elsewhere a clash only takes the fix away.
+fn split_album(files: Vec<&File>, key: &[&str], flat: bool) -> Option<Issue> {
+    let tallies = tally(files.iter().map(|file| (*file, file.album_artist_loose())));
+    if tallies.len() < 2 {
+        return None;
+    }
+    let clash = split::numbers_clash(tallies.iter().map(|tally| tally.files.as_slice()));
+    if clash && flat {
+        return None;
+    }
+    let others = |lead: &Tally<'_, String>| -> Vec<&File> {
+        tallies
+            .iter()
+            .filter(|other| other.key != lead.key)
+            .flat_map(|other| other.files.iter().copied())
+            .collect()
+    };
+    let fix = leader(&tallies)
+        .filter(|lead| !clash && !lead.key.is_empty())
+        .map(|lead| (lead, others(lead)))
+        .filter(|(lead, others)| {
+            !flat
+                || others
+                    .iter()
+                    .all(|file| file.first_artist().as_ref() == Some(&lead.key))
+        })
+        .and_then(|(lead, others)| {
+            let name = commonest(
+                lead.files
+                    .iter()
+                    .filter_map(|file| file.album_artist_text()),
+            );
+            build_fix(
+                FixKind::MostCommonValue,
+                Some(name.clone()),
+                others.into_iter().map(|file| {
+                    (
+                        file,
+                        FixChange {
+                            album_artist: Some(Set::Set(name.clone())),
+                            ..FixChange::default()
+                        },
+                    )
+                }),
+            )
+        });
+    // A flat folder can have several such albums of one title: the artist tells them apart.
+    let mut artists = tallies.iter().map(|tally| tally.key.as_str());
+    let subject = match artists.find(|artist| flat && !artist.is_empty()) {
+        Some(artist) => hashed("albumdir", &[key[0], key[1], artist]),
+        None => hashed("albumdir", key),
+    };
+    let shown = values(&tallies, |tally| {
+        tally.files[0]
+            .album_artist_text()
+            .map(|text| text.trim().to_owned())
+    });
+    let group = Group {
+        subject,
+        album: None,
+        label: commonest(files.iter().filter_map(|file| file.album_title_text())),
+        files,
+    };
+    Some(make(
+        IssueKind::InconsistentAlbumArtist,
+        &group,
+        &group.files,
+        shown,
+        fix,
+    ))
 }

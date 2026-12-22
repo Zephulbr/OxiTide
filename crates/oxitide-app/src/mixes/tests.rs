@@ -67,6 +67,10 @@ impl MixHost for Host {
         self.plays.clone()
     }
 
+    fn other_plays(&self) -> Vec<super::rules::OtherPlay> {
+        Vec::new()
+    }
+
     fn now(&self) -> i64 {
         NOW
     }
@@ -91,7 +95,7 @@ fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
 }
 
 /// A state whose Local source is open over `count` tracks of one genre, three of them by
-/// one artist, and has its mixes attached over `plays`.
+/// one artist and the rest by three others, and has its mixes attached over `plays`.
 fn state_with(name: &str, count: usize, plays: Vec<Play>) -> AppState {
     state_analysed(name, count, plays, 0, true)
 }
@@ -123,7 +127,8 @@ fn state_analysed(
         } else if n < 3 {
             ("Ann".to_owned(), "Album".to_owned())
         } else {
-            ("Bob".to_owned(), "Album".to_owned())
+            let others = ["Bob", "Cat", "Dan"];
+            (others[n % 3].to_owned(), "Album".to_owned())
         };
         let tags = FileTags {
             title: Some(format!("Title {n:03}")),
@@ -217,7 +222,8 @@ fn local_play(n: u128, at: i64) -> Play {
 #[test]
 fn the_shelves_come_from_the_index_and_a_shelf_below_its_minimum_is_left_out() {
     let state = state_with("mixes-shelves", 40, Vec::new());
-    let shelves = block_on(shelves(&state)).unwrap();
+    let all = block_on(shelves(&state)).unwrap();
+    let shelves = &all[..3];
     let listed: Vec<(&str, &str)> = shelves
         .iter()
         .map(|shelf| (shelf.id.as_str(), shelf.kind))
@@ -225,16 +231,25 @@ fn the_shelves_come_from_the_index_and_a_shelf_below_its_minimum_is_left_out() {
     assert_eq!(
         listed,
         [
-            ("recent", "recent"),
             ("never_played", "never_played"),
             ("decade:1990", "decade"),
             ("genre:rock", "genre"),
         ],
-        "no plays: nothing on repeat or to rediscover"
+        "no plays: nothing on repeat or to rediscover, and one scan: nothing recent"
     );
+    // The artist mixes follow, those with the most tracks first while nothing was played.
+    let artists: Vec<&str> = all[3..]
+        .iter()
+        .map(|shelf| shelf.parts.artist.as_ref().unwrap().name.as_str())
+        .collect();
+    assert_eq!(artists, ["Bob", "Cat", "Dan", "Ann"]);
+    assert!(all[3..]
+        .iter()
+        .all(|shelf| shelf.kind == "artist" && shelf.picture.is_none()));
     let genre = shelves.iter().find(|shelf| shelf.kind == "genre").unwrap();
     assert_eq!(genre.parts.genre.as_deref(), Some("Rock"));
     assert_eq!(genre.track_count, 40);
+    assert_eq!(genre.artists.len(), 3);
     let decade = shelves.iter().find(|shelf| shelf.kind == "decade").unwrap();
     assert_eq!(decade.parts.decade, Some(1990));
     // The wire shape the UI words: title parts as data, no sentence.
@@ -247,14 +262,15 @@ fn the_shelves_come_from_the_index_and_a_shelf_below_its_minimum_is_left_out() {
     );
     assert_eq!(wire["track_count"], 40);
 
-    // Genres and decades need 25 tracks; ten earn only the other two.
+    // Genres and decades need 25 tracks; ten earn only the unplayed ones and the artists'.
     let small = state_with("mixes-small", 10, Vec::new());
     let ids: Vec<String> = block_on(super::shelves(&small))
         .unwrap()
         .into_iter()
+        .filter(|shelf| shelf.kind != "artist")
         .map(|shelf| shelf.id)
         .collect();
-    assert_eq!(ids, ["recent", "never_played"]);
+    assert_eq!(ids, ["never_played"]);
     let tiny = state_with("mixes-tiny", 9, Vec::new());
     assert!(block_on(super::shelves(&tiny)).unwrap().is_empty());
 }

@@ -1403,46 +1403,60 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   Settings → Sources; hidden, the sidebar shows no dot or number anywhere. The card's description
   gives the count either way, and its *Review* button opens the page. The Hi-Fi Rack shell has no
   sidebar, so there the Settings row is the way in.
-- **Page**: the usual heading with a 14px line under it ("3 issues in 120 files checked"). The issues
-  are grouped by kind, 16 kinds in a fixed order. A kind is a 15px 600-weight heading button (a
-  16px chevron, its name, a pill count on `--surface-3`) that folds its group, with a 13px
-  `--text-muted` one-line explanation under it. The list and the Ignored section stop at 960px, so
-  on a wide window each row's actions sit by its album. Beneath each kind, one row per issue on a
-  two-column grid: the row's button (chevron, the album or folder as the issue calls it with
-  ellipsis, "12 files" in 12px `--text-muted`) and the actions, in order of weight:
-  - the one-click fix, where there is one, worded as its change ("Set year to 1969", "Set album
-    artist to “Aerosmith”", "Number tracks in order", "Use the folder image"; *Fix now* only for a
-    change no wording covers) as the primary compact `Button` with `wrench`. Its value is read from
-    the change itself, as the dialog reads it; a long one is cut with an ellipsis at 340px, the
-    whole text in the tooltip and the accessible name;
-  - *Edit tags…* with `pencil` (the secondary compact `Button`, the `.tool-btn` recipe), which opens
-    the tag editor with the change filled in;
-  - *Ignore*, a quiet text button (`eye-off`, 13px `--text-muted`, `--text` on hover).
-
-  `sparkles` is kept for local mixes and "similar". A hovered or open row sits on `--surface-2`.
-  Under 560px of page width (a container query) the actions drop under the label. An open row
-  lists, indented under the label, the values an
-  inconsistency found with how many files carry each ("1969 · 8 files", "Not set · 2 files"), then
-  the files by title (13px, ellipsis), 20 at first and *Show 50 more* below.
+- **Page** (redrawn 2026-12-22): the usual heading with a 14px line under it ("3 issues in 120 files
+  checked", then a 13px `clock` and how long ago), *Rescan* on the right (disabled while Local scans)
+  and, with two fixes or more, the primary *Review 3 fixes*. Heading, list and Ignored section stop at
+  960px. The issues are in sections by what they do to the library: *Splits your library* (one thing
+  under two names, several genres in one value), *Differs inside an album*, *Missing*, *Tags cannot be
+  edited*. A section is a 16px heading button (its name, a pill count on `--surface-3`, a 15px muted
+  chevron) that folds it, a 13px `--text-muted` line, and its rows in one panel (`--surface-1`, a
+  `--line` border, `--radius-card`, hairlines between rows).
+- **A row** (`TagHealthRow`): a 44px picture, the text, the action, a `…` menu.
+  - The picture (`TagThumb`): the album's cover; up to three covers as a stack when the issue is the
+    whole library's; a dashed square with the `image` icon when a cover is what is missing.
+  - The text: the title at 600, small print beside it (who the album is by, else the kind: "Genre
+    spelled two ways") and a 14px chevron; under it the values found as 12px chips on
+    `--surface-sunken` with their number of files, at most three and "8 more", the one the fix
+    writes with a check and a 60% accent outline; or, with no values, what is missing ("No cover in
+    1 file").
+  - One action leads: the one-click fix worded as its change ("Use “Punk Rock”", "Set year to 1969";
+    *Fix now* only for a change no wording covers) or *Tidy genres…*, primary with `wrench`; else
+    *Edit tags…*, secondary with `pencil`. The fix's value is read from the change itself, as the
+    dialog reads it; a long one is cut at 300px, the whole text in the tooltip and the accessible name.
+    The menu has the rest: *Edit tags…* and *Ignore*.
+  - A hovered or open row sits on `--surface-2`. Open, it explains the kind and lists the values with
+    their files, then the files by title, 20 at first and *Show 50 more*. Under 560px of page width (a
+    container query) the action drops under the text.
+- **Worth a look**: hints that may be right as they are, one row in a dashed panel with no fill, "Not
+  counted" beside the heading: "8 albums look like compilations" with *Mark as compilations…*. They are in
+  no count, and the page still says *Your tags look good* when only hints are left.
 - **Long lists**: only a window of rows is in the page (the first 100, 100 more whenever the end of the
   list scrolls into view), as the Local lists page, so thousands of issues stay smooth. A refresh keeps
-  which kinds are folded and which rows are open.
+  which sections are folded and which rows are open.
 - **Ignored**: a folded section at the end ("Ignored (4)", the same heading button) that opens to a
   muted explanation and one row each (label, kind, *Undo* with `undo-2`, the same compact `Button`).
 - **Empty states**: Local off or without folders (text and *Set up Local*), a library with no finished
   check yet, "Your tags look good" (an h2 with the number of files checked under it in `--text-muted`), and a failed read (the shared error line with *Retry*, above the last good list when there is
   one).
-- **Fix dialog** (`TagFixDialog.svelte`, the shared `Modal` in its `form` layout, 600px, 94vw at
-  most): the one-click fix shows its exact change before anything is written. The title and the
-  `DialogFooter` stay in view and only the change scrolls between them. A line says how many files it
-  changes, the issue's label follows in `--text-muted`, then a *The change* block on `--surface-2`
-  (`--line` border, `--radius-control`) of field and new value pairs (values 600-weight), and the files
-  by title as bordered rows (36px, alternate rows faintly on `--surface-2`). When every file gets its
-  own value (numbering) the block is replaced by "What changes in each file" and each file's row
-  carries its value on the right in tabular figures. A line says how many files are left out because
-  their identity depends on their tags. The footer holds Cancel and *Apply fix* (`wrench`), the shared
-  `Button` (secondary and primary), as the tag editor's does. While it runs the buttons are off and
-  the footer's 12px line reads "Saving 3 of 12…". The report is the tag editor's (§2.11): one 600-weight summary line, the files
+- **The dialog** (`TagFixDialog.svelte`, the shared `Modal` in its `form` layout, 620px, 94vw at
+  most, with an accent chip before the title) shows the exact change before anything is written. The
+  title and the `DialogFooter` stay in view and only the change scrolls between them. After a line
+  that says how many files change:
+  - *Apply this fix*: a block per album (`--line` border, `--radius-control`): its 34px cover, title,
+    artist and year and "12 files" on `--surface-2`, then field by field the old value struck through
+    in `--text-muted`, a 13px chevron and the new one at 600. Different old values each have a line with
+    their number of files. *Show the 12 files* lists the names; when more than four values differ
+    (numbering) the files are listed with a value each instead.
+  - *Review fixes*: a list with a 16px checkbox, the picture, what the issue is about and the same
+    old → new lines; an unticked one drops to 55%. The button counts the ticked ones.
+  - *Mark as compilations*: the same list of albums, without the lines.
+  - *Tidy genres*: a row per value ("Pop, Rock, Metal", its files and who most are by) with its genres as
+    26px pills: picked, a check and an accent outline on 16% accent; dropped, a well with the name
+    struck through. None picked says *Left as it is*.
+
+  A line says how many files are left out because their identity depends on their tags. The footer
+  holds Cancel and the primary button, the shared `Button`, as the tag editor's does. While it runs
+  the buttons are off and the footer's 12px line reads "Saving 3 of 12…". The report is the tag editor's (§2.11): one 600-weight summary line, the files
   that failed with their reasons in words, *Restore* and *Retry the failed files*. Another running
   job (busy) is a plain message on the confirmation, which stays open.
 - **Privacy**: a label, a value and a file's title are the user's own tags. They are shown as text and
@@ -1451,22 +1465,47 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
 ### 2.14 The combined Home and Local mixes (V2 M6, T45)
 
 - **Home is every source's.** Order, top to bottom: the masthead and Jump back in (unchanged), Local's
-  *fresh* shelves (Recently added, On repeat), TIDAL's personal rows, Local's other shelves (Rediscover,
-  Never played, decades, genres), then TIDAL's editorial rows under the "From TIDAL" eyebrow. Every
-  block is a `.block` shelf that rises in with the same stagger. With TIDAL signed out the last block is
-  one compact row (below); with Local off the page is what it was before.
+  one row ("Mixes from your library", at most 13 cards, *See all* opens the Mixes page), TIDAL's personal
+  rows, then TIDAL's editorial rows under the "From TIDAL" eyebrow. Every block is a `.block` shelf that
+  rises in with the same stagger. With TIDAL signed out the last block is one compact row (below); with
+  Local off the page is what it was before.
+- **The Mixes page** (`views/LocalMixes.svelte`, 2026-12-22; a Local page after *Tracks*, icon
+  `cassette-tape`, which TIDAL's *Mixes & Radio* has too): the page heading with a 14px line ("Made from
+  your files and what you play. New picks every day at 13:00."), then a section per family, each a 20px
+  heading with a 13px `--text-muted` note beside it and 30px below:
+  - *For you* and *By sound*: mix cards in a grid, five across, six from 1240px, then 4, 3 and 2 as the page
+    narrows (container queries). The grid runs 12px past the page's edge on both sides, so the covers line
+    up with the headings. A mix the plays do not make yet keeps its place after the others: a dashed
+    square with a `clock` and what it waits for, its name, "Not yet".
+  - *Artists*: round portraits (`ArtistPortrait`: the looked-up picture, else a cover of the artist's own),
+    eight across, with the name (13.5px 500, two lines) and "Artist mix"; they lift 3px on hover.
+  - *Decades* (oldest first, set as numerals) and *Genres*: Explore's tiles (`PageLinkGrid`), with the artists
+    most of the mix is by under each in 12.5px `--text-muted`.
 - **The mix card** (`LocalMixShelf.svelte`) is a carousel card (210px, 12px padding, the cover's radius
-  `--radius-card`) whose cover is `MixMosaic`: one cover fills the square; two sit side by side; three
-  are one tall left cell and two stacked; four make a 2×2. Cells are 1px apart on `--line`. No cover
-  draws `Cover`'s placeholder. Under it, the title (500 weight, one line, ellipsis) and the track
-  count in `--text-muted` 12.5px. The cover is the card's tab stop and opens the mix; the 40px accent
-  play button rises from the cover's bottom-right corner on hover or focus, like MediaCard's.
+  `--radius-card`) or, on the Mixes page, a grid cell. Its cover is by what the mix is (`MixCover`); under
+  it, the title (500 weight, one line, ellipsis) and the artists most of it is by in `--text-muted` 12.5px
+  (two lines; the track count when no artist is known). The cover is the card's tab stop and opens the mix;
+  the 40px accent play button rises from the cover's bottom-right corner on hover or focus, like MediaCard's.
+- **A mix's cover** (`MixCover`), on the card and the mix's page:
+  - `MixMosaic` for every mix that is a set of albums: one cover fills the square; two sit side by side;
+    three are one tall left cell and two stacked; four make a 2×2. Cells are 1px apart on `--line`. No cover
+    draws `Cover`'s placeholder.
+  - `FlowCover` for a flow: a landscape of waves on a dark square in the band's hue (`--flow-calm` 235,
+    `--flow-steady` 165, `--flow-lively` 38), long and low for calm, short and tall for lively. Eleven rows of
+    the same line run back into the distance, each smaller, higher, slid sideways, thinner (2 down to 0.5 units
+    of 160) and fainter, and each hides what is behind it. The rows fade out over the outer 14%. Three covers
+    sit small in the bottom-left corner, overlapping. Static SVG, no filter, no motion.
+  - `SeedCover` for *Similar vibe*: the song's cover in front (56% of the square), two of the mix's others
+    behind it, turned 5° and darkened, on the song's own colour (`coverTint`).
+
+  Both are pictures, so they stay dark in the light theme.
 - **The mix card's tint** (T47): the hover wash is MediaCard's (`--card-tint` at 34% fading to 15% and
   out), and its colour is the **most common colour of the mosaic's covers**. Each of the up-to-four
   covers goes through `coverTint` (its cache and queue, prefetched as the card scrolls into view;
   `local:` covers are analysed for this card), and `commonTint` groups the answers: colours within
   ΔE 0.08 of each other in OKLab count as one, the largest group wins, a tie goes to the first cover.
-  The accent stays until every cover has answered, and when none can be read. The card only: the mix
+  The accent stays until every cover has answered, and when none can be read. A *Similar vibe* card
+  asks for its song's cover only; a flow card has its band's hue and asks for none. The card only: the mix
   page header takes no tint. In forced colours the wash is gone and the button is ButtonFace.
 - **The compact rows** (TIDAL signed out; Local on with no shelf yet) are one line in a bordered
   `--surface-1` box (`--radius-card`, 12px/16px padding): a `--text-muted` sentence and, after it, a
@@ -1477,7 +1516,7 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   `log-in` badge (accent at 14% behind an `--accent` icon), "Sign in to TIDAL" as a 20px `h2`, the
   invitation sentence in `--text-muted`, and the primary `Button` (`log-in`, full size). Home never
   turns back into the full sign-in page; Sign in opens Settings at TIDAL's sign-in form.
-- **The mix page** is a Local list page: `DetailHeader` (kicker "Mix", the mosaic as its cover, the track
+- **The mix page** is a Local list page: `DetailHeader` (kicker "Mix", the mix's cover as above, the track
   count as its stats line, Play and Shuffle), *Save as playlist* beside them as a `DetailAction`, and
   the Local track table below. A mix that is gone shows an `EmptyState` heading and a button back to
   Home. A local artist's page gains an *Artist mix* `DetailAction` (`disc-3`, TIDAL's artist page
@@ -1485,23 +1524,18 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   tracks.
 - **Modes:** nothing here branches on mode. Atmosphere, Studio and Rack all take the page and the
   cards through the semantic tokens above; the Rack shell shows Home in its display unmodified.
-- **Phone:** *Local mixes* is a Library entry (sparkles) and a tile grid of the shelves (one cover, not the
+- **Phone:** *Local mixes* is a Library entry (`cassette-tape`, as TIDAL's mixes) and a tile grid of the shelves (one cover, not the
   mosaic), the mixes by sound after the others; the mix page is `DetailHead` plus the shared track list. A
   *Similar vibe* mix that cannot be made is the head (title) and one centred `--text-muted` sentence saying
   why; the phone has no order switch and no row menu entry.
-- **Mixes by sound** (T48) are their own carousel, headed "Mixes by sound", the same mix cards: the *Similar
-  vibe* ones first, then the flow mixes (Calm, Steady, Lively), in the order the PC sends. It sits after
-  Local's other shelves and before TIDAL's editorial rows (or the sign-in row).
-- **The analysing row** stands where that carousel would while there is no mix by sound yet and fewer tracks
-  are analysed than the mixes need: the compact row (bordered `--surface-1`, as above) with "More mixes
-  appear as your library is analysed: N of M", updating with the analysis (at most every five seconds). With
-  *Analyse library* off it says the mixes by sound need it and carries a `--surface-2` button, *Open the
-  setting*, which jumps to that row in Settings. Once enough is analysed and there is still no such mix, or
-  with Local off, nothing stands there.
-- **The unreachable row** (T50) is the same compact row, with no button, in place of the counting line once
-  nothing is left to analyse (every track analysed, failed or missing its file (T51), none waiting on a drive
-  that is away) and the library is still short: "Mixes by sound need at least N analysed tracks. Your library has M." It turns
-  back into the counting line when there is work again.
+- **By sound, with no such mix yet** (T48, T50; on the Mixes page only since 2026-12-22): a 13.5px
+  `--text-muted` line stands under the heading instead. While fewer tracks are analysed than the mixes need:
+  "More mixes appear as your library is analysed: N of M", updating with the analysis (at most every five
+  seconds). With *Analyse library* off, that the mixes need it, and *Open the setting* as a text link that
+  jumps to that row in Settings. Once nothing is left to analyse (every track analysed, failed or missing
+  its file (T51), none waiting on a drive that is away) and the library is still short: "Mixes by sound need
+  at least N analysed tracks. Your library has M." Once enough is analysed and there is still no such mix
+  the section is not there.
 - **The flow order switch** (T48): on a mix page, left of *Save as playlist* in the header's actions, the
   shared `Segmented` control "Mix order | Flow order" (Rack's light-bar keys come with its `.segmented`
   hook). Similar and flow mixes are made in flow order, so they have none. The rows stay while the other

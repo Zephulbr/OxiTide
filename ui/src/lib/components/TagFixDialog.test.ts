@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
-import type { LocalTags, TagEdit, TagFailure, TagProgress, TagReport } from "../api";
+import type { IndexedTags, TagEdit, TagFailure, TagProgress, TagReport } from "../api";
 import type { TrackRef } from "../refs";
 import { t } from "../i18n.svelte";
 import { createTagFix, type TagFixDeps } from "../tagFix.svelte";
-import { FIXES, fix, issue } from "../tagHealthFixtures";
+import { FIXES, edit, fix, indexed, issue } from "../tagHealthFixtures";
 import TagFixDialog from "./TagFixDialog.svelte";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -13,17 +13,6 @@ vi.mock("../api", async (importOriginal) => ({
   api: {},
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
-
-const named = (ref: TrackRef, title: string | null, name: string | null = `${ref.slice(6)}.flac`): LocalTags => ({
-  ref,
-  file_name: name,
-  format: "flac",
-  editable: true,
-  reason: null,
-  error: null,
-  tags: title === null ? null : ({ title } as LocalTags["tags"]),
-  cover: null,
-});
 
 const report = (over: Partial<TagReport> = {}): TagReport => ({
   job: "j",
@@ -44,10 +33,13 @@ const failure = (ref: TrackRef, over: Partial<TagFailure> = {}): TagFailure => (
   ...over,
 });
 
-function rig(write?: (job: string, edits: TagEdit[]) => Promise<TagReport>) {
+function rig(
+  write?: (job: string, edits: TagEdit[]) => Promise<TagReport>,
+  now: (ref: TrackRef) => IndexedTags = (ref) => indexed(ref),
+) {
   let progress: ((event: TagProgress) => void) | null = null;
   const deps: TagFixDeps = {
-    read: vi.fn(async (refs: TrackRef[]) => refs.map((ref) => named(ref, `Title of ${ref.slice(6)}`))),
+    read: vi.fn(async (refs: TrackRef[]) => refs.map(now)),
     write: vi.fn(write ?? (async (_job: string, list: TagEdit[]) => report({ saved: list.map((entry) => entry.ref) }))),
     restore: vi.fn(async (ref) => ({ ref, favorites_moved: [] })),
     onProgress: vi.fn(async (handler) => {
@@ -70,47 +62,55 @@ describe("TagFixDialog", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("shows the field, its new value and the files, by title, before anything is written", async () => {
+  it("shows each album with what its files say now and what they will say", async () => {
     const { model, deps } = rig();
     model.open(issue("inconsistent_year", "Abbey Road", { fix: FIXES.year() }));
     const dialog = await screen.findByRole("dialog", { name: t("tagHealth.fix.title") });
     expect(within(dialog).getByText(t("tagHealth.fix.intro", { count: 2 }))).toBeTruthy();
-    // The issue's label and the new value are tag values, shown as text.
-    expect(within(dialog).getByText("Abbey Road")).toBeTruthy();
+    expect(await within(dialog).findByText("Abbey Road")).toBeTruthy();
+    expect(within(dialog).getByText("The Beatles")).toBeTruthy();
     expect(within(dialog).getByText(t("tagEditor.field.year"))).toBeTruthy();
-    expect(within(dialog).getByText("1969")).toBeTruthy();
-    expect(await within(dialog).findByText("Title of a")).toBeTruthy();
+    expect(within(dialog).getByText("2019", { selector: "del" })).toBeTruthy();
+    expect(within(dialog).getByText("1969", { selector: "ins" })).toBeTruthy();
+    // The files' names are behind a link.
+    expect(within(dialog).queryByText("Title of a")).toBeNull();
+    await fireEvent.click(within(dialog).getByRole("button", { name: t("tagHealth.fix.showFiles", { count: 2 }) }));
+    expect(within(dialog).getByText("Title of a")).toBeTruthy();
     expect(within(dialog).getByText("Title of b")).toBeTruthy();
     expect(deps.write).not.toHaveBeenCalled();
   });
 
-  it("falls back to a file's name when it has no title, and words a file that could not be read", async () => {
-    const { model, deps } = rig();
-    vi.mocked(deps.read).mockResolvedValue([named("local:a", null, "a-file.flac"), named("local:b", null, null)]);
-    model.open(issue("inconsistent_year", "Abbey Road", { fix: FIXES.year() }));
+  it("keeps two albums apart, and says which old value how many files have", async () => {
+    const { model } = rig(undefined, (ref) =>
+      ref === "local:c"
+        ? indexed(ref, { album: "Help!", album_ref: "local:help", year: null })
+        : indexed(ref, { year: ref === "local:a" ? 2019 : 2009 }),
+    );
+    const edits = ["a", "b", "c"].map((id) => edit(id, { year: { set: "1969" } }));
+    model.open(issue("inconsistent_year", "Two", { fix: fix("most_common_value", edits) }));
     const dialog = await screen.findByRole("dialog");
-    expect(await within(dialog).findByText("a-file.flac")).toBeTruthy();
-    expect(within(dialog).getByText(t("tagHealth.file.unknown"))).toBeTruthy();
+    expect(await within(dialog).findByText("Help!")).toBeTruthy();
+    const old = [...dialog.querySelectorAll("del")].map((node) => node.textContent);
+    expect(old).toEqual(["2019", "2009", t("tagHealth.value.notSet")]);
+    expect(within(dialog).getAllByText(t("tagHealth.fileCount", { count: 1 }))).toHaveLength(3);
   });
 
-  it("shows each file's own value when they differ (number in order), not one shared change", async () => {
-    const { model } = rig();
-    model.open(issue("duplicate_track_number", "Revolver", { fix: FIXES.numbering() }));
+  it("lists each file with its own value when many differ (number in order)", async () => {
+    const edits = Array.from({ length: 6 }, (_, index) => edit(`f${index}`, { trackNumber: { set: index + 1 } }));
+    const { model } = rig(undefined, (ref) => indexed(ref, { track_number: 3 }));
+    model.open(issue("duplicate_track_number", "Revolver", { fix: fix("number_in_order", edits) }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(t("tagHealth.fix.perFile"))).toBeTruthy();
-    expect(within(dialog).queryByText(t("tagHealth.fix.change"))).toBeNull();
-    const track = t("tagEditor.field.trackNumber");
-    // Each file shows its own field as a label and a value, in two elements (never one joined string).
-    const labels = await within(dialog).findAllByText(track);
-    expect(labels).toHaveLength(3);
-    expect(labels.map((label) => label.nextElementSibling?.textContent)).toEqual(["1", "2", "3"]);
+    expect(await within(dialog).findByText("Title of f0")).toBeTruthy();
+    const news = [...dialog.querySelectorAll("ins")].map((node) => node.textContent);
+    expect(news).toEqual(["1", "2", "3", "4", "5", "6"]);
+    expect(within(dialog).queryByRole("button", { name: /Show the/ })).toBeNull();
   });
 
   it("words a cover fix as the folder's image, never a path or a token", async () => {
     const { model } = rig();
     model.open(issue("missing_cover", "Revolver", { fix: FIXES.folderImage() }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(t("tagEditor.cover.label"))).toBeTruthy();
+    expect(await within(dialog).findByText(t("tagEditor.cover.label"))).toBeTruthy();
     expect(within(dialog).getByText(t("tagEditor.cover.folderPending"))).toBeTruthy();
   });
 
@@ -122,17 +122,75 @@ describe("TagFixDialog", () => {
   });
 
   it("lists a long fix a page at a time", async () => {
-    const many: TagEdit[] = Array.from({ length: 70 }, (_, index) => ({
-      ref: `local:f${index}`,
-      change: { year: { set: "1969" } },
-    }));
+    const many: TagEdit[] = Array.from({ length: 70 }, (_, index) => edit(`f${index}`, { year: { set: "1969" } }));
     const { model } = rig();
     model.open(issue("inconsistent_year", "Big", { fix: fix("most_common_value", many) }));
     const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText("Title of f0");
+    await fireEvent.click(await within(dialog).findByRole("button", { name: t("tagHealth.fix.showFiles", { count: 70 }) }));
     expect(dialog.querySelectorAll(".files li")).toHaveLength(20);
     await fireEvent.click(within(dialog).getByRole("button", { name: t("tagHealth.showMore", { count: 50 }) }));
     await waitFor(() => expect(dialog.querySelectorAll(".files li")).toHaveLength(70));
+  });
+
+  it("reviews several fixes with a tick each, and counts the ticked ones on its button", async () => {
+    const { model, deps } = rig();
+    const spelling = issue("near_duplicate_artist", "The Beatles", {
+      fix: fix("most_common_spelling", [edit("c", { artists: { set: ["The Beatles"] } })], { value: "The Beatles" }),
+    });
+    model.openAll("review", [issue("inconsistent_year", "Abbey Road", { fix: FIXES.year() }), spelling]);
+    const dialog = await screen.findByRole("dialog", { name: t("tagHealth.review.title") });
+    expect(within(dialog).getByRole("button", { name: t("tagHealth.review.apply", { count: 2 }) })).toBeTruthy();
+    await fireEvent.click(within(dialog).getByRole("checkbox", { name: /Abbey Road/ }));
+    await fireEvent.click(within(dialog).getByRole("button", { name: t("tagHealth.review.apply", { count: 1 }) }));
+    await waitFor(() => expect(deps.write).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(deps.write).mock.calls[0][1]).toBe(spelling.fix?.edits);
+  });
+
+  it("marks only the ticked albums as compilations", async () => {
+    const { model, deps } = rig();
+    const album = (label: string, artist: string, id: string) =>
+      issue("maybe_compilation", label, { artist, subject: `local:${id}`, fix: FIXES.compilation(id) });
+    model.openAll("compilations", [album("Greatest Hits", "Kansas", "k"), album("Greatest Hits", "Aerosmith", "s")]);
+    const dialog = await screen.findByRole("dialog", { name: t("tagHealth.compilations.title") });
+    expect(within(dialog).getByText(t("tagHealth.compilations.intro"))).toBeTruthy();
+    await fireEvent.click(within(dialog).getByRole("checkbox", { name: /Kansas/ }));
+    await fireEvent.click(within(dialog).getByRole("button", { name: t("tagHealth.compilations.apply", { count: 1 }) }));
+    await waitFor(() => expect(deps.write).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(deps.write).mock.calls[0][1]).toEqual([edit("s", { compilation: { set: true } })]);
+  });
+
+  it("tidies genres by the picked parts, and leaves a value with none as it is", async () => {
+    const { model, deps } = rig();
+    model.openTidy(
+      issue("several_genres", "", {
+        files: ["local:a"],
+        values: [
+          {
+            value: "Pop, Rock",
+            count: 1,
+            files: ["local:a"],
+            parts: [
+              { name: "Pop", keep: false },
+              { name: "Rock", keep: true },
+            ],
+          },
+        ],
+      }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: t("tagHealth.tidy.title") });
+    const part = (name: string) => within(dialog).getByRole("button", { name });
+    const apply = (count: number) => within(dialog).getByRole("button", { name: t("tagHealth.tidy.apply", { count }) });
+    expect(part("Rock").getAttribute("aria-pressed")).toBe("true");
+    expect(part("Pop").getAttribute("aria-pressed")).toBe("false");
+    expect(await within(dialog).findByText("The Beatles")).toBeTruthy();
+
+    await fireEvent.click(part("Rock"));
+    expect(within(dialog).getByText(t("tagHealth.tidy.leftAsIs"))).toBeTruthy();
+    expect((apply(0) as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.click(part("Pop"));
+    await fireEvent.click(apply(1));
+    await waitFor(() => expect(deps.write).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(deps.write).mock.calls[0][1]).toEqual([edit("a", { genres: { set: ["Pop"] } })]);
   });
 
   it("shows the job's progress, and the report with the editor's words", async () => {

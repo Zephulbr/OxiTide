@@ -816,7 +816,8 @@ pub async fn local_tags_restore(
 /// Tag health (V2-D40): what is wrong with the tags of the Local library, found in one pass
 /// over the index and cached; the first call computes it. `issues` are the ones not ignored
 /// (each with its one-click fix, when there is one, as the `edits` `local_tags_write`
-/// takes), `ignored` the ones set aside, `count` the shown ones. With Local off or not set
+/// takes), `hints` what may be right as it is, `ignored` the ones set aside, `count` the
+/// issues shown. With Local off or not set
 /// up the answer is empty. The result is recomputed after a scan that changed something
 /// and after each tag job or restore, then `local_tag_health_changed {count}` is sent.
 /// The pass writes no file. `NOT_EXPOSED`.
@@ -825,6 +826,21 @@ pub async fn local_tag_health(
     state: State<'_, AppState>,
 ) -> Result<crate::sources::tag_health::TagHealthDto, String> {
     crate::sources::tag_health::read(&state).await
+}
+
+/// The tags of local tracks as the index has them, for what a tag-health fix would replace:
+/// no file is opened, unlike `local_tags_read`. A track that is not in the index is left out.
+/// `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn local_tags_indexed(
+    state: State<'_, AppState>,
+    refs: Vec<TrackRef>,
+) -> Result<Vec<oxitide_local::health::FileTags>, String> {
+    let source = local_source(&state)?;
+    let index = tag_edit_env(&source)?.index;
+    blocking(move || oxitide_local::health::tags_of(&index, &refs))
+        .await?
+        .map_err(|error| error.to_string())
 }
 
 /// Ignores one tag-health issue, stored in `library.db` with its kind and subject (so it is
@@ -850,11 +866,12 @@ pub async fn local_tag_health_unignore(
 
 /// The local mixes on Home (V2-D15): the shelves the Local library and the play history earn
 /// today, in Home's order (`recent`, `on_repeat`, `rediscover`, `never_played`, the decades,
-/// the genres). Each carries its id, its kind, the data its title is made of (the UI words
-/// it), its track count and up to four covers. Empty with Local off or not set up; a shelf
+/// the genres), then the mixes of the artists played most. Each carries its id, its kind,
+/// the data its title is made of (the UI words it), its track count, up to four covers and
+/// the artists most of it is by. Empty with Local off or not set up; a shelf
 /// below its minimum is left out. Cached, recomputed after a scan that changed something
-/// and after a finished play of a local track (`local_mixes_changed`). Reads only the
-/// index and the history. Allowlisted for the phone (a browse, like `library_*`).
+/// and after a finished play (`local_mixes_changed`). A play of a TIDAL track counts for
+/// the library's own copy of the song, matched here. Reads only the index and the history. Allowlisted for the phone (a browse, like `library_*`).
 #[tauri::command]
 pub async fn local_mixes(
     state: State<'_, AppState>,
