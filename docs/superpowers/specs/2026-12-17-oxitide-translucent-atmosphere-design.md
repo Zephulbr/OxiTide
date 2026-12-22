@@ -3,7 +3,7 @@
 - **Date:** 2026-12-17
 - **Status:** design settled for the dark theme (owner, 2026-12-22); nothing is built. It is a 2.1
   candidate (on `release/2.x`, after 2.0). Plan: `docs/superpowers/plans/2026-12-23-v2.1-glass.md`.
-  Two questions are still open (Open questions).
+  The light theme's values are still open (Open questions).
 - **Spike, 2026-12-20:** the Windows half has run (note
   `docs/superpowers/plans/notes/2026-12-20-translucent-window-spike.md`). Acrylic, Mica and Mica Alt
   draw and switch live once the boot background is transparent (TA-D7). An unclamped cover wash
@@ -105,8 +105,9 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
 
 - **TA-D4: accent sources, in Atmosphere and Studio.** Both modes take Dynamic color today (*Full*,
   *Accent* or *Off*, per mode look). The accent gains two sources:
-  - **Cover:** today's behaviour, with *Full* (accent plus room wash) or *Accent* only. Under a
-    material, Tint color sets the wash instead (TA-D3).
+  - **Cover:** today's behaviour, with *Full* or *Accent* only. The difference is the cover's second
+    colour, on the quality labels and the record's rim. Under a material, Tint color sets the wash
+    (TA-D3).
   - **Custom:** the user picks a colour with an OKLCH hue + chroma picker (the Rack lamp's shape)
     plus a hex field.
   - **System:** follows the operating system's accent, live. On Windows that is the
@@ -297,8 +298,10 @@ there is room. Reduced motion makes it immediate. Three rules keep it at the dis
 buttons take their new text colour at once.
 
 In Atmosphere, Glass and Studio:
-- **Accent color:** Cover · System · Custom · OxiTide.
-- With Cover, the existing *Full* / *Accent* choice. With Custom, the picker.
+- **Accent color:** Cover · System · Custom · OxiTide, as four picture tiles, in place of Dynamic color
+  (owner, 2026-12-23, from a clickable mock).
+- With Cover, a switch, **Second color**, in place of *Full* / *Accent-only*. With Custom, hue, strength
+  and a colour code, and no ready-made colours. System and OxiTide open nothing.
 
 All text goes through `t()` with translator notes. Acrylic and Mica are Microsoft's names, and the
 note asks translators to use Windows' own localized terms. The rows get settings-search entries
@@ -323,5 +326,4 @@ and flags, which carry into the post-V2 theme packs unchanged.
 ## Open questions (owner)
 
 1. The light theme: the cover tints' ranges and the defaults are set for dark only.
-2. The accent row's shape: one *Accent color* row with the cover's *Full* / *Accent* as a sub-choice
-   (proposed here), or *Dynamic color* kept as it is beside a new row.
+2. (Answered 2026-12-23: one *Accent color* row with a switch under Cover; Settings.)
