@@ -1489,11 +1489,13 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   - `MixMosaic` for every mix that is a set of albums: one cover fills the square; two sit side by side;
     three are one tall left cell and two stacked; four make a 2×2. Cells are 1px apart on `--line`. No cover
     draws `Cover`'s placeholder.
-  - `FlowCover` for a flow: three round cords crossing a dark square in the band's hue (`--flow-calm` 235,
-    `--flow-steady` 165, `--flow-lively` 38), long and low for calm, short and tall for lively. The light is
-    above: each cord is seven strokes, narrower and lighter upwards, over four wide faint ones for its
-    shadow; the two behind are thinner, higher, darker and greyer. The lines fade out over the outer 14%. Three covers sit
-    small in the bottom-left corner, overlapping. Static SVG, no filter, no motion.
+  - `FlowCover` for a flow: one bright wave crossing a dark square in the band's hue (`--flow-calm` 235,
+    `--flow-steady` 165, `--flow-lively` 38), long and low for calm, short and tall for lively. It is the
+    nearest ridge of a landscape: nine hills of the same wave run back behind it, each smaller, higher, slid
+    sideways and fainter, lit on its crests, dark in its valleys, under a thin line. The ridge has a 2.8-unit
+    line with a lighter top edge (of 160), a soft glow, a shadow on the hills behind, and lights the ground
+    below it. Everything runs from edge to edge. Three covers sit small in the bottom-left corner,
+    overlapping. Static SVG, no filter, no motion.
   - `SeedCover` for *Similar vibe*: the song's cover in front (56% of the square), two of the mix's others
     behind it, turned 5° and darkened, on the song's own colour (`coverTint`).
 

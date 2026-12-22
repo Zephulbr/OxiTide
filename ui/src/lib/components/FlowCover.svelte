@@ -1,47 +1,50 @@
 <script lang="ts">
   import type { LocalSoundMixBand } from "../api";
-  import { FLOW_BOX, flowCords } from "../flowWave";
+  import { FLOW_BOX, flowHills } from "../flowWave";
   import type { ArtRef } from "../refs";
   import Cover from "./Cover.svelte";
 
-  /// A flow mix's cover (V2-D15): its band as a wave of round cords in the band's own colour,
-  /// with three of its covers small in the corner. It is a picture, like any cover: dark in
-  /// the light theme too. The roundness is drawn, not filtered: each cord is a few strokes one
-  /// on the other, narrower and lighter towards the light, over a soft shadow of wider ones.
+  /// A flow mix's cover (V2-D15): its band as one bright wave in the band's own colour, the
+  /// nearest ridge of a land of the same waves running back behind it, with three of its
+  /// covers small in the corner. It is a picture, like any cover: dark in the light theme too.
+  /// Everything is drawn, not filtered: a hill is a shaded shape under a thin line, the
+  /// ridge's glow and the shadow behind it are wider, fainter strokes of its own line.
   let { band, covers }: { band: LocalSoundMixBand; covers: readonly ArtRef[] } = $props();
 
-  const cords = $derived(flowCords(band));
+  const uid = $props.id();
+  const hills = $derived(flowHills(band));
+  const ridge = $derived(hills[hills.length - 1]);
   const minis = $derived(covers.slice(0, 3));
 
-  /// The shadow's strokes, widest first, as multiples of the cord.
-  const SHADE = [2.6, 2.1, 1.6, 1.1];
-  /// The cord's strokes: 0 its dark edge, 1 the highlight.
-  const RINGS = [0, 0.17, 0.33, 0.5, 0.67, 0.83, 1];
+  const SHADOW = [15, 11, 7];
+  const GLOW = [12, 9.5, 7, 4.5];
 </script>
 
 <span class="flow {band}">
   <svg viewBox="0 0 {FLOW_BOX} {FLOW_BOX}" aria-hidden="true">
-    {#each cords as cord, depth (depth)}
-      <g class="cord d{depth}">
-        {#each SHADE as width (width)}
-          <path
-            class="shade"
-            d={cord.path}
-            stroke-width={cord.width * width}
-            transform="translate({1.6 * cord.scale} {3 + 4 * cord.scale})"
-          />
-        {/each}
-        {#each RINGS as ring (ring)}
-          <path
-            class="ring"
-            style:--ring-at={ring}
-            d={cord.path}
-            stroke-width={cord.width * (1 - 0.8 * ring)}
-            transform="translate({-0.1 * cord.width * ring} {-0.24 * cord.width * ring})"
-          />
-        {/each}
+    {#each hills.slice(0, -1) as hill, i (i)}
+      <g class="hill" style:--near={hill.near}>
+        <linearGradient id="{uid}-{i}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={hill.crest} y2={hill.foot}>
+          <stop class="crest" /><stop class="foot" offset="1" />
+        </linearGradient>
+        <path class="body" d={hill.body} fill="url(#{uid}-{i})" />
+        <path class="edge" d={hill.line} stroke-width={0.5 + 0.7 * hill.near} />
       </g>
     {/each}
+    <g class="ridge">
+      <linearGradient id="{uid}-ridge" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1={ridge.crest} y2={FLOW_BOX}>
+        <stop class="lit" /><stop class="dim" offset="0.5" /><stop class="base" offset="1" />
+      </linearGradient>
+      {#each SHADOW as width (width)}
+        <path class="shadow" d={ridge.line} stroke-width={width} transform="translate(0 -3)" />
+      {/each}
+      <path class="body" d={ridge.body} fill="url(#{uid}-ridge)" />
+      {#each GLOW as width (width)}
+        <path class="glow" d={ridge.line} stroke-width={width} />
+      {/each}
+      <path class="line" d={ridge.line} stroke-width="2.8" />
+      <path class="light" d={ridge.line} stroke-width="1.1" transform="translate(-0.2 -0.5)" />
+    </g>
   </svg>
   {#if minis.length > 0}
     <span class="minis">
@@ -57,9 +60,7 @@
     width: 100%;
     aspect-ratio: 1;
     overflow: hidden;
-    background:
-      radial-gradient(120% 90% at 50% 100%, oklch(0.42 0.09 var(--flow-hue) / 0.75), transparent 72%),
-      linear-gradient(160deg, oklch(0.33 0.06 var(--flow-hue)), oklch(0.2 0.03 var(--flow-hue)));
+    background: linear-gradient(160deg, oklch(0.33 0.06 var(--flow-hue)), oklch(0.24 0.04 var(--flow-hue)) 60%);
   }
   .calm {
     --flow-hue: var(--flow-calm);
@@ -70,7 +71,6 @@
   .lively {
     --flow-hue: var(--flow-lively);
   }
-  /* The lines fade out at both edges, so they pass through the picture. */
   svg {
     position: absolute;
     inset: 0;
@@ -79,32 +79,38 @@
     fill: none;
     stroke-linecap: round;
     stroke-linejoin: round;
-    mask: linear-gradient(90deg, transparent, #000 14% 86%, transparent);
   }
-  .shade {
-    stroke: rgb(0 0 0 / 0.085);
+  /* A hill is lit on its crests and dark in its valleys, and fainter with distance. */
+  .crest {
+    stop-color: oklch(calc(0.3 + 0.17 * var(--near)) calc(0.055 + 0.055 * var(--near)) var(--flow-hue));
   }
-  /* A cord's edge, how much lighter its highlight is, and its colour: fainter with distance. */
-  .d0 {
-    --edge: 0.27;
-    --lift: 0.23;
-    --chroma: 0.065;
+  .foot {
+    stop-color: oklch(calc(0.235 + 0.015 * var(--near)) calc(0.04 + 0.012 * var(--near)) var(--flow-hue));
   }
-  .d1 {
-    --edge: 0.33;
-    --lift: 0.36;
-    --chroma: 0.09;
+  .edge {
+    stroke: oklch(calc(0.42 + 0.24 * var(--near)) calc(0.065 + 0.045 * var(--near)) var(--flow-hue));
   }
-  .d2 {
-    --edge: 0.42;
-    --lift: 0.5;
-    --chroma: 0.12;
+  /* The ridge: its shadow on the hills behind, the ground it lights, and its line. */
+  .shadow {
+    stroke: rgb(0 0 0 / 0.11);
   }
-  .ring {
-    stroke: oklch(
-      calc(var(--edge) + var(--lift) * var(--ring-at))
-        calc(var(--chroma) * (1.15 - 0.6 * var(--ring-at) * var(--ring-at))) var(--flow-hue)
-    );
+  .lit {
+    stop-color: oklch(0.42 0.085 var(--flow-hue));
+  }
+  .dim {
+    stop-color: oklch(0.3 0.06 var(--flow-hue));
+  }
+  .base {
+    stop-color: oklch(0.32 0.07 var(--flow-hue));
+  }
+  .glow {
+    stroke: oklch(0.8 0.12 var(--flow-hue) / 0.075);
+  }
+  .line {
+    stroke: oklch(0.8 0.125 var(--flow-hue));
+  }
+  .light {
+    stroke: oklch(0.93 0.065 var(--flow-hue));
   }
   /* The covers are a fifth of the picture, whatever size it is drawn at. */
   .minis {

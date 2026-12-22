@@ -1,41 +1,62 @@
 import { describe, expect, it } from "vitest";
-import { FLOW_BOX, flowCords } from "./flowWave";
+import { FLOW_BOX, flowHills } from "./flowWave";
 
-/// The heights a path passes through.
-const heights = (path: string) =>
-  path
+const BANDS = ["calm", "steady", "lively"] as const;
+
+/// The points a line passes through.
+const points = (line: string) =>
+  line
     .slice(1)
     .split("C")
-    .map((piece) => Number(piece.trim().split(/\s+/).pop()));
-const swing = (path: string) => Math.max(...heights(path)) - Math.min(...heights(path));
+    .map((piece) => piece.trim().split(/\s+/).slice(-2).map(Number));
+const heights = (line: string) => points(line).map(([, y]) => y);
+const swing = (line: string) => Math.max(...heights(line)) - Math.min(...heights(line));
+const middle = (line: string) => (Math.max(...heights(line)) + Math.min(...heights(line))) / 2;
 /// How often the line turns: twice per wave.
-const turns = (path: string) => {
-  const ys = heights(path);
+const turns = (line: string) => {
+  const ys = heights(line);
   return ys.slice(1, -1).filter((y, i) => (y - ys[i]) * (ys[i + 2] - y) < 0).length;
 };
+const ridge = (band: (typeof BANDS)[number]) => flowHills(band)[flowHills(band).length - 1];
 
-describe("the lines of a flow mix's cover", () => {
-  it("are three cords per band, the nearest last, thickest and with the widest swing", () => {
-    for (const band of ["calm", "steady", "lively"] as const) {
-      const cords = flowCords(band);
-      expect(cords).toHaveLength(3);
-      for (let i = 1; i < cords.length; i += 1) {
-        expect(cords[i].width).toBeGreaterThan(cords[i - 1].width);
-        expect(swing(cords[i].path)).toBeGreaterThan(swing(cords[i - 1].path));
+describe("the waves on a flow mix's cover", () => {
+  it("run back from the ridge: each hill behind is smaller and higher", () => {
+    for (const band of BANDS) {
+      const hills = flowHills(band);
+      expect(hills.length).toBeGreaterThan(5);
+      for (let i = 1; i < hills.length; i += 1) {
+        expect(hills[i].near).toBeGreaterThanOrEqual(hills[i - 1].near);
+        expect(swing(hills[i].line)).toBeGreaterThan(swing(hills[i - 1].line));
+        expect(middle(hills[i].line)).toBeGreaterThan(middle(hills[i - 1].line));
       }
-      // Inside the picture, clear of the covers in its corner.
-      expect(Math.min(...cords.flatMap((cord) => heights(cord.path)))).toBeGreaterThan(20);
-      expect(Math.max(...cords.flatMap((cord) => heights(cord.path)))).toBeLessThan(FLOW_BOX * 0.65);
+    }
+  });
+
+  it("cross the whole picture and stay clear of the covers in its corner", () => {
+    for (const band of BANDS) {
+      for (const hill of flowHills(band)) {
+        const xs = points(hill.line).map(([x]) => x);
+        expect(Math.min(...xs)).toBeLessThan(0);
+        expect(Math.max(...xs)).toBeGreaterThan(FLOW_BOX);
+        expect(Math.min(...heights(hill.line))).toBeGreaterThan(10);
+        expect(Math.max(...heights(hill.line))).toBeLessThan(FLOW_BOX * 0.72);
+        // Closed below the box, so a hill hides what is behind it down to the bottom edge.
+        expect(hill.body.startsWith(hill.line)).toBe(true);
+        expect(hill.body).toMatch(/V1[67]\dH-\dZ$/);
+        // Shaded from above its tops to below its valleys.
+        expect(hill.crest).toBeLessThanOrEqual(Math.min(...heights(hill.line)) + 0.1);
+        expect(hill.foot).toBeGreaterThan(Math.max(...heights(hill.line)));
+      }
     }
   });
 
   it("go from long and low to short and tall", () => {
-    const [calm, steady, lively] = (["calm", "steady", "lively"] as const).map((band) => flowCords(band)[2].path);
+    const [calm, steady, lively] = BANDS.map((band) => ridge(band).line);
     expect(turns(calm)).toBeLessThan(turns(steady));
     expect(turns(steady)).toBeLessThan(turns(lively));
     expect(swing(calm)).toBeLessThan(swing(steady));
     expect(swing(steady)).toBeLessThan(swing(lively));
     // Drawn once: the same answer, not a copy.
-    expect(flowCords("calm")).toBe(flowCords("calm"));
+    expect(flowHills("calm")).toBe(flowHills("calm"));
   });
 });
