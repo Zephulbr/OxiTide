@@ -6,6 +6,7 @@ import {
   clampPanelGlass,
   clampQueueWidth,
   clampZoom,
+  cleanGlass,
   createAppearance,
   defaultRackSettings,
   fontStack,
@@ -32,8 +33,132 @@ vi.mock("./api", () => ({
     setSidebarRecordFade: vi.fn(),
     setGrain: vi.fn(),
     setPanelGlass: vi.fn(),
+    setGlassSettings: vi.fn(),
+    getWindowMaterial: vi.fn(),
   },
 }));
+
+describe("Glass", () => {
+  let dataset: Record<string, string>;
+  let vars: Record<string, string>;
+  let stored: Record<string, string>;
+  const can = { supported: true, available: true, reason: null };
+  const off = { supported: true, available: false, reason: "transparency" as const };
+  const saved = (patch: object = {}) => ({
+    ui: { mode: "glass", theme: "dark" },
+    glass: { material: "mica", tint_color: "vivid", acrylic_tint: 10, mica_tint: 60 },
+    ...patch,
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve));
+
+  beforeEach(() => {
+    dataset = {};
+    vars = {};
+    stored = {};
+    vi.stubGlobal("window", { matchMedia: () => ({ matches: false, addEventListener: () => {} }) });
+    vi.stubGlobal("document", {
+      documentElement: { dataset, style: { setProperty: (k: string, v: string) => (vars[k] = v) } },
+    });
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored[key] ?? null,
+      setItem: (key: string, value: string) => (stored[key] = value),
+    });
+    vi.mocked(api.setUiMode).mockResolvedValue(undefined as never);
+    vi.mocked(api.getConfig).mockResolvedValue(saved() as never);
+    vi.mocked(api.getWindowMaterial).mockResolvedValue(can);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it("is Atmosphere's stylesheet over a material, without the album art", async () => {
+    const a = createAppearance();
+    await a.init();
+    await settle();
+    expect(a.mode).toBe("glass");
+    expect(dataset).toMatchObject({ mode: "atmosphere", material: "mica" });
+    expect(vars["--tint-alpha"]).toBe("48%");
+    expect(a.material).toBe("mica");
+    expect(a.backdropArt).toBe(false);
+    // Everything else is Atmosphere's.
+    expect([a.glassPanels, a.grain, a.hasGrain, a.discSpin, a.ambientMotion, a.navMotion, a.waveSeek]).toEqual(Array(7).fill(true));
+    expect(stored).toMatchObject({ "oxitide.mode": "glass", "oxitide.material": "mica", "oxitide.tint": "48" });
+  });
+
+  it("shows the album art while Windows draws no material, says why, and comes back", async () => {
+    vi.mocked(api.getWindowMaterial).mockResolvedValue(off);
+    const a = createAppearance();
+    await a.init();
+    await settle();
+    expect(dataset.mode).toBe("atmosphere");
+    expect(dataset.material).toBeUndefined();
+    expect([a.material, a.backdropArt, a.noMaterial, a.shownMode]).toEqual([null, true, "transparency", "glass"]);
+    expect(stored["oxitide.material"]).toBe("none");
+
+    a.windowMaterialChanged(can);
+    expect(dataset.material).toBe("mica");
+    expect([a.material, a.backdropArt, a.noMaterial]).toEqual(["mica", false, null]);
+    expect(stored["oxitide.material"]).toBe("mica");
+  });
+
+  it("starts as it was last seen, before the backend answers", () => {
+    stored = { "oxitide.mode": "glass", "oxitide.material": "mica" };
+    const a = createAppearance();
+    expect([a.mode, a.material, a.backdropArt]).toEqual(["glass", "mica", false]);
+    stored = { "oxitide.mode": "glass", "oxitide.material": "none" };
+    expect(createAppearance().material).toBeNull();
+  });
+
+  it("is Atmosphere where the system has no materials, and the setting is kept", async () => {
+    vi.mocked(api.getWindowMaterial).mockResolvedValue({ supported: false, available: false, reason: null });
+    const a = createAppearance();
+    await a.init();
+    await settle();
+    expect([a.mode, a.shownMode, a.glassSupported, a.noMaterial]).toEqual(["glass", "atmosphere", false, null]);
+    expect(a.backdropArt).toBe(true);
+    expect(api.setUiMode).not.toHaveBeenCalled();
+  });
+
+  it("leaves the material with the mode", async () => {
+    const a = createAppearance();
+    await a.init();
+    await settle();
+    await a.setMode("instrument");
+    expect(dataset.mode).toBe("instrument");
+    expect(dataset.material).toBeUndefined();
+    expect([a.material, a.backdropArt, a.noMaterial]).toEqual([null, false, null]);
+    await a.setMode("glass");
+    expect(api.setUiMode).toHaveBeenLastCalledWith("glass");
+    expect(dataset.material).toBe("mica");
+  });
+
+  it("keeps a tint for each material, and the stored values win", async () => {
+    vi.mocked(api.setGlassSettings).mockImplementation(async (settings) => settings);
+    const a = createAppearance();
+    await a.init();
+    await settle();
+    expect([a.tint, a.tintAlpha]).toEqual([60, 48]);
+    await a.setGlass({ material: "acrylic" });
+    expect([a.tint, dataset.material, vars["--tint-alpha"]]).toEqual([10, "acrylic", "8%"]);
+    a.previewGlass({ acrylic_tint: 400 });
+    expect(a.tint).toBe(100);
+    expect(api.setGlassSettings).toHaveBeenCalledTimes(1);
+
+    vi.mocked(api.setGlassSettings).mockRejectedValueOnce(new Error("disk"));
+    await expect(a.setGlass({ acrylic_tint: 70 })).rejects.toThrow("disk");
+    expect([a.tint, vars["--tint-alpha"]]).toEqual([10, "8%"]);
+    expect(a.glass.mica_tint).toBe(60);
+  });
+
+  it("reads a [glass] section with values it does not know as the defaults", () => {
+    expect(cleanGlass(undefined)).toEqual({ material: "acrylic", tint_color: "cover", acrylic_tint: 25, mica_tint: 55 });
+    expect(cleanGlass({ material: "smoke", tint_color: "neon", acrylic_tint: -5, mica_tint: NaN } as never)).toEqual({
+      material: "acrylic", tint_color: "cover", acrylic_tint: 0, mica_tint: 55,
+    });
+  });
+});
 
 describe("rack mode", () => {
   beforeEach(() => {

@@ -19,14 +19,16 @@ export interface SettingEntry extends EntryText {
   id: string;
   tab: SettingsTab;
   en: EntryText;
-  needs?: "rack" | "notRack" | "studio" | "grain" | "glassPanels" | "exclusive";
+  needs?: "rack" | "notRack" | "studio" | "glass" | "grain" | "glassPanels" | "exclusive";
 }
 
 export interface SearchContext {
   rack: boolean;
   /// Studio mode (`instrument`): its Tone row is on the page.
   studio: boolean;
-  /// The look has film grain, and floating panels with glass (Atmosphere): their rows are there.
+  /// Glass mode: its Material and Tint rows are on the page.
+  glass: boolean;
+  /// The look has film grain, and floating panels with glass (Atmosphere, Glass): their rows are there.
   grain: boolean;
   glassPanels: boolean;
   exclusive: boolean;
@@ -80,6 +82,8 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 
   e("theme", "appearance", "settings.section.lookAndFeel", "settings.theme.label", "settings.keywords.theme"),
   e("mode", "appearance", "settings.section.lookAndFeel", "settings.mode.label", "settings.keywords.mode"),
+  e("glass-material", "appearance", "settings.section.lookAndFeel", "settings.glassMaterial.label", "settings.keywords.glassMaterial", "glass"),
+  e("glass-tint", "appearance", "settings.section.lookAndFeel", "settings.glassTint.label", "settings.keywords.glassTint", "glass"),
   e("studio-tone", "appearance", "settings.section.lookAndFeel", "settings.studioTone.label", "settings.keywords.studioTone", "studio"),
   e("dynamic-color", "appearance", "settings.section.lookAndFeel", "settings.dynamicColor.label", "settings.keywords.dynamicColor", "notRack"),
   e("grain", "appearance", "settings.section.lookAndFeel", "settings.grain.label", "settings.keywords.grain", "grain"),
@@ -190,6 +194,7 @@ function visible(entry: SettingEntry, ctx: SearchContext): boolean {
   if (entry.needs === "rack") return ctx.rack;
   if (entry.needs === "notRack") return !ctx.rack;
   if (entry.needs === "studio") return ctx.studio;
+  if (entry.needs === "glass") return ctx.glass;
   if (entry.needs === "grain") return ctx.grain;
   if (entry.needs === "glassPanels") return ctx.glassPanels;
   if (entry.needs === "exclusive") return ctx.exclusive;

@@ -1,7 +1,7 @@
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
 body {
-  background: var(--bg);
+  background: var(--canvas);
   color: var(--text);
   font: var(--font-body-size)/1.4 var(--font-ui);
   overflow: hidden;

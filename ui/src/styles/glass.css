@@ -24,6 +24,18 @@
   --player-veil: var(--player-veil-top);
 }
 
+/* Glass over a window material (TA-D6, TA-D7): Atmosphere's look with nothing under the page but
+   the tint (`#tint`, index.html). The page is see-through then, so a blurred copy of it is too, and
+   the sharp page would show through every glass surface that floats over it. The frost lays the room
+   colour under the copy; the floating panels' own filter does that already. */
+:root[data-material] {
+  --canvas: transparent;
+  --glass-frost: url(#glass-frost);
+}
+#tint {
+  transition: background-color var(--dur-mood) linear;
+}
+
 /* Film grain is a setting (owner, 2026-12-22). */
 :root[data-grain="off"] {
   --flag-grain: 0;

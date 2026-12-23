@@ -15,7 +15,7 @@ import localBody from "./components/settings/LocalSourceBody.svelte?raw";
 import libraryBackups from "./components/settings/LibraryBackups.svelte?raw";
 import connectSettings from "./components/settings/ConnectSettings.svelte?raw";
 
-const ctx = { rack: false, studio: false, grain: false, glassPanels: false, exclusive: false };
+const ctx = { rack: false, studio: false, glass: false, grain: false, glassPanels: false, exclusive: false };
 
 describe("settings index", () => {
   it("has unique ids on real tabs", () => {
@@ -88,6 +88,10 @@ describe("searchSettings", () => {
     expect(searchSettings("dynamic color", { ...ctx, rack: true })).toEqual([]);
     expect(searchSettings("amoled", ctx)).toEqual([]);
     expect(searchSettings("amoled", { ...ctx, studio: true })[0].id).toBe("studio-tone");
+    // Glass is found through Mode until it is on; then its own rows come first.
+    expect(searchSettings("acrylic", ctx).map((e) => e.id)).toEqual(["mode"]);
+    expect(searchSettings("acrylic", { ...ctx, glass: true }).map((e) => e.id)).toContain("glass-material");
+    expect(searchSettings("tint", { ...ctx, glass: true })[0].id).toBe("glass-tint");
     expect(searchSettings("grain", ctx)).toEqual([]);
     expect(searchSettings("grain", { ...ctx, grain: true })[0].id).toBe("grain");
     expect(searchSettings("panel blur", ctx)).toEqual([]);

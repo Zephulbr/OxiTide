@@ -127,6 +127,10 @@
      cover's tertiary colour, so it follows what plays. */
   --quality-tier: var(--dyn-tertiary);
 
+  /* What the page itself lies on (`html`, `body`): the room colour, or nothing over a window
+     material (glass.css). `--bg` stays the solid room colour, for fills and scrims. */
+  --canvas: var(--bg);
+
   /* Theme-paired room + scrim (Backdrop reads these; themes.css flips them). */
   --room-top: #1d1712;
   --scrim-top: rgba(23, 18, 14, 0.55);

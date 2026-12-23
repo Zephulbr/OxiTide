@@ -589,6 +589,27 @@ export interface PanelGlass {
 /// Studio's dark surfaces (`InstrumentTone` in config.rs; Studio is the
 /// `instrument` mode id).
 export type InstrumentTone = "warm" | "neutral" | "black";
+/// Instrument is Studio in the UI. Glass is Atmosphere over a window material (2.1).
+export type UiMode = "instrument" | "atmosphere" | "rack" | "glass";
+export type GlassMaterial = "acrylic" | "mica";
+export type TintColor = "cover" | "vivid" | "room";
+/// `[glass]`. The tints are slider positions, 0 to 100 (`lib/glassTint.ts`), one per material.
+export interface GlassSettings {
+  material: GlassMaterial;
+  tint_color: TintColor;
+  acrylic_tint: number;
+  mica_tint: number;
+}
+/// Why Windows draws no material now (`NoMaterial` in material.rs).
+export type NoMaterial = "transparency" | "energy-saver" | "contrast" | "failed";
+export const WINDOW_MATERIAL_EVENT = "window_material";
+/// Whether Glass can be offered on this system, and whether it would show its material now. Also
+/// what `WINDOW_MATERIAL_EVENT` carries.
+export interface WindowMaterial {
+  supported: boolean;
+  available: boolean;
+  reason: NoMaterial | null;
+}
 export interface Config {
   audio: {
     output_device: string;
@@ -602,7 +623,7 @@ export interface Config {
   streaming: { quality: Quality; allow_fallback: boolean };
   ui: {
     quality_display: "compact" | "detailed";
-    mode: "instrument" | "atmosphere" | "rack";
+    mode: UiMode;
     theme: "dark" | "light" | "system";
     instrument_tone: InstrumentTone;
     typeface: "auto" | "manrope" | "inter" | "system" | "custom";
@@ -625,7 +646,7 @@ export interface Config {
     /// The sidebar's playing record (defaults large, long fade).
     sidebar_record_size?: SidebarRecordSize;
     sidebar_record_fade?: SidebarRecordFade;
-    /// Film grain (default on), and the floating panels' glass: dim in percent (10–90, default 55)
+    /// Film grain (default on), and the floating panels' glass: dim in percent (10–90, default 45)
     /// and blur in px (10–60, default 28). One value for every look that has them.
     grain?: boolean;
     panel_dim?: number;
@@ -647,7 +668,7 @@ export interface Config {
     /// The search scope picked last: "all" or a source key (UP-D1; `lib/searchTabs.ts`).
     search_scope?: string;
     /// Each mode's look as it was last left; the flat fields are the active mode's.
-    looks?: Partial<Record<"instrument" | "atmosphere" | "rack", ModeLook>>;
+    looks?: Partial<Record<UiMode, ModeLook>>;
   };
   /** `[shortcuts]` (UP-D2): the in-app shortcuts the user changed, action id → keys. */
   shortcuts?: Record<string, string[]>;
@@ -696,6 +717,7 @@ export interface Config {
   };
   dsp: DspSettings;
   rack: RackSettings;
+  glass?: GlassSettings;
   remote: RemoteSettings;
   updates: { check_on_start: boolean };
   /** Keep playing similar tracks when the queue ends (default on). */
@@ -2179,7 +2201,11 @@ export const api = {
   /// The real formats of the TIDAL tracks played here, oldest first (UP-D4).
   tidalKnownFormats: () => invoke<KnownFormat[]>("tidal_known_formats"),
   /// Returns the look the mode switched to (its remembered one, if any).
-  setUiMode: (mode: "instrument" | "atmosphere" | "rack") => invoke<ModeLook>("set_ui_mode", { mode }),
+  setUiMode: (mode: UiMode) => invoke<ModeLook>("set_ui_mode", { mode }),
+  /// The whole `[glass]` section; returns the stored (clamped) values.
+  setGlassSettings: (settings: GlassSettings) =>
+    invoke<GlassSettings>("set_glass_settings", { settings }),
+  getWindowMaterial: () => invoke<WindowMaterial>("get_window_material"),
   setRackSettings: (settings: RackSettings) =>
     invoke<RackSettings>("set_rack_settings", { settings }),
   setLevelMeter: (enabled: boolean) => invoke<void>("set_level_meter", { enabled }),
@@ -2248,8 +2274,10 @@ export const api = {
   fieldMarkerNote: (id: number, note: string) => invoke<void>("field_marker_note", { id, note }),
   /// A redacted plain-text report for bug reports (Settings → Troubleshooting).
   getDiagnostics: () => invoke<string>("get_diagnostics"),
-  analyzeCover: (art: ArtRef, theme: "dark" | "light") =>
-    invoke<CoverPalette>("analyze_cover", { uuid: art, theme }),
+  /// `ground`: what the accents are fitted to, the cover behind the page or an ordinary desktop
+  /// (Glass).
+  analyzeCover: (art: ArtRef, theme: "dark" | "light", ground: "cover" | "desktop" = "cover") =>
+    invoke<CoverPalette>("analyze_cover", { uuid: art, theme, ground }),
   getUpdateSupport: () => invoke<UpdateSupport>("get_update_support"),
   checkForUpdate: () => invoke<UpdateInfo | null>("check_for_update"),
   downloadUpdate: () => invoke<void>("download_update"),

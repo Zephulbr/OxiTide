@@ -25,11 +25,17 @@
         // Mode and Studio tone mirror lib/theme.ts (MODE/TONE_STORAGE_KEY):
         // drawing the first frame in the saved look avoids a flash of the
         // default one. Unknown values are skipped; init reconciles.
-        var m = null, tone = null;
+        var m = null, tone = null, material = null, tint = null;
         try {
           m = localStorage.getItem("oxitide.mode");
           tone = localStorage.getItem("oxitide.tone");
+          material = localStorage.getItem("oxitide.material");
+          tint = localStorage.getItem("oxitide.tint");
         } catch (e) {}
+        // Glass is Atmosphere over the window's material, if it showed one last time. When it
+        // cannot now, the window behind the page is the solid room colour (material.rs).
+        var glass = m === "glass";
+        if (glass) m = "atmosphere";
         var root = document.documentElement;
         // The resolved UI language (lib/language.svelte.ts, LANGUAGE_STORAGE_KEY):
         // screen readers and :lang() font stacks need it from the first frame.
@@ -44,6 +50,10 @@
         root.style.colorScheme = m === "rack" ? "dark" : t;
         if (m === "atmosphere" || m === "instrument" || m === "rack") root.dataset.mode = m;
         if (tone === "warm" || tone === "neutral" || tone === "black") root.dataset.tone = tone;
+        if (glass && (material === "acrylic" || material === "mica")) {
+          root.dataset.material = material;
+          if (/^\d{1,2}$/.test(tint)) root.style.setProperty("--tint-alpha", tint + "%");
+        }
         // WebKitGTK-only render fallbacks key off this (WebView2 never says Linux).
         if (/Linux/.test(navigator.userAgent)) root.dataset.platform = "linux";
       })();
@@ -52,8 +62,13 @@
          Inline because it paints before the bundle's CSS: tokens get literal
          fallbacks matching tokens.css / themes.css for that first frame. -->
     <style>
-      html, #boot { background: var(--bg, #17120e); }
-      html[data-theme="light"], html[data-theme="light"] #boot { background: var(--bg, #f6f1ea); }
+      html, #boot, #tint { background: var(--bg, #17120e); }
+      html[data-theme="light"], html[data-theme="light"] #boot, html[data-theme="light"] #tint { background: var(--bg, #f6f1ea); }
+      /* Glass (styles/glass.css): the page is see-through down to the tint, which lies under every
+         view from the first frame on. Its colour follows the cover (lib/tintLayer.svelte.ts). */
+      html[data-material], html[data-material] #boot { background: transparent; }
+      #tint { display: none; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: var(--tint-alpha, 20%); }
+      html[data-material] #tint { display: block; }
       #boot {
         position: fixed;
         inset: 0;
@@ -84,6 +99,7 @@
     </style>
   </head>
   <body>
+    <div id="tint" aria-hidden="true"></div>
     <div id="boot" role="status" aria-label="Loading OxiTide">
       <div class="boot-mark" aria-hidden="true">
         <svg viewBox="0 0 72 72" fill="none" stroke-linecap="round">

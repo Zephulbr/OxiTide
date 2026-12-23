@@ -21,6 +21,7 @@
 @media (forced-colors: active) {
   :root {
     --bg: Canvas !important;
+    --canvas: Canvas !important;
     --text: CanvasText !important;
     --text-muted: CanvasText !important;
     --accent: Highlight !important;
@@ -47,6 +48,7 @@
     --player-veil: Canvas !important;
     --panel-fill: Canvas !important;
     --panel-glass: none !important;
+    --glass-frost: none !important;
     --shadow-panel: none !important;
     --shadow-cover: none !important;
     --glass-blur: 0px !important;
@@ -60,8 +62,9 @@
     outline-color: Highlight;
   }
 
-  .grain {
-    display: none;
+  .grain,
+  #tint {
+    display: none !important;
   }
 
   /* A disabled control reads as GrayText, not as a faded copy of itself. */

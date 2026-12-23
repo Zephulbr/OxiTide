@@ -13,14 +13,17 @@
     type DeckFace,
     type DspSettings,
     type EqSettings,
+    type GlassMaterial,
     type LampColor,
     type MeterStyle,
+    type NoMaterial,
     type OutputDeviceList,
     type InstrumentTone,
     type PanelStyle,
     type ReplayGainSettings,
     type ScrobbleServiceId,
     type ScrobbleStatusDto,
+    type TintColor,
   } from "../lib/api";
   import { canToggle, queuedLabel, serviceLabel } from "../lib/scrobble";
   import ConfirmDialog from "../lib/components/ConfirmDialog.svelte";
@@ -51,6 +54,7 @@
   import ColorStrip from "../lib/components/settings/pictures/ColorStrip.svelte";
   import CoverPicture from "../lib/components/settings/pictures/CoverPicture.svelte";
   import CrossfadePicture from "../lib/components/settings/pictures/CrossfadePicture.svelte";
+  import GlassScene from "../lib/components/settings/pictures/GlassScene.svelte";
   import LevelingPicture from "../lib/components/settings/pictures/LevelingPicture.svelte";
   import MiniRack from "../lib/components/settings/pictures/MiniRack.svelte";
   import MiniWindow from "../lib/components/settings/pictures/MiniWindow.svelte";
@@ -84,6 +88,8 @@
     ZOOM_STEP,
   } from "../lib/appearance.svelte";
   import { formatPercent } from "../lib/format";
+  import { tintAlpha } from "../lib/glassTint";
+  import { tintLayer } from "../lib/tintLayer.svelte";
   import type { ThemeSetting } from "../lib/theme";
   import {
     CROSSFADE_MAX_MS,
@@ -221,9 +227,35 @@
   ];
   const MODE_OPTIONS: { value: UiMode; label: string; hint: string }[] = [
     { value: "atmosphere", get label() { return t("settings.opt.mode.atmosphere"); }, get hint() { return t("settings.opt.modeHelp.atmosphere"); } },
+    { value: "glass", get label() { return t("settings.opt.mode.glass"); }, get hint() { return t("settings.opt.modeHelp.glass"); } },
     { value: "instrument", get label() { return t("settings.opt.mode.instrument"); }, get hint() { return t("settings.opt.modeHelp.instrument"); } },
     { value: "rack", label: "Hi-Fi Rack", get hint() { return t("settings.opt.modeHelp.rack"); } },
   ];
+  /// Glass is offered only where the system can draw it.
+  const modeOptions = $derived(MODE_OPTIONS.filter((option) => option.value !== "glass" || appearance.glassSupported));
+  const MATERIAL_OPTIONS: { value: GlassMaterial; label: string }[] = [
+    { value: "acrylic", get label() { return t("settings.opt.material.acrylic"); } },
+    { value: "mica", get label() { return t("settings.opt.material.mica"); } },
+  ];
+  const TINT_OPTIONS: { value: TintColor; label: string }[] = [
+    { value: "room", get label() { return t("settings.opt.tint.room"); } },
+    { value: "cover", get label() { return t("settings.opt.tint.cover"); } },
+    { value: "vivid", get label() { return t("settings.opt.tint.vivid"); } },
+  ];
+  const NO_MATERIAL: Record<NoMaterial, string> = {
+    get transparency() { return t("settings.noMaterial.transparency"); },
+    get "energy-saver"() { return t("settings.noMaterial.energySaver"); },
+    get contrast() { return t("settings.noMaterial.contrast"); },
+    get failed() { return t("settings.noMaterial.failed"); },
+  };
+  /// Each material keeps its own tint, and its pictures show it.
+  const tintKey = (material: GlassMaterial) => (material === "mica" ? "mica_tint" : "acrylic_tint");
+  const washOf = (material: GlassMaterial) => {
+    const tint = tintAlpha(appearance.glass[tintKey(material)]);
+    return { material, tint, tintColor: tintLayer.color(appearance.glass.tint_color, tint) };
+  };
+  // The pictures on this page show the cover's colour in any mode.
+  $effect(() => (tab === "appearance" ? tintLayer.watch() : undefined));
   const TONE_OPTIONS: { value: InstrumentTone; label: string; hint: string }[] = [
     { value: "warm", get label() { return t("settings.opt.tone.warm"); }, get hint() { return t("settings.opt.toneHelp.warm"); } },
     { value: "neutral", get label() { return t("settings.opt.tone.neutral"); }, get hint() { return t("settings.opt.toneHelp.neutral"); } },
@@ -1052,6 +1084,12 @@
   const cacheFraction = $derived(cacheStatus ? usageFraction(cacheUsed, cacheStatus.max_bytes) : 0);
 </script>
 
+{#snippet noMaterial()}
+  {#if appearance.noMaterial}
+    <div class="no-material"><Notice>{NO_MATERIAL[appearance.noMaterial]}</Notice></div>
+  {/if}
+{/snippet}
+
 <div class="settings">
   <header class="page-head">
     <h2>{t("route.settings")}</h2>
@@ -1060,7 +1098,8 @@
         scope={{
           rack: appearance.mode === "rack",
           studio: appearance.mode === "instrument",
-          grain: appearance.mode === "atmosphere",
+          glass: appearance.shownMode === "glass",
+          grain: appearance.hasGrain,
           glassPanels: appearance.glassPanels,
           exclusive: anyExclusive,
         }}
@@ -1148,19 +1187,63 @@
               <SettingRow id="mode" label={t("settings.mode.label")} stacked>
                 <PictureTiles
                   label={t("settings.mode.label")}
-                  value={appearance.mode}
-                  options={MODE_OPTIONS}
+                  value={appearance.shownMode}
+                  options={modeOptions}
                   onchange={(value) => appearance.setMode(value).catch(apply)}
                 >
                   {#snippet picture(mode)}
                     {#if mode === "rack"}
                       <MiniRack />
+                    {:else if mode === "glass"}
+                      <GlassScene {...washOf(appearance.glass.material)} panels={appearance.panelGlass} grain={appearance.grainSetting} />
                     {:else}
                       <MiniWindow look={{ mode, tone: appearance.instrumentTone, theme: appearance.resolvedTheme }} />
                     {/if}
                   {/snippet}
                 </PictureTiles>
               </SettingRow>
+              {#if appearance.shownMode === "glass"}
+                <SettingRow
+                  id="glass-material" label={t("settings.glassMaterial.label")}
+                  description={t("settings.glassMaterial.description")}
+                  below={appearance.noMaterial ? noMaterial : undefined}
+                  expand
+                >
+                  <PictureTiles
+                    label={t("settings.glassMaterial.label")}
+                    value={appearance.glass.material}
+                    options={MATERIAL_OPTIONS}
+                    onchange={(material) => appearance.setGlass({ material }).catch(apply)}
+                    compact
+                  >
+                    {#snippet picture(material)}
+                      <GlassScene {...washOf(material)} panels={appearance.panelGlass} grain={appearance.grainSetting} />
+                    {/snippet}
+                  </PictureTiles>
+                </SettingRow>
+                <SettingRow
+                  id="glass-tint" label={t("settings.glassTint.label")}
+                  description={t("settings.glassTint.description")}
+                  expand
+                >
+                  <div class="tint-control">
+                    <Segmented
+                      label={t("settings.glassTint.color")}
+                      value={appearance.glass.tint_color}
+                      options={TINT_OPTIONS}
+                      onchange={(tint_color) => appearance.setGlass({ tint_color }).catch(apply)}
+                    />
+                    <Slider
+                      label={t("settings.glassTint.label")}
+                      min={0} max={100} step={5}
+                      value={appearance.tint}
+                      format={String}
+                      oninput={(v) => appearance.previewGlass({ [tintKey(appearance.glass.material)]: v })}
+                      oncommit={(v) => appearance.setGlass({ [tintKey(appearance.glass.material)]: v }).catch(apply)}
+                    />
+                  </div>
+                </SettingRow>
+              {/if}
               {#if appearance.mode === "instrument"}
                 <!-- The tones are the dark theme's, so the tiles are dark in the light one too. -->
                 <SettingRow
@@ -1194,7 +1277,7 @@
                   </PictureTiles>
                 </SettingRow>
               {/if}
-              {#if appearance.mode === "atmosphere"}
+              {#if appearance.hasGrain}
                 <SettingRow
                   id="grain" label={t("settings.grain.label")}
                   description={t("settings.grain.description")}
@@ -1276,6 +1359,7 @@
                         glass={appearance.glassPanels
                           ? { ...appearance.panelGlass, grain: appearance.grain }
                           : undefined}
+                        desk={appearance.material ? washOf(appearance.material) : undefined}
                         bar={appearance.playerBarStyle}
                         queue={appearance.queueStyle}
                         hover={appearance.hoverPanels}
@@ -2288,6 +2372,17 @@
      disabled, not removed). The shorter stack's cards share the leftover
      height evenly, each spreading it across its rows, so both columns
      always end on the same line. `.wide` stacks span every column. */
+  /* Glass's tint: its colour over its amount. */
+  .tint-control {
+    display: grid;
+    gap: 10px;
+    justify-items: start;
+    width: 300px;
+    max-width: 100%;
+  }
+  .no-material > :global(.notice) {
+    margin: 0;
+  }
   .cols {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr));

@@ -26,7 +26,7 @@ export function paletteTokens(p: CoverPalette, mode: "full" | "accent" | "off"):
 /// skip-storms never apply a stale palette (spec §5.2 interrupt-and-restart).
 export function createPaletteApplier(
   apply: (tokens: DynamicColorApply) => void,
-  fetcher: (art: ArtRef, theme: "dark" | "light") => Promise<CoverPalette>,
+  fetcher: (art: ArtRef, theme: "dark" | "light", glass: boolean) => Promise<CoverPalette>,
 ) {
   let request = 0;
   let lastKey: string | undefined;
@@ -41,8 +41,9 @@ export function createPaletteApplier(
     }
   };
   return {
-    async onTrack(cover: ArtRef | null, mode: "full" | "accent" | "off", theme: "dark" | "light") {
-      const key = `${mode}|${theme}|${cover ?? ""}`;
+    /// `glass`: the accents are fitted to an ordinary desktop, not to the cover (desktop app only).
+    async onTrack(cover: ArtRef | null, mode: "full" | "accent" | "off", theme: "dark" | "light", glass = false) {
+      const key = `${mode}|${theme}|${glass ? "glass" : ""}|${cover ?? ""}`;
       if (key === lastKey) return;
       lastKey = key;
       const id = ++request;
@@ -59,7 +60,7 @@ export function createPaletteApplier(
         return;
       }
       try {
-        const palette = await fetcher(cover, theme);
+        const palette = await fetcher(cover, theme, glass);
         if (id !== request) return;
         apply(paletteTokens(palette, mode));
         appliedTheme = theme;

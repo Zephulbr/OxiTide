@@ -12,7 +12,9 @@
 
 <script lang="ts">
   import { untrack, type Snippet } from "svelte";
-  import type { InstrumentTone, PanelGlass, PanelStyle } from "../../../api";
+  import type { GlassMaterial, InstrumentTone, PanelGlass, PanelStyle } from "../../../api";
+  import DeskPicture from "./DeskPicture.svelte";
+  import GrainPicture from "./GrainPicture.svelte";
 
   /// OxiTide's window in miniature, from its real proportions (a 1280 x 800 window: the 248px
   /// sidebar, the 320px queue, the 80px player bar, the 12px float gap). It shows either the
@@ -29,6 +31,7 @@
     search = false,
     close = false,
     glass,
+    desk,
     children,
   }: {
     look?: { mode: "atmosphere" | "instrument"; tone?: InstrumentTone; theme: "dark" | "light" };
@@ -45,6 +48,9 @@
     close?: boolean;
     /// The floating panels' real glass at the picture's scale, and the grain over it all.
     glass?: PanelGlass & { grain: boolean };
+    /// Glass mode: the window lies on a made-up desktop, behind its material and its tint (a CSS
+    /// colour, and its alpha in percent).
+    desk?: { material: GlassMaterial; tintColor: string; tint: number };
     /// Another page in place of Home; it has the window to itself, as Now Playing does.
     children?: Snippet;
   } = $props();
@@ -84,10 +90,14 @@
   });
 </script>
 
+{#snippet view()}
 <span
   class="window"
   class:close
   class:glassy={glass !== undefined}
+  class:see={desk !== undefined}
+  style:--wash-color={desk?.tintColor}
+  style:--wash-pct={desk ? `${desk.tint}%` : undefined}
   class:peek={hover && lit?.part === "glass"}
   style:--dim={glass ? `${glass.dim}%` : undefined}
   style:--blur={glass?.blur}
@@ -130,8 +140,19 @@
     <span class="open lines"></span>
     <svg class="pointer" viewBox="0 0 24 24" width="15" height="15"><path d="M5 2l14 11-6.5.8L9 20z" /></svg>
   {/if}
-  {#if glass?.grain}<span class="grainy"></span>{/if}
+  {#if glass?.grain}<GrainPicture />{/if}
 </span>
+{/snippet}
+
+{#if desk}
+  <span class="frame">
+    {#if desk.material === "acrylic"}<span class="behind"><DeskPicture /></span>{/if}
+    <span class="shade" class:acrylic={desk.material === "acrylic"}></span>
+    {@render view()}
+  </span>
+{:else}
+  {@render view()}
+{/if}
 
 <style>
   .window {
@@ -484,11 +505,45 @@
     width: var(--side);
     opacity: 1;
   }
-  /* Stronger than the app's 4.5 %, or it would not show at this size. */
-  .grainy {
+  /* Glass mode: the window is a layer of its own over the desktop, as the see-through page is, so
+     the panels blur only what is in it. */
+  .frame {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    contain: layout paint;
+    border-radius: 6px;
+    background: var(--bg);
+  }
+  .frame > span {
+    display: block;
+  }
+  .behind {
+    position: absolute;
     inset: 0;
-    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
-    opacity: 0.15;
+    transform: scale(1.12);
+    filter: blur(17px);
+  }
+  .shade {
+    position: absolute;
+    inset: 0;
+    background: #28262f;
+  }
+  .shade.acrylic {
+    background: rgb(36 36 39 / 0.7);
+  }
+  :global(:root[data-theme="light"]) .shade {
+    background: #f4f1f3;
+  }
+  :global(:root[data-theme="light"]) .shade.acrylic {
+    background: rgb(211 211 213 / 0.64);
+  }
+  .window.see {
+    background: color-mix(in srgb, var(--wash-color) var(--wash-pct), transparent);
+    opacity: 0.999;
+  }
+  .see .wash {
+    display: none;
   }
   @media (prefers-reduced-motion: reduce) {
     .window,

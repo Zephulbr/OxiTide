@@ -6,6 +6,9 @@ export const THEME_STORAGE_KEY = "oxitide.theme";
 /// (index.html) draws the first frame in the right look.
 export const MODE_STORAGE_KEY = "oxitide.mode";
 export const TONE_STORAGE_KEY = "oxitide.tone";
+/// What Glass showed last: its material (`none` without one) and the tint's alpha in percent.
+export const MATERIAL_STORAGE_KEY = "oxitide.material";
+export const TINT_STORAGE_KEY = "oxitide.tint";
 
 export interface ThemeStorage {
   getItem(key: string): string | null;

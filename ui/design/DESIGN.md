@@ -6,6 +6,7 @@ are deliberately different products on one engine; this file holds what they sha
 | Mode | `data-mode` | Personality | Design file |
 |---|---|---|---|
 | Atmosphere (default) | `atmosphere` | A listening room at night; the record sleeve is the lamp. Glass over the artwork, motion answers the music. | [atmosphere/DESIGN.md](atmosphere/DESIGN.md) |
+| Glass (2.1) | `atmosphere` + `data-material` | Atmosphere with the desktop in place of the cover: Windows' Acrylic or Mica behind the page, under a tint. | [atmosphere/DESIGN.md](atmosphere/DESIGN.md), §6 |
 | Studio (formerly Instrument) | `instrument` | The mastering desk: Atmosphere with the dial at zero. Static, dense, nothing moves unless you touched it. Dark tones: Warm / Neutral / Black (`data-tone`). | [instrument/DESIGN.md](instrument/DESIGN.md) |
 | Hi-Fi Rack | `rack` | A premium late-80s/90s component stack: black glass, amber VFDs, light-bar keys, real needles. | [rack/DESIGN.md](rack/DESIGN.md) |
 
@@ -30,7 +31,9 @@ current system and must be updated in the same change that alters it.
    (`atmosphere | instrument | rack`) and `data-theme` (`dark | light`). Rack is always
    dark and ignores `data-theme` (no light variant is planned). `data-tone`
    (`warm | neutral | black`) is always present but only Studio (`instrument`) in the
-   dark theme reads it.
+   dark theme reads it. `data-material` (`acrylic | mica`) is there only while Glass shows a window
+   material: Glass is Atmosphere over another ground, never a `data-mode` of its own, and without a
+   material it is Atmosphere.
 4. **Feature flags** live as CSS numbers (`--flag-*`) for presentation gates and as JS
    getters on the `appearance` singleton for behaviour (`discSpin`, `waveSeek`,
    `rackShell`, …).
@@ -47,7 +50,8 @@ current system and must be updated in the same change that alters it.
 
 | Role | Token | Notes |
 |---|---|---|
-| Page background | `--bg` | Mode/theme specific |
+| Page background | `--bg` | Mode/theme specific. The solid room colour, for fills and scrims too |
+| Page ground | `--canvas` | What `html` and `body` paint: `--bg`, or nothing over a window material. Nothing else reads it (`glass.test.ts`) |
 | Text / secondary text | `--text`, `--text-muted` | ≥ 4.5:1 on their surface |
 | Accent + text on accent | `--accent`, `--on-accent` | Dynamic (Full by default) over the brand warm white; Rack: lamp |
 | Surfaces | `--surface-1..3`, `--surface-float` | Raised layers; float = menus/popovers |
@@ -785,7 +789,9 @@ rise blurred page titles as they moved.
   screen (`#boot`, inline so it paints before the bundle): the app mark at once, and
   after the same 320 ms a spinning `--text-muted` arc around it (a fade only under
   reduced motion). `lib/bootScreen.ts` fades the screen out over 180 ms once
-  `auth_restore` settles; WindowControls stay above it.
+  `auth_restore` settles; WindowControls stay above it. With Glass saved, the first frame is the
+  window's material under the tint at its saved strength (`#tint`, in `index.html` too), in the room's
+  colour until the cover's is known.
 - Language switch (picker only, `lib/retype.ts`): every visible text the switch changed is
   erased back to the prefix it shares with the new text (220 ms), then typed in the new
   language (340 ms), all strings together whatever their length, so the layout settles
@@ -2014,6 +2020,9 @@ An option gets a picture when the picture says it faster than words. Two forms, 
     `data-sample` with that look's `data-mode`, `data-tone` and `data-theme`: `tokens.css` starts a
     sample from the root's values again, so the look's own rules apply to it alone, and the page's
     cover colours are let through. `MiniRack` does the same with Rack's materials and its amber lamp.
+    `GlassScene` is Glass's tile, and its Material tiles: the window on a drawn desktop with another
+    window partly behind it, always in Glass's look, with the tint and the bar's glass that are set.
+    With Glass on, Window layout's picture lies on that desktop too.
   - In Window layout the part a setting changes (player bar, queue, search field) turns to `--accent`
     at 78% for 1.4s, then fades over 600ms. The search field sits where Home has it, at the top right,
     but clear of a floating queue; there is no greeting, which read as a second field.
@@ -2033,8 +2042,8 @@ An option gets a picture when the picture says it faster than words. Two forms, 
   panels are larger, with ten covers in several colours and lines of text for them to lie over. In a look
   with glass its panels have their real fill and blur at the picture's scale, and the grain. Moving Panel
   dim or Panel blur outlines the glass panels in the accent and opens the hover sidebar if that is on.
-- **Rows that belong to a mode open and close in place** (2026-12-22, owner; `lib/expand.ts`): Tone,
-  Dynamic color, Grain, Panel dim and Panel blur grow from nothing in 280ms, or shrink to it, and what is
+- **Rows that belong to a mode open and close in place** (2026-12-22, owner; `lib/expand.ts`): Material,
+  Tint, Tone, Dynamic color, Grain, Panel dim and Panel blur grow from nothing in 280ms, or shrink to it, and what is
   below glides with them; the content fades in once there is room. Reduced motion makes it immediate. To
   keep it at the display's rate the rows start 50ms after the change, the cover colours' 1200ms fade
   waits until they have settled, and the buttons take their new text colour at once

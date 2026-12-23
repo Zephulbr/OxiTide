@@ -51,6 +51,7 @@
     QUEUE_WIDTH_MIN,
     ZOOM_DEFAULT,
     ZOOM_STEP,
+    type UiMode,
   } from "./lib/appearance.svelte";
   import { routeTitle } from "./lib/titles";
   import { t } from "./lib/i18n.svelte";
@@ -90,6 +91,7 @@
   import { systemClock } from "./lib/clock.svelte";
   import { isTidalPage, leavesMini, startRouteFor } from "./lib/sourceGate";
   import { createDynamicColor } from "./lib/dynamicColor.svelte";
+  import { createTintLayer } from "./lib/tintLayer.svelte";
   import { createFavorites } from "./lib/favorites.svelte";
   import { later } from "./lib/later.svelte";
   import { cast } from "./lib/cast.svelte";
@@ -112,7 +114,7 @@
   import { refSource, tidalDtoRef, type TrackRef } from "./lib/refs";
   import { scrobbled } from "./lib/scrobbled.svelte";
   import { trackFlags } from "./lib/trackFlags.svelte";
-  import { api, FAVORITE_CHANGED_EVENT, FIELD_MARK_REQUESTED_EVENT, SCROBBLE_AUTH_ERROR_EVENT, SCROBBLE_SCROBBLED_EVENT, trackToQueueItem, type AppGate, type FavoriteChange, type QueueItem, type RepeatMode, type SessionExpired, type StreamMeta } from "./lib/api";
+  import { api, FAVORITE_CHANGED_EVENT, FIELD_MARK_REQUESTED_EVENT, SCROBBLE_AUTH_ERROR_EVENT, SCROBBLE_SCROBBLED_EVENT, WINDOW_MATERIAL_EVENT, trackToQueueItem, type AppGate, type FavoriteChange, type QueueItem, type RepeatMode, type SessionExpired, type StreamMeta, type WindowMaterial } from "./lib/api";
   import type { QualityDisplay } from "./lib/quality";
   import { updates } from "./lib/updates.svelte";
   import { SLEEP_FADE_MS } from "./lib/sleepTimer.svelte";
@@ -146,6 +148,7 @@
     api.fadeAndPause(fadeMs).catch((e) => toasts.show(errorMessage(e), { severity: "error" }));
   });
   createDynamicColor(player);
+  createTintLayer(player);
   createLamp(player);
   const mini = createMini(toasts);
   // What the window shows (the start gate, onboarding, the login, the app) and what TIDAL's
@@ -448,6 +451,16 @@
     return () => updates.detach();
   });
 
+  // Windows' transparency effects, energy saver or contrast theme changed: Glass follows.
+  $effect(() => {
+    const unlisten = listen<WindowMaterial>(WINDOW_MATERIAL_EVENT, (event) => {
+      appearance.windowMaterialChanged(event.payload);
+    });
+    return () => {
+      unlisten.then((off) => off());
+    };
+  });
+
   $effect(() => {
     const unlisten = listen<TrackRef>(SCROBBLE_SCROBBLED_EVENT, (event) => {
       scrobbled.mark(event.payload);
@@ -655,7 +668,7 @@
         input.dispatchEvent(new Event("change", { bubbles: true }));
         return true;
       },
-      setMode: (mode: "instrument" | "atmosphere" | "rack") => appearance.setMode(mode),
+      setMode: (mode: UiMode) => appearance.setMode(mode),
       setTheme: (theme: "dark" | "light" | "system") => appearance.setTheme(theme),
       sampleFrames: (on: boolean) => perf.setFrameSampling(on),
       resetSamples: () => perf.resetSamples(),
@@ -1105,7 +1118,7 @@
     {authError}
   />
 {:else}
-  <Backdrop {player} />
+  {#if appearance.backdropArt}<Backdrop {player} />{/if}
   {#if mini.active}
     <div class="mini-layer" inert={dialogs.count > 0}>
       <!-- Rack has its own mini player (9.5c); same sanctioned branch (RK-D1). -->

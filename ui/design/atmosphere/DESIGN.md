@@ -366,3 +366,27 @@ while the text columns sink and fade (200 ms); the view is pinned (fixed) at its
 on-screen box so the revealed page underneath never shifts. With no thumbnail, or under
 reduced motion, the view falls back to its rise/scale entrance and a plain fade out.
 The player bar's title/artist fade in on a track change.
+
+## 6. Glass (2.1)
+
+Atmosphere with the desktop in place of the album art (owner, 2026-12-22; spec
+`2026-12-17-oxitide-translucent-atmosphere-design.md`): a mode of its own in Settings, the same tokens
+underneath (`data-mode="atmosphere"` with `data-material`). Everything in this file holds, but for the
+room itself:
+
+- **The ground is Windows' material:** Acrylic (whatever is behind the window, blurred) or Mica (one soft
+  tone from the wallpaper). The page is clear down to it (`--canvas`). It shows in the open areas and
+  behind the docked sidebar and queue, never through what floats over the page.
+- **The tint** (`#tint`) is one layer under everything. Its amount is the Tint slider, 0–100 for an alpha
+  of 0–80%: 25 for Acrylic, 55 for Mica. Its colour is the cover's hue held near the room's lightness
+  (OKLCH L 0.185–0.25, C 0.04–0.09 in dark), *Vivid* (a purer pigment, L 0.40 falling to 0.27 as the tint
+  goes up) or *Room* (`--bg`). It glides over `--dur-mood` with the cover; a theme change takes it at
+  once. Light's ranges are first guesses until its own pass.
+- **Accents** are fitted to 4.5:1 over an ordinary desktop under Acrylic with no tint (grey 67 in dark, 148
+  in light), not to the cover, so they are lighter than over the album art. Over a bright background at a
+  low tint they fall short, as text does; more tint helps.
+- **Everything that floats over the page is frosted** (`--glass-frost`): the room colour under its blurred
+  copy of the page. Without it the sharp page shows through, because the copy is as see-through as the page.
+- **It stays see-through without the focus** (owner), where Windows would paint the window one flat grey.
+- **When Windows draws no material** (transparency effects off, energy saver, a contrast theme) Glass shows
+  the album art, a line under Material says why, and it comes back by itself.

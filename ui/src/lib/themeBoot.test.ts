@@ -13,6 +13,8 @@ interface BootResult {
   colorScheme: string | undefined;
   mode?: string;
   tone?: string;
+  material?: string;
+  tint?: string;
 }
 
 function runBootScript(options: {
@@ -27,6 +29,7 @@ function runBootScript(options: {
   expect(body, "index.html should have a plain inline boot script").not.toBeNull();
   const dataset: Record<string, string> = {};
   const style: Record<string, string> = {};
+  const vars: Record<string, string> = {};
   const localStorage = {
     getItem: (key: string) => {
       if (options.throws) throw new Error("storage unavailable");
@@ -41,11 +44,13 @@ function runBootScript(options: {
   new Function("window", "localStorage", "document", body![1])(
     window,
     localStorage,
-    { documentElement: { dataset, style } },
+    { documentElement: { dataset, style: Object.assign(style, { setProperty: (k: string, v: string) => (vars[k] = v) }) } },
   );
   const result: BootResult = { theme: dataset.theme, colorScheme: style.colorScheme };
   if (dataset.mode) result.mode = dataset.mode;
   if (dataset.tone) result.tone = dataset.tone;
+  if (dataset.material) result.material = dataset.material;
+  if (vars["--tint-alpha"]) result.tint = vars["--tint-alpha"];
   return result;
 }
 
@@ -116,5 +121,40 @@ describe("theme boot script", () => {
       colorScheme: "dark",
     });
     expect(runBootScript({ throws: true })).toEqual({ theme: "dark", colorScheme: "dark" });
+  });
+
+  describe("Glass", () => {
+    const glass = (look: Record<string, string> = {}) =>
+      runBootScript({ look: { "oxitide.mode": "glass", "oxitide.material": "acrylic", "oxitide.tint": "20", ...look } });
+
+    it("is Atmosphere over its material, at the tint it had", () => {
+      expect(glass()).toEqual({ theme: "dark", colorScheme: "dark", mode: "atmosphere", material: "acrylic", tint: "20%" });
+      expect(glass({ "oxitide.material": "mica", "oxitide.tint": "0" })).toMatchObject({ material: "mica", tint: "0%" });
+    });
+
+    it("is plain Atmosphere when it showed no material last", () => {
+      for (const material of ["none", "junk", ""]) {
+        expect(glass({ "oxitide.material": material })).toEqual({ theme: "dark", colorScheme: "dark", mode: "atmosphere" });
+      }
+    });
+
+    it("keeps a material out of the other modes", () => {
+      expect(glass({ "oxitide.mode": "instrument" }).material).toBeUndefined();
+      expect(glass({ "oxitide.mode": "atmosphere" }).material).toBeUndefined();
+    });
+
+    it("takes the default tint for one it cannot read", () => {
+      const boot = glass({ "oxitide.tint": "20%;color:red" });
+      expect(boot.material).toBe("acrylic");
+      expect(boot.tint).toBeUndefined();
+    });
+
+    // The tint lies under every view from the first frame, so it is markup, not a component.
+    it("has the tint layer in the page, under the boot screen", () => {
+      expect(html.indexOf('id="tint"')).toBeGreaterThan(-1);
+      expect(html.indexOf('id="tint"')).toBeLessThan(html.indexOf('id="boot"'));
+      expect(html).toContain("html[data-material], html[data-material] #boot { background: transparent; }");
+      expect(html).toMatch(/#tint \{ display: none;[^}]*z-index: -1;/);
+    });
   });
 });

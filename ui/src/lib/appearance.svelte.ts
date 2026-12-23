@@ -1,18 +1,42 @@
 import {
-  api, type AnalyzerStyle, type CatjamCoat, type InstrumentTone, type ModeLook, type PanelGlass,
-  type PanelStyle, type RackSettings, type SidebarRecordFade, type SidebarRecordSize,
+  api, type AnalyzerStyle, type CatjamCoat, type GlassMaterial, type GlassSettings, type InstrumentTone,
+  type ModeLook, type NoMaterial, type PanelGlass, type PanelStyle, type RackSettings, type SidebarRecordFade,
+  type SidebarRecordSize, type TintColor, type UiMode, type WindowMaterial,
 } from "./api";
 import { DEFAULT_CATJAM_SCALE, DEFAULT_COAT, clampCatjamScale, isCoat } from "./catjamSprite";
 import { switching } from "./expand";
 import { linux } from "./frameGate";
+import { tintAlpha } from "./glassTint";
 import { language } from "./language.svelte";
 import {
-  MODE_STORAGE_KEY, readMirror, readThemeMirror, resolveTheme, TONE_STORAGE_KEY, writeMirror,
-  writeThemeMirror, type ResolvedTheme, type ThemeSetting,
+  MATERIAL_STORAGE_KEY, MODE_STORAGE_KEY, readMirror, readThemeMirror, resolveTheme, TINT_STORAGE_KEY,
+  TONE_STORAGE_KEY, writeMirror, writeThemeMirror, type ResolvedTheme, type ThemeSetting,
 } from "./theme";
 
-export type UiMode = "instrument" | "atmosphere" | "rack";
-const UI_MODES: readonly UiMode[] = ["atmosphere", "instrument", "rack"];
+export type { UiMode };
+const UI_MODES: readonly UiMode[] = ["atmosphere", "glass", "instrument", "rack"];
+const GLASS_MATERIALS: readonly GlassMaterial[] = ["acrylic", "mica"];
+const TINT_COLORS: readonly TintColor[] = ["cover", "vivid", "room"];
+
+/// The mode the stylesheets know: Glass is Atmosphere over another ground, not a fourth stylesheet.
+export type StyleMode = Exclude<UiMode, "glass">;
+export const styleMode = (mode: UiMode): StyleMode => (mode === "glass" ? "atmosphere" : mode);
+
+export const DEFAULT_GLASS: GlassSettings = { material: "acrylic", tint_color: "cover", acrylic_tint: 25, mica_tint: 55 };
+
+/// Mirrors `GlassConfig` in `config.rs`: an unknown or missing value is the default.
+export function cleanGlass(glass: Partial<GlassSettings> | undefined): GlassSettings {
+  const tint = (value: number | undefined, fallback: number) =>
+    typeof value === "number" && Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : fallback;
+  const one = <T,>(value: T | undefined, known: readonly T[], fallback: T) =>
+    value !== undefined && known.includes(value) ? value : fallback;
+  return {
+    material: one(glass?.material, GLASS_MATERIALS, DEFAULT_GLASS.material),
+    tint_color: one(glass?.tint_color, TINT_COLORS, DEFAULT_GLASS.tint_color),
+    acrylic_tint: tint(glass?.acrylic_tint, DEFAULT_GLASS.acrylic_tint),
+    mica_tint: tint(glass?.mica_tint, DEFAULT_GLASS.mica_tint),
+  };
+}
 const INSTRUMENT_TONES: readonly InstrumentTone[] = ["warm", "neutral", "black"];
 
 export function defaultRackSettings(): RackSettings {
@@ -119,6 +143,18 @@ export function fontStack(typeface: Typeface, custom: string): string {
 
 export interface Appearance {
   readonly mode: UiMode;
+  /// The mode as Settings shows it: a stored Glass is Atmosphere on a system that cannot draw it.
+  readonly shownMode: UiMode;
+  readonly glassSupported: boolean;
+  /// The window material behind the page now, or null: another mode, or Glass while Windows draws
+  /// none (it shows the album art then).
+  readonly material: GlassMaterial | null;
+  /// Why Glass shows no material now; null when it does, and in another mode.
+  readonly noMaterial: NoMaterial | null;
+  readonly glass: GlassSettings;
+  /// The chosen material's tint: the slider (0 to 100) and the layer's alpha in percent.
+  readonly tint: number;
+  readonly tintAlpha: number;
   readonly theme: ThemeSetting;
   readonly resolvedTheme: ResolvedTheme;
   /// Studio's dark surfaces; modes.css reads it as `data-tone` (Studio + dark only).
@@ -156,6 +192,8 @@ export interface Appearance {
   readonly panelGlass: PanelGlass;
   /// Film grain is on screen: the look has it and the setting is on.
   readonly grain: boolean;
+  /// The look has film grain (Atmosphere, Glass), so its setting is on the page.
+  readonly hasGrain: boolean;
   /// The stored choice, whatever the look.
   readonly grainSetting: boolean;
   readonly discSpin: boolean;
@@ -199,6 +237,11 @@ export interface Appearance {
   /// Shows a value while its slider moves; `setPanelGlass` stores it.
   previewPanelGlass(patch: Partial<PanelGlass>): void;
   setPanelGlass(patch: Partial<PanelGlass>): Promise<void>;
+  /// Shows a tint while its slider moves; `setGlass` stores it.
+  previewGlass(patch: Partial<GlassSettings>): void;
+  setGlass(patch: Partial<GlassSettings>): Promise<void>;
+  /// The `window_material` event, and the answer at the start.
+  windowMaterialChanged(state: WindowMaterial): void;
   setPlayerBarStyle(style: PanelStyle): Promise<void>;
   setQueueStyle(style: PanelStyle): Promise<void>;
 }
@@ -247,15 +290,30 @@ export function createAppearance(): Appearance {
   let panelGlass = $state<PanelGlass>(DEFAULT_PANEL_GLASS);
   /// The last stored glass, for a slider whose value could not be saved.
   let storedGlass = DEFAULT_PANEL_GLASS;
+  let glass = $state<GlassSettings>(DEFAULT_GLASS);
+  let storedGlassSettings = DEFAULT_GLASS;
+  /// Until the backend answers, Glass shows what it showed last, as the first frame does.
+  const lastMaterial = readMirror<GlassMaterial | "none">(
+    themeStorage(), MATERIAL_STORAGE_KEY, [...GLASS_MATERIALS, "none"], "none",
+  );
+  if (lastMaterial !== "none") glass = { ...DEFAULT_GLASS, material: lastMaterial };
+  let windowMaterial = $state<WindowMaterial>({ supported: !linux, available: lastMaterial !== "none", reason: null });
   let playerBarStyle = $state<PanelStyle>("docked");
   let queueStyle = $state<PanelStyle>("docked");
   let rack = $state<RackSettings>(defaultRackSettings());
   let zoom = $state(ZOOM_DEFAULT);
+  /// Atmosphere's look: over the album art, or over a material.
+  const atmospheric = $derived(styleMode(mode) === "atmosphere");
+  const material = $derived(mode === "glass" && windowMaterial.available ? glass.material : null);
+  const tint = $derived(glass.material === "mica" ? glass.mica_tint : glass.acrylic_tint);
 
   function apply() {
     const root = document.documentElement;
     const resolved = resolveTheme(theme, prefersDark);
-    root.dataset.mode = mode;
+    root.dataset.mode = styleMode(mode);
+    if (material) root.dataset.material = material;
+    else delete root.dataset.material;
+    root.style.setProperty("--tint-alpha", `${tintAlpha(tint)}%`);
     root.dataset.theme = resolved;
     root.dataset.tone = instrumentTone;
     // Rack is always dark; it has no light variant (RK-D12).
@@ -267,6 +325,18 @@ export function createAppearance(): Appearance {
     root.style.setProperty("--panel-blur", `${panelGlass.blur}px`);
     root.style.setProperty("--font-ui", fontStack(resolveTypeface(typefaceSetting, mode), customTypeface));
     root.style.setProperty("--queue-width", `${queueWidth}px`);
+  }
+
+  /// For the next start's first frame (index.html): what Glass shows now, or would.
+  function mirrorGlass() {
+    writeMirror(themeStorage(), MATERIAL_STORAGE_KEY, windowMaterial.available ? glass.material : "none");
+    writeMirror(themeStorage(), TINT_STORAGE_KEY, String(tintAlpha(tint)));
+  }
+
+  function windowMaterialChanged(next: WindowMaterial) {
+    windowMaterial = next;
+    apply();
+    mirrorGlass();
   }
 
   async function init() {
@@ -282,6 +352,11 @@ export function createAppearance(): Appearance {
     });
     // The mirrored look (and its default typeface) holds until the config lands.
     apply();
+    // Beside the config: nothing waits for it. Without an answer Glass stays as the mirror had it.
+    void Promise.resolve()
+      .then(() => api.getWindowMaterial())
+      .then((state) => state && windowMaterialChanged(state))
+      .catch(() => {});
     let savedLanguage: string | undefined;
     try {
       const config = await api.getConfig();
@@ -308,6 +383,7 @@ export function createAppearance(): Appearance {
       if (isPanelStyle(config.ui.player_bar_style)) playerBarStyle = config.ui.player_bar_style;
       if (isPanelStyle(config.ui.queue_style)) queueStyle = config.ui.queue_style;
       if (config.rack) rack = { ...defaultRackSettings(), ...config.rack };
+      storedGlassSettings = glass = cleanGlass(config.glass);
       zoom = clampZoom(config.ui.zoom ?? ZOOM_DEFAULT);
     } catch {
       // Defaults are fine; a config failure must not block boot.
@@ -316,6 +392,7 @@ export function createAppearance(): Appearance {
     writeMirror(themeStorage(), MODE_STORAGE_KEY, mode);
     writeMirror(themeStorage(), TONE_STORAGE_KEY, instrumentTone);
     apply();
+    mirrorGlass();
     // The config is the source of truth for the language too: this corrects
     // the boot mirror and tells the shell (tray, taskbar).
     void language.apply(savedLanguage);
@@ -468,6 +545,26 @@ export function createAppearance(): Appearance {
     apply();
   }
 
+  function previewGlass(patch: Partial<GlassSettings>) {
+    glass = cleanGlass({ ...glass, ...patch });
+    apply();
+  }
+
+  /// As `setPanelGlass`: the stored values win, a failed save goes back to the last stored ones.
+  async function setGlass(patch: Partial<GlassSettings>): Promise<void> {
+    previewGlass(patch);
+    try {
+      storedGlassSettings = cleanGlass((await api.setGlassSettings(glass)) ?? glass);
+    } catch (error) {
+      glass = storedGlassSettings;
+      apply();
+      throw error;
+    }
+    glass = storedGlassSettings;
+    apply();
+    mirrorGlass();
+  }
+
   async function setPlayerBarStyle(style: PanelStyle): Promise<void> {
     const previous = playerBarStyle;
     playerBarStyle = style;
@@ -523,6 +620,13 @@ export function createAppearance(): Appearance {
 
   return {
     get mode() { return mode; },
+    get shownMode() { return mode === "glass" && !windowMaterial.supported ? "atmosphere" : mode; },
+    get glassSupported() { return windowMaterial.supported; },
+    get material() { return material; },
+    get noMaterial() { return mode === "glass" && !windowMaterial.available ? windowMaterial.reason : null; },
+    get glass() { return glass; },
+    get tint() { return tint; },
+    get tintAlpha() { return tintAlpha(tint); },
     get theme() { return theme; },
     get resolvedTheme() { return resolveTheme(theme, prefersDark); },
     get instrumentTone() { return instrumentTone; },
@@ -544,17 +648,18 @@ export function createAppearance(): Appearance {
     get queueStyle() { return queueStyle; },
     get dynamicColor() { return resolveDynamicColor(dynamicColorSetting, mode); },
     get dynamicColorSetting() { return dynamicColorSetting; },
-    get backdropArt() { return mode === "atmosphere"; },
-    get glassPanels() { return mode === "atmosphere" && !linux; },
+    get backdropArt() { return atmospheric && material === null; },
+    get glassPanels() { return atmospheric && !linux; },
     get panelGlass() { return panelGlass; },
-    get grain() { return mode === "atmosphere" && grain; },
+    get grain() { return atmospheric && grain; },
+    get hasGrain() { return atmospheric; },
     get grainSetting() { return grain; },
-    get discSpin() { return mode === "atmosphere" && !reducedMotion; },
+    get discSpin() { return atmospheric && !reducedMotion; },
     // A static SVG (no frame loop): Studio gets it too; Rack has its own seek.
     get waveSeek() { return mode !== "rack"; },
-    get ambientMotion() { return mode === "atmosphere" && !reducedMotion; },
+    get ambientMotion() { return atmospheric && !reducedMotion; },
     // The sidebar's sources glide and their pages rise in (Atmosphere); Studio keeps still.
-    get navMotion() { return mode === "atmosphere" && !reducedMotion; },
+    get navMotion() { return atmospheric && !reducedMotion; },
     get vinylRecords() { return mode === "rack"; },
     // A source's work as a ring in its state dot (Rack), else the chip fills like water.
     get scanRing() { return mode === "rack"; },
@@ -597,6 +702,9 @@ export function createAppearance(): Appearance {
     setGrain,
     previewPanelGlass,
     setPanelGlass,
+    previewGlass,
+    setGlass,
+    windowMaterialChanged,
     setPlayerBarStyle,
     setQueueStyle,
   };

@@ -73,9 +73,10 @@ describe("floating glass", () => {
     }
   });
 
-  it("points at a filter that is mounted once, outside the views", () => {
-    const id = /url\(#([\w-]+)\)/.exec(glass)?.[1];
-    expect(filters).toContain(`id="${id}"`);
+  it("points at filters that are mounted once, outside the views", () => {
+    const ids = [...glass.matchAll(/url\(#([\w-]+)\)/g)].map((m) => m[1]);
+    expect(ids.sort()).toEqual(["glass-frost", "glass-panel"]);
+    for (const id of ids) expect(filters).toContain(`id="${id}"`);
     expect(appSource.split("<GlassFilters />")).toHaveLength(2);
     expect(appSource.indexOf("<GlassFilters />")).toBeGreaterThan(appSource.lastIndexOf("{:else if"));
   });
@@ -105,10 +106,20 @@ describe("floating glass", () => {
     });
   });
 
+  // The body and html must let the material through, and nothing that needs a solid room colour may
+  // use the see-through one.
+  it("opens only the page's own ground to a window material", () => {
+    expect(read("../app.css")).toMatch(/^body \{\n {2}background: var\(--canvas\);/m);
+    expect(read("../styles/tokens.css")).toContain("--canvas: var(--bg);");
+    expect(glass).toMatch(/:root\[data-material\] \{[^}]*--canvas: transparent;[^}]*--glass-frost: url\(#glass-frost\);/);
+    const users = Object.entries(SOURCES).filter(([, source]) => source.includes("var(--canvas"));
+    expect(users.map(([path]) => path)).toEqual(["app.css"]);
+  });
+
   it("stays off the phone page, which shares modes.css, and off Linux", () => {
     expect(read("../styles/modes.css")).not.toContain("--panel-");
     expect(read("../remote/main.ts")).not.toContain("glass.css");
-    const rules = [...glass.matchAll(/^:root[^{]*(?=\{)/gm)].map((m) => m[0]).filter((s) => !s.includes("data-grain"));
+    const rules = [...glass.matchAll(/^:root[^{]*(?=\{)/gm)].map((m) => m[0]).filter((s) => !s.includes("data-grain") && !s.includes("data-material"));
     expect(rules.length).toBeGreaterThan(0);
     for (const rule of rules) {
       for (const selector of rule.split(",\n")) expect(selector).toContain(':not([data-platform="linux"])');

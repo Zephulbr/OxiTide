@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import CoverPicture from "./CoverPicture.svelte";
+import GlassScene from "./GlassScene.svelte";
 import MiniRack from "./MiniRack.svelte";
 import MiniWindow, { HOVER_STEPS, LIT_MS } from "./MiniWindow.svelte";
 import TrackListPicture from "./TrackListPicture.svelte";
@@ -107,6 +108,34 @@ describe("MiniWindow", () => {
     expect(at()).toEqual([]);
     await wait(away + side);
     expect(at()).toEqual([]);
+  });
+});
+
+describe("Glass's pictures", () => {
+  const panels = { dim: 45, blur: 28 };
+
+  it("lays the previewed window over the desktop, under its tint", async () => {
+    const { container, rerender } = render(MiniWindow, { close: true, glass: { ...panels, grain: false } });
+    expect(container.querySelector(".frame")).toBeNull();
+    await rerender({ desk: { material: "acrylic", tintColor: "#203040", tint: 20 } });
+    const el = container.querySelector<HTMLElement>(".frame .window")!;
+    expect(el.classList).toContain("see");
+    expect(el.style.getPropertyValue("--wash-color")).toBe("#203040");
+    expect(el.style.getPropertyValue("--wash-pct")).toBe("20%");
+    expect(container.querySelector(".behind .desk")).toBeTruthy();
+    // Mica takes one tone from the wallpaper: nothing of the desktop shows.
+    await rerender({ desk: { material: "mica", tintColor: "#203040", tint: 44 } });
+    expect(container.querySelector(".behind")).toBeNull();
+    expect(container.querySelector(".shade")).toBeTruthy();
+  });
+
+  it("draws a tile as Atmosphere on a desktop, whatever the page's mode", () => {
+    const { container } = render(GlassScene, { material: "acrylic", tintColor: "var(--bg)", tint: 20, panels, grain: true });
+    const scene = container.querySelector<HTMLElement>(".scene")!;
+    expect(scene.dataset).toMatchObject({ sample: "", mode: "atmosphere", theme: "dark" });
+    expect(scene.style.getPropertyValue("--dim")).toBe("45%");
+    expect(container.querySelectorAll(".desk")).toHaveLength(2);
+    expect(container.querySelector(".grainy")).toBeTruthy();
   });
 });
 
