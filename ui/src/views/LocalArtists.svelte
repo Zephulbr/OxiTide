@@ -8,6 +8,8 @@
   import ArtistIndex from "../lib/components/ArtistIndex.svelte";
   import ArtistRecord from "../lib/components/ArtistRecord.svelte";
   import { follow } from "../lib/follow";
+  import { findOrClosest } from "../lib/closestQuery";
+  import Corrected from "../lib/components/Corrected.svelte";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import GenreTagFilter from "../lib/components/GenreTagFilter.svelte";
@@ -65,7 +67,14 @@
   /// Tracks page. Date added pages in as the list scrolls.
   let query = $state("");
   const needAll = $derived(sortMode !== "date" || searchNeedle(query) !== "");
-  const shown = $derived(visibleArtists(list.items, query, sortMode));
+  const matching = (text: string) => visibleArtists(list.items, text, sortMode);
+  /// A mistyped name is only taken for another one once every artist is there to be it.
+  const found = $derived(
+    list.done
+      ? findOrClosest(query, matching, () => list.items.map((artist) => artist.name))
+      : { rows: matching(query), corrected: null },
+  );
+  const shown = $derived(found.rows);
   const indexOf = memoizedBy(
     (artist: ArtistSummary): IndexArtist => ({
       key: artist.artist,
@@ -185,6 +194,7 @@
   {:else if shown.length === 0 && list.error === ""}
     <p class="muted no-match">{t("profiles.noMatch", { query: joinNames([...genres, query.trim()].filter(Boolean)) })}</p>
   {:else}
+    {#if found.corrected !== null}<Corrected query={found.corrected} />{/if}
     {#if groups}
       <!-- Name order: the index and its panel (ArtistIndex, shared with TIDAL's Artists). -->
       <ArtistIndex

@@ -235,6 +235,14 @@ impl Genres {
         (joined.len() > EDGE.len_utf8()).then_some(joined)
     }
 
+    /// Every genre's name with the tracks that have it.
+    pub(super) fn names(&self) -> Vec<(String, u32)> {
+        self.counted(&[])
+            .into_iter()
+            .map(|(_, hit)| (hit.name, hit.tracks))
+            .collect()
+    }
+
     /// The genres with every word of `text` in their name, the last one as far as it is typed:
     /// the genre of that very name first, then those on the most tracks.
     pub(super) fn matching(&self, text: &str, limit: usize) -> Vec<GenreHit> {

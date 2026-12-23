@@ -36,6 +36,7 @@
   import { hereTargets, menuArtists } from "../nameLinks";
   import type { Nav } from "../nav.svelte";
   import ArtistLinks from "./ArtistLinks.svelte";
+  import Corrected from "./Corrected.svelte";
   import NameLink from "./NameLink.svelte";
   import Icon from "./Icon.svelte";
   import Cover from "./Cover.svelte";
@@ -746,6 +747,7 @@
     {@render tools()}
   </div>
 {/if}
+{#if view.corrected !== null && !compact}<Corrected query={view.corrected} />{/if}
 
 {#snippet body()}
 <div

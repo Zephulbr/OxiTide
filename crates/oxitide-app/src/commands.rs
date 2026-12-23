@@ -8192,6 +8192,7 @@ mod tests {
             albums: Vec::new(),
             artists: Vec::new(),
             genres: Vec::new(),
+            corrected: None,
         }
     }
 
@@ -9004,6 +9005,7 @@ mod tests {
                 albums: Vec::new(),
                 artists: Vec::new(),
                 genres: Vec::new(),
+                corrected: None,
             },
         };
         assert_eq!(

@@ -1928,6 +1928,35 @@ async fn a_search_returns_tracks_then_their_albums_and_artists() {
 }
 
 #[tokio::test]
+async fn a_search_that_finds_nothing_answers_for_the_closest_name_and_says_which() {
+    let library = shelf_with_lists();
+    let catalog = &library.catalog;
+    // A title, an album and an artist, each with a mistake.
+    for (typed, meant, title) in [
+        ("shraed", "Shared", "Shared"),
+        ("paranoyd", "Paranoid", "Track"),
+        ("gammma", "Gamma", "Six"),
+    ] {
+        let hits = catalog.search(typed, 10).await.unwrap();
+        assert_eq!(hits.corrected.as_deref(), Some(meant), "{typed}");
+        assert_eq!(titles_of(&hits.tracks), [title], "{typed}");
+        // The same hits as for the name itself.
+        let right = catalog.search(meant, 10).await.unwrap();
+        assert_eq!(right.corrected, None);
+        assert_eq!((hits.tracks, hits.albums), (right.tracks, right.albums));
+    }
+    // A genre has no tracks of its own name, and is found all the same.
+    let metal = catalog.search("mettal", 10).await.unwrap();
+    assert_eq!(metal.corrected.as_deref(), Some("Metal"));
+    assert_eq!(metal.genres[0].name, "Metal");
+
+    let nothing = catalog.search("xylophone", 10).await.unwrap();
+    assert_eq!((nothing.corrected, nothing.tracks.len()), (None, 0));
+    let none_asked = catalog.search("shraed", 0).await.unwrap();
+    assert_eq!(none_asked.corrected, None);
+}
+
+#[tokio::test]
 async fn a_search_is_capped_at_its_limit_in_each_list() {
     let library = shelf();
     let hits = library.catalog.search("artist", 1).await.unwrap();
@@ -2507,6 +2536,14 @@ async fn twenty_thousand_locations_query_times() {
     let search = catalog.search("rock", 50).await.unwrap();
     time(
         "search: common word, limit 50",
+        started,
+        search.tracks.len() as u32,
+    );
+
+    let started = Instant::now();
+    let search = catalog.search("artits 0100 trakc", 50).await.unwrap();
+    time(
+        "search: nothing found, the closest name looked for",
         started,
         search.tracks.len() as u32,
     );

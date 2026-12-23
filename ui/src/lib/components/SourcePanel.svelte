@@ -11,6 +11,7 @@
   import { createTrackView } from "../trackView.svelte";
   import { t } from "../i18n.svelte";
   import Carousel from "./Carousel.svelte";
+  import Corrected from "./Corrected.svelte";
   import EmptyState from "./EmptyState.svelte";
   import ErrorState from "./ErrorState.svelte";
   import GenreHits from "./GenreHits.svelte";
@@ -102,6 +103,7 @@
     <EmptyState message={t("search.noResults", { query })} />
   {/if}
 {:else if data.block}
+  {#if data.block.corrected !== null}<Corrected query={data.block.corrected} />{/if}
   {#if kind === "all"}
     {#if data.block.genres.length > 0}
       <GenreHits genres={data.block.genres} onOpen={(genre) => nav.goto({ name: "local-tracks", genres: [genre] })} />

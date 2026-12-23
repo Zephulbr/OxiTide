@@ -26,6 +26,8 @@ const SHARED = new Set([
   "src/lib/media.ts",
   // List-filter text folding ("ac dc" finds AC/DC), shared with the desktop.
   "src/lib/searchText.ts",
+  // What a mistyped filter meant, shared with the desktop.
+  "src/lib/closestQuery.ts",
 
   "src/lib/components/Icon.svelte",
   // The favorite heart's motion; it imports only svelte and Icon.

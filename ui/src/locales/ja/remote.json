@@ -133,6 +133,7 @@
   "filter.tracks": "曲を絞り込む",
   "filter.clear": "絞り込みをクリア",
   "filter.loadingAll": "すべての曲を読み込み中…",
+  "filter.corrected": "{query}の検索結果を表示しています",
   "filter.noMatch": "「{filter}」に一致する曲はありません",
   "filter.albums": "アルバムを絞り込む",
   "filter.artists": "アーティストを絞り込む",

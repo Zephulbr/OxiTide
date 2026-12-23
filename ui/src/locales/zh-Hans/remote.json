@@ -133,6 +133,7 @@
   "filter.tracks": "筛选曲目",
   "filter.clear": "清除筛选",
   "filter.loadingAll": "正在加载所有曲目…",
+  "filter.corrected": "正在显示 {query} 的结果",
   "filter.noMatch": "没有与“{filter}”匹配的曲目",
   "filter.albums": "筛选专辑",
   "filter.artists": "筛选艺人",

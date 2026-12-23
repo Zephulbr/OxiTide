@@ -133,6 +133,7 @@
   "filter.tracks": "Filter tracks",
   "filter.clear": "Clear filter",
   "filter.loadingAll": "Loading all tracks…",
+  "filter.corrected": "Showing results for {query}",
   "filter.noMatch": "No tracks match “{filter}”",
   "filter.albums": "Filter albums",
   "filter.artists": "Filter artists",

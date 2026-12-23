@@ -133,6 +133,7 @@
   "filter.tracks": "Filtrar canciones",
   "filter.clear": "Borrar el filtro",
   "filter.loadingAll": "Cargando todas las canciones…",
+  "filter.corrected": "Mostrando resultados de {query}",
   "filter.noMatch": "Ninguna canción coincide con “{filter}”",
   "filter.albums": "Filtrar álbumes",
   "filter.artists": "Filtrar artistas",

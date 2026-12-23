@@ -1,4 +1,5 @@
 import { untrack } from "svelte";
+import { findOrClosest } from "./closestQuery";
 import type { TrackRow } from "./rows";
 import { formsMatch, searchForms, searchNeedle } from "./searchText";
 import { sortData as appSortData, type SortData } from "./sortData.svelte";
@@ -27,6 +28,9 @@ export interface TrackView {
   readonly error: string;
   /// visible rows: source order until ready, then sorted/filtered
   readonly items: TrackRow[];
+  /// What the filter was taken for when nothing has what was typed ("Metallica" for "metalica",
+  /// `lib/closestQuery.ts`): `items` are its rows then. Otherwise null.
+  readonly corrected: string | null;
   /// `items` without the filter: the whole list in the view's sort order.
   /// A play from a filtered list queues the rest of it after the matches
   /// (`matchesThenRest`) instead of letting autoplay take over.
@@ -61,10 +65,12 @@ export interface TrackViewOptions {
 /// again.
 const searchParts = new WeakMap<TrackRow, string[]>();
 
+const namesOf = (track: TrackRow): string[] => [track.title, ...(track.artists ?? []).map((artist) => artist.name)];
+
 function searchable(track: TrackRow): string[] {
   let parts = searchParts.get(track);
   if (parts === undefined) {
-    parts = [track.title, ...(track.artists ?? []).map((artist) => artist.name)].flatMap(searchForms);
+    parts = namesOf(track).flatMap(searchForms);
     searchParts.set(track, parts);
   }
   return parts;
@@ -155,11 +161,17 @@ export function createTrackView(
     return sortTracks(list, applied, data.context);
   });
 
-  const items = $derived.by(() => {
-    if (!engaged || !full) return source();
-    const needle = searchNeedle(filter);
-    return needle === "" ? unfiltered : unfiltered.filter((track) => matches(track, needle));
+  const found = $derived.by((): { rows: TrackRow[]; corrected: string | null } => {
+    if (!engaged || !full) return { rows: source(), corrected: null };
+    const typed = searchNeedle(filter);
+    if (typed === "") return { rows: unfiltered, corrected: null };
+    const run = (query: string) => {
+      const needle = query === filter ? typed : searchNeedle(query);
+      return unfiltered.filter((track) => matches(track, needle));
+    };
+    return findOrClosest(filter, run, () => unfiltered.flatMap(namesOf));
   });
+  const items = $derived(found.rows);
 
   /// Identity map for `sourceIndex`: O(1) per call instead of an O(n) scan;
   /// the first occurrence wins, matching `indexOf` for repeated references.
@@ -277,6 +289,9 @@ export function createTrackView(
     },
     get items() {
       return items;
+    },
+    get corrected() {
+      return found.corrected;
     },
     get unfiltered() {
       return unfiltered;

@@ -83,6 +83,9 @@ export function entryKey(entry: CollectionEntry): string {
   return entry.kind === "folder" ? `f:${entry.id}` : `p:${entry.uuid}`;
 }
 
+/// The name an entry is found by.
+export const entryName = (entry: CollectionEntry): string => (entry.kind === "folder" ? entry.name : entry.title);
+
 /// Found entries whose name matches `query` (case, accents and punctuation
 /// folded, `lib/searchText.ts`), each once, in walk order. Empty for a query
 /// with nothing to match.
@@ -93,8 +96,7 @@ export function matchCollection(found: readonly FoundEntry[], query: string): Fo
   return found.filter(({ entry }) => {
     const key = entryKey(entry);
     if (seen.has(key)) return false;
-    const name = entry.kind === "folder" ? entry.name : entry.title;
-    if (!formsMatch(searchForms(name), needle)) return false;
+    if (!formsMatch(searchForms(entryName(entry)), needle)) return false;
     seen.add(key);
     return true;
   });

@@ -73,7 +73,10 @@ left; a muted `.count` and the tools on the right, all 38px tall. Tools come fro
 family — `.search-input` for search/filter, `SortSelect` for sort, `.tool-btn` (icon +
 label) for actions — never mixed with round icon buttons in the same row. In-list filters
 (track lists, Artists, Albums, Playlists) fold case, accents and punctuation
-(`lib/searchText.ts`): "ac dc" finds AC/DC. The collection grids (Albums, Playlists,
+(`lib/searchText.ts`): "ac dc" finds AC/DC. When nothing has what was typed, a filter shows the rows for
+the closest name in the list ("metalica": Metallica) under one line, `Corrected.svelte`: "Showing results for
+**Metallica**", 13px in `--text-muted` with the name in `--text` at 600. Explore says it the same way, for TIDAL's
+correction and for a source's own. The collection grids (Albums, Playlists,
 Profiles) put their filter box (`.search-input.page-filter`, 240px, giving way first down to
 140px) just before the sort menu; the count under the title stays the collection's, and a
 query that matches nothing shows a muted line in the grid's place. Albums match title or

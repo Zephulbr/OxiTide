@@ -1557,6 +1557,8 @@ export interface SearchHits {
   artists: ArtistSummary[];
   /** The genres whose name matched; their tracks are not among `tracks`. */
   genres: GenreHit[];
+  /** What the hits are for when nothing has what was typed: the closest name the source holds. */
+  corrected?: string;
 }
 /** A genre of a library, with what each list's `genres` find for it. */
 export interface GenreHit {

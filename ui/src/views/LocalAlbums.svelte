@@ -9,6 +9,8 @@
   } from "../lib/api";
   import { follow } from "../lib/follow";
   import { albumCardFromSummary } from "../lib/cardRows";
+  import { findOrClosest } from "../lib/closestQuery";
+  import Corrected from "../lib/components/Corrected.svelte";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import GenreTagFilter from "../lib/components/GenreTagFilter.svelte";
@@ -54,12 +56,16 @@
   /// folds it. It needs every album, so the rest load first, as on the Tracks page.
   let query = $state("");
   const needle = $derived(searchNeedle(query));
-  const formsOf = memoizedBy((album: AlbumSummary) =>
-    [album.title, album.artist, ...(album.artists ?? []).map((artist) => artist.name)].flatMap(searchForms),
+  const namesOf = (album: AlbumSummary) => [album.title, album.artist, ...(album.artists ?? []).map((artist) => artist.name)];
+  const formsOf = memoizedBy((album: AlbumSummary) => namesOf(album).flatMap(searchForms));
+  const matching = (text: string) => list.items.filter((album) => formsMatch(formsOf(album), searchNeedle(text)));
+  /// A mistyped name is only taken for another one once every album is there to be it.
+  const found = $derived(
+    needle === "" || !list.done
+      ? { rows: needle === "" ? list.items : matching(query), corrected: null }
+      : findOrClosest(query, matching, () => list.items.flatMap(namesOf)),
   );
-  const shown = $derived(
-    needle === "" ? list.items : list.items.filter((album) => formsMatch(formsOf(album), needle)),
-  );
+  const shown = $derived(found.rows);
 
   const cardOf = memoizedBy(albumCardFromSummary);
   const cards = $derived(shown.map(cardOf));
@@ -158,6 +164,7 @@
   {:else if shown.length === 0 && list.error === ""}
     <p class="muted no-match">{t("albums.noMatch", { query: joinNames([...genres, query.trim()].filter(Boolean)) })}</p>
   {:else}
+    {#if found.corrected !== null}<Corrected query={found.corrected} />{/if}
     <div class="grid pane arrive" role="list">
       {#each cards as card (card.id)}
         <div class="cell" role="listitem">

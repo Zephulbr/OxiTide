@@ -191,6 +191,10 @@ pub struct SearchHits {
     /// of a library. Empty for a source that has no genres to search.
     #[serde(default)]
     pub genres: Vec<GenreHit>,
+    /// What the hits are for when nothing has what was typed: the name the source holds that is
+    /// closest to it ("Metallica" for "metalica"). Absent when they answer the query itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corrected: Option<String>,
 }
 
 /// A genre of a library, with what each list finds for it: [`TrackQuery::genres`],
@@ -597,6 +601,7 @@ mod tests {
                     artists: None,
                     all_artists: None,
                 }],
+                corrected: None,
             })
             .unwrap(),
             json!({
@@ -623,9 +628,21 @@ mod tests {
                 albums: Vec::new(),
                 artists: Vec::new(),
                 genres: Vec::new(),
+                corrected: None,
             })
             .unwrap(),
             json!({ "tracks": [], "albums": [], "artists": [], "genres": [] })
+        );
+        assert_eq!(
+            serde_json::to_value(SearchHits {
+                tracks: Vec::new(),
+                albums: Vec::new(),
+                artists: Vec::new(),
+                genres: Vec::new(),
+                corrected: Some("Metallica".into()),
+            })
+            .unwrap()["corrected"],
+            "Metallica"
         );
 
         assert_eq!(

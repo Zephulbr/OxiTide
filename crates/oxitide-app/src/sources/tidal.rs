@@ -228,6 +228,7 @@ impl Search for TidalSource {
                 .collect(),
             // TIDAL's search has no genres.
             genres: Vec::new(),
+            corrected: None,
         })
     }
 }

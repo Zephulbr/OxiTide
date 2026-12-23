@@ -16,6 +16,7 @@ use oxitide_core::{
 };
 use rusqlite::{named_params, types::Type, Connection, OptionalExtension, Row, ToSql};
 
+use super::closest::closest;
 use super::genres::{has_genre, ArtistRow, Genres};
 use super::write::{ArtOrigin, LocationKey};
 use super::{Error, Index};
@@ -776,6 +777,66 @@ const SEARCH_ARTIST_HITS: &str = "SELECT la.artist_id, bm25(locations_fts) AS sc
     JOIN location_artists la ON la.location_id = l.id AND la.role = 'artist'
     WHERE locations_fts MATCH :query AND l.track_id IS NOT NULL
     ORDER BY score, la.artist_id";
+
+/// The names a search finds a track by, as `locations_fts` holds them, each with how many
+/// copies have it: what a search that finds nothing is compared with.
+const SEARCH_NAMES: &str = "SELECT title, COUNT(*) FROM locations
+        WHERE track_id IS NOT NULL AND title IS NOT NULL GROUP BY title
+    UNION ALL SELECT artist, COUNT(*) FROM locations
+        WHERE track_id IS NOT NULL AND artist IS NOT NULL GROUP BY artist
+    UNION ALL SELECT album_title, COUNT(*) FROM locations
+        WHERE track_id IS NOT NULL AND album_title IS NOT NULL GROUP BY album_title";
+
+/// What a source answers when it finds nothing.
+fn no_hits() -> SearchHits {
+    SearchHits {
+        tracks: Vec::new(),
+        albums: Vec::new(),
+        artists: Vec::new(),
+        genres: Vec::new(),
+        corrected: None,
+    }
+}
+
+/// The best `cap` hits for exactly `text`.
+fn hits_for(connection: &Connection, text: &str, cap: usize) -> Result<SearchHits, Error> {
+    let Some(query) = fts_expression(text) else {
+        return Ok(no_hits());
+    };
+    let params: [(&str, &dyn ToSql); 1] = [(":query", &query)];
+
+    let track_ids = distinct_best(connection, SEARCH_TRACK_HITS, &params, cap)?;
+    let mut tracks = Vec::with_capacity(track_ids.len());
+    for id in track_ids {
+        if let Some(track) = primary_summary(connection, &TrackRef::new(LOCAL_SOURCE_KEY, &id)?)? {
+            tracks.push(track);
+        }
+    }
+
+    let album_ids = distinct_best(connection, SEARCH_ALBUM_HITS, &params, cap)?;
+    let mut albums = Vec::with_capacity(album_ids.len());
+    for id in album_ids {
+        if let Some(album) = album_summary(connection, &id)? {
+            albums.push(album);
+        }
+    }
+
+    let artist_ids = distinct_best(connection, SEARCH_ARTIST_HITS, &params, cap)?;
+    let mut artists = Vec::with_capacity(artist_ids.len());
+    for id in artist_ids {
+        if let Some(artist) = artist_summary(connection, &id)? {
+            artists.push(artist);
+        }
+    }
+
+    Ok(SearchHits {
+        tracks,
+        albums,
+        artists,
+        genres: Genres::read(connection)?.matching(text, cap),
+        corrected: None,
+    })
+}
 
 /// The first `limit` distinct keys of a column, in the order the query gives
 /// its rows (best rank first).
@@ -1603,50 +1664,31 @@ impl Index {
     /// capped at `limit`. Text with no word in it finds nothing. The genres whose name
     /// has the text come with how many tracks they have, not with the tracks: a word like
     /// "rock" can be in most of a library's genres.
+    ///
+    /// When nothing has the text, the hits are those for the name closest to it, and
+    /// `corrected` says so (`index::closest`).
     pub fn search_hits(&self, text: &str, limit: u32) -> Result<SearchHits, Error> {
-        let Some(query) = fts_expression(text) else {
-            return Ok(SearchHits {
-                tracks: Vec::new(),
-                albums: Vec::new(),
-                artists: Vec::new(),
-                genres: Vec::new(),
-            });
-        };
         let cap = usize::try_from(limit).unwrap_or(usize::MAX);
         let connection = self.reader();
-        let params: [(&str, &dyn ToSql); 1] = [(":query", &query)];
-
-        let track_ids = distinct_best(&connection, SEARCH_TRACK_HITS, &params, cap)?;
-        let mut tracks = Vec::with_capacity(track_ids.len());
-        for id in track_ids {
-            if let Some(track) =
-                primary_summary(&connection, &TrackRef::new(LOCAL_SOURCE_KEY, &id)?)?
-            {
-                tracks.push(track);
-            }
+        let hits = hits_for(&connection, text, cap)?;
+        if cap == 0 || !hits.tracks.is_empty() || !hits.genres.is_empty() {
+            return Ok(hits);
         }
-
-        let album_ids = distinct_best(&connection, SEARCH_ALBUM_HITS, &params, cap)?;
-        let mut albums = Vec::with_capacity(album_ids.len());
-        for id in album_ids {
-            if let Some(album) = album_summary(&connection, &id)? {
-                albums.push(album);
-            }
+        let mut names = collect_rows(&connection, SEARCH_NAMES, &[], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?))
+        })?;
+        names.extend(Genres::read(&connection)?.names());
+        let rows = names.iter().map(|(name, rows)| (name.as_str(), *rows));
+        let Some(meant) = closest(text, rows) else {
+            return Ok(hits);
+        };
+        let found = hits_for(&connection, meant, cap)?;
+        if found.tracks.is_empty() && found.genres.is_empty() {
+            return Ok(hits);
         }
-
-        let artist_ids = distinct_best(&connection, SEARCH_ARTIST_HITS, &params, cap)?;
-        let mut artists = Vec::with_capacity(artist_ids.len());
-        for id in artist_ids {
-            if let Some(artist) = artist_summary(&connection, &id)? {
-                artists.push(artist);
-            }
-        }
-
         Ok(SearchHits {
-            tracks,
-            albums,
-            artists,
-            genres: Genres::read(&connection)?.matching(text, cap),
+            corrected: Some(meant.to_owned()),
+            ..found
         })
     }
 }

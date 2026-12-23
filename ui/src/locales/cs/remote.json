@@ -133,6 +133,7 @@
   "filter.tracks": "Filtrovat skladby",
   "filter.clear": "Vymazat filtr",
   "filter.loadingAll": "Načítání všech skladeb…",
+  "filter.corrected": "Zobrazují se výsledky pro {query}",
   "filter.noMatch": "Filtru „{filter}“ neodpovídají žádné skladby",
   "filter.albums": "Filtrovat alba",
   "filter.artists": "Filtrovat interprety",

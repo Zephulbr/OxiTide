@@ -364,6 +364,55 @@ describe("Local tracks' header", () => {
   });
 });
 
+describe("Local's filters forgive a typing mistake", () => {
+  const said = () => screen.getByText(/Showing results for/).textContent;
+
+  it("in Tracks, over the table", async () => {
+    api.libraryTracks.mockResolvedValue({
+      items: [{ ...track(1), title: "Enter Sandman" }, { ...track(2), title: "Paranoid" }],
+      total: 2,
+    });
+    render(LocalTracks, { nav: fakeNav(), player: fakePlayer(), favorites: fakeFavorites(), toasts });
+    await screen.findByText("Paranoid");
+    const field = screen.getByRole("combobox");
+    await fireEvent.input(field, { target: { value: "paranoyd" } });
+    expect(said()).toBe("Showing results for Paranoid");
+    expect(screen.queryByText("Enter Sandman")).toBeNull();
+    await fireEvent.input(field, { target: { value: "enter" } });
+    expect(screen.queryByText(/Showing results for/)).toBeNull();
+  });
+
+  it("in Albums, only once every album is there to be the one meant", async () => {
+    let second = (_: unknown) => {};
+    api.libraryAlbums
+      .mockResolvedValueOnce({ items: [{ ...album(1), title: "Paranoia" }], total: 2 })
+      .mockReturnValueOnce(new Promise((resolve) => (second = resolve)));
+    render(LocalAlbums, { nav: fakeNav() });
+    await screen.findByText("Paranoia");
+    await fireEvent.input(screen.getByRole("combobox"), { target: { value: "paranoid" } });
+    await waitFor(() => expect(api.libraryAlbums).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/Showing results for/)).toBeNull();
+    second({ items: [{ ...album(2), title: "Paranoid" }], total: 2 });
+    await screen.findByText("Paranoid");
+    expect(screen.queryByText("Paranoia")).toBeNull();
+    expect(screen.queryByText(/Showing results for/)).toBeNull();
+    await fireEvent.input(screen.getByRole("combobox"), { target: { value: "parranoid" } });
+    expect(said()).toBe("Showing results for Paranoid");
+  });
+
+  it("in Artists", async () => {
+    api.libraryArtists.mockResolvedValue({
+      items: [{ artist: "local:a1", name: "Metallica" }, { artist: "local:a2", name: "Kansas" }],
+      total: 2,
+    });
+    const { container } = render(LocalArtists, { nav: fakeNav(), toasts });
+    await screen.findAllByText("Kansas");
+    await fireEvent.input(screen.getByRole("combobox"), { target: { value: "metalica" } });
+    expect(said()).toBe("Showing results for Metallica");
+    expect([...container.querySelectorAll("button.row .nm")].map((name) => name.textContent)).toEqual(["Metallica"]);
+  });
+});
+
 describe("Local tracks by genre", () => {
   const show = (genres?: string[]) => {
     api.libraryTracks.mockResolvedValue({ items: [track(1)], total: 1 });

@@ -38,6 +38,8 @@ Rock spelled two ways and the likely compilations.
 - [ ] Type "rock": three or four genres show and a count ("1/12"); the arrows go through all of them, the row sliding
       along. Enter keeps the word and closes the lip; Tab then moves on.
 - [ ] Type an artist or a title that is no genre ("metallica"): the list filters and the lip goes in.
+- [ ] Type "metalica" on Tracks and Artists, "paranoyd" on Albums, and a mistyped name in TIDAL's lists: the right rows
+      show under "Showing results for …". Explore set to Local does the same, and an artist who is not there finds nothing.
 - [ ] The small arrow opens every genre in columns; the arrow keys go by the columns, Tab adds, and it stays open for more.
 - [ ] A genre's number is the number of rows the page then has: on Albums, on Artists, and with *Show all artists*.
 - [ ] Add a genre on Albums, open an album and go back: the genre is still there.

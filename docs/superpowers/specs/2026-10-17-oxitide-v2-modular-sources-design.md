@@ -634,6 +634,9 @@ downloads/sync.
     Albums genre menu is gone, and Artists can be narrowed to genres for the first time. TIDAL's lists keep their
     plain field: their songs carry no genre, and typing an artist's name already finds them. Explore stays
     as it is.
+  - **Amended 2026-12-23, typing mistakes** (owner). A list's filter, on the phone too, and a search of Local that find
+    nothing show what the closest name in the list or library finds, and say so. What is spelled right finds
+    what it did before. A guess needs five letters; it forgives one mistake, and two from eight letters on.
 - **V2-D41 — Local pages** (agreed 2026-10-17).
   - **Sidebar group:** Albums (grid; sort by artist / title / year / recently added; genre filter
     chip), Artists (album artists by default, *Show all artists* toggle adds featured / track-only

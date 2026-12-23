@@ -133,6 +133,7 @@
   "filter.tracks": "Filtrer spor",
   "filter.clear": "Tøm filteret",
   "filter.loadingAll": "Laster inn alle spor…",
+  "filter.corrected": "Viser resultater for {query}",
   "filter.noMatch": "Ingen spor samsvarer med «{filter}»",
   "filter.albums": "Filtrer album",
   "filter.artists": "Filtrer artister",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RowTrack, Tile } from "./convert";
-import { filterByName, filterRows, filterTiles, matchesThenRest } from "./filter";
+import { filterByName, filterRows, filterTiles, findByName, findRows, findTiles, matchesThenRest } from "./filter";
 
 function tile(key: string, title: string, subtitle: string): Tile {
   return { key, title, subtitle, image: "", round: false, route: null, track: null };
@@ -70,6 +70,18 @@ describe("Library grids fold punctuation too", () => {
     const artists = [tile("x", "AC/DC", "Artist"), tile("y", "Accept", "Artist")];
     expect(filterTiles(artists, "ac dc", { subtitle: false }).map((x) => x.key)).toEqual(["x"]);
     expect(filterByName([{ n: "Guns N' Roses Mix" }], "guns n roses", (e) => e.n)).toHaveLength(1);
+  });
+});
+
+describe("the phone's lists forgive a typing mistake as the desktop's do", () => {
+  it("in tracks, tiles and names, and leaves what was typed right alone", () => {
+    expect(findRows(rows, "new ordr")).toEqual({ rows: [rows[0], rows[2]], corrected: "New Order" });
+    expect(findRows(rows, "regret")).toEqual({ rows: [rows[2]], corrected: null });
+    const albums = [tile("x", "Unknown Pleasures", "Joy Division"), tile("y", "Accept", "Accept")];
+    expect(findTiles(albums, "joy divison").corrected).toBe("Joy Division");
+    // An artist tile's subtitle is a kind label, not a name to be meant.
+    expect(findTiles([tile("x", "Accept", "Artist")], "artits", { subtitle: false })).toEqual({ rows: [], corrected: null });
+    expect(findByName([{ n: "Running Mix" }], "runing", (e) => e.n).corrected).toBe("Running");
   });
 });
 

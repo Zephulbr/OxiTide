@@ -2,11 +2,12 @@
   import Icon from "../../lib/components/Icon.svelte";
   import type { CollectionEntry } from "../../lib/api";
   import Art from "../components/Art.svelte";
+  import Corrected from "../components/Corrected.svelte";
   import FilterBox from "../components/FilterBox.svelte";
   import Loader from "../components/Loader.svelte";
   import { useRemote } from "../context";
   import { art } from "../convert";
-  import { FILTER_MIN, filterByName } from "../filter";
+  import { FILTER_MIN, findByName } from "../filter";
   import { hrefFor } from "../routes";
   import { t } from "../i18n.svelte";
 
@@ -35,7 +36,8 @@
   </header>
   <Loader load={() => api.getCollectionItems(folder)} key={folder}>
     {#snippet children(entries)}
-      {@const shown = filterByName(entries, query, nameOf)}
+      {@const found = findByName(entries, query, nameOf)}
+      {@const shown = found.rows}
       {#if entries.length === 0}
         <p class="muted">{t("common.empty")}</p>
       {/if}
@@ -43,6 +45,7 @@
       {#if query.trim() && shown.length === 0}
         <p class="muted">{t("filter.noItems", { filter: query.trim() })}</p>
       {/if}
+      {#if found.corrected !== null}<Corrected query={found.corrected} />{/if}
       <ul>
         {#each shown as entry (entry.kind === "folder" ? `f-${entry.id}` : `p-${entry.uuid}`)}
           <li>

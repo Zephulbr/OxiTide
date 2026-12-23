@@ -1149,7 +1149,7 @@
   "search.again": "Tooltip of a recent-search chip. Use your language's quotation marks.",
   "search.for": "Tooltip of a suggestion chip.",
   "search.showResults": "Accessible name of the result type filter.",
-  "search.corrected": "TIDAL corrected the spelling; {query} is the corrected text (shown bold).",
+  "search.corrected": "Nothing was found for what was typed, so results for a close spelling are shown (TIDAL's correction, or a name in the list or library); {query} is that text (shown bold).",
   "search.noResults": "Empty search.",
   "search.loadMore": "Button: loads the next page of results.",
   "search.topResult": "Section heading.",
