@@ -175,6 +175,22 @@ read from the screen, no tint, 0 to 255.
     state (17 to 2 % of a core) and shows no difference beyond that noise. Not measured: a real game
     running, other cards, a larger window. → P-10.
 
+22. **Halving every channel made the panels too dark** (owner, 2026-12-23, trying phase 1). The line of
+    finding 14 also halves a page that is dark already: over a page of (95, 85, 50) the queue came out
+    at (48, 40, 15) with the dim at its lowest, 10 %. The hold is now black over the copy, half as
+    opaque as the copy is bright. Calculated, with a headless Chromium render within 1 of 255 on six
+    colours:
+
+    | Behind | Dim | Halved | Held | Muted text |
+    |---|---|---|---|---|
+    | that page | 10 % | 48, 40, 15 | 78, 66, 23 | 5.6 → 3.8 |
+    | that page | 55 % | 35, 29, 14 | 51, 42, 19 | 6.4 → 5.5 |
+    | white | 55 % | 70, 67, 65 | the same | 3.8 |
+    | orange | 55 % | 70, 39, 8 | 94, 52, 8 | 5.2 → 4.1 |
+    | the worst colour | 55 % | white | bright green | 3.8 → 3.6 |
+
+    → TA-D11.
+
 ## Perf (q8), 2026-12-20
 
 The spike's release build (`b959f907`, `app:build:perf`), preview identity,

@@ -254,14 +254,16 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
     `--glass-blur`, so menus, dialogs and toasts follow it. They keep their own fills,
     because they are small and must stay readable.
     The slider runs 10–60 px: with no blur, the text behind a panel shows through sharp.
-  - **Bright covers are capped.** The panels' filter compresses the blurred page to at most mid grey
-    (at least mid grey in light), so a white cover cannot wash out the text at a lower dim. In the
+  - **Bright covers are held down.** The panels' filter keeps the blurred page at mid grey or darker
+    (or lighter, in light), so a white cover cannot wash out the text at a lower dim. In the
     worst case, muted text over a white cover, that gives a calculated contrast of about 3.8:1 at
     55 % and 3.2:1 at 45 %; today's queue card gives about 4.2:1 at 82 % without the cap.
-    - **The cap is a straight line** (`feComponentTransfer` table `0 .5`; light `.5 1`). The spike's
-      first curve had a knee (`0 .42 .5`), which flattened a colour's bright channels together:
-      orange came out olive, sky blue teal and pink grey. The line keeps the hue, and the white-cover
-      numbers above are the same (note, finding 14).
+    - **In dark it is black over the copy, half as opaque as the copy is bright** (2026-12-23). White
+      goes to mid grey, a dark page stays nearly as it is, and a colour keeps its hue; the white-cover
+      numbers above hold, and bright green is the worst case at about 3.6:1. Two versions before it
+      failed: a curve per channel (`0 .42 .5`) turned orange olive and sky blue teal (note, finding
+      14), and halving every channel made the panels darker than the page at any dim (finding 22).
+      Light keeps a straight line per channel (`.5 1`) until its own pass.
   - **The dim slider runs 10–90 %** (owner, 2026-12-22: below 10 % the text gets a little hard to
     read, and more blur helps).
   - **Every look that has glass blur gets it** (owner, 2026-12-22). Today that is Atmosphere, light
