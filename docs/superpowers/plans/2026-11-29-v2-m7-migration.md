@@ -57,7 +57,8 @@
 - **M7-D7 — One notice after the first run.** A dismissable notice says what happened: "Your OxiTide data
   was moved to 2.0. A copy of the 1.x data is in <folder>." With adoption, also "Settings come from OxiTide
   Preview; 1.x setting changes made after <date> were not carried over." On a failure, it says the app is
-  running on the 1.x data and will try again.
+  running on the 1.x data and will try again. *Changed 2026-12-23 (owner): plainer words, no folder path (the
+  copy is in Settings → Storage, BK-D14), and good news goes away by itself after 8 seconds (DESIGN §2.8).*
 - **Without a preview root (V2-D16):** after the backup, each 1.x file is read by its module's own tolerant
   reader and written back by its V2 writer, so every saved id becomes a ref (`123` → `tidal:123`) and every
   file carries its version. No separate rewriting code: the readers are the ones the "legacy reads" fixtures

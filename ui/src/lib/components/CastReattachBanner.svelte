@@ -25,9 +25,12 @@
     align-items: center;
     gap: 8px 10px;
     padding: 10px 10px 10px 12px;
-    border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+    border: 1px solid transparent;
     border-radius: var(--radius-control);
-    background: var(--surface-2);
+    background:
+      linear-gradient(var(--surface-3), var(--surface-3)) padding-box,
+      var(--edge-lit) border-box;
+    backdrop-filter: blur(var(--glass-blur));
     box-shadow: var(--shadow-panel);
     color: var(--text);
     font-size: 13px;
@@ -52,7 +55,7 @@
     padding: 5px 12px;
     border: 1px solid var(--line);
     border-radius: var(--radius-control);
-    background: var(--surface-3);
+    background: color-mix(in srgb, var(--text) 10%, transparent);
     color: var(--text);
     font-weight: 600;
   }

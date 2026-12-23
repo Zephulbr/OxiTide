@@ -8071,38 +8071,33 @@
   },
   "notices.migrated": {
     "status": "machine",
-    "source": "f0af48fb",
-    "draft": "8cdf0aaf"
+    "source": "1ce89bcf",
+    "draft": "a48acbb8"
   },
   "notices.adopted": {
     "status": "machine",
-    "source": "b14559d0",
-    "draft": "abc20502"
+    "source": "a42fd6ff",
+    "draft": "52c49e91"
   },
   "notices.adoptedUndated": {
     "status": "machine",
-    "source": "e2e5042e",
-    "draft": "278f40db"
+    "source": "50a1f195",
+    "draft": "03162d43"
   },
   "notices.takenBack": {
     "status": "machine",
-    "source": "7f9a0187",
-    "draft": "3a9ebf46"
+    "source": "ea8fc7cd",
+    "draft": "7d664453"
   },
   "notices.migrationFailed": {
     "status": "machine",
-    "source": "5781b790",
-    "draft": "cc365951"
-  },
-  "notices.migrationCopy": {
-    "status": "machine",
-    "source": "609cd321",
-    "draft": "46051fa4"
+    "source": "f588e4b1",
+    "draft": "53c1fbb0"
   },
   "notices.migrationSkipped": {
     "status": "machine",
-    "source": "2e4ac186",
-    "draft": "01561364"
+    "source": "a09658f8",
+    "draft": "690e730b"
   },
   "settings.tab.sources": {
     "status": "machine",

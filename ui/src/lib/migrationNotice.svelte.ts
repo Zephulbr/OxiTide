@@ -11,14 +11,19 @@ export type MigrationKey =
   | "notices.takenBack"
   | "notices.migrationFailed";
 
+/// How long the notice stays up when it goes away by itself (owner, 2026-12-23).
+export const MIGRATION_NOTICE_MS = 8000;
+
 export interface MigrationView {
   tone: "info" | "warning";
   key: MigrationKey;
   params: Record<string, string | number>;
-  /// The backup folder's full path, shown as selectable text under `notices.migrationCopy`.
-  folder: string | null;
-  /// The files left as they were, joined as the language joins a list; null when none.
+  /// Whether there is a copy of the 1.x data to look at: Settings → Storage lists it (BK-D14).
+  copy: boolean;
+  /// The files that did not read, joined as the language joins a list; null when none.
   skipped: string | null;
+  /// Whether it goes away by itself. Bad news stays until it is closed.
+  leaves: boolean;
 }
 
 /// The notice's words and parts. Pure: `formatDate` and `joinList` take `i18n.locale`.
@@ -27,24 +32,24 @@ export function migrationView(
   formatDate: (rfc3339: string) => string | null,
   joinList: (items: string[]) => string,
 ): MigrationView {
-  const folder = dto.backup_dir || null;
   const skipped = dto.skipped?.length ? joinList(dto.skipped) : null;
+  const rest = { copy: !!dto.backup_dir, skipped, leaves: dto.outcome !== "failed" && skipped === null };
   switch (dto.outcome) {
     case "migrated":
-      return { tone: "info", key: "notices.migrated", params: {}, folder, skipped };
+      return { tone: "info", key: "notices.migrated", params: {}, ...rest };
     case "adopted": {
       const date = dto.since ? formatDate(dto.since) : null;
       return date === null
-        ? { tone: "info", key: "notices.adoptedUndated", params: {}, folder, skipped }
-        : { tone: "info", key: "notices.adopted", params: { date }, folder, skipped };
+        ? { tone: "info", key: "notices.adoptedUndated", params: {}, ...rest }
+        : { tone: "info", key: "notices.adopted", params: { date }, ...rest };
     }
     case "taken_back": {
       // The backend always gives a time; a date that will not format is shown as it came.
       const date = (dto.since && formatDate(dto.since)) || dto.since || "";
-      return { tone: "info", key: "notices.takenBack", params: { date, count: dto.plays_added }, folder, skipped };
+      return { tone: "info", key: "notices.takenBack", params: { date, count: dto.plays_added }, ...rest };
     }
     case "failed":
-      return { tone: "warning", key: "notices.migrationFailed", params: {}, folder, skipped };
+      return { tone: "warning", key: "notices.migrationFailed", params: {}, ...rest };
   }
 }
 
