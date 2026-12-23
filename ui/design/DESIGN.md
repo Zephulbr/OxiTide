@@ -1468,13 +1468,22 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
 
 ### 2.13a Genres in Local's lists (2026-12-23)
 
-- **Tracks** (`GenreTagFilter`): the filter field takes the toolbar's width, *Sort* beside it. Typing filters by title
-  and artist as everywhere; the genres that have the words are offered under the field (`.list-glass`, at most
-  380px wide and eight rows, each with its number of tracks, the first lit). Enter or a click makes the genre a **tag at the
-  field's right end**, so the text always starts at the left; more tags than fit take a line of their own, still
-  at the right. A tag is a 28px chip, 7px round, on 17% accent with a 55% accent outline, and a 20px × button. Every
-  tag narrows the list, and what is offered next is what goes with those already there. Backspace in the empty field
-  takes the last one away.
+- **Tracks** (`GenreTagFilter`): everything is in the field, and nothing opens over the list (owner, 2026-12-23).
+  - **Width**: 300px at rest. Used (focused, or with text or a tag in it) it widens once, to at most 720px
+    (`--dur-state`), and stays so; *Sort* keeps the toolbar's right end.
+  - **Offers**: typing filters by title and artist as everywhere, and the genres that have the words stand beside the text,
+    each a 26px chip, 7px round, **dashed** in 45% accent, with its number of tracks. The lit one has a full accent
+    outline and a `Tab` keycap on accent; where its name starts with the text, the rest of it stands after the text in
+    `--text-muted`. Three or four are in view. The row slides under the arrows, an edge it goes past fades
+    over 22px, and with more than three a counter ("2/12" and a chevron, 11.5px) says where the lit one is; a click on
+    it lights the next.
+  - **Tags**: a genre taken is a **solid** chip at the field's right end, behind a 1px line, so the text always
+    starts at the left; more tags than fit take a line of their own, still at the right. 28px, 7px round, on 17% accent
+    with a 55% accent outline, and a 20px × button. Every tag narrows the list, and what is offered next is what
+    goes with those already there.
+  - **Keys**: Tab takes the lit genre, and only while one is offered; ↑ ↓ light another, round the ends, as ← → do with
+    the caret at the text's end; Enter and Escape keep the words and put the offers away until the next letter or
+    arrow; Backspace in the empty field takes the last tag away.
 - **Albums**: the genre menu (`SortSelect` with `search`) has a field on top that narrows it, the genre of that very name
   first, and each genre's number of albums at the row's end in 12px `--text-muted`. The options scroll under the field at 380px.
 - **Search** (`GenreHits`): the genres that have the word as raised keys with their number of songs, above the songs; one

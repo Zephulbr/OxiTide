@@ -1,8 +1,9 @@
 # Mixes page and Tag health: smoke checks
 
 **Status:** open (built 2026-12-22, PR #82; the Tag health rows and genres in search redone 2026-12-23
-after the owner's first look and tried by them the same day: "they work"; the background writing, the genre tags and
-the Albums menu's search came after that, on `v2/tag-health-genres`, and are not tried in the app yet)
+after the owner's first look and tried by them the same day: "they work"; so were the background writing, the genre
+tags and the Albums menu's search: "it all works"; the Tracks field with the genres inside it came after that and is
+not tried in the app yet)
 
 What the automated checks cannot see. The rules were also run over a copy of the owner's library
 (743 files) and history: *On repeat* 15 tracks, *Never played* 100 of the unplayed, 7 decades, 4 genres, 12 artists;
@@ -29,8 +30,11 @@ Rock spelled two ways and the likely compilations.
 
 - [ ] Search "rock" in Local and in All: the genres with their numbers, above songs with "rock" in their names. One opens
       Tracks with that genre as a tag and the same number of songs; Back returns to the search.
-- [ ] Tracks: type "met", Enter: Metal is a tag at the right and the field is empty at the left. Add Rock, then a word. × and
+- [ ] Tracks: the filter is small until it is clicked, then widens once; *Sort* does not move and nothing covers the list.
+- [ ] Type "met", Tab: Metal is a tag at the right and the field is empty at the left. Add Rock, then a word. × and
       Backspace take tags away; playing plays the narrowed list.
+- [ ] Type "rock": three or four genres show and a count ("1/12"); the arrows go through all of them, the row sliding
+      along. Enter keeps the word and hides the genres; Tab then moves on to *Sort*.
 - [ ] Albums' genre menu: type in its field; it lists Pop, Rock and Metal, and no "Pop, Rock, Metal".
 
 ## Mixes

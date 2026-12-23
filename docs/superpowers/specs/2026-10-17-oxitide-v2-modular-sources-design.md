@@ -623,6 +623,10 @@ downloads/sync.
     turn, and only a row with the same files waits. The filter on Tracks takes genres as tags, at the
     right end of its field so the text keeps its place; each narrows the list. The Albums genre menu
     gets a search field. No genre tags in playlists: TIDAL's tracks carry no genre.
+  - **Amended 2026-12-23, the filter on Tracks** (owner, after trying the tags: the field was huge and its list
+    covered the first results). The genres a word names are offered inside the field, dashed, beside the
+    text; three or four are in view and the arrow keys reach the rest. Tab takes the lit one, Enter
+    keeps the words. The field is small until it is used. Nothing opens over the list.
 - **V2-D41 — Local pages** (agreed 2026-10-17).
   - **Sidebar group:** Albums (grid; sort by artist / title / year / recently added; genre filter
     chip), Artists (album artists by default, *Show all artists* toggle adds featured / track-only

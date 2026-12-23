@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchGenres } from "./genreMatch";
+import { genreEnding, matchGenres } from "./genreMatch";
 
 const genres = [
   ["Hard Rock", 226],
@@ -30,5 +30,15 @@ describe("the genres a filter offers", () => {
     expect(found("night")).toEqual([]);
     expect(found("")).toEqual([]);
     expect(found(" - ")).toEqual([]);
+  });
+});
+
+describe("the end of a genre's name written after the text", () => {
+  it("is what the text has not said yet, whatever its case, and nothing for a name that starts otherwise", () => {
+    expect(genreEnding("Metal", "MET")).toBe("al");
+    expect(genreEnding("Hard Rock", "hard ")).toBe("Rock");
+    expect(genreEnding("Metal", "metal")).toBe("");
+    expect(genreEnding("Heavy Metal", "met")).toBe("");
+    expect(genreEnding("Metal", "")).toBe("");
   });
 });

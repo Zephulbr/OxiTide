@@ -370,7 +370,7 @@ describe("Local tracks by genre", () => {
     const field = screen.getByRole("combobox");
     await fireEvent.input(field, { target: { value: "ro" } });
     await screen.findByRole("option", { name: /Rock/ });
-    await fireEvent.keyDown(field, { key: "Enter" });
+    await fireEvent.keyDown(field, { key: "Tab" });
     expect(nav.replace).toHaveBeenLastCalledWith({ name: "local-tracks", genres: ["Rock"] });
     await view.rerender({ genres: ["Rock"] });
     await waitFor(() => expect(asked()).toEqual([undefined, ["Rock"]]));
