@@ -27,6 +27,7 @@
   import { outputDevices } from "../outputDeviceStore.svelte";
   import { deviceIcon, displayName, modeLabel, pinnedDevices } from "../outputDevices";
   import { settingsJump, TIDAL_SIGN_IN_ROW } from "../settingsJump.svelte";
+  import { outputMenuRequest } from "../shellRequests.svelte";
   import { api, type QueueItem, type RepeatMode, type Track } from "../api";
   import { queueItemToRow, trackRowFromTidal } from "../rows";
   import type { Favorites } from "../favorites.svelte";
@@ -330,6 +331,15 @@
     const rect = button.getBoundingClientRect();
     menu.show(rect.right, rect.top - 8, qualityItems(), button, { placement: "above", align: "end" });
   }
+
+  // The Welcome screen's "Open the output menu".
+  $effect(() => {
+    const button = plateButton;
+    if (!outputMenuRequest.pending || button === null) return;
+    untrack(() => {
+      if (outputMenuRequest.take()) void openQuality(button);
+    });
+  });
 
   const qualityOpen = $derived(plateButton !== null && menu.open !== null && menu.open.opener === plateButton);
 

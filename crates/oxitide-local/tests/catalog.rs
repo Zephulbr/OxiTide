@@ -650,8 +650,8 @@ async fn every_number_of_a_genre_is_the_length_of_the_list_it_gives() {
             tracks.genres = genres.clone();
             let mut albums = album_query(AlbumSort::Title, SortDirection::Ascending, None, all);
             albums.genres = genres.clone();
-            let artists = |include_track_artists| ArtistQuery {
-                include_track_artists,
+            let artists = ArtistQuery {
+                include_track_artists: true,
                 sort: oxitide_core::ArtistSort::Name,
                 genres: genres.clone(),
                 page: all,
@@ -659,16 +659,10 @@ async fn every_number_of_a_genre_is_the_length_of_the_list_it_gives() {
             let listed = [
                 catalog.tracks(&tracks).await.unwrap().total,
                 catalog.albums(&albums).await.unwrap().total,
-                catalog.artists(&artists(false)).await.unwrap().total,
-                catalog.artists(&artists(true)).await.unwrap().total,
+                catalog.artists(&artists).await.unwrap().total,
             ];
             assert_eq!(
-                [
-                    Some(hit.tracks),
-                    Some(hit.albums),
-                    hit.artists,
-                    hit.all_artists
-                ],
+                [Some(hit.tracks), Some(hit.albums), hit.artists],
                 listed.map(Some),
                 "{genres:?}"
             );
@@ -1451,6 +1445,26 @@ async fn a_plain_track_list_has_one_row_per_track_from_its_primary_copy() {
         .unwrap();
     assert_eq!(titles_of(&middle.items), ["Four", "One", "Seven"]);
     assert_eq!(middle.total, 10);
+}
+
+#[tokio::test]
+async fn a_track_list_sorts_by_album_year_with_tracks_of_no_year_last() {
+    let library = shelf();
+    let by_year = |direction| {
+        let query = track_query(TrackSort::Year, direction, None, None, None, page(0, 100));
+        let catalog = &library.catalog;
+        async move { titles_of(&catalog.tracks(&query).await.unwrap().items) }
+    };
+    assert_eq!(
+        by_year(SortDirection::Ascending).await,
+        ["Four", "Five", "One", "Two", "Three", "Shared", "Seven", "Six", "Bonus", "Top"],
+        "Beta 1999, Alpha 2001, Delta 2005, Gamma 2010, then the two with no year"
+    );
+    let newest_first = by_year(SortDirection::Descending).await;
+    assert_eq!(newest_first[0], "Six");
+    let mut last = newest_first[8..].to_vec();
+    last.sort();
+    assert_eq!(last, ["Bonus", "Top"], "no year is last here too");
 }
 
 #[tokio::test]

@@ -33,8 +33,8 @@ struct Text {
     /// The tracks whose primary copy has it: the ones a track list shows.
     tracks: u32,
     albums: Vec<String>,
-    /// The artists of its files, each with whether the artist list has them by default.
-    artists: Vec<(String, bool)>,
+    /// The artists of its files, in any role.
+    artists: Vec<String>,
 }
 
 /// One row of the read: the files of one album (or of none) with one genre text.
@@ -49,8 +49,6 @@ struct Row {
 pub(super) struct ArtistRow {
     pub(super) text: String,
     pub(super) artist: String,
-    /// Whether the artist list has them without the track artists.
-    pub(super) listed: bool,
 }
 
 pub(super) struct Genres {
@@ -144,11 +142,9 @@ impl Genres {
 
     /// Adds who the files are by, which takes a read of its own: only the filters' counts need it.
     pub(super) fn with_artists(mut self, rows: Vec<ArtistRow>) -> Self {
-        let mut at: HashMap<String, Vec<(String, bool)>> = HashMap::new();
+        let mut at: HashMap<String, Vec<String>> = HashMap::new();
         for row in rows {
-            at.entry(row.text)
-                .or_default()
-                .push((row.artist, row.listed));
+            at.entry(row.text).or_default().push(row.artist);
         }
         for text in &mut self.texts {
             text.artists = at.remove(&text.text).unwrap_or_default();
@@ -192,17 +188,11 @@ impl Genres {
         let mut tracks = vec![0_u32; self.genres.len()];
         let mut albums: Vec<HashSet<&str>> = vec![HashSet::new(); self.genres.len()];
         let mut artists: Vec<HashSet<&str>> = vec![HashSet::new(); self.genres.len()];
-        let mut listed: Vec<HashSet<&str>> = vec![HashSet::new(); self.genres.len()];
         for text in self.texts_with(&places) {
             for &place in &text.genres {
                 tracks[place] += text.tracks;
                 albums[place].extend(text.albums.iter().map(String::as_str));
-                for (artist, by_default) in &text.artists {
-                    artists[place].insert(artist);
-                    if *by_default {
-                        listed[place].insert(artist);
-                    }
-                }
+                artists[place].extend(text.artists.iter().map(String::as_str));
             }
         }
         let number = |set: &HashSet<&str>| u32::try_from(set.len()).unwrap_or(u32::MAX);
@@ -215,8 +205,7 @@ impl Genres {
                     name: genre.name.clone(),
                     tracks: tracks[place],
                     albums: number(&albums[place]),
-                    artists: self.artists_read.then(|| number(&listed[place])),
-                    all_artists: self.artists_read.then(|| number(&artists[place])),
+                    artists: self.artists_read.then(|| number(&artists[place])),
                 };
                 (genre.key.as_str(), hit)
             })
@@ -351,32 +340,29 @@ mod tests {
     }
 
     #[test]
-    fn artists_are_counted_once_and_apart_from_those_only_on_tracks() {
-        let by = |text: &str, artist: &str, listed| ArtistRow {
+    fn artists_are_counted_once_for_the_filters_and_not_for_a_search() {
+        let by = |text: &str, artist: &str| ArtistRow {
             text: text.to_owned(),
             artist: artist.to_owned(),
-            listed,
         };
         let genres = genres(&[("Pop, Rock", 2), ("Rock", 3)]).with_artists(vec![
-            by("Pop, Rock", "band", true),
-            by("Rock", "band", true),
-            by("Rock", "guest", false),
+            by("Pop, Rock", "band"),
+            by("Rock", "band"),
+            by("Rock", "guest"),
             // On a text that is gone by now.
-            by("Jazz", "trio", true),
+            by("Jazz", "trio"),
         ]);
         let count = |within: &[&str], name: &str| {
             genres
                 .hits(&named(within))
                 .into_iter()
                 .find(|hit| hit.name == name)
-                .map(|hit| (hit.artists.unwrap(), hit.all_artists.unwrap()))
+                .and_then(|hit| hit.artists)
         };
-        assert_eq!(count(&[], "Rock"), Some((1, 2)));
-        assert_eq!(count(&[], "Pop"), Some((1, 1)));
-        assert_eq!(count(&["pop"], "Rock"), Some((1, 1)));
+        assert_eq!(count(&[], "Rock"), Some(2));
+        assert_eq!(count(&[], "Pop"), Some(1));
+        assert_eq!(count(&["pop"], "Rock"), Some(1));
         assert_eq!(count(&[], "Jazz"), None);
-        // A search reads the genres without them.
-        assert_eq!(library().matching("jazz rock", 5), []);
         assert_eq!(library().matching("metal", 5)[0].artists, None);
     }
 

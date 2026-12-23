@@ -36,9 +36,6 @@
     toasts: Toasts;
   } = $props();
 
-  /// Off: album artists only. On: also the artists who appear only on tracks.
-  let showAll = $state(false);
-
   /// Name A–Z (the default), Z–A, or Date added: newest first by the day an artist's
   /// first track arrived. Remembered like a track list's sort (Settings, "Remember sorting").
   const SORT_KEY = "artists:local";
@@ -48,9 +45,10 @@
   /// The library's own order: by name (the page sorts the names itself), or by date.
   const libraryOrder = $derived(sortMode === "date" ? "recently_added" : "name");
 
+  /// Everyone in the library, the artists who appear only on tracks included.
   const list = createPagedList<ArtistSummary>((offset, limit) =>
     api.libraryArtists(LOCAL_SOURCE, {
-      include_track_artists: showAll,
+      include_track_artists: true,
       sort: libraryOrder,
       genres: genres.length === 0 ? undefined : [...genres],
       page: { offset, limit },
@@ -146,7 +144,7 @@
       onTags={(next) => nav.replace(genreListRoute("local-artists", next))}
       load={(within) => api.libraryGenres(LOCAL_SOURCE, within)}
       revision={saves}
-      count={(genre) => (showAll ? genre.all_artists : genre.artists) ?? 0}
+      count={(genre) => genre.artists ?? 0}
       placeholder={t("profiles.search")}
     />
     <div class="side">
@@ -160,15 +158,6 @@
         label={t("profiles.sortLabel")}
         onchange={(value) => setSort(value as ArtistSort)}
       />
-      <button
-        class="toggle"
-        class:on={showAll}
-        aria-pressed={showAll}
-        onclick={() => {
-          showAll = !showAll;
-          restart();
-        }}
-      >{t("local.artists.showAll")}</button>
     </div>
   </header>
   {#if list.items.length === 0 && list.loading}
@@ -225,28 +214,6 @@
   }
   .no-match {
     margin-top: 48px;
-  }
-  .toggle {
-    padding: 6px 14px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    color: var(--text-muted);
-    font-size: 13px;
-  }
-  .toggle:hover {
-    color: var(--text);
-    background: var(--surface-2);
-  }
-  .toggle.on {
-    color: var(--accent);
-    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-  }
-  @media (forced-colors: active) {
-    .toggle.on {
-      outline: 1px solid Highlight;
-      outline-offset: -1px;
-    }
   }
   .sentinel {
     height: 1px;

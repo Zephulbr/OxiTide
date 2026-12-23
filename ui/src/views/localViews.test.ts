@@ -167,25 +167,16 @@ describe("Local artists", () => {
   const sections = (container: HTMLElement) =>
     [...container.querySelectorAll("section.sec")].map((section) => section.getAttribute("data-section"));
 
-  it("lists album artists by name by default and adds track artists when asked", async () => {
+  it("lists everyone by name, the artists only on tracks included", async () => {
     api.libraryArtists.mockResolvedValue({ items: [], total: 0 });
     render(LocalArtists, { nav: fakeNav(), toasts });
     await waitFor(() => expect(api.libraryArtists).toHaveBeenCalled());
     expect(api.libraryArtists.mock.calls[0][1]).toEqual({
-      include_track_artists: false,
+      include_track_artists: true,
       sort: "name",
       genres: undefined,
       page: { offset: 0, limit: 200 },
     });
-    await fireEvent.click(screen.getByRole("button", { name: t("local.artists.showAll") }));
-    await waitFor(() =>
-      expect(api.libraryArtists).toHaveBeenLastCalledWith("local", {
-        include_track_artists: true,
-        sort: "name",
-        genres: undefined,
-        page: { offset: 0, limit: 200 },
-      }),
-    );
   });
 
   it("lists the artists as an index in name order, and opens an artist's page", async () => {
@@ -253,7 +244,7 @@ describe("Local artists", () => {
     await fireEvent.click(screen.getByRole("option", { name: t("table.column.added") }));
     await waitFor(() =>
       expect(api.libraryArtists).toHaveBeenLastCalledWith("local", {
-        include_track_artists: false,
+        include_track_artists: true,
         sort: "recently_added",
         genres: undefined,
         page: { offset: 0, limit: 200 },
@@ -288,29 +279,82 @@ describe("Local artists", () => {
     expect(container.querySelector("button.row .portrait .initial")?.textContent).toBe("R");
   });
 
-  it("shows the artist in the panel: albums uncropped, most played, and plays the artist", async () => {
+  it("lists the artist's tracks until three have been played, oldest album first", async () => {
     api.libraryArtists.mockResolvedValue({ items: [{ artist: "local:a1", name: "Band" }], total: 1 });
     api.libraryArtist.mockResolvedValue({
       artist: { artist: "local:a1", name: "Band" },
-      albums: [{ ...album(1), year: 1999, track_count: 8 }],
+      albums: [album(1), { ...album(2), year: 1999 }, { ...album(3), year: 1971 }],
     });
     api.libraryTracks.mockResolvedValue({ items: [track(1), track(2)], total: 2 });
     api.getArtistTopPlays.mockResolvedValue([
       { track_id: "local:t2", title: "Song 2", artist: "Band", album: "Album 1", plays: 5, listened_ms: 1 },
     ]);
     api.getTrackSummaries.mockResolvedValue([track(2)]);
+    const { container } = render(LocalArtists, { nav: fakeNav(), toasts });
+    await screen.findByText("Song 1");
+    expect(screen.queryByText(t("artists.mostPlayed"))).toBeNull();
+    expect(screen.getByRole("heading", { name: t("route.tracks") })).toBeTruthy();
+    expect(api.libraryTracks.mock.calls[0][1]).toEqual(expect.objectContaining({ sort: "year", direction: "ascending" }));
+    // The album with no year comes last.
+    expect([...container.querySelectorAll(".albums b")].map((title) => title.textContent)).toEqual([
+      "Album 3",
+      "Album 2",
+      "Album 1",
+    ]);
+    expect(screen.queryByRole("button", { name: t("artist.viewAll") })).toBeNull();
+  });
+
+  it("shows eight albums and a way to the rest, and only tracks for a guest", async () => {
+    api.libraryArtists.mockResolvedValue({ items: [{ artist: "local:a1", name: "Band" }], total: 1 });
+    api.libraryArtist.mockResolvedValue({
+      artist: { artist: "local:a1", name: "Band" },
+      albums: Array.from({ length: 10 }, (_, i) => album(i + 1)),
+    });
+    api.libraryTracks.mockResolvedValue({ items: [track(1)], total: 1 });
+    const nav = fakeNav();
+    const first = render(LocalArtists, { nav, toasts });
+    await screen.findByText("Song 1");
+    expect(first.container.querySelectorAll(".albums li")).toHaveLength(8);
+    await fireEvent.click(screen.getByRole("button", { name: t("artist.viewAll") }));
+    expect(nav.goto).toHaveBeenCalledWith({ name: "artist", id: "local:a1" });
+
+    first.unmount();
+    clearSpotlights();
+    api.libraryArtist.mockResolvedValue({ artist: { artist: "local:a1", name: "Band" }, albums: [] });
+    const guest = render(LocalArtists, { nav, toasts });
+    await screen.findByText("Song 1");
+    expect(guest.container.querySelector(".facts")?.textContent?.trim()).toBe(t("common.trackCount", { count: 1 }));
+  });
+
+  it("shows the artist in the panel: albums uncropped, most played, and plays the artist", async () => {
+    api.libraryArtists.mockResolvedValue({ items: [{ artist: "local:a1", name: "Band" }], total: 1 });
+    api.libraryArtist.mockResolvedValue({
+      artist: { artist: "local:a1", name: "Band" },
+      albums: [{ ...album(1), year: 1999, track_count: 8 }],
+    });
+    api.libraryTracks.mockResolvedValue({ items: [track(1), track(2), track(3)], total: 3 });
+    const plays = (n: number, count: number) => ({
+      track_id: `local:t${n}`,
+      title: `Song ${n}`,
+      artist: "Band",
+      album: "Album 1",
+      plays: count,
+      listened_ms: 1,
+    });
+    api.getArtistTopPlays.mockResolvedValue([plays(2, 5), plays(3, 4), plays(1, 2)]);
+    api.getTrackSummaries.mockResolvedValue([track(2), track(3), track(1)]);
     render(LocalArtists, { nav: fakeNav(), toasts });
 
     expect(await screen.findByText("Album 1")).toBeTruthy();
     expect(screen.getByText(t("artists.albumLine", { year: "1999", count: 8 }))).toBeTruthy();
-    expect(screen.getByText(t("artists.facts", { albums: 1, tracks: 2 }))).toBeTruthy();
+    expect(screen.getByText(t("artists.facts", { albums: 1, tracks: 3 }))).toBeTruthy();
     expect(screen.getByText(t("artists.mostPlayed"))).toBeTruthy();
     expect(screen.getByText(t("stats.plays", { count: 5 }))).toBeTruthy();
 
     await fireEvent.click(screen.getByRole("button", { name: t("menu.play") }));
     await waitFor(() => expect(api.playTracks).toHaveBeenCalled());
     const [items, start] = api.playTracks.mock.calls[0];
-    expect(items.map((item: { track_id: string }) => item.track_id)).toEqual(["local:t1", "local:t2"]);
+    expect(items.map((item: { track_id: string }) => item.track_id)).toEqual(["local:t1", "local:t2", "local:t3"]);
     expect(start).toBe(0);
 
     // A most played track plays the artist from that track.
@@ -410,9 +454,9 @@ describe("Local albums and artists by genre", () => {
 
   beforeEach(() => {
     api.libraryGenres.mockResolvedValue([
-      { name: "Hard Rock", tracks: 9, albums: 4, artists: 1, all_artists: 5 },
-      { name: "Jazz", tracks: 2, albums: 1, artists: 0, all_artists: 2 },
-      { name: "Rock", tracks: 50, albums: 2, artists: 3, all_artists: 3 },
+      { name: "Hard Rock", tracks: 9, albums: 4, artists: 5 },
+      { name: "Jazz", tracks: 2, albums: 1, artists: 2 },
+      { name: "Rock", tracks: 50, albums: 2, artists: 3 },
     ]);
   });
 
@@ -437,18 +481,13 @@ describe("Local albums and artists by genre", () => {
     expect(screen.queryByText(t("local.empty"))).toBeNull();
   });
 
-  it("counts the artists the list shows, with and without the track artists", async () => {
+  it("counts the artists the page lists, and writes a removed tag into the route", async () => {
     api.libraryArtists.mockResolvedValue({ items: [{ artist: "local:a1", name: "Band" }], total: 1 });
     const nav = replacingNav();
     render(LocalArtists, { nav, toasts, genres: ["Pop"] });
     await screen.findAllByText("Band");
     expect(api.libraryArtists).toHaveBeenLastCalledWith("local", expect.objectContaining({ genres: ["Pop"] }));
-    const field = screen.getByRole("combobox", { name: t("profiles.search") });
-    await fireEvent.focus(field);
-    // Jazz is only on tracks by guests: no artist of this list has it.
-    await waitFor(() => expect(offered()).toEqual(["Rock 3", "Hard Rock 1"]));
-    await fireEvent.click(screen.getByRole("button", { name: t("local.artists.showAll") }));
-    await fireEvent.focus(field);
+    await fireEvent.focus(screen.getByRole("combobox", { name: t("profiles.search") }));
     await waitFor(() => expect(offered()).toEqual(["Hard Rock 5", "Rock 3", "Jazz 2"]));
     await fireEvent.click(screen.getByRole("button", { name: t("filter.removeGenre", { genre: "Pop" }) }));
     expect(nav.replace).toHaveBeenLastCalledWith({ name: "local-artists" });

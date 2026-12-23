@@ -6,7 +6,9 @@
   import { api, type UpdateSupport } from "../api";
   import { errorMessage } from "../errors";
   import { t } from "../i18n.svelte";
+  import { majorOf } from "../releaseNotes";
   import { updates as shared, type Updates } from "../updates.svelte";
+  import { WELCOME_MAJOR } from "../welcome/features";
   import Button from "./settings/Button.svelte";
   import Notice from "./settings/Notice.svelte";
   import SettingRow from "./settings/SettingRow.svelte";
@@ -106,6 +108,11 @@
     >
       <Button icon="scroll-text" onclick={() => updates.openHistory()}>{t("updates.releaseNotes")}</Button>
     </SettingRow>
+    {#if majorOf(support.current_version) === WELCOME_MAJOR}
+      <SettingRow id="welcome" label={t("settings.welcome.label")} description={t("settings.welcome.help")}>
+        <Button icon="sparkles" onclick={() => updates.openWelcome()}>{t("updates.show")}</Button>
+      </SettingRow>
+    {/if}
     {#if support.supported}
       <ToggleRow
         id="updates-start"

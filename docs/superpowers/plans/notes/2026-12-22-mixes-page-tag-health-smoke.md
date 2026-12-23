@@ -39,7 +39,7 @@ Rock spelled two ways and the likely compilations.
       along. Enter keeps the word and closes the lip; Tab then moves on.
 - [ ] Type an artist or a title that is no genre ("metallica"): the list filters and the lip goes in.
 - [ ] The small arrow opens every genre in columns; the arrow keys go by the columns, Tab adds, and it stays open for more.
-- [ ] A genre's number is the number of rows the page then has: on Albums, on Artists, and with *Show all artists*.
+- [ ] A genre's number is the number of rows the page then has: on Tracks, Albums and Artists.
 - [ ] Add a genre on Albums, open an album and go back: the genre is still there.
 - [ ] Tracks sorted: the sort's labels stand on a line of their own under the title; *Now playing* works in both places.
 - [ ] Light theme, Studio and the Rack (there the list moves a little); a narrow window; with the queue docked.

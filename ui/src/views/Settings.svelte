@@ -1990,8 +1990,9 @@
           <div id="settings-panel-system" role="tabpanel" aria-labelledby="settings-tab-system">
             <KeyringNotice />
 
+            <!-- Updates stands at the top right, where people look for it (owner, 2026-12-23). In one column
+                 it is still second: Media keys comes after it in the document. -->
             <div class="cols">
-            <div class="col">
             <SettingsSection title={t("settings.section.windowAndStartup")} icon="app-window">
               <ToggleRow
                 id="close-to-tray" label={t("settings.closeToTray.label")}
@@ -2007,9 +2008,9 @@
               />
             </SettingsSection>
 
+            <div class="col beside">
             <UpdatesSection />
             {#if import.meta.env.DEV}<DeveloperSection />{/if}
-
             <SettingsSection title={t("settings.section.troubleshooting")} icon="file-text">
               <SettingRow id="logs" label={t("settings.logs.label")} description={logsDir || t("settings.logsUnavailable")}>
                 <Button icon="folder" onclick={() => api.openLogsFolder().catch(apply)}>
@@ -2036,7 +2037,7 @@
               {/if}
             </SettingsSection>
             </div>
-            <div class="col">
+
             <SettingsSection
               title={t("settings.section.mediaKeysAndHotkeys")}
               description={t("settings.section.globalHotkeys.description")}
@@ -2067,6 +2068,7 @@
                 </SettingRow>
               {/each}
             </SettingsSection>
+            </div>
             {#if hotkeyConflict}
               <ConfirmDialog
                 title={t("settings.hotkeyConflict.title")}
@@ -2076,8 +2078,6 @@
                 oncancel={cancelReassign}
               />
             {/if}
-            </div>
-            </div>
             <!-- Keyboard shortcuts span both columns: fifteen rows in one column would
                  stretch the cards beside them (UP-D2). -->
             <div class="cols">
@@ -2257,6 +2257,16 @@
   .col > :global(.set-section) {
     flex: 1 1 auto;
   }
+  /* A stack beside two cards that are in the grid themselves, one before and one after it. 1296px is
+     where two columns fit (two of 520px, the gap and the nav). */
+  .cols > :global(.set-section) {
+    margin: 0;
+  }
+  @container settings (min-width: 1296px) {
+    .col.beside {
+      grid-area: 1 / 2 / span 2;
+    }
+  }
 
   /* Switching tabs remounts the panel, so each card rises in (opacity + a
      10px lift) with a short stagger down the page: the first card of each
@@ -2272,6 +2282,7 @@
   .col > :global(.set-section:nth-child(3)) { --n: 2; }
   .col:nth-child(2) > :global(.set-section:nth-child(3)) { --n: 3; }
   .col > :global(.set-section:nth-child(n + 4)) { --n: 3; }
+  .cols > :global(.set-section:last-child) { --n: 2; }
   @keyframes card-in {
     from {
       opacity: 0;

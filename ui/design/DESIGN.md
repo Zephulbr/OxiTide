@@ -175,7 +175,9 @@ stacks (`.col`; two where 520px each fit, about 1060px of content, else one; `.w
 both). Stacks keep a constant height: controls that do not apply are disabled, not removed
 (EQ bands, ReplayGain sliders, AutoMix). The shorter stack's cards share the leftover height
 evenly, each spreading it across its rows, so both columns always end on one line — when
-adding a card, put it in the shorter stack. The page header carries a settings search
+adding a card, put it in the shorter stack. In System the right stack
+(`.beside`: Updates, Troubleshooting) comes between the two cards left of it, so Updates is at the top right in two
+columns and still second in one (owner, 2026-12-23). The page header carries a settings search
 (`SettingsSearch`, a combobox over `lib/settingsIndex.ts`): results name the tab and card, and
 choosing one opens the tab, scrolls the row to the middle, rings it briefly and focuses its
 control. Every searchable row carries `id="…"` (rendered as `data-setting`); **a new setting
@@ -221,7 +223,7 @@ primary when not skipped; Show; Restart to update; Don't restart), a Release not
 the startup toggle. Dev builds add a Developer card (flask chip, a muted uppercase "Dev
 builds only" header tag). The **update sheet** is the shared `Modal` with
 `wide` (600px, a column: the body scrolls over a hairline footer) and an icon chip before the
-20/750 title (`circle-arrow-up` review, `sparkles` What's new, `scroll-text` history); no
+20/750 title (`circle-arrow-up` review, `sparkles` What's new, `scroll-text` history; 2.0's own greeting is a screen, §2.21); no
 subtitle. Versions stack with hairlines: a 15/750 version, an optional pill tag
 (accent 16% fill for New / This version, `--surface-3` muted for Installed) and a chevron.
 The newest is open; older ones show their summary clamped to one muted line. Each kind of
@@ -457,7 +459,8 @@ on hover); in Rack only (`appearance.vinylRecords`) it is a **record** (portrait
 vinyl disc; `--vinyl*` material tokens, black in every theme). Hover only zooms the image inside
 its circle and underlines the name like a `NameLink` (no card wash or lift). Dates have no
 letters, so the grid has none. **Name A–Z and Z–A** (Local's default) are an index with a panel
-(`ArtistIndex`): a 300px list on the left and the panel beside it, 24px apart; below 760px of page
+(`ArtistIndex`): a 300px list on the left and the panel beside it, 24px apart, running to the page's
+right edge under the header's controls (2026-12-22; it stopped at 880px before); below 760px of page
 (the queue dock on a small window) the panel gives way and the list stands alone. The list's
 sections each have their letter in a 34px column of its own, so letters never collide whatever
 the window: the display face at 800, 22px, `--text` at 40%, sticky 8px from the top while its
@@ -481,13 +484,24 @@ closes; picking scrolls the section to the top and focuses its first artist. The
 (`ArtistSpotlight`), sticky 16px from the top, is the artist page hero at panel size: the
 palette tint (Dynamic colour), the blurred photo (backdrop art) and the scrim, under a 140px
 portrait, the "Artist" kicker (11px 700, 0.14em, uppercase), the name in the display face at
-34px, Local's counts (13px `--text-muted`), and Play (`--accent`), Shuffle and Open as 34px
-pills. Under them its albums, uncropped (60px covers, two across, one under 420px of panel),
-then three tracks: the user's most played for Local (from the play history, with each one's play
-count), TIDAL's top tracks for TIDAL (with their length). Small headings are 11px 700 uppercase
+34px, Local's counts (13px `--text-muted`; tracks alone for an artist with no album of its own),
+and Play and Shuffle as the header's raised keys (§2.19) at 40px, with Open as quiet text beside
+them. Under them its albums, uncropped (60px covers, two across, one under 420px of panel, a lone
+album over the row): up to eight, Local's oldest first, then *View all*. Its tracks are the user's
+most played for Local once three have been played (from the play history, with each one's play
+count), before that simply its tracks, album by album from the oldest; TIDAL's top tracks for TIDAL.
+From 1020px of panel (a container query) the tracks stand in a second column of equal width, 40px
+apart, level with the kicker; as many as reach about as low as the albums (7, 9, 11 or 14 for one to
+four rows of albums). Narrower, they go under the albums, and the panel keeps to four albums and
+seven tracks. With one album the rows leave out its name. Small headings are 11px 700 uppercase
 `--text-muted`. While an artist's albums load, four quiet 68px placeholders hold their place.
-Play plays TIDAL's top tracks, or every Local track of the artist in album order; a track plays
-from itself. An artist with no picture but four album covers of its own (Local) shows them as a
+Play plays TIDAL's top tracks, or every Local track of the artist in the panel's order; a track plays
+from itself. **Opening** an artist (Open, *View all* on Local, or its row) grows the panel into the
+artist page's header over 440ms (Now Playing's morph curve): the portrait, the kicker, the name, Play
+and Shuffle travel to their places there, the panel's albums and tracks dissolve in the first 130ms,
+and what only the page has (the counts, the bio, the heart, the shelves) fades in after 170ms. With
+reduced motion, or no panel on screen, the page arrives as any other.
+An artist with no picture but four album covers of its own (Local) shows them as a
 2×2 collage in the circle instead of one cropped cover, with a gap between the covers (2.4% of
 the portrait, at least 1px, the room's `--bg`) so they read as four records; and so does its
 page's 260px portrait (`ArtistHero`'s `covers`); the hero's blurred backdrop and tint keep the
@@ -1105,8 +1119,8 @@ branches on mode.
     in `--text` with its counts under it, and an *Album* pill (`disc-3`) when the whole folder is
     one album. The page has the other Local pages' 24px side padding.
 - **Local list toolbar**: the page title over the count in `--text` at 62%, then the filter with its
-  genres (§2.13a), then the sort select (the shared `SortSelect`). On the artists page, *Show all artists* is a pill with a
-  1px `--line` outline; when on, it takes the accent tint of the nav's current item.
+  genres (§2.13a), then the sort select (the shared `SortSelect`). The artists page lists everyone, the artists
+  credited only on tracks included.
 - **Empty state**: the shared `EmptyState`. Its action is the set-up entry while no folder is set up.
 - **Search scope for Local**: the same switch and blocks as TIDAL's (§2.1). Local's state lines read
   "Drive not connected" (unavailable), "Local is not set up yet." with *Set up Local* (needs setup), or
@@ -2039,6 +2053,45 @@ An option gets a picture when the picture says it faster than words. Two forms, 
   there) with a `GrayText` frame; the chosen tile is `Highlight`.
 - AutoMix's styles have none until AutoMix2 settles them.
 
+### 2.21 The Welcome screen (2.0, owner; spec `2026-12-22-oxitide-welcome-2-design.md`)
+
+What a new major shows once, and Settings → Updates again: a panel over the app, which is dimmed as under the dialogs
+(50% black) and one layer below them (`z-index: 9`), in dark Atmosphere whatever the mode. It is a `data-sample`
+(§2.20), so it uses the real tokens; its accent is the front feature's own colour, set as `--dyn-primary` (so it glides
+as a cover's does).
+- **Panel:** 60% of the window each way, between 720 x 520 (the smallest window, which it fills) and 940 x 620, with
+  `--radius-sheet`, the lit edge and `--shadow-glass`. Everything in it follows its size (`@container welcome`), never
+  the window's. Where it reaches up to the caption buttons it keeps clear of them. A press beside it closes it.
+- **Start:** the title (44/750) and one line at the left, the accent key *Show me around* and *Close* at the right. The
+  **stack** is History's album fan at a larger size: each sleeve behind the front one 8% smaller and 12% dimmer, as wide
+  as the panel (276px a side at its largest, with six) and shorter when that is short. Pointing opens the stack a little and brings a
+  sleeve forward (380ms); leaving closes it around that one. Sleeves are drawn art with square corners, as albums have,
+  dealt out from a pile at first (680ms). Under it one caption, the front feature's: its name (26 display, 21 in a small
+  panel) over one line (17, or 15), both in `--text`. All captions share one place, so longer words move nothing; the old
+  one is gone (80ms) before the next fades in.
+- **Room:** the Backdrop's recipe (80px blur, the scrim, 1.2s linear) with a layer per colour. A new layer fades in
+  *over* the old one, which goes once it is covered: two layers crossing would let the dark through halfway. The
+  pointer rests 280ms on a sleeve before its colour starts. A sleeve gives the room only a share of its light (`room`,
+  0.37 to 0.8, least for the pale ones), so that `--text-muted` keeps 4.5:1 on every page.
+- **A feature's page:** its part of the app at its real size, where it sits in a window (the sidebar at the panel's left
+  edge, the menu over the player bar at its lower one, a settings card), and beside it the name (38, or 29) over its
+  steps, set like lyrics: 21px/700, or 17, the lit one at full strength, the others at 60%. The steps play one after another (at least 3.2s each) until a click
+  or a key. In a sketch only what works is lit; the rest is dimmed to 38%. One accent key a page (*try it*; on the last page *Get started*). Where
+  the shell has no such part (Rack), a muted line with an `info` icon says where it is, in that key's place.
+- **Mixes** has the sidebar (Local open, *Mixes* lit as the open page) and, under the words, a row of four mix cards
+  (`MixCover`'s mosaic and `FlowCover`) or the opened mix's header (its cover, title and *Save as playlist*; Play and
+  Shuffle dimmed, as icons only: their words need the room in many languages). The words keep that height (`--shelf`,
+  172px, or 110 in a small panel) clear. New picks
+  change the covers one after another (420ms, 70ms apart).
+- **The line:** 1.5px accent from the lit step to a ring round the part (1.5px at 85%, 9% fill), drawn in 340ms, ending
+  in an open arrow turned the way the line arrives. It never crosses the steps' text or an open menu, and stays on
+  its part while that moves or scrolls.
+- **The small stack:** 54px sleeves in the top right corner, 19px of each other one showing, the same elements in one transform (560ms). A record out of
+  its sleeve means "this page is open", like the sidebar's "now playing": only that sleeve's is out, and none on the
+  start. Pointing at another lifts it 14% and turns *Up next* into *Go to*. *Up next* is a raised key with a chevron.
+- Reduced motion: no deal, no glides, the line at once; the steps still change what they show. Contrast themes: no room,
+  framed sleeves and keys, `Highlight` for the ring and the line.
+
 ## 3. Where things live
 
 | Concern | Location |
@@ -2052,6 +2105,7 @@ An option gets a picture when the picture says it faster than words. Two forms, 
 | Window chrome (Windows) | Undecorated window: `WindowControls.svelte` caption buttons pinned top-right over every shell, `lib/titlebar.ts` drag band (top `--titlebar-h` = 32px; presses on non-controls drag, double-click maximizes). Shells without a top gutter (Mini, Rack, Rack mini) pad their top to `--titlebar-h`; the queue steps down under it. Close hover uses `--caption-close` (platform red). Snap Layouts: native overlay in `crates/oxitide-app/src/titlebar.rs`. Linux keeps the system frame. |
 | Covers | `ui/src/lib/components/Cover.svelte`, `ui/src/lib/artwork.ts` |
 | Source gate, onboarding, notices | `ui/src/lib/sourceGate.svelte.ts` (the view), `ui/src/views/Onboarding.svelte`, `ui/src/lib/components/{NoticeArea,TidalSignInForm,TidalSignInPanel,LocalFolderList}.svelte` |
+| Welcome screen | `ui/src/lib/welcome/`: `Welcome.svelte`, a sketch per part of the app (`Sketch*.svelte`), `features.ts` (what it shows), `stack.ts` and `wire.ts` (geometry) |
 | Sidebar sources block | `ui/src/lib/components/{Sidebar,SourceNav,SidebarArrange,OwnArrange,ArrangeLine,SourceMarker}.svelte`, `ui/src/lib/{sidebarLayout.svelte,sidebarPages,sourceStatus,navMotion,sortable.svelte,sortGeometry}.ts` |
 | Source state chip, local Info panel, format line | `ui/src/lib/components/{SourceStateChip,LocalInfoPanel}.svelte` (the chip takes `state`, `message`, `activity`), `ui/src/lib/localFormat.ts` (the format line, the plate, the row badge, the size) |
 | Page that fails to draw | `ui/src/lib/RoutedPage.svelte`'s `svelte:boundary`: the shared `ErrorState` (message + Retry) in the page's place, padded 32px × 24px; Retry redraws the page. Every mode, no mode branch. |
