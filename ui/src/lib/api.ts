@@ -1558,11 +1558,15 @@ export interface SearchHits {
   /** The genres whose name matched; their tracks are not among `tracks`. */
   genres: GenreHit[];
 }
-/** A genre of a library, with what `TrackQuery.genres` and `AlbumQuery.genre` find for it. */
+/** A genre of a library, with what each list's `genres` find for it. */
 export interface GenreHit {
   name: string;
   tracks: number;
   albums: number;
+  /** The artist list as it is by default. Absent in a search's hits, as `all_artists` is. */
+  artists?: number;
+  /** The artist list with `include_track_artists`. */
+  all_artists?: number;
 }
 /** One entry of `search_top`, in registry order (`commands::SourceHits`). */
 export interface SourceHits {
@@ -1599,13 +1603,20 @@ export type SortDirection = "ascending" | "descending";
 export interface AlbumQuery {
   sort: AlbumSort;
   direction: SortDirection;
-  genre?: string;
+  /** Only albums with a track that has every one of these genres, by the names `libraryGenres` gives. */
+  genres?: string[];
   page: Page;
 }
 /** The artist list's order: by name (absent), or newest first by the day an artist's first track arrived. */
 export type ArtistListSort = "name" | "recently_added";
 /** The artist list's request; `include_track_artists` adds featured and track-only artists. */
-export interface ArtistQuery { include_track_artists: boolean; sort?: ArtistListSort; page: Page }
+export interface ArtistQuery {
+  include_track_artists: boolean;
+  sort?: ArtistListSort;
+  /** Only artists with a track that has every one of these genres, by the names `libraryGenres` gives. */
+  genres?: string[];
+  page: Page;
+}
 /** The track table's request. Given filters combine: a track matches each one that is set. */
 export interface TrackQuery {
   sort: TrackSort;

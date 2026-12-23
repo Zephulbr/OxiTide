@@ -3244,16 +3244,6 @@
     "source": "24bc72da",
     "draft": "decff98d"
   },
-  "local.albums.genreLabel": {
-    "status": "machine",
-    "source": "6da795a8",
-    "draft": "24298c9d"
-  },
-  "local.albums.allGenres": {
-    "status": "machine",
-    "source": "69558e9e",
-    "draft": "302aea0b"
-  },
   "local.albums.sortYear": {
     "status": "machine",
     "source": "89f68325",
@@ -4689,20 +4679,10 @@
     "source": "a25ad7d1",
     "draft": "5013a5b4"
   },
-  "filter.tracksGenre": {
-    "status": "machine",
-    "source": "1f61ae51",
-    "draft": "af6a5d1c"
-  },
   "filter.removeGenre": {
     "status": "machine",
     "source": "b12d72da",
     "draft": "38b1e599"
-  },
-  "filter.findGenre": {
-    "status": "machine",
-    "source": "6cab47a5",
-    "draft": "d5150680"
   },
   "filter.noGenre": {
     "status": "machine",

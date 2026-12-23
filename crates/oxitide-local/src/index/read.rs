@@ -16,7 +16,7 @@ use oxitide_core::{
 };
 use rusqlite::{named_params, types::Type, Connection, OptionalExtension, Row, ToSql};
 
-use super::genres::{has_genre, Genres};
+use super::genres::{has_genre, ArtistRow, Genres};
 use super::write::{ArtOrigin, LocationKey};
 use super::{Error, Index};
 use crate::audio_key::LOCAL_SOURCE_KEY;
@@ -682,6 +682,40 @@ fn genre_scope(connection: &Connection, genres: &[String]) -> rusqlite::Result<G
     })
 }
 
+/// The artist of a keyed location's credits and whether the artist list has them by default
+/// (`:all` = 0 in [`artist_filter`]), per genre text. The sole artists are read once for
+/// all rows, not looked up for each.
+fn genre_artists() -> String {
+    format!(
+        "WITH sole AS MATERIALIZED (
+             SELECT a.id AS album, {SOLE_ARTIST} AS artist FROM albums a WHERE {NO_ALBUM_ARTIST})
+         SELECT l.genre, la.artist_id,
+                MAX(la.role = 'album_artist'
+                    OR (la.role = 'artist' AND COALESCE(sole.artist = la.artist_id, 0)))
+         FROM location_artists la
+         JOIN locations l ON l.id = la.location_id
+         LEFT JOIN sole ON sole.album = l.album_id
+         WHERE l.track_id IS NOT NULL AND l.genre IS NOT NULL
+         GROUP BY l.genre, la.artist_id"
+    )
+}
+
+/// An artist is listed when a keyed location credits them: as its album artist, as the sole
+/// artist of an album that has none (UP-D5), or in any role with `:all`; with a genre, when
+/// one of those locations has it.
+fn artist_filter() -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM location_artists la
+            JOIN locations l ON l.id = la.location_id
+            WHERE la.artist_id = ar.id AND l.track_id IS NOT NULL AND {}
+              AND (:all = 1 OR la.role = 'album_artist'
+                   OR (la.role = 'artist' AND EXISTS (SELECT 1 FROM albums a
+                       WHERE a.id = l.album_id AND {NO_ALBUM_ARTIST}
+                         AND {SOLE_ARTIST} = ar.id))))",
+        has_genre("l.genre")
+    )
+}
+
 /// Track rows: one per track, from its primary location. Used when no album or
 /// artist scopes the list.
 const TRACK_FROM: &str = "FROM tracks t JOIN locations l ON l.id = t.primary_location
@@ -1218,7 +1252,7 @@ impl Index {
     /// requested order.
     pub fn album_page(&self, query: &AlbumQuery) -> Result<Paged<AlbumSummary>, Error> {
         let connection = self.reader();
-        let genres = match genre_scope(&connection, query.genre.as_slice())? {
+        let genres = match genre_scope(&connection, &query.genres)? {
             GenreScope::Any => None,
             GenreScope::Texts(texts) => Some(texts),
             GenreScope::Unknown => return Ok(empty_page()),
@@ -1261,25 +1295,23 @@ impl Index {
     /// One page of the artist list: album artists by default, every credited
     /// artist with `include_track_artists` (V2-D41). An album's sole track artist
     /// counts as its album artist when it has none (UP-D5). Artists are ordered by
-    /// name, or newest first by the day their first track arrived (`ARTIST_ADDED`).
+    /// name, or newest first by the day their first track arrived (`ARTIST_ADDED`). With
+    /// genres, only those with a track that has them all.
     pub fn artist_page(&self, query: &ArtistQuery) -> Result<Paged<ArtistSummary>, Error> {
-        let filter = format!(
-            "EXISTS (SELECT 1 FROM location_artists la
-                JOIN locations l ON l.id = la.location_id
-                WHERE la.artist_id = ar.id AND l.track_id IS NOT NULL
-                  AND (:all = 1 OR la.role = 'album_artist'
-                       OR (la.role = 'artist' AND EXISTS (SELECT 1 FROM albums a
-                           WHERE a.id = l.album_id AND {NO_ALBUM_ARTIST}
-                             AND {SOLE_ARTIST} = ar.id))))"
-        );
+        let filter = artist_filter();
         let all = i64::from(query.include_track_artists);
         let limit = i64::from(query.page.limit);
         let offset = i64::from(query.page.offset);
         let connection = self.reader();
+        let genres = match genre_scope(&connection, &query.genres)? {
+            GenreScope::Any => None,
+            GenreScope::Texts(texts) => Some(texts),
+            GenreScope::Unknown => return Ok(empty_page()),
+        };
         let total = count_rows(
             &connection,
             &format!("SELECT COUNT(*) FROM artists ar WHERE {filter}"),
-            &[(":all", &all)],
+            &[(":all", &all), (":genres", &genres)],
         )?;
         let order = match query.sort {
             ArtistSort::Name => "ar.name COLLATE NOCASE, ar.id".to_owned(),
@@ -1293,7 +1325,12 @@ impl Index {
                 "SELECT ar.id, ar.name FROM artists ar WHERE {filter}
                  ORDER BY {order} LIMIT :limit OFFSET :offset"
             ),
-            &[(":all", &all), (":limit", &limit), (":offset", &offset)],
+            &[
+                (":all", &all),
+                (":genres", &genres),
+                (":limit", &limit),
+                (":offset", &offset),
+            ],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         )?;
         let items = rows
@@ -1435,7 +1472,17 @@ impl Index {
     /// The library's genres by name without case, a value that lists several counting as each
     /// of them; with `within`, what goes with those (`index::genres`).
     pub fn genres(&self, within: &[String]) -> Result<Vec<GenreHit>, Error> {
-        Ok(Genres::read(&self.reader())?.hits(within))
+        let connection = self.reader();
+        let artists = collect_rows(&connection, &genre_artists(), &[], |row| {
+            Ok(ArtistRow {
+                text: row.get(0)?,
+                artist: row.get(1)?,
+                listed: row.get(2)?,
+            })
+        })?;
+        Ok(Genres::read(&connection)?
+            .with_artists(artists)
+            .hits(within))
     }
 
     /// One page of a folder under `root`: its subfolders by name, then its

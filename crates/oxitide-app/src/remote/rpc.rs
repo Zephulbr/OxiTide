@@ -698,7 +698,7 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
             let (source, query) = args!(params, { source: SourceKey, query: ArtistQuery });
             C::LibraryArtists {
                 source,
-                query: commands::bounded_artist_query(query),
+                query: commands::bounded_artist_query(query).map_err(RpcError::bad_params)?,
             }
         }
         "library_tracks" => {
@@ -1821,7 +1821,7 @@ mod tests {
         match parse(
             "library_albums",
             json!({"source": "local", "query": {
-                "sort": "recently_added", "direction": "descending", "genre": "Jazz",
+                "sort": "recently_added", "direction": "descending", "genres": ["Jazz"],
                 "page": {"offset": 40, "limit": 500}
             }}),
         )
@@ -1831,7 +1831,7 @@ mod tests {
                 assert_eq!(source.as_str(), "local");
                 assert_eq!(query.sort, AlbumSort::RecentlyAdded);
                 assert_eq!(query.direction, SortDirection::Descending);
-                assert_eq!(query.genre.as_deref(), Some("Jazz"));
+                assert_eq!(query.genres, ["Jazz"]);
                 assert_eq!(
                     query.page,
                     Page {
@@ -1993,7 +1993,7 @@ mod tests {
 
         let albums = |genre: String| {
             json!({"source": "local", "query": {
-                "sort": "year", "direction": "ascending", "genre": genre,
+                "sort": "year", "direction": "ascending", "genres": [genre],
                 "page": {"offset": 0, "limit": 10}
             }})
         };

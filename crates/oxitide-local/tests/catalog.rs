@@ -209,7 +209,7 @@ fn album_query(
     AlbumQuery {
         sort,
         direction,
-        genre: genre.map(str::to_owned),
+        genres: genre.map(str::to_owned).into_iter().collect(),
         page,
     }
 }
@@ -598,7 +598,11 @@ async fn a_value_that_lists_several_genres_is_in_each_of_them() {
     );
     let albums = catalog.albums(&of_metal).await.unwrap();
     assert_eq!(album_titles(&albums.items), ["Paranoid", "Spectres"]);
-    of_metal.genre = Some("Pop, Rock, Metal".to_owned());
+    // Several: the albums with a track that has every one of them.
+    of_metal.genres.push("rock".to_owned());
+    let albums = catalog.albums(&of_metal).await.unwrap();
+    assert_eq!(album_titles(&albums.items), ["Paranoid"]);
+    of_metal.genres = vec!["Pop, Rock, Metal".to_owned()];
     assert_eq!(catalog.albums(&of_metal).await.unwrap().total, 0);
 
     let mut pop = track_query(
@@ -621,6 +625,87 @@ async fn a_value_that_lists_several_genres_is_in_each_of_them() {
     assert_eq!(catalog.tracks(&pop).await.unwrap().total, 1);
     pop.genres = vec!["Polka".to_owned()];
     assert_eq!(catalog.tracks(&pop).await.unwrap().total, 0);
+}
+
+/// Whatever a genre says it has is what each list then shows, alone and beside another.
+#[tokio::test]
+async fn every_number_of_a_genre_is_the_length_of_the_list_it_gives() {
+    let library = shelf_with_lists();
+    let catalog = &library.catalog;
+    let all = page(0, 100);
+    for within in [vec![], vec!["Pop".to_owned()], vec!["metal".to_owned()]] {
+        let hits = catalog.genres(&within).await.unwrap();
+        assert!(!hits.is_empty(), "{within:?}");
+        for hit in hits {
+            let mut genres = within.clone();
+            genres.push(hit.name.clone());
+            let mut tracks = track_query(
+                TrackSort::Title,
+                SortDirection::Ascending,
+                None,
+                None,
+                None,
+                all,
+            );
+            tracks.genres = genres.clone();
+            let mut albums = album_query(AlbumSort::Title, SortDirection::Ascending, None, all);
+            albums.genres = genres.clone();
+            let artists = |include_track_artists| ArtistQuery {
+                include_track_artists,
+                sort: oxitide_core::ArtistSort::Name,
+                genres: genres.clone(),
+                page: all,
+            };
+            let listed = [
+                catalog.tracks(&tracks).await.unwrap().total,
+                catalog.albums(&albums).await.unwrap().total,
+                catalog.artists(&artists(false)).await.unwrap().total,
+                catalog.artists(&artists(true)).await.unwrap().total,
+            ];
+            assert_eq!(
+                [
+                    Some(hit.tracks),
+                    Some(hit.albums),
+                    hit.artists,
+                    hit.all_artists
+                ],
+                listed.map(Some),
+                "{genres:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_artist_list_narrows_to_genres_as_its_default_and_whole_lists_have_them() {
+    let library = shelf_with_lists();
+    let names = |genres: &[&str], include_track_artists| {
+        let catalog = &library.catalog;
+        let query = ArtistQuery {
+            include_track_artists,
+            sort: oxitide_core::ArtistSort::Name,
+            genres: genres.iter().map(|name| (*name).to_owned()).collect(),
+            page: page(0, 100),
+        };
+        async move {
+            let found = catalog.artists(&query).await.unwrap();
+            let names: Vec<String> = found.items.into_iter().map(|artist| artist.name).collect();
+            assert_eq!(found.total as usize, names.len());
+            names
+        }
+    };
+    assert_eq!(names(&["metal"], false).await, ["Artist D"]);
+    assert_eq!(names(&["Metal", "Rock"], true).await, ["Artist D"]);
+    assert_eq!(names(&["Polka"], true).await, [""; 0]);
+    assert_eq!(names(&["  "], false).await.len(), 6);
+    // A track artist who is no album artist is only in the whole list.
+    let guests = |list: Vec<String>| list.iter().any(|name| name == "Guest");
+    let mut found = 0;
+    for genre in ["Jazz", "Pop", "Rock"] {
+        assert!(!guests(names(&[genre], false).await), "{genre}");
+        found += usize::from(guests(names(&[genre], true).await));
+    }
+    assert!(found > 0, "the shelf's guest has a genre");
 }
 
 #[tokio::test]
@@ -772,6 +857,7 @@ async fn an_artist_picture_is_the_cover_of_their_own_albums() {
         .artists(&ArtistQuery {
             include_track_artists: true,
             sort: oxitide_core::ArtistSort::Name,
+            genres: Vec::new(),
             page: page(0, 100),
         })
         .await
@@ -1077,6 +1163,7 @@ async fn the_artist_list_is_album_artists_unless_track_artists_are_asked_for() {
     let (album_artists, total) = names(ArtistQuery {
         include_track_artists: false,
         sort: oxitide_core::ArtistSort::Name,
+        genres: Vec::new(),
         page: page(0, 100),
     })
     .await;
@@ -1097,6 +1184,7 @@ async fn the_artist_list_is_album_artists_unless_track_artists_are_asked_for() {
     let (with_tracks, total) = names(ArtistQuery {
         include_track_artists: true,
         sort: oxitide_core::ArtistSort::Name,
+        genres: Vec::new(),
         page: page(0, 100),
     })
     .await;
@@ -1118,6 +1206,7 @@ async fn the_artist_list_is_album_artists_unless_track_artists_are_asked_for() {
         .artists(&ArtistQuery {
             include_track_artists: false,
             sort: oxitide_core::ArtistSort::Name,
+            genres: Vec::new(),
             page: page(2, 1),
         })
         .await
@@ -1185,6 +1274,7 @@ async fn date_added_lists_the_artist_whose_first_track_arrived_last_first() {
         .artists(&ArtistQuery {
             include_track_artists: false,
             sort: oxitide_core::ArtistSort::RecentlyAdded,
+            genres: Vec::new(),
             page: page(0, 100),
         })
         .await
@@ -1262,6 +1352,7 @@ async fn an_album_without_an_album_artist_takes_its_sole_track_artist() {
         .artists(&ArtistQuery {
             include_track_artists: false,
             sort: oxitide_core::ArtistSort::Name,
+            genres: Vec::new(),
             page: page(0, 100),
         })
         .await
@@ -2357,10 +2448,19 @@ async fn twenty_thousand_locations_query_times() {
     );
 
     let started = Instant::now();
+    let genres = catalog.genres(&[]).await.unwrap();
+    time(
+        "genres: with their tracks, albums and artists",
+        started,
+        genres.len() as u32,
+    );
+
+    let started = Instant::now();
     let artists = catalog
         .artists(&ArtistQuery {
             include_track_artists: true,
             sort: oxitide_core::ArtistSort::Name,
+            genres: Vec::new(),
             page: page(0, 100),
         })
         .await

@@ -33,6 +33,8 @@ struct Text {
     /// The tracks whose primary copy has it: the ones a track list shows.
     tracks: u32,
     albums: Vec<String>,
+    /// The artists of its files, each with whether the artist list has them by default.
+    artists: Vec<(String, bool)>,
 }
 
 /// One row of the read: the files of one album (or of none) with one genre text.
@@ -43,10 +45,20 @@ struct Row {
     tracks: u32,
 }
 
+/// One artist of the files with one genre text.
+pub(super) struct ArtistRow {
+    pub(super) text: String,
+    pub(super) artist: String,
+    /// Whether the artist list has them without the track artists.
+    pub(super) listed: bool,
+}
+
 pub(super) struct Genres {
     /// By name without case.
     genres: Vec<Genre>,
     texts: Vec<Text>,
+    /// Whether the texts know their artists ([`Genres::with_artists`]).
+    artists_read: bool,
 }
 
 impl Genres {
@@ -81,6 +93,7 @@ impl Genres {
                     files: 0,
                     tracks: 0,
                     albums: Vec::new(),
+                    artists: Vec::new(),
                 });
             }
             if let Some(text) = texts.last_mut() {
@@ -122,7 +135,26 @@ impl Genres {
                     .unwrap_or_default(),
             })
             .collect();
-        Self { genres, texts }
+        Self {
+            genres,
+            texts,
+            artists_read: false,
+        }
+    }
+
+    /// Adds who the files are by, which takes a read of its own: only the filters' counts need it.
+    pub(super) fn with_artists(mut self, rows: Vec<ArtistRow>) -> Self {
+        let mut at: HashMap<String, Vec<(String, bool)>> = HashMap::new();
+        for row in rows {
+            at.entry(row.text)
+                .or_default()
+                .push((row.artist, row.listed));
+        }
+        for text in &mut self.texts {
+            text.artists = at.remove(&text.text).unwrap_or_default();
+        }
+        self.artists_read = true;
+        self
     }
 
     /// The places of `names`, however they are spelled; `None` when one is no genre here.
@@ -145,7 +177,8 @@ impl Genres {
     }
 
     /// The genres of what has every genre of `within` (all of them for none), without those
-    /// themselves: by name without case, each with how many tracks and albums then have it too.
+    /// themselves: by name without case, each with how many tracks, albums and artists then
+    /// have it too.
     pub(super) fn hits(&self, within: &[String]) -> Vec<GenreHit> {
         let mut hits: Vec<GenreHit> = self.counted(within).into_iter().map(|(_, h)| h).collect();
         hits.sort_by_cached_key(|hit| (hit.name.to_lowercase(), hit.name.clone()));
@@ -158,12 +191,21 @@ impl Genres {
         };
         let mut tracks = vec![0_u32; self.genres.len()];
         let mut albums: Vec<HashSet<&str>> = vec![HashSet::new(); self.genres.len()];
+        let mut artists: Vec<HashSet<&str>> = vec![HashSet::new(); self.genres.len()];
+        let mut listed: Vec<HashSet<&str>> = vec![HashSet::new(); self.genres.len()];
         for text in self.texts_with(&places) {
             for &place in &text.genres {
                 tracks[place] += text.tracks;
                 albums[place].extend(text.albums.iter().map(String::as_str));
+                for (artist, by_default) in &text.artists {
+                    artists[place].insert(artist);
+                    if *by_default {
+                        listed[place].insert(artist);
+                    }
+                }
             }
         }
+        let number = |set: &HashSet<&str>| u32::try_from(set.len()).unwrap_or(u32::MAX);
         self.genres
             .iter()
             .enumerate()
@@ -172,7 +214,9 @@ impl Genres {
                 let hit = GenreHit {
                     name: genre.name.clone(),
                     tracks: tracks[place],
-                    albums: u32::try_from(albums[place].len()).unwrap_or(u32::MAX),
+                    albums: number(&albums[place]),
+                    artists: self.artists_read.then(|| number(&listed[place])),
+                    all_artists: self.artists_read.then(|| number(&artists[place])),
                 };
                 (genre.key.as_str(), hit)
             })
@@ -304,6 +348,36 @@ mod tests {
         let rock = hits.iter().find(|hit| hit.name == "Rock").unwrap();
         assert_eq!((rock.tracks, rock.albums), (7, 2));
         assert!(hits.iter().all(|hit| hit.name != "Zydeco"));
+    }
+
+    #[test]
+    fn artists_are_counted_once_and_apart_from_those_only_on_tracks() {
+        let by = |text: &str, artist: &str, listed| ArtistRow {
+            text: text.to_owned(),
+            artist: artist.to_owned(),
+            listed,
+        };
+        let genres = genres(&[("Pop, Rock", 2), ("Rock", 3)]).with_artists(vec![
+            by("Pop, Rock", "band", true),
+            by("Rock", "band", true),
+            by("Rock", "guest", false),
+            // On a text that is gone by now.
+            by("Jazz", "trio", true),
+        ]);
+        let count = |within: &[&str], name: &str| {
+            genres
+                .hits(&named(within))
+                .into_iter()
+                .find(|hit| hit.name == name)
+                .map(|hit| (hit.artists.unwrap(), hit.all_artists.unwrap()))
+        };
+        assert_eq!(count(&[], "Rock"), Some((1, 2)));
+        assert_eq!(count(&[], "Pop"), Some((1, 1)));
+        assert_eq!(count(&["pop"], "Rock"), Some((1, 1)));
+        assert_eq!(count(&[], "Jazz"), None);
+        // A search reads the genres without them.
+        assert_eq!(library().matching("jazz rock", 5), []);
+        assert_eq!(library().matching("metal", 5)[0].artists, None);
     }
 
     #[test]

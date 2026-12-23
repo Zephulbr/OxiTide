@@ -627,6 +627,13 @@ downloads/sync.
     covered the first results). The genres a word names are offered inside the field, dashed, beside the
     text; three or four are in view and the arrow keys reach the rest. Tab takes the lit one, Enter
     keeps the words. The field is small until it is used. Nothing opens over the list.
+  - **Amended 2026-12-23, the same field on Albums and Artists** (owner's idea, after three mocks). The filter on
+    Tracks, Albums and Artists is Explore's search in small: it widens when it is used and a lip slides out
+    under it with the genres. It stands beside the title, where the lip has room, so the list does not
+    move; an arrow opens every genre in columns. What Tab adds stands in lighter text in the field. The
+    Albums genre menu is gone, and Artists can be narrowed to genres for the first time. TIDAL's lists keep their
+    plain field: their songs carry no genre, and typing an artist's name already finds them. Explore stays
+    as it is.
 - **V2-D41 — Local pages** (agreed 2026-10-17).
   - **Sidebar group:** Albums (grid; sort by artist / title / year / recently added; genre filter
     chip), Artists (album artists by default, *Show all artists* toggle adds featured / track-only

@@ -10,20 +10,31 @@
   import { follow } from "../lib/follow";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
+  import GenreTagFilter from "../lib/components/GenreTagFilter.svelte";
   import Loading from "../lib/components/Loading.svelte";
   import SortSelect from "../lib/components/SortSelect.svelte";
   import { searchNeedle } from "../lib/searchText";
   import { endReached } from "../lib/endReached";
   import { createPagedList } from "../lib/libraryPager.svelte";
   import { LOCAL_SOURCE, libraryErrorMessage, memoizedBy, openLocalSetup } from "../lib/localLibrary";
-  import type { Nav } from "../lib/nav.svelte";
+  import { genreListRoute, type Nav } from "../lib/nav.svelte";
   import { sortMemory } from "../lib/sortMemory.svelte";
   import { sources } from "../lib/sources.svelte";
   import { tagEditor } from "../lib/tagEditor.svelte";
+  import { joinNames } from "../lib/tagHealthIssues";
   import type { Toasts } from "../lib/toasts.svelte";
   import { t } from "../lib/i18n.svelte";
 
-  let { nav, toasts }: { nav: Nav; toasts: Toasts } = $props();
+  let {
+    genres = [],
+    nav,
+    toasts,
+  }: {
+    /// The route's genres, none for every artist: the tags of the page's filter are written into it.
+    genres?: string[];
+    nav: Nav;
+    toasts: Toasts;
+  } = $props();
 
   /// Off: album artists only. On: also the artists who appear only on tracks.
   let showAll = $state(false);
@@ -38,7 +49,12 @@
   const libraryOrder = $derived(sortMode === "date" ? "recently_added" : "name");
 
   const list = createPagedList<ArtistSummary>((offset, limit) =>
-    api.libraryArtists(LOCAL_SOURCE, { include_track_artists: showAll, sort: libraryOrder, page: { offset, limit } }),
+    api.libraryArtists(LOCAL_SOURCE, {
+      include_track_artists: showAll,
+      sort: libraryOrder,
+      genres: genres.length === 0 ? undefined : [...genres],
+      page: { offset, limit },
+    }),
   );
 
   const local = $derived(sources.get(LOCAL_SOURCE));
@@ -87,18 +103,23 @@
     if (!list.loading && !list.done) void list.loadMore();
   }
 
+  // Other genres are another list; the page stays (its key is the route's name).
+  const wanted = $derived(JSON.stringify(genres));
   $effect(() => {
+    void wanted;
     untrack(restart);
   });
 
-  // The tag editor saved files: artists may have been renamed, merged or split.
+  // The tag editor saved files: artists may have been renamed, merged or split, and genres changed.
+  let saves = $state(0);
   $effect(() =>
-    tagEditor.onSaved(() =>
+    tagEditor.onSaved(() => {
+      saves += 1;
       untrack(() => {
         clearSpotlights();
         restart();
-      }),
-    ),
+      });
+    }),
   );
 
   // Pictures were looked up or forgotten (V2-D44).
@@ -109,7 +130,7 @@
 </script>
 
 <div class="artists">
-  <header class="page-head">
+  <header class="page-head with-lip">
     <div class="title-block">
       <h2>{t("route.artists")}</h2>
       <!-- Space held while loading (no "0 artists" flash, no header reflow), as on TIDAL's Artists. -->
@@ -118,38 +139,43 @@
         style:visibility={list.items.length === 0 || list.error !== "" ? "hidden" : undefined}
       >{t("local.artists.count", { count: list.total })}</span>
     </div>
-    <input
-      class="search-input page-filter"
-      placeholder={t("profiles.search")}
+    <GenreTagFilter
       value={query}
-      oninput={(event) => (query = event.currentTarget.value)}
-      aria-label={t("profiles.search")}
+      onText={(text) => (query = text)}
+      tags={genres}
+      onTags={(next) => nav.replace(genreListRoute("local-artists", next))}
+      load={(within) => api.libraryGenres(LOCAL_SOURCE, within)}
+      revision={saves}
+      count={(genre) => (showAll ? genre.all_artists : genre.artists) ?? 0}
+      placeholder={t("profiles.search")}
     />
-    <SortSelect
-      value={sortMode}
-      options={[
-        { value: "date", label: t("table.column.added") },
-        { value: "name", label: t("sort.option.nameAz") },
-        { value: "name-desc", label: t("sort.option.nameZa") },
-      ]}
-      label={t("profiles.sortLabel")}
-      onchange={(value) => setSort(value as ArtistSort)}
-    />
-    <button
-      class="toggle"
-      class:on={showAll}
-      aria-pressed={showAll}
-      onclick={() => {
-        showAll = !showAll;
-        restart();
-      }}
-    >{t("local.artists.showAll")}</button>
+    <div class="side">
+      <SortSelect
+        value={sortMode}
+        options={[
+          { value: "date", label: t("table.column.added") },
+          { value: "name", label: t("sort.option.nameAz") },
+          { value: "name-desc", label: t("sort.option.nameZa") },
+        ]}
+        label={t("profiles.sortLabel")}
+        onchange={(value) => setSort(value as ArtistSort)}
+      />
+      <button
+        class="toggle"
+        class:on={showAll}
+        aria-pressed={showAll}
+        onclick={() => {
+          showAll = !showAll;
+          restart();
+        }}
+      >{t("local.artists.showAll")}</button>
+    </div>
   </header>
   {#if list.items.length === 0 && list.loading}
     <Loading />
   {:else if list.items.length === 0 && list.error !== ""}
     <ErrorState message={libraryErrorMessage(list.error)} onRetry={restart} />
-  {:else if list.items.length === 0 && list.done}
+  {:else if list.items.length === 0 && list.done && genres.length === 0}
     <EmptyState
       message={t("local.empty")}
       action={local?.state === "needs_setup" ? { label: t("nav.local.setUp"), run: () => openLocalSetup(nav) } : undefined}
@@ -157,7 +183,7 @@
   {:else if shown.length === 0 && needAll && !list.done && list.error === ""}
     <Loading />
   {:else if shown.length === 0 && list.error === ""}
-    <p class="muted no-match">{t("profiles.noMatch", { query: query.trim() })}</p>
+    <p class="muted no-match">{t("profiles.noMatch", { query: joinNames([...genres, query.trim()].filter(Boolean)) })}</p>
   {:else}
     {#if groups}
       <!-- Name order: the index and its panel (ArtistIndex, shared with TIDAL's Artists). -->
@@ -199,20 +225,6 @@
   }
   .no-match {
     margin-top: 48px;
-  }
-  .title-block {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-  .title-block h2 {
-    margin: 0;
-  }
-  .summary {
-    color: color-mix(in srgb, var(--text) 62%, transparent);
-    font-size: 14px;
   }
   .toggle {
     padding: 6px 14px;

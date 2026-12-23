@@ -1104,8 +1104,8 @@ branches on mode.
     underline on hover). Its subfolders are 52px rows: a 40px cover or the `folder` mark, the name
     in `--text` with its counts under it, and an *Album* pill (`disc-3`) when the whole folder is
     one album. The page has the other Local pages' 24px side padding.
-- **Local list toolbar**: the page title, then the count in `--text` at 62%, then the filter box,
-  then the genre and sort selects (the shared `SortSelect`). On the artists page, *Show all artists* is a pill with a
+- **Local list toolbar**: the page title over the count in `--text` at 62%, then the filter with its
+  genres (§2.13a), then the sort select (the shared `SortSelect`). On the artists page, *Show all artists* is a pill with a
   1px `--line` outline; when on, it takes the accent tint of the nav's current item.
 - **Empty state**: the shared `EmptyState`. Its action is the set-up entry while no folder is set up.
 - **Search scope for Local**: the same switch and blocks as TIDAL's (§2.1). Local's state lines read
@@ -1468,24 +1468,32 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
 
 ### 2.13a Genres in Local's lists (2026-12-23)
 
-- **Tracks** (`GenreTagFilter`): everything is in the field, and nothing opens over the list (owner, 2026-12-23).
-  - **Width**: 300px at rest. Used (focused, or with text or a tag in it) it widens once, to at most 720px
-    (`--dur-state`), and stays so; *Sort* keeps the toolbar's right end.
-  - **Offers**: typing filters by title and artist as everywhere, and the genres that have the words stand beside the text,
-    each a 26px chip, 7px round, **dashed** in 45% accent, with its number of tracks. The lit one has a full accent
-    outline and a `Tab` keycap on accent; where its name starts with the text, the rest of it stands after the text in
-    `--text-muted`. Three or four are in view. The row slides under the arrows, an edge it goes past fades
-    over 22px, and with more than three a counter ("2/12" and a chevron, 11.5px) says where the lit one is; a click on
-    it lights the next.
-  - **Tags**: a genre taken is a **solid** chip at the field's right end, behind a 1px line, so the text always
-    starts at the left; more tags than fit take a line of their own, still at the right. 28px, 7px round, on 17% accent
-    with a 55% accent outline, and a 20px × button. Every tag narrows the list, and what is offered next is what
-    goes with those already there.
-  - **Keys**: Tab takes the lit genre, and only while one is offered; ↑ ↓ light another, round the ends, as ← → do with
-    the caret at the text's end; Enter and Escape keep the words and put the offers away until the next letter or
-    arrow; Backspace in the empty field takes the last tag away.
-- **Albums**: the genre menu (`SortSelect` with `search`) has a field on top that narrows it, the genre of that very name
-  first, and each genre's number of albums at the row's end in 12px `--text-muted`. The options scroll under the field at 380px.
+- **One filter field** on Local's Tracks, Albums and Artists (`GenreTagFilter`; owner, 2026-12-23, after two earlier
+  ones): Explore's search in small. TIDAL's lists keep their plain field, because their songs carry no genre.
+  - **Header** (app.css `.page-head.with-lip`): the field and the page's other tools stand on the title's own line. The
+    lip hangs beside the summary and into the header's 24px margin, so one row of genres moves nothing below. On Tracks
+    the *Sort* key, *Now playing*, shuffle and play are there too; a sort's chips take a line of their own under it.
+  - **Field**: 38px high, 230px wide at rest and a plain field; used (focused, or with text or a tag in it) it widens
+    once, to at most 420px, and the `hard-drive` mark comes in, in Local's colour.
+  - **Lip** (`LipOutline`): field and lip are one well (§2.19) cut from one shape, as Explore's, with a 1.5px ring at 70% of
+    Local's colour and a soft light behind (32%, 22px blur, at 60%; 35% behind the panel). On focus the field widens over
+    `--dur-view` and the lip follows half a `--dur-state` later; closing runs the other way round.
+  - **Offers**: a row of 26px chips, 7px round, **dashed** in 45% accent, each with how many of the page's rows it leaves,
+    the largest first, or those the text names. The lit one has a full accent outline and a `Tab` keycap. An
+    edge the row goes past fades over 22px; with more than three, the field's right end says how many
+    ("2/12", 11.5px) and has a chevron.
+  - **All genres** (the chevron): the lip slides out to the field's sides and the steps straighten into one panel. Names
+    on the left, numbers on the right, in columns of at least 126px and 28px rows, seven of them at most; more fade
+    out at the bottom, with no scroll bar. The lit one is on 17% accent. Only this moves the list.
+  - **What Tab adds** stands in the field in `--text-muted`: the rest of the name after the text that starts it, all of it
+    after a 12px `arrow-right` where the text is a word further in, or the name alone in the empty field.
+  - **Tags**: a genre taken is a **solid** chip at the field's right end, so the text always starts at the left. 28px, 7px
+    round, on 17% accent with a 55% accent outline, and a 20px × button. They keep to one line and at most 62% of the
+    field; earlier ones fade out at the left. What is offered next is what goes with those already there.
+  - **Keys**: nothing is lit until a letter, an arrow or the chevron asks, so Tab passes through the field. Tab takes the
+    lit genre; ↑ ↓ light another, by the columns in the panel, as ← → do with the caret at the text's end; Enter and
+    Escape keep the words and close the lip until the next letter, arrow or click; Backspace in the empty field takes
+    the last tag away.
 - **Search** (`GenreHits`): the genres that have the word as raised keys with their number of songs, above the songs; one
   opens Tracks with that genre as a tag.
 

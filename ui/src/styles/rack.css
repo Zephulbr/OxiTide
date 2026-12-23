@@ -359,11 +359,29 @@
   text-shadow: none;
 }
 
-/* Local's track filter holds genres beside its text (GenreTagFilter): the whole
-   field is the display, the text in it bare, and the grey ending of the genre
-   Tab would add is unlit segments in the text's own type. */
-:root[data-mode="rack"] .rack-main .genre-filter .field {
+/* The title's engraved rule runs to the field again (app.css lets the field take that room). */
+:root[data-mode="rack"] .rack-main .page-head.with-lip > .title-block {
+  flex: 1 1 auto;
+}
+/* Local's filter with genres (GenreTagFilter): the field is the display and the text in it bare; the
+   lip is a second line of the same display under it, as wide as it, with no outline, light or
+   fillets. What Tab would add is unlit segments in the text's own type. */
+:root[data-mode="rack"] .rack-main .genre-filter > :is(.outline, .glow) {
+  display: none;
+}
+:root[data-mode="rack"] .rack-main .genre-filter :is(.field, .lip) {
+  border-radius: 3px;
   background: var(--rack-vfd-bg);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.9), inset 0 0 0 1px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+:root[data-mode="rack"] .rack-main .genre-filter.open .field {
+  border-radius: 3px 3px 0 0;
+}
+:root[data-mode="rack"] .rack-main .genre-filter .lip {
+  width: 100%;
+  max-width: none;
+  padding: 5px 12px 8px;
+  border-radius: 0 0 3px 3px;
 }
 :root[data-mode="rack"] .rack-main .genre-filter .text input {
   min-height: 0;
@@ -377,6 +395,7 @@
   letter-spacing: 0.06em;
   opacity: 0.45;
 }
+
 /* ---- Toggles: square indicator lamps ---- */
 :root[data-mode="rack"] .rack-main input[type="checkbox"] {
   appearance: none;

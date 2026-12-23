@@ -200,8 +200,8 @@
     {:else if nav.route.name === "history"}<History {nav} {player} {toasts} tab={nav.route.tab} />
     {:else if nav.route.name === "albums"}<CollectionAlbums {nav} />
     {:else if nav.route.name === "tracks"}<CollectionTracks {nav} {player} {favorites} {playlistActions} {toasts} />
-    {:else if nav.route.name === "local-albums"}<LocalAlbums {nav} />
-    {:else if nav.route.name === "local-artists"}<LocalArtists {nav} {toasts} />
+    {:else if nav.route.name === "local-albums"}<LocalAlbums genres={nav.route.genres ?? []} {nav} />
+    {:else if nav.route.name === "local-artists"}<LocalArtists genres={nav.route.genres ?? []} {nav} {toasts} />
     {:else if nav.route.name === "local-tracks"}<LocalTracks genres={nav.route.genres ?? []} {nav} {player} {favorites} {toasts} {playlistActions} />
     {:else if nav.route.name === "local-folders"}<LocalFolders {nav} {player} {favorites} {toasts} {playlistActions} />
     {:else if nav.route.name === "local-folder"}<LocalFolders {nav} {player} {favorites} {toasts} {playlistActions} folderId={nav.route.id} folderLabel={nav.route.label ?? ""} trail={nav.route.trail ?? []} />

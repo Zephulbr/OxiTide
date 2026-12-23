@@ -115,7 +115,7 @@ describe("Local albums", () => {
     expect(api.libraryAlbums).toHaveBeenCalledWith("local", {
       sort: "artist",
       direction: "ascending",
-      genre: undefined,
+      genres: undefined,
       page: { offset: 0, limit: 200 },
     });
   });
@@ -130,7 +130,7 @@ describe("Local albums", () => {
       expect(api.libraryAlbums).toHaveBeenLastCalledWith("local", {
         sort: "recently_added",
         direction: "descending",
-        genre: undefined,
+        genres: undefined,
         page: { offset: 0, limit: 200 },
       }),
     );
@@ -174,6 +174,7 @@ describe("Local artists", () => {
     expect(api.libraryArtists.mock.calls[0][1]).toEqual({
       include_track_artists: false,
       sort: "name",
+      genres: undefined,
       page: { offset: 0, limit: 200 },
     });
     await fireEvent.click(screen.getByRole("button", { name: t("local.artists.showAll") }));
@@ -181,6 +182,7 @@ describe("Local artists", () => {
       expect(api.libraryArtists).toHaveBeenLastCalledWith("local", {
         include_track_artists: true,
         sort: "name",
+        genres: undefined,
         page: { offset: 0, limit: 200 },
       }),
     );
@@ -253,6 +255,7 @@ describe("Local artists", () => {
       expect(api.libraryArtists).toHaveBeenLastCalledWith("local", {
         include_track_artists: false,
         sort: "recently_added",
+        genres: undefined,
         page: { offset: 0, limit: 200 },
       }),
     );
@@ -340,6 +343,27 @@ describe("Local tracks", () => {
   });
 });
 
+describe("Local tracks' header", () => {
+  it("has Sort beside the field, and gives a sort's chips a line of their own under it", async () => {
+    api.libraryTracks.mockResolvedValue({ items: [track(1), track(2)], total: 2 });
+    const { container } = render(LocalTracks, { nav: fakeNav(), player: fakePlayer(), favorites: fakeFavorites(), toasts });
+    await screen.findByText("Song 1");
+    const head = container.querySelector<HTMLElement>("header.page-head")!;
+    expect(head.contains(screen.getByRole("combobox", { name: t("filter.tracks") }))).toBe(true);
+    expect(head.querySelector(".sort-bar")).not.toBeNull();
+    expect(container.querySelector(".table-tools")).toBeNull();
+
+    await fireEvent.click(screen.getByTitle(t("table.sortBy", { column: t("table.column.title") })));
+    await waitFor(() => expect(container.querySelector(".table-tools .sort-bar .chip")).not.toBeNull());
+    expect(head.querySelector(".sort-bar")).toBeNull();
+    expect(head.compareDocumentPosition(container.querySelector(".table-tools")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Without a sort they go back up.
+    await fireEvent.click(container.querySelector<HTMLElement>(".table-tools .chip-remove")!);
+    await waitFor(() => expect(head.querySelector(".sort-bar")).not.toBeNull());
+    expect(container.querySelector(".table-tools")).toBeNull();
+  });
+});
+
 describe("Local tracks by genre", () => {
   const show = (genres?: string[]) => {
     api.libraryTracks.mockResolvedValue({ items: [track(1)], total: 1 });
@@ -368,6 +392,7 @@ describe("Local tracks by genre", () => {
     await screen.findByText("Song 1");
     expect(asked()).toEqual([undefined]);
     const field = screen.getByRole("combobox");
+    await fireEvent.focus(field);
     await fireEvent.input(field, { target: { value: "ro" } });
     await screen.findByRole("option", { name: /Rock/ });
     await fireEvent.keyDown(field, { key: "Tab" });
@@ -379,22 +404,69 @@ describe("Local tracks by genre", () => {
   });
 });
 
-describe("Local albums by genre", () => {
-  it("finds a genre in the menu, with its number of albums, and filters by it", async () => {
-    api.libraryAlbums.mockResolvedValue({ items: [], total: 0 });
+describe("Local albums and artists by genre", () => {
+  const replacingNav = () => ({ ...fakeNav(), replace: vi.fn() }) as unknown as Nav & { replace: ReturnType<typeof vi.fn> };
+  const offered = () => screen.queryAllByRole("option").map((option) => option.textContent?.replace(/\s+/g, " ").trim());
+
+  beforeEach(() => {
     api.libraryGenres.mockResolvedValue([
-      { name: "Hard Rock", tracks: 9, albums: 4 },
-      { name: "Jazz", tracks: 2, albums: 1 },
-      { name: "Rock", tracks: 5, albums: 2 },
+      { name: "Hard Rock", tracks: 9, albums: 4, artists: 1, all_artists: 5 },
+      { name: "Jazz", tracks: 2, albums: 1, artists: 0, all_artists: 2 },
+      { name: "Rock", tracks: 50, albums: 2, artists: 3, all_artists: 3 },
     ]);
-    render(LocalAlbums, { nav: fakeNav() });
-    await fireEvent.click(await screen.findByRole("button", { name: t("local.albums.genreLabel") }));
-    const field = screen.getByRole("combobox", { name: t("filter.findGenre") });
-    await fireEvent.input(field, { target: { value: "rock" } });
-    // The genre of that very name first, whatever the alphabet says.
-    expect(screen.getAllByRole("option").map((option) => option.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Rock 2", "Hard Rock 4"]);
-    await fireEvent.keyDown(field, { key: "Enter" });
-    await waitFor(() => expect(api.libraryAlbums).toHaveBeenLastCalledWith("local", expect.objectContaining({ genre: "Rock" })));
+  });
+
+  it("offers the genres of the albums with their number of albums, and writes a pick into the route", async () => {
+    api.libraryAlbums.mockResolvedValue({ items: [album(1)], total: 1 });
+    const nav = replacingNav();
+    const view = render(LocalAlbums, { nav, genres: ["Pop"] });
+    await screen.findByText("Album 1");
+    expect(api.libraryAlbums).toHaveBeenLastCalledWith("local", expect.objectContaining({ genres: ["Pop"] }));
+    expect(api.libraryGenres).toHaveBeenLastCalledWith("local", ["Pop"]);
+    const field = screen.getByRole("combobox", { name: t("albums.search") });
+    await fireEvent.focus(field);
+    await waitFor(() => expect(offered()).toEqual(["Hard Rock 4", "Rock 2", "Jazz 1"]));
+    await fireEvent.click(screen.getByRole("option", { name: /^Rock/ }));
+    expect(nav.replace).toHaveBeenLastCalledWith({ name: "local-albums", genres: ["Pop", "Rock"] });
+
+    api.libraryAlbums.mockResolvedValue({ items: [], total: 0 });
+    await view.rerender({ nav, genres: ["Pop", "Rock"] });
+    await waitFor(() => expect(api.libraryAlbums).toHaveBeenLastCalledWith("local", expect.objectContaining({ genres: ["Pop", "Rock"] })));
+    // Nothing has them all: that is no empty library.
+    expect(await screen.findByText(/Pop.+Rock/, { selector: ".no-match" })).toBeTruthy();
+    expect(screen.queryByText(t("local.empty"))).toBeNull();
+  });
+
+  it("counts the artists the list shows, with and without the track artists", async () => {
+    api.libraryArtists.mockResolvedValue({ items: [{ artist: "local:a1", name: "Band" }], total: 1 });
+    const nav = replacingNav();
+    render(LocalArtists, { nav, toasts, genres: ["Pop"] });
+    await screen.findAllByText("Band");
+    expect(api.libraryArtists).toHaveBeenLastCalledWith("local", expect.objectContaining({ genres: ["Pop"] }));
+    const field = screen.getByRole("combobox", { name: t("profiles.search") });
+    await fireEvent.focus(field);
+    // Jazz is only on tracks by guests: no artist of this list has it.
+    await waitFor(() => expect(offered()).toEqual(["Rock 3", "Hard Rock 1"]));
+    await fireEvent.click(screen.getByRole("button", { name: t("local.artists.showAll") }));
+    await fireEvent.focus(field);
+    await waitFor(() => expect(offered()).toEqual(["Hard Rock 5", "Rock 3", "Jazz 2"]));
+    await fireEvent.click(screen.getByRole("button", { name: t("filter.removeGenre", { genre: "Pop" }) }));
+    expect(nav.replace).toHaveBeenLastCalledWith({ name: "local-artists" });
+  });
+
+  it("reads the genres again once the tag editor has saved", async () => {
+    let saved = () => {};
+    const onSaved = vi.spyOn(tagEditor, "onSaved").mockImplementation((listener) => {
+      saved = () => listener({} as never);
+      return () => true;
+    });
+    api.libraryAlbums.mockResolvedValue({ items: [album(1)], total: 1 });
+    render(LocalAlbums, { nav: replacingNav() });
+    await screen.findByText("Album 1");
+    const asked = api.libraryGenres.mock.calls.length;
+    saved();
+    await waitFor(() => expect(api.libraryGenres.mock.calls.length).toBe(asked + 1));
+    onSaved.mockRestore();
   });
 });
 

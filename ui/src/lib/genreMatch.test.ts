@@ -24,6 +24,18 @@ describe("the genres a filter offers", () => {
     expect(found("electro")).toEqual(["Électro"]);
   });
 
+  it("put the largest first by what the page counts", () => {
+    const byAlbums = genres.map((genre, index) => ({ ...genre, albums: index }));
+    expect(matchGenres(byAlbums, "metal", (genre) => genre.albums).map((genre) => genre.name)).toEqual(["Metal", "Heavy Metal"]);
+    expect(matchGenres(byAlbums, "ro", (genre) => genre.albums).map((genre) => genre.name)).toEqual([
+      "Rock & Roll",
+      "Rock",
+      "Punk Rock",
+      "Pop Rock",
+      "Hard Rock",
+    ]);
+  });
+
   it("start at a word, and only the last word may be half typed", () => {
     expect(found("ock")).toEqual([]);
     expect(found("ha rock")).toEqual([]);
