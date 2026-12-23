@@ -19,6 +19,7 @@ perf-cast = ["oxitide-connect/test-support"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+serde_json = { workspace = true }
 
 [dependencies]
 oxitide-core = { path = "../oxitide-core" }

@@ -152,7 +152,14 @@ How changes move between them:
 - 2.0 pre-releases are published as GitHub **prereleases**, which the updater endpoint ignores, so
   1.x installs are never offered them (V2-D3). The workflow marks any suffixed tag
   (`v2.0.0-1`) as a prerelease itself; only a plain `vX.Y.Z` can become Latest.
-- **Making 2.0 `main`.** When 2.0 is ready: merge `release/1.x` into `release/2.x` one last time,
+- **The tag decides the identity** (`scripts/release/identity.mjs`). A final tag (`v2.0.0`) builds
+  **OxiTide**, which replaces 1.x and converts its data. A suffixed one (`v2.0.0-4`) builds **OxiTide
+  Preview**, which installs beside it. The workflow passes the arguments and then checks that the bundles
+  have the right name. By hand, for a release-identity build:
+  `npm --prefix ui run app:build -- $(node scripts/release/identity.mjs v2.0.0)` (in PowerShell, put the
+  printed arguments after `--` yourself). **Do not start such a build on your own data** unless it is meant
+  to be converted.
+- **Making 2.0 `main`.** Its gate is `plans/notes/2026-12-23-v2.0.0-release.md`. When 2.0 is ready: merge `release/1.x` into `release/2.x` one last time,
   set the version to `2.0.0`, tag `v2.0.0` on `release/2.x` and release as above
   (`check-branch.mjs` requires the tag to be on `release/2.x`). Then merge `release/2.x` into
   `main` by PR (a final `2.0.0` passes `main-version`). From then

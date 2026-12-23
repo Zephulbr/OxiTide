@@ -19,6 +19,6 @@
       "icons/icon.png",
       "icons/icon.ico"
     ],
-    "longDescription": "OxiTide is an unofficial TIDAL desktop client for Windows with bit-perfect playback, a streaming cache, and a native Tauri UI."
+    "longDescription": "OxiTide is an unofficial TIDAL desktop client with bit-perfect playback, a streaming cache, and a native Tauri UI."
   }
 }
