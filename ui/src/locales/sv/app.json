@@ -1616,6 +1616,7 @@
   "notices.migrated": "Dina OxiTide-data använder nu 2.0.",
   "notices.adopted": "OxiTide 2.0 tog över dina data från OxiTide Preview. Inställningarna kommer från Preview; ändringar gjorda i 1.x efter {date} fördes inte över. Du kan ta bort mappen för Preview när du är nöjd.",
   "notices.adoptedUndated": "OxiTide 2.0 tog över dina data från OxiTide Preview. Inställningarna kommer från Preview; ändringar gjorda i 1.x efter att Preview startade första gången fördes inte över. Du kan ta bort mappen för Preview när du är nöjd.",
+  "notices.takenBack": "{count, plural, =0 {Dina OxiTide 2.0-data är tillbaka: spellistor, källor och inställningar som de var {date}.} one {Dina OxiTide 2.0-data är tillbaka: spellistor, källor och inställningar som de var {date}, plus # spelning i 1.x sedan dess.} other {Dina OxiTide 2.0-data är tillbaka: spellistor, källor och inställningar som de var {date}, plus # spelningar i 1.x sedan dess.}}",
   "notices.migrationFailed": "OxiTide kunde inte flytta dina data till 2.0 helt och använder 1.x-data som de var. Appen försöker igen nästa gång den startar.",
   "notices.migrationCopy": "En kopia av 1.x-data finns i den här mappen:",
   "notices.migrationSkipped": "De här filerna lämnades som de var: {files}.",

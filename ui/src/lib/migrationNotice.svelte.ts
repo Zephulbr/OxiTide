@@ -8,12 +8,13 @@ export type MigrationKey =
   | "notices.migrated"
   | "notices.adopted"
   | "notices.adoptedUndated"
+  | "notices.takenBack"
   | "notices.migrationFailed";
 
 export interface MigrationView {
   tone: "info" | "warning";
   key: MigrationKey;
-  params: Record<string, string>;
+  params: Record<string, string | number>;
   /// The backup folder's full path, shown as selectable text under `notices.migrationCopy`.
   folder: string | null;
   /// The files left as they were, joined as the language joins a list; null when none.
@@ -37,12 +38,17 @@ export function migrationView(
         ? { tone: "info", key: "notices.adoptedUndated", params: {}, folder, skipped }
         : { tone: "info", key: "notices.adopted", params: { date }, folder, skipped };
     }
+    case "taken_back": {
+      // The backend always gives a time; a date that will not format is shown as it came.
+      const date = (dto.since && formatDate(dto.since)) || dto.since || "";
+      return { tone: "info", key: "notices.takenBack", params: { date, count: dto.plays_added }, folder, skipped };
+    }
     case "failed":
       return { tone: "warning", key: "notices.migrationFailed", params: {}, folder, skipped };
   }
 }
 
-/// The preview's `imported_at` as a date alone (M7-D7); null when it does not parse.
+/// The notice's `since` as a date alone (M7-D7); null when it does not parse.
 export function formatMigrationDate(locale: string, rfc3339: string): string | null {
   const date = new Date(rfc3339);
   if (Number.isNaN(date.getTime())) return null;

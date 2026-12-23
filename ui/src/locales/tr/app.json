@@ -1616,6 +1616,7 @@
   "notices.migrated": "OxiTide verileriniz artık 2.0 sürümünü kullanıyor.",
   "notices.adopted": "OxiTide 2.0, OxiTide Preview verilerinizi devraldı. Ayarlar Preview sürümünden geliyor; 1.x'te {date} tarihinden sonra yapılan değişiklikler aktarılmadı. Her şeyden memnun olduğunuzda Preview sürümünün klasörünü kaldırabilirsiniz.",
   "notices.adoptedUndated": "OxiTide 2.0, OxiTide Preview verilerinizi devraldı. Ayarlar Preview sürümünden geliyor; 1.x'te Preview sürümünün ilk başlatılmasından sonra yapılan değişiklikler aktarılmadı. Her şeyden memnun olduğunuzda Preview sürümünün klasörünü kaldırabilirsiniz.",
+  "notices.takenBack": "{count, plural, =0 {OxiTide 2.0 verileriniz geri geldi: çalma listeleri, kaynaklar ve ayarlar {date} tarihindeki hâliyle.} one {OxiTide 2.0 verileriniz geri geldi: çalma listeleri, kaynaklar ve ayarlar {date} tarihindeki hâliyle, ayrıca o zamandan beri 1.x sürümünde # dinleme.} other {OxiTide 2.0 verileriniz geri geldi: çalma listeleri, kaynaklar ve ayarlar {date} tarihindeki hâliyle, ayrıca o zamandan beri 1.x sürümünde # dinleme.}}",
   "notices.migrationFailed": "OxiTide verilerinizi 2.0 sürümüne taşımayı tamamlayamadı ve 1.x verilerini olduğu gibi kullanıyor. Bir sonraki açılışta yeniden deneyecek.",
   "notices.migrationCopy": "1.x verilerinin bir kopyası bu klasörde:",
   "notices.migrationSkipped": "Bu dosyalar olduğu gibi bırakıldı: {files}.",

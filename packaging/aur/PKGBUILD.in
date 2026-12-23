@@ -26,7 +26,7 @@ prepare() {
 build() {
   cd "$pkgname"
   export CARGO_NET_OFFLINE=true
-  ./ui/node_modules/.bin/tauri build --no-bundle
+  ./ui/node_modules/.bin/tauri build --no-bundle @IDENTITY@
 }
 
 package() {

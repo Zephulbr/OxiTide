@@ -1616,6 +1616,7 @@
   "notices.migrated": "OxiTide-dataene dine bruker nå 2.0.",
   "notices.adopted": "OxiTide 2.0 overtok dataene dine fra OxiTide Preview. Innstillingene kommer fra Preview; endringer gjort i 1.x etter {date} ble ikke tatt med. Du kan fjerne mappen til Preview når du er fornøyd.",
   "notices.adoptedUndated": "OxiTide 2.0 overtok dataene dine fra OxiTide Preview. Innstillingene kommer fra Preview; endringer gjort i 1.x etter at Preview startet første gang, ble ikke tatt med. Du kan fjerne mappen til Preview når du er fornøyd.",
+  "notices.takenBack": "{count, plural, =0 {OxiTide 2.0-dataene dine er tilbake: spillelister, kilder og innstillinger slik de var {date}.} one {OxiTide 2.0-dataene dine er tilbake: spillelister, kilder og innstillinger slik de var {date}, pluss # avspilling i 1.x siden da.} other {OxiTide 2.0-dataene dine er tilbake: spillelister, kilder og innstillinger slik de var {date}, pluss # avspillinger i 1.x siden da.}}",
   "notices.migrationFailed": "OxiTide klarte ikke å flytte dataene dine helt til 2.0 og bruker 1.x-dataene slik de var. Appen prøver igjen neste gang den starter.",
   "notices.migrationCopy": "En kopi av 1.x-dataene ligger i denne mappen:",
   "notices.migrationSkipped": "Disse filene ble latt være som de var: {files}.",

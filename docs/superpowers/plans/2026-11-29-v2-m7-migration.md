@@ -4,7 +4,8 @@
 - **Status:** M7-D1 to M7-D7 agreed with the owner as proposed (2026-11-29). T59, T61 and T60 merged the same
   day (`55c0cf06`, `75e492f3`, `21522146`); the first run is complete in code, not yet smoked on a real machine or
   gated on Linux. The rest of M7 (the parity gate V2-D5, the perf runs, the smokes, the 2.0 release
-  identity switch-over) is the owner's or comes after M6b, and is planned separately.
+  identity switch-over) is the owner's or comes after M6b, and is planned separately: since 2026-12-23 in
+  the release gate, `notes/2026-12-23-v2.0.0-release.md`.
 - **Spec:** `docs/superpowers/specs/2026-10-17-oxitide-v2-modular-sources-design.md`, V2-D4 ("Preview →
   release carry-over", agreed 2026-10-17), V2-D16 (migration), §7 ("carry-over", "legacy reads"), the
   durability rules (backups before the carry-over and migration). The 1.0 gate's persisted-data versioning

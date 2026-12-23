@@ -1616,6 +1616,7 @@
   "notices.migrated": "I tuoi dati di OxiTide ora usano la 2.0.",
   "notices.adopted": "OxiTide 2.0 ha ripreso i tuoi dati di OxiTide Preview. Le impostazioni vengono dalla Preview; le modifiche fatte nella 1.x dopo il {date} non sono state riportate. Puoi rimuovere la cartella della Preview quando sei soddisfatto.",
   "notices.adoptedUndated": "OxiTide 2.0 ha ripreso i tuoi dati di OxiTide Preview. Le impostazioni vengono dalla Preview; le modifiche fatte nella 1.x dopo il primo avvio della Preview non sono state riportate. Puoi rimuovere la cartella della Preview quando sei soddisfatto.",
+  "notices.takenBack": "{count, plural, =0 {I tuoi dati di OxiTide 2.0 sono tornati: playlist, sorgenti e impostazioni com’erano il {date}.} one {I tuoi dati di OxiTide 2.0 sono tornati: playlist, sorgenti e impostazioni com’erano il {date}, più # ascolto nella 1.x da allora.} many {I tuoi dati di OxiTide 2.0 sono tornati: playlist, sorgenti e impostazioni com’erano il {date}, più # ascolti nella 1.x da allora.} other {I tuoi dati di OxiTide 2.0 sono tornati: playlist, sorgenti e impostazioni com’erano il {date}, più # ascolti nella 1.x da allora.}}",
   "notices.migrationFailed": "OxiTide non è riuscito a completare il passaggio dei tuoi dati alla 2.0 e usa i dati della 1.x così com'erano. Riproverà al prossimo avvio.",
   "notices.migrationCopy": "Una copia dei dati della 1.x si trova in questa cartella:",
   "notices.migrationSkipped": "Questi file sono stati lasciati com'erano: {files}.",

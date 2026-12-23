@@ -196,7 +196,7 @@ describe("the notice area", () => {
 
 describe("the first-run notice (M7-D7)", () => {
   const backup = String.raw`C:\Users\someone\AppData\Roaming\OxiTide\config.v1-backup-2026-11-29`;
-  const migrated: MigrationNoticeDto = { outcome: "migrated", backup_dir: backup, since: null, skipped: [] };
+  const migrated: MigrationNoticeDto = { outcome: "migrated", backup_dir: backup, since: null, plays_added: 0, skipped: [] };
 
   it("shows nothing when there is nothing to say", async () => {
     renderArea();
@@ -224,6 +224,7 @@ describe("the first-run notice (M7-D7)", () => {
       backup_dir: backup,
       // Noon UTC, so the date is the same in every zone the tests run in.
       since: "2026-11-20T12:00:00Z",
+      plays_added: 0,
       skipped: [],
     } satisfies MigrationNoticeDto);
     renderArea();
@@ -235,14 +236,32 @@ describe("the first-run notice (M7-D7)", () => {
   });
 
   it.each([null, "not a date"])("words the preview's takeover without a date it cannot read: %s", async (since) => {
-    mocks.api.getMigrationNotice.mockResolvedValue({ outcome: "adopted", backup_dir: backup, since, skipped: [] });
+    mocks.api.getMigrationNotice.mockResolvedValue({ outcome: "adopted", backup_dir: backup, since, plays_added: 0, skipped: [] });
     renderArea();
     const text = await screen.findByText(/OxiTide 2\.0 took over your OxiTide Preview data\./);
     expect(text.textContent).toContain("changes made in 1.x after the preview first started were not carried over.");
   });
 
+  it.each([
+    [0, "Your OxiTide 2.0 data is back: playlists, sources and settings as on Nov 20, 2026."],
+    [1, "Your OxiTide 2.0 data is back: playlists, sources and settings as on Nov 20, 2026, plus the 1 play you made in 1.x since."],
+    [12, "Your OxiTide 2.0 data is back: playlists, sources and settings as on Nov 20, 2026, plus the 12 plays you made in 1.x since."],
+  ])("says 2.0's own data is back, with the %i plays made in 1.x since", async (plays_added, text) => {
+    mocks.api.getMigrationNotice.mockResolvedValue({
+      outcome: "taken_back",
+      backup_dir: backup,
+      since: "2026-11-20T12:00:00Z",
+      plays_added,
+      skipped: [],
+    } satisfies MigrationNoticeDto);
+    renderArea();
+    const notice = await screen.findByRole("status");
+    expect(within(notice).getByText(text)).toBeTruthy();
+    expect(within(notice).getByText(backup)).toBeTruthy();
+  });
+
   it("warns as an alert when the move failed, with the copy's folder when there is one", async () => {
-    mocks.api.getMigrationNotice.mockResolvedValue({ outcome: "failed", backup_dir: backup, since: null, skipped: [] });
+    mocks.api.getMigrationNotice.mockResolvedValue({ outcome: "failed", backup_dir: backup, since: null, plays_added: 0, skipped: [] });
     renderArea();
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(
@@ -252,7 +271,7 @@ describe("the first-run notice (M7-D7)", () => {
   });
 
   it("shows no folder for a failure before the backup completed", async () => {
-    mocks.api.getMigrationNotice.mockResolvedValue({ outcome: "failed", backup_dir: null, since: null, skipped: [] });
+    mocks.api.getMigrationNotice.mockResolvedValue({ outcome: "failed", backup_dir: null, since: null, plays_added: 0, skipped: [] });
     renderArea();
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("OxiTide couldn't finish moving your data to 2.0");

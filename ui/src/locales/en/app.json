@@ -1616,6 +1616,7 @@
   "notices.migrated": "Your OxiTide data now uses 2.0.",
   "notices.adopted": "OxiTide 2.0 took over your OxiTide Preview data. Settings come from the preview; changes made in 1.x after {date} were not carried over. You can remove the preview's folder once you are happy.",
   "notices.adoptedUndated": "OxiTide 2.0 took over your OxiTide Preview data. Settings come from the preview; changes made in 1.x after the preview first started were not carried over. You can remove the preview's folder once you are happy.",
+  "notices.takenBack": "{count, plural, =0 {Your OxiTide 2.0 data is back: playlists, sources and settings as on {date}.} one {Your OxiTide 2.0 data is back: playlists, sources and settings as on {date}, plus the # play you made in 1.x since.} other {Your OxiTide 2.0 data is back: playlists, sources and settings as on {date}, plus the # plays you made in 1.x since.}}",
   "notices.migrationFailed": "OxiTide couldn't finish moving your data to 2.0 and is using the 1.x data as it was. It will try again next time it starts.",
   "notices.migrationCopy": "A copy of the 1.x data is in this folder:",
   "notices.migrationSkipped": "These files were left as they were: {files}.",

@@ -1616,6 +1616,7 @@
   "notices.migrated": "Data OxiTide Anda kini menggunakan versi 2.0.",
   "notices.adopted": "OxiTide 2.0 mengambil alih data OxiTide Preview Anda. Pengaturan berasal dari versi Preview; perubahan yang dibuat di 1.x setelah {date} tidak dibawa. Anda dapat menghapus folder versi Preview setelah semuanya sesuai.",
   "notices.adoptedUndated": "OxiTide 2.0 mengambil alih data OxiTide Preview Anda. Pengaturan berasal dari versi Preview; perubahan yang dibuat di 1.x setelah versi Preview pertama kali dijalankan tidak dibawa. Anda dapat menghapus folder versi Preview setelah semuanya sesuai.",
+  "notices.takenBack": "{count, plural, =0 {Data OxiTide 2.0 Anda sudah kembali: daftar putar, sumber, dan pengaturan seperti pada {date}.} other {Data OxiTide 2.0 Anda sudah kembali: daftar putar, sumber, dan pengaturan seperti pada {date}, ditambah # putaran di 1.x sejak itu.}}",
   "notices.migrationFailed": "OxiTide tidak dapat menyelesaikan pemindahan data Anda ke 2.0 dan menggunakan data 1.x apa adanya. Aplikasi akan mencoba lagi saat dijalankan berikutnya.",
   "notices.migrationCopy": "Salinan data 1.x ada di folder ini:",
   "notices.migrationSkipped": "File berikut dibiarkan apa adanya: {files}.",

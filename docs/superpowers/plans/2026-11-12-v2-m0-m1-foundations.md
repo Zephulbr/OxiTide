@@ -109,8 +109,9 @@ Left open by T12 and T18:
 - removals are one transaction per location (the write path has no `remove_locations` burst);
 - file symlinks are skipped as well as directory links, and a hidden file's location is
   removed on the next complete scan;
-- the identity guard cannot see a build with the `release-identity` feature but without the
-  Tauri overlay; making `build.rs` refuse that pairing would close it.
+- ~~the identity guard cannot see a build with the `release-identity` feature but without the
+  Tauri overlay; making `build.rs` refuse that pairing would close it.~~ Closed 2026-12-23
+  (`build_identity.rs`).
 
 Disk: every delegated worktree that builds the app holds about 14 GB under `target/`. The
 volume filled on 2026-11-12; the build caches of finished tasks are deleted after their merge.
