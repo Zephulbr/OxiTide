@@ -28,6 +28,55 @@ impl Room {
     }
 }
 
+/// What the accents must stand out from: the cover behind the page (Album art,
+/// Studio), or the desktop behind a Glass window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Ground {
+    #[default]
+    Cover,
+    Desktop,
+}
+
+/// A palette's room and ground. A bare [`Room`] lies on the cover.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Scene {
+    pub room: Room,
+    pub ground: Ground,
+}
+
+impl From<Room> for Scene {
+    fn from(room: Room) -> Self {
+        Self {
+            room,
+            ground: Ground::Cover,
+        }
+    }
+}
+
+impl Scene {
+    /// The palette cache's key prefix.
+    pub fn as_str(self) -> &'static str {
+        match (self.room, self.ground) {
+            (room, Ground::Cover) => room.as_str(),
+            (Room::Dark, Ground::Desktop) => "dark-glass",
+            (Room::Light, Ground::Desktop) => "light-glass",
+        }
+    }
+}
+
+/// Luminance of Acrylic over an ordinary desktop, without a tint: grey 67 on the dark
+/// side, 148 on the light one (plan P-5; findings 2 and 19 of the spike note). Over a
+/// brighter background an accent reads less well; fitting to the brightest would push
+/// every accent to the same pale colour and still miss.
+fn desktop_ceiling(room: Room) -> f32 {
+    let grey = match room {
+        Room::Dark => 67,
+        Room::Light => 148,
+    };
+    luminance((grey, grey, grey))
+}
+
 /// Per-room extraction constants. Everything that used to be a module const
 /// and assumed a dark room lives here.
 struct RoomConsts {
@@ -98,7 +147,8 @@ pub struct Palette {
     /// bar's surface tint, so the cap matches the bar per cover (including
     /// monochrome art, where the three roles fall back).
     pub backdrop: String,
-    /// P90 luminance of the blurred + scrimmed backdrop (§5.3 composite ceiling).
+    /// P90 luminance of the blurred + scrimmed backdrop (§5.3 composite ceiling), or
+    /// the desktop's in Glass.
     pub ceiling_l: f32,
 }
 
@@ -432,14 +482,18 @@ pub fn extract_palette(
     pixels: &[(u8, u8, u8)],
     width: usize,
     height: usize,
-    room: Room,
+    scene: impl Into<Scene>,
 ) -> Palette {
+    let Scene { room, ground } = scene.into();
     let r = room_consts(room);
     if pixels.is_empty() || width == 0 || height == 0 {
         return fallback_palette(room);
     }
     let blurred = blur_cover(pixels, width, height);
-    let ceiling = composite_ceiling(&blurred, &r);
+    let ceiling = match ground {
+        Ground::Cover => composite_ceiling(&blurred, &r),
+        Ground::Desktop => desktop_ceiling(room),
+    };
     let mean = blurred_average(&blurred, &r);
     let backdrop = hex(mean);
     let candidates = cluster(pixels, 6);
@@ -591,6 +645,42 @@ pub fn extract_palette(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const GLASS_DARK: Scene = Scene {
+        room: Room::Dark,
+        ground: Ground::Desktop,
+    };
+    const GLASS_LIGHT: Scene = Scene {
+        room: Room::Light,
+        ground: Ground::Desktop,
+    };
+
+    /// Plan P-5: under Glass the cover is not what lies behind the text, so a dark, a
+    /// white and a strong cover are all fitted to the same ordinary desktop.
+    #[test]
+    fn glass_accents_are_fitted_to_the_desktop() {
+        for scene in [GLASS_DARK, GLASS_LIGHT] {
+            let ground = desktop_ceiling(scene.room);
+            for color in [(24, 30, 70), (200, 30, 40), (250, 214, 60), (30, 120, 200)] {
+                let palette = extract_palette(&solid(color, 48 * 48), 48, 48, scene);
+                assert_eq!(palette.ceiling_l, ground);
+                for role in [&palette.primary, &palette.tertiary] {
+                    let contrast = contrast_ratio(hex_to_rgb(role), ground);
+                    assert!(contrast >= 4.4, "{scene:?} {color:?} {role}: {contrast}");
+                }
+            }
+        }
+    }
+
+    /// The tint reads the cover's own colour, whatever the accents are fitted to.
+    #[test]
+    fn the_ground_leaves_the_covers_colour_alone() {
+        let pixels = solid((200, 30, 40), 48 * 48);
+        let cover = extract_palette(&pixels, 48, 48, Room::Dark);
+        let glass = extract_palette(&pixels, 48, 48, GLASS_DARK);
+        assert_eq!(cover.backdrop, glass.backdrop);
+        assert_ne!(cover.primary, glass.primary, "lighter over the desktop");
+    }
 
     fn solid(color: (u8, u8, u8), n: usize) -> Vec<(u8, u8, u8)> {
         vec![color; n]

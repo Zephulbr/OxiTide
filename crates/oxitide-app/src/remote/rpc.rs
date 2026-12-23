@@ -1063,7 +1063,10 @@ pub async fn execute<R: Runtime>(
             album,
             duration_secs,
         } => json(commands::get_lyrics(state, track_id, title, artist, album, duration_secs).await),
-        C::AnalyzeCover { uuid, theme } => json(commands::analyze_cover(state, uuid, theme).await),
+        // The phone lies on the cover, whatever the desktop's window lies on.
+        C::AnalyzeCover { uuid, theme } => {
+            json(commands::analyze_cover(state, uuid, theme, None).await)
+        }
         C::GetFavoriteTracksPage { offset, limit } => {
             json(commands::get_favorite_tracks_page(state, offset, limit).await)
         }
@@ -1251,6 +1254,8 @@ mod tests {
         "set_cover_shape",
         "set_dynamic_color",
         "set_rack_settings",
+        "set_glass_settings",
+        "get_window_material",
         "set_level_meter",
         "set_queue_width",
         "set_mini_mode",

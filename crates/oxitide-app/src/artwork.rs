@@ -13,7 +13,7 @@ use oxitide_core::ArtRef;
 use oxitide_local::audio_key::LOCAL_SOURCE_KEY;
 
 use crate::local_art::LocalArt;
-use crate::palette::{extract_palette, Palette, Room};
+use crate::palette::{extract_palette, Palette, Scene};
 
 const ANALYSIS_SIZE: u32 = 160;
 const EXTRACT_SIDE: u32 = 48;
@@ -136,7 +136,7 @@ fn read_palettes(palettes: HashMap<String, PaletteDto>) -> HashMap<String, Palet
 }
 
 /// The palette of an encoded cover: decoded, drawn small and extracted.
-fn palette_from_bytes(bytes: &[u8], room: Room) -> Result<Palette, String> {
+fn palette_from_bytes(bytes: &[u8], scene: Scene) -> Result<Palette, String> {
     let image = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
     let small = image::imageops::resize(
         &image.to_rgb8(),
@@ -149,7 +149,7 @@ fn palette_from_bytes(bytes: &[u8], room: Room) -> Result<Palette, String> {
         &pixels,
         EXTRACT_SIDE as usize,
         EXTRACT_SIDE as usize,
-        room,
+        scene,
     ))
 }
 
@@ -209,12 +209,17 @@ impl ArtworkService {
     /// `Err` means "no palette available right now" (artwork another source
     /// owns, HTTP error, or undecodable bytes): the caller keeps its current
     /// colors (spec §5.2).
-    pub async fn palette(&self, cover: &ArtRef, room: Room) -> Result<Palette, String> {
-        let key = format!("{}|{cover}", room.as_str());
+    pub async fn palette(
+        &self,
+        cover: &ArtRef,
+        scene: impl Into<Scene>,
+    ) -> Result<Palette, String> {
+        let scene = scene.into();
+        let key = format!("{}|{cover}", scene.as_str());
         if let Some(hit) = self.memory().lock().unwrap().get(&key) {
             return Ok(hit.clone().into());
         }
-        let palette = match self.fetch(cover, room).await {
+        let palette = match self.fetch(cover, scene).await {
             Ok(p) => p,
             Err(e) => {
                 tracing::warn!("cover analysis failed for {cover}: {e}");
@@ -231,9 +236,9 @@ impl ArtworkService {
         Ok(palette)
     }
 
-    async fn fetch(&self, cover: &ArtRef, room: Room) -> Result<Palette, String> {
+    async fn fetch(&self, cover: &ArtRef, scene: Scene) -> Result<Palette, String> {
         if cover.is_source(LOCAL_SOURCE_KEY) {
-            return self.fetch_local(cover, room).await;
+            return self.fetch_local(cover, scene).await;
         }
         let url = Self::url(&self.base_url, cover)
             .ok_or_else(|| "no analysable artwork for this source".to_string())?;
@@ -248,13 +253,13 @@ impl ArtworkService {
             .bytes()
             .await
             .map_err(|e| e.to_string())?;
-        palette_from_bytes(&bytes, room)
+        palette_from_bytes(&bytes, scene)
     }
 
     /// A local cover is analysed from its 160 px thumbnail, made from the library
     /// when it is not cached yet. The network is never asked. The file is read and
     /// decoded on the blocking pool.
-    async fn fetch_local(&self, cover: &ArtRef, room: Room) -> Result<Palette, String> {
+    async fn fetch_local(&self, cover: &ArtRef, scene: Scene) -> Result<Palette, String> {
         let local = self
             .local
             .as_ref()
@@ -265,7 +270,7 @@ impl ArtworkService {
             .map_err(|error| error.to_string())?;
         tauri::async_runtime::spawn_blocking(move || {
             let bytes = std::fs::read(path).map_err(|error| error.to_string())?;
-            palette_from_bytes(&bytes, room)
+            palette_from_bytes(&bytes, scene)
         })
         .await
         .map_err(|error| error.to_string())?
@@ -292,7 +297,7 @@ impl ArtworkService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::palette::fallback_palette;
+    use crate::palette::{fallback_palette, Ground, Room};
     use crate::sources::local::testing::FakeLookup;
     use crate::sources::local::LocalSource;
     use oxitide_local::tags::art_ref;
@@ -381,6 +386,33 @@ mod tests {
         write_palettes(&path, &[(&format!("dark|{UUID}"), palette_dto("#bbbbbb"))]);
         let palette = service.palette(&art(UUID), Room::Dark).await.unwrap();
         assert_eq!(palette.primary, "#bbbbbb");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Glass's accents are another palette of the same cover, and both are kept.
+    #[tokio::test]
+    async fn glass_has_its_own_entry_and_it_survives_a_restart() {
+        let server = MockServer::start().await;
+        mock_cover(&server, 2).await;
+        let dir = temp_dir();
+        let glass = Scene {
+            room: Room::Dark,
+            ground: Ground::Desktop,
+        };
+        let running = service(&server, &dir);
+        let over_cover = running.palette(&art(UUID), Room::Dark).await.unwrap();
+        let over_desktop = running.palette(&art(UUID), glass).await.unwrap();
+        assert_ne!(over_cover.primary, over_desktop.primary);
+        // The server answers no more than twice: these come from the file.
+        let restarted = service(&server, &dir);
+        assert_eq!(
+            restarted.palette(&art(UUID), glass).await.unwrap(),
+            over_desktop
+        );
+        assert_eq!(
+            restarted.palette(&art(UUID), Room::Dark).await.unwrap(),
+            over_cover
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -189,12 +189,8 @@ pub fn first_show_gate(app: &AppHandle, gate: u8) {
 /// already the app's colour, not white. Mirrors tokens.css / modes.css /
 /// themes.css / rack.css; `os_dark` resolves `Theme::System`.
 pub fn boot_background(config: &Config, os_dark: bool) -> (u8, u8, u8) {
-    use crate::config::{InstrumentTone, Theme, UiMode};
-    let dark = match config.ui.theme {
-        Theme::Dark => true,
-        Theme::Light => false,
-        Theme::System => os_dark,
-    };
+    use crate::config::{InstrumentTone, UiMode};
+    let dark = config.ui.theme.is_dark(os_dark);
     match (config.ui.mode, dark, config.ui.instrument_tone) {
         // Rack is always dark (RK-D12).
         (UiMode::Rack, _, _) => (0x05, 0x05, 0x05),

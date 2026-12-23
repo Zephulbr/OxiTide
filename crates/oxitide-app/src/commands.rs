@@ -29,8 +29,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::artwork::PaletteDto;
 use crate::config::{
     clamp_catjam_scale, clamp_panel_blur, clamp_panel_dim, clamp_queue_width, CatjamCoat, Config,
-    CoverShape, Density, DynamicColor, InstrumentTone, ModeLook, PanelStyle, QualityDisplay,
-    RackConfig, SidebarRecordFade, SidebarRecordSize, SourcesConfig, Theme, Typeface, UiMode,
+    CoverShape, Density, DynamicColor, GlassConfig, InstrumentTone, ModeLook, PanelStyle,
+    QualityDisplay, RackConfig, SidebarRecordFade, SidebarRecordSize, SourcesConfig, Theme,
+    Typeface, UiMode,
 };
 use crate::library::admin::{self, on_plain_thread, BackupSetDto, NoticesDto};
 use crate::library::playlists::{self, PlaylistDetailDto, PlaylistDto};
@@ -5177,19 +5178,29 @@ pub fn set_search_scope(state: State<'_, AppState>, scope: String) -> Result<(),
 }
 
 #[tauri::command]
-pub fn set_ui_mode(state: State<'_, AppState>, mode: UiMode) -> Result<ModeLook, String> {
+pub fn set_ui_mode(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+    mode: UiMode,
+) -> Result<ModeLook, String> {
     let mut config = state.config();
     let look = config.ui.switch_mode(mode);
     config.save()?;
+    crate::material::apply(&window, &config);
     state.set_config(config);
     Ok(look)
 }
 
 #[tauri::command]
-pub fn set_theme(state: State<'_, AppState>, theme: Theme) -> Result<(), String> {
+pub fn set_theme(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+    theme: Theme,
+) -> Result<(), String> {
     let mut config = state.config();
     config.ui.theme = theme;
     config.save()?;
+    crate::material::apply(&window, &config);
     state.set_config(config);
     Ok(())
 }
@@ -5321,6 +5332,30 @@ pub fn set_rack_settings(
     config.save()?;
     state.set_config(config);
     Ok(stored)
+}
+
+/// Glass's material and tint (TA-D3). The whole section is written at once and the
+/// clamped value comes back, as with the Rack's.
+#[tauri::command]
+pub fn set_glass_settings(
+    state: State<'_, AppState>,
+    window: tauri::WebviewWindow,
+    settings: GlassConfig,
+) -> Result<GlassConfig, String> {
+    let mut config = state.config();
+    config.glass = settings.clamped();
+    let stored = config.glass.clone();
+    config.save()?;
+    crate::material::apply(&window, &config);
+    state.set_config(config);
+    Ok(stored)
+}
+
+/// Whether Glass can be offered here and would show its material now; changes arrive as
+/// `window_material`.
+#[tauri::command(async)]
+pub fn get_window_material() -> crate::material::WindowMaterial {
+    crate::material::current()
 }
 
 /// Start or stop the Rack level meters (RK-D7). While enabled, the current
@@ -5772,11 +5807,16 @@ pub async fn analyze_cover(
     state: State<'_, AppState>,
     uuid: ArtRef,
     theme: crate::palette::Room,
+    ground: Option<crate::palette::Ground>,
 ) -> Result<PaletteDto, String> {
     let Some(service) = state.artwork() else {
         return Err("artwork service unavailable".into());
     };
-    service.palette(&uuid, theme).await.map(PaletteDto::from)
+    let scene = crate::palette::Scene {
+        room: theme,
+        ground: ground.unwrap_or_default(),
+    };
+    service.palette(&uuid, scene).await.map(PaletteDto::from)
 }
 
 /// Whether the window runs undecorated with the UI's own caption buttons.
@@ -6012,6 +6052,7 @@ pub fn get_diagnostics(state: State<'_, AppState>) -> Result<String, String> {
             ("Update check on start", config.updates.check_on_start),
         ],
         ui: format!("{:?}, {:?} theme", config.ui.mode, config.ui.theme),
+        material: crate::material::summary(),
         recent_problems: diagnostics::recent_problems_from_logs(),
     };
     Ok(diagnostics::report(&inputs))
@@ -6305,6 +6346,7 @@ mod tests {
         "set_cover_shape",
         "set_dynamic_color",
         "set_rack_settings",
+        "set_glass_settings",
         "set_level_meter",
         "set_queue_width",
         "set_mini_mode",

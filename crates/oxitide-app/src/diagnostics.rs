@@ -33,6 +33,8 @@ pub struct Inputs {
     pub audio: Option<Audio>,
     pub switches: Vec<(&'static str, bool)>,
     pub ui: String,
+    /// What Windows draws behind the page (`material.rs`).
+    pub material: String,
     pub recent_problems: Vec<String>,
 }
 
@@ -98,6 +100,7 @@ pub fn report(inputs: &Inputs) -> String {
         }
     }
     let _ = writeln!(out, "Appearance: {}", inputs.ui);
+    let _ = writeln!(out, "Window material: {}", inputs.material);
     let on: Vec<&str> = inputs
         .switches
         .iter()
@@ -362,6 +365,7 @@ mod tests {
             }),
             switches: vec![("Discord", true), ("Phone remote", false)],
             ui: "atmosphere, dark".into(),
+            material: "none".into(),
             recent_problems: vec![],
             ..Default::default()
         });

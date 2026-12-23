@@ -29,6 +29,8 @@ pub struct Config {
     pub dsp: DspSettings,
     /// Hi-Fi Rack mode options (Track 9.5).
     pub rack: RackConfig,
+    /// Glass's window material and tint (2.1, TA-D3).
+    pub glass: GlassConfig,
     /// Phone remote (Track 11). Off by default.
     pub remote: RemoteConfig,
     /// Update checks (Track 12). On by default.
@@ -473,6 +475,9 @@ pub enum UiMode {
     Atmosphere,
     /// Hi-Fi Rack (Track 9.5): its own shell and custom units.
     Rack,
+    /// Atmosphere over the desktop instead of the cover (2.1, TA-D1). The file
+    /// never says `mode = "glass"`: see [`UiConfig::glass`].
+    Glass,
 }
 
 /// What the compact Rack deck shows (RK-D5). The expanded deck is always the
@@ -572,6 +577,58 @@ impl RackConfig {
     }
 }
 
+/// What Windows draws behind the page in Glass: the blurred desktop and windows
+/// (Acrylic), or the wallpaper alone (Mica).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GlassMaterial {
+    #[default]
+    Acrylic,
+    Mica,
+}
+
+/// The colour laid over Glass's material: the cover's, held dark enough for the
+/// text; the same with more of its colour; or the room's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TintColor {
+    #[default]
+    Cover,
+    Vivid,
+    Room,
+}
+
+/// `[glass]`. The tints are positions on the slider (0–100); the UI maps them to
+/// an alpha of 0–80 %. Each material keeps its own: Acrylic shows more and needs
+/// less.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GlassConfig {
+    pub material: GlassMaterial,
+    pub tint_color: TintColor,
+    pub acrylic_tint: u8,
+    pub mica_tint: u8,
+}
+
+impl Default for GlassConfig {
+    fn default() -> Self {
+        Self {
+            material: GlassMaterial::Acrylic,
+            tint_color: TintColor::Cover,
+            acrylic_tint: 25,
+            mica_tint: 55,
+        }
+    }
+}
+
+impl GlassConfig {
+    pub fn clamped(mut self) -> Self {
+        self.acrylic_tint = self.acrylic_tint.min(100);
+        self.mica_tint = self.mica_tint.min(100);
+        self
+    }
+}
+
 /// Color theme. Orthogonal to `UiMode`; `System` follows the OS preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -580,6 +637,17 @@ pub enum Theme {
     Dark,
     Light,
     System,
+}
+
+impl Theme {
+    /// Whether this is the dark theme; `os_dark` answers for `System`.
+    pub fn is_dark(self, os_dark: bool) -> bool {
+        match self {
+            Theme::Dark => true,
+            Theme::Light => false,
+            Theme::System => os_dark,
+        }
+    }
 }
 
 /// Studio (Instrument) surface colours in the dark theme: the warm brown
@@ -735,6 +803,13 @@ pub fn clamp_panel_blur(px: u32) -> u32 {
 pub struct UiConfig {
     pub quality_display: QualityDisplay,
     pub mode: UiMode,
+    /// Only in the file, where Glass is `mode = "atmosphere"` with
+    /// `glass = true`: 2.0 does not know a fourth mode, and a mode it does not know
+    /// makes it drop every setting. It ignores this key and shows Atmosphere.
+    /// [`Config::parse`] and [`Config::to_toml`] do the change; everywhere else
+    /// this is false and `mode` says it all.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub glass: bool,
     pub theme: Theme,
     pub instrument_tone: InstrumentTone,
     pub typeface: Typeface,
@@ -863,6 +938,8 @@ pub struct ModeLooks {
     pub instrument: Option<ModeLook>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rack: Option<ModeLook>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub glass: Option<ModeLook>,
 }
 
 impl ModeLooks {
@@ -871,6 +948,7 @@ impl ModeLooks {
             UiMode::Atmosphere => &mut self.atmosphere,
             UiMode::Instrument => &mut self.instrument,
             UiMode::Rack => &mut self.rack,
+            UiMode::Glass => &mut self.glass,
         }
     }
 }
@@ -902,6 +980,14 @@ impl UiConfig {
         self.dynamic_color = look.dynamic_color;
     }
 
+    /// The file's `glass = true` back into the mode. Beside another mode it means
+    /// nothing: the mode was changed by a version that does not know Glass.
+    fn read_glass(&mut self) {
+        if std::mem::take(&mut self.glass) && self.mode == UiMode::Atmosphere {
+            self.mode = UiMode::Glass;
+        }
+    }
+
     /// Stores the active look under the mode being left and restores the
     /// next mode's, if it was ever left before. Returns the look now active.
     pub fn switch_mode(&mut self, mode: UiMode) -> ModeLook {
@@ -913,6 +999,12 @@ impl UiConfig {
             } else if mode == UiMode::Instrument {
                 // Studio's disc never spins, so its first look is the sleeve.
                 self.cover_shape = CoverShape::Sleeve;
+            } else if mode == UiMode::Glass {
+                // Glass is a kind of Atmosphere: it starts from that look, not from
+                // Studio's sleeve or the Rack's panels.
+                if let Some(look) = self.looks.atmosphere.clone() {
+                    self.apply_look(look);
+                }
             }
             self.mode = mode;
         }
@@ -925,6 +1017,7 @@ impl Default for UiConfig {
         Self {
             quality_display: QualityDisplay::Compact,
             mode: UiMode::Atmosphere,
+            glass: false,
             theme: Theme::Dark,
             instrument_tone: InstrumentTone::Warm,
             typeface: Typeface::Auto,
@@ -1213,12 +1306,21 @@ impl Config {
         let mut config = toml::from_str::<Config>(text)?;
         config.audio.migrate_volume();
         config.audio.migrate_devices();
+        config.ui.read_glass();
         Ok(config)
     }
 
     /// The text `save_to` writes.
     pub fn to_toml(&self) -> Result<String, String> {
-        toml::to_string_pretty(self).map_err(|e| e.to_string())
+        let text = if self.ui.mode == UiMode::Glass {
+            let mut stored = self.clone();
+            stored.ui.mode = UiMode::Atmosphere;
+            stored.ui.glass = true;
+            toml::to_string_pretty(&stored)
+        } else {
+            toml::to_string_pretty(self)
+        };
+        text.map_err(|e| e.to_string())
     }
 
     /// Atomic write (temp file + rename).
@@ -1374,6 +1476,7 @@ mod tests {
             ui: UiConfig {
                 quality_display: QualityDisplay::Detailed,
                 mode: UiMode::Instrument,
+                glass: false,
                 theme: Theme::Dark,
                 instrument_tone: InstrumentTone::Black,
                 typeface: Typeface::Manrope,
@@ -1442,6 +1545,12 @@ mod tests {
                 dsp.replay_gain.preamp_db = -2.0;
                 dsp.crossfade.duration_ms = 6000;
                 dsp
+            },
+            glass: GlassConfig {
+                material: GlassMaterial::Mica,
+                tint_color: TintColor::Vivid,
+                acrylic_tint: 10,
+                mica_tint: 90,
             },
             rack: RackConfig {
                 deck_face: DeckFace::Cd,
@@ -2169,6 +2278,109 @@ duration_ms = 4000
         ui.switch_mode(UiMode::Instrument);
         ui.switch_mode(UiMode::Atmosphere);
         assert_eq!((ui.grain, ui.panel_dim, ui.panel_blur), (false, 30, 14));
+    }
+
+    /// Glass is a mode in memory and a pair of keys in the file (plan P-2).
+    #[test]
+    fn glass_survives_the_file_as_atmosphere_with_a_flag() {
+        let dir = temp_dir();
+        let path = dir.join("config.toml");
+        let mut config = Config::default();
+        config.ui.switch_mode(UiMode::Glass);
+        config.glass.material = GlassMaterial::Mica;
+        config.save_to(&path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains("mode = \"atmosphere\"\nglass = true"),
+            "{text}"
+        );
+        assert!(!text.contains("mode = \"glass\""), "{text}");
+        assert_eq!(Config::load_from(&path), config);
+        // Leaving it leaves no trace of the flag.
+        config.ui.switch_mode(UiMode::Atmosphere);
+        config.save_to(&path).unwrap();
+        assert!(!fs::read_to_string(&path).unwrap().contains("glass = true"));
+        assert_eq!(Config::load_from(&path).ui.mode, UiMode::Atmosphere);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// 2.0's reader, cut down to the one field that fails on a value it does not know.
+    #[test]
+    fn a_glass_file_opens_in_2_0_as_atmosphere() {
+        #[derive(Debug, PartialEq, Deserialize)]
+        #[serde(rename_all = "lowercase")]
+        enum Mode20 {
+            Instrument,
+            Atmosphere,
+            Rack,
+        }
+        #[derive(Deserialize)]
+        struct Ui20 {
+            mode: Mode20,
+        }
+        #[derive(Deserialize)]
+        struct Config20 {
+            ui: Ui20,
+        }
+        let mut config = Config::default();
+        config.ui.switch_mode(UiMode::Glass);
+        let read: Config20 = toml::from_str(&config.to_toml().unwrap()).unwrap();
+        assert_eq!(read.ui.mode, Mode20::Atmosphere);
+        assert_ne!(read.ui.mode, Mode20::Instrument);
+        assert_ne!(read.ui.mode, Mode20::Rack);
+    }
+
+    #[test]
+    fn a_glass_flag_beside_another_mode_means_nothing() {
+        let config = Config::parse("[ui]\nmode = \"instrument\"\nglass = true\n").unwrap();
+        assert_eq!(config.ui.mode, UiMode::Instrument);
+        assert!(!config.ui.glass);
+    }
+
+    /// The UI reads the mode from `get_config`, never the file's flag.
+    #[test]
+    fn the_ui_sees_glass_as_a_mode() {
+        let mut config = Config::default();
+        config.ui.switch_mode(UiMode::Glass);
+        let json = serde_json::to_value(&config).unwrap();
+        assert_eq!(json["ui"]["mode"], "glass");
+        assert!(json["ui"].get("glass").is_none());
+        assert_eq!(json["glass"]["material"], "acrylic");
+        assert_eq!(json["glass"]["tint_color"], "cover");
+    }
+
+    #[test]
+    fn a_first_visit_to_glass_starts_from_atmosphere() {
+        let mut ui = UiConfig {
+            density: Density::Compact,
+            ..UiConfig::default()
+        };
+        ui.switch_mode(UiMode::Instrument);
+        ui.density = Density::Comfortable;
+        let glass = ui.switch_mode(UiMode::Glass);
+        assert_eq!(glass.density, Density::Compact);
+        assert_eq!(glass.cover_shape, CoverShape::Disc, "not Studio's sleeve");
+        // From then on it has its own.
+        ui.queue_style = PanelStyle::Floating;
+        let atmosphere = ui.switch_mode(UiMode::Atmosphere);
+        assert_eq!(atmosphere.queue_style, PanelStyle::Docked);
+        assert_eq!(
+            ui.switch_mode(UiMode::Glass).queue_style,
+            PanelStyle::Floating
+        );
+    }
+
+    #[test]
+    fn glass_settings_default_and_clamp() {
+        let glass = Config::default().glass;
+        assert_eq!((glass.acrylic_tint, glass.mica_tint), (25, 55));
+        let clamped = GlassConfig {
+            acrylic_tint: 200,
+            mica_tint: 101,
+            ..glass
+        }
+        .clamped();
+        assert_eq!((clamped.acrylic_tint, clamped.mica_tint), (100, 100));
     }
 
     /// Review Focus: queue width is clamped to the spec range on both sides.

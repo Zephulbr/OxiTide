@@ -28,6 +28,7 @@ mod library;
 mod local_art;
 mod lrc;
 mod lyrics;
+mod material;
 mod media_controls;
 mod meter;
 mod migrate;
@@ -468,15 +469,9 @@ fn main() {
                 } else if config.ui.zoom != crate::config::ZOOM_DEFAULT {
                     window::apply_zoom(&window, crate::config::clamp_zoom(config.ui.zoom));
                 }
-                let os_dark = window
-                    .theme()
-                    .is_ok_and(|theme| theme == tauri::Theme::Dark);
-                let (r, g, b) = window::boot_background(&config, os_dark);
-                if let Err(e) =
-                    window.set_background_color(Some(tauri::window::Color(r, g, b, 255)))
-                {
-                    tracing::warn!("failed to set the window background: {e}");
-                }
+                // The boot colour behind the page, or Glass's material.
+                material::install(&window);
+                material::apply(&window, &config);
             }
             // Shown once the page has loaded too (on_page_load below), so the
             // window opens on the boot screen; the fallback covers a page
@@ -803,6 +798,8 @@ fn main() {
             commands::set_cover_shape,
             commands::set_dynamic_color,
             commands::set_rack_settings,
+            commands::set_glass_settings,
+            commands::get_window_material,
             commands::set_level_meter,
             commands::set_queue_width,
             commands::set_mini_mode,
