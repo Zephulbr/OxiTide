@@ -80,6 +80,7 @@
   import { createSleepTimer } from "./lib/sleepTimer.svelte";
   import { createAuthGate } from "./lib/authGate";
   import { createSourceGate, startSourceGate } from "./lib/sourceGate.svelte";
+  import { deletedPlaylists } from "./lib/deletedPlaylists.svelte";
   import { oxitidePlaylists } from "./lib/oxitidePlaylists.svelte";
   import { tagHealth } from "./lib/tagHealth.svelte";
   import { sources } from "./lib/sources.svelte";
@@ -889,6 +890,7 @@
     // OxiTide's own playlists depend on no source: the sidebar and the picker read them
     // from the start, even with TIDAL signed out (its pages are replaced by a sign-in).
     oxitidePlaylists.start();
+    deletedPlaylists.start();
     // The tag health count (the sidebar entry and Settings' card) is read from the start; the
     // backend answers empty while Local is off or not set up.
     tagHealth.start();

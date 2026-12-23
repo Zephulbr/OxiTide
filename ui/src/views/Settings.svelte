@@ -36,7 +36,8 @@
   import CastNotApplied from "../lib/components/settings/CastNotApplied.svelte";
   import ConnectPicker from "../lib/components/settings/ConnectPicker.svelte";
   import ConnectSettings from "../lib/components/settings/ConnectSettings.svelte";
-  import LibraryBackups from "../lib/components/settings/LibraryBackups.svelte";
+  import Backups from "../lib/components/settings/Backups.svelte";
+  import EarlierData from "../lib/components/settings/EarlierData.svelte";
   import SourcesPanel from "../lib/components/settings/SourcesPanel.svelte";
   import Button from "../lib/components/settings/Button.svelte";
   import CacheLocation from "../lib/components/settings/CacheLocation.svelte";
@@ -1975,7 +1976,8 @@
             </div>
             </div>
             <div class="col">
-              <LibraryBackups />
+              <Backups {toasts} />
+              <EarlierData {toasts} />
             </div>
             {#if confirmingHistoryClear}
               <ConfirmDialog
