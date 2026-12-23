@@ -646,7 +646,7 @@ export interface Config {
     /// The sidebar's playing record (defaults large, long fade).
     sidebar_record_size?: SidebarRecordSize;
     sidebar_record_fade?: SidebarRecordFade;
-    /// Film grain (default on), and the floating panels' glass: dim in percent (10–90, default 45)
+    /// Film grain (default on), and the floating panels' glass: dim in percent (10–90, default 40)
     /// and blur in px (10–60, default 28). One value for every look that has them.
     grain?: boolean;
     panel_dim?: number;

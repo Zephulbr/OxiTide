@@ -593,10 +593,10 @@ describe("grain and the panels' glass", () => {
   });
 
   it("clamps to the backend's ranges and fills what is missing", () => {
-    expect(clampPanelGlass({})).toEqual({ dim: 45, blur: 28 });
+    expect(clampPanelGlass({})).toEqual({ dim: 40, blur: 28 });
     expect(clampPanelGlass({ dim: 0, blur: 400 })).toEqual({ dim: 10, blur: 60 });
     expect(clampPanelGlass({ dim: 100, blur: 0 })).toEqual({ dim: 90, blur: 10 });
-    expect(clampPanelGlass({ dim: Number.NaN, blur: 14.4 })).toEqual({ dim: 45, blur: 14 });
+    expect(clampPanelGlass({ dim: Number.NaN, blur: 14.4 })).toEqual({ dim: 40, blur: 14 });
   });
 
   it("starts on the defaults and reads the config", async () => {
@@ -605,7 +605,7 @@ describe("grain and the panels' glass", () => {
     } as never);
     const a = createAppearance();
     expect(a.grain).toBe(true);
-    expect(a.panelGlass).toEqual({ dim: 45, blur: 28 });
+    expect(a.panelGlass).toEqual({ dim: 40, blur: 28 });
     await a.init();
     expect(a.grain).toBe(false);
     expect(a.panelGlass).toEqual({ dim: 30, blur: 14 });

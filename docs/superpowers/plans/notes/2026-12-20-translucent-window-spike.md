@@ -191,6 +191,23 @@ read from the screen, no tint, 0 to 255.
 
     → TA-D11.
 
+23. **Over a material the room colour made the panels too dark** (owner, 2026-12-23, trying phase 2: "a
+    little weird being so dark"). The frost laid it under the copy and Panel dim laid it on top, so an
+    empty panel was grey 19 to 20 at any dim, beside a page at 54 to 58. Shown live in the running app
+    and as a mock: *Lighter* (the material's grey under the copy, the dim as before), *Matched* (a shade
+    of the glass in the dim too) and *Matched* with the desktop showing through the docked bar. The owner
+    chose Matched, and 40 % for the dim. Calculated for Acrylic at its default tint (page 54), with a
+    headless Chromium render within 1 of 255 on twelve colours:
+
+    | Dim | Empty panel, before → after | White cover behind | Muted text on it |
+    |---|---|---|---|
+    | 10 % | 20 → 52 | 117 → 90 | 1.8 → 2.6 |
+    | 40 % | 19 → 46 | 84 → 72 | 2.9 → 3.5 |
+    | 90 % | 19 → 37 | 30 → 41 | 6.4 → 5.6 |
+
+    The worst colour behind a panel gives 2.7:1 at 40 %, as before (bright green then, magenta now).
+    → TA-D7, TA-D11.
+
 ## Perf (q8), 2026-12-20
 
 The spike's release build (`b959f907`, `app:build:perf`), preview identity,

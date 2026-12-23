@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment jsdom
+import { cleanup, render } from "@testing-library/svelte";
+import { afterEach, describe, expect, it } from "vitest";
 import appSource from "../App.svelte?raw";
+import GlassFilters from "./components/GlassFilters.svelte";
 import filters from "./components/GlassFilters.svelte?raw";
 // @ts-expect-error — the svelte tsconfig has no node types; vitest runs in node.
 import { readFileSync } from "node:fs";
@@ -40,6 +43,8 @@ function filtersOf(source: string): { rule: string; value: string }[] {
   return found;
 }
 
+afterEach(cleanup);
+
 describe("floating glass", () => {
   // Under a window material the blurred copy of the page is see-through, and the sharp page shows
   // through it (spike finding 9). A surface that floats over the page needs the frost or the
@@ -49,7 +54,7 @@ describe("floating glass", () => {
     const bare: string[] = [];
     for (const [path, source] of Object.entries(SOURCES)) {
       for (const { rule, value } of filtersOf(source)) {
-        if (value.includes("--glass-frost") || value.includes("--panel-glass") || value.includes("#glass-panel")) continue;
+        if (["--glass-frost", "--panel-glass", "--panel-hold", "var(--hold)"].some((glass) => value.includes(glass))) continue;
         if (path in ON_A_PICTURE) seen.add(path);
         else if (!(path === "app.css" && DOCKED.includes(rule))) bare.push(`${path} ${rule} ${value}`);
       }
@@ -75,8 +80,9 @@ describe("floating glass", () => {
 
   it("points at filters that are mounted once, outside the views", () => {
     const ids = [...glass.matchAll(/url\(#([\w-]+)\)/g)].map((m) => m[1]);
-    expect(ids.sort()).toEqual(["glass-frost", "glass-panel"]);
-    for (const id of ids) expect(filters).toContain(`id="${id}"`);
+    expect(ids.sort()).toEqual(["glass-frost", "glass-panel", "glass-panel-acrylic", "glass-panel-mica"]);
+    render(GlassFilters);
+    for (const id of ids) expect(document.getElementById(id)?.namespaceURI, id).toBe("http://www.w3.org/2000/svg");
     expect(appSource.split("<GlassFilters />")).toHaveLength(2);
     expect(appSource.indexOf("<GlassFilters />")).toBeGreaterThan(appSource.lastIndexOf("{:else if"));
   });
@@ -103,6 +109,33 @@ describe("floating glass", () => {
     it("leaves a dark page nearly as it is", () => {
       expect(kept([0.2, 0.17, 0.14])).toBeGreaterThan(0.9);
       expect(kept([0.37, 0.33, 0.2])).toBeGreaterThan(0.8);
+    });
+  });
+
+  describe("matches the page around it over a material, in dark", () => {
+    const curve = /<feFuncA type="table" tableValues="([^"]+)"/.exec(filters)![1].split(" ").map(Number);
+    /// What is left of a brightness: black over it, as opaque as the curve says.
+    const held = (v: number) => {
+      const at = Math.min(v * (curve.length - 1), curve.length - 1 - 1e-9);
+      const i = Math.floor(at);
+      return v * (1 - (curve[i] + (curve[i + 1] - curve[i]) * (at - i)));
+    };
+    const grey = (name: string) => parseInt(new RegExp(`--ground-${name}: #(\\w\\w)`).exec(glass)![1], 16) / 255;
+
+    // With the room colour under it an empty panel was far darker than the page, at any dim.
+    it("leaves the glass's own ground alone", () => {
+      for (const name of ["acrylic", "mica"]) expect(held(grey(name))).toBe(grey(name));
+      expect(grey("acrylic")).toBeGreaterThan(grey("mica"));
+    });
+
+    it("holds bright covers down further than over the album art, to make up for it", () => {
+      for (let step = 0; step <= 20; step++) expect(held(step / 20)).toBeLessThan(0.38);
+    });
+
+    it("says nothing about light, whose pass comes later", () => {
+      const rules = [...glass.matchAll(/^([^\n{}]+) \{[^}]*(?:--ground-\w+: #|--panel-shade:)/gm)].map((m) => m[1]);
+      expect(rules).toHaveLength(2);
+      for (const rule of rules) expect(rule).toContain('[data-theme="dark"]');
     });
   });
 

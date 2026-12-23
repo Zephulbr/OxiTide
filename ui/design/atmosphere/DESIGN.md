@@ -30,7 +30,7 @@ art, now-playing mark — AR-4), artwork reactivity. Do not add a fifth.
 | `--surface-1/2/3` | warm white alphas .05/.07/.09 | warm ink alphas .045/.065/.085 |
 | `--surface-float` | `rgba(23,18,14,.82)` | `rgba(250,246,240,.94)` |
 | `--glass-blur` / `--overlay-blur` | the Panel blur setting, 28px (18px on Linux and the phone) / 8px | same |
-| `--panel-fill` | `--bg` at the Panel dim setting, 45% | same |
+| `--panel-fill` | `--bg` at the Panel dim setting, 40%; in Glass `--panel-shade` (§6) | `--bg` in Glass too |
 | `--panel-glass` | `blur`, `saturate(1.6)`, then black at half the copy's brightness | the last step is a line per channel, `.5 1` |
 | `--accent` | `--dyn-primary` (cover) | `--dyn-primary` (light-room extraction) |
 | flags | backdrop art, glass blur, grain, disc spin, wave seek, dynamic colour, ambient motion: **on** | same |
@@ -42,8 +42,8 @@ queue sheet. The room colour lies over the blurred page at the **Panel dim** (10
 blur** (10–60px) is the radius of all glass, so menus, dialogs and toasts follow it; they keep their own
 fills. An SVG filter (`GlassFilters.svelte`) holds bright covers down, so they cannot wash out the text:
 in dark it lays black over the copy, half as opaque as the copy is bright. White goes to mid grey, a dark
-page stays nearly as it is, and a colour keeps its hue. Muted text at 45%, calculated: about 3.2:1 over a
-white cover, 5.1:1 over an ordinary dark page. Halving every channel instead made the panels darker than
+page stays nearly as it is, and a colour keeps its hue. Muted text at 40%, calculated: about 2.9:1 over a
+white cover, 5:1 over an ordinary dark page. Halving every channel instead made the panels darker than
 the page at any dim (owner, 2026-12-23). Light still uses a straight line per channel until its own pass.
 The docked sidebar and queue are not floating and keep `--surface-chrome`. Linux keeps the earlier panels
 until its own pass.
@@ -385,8 +385,14 @@ room itself:
 - **Accents** are fitted to 4.5:1 over an ordinary desktop under Acrylic with no tint (grey 67 in dark, 148
   in light), not to the cover, so they are lighter than over the album art. Over a bright background at a
   low tint they fall short, as text does; more tint helps.
-- **Everything that floats over the page is frosted** (`--glass-frost`): the room colour under its blurred
+- **Everything that floats over the page is frosted** (`--glass-frost`): a solid ground under its blurred
   copy of the page. Without it the sharp page shows through, because the copy is as see-through as the page.
+- **The panels match the page around them** (owner, 2026-12-23; dark, light waits for its pass). The ground is
+  the material's own grey (`--ground-acrylic` `#3c3c3c`, `--ground-mica` `#262626`), and Panel dim lays
+  `--panel-shade`: that grey with the tint in it, 35% darker. An empty panel is a touch darker than the page,
+  46 beside 54 at 40%. With the room colour in both places it was 19 at any dim. The hold on bright covers
+  leaves the first quarter of brightness alone and takes white to 38% (a filter per material,
+  `#glass-panel-acrylic` and `-mica`), so muted text is at 3.5:1 over a white cover.
 - **It stays see-through without the focus** (owner), where Windows would paint the window one flat grey.
 - **When Windows draws no material** (transparency effects off, energy saver, a contrast theme) Glass shows
   the album art, a line under Material says why, and it comes back by itself.

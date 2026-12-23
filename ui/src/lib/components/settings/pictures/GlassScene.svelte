@@ -35,6 +35,8 @@
   style:--tint={`${tint}%`}
   style:--dim={`${panels.dim}%`}
   style:--blur={panels.blur}
+  style:--ground={`var(--ground-${material}, var(--bg))`}
+  style:--hold={`url(#glass-panel-${material})`}
 >
   <DeskPicture />
   <span class="win">
@@ -103,7 +105,7 @@
     background: rgb(211 211 213 / 0.64);
   }
   /* The page in a layer of its own, as the see-through page is: the glass blurs only what is in
-     here, and its filter puts the room colour under it. */
+     here, and its filter puts the material's grey under it. */
   .app {
     position: absolute;
     inset: 0;
@@ -160,9 +162,18 @@
     height: 12%;
     border: 1px solid var(--line);
     border-radius: 4px;
-    background: color-mix(in srgb, var(--bg) var(--dim), transparent);
-    backdrop-filter: blur(calc(var(--u) * var(--blur))) saturate(1.6) url(#glass-panel);
+    /* `--panel-shade` (glass.css), for this picture's material and tint. */
+    --shade: color-mix(
+      in srgb,
+      #000 var(--shade-depth, 0%),
+      color-mix(in srgb, var(--tint-color) var(--tint), var(--ground))
+    );
+    background: color-mix(in srgb, var(--shade) var(--dim), transparent);
+    backdrop-filter: blur(calc(var(--u) * var(--blur))) saturate(1.6) var(--hold);
     box-shadow: 0 3px 10px rgb(0 0 0 / 0.35);
+  }
+  .scene[data-theme="light"] .bar {
+    --shade: var(--bg);
   }
   .play {
     position: absolute;

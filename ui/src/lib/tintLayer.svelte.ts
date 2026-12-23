@@ -8,7 +8,8 @@ import type { Player } from "./player.svelte";
 /// Glass's tint: one fixed layer under everything (`#tint` in index.html, so it is there from the
 /// first frame and in every view, sign-in included). Its colour glides with the cover; its amount
 /// is its opacity, which `appearance` writes. A layer of its own keeps the glide from repainting
-/// the page.
+/// the page. `--glass-tint` gives the same colour to what the floating panels' dim is mixed from
+/// (glass.css); it changes at once, and only the small dimmed part of a panel shows that.
 let palette = $state.raw<CoverPalette | null>(null);
 /// Settings' pictures on the page that draw the tint: they need the cover's colour in any mode.
 let pictures = $state(0);
@@ -55,5 +56,8 @@ export function createTintLayer(player: Player) {
     layer.style.transitionDuration = drawn !== null && drawn !== theme ? "0s" : "";
     drawn = theme;
     layer.style.backgroundColor = color ?? "";
+    const root = document.documentElement.style;
+    if (color) root.setProperty("--glass-tint", color);
+    else root.removeProperty("--glass-tint");
   });
 }

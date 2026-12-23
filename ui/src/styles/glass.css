@@ -9,16 +9,19 @@
    applies `url()` in `backdrop-filter` is unchecked. */
 :root[data-mode="atmosphere"]:not([data-platform="linux"]) {
   --glass-blur: var(--panel-blur);
-  /* The room colour over the blurred page. */
-  --panel-fill: color-mix(in srgb, var(--bg) var(--panel-dim), transparent);
-  /* The page behind, blurred. The filter (GlassFilters.svelte) then holds bright covers down to mid
-     grey, so they never wash out the text. */
-  --panel-glass: blur(var(--glass-blur)) saturate(1.6) url(#glass-panel);
+  /* The room colour over the blurred page; over a material, a shade of the glass itself. */
+  --panel-fill: color-mix(in srgb, var(--panel-shade, var(--bg)) var(--panel-dim), transparent);
+  /* The page behind, blurred. The filter (GlassFilters.svelte) then holds bright covers down, so they
+     never wash out the text. */
+  --panel-glass: blur(var(--glass-blur)) saturate(1.6) var(--panel-hold, url(#glass-panel));
 }
 
 /* The bar and its seek cap are filled alike all the way up, so the cap still continues the bar. The
    Settings pictures of the look (`data-sample`) draw their bar with it too. */
-:root[data-mode="atmosphere"]:not([data-platform="linux"]),
+:root[data-mode="atmosphere"]:not([data-platform="linux"]) {
+  --player-veil-top: var(--panel-fill);
+  --player-veil: var(--panel-fill);
+}
 :root:not([data-platform="linux"]) [data-sample][data-mode="atmosphere"] {
   --player-veil-top: color-mix(in srgb, var(--bg) var(--panel-dim), transparent);
   --player-veil: var(--player-veil-top);
@@ -26,11 +29,37 @@
 
 /* Glass over a window material (TA-D6, TA-D7): Atmosphere's look with nothing under the page but
    the tint (`#tint`, index.html). The page is see-through then, so a blurred copy of it is too, and
-   the sharp page would show through every glass surface that floats over it. The frost lays the room
-   colour under the copy; the floating panels' own filter does that already. */
+   the sharp page would show through every glass surface that floats over it. The frost lays a solid
+   ground under the copy; the floating panels' own filter does that already. */
 :root[data-material] {
   --canvas: transparent;
   --glass-frost: url(#glass-frost);
+}
+
+/* That ground is the material's own grey over an ordinary dark desktop, and the tint comes with the
+   copy, so an empty panel is as bright as the page around it. Panel dim lays the same grey with the
+   tint in it, a third darker. With Atmosphere's room colour in both places an empty panel stayed at
+   grey 19 beside a page at 58, whatever the dim (owner, 2026-12-23). Light keeps the room colour until
+   its own pass. Always there, because the Settings pictures draw Glass in any mode. */
+:root[data-theme="dark"]:not([data-platform="linux"]) {
+  --ground-acrylic: #3c3c3c;
+  --ground-mica: #262626;
+  --shade-depth: 35%;
+}
+:root[data-material="acrylic"] {
+  --glass-ground: var(--ground-acrylic, var(--bg));
+  --panel-hold: url(#glass-panel-acrylic);
+}
+:root[data-material="mica"] {
+  --glass-ground: var(--ground-mica, var(--bg));
+  --panel-hold: url(#glass-panel-mica);
+}
+:root[data-material][data-theme="dark"] {
+  --panel-shade: color-mix(
+    in srgb,
+    #000 var(--shade-depth),
+    color-mix(in srgb, var(--glass-tint, var(--bg)) var(--tint-alpha, 20%), var(--glass-ground))
+  );
 }
 #tint {
   transition: background-color var(--dur-mood) linear;

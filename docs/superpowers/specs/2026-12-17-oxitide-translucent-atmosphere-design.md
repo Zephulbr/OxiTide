@@ -178,9 +178,12 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
     content behind the glass over the original instead of replacing it; under a material the page is
     translucent, so the copy is translucent too and the sharp content shows through. CSS
     `backdrop-filter` also never sees DWM's backdrop, which is drawn below the webview. The fix is
-    one more filter after the blur, an SVG filter that lays the room colour (`--bg`) under the
-    copy: `backdrop-filter: blur(…) url(#…)`. The copy is then opaque and covers the original, and
-    the glass looks as it does over Album art. Everything that floats over page content takes it:
+    one more filter after the blur, an SVG filter that lays a solid colour under the copy:
+    `backdrop-filter: blur(…) url(#…)`. The copy is then opaque and covers the original.
+    In dark that colour is **the material's own grey** (Acrylic 60, Mica 38), so the glass is as
+    bright as the page around it (owner, 2026-12-23, "Matched"). It was the room colour (`--bg`)
+    until then, and every panel was far darker than the page (finding 23). Light keeps the room colour
+    until its own pass. Everything that floats over page content takes it:
     the floating panels (TA-D11), menus, toasts, dialogs, notices and flyouts. The desktop does not
     show through those surfaces (accepted by the owner).
     - Where an engine does not apply `url()` in `backdrop-filter`, the fallback is a near-opaque
@@ -249,7 +252,10 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   colour (`--player-veil`), and the queue card 82 % (`--surface-float`). That is why the sidebar
   shows the page's colours and the queue barely does.
   - **Dim:** how much room colour lies over the blurred page in those panels. One value for all
-    three, 45 % by default (owner, 2026-12-23; 55 % before the panels were made brighter).
+    three, 40 % by default (owner, 2026-12-23; 55 % before the panels were made brighter, then 45 %).
+    - **In Glass, dark,** it is a shade of the glass instead: the material's grey with the tint in it,
+      35 % darker. So the slider fades what lies behind a panel, and an empty panel goes from as bright
+      as the page to a little darker (46 beside 54 at 40 %).
   - **Blur:** the blur radius, 28 px by default (owner, 2026-12-22; 18 px today). It drives
     `--glass-blur`, so menus, dialogs and toasts follow it. They keep their own fills,
     because they are small and must stay readable.
@@ -257,13 +263,17 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   - **Bright covers are held down.** The panels' filter keeps the blurred page at mid grey or darker
     (or lighter, in light), so a white cover cannot wash out the text at a lower dim. In the
     worst case, muted text over a white cover, that gives a calculated contrast of about 3.8:1 at
-    55 % and 3.2:1 at 45 %; today's queue card gives about 4.2:1 at 82 % without the cap.
+    55 %, 3.2:1 at 45 % and 2.9:1 at 40 %; today's queue card gives about 4.2:1 at 82 % without the
+    cap.
     - **In dark it is black over the copy, half as opaque as the copy is bright** (2026-12-23). White
       goes to mid grey, a dark page stays nearly as it is, and a colour keeps its hue; the white-cover
       numbers above hold, and bright green is the worst case at about 3.6:1. Two versions before it
       failed: a curve per channel (`0 .42 .5`) turned orange olive and sky blue teal (note, finding
       14), and halving every channel made the panels darker than the page at any dim (finding 22).
       Light keeps a straight line per channel (`.5 1`) until its own pass.
+    - **In Glass the hold starts later and ends stronger:** nothing changes up to a quarter of white,
+      where the glass itself lies, and white goes to 38 %. That makes up for the lighter ground: muted
+      text over a white cover is at 3.5:1 at 40 %, and over an empty panel at 5.2:1 (finding 23).
   - **The dim slider runs 10–90 %** (owner, 2026-12-22: below 10 % the text gets a little hard to
     read, and more blur helps).
   - **Every look that has glass blur gets it** (owner, 2026-12-22). Today that is Atmosphere, light
@@ -287,7 +297,7 @@ In **Look & feel**:
 - **Grain**, a switch, in Atmosphere and Glass. On by default (owner).
 
 In **Window layout**, beside the controls it already has:
-- **Panel dim** (10–90 %, 45) and **Panel blur** (10–60 px, 28), in Atmosphere and Glass (TA-D11).
+- **Panel dim** (10–90 %, 40) and **Panel blur** (10–60 px, 28), in Atmosphere and Glass (TA-D11).
 - The card's one preview shows them. It is drawn closer than before, at the proportions of a
   1000 × 625 window (owner), with covers and text for the panels to lie over, and with their real
   glass. Moving either slider outlines the panels it changes, and opens the hover sidebar if that is

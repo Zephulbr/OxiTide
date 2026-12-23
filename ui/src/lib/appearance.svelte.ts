@@ -83,7 +83,7 @@ export function clampQueueWidth(px: number): number {
 /// percent, and the blur radius, in px.
 export const PANEL_DIM = { min: 10, max: 90, step: 5 } as const;
 export const PANEL_BLUR = { min: 10, max: 60, step: 2 } as const;
-export const DEFAULT_PANEL_GLASS: PanelGlass = { dim: 45, blur: 28 };
+export const DEFAULT_PANEL_GLASS: PanelGlass = { dim: 40, blur: 28 };
 
 /// Mirrors `clamp_panel_dim` and `clamp_panel_blur` in `config.rs`.
 export function clampPanelGlass(glass: Partial<PanelGlass>): PanelGlass {

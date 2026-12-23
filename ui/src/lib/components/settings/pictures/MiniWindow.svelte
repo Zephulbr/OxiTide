@@ -485,9 +485,9 @@
   .glassy .open,
   .glassy.queue-floats .queue,
   .glassy.at-queue .queue {
-    --pane: color-mix(in srgb, var(--bg) var(--dim), transparent);
+    --pane: color-mix(in srgb, var(--panel-shade, var(--bg)) var(--dim), transparent);
     background: var(--pane);
-    backdrop-filter: blur(calc(var(--u) * var(--blur))) saturate(1.6) url(#glass-panel);
+    backdrop-filter: blur(calc(var(--u) * var(--blur))) saturate(1.6) var(--panel-hold, url(#glass-panel));
   }
   .glassy .bar {
     background: linear-gradient(var(--accent), var(--accent)) 0 0 / 42% 2px no-repeat, var(--pane);

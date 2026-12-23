@@ -112,7 +112,7 @@ describe("MiniWindow", () => {
 });
 
 describe("Glass's pictures", () => {
-  const panels = { dim: 45, blur: 28 };
+  const panels = { dim: 40, blur: 28 };
 
   it("lays the previewed window over the desktop, under its tint", async () => {
     const { container, rerender } = render(MiniWindow, { close: true, glass: { ...panels, grain: false } });
@@ -133,7 +133,10 @@ describe("Glass's pictures", () => {
     const { container } = render(GlassScene, { material: "acrylic", tintColor: "var(--bg)", tint: 20, panels, grain: true });
     const scene = container.querySelector<HTMLElement>(".scene")!;
     expect(scene.dataset).toMatchObject({ sample: "", mode: "atmosphere", theme: "dark" });
-    expect(scene.style.getPropertyValue("--dim")).toBe("45%");
+    expect(scene.style.getPropertyValue("--dim")).toBe("40%");
+    // Each material's own ground and filter: the two tiles are on the page together.
+    expect(scene.style.getPropertyValue("--ground")).toBe("var(--ground-acrylic, var(--bg))");
+    expect(scene.style.getPropertyValue("--hold")).toBe("url(#glass-panel-acrylic)");
     expect(container.querySelectorAll(".desk")).toHaveLength(2);
     expect(container.querySelector(".grainy")).toBeTruthy();
   });
