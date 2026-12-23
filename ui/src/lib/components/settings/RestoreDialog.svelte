@@ -185,16 +185,17 @@
         </div>
       </div>
       <p>{subject.place === "deleted" ? t("backups.undo.fromDeleted") : t("backups.undo.text")}</p>
-      <button
-        class="link"
-        disabled={busy}
-        onclick={() => {
-          if (plan?.library.state === "differs") ticks = new Set(["library"]);
-          void go("list");
-        }}
-      >
-        {t("backups.undo.else")}
-      </button>
+      <div class="else">
+        <Button
+          disabled={busy}
+          onclick={() => {
+            if (plan?.library.state === "differs") ticks = new Set(["library"]);
+            void go("list");
+          }}
+        >
+          {t("backups.undo.else")}<Icon name="chevron-down" size={15} />
+        </Button>
+      </div>
     {:else if step === "all" && plan.rollback}
       {@const items = rollbackItems(plan.rollback, day)}
       {#if items.goes.length > 0}
@@ -443,6 +444,9 @@
     padding: 0 2px;
     color: var(--text);
     font-size: 13px;
+  }
+  .else {
+    margin: 12px 0 4px;
   }
   .link {
     display: inline-flex;

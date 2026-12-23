@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, one {# titre} many {# de titres} other {# titres}} · supprimée le {when}",
   "backups.undo.text": "Elle revient parmi vos playlists. Rien d’autre ne change.",
   "backups.undo.fromDeleted": "Elle est dans « Supprimées récemment » et revient de là, avec tous ses titres. Rien d’autre ne change.",
-  "backups.undo.else": "Restaurer autre chose depuis cette sauvegarde…",
+  "backups.undo.else": "Restaurer autre chose depuis cette sauvegarde",
   "backups.undo.do": "Récupérer",
   "backups.undo.done": "{name} est de retour.",
   "backups.remove.title": "Supprimer cette sauvegarde ?",

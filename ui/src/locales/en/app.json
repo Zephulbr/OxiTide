@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, one {# track} other {# tracks}} · deleted on {when}",
   "backups.undo.text": "It comes back next to your playlists. Nothing else changes.",
   "backups.undo.fromDeleted": "It's in Recently deleted, so it comes back from there, tracks and all. Nothing else changes.",
-  "backups.undo.else": "Restore something else from this backup…",
+  "backups.undo.else": "Restore something else from this backup",
   "backups.undo.do": "Bring back",
   "backups.undo.done": "{name} is back.",
   "backups.remove.title": "Delete this backup?",

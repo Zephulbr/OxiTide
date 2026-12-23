@@ -177,9 +177,9 @@ Read from the code on 2026-12-19 (`release/2.x` at the v1.2.0 forward merge).
     list are ignored on this path.
 - **BK-D10 — A set taken before a change opens on undoing that change.** A set taken before
   deleting a playlist opens on "Bring back Road trip?", showing the playlist and "It comes back
-  next to your playlists. Nothing else changes.", with Cancel and Bring back. The link
-  "Restore something else from this backup…" opens the full list with Playlists ticked. The
-  manifest gains the operation's subject (the playlist id and name), so the dialog knows what
+  next to your playlists. Nothing else changes.", with Cancel and Bring back. The button
+  "Restore something else from this backup", with a down arrow, opens the full list with Playlists
+  ticked. The manifest gains the operation's subject (the playlist id and name), so the dialog knows what
   the change took.
   - **Never two copies.** A playlist is identified by its id wherever it comes from.
     - If the playlist is in Recently deleted (BK-D18), bringing it back from a backup

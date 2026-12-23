@@ -53,7 +53,9 @@ describe("Recently deleted", () => {
     mocks.api.oxitidePlaylistsDeleted.mockResolvedValue([trip]);
     mocks.api.oxitidePlaylistDeleteForGood.mockResolvedValue(undefined);
     render(DeletedPlaylists, { toasts });
-    await fireEvent.click(await screen.findByRole("button", { name: "More for Road trip" }));
+    const more = await screen.findByRole("button", { name: "More for Road trip" });
+    await fireEvent.click(more);
+    expect(menu.open?.opener).toBe(more);
     menu.open?.items[0].run();
     const dialog = within(await screen.findByRole("dialog", { name: "Delete Road trip for good?" }));
     expect(mocks.api.oxitidePlaylistDeleteForGood).not.toHaveBeenCalled();

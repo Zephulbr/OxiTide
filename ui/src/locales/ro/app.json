@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, one {# piesă} few {# piese} other {# de piese}} · șters pe {when}",
   "backups.undo.text": "Revine lângă playlisturile tale. Nu se schimbă nimic altceva.",
   "backups.undo.fromDeleted": "Este în „Șterse recent” și revine de acolo cu toate piesele. Nu se schimbă nimic altceva.",
-  "backups.undo.else": "Restaurează altceva din această copie…",
+  "backups.undo.else": "Restaurează altceva din această copie",
   "backups.undo.do": "Adu înapoi",
   "backups.undo.done": "{name} a revenit.",
   "backups.remove.title": "Ștergi această copie?",

@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, one {# utwór} few {# utwory} many {# utworów} other {# utworu}} · usunięto {when}",
   "backups.undo.text": "Wróci do twoich playlist. Nic innego się nie zmieni.",
   "backups.undo.fromDeleted": "Jest w „Ostatnio usuniętych” i wróci stamtąd ze wszystkimi utworami. Nic innego się nie zmieni.",
-  "backups.undo.else": "Przywróć coś innego z tej kopii…",
+  "backups.undo.else": "Przywróć coś innego z tej kopii",
   "backups.undo.do": "Przywróć",
   "backups.undo.done": "Playlista {name} wróciła.",
   "backups.remove.title": "Usunąć tę kopię?",

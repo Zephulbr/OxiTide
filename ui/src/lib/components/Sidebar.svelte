@@ -8,7 +8,7 @@
   import type { Nav } from "../nav.svelte";
   import type { CollectionActions } from "../collectionActions.svelte";
   import type { CollectionTree } from "../collection.svelte";
-  import { menu, type MenuItem } from "../menu.svelte";
+  import { menu, menuButton, type MenuItem } from "../menu.svelte";
   import { capturePill, playPill, type PillSnapshot } from "../navMotion";
   import type { PlaylistActions } from "../playlists.svelte";
   import { dragDrop, dropZone, type DropZone } from "../dragDrop.svelte";
@@ -387,8 +387,8 @@
   const binOpen = $derived(nav.route.name === "deleted-playlists");
 
   /// The collapsed rail has room for one icon: it lists the playlists in a menu, pinned first.
-  function openOwnMenu(event: MouseEvent) {
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  function openOwnMenu(button: HTMLElement) {
+    const rect = button.getBoundingClientRect();
     const items: MenuItem[] = [
       ...ownArranged.order.map((p) => ({
         id: p.id,
@@ -428,7 +428,7 @@
           ]
         : []),
     ];
-    menu.show(rect.right + 4, rect.top, items, event.currentTarget as HTMLElement);
+    menu.show(rect.right + 4, rect.top, items, button);
   }
 </script>
 
@@ -551,7 +551,7 @@
           class:active={ownOpen !== null || binOpen}
           aria-current={ownOpen !== null || binOpen ? "page" : undefined}
           aria-haspopup="menu"
-          onclick={openOwnMenu}
+          use:menuButton={openOwnMenu}
           title={t("nav.oxitidePlaylists")}
           aria-label={t("nav.oxitidePlaylists")}
         >

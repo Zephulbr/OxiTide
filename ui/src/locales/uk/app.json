@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, one {# трек} few {# треки} many {# треків} other {# треку}} · видалено {when}",
   "backups.undo.text": "Він повернеться до ваших плейлистів. Більше нічого не зміниться.",
   "backups.undo.fromDeleted": "Він у «Нещодавно видалених» і повернеться звідти з усіма треками. Більше нічого не зміниться.",
-  "backups.undo.else": "Відновити щось інше з цієї копії…",
+  "backups.undo.else": "Відновити щось інше з цієї копії",
   "backups.undo.do": "Повернути",
   "backups.undo.done": "Плейлист {name} повернуто.",
   "backups.remove.title": "Видалити цю копію?",

@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, one {# nummer} other {# numre}} · slettet {when}",
   "backups.undo.text": "Den kommer tilbage blandt dine playlister. Intet andet ændres.",
   "backups.undo.fromDeleted": "Den ligger i “Senest slettet” og kommer tilbage derfra med alle numre. Intet andet ændres.",
-  "backups.undo.else": "Gendan noget andet fra denne sikkerhedskopi…",
+  "backups.undo.else": "Gendan noget andet fra denne sikkerhedskopi",
   "backups.undo.do": "Hent tilbage",
   "backups.undo.done": "{name} er tilbage.",
   "backups.remove.title": "Slet denne sikkerhedskopi?",

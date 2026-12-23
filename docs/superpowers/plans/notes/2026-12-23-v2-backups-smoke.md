@@ -5,7 +5,11 @@ that run's log and backups folder record: the upgrade to schema 3 with its `migr
 deleting a daily backup. They hold no trace of B or C (deleting a playlist and restoring each take a backup first,
 and restoring the queue or settings restarts the app; there is no such backup and no restart), and D's card cannot
 show in a preview build. So B and C are worth a run before 2.0 is tagged, and D belongs to BK-D5's Sandbox round
-trip on a release-identity build. The automated gates are green on Windows.
+trip on a release-identity build. The automated gates are green on Windows and Linux.
+
+**Later the same day** the owner deleted playlists and brought one back from its backup ("works"; log 18:42:52 UTC,
+`playlists=1`). It had no tracks, so B is still worth a run with one that has some, and C is untouched. What the
+owner found on the way is fixed on `v2/smoke-fixes` (the gate note, §1).
 
 - Spec: `docs/superpowers/specs/2026-12-19-oxitide-backups-and-going-back-design.md`, BK-D6 to BK-D19. How it
   works: `docs/agents/app-shell.md`, "Backups and restore".

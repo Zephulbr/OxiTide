@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, one {# szám} other {# szám}} · törölve: {when}",
   "backups.undo.text": "Visszakerül a listáid közé. Más nem változik.",
   "backups.undo.fromDeleted": "A „Nemrég törölt” listák között van, onnan tér vissza minden számával. Más nem változik.",
-  "backups.undo.else": "Valami más visszaállítása ebből a mentésből…",
+  "backups.undo.else": "Valami más visszaállítása ebből a mentésből",
   "backups.undo.do": "Visszahozás",
   "backups.undo.done": "{name} visszatért.",
   "backups.remove.title": "Törlöd ezt a mentést?",

@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, other {#곡}} · {when}에 삭제됨",
   "backups.undo.text": "플레이리스트 목록으로 돌아옵니다. 다른 것은 바뀌지 않습니다.",
   "backups.undo.fromDeleted": "“최근 삭제된 항목”에 있으므로 거기서 곡과 함께 돌아옵니다. 다른 것은 바뀌지 않습니다.",
-  "backups.undo.else": "이 백업에서 다른 것 복원…",
+  "backups.undo.else": "이 백업에서 다른 것 복원",
   "backups.undo.do": "되돌리기",
   "backups.undo.done": "{name}이(가) 돌아왔습니다.",
   "backups.remove.title": "이 백업을 삭제할까요?",

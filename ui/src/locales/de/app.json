@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, one {# Titel} other {# Titel}} · gelöscht am {when}",
   "backups.undo.text": "Sie kommt zurück zu deinen Playlists. Sonst ändert sich nichts.",
   "backups.undo.fromDeleted": "Sie liegt unter „Zuletzt gelöscht“ und kommt von dort mit allen Titeln zurück. Sonst ändert sich nichts.",
-  "backups.undo.else": "Etwas anderes aus dieser Sicherung wiederherstellen…",
+  "backups.undo.else": "Etwas anderes aus dieser Sicherung wiederherstellen",
   "backups.undo.do": "Zurückholen",
   "backups.undo.done": "{name} ist wieder da.",
   "backups.remove.title": "Diese Sicherung löschen?",

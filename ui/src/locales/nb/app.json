@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, one {# spor} other {# spor}} · slettet {when}",
   "backups.undo.text": "Den kommer tilbake blant spillelistene dine. Ingenting annet endres.",
   "backups.undo.fromDeleted": "Den ligger i «Nylig slettet» og kommer tilbake derfra med alle sporene. Ingenting annet endres.",
-  "backups.undo.else": "Gjenopprett noe annet fra denne sikkerhetskopien…",
+  "backups.undo.else": "Gjenopprett noe annet fra denne sikkerhetskopien",
   "backups.undo.do": "Hent tilbake",
   "backups.undo.done": "{name} er tilbake.",
   "backups.remove.title": "Slette denne sikkerhetskopien?",

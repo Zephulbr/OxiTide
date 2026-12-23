@@ -8,6 +8,11 @@ export interface PlaylistRecency {
   /// Last-played epoch ms, or 0 when the playlist has never been played.
   rank(uuid: string): number;
   record(uuid: string): void;
+  /// The queue came back playing from `uuid` (a restored session), so no playlist was played
+  /// after it: it ranks first. These times may not know that play: they stay in the web
+  /// storage, while the session also comes from a backup, a preview's data or another build.
+  /// One that is the latest already keeps its time.
+  resume(uuid: string): void;
 }
 
 function load(storage: RecencyStorage): Record<string, number> {
@@ -53,9 +58,16 @@ export function createPlaylistRecency(
     persist();
   }
 
+  function resume(uuid: string) {
+    const own = times[uuid] ?? 0;
+    const latest = own > 0 && Object.entries(times).every(([id, at]) => id === uuid || at < own);
+    if (!latest) record(uuid);
+  }
+
   return {
     rank: (uuid) => times[uuid] ?? 0,
     record,
+    resume,
   };
 }
 

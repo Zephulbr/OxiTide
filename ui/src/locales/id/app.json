@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, other {# lagu}} · dihapus pada {when}",
   "backups.undo.text": "Playlist ini kembali bersama playlist Anda. Tidak ada lagi yang berubah.",
   "backups.undo.fromDeleted": "Playlist ini ada di “Baru dihapus” dan kembali dari sana dengan semua lagunya. Tidak ada lagi yang berubah.",
-  "backups.undo.else": "Pulihkan hal lain dari cadangan ini…",
+  "backups.undo.else": "Pulihkan hal lain dari cadangan ini",
   "backups.undo.do": "Kembalikan",
   "backups.undo.done": "{name} sudah kembali.",
   "backups.remove.title": "Hapus cadangan ini?",

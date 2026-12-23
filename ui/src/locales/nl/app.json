@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, one {# nummer} other {# nummers}} · verwijderd op {when}",
   "backups.undo.text": "Hij komt terug bij je playlists. Verder verandert er niets.",
   "backups.undo.fromDeleted": "Hij staat in ‘Recent verwijderd’ en komt daarvandaan terug, met alle nummers. Verder verandert er niets.",
-  "backups.undo.else": "Iets anders uit deze back-up herstellen…",
+  "backups.undo.else": "Iets anders uit deze back-up herstellen",
   "backups.undo.do": "Terugzetten",
   "backups.undo.done": "{name} is terug.",
   "backups.remove.title": "Deze back-up verwijderen?",
