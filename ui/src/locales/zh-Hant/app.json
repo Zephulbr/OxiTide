@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, other {# 首曲目}} · 刪除於 {when}",
   "backups.undo.text": "它會回到你的播放清單中。其他內容不變。",
   "backups.undo.fromDeleted": "它在「最近刪除」中，會連同所有曲目從那裡回來。其他內容不變。",
-  "backups.undo.else": "從此備份還原其他內容…",
+  "backups.undo.else": "從此備份還原其他內容",
   "backups.undo.do": "找回",
   "backups.undo.done": "已找回「{name}」。",
   "backups.remove.title": "刪除此備份？",

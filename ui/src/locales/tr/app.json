@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, one {# parça} other {# parça}} · silindi: {when}",
   "backups.undo.text": "Çalma listelerinizin yanına geri gelir. Başka bir şey değişmez.",
   "backups.undo.fromDeleted": "“Son silinenler” içinde; oradan tüm parçalarıyla geri gelir. Başka bir şey değişmez.",
-  "backups.undo.else": "Bu yedekten başka bir şey geri yükle…",
+  "backups.undo.else": "Bu yedekten başka bir şey geri yükle",
   "backups.undo.do": "Geri getir",
   "backups.undo.done": "{name} geri geldi.",
   "backups.remove.title": "Bu yedek silinsin mi?",

@@ -277,7 +277,7 @@ describe("a set taken before a playlist was deleted", () => {
   it("leads to the whole list with the playlists ticked", async () => {
     api.libraryRestorePlan.mockResolvedValue({ ...plan, subject: { ...subject, place: "gone", deleted_at: null } });
     await openRestore();
-    await fireEvent.click(await screen.findByRole("button", { name: "Restore something else from this backup…" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Restore something else from this backup" }));
     expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Playlists and favorites/ }).checked).toBe(true);
   });
 

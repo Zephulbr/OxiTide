@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, one {# låt} other {# låtar}} · raderad {when}",
   "backups.undo.text": "Den kommer tillbaka bland dina spellistor. Inget annat ändras.",
   "backups.undo.fromDeleted": "Den ligger i ”Nyligen raderade” och kommer tillbaka därifrån med alla låtar. Inget annat ändras.",
-  "backups.undo.else": "Återställ något annat från säkerhetskopian…",
+  "backups.undo.else": "Återställ något annat från säkerhetskopian",
   "backups.undo.do": "Hämta tillbaka",
   "backups.undo.done": "{name} är tillbaka.",
   "backups.remove.title": "Radera säkerhetskopian?",

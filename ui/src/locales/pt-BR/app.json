@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, one {# faixa} many {# de faixas} other {# faixas}} · excluída em {when}",
   "backups.undo.text": "Ela volta para junto das suas playlists. Nada mais muda.",
   "backups.undo.fromDeleted": "Ela está em “Excluídas recentemente” e volta de lá com todas as faixas. Nada mais muda.",
-  "backups.undo.else": "Restaurar outra coisa deste backup…",
+  "backups.undo.else": "Restaurar outra coisa deste backup",
   "backups.undo.do": "Recuperar",
   "backups.undo.done": "{name} voltou.",
   "backups.remove.title": "Excluir este backup?",

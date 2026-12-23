@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, one {# canción} many {# de canciones} other {# canciones}} · eliminada el {when}",
   "backups.undo.text": "Vuelve junto a tus playlists. No cambia nada más.",
   "backups.undo.fromDeleted": "Está en «Eliminadas recientemente» y vuelve de ahí con todas sus canciones. No cambia nada más.",
-  "backups.undo.else": "Restaurar otra cosa de esta copia…",
+  "backups.undo.else": "Restaurar otra cosa de esta copia",
   "backups.undo.do": "Recuperar",
   "backups.undo.done": "{name} ha vuelto.",
   "backups.remove.title": "¿Eliminar esta copia?",

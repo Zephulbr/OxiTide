@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, one {# skladba} few {# skladby} many {# skladby} other {# skladeb}} · smazáno {when}",
   "backups.undo.text": "Vrátí se mezi vaše playlisty. Nic jiného se nezmění.",
   "backups.undo.fromDeleted": "Je v „Nedávno smazaných“ a vrátí se odtud se všemi skladbami. Nic jiného se nezmění.",
-  "backups.undo.else": "Obnovit z této zálohy něco jiného…",
+  "backups.undo.else": "Obnovit z této zálohy něco jiného",
   "backups.undo.do": "Vrátit",
   "backups.undo.done": "Playlist {name} je zpět.",
   "backups.remove.title": "Smazat tuto zálohu?",

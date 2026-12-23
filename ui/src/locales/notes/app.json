@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "Under the name of a deleted playlist. {when} is a date with its time.",
   "backups.undo.text": "Restore dialog of a backup taken before a playlist was deleted.",
   "backups.undo.fromDeleted": "Restore dialog of a backup taken before a playlist was deleted.",
-  "backups.undo.else": "Restore dialog of a backup taken before a playlist was deleted. Opens the list of parts.",
+  "backups.undo.else": "Button in the restore dialog of a backup taken before a playlist was deleted. Opens the list of parts; a down arrow follows the text, so it has no ellipsis.",
   "backups.undo.do": "Button: brings a deleted playlist back.",
   "backups.undo.done": "Toast after a deleted playlist came back.",
   "backups.remove.title": "Dialog that confirms deleting a backup.",

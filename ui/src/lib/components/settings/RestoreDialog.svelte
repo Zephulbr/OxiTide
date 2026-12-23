@@ -193,7 +193,7 @@
             void go("list");
           }}
         >
-          {t("backups.undo.else")}
+          {t("backups.undo.else")}<Icon name="chevron-down" size={15} />
         </Button>
       </div>
     {:else if step === "all" && plan.rollback}

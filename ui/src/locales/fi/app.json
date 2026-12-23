@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, one {# kappale} other {# kappaletta}} · poistettu {when}",
   "backups.undo.text": "Se palaa soittolistojesi joukkoon. Mikään muu ei muutu.",
   "backups.undo.fromDeleted": "Se on kohdassa ”Äskettäin poistetut” ja palaa sieltä kaikkine kappaleineen. Mikään muu ei muutu.",
-  "backups.undo.else": "Palauta jotain muuta tästä varmuuskopiosta…",
+  "backups.undo.else": "Palauta jotain muuta tästä varmuuskopiosta",
   "backups.undo.do": "Tuo takaisin",
   "backups.undo.done": "{name} on taas täällä.",
   "backups.remove.title": "Poistetaanko tämä varmuuskopio?",

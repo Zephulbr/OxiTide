@@ -1777,7 +1777,7 @@
   "backups.undo.deletedOn": "{count, plural, other {#曲}} · {when}に削除",
   "backups.undo.text": "プレイリストの一覧に戻ります。ほかは何も変わりません。",
   "backups.undo.fromDeleted": "「最近削除した項目」にあるので、そこから曲ごと戻ります。ほかは何も変わりません。",
-  "backups.undo.else": "このバックアップからほかのものを復元…",
+  "backups.undo.else": "このバックアップからほかのものを復元",
   "backups.undo.do": "戻す",
   "backups.undo.done": "「{name}」を戻しました。",
   "backups.remove.title": "このバックアップを削除しますか？",

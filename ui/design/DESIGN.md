@@ -1235,8 +1235,8 @@ are a Storage section. Nothing here branches on mode; each element reads the sem
   options…* under a `--line`, and turns the same dialog into its confirmation: what goes with a
   `--danger` cross, what comes back with a `--success` arrow. While it works its buttons are off and
   Escape does nothing. A backup taken before a deletion opens on that playlist alone, and *Restore
-  something else from this backup…* is the neutral `Button` under its text (owner, 2026-12-23: as plain
-  text it did not look like one).
+  something else from this backup* is the neutral `Button` under its text, with a `chevron-down` after it
+  in place of an ellipsis (owner, 2026-12-23: as plain text it did not look like a button; it opens a list).
 - **Recently deleted** (`views/DeletedPlaylists.svelte`): 44px covers, a weight 600 name over the dates.
   Its row in the sidebar is quieter than a playlist (13px, `--text-muted`, the icon where the covers
   are) and is there only while something is in it.
