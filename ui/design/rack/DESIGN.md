@@ -307,6 +307,11 @@ another device can be picked while one plays). The VFD's line is the one place t
 - CAST is a painted legend and stays English (I18N-D7); the sentences, the key and its name are
   translated. The queue changer's rows carry the shared "Not on …" label.
 
+### 5.15 Toasts
+
+The shared toast on the menus' opaque sheet: its `--surface-3` wash over `--surface-float` (`rack.css`). There is
+no blur here, and the wash alone let the selector's keys show through the text.
+
 ## 6. Content (panes)
 
 The display is open faceplate. Each section = printed label + glass pane (§5.5, §5.6).
@@ -329,7 +334,8 @@ so it sits on the glass like the other shelves.
 
 Same structure as every mode. Segmented choices → key trays; toggles → single key
 labelled On/Off; ranges → horizontal faders with a VFD value; text inputs, selects and
-read-only values (device, cache use, hotkeys) → VFD readouts. Rack group in Appearance:
+read-only values (device, cache use, hotkeys) → VFD readouts (the Tracks filter with its genres is one
+VFD window, field and all; the ending Tab would add is its text at 45%). Rack group in Appearance:
 Deck face, Amp meters, Lamp colour (keys whose bars glow in their own colour; Cover's bar
 is a hue sweep), EQ unit, Lamp brightness.
 

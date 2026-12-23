@@ -13,6 +13,7 @@
   import Carousel from "./Carousel.svelte";
   import EmptyState from "./EmptyState.svelte";
   import ErrorState from "./ErrorState.svelte";
+  import GenreHits from "./GenreHits.svelte";
   import Icon from "./Icon.svelte";
   import Loading from "./Loading.svelte";
   import MediaCard from "./MediaCard.svelte";
@@ -102,6 +103,9 @@
   {/if}
 {:else if data.block}
   {#if kind === "all"}
+    {#if data.block.genres.length > 0}
+      <GenreHits genres={data.block.genres} onOpen={(genre) => nav.goto({ name: "local-tracks", genres: [genre] })} />
+    {/if}
     {#if data.block.tracks.length > 0}
       <section class="tracks">
         <div class="list-head">

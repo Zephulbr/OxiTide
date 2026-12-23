@@ -39,7 +39,7 @@ function localHits(tracks: number): SearchHits {
   }));
   const albums: AlbumSummary[] = [{ album: "local:al1", title: "Back In Black", artist: "AC/DC", compilation: false }];
   const artists: ArtistSummary[] = [{ artist: "local:ar1", name: "AC/DC" }];
-  return { tracks: rows, albums, artists };
+  return { tracks: rows, albums, artists, genres: [] };
 }
 
 describe("tidalBlock", () => {
@@ -49,6 +49,7 @@ describe("tidalBlock", () => {
     expect(block.tracks[0].track).toBe("tidal:1");
     expect(block.albums[0].route).toEqual({ name: "album", id: "tidal:50" });
     expect(block.artists[0].title).toBe("AC/DC");
+    expect(block.genres).toEqual([]);
   });
 });
 
@@ -80,13 +81,16 @@ describe("sourceKinds", () => {
     const hits = localHits(2);
     expect(sourceKinds(hits)).toEqual(["tracks", "albums", "artists"]);
     expect(sourceKinds({ ...hits, albums: [] })).toEqual(["tracks", "artists"]);
-    expect(sourceKinds({ tracks: [], albums: [], artists: [] })).toEqual([]);
+    expect(sourceKinds({ tracks: [], albums: [], artists: [], genres: [] })).toEqual([]);
   });
 });
 
 describe("blockIsEmpty", () => {
   it("is true only when no type has rows", () => {
-    expect(blockIsEmpty(sourceBlock({ tracks: [], albums: [], artists: [] }))).toBe(true);
+    const nothing = { tracks: [], albums: [], artists: [], genres: [] };
+    expect(blockIsEmpty(sourceBlock(nothing))).toBe(true);
+    // A word can be in a genre's name and in no song's.
+    expect(blockIsEmpty(sourceBlock({ ...nothing, genres: [{ name: "Metal", tracks: 105, albums: 24 }] }))).toBe(false);
     expect(blockIsEmpty(sourceBlock(localHits(1)))).toBe(false);
   });
 });

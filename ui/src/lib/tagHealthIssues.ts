@@ -1,4 +1,4 @@
-import type { TagChange, TagEdit, TagHealthIssue, TagHealthKind } from "./api";
+import type { TagChange, TagHealthIssue, TagHealthKind } from "./api";
 import { i18n, t, type MessageKey } from "./i18n.svelte";
 import type { TrackRef } from "./refs";
 
@@ -44,7 +44,6 @@ export const KIND_TEXT: Record<TagHealthKind, { name: MessageKey; help: MessageK
   },
   near_duplicate_artist: { name: "tagHealth.kind.nearDuplicateArtist", help: "tagHealth.help.nearDuplicateArtist" },
   near_duplicate_genre: { name: "tagHealth.kind.nearDuplicateGenre", help: "tagHealth.help.nearDuplicateGenre" },
-  several_genres: { name: "tagHealth.kind.severalGenres", help: "tagHealth.help.severalGenres" },
   not_reliable: { name: "tagHealth.kind.notReliable", help: "tagHealth.help.notReliable" },
   maybe_compilation: { name: "tagHealth.kind.maybeCompilation", help: "tagHealth.help.maybeCompilation" },
 };
@@ -62,11 +61,11 @@ export function issueKey(issue: Pick<TagHealthIssue, "kind" | "subject">): strin
 /// of an album that disagree, something nobody wrote down, files the editor leaves alone.
 export type SectionId = "splits" | "differs" | "missing" | "locked";
 
-export const SECTION_TEXT: Record<SectionId, { name: MessageKey; help: MessageKey }> = {
-  splits: { name: "tagHealth.section.splits", help: "tagHealth.section.splitsHelp" },
-  differs: { name: "tagHealth.section.differs", help: "tagHealth.section.differsHelp" },
-  missing: { name: "tagHealth.section.missing", help: "tagHealth.section.missingHelp" },
-  locked: { name: "tagHealth.kind.notReliable", help: "tagHealth.help.notReliable" },
+export const SECTION_TEXT: Record<SectionId, MessageKey> = {
+  splits: "tagHealth.section.splits",
+  differs: "tagHealth.section.differs",
+  missing: "tagHealth.section.missing",
+  locked: "tagHealth.kind.notReliable",
 };
 
 const SECTION_ORDER = Object.keys(SECTION_TEXT) as SectionId[];
@@ -76,8 +75,6 @@ function sectionOf(kind: TagHealthKind): SectionId {
     case "near_duplicate_album_title":
     case "near_duplicate_album_artist":
     case "near_duplicate_artist":
-    case "near_duplicate_genre":
-    case "several_genres":
     case "inconsistent_album_artist":
       return "splits";
     case "inconsistent_year":
@@ -115,25 +112,45 @@ export function groupBySection(issues: readonly TagHealthIssue[]): IssueSection[
   return SECTION_ORDER.filter((id) => groups.has(id)).map((id) => ({ id, issues: groups.get(id) as TagHealthIssue[] }));
 }
 
-/// What a row says when the issue has no values to show: what is missing, in how many files.
-const EVIDENCE: Partial<Record<TagHealthKind, MessageKey>> = {
-  missing_title: "tagHealth.found.noTitle",
-  missing_artist: "tagHealth.found.noArtist",
-  missing_album: "tagHealth.found.noAlbum",
-  missing_year: "tagHealth.found.noYear",
-  missing_cover: "tagHealth.found.noCover",
-  missing_track_number: "tagHealth.found.noTrackNumber",
-  duplicate_track_number: "tagHealth.found.sameTrackNumber",
-  missing_album_artist: "tagHealth.found.noAlbumArtist",
-};
-
-export function evidenceText(issue: Pick<TagHealthIssue, "kind" | "files">): string {
-  return t(EVIDENCE[issue.kind] ?? "tagHealth.fileCount", { count: issue.files.length });
+/// The change a closed row shows.
+export interface RowChange {
+  /// The old values; `null` is one that is not set.
+  from: (string | null)[];
+  /// Old values that are not shown.
+  more: number;
+  /// The new value; `null` while it is the user's to choose, absent when nothing has to change.
+  to?: string | null;
 }
 
-/// The row's title. Only `several_genres` has no label of its own.
-export function issueTitle(issue: Pick<TagHealthIssue, "kind" | "label">): string {
-  return issue.label || t(KIND_TEXT[issue.kind].name);
+/// The values of a row with no clear answer, side by side.
+const VALUES_SHOWN = 2;
+
+/// An issue's change at a glance: what the check would write over what is there, or that it is
+/// the user's to say. `null` for files the editor leaves alone.
+export function rowChange(issue: Pick<TagHealthIssue, "kind" | "values" | "fix">): RowChange | null {
+  if (issue.kind === "not_reliable") return null;
+  const values = [...new Set(issue.values.map((entry) => entry.value?.trim() || null))];
+  const several = { from: values.slice(0, VALUES_SHOWN), more: Math.max(0, values.length - VALUES_SHOWN) };
+  const { fix } = issue;
+  if (fix?.kind === "number_in_order") {
+    const missing = issue.kind === "missing_track_number";
+    return { from: missing ? [null] : [], more: 0, to: t("tagHealth.fixTo.numberInOrder") };
+  }
+  if (fix?.kind === "use_folder_image") return { from: [null], more: 0, to: t("tagHealth.cover.folder") };
+  const to = fix?.value?.trim();
+  if (to) {
+    const others = values.filter((value) => value !== to);
+    return { from: [others[0] ?? null], more: Math.max(0, others.length - 1), to };
+  }
+  // Each disc its own total: the values say what differs, and the open row the rest.
+  if (fix) return several;
+  if (values.length > 0) return { ...several, to: null };
+  return { from: issue.kind === "duplicate_track_number" ? [] : [null], more: 0, to: null };
+}
+
+/// How many files a row is about: those that change, when the check knows.
+export function rowFiles(issue: Pick<TagHealthIssue, "files" | "fix">): number {
+  return issue.fix?.edits.length || issue.files.length;
 }
 
 function sameChange(a: TagChange, b: TagChange): boolean {
@@ -161,20 +178,9 @@ export function editorTarget(issue: TagHealthIssue): { refs: TrackRef[]; prefill
 }
 
 /// Whether *Edit tags…* is offered: not for files that cannot be identified reliably, which the
-/// editor refuses to write (V2-D32), nor for the several-genres row, whose files share nothing
-/// but having a list (*Tidy genres* is its dialog).
+/// editor refuses to write (V2-D32).
 export function canOpenEditor(issue: Pick<TagHealthIssue, "kind">): boolean {
-  return issue.kind !== "not_reliable" && issue.kind !== "several_genres";
-}
-
-/// One field a change sets, as the dialog shows it.
-export interface ChangeLine {
-  /// Which field it is: a stable key for the view's lists.
-  field: keyof TagChange;
-  /// The field's name, as a message.
-  label: string;
-  /// The new value, a tag value (or a word for a cleared field or a cover).
-  value: string;
+  return issue.kind !== "not_reliable";
 }
 
 export const FIELD_LABEL: Record<keyof TagChange, MessageKey> = {
@@ -213,55 +219,4 @@ export function valueText(key: keyof TagChange, field: NonNullable<TagChange[key
   if (Array.isArray(value)) return joinNames(value);
   if (typeof value === "boolean") return value ? t("tagHealth.value.yes") : t("tagHealth.value.no");
   return String(value);
-}
-
-/// What a change does, field by field, from the change itself (never from the fix's kind or
-/// its `value`), so the dialog cannot disagree with what the job writes.
-export function describeChange(change: TagChange): ChangeLine[] {
-  const lines: ChangeLine[] = [];
-  for (const key of FIELD_ORDER) {
-    const field = change[key];
-    if (!field) continue;
-    lines.push({ field: key, label: t(FIELD_LABEL[key]), value: valueText(key, field) });
-  }
-  return lines;
-}
-
-/// A fix's change as one block when every file gets the same, else `null` (each file then
-/// shows its own).
-export function sharedChange(edits: readonly TagEdit[]): ChangeLine[] | null {
-  if (edits.length === 0) return [];
-  const first = edits[0].change;
-  return edits.every((edit) => sameChange(edit.change, first)) ? describeChange(first) : null;
-}
-
-/// The one-click fix's button for a field it sets to one value for every file.
-const SET_FIELD: Partial<Record<keyof TagChange, MessageKey>> = {
-  albumArtist: "tagHealth.fixTo.albumArtist",
-  year: "tagHealth.fixTo.year",
-  genres: "tagHealth.fixTo.genre",
-  discTotal: "tagHealth.fixTo.discTotal",
-  trackTotal: "tagHealth.fixTo.trackTotal",
-};
-
-/// The one-click fix's button says the change it makes ("Set year to 1969"), or `null` when
-/// the issue has none. The value comes from the change itself, as in the dialog, so the two
-/// cannot disagree; a change no wording covers falls back to *Fix now*. A spelling is the fix's
-/// own value: it can go to two fields (an artist and the album artist) or sit among each
-/// file's other genres, so no one line of the change is it.
-export function fixLabel(issue: Pick<TagHealthIssue, "fix">): string | null {
-  const fix = issue.fix;
-  if (!fix) return null;
-  if (fix.kind === "number_in_order") return t("tagHealth.fixTo.numberInOrder");
-  if (fix.kind === "use_folder_image") return t("tagHealth.fixTo.folderImage");
-  if (fix.kind === "most_common_spelling" && fix.value !== null) {
-    return t("tagHealth.fixTo.spelling", { value: fix.value });
-  }
-  const lines = sharedChange(fix.edits);
-  if (lines?.length === 1) {
-    const [line] = lines;
-    const key = SET_FIELD[line.field];
-    if (key) return t(key, { value: line.value });
-  }
-  return t("tagHealth.action.fixNow");
 }

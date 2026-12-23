@@ -14,9 +14,10 @@ import {
 } from "./api";
 import { errorMessage } from "./errors";
 import { t } from "./i18n.svelte";
-import { notesSince } from "./releaseNotes";
+import { historyUpTo, majorOf, notesSince } from "./releaseNotes";
 import { endOfTrackDue } from "./sleepTimer.svelte";
 import type { ToastAction } from "./toasts.svelte";
+import { WELCOME_MAJOR } from "./welcome/features";
 
 export type UpdatePhase =
   | "idle"
@@ -36,7 +37,8 @@ export type BadgeState = "available" | "downloading" | "ready" | "scheduled";
 /// What the What's new sheet shows.
 export interface WhatsNewView {
   version: string;
-  /// A new major: the sheet opened by itself and greets instead.
+  /// A new major: it opened by itself and greets instead, on the Welcome screen when that major
+  /// has one (`WELCOME_MAJOR`), else in the sheet's title.
   major: boolean;
   entries: ReleaseEntry[];
 }
@@ -105,6 +107,12 @@ export function createUpdates(makeBackend: () => UpdateBackend = realBackend) {
   let error = $state("");
   let sheet = $state<UpdateSheet | null>(null);
   let whatsNew = $state<WhatsNewView | null>(null);
+  /// The Welcome screen (DESIGN §2.21) and the notes behind its Release notes; null while closed.
+  let welcome = $state<WhatsNewView | null>(null);
+  /// It opened for a version whose notes are not marked as seen yet.
+  let welcomeUnseen = false;
+  /// It opened by itself, not from Settings: closing it says where to find it again.
+  let welcomeByItself = false;
   let simulated = $state(false);
   /// The running build's version (the Release notes list runs up to it).
   let current = $state("");
@@ -303,24 +311,70 @@ export function createUpdates(makeBackend: () => UpdateBackend = realBackend) {
   }
 
   function showWhatsNew(view: WhatsNewView) {
+    if (view.major && majorOf(view.version) === WELCOME_MAJOR) {
+      welcome = view;
+      welcomeByItself = true;
+      sheet = null;
+      return;
+    }
     whatsNew = view;
     sheet = "whatsnew";
+  }
+
+  /// Settings → Updates: the running major's Welcome screen again.
+  function openWelcome() {
+    welcomeByItself = false;
+    welcome = {
+      version: current,
+      major: true,
+      entries: historyUpTo(current).filter((entry) => majorOf(entry.version) === majorOf(current)),
+    };
+  }
+
+  /// The Welcome screen is on the window. It waits for the app (the login, setup and the mini player
+  /// come first), so only now are its notes seen: closing OxiTide before keeps it for the next start.
+  function welcomeShown() {
+    if (!welcomeUnseen) return;
+    welcomeUnseen = false;
+    void api.markNotesSeen().catch(() => {});
+  }
+
+  /// Release notes from the Welcome screen: this version's, over it.
+  function openWelcomeNotes() {
+    if (welcome === null || welcome.entries.length === 0) {
+      openHistory();
+      return;
+    }
+    whatsNew = { ...welcome, major: false };
+    sheet = "whatsnew";
+  }
+
+  /// True when closing it should say where to find it again.
+  function closeWelcome(): boolean {
+    const say = welcome !== null && welcomeByItself;
+    welcome = null;
+    return say;
   }
 
   function close() {
     sheet = null;
   }
 
-  /// First start after an update: a toast (or, for a new major, the sheet)
-  /// with the bundled notes since the last ones shown.
+  /// First start after an update: a toast with the bundled notes since the
+  /// last ones shown, or for a new major its Welcome screen (or the sheet).
   async function announceWhatsNew() {
     try {
       const decision = await api.getWhatsNew();
       if (!decision) return;
       const entries = notesSince(decision.since, decision.current);
+      const view: WhatsNewView = { version: decision.current, major: decision.mode === "sheet", entries };
+      if (view.major && majorOf(view.version) === WELCOME_MAJOR) {
+        welcomeUnseen = true;
+        showWhatsNew(view);
+        return;
+      }
       void api.markNotesSeen().catch(() => {});
       if (entries.length === 0) return;
-      const view: WhatsNewView = { version: decision.current, major: decision.mode === "sheet", entries };
       if (view.major) {
         showWhatsNew(view);
       } else {
@@ -375,6 +429,9 @@ export function createUpdates(makeBackend: () => UpdateBackend = realBackend) {
     get whatsNew() {
       return whatsNew;
     },
+    get welcome() {
+      return welcome;
+    },
     get simulated() {
       return simulated;
     },
@@ -420,6 +477,10 @@ export function createUpdates(makeBackend: () => UpdateBackend = realBackend) {
     openReview,
     openHistory,
     showWhatsNew,
+    openWelcome,
+    welcomeShown,
+    openWelcomeNotes,
+    closeWelcome,
     close,
     announceWhatsNew,
     simulate,

@@ -4,17 +4,16 @@
   import type { TagFix } from "../tagFix.svelte";
   import { fileName } from "../tagFixView";
   import DialogFooter from "./DialogFooter.svelte";
-  import Icon, { type IconName } from "./Icon.svelte";
+  import Icon from "./Icon.svelte";
   import Modal from "./Modal.svelte";
   import Button from "./settings/Button.svelte";
-  import TagFixAlbums from "./TagFixAlbums.svelte";
   import TagFixChecklist from "./TagFixChecklist.svelte";
-  import TidyGenres from "./TidyGenres.svelte";
 
-  /// The tag health dialog (V2-D40): the exact change first, then the job's progress and
-  /// report. The state is `createTagFix` (`lib/tagFix.svelte.ts`), which says what its modes
-  /// are; the words for a failure are the tag editor's (`lib/tagFailure.ts`). What the files are
-  /// called here (a title, a file name) is a tag value: shown as text only.
+  /// The tag health dialog (V2-D40): *Review fixes*, with each fix's change and a tick, then the
+  /// job's progress and report; and the report of an open row's job when a file failed. The
+  /// state is `createTagFix` (`lib/tagFix.svelte.ts`); the words for a failure are the tag
+  /// editor's (`lib/tagFailure.ts`). What the files are called here (a title, a file name) is a
+  /// tag value: shown as text only.
   let { fix }: { fix: TagFix } = $props();
 
   const phase = $derived(fix.phase);
@@ -24,46 +23,13 @@
   const failedCount = $derived(fix.failed.length);
   const retryable = $derived(fix.failed.some((failure) => !failure.restorable));
 
-  const text = $derived.by((): { title: string; intro: string; apply: string; icon: IconName } => {
-    switch (fix.mode) {
-      case "review":
-        return {
-          title: t("tagHealth.review.title"),
-          intro: t("tagHealth.fix.intro", { count: files }),
-          apply: t("tagHealth.review.apply", { count: fix.tickedCount }),
-          icon: "wrench",
-        };
-      case "compilations":
-        return {
-          title: t("tagHealth.compilations.title"),
-          intro: t("tagHealth.compilations.intro"),
-          apply: t("tagHealth.compilations.apply", { count: fix.tickedCount }),
-          icon: "check",
-        };
-      case "tidy":
-        return {
-          title: t("tagHealth.tidy.title"),
-          intro: t("tagHealth.tidy.intro"),
-          apply: t("tagHealth.tidy.apply", { count: files }),
-          icon: "check",
-        };
-      default:
-        return {
-          title: t("tagHealth.fix.title"),
-          intro: t("tagHealth.fix.intro", { count: files }),
-          apply: t("tagHealth.fix.apply"),
-          icon: "wrench",
-        };
-    }
-  });
-
   function restoreText(code: string): string {
     return code === "original_exists" ? t("tagEditor.restoreExists") : t("tagEditor.restoreFailed");
   }
 </script>
 
 {#if phase !== "closed"}
-  <Modal title={text.title} form width={620} icon={text.icon} onclose={() => fix.close()}>
+  <Modal title={t("tagHealth.review.title")} form width={680} icon="wrench" onclose={() => fix.close()}>
     <div class="fix">
       {#if phase === "report"}
         <div class="scroll">
@@ -110,14 +76,8 @@
         </DialogFooter>
       {:else}
         <div class="scroll">
-          <p class="intro">{text.intro}</p>
-          {#if fix.mode === "tidy"}
-            <TidyGenres {fix} />
-          {:else if fix.mode === "fix"}
-            <TagFixAlbums {fix} />
-          {:else}
-            <TagFixChecklist {fix} />
-          {/if}
+          <p class="intro">{t("tagHealth.fix.intro", { count: files })}</p>
+          <TagFixChecklist {fix} />
           {#if fix.skipped > 0}
             <p class="note muted">{t("tagHealth.fix.skipped", { count: fix.skipped })}</p>
           {/if}
@@ -142,11 +102,11 @@
           <Button
             compact={false}
             variant="primary"
-            icon={text.icon}
+            icon="wrench"
             onclick={() => void fix.apply()}
             disabled={saving || files === 0}
           >
-            {text.apply}
+            {t("tagHealth.review.apply", { count: fix.tickedCount })}
           </Button>
         </DialogFooter>
       {/if}

@@ -545,7 +545,7 @@ pub struct GenreGroup<'a> {
 /// The genres with at least [`MIN_GROUP_TRACKS`] tracks by enough artists ([`varied`]), the
 /// largest first (ties by key), at most [`MAX_GENRE_SHELVES`]. A track with several is in
 /// each of their groups, once. A value that lists several genres in one ("Pop, Rock, Metal")
-/// is read as *Tidy genres* starts with it (`listed_genres`), and spellings are one genre.
+/// is in the most specific of them (`listed_genres`), and spellings are one genre.
 pub fn genres(tracks: &[MixTrack]) -> Vec<GenreGroup<'_>> {
     struct Group<'a> {
         spellings: HashMap<String, u32>,

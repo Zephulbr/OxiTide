@@ -228,6 +228,7 @@ fn track_query(
         filter: filter.map(str::to_owned),
         artist,
         album,
+        genres: Vec::new(),
         page,
     }
 }
@@ -531,7 +532,13 @@ async fn the_album_grid_pages_and_filters_by_genre_as_whole_genres() {
         "a genre inside a multi-genre text"
     );
 
-    for genre in ["rock", "Ro", "Rock; Pop", "  "] {
+    for (genre, expected) in [
+        ("rock", 3),
+        ("Ro", 0),
+        ("Rock; Pop", 0),
+        ("Polka", 0),
+        ("  ", 5),
+    ] {
         let result = catalog
             .albums(&album_query(
                 AlbumSort::Title,
@@ -541,9 +548,104 @@ async fn the_album_grid_pages_and_filters_by_genre_as_whole_genres() {
             ))
             .await
             .unwrap();
-        let expected = if genre.trim().is_empty() { 5 } else { 0 };
         assert_eq!(result.total, expected, "genre filter {genre:?}");
     }
+}
+
+async fn genre_names(catalog: &LocalCatalog, within: &[&str]) -> Vec<String> {
+    let within: Vec<String> = within.iter().map(|name| (*name).to_owned()).collect();
+    let hits = catalog.genres(&within).await.unwrap();
+    hits.into_iter().map(|hit| hit.name).collect()
+}
+
+/// The shelf with two more albums whose genres are lists in one value, one of them with
+/// another spelling of a genre.
+fn shelf_with_lists() -> Shelf {
+    let library = shelf();
+    for (path, album, genre, key) in [
+        ("Paranoid/01 Iron.flac", "Paranoid", "Pop, Rock, Metal", 21),
+        ("Spectres/01 Godzilla.flac", "Spectres", "Metal/POP", 22),
+    ] {
+        let tags = song("Track", "Artist D", 1);
+        add(
+            &library.index,
+            &library.root,
+            path,
+            on_album(tags, album, Some("Artist D"), 1970, &[genre]),
+            key,
+        );
+    }
+    library
+}
+
+#[tokio::test]
+async fn a_value_that_lists_several_genres_is_in_each_of_them() {
+    let library = shelf_with_lists();
+    let catalog = &library.catalog;
+    assert_eq!(
+        genre_names(catalog, &[]).await,
+        ["Jazz", "Metal", "Pop", "Rock"]
+    );
+    assert_eq!(genre_names(catalog, &["metal"]).await, ["Pop", "Rock"]);
+    let pop = &catalog.genres(&[]).await.unwrap()[2];
+    assert_eq!((pop.tracks, pop.albums), (4, 3));
+
+    let mut of_metal = album_query(
+        AlbumSort::Title,
+        SortDirection::Ascending,
+        Some("Metal"),
+        page(0, 100),
+    );
+    let albums = catalog.albums(&of_metal).await.unwrap();
+    assert_eq!(album_titles(&albums.items), ["Paranoid", "Spectres"]);
+    of_metal.genre = Some("Pop, Rock, Metal".to_owned());
+    assert_eq!(catalog.albums(&of_metal).await.unwrap().total, 0);
+
+    let mut pop = track_query(
+        TrackSort::Album,
+        SortDirection::Ascending,
+        None,
+        None,
+        None,
+        page(0, 100),
+    );
+    pop.genres = vec!["pop".to_owned()];
+    let tracks = catalog.tracks(&pop).await.unwrap();
+    assert_eq!(tracks.total, 4);
+    assert_eq!(titles_of(&tracks.items), ["Four", "Five", "Track", "Track"]);
+    // It combines with the other filters.
+    pop.artist = Some(artist_ref("Artist D"));
+    assert_eq!(catalog.tracks(&pop).await.unwrap().total, 2);
+    // And with each other: every one of them.
+    pop.genres = vec!["Pop".to_owned(), "Rock".to_owned()];
+    assert_eq!(catalog.tracks(&pop).await.unwrap().total, 1);
+    pop.genres = vec!["Polka".to_owned()];
+    assert_eq!(catalog.tracks(&pop).await.unwrap().total, 0);
+}
+
+#[tokio::test]
+async fn a_search_names_the_genres_and_how_many_tracks_a_genre_list_then_has() {
+    let library = shelf_with_lists();
+    let catalog = &library.catalog;
+    let hits = catalog.search("rock", 10).await.unwrap();
+    assert!(hits.tracks.is_empty(), "a genre's tracks are not listed");
+    let [rock] = &hits.genres[..] else {
+        panic!("{:?}", hits.genres)
+    };
+    let mut query = track_query(
+        TrackSort::Title,
+        SortDirection::Ascending,
+        None,
+        None,
+        None,
+        page(0, 100),
+    );
+    query.genres = vec![rock.name.clone()];
+    assert_eq!(rock.name, "Rock");
+    assert_eq!(catalog.tracks(&query).await.unwrap().total, rock.tracks);
+
+    assert_eq!(catalog.search("rock", 0).await.unwrap().genres, []);
+    assert_eq!(catalog.search("shared", 10).await.unwrap().genres, []);
 }
 
 #[tokio::test]
@@ -1190,7 +1292,7 @@ async fn an_artist_detail_lists_the_albums_they_are_the_album_artist_of() {
 async fn genres_are_each_name_once_sorted_without_case() {
     let library = shelf();
     assert_eq!(
-        library.catalog.genres().await.unwrap(),
+        genre_names(&library.catalog, &[]).await,
         ["Jazz", "Pop", "Rock"]
     );
 }

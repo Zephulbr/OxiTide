@@ -2,8 +2,9 @@
 
 **Status:** in progress. The agent ran the Windows half on 2026-12-20. The owner chose the floating
 glass and the tint in the test build on 2026-12-22 (findings 10 to 14). The same day the restart
-question was settled: the window turns see-through live (15). The hands-on checks are open (Open,
-below).
+question was settled: the window turns see-through live (15). On 2026-12-23 the plan's phase 0
+measured the materials, the unfocused window and Windows' own switches (17 to 20). The hands-on checks
+are open (Open, below).
 
 - Spec: `docs/superpowers/specs/2026-12-17-oxitide-translucent-atmosphere-design.md`, TA-D9.
 - Branch: `spike/translucent-window`, local only and never merged (`1d06a168` to `5457a31f`), on
@@ -128,6 +129,52 @@ below).
     starting 50 ms after the change, the frame time over seven mode changes went from a median of
     7.2 and a p95 of 27.1 ms to 7.0 and 12.1 ms. → Settings.
 
+Findings 17 to 20 come from a small test program (2026-12-23, the app's crate versions): an undecorated
+window, created opaque and switched live, over a plain window of a known grey. Luminance of a strip
+read from the screen, no tint, 0 to 255.
+
+17. **The dark mode attribute alone sets the material's theme.** Writing
+    `DWMWA_USE_IMMERSIVE_DARK_MODE` took Acrylic from 100 to 181 and back, and the page went on seeing
+    the system's theme. `window.set_theme(light)` made the page see "light" on a dark system, so the
+    System theme would stop following Windows. After a `WM_SETTINGCHANGE` the material was dark again:
+    tao writes the system's theme back. → TA-D6.
+18. **A window that is not focused loses the material.** Windows paints it one flat colour (spread 0):
+    84 for dark Acrylic, 211 for light, 32 and 243 for Mica. When the frame is painted as active
+    (`WM_NCACTIVATE` with 1), the material stays, spread 12, although the window never had the focus.
+    Mica looks nearly the same either way on this wallpaper. → TA-D6.
+19. **Acrylic is a straight line over what is behind it.** Dark: 54 + 0.36 × behind (54 over black, 100
+    over mid grey, 146 over white). Light: 135 + 0.36 × behind (135, 181, 227). Mica does not depend on
+    it (32 and 244 here). Finding 2's average of 67 therefore means a dark desktop, about 36 of 255, and
+    light Acrylic reads 148 over the same one. Calculated contrast there:
+
+    | Theme | Tint alpha | Main text | Small muted text |
+    |---|---|---|---|
+    | Dark | 0 / 20 / 40 % | 8.4 / 9.8 / 11.3 | 3.3 / 3.8 / 4.4 |
+    | Light | 0 / 20 / 40 % | 5.2 / 6.5 / 8.1 | 2.1 / 2.6 / 3.2 |
+
+    The light theme needs more tint than the dark one: about 50 % alpha for the muted text to reach
+    what dark has at 20 %. A cover's light accent (L 0.24 at most) is at 5.0:1 or more.
+20. **The app hears Windows' switches at once.** `UISettings` reported transparency effects off and on
+    in the same millisecond as the change (`AdvancedEffectsEnabledChanged`, and `ColorValuesChanged` with
+    it), and the system accent is readable. The test changed the registry value and sent the usual
+    broadcast; Acrylic went on drawing, so what DWM does after the real switch in Windows' Settings is
+    still to be seen. `EnergySaverStatusChanged` registers, but this PC has no energy saver to try. → TA-D6.
+
+21. **Staying see-through without the focus costs the compositor very little** (P-10, 2026-12-23). The same
+    test program, a 1200 x 800 window over a 1400 x 980 one, at 2560 x 1440 and 144 Hz on a Radeon RX
+    9070 XT, never focused. `dwm.exe`'s GPU use in percent of the card, three interleaved rounds of 1.7 s:
+
+    | Behind the window / the window's page | Solid | Flat (Windows' own) | See-through |
+    |---|---|---|---|
+    | Still / still | 0.6, 0.7, 1.0 | 0.6, 0.7, 1.3 | 0.7, 0.7, 0.7 |
+    | Still / one spinning disc | 1.3, 1.3, 1.4 | 1.4, 1.4, 1.5 | 1.4, 1.4, 1.7 |
+    | Moving / one spinning disc | 1.5, 1.5, 1.5 | 1.7, 1.7, 1.8 | 2.0, 2.0, 2.0 |
+
+    With still content behind it there is no clear difference. With content that changes at every frame it
+    costs about 0.3 points more than the flat colour. `dwm.exe`'s CPU fell from round to round in every
+    state (17 to 2 % of a core) and shows no difference beyond that noise. Not measured: a real game
+    running, other cards, a larger window. → P-10.
+
 ## Perf (q8), 2026-12-20
 
 The spike's release build (`b959f907`, `app:build:perf`), preview identity,
@@ -164,7 +211,7 @@ opened over the bare desktop with nothing covering it.
       there is no restart (finding 15).
 - [x] q4b: what an always-transparent window costs without a material: no longer needed, since the
       window is transparent only while Glass is on.
-- [ ] q5: the inactive look (not captured: OBS started, so the agent stopped taking the foreground),
+- [ ] q5: the inactive look is measured (finding 18); how the owner finds it, by hand,
       plus maximized, snapped, a DPI change, and transparency effects off.
 - [ ] q6: drag and resize smoothness with Acrylic (owner, by hand).
 - [x] q7, the tint: no floor, 0–100 for 0–80 % alpha, Acrylic 25 and Mica 55, tint colours Room, Cover

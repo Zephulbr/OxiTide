@@ -1005,7 +1005,7 @@ pub async fn execute<R: Runtime>(
         C::LibraryTracks { source, query } => {
             json(commands::library_tracks(state, source, query).await)
         }
-        C::LibraryGenres { source } => json(commands::library_genres(state, source).await),
+        C::LibraryGenres { source } => json(commands::library_genres(state, source, None).await),
         C::LibraryFolder { source, id, page } => {
             json(commands::library_folder(state, source, id, page).await)
         }

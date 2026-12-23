@@ -1,25 +1,21 @@
 <script lang="ts">
-  import type { TagHealthIssue } from "../api";
   import { t } from "../i18n.svelte";
   import type { TagFix } from "../tagFix.svelte";
   import { changesOf } from "../tagFixView";
-  import { KIND_TEXT, issueKey, issueTitle } from "../tagHealthIssues";
+  import { KIND_TEXT, issueKey } from "../tagHealthIssues";
   import TagChangeList from "./TagChangeList.svelte";
   import TagThumb from "./TagThumb.svelte";
 
-  /// Several fixes with a tick each (*Review fixes*), or the albums that look like
-  /// compilations. Unticked ones are left as they are.
+  /// *Review fixes*: each fix with its change and a tick. Unticked ones are left as they are.
   let { fix }: { fix: TagFix } = $props();
 
   const FIRST = 40;
   const MORE = 50;
   let limit = $state(FIRST);
 
-  const albums = $derived(fix.mode === "compilations");
   const shown = $derived(fix.issues.slice(0, limit));
   const saving = $derived(fix.phase === "saving");
 
-  const subtitle = (issue: TagHealthIssue) => (albums ? issue.artist : t(KIND_TEXT[issue.kind].name));
 </script>
 
 <ul class="list">
@@ -30,12 +26,12 @@
         <input type="checkbox" checked={on} disabled={saving} onchange={() => fix.toggle(issue)} />
         <TagThumb art={issue.art} size={34} />
         <span class="names">
-          <span class="title">{issueTitle(issue)}</span>
-          {#if subtitle(issue)}<span class="sub">{subtitle(issue)}</span>{/if}
+          <span class="title">{issue.label}</span>
+          <span class="sub">{t(KIND_TEXT[issue.kind].name)}</span>
         </span>
         <span class="count tnum">{t("tagHealth.fileCount", { count: issue.fix?.edits.length ?? 0 })}</span>
       </label>
-      {#if !albums && fix.nowLoaded}
+      {#if fix.nowLoaded}
         <div class="body"><TagChangeList changes={changesOf(issue.fix?.edits ?? [], fix.now)} /></div>
       {/if}
     </li>

@@ -222,7 +222,7 @@ primary when not skipped; Show; Restart to update; Don't restart), a Release not
 the startup toggle. Dev builds add a Developer card (flask chip, a muted uppercase "Dev
 builds only" header tag). The **update sheet** is the shared `Modal` with
 `wide` (600px, a column: the body scrolls over a hairline footer) and an icon chip before the
-20/750 title (`circle-arrow-up` review, `sparkles` What's new, `scroll-text` history); no
+20/750 title (`circle-arrow-up` review, `sparkles` What's new, `scroll-text` history; 2.0's own greeting is a screen, §2.21); no
 subtitle. Versions stack with hairlines: a 15/750 version, an optional pill tag
 (accent 16% fill for New / This version, `--surface-3` muted for Installed) and a chevron.
 The newest is open; older ones show their summary clamped to one muted line. Each kind of
@@ -1404,56 +1404,60 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   Settings → Sources; hidden, the sidebar shows no dot or number anywhere. The card's description
   gives the count either way, and its *Review* button opens the page. The Hi-Fi Rack shell has no
   sidebar, so there the Settings row is the way in.
-- **Page** (redrawn 2026-12-22): the usual heading with a 14px line under it ("3 issues in 120 files
-  checked", then a 13px `clock` and how long ago), *Rescan* on the right (disabled while Local scans)
-  and, with two fixes or more, the primary *Review 3 fixes*. Heading, list and Ignored section stop at
-  960px. The issues are in sections by what they do to the library: *Splits your library* (one thing
-  under two names, several genres in one value), *Differs inside an album*, *Missing*, *Tags cannot be
-  edited*. A section is a 16px heading button (its name, a pill count on `--surface-3`, a 15px muted
-  chevron) that folds it, a 13px `--text-muted` line, and its rows in one panel (`--surface-1`, a
-  `--line` border, `--radius-card`, hairlines between rows).
-- **A row** (`TagHealthRow`): a 44px picture, the text, the action, a `…` menu.
-  - The picture (`TagThumb`): the album's cover; up to three covers as a stack when the issue is the
-    whole library's; a dashed square with the `image` icon when a cover is what is missing.
-  - The text: the title at 600, small print beside it (who the album is by, else the kind: "Genre
-    spelled two ways") and a 14px chevron; under it the values found as 12px chips on
-    `--surface-sunken` with their number of files, at most three and "8 more", the one the fix
-    writes with a check and a 60% accent outline; or, with no values, what is missing ("No cover in
-    1 file").
-  - One action leads: the one-click fix worded as its change ("Use “Punk Rock”", "Set year to 1969";
-    *Fix now* only for a change no wording covers) or *Tidy genres…*, primary with `wrench`; else
-    *Edit tags…*, secondary with `pencil`. The fix's value is read from the change itself, as the
-    dialog reads it; a long one is cut at 300px, the whole text in the tooltip and the accessible name.
-    The menu has the rest: *Edit tags…* and *Ignore*.
-  - A hovered or open row sits on `--surface-2`. Open, it explains the kind and lists the values with
-    their files, then the files by title, 20 at first and *Show 50 more*. Under 560px of page width (a
-    container query) the action drops under the text.
-- **Worth a look**: hints that may be right as they are, one row in a dashed panel with no fill, "Not
-  counted" beside the heading: "8 albums look like compilations" with *Mark as compilations…*. They are in
-  no count, and the page still says *Your tags look good* when only hints are left.
+- **Page** (redrawn 2026-12-22, its rows 2026-12-23): the usual heading with a 14px line under it ("3 issues
+  in 120 files checked", then a 13px `clock` and how long ago), *Rescan* on the right (disabled while Local
+  scans) and, with two fixes or more, the primary *Review 3 fixes*. Heading, list and Ignored section stop at
+  960px. The issues are in sections by what they do to the library: *Splits your library* (one thing under two
+  names), *Differs inside an album*, *Missing*, *Tags cannot be edited*. A section is a 16px heading button
+  (its name, a pill count on `--surface-3`, a 15px muted chevron) that folds it, and its rows in one panel
+  (`--surface-1`, a `--line` border, `--radius-card`, hairlines between rows). No explaining lines: the rows
+  show what is wrong and what would change.
+- **A change** (`ValueChange`), the page's one mark, on closed rows, in open ones and in the dialog: the old
+  value as a chip on `--surface-sunken`, struck through, a 15px `arrow-right` in `--accent`, the new value at 600
+  on 17% accent with a 55% accent outline. A value that is not there is a dashed chip ("Not set"); one still to
+  choose is dashed in the accent ("you choose"), and the old ones are not struck then, since one may stay.
+  Chips are 7px round, 210px at most, cut with an ellipsis (the whole value is the tooltip).
+- **A closed row** (`TagHealthRow`) is one button: a 44px picture (`TagThumb`: the album's cover, a stack of up
+  to three for the whole library's, a dashed square with `image` for a missing cover), the title at 600 over its
+  kind and artist in 12px `--text-muted`, the change, "12 files", a chevron. A right click opens its menu
+  (*Edit tags…*, *Ignore*). While its files are written the change gives way to "Saving 3 of 12…" and a 2px
+  accent bar along the row's lower edge; a change behind another says "Next in line"; written, a check in an
+  accent disc and "Everything saved (12)" until the check has run again; refused, the reason in `--danger`.
+- **The open row** (`TagBench`; one at a time) is a card in the panel: 8px margin, a 38% accent border. Its head
+  has a 58px picture, the *problem* at 16px over what it is about, the primary button and the `…` menu. The button
+  says how much it writes ("Change 12 files", "Mark 9 albums") and writes at once: the list below is the
+  confirmation. The row closes and the page stays free for the next one; a row whose own files are still
+  being written has its button off until they are. Under the head, one of:
+  - **The values as tiles** (a radio group, side by side): a 20px disc, the value at 14.5px 600, its number of
+    files under it. Chosen: 14% accent, a 1.5px accent outline, the disc filled with a check. Where files of an album
+    disagree a last tile, *Something else*, opens a field. A cover has *Image in the folder* and *Choose an
+    image…*. Nothing is chosen where the check has no answer.
+  - **A field** where nothing was found (year, album, artist): a well with the field's name inside, 15px 600.
+  - **Nothing**, for titles (each song has its own field, filled in from its file name), numbers in order, and
+    files that cannot be edited (one line says why).
+- **The songs** (`TagBenchList`): a 36px head on `--surface-sunken` with a box that ticks all and "24 of 24 songs
+  picked", at the right "49 already say “Punk Rock”"; then rows with a 40px cover, title over artist and album,
+  and the change. **The cover is the tick**: an 18px accent disc with a check on its lower right corner, cut out
+  with a 2px ring of `--bg`. A click on the row leaves it out: grey cover at half strength, an empty disc, the old
+  value and "stays as it is". Numbers in order have no ticks (half of an order would double numbers). The list
+  is 302px high at most, five rows and a bit of the next, and scrolls in place.
+- Under 620px of page width (a container query) a row's change drops under its title, the tiles wrap, and the
+  button goes under the head.
+- **Worth a look**: hints that may be right as they are, in a dashed panel with no fill, "Not counted" beside the
+  heading: a genre spelled two ways (OxiTide reads the spellings as one, so it only matters to other players) and
+  "9 albums look like compilations" (its rows are albums, "Album → Compilation"). They are in no count, and the page still says *Your tags look good* when only hints are left.
 - **Long lists**: only a window of rows is in the page (the first 100, 100 more whenever the end of the
   list scrolls into view), as the Local lists page, so thousands of issues stay smooth. A refresh keeps
-  which sections are folded and which rows are open.
+  which sections are folded, and the open row with its choice.
 - **Ignored**: a folded section at the end ("Ignored (4)", the same heading button) that opens to a
   muted explanation and one row each (label, kind, *Undo* with `undo-2`, the same compact `Button`).
 - **Empty states**: Local off or without folders (text and *Set up Local*), a library with no finished
   check yet, "Your tags look good" (an h2 with the number of files checked under it in `--text-muted`), and a failed read (the shared error line with *Retry*, above the last good list when there is
   one).
-- **The dialog** (`TagFixDialog.svelte`, the shared `Modal` in its `form` layout, 620px, 94vw at
-  most, with an accent chip before the title) shows the exact change before anything is written. The
-  title and the `DialogFooter` stay in view and only the change scrolls between them. After a line
-  that says how many files change:
-  - *Apply this fix*: a block per album (`--line` border, `--radius-control`): its 34px cover, title,
-    artist and year and "12 files" on `--surface-2`, then field by field the old value struck through
-    in `--text-muted`, a 13px chevron and the new one at 600. Different old values each have a line with
-    their number of files. *Show the 12 files* lists the names; when more than four values differ
-    (numbering) the files are listed with a value each instead.
-  - *Review fixes*: a list with a 16px checkbox, the picture, what the issue is about and the same
-    old → new lines; an unticked one drops to 55%. The button counts the ticked ones.
-  - *Mark as compilations*: the same list of albums, without the lines.
-  - *Tidy genres*: a row per value ("Pop, Rock, Metal", its files and who most are by) with its genres as
-    26px pills: picked, a check and an accent outline on 16% accent; dropped, a well with the name
-    struck through. None picked says *Left as it is*.
+- **The dialog** (`TagFixDialog.svelte`, the shared `Modal` in its `form` layout, 680px, 94vw at most, with an
+  accent chip before the title) is *Review fixes*: after a line that says how many files change, a list with a
+  16px checkbox, the picture, what the issue is about and field by field the change; an unticked one drops to
+  55%. The button counts the ticked ones. It also opens with the report when a file of an open row's job failed.
 
   A line says how many files are left out because their identity depends on their tags. The footer
   holds Cancel and the primary button, the shared `Button`, as the tag editor's does. While it runs
@@ -1462,6 +1466,29 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   job (busy) is a plain message on the confirmation, which stays open.
 - **Privacy**: a label, a value and a file's title are the user's own tags. They are shown as text and
   never become a message key, an id or a log line.
+
+### 2.13a Genres in Local's lists (2026-12-23)
+
+- **Tracks** (`GenreTagFilter`): everything is in the field, and nothing opens over the list (owner, 2026-12-23).
+  - **Width**: 300px at rest. Used (focused, or with text or a tag in it) it widens once, to at most 720px
+    (`--dur-state`), and stays so; *Sort* keeps the toolbar's right end.
+  - **Offers**: typing filters by title and artist as everywhere, and the genres that have the words stand beside the text,
+    each a 26px chip, 7px round, **dashed** in 45% accent, with its number of tracks. The lit one has a full accent
+    outline and a `Tab` keycap on accent; where its name starts with the text, the rest of it stands after the text in
+    `--text-muted`. Three or four are in view. The row slides under the arrows, an edge it goes past fades
+    over 22px, and with more than three a counter ("2/12" and a chevron, 11.5px) says where the lit one is; a click on
+    it lights the next.
+  - **Tags**: a genre taken is a **solid** chip at the field's right end, behind a 1px line, so the text always
+    starts at the left; more tags than fit take a line of their own, still at the right. 28px, 7px round, on 17% accent
+    with a 55% accent outline, and a 20px × button. Every tag narrows the list, and what is offered next is what
+    goes with those already there.
+  - **Keys**: Tab takes the lit genre, and only while one is offered; ↑ ↓ light another, round the ends, as ← → do with
+    the caret at the text's end; Enter and Escape keep the words and put the offers away until the next letter or
+    arrow; Backspace in the empty field takes the last tag away.
+- **Albums**: the genre menu (`SortSelect` with `search`) has a field on top that narrows it, the genre of that very name
+  first, and each genre's number of albums at the row's end in 12px `--text-muted`. The options scroll under the field at 380px.
+- **Search** (`GenreHits`): the genres that have the word as raised keys with their number of songs, above the songs; one
+  opens Tracks with that genre as a tag.
 
 ### 2.14 The combined Home and Local mixes (V2 M6, T45)
 
@@ -2014,6 +2041,40 @@ An option gets a picture when the picture says it faster than words. Two forms, 
   (`data-switching`, app.css).
 - AutoMix's styles have none until AutoMix2 settles them.
 
+### 2.21 The Welcome screen (2.0, owner; spec `2026-12-22-oxitide-welcome-2-design.md`)
+
+What a new major shows once, and Settings → Updates again: a panel over the app, which is dimmed as under the dialogs
+(50% black) and one layer below them (`z-index: 9`), in dark Atmosphere whatever the mode. It is a `data-sample`
+(§2.20), so it uses the real tokens; its accent is the front feature's own colour, set as `--dyn-primary` (so it glides
+as a cover's does).
+- **Panel:** 60% of the window each way, between 720 x 520 (the smallest window, which it fills) and 940 x 620, with
+  `--radius-sheet`, the lit edge and `--shadow-glass`. Everything in it follows its size (`@container welcome`), never
+  the window's. Where it reaches up to the caption buttons it keeps clear of them. A press beside it closes it.
+- **Start:** the title (44/750) and one line at the left, the accent key *Show me around* and *Close* at the right. The
+  **stack** is History's album fan at a larger size: each sleeve behind the front one 8% smaller and 12% dimmer, as wide
+  as the panel (307px a side at its largest) and shorter when that is short. Pointing opens the stack a little and brings a
+  sleeve forward (380ms); leaving closes it around that one. Sleeves are drawn art with square corners, as albums have,
+  dealt out from a pile at first (680ms). Under it one caption, the front feature's: its name (26 display, 21 in a small
+  panel) over one line (17, or 15), both in `--text`. All captions share one place, so longer words move nothing; the old
+  one is gone (80ms) before the next fades in.
+- **Room:** the Backdrop's recipe (80px blur, the scrim, 1.2s linear) with a layer per colour. A new layer fades in
+  *over* the old one, which goes once it is covered: two layers crossing would let the dark through halfway. The
+  pointer rests 280ms on a sleeve before its colour starts. A sleeve gives the room only a share of its light (`room`,
+  0.37 to 0.8, least for the pale ones), so that `--text-muted` keeps 4.5:1 on every page.
+- **A feature's page:** its part of the app at its real size, where it sits in a window (the sidebar at the panel's left
+  edge, the menu over the player bar at its lower one, a settings card), and beside it the name (38, or 29) over its
+  steps, set like lyrics: 21px/700, or 17, the lit one at full strength, the others at 60%. The steps play one after another (at least 3.2s each) until a click
+  or a key. In a sketch only what works is lit; the rest is dimmed to 38%. One accent key a page (*try it*; on the last page *Get started*). Where
+  the shell has no such part (Rack), a muted line with an `info` icon says where it is, in that key's place.
+- **The line:** 1.5px accent from the lit step to a ring round the part (1.5px at 85%, 9% fill), drawn in 340ms, ending
+  in an open arrow turned the way the line arrives. It never crosses the steps' text or an open menu, and stays on
+  its part while that moves or scrolls.
+- **The small stack:** 54px sleeves in the top right corner, the same elements in one transform (560ms). A record out of
+  its sleeve means "this page is open", like the sidebar's "now playing": only that sleeve's is out, and none on the
+  start. Pointing at another lifts it 14% and turns *Up next* into *Go to*. *Up next* is a raised key with a chevron.
+- Reduced motion: no deal, no glides, the line at once; the steps still change what they show. Contrast themes: no room,
+  framed sleeves and keys, `Highlight` for the ring and the line.
+
 ## 3. Where things live
 
 | Concern | Location |
@@ -2027,6 +2088,7 @@ An option gets a picture when the picture says it faster than words. Two forms, 
 | Window chrome (Windows) | Undecorated window: `WindowControls.svelte` caption buttons pinned top-right over every shell, `lib/titlebar.ts` drag band (top `--titlebar-h` = 32px; presses on non-controls drag, double-click maximizes). Shells without a top gutter (Mini, Rack, Rack mini) pad their top to `--titlebar-h`; the queue steps down under it. Close hover uses `--caption-close` (platform red). Snap Layouts: native overlay in `crates/oxitide-app/src/titlebar.rs`. Linux keeps the system frame. |
 | Covers | `ui/src/lib/components/Cover.svelte`, `ui/src/lib/artwork.ts` |
 | Source gate, onboarding, notices | `ui/src/lib/sourceGate.svelte.ts` (the view), `ui/src/views/Onboarding.svelte`, `ui/src/lib/components/{NoticeArea,TidalSignInForm,TidalSignInPanel,LocalFolderList}.svelte` |
+| Welcome screen | `ui/src/lib/welcome/`: `Welcome.svelte`, a sketch per part of the app (`Sketch*.svelte`), `features.ts` (what it shows), `stack.ts` and `wire.ts` (geometry) |
 | Sidebar sources block | `ui/src/lib/components/{Sidebar,SourceNav,SidebarArrange,OwnArrange,ArrangeLine,SourceMarker}.svelte`, `ui/src/lib/{sidebarLayout.svelte,sidebarPages,sourceStatus,navMotion,sortable.svelte,sortGeometry}.ts` |
 | Source state chip, local Info panel, format line | `ui/src/lib/components/{SourceStateChip,LocalInfoPanel}.svelte` (the chip takes `state`, `message`, `activity`), `ui/src/lib/localFormat.ts` (the format line, the plate, the row badge, the size) |
 | Page that fails to draw | `ui/src/lib/RoutedPage.svelte`'s `svelte:boundary`: the shared `ErrorState` (message + Retry) in the page's place, padded 32px × 24px; Retry redraws the page. Every mode, no mode branch. |

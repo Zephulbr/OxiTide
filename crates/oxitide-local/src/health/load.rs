@@ -74,6 +74,7 @@ impl File {
         let text = |value: Option<&str>| value.map(|value| value.trim().to_owned());
         FileTags {
             track: self.track_ref(),
+            editable: !self.is_meta(),
             file_name: self.file_name().to_owned(),
             title: text(self.title_text()),
             artists: self.credits.iter().map(|c| c.name.clone()).collect(),

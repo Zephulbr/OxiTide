@@ -9,8 +9,9 @@ use oxitide_audio::output::{ExclusiveFallback, OutputDevice, OutputMode};
 use oxitide_audio::queue::{QueueItem, RepeatMode};
 use oxitide_core::{
     AlbumDetail, AlbumQuery, AlbumRef, AlbumSummary, ArtRef, ArtistDetail, ArtistLink, ArtistQuery,
-    ArtistRef, ArtistSummary, FavoriteRefs, FolderEntry, Library, Page, Paged, PlaylistRef,
-    SearchHits, Source, SourceError, SourceKey, SourceState, TrackQuery, TrackRef, TrackSummary,
+    ArtistRef, ArtistSummary, FavoriteRefs, FolderEntry, GenreHit, Library, Page, Paged,
+    PlaylistRef, SearchHits, Source, SourceError, SourceKey, SourceState, TrackQuery, TrackRef,
+    TrackSummary,
 };
 use oxitide_tidal::auth::{self, SessionInfo};
 use oxitide_tidal::client::TidalClient;
@@ -1850,6 +1851,9 @@ pub const LIBRARY_PAGE_MAX: u32 = 200;
 /// desktop bound alike; a longer text is refused, not cut short.
 pub const LIBRARY_TEXT_MAX_CHARS: usize = 200;
 
+/// The most genres a library read takes at once.
+pub const LIBRARY_GENRES_MAX: usize = 20;
+
 /// The longest folder id a library read takes, in bytes. An id is the hex form
 /// of a root and a folder path (two characters per byte, `oxitide-local`'s
 /// folder ids), so a path at Windows' 260-character limit takes about 1.2 KB
@@ -1892,14 +1896,25 @@ pub fn bounded_artist_query(mut query: ArtistQuery) -> ArtistQuery {
     query
 }
 
-/// Bounds a track query: the page is clamped, and a filter past
+/// Bounds a track query: the page is clamped, and a filter or a genre past
 /// `LIBRARY_TEXT_MAX_CHARS` is refused.
 pub fn bounded_track_query(mut query: TrackQuery) -> Result<TrackQuery, String> {
     if let Some(filter) = &query.filter {
         library_text("filter", filter)?;
     }
+    library_genre_names(&query.genres)?;
     query.page = library_page(query.page);
     Ok(query)
+}
+
+/// Refuses more genres than `LIBRARY_GENRES_MAX`, and one past `LIBRARY_TEXT_MAX_CHARS`.
+fn library_genre_names(genres: &[String]) -> Result<(), String> {
+    if genres.len() > LIBRARY_GENRES_MAX {
+        return Err(format!("at most {LIBRARY_GENRES_MAX} genres at once"));
+    }
+    genres
+        .iter()
+        .try_for_each(|genre| library_text("genre", genre))
 }
 
 /// Refuses a folder id past `LIBRARY_FOLDER_ID_MAX_BYTES`. `None` (the roots)
@@ -2030,13 +2045,15 @@ async fn tracks_of(
         .map_err(|error| library_failed(key.as_str(), error))
 }
 
-/// The genres a source's library holds, for the album genre filter (V2-D41).
+/// The genres of a source's library, for the genre filters (V2-D41), each with its number of
+/// tracks and albums; with `within`, those of the tracks that have all of these.
 #[tauri::command]
 pub async fn library_genres(
     state: State<'_, AppState>,
     source: SourceKey,
-) -> Result<Vec<String>, String> {
-    genres_of(&state.sources, &source)
+    within: Option<Vec<String>>,
+) -> Result<Vec<GenreHit>, String> {
+    genres_of(&state.sources, &source, &within.unwrap_or_default())
         .await
         .map_err(|error| call_failed(&state, error))
 }
@@ -2044,11 +2061,13 @@ pub async fn library_genres(
 async fn genres_of(
     registry: &SourceRegistry,
     key: &SourceKey,
-) -> Result<Vec<String>, SourceCallError> {
+    within: &[String],
+) -> Result<Vec<GenreHit>, SourceCallError> {
     let source = enabled_source(registry, key.as_str())?;
     let library = library_of(&*source, key.as_str())?;
+    library_genre_names(within).map_err(SourceCallError::Refused)?;
     library
-        .genres()
+        .genres(within)
         .await
         .map_err(|error| library_failed(key.as_str(), error))
 }
@@ -8107,9 +8126,13 @@ mod tests {
             })
         }
 
-        async fn genres(&self) -> Result<Vec<String>, SourceError> {
+        async fn genres(&self, _within: &[String]) -> Result<Vec<GenreHit>, SourceError> {
             self.library_read("genres".to_string())?;
-            Ok(vec!["Jazz".to_string()])
+            Ok(vec![GenreHit {
+                name: "Jazz".to_string(),
+                tracks: 1,
+                albums: 1,
+            }])
         }
 
         async fn folder(
@@ -8205,6 +8228,7 @@ mod tests {
             )],
             albums: Vec::new(),
             artists: Vec::new(),
+            genres: Vec::new(),
         }
     }
 
@@ -8748,11 +8772,30 @@ mod tests {
             filter: Some("f".repeat(201)),
             artist: None,
             album: None,
+            genres: Vec::new(),
             page: wide,
         });
         assert_eq!(
             tracks,
             Err("filter must be at most 200 characters".to_string())
+        );
+        let tracks = bounded_track_query(TrackQuery {
+            sort: TrackSort::Title,
+            direction: SortDirection::Descending,
+            filter: None,
+            artist: None,
+            album: None,
+            genres: vec!["Rock".into(), "g".repeat(201)],
+            page: wide,
+        });
+        assert_eq!(
+            tracks,
+            Err("genre must be at most 200 characters".to_string())
+        );
+        assert!(library_genre_names(&vec!["Rock".to_string(); LIBRARY_GENRES_MAX]).is_ok());
+        assert_eq!(
+            library_genre_names(&vec!["Rock".to_string(); LIBRARY_GENRES_MAX + 1]),
+            Err("at most 20 genres at once".to_string())
         );
     }
 
@@ -8813,12 +8856,13 @@ mod tests {
                 filter: Some("prodigy".into()),
                 artist: Some(ArtistRef::new("local", "3").unwrap()),
                 album: None,
+                genres: Vec::new(),
                 page: wide,
             },
         )
         .await
         .unwrap();
-        genres_of(&registry, &key).await.unwrap();
+        genres_of(&registry, &key, &[]).await.unwrap();
         folder_of(&registry, &key, None, wide).await.unwrap();
         folder_of(
             &registry,
@@ -8908,12 +8952,13 @@ mod tests {
                         filter: None,
                         artist: None,
                         album: None,
+                        genres: Vec::new(),
                         page,
                     },
                 )
                 .await
                 .unwrap_err(),
-                genres_of(&registry, &source).await.unwrap_err(),
+                genres_of(&registry, &source, &[]).await.unwrap_err(),
                 folder_of(&registry, &source, None, page).await.unwrap_err(),
                 album_of(&registry, &AlbumRef::new(key, "1").unwrap())
                     .await
@@ -8945,6 +8990,7 @@ mod tests {
                 filter: Some("f".repeat(201)),
                 artist: None,
                 album: None,
+                genres: Vec::new(),
                 page: Page {
                     offset: 0,
                     limit: 10,
@@ -8965,7 +9011,7 @@ mod tests {
         let broken =
             Arc::new(FakeSource::new("bad").failing_library(SourceError::Auth("expired".into())));
         let registry = fake_registry(vec![broken], &["bad"], &[]);
-        let error = genres_of(&registry, &SourceKey::new("bad").unwrap())
+        let error = genres_of(&registry, &SourceKey::new("bad").unwrap(), &[])
             .await
             .unwrap_err();
         assert_eq!(
@@ -8985,6 +9031,7 @@ mod tests {
                 tracks: vec![TrackSummary::new(TrackRef::tidal(1), "T", "A", 1)],
                 albums: Vec::new(),
                 artists: Vec::new(),
+                genres: Vec::new(),
             },
         };
         assert_eq!(
@@ -9001,6 +9048,7 @@ mod tests {
                     }],
                     "albums": [],
                     "artists": [],
+                    "genres": [],
                 },
             })
         );

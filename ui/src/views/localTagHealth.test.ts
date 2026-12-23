@@ -9,7 +9,9 @@ import type { TrackRef } from "../lib/refs";
 import { sources } from "../lib/sources.svelte";
 import { tagEditor } from "../lib/tagEditor.svelte";
 import { tagHealth } from "../lib/tagHealth.svelte";
-import { FIXES, indexed, issue, report } from "../lib/tagHealthFixtures";
+import { tagFix } from "../lib/tagFix.svelte";
+import { FIXES, edit, fix, indexed, issue, report } from "../lib/tagHealthFixtures";
+import { tagJobs } from "../lib/tagJobs.svelte";
 import type { Toasts } from "../lib/toasts.svelte";
 
 const mocks = vi.hoisted(() => ({
@@ -20,6 +22,7 @@ const mocks = vi.hoisted(() => ({
     localTagsIndexed: vi.fn(),
     localRescan: vi.fn(),
     localTagsWrite: vi.fn(),
+    localTagsPickCover: vi.fn(),
     localTagsRestore: vi.fn(),
   },
   listen: vi.fn(),
@@ -90,23 +93,38 @@ beforeEach(() => {
 afterEach(() => {
   menu.close();
   cleanup();
+  // The dialog and the line of jobs are the app's: a test leaves them empty.
+  tagFix.close();
+  tagJobs.settle(Number.MAX_SAFE_INTEGER);
   vi.restoreAllMocks();
   sources.apply([]);
 });
 
 const rowOf = (label: string) => screen.getByText(label).closest(".row") as HTMLElement;
 
-/// Runs one entry of a row's … menu.
-async function fromMenu(row: HTMLElement, label: string) {
-  await fireEvent.click(within(row).getByRole("button", { name: t("detail.moreActions") }));
-  const item = menu.open?.items.find((entry) => entry.label === label);
-  expect(item, `${label} in the menu`).toBeTruthy();
-  item?.run();
+const headOf = (label: string) => within(rowOf(label)).getByRole("button", { expanded: false });
+
+/// Opens a closed row and answers it: its text changes with it, so it is found by its state.
+async function openRow(label: string): Promise<HTMLElement> {
+  await fireEvent.click(headOf(label));
+  return screen.getByRole("button", { expanded: true, name: (_, node) => node.classList.contains("row-main") }).closest(".row") as HTMLElement;
+}
+
+/// Runs one entry of a row's menu, by a right click.
+async function fromMenu(label: string, item: string) {
+  await fireEvent.contextMenu(headOf(label));
+  const entry = menu.open?.items.find((candidate) => candidate.label === item);
+  expect(entry, `${item} in the menu`).toBeTruthy();
+  entry?.run();
   menu.close();
 }
 
+const saved = (refs: TrackRef[]) => ({ job: "j", saved: refs, failed: [], favorites_moved: [], album_moves: [] });
+const text = (node: Element) => node.textContent?.replace(/\s+/g, " ").trim();
+const change = (count: number) => t("tagHealth.bench.apply", { count });
+
 describe("the tag health page", () => {
-  it("groups the issues in sections, each heading with its count and explanation", async () => {
+  it("groups the issues in sections, each heading with its count", async () => {
     setup(
       report({
         issues: [
@@ -122,11 +140,11 @@ describe("the tag health page", () => {
       `${t("tagHealth.section.differs")} 1`,
       `${t("tagHealth.section.missing")} 2`,
     ]);
-    expect(screen.getByText(t("tagHealth.section.missingHelp"))).toBeTruthy();
     expect(screen.getByText(t("tagHealth.summary", { count: 3, tracks: 120 }))).toBeTruthy();
-    expect(within(rowOf("Group one")).getByText(t("tagHealth.found.noTitle", { count: 2 }))).toBeTruthy();
-    // An album's row says who it is by.
-    expect(within(rowOf("Group two")).getByText("Kansas")).toBeTruthy();
+    // An album's row says who it is by, after what is wrong.
+    const kind = t("tagHealth.kind.missingTitle");
+    expect(within(rowOf("Group one")).getByText(kind)).toBeTruthy();
+    expect(within(rowOf("Group two")).getByText(`${kind} · Kansas`)).toBeTruthy();
   });
 
   it("folds a section shut and open again", async () => {
@@ -139,66 +157,221 @@ describe("the tag health page", () => {
     expect(screen.getByText("Foldable")).toBeTruthy();
   });
 
-  it("shows the values found with their counts, and marks the one the fix writes", async () => {
+  it("shows each closed row's change: the old value, the new one and how many files", async () => {
+    const values = ["Punk Rock", "Punk-Rock", "punk rock"].map((value, index) => ({ value, count: 9 - index, files: [] }));
     setup(
       report({
         issues: [
-          issue("near_duplicate_genre", "Punk Rock", {
-            values: ["Punk Rock", "Punk-Rock", "punk rock", "Punkrock"].map((value, index) => ({
-              value,
-              count: 9 - index,
-              files: [],
-            })),
-            fix: FIXES.genreSpelling(),
-          }),
+          issue("near_duplicate_artist", "Punk", { values, fix: FIXES.genreSpelling() }),
+          issue("missing_year", "Undated"),
+          issue("not_reliable", "Odd files"),
         ],
       }),
     );
-    const row = (await screen.findByText("Punk-Rock")).closest(".row") as HTMLElement;
-    const chips = [...row.querySelectorAll(".value")];
-    expect(chips.map((chip) => chip.textContent?.replace(/\s+/g, " ").trim())).toEqual([
-      "Punk Rock 9",
-      "Punk-Rock 8",
-      "punk rock 7",
-      t("tagHealth.more", { count: 1 }),
-    ]);
-    expect(chips.map((chip) => chip.classList.contains("keep"))).toEqual([true, false, false, false]);
+    await screen.findByText("Punk");
+    const row = rowOf("Punk");
+    expect(within(row).getByText("Punk-Rock", { selector: "del" })).toBeTruthy();
+    expect(within(row).getByText("Punk Rock", { selector: "ins" })).toBeTruthy();
+    expect(within(row).getByText(t("tagHealth.more", { count: 1 }))).toBeTruthy();
+    expect(within(row).getByText(t("tagHealth.fileCount", { count: 2 }))).toBeTruthy();
+    // Nothing found and nothing to suggest: the user's to say.
+    expect(within(rowOf("Undated")).getByText(t("tagHealth.value.notSet"))).toBeTruthy();
+    expect(within(rowOf("Undated")).getByText(t("tagHealth.change.open"))).toBeTruthy();
+    expect(rowOf("Odd files").querySelector(".chip")).toBeNull();
   });
 
-  it("expands a row to its values with their counts, and to its files by title", async () => {
-    setup(
-      report({
-        issues: [
-          issue("inconsistent_year", "Expandable", {
-            files: ["local:a", "local:b", "local:c"],
-            values: [
-              { value: "1969", count: 2, files: ["local:a", "local:b"] },
-              { value: null, count: 1, files: ["local:c"] },
-            ],
-          }),
-        ],
-      }),
+  const smash = () =>
+    issue("inconsistent_year", "Smash", {
+      artist: "The Offspring",
+      files: ["local:a", "local:b", "local:c"],
+      values: [
+        { value: "1994", count: 2, files: ["local:a", "local:c"] },
+        { value: "2008", count: 1, files: ["local:b"] },
+      ],
+      fix: fix("most_common_value", [edit("b", { year: { set: "1994" } })], { value: "1994" }),
+    });
+
+  it("opens a row on its picker and the songs that change, and turns with the choice", async () => {
+    setup(report({ issues: [smash(), issue("missing_title", "Another")] }));
+    await screen.findByText("Smash");
+    const row = await openRow("Smash");
+    expect(within(row).getByText(t("tagHealth.kind.inconsistentYear"))).toBeTruthy();
+    expect(within(row).getByText("Smash · The Offspring")).toBeTruthy();
+    const tiles = (await within(row).findAllByRole("radio")).map((tile) => [text(tile), tile.getAttribute("aria-checked")]);
+    expect(tiles).toEqual([
+      [`1994 ${t("tagHealth.fileCount", { count: 2 })}`, "true"],
+      [`2008 ${t("tagHealth.fileCount", { count: 1 })}`, "false"],
+      [`${t("tagHealth.bench.other")} ${t("tagHealth.bench.typeIt")}`, "false"],
+    ]);
+    expect(within(row).getByText("Title of b")).toBeTruthy();
+    expect(within(row).queryByText("Title of a")).toBeNull();
+    expect(within(row).getByText(t("tagHealth.bench.already", { count: 2, value: "1994" }))).toBeTruthy();
+    expect(within(row).getByRole("button", { name: change(1) })).toBeTruthy();
+
+    await fireEvent.click(within(row).getByRole("radio", { name: /2008/ }));
+    expect(within(row).queryByText("Title of b")).toBeNull();
+    // The cover is the tick: a click leaves a song out, another takes it back in.
+    const song = within(row).getByRole("checkbox", { name: /Title of a/ });
+    await fireEvent.click(song);
+    expect(song.getAttribute("aria-checked")).toBe("false");
+    expect(within(song).getByText(t("tagHealth.bench.stays"))).toBeTruthy();
+    expect(within(row).getByRole("button", { name: change(1) })).toBeTruthy();
+
+    // One row is open at a time.
+    await openRow("Another");
+    expect(document.querySelectorAll(".row.open")).toHaveLength(1);
+  });
+
+  it("chooses with the arrow keys, which stop at the choice that asks for more", async () => {
+    setup(report({ issues: [smash()] }));
+    await screen.findByText("Smash");
+    const row = await openRow("Smash");
+    const [first] = await within(row).findAllByRole("radio");
+    await fireEvent.keyDown(first, { key: "ArrowRight" });
+    const second = within(row).getByRole("radio", { name: /2008/ });
+    expect(second.getAttribute("aria-checked")).toBe("true");
+    await waitFor(() => expect(document.activeElement).toBe(second));
+    await fireEvent.keyDown(second, { key: "ArrowRight" });
+    const other = within(row).getByRole("radio", { name: new RegExp(t("tagHealth.bench.other")) });
+    await waitFor(() => expect(document.activeElement).toBe(other));
+    expect(other.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("writes the picked songs at once, says so on the row, and forgets it when the check has run", async () => {
+    mocks.api.localTagsWrite.mockImplementation(async (_job: string, edits: { ref: TrackRef }[]) => saved(edits.map((entry) => entry.ref)));
+    setup(report({ issues: [smash()] }));
+    await screen.findByText("Smash");
+    const row = await openRow("Smash");
+    await fireEvent.click(await within(row).findByRole("radio", { name: /2008/ }));
+    expect(mocks.api.localTagsWrite).not.toHaveBeenCalled();
+    await fireEvent.click(within(row).getByRole("button", { name: change(2) }));
+    await waitFor(() => expect(mocks.api.localTagsWrite).toHaveBeenCalledTimes(1));
+    expect(mocks.api.localTagsWrite.mock.calls[0][1]).toEqual([edit("a", { year: { set: "2008" } }), edit("c", { year: { set: "2008" } })]);
+    const done = t("tagEditor.report.allSaved", { count: 2 });
+    await screen.findByText("Smash");
+    expect(await within(rowOf("Smash")).findByText(done)).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(headOf("Smash")));
+
+    mocks.api.localTagHealth.mockResolvedValue(report({ issues: [issue("missing_title", "Next")], computed_at: Date.now() + 1_000 }));
+    changed?.();
+    await screen.findByText("Next");
+    expect(screen.queryByText(done)).toBeNull();
+  });
+
+  it("goes on while files are written: the row shows how far, and one more change waits its turn", async () => {
+    const ends: (() => void)[] = [];
+    mocks.api.localTagsWrite.mockImplementation(
+      (_job: string, edits: { ref: TrackRef }[]) => new Promise((resolve) => ends.push(() => resolve(saved(edits.map((entry) => entry.ref))))),
     );
-    await fireEvent.click(await screen.findByRole("button", { name: /Expandable/ }));
-    expect(await screen.findByText("Title of a")).toBeTruthy();
-    expect(screen.getByText("Title of c")).toBeTruthy();
-    // On the row and among the details.
-    expect(screen.getAllByText("1969")).toHaveLength(2);
-    expect(screen.getAllByText(t("tagHealth.value.notSet"))).toHaveLength(2);
-    expect(screen.getByText(t("tagHealth.help.inconsistentYear"))).toBeTruthy();
-    expect(mocks.api.localTagsIndexed).toHaveBeenCalledWith(["local:a", "local:b", "local:c"]);
+    const other = issue("inconsistent_year", "Ignition", {
+      files: ["local:x", "local:y"],
+      values: [
+        { value: "1992", count: 1, files: ["local:x"] },
+        { value: "2008", count: 1, files: ["local:y"] },
+      ],
+      fix: fix("most_common_value", [edit("y", { year: { set: "1992" } })], { value: "1992" }),
+    });
+    // The same file as Smash's fix: what it says is about to change.
+    const same = issue("missing_title", "Same file", { files: ["local:b"] });
+    setup(report({ issues: [smash(), other, same] }));
+    await screen.findByText("Smash");
+    await fireEvent.click(await within(await openRow("Smash")).findByRole("button", { name: change(1) }));
+    expect(await within(rowOf("Smash")).findByText(t("tagEditor.saving", { done: 1, total: 1 }))).toBeTruthy();
+    await fireEvent.click(await within(await openRow("Ignition")).findByRole("button", { name: change(1) }));
+    expect(within(rowOf("Ignition")).getByText(t("tagHealth.bench.queued"))).toBeTruthy();
+    expect(mocks.api.localTagsWrite).toHaveBeenCalledTimes(1);
+    const blocked = await openRow("Same file");
+    await waitFor(() => expect((within(blocked).getByRole("button", { name: change(1) }) as HTMLButtonElement).disabled).toBe(true));
+
+    ends[0]();
+    await waitFor(() => expect(mocks.api.localTagsWrite).toHaveBeenCalledTimes(2));
+    expect(within(rowOf("Smash")).getByText(t("tagEditor.report.allSaved", { count: 1 }))).toBeTruthy();
+    await waitFor(() => expect((within(blocked).getByRole("button", { name: change(1) }) as HTMLButtonElement).disabled).toBe(false));
+    ends[1]();
+    await waitFor(() => expect(within(rowOf("Ignition")).getByText(t("tagEditor.report.allSaved", { count: 1 }))).toBeTruthy());
+  });
+
+  it("says on the row why a job was refused, and shows a file that failed in the dialog", async () => {
+    mocks.api.localTagsWrite.mockRejectedValueOnce(new Error("busy: another tag job is running"));
+    setup(report({ issues: [smash()] }));
+    await screen.findByText("Smash");
+    await fireEvent.click(await within(await openRow("Smash")).findByRole("button", { name: change(1) }));
+    expect(await within(rowOf("Smash")).findByText(t("tagEditor.fail.busy"))).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Opened again, it is as it was.
+    const row = await openRow("Smash");
+    expect(screen.queryByText(t("tagEditor.fail.busy"))).toBeNull();
+
+    const failed = { ref: "local:b", code: "read_only", field: null, reason: null, message: "english only", restorable: false };
+    mocks.api.localTagsWrite.mockResolvedValueOnce({ ...saved([]), failed: [failed] });
+    await fireEvent.click(await within(row).findByRole("button", { name: change(1) }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(t("tagEditor.fail.readOnly"))).toBeTruthy();
+  });
+
+  it("takes a typed value where nothing was found, and waits for one the field can hold", async () => {
+    setup(report({ issues: [issue("missing_year", "Undated", { files: ["local:a"] })] }));
+    await screen.findByText("Undated");
+    const row = await openRow("Undated");
+    const field = await within(row).findByLabelText(t("tagEditor.field.year"));
+    const button = within(row).getByRole("button", { name: change(1) }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    await fireEvent.input(field, { target: { value: "196" } });
+    expect(button.disabled).toBe(true);
+    await fireEvent.input(field, { target: { value: "1968" } });
+    expect(button.disabled).toBe(false);
+    expect(within(row).getByText("1968", { selector: "ins" })).toBeTruthy();
+  });
+
+  it("gives each song without a title a field, filled in from its file name", async () => {
+    mocks.api.localTagsWrite.mockImplementation(async (_job: string, edits: { ref: TrackRef }[]) => saved(edits.map((entry) => entry.ref)));
+    mocks.api.localTagsIndexed.mockImplementation(async (refs: TrackRef[]) =>
+      refs.map((ref) => indexed(ref, { title: null, file_name: `0${ref.slice(-1)} - Song ${ref.slice(-1)}.flac` })),
+    );
+    setup(report({ issues: [issue("missing_title", "Untitled", { files: ["local:1", "local:2"] })] }));
+    await screen.findByText("Untitled");
+    const row = await openRow("Untitled");
+    const fields = (await within(row).findAllByRole("textbox")) as HTMLInputElement[];
+    expect(fields.map((field) => field.value)).toEqual(["Song 1", "Song 2"]);
+    await fireEvent.input(fields[1], { target: { value: "Second" } });
+    await fireEvent.click(within(row).getByRole("button", { name: change(2) }));
+    await waitFor(() => expect(mocks.api.localTagsWrite).toHaveBeenCalled());
+    expect(mocks.api.localTagsWrite.mock.calls[0][1]).toEqual([edit("1", { title: { set: "Song 1" } }), edit("2", { title: { set: "Second" } })]);
+  });
+
+  it("asks for a cover image first where the folder has none", async () => {
+    mocks.api.localTagsPickCover.mockResolvedValueOnce(null).mockResolvedValueOnce({ token: "tok", mime: "image/png", size: 9, preview: null });
+    setup(report({ issues: [issue("missing_cover", "Zeit", { files: ["local:a"] })] }));
+    await screen.findByText("Zeit");
+    const row = await openRow("Zeit");
+    const ask = await within(row).findByRole("button", { name: t("tagHealth.cover.choose") });
+    await fireEvent.click(ask);
+    expect(within(row).getByRole("button", { name: t("tagHealth.cover.choose") })).toBeTruthy();
+    await fireEvent.click(ask);
+    expect(await within(row).findByRole("button", { name: change(1) })).toBeTruthy();
+    expect(mocks.api.localTagsWrite).not.toHaveBeenCalled();
+  });
+
+  it("explains files it leaves alone, and offers nothing to write", async () => {
+    setup(report({ issues: [issue("not_reliable", "Odd files")] }));
+    await screen.findByText("Odd files");
+    const row = await openRow("Odd files");
+    expect(await within(row).findByText(t("tagHealth.help.notReliable"))).toBeTruthy();
+    expect(within(row).queryByRole("checkbox")).toBeNull();
+    expect(within(row).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? "head")).toEqual(["head", t("detail.moreActions")]);
   });
 
   it("keeps a row open across the refresh the backend's event brings", async () => {
-    setup(report({ issues: [issue("inconsistent_year", "Persisting")] }));
-    await fireEvent.click(await screen.findByRole("button", { name: /Persisting/ }));
-    await screen.findByText("Title of Persisting-1");
-    mocks.api.localTagHealth.mockResolvedValue(
-      report({ issues: [issue("inconsistent_year", "Persisting"), issue("missing_title", "Another")] }),
-    );
+    setup(report({ issues: [smash()] }));
+    await screen.findByText("Smash");
+    const row = await openRow("Smash");
+    await fireEvent.click(await within(row).findByRole("radio", { name: /2008/ }));
+    mocks.api.localTagHealth.mockResolvedValue(report({ issues: [smash(), issue("missing_title", "Another")] }));
     changed?.();
     await screen.findByText("Another");
-    expect(screen.getByText("Title of Persisting-1")).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("radio", { name: /2008/ }).getAttribute("aria-checked")).toBe("true"));
+    expect(screen.getByText("Title of a")).toBeTruthy();
   });
 
   it("opens the editor on the issue's files with the fix's change prefilled", async () => {
@@ -212,56 +385,17 @@ describe("the tag health page", () => {
       }),
     );
     await screen.findByText("Fixable Year");
-    const edit = t("tagHealth.action.editTags");
-
-    // Behind the fix, in the row's menu.
-    await fromMenu(rowOf("Fixable Year"), edit);
+    const editTags = t("tagHealth.action.editTags");
+    await fromMenu("Fixable Year", editTags);
     expect(tagEditor.open).toHaveBeenLastCalledWith(["local:a", "local:b"], { prefill: { year: { set: "1969" } } });
     // Each file has its own number: nothing single to prefill.
-    await fromMenu(rowOf("Revolver"), edit);
+    await fromMenu("Revolver", editTags);
     expect(tagEditor.open).toHaveBeenLastCalledWith(["local:c"], { prefill: undefined });
-    // No fix at all: the editor leads, and opens on the files as they are.
-    await fireEvent.click(within(rowOf("Untitled one")).getByRole("button", { name: edit }));
+    // No fix at all: the editor opens on the files as they are, from the open row's button too.
+    const row = await openRow("Untitled one");
+    await fireEvent.click(within(row).getByRole("button", { name: t("detail.moreActions") }));
+    menu.open?.items.find((item) => item.label === editTags)?.run();
     expect(tagEditor.open).toHaveBeenLastCalledWith(["local:d"], { prefill: undefined });
-  });
-
-  it("offers the one-click fix, worded as its change, only where there is one", async () => {
-    setup(
-      report({
-        issues: [issue("inconsistent_year", "Offers it", { fix: FIXES.year() }), issue("missing_title", "Offers none")],
-      }),
-    );
-    await screen.findByText("Offers it");
-    const setYear = t("tagHealth.fixTo.year", { value: "1969" });
-    const button = within(rowOf("Offers it")).getByRole("button", { name: setYear });
-    // The whole change is the tooltip too, for a value cut by the ellipsis.
-    expect(button.getAttribute("title")).toBe(setYear);
-    expect(within(rowOf("Offers none")).queryByRole("button", { name: /^Set |Fix now/ })).toBeNull();
-  });
-
-  it("shows the exact change and its files before writing, then writes the fix's edits unchanged", async () => {
-    const entry = issue("inconsistent_year", "Dialog Year", { fix: FIXES.year() });
-    mocks.api.localTagsWrite.mockResolvedValue({
-      job: "j",
-      saved: ["local:a", "local:b"],
-      failed: [],
-      favorites_moved: [],
-      album_moves: [],
-    });
-    setup(report({ issues: [entry] }));
-    await screen.findByText("Dialog Year");
-    await fireEvent.click(
-      within(rowOf("Dialog Year")).getByRole("button", { name: t("tagHealth.fixTo.year", { value: "1969" }) }),
-    );
-    const dialog = await screen.findByRole("dialog", { name: t("tagHealth.fix.title") });
-    expect(await within(dialog).findByText(t("tagEditor.field.year"))).toBeTruthy();
-    expect(await within(dialog).findByText("1969", { selector: "ins" })).toBeTruthy();
-    expect(mocks.api.localTagsWrite).not.toHaveBeenCalled();
-
-    await fireEvent.click(within(dialog).getByRole("button", { name: t("tagHealth.fix.apply") }));
-    await waitFor(() => expect(mocks.api.localTagsWrite).toHaveBeenCalledTimes(1));
-    expect(mocks.api.localTagsWrite.mock.calls[0][1]).toBe(entry.fix?.edits);
-    expect(await within(dialog).findByText(t("tagEditor.report.allSaved", { count: 2 }))).toBeTruthy();
   });
 
   it("ignores an issue by its subject and kind, and brings it back with Undo", async () => {
@@ -269,7 +403,7 @@ describe("the tag health page", () => {
     const old = issue("inconsistent_year", "Old news", { subject: "local:album-old" });
     setup(report({ issues: [entry], ignored: [old] }));
     await screen.findByText("Ignorable");
-    await fromMenu(rowOf("Ignorable"), t("tagHealth.action.ignore"));
+    await fromMenu("Ignorable", t("tagHealth.action.ignore"));
     expect(mocks.api.localTagHealthIgnore).toHaveBeenCalledWith("folder:1f", "missing_title");
 
     // The Ignored section is collapsed until opened.
@@ -284,7 +418,7 @@ describe("the tag health page", () => {
     mocks.api.localTagHealthIgnore.mockRejectedValue("library is busy");
     const { toasts } = setup(report({ issues: [issue("missing_title", "Ignorable too")] }));
     await screen.findByText("Ignorable too");
-    await fromMenu(rowOf("Ignorable too"), t("tagHealth.action.ignore"));
+    await fromMenu("Ignorable too", t("tagHealth.action.ignore"));
     await waitFor(() => expect(toasts.show).toHaveBeenCalledWith("library is busy", { severity: "error" }));
   });
 
@@ -308,23 +442,27 @@ describe("the tag health page's hints and its own buttons", () => {
   const hint = (label: string, artist: string, id: string) =>
     issue("maybe_compilation", label, { artist, subject: `local:hint-${id}`, fix: FIXES.compilation(id) });
 
-  it("lists likely compilations as one row that is not counted, and opens them with a tick each", async () => {
+  it("lists likely compilations as one row that is not counted, and marks the ticked ones", async () => {
+    mocks.api.localTagsWrite.mockImplementation(async (_job: string, edits: { ref: TrackRef }[]) => saved(edits.map((entry) => entry.ref)));
     const hints = [hint("Greatest Hits", "Kansas", "k"), hint("Greatest Hits", "Aerosmith", "s"), hint("Smash Hits", "Hendrix", "h")];
     setup(report({ issues: [], hints }));
-    expect(await screen.findByText(t("tagHealth.compilations.found", { count: 3 }))).toBeTruthy();
+    const title = t("tagHealth.compilations.found", { count: 3 });
+    await screen.findByText(title);
     // Nothing to fix, whatever the hints say.
     expect(screen.getByText(t("tagHealth.empty.clean"))).toBeTruthy();
     expect(screen.getByText("Greatest Hits · Kansas")).toBeTruthy();
-    expect(screen.getByText("Smash Hits")).toBeTruthy();
-    await fireEvent.click(screen.getByRole("button", { name: t("tagHealth.compilations.open") }));
-    const dialog = await screen.findByRole("dialog", { name: t("tagHealth.compilations.title") });
-    expect(within(dialog).getAllByRole("checkbox")).toHaveLength(3);
+    const row = await openRow(title);
+    expect(within(row).getByText(t("tagHealth.compilations.intro"))).toBeTruthy();
+    await fireEvent.click(within(row).getByRole("checkbox", { name: /Kansas/ }));
+    await fireEvent.click(within(row).getByRole("button", { name: t("tagHealth.compilations.apply", { count: 2 }) }));
+    await waitFor(() => expect(mocks.api.localTagsWrite).toHaveBeenCalled());
+    expect(mocks.api.localTagsWrite.mock.calls[0][1]).toEqual([edit("s", { compilation: { set: true } }), edit("h", { compilation: { set: true } })]);
   });
 
   it("ignores every hint of the row at once", async () => {
     setup(report({ issues: [], hints: [hint("Best Of A", "A", "a"), hint("Best Of B", "B", "b")] }));
     await screen.findByText("Best Of A");
-    await fromMenu(rowOf("Best Of A"), t("tagHealth.action.ignore"));
+    await fromMenu("Best Of A", t("tagHealth.action.ignore"));
     await waitFor(() => expect(mocks.api.localTagHealthIgnore).toHaveBeenCalledTimes(2));
     expect(mocks.api.localTagHealthIgnore).toHaveBeenLastCalledWith("local:hint-b", "maybe_compilation");
   });
@@ -343,17 +481,22 @@ describe("the tag health page's hints and its own buttons", () => {
     expect(within(dialog).getAllByRole("checkbox")).toHaveLength(2);
   });
 
-  it("opens Tidy genres from the several-genres row, which has no Edit tags", async () => {
-    const values = [
-      { value: "Pop, Rock", count: 2, files: ["local:a", "local:b"] as TrackRef[], parts: [{ name: "Pop", keep: false }, { name: "Rock", keep: true }] },
-    ];
-    setup(report({ issues: [issue("several_genres", "", { subject: "genres", files: values[0].files, values })] }));
-    const row = (await screen.findByText("Pop, Rock")).closest(".row") as HTMLElement;
-    await fireEvent.click(within(row).getByRole("button", { name: t("detail.moreActions") }));
-    expect(menu.open?.items.map((item) => item.id)).toEqual(["ignore"]);
-    menu.close();
-    await fireEvent.click(within(row).getByRole("button", { name: t("tagHealth.tidy.open") }));
-    expect(await screen.findByRole("dialog", { name: t("tagHealth.tidy.title") })).toBeTruthy();
+  it("keeps a genre spelled two ways among the hints, with its own row and the same answer", async () => {
+    const punk = issue("near_duplicate_genre", "Punk Rock", {
+      files: ["local:a", "local:b"],
+      values: [
+        { value: "Punk Rock", count: 1, files: ["local:a"] },
+        { value: "Punk-Rock", count: 1, files: ["local:b"] },
+      ],
+      fix: fix("most_common_spelling", [edit("b", { genres: { set: ["Punk Rock"] } })], { value: "Punk Rock" }),
+    });
+    setup(report({ issues: [], hints: [punk, hint("Best Of A", "A", "a")] }));
+    const name = await screen.findByText("Punk Rock", { selector: ".label" });
+    expect(screen.getByText(t("tagHealth.empty.clean"))).toBeTruthy();
+    expect(name.closest("section")?.querySelector("h3")?.textContent).toBe(t("tagHealth.section.look"));
+    await fireEvent.click(name.closest("button") as HTMLElement);
+    expect((await screen.findAllByRole("radio")).map((tile) => tile.getAttribute("aria-checked"))).toEqual(["true", "false"]);
+    expect(screen.getByRole("button", { name: change(1) })).toBeTruthy();
   });
 
   it("asks for a rescan, and waits while one runs", async () => {

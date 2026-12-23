@@ -359,6 +359,24 @@
   text-shadow: none;
 }
 
+/* Local's track filter holds genres beside its text (GenreTagFilter): the whole
+   field is the display, the text in it bare, and the grey ending of the genre
+   Tab would add is unlit segments in the text's own type. */
+:root[data-mode="rack"] .rack-main .genre-filter .field {
+  background: var(--rack-vfd-bg);
+}
+:root[data-mode="rack"] .rack-main .genre-filter .text input {
+  min-height: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+:root[data-mode="rack"] .rack-main .genre-filter .ending {
+  color: var(--rack-vfd);
+  font: 700 12px/28px var(--font-ui);
+  letter-spacing: 0.06em;
+  opacity: 0.45;
+}
 /* ---- Toggles: square indicator lamps ---- */
 :root[data-mode="rack"] .rack-main input[type="checkbox"] {
   appearance: none;
@@ -738,4 +756,13 @@
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+}
+
+/* Toasts: their fill is a wash made for glass, and there is no blur here, so the keys under one
+   showed through its text. The wash goes on the opaque sheet the menus use. */
+:root[data-mode="rack"] .toast {
+  background:
+    linear-gradient(var(--surface-3), var(--surface-3)) padding-box,
+    linear-gradient(var(--surface-float), var(--surface-float)) padding-box,
+    var(--edge-lit) border-box;
 }

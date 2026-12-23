@@ -161,6 +161,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   e("updates-check", "system", "settings.section.updates", "settings.updatesCheck.label", "settings.keywords.updatesCheck"),
   e("updates-start", "system", "settings.section.updates", "settings.updatesStart.label", "settings.keywords.updatesStart"),
   e("release-notes", "system", "settings.section.updates", "updates.releaseNotes", "settings.keywords.releaseNotes"),
+  e("welcome", "system", "settings.section.updates", "settings.welcome.label", "settings.keywords.welcome"),
   e("logs", "system", "settings.section.troubleshooting", "settings.logs.label", "settings.keywords.logs"),
   e("diagnostics", "system", "settings.section.troubleshooting", "settings.diagnostics.label", "settings.keywords.diagnostics"),
   e("media-controls", "system", "settings.section.mediaKeysAndHotkeys", "settings.mediaControls.label", "settings.keywords.mediaControls"),

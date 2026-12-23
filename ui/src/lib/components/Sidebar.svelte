@@ -37,6 +37,7 @@
   import SourceNav from "./SourceNav.svelte";
   import TreeRow from "./TreeRow.svelte";
   import UpdateBadge from "./UpdateBadge.svelte";
+  import { arrangeRequest } from "../shellRequests.svelte";
   import { updates } from "../updates.svelte";
   import { t } from "../i18n.svelte";
 
@@ -258,6 +259,14 @@
     await tick();
     doneButton?.focus();
   }
+
+  // The Welcome screen's "Arrange my sidebar".
+  $effect(() => {
+    if (rail || !arrangeRequest.pending) return;
+    untrack(() => {
+      if (arrangeRequest.take()) void startArranging();
+    });
+  });
 
   async function stopArranging() {
     arranging = false;

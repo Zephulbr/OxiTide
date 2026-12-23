@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import {
     volumeDisplayRows,
     type VolumeSection,
@@ -59,6 +59,7 @@
     fill = false,
     showAlbum = true,
     showFilter = true,
+    filterBar,
     compact = false,
     /// Multi-volume album groups (album page); ignored while a sort/filter is
     /// engaged. Grouped lists render whole (no virtualization) and section
@@ -107,6 +108,8 @@
     /// Render the filter/status toolbar above the table. Views that surface
     /// the filter in their header (playlist) pass false.
     showFilter?: boolean;
+    /// The page's own filter in the toolbar, in place of the plain one (Local's genre tags).
+    filterBar?: Snippet;
     /// A short preview list (search overview): no toolbar, header, number or
     /// quality column; the artists sit under the title, and the album column
     /// shows only while the list is wide enough for it.
@@ -715,7 +718,7 @@
 
 {#if !compact}
   <div class="table-tools">
-    {#if showFilter}<TrackFilter {view} />{/if}
+    {#if filterBar}{@render filterBar()}{:else if showFilter}<TrackFilter {view} />{/if}
     <SortBar {view} keys={sortKeys} />
     {#if playingIndex >= 0}
       <button

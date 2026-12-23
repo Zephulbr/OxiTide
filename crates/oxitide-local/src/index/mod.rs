@@ -25,6 +25,7 @@
 //! blocking context, not from an async runtime thread (V2-D23).
 
 mod fetched;
+mod genres;
 mod read;
 mod schema;
 mod write;

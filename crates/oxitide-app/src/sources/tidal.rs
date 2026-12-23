@@ -226,6 +226,8 @@ impl Search for TidalSource {
                 .take(limit)
                 .map(artist_summary_of)
                 .collect(),
+            // TIDAL's search has no genres.
+            genres: Vec::new(),
         })
     }
 }
