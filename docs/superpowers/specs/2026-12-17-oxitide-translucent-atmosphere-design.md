@@ -249,7 +249,7 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
   colour (`--player-veil`), and the queue card 82 % (`--surface-float`). That is why the sidebar
   shows the page's colours and the queue barely does.
   - **Dim:** how much room colour lies over the blurred page in those panels. One value for all
-    three, 55 % by default (owner, 2026-12-22).
+    three, 45 % by default (owner, 2026-12-23; 55 % before the panels were made brighter).
   - **Blur:** the blur radius, 28 px by default (owner, 2026-12-22; 18 px today). It drives
     `--glass-blur`, so menus, dialogs and toasts follow it. They keep their own fills,
     because they are small and must stay readable.
@@ -287,7 +287,7 @@ In **Look & feel**:
 - **Grain**, a switch, in Atmosphere and Glass. On by default (owner).
 
 In **Window layout**, beside the controls it already has:
-- **Panel dim** (10–90 %, 55) and **Panel blur** (10–60 px, 28), in Atmosphere and Glass (TA-D11).
+- **Panel dim** (10–90 %, 45) and **Panel blur** (10–60 px, 28), in Atmosphere and Glass (TA-D11).
 - The card's one preview shows them. It is drawn closer than before, at the proportions of a
   1000 × 625 window (owner), with covers and text for the panels to lie over, and with their real
   glass. Moving either slider outlines the panels it changes, and opens the hover sidebar if that is

@@ -945,7 +945,7 @@ impl Default for UiConfig {
             sidebar_record_size: SidebarRecordSize::Large,
             sidebar_record_fade: SidebarRecordFade::Long,
             grain: true,
-            panel_dim: 55,
+            panel_dim: 45,
             panel_blur: 28,
             close_to_tray: true,
             device_icons: true,
@@ -2142,7 +2142,7 @@ duration_ms = 4000
         assert_eq!(config.ui.sidebar_record_size, SidebarRecordSize::Large);
         assert_eq!(config.ui.sidebar_record_fade, SidebarRecordFade::Long);
         assert!(config.ui.grain);
-        assert_eq!((config.ui.panel_dim, config.ui.panel_blur), (55, 28));
+        assert_eq!((config.ui.panel_dim, config.ui.panel_blur), (45, 28));
         let _ = fs::remove_dir_all(dir);
     }
 
