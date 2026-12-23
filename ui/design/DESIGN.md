@@ -2053,7 +2053,7 @@ as a cover's does).
   the window's. Where it reaches up to the caption buttons it keeps clear of them. A press beside it closes it.
 - **Start:** the title (44/750) and one line at the left, the accent key *Show me around* and *Close* at the right. The
   **stack** is History's album fan at a larger size: each sleeve behind the front one 8% smaller and 12% dimmer, as wide
-  as the panel (307px a side at its largest) and shorter when that is short. Pointing opens the stack a little and brings a
+  as the panel (276px a side at its largest, with six) and shorter when that is short. Pointing opens the stack a little and brings a
   sleeve forward (380ms); leaving closes it around that one. Sleeves are drawn art with square corners, as albums have,
   dealt out from a pile at first (680ms). Under it one caption, the front feature's: its name (26 display, 21 in a small
   panel) over one line (17, or 15), both in `--text`. All captions share one place, so longer words move nothing; the old
@@ -2067,10 +2067,15 @@ as a cover's does).
   steps, set like lyrics: 21px/700, or 17, the lit one at full strength, the others at 60%. The steps play one after another (at least 3.2s each) until a click
   or a key. In a sketch only what works is lit; the rest is dimmed to 38%. One accent key a page (*try it*; on the last page *Get started*). Where
   the shell has no such part (Rack), a muted line with an `info` icon says where it is, in that key's place.
+- **Mixes** has the sidebar (Local open, *Mixes* lit as the open page) and, under the words, a row of four mix cards
+  (`MixCover`'s mosaic and `FlowCover`) or the opened mix's header (its cover, title and *Save as playlist*; Play and
+  Shuffle dimmed, as icons only: their words need the room in many languages). The words keep that height (`--shelf`,
+  172px, or 110 in a small panel) clear. New picks
+  change the covers one after another (420ms, 70ms apart).
 - **The line:** 1.5px accent from the lit step to a ring round the part (1.5px at 85%, 9% fill), drawn in 340ms, ending
   in an open arrow turned the way the line arrives. It never crosses the steps' text or an open menu, and stays on
   its part while that moves or scrolls.
-- **The small stack:** 54px sleeves in the top right corner, the same elements in one transform (560ms). A record out of
+- **The small stack:** 54px sleeves in the top right corner, 19px of each other one showing, the same elements in one transform (560ms). A record out of
   its sleeve means "this page is open", like the sidebar's "now playing": only that sleeve's is out, and none on the
   start. Pointing at another lifts it 14% and turns *Up next* into *Go to*. *Up next* is a raised key with a chevron.
 - Reduced motion: no deal, no glides, the line at once; the steps still change what they show. Contrast themes: no room,

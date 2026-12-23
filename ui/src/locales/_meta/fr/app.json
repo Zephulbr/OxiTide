@@ -9749,6 +9749,31 @@
     "source": "0af39985",
     "draft": "dce6eb44"
   },
+  "welcome.mixes.text": {
+    "status": "machine",
+    "source": "02fa66dd",
+    "draft": "e960b993"
+  },
+  "welcome.mixes.step1": {
+    "status": "machine",
+    "source": "1434ea71",
+    "draft": "9b61b434"
+  },
+  "welcome.mixes.step2": {
+    "status": "machine",
+    "source": "25f1e27e",
+    "draft": "21a3a76c"
+  },
+  "welcome.mixes.step3": {
+    "status": "machine",
+    "source": "cd6298eb",
+    "draft": "e0a8c14e"
+  },
+  "welcome.mixes.try": {
+    "status": "machine",
+    "source": "ee4d44e7",
+    "draft": "118dcdfc"
+  },
   "welcome.sample.playlist1": {
     "status": "machine",
     "source": "19ae2357",

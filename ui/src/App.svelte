@@ -811,7 +811,7 @@
   /// The Welcome screen's features this shell has a place for. Rack has no sidebar to arrange, and
   /// its amplifier has no output menu.
   const welcomeLandings = $derived<readonly FeatureId[]>(
-    appearance.rackShell ? ["music", "playlists"] : ["music", "sidebar", "connect", "playlists"],
+    appearance.rackShell ? ["music", "playlists", "mixes"] : ["music", "sidebar", "connect", "playlists", "mixes"],
   );
 
   /// The Welcome screen opened by itself and has closed: say where to find it again, once no dialog is
@@ -859,6 +859,9 @@
         break;
       case "playlists":
         playlistActions.openCreateOxitide();
+        break;
+      case "mixes":
+        nav.goto({ name: "local-mixes" });
         break;
     }
   }

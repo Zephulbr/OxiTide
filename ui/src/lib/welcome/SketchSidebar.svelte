@@ -25,10 +25,21 @@
   import type { SketchProps, Target } from "./features";
   import WelcomeArt, { type WelcomeArtId } from "./WelcomeArt.svelte";
 
-  /// The sidebar, for "Arrange your sidebar" and "OxiTide playlists": at its real place and size, with
+  /// The sidebar, for "Arrange your sidebar", "OxiTide playlists" and "Mixes" (`SketchMixes`): at its real place and size, with
   /// made-up contents. Arranging is the app's own (`SidebarArrange`) over a layout that is kept
   /// nowhere, so dragging, the eyes and Stacked or Switcher work without touching the real sidebar.
-  let { feature, cue, onstep, onpoint, onacted }: SketchProps & { feature: "sidebar" | "playlists" } = $props();
+  let {
+    feature,
+    cue,
+    onstep,
+    onpoint,
+    onacted,
+    mixes,
+  }: SketchProps & {
+    feature: "sidebar" | "playlists" | "mixes";
+    /// Local's Mixes page: whether it is open, the mix kept as a playlist, and a click on its row.
+    mixes?: { open: boolean; kept: { name: MessageKey; decade?: string; count: number } | null; onopen: () => void };
+  } = $props();
 
   const CAPS = { search: true, library: true, favorites: true, lyrics: true, artwork: true, tag_editing: false };
   const SOURCES: readonly SourceEntry[] = [
@@ -47,6 +58,8 @@
   interface SketchPlaylist {
     id: string;
     name: MessageKey;
+    /// For a decade's mix, whose name takes one.
+    decade?: string;
     count: number;
     art: WelcomeArtId | null;
   }
@@ -62,10 +75,12 @@
 
   let root = $state<HTMLElement | null>(null);
   let layout = $state.raw(fresh());
-  let order = $state.raw<readonly string[]>(["tidal", "local"]);
-  let open = $state<string | null>("tidal");
+  /// Local first for "Mixes", so its pages are in sight.
+  const local = untrack(() => feature === "mixes");
+  let order = $state.raw<readonly string[]>(local ? ["local", "tidal"] : ["tidal", "local"]);
+  let open = $state<string | null>(local ? "local" : "tidal");
   let arranging = $state(false);
-  let playlists = $state.raw<readonly SketchPlaylist[]>(PLAYLISTS);
+  let playlists = $state.raw<readonly SketchPlaylist[]>(local ? PLAYLISTS.slice(0, 1) : PLAYLISTS);
   /// The section the user moved or hid last: the line goes to that one.
   let hand = "local";
   /// The dragged tracks are over the new playlist.
@@ -213,7 +228,19 @@
     cues.after(1480, land);
   }
 
+  // A kept mix comes in at the top, as a new playlist does.
+  $effect(() => {
+    const kept = mixes?.kept ?? null;
+    untrack(() => {
+      if (!local || (kept !== null) === playlists.some((entry) => entry.id === NEW_ID)) return;
+      const rest = PLAYLISTS.slice(0, 1);
+      void change(() => (playlists = kept ? [{ id: NEW_ID, art: "ripple", ...kept }, ...rest] : rest));
+    });
+  });
+
   const ACTS: Record<typeof feature, readonly ((act: boolean) => void)[]> = {
+    // `SketchMixes` acts these out.
+    mixes: [],
     sidebar: [
       () => void change(() => reset(), PENCIL),
       (act) => {
@@ -342,7 +369,7 @@
         {#if playlist.art}<WelcomeArt id={playlist.art} />{:else}<Icon name="list-music" size={18} />{/if}
       </span>
       <span class="text">
-        <span class="label">{t(playlist.name)}</span>
+        <span class="label">{t(playlist.name, playlist.decade ? { decade: playlist.decade } : undefined)}</span>
         <span class="count tnum">{t("common.trackCount", { count: playlist.count })}</span>
       </span>
     </div>
@@ -354,7 +381,11 @@
   {@const catalog = pageCatalog(entry.kind)}
   {#if catalog}
     {#each shownPages(layout.pages(entry.key, entry.kind)) as key (key)}
-      <div class="nav-item"><Icon name={catalog.pages[key].icon} size={20} /><span class="label">{catalog.pages[key].label}</span></div>
+      {#if mixes && key === "local-mixes"}
+        <button class="nav-item" class:open={mixes.open} aria-current={mixes.open ? "page" : undefined} data-part="mixes" onclick={mixes.onopen}><Icon name={catalog.pages[key].icon} size={20} /><span class="label">{catalog.pages[key].label}</span></button>
+      {:else}
+        <div class="nav-item"><Icon name={catalog.pages[key].icon} size={20} /><span class="label">{catalog.pages[key].label}</span></div>
+      {/if}
     {/each}
   {/if}
 {/snippet}
@@ -522,6 +553,11 @@
     border-radius: var(--radius-control);
     color: var(--text-muted);
     text-align: left;
+  }
+  button.nav-item:hover,
+  .nav-item.open {
+    background: var(--surface-2);
+    color: var(--text);
   }
   .nav-item :global(svg) {
     flex: none;

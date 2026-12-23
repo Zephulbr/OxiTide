@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import cargo from "../../../../Cargo.toml?raw";
 import { createCues } from "./cues";
 import { FEATURES, WAITING } from "./features";
-import { places, pose, sleeveAt, stackWidth } from "./stack";
+import { cornerWidth, places, pose, sleeveAt, stackWidth } from "./stack";
 import { wire, type Box } from "./wire";
 
 const N = FEATURES.length;
@@ -23,6 +23,11 @@ describe("the stack", () => {
     for (let front = 0; front < N; front += 1) {
       expect(places("rest", front, N, W)[N + W - 1] + 1).toBeLessThanOrEqual(stackWidth(N, W) + 1e-9);
     }
+  });
+
+  it("is as wide in the corner as its features' sleeves", () => {
+    expect(cornerWidth(1)).toBe(1);
+    expect(cornerWidth(N)).toBeCloseTo(places("small", 0, N, W)[N - 1] + 1);
   });
 
   it("steps down as History's fan does, each side keeping its outer edge", () => {
@@ -56,9 +61,10 @@ describe("the stack", () => {
       }
       return seen;
     };
-    const xs = Array.from({ length: 280 }, (_, i) => i / 100);
-    expect(sweep(xs, 0)).toEqual([1, 2, 3]);
-    expect(sweep([...xs].reverse(), 3)).toEqual([2, 1, 0]);
+    const xs = Array.from({ length: Math.floor(stackWidth(N, W) * 100) }, (_, i) => i / 100);
+    const others = Array.from({ length: N - 1 }, (_, i) => i + 1);
+    expect(sweep(xs, 0)).toEqual(others);
+    expect(sweep([...xs].reverse(), N - 1)).toEqual(others.map((i) => i - 1).reverse());
   });
 });
 
@@ -97,6 +103,24 @@ describe("the line", () => {
     const [a, tip, b] = arrow(line.arrow);
     expect(tip).toEqual([680, 589]);
     expect(Math.max(a[1], b[1])).toBeLessThan(tip[1]);
+  });
+
+  it("drops straight from words that reach over the part", () => {
+    const line = wire({ target: { x: 280, y: 400, w: 100, h: 50 }, first: text, last: text, clear: 400, arrival: "above" });
+    expect(line.path.startsWith("M330 234 ")).toBe(true);
+    const [a, tip, b] = arrow(line.arrow);
+    expect(tip).toEqual([330, 399]);
+    expect((a[0] + b[0]) / 2).toBeCloseTo(330);
+  });
+
+  it("goes down beside the words to what stands below them", () => {
+    const words: Box = { x: 330, y: 200, w: 400, h: 28 };
+    const line = wire({ target: { x: 320, y: 420, w: 580, h: 190 }, first: words, last: words, clear: 760, arrival: "under" });
+    // Its way down is between the sidebar (248) and the words.
+    expect(line.path).toContain("M316 214 Q296 214 296 232 V442");
+    const [a, tip, b] = arrow(line.arrow);
+    expect(tip).toEqual([319, 484]);
+    expect(Math.max(a[0], b[0])).toBeLessThan(tip[0]);
   });
 
   it("goes round the open menu to the quality badge", () => {
@@ -170,7 +194,7 @@ describe("done with a step", () => {
 });
 
 describe("the features", () => {
-  // Tag editor and Mixes are blank sleeves for now (owner, 2026-12-21): 2.0 must not ship with them.
+  // The Tag editor is a blank sleeve for now (owner, 2026-12-23): 2.0 must not ship with it.
   it("have no sleeve waiting for its page in a release", () => {
     const version = /^version = "([^"]+)"/m.exec(cargo)?.[1] ?? "";
     expect(version).toMatch(/^\d+\.\d+\.\d+/);
