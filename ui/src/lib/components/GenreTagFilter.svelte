@@ -514,7 +514,7 @@
     margin: 0;
     padding: 0;
     overflow-x: auto;
-    border-radius: 7px;
+    border-radius: 999px;
     list-style: none;
     scrollbar-width: none;
   }
@@ -527,8 +527,8 @@
     align-items: center;
     gap: 4px;
     height: 28px;
-    padding: 0 4px 0 10px;
-    border-radius: 7px;
+    padding: 0 4px 0 12px;
+    border-radius: 999px;
     background: color-mix(in srgb, var(--accent) 17%, transparent);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
     font-size: 13px;
@@ -537,7 +537,7 @@
   .tags button {
     width: 20px;
     height: 20px;
-    border-radius: 5px;
+    border-radius: 50%;
   }
   .tags button:hover {
     background: var(--surface-3);
@@ -579,7 +579,7 @@
     top: var(--H);
     left: 50%;
     width: 100%;
-    padding: 1px 8px 9px;
+    padding: 1px 6px 9px;
     /* Never past the outline while that is on its way. */
     clip-path: inset(0 0 max(0px, 100% - var(--offer-open) * var(--offer-h)) 0);
     opacity: 0;
@@ -670,14 +670,14 @@
     font-size: 11.5px;
     font-weight: 500;
   }
-  /* Dashed is an offer, solid is a tag. */
+  /* Dashed is an offer, solid is a tag; both round, as the keys on Explore's lip. */
   .offers .offer {
     flex: none;
     gap: 6px;
     height: 26px;
-    padding: 0 8px;
+    padding: 0 10px;
     border: 1px dashed color-mix(in srgb, var(--accent) 45%, transparent);
-    border-radius: 7px;
+    border-radius: 999px;
     color: var(--text-muted);
     font-size: 12.5px;
     font-weight: 600;
@@ -699,8 +699,8 @@
     gap: 5px;
     min-width: 0;
     height: 28px;
-    padding: 0 7px;
-    border-radius: 7px;
+    padding: 0 9px;
+    border-radius: 999px;
     color: color-mix(in srgb, var(--text) 90%, transparent);
     font-size: 12px;
     font-weight: 550;

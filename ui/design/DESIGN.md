@@ -1478,18 +1478,18 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   - **Lip** (`LipOutline`): field and lip are one well (§2.19) cut from one shape, as Explore's, with every field's
     1.5px accent ring and a soft accent light behind (32%, 22px blur, at 60%; 35% behind the panel). On focus the field widens over
     `--dur-view` and the lip follows half a `--dur-state` later; closing runs the other way round.
-  - **Offers**: a row of 26px chips, 7px round, **dashed** in 45% accent, each with how many of the page's rows it leaves,
+  - **Offers**: a row of 26px pills (round as the keys on Explore's lip; owner), **dashed** in 45% accent, each with how many of the page's rows it leaves,
     the largest first, or those the text names; for words that name none the lip goes in, and it is a plain filter.
     The lit one has a full accent outline and a `Tab` keycap. An
     edge the row goes past fades over 22px; with more than three, the field's right end says how many
     ("2/12", 11.5px) and has a chevron.
   - **All genres** (the chevron): the lip slides out to the field's sides and the steps straighten into one panel. Names
     on the left, numbers on the right, in columns of at least 126px and 28px rows, seven of them at most; more fade
-    out at the bottom, with no scroll bar. The lit one is on 17% accent. Only this moves the list.
+    out at the bottom, with no scroll bar. The lit one is a pill on 17% accent. Only this moves the list.
   - **What Tab adds** stands in the field in `--text-muted`: the rest of the name after the text that starts it, all of it
     after a 12px `arrow-right` where the text is a word further in, or the name alone in the empty field.
-  - **Tags**: a genre taken is a **solid** chip at the field's right end, so the text always starts at the left. 28px, 7px
-    round, on 17% accent with a 55% accent outline, and a 20px × button. They keep to one line and at most 62% of the
+  - **Tags**: a genre taken is a **solid** pill at the field's right end, so the text always starts at the left. 28px,
+    on 17% accent with a 55% accent outline, and a 20px × button. They keep to one line and at most 62% of the
     field; earlier ones fade out at the left. What is offered next is what goes with those already there.
   - **Keys**: nothing is lit until a letter, an arrow or the chevron asks, so Tab passes through the field. Tab takes the
     lit genre; ↑ ↓ light another, by the columns in the panel, as ← → do with the caret at the text's end; Enter and
