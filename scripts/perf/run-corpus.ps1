@@ -1,7 +1,17 @@
 # Unattended release corpus: runs a list of perf scenarios back to back
 # (release build), then prints `check.mjs --metrics` and the budget check.
 #
-#   powershell -ExecutionPolicy Bypass -File scripts/perf/run-corpus.ps1 [-Identity preview|release] [-ConfirmRelease]
+#   powershell -ExecutionPolicy Bypass -File scripts/perf/run-corpus.ps1 [-Quick] [-Identity preview|release] [-ConfirmRelease]
+#
+# Without -Quick it is the full corpus, the one that counts for a release gate (under 2 h).
+# -Quick is a look ahead in about 25 minutes: every short scenario three times and one run
+# of S13, S4 and S11. It leaves out S12, S8 and the soak, and is no gate evidence.
+#
+# -Runs sets one count for every scenario; without it each has its own (the plan below).
+# After each scenario its budgets are checked and logged. One that fails is run again at
+# the end, into a folder of its own (runs-again\, check-again.txt), so a one-off shows as
+# one; the corpus's own result stays what the first try gave. The fast soak (S9-fast) is
+# followed by the 2 h one (S9) only when it fails.
 #
 # -Identity picks the build and its data root. The default, preview, is what a
 # plain build of main is; release is the owner's daily 1.x identity and needs
@@ -25,14 +35,9 @@
 # feature (npm --prefix ui run app:build:perf-cast); with any other exe it is left
 # out with a line saying so, so a plain corpus is what it was.
 param(
-    [string[]]$Scenarios = @(
-        "S1", "S2",
-        "S5-instrument", "S5-atmosphere", "S5-atmosphere-light", "S6", "S7", "S14", "S18", "S13",
-        "S3-miss", "S3-hit",
-        "S11", "S12",
-        "S4", "S8", "S9"
-    ),
-    [int]$Runs = 5,
+    [string[]]$Scenarios = @(),
+    [int]$Runs = 0,
+    [switch]$Quick,
     [int]$Port = 9222,
     [ValidateSet("preview", "release")][string]$Identity = "preview",
     [switch]$ConfirmRelease
@@ -40,6 +45,14 @@ param(
 $ErrorActionPreference = "Stop"
 # `-File` passes "S1,S2" as one string.
 $Scenarios = @($Scenarios | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if (-not $Scenarios) {
+    $short = @(
+        "S1", "S2",
+        "S5-instrument", "S5-atmosphere", "S5-atmosphere-light", "S6", "S7", "S14", "S18",
+        "S3-miss", "S3-hit"
+    )
+    $Scenarios = if ($Quick) { $short + @("S13", "S4", "S11") } else { $short + @("S13", "S4", "S11", "S12", "S8", "S9-fast") }
+}
 . (Join-Path $PSScriptRoot "..\lib\identity.ps1")
 $identityInfo = Get-OxiTideIdentity -Identity $Identity
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -51,6 +64,7 @@ $backupDir = Join-Path $outDir "state-backup"
 $cfgDir = $identityInfo.ConfigDir
 $exe = Join-Path $root ("target\release\" + $identityInfo.ExeName)
 $runScenario = Join-Path $PSScriptRoot "run-scenario.ps1"
+$check = Join-Path $PSScriptRoot "check.mjs"
 
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
     throw "release exe missing: $exe (run npm --prefix ui run app:build:perf for a preview build, or build the release identity per docs/agents/perf.md)"
@@ -60,22 +74,38 @@ if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
 # the folder and the executable are not both of the chosen identity.
 $target = Assert-OxiTideTarget -Identity $identityInfo -DataRoot (Split-Path -Parent $cfgDir) -Exe $exe -ConfirmRelease:$ConfirmRelease
 
-# Runs per scenario and the per-scenario timeout in minutes. S8/S9 are long
-# single runs (S8 plays its 10 shortest favorites twice, S9 is a 2 h soak).
+# Per scenario: runs in the full corpus, runs with -Quick, and the timeout in minutes.
+# A short scenario takes seconds, so it runs five times and its worst run counts. The long
+# ones hardly differ from run to run: over the 2026-11 corpora two or three runs gave the
+# verdict of five (plans/notes/2026-12-23-perf-harness-shorter.md).
 $plan = @{
-    "S1" = @($Runs, 10); "S2" = @($Runs, 10)
-    "S3-miss" = @($Runs, 20); "S3-hit" = @($Runs, 30)
-    "S4" = @($Runs, 90)
-    "S5-instrument" = @($Runs, 15); "S5-atmosphere" = @($Runs, 15); "S5-atmosphere-light" = @($Runs, 15)
-    "S6" = @($Runs, 15); "S7" = @($Runs, 15)
-    "S8" = @(1, 120); "S9" = @(1, 150)
-    "S11" = @($Runs, 50); "S12" = @($Runs, 75); "S13" = @($Runs, 30); "S14" = @($Runs, 15)
+    "S1" = @(5, 3, 10); "S2" = @(5, 3, 10)
+    "S3-miss" = @(5, 3, 20); "S3-hit" = @(5, 3, 30)
+    "S5-instrument" = @(5, 3, 15); "S5-atmosphere" = @(5, 3, 15); "S5-atmosphere-light" = @(5, 3, 15)
+    "S6" = @(5, 3, 15); "S7" = @(5, 3, 15); "S14" = @(5, 3, 15)
     # A perf-cast exe only (see the top of this file).
-    "S18" = @($Runs, 15)
+    "S18" = @(5, 3, 15)
+    "S13" = @(3, 1, 30); "S4" = @(3, 1, 60)
+    "S11" = @(2, 1, 50); "S12" = @(2, 1, 75)
+    # S8 stores its 10 shortest favorites and plays them again from the cache; S9 is the
+    # 2 h soak, S9-fast the same 160 track changes in 40 min.
+    "S8" = @(1, 1, 60); "S9-fast" = @(1, 1, 60); "S9" = @(1, 1, 150)
     # Not in the default list: the S16 runs need a prepared Local library
     # (docs/agents/perf.md); pass them with -Scenarios. A run plays two tracks of over
     # 4 min, and S16 / S16-local need tracks left to analyse at each run's start.
-    "S16" = @($Runs, 120); "S16-local" = @($Runs, 120); "S16-local-off" = @($Runs, 120)
+    "S16" = @(1, 1, 30); "S16-local" = @(1, 1, 30); "S16-local-off" = @(1, 1, 30)
+}
+# What a failure asks for besides the second try: S9-fast's is the 2 h soak instead of one,
+# and S16-local's is its pair with the analysis off, which says whether the analysis is why.
+$insteadOfAgain = @{ "S9-fast" = "S9" }
+$besidesAgain = @{ "S16-local" = "S16-local-off" }
+function Get-RunCount([string]$id) {
+    if ($Runs -gt 0) {
+        if ($id -like "S8*" -or $id -like "S9*") { return 1 }
+        return $Runs
+    }
+    if ($Quick) { return $plan[$id][1] }
+    return $plan[$id][0]
 }
 
 New-Item -ItemType Directory -Force -Path $outDir, $backupDir, $runsDir | Out-Null
@@ -107,7 +137,7 @@ if (($Scenarios -contains "S18") -and -not (Test-PerfCastExe $exe)) {
     $Scenarios = @($Scenarios | Where-Object { $_ -ne "S18" })
     Log "S18 skipped: the exe was built without the perf-cast feature (build it with $PerfCastBuildHint to run S18)"
 }
-Log "scenarios: $($Scenarios -join ', ')"
+Log "$(if ($Quick) { 'quick look (no gate evidence)' } else { 'full corpus' }): $(($Scenarios | ForEach-Object { "$_ x$(Get-RunCount $_)" }) -join ', ')"
 
 # --- keep awake -------------------------------------------------------------
 Add-Type -Namespace OxiPerf -Name Power -MemberDefinition @'
@@ -136,38 +166,59 @@ $cfg = $cfg -replace '(?m)^(lastfm_enabled|listenbrainz_enabled) = true', '$1 = 
 [IO.File]::WriteAllText($cfgPath, $cfg, (New-Object Text.UTF8Encoding($false)))
 Log "scrobbling off for the run"
 
-$summary = @()
+$script:summary = @()
+# Runs one scenario into $dir and checks its budgets there. Returns whether they all hold.
+function Invoke-Scenario([string]$id, [string]$dir, [switch]$Again) {
+    $n = Get-RunCount $id; $limit = $plan[$id][2]
+    $try = if ($Again) { "$id, second try" } else { $id }
+    $scenarioLog = Join-Path $outDir "$id$(if ($Again) { '-again' }).log"
+    Log "start $try ($n run(s), timeout $limit min)"
+    $started = Get-Date
+    $childArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$runScenario`"",
+        "-Scenario", $id, "-Runs", "$n", "-Release", "-SkipCheck", "-Port", "$Port",
+        "-Exe", "`"$exe`"", "-Identity", $identityInfo.Name, "-RunsDir", "`"$dir`"")
+    if ($identityInfo.Name -eq "release") { $childArgs += "-ConfirmRelease" }
+    $p = Start-Process -FilePath "powershell.exe" -PassThru -NoNewWindow `
+        -RedirectStandardOutput $scenarioLog -RedirectStandardError "$scenarioLog.err" `
+        -ArgumentList $childArgs
+    $timedOut = -not $p.WaitForExit($limit * 60 * 1000)
+    if ($timedOut) {
+        Log "TIMEOUT $id after $limit min; killing it"
+        & taskkill /PID $p.Id /T /F 2>$null | Out-Null
+    }
+    # Nothing of this identity may outlive a scenario: a leftover app would
+    # take the next launch. The other identity has its own single-instance
+    # lock and must never be killed here.
+    Get-OxiTideAppProcesses -Identity $identityInfo | ForEach-Object {
+        Log "killing leftover $($identityInfo.ProductName) app $($_.Id)"
+        & taskkill /PID $_.Id /T /F 2>$null | Out-Null
+    }
+    Start-Sleep -Seconds 3
+    $warnings = (Select-String -LiteralPath $scenarioLog -Pattern "WARNING|failure|Error" -SimpleMatch:$false -ErrorAction SilentlyContinue | Measure-Object).Count
+    # By name and time stamp: "S5-atmosphere-*" would count S5-atmosphere-light's too.
+    $files = @(Get-ChildItem -LiteralPath $dir -Filter "$id-*.jsonl" -File | Where-Object { $_.Name -match "^$([regex]::Escape($id))-\d+\.jsonl$" }).Count
+    $mins = [math]::Round(((Get-Date) - $started).TotalMinutes, 1)
+    $rows = @(node $check --dir $dir --scenario $id)
+    # A run that left no file, or whose driver failed, measured less than it should have.
+    $ok = ($LASTEXITCODE -eq 0) -and -not $timedOut -and ($files -ge $n) -and ($warnings -eq 0)
+    Log "done  $try in $mins min: $files run file(s), $warnings warning line(s)$(if ($timedOut) { ', TIMED OUT' }), $(if ($ok) { 'within its limits' } else { 'FAILED' })"
+    $rows | Where-Object { $_ -match "^FAIL" } | ForEach-Object { Log "      $_" }
+    $script:summary += [pscustomobject]@{ scenario = $try; runs = $n; files = $files; minutes = $mins; timed_out = $timedOut; warning_lines = $warnings; ok = $ok }
+    return $ok
+}
+
+$againDir = Join-Path $outDir "runs-again"
 try {
-    foreach ($id in $Scenarios) {
-        $n = $plan[$id][0]; $limit = $plan[$id][1]
-        $scenarioLog = Join-Path $outDir "$id.log"
-        Log "start $id ($n run(s), timeout $limit min)"
-        $started = Get-Date
-        $childArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$runScenario`"",
-            "-Scenario", $id, "-Runs", "$n", "-Release", "-SkipCheck", "-Port", "$Port",
-            "-Exe", "`"$exe`"", "-Identity", $identityInfo.Name)
-        if ($identityInfo.Name -eq "release") { $childArgs += "-ConfirmRelease" }
-        $p = Start-Process -FilePath "powershell.exe" -PassThru -NoNewWindow `
-            -RedirectStandardOutput $scenarioLog -RedirectStandardError "$scenarioLog.err" `
-            -ArgumentList $childArgs
-        $timedOut = -not $p.WaitForExit($limit * 60 * 1000)
-        if ($timedOut) {
-            Log "TIMEOUT $id after $limit min; killing it"
-            & taskkill /PID $p.Id /T /F 2>$null | Out-Null
+    $failed = @($Scenarios | Where-Object { -not (Invoke-Scenario $_ $runsDir) })
+    if ($failed) {
+        New-Item -ItemType Directory -Force -Path $againDir | Out-Null
+        Log "failed: $($failed -join ', '); each gets a second try, apart from the corpus"
+        foreach ($id in $failed) {
+            $next = if ($insteadOfAgain[$id]) { $insteadOfAgain[$id] } else { $id }
+            $held = Invoke-Scenario $next $againDir -Again
+            Log "SECOND TRY $id$(if ($next -ne $id) { " (as $next)" }): $(if ($held) { 'within its limits' } else { 'failed again' })"
+            if (-not $held -and $besidesAgain[$id]) { Invoke-Scenario $besidesAgain[$id] $againDir -Again | Out-Null }
         }
-        # Nothing of this identity may outlive a scenario: a leftover app would
-        # take the next launch. The other identity has its own single-instance
-        # lock and must never be killed here.
-        Get-OxiTideAppProcesses -Identity $identityInfo | ForEach-Object {
-            Log "killing leftover $($identityInfo.ProductName) app $($_.Id)"
-            & taskkill /PID $_.Id /T /F 2>$null | Out-Null
-        }
-        Start-Sleep -Seconds 3
-        $warnings = (Select-String -LiteralPath $scenarioLog -Pattern "WARNING|failure|Error" -SimpleMatch:$false -ErrorAction SilentlyContinue | Measure-Object).Count
-        $files = (Get-ChildItem -LiteralPath $runsDir -Filter "$id-*.jsonl" -File | Measure-Object).Count
-        $mins = [math]::Round(((Get-Date) - $started).TotalMinutes, 1)
-        Log "done  $id in $mins min: $files run file(s), $warnings warning line(s)$(if ($timedOut) { ', TIMED OUT' })"
-        $summary += [pscustomobject]@{ scenario = $id; runs = $n; files = $files; minutes = $mins; timed_out = $timedOut; warning_lines = $warnings }
     }
 } finally {
     # Nothing of the app may still be writing when the files go back: a late
@@ -207,6 +258,9 @@ try {
 $corpusRuns = Join-Path $outDir "runs"
 New-Item -ItemType Directory -Force -Path $corpusRuns | Out-Null
 Get-ChildItem -LiteralPath $runsDir -Filter *.jsonl -File | Copy-Item -Destination $corpusRuns
-node (Join-Path $PSScriptRoot "check.mjs") --dir $runsDir --metrics 2>&1 | Out-File -LiteralPath (Join-Path $outDir "metrics.txt") -Encoding utf8
-node (Join-Path $PSScriptRoot "check.mjs") --dir $runsDir 2>&1 | Out-File -LiteralPath (Join-Path $outDir "check.txt") -Encoding utf8
-Log "check.mjs exit $LASTEXITCODE; results in $outDir (record the corpus id and this exit code in the gate note)"
+if (Test-Path -LiteralPath $againDir) {
+    node $check --dir $againDir --metrics | Out-File -LiteralPath (Join-Path $outDir "check-again.txt") -Encoding utf8
+}
+node $check --dir $runsDir --metrics 2>&1 | Out-File -LiteralPath (Join-Path $outDir "metrics.txt") -Encoding utf8
+node $check --dir $runsDir 2>&1 | Out-File -LiteralPath (Join-Path $outDir "check.txt") -Encoding utf8
+Log "check.mjs exit $LASTEXITCODE; results in $outDir$(if ($Quick) { ' (a quick look, no gate evidence)' } else { ' (record the corpus id and this exit code in the gate note)' })"

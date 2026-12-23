@@ -14,6 +14,10 @@ param(
     [string]$Exe = "",
     [int]$Port = 9222,
     [int]$Minutes = 0,
+    # Where the raw JSONL goes; run-corpus.ps1 keeps a second try apart with it.
+    [string]$RunsDir = "",
+    # The pause between two launches, once the app and its WebView2 are gone.
+    [int]$SettleSeconds = 5,
     [ValidateSet("preview", "release")][string]$Identity = "preview",
     [switch]$ConfirmRelease
 )
@@ -21,7 +25,7 @@ $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "..\lib\identity.ps1")
 $identityInfo = Get-OxiTideIdentity -Identity $Identity
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$perfDir = Join-Path $root ".superpowers\perf\runs"
+$perfDir = if ($RunsDir) { $RunsDir } else { Join-Path $root ".superpowers\perf\runs" }
 if (-not $Exe) {
     $profile = if ($Release) { "release" } else { "debug" }
     $Exe = "target\$profile\$($identityInfo.ExeName)"
@@ -54,6 +58,17 @@ function Wait-ForPort([int]$p, [int]$seconds) {
     return $false
 }
 
+# WebView2's processes outlive the app by a moment. The next launch must not meet them:
+# the debugging port would still be taken, and their exit would be measured with it.
+function Wait-ForPortClosed([int]$p, [int]$seconds) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    while (Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue) {
+        if ((Get-Date) -ge $deadline) { return $false }
+        Start-Sleep -Milliseconds 250
+    }
+    return $true
+}
+
 # Debug builds load the Vite dev server; make sure it is up.
 if (-not $Release -and -not (Test-NetConnection -ComputerName localhost -Port 1420 -InformationLevel Quiet -WarningAction SilentlyContinue)) {
     Write-Host "starting Vite on 1420 ..."
@@ -80,12 +95,16 @@ for ($i = 1; $i -le $Runs; $i++) {
     } finally {
         # The driver asks the app to quit (perf_quit) so exit work runs; only
         # an app still up after 10 s is killed.
-        if (-not $proc.WaitForExit(10000)) {
+        $quitAt = Get-Date
+        if ($proc.WaitForExit(10000)) {
+            Write-Host ("app gone {0:n1} s after the driver" -f ((Get-Date) - $quitAt).TotalSeconds)
+        } else {
             Write-Warning "app did not exit on its own; killing it"
             & taskkill /PID $proc.Id /T /F | Out-Null
             $proc.WaitForExit(5000) | Out-Null
         }
-        Start-Sleep -Milliseconds 1500
+        if (-not (Wait-ForPortClosed $Port 15)) { Write-Warning "port $Port is still taken 15 s after the app went" }
+        Start-Sleep -Seconds $SettleSeconds
     }
 }
 

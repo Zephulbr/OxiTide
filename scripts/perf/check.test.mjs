@@ -16,7 +16,9 @@ import {
   threadMetrics,
   unmatchedScenarios,
 } from "./check.mjs";
+import { commandChannel } from "./cdp.mjs";
 import { S18_EDITS, S18_ITEMS, s18Item, s18Plan, s18StatusProblem, s18SyncMs } from "./s18.mjs";
+import { cacheSettled, soakDone, soakPlan } from "./soak.mjs";
 import {
   analysisOutcome,
   localQueueItem,
@@ -940,4 +942,79 @@ test("an S18 run reports its sync and the fake's counts, and fails without them"
   const none = check([run([])]);
   assert.equal(none.ok, false);
   assert.equal(none.results.find((r) => r.metric === "cast_sync_ms").status, "fail");
+});
+
+/// A socket that answers what the test tells it to.
+function fakeSocket() {
+  const target = new EventTarget();
+  const sent = [];
+  return {
+    sent,
+    closed: false,
+    addEventListener: (...args) => target.addEventListener(...args),
+    send: (text) => sent.push(JSON.parse(text)),
+    close() {
+      this.closed = true;
+    },
+    answer: (msg) => target.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(msg) })),
+    drop: () => target.dispatchEvent(new Event("close")),
+  };
+}
+const timers = () => process.getActiveResourcesInfo().filter((name) => name === "Timeout").length;
+
+test("the driver's commands leave no timer behind, answered or not", async () => {
+  const before = timers();
+  const ws = fakeSocket();
+  const channel = commandChannel(ws);
+  const answered = channel.send("Runtime.enable");
+  const refused = channel.send("Runtime.evaluate", { expression: "1" });
+  assert.deepEqual(ws.sent.map((m) => [m.id, m.method]), [[1, "Runtime.enable"], [2, "Runtime.evaluate"]]);
+  assert.equal(timers(), before + 2);
+  ws.answer({ id: 1, result: { ok: true } });
+  ws.answer({ id: 2, error: { message: "no such page" } });
+  ws.answer({ id: 9, result: {} });
+  assert.deepEqual(await answered, { ok: true });
+  await assert.rejects(refused, /no such page/);
+  assert.equal(timers(), before);
+  // perf_quit: the page goes away before it answers, which must not cost the timeout.
+  const quit = channel.send("Runtime.evaluate");
+  assert.equal(timers(), before + 1);
+  ws.drop();
+  await assert.rejects(quit, /page went away/);
+  assert.equal(timers(), before);
+  void channel.send("Runtime.evaluate").catch(() => {});
+  channel.close();
+  assert.equal(timers(), before);
+  assert.equal(ws.closed, true);
+});
+
+test("a command without an answer times out by name", async () => {
+  const channel = commandChannel(fakeSocket(), { timeoutMs: 5 });
+  await assert.rejects(channel.send("Page.enable"), /Page\.enable timed out/);
+});
+
+test("the fast soak makes the 2 h soak's track changes, closer together, under the same limits", () => {
+  const long = soakPlan("S9");
+  const fast = soakPlan("S9-fast");
+  assert.equal(long.endMs / long.paceMs, 160);
+  assert.equal(fast.changes, 160);
+  assert.equal((fast.changes * fast.paceMs) / 60_000, 40);
+  assert.equal(soakDone(fast, 159, Infinity), false);
+  assert.equal(soakDone(fast, 160, 0), true);
+  assert.equal(soakDone(long, 1000, 119 * 60_000), false);
+  assert.equal(soakDone(long, 0, 120 * 60_000), true);
+  // A driver flag that is missing or not a number keeps the scenario's own value.
+  assert.deepEqual(soakPlan("S9", { minutes: NaN, paceSeconds: NaN }), long);
+  assert.equal(soakPlan("S9-fast", { minutes: 5 }).endMs, 300_000);
+  assert.equal(soakPlan("S9", { paceSeconds: 6 }).paceMs, 6000);
+  const budgets = JSON.parse(readFileSync(new URL("./budgets.json", import.meta.url), "utf8"));
+  assert.deepEqual(budgets["S9-fast"], budgets.S9);
+});
+
+test("S8 leaves a track once it is stored, and does not wait for one that never is", () => {
+  assert.equal(cacheSettled({ pending_bytes: 10, used_bytes: 500 }, 100, 60_000), false);
+  assert.equal(cacheSettled({ pending_bytes: 0, used_bytes: 500 }, 100, 0), true);
+  // Playing, but the download has not begun yet.
+  assert.equal(cacheSettled({ pending_bytes: 0, used_bytes: 100 }, 100, 500), false);
+  assert.equal(cacheSettled({ pending_bytes: 0, used_bytes: 100 }, 100, 15_000), true);
 });
