@@ -1,7 +1,9 @@
 # Welcome to OxiTide 2.0: owner smoke
 
-**Status:** section D (the Mixes page) open since 2026-12-23. A to C were ticked as a whole by the owner on 2026-12-23, on the dev build of `v2/welcome`. The last item (a real 1.x
-install updating) needs a 2.0 installer, so it comes back with the 2.0 release smoke.
+**Status:** section D (the Mixes page): the owner tried it on the dev build of `v2/welcome-mixes` on 2026-12-23 and said
+it looks good; its items were not ticked one by one. A to C were ticked as a whole by the owner the same day, on the dev
+build of `v2/welcome`. C's last item (a real 1.x install updating) needs a 2.0 installer, so it comes back with the 2.0
+release smoke.
 
 - Spec: `docs/superpowers/specs/2026-12-22-oxitide-welcome-2-design.md`; design: `ui/design/DESIGN.md` §2.21.
 - Open it with Settings → System → Updates → **What's new in 2.0** (2.x builds), or in a dev build
