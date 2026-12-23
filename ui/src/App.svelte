@@ -117,6 +117,10 @@
   import { SLEEP_FADE_MS } from "./lib/sleepTimer.svelte";
   import UpdateBadge from "./lib/components/UpdateBadge.svelte";
   import UpdateSheet from "./lib/components/UpdateSheet.svelte";
+  import Welcome from "./lib/welcome/Welcome.svelte";
+  import { WELCOME_MAJOR, type FeatureId } from "./lib/welcome/features";
+  import { openLocalSetup } from "./lib/localLibrary";
+  import { arrangeRequest, outputMenuRequest } from "./lib/shellRequests.svelte";
 
   interface ExpiredSession {
     queue: QueueItem[];
@@ -804,6 +808,61 @@
     nav.goto({ name: "settings" });
   }
 
+  /// The Welcome screen's features this shell has a place for. Rack has no sidebar to arrange, and
+  /// its amplifier has no output menu.
+  const welcomeLandings = $derived<readonly FeatureId[]>(
+    appearance.rackShell ? ["music", "playlists"] : ["music", "sidebar", "connect", "playlists"],
+  );
+
+  /// The Welcome screen opened by itself and has closed: say where to find it again, once no dialog is
+  /// open. The new playlist's would outlast the toast, and a click on the toast would close it.
+  let sayFindAgain = $state(false);
+  $effect(() => {
+    if (!sayFindAgain || dialogs.count > 0) return;
+    untrack(() => {
+      sayFindAgain = false;
+      toasts.show(t("welcome.findAgain"));
+    });
+  });
+
+  /// The Welcome screen closed; `landing` is the feature to try in the app itself.
+  async function leaveWelcome(landing: FeatureId | null) {
+    const say = updates.closeWelcome();
+    if (landing !== null) await tryFeature(landing);
+    // What it opened is on the screen by now.
+    await tick();
+    sayFindAgain = say;
+  }
+
+  async function tryFeature(landing: FeatureId) {
+    // The app behind stops being inert first, or the place could not take the focus.
+    await tick();
+    nav.closeNowPlaying();
+    switch (landing) {
+      case "music":
+        openLocalSetup(nav);
+        break;
+      case "sidebar":
+        // Arranging needs the full sidebar; from here on its width is the user's choice.
+        railTouched = true;
+        sidebarRail = false;
+        arrangeRequest.ask();
+        break;
+      case "connect":
+        if (player.state.current) {
+          outputMenuRequest.ask();
+        } else {
+          // No track, no quality badge: the same devices are in Settings, under the outputs.
+          settingsJump.request("device");
+          nav.goto({ name: "settings" });
+        }
+        break;
+      case "playlists":
+        playlistActions.openCreateOxitide();
+        break;
+    }
+  }
+
   /// Setup is finished (Onboarding wrote `[ui] onboarded`): the app shows, on the default
   /// source's first page.
   async function onOnboardingDone() {
@@ -978,6 +1037,11 @@
       return;
     }
     if (action === "escape" && currentEscapeTarget() === null) return;
+    // Back and Forward would turn the page behind an open dialog.
+    if (overlayOpen && (action === "history-back" || action === "history-forward")) {
+      event.preventDefault();
+      return;
+    }
     if (
       !isShortcutHandled(action, {
         hasCurrent: player.state.current !== null,
@@ -1012,6 +1076,7 @@
     if (!appShown) return;
     if (event.button !== 3 && event.button !== 4) return;
     event.preventDefault();
+    if (dialogs.count > 0) return; // as for the keys
     const now = Date.now();
     if (now - sideButtonAt < 50) return;
     sideButtonAt = now;
@@ -1232,6 +1297,15 @@
 <DragGhost />
 {#if customChrome}<WindowControls maximizable={!(appShown && mini.active)} />{/if}
 {#if customChrome && !(appShown && mini.active)}<UpdateBadge {updates} placement="caption" />{/if}
+{#if appShown && !booting && !mini.active && updates.welcome}
+  <Welcome
+    version={`${WELCOME_MAJOR}.0`}
+    landings={welcomeLandings}
+    onshown={updates.welcomeShown}
+    onnotes={updates.openWelcomeNotes}
+    onclose={(landing) => void leaveWelcome(landing)}
+  />
+{/if}
 <UpdateSheet {updates} />
 <ContextMenu {menu} />
 <PerfHud />

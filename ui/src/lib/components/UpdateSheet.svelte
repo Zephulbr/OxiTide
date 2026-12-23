@@ -5,7 +5,7 @@
   // Update now, then Restart now (or After this track).
   import { api } from "../api";
   import { i18n, t } from "../i18n.svelte";
-  import { historyUpTo, releaseUrl, RELEASES_URL } from "../releaseNotes";
+  import { historyUpTo, releaseUrl, RELEASES_URL, shortVersion } from "../releaseNotes";
   import type { Updates } from "../updates.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
   import InlineText from "./InlineText.svelte";
@@ -17,11 +17,6 @@
   let { updates }: { updates: Updates } = $props();
 
   const info = $derived(updates.info);
-
-  /// "2.0.0" → "2.0" for the greeting after a major update.
-  function shortVersion(version: string): string {
-    return version.split(".").slice(0, 2).join(".");
-  }
 
   const title = $derived.by(() => {
     if (updates.sheet === "review" && info) return t("updates.sheetTitle", { version: info.version });

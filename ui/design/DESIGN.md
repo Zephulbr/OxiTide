@@ -221,7 +221,7 @@ primary when not skipped; Show; Restart to update; Don't restart), a Release not
 the startup toggle. Dev builds add a Developer card (flask chip, a muted uppercase "Dev
 builds only" header tag). The **update sheet** is the shared `Modal` with
 `wide` (600px, a column: the body scrolls over a hairline footer) and an icon chip before the
-20/750 title (`circle-arrow-up` review, `sparkles` What's new, `scroll-text` history); no
+20/750 title (`circle-arrow-up` review, `sparkles` What's new, `scroll-text` history; 2.0's own greeting is a screen, §2.21); no
 subtitle. Versions stack with hairlines: a 15/750 version, an optional pill tag
 (accent 16% fill for New / This version, `--surface-3` muted for Installed) and a chevron.
 The newest is open; older ones show their summary clamped to one muted line. Each kind of
@@ -2030,6 +2030,40 @@ An option gets a picture when the picture says it faster than words. Two forms, 
   there) with a `GrayText` frame; the chosen tile is `Highlight`.
 - AutoMix's styles have none until AutoMix2 settles them.
 
+### 2.21 The Welcome screen (2.0, owner; spec `2026-12-22-oxitide-welcome-2-design.md`)
+
+What a new major shows once, and Settings → Updates again: a panel over the app, which is dimmed as under the dialogs
+(50% black) and one layer below them (`z-index: 9`), in dark Atmosphere whatever the mode. It is a `data-sample`
+(§2.20), so it uses the real tokens; its accent is the front feature's own colour, set as `--dyn-primary` (so it glides
+as a cover's does).
+- **Panel:** 60% of the window each way, between 720 x 520 (the smallest window, which it fills) and 940 x 620, with
+  `--radius-sheet`, the lit edge and `--shadow-glass`. Everything in it follows its size (`@container welcome`), never
+  the window's. Where it reaches up to the caption buttons it keeps clear of them. A press beside it closes it.
+- **Start:** the title (44/750) and one line at the left, the accent key *Show me around* and *Close* at the right. The
+  **stack** is History's album fan at a larger size: each sleeve behind the front one 8% smaller and 12% dimmer, as wide
+  as the panel (307px a side at its largest) and shorter when that is short. Pointing opens the stack a little and brings a
+  sleeve forward (380ms); leaving closes it around that one. Sleeves are drawn art with square corners, as albums have,
+  dealt out from a pile at first (680ms). Under it one caption, the front feature's: its name (26 display, 21 in a small
+  panel) over one line (17, or 15), both in `--text`. All captions share one place, so longer words move nothing; the old
+  one is gone (80ms) before the next fades in.
+- **Room:** the Backdrop's recipe (80px blur, the scrim, 1.2s linear) with a layer per colour. A new layer fades in
+  *over* the old one, which goes once it is covered: two layers crossing would let the dark through halfway. The
+  pointer rests 280ms on a sleeve before its colour starts. A sleeve gives the room only a share of its light (`room`,
+  0.37 to 0.8, least for the pale ones), so that `--text-muted` keeps 4.5:1 on every page.
+- **A feature's page:** its part of the app at its real size, where it sits in a window (the sidebar at the panel's left
+  edge, the menu over the player bar at its lower one, a settings card), and beside it the name (38, or 29) over its
+  steps, set like lyrics: 21px/700, or 17, the lit one at full strength, the others at 60%. The steps play one after another (at least 3.2s each) until a click
+  or a key. In a sketch only what works is lit; the rest is dimmed to 38%. One accent key a page (*try it*; on the last page *Get started*). Where
+  the shell has no such part (Rack), a muted line with an `info` icon says where it is, in that key's place.
+- **The line:** 1.5px accent from the lit step to a ring round the part (1.5px at 85%, 9% fill), drawn in 340ms, ending
+  in an open arrow turned the way the line arrives. It never crosses the steps' text or an open menu, and stays on
+  its part while that moves or scrolls.
+- **The small stack:** 54px sleeves in the top right corner, the same elements in one transform (560ms). A record out of
+  its sleeve means "this page is open", like the sidebar's "now playing": only that sleeve's is out, and none on the
+  start. Pointing at another lifts it 14% and turns *Up next* into *Go to*. *Up next* is a raised key with a chevron.
+- Reduced motion: no deal, no glides, the line at once; the steps still change what they show. Contrast themes: no room,
+  framed sleeves and keys, `Highlight` for the ring and the line.
+
 ## 3. Where things live
 
 | Concern | Location |
@@ -2043,6 +2077,7 @@ An option gets a picture when the picture says it faster than words. Two forms, 
 | Window chrome (Windows) | Undecorated window: `WindowControls.svelte` caption buttons pinned top-right over every shell, `lib/titlebar.ts` drag band (top `--titlebar-h` = 32px; presses on non-controls drag, double-click maximizes). Shells without a top gutter (Mini, Rack, Rack mini) pad their top to `--titlebar-h`; the queue steps down under it. Close hover uses `--caption-close` (platform red). Snap Layouts: native overlay in `crates/oxitide-app/src/titlebar.rs`. Linux keeps the system frame. |
 | Covers | `ui/src/lib/components/Cover.svelte`, `ui/src/lib/artwork.ts` |
 | Source gate, onboarding, notices | `ui/src/lib/sourceGate.svelte.ts` (the view), `ui/src/views/Onboarding.svelte`, `ui/src/lib/components/{NoticeArea,TidalSignInForm,TidalSignInPanel,LocalFolderList}.svelte` |
+| Welcome screen | `ui/src/lib/welcome/`: `Welcome.svelte`, a sketch per part of the app (`Sketch*.svelte`), `features.ts` (what it shows), `stack.ts` and `wire.ts` (geometry) |
 | Sidebar sources block | `ui/src/lib/components/{Sidebar,SourceNav,SidebarArrange,OwnArrange,ArrangeLine,SourceMarker}.svelte`, `ui/src/lib/{sidebarLayout.svelte,sidebarPages,sourceStatus,navMotion,sortable.svelte,sortGeometry}.ts` |
 | Source state chip, local Info panel, format line | `ui/src/lib/components/{SourceStateChip,LocalInfoPanel}.svelte` (the chip takes `state`, `message`, `activity`), `ui/src/lib/localFormat.ts` (the format line, the plate, the row badge, the size) |
 | Page that fails to draw | `ui/src/lib/RoutedPage.svelte`'s `svelte:boundary`: the shared `ErrorState` (message + Retry) in the page's place, padded 32px × 24px; Retry redraws the page. Every mode, no mode branch. |

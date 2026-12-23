@@ -31,6 +31,16 @@ function parseVersion(text: string): { core: number[]; pre: string | null } | nu
   return { core: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] ?? null };
 }
 
+/// "2.0.0" → "2.0", as a greeting says it.
+export function shortVersion(version: string): string {
+  return version.split(".").slice(0, 2).join(".");
+}
+
+/// The major of `X.Y.Z`, or null for text that is not a version.
+export function majorOf(version: string): number | null {
+  return parseVersion(version)?.core[0] ?? null;
+}
+
 /// Negative when `a` is older; a prerelease sorts before its release. Text
 /// that is not a version sorts as equal (it is never shown as newer).
 export function compareVersions(a: string, b: string): number {
