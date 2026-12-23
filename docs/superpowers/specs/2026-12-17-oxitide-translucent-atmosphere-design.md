@@ -152,9 +152,9 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
     the UI. It follows theme changes live. The attribute is set directly: Tauri's `set_theme` would
     also fix the page's `prefers-color-scheme`, and the System theme would stop following Windows.
   - **Inactive window:** DWM replaces the material with one flat colour while the window is not focused
-    (Acrylic 84 of 255 in the dark theme, 211 in light; note, finding 18). **Proposed** (plan, P-10;
-    the owner decides once its cost is measured): Glass stays see-through, by painting the frame as active. If the owner prefers
-    Windows' own behaviour, the tint simply lies over the flat colour.
+    (Acrylic 84 of 255 in the dark theme, 211 in light; note, finding 18). Glass stays see-through instead,
+    by painting the frame as active, as long as that does not interfere with other apps or games (owner,
+    2026-12-23; plan, P-10).
   - **When the system draws no material:** with Windows' *Transparency effects* off, in battery
     saver, or under a Windows contrast theme, Glass falls back to Atmosphere's album art, and to the
     forced-colours ground in a contrast theme, as now. Glass stays the chosen mode, a line in Settings
