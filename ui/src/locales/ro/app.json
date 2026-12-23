@@ -1613,7 +1613,7 @@
   "notices.signIn": "Conectează-te",
   "notices.disableTidal": "Dezactivează TIDAL",
   "notices.openBackups": "Deschide copiile de rezervă",
-  "notices.migrated": "Setările, istoricul și coada ta de redare au fost preluate din OxiTide 1.x. O copie a datelor vechi este păstrată, în caz că vrei să revii.",
+  "notices.migrated": "Setările, istoricul și coada ta de redare au fost preluate din OxiTide 1.x. O copie a datelor vechi este păstrată, în caz că vrei să revii la 1.x.",
   "notices.adopted": "Playlisturile, setările și istoricul tău au fost preluate din OxiTide Preview. Dacă ai schimbat setări în OxiTide 1.x după {date}, schimbă-le din nou aici.",
   "notices.adoptedUndated": "Playlisturile, setările și istoricul tău au fost preluate din OxiTide Preview. Dacă ai schimbat setări în OxiTide 1.x după ce ai deschis prima dată versiunea Preview, schimbă-le din nou aici.",
   "notices.takenBack": "{count, plural, =0 {Playlisturile, setările și sursele tale din OxiTide 2.0 au revenit, așa cum le-ai lăsat la {date}.} one {Playlisturile, setările și sursele tale din OxiTide 2.0 au revenit, așa cum le-ai lăsat la {date}. # redare în 1.x de atunci a fost adăugată în istoricul tău.} few {Playlisturile, setările și sursele tale din OxiTide 2.0 au revenit, așa cum le-ai lăsat la {date}. # redări în 1.x de atunci au fost adăugate în istoricul tău.} other {Playlisturile, setările și sursele tale din OxiTide 2.0 au revenit, așa cum le-ai lăsat la {date}. # de redări în 1.x de atunci au fost adăugate în istoricul tău.}}",

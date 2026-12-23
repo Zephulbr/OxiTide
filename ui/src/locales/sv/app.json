@@ -1613,7 +1613,7 @@
   "notices.signIn": "Logga in",
   "notices.disableTidal": "Inaktivera TIDAL",
   "notices.openBackups": "Öppna säkerhetskopior",
-  "notices.migrated": "Dina inställningar, din historik och din kö har förts över från OxiTide 1.x. En kopia av dina gamla data sparas ifall du vill gå tillbaka.",
+  "notices.migrated": "Dina inställningar, din historik och din kö har förts över från OxiTide 1.x. En kopia av dina gamla data sparas ifall du vill gå tillbaka till 1.x.",
   "notices.adopted": "Dina spellistor, dina inställningar och din historik har förts över från OxiTide Preview. Om du ändrade inställningar i OxiTide 1.x efter {date} behöver du ändra dem igen här.",
   "notices.adoptedUndated": "Dina spellistor, dina inställningar och din historik har förts över från OxiTide Preview. Om du ändrade inställningar i OxiTide 1.x efter att du öppnade Preview första gången behöver du ändra dem igen här.",
   "notices.takenBack": "{count, plural, =0 {Dina spellistor, inställningar och källor från OxiTide 2.0 är tillbaka, som du lämnade dem {date}.} one {Dina spellistor, inställningar och källor från OxiTide 2.0 är tillbaka, som du lämnade dem {date}. # lyssning i 1.x sedan dess har lagts till i din historik.} other {Dina spellistor, inställningar och källor från OxiTide 2.0 är tillbaka, som du lämnade dem {date}. # lyssningar i 1.x sedan dess har lagts till i din historik.}}",

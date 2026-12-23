@@ -1613,7 +1613,7 @@
   "notices.signIn": "Inloggen",
   "notices.disableTidal": "TIDAL uitschakelen",
   "notices.openBackups": "Back-ups openen",
-  "notices.migrated": "Je instellingen, geschiedenis en wachtrij zijn overgenomen uit OxiTide 1.x. Er wordt een kopie van de oude gegevens bewaard, voor het geval je terug wilt.",
+  "notices.migrated": "Je instellingen, geschiedenis en wachtrij zijn overgenomen uit OxiTide 1.x. Er wordt een kopie van de oude gegevens bewaard, voor het geval je terug wilt naar 1.x.",
   "notices.adopted": "Je playlists, instellingen en geschiedenis zijn overgenomen uit OxiTide Preview. Heb je na {date} instellingen gewijzigd in OxiTide 1.x, wijzig ze hier dan opnieuw.",
   "notices.adoptedUndated": "Je playlists, instellingen en geschiedenis zijn overgenomen uit OxiTide Preview. Heb je instellingen gewijzigd in OxiTide 1.x nadat je de Preview voor het eerst opende, wijzig ze hier dan opnieuw.",
   "notices.takenBack": "{count, plural, =0 {Je playlists, instellingen en bronnen van OxiTide 2.0 zijn terug, zoals je ze op {date} achterliet.} one {Je playlists, instellingen en bronnen van OxiTide 2.0 zijn terug, zoals je ze op {date} achterliet. Wat je sindsdien in 1.x hebt afgespeeld (# keer), is aan je geschiedenis toegevoegd.} other {Je playlists, instellingen en bronnen van OxiTide 2.0 zijn terug, zoals je ze op {date} achterliet. Wat je sindsdien in 1.x hebt afgespeeld (# keer), is aan je geschiedenis toegevoegd.}}",

@@ -1613,7 +1613,7 @@
   "notices.signIn": "Giriş yap",
   "notices.disableTidal": "TIDAL’ı devre dışı bırak",
   "notices.openBackups": "Yedeklemeleri aç",
-  "notices.migrated": "Ayarlarınız, geçmişiniz ve sıranız OxiTide 1.x’ten aktarıldı. Geri dönmek isteyebilirsiniz diye eski verilerin bir kopyası saklanıyor.",
+  "notices.migrated": "Ayarlarınız, geçmişiniz ve sıranız OxiTide 1.x’ten aktarıldı. 1.x’e dönmek isteyebilirsiniz diye eski verilerin bir kopyası saklanıyor.",
   "notices.adopted": "Çalma listeleriniz, ayarlarınız ve geçmişiniz OxiTide Preview’dan aktarıldı. {date} tarihinden sonra OxiTide 1.x’te ayar değiştirdiyseniz bunları burada yeniden değiştirin.",
   "notices.adoptedUndated": "Çalma listeleriniz, ayarlarınız ve geçmişiniz OxiTide Preview’dan aktarıldı. Preview sürümünü ilk açtıktan sonra OxiTide 1.x’te ayar değiştirdiyseniz bunları burada yeniden değiştirin.",
   "notices.takenBack": "{count, plural, =0 {OxiTide 2.0’daki çalma listeleriniz, ayarlarınız ve kaynaklarınız {date} tarihinde bıraktığınız gibi geri geldi.} one {OxiTide 2.0’daki çalma listeleriniz, ayarlarınız ve kaynaklarınız {date} tarihinde bıraktığınız gibi geri geldi. O zamandan beri 1.x’te yapılan # dinleme geçmişinize eklendi.} other {OxiTide 2.0’daki çalma listeleriniz, ayarlarınız ve kaynaklarınız {date} tarihinde bıraktığınız gibi geri geldi. O zamandan beri 1.x’te yapılan # dinleme geçmişinize eklendi.}}",

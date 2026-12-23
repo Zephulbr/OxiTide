@@ -210,7 +210,7 @@ describe("the first-run notice (M7-D7)", () => {
   const failed: MigrationNoticeDto = { ...migrated, outcome: "failed" };
   const partly: MigrationNoticeDto = { ...migrated, skipped: ["history.json", "cache/home.json"] };
   const MIGRATED =
-    "Your settings, history and queue came over from OxiTide 1.x. A copy of the old data is kept, in case you want to go back.";
+    "Your settings, history and queue came over from OxiTide 1.x. A copy of the old data is kept, in case you want to go back to 1.x.";
 
   it("shows nothing when there is nothing to say", async () => {
     renderArea();

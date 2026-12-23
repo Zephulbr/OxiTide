@@ -8071,8 +8071,8 @@
   },
   "notices.migrated": {
     "status": "machine",
-    "source": "1ce89bcf",
-    "draft": "ddfd58ab"
+    "source": "54cf0cd5",
+    "draft": "8d97130c"
   },
   "notices.adopted": {
     "status": "machine",

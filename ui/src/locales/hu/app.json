@@ -1613,7 +1613,7 @@
   "notices.signIn": "Bejelentkezés",
   "notices.disableTidal": "TIDAL letiltása",
   "notices.openBackups": "Biztonsági mentések megnyitása",
-  "notices.migrated": "A beállításaid, az előzményeid és a lejátszási sorod átkerültek az OxiTide 1.x-ből. A régi adatokról megmarad egy másolat, ha esetleg vissza szeretnél térni.",
+  "notices.migrated": "A beállításaid, az előzményeid és a lejátszási sorod átkerültek az OxiTide 1.x-ből. A régi adatokról megmarad egy másolat, ha esetleg vissza szeretnél térni az 1.x-re.",
   "notices.adopted": "A lejátszási listáid, a beállításaid és az előzményeid átkerültek az OxiTide Preview-ból. Ha {date} után módosítottál beállításokat az OxiTide 1.x-ben, itt módosítsd őket újra.",
   "notices.adoptedUndated": "A lejátszási listáid, a beállításaid és az előzményeid átkerültek az OxiTide Preview-ból. Ha a Preview első megnyitása után módosítottál beállításokat az OxiTide 1.x-ben, itt módosítsd őket újra.",
   "notices.takenBack": "{count, plural, =0 {Az OxiTide 2.0-s lejátszási listáid, beállításaid és forrásaid visszatértek a {date} szerinti állapotban.} one {Az OxiTide 2.0-s lejátszási listáid, beállításaid és forrásaid visszatértek a {date} szerinti állapotban. Az 1.x-ben azóta történt # lejátszás bekerült az előzményeidbe.} other {Az OxiTide 2.0-s lejátszási listáid, beállításaid és forrásaid visszatértek a {date} szerinti állapotban. Az 1.x-ben azóta történt # lejátszás bekerült az előzményeidbe.}}",

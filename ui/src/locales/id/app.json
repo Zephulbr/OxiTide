@@ -1613,7 +1613,7 @@
   "notices.signIn": "Masuk",
   "notices.disableTidal": "Nonaktifkan TIDAL",
   "notices.openBackups": "Buka cadangan",
-  "notices.migrated": "Pengaturan, riwayat, dan antrean Anda sudah dipindahkan dari OxiTide 1.x. Salinan data lama tetap disimpan kalau-kalau Anda ingin kembali.",
+  "notices.migrated": "Pengaturan, riwayat, dan antrean Anda sudah dipindahkan dari OxiTide 1.x. Salinan data lama tetap disimpan kalau-kalau Anda ingin kembali ke 1.x.",
   "notices.adopted": "Playlist, pengaturan, dan riwayat Anda sudah dipindahkan dari OxiTide Preview. Jika Anda mengubah pengaturan di OxiTide 1.x setelah {date}, ubah lagi di sini.",
   "notices.adoptedUndated": "Playlist, pengaturan, dan riwayat Anda sudah dipindahkan dari OxiTide Preview. Jika Anda mengubah pengaturan di OxiTide 1.x setelah pertama kali membuka versi Preview, ubah lagi di sini.",
   "notices.takenBack": "{count, plural, =0 {Playlist, pengaturan, dan sumber OxiTide 2.0 Anda sudah kembali, seperti saat Anda tinggalkan pada {date}.} other {Playlist, pengaturan, dan sumber OxiTide 2.0 Anda sudah kembali, seperti saat Anda tinggalkan pada {date}. # pemutaran di 1.x sejak itu ditambahkan ke riwayat Anda.}}",

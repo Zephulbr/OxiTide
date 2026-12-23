@@ -1613,7 +1613,7 @@
   "notices.signIn": "Entrar",
   "notices.disableTidal": "Desativar o TIDAL",
   "notices.openBackups": "Abrir backups",
-  "notices.migrated": "Suas configurações, seu histórico e sua fila vieram do OxiTide 1.x. Uma cópia dos dados antigos fica guardada, caso você queira voltar.",
+  "notices.migrated": "Suas configurações, seu histórico e sua fila vieram do OxiTide 1.x. Uma cópia dos dados antigos fica guardada, caso você queira voltar para a 1.x.",
   "notices.adopted": "Suas playlists, suas configurações e seu histórico vieram do OxiTide Preview. Se você mudou configurações no OxiTide 1.x depois de {date}, mude-as de novo aqui.",
   "notices.adoptedUndated": "Suas playlists, suas configurações e seu histórico vieram do OxiTide Preview. Se você mudou configurações no OxiTide 1.x depois de abrir a Preview pela primeira vez, mude-as de novo aqui.",
   "notices.takenBack": "{count, plural, =0 {Suas playlists, configurações e fontes do OxiTide 2.0 voltaram, como você as deixou em {date}.} one {Suas playlists, configurações e fontes do OxiTide 2.0 voltaram, como você as deixou em {date}. # reprodução na 1.x desde então foi adicionada ao seu histórico.} many {Suas playlists, configurações e fontes do OxiTide 2.0 voltaram, como você as deixou em {date}. # de reproduções na 1.x desde então foram adicionadas ao seu histórico.} other {Suas playlists, configurações e fontes do OxiTide 2.0 voltaram, como você as deixou em {date}. # reproduções na 1.x desde então foram adicionadas ao seu histórico.}}",

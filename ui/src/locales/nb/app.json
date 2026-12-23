@@ -1613,7 +1613,7 @@
   "notices.signIn": "Logg inn",
   "notices.disableTidal": "Deaktiver TIDAL",
   "notices.openBackups": "Åpne sikkerhetskopier",
-  "notices.migrated": "Innstillingene, historikken og køen din er overført fra OxiTide 1.x. En kopi av de gamle dataene er tatt vare på i tilfelle du vil tilbake.",
+  "notices.migrated": "Innstillingene, historikken og køen din er overført fra OxiTide 1.x. En kopi av de gamle dataene er tatt vare på i tilfelle du vil tilbake til 1.x.",
   "notices.adopted": "Spillelistene, innstillingene og historikken din er overført fra OxiTide Preview. Hvis du endret innstillinger i OxiTide 1.x etter {date}, må du endre dem på nytt her.",
   "notices.adoptedUndated": "Spillelistene, innstillingene og historikken din er overført fra OxiTide Preview. Hvis du endret innstillinger i OxiTide 1.x etter at du åpnet Preview første gang, må du endre dem på nytt her.",
   "notices.takenBack": "{count, plural, =0 {Spillelistene, innstillingene og kildene dine fra OxiTide 2.0 er tilbake, slik du forlot dem {date}.} one {Spillelistene, innstillingene og kildene dine fra OxiTide 2.0 er tilbake, slik du forlot dem {date}. # avspilling i 1.x siden da er lagt til i historikken din.} other {Spillelistene, innstillingene og kildene dine fra OxiTide 2.0 er tilbake, slik du forlot dem {date}. # avspillinger i 1.x siden da er lagt til i historikken din.}}",

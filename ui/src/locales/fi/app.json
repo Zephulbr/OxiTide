@@ -1613,7 +1613,7 @@
   "notices.signIn": "Kirjaudu sisään",
   "notices.disableTidal": "Poista TIDAL käytöstä",
   "notices.openBackups": "Avaa varmuuskopiot",
-  "notices.migrated": "Asetuksesi, historiasi ja jonosi siirrettiin OxiTide 1.x:stä. Vanhoista tiedoista säilytetään kopio siltä varalta, että haluat palata.",
+  "notices.migrated": "Asetuksesi, historiasi ja jonosi siirrettiin OxiTide 1.x:stä. Vanhoista tiedoista säilytetään kopio siltä varalta, että haluat palata 1.x:ään.",
   "notices.adopted": "Soittolistasi, asetuksesi ja historiasi siirrettiin OxiTide Preview -versiosta. Jos muutit asetuksia OxiTide 1.x:ssä {date} jälkeen, muuta ne täällä uudelleen.",
   "notices.adoptedUndated": "Soittolistasi, asetuksesi ja historiasi siirrettiin OxiTide Preview -versiosta. Jos muutit asetuksia OxiTide 1.x:ssä sen jälkeen, kun avasit Preview-version ensimmäisen kerran, muuta ne täällä uudelleen.",
   "notices.takenBack": "{count, plural, =0 {OxiTide 2.0:n soittolistasi, asetuksesi ja lähteesi ovat taas käytössä sellaisina kuin ne olivat {date}.} one {OxiTide 2.0:n soittolistasi, asetuksesi ja lähteesi ovat taas käytössä sellaisina kuin ne olivat {date}. Historiaasi lisättiin # kuuntelu 1.x:ssä sen jälkeen.} other {OxiTide 2.0:n soittolistasi, asetuksesi ja lähteesi ovat taas käytössä sellaisina kuin ne olivat {date}. Historiaasi lisättiin # kuuntelua 1.x:ssä sen jälkeen.}}",

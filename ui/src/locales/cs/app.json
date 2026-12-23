@@ -1613,7 +1613,7 @@
   "notices.signIn": "Přihlásit se",
   "notices.disableTidal": "Vypnout TIDAL",
   "notices.openBackups": "Otevřít zálohy",
-  "notices.migrated": "Vaše nastavení, historie a fronta byly převzaty z OxiTide 1.x. Kopie starých dat zůstává uložená pro případ, že se budete chtít vrátit.",
+  "notices.migrated": "Vaše nastavení, historie a fronta byly převzaty z OxiTide 1.x. Kopie starých dat zůstává uložená pro případ, že se budete chtít vrátit k verzi 1.x.",
   "notices.adopted": "Vaše playlisty, nastavení a historie byly převzaty z OxiTide Preview. Pokud jste po {date} měnili nastavení v OxiTide 1.x, změňte je tady znovu.",
   "notices.adoptedUndated": "Vaše playlisty, nastavení a historie byly převzaty z OxiTide Preview. Pokud jste po prvním spuštění verze Preview měnili nastavení v OxiTide 1.x, změňte je tady znovu.",
   "notices.takenBack": "{count, plural, =0 {Vaše playlisty, nastavení a zdroje z OxiTide 2.0 jsou zpět, jak jste je {date} nechali.} one {Vaše playlisty, nastavení a zdroje z OxiTide 2.0 jsou zpět, jak jste je {date} nechali. Do historie přibylo # přehrání z 1.x od té doby.} few {Vaše playlisty, nastavení a zdroje z OxiTide 2.0 jsou zpět, jak jste je {date} nechali. Do historie přibyla # přehrání z 1.x od té doby.} many {Vaše playlisty, nastavení a zdroje z OxiTide 2.0 jsou zpět, jak jste je {date} nechali. Do historie přibylo # přehrání z 1.x od té doby.} other {Vaše playlisty, nastavení a zdroje z OxiTide 2.0 jsou zpět, jak jste je {date} nechali. Do historie přibylo # přehrání z 1.x od té doby.}}",
