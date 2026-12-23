@@ -404,6 +404,51 @@
     "source": "85c80be9",
     "draft": "6fff586e"
   },
+  "settings.glassMaterial.label": {
+    "status": "machine",
+    "source": "616cb218",
+    "draft": "f2026bd4"
+  },
+  "settings.glassMaterial.description": {
+    "status": "machine",
+    "source": "77c1c170",
+    "draft": "477c3b09"
+  },
+  "settings.glassTint.label": {
+    "status": "machine",
+    "source": "6a822da0",
+    "draft": "7b6fd1f9"
+  },
+  "settings.glassTint.description": {
+    "status": "machine",
+    "source": "05bfee75",
+    "draft": "6be59448"
+  },
+  "settings.glassTint.color": {
+    "status": "machine",
+    "source": "8ea40da4",
+    "draft": "bc184bc7"
+  },
+  "settings.noMaterial.transparency": {
+    "status": "machine",
+    "source": "54362115",
+    "draft": "d8b6b9e5"
+  },
+  "settings.noMaterial.energySaver": {
+    "status": "machine",
+    "source": "c257f158",
+    "draft": "8fb8389a"
+  },
+  "settings.noMaterial.contrast": {
+    "status": "machine",
+    "source": "e9acbe30",
+    "draft": "2a3dc0b6"
+  },
+  "settings.noMaterial.failed": {
+    "status": "machine",
+    "source": "46d87299",
+    "draft": "6c6d6a8a"
+  },
   "settings.grain.label": {
     "status": "machine",
     "source": "540faafb",
@@ -1789,6 +1834,11 @@
     "source": "402b3d52",
     "draft": "d443c8fc"
   },
+  "settings.opt.mode.glass": {
+    "status": "machine",
+    "source": "82c26818",
+    "draft": "1cf9f76e"
+  },
   "settings.opt.mode.instrument": {
     "status": "machine",
     "source": "0aa91af2",
@@ -1799,6 +1849,11 @@
     "source": "c7dfa130",
     "draft": "865eb52a"
   },
+  "settings.opt.modeHelp.glass": {
+    "status": "machine",
+    "source": "906b9a61",
+    "draft": "d5ed96b3"
+  },
   "settings.opt.modeHelp.instrument": {
     "status": "machine",
     "source": "045bebca",
@@ -1808,6 +1863,31 @@
     "status": "machine",
     "source": "ec52e82e",
     "draft": "d9660e61"
+  },
+  "settings.opt.material.acrylic": {
+    "status": "machine",
+    "source": "30b53115",
+    "draft": "178f0c2a"
+  },
+  "settings.opt.material.mica": {
+    "status": "machine",
+    "source": "5760cd08",
+    "draft": "fbea64ef"
+  },
+  "settings.opt.tint.room": {
+    "status": "machine",
+    "source": "911ea89c",
+    "draft": "96b2d406"
+  },
+  "settings.opt.tint.cover": {
+    "status": "machine",
+    "source": "fa8d8456",
+    "draft": "ccbb5ee6"
+  },
+  "settings.opt.tint.vivid": {
+    "status": "machine",
+    "source": "acbbdc93",
+    "draft": "d4d6fd58"
   },
   "settings.opt.tone.warm": {
     "status": "machine",
@@ -2546,8 +2626,18 @@
   },
   "settings.keywords.mode": {
     "status": "machine",
-    "source": "c1d03755",
-    "draft": "fb13058e"
+    "source": "d753af28",
+    "draft": "82a96f7a"
+  },
+  "settings.keywords.glassMaterial": {
+    "status": "machine",
+    "source": "d212700d",
+    "draft": "5031115f"
+  },
+  "settings.keywords.glassTint": {
+    "status": "machine",
+    "source": "40782ef2",
+    "draft": "9df33395"
   },
   "settings.keywords.studioTone": {
     "status": "machine",
