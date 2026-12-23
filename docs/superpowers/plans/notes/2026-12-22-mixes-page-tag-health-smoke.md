@@ -3,8 +3,9 @@
 **Status:** open (built 2026-12-22, PR #82; the Tag health rows and genres in search redone 2026-12-23
 after the owner's first look and tried by them the same day: "they work"; so were the background writing, the genre
 tags and the Albums menu's search: "it all works"; and the Tracks field with the genres inside it: "works well" (PR #86).
-The items below were not ticked one by one. The field with its lip on Tracks, Albums and Artists came after that and
-is not tried in the app yet)
+The field with its lip on Tracks, Albums and Artists came after that and was tried too: "fields looks good". Not tried
+in the app: its tags as pills and the help with typing mistakes, both made after that try. The items below were not
+ticked one by one)
 
 What the automated checks cannot see. The rules were also run over a copy of the owner's library
 (743 files) and history: *On repeat* 15 tracks, *Never played* 100 of the unplayed, 7 decades, 4 genres, 12 artists;
