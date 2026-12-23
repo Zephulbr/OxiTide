@@ -2,8 +2,8 @@
 
 **Status:** open (built 2026-12-22, PR #82; the Tag health rows and genres in search redone 2026-12-23
 after the owner's first look and tried by them the same day: "they work"; so were the background writing, the genre
-tags and the Albums menu's search: "it all works"; the Tracks field with the genres inside it came after that and is
-not tried in the app yet)
+tags and the Albums menu's search: "it all works"; and the Tracks field with the genres inside it: "works well". The items
+below were not ticked one by one)
 
 What the automated checks cannot see. The rules were also run over a copy of the owner's library
 (743 files) and history: *On repeat* 15 tracks, *Never played* 100 of the unplayed, 7 decades, 4 genres, 12 artists;
