@@ -12,6 +12,10 @@
 //! step leaves the playlist as it was. A delete takes a `playlist-delete` backup set
 //! first, on a plain thread; when the set cannot be taken, nothing is deleted.
 //!
+//! A deleted playlist stays in Recently deleted for [`DELETED_KEPT_DAYS`] days (BK-D18):
+//! its row keeps its id and entries and gets a `deleted_at`. Every other read and write
+//! here sees live playlists only (`deleted_at IS NULL`).
+//!
 //! Positions never collide inside a transaction: a rewrite stages the moved rows on
 //! negative positions and flips them back ([`place`]), because the primary key
 //! `(playlist_id, position)` is checked row by row.
@@ -30,7 +34,7 @@ use oxitide_local::db::rusqlite::{
 use serde::{Deserialize, Serialize};
 
 use super::admin::{self, on_plain_thread};
-use super::backup::Reason;
+use super::backup::Subject;
 use super::{Error, Layout, Library};
 
 /// The event every playlist write ends with. Its payload is the playlist's ref, or
@@ -67,6 +71,28 @@ pub struct PlaylistDto {
     pub covers: Vec<ArtRef>,
 }
 
+/// How long a deleted playlist can still be brought back (BK-D18).
+pub const DELETED_KEPT_DAYS: i64 = 30;
+const DAY_MS: i64 = 86_400_000;
+
+/// A playlist in Recently deleted (BK-D18).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeletedPlaylistDto {
+    pub id: PlaylistRef,
+    pub name: String,
+    pub count: u32,
+    pub covers: Vec<ArtRef>,
+    /// Unix milliseconds, UTC.
+    pub deleted_at: i64,
+    /// When it goes for good. Unix milliseconds, UTC.
+    pub until: i64,
+}
+
+/// When a playlist deleted at `deleted_at` goes for good.
+pub(super) fn kept_until(deleted_at: i64) -> i64 {
+    deleted_at.saturating_add(DELETED_KEPT_DAYS * DAY_MS)
+}
+
 /// How many covers a playlist's mosaic takes.
 const COVER_ARTS: usize = 4;
 /// How far into a playlist its covers are looked for (the page header reads as far).
@@ -96,11 +122,13 @@ fn store_error(error: Error) -> String {
 }
 
 fn now_millis() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| {
-            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-        })
+    millis(SystemTime::now())
+}
+
+pub(super) fn millis(time: SystemTime) -> i64 {
+    time.duration_since(UNIX_EPOCH).map_or(0, |since| {
+        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+    })
 }
 
 /// A random version 4 UUID in its dashed form, from the OS.
@@ -224,7 +252,10 @@ fn dto_of(row: PlaylistRow) -> Option<PlaylistDto> {
 fn read_one(connection: &Connection, id: &str) -> rusqlite::Result<Option<PlaylistDto>> {
     let row = connection
         .query_row(
-            &format!("SELECT {PLAYLIST_COLUMNS} FROM playlists p WHERE p.id = ?1"),
+            &format!(
+                "SELECT {PLAYLIST_COLUMNS} FROM playlists p
+                 WHERE p.id = ?1 AND p.deleted_at IS NULL"
+            ),
             [id],
             playlist_row,
         )
@@ -259,24 +290,36 @@ fn covers(
     let mut found: HashMap<String, Vec<ArtRef>> = HashMap::new();
     while let Some(row) = rows.next()? {
         let playlist: String = row.get(0)?;
-        let covers = found.entry(playlist).or_default();
-        if covers.len() >= COVER_ARTS {
-            continue;
-        }
         let snapshot: String = row.get(1)?;
-        let Ok(SnapshotCover { cover: Some(cover) }) = serde_json::from_str(&snapshot) else {
-            continue;
-        };
-        if !covers.contains(&cover) {
-            covers.push(cover);
-        }
+        push_cover(found.entry(playlist).or_default(), &snapshot);
     }
     Ok(found)
 }
 
+/// Adds a stored snapshot's cover to a mosaic that still has room for a new one.
+fn push_cover(covers: &mut Vec<ArtRef>, snapshot: &str) {
+    if covers.len() >= COVER_ARTS {
+        return;
+    }
+    if let Ok(SnapshotCover { cover: Some(cover) }) = serde_json::from_str(snapshot) {
+        if !covers.contains(&cover) {
+            covers.push(cover);
+        }
+    }
+}
+
+/// The mosaic of a playlist read from a backup, from its entries' snapshots in order.
+pub(super) fn cover_arts<'a>(snapshots: impl Iterator<Item = &'a str>) -> Vec<ArtRef> {
+    let mut covers = Vec::new();
+    for snapshot in snapshots.take(usize::try_from(COVER_SCAN).unwrap_or(0)) {
+        push_cover(&mut covers, snapshot);
+    }
+    covers
+}
+
 fn exists(connection: &Connection, id: &str) -> rusqlite::Result<bool> {
     connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM playlists WHERE id = ?1)",
+        "SELECT EXISTS (SELECT 1 FROM playlists WHERE id = ?1 AND deleted_at IS NULL)",
         [id],
         |row| row.get(0),
     )
@@ -303,7 +346,7 @@ pub(crate) async fn list(library: &Library) -> Result<Vec<PlaylistDto>, String> 
     library
         .read(|connection| {
             let mut statement = connection.prepare_cached(&format!(
-                "SELECT {PLAYLIST_COLUMNS} FROM playlists p
+                "SELECT {PLAYLIST_COLUMNS} FROM playlists p WHERE p.deleted_at IS NULL
                  ORDER BY p.updated_at DESC, p.created_at DESC, p.id"
             ))?;
             let rows = statement
@@ -691,9 +734,9 @@ pub(crate) async fn move_entry(
     Ok(playlist)
 }
 
-/// Deletes a playlist and its entries after a `playlist-delete` backup set, and returns
-/// the set's name. It runs on a plain thread (V2-D23): the set is taken there. When the
-/// set cannot be taken, or the playlist does not exist, nothing is deleted.
+/// Moves a playlist to Recently deleted after a `playlist-delete` backup set that names it,
+/// and returns the set's name. It runs on a plain thread (V2-D23): the set is taken there.
+/// When the set cannot be taken, or the playlist does not exist, nothing is deleted.
 pub(crate) fn delete_with_backup(
     library: &Library,
     layout: &Layout,
@@ -703,28 +746,158 @@ pub(crate) fn delete_with_backup(
     require_oxitide(id)?;
     let key = id.as_str().to_owned();
     let probe = key.clone();
-    let found = library
-        .write(move |connection| exists(connection, &probe))
+    let name: Option<String> = library
+        .write(move |connection| {
+            connection
+                .query_row(
+                    "SELECT name FROM playlists WHERE id = ?1 AND deleted_at IS NULL",
+                    [&probe],
+                    |row| row.get(0),
+                )
+                .optional()
+        })
         .map_err(store_error)?;
-    if !found {
+    let Some(name) = name else {
         return Err(NO_SUCH_PLAYLIST.to_owned());
-    }
-    let set = admin::take_set_at(layout, Reason::PlaylistDelete, now)?;
+    };
+    let subject = Subject {
+        id: key.clone(),
+        name,
+    };
+    let set = admin::take_delete_set(layout, subject, now)?;
+    let at = millis(now);
     library
         .write(move |connection| {
-            let transaction =
-                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            transaction.execute(
-                "DELETE FROM playlist_entries WHERE playlist_id = ?1",
-                [&key],
-            )?;
-            transaction.execute("DELETE FROM playlists WHERE id = ?1", [&key])?;
-            transaction.commit()
+            connection.execute(
+                "UPDATE playlists SET deleted_at = ?2 WHERE id = ?1 AND deleted_at IS NULL",
+                params![key, at],
+            )
         })
         .map_err(store_error)?;
     Ok(set)
 }
 
+/// The playlists in Recently deleted, the latest deletion first. One whose time is up is
+/// left out already, though its row goes at the next start ([`purge_deleted`]).
+pub(crate) async fn deleted(library: &Library) -> Result<Vec<DeletedPlaylistDto>, String> {
+    let now = now_millis();
+    library
+        .read(move |connection| {
+            let mut statement = connection.prepare_cached(
+                "SELECT p.id, p.name, p.deleted_at,
+                     (SELECT COUNT(*) FROM playlist_entries e WHERE e.playlist_id = p.id)
+                 FROM playlists p WHERE p.deleted_at IS NOT NULL ORDER BY p.deleted_at DESC, p.id",
+            )?;
+            let rows = statement
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, i64>(3)?,
+                    ))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut found = Vec::new();
+            for (id, name, deleted_at, count) in rows {
+                let until = kept_until(deleted_at);
+                let Some(parsed) = PlaylistRef::parse(&id).ok().filter(|_| until > now) else {
+                    continue;
+                };
+                found.push(DeletedPlaylistDto {
+                    covers: covers(connection, Some(&id))?
+                        .remove(&id)
+                        .unwrap_or_default(),
+                    id: parsed,
+                    name,
+                    count: u32::try_from(count).unwrap_or(u32::MAX),
+                    deleted_at,
+                    until,
+                });
+            }
+            Ok(found)
+        })
+        .await
+        .map_err(store_error)
+}
+
+/// Brings a playlist back from Recently deleted: the same playlist, with its id and tracks.
+pub(crate) async fn undelete(
+    library: &Arc<Library>,
+    notify: Notify<'_>,
+    id: &PlaylistRef,
+) -> Result<PlaylistDto, String> {
+    require_oxitide(id)?;
+    let key = id.as_str().to_owned();
+    let playlist = write(library, move |connection| {
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "UPDATE playlists SET deleted_at = NULL WHERE id = ?1",
+            [&key],
+        )?;
+        let playlist = changed(&transaction, &key)?;
+        transaction.commit()?;
+        Ok(playlist)
+    })
+    .await?;
+    notify(Some(&playlist.id));
+    Ok(playlist)
+}
+
+/// Removes a playlist in Recently deleted for good (*Delete now*). A live playlist is
+/// refused: it goes through [`delete`] first. Backups that hold it keep it.
+pub(crate) async fn delete_for_good(
+    library: &Arc<Library>,
+    notify: Notify<'_>,
+    id: &PlaylistRef,
+) -> Result<(), String> {
+    require_oxitide(id)?;
+    let key = id.as_str().to_owned();
+    write(library, move |connection| {
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let removed = remove_deleted(&transaction, "id = ?1", &key)?;
+        transaction.commit()?;
+        Ok(if removed == 0 {
+            Err(NO_SUCH_PLAYLIST.to_owned())
+        } else {
+            Ok(())
+        })
+    })
+    .await?;
+    notify(Some(id));
+    Ok(())
+}
+
+/// Removes every playlist whose 30 days in Recently deleted are up, and returns how many.
+/// Blocking (V2-D23).
+pub(crate) fn purge_deleted(library: &Library, now: SystemTime) -> Result<usize, Error> {
+    let before = millis(now).saturating_sub(DELETED_KEPT_DAYS * DAY_MS);
+    library.write(move |connection| {
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let removed = remove_deleted(&transaction, "deleted_at <= ?1", before)?;
+        transaction.commit()?;
+        Ok(removed)
+    })
+}
+
+/// Removes the deleted playlists `which` matches, with their entries.
+fn remove_deleted(
+    transaction: &Transaction<'_>,
+    which: &str,
+    argument: impl rusqlite::ToSql,
+) -> rusqlite::Result<usize> {
+    transaction.execute(
+        &format!(
+            "DELETE FROM playlist_entries WHERE playlist_id IN
+             (SELECT id FROM playlists WHERE deleted_at IS NOT NULL AND {which})"
+        ),
+        params![argument],
+    )?;
+    transaction.execute(
+        &format!("DELETE FROM playlists WHERE deleted_at IS NOT NULL AND {which}"),
+        params![argument],
+    )
+}
 /// Deletes a playlist (see [`delete_with_backup`]) and tells the UI.
 pub(crate) async fn delete(
     library: Arc<Library>,
@@ -1470,10 +1643,13 @@ mod tests {
         let listed = harness.run(list(&harness.store())).unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, keep.id);
+        assert!(harness
+            .run(get(&harness.store(), &made.id, page(0, 10)))
+            .is_err());
         assert_eq!(
             harness.positions(&made.id),
-            Vec::<i64>::new(),
-            "its entries went with it"
+            [0, 1],
+            "its entries wait with it in Recently deleted"
         );
 
         // The set was taken before the delete: its copy still holds the playlist and both
@@ -1499,6 +1675,77 @@ mod tests {
         let manifest = std::fs::read_to_string(layout.backups.join(&set).join("manifest.json"))
             .expect("manifest");
         assert!(manifest.contains("\"playlist-delete\""), "{manifest}");
+        assert!(manifest.contains("\"gone\""), "it names the playlist");
+    }
+
+    #[test]
+    fn a_deleted_playlist_comes_back_whole_or_goes_after_its_30_days() {
+        let harness = Harness::new("pl-recently-deleted");
+        let made = harness.create("Road trip", vec![tidal(2), tidal(3)]);
+        let layout = harness.fixture.layout();
+        let notify = |id: Option<&PlaylistRef>| harness.notify(id);
+        let delete_now = || {
+            harness
+                .run(delete(harness.store(), layout.clone(), &notify, &made.id))
+                .expect("delete")
+        };
+        let store = harness.store();
+
+        delete_now();
+        harness.events();
+        let waiting = harness.run(deleted(&store)).unwrap();
+        assert_eq!(waiting.len(), 1);
+        assert_eq!(
+            (waiting[0].name.as_str(), waiting[0].count),
+            ("Road trip", 2)
+        );
+        assert_eq!(waiting[0].covers.len(), 1);
+        assert_eq!(waiting[0].until - waiting[0].deleted_at, 30 * 86_400_000);
+        assert!(
+            harness
+                .run(add(&store, &notify, &made.id, vec![tidal(4)], None))
+                .is_err(),
+            "nothing is added to it meanwhile"
+        );
+
+        let back = harness
+            .run(undelete(&store, &notify, &made.id))
+            .expect("back");
+        assert_eq!((back.id.clone(), back.count), (made.id.clone(), 2));
+        assert_eq!(harness.events().len(), 1);
+        assert!(harness.run(deleted(&store)).unwrap().is_empty());
+        assert!(
+            harness
+                .run(delete_for_good(&store, &notify, &made.id))
+                .is_err(),
+            "a live playlist is not deleted for good"
+        );
+
+        delete_now();
+        let soon = SystemTime::now() + Duration::from_secs(29 * 86_400);
+        assert_eq!(purge_deleted(&store, soon).unwrap(), 0);
+        let late = SystemTime::now() + Duration::from_secs(31 * 86_400);
+        assert_eq!(purge_deleted(&store, late).unwrap(), 1);
+        assert!(harness.run(undelete(&store, &notify, &made.id)).is_err());
+        assert_eq!(harness.positions(&made.id), Vec::<i64>::new());
+    }
+
+    #[test]
+    fn delete_for_good_removes_only_that_playlist() {
+        let harness = Harness::new("pl-for-good");
+        let keep = harness.create("keep", vec![tidal(1)]);
+        let gone = harness.create("gone", vec![tidal(2)]);
+        let layout = harness.fixture.layout();
+        let notify = |id: Option<&PlaylistRef>| harness.notify(id);
+        let store = harness.store();
+        harness
+            .run(delete(store.clone(), layout, &notify, &gone.id))
+            .expect("delete");
+        harness
+            .run(delete_for_good(&store, &notify, &gone.id))
+            .expect("for good");
+        assert!(harness.run(deleted(&store)).unwrap().is_empty());
+        assert_eq!(harness.positions(&keep.id), [0]);
     }
 
     #[test]

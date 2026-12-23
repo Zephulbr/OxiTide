@@ -320,6 +320,8 @@ enum SaverMsg {
         ack: Sender<()>,
     },
     Clear,
+    /// Write nothing until told otherwise: a restore has replaced the file.
+    Hold(bool, Sender<()>),
 }
 
 /// Writes `session.json` from engine events on a dedicated thread so the event
@@ -364,6 +366,16 @@ impl SessionSaver {
 
     pub fn clear(&self) {
         let _ = self.tx.send(SaverMsg::Clear);
+    }
+
+    /// While held, nothing is written: a restore replaced `session.json` and the app
+    /// restarts from it, so the queue still playing must not be saved over it. Waits
+    /// briefly for the saver, so no write that was under way lands afterwards.
+    pub fn hold(&self, on: bool) {
+        let (ack, ack_rx) = std::sync::mpsc::channel();
+        if self.tx.send(SaverMsg::Hold(on, ack)).is_ok() {
+            let _ = ack_rx.recv_timeout(Duration::from_secs(2));
+        }
     }
 
     /// Logout: flush, then [`park`] the session for `owner` and forget it.
@@ -488,6 +500,7 @@ fn saver_main(
     let mut play_from: Option<PlayFrom> = None;
     let mut dirty = false;
     let mut urgent = false;
+    let mut held = false;
     let mut last_flush = Instant::now();
     loop {
         let wait = if dirty && !urgent {
@@ -533,8 +546,12 @@ fn saver_main(
                 dirty = true;
                 urgent = true;
             }
+            Ok(SaverMsg::Hold(on, ack)) => {
+                held = on;
+                let _ = ack.send(());
+            }
             Ok(SaverMsg::Flush(ack)) => {
-                if dirty {
+                if dirty && !held {
                     write_snapshot(&path, snapshot.as_ref(), &play_source, &play_from, &flags);
                     dirty = false;
                     urgent = false;
@@ -565,7 +582,7 @@ fn saver_main(
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
-        if dirty && (urgent || last_flush.elapsed() >= debounce) {
+        if dirty && !held && (urgent || last_flush.elapsed() >= debounce) {
             write_snapshot(&path, snapshot.as_ref(), &play_source, &play_from, &flags);
             dirty = false;
             urgent = false;
@@ -1109,6 +1126,23 @@ mod tests {
         assert!(session.shuffle);
         assert_eq!(session.repeat, RepeatMode::All);
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_held_saver_never_writes_over_a_restored_file() {
+        let dir = temp_dir();
+        let path = dir.join("session.json");
+        let saver = SessionSaver::start(path.clone(), Duration::from_millis(1));
+        saver.hold(true);
+        fs::write(&path, "restored").unwrap();
+        saver.record(&EngineEvent::State(playback_state(&[1, 2], Some(0), 5)));
+        saver.flush_now();
+        thread::sleep(Duration::from_millis(250));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "restored");
+        saver.hold(false);
+        saver.flush_now();
+        assert_eq!(load(&path).unwrap().queue.len(), 2, "and saves again after");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

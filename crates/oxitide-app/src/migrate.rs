@@ -499,7 +499,7 @@ fn parse_backup_name(name: &str) -> Option<(String, u32)> {
 }
 
 /// `<prefix><YYYY-MM-DD>[-<n>]` → (date, n).
-fn parse_dated_name(name: &str, prefix: &str) -> Option<(String, u32)> {
+pub(crate) fn parse_dated_name(name: &str, prefix: &str) -> Option<(String, u32)> {
     let rest = name.strip_prefix(prefix)?;
     let date = rest.get(..10)?;
     let shape_ok = date.char_indices().all(|(i, c)| match i {
@@ -741,7 +741,7 @@ fn copy_file(source: &Path, target: &Path) -> Result<(u64, String), String> {
 }
 
 /// Read a backup's manifest and check every file it lists against it.
-fn verify_backup(dir: &Path) -> Result<Manifest, String> {
+pub(crate) fn verify_backup(dir: &Path) -> Result<Manifest, String> {
     let path = dir.join(MANIFEST_FILE);
     let bytes = fs::read(&path).map_err(|e| named(&path, e))?;
     let manifest: Manifest =

@@ -4,19 +4,25 @@
 //! restored only on a plain thread (V2-D23), so the functions here are the parts
 //! the commands call from such a thread.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use oxitide_core::SourceState;
 use oxitide_local::index::OpenStatus;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use super::backup::{self, Counts, Reason};
+use super::backup::{self, BackupSet, Counts, Lock, Reason, Subject, LIBRARY_FILE};
+use super::parts::{self, Backup, Choice, Contents, Current, Held, RestorePlanDto};
 use super::{
-    dismiss_warning, open, publish_open, restore, rfc3339_utc, Layout, Library, LibraryStatus,
-    LibraryWarning,
+    clear_marker, dismiss_warning, earlier, open, playlists, publish_open, restore,
+    retention_protection, rfc3339_utc, Error, Layout, Library, LibraryStatus, LibraryWarning,
+    Protection,
 };
+use crate::history;
+use crate::migrate;
+use crate::session;
 use crate::sources::{SourceInfo, TIDAL_KEY};
 use crate::state::AppState;
 
@@ -171,49 +177,552 @@ fn tidal_signed_out(infos: &[SourceInfo]) -> bool {
     signed_out && other_enabled
 }
 
-/// One backup set as Settings lists it (V2-D31): its name, reason, time, versions
-/// and counts from its manifest, and whether `restore` would accept it. An unreadable
-/// set is listed and marked, never hidden.
+/// The Backups section (BK-D13): every set, and the problem that stands, when one does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BackupsDto {
+    /// This build's version: a set names its own only when it differs.
+    pub app_version: &'static str,
+    /// Newest first.
+    pub sets: Vec<BackupSetDto>,
+    pub problem: Option<ProblemDto>,
+    /// How many daily sets and sets from before a change are kept.
+    pub kept_daily: usize,
+    pub kept_before_change: usize,
+}
+
+/// A problem with the playlists and favorites (BK-D17): the degraded marker stands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProblemDto {
+    /// RFC 3339, UTC; `None` when the marker does not say.
+    pub since: Option<String>,
+    /// The newest set from before it that restores.
+    pub restore_from: Option<String>,
+}
+
+/// One backup set as Settings lists it (V2-D31, BK-D13). An unreadable set is listed and
+/// marked, never hidden.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BackupSetDto {
     pub name: String,
     pub reason: Option<String>,
+    /// The playlist it was taken before deleting.
+    pub subject: Option<Subject>,
     /// RFC 3339, UTC.
     pub created_at: Option<String>,
     pub app_version: Option<String>,
-    pub schema_version: Option<u32>,
     pub counts: Option<Counts>,
+    /// The plays in its history; `None` when it holds none.
+    pub plays: Option<u64>,
+    pub bytes: u64,
     pub readable: bool,
     /// Why the set would not restore, when it would not.
     pub problem: Option<String>,
+    /// Why it cannot be deleted, when it cannot (BK-D15).
+    pub lock: Option<Lock>,
+    /// Taken after the problem that stands began.
+    pub after_problem: bool,
 }
 
-/// Every backup set, newest first, each checked the way `restore` checks it. Reads
-/// the copies, so it runs on a plain thread.
-pub fn backup_sets(layout: &Layout) -> Vec<BackupSetDto> {
-    backup::list_sets(layout)
-        .into_iter()
-        .map(|set| {
-            let problem = restore::check_set(&set).err();
+/// Every backup set, each checked the way `restore` checks it. Reads the copies, so it
+/// runs on a plain thread.
+pub fn backups(layout: &Layout) -> BackupsDto {
+    let sets = backup::list_sets(layout);
+    let problems: Vec<Option<String>> = sets
+        .iter()
+        .map(|set| restore::check_set(set).err())
+        .collect();
+    let restores = |set: &BackupSet| {
+        sets.iter()
+            .position(|other| other.name == set.name)
+            .is_some_and(|index| problems[index].is_none())
+    };
+    let locks = backup::locks(layout, &sets, restores);
+    let protection = retention_protection(layout);
+    let before = |set: &BackupSet| {
+        set.created_at
+            .is_some_and(|created| !protection.may_delete(created))
+    };
+    let problem = (protection != Protection::Absent).then(|| ProblemDto {
+        since: match protection {
+            Protection::Since(since) => Some(rfc3339_utc(since)),
+            _ => None,
+        },
+        restore_from: sets
+            .iter()
+            .find(|set| before(set) && restores(set))
+            .map(|set| set.name.clone()),
+    });
+    let listed = sets
+        .iter()
+        .zip(problems.iter().zip(locks))
+        .map(|(set, (unreadable, lock))| {
             let manifest = set.manifest.as_ref();
             BackupSetDto {
                 name: set.name.clone(),
                 reason: manifest
                     .map(|manifest| manifest.reason.clone())
                     .or_else(|| set.reason.map(|reason| reason.as_str().to_owned())),
+                subject: manifest.and_then(|manifest| manifest.subject.clone()),
                 created_at: manifest
                     .map(|manifest| manifest.created_at.clone())
                     .or_else(|| set.created_at.map(rfc3339_utc)),
                 app_version: manifest.map(|manifest| manifest.app_version.clone()),
-                schema_version: manifest.map(|manifest| manifest.schema_version),
                 counts: manifest.map(|manifest| manifest.counts),
-                readable: problem.is_none(),
-                problem,
+                plays: plays_in(set),
+                bytes: backup::folder_bytes(&set.path),
+                readable: unreadable.is_none(),
+                problem: unreadable.clone(),
+                lock,
+                after_problem: problem.is_some() && set.created_at.is_some() && !before(set),
             }
         })
-        .collect()
+        .collect();
+    BackupsDto {
+        app_version: env!("CARGO_PKG_VERSION"),
+        sets: listed,
+        problem,
+        kept_daily: backup::DAILY_KEPT,
+        kept_before_change: backup::PRE_OPERATION_KEPT,
+    }
 }
 
+/// The lines of the set's `history.jsonl`: one play each.
+fn plays_in(set: &BackupSet) -> Option<u64> {
+    let bytes = std::fs::read(set.path.join("history.jsonl")).ok()?;
+    let lines = bytes.split(|byte| *byte == b'\n');
+    u64::try_from(lines.filter(|line| !line.is_empty()).count()).ok()
+}
+
+/// A set the user asked for (*Back up now*, BK-D13). A plain-thread call. The live queue
+/// and history are written out first, so the set is of now.
+pub fn back_up_now(state: &AppState, layout: &Layout, now: SystemTime) -> Result<String, String> {
+    state.library()?;
+    settle(state);
+    backup::take_set(layout, Reason::Manual, now)
+        .map(|set| set.name)
+        .map_err(|error| error.to_string())
+}
+
+/// Writes out what the app still holds in memory: the queue's last change and the plays
+/// waiting to be appended.
+fn settle(state: &AppState) {
+    if let Some(saver) = state.session_saver() {
+        saver.flush_now();
+    }
+    if let Some(history) = state.history() {
+        let _ = history.all();
+    }
+}
+
+fn find_set(layout: &Layout, name: &str) -> Result<BackupSet, String> {
+    backup::list_sets(layout)
+        .into_iter()
+        .find(|set| set.name == name)
+        .ok_or_else(|| Error::NoSet(name.to_owned()).to_string())
+}
+
+/// The folder of a set, for *Show in folder*.
+pub fn set_folder(layout: &Layout, name: &str) -> Result<std::path::PathBuf, String> {
+    find_set(layout, name).map(|set| set.path)
+}
+
+/// What deleting a set would lose (BK-D16).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeletePlanDto {
+    /// The playlists in the set.
+    pub playlists: u32,
+    /// Those of them that are nowhere else: not in the playlists, not in Recently
+    /// deleted, not in another set that restores.
+    pub last_copies: Vec<Subject>,
+    /// Where the playlist the set is about still is.
+    pub subject: Option<ElsewhereDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ElsewhereDto {
+    pub name: String,
+    pub here: bool,
+    /// When it leaves Recently deleted, while it is there. Unix milliseconds, UTC.
+    pub until: Option<i64>,
+    /// How many other sets that restore hold it.
+    pub other_backups: u32,
+}
+
+/// What the delete confirmation says about `set`. A plain-thread call.
+pub fn delete_plan(state: &AppState, layout: &Layout, set: &str) -> Result<DeletePlanDto, String> {
+    let set = find_set(layout, set)?;
+    // A damaged set has nothing that could be brought back.
+    let Ok(held) = contents_of(&set) else {
+        return Ok(DeletePlanDto {
+            playlists: 0,
+            last_copies: Vec::new(),
+            subject: None,
+        });
+    };
+    let now = current_contents(state)?;
+    let others: Vec<Contents> = backup::list_sets(layout)
+        .iter()
+        .filter(|other| other.name != set.name && restore::check_set(other).is_ok())
+        .filter_map(|other| contents_of(other).ok())
+        .collect();
+    let elsewhere = |id: &str, name: &str| {
+        let mine = now
+            .iter()
+            .flat_map(|contents| &contents.playlists)
+            .find(|playlist| playlist.id == id);
+        ElsewhereDto {
+            name: name.to_owned(),
+            here: mine.is_some_and(|playlist| playlist.deleted_at.is_none()),
+            until: mine
+                .and_then(|playlist| playlist.deleted_at)
+                .map(playlists::kept_until),
+            other_backups: u32::try_from(
+                others
+                    .iter()
+                    .filter(|contents| contents.live().any(|playlist| playlist.id == id))
+                    .count(),
+            )
+            .unwrap_or(u32::MAX),
+        }
+    };
+    let last_copies = held
+        .live()
+        .filter(|playlist| {
+            let place = elsewhere(&playlist.id, &playlist.name);
+            !place.here && place.until.is_none() && place.other_backups == 0
+        })
+        .map(|playlist| Subject {
+            id: playlist.id.clone(),
+            name: playlist.name.clone(),
+        })
+        .collect();
+    Ok(DeletePlanDto {
+        playlists: u32::try_from(held.live().count()).unwrap_or(u32::MAX),
+        last_copies,
+        subject: set
+            .manifest
+            .as_ref()
+            .and_then(|manifest| manifest.subject.as_ref())
+            .map(|subject| elsewhere(&subject.id, &subject.name)),
+    })
+}
+
+/// Deletes a set that is not locked (BK-D15, BK-D16). A plain-thread call.
+pub fn delete_set(layout: &Layout, set: &str) -> Result<(), String> {
+    backup::delete_named(layout, set, |set| restore::check_set(set).is_ok())
+        .map_err(|error| error.to_string())
+}
+
+// ---- Restoring part by part (BK-D7 to BK-D12) ----------------------------------
+
+/// What a restore reads: a backup set, or a copy of the 1.x data by its folder's name.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", content = "name", rename_all = "snake_case")]
+pub enum Origin {
+    Set(String),
+    Earlier(String),
+}
+
+fn contents_of(set: &BackupSet) -> Result<Contents, Error> {
+    let path = set.path.join(LIBRARY_FILE);
+    backup::open_read_only(&path)
+        .and_then(|connection| parts::read_contents(&connection))
+        .map_err(|source| Error::sqlite(&path, source))
+}
+
+/// The playlists and favorites the app has now, or `None` when `library.db` is not open.
+fn current_contents(state: &AppState) -> Result<Option<Contents>, String> {
+    let Ok(library) = state.library() else {
+        return Ok(None);
+    };
+    library
+        .read_blocking(parts::read_contents)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+/// Reads a backup's text files, given as `(name, bytes)`, into its parts.
+fn read_backup(
+    created_at: Option<String>,
+    subject: Option<Subject>,
+    library: Held<Contents>,
+    file: impl Fn(&str) -> Result<Option<Vec<u8>>, String>,
+    whole: bool,
+) -> Result<Backup, String> {
+    let text = |name: &str| -> Result<Held<String>, String> {
+        Ok(match file(name)? {
+            None => Held::Absent,
+            Some(bytes) => String::from_utf8(bytes).map_or(Held::Unreadable, Held::Is),
+        })
+    };
+    let history = match text("history.jsonl")? {
+        Held::Is(text) => match history::parse_lines(&text) {
+            records if !records.is_empty() => Held::Is(records),
+            _ if text.trim().is_empty() => Held::Absent,
+            _ => Held::Unreadable,
+        },
+        Held::Absent => Held::Absent,
+        Held::Unreadable => Held::Unreadable,
+    };
+    let queue = match text("session.json")? {
+        Held::Is(text) => session::parse(&text).map_or(Held::Unreadable, Held::Is),
+        Held::Absent => Held::Absent,
+        Held::Unreadable => Held::Unreadable,
+    };
+    let parked = match text("session.parked.json")? {
+        Held::Is(text) => session::parse(&text).ok(),
+        _ => None,
+    };
+    let config = match text("config.toml")? {
+        Held::Is(text) if crate::config::Config::parse(&text).is_err() => Held::Unreadable,
+        other => other,
+    };
+    Ok(Backup {
+        created_at,
+        subject,
+        library,
+        history,
+        queue,
+        parked,
+        config,
+        whole,
+    })
+}
+
+/// Reads and checks what `origin` names. Nothing is written.
+fn load(layout: &Layout, data_root: Option<&Path>, origin: &Origin) -> Result<Backup, String> {
+    match origin {
+        Origin::Set(name) => {
+            let set = find_set(layout, name)?;
+            restore::check_set(&set)?;
+            let manifest = set
+                .manifest
+                .clone()
+                .ok_or_else(|| "the manifest is missing or does not read".to_owned())?;
+            let contents = contents_of(&set).map_err(|error| error.to_string())?;
+            let file = |name: &str| {
+                if manifest.files.iter().any(|entry| entry.name == name) {
+                    restore::verify_entry(&set.path, name, &manifest)
+                        .map(Some)
+                        .map_err(|error| error.to_string())
+                } else {
+                    Ok(None)
+                }
+            };
+            read_backup(
+                Some(manifest.created_at.clone()),
+                manifest.subject.clone(),
+                Held::Is(contents),
+                file,
+                true,
+            )
+        }
+        Origin::Earlier(name) => {
+            let root = data_root.ok_or_else(|| "no data folder is available".to_owned())?;
+            if !name.starts_with(migrate::BACKUP_PREFIX) {
+                return Err("only the 1.x copy can be brought in".to_owned());
+            }
+            let dir = earlier::folder(root, name).map_err(|error| error.to_string())?;
+            let manifest = migrate::verify_backup(&dir)?;
+            let file = |name: &str| {
+                if manifest.files.iter().any(|entry| entry.path == name) {
+                    std::fs::read(dir.join(name))
+                        .map(Some)
+                        .map_err(|error| error.to_string())
+                } else {
+                    Ok(None)
+                }
+            };
+            read_backup(
+                Some(manifest.created_at.clone()),
+                None,
+                Held::Absent,
+                file,
+                false,
+            )
+        }
+    }
+}
+
+fn protected_path<'a>(layout: &'a Layout, name: &str) -> Option<&'a Path> {
+    layout
+        .protected
+        .iter()
+        .find(|file| file.name == name)
+        .map(|file| file.path.as_path())
+}
+
+fn current(state: &AppState, layout: &Layout) -> Result<Current, String> {
+    settle(state);
+    let history = state
+        .history()
+        .ok_or_else(|| "the history is not running".to_owned())?;
+    let queue = protected_path(layout, "session.json")
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| session::parse(&text).ok())
+        .unwrap_or_default();
+    Ok(Current {
+        library: current_contents(state)?,
+        history: history.all(),
+        history_cap: history.max_entries(),
+        queue,
+        config: state.config(),
+    })
+}
+
+/// What bringing back each part of `origin` would do now (BK-D7). A plain-thread call.
+pub fn restore_plan(
+    state: &AppState,
+    layout: &Layout,
+    data_root: Option<&Path>,
+    origin: &Origin,
+) -> Result<RestorePlanDto, String> {
+    let backup = load(layout, data_root, origin)?;
+    Ok(parts::compare(&backup, &current(state, layout)?))
+}
+
+/// What a part restore did, when the app did not have to restart.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PartsReport {
+    /// The playlists that came back, by ref.
+    pub playlists: Vec<String>,
+    /// `(kind, ref)` of each favorite that came back.
+    pub favorites: Vec<(String, String)>,
+    pub plays: usize,
+    /// The problem that stood is over: everything it lost is back.
+    pub cleared: bool,
+}
+
+/// Brings back the parts `choice` names (BK-D8, BK-D11), on a plain thread:
+///
+/// 1. The backup is read and checked, and what would replace the queue and settings is
+///    worked out. A problem up to here changes nothing.
+/// 2. A `restore` set is taken of the data as it is.
+/// 3. Playlists, favorites and plays are added while the app runs.
+/// 4. The queue, settings and sources are replaced together, and the app restarts through
+///    `relaunch`, which only a test's returns from.
+pub fn restore_parts_on_thread(
+    state: &AppState,
+    layout: &Layout,
+    data_root: Option<&Path>,
+    origin: &Origin,
+    choice: &Choice,
+    now: SystemTime,
+    relaunch: &dyn Relaunch,
+) -> Result<PartsReport, String> {
+    let backup = load(layout, data_root, origin)?;
+    settle(state);
+    let replacements = replacements(state, layout, &backup, choice)?;
+    let library = state.library()?;
+    let history = choice.history.then(|| state.history()).flatten();
+
+    let source: Vec<&str> = match origin {
+        Origin::Set(name) => vec![name.as_str()],
+        Origin::Earlier(_) => Vec::new(),
+    };
+    let taken =
+        backup::take_set_about(layout, Reason::Restore, None, &source, now).map_err(|error| {
+            format!("the backup before the restore failed, so nothing was changed: {error}")
+        })?;
+
+    let mut report = PartsReport::default();
+    if let (Held::Is(held), true) = (
+        &backup.library,
+        choice.favorites || !choice.playlists.is_empty(),
+    ) {
+        let ids = choice.playlists.iter().cloned().collect();
+        let brought = parts::bring_back(&library, held.clone(), ids, choice.favorites)
+            .map_err(|error| error.to_string())?;
+        report.playlists = brought.playlists;
+        report.favorites = brought.favorites;
+        report.cleared = clear_when_whole(state, layout, &backup, held)?;
+    }
+    if let (Held::Is(records), Some(history)) = (&backup.history, history) {
+        report.plays = history.merge(records.clone())?;
+    }
+    drop(library);
+    tracing::info!(
+        ?origin,
+        pre_restore_set = %taken.name,
+        playlists = report.playlists.len(),
+        favorites = report.favorites.len(),
+        plays = report.plays,
+        replaced = replacements.len(),
+        "parts of a backup were brought back"
+    );
+    if !replacements.is_empty() {
+        state.set_restoring(true);
+        if let Err(error) = restore::replace_files(&replacements, now) {
+            state.set_restoring(false);
+            return Err(error.to_string());
+        }
+        relaunch.relaunch();
+        state.set_restoring(false);
+    }
+    Ok(report)
+}
+
+/// The files the ticked single parts replace, with their new text.
+fn replacements(
+    state: &AppState,
+    layout: &Layout,
+    backup: &Backup,
+    choice: &Choice,
+) -> Result<Vec<(std::path::PathBuf, Vec<u8>)>, String> {
+    let missing = || "this backup does not have what was asked for".to_owned();
+    let target = |name: &str| {
+        protected_path(layout, name)
+            .map(Path::to_path_buf)
+            .ok_or_else(missing)
+    };
+    let mut files = Vec::new();
+    if choice.queue {
+        let Held::Is(queue) = &backup.queue else {
+            return Err(missing());
+        };
+        files.push((
+            target("session.json")?,
+            session::encode(queue)?.into_bytes(),
+        ));
+        if let Some(parked) = &backup.parked {
+            files.push((
+                target("session.parked.json")?,
+                session::encode(parked)?.into_bytes(),
+            ));
+        }
+    }
+    if choice.settings || choice.sources {
+        let Held::Is(text) = &backup.config else {
+            return Err(missing());
+        };
+        let config = parts::chosen_config(&state.config(), text, choice, backup.whole)?;
+        files.push((target("config.toml")?, config.to_toml()?.into_bytes()));
+    }
+    Ok(files)
+}
+
+/// Clears the degraded marker once everything a set from before it held is back (BK-D17).
+/// Bringing back a part of it leaves the problem, and the older sets' protection, standing.
+fn clear_when_whole(
+    state: &AppState,
+    layout: &Layout,
+    backup: &Backup,
+    held: &Contents,
+) -> Result<bool, String> {
+    let protection = retention_protection(layout);
+    let before = backup
+        .created_at
+        .as_deref()
+        .and_then(backup::parse_rfc3339)
+        .is_some_and(|created| protection.clears_on_restore(created));
+    let whole = current_contents(state)?.is_some_and(|now| parts::holds_all(&now, held));
+    if protection == Protection::Absent || !before || !whole {
+        return Ok(false);
+    }
+    clear_marker(layout);
+    state.dismiss_library_notice();
+    Ok(true)
+}
 /// Accepts the empty start after a damaged or newer `library.db` (V2-D31): the
 /// marker goes. A plain-thread call.
 pub fn dismiss(layout: &Layout) -> Result<(), String> {
@@ -243,12 +752,27 @@ pub(crate) fn take_set_at(
 ) -> Result<String, String> {
     backup::take_set(layout, reason, now)
         .map(|set| set.name)
-        .map_err(|error| {
-            format!("the backup before the change failed, so nothing was changed: {error}")
-        })
+        .map_err(not_taken)
 }
 
-/// Restores a backup set and restarts the app (V2-D31). It runs on a plain thread:
+/// The set taken before a playlist is deleted, which names it (BK-D10). When it fails,
+/// nothing is deleted.
+pub(crate) fn take_delete_set(
+    layout: &Layout,
+    subject: Subject,
+    now: SystemTime,
+) -> Result<String, String> {
+    backup::take_set_about(layout, Reason::PlaylistDelete, Some(subject), &[], now)
+        .map(|set| set.name)
+        .map_err(not_taken)
+}
+
+fn not_taken(error: Error) -> String {
+    format!("the backup before the change failed, so nothing was changed: {error}")
+}
+
+/// Restores a whole backup set and restarts the app (V2-D31, BK-D9). It runs on a plain
+/// thread:
 ///
 /// 1. The open library leaves `AppState` (the status is `NotReady`). No other `Arc`
 ///    to it may remain, because a read in flight holds one; the wait for that is
@@ -263,12 +787,12 @@ pub fn restore_on_thread(
     state: &AppState,
     layout: &Layout,
     set: &str,
-    state_files: bool,
     now: SystemTime,
     wait: Duration,
     relaunch: &dyn Relaunch,
 ) -> Result<restore::Report, String> {
     let local = state.sources.local();
+    settle(state);
     let library = match state.take_library()? {
         Some(library) => match wait_alone(library, wait) {
             Ok(library) => Some(library),
@@ -285,8 +809,7 @@ pub fn restore_on_thread(
     // Closed before any file moves: the writer's close checkpoints the WAL.
     drop(library);
     state.set_restoring(true);
-    let options = restore::Options { state_files };
-    match restore::restore(layout, set, options, now) {
+    match restore::restore(layout, set, now) {
         Ok(report) => {
             tracing::info!(
                 set = %report.set,
@@ -488,7 +1011,7 @@ mod tests {
         let newer = backup::take_set(&layout, Reason::ForgetMissing, day(1)).expect("newer");
         std::fs::write(newer.path.join("library.db"), b"not a database").expect("damage");
 
-        let sets = backup_sets(&layout);
+        let sets = backups(&layout).sets;
         assert_eq!(
             sets.iter().map(|set| set.name.as_str()).collect::<Vec<_>>(),
             [newer.name.as_str(), older.name.as_str()],
@@ -504,10 +1027,7 @@ mod tests {
             sets[1].app_version.as_deref(),
             Some(env!("CARGO_PKG_VERSION"))
         );
-        assert_eq!(
-            sets[1].schema_version,
-            Some(crate::library::schema::supported_version())
-        );
+
         assert_eq!(
             sets[1].counts,
             Some(Counts {
@@ -537,7 +1057,6 @@ mod tests {
             &state,
             &layout,
             &set,
-            true,
             day(2),
             Duration::from_millis(60),
             &relaunch,
@@ -567,7 +1086,6 @@ mod tests {
             &state,
             &layout,
             &set,
-            true,
             day(2),
             Duration::from_secs(5),
             &relaunch,
@@ -608,7 +1126,6 @@ mod tests {
             &state,
             &layout,
             &set,
-            true,
             day(2),
             Duration::from_secs(5),
             &relaunch,
@@ -654,7 +1171,7 @@ mod tests {
         drop(library_with_playlist(&layout));
         let name = take_set_at(&layout, Reason::ForgetMissing, day(0)).expect("the set");
         assert!(
-            backup_sets(&layout).iter().any(|set| set.name == name
+            backups(&layout).sets.iter().any(|set| set.name == name
                 && set.readable
                 && set.reason.as_deref() == Some("forget-missing")),
             "the set is listed, readable and named for its reason"

@@ -1341,7 +1341,16 @@ mod tests {
         "get_notices",
         "library_dismiss_warning",
         "library_backups",
+        "library_backup_now",
+        "library_backup_folder",
+        "library_backup_delete_plan",
+        "library_backup_delete",
+        "library_restore_plan",
+        "library_restore_parts",
         "library_restore",
+        "earlier_data",
+        "earlier_data_folder",
+        "earlier_data_delete",
         // Removing a source and Local's folder art preference (V2-D30, V2-D38): desktop only.
         "local_prefer_folder_art",
         "remove_source",
@@ -1388,6 +1397,10 @@ mod tests {
         "oxitide_playlist_delete",
         "oxitide_playlist_remove",
         "oxitide_playlist_move",
+        // Recently deleted (BK-D18): desktop only.
+        "oxitide_playlists_deleted",
+        "oxitide_playlist_undelete",
+        "oxitide_playlist_delete_for_good",
         // M3U8 files are read and written on this computer, chosen in its own dialogs
         // (V2-D22): desktop only.
         "oxitide_playlist_export",
