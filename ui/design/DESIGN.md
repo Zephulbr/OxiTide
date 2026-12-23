@@ -1153,17 +1153,20 @@ shell around them. Nothing here branches on mode; every surface reads the semant
   and the sign-in controls. It is 440px at most, with a 48px gap above it.
 - **Notice area** (`lib/components/NoticeArea.svelte`): one quiet strip at the top of the window,
   centred, 560px at most, `position: fixed`, so a notice never moves a page's height. Each notice
-  is a `--surface-2` row with `--shadow-panel` and a 1px border in its tone: `--accent` for
-  information, `--warning` for a problem. Its links are `--accent` text, underlined, and its
-  dismiss button is a 24px icon button. It is hidden in the mini player and during onboarding
-  and the login.
+  is the toasts' glass, so the page behind it never shows through sharply: `--surface-3` under the
+  `--edge-lit` rim, `blur(var(--glass-blur))`, with `--shadow-panel`. Its tone is on the icon
+  alone: `--accent` for information, `--warning` for a problem. Its links are `--accent` text,
+  underlined, and its dismiss button is a 24px icon button. It is hidden in the mini player and
+  during onboarding and the login.
 - **First-run notice** (V2 M7, M7-D7; `lib/migrationNotice.svelte.ts`): the release build's one-time
   word on the 1.x data is the first row of the notice area, in the same row style (information
-  tone, or warning when the move failed). The backup folder sits on its own line under its sentence
-  as a selectable path, styled as Settings' cache folder: a `--surface-1` block on a `--line` border
-  with `--radius-control`, 12.5px `--text-muted`, wrapping anywhere, `user-select: all` (one click
-  selects the whole path). There is no *Open folder* button: the app has no command that opens a
-  folder.
+  tone, or warning when the move failed). It says what came over in everyday words, and *Open
+  backups* leads to Settings → Storage, where *Earlier OxiTide data* lists the 1.x copy; it shows no
+  path. Good news goes away by itself after 8 seconds (a 240ms fade up by 8px, none with reduced
+  motion), for good. The time counts only while the notice can be read: not under a dialog (Welcome
+  opens over it at the same start), not in a hidden window, and not while it is pointed at or holds
+  the focus. *Open backups* ends it too. Bad news, a failed move or files that could not be read,
+  stays until it is closed.
 
 ### 2.9 Sources and backups (V2 M4, T30)
 
