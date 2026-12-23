@@ -404,6 +404,16 @@
     "source": "85c80be9",
     "draft": "55e399cf"
   },
+  "settings.grain.label": {
+    "status": "machine",
+    "source": "540faafb",
+    "draft": "7a34a653"
+  },
+  "settings.grain.description": {
+    "status": "machine",
+    "source": "660688c1",
+    "draft": "dffb6cb0"
+  },
   "settings.section.hiFiRack": {
     "status": "machine",
     "source": "24f64519",
@@ -578,6 +588,31 @@
     "status": "machine",
     "source": "6ca84828",
     "draft": "59970eaf"
+  },
+  "settings.panelDim.label": {
+    "status": "machine",
+    "source": "48c94b66",
+    "draft": "8e8ef53a"
+  },
+  "settings.panelDim.description": {
+    "status": "machine",
+    "source": "98d70336",
+    "draft": "49721bb9"
+  },
+  "settings.panelBlur.label": {
+    "status": "machine",
+    "source": "dfe39ba1",
+    "draft": "6e895a54"
+  },
+  "settings.panelBlur.value": {
+    "status": "machine",
+    "source": "89650362",
+    "draft": "89650362"
+  },
+  "settings.panelBlur.description": {
+    "status": "machine",
+    "source": "3932419b",
+    "draft": "ea71a4bb"
   },
   "settings.hoverPanels.label": {
     "status": "machine",
@@ -2523,6 +2558,21 @@
     "status": "machine",
     "source": "f8e836f6",
     "draft": "d036ea05"
+  },
+  "settings.keywords.grain": {
+    "status": "machine",
+    "source": "e095b0d9",
+    "draft": "43080dc1"
+  },
+  "settings.keywords.panelDim": {
+    "status": "machine",
+    "source": "9f0420f5",
+    "draft": "0c792a8c"
+  },
+  "settings.keywords.panelBlur": {
+    "status": "machine",
+    "source": "63ba4159",
+    "draft": "3fd99970"
   },
   "settings.keywords.typeface": {
     "status": "machine",
