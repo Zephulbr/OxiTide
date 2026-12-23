@@ -360,6 +360,7 @@
   }
   .save {
     flex: none;
+    max-width: 140px; /* a long label takes a second line, not the title's room */
     animation: card-in 420ms var(--ease-enter) 90ms backwards;
   }
   .save :global(.action) {

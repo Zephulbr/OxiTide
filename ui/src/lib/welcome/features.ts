@@ -82,7 +82,7 @@ export const FEATURES: readonly Feature[] = [
     tryIt: "welcome.mixes.try",
     icon: "cassette-tape",
     tint: "#9fd8a6",
-    room: 0.7,
+    room: 0.46,
   },
 ];
 
