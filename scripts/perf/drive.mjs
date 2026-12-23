@@ -2,8 +2,10 @@
 // Drives a scripted perf scenario through the WebView2 CDP endpoint.
 // Requires Node 22+ (global WebSocket). Exits non-zero on failure.
 import { setTimeout as delay } from "node:timers/promises";
+import { commandChannel } from "./cdp.mjs";
 import { analysisOutcome, localQueueItem, longRows, requireLongTracks, s16Plan } from "./s16.mjs";
 import { S18_ITEMS, S18_SPACING_MS, s18Item, s18Plan, s18StatusProblem, s18SyncMs } from "./s18.mjs";
+import { cacheSettled, soakDone, soakPlan } from "./soak.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -36,31 +38,12 @@ async function connect() {
 
 const wsUrl = await connect();
 const ws = new WebSocket(wsUrl);
-const pending = new Map();
-let nextId = 1;
-ws.addEventListener("message", (event) => {
-  const msg = JSON.parse(event.data);
-  const resolve = pending.get(msg.id);
-  if (resolve) {
-    pending.delete(msg.id);
-    resolve(msg);
-  }
-});
+const channel = commandChannel(ws);
+const send = channel.send;
 await new Promise((resolve, reject) => {
   ws.addEventListener("open", resolve, { once: true });
   ws.addEventListener("error", reject, { once: true });
 });
-
-function send(method, params = {}) {
-  const id = nextId++;
-  return new Promise((resolve, reject) => {
-    pending.set(id, (msg) => (msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result)));
-    ws.send(JSON.stringify({ id, method, params }));
-    setTimeout(() => {
-      if (pending.delete(id)) reject(new Error(`${method} timed out`));
-    }, 30000);
-  });
-}
 
 async function evaluate(expression) {
   const result = await send("Runtime.evaluate", {
@@ -739,10 +722,32 @@ const scenarioFallback = async (id) => {
           .sort((a, b) => (a.duration ?? 0) - (b.duration ?? 0))
           .slice(0, 10)
           .map(trackToQueueItem);
+        // From an empty cache, so the first pass stores all ten and the second one's
+        // hits are of what it stored. Each track plays only until it is in the cache
+        // (first pass) or has started from it (second): the same ten misses and ten
+        // hits as playing them out twice, in minutes.
+        await invoke("clear_cache");
         await playItems(items);
-        const totalSecs = items.reduce((sum, item) => sum + (item.duration_secs ?? 0), 0);
-        console.log(`S8: 10 tracks, totalSecs=${totalSecs}, waiting ~${2 * totalSecs + 90}s`);
-        await delay((2 * totalSecs + 90) * 1000);
+        for (const pass of [1, 2]) {
+          for (const [i, item] of items.entries()) {
+            const before = (await invoke("get_cache_status")).used_bytes;
+            await awaitCurrentTrack(item.track_id, `S8 pass ${pass}, track ${i + 1}`);
+            await awaitPlaying(`S8 pass ${pass}, track ${i + 1} playing`);
+            const deadline = Date.now() + 180_000;
+            let quietSince = null;
+            while (pass === 1) {
+              const status = await invoke("get_cache_status");
+              quietSince = status.pending_bytes > 0 ? null : (quietSince ?? Date.now());
+              if (cacheSettled(status, before, quietSince === null ? 0 : Date.now() - quietSince)) break;
+              if (Date.now() > deadline) throw new Error(`S8: track ${item.track_id} was still being stored after 3 min`);
+              await delay(500);
+            }
+            await delay(2000);
+            if (pass === 1 || i < items.length - 1) await invoke("next");
+          }
+          const status = await invoke("get_cache_status");
+          console.log(`S8: pass ${pass} done, ${Math.round(status.used_bytes / 1_048_576)} MB in the cache`);
+        }
       } finally {
         try {
           if (originalQuality) await invoke("set_preferred_quality", { quality: originalQuality });
@@ -752,8 +757,8 @@ const scenarioFallback = async (id) => {
         }
       }
     } else if (id.startsWith("S9")) {
-      const minutesRaw = Number(flag("--minutes", "120"));
-      const minutes = Number.isFinite(minutesRaw) && minutesRaw > 0 ? minutesRaw : 120;
+      const plan = soakPlan(id, { minutes: Number(flag("--minutes")), paceSeconds: Number(flag("--pace")) });
+      console.log(`${id}: a track change every ${plan.paceMs / 1000} s, ${plan.changes ? `${plan.changes} changes` : `${plan.endMs / 60_000} min`}`);
       await awaitLoggedIn();
       await applySoakLook();
       const originalQuality = await evaluate(
@@ -764,11 +769,11 @@ const scenarioFallback = async (id) => {
         await invoke("set_repeat", { mode: "all" });
         await playItems(items);
         const startedAt = Date.now();
-        const deadline = startedAt + minutes * 60 * 1000;
         let iteration = 0;
         let highQuality = false;
         let lastLoggedMin = 0;
-        while (Date.now() < deadline) {
+        while (!soakDone(plan, iteration, Date.now() - startedAt)) {
+          const changeAt = Date.now();
           iteration += 1;
           await invoke("next");
           if (iteration % 4 === 0) {
@@ -783,17 +788,18 @@ const scenarioFallback = async (id) => {
           const elapsedMin = Math.floor((Date.now() - startedAt) / 60000);
           if (elapsedMin >= lastLoggedMin + 5) {
             lastLoggedMin = elapsedMin;
-            console.log(`S9: ${elapsedMin} min elapsed`);
+            console.log(`${id}: ${elapsedMin} min elapsed, ${iteration} changes`);
           }
-          await delay(Math.min(45000, Math.max(0, deadline - Date.now())));
+          const left = plan.endMs === null ? Infinity : startedAt + plan.endMs - Date.now();
+          await delay(Math.max(0, Math.min(changeAt + plan.paceMs - Date.now(), left)));
         }
-        console.log(`S9: done after ${minutes} min`);
+        console.log(`${id}: done after ${Math.round((Date.now() - startedAt) / 60_000)} min, ${iteration} changes`);
       } finally {
         try {
           if (originalQuality) await invoke("set_preferred_quality", { quality: originalQuality });
           await invoke("set_repeat", { mode: "off" });
         } catch (e) {
-          console.error(`S9 settings restore failed: ${e.message}`);
+          console.error(`${id} settings restore failed: ${e.message}`);
         }
       }
     } else {
@@ -837,7 +843,8 @@ await scenarioFallback(scenario).catch((e) => {
 // End through the normal exit path (session flush, history finalize); the
 // runner force-kills only if the app is still up afterwards.
 if (!args.includes("--no-quit")) {
-  // The page goes away mid-call, so the reply may never come.
-  await Promise.race([invoke("perf_quit").catch(() => {}), delay(3000)]);
+  // The page goes away mid-call: the open command then fails, which ends the wait.
+  // The 3 s are for an app that stays up; unreferenced, they cost nothing otherwise.
+  await Promise.race([invoke("perf_quit").catch(() => {}), delay(3000, undefined, { ref: false })]);
 }
-ws.close();
+channel.close();
