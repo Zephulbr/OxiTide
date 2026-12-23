@@ -4689,6 +4689,26 @@
     "source": "a25ad7d1",
     "draft": "4d8a9bfa"
   },
+  "filter.tracksGenre": {
+    "status": "machine",
+    "source": "1f61ae51",
+    "draft": "b1ae9ba5"
+  },
+  "filter.removeGenre": {
+    "status": "machine",
+    "source": "b12d72da",
+    "draft": "a2d6e153"
+  },
+  "filter.findGenre": {
+    "status": "machine",
+    "source": "6cab47a5",
+    "draft": "1c6e223d"
+  },
+  "filter.noGenre": {
+    "status": "machine",
+    "source": "a123643b",
+    "draft": "808c92dd"
+  },
   "filter.clear": {
     "status": "machine",
     "source": "ba59e2d4",
@@ -9259,65 +9279,20 @@
     "source": "8d2e1681",
     "draft": "43f5d870"
   },
-  "tagHealth.action.fixNow": {
-    "status": "machine",
-    "source": "879349f6",
-    "draft": "0f943506"
-  },
   "tagHealth.action.editTags": {
     "status": "machine",
     "source": "ca536ed0",
     "draft": "3c92adcd"
-  },
-  "tagHealth.fixTo.albumArtist": {
-    "status": "machine",
-    "source": "17d93fc1",
-    "draft": "4dd7724d"
-  },
-  "tagHealth.fixTo.year": {
-    "status": "machine",
-    "source": "a1bbc58d",
-    "draft": "e87f2f7d"
-  },
-  "tagHealth.fixTo.genre": {
-    "status": "machine",
-    "source": "8b1f4396",
-    "draft": "f649176a"
-  },
-  "tagHealth.fixTo.discTotal": {
-    "status": "machine",
-    "source": "87553ab5",
-    "draft": "2bee4c8e"
-  },
-  "tagHealth.fixTo.trackTotal": {
-    "status": "machine",
-    "source": "e8c68fab",
-    "draft": "61594fd2"
-  },
-  "tagHealth.fixTo.spelling": {
-    "status": "machine",
-    "source": "14315e6b",
-    "draft": "0bf19d6c"
   },
   "tagHealth.fixTo.numberInOrder": {
     "status": "machine",
     "source": "7bc805c1",
     "draft": "6df485ef"
   },
-  "tagHealth.fixTo.folderImage": {
-    "status": "machine",
-    "source": "8e8adab0",
-    "draft": "0b9d1d6f"
-  },
   "tagHealth.action.ignore": {
     "status": "machine",
     "source": "fce77c34",
     "draft": "574dbd0a"
-  },
-  "tagHealth.values.heading": {
-    "status": "machine",
-    "source": "1eddcf56",
-    "draft": "ed4af6ba"
   },
   "tagHealth.value.notSet": {
     "status": "machine",
@@ -9374,11 +9349,6 @@
     "source": "20bf781c",
     "draft": "a925b195"
   },
-  "tagHealth.fix.title": {
-    "status": "machine",
-    "source": "b9da272a",
-    "draft": "3bb9bdcd"
-  },
   "tagHealth.fix.intro": {
     "status": "machine",
     "source": "38cf7730",
@@ -9388,11 +9358,6 @@
     "status": "machine",
     "source": "deda0dfb",
     "draft": "7968b97e"
-  },
-  "tagHealth.fix.apply": {
-    "status": "machine",
-    "source": "b7f956ff",
-    "draft": "481233d2"
   },
   "tagHealth.fix.cleared": {
     "status": "machine",
@@ -9404,30 +9369,15 @@
     "source": "b4493c77",
     "draft": "3f733b9a"
   },
-  "tagHealth.section.splitsHelp": {
-    "status": "machine",
-    "source": "dfce7a71",
-    "draft": "51f53bab"
-  },
   "tagHealth.section.differs": {
     "status": "machine",
     "source": "f82f1d87",
     "draft": "31391134"
   },
-  "tagHealth.section.differsHelp": {
-    "status": "machine",
-    "source": "d5742397",
-    "draft": "85a1b60e"
-  },
   "tagHealth.section.missing": {
     "status": "machine",
     "source": "6be36ca4",
     "draft": "44de42c3"
-  },
-  "tagHealth.section.missingHelp": {
-    "status": "machine",
-    "source": "e0039c55",
-    "draft": "6c1b4082"
   },
   "tagHealth.section.look": {
     "status": "machine",
@@ -9439,21 +9389,6 @@
     "source": "31110ef9",
     "draft": "9208cc2d"
   },
-  "tagHealth.section.lookHelp": {
-    "status": "machine",
-    "source": "ab5025ae",
-    "draft": "fd22c9e6"
-  },
-  "tagHealth.kind.severalGenres": {
-    "status": "machine",
-    "source": "4ff71677",
-    "draft": "03636309"
-  },
-  "tagHealth.help.severalGenres": {
-    "status": "machine",
-    "source": "eaf3b0a6",
-    "draft": "4fdcd4d6"
-  },
   "tagHealth.kind.maybeCompilation": {
     "status": "machine",
     "source": "93891139",
@@ -9464,65 +9399,10 @@
     "source": "dca18bb8",
     "draft": "c322c6b8"
   },
-  "tagHealth.found.noTitle": {
-    "status": "machine",
-    "source": "909c8f0d",
-    "draft": "6013ea80"
-  },
-  "tagHealth.found.noArtist": {
-    "status": "machine",
-    "source": "7aea7887",
-    "draft": "22c58331"
-  },
-  "tagHealth.found.noAlbum": {
-    "status": "machine",
-    "source": "192d6f54",
-    "draft": "14bd9b53"
-  },
-  "tagHealth.found.noYear": {
-    "status": "machine",
-    "source": "1d7a3429",
-    "draft": "29b3ecce"
-  },
-  "tagHealth.found.noCover": {
-    "status": "machine",
-    "source": "3c273685",
-    "draft": "58bfbbe6"
-  },
-  "tagHealth.found.noTrackNumber": {
-    "status": "machine",
-    "source": "545b8d2d",
-    "draft": "d627f183"
-  },
-  "tagHealth.found.sameTrackNumber": {
-    "status": "machine",
-    "source": "f2911f80",
-    "draft": "0a3238de"
-  },
-  "tagHealth.found.noAlbumArtist": {
-    "status": "machine",
-    "source": "38ff63e4",
-    "draft": "4152eedc"
-  },
   "tagHealth.more": {
     "status": "machine",
     "source": "cb74955d",
     "draft": "aaaeb4da"
-  },
-  "tagHealth.fix.showFiles": {
-    "status": "machine",
-    "source": "89b3ab8c",
-    "draft": "5dfacf6b"
-  },
-  "tagHealth.fix.hideFiles": {
-    "status": "machine",
-    "source": "ced24eae",
-    "draft": "9b5d982c"
-  },
-  "tagHealth.file.noAlbum": {
-    "status": "machine",
-    "source": "99b79788",
-    "draft": "14e541bb"
   },
   "tagHealth.review.open": {
     "status": "machine",
@@ -9544,16 +9424,6 @@
     "source": "4872e49a",
     "draft": "4a70feaa"
   },
-  "tagHealth.compilations.open": {
-    "status": "machine",
-    "source": "94370bba",
-    "draft": "1b37a29e"
-  },
-  "tagHealth.compilations.title": {
-    "status": "machine",
-    "source": "a3e46d22",
-    "draft": "6a88245f"
-  },
   "tagHealth.compilations.intro": {
     "status": "machine",
     "source": "63b31de2",
@@ -9563,31 +9433,6 @@
     "status": "machine",
     "source": "18cccff3",
     "draft": "bbd59fe7"
-  },
-  "tagHealth.tidy.open": {
-    "status": "machine",
-    "source": "ea284bc4",
-    "draft": "f0465b18"
-  },
-  "tagHealth.tidy.title": {
-    "status": "machine",
-    "source": "09ddf00e",
-    "draft": "ac91ba63"
-  },
-  "tagHealth.tidy.intro": {
-    "status": "machine",
-    "source": "c8e93b91",
-    "draft": "8e19380e"
-  },
-  "tagHealth.tidy.leftAsIs": {
-    "status": "machine",
-    "source": "b1321dfe",
-    "draft": "cf383502"
-  },
-  "tagHealth.tidy.apply": {
-    "status": "machine",
-    "source": "f82ef5cb",
-    "draft": "4db05519"
   },
   "tagHealth.field.trackTotal": {
     "status": "machine",
@@ -9623,6 +9468,81 @@
     "status": "machine",
     "source": "6d3ed837",
     "draft": "af5af95d"
+  },
+  "tagHealth.change.open": {
+    "status": "machine",
+    "source": "c6faefbf",
+    "draft": "23c563af"
+  },
+  "tagHealth.bench.apply": {
+    "status": "machine",
+    "source": "156af527",
+    "draft": "cad21ea1"
+  },
+  "tagHealth.bench.songs": {
+    "status": "machine",
+    "source": "bf0bc99a",
+    "draft": "69c37149"
+  },
+  "tagHealth.bench.albums": {
+    "status": "machine",
+    "source": "36a261d6",
+    "draft": "2f129f22"
+  },
+  "tagHealth.bench.already": {
+    "status": "machine",
+    "source": "0840baf0",
+    "draft": "2848fe09"
+  },
+  "tagHealth.bench.hint": {
+    "status": "machine",
+    "source": "cb178d6d",
+    "draft": "b0db59ac"
+  },
+  "tagHealth.bench.whole": {
+    "status": "machine",
+    "source": "edec2a86",
+    "draft": "1a0cd267"
+  },
+  "tagHealth.bench.stays": {
+    "status": "machine",
+    "source": "eb44ed3e",
+    "draft": "f5886169"
+  },
+  "tagHealth.bench.several": {
+    "status": "machine",
+    "source": "c514ffe2",
+    "draft": "a86e548a"
+  },
+  "tagHealth.bench.other": {
+    "status": "machine",
+    "source": "cc728431",
+    "draft": "fc6bb9be"
+  },
+  "tagHealth.bench.typeIt": {
+    "status": "machine",
+    "source": "2b28459d",
+    "draft": "904d8b51"
+  },
+  "tagHealth.bench.queued": {
+    "status": "machine",
+    "source": "45b2ed7d",
+    "draft": "24384f8b"
+  },
+  "tagHealth.cover.folder": {
+    "status": "machine",
+    "source": "4253fa44",
+    "draft": "5e03754a"
+  },
+  "tagHealth.cover.choose": {
+    "status": "machine",
+    "source": "25e57e8d",
+    "draft": "2ea41048"
+  },
+  "tagHealth.cover.computer": {
+    "status": "machine",
+    "source": "33bfa89d",
+    "draft": "d7f5229a"
   },
   "settings.keywords.tagHealth": {
     "status": "machine",

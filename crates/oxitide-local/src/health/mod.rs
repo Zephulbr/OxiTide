@@ -26,13 +26,14 @@
 //! | `inconsistent_year`, `_genre`, `_disc_total`, `_track_total` | album | the values differ |
 //! | `near_duplicate_album_title` | one album artist (or folder) | titles differ only in spelling (`names`: case, spaces, punctuation, accents, a leading "The") |
 //! | `near_duplicate_album_artist`, `near_duplicate_artist` | library | names differ only in spelling; one row when it is the same files' artist and album artist |
-//! | `near_duplicate_genre` | library | genres differ only in spelling |
-//! | `several_genres` | library, one issue | a value lists several genres (`genres`); each value carries its parts |
+//! | `near_duplicate_genre` | library | genres differ only in spelling; a hint |
 //! | `not_reliable` | album or folder | the audio key is a `meta:` key (V2-D32) |
 //! | `maybe_compilation` | album | the title reads like a compilation's and the files are not marked as one (`compilations`); a hint |
 //!
 //! A hint ([`IssueKind::is_hint`]) may be right as it is: it is listed apart and never
-//! counted. It is ignored like any issue.
+//! counted. It is ignored like any issue. A genre spelled two ways is one since everything that
+//! goes by genres reads the spellings as one (`index::genres`, the mixes), and a value that lists
+//! several (`Pop, Rock, Metal`) as each of them (`genres`), so that is nothing to report.
 //!
 //! # Flat folders
 //!
@@ -60,8 +61,10 @@ mod split;
 #[cfg(test)]
 mod tests;
 
-/// The genres a value lists, as *Tidy genres* would start with them; the value itself when
-/// it is one genre. The mixes read a list this way, so "Pop, Rock, Metal" is in Metal.
+/// Every genre a value lists, or itself when it is one genre.
+pub use genres::every as every_genre;
+/// The genres a value stands for in the mixes: the most specific of those it lists, so
+/// "Pop, Rock, Metal" is in Metal alone; the value itself when it is one genre.
 pub use genres::listed as listed_genres;
 /// A name without its spelling: case, accents, punctuation, a leading "The" (`names`).
 pub use names::loose as loose_name;
@@ -112,14 +115,13 @@ pub enum IssueKind {
     NearDuplicateAlbumArtist,
     NearDuplicateArtist,
     NearDuplicateGenre,
-    SeveralGenres,
     NotReliable,
     MaybeCompilation,
 }
 
 impl IssueKind {
     /// Every kind, in the order issues are listed.
-    pub const ALL: [IssueKind; 20] = [
+    pub const ALL: [IssueKind; 19] = [
         IssueKind::MissingTitle,
         IssueKind::MissingArtist,
         IssueKind::MissingAlbum,
@@ -137,14 +139,16 @@ impl IssueKind {
         IssueKind::NearDuplicateAlbumArtist,
         IssueKind::NearDuplicateArtist,
         IssueKind::NearDuplicateGenre,
-        IssueKind::SeveralGenres,
         IssueKind::NotReliable,
         IssueKind::MaybeCompilation,
     ];
 
     /// Whether it is only a hint: listed apart and never counted.
     pub fn is_hint(self) -> bool {
-        self == IssueKind::MaybeCompilation
+        matches!(
+            self,
+            IssueKind::MaybeCompilation | IssueKind::NearDuplicateGenre
+        )
     }
 
     /// The identifier as it is serialized and stored in the ignores.
@@ -167,7 +171,6 @@ impl IssueKind {
             IssueKind::NearDuplicateAlbumArtist => "near_duplicate_album_artist",
             IssueKind::NearDuplicateArtist => "near_duplicate_artist",
             IssueKind::NearDuplicateGenre => "near_duplicate_genre",
-            IssueKind::SeveralGenres => "several_genres",
             IssueKind::NotReliable => "not_reliable",
             IssueKind::MaybeCompilation => "maybe_compilation",
         }
@@ -187,8 +190,7 @@ pub struct Issue {
     /// The album, when the issue is about one album.
     pub album: Option<AlbumRef>,
     /// What the row calls its subject: the album's title as most of its files spell it,
-    /// the folder's path, or the commonest spelling of a name. Empty for `several_genres`,
-    /// which is about no one thing.
+    /// the folder's path, or the commonest spelling of a name.
     pub label: String,
     /// Who the album is by, for an issue about one album.
     pub artist: Option<String>,
@@ -196,8 +198,7 @@ pub struct Issue {
     pub art: Vec<ArtRef>,
     /// The files the issue is about, in album order (disc, track, path).
     pub files: Vec<TrackRef>,
-    /// For an inconsistency, a near-duplicate or `several_genres`: each value with its
-    /// files, the most common first. Empty for the other kinds.
+    /// For an inconsistency or a near-duplicate: each value with its files, the most common first. Empty for the other kinds.
     pub values: Vec<ValueCount>,
     /// The one-click fix, when the answer is clear.
     pub fix: Option<Fix>,
@@ -211,17 +212,6 @@ pub struct ValueCount {
     pub value: Option<String>,
     pub count: u32,
     pub files: Vec<TrackRef>,
-    /// `several_genres` only: the genres the value lists.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub parts: Vec<GenrePart>,
-}
-
-/// One genre of a value that lists several.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct GenrePart {
-    pub name: String,
-    /// Picked to begin with.
-    pub keep: bool,
 }
 
 /// Which one-click fix a [`Fix`] is.
@@ -324,6 +314,8 @@ pub enum CoverNow {
 pub struct FileTags {
     #[serde(rename = "ref")]
     pub track: TrackRef,
+    /// Whether the editor writes this file at all (V2-D32): not when its identity is its tags.
+    pub editable: bool,
     pub file_name: String,
     pub title: Option<String>,
     pub artists: Vec<String>,

@@ -35,6 +35,7 @@ export function indexed(ref: TrackRef, over: Partial<IndexedTags> = {}): Indexed
   const id = ref.slice(6);
   return {
     ref,
+    editable: true,
     file_name: `${id}.flac`,
     title: `Title of ${id}`,
     artists: ["The Beatles"],

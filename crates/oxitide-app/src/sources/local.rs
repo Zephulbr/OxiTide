@@ -16,9 +16,9 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use oxitide_core::{
     AlbumDetail, AlbumQuery, AlbumRef, AlbumSummary, ArtistDetail, ArtistQuery, ArtistRef,
-    ArtistSummary, AudioFormat, FavoriteRefs, Favorites, FolderEntry, Library, Metadata, Page,
-    Paged, Playback, Quality, Resolved, Search, SearchHits, Source, SourceActivity, SourceError,
-    SourceKey, SourceKind, SourceState, SourceStatus, TrackRef, TrackSummary,
+    ArtistSummary, AudioFormat, FavoriteRefs, Favorites, FolderEntry, GenreHit, Library, Metadata,
+    Page, Paged, Playback, Quality, Resolved, Search, SearchHits, Source, SourceActivity,
+    SourceError, SourceKey, SourceKind, SourceState, SourceStatus, TrackRef, TrackSummary,
 };
 use oxitide_local::audio_key::LOCAL_SOURCE_KEY;
 use oxitide_local::catalog::LocalCatalog;
@@ -1131,9 +1131,9 @@ impl Library for LocalSource {
         Library::artist(&library.catalog, artist).await
     }
 
-    async fn genres(&self) -> Result<Vec<String>, SourceError> {
+    async fn genres(&self, within: &[String]) -> Result<Vec<GenreHit>, SourceError> {
         let library = self.library()?;
-        Library::genres(&library.catalog).await
+        Library::genres(&library.catalog, within).await
     }
 
     async fn folder(
@@ -3097,6 +3097,7 @@ mod tests {
             album: None,
             artist: None,
             filter: None,
+            genres: Vec::new(),
             page: Page {
                 offset: 0,
                 limit: 10,

@@ -1162,7 +1162,6 @@ export type TagHealthKind =
   | "near_duplicate_album_artist"
   | "near_duplicate_artist"
   | "near_duplicate_genre"
-  | "several_genres"
   | "not_reliable"
   | "maybe_compilation";
 /** One value of a field and the files that carry it; `value` is `null` when the field is missing. */
@@ -1170,12 +1169,6 @@ export interface TagHealthValue {
   value: string | null;
   count: number;
   files: TrackRef[];
-  /** `several_genres` only: the genres the value lists, `keep` for those picked to begin with. */
-  parts?: TagHealthGenrePart[];
-}
-export interface TagHealthGenrePart {
-  name: string;
-  keep: boolean;
 }
 export type TagHealthFixKind =
   | "most_common_value"
@@ -1199,7 +1192,6 @@ export interface TagHealthIssue {
   /** An album ref, `folder:<id>`, `albumdir:<id>`, or a library-wide group's normalised name. */
   subject: string;
   album: AlbumRef | null;
-  /** Empty for `several_genres`, which is about no one thing. */
   label: string;
   /** Who the album is by, for an issue about one album. */
   artist: string | null;
@@ -1207,7 +1199,7 @@ export interface TagHealthIssue {
   art: ArtRef[];
   /** In album order. */
   files: TrackRef[];
-  /** Each value of an inconsistency, a near-duplicate or `several_genres`, the commonest first; empty otherwise. */
+  /** Each value of an inconsistency or a near-duplicate, the commonest first; empty otherwise. */
   values: TagHealthValue[];
   fix: TagHealthFix | null;
 }
@@ -1215,7 +1207,7 @@ export interface TagHealthIssue {
 export interface TagHealth {
   /** Not ignored. */
   issues: TagHealthIssue[];
-  /** What may be right as it is (`maybe_compilation`), not ignored: listed apart, never counted. */
+  /** What may be right as it is (`maybe_compilation`, `near_duplicate_genre`), not ignored: listed apart, never counted. */
   hints: TagHealthIssue[];
   /** Ignored and still present, to be listed apart. */
   ignored: TagHealthIssue[];
@@ -1229,6 +1221,8 @@ export interface TagHealth {
 /** What the index knows of one file's tags (`local_tags_indexed`): what a fix would replace. */
 export interface IndexedTags {
   ref: TrackRef;
+  /** Whether the editor writes this file at all: not when its identity is its tags (V2-D32). */
+  editable: boolean;
   file_name: string;
   title: string | null;
   artists: string[];
@@ -1561,6 +1555,14 @@ export interface SearchHits {
   tracks: TrackSummary[];
   albums: AlbumSummary[];
   artists: ArtistSummary[];
+  /** The genres whose name matched; their tracks are not among `tracks`. */
+  genres: GenreHit[];
+}
+/** A genre of a library, with what `TrackQuery.genres` and `AlbumQuery.genre` find for it. */
+export interface GenreHit {
+  name: string;
+  tracks: number;
+  albums: number;
 }
 /** One entry of `search_top`, in registry order (`commands::SourceHits`). */
 export interface SourceHits {
@@ -1611,6 +1613,8 @@ export interface TrackQuery {
   filter?: string;
   artist?: ArtistRef;
   album?: AlbumRef;
+  /** Only tracks that have every one of these genres, by the names `libraryGenres` gives. */
+  genres?: string[];
   page: Page;
 }
 /** One album page: its summary and its tracks in album order. */
@@ -1998,7 +2002,9 @@ export const api = {
     invoke<Paged<ArtistSummary>>("library_artists", { source, query }),
   libraryTracks: (source: string, query: TrackQuery) =>
     invoke<Paged<TrackSummary>>("library_tracks", { source, query }),
-  libraryGenres: (source: string) => invoke<string[]>("library_genres", { source }),
+  /** The library's genres by name; with `within`, those of the tracks that have all of these. */
+  libraryGenres: (source: string, within: readonly string[] = []) =>
+    invoke<GenreHit[]>("library_genres", { source, within }),
   /** One page of a folder's entries; `id` null lists the source's roots. */
   libraryFolder: (source: string, id: string | null, page: Page) =>
     invoke<Paged<FolderEntry>>("library_folder", { source, id, page }),

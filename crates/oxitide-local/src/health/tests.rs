@@ -1064,43 +1064,24 @@ fn a_value_that_is_one_genre_has_no_parts() {
 }
 
 #[test]
-fn values_with_several_genres_are_one_issue_with_a_row_per_genre_list() {
+fn a_value_with_several_genres_is_nothing_to_report_and_a_genre_spelled_two_ways_a_hint() {
     let mut files = album("One", 4);
-    files.extend(album("Two", 3));
     for file in &mut files[..3] {
         file.genres = vec!["Pop, Rock, Metal".to_owned()];
     }
-    // The file's other genres are parts of its row, picked as they are.
-    files[4].genres = vec!["Live".to_owned(), "Hard Rock/Metal".to_owned()];
-    // A file the editor refuses is not in it.
-    files[5].track = "mOther".to_owned();
-    files[5].genres = vec!["Pop, Rock".to_owned()];
+    files[3].genres = vec!["Hard Rock/Metal".to_owned()];
+    let kinds: Vec<_> = run(files.clone()).iter().map(|issue| issue.kind).collect();
+    assert_eq!(kinds, [IssueKind::InconsistentGenre]);
+
+    let mut files = album("One", 3);
+    files.extend(album("Two", 3));
+    for (index, file) in files.iter_mut().enumerate() {
+        file.genres = vec![if index < 3 { "Punk Rock" } else { "Punk-Rock" }.to_owned()];
+    }
     let issues = run(files);
-    let issue = only(&issues, IssueKind::SeveralGenres);
-    assert_eq!(
-        (issue.subject.as_str(), issue.label.as_str()),
-        ("genres", "")
-    );
-    assert_eq!(refs(issue), ["pOne01", "pOne02", "pOne03", "pTwo01"]);
-    assert!(issue.fix.is_none());
-    let rows: Vec<_> = issue
-        .values
-        .iter()
-        .map(|value| {
-            (
-                value.value.as_deref().unwrap(),
-                value.count,
-                value.parts.len(),
-            )
-        })
-        .collect();
-    assert_eq!(
-        rows,
-        [("Pop, Rock, Metal", 3, 3), ("Live; Hard Rock/Metal", 1, 3)]
-    );
-    assert!(issue.values[1].parts.iter().all(|part| part.keep));
-    assert_eq!(issue.art.len(), 2, "a cover of each album");
-    assert_eq!(issue.artist, None);
+    let hint = only(&issues, IssueKind::NearDuplicateGenre);
+    assert!(hint.kind.is_hint(), "everything reads the two as one");
+    assert!(without_hints(issues.clone()).is_empty(), "{issues:#?}");
 }
 
 #[test]

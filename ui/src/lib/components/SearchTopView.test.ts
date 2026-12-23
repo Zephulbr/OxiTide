@@ -43,7 +43,7 @@ function tracks(count: number): TrackSummary[] {
 }
 
 const album: AlbumSummary = { album: "local:al1", title: "Back In Black", artist: "AC/DC", compilation: false };
-const hits: SearchHits = { tracks: tracks(2), albums: [album], artists: [] };
+const hits: SearchHits = { tracks: tracks(2), albums: [album], artists: [], genres: [] };
 
 function panel(overrides: Partial<PanelData>): PanelData {
   return { notice: null, block: null, busy: false, error: "", ...overrides };

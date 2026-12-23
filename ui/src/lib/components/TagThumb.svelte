@@ -6,7 +6,7 @@
   /// The picture of a tag health row: its album's cover, up to three covers in a small stack
   /// for something the whole library shares, or a dashed place for a cover that is missing.
   /// The row's text says what it is, so the picture has no name of its own.
-  let { art, size = 44 }: { art: readonly ArtRef[]; size?: 34 | 44 } = $props();
+  let { art, size = 44 }: { art: readonly ArtRef[]; size?: 34 | 44 | 58 } = $props();
 
   const shown = $derived(art.slice(0, 3));
 </script>

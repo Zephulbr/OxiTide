@@ -1,4 +1,4 @@
-import type { SearchHits, SearchResults } from "./api";
+import type { GenreHit, SearchHits, SearchResults } from "./api";
 import { albumCardFromSummary, artistCardFromSummary, cardRowFromPageItem, type CardRow } from "./cardRows";
 import { trackRows, type TrackRow } from "./rows";
 import { albumCard, artistCard, artistRow } from "./searchResults";
@@ -16,6 +16,8 @@ export interface SourceBlock {
   tracks: TrackRow[];
   albums: CardRow[];
   artists: CardRow[];
+  /// Genres with the word in their name (Local's); each opens its songs.
+  genres: GenreHit[];
 }
 
 /// TIDAL's own search answer (the TIDAL tab's, `api.search`) as a block. The
@@ -25,6 +27,7 @@ export function tidalBlock(results: SearchResults): SourceBlock {
     tracks: trackRows(results.tracks.items),
     albums: results.albums.items.map((album) => cardRowFromPageItem(albumCard(album))),
     artists: artistRow(results.artists.items).map((artist) => cardRowFromPageItem(artistCard(artist))),
+    genres: [],
   };
 }
 
@@ -35,6 +38,7 @@ export function sourceBlock(hits: SearchHits): SourceBlock {
     tracks: hits.tracks,
     albums: hits.albums.map(albumCardFromSummary),
     artists: hits.artists.map(artistCardFromSummary),
+    genres: hits.genres,
   };
 }
 
@@ -44,5 +48,7 @@ export function sourceKinds(hits: SearchHits): ("tracks" | "albums" | "artists")
 }
 
 export function blockIsEmpty(block: SourceBlock): boolean {
-  return block.tracks.length === 0 && block.albums.length === 0 && block.artists.length === 0;
+  return (
+    block.tracks.length === 0 && block.albums.length === 0 && block.artists.length === 0 && block.genres.length === 0
+  );
 }

@@ -299,7 +299,7 @@
   );
   const activePanel = $derived(activeSource ? panelOf(activeSource) : null);
   const activeKinds = $derived<SearchKind[]>(
-    activeSource ? sourceKinds(sourceSearch.answer(activeSource.key)?.hits ?? { tracks: [], albums: [], artists: [] }) : [],
+    activeSource ? sourceKinds(sourceSearch.answer(activeSource.key)?.hits ?? { tracks: [], albums: [], artists: [], genres: [] }) : [],
   );
   /// The type chips of the tab on screen, and the one filled.
   const chipKinds = $derived<SearchKind[]>(activeTab === "tidal" ? kinds : activeKinds);
