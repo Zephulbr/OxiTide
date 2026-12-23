@@ -61,13 +61,15 @@ pub enum SortDirection {
     Descending,
 }
 
-/// The album grid's request: order, optional genre filter, one page.
+/// The album grid's request: order, optional genres, one page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AlbumQuery {
     pub sort: AlbumSort,
     pub direction: SortDirection,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub genre: Option<String>,
+    /// Only albums with a track that has every one of these genres, by the names
+    /// [`Library::genres`] gives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub genres: Vec<String>,
     pub page: Page,
 }
 
@@ -90,6 +92,10 @@ pub struct ArtistQuery {
     /// The order; absent means by name, as before it existed.
     #[serde(default)]
     pub sort: ArtistSort,
+    /// Only artists with a track that has every one of these genres, by the names
+    /// [`Library::genres`] gives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub genres: Vec<String>,
     pub page: Page,
 }
 
@@ -188,14 +194,24 @@ pub struct SearchHits {
     /// of a library. Empty for a source that has no genres to search.
     #[serde(default)]
     pub genres: Vec<GenreHit>,
+    /// What the hits are for when nothing has what was typed: the name the source holds that is
+    /// closest to it ("Metallica" for "metalica"). Absent when they answer the query itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corrected: Option<String>,
 }
 
-/// A genre of a library, with what [`TrackQuery::genres`] and [`AlbumQuery::genre`] find for it.
+/// A genre of a library, with what each list finds for it: [`TrackQuery::genres`],
+/// [`AlbumQuery::genres`] and [`ArtistQuery::genres`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GenreHit {
     pub name: String,
     pub tracks: u32,
     pub albums: u32,
+    /// The artist list with [`ArtistQuery::include_track_artists`]. Counted for the filters
+    /// ([`Library::genres`]), not for a search, which runs with every letter and shows no
+    /// artists of a genre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artists: Option<u32>,
 }
 
 /// The favorites a source holds, by ref (V2-D12 / V2-D25).
@@ -348,7 +364,7 @@ mod tests {
             serde_json::to_value(AlbumQuery {
                 sort: AlbumSort::RecentlyAdded,
                 direction: SortDirection::Descending,
-                genre: Some("Jazz".into()),
+                genres: vec!["Jazz".into(), "Live".into()],
                 page: Page {
                     offset: 40,
                     limit: 100,
@@ -358,7 +374,7 @@ mod tests {
             json!({
                 "sort": "recently_added",
                 "direction": "descending",
-                "genre": "Jazz",
+                "genres": ["Jazz", "Live"],
                 "page": { "offset": 40, "limit": 100 },
             })
         );
@@ -366,7 +382,7 @@ mod tests {
             serde_json::to_value(AlbumQuery {
                 sort: AlbumSort::Year,
                 direction: SortDirection::Ascending,
-                genre: None,
+                genres: Vec::new(),
                 page: Page {
                     offset: 0,
                     limit: 50,
@@ -383,6 +399,7 @@ mod tests {
             serde_json::to_value(ArtistQuery {
                 include_track_artists: true,
                 sort: ArtistSort::RecentlyAdded,
+                genres: vec!["Jazz".into()],
                 page: Page {
                     offset: 10,
                     limit: 5,
@@ -392,19 +409,19 @@ mod tests {
             json!({
                 "include_track_artists": true,
                 "sort": "recently_added",
+                "genres": ["Jazz"],
                 "page": { "offset": 10, "limit": 5 },
             })
         );
-        // A request from before the order existed (the phone page) reads as by name.
-        assert_eq!(
-            serde_json::from_value::<ArtistQuery>(json!({
-                "include_track_artists": false,
-                "page": { "offset": 0, "limit": 5 },
-            }))
-            .unwrap()
-            .sort,
-            ArtistSort::Name
-        );
+        // A request from before the order existed (the phone page) reads as by name, and of
+        // every genre.
+        let read: ArtistQuery = serde_json::from_value(json!({
+            "include_track_artists": false,
+            "page": { "offset": 0, "limit": 5 },
+        }))
+        .unwrap();
+        assert_eq!(read.sort, ArtistSort::Name);
+        assert!(read.genres.is_empty());
         assert_eq!(
             serde_json::to_value(TrackQuery {
                 sort: TrackSort::Album,
@@ -436,7 +453,7 @@ mod tests {
             "page": { "offset": 0, "limit": 25 },
         }))
         .unwrap();
-        assert_eq!(read.genre, None);
+        assert!(read.genres.is_empty());
         assert_eq!(read.sort, AlbumSort::Title);
         assert_eq!(read.direction, SortDirection::Descending);
 
@@ -583,7 +600,9 @@ mod tests {
                     name: "Pop Rock".into(),
                     tracks: 9,
                     albums: 1,
+                    artists: None,
                 }],
+                corrected: None,
             })
             .unwrap(),
             json!({
@@ -610,9 +629,32 @@ mod tests {
                 albums: Vec::new(),
                 artists: Vec::new(),
                 genres: Vec::new(),
+                corrected: None,
             })
             .unwrap(),
             json!({ "tracks": [], "albums": [], "artists": [], "genres": [] })
+        );
+        assert_eq!(
+            serde_json::to_value(SearchHits {
+                tracks: Vec::new(),
+                albums: Vec::new(),
+                artists: Vec::new(),
+                genres: Vec::new(),
+                corrected: Some("Metallica".into()),
+            })
+            .unwrap()["corrected"],
+            "Metallica"
+        );
+
+        assert_eq!(
+            serde_json::to_value(GenreHit {
+                name: "Jazz".into(),
+                tracks: 9,
+                albums: 1,
+                artists: Some(1),
+            })
+            .unwrap(),
+            json!({ "name": "Jazz", "tracks": 9, "albums": 1, "artists": 1 })
         );
 
         let favorites = FavoriteRefs {

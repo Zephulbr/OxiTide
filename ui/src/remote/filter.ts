@@ -1,3 +1,4 @@
+import { findOrClosest } from "../lib/closestQuery";
 import { formsMatch, searchForms, searchNeedle } from "../lib/searchText";
 import type { RowTrack, Tile } from "./convert";
 
@@ -53,4 +54,22 @@ export function matchesThenRest(matches: RowTrack[], all: RowTrack[]): RowTrack[
   if (matches === all) return all;
   const matched = new Set(matches);
   return [...matches, ...all.filter((row) => !matched.has(row))];
+}
+
+/// The filters again, forgiving a typing mistake as the desktop's do (`lib/closestQuery.ts`): with
+/// no match for what was typed, the rows for the name in the list closest to it, and that name.
+export function findRows(rows: RowTrack[], query: string) {
+  return findOrClosest(query, (text) => filterRows(rows, text), () => rows.flatMap((row) => [row.title, row.artist]));
+}
+
+export function findTiles(tiles: Tile[], query: string, { subtitle = true } = {}) {
+  return findOrClosest(
+    query,
+    (text) => filterTiles(tiles, text, { subtitle }),
+    () => tiles.flatMap((tile) => (subtitle ? [tile.title, tile.subtitle] : [tile.title])),
+  );
+}
+
+export function findByName<T>(items: T[], query: string, name: (item: T) => string) {
+  return findOrClosest(query, (text) => filterByName(items, text, name), () => items.map(name));
 }

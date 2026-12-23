@@ -133,6 +133,7 @@
   "filter.tracks": "Titel filtern",
   "filter.clear": "Filter löschen",
   "filter.loadingAll": "Alle Titel werden geladen…",
+  "filter.corrected": "Ergebnisse für {query}",
   "filter.noMatch": "Keine Titel passen zu „{filter}“",
   "filter.albums": "Alben filtern",
   "filter.artists": "Künstler filtern",

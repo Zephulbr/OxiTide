@@ -133,6 +133,7 @@
   "filter.tracks": "Filter lagu",
   "filter.clear": "Hapus filter",
   "filter.loadingAll": "Memuat semua lagu…",
+  "filter.corrected": "Menampilkan hasil untuk {query}",
   "filter.noMatch": "Tidak ada lagu yang cocok dengan “{filter}”",
   "filter.albums": "Filter album",
   "filter.artists": "Filter artis",

@@ -1880,20 +1880,19 @@ fn library_text(field: &str, text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Bounds an album query before a source sees it: the page is clamped, and a
-/// genre past `LIBRARY_TEXT_MAX_CHARS` is refused.
+/// Bounds an album query before a source sees it: the page is clamped, and too
+/// many genres or one past `LIBRARY_TEXT_MAX_CHARS` are refused.
 pub fn bounded_album_query(mut query: AlbumQuery) -> Result<AlbumQuery, String> {
-    if let Some(genre) = &query.genre {
-        library_text("genre", genre)?;
-    }
+    library_genre_names(&query.genres)?;
     query.page = library_page(query.page);
     Ok(query)
 }
 
-/// Bounds an artist query: the page is clamped.
-pub fn bounded_artist_query(mut query: ArtistQuery) -> ArtistQuery {
+/// Bounds an artist query as an album query is bounded.
+pub fn bounded_artist_query(mut query: ArtistQuery) -> Result<ArtistQuery, String> {
+    library_genre_names(&query.genres)?;
     query.page = library_page(query.page);
-    query
+    Ok(query)
 }
 
 /// Bounds a track query: the page is clamped, and a filter or a genre past
@@ -2011,7 +2010,7 @@ async fn artists_of(
 ) -> Result<Paged<ArtistSummary>, SourceCallError> {
     let source = enabled_source(registry, key.as_str())?;
     let library = library_of(&*source, key.as_str())?;
-    let query = bounded_artist_query(query);
+    let query = bounded_artist_query(query).map_err(SourceCallError::Refused)?;
     library
         .artists(&query)
         .await
@@ -2046,7 +2045,7 @@ async fn tracks_of(
 }
 
 /// The genres of a source's library, for the genre filters (V2-D41), each with its number of
-/// tracks and albums; with `within`, those of the tracks that have all of these.
+/// tracks, albums and artists; with `within`, those of the tracks that have all of these.
 #[tauri::command]
 pub async fn library_genres(
     state: State<'_, AppState>,
@@ -8037,7 +8036,7 @@ mod tests {
         async fn albums(&self, query: &AlbumQuery) -> Result<Paged<AlbumSummary>, SourceError> {
             self.library_read(format!(
                 "albums {:?} {} {}",
-                query.genre, query.page.offset, query.page.limit
+                query.genres, query.page.offset, query.page.limit
             ))?;
             let album = AlbumRef::new(self.key.as_str(), "1").unwrap();
             Ok(Paged {
@@ -8094,6 +8093,7 @@ mod tests {
                 name: "Jazz".to_string(),
                 tracks: 1,
                 albums: 1,
+                artists: Some(1),
             }])
         }
 
@@ -8191,6 +8191,7 @@ mod tests {
             albums: Vec::new(),
             artists: Vec::new(),
             genres: Vec::new(),
+            corrected: None,
         }
     }
 
@@ -8695,7 +8696,7 @@ mod tests {
         let albums = bounded_album_query(AlbumQuery {
             sort: AlbumSort::Year,
             direction: SortDirection::Ascending,
-            genre: Some("Jazz".into()),
+            genres: vec!["Jazz".into()],
             page: wide,
         })
         .unwrap();
@@ -8709,24 +8710,31 @@ mod tests {
         assert!(bounded_album_query(AlbumQuery {
             sort: AlbumSort::Year,
             direction: SortDirection::Ascending,
-            genre: Some("g".repeat(201)),
+            genres: vec!["g".repeat(201)],
             page: wide,
         })
         .unwrap_err()
         .contains("genre"));
 
-        let artists = bounded_artist_query(ArtistQuery {
-            include_track_artists: true,
-            sort: oxitide_core::ArtistSort::Name,
-            page: wide,
-        });
+        let of_artists = |genres| {
+            bounded_artist_query(ArtistQuery {
+                include_track_artists: true,
+                sort: oxitide_core::ArtistSort::Name,
+                genres,
+                page: wide,
+            })
+        };
         assert_eq!(
-            artists.page,
+            of_artists(Vec::new()).unwrap().page,
             Page {
                 offset: 5,
                 limit: 200
             }
         );
+        assert!(of_artists(vec!["g".to_string(); LIBRARY_GENRES_MAX]).is_ok());
+        assert!(of_artists(vec!["g".to_string(); LIBRARY_GENRES_MAX + 1])
+            .unwrap_err()
+            .contains("20 genres"));
 
         let tracks = bounded_track_query(TrackQuery {
             sort: TrackSort::Title,
@@ -8788,7 +8796,7 @@ mod tests {
             AlbumQuery {
                 sort: AlbumSort::Title,
                 direction: SortDirection::Ascending,
-                genre: Some("Jazz".into()),
+                genres: vec!["Jazz".into()],
                 page: wide,
             },
         )
@@ -8801,6 +8809,7 @@ mod tests {
             ArtistQuery {
                 include_track_artists: true,
                 sort: oxitide_core::ArtistSort::Name,
+                genres: Vec::new(),
                 page: Page {
                     offset: 40,
                     limit: 0,
@@ -8841,7 +8850,7 @@ mod tests {
         assert_eq!(
             local.library_calls(),
             [
-                "albums Some(\"Jazz\") 40 200",
+                "albums [\"Jazz\"] 40 200",
                 "artists true 40 1",
                 "tracks Some(\"prodigy\") Some(\"local:3\") None 40 200",
                 "genres",
@@ -8888,7 +8897,7 @@ mod tests {
                     AlbumQuery {
                         sort: AlbumSort::Title,
                         direction: SortDirection::Ascending,
-                        genre: None,
+                        genres: Vec::new(),
                         page,
                     },
                 )
@@ -8900,6 +8909,7 @@ mod tests {
                     ArtistQuery {
                         include_track_artists: false,
                         sort: oxitide_core::ArtistSort::Name,
+                        genres: Vec::new(),
                         page,
                     },
                 )
@@ -8994,6 +9004,7 @@ mod tests {
                 albums: Vec::new(),
                 artists: Vec::new(),
                 genres: Vec::new(),
+                corrected: None,
             },
         };
         assert_eq!(

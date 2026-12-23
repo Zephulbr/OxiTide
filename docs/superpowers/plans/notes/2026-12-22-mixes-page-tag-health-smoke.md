@@ -2,8 +2,10 @@
 
 **Status:** open (built 2026-12-22, PR #82; the Tag health rows and genres in search redone 2026-12-23
 after the owner's first look and tried by them the same day: "they work"; so were the background writing, the genre
-tags and the Albums menu's search: "it all works"; and the Tracks field with the genres inside it: "works well". The items
-below were not ticked one by one)
+tags and the Albums menu's search: "it all works"; and the Tracks field with the genres inside it: "works well" (PR #86).
+The field with its lip on Tracks, Albums and Artists came after that and was tried too: "fields looks good". Not tried
+in the app: its tags as pills and the help with typing mistakes, both made after that try. The items below were not
+ticked one by one)
 
 What the automated checks cannot see. The rules were also run over a copy of the owner's library
 (743 files) and history: *On repeat* 15 tracks, *Never played* 100 of the unplayed, 7 decades, 4 genres, 12 artists;
@@ -30,12 +32,20 @@ Rock spelled two ways and the likely compilations.
 
 - [ ] Search "rock" in Local and in All: the genres with their numbers, above songs with "rock" in their names. One opens
       Tracks with that genre as a tag and the same number of songs; Back returns to the search.
-- [ ] Tracks: the filter is small until it is clicked, then widens once; *Sort* does not move and nothing covers the list.
-- [ ] Type "met", Tab: Metal is a tag at the right and the field is empty at the left. Add Rock, then a word. × and
-      Backspace take tags away; playing plays the narrowed list.
+- [ ] Tracks, Albums and Artists: the field is small until it is clicked, then widens and the lip slides out with the largest
+      genres. The list does not move, and closing it (click elsewhere) runs smoothly too.
+- [ ] Type "me": the rest of "Metal" stands in lighter text; Tab makes it a tag at the right. Add Rock, then a word. × and
+      Backspace take tags away; on Tracks, playing plays the narrowed list.
 - [ ] Type "rock": three or four genres show and a count ("1/12"); the arrows go through all of them, the row sliding
-      along. Enter keeps the word and hides the genres; Tab then moves on to *Sort*.
-- [ ] Albums' genre menu: type in its field; it lists Pop, Rock and Metal, and no "Pop, Rock, Metal".
+      along. Enter keeps the word and closes the lip; Tab then moves on.
+- [ ] Type an artist or a title that is no genre ("metallica"): the list filters and the lip goes in.
+- [ ] Type "metalica" on Tracks and Artists, "paranoyd" on Albums, and a mistyped name in TIDAL's lists: the right rows
+      show under "Showing results for …". Explore set to Local does the same, and an artist who is not there finds nothing.
+- [ ] The small arrow opens every genre in columns; the arrow keys go by the columns, Tab adds, and it stays open for more.
+- [ ] A genre's number is the number of rows the page then has: on Tracks, Albums and Artists.
+- [ ] Add a genre on Albums, open an album and go back: the genre is still there.
+- [ ] Tracks sorted: the sort's labels stand on a line of their own under the title; *Now playing* works in both places.
+- [ ] Light theme, Studio and the Rack (there the list moves a little); a narrow window; with the queue docked.
 
 ## Mixes
 

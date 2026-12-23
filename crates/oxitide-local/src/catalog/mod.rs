@@ -432,7 +432,7 @@ mod tests {
                 .albums(&AlbumQuery {
                     sort: AlbumSort::Title,
                     direction: SortDirection::Ascending,
-                    genre: None,
+                    genres: Vec::new(),
                     page: Page {
                         offset: 0,
                         limit: 10,

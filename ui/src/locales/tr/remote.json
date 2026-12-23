@@ -133,6 +133,7 @@
   "filter.tracks": "Parçaları filtrele",
   "filter.clear": "Filtreyi temizle",
   "filter.loadingAll": "Tüm parçalar yükleniyor…",
+  "filter.corrected": "Şunun sonuçları gösteriliyor: {query}",
   "filter.noMatch": "“{filter}” ile eşleşen parça yok",
   "filter.albums": "Albümleri filtrele",
   "filter.artists": "Sanatçıları filtrele",

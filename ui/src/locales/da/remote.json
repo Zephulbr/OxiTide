@@ -133,6 +133,7 @@
   "filter.tracks": "Filtrer numre",
   "filter.clear": "Ryd filter",
   "filter.loadingAll": "Indlæser alle numre…",
+  "filter.corrected": "Viser resultater for {query}",
   "filter.noMatch": "Ingen numre matcher ”{filter}”",
   "filter.albums": "Filtrer album",
   "filter.artists": "Filtrer kunstnere",

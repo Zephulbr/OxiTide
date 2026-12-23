@@ -16,7 +16,8 @@ use oxitide_core::{
 };
 use rusqlite::{named_params, types::Type, Connection, OptionalExtension, Row, ToSql};
 
-use super::genres::{has_genre, Genres};
+use super::closest::closest;
+use super::genres::{has_genre, ArtistRow, Genres};
 use super::write::{ArtOrigin, LocationKey};
 use super::{Error, Index};
 use crate::audio_key::LOCAL_SOURCE_KEY;
@@ -688,6 +689,27 @@ fn genre_scope(connection: &Connection, genres: &[String]) -> rusqlite::Result<G
     })
 }
 
+/// Who the keyed locations with each genre text are credited to, in any role.
+const GENRE_ARTISTS: &str = "SELECT DISTINCT l.genre, la.artist_id
+    FROM location_artists la JOIN locations l ON l.id = la.location_id
+    WHERE l.track_id IS NOT NULL AND l.genre IS NOT NULL";
+
+/// An artist is listed when a keyed location credits them: as its album artist, as the sole
+/// artist of an album that has none (UP-D5), or in any role with `:all`; with a genre, when
+/// one of those locations has it.
+fn artist_filter() -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM location_artists la
+            JOIN locations l ON l.id = la.location_id
+            WHERE la.artist_id = ar.id AND l.track_id IS NOT NULL AND {}
+              AND (:all = 1 OR la.role = 'album_artist'
+                   OR (la.role = 'artist' AND EXISTS (SELECT 1 FROM albums a
+                       WHERE a.id = l.album_id AND {NO_ALBUM_ARTIST}
+                         AND {SOLE_ARTIST} = ar.id))))",
+        has_genre("l.genre")
+    )
+}
+
 /// Track rows: one per track, from its primary location. Used when no album or
 /// artist scopes the list.
 const TRACK_FROM: &str = "FROM tracks t JOIN locations l ON l.id = t.primary_location
@@ -748,6 +770,66 @@ const SEARCH_ARTIST_HITS: &str = "SELECT la.artist_id, bm25(locations_fts) AS sc
     JOIN location_artists la ON la.location_id = l.id AND la.role = 'artist'
     WHERE locations_fts MATCH :query AND l.track_id IS NOT NULL
     ORDER BY score, la.artist_id";
+
+/// The names a search finds a track by, as `locations_fts` holds them, each with how many
+/// copies have it: what a search that finds nothing is compared with.
+const SEARCH_NAMES: &str = "SELECT title, COUNT(*) FROM locations
+        WHERE track_id IS NOT NULL AND title IS NOT NULL GROUP BY title
+    UNION ALL SELECT artist, COUNT(*) FROM locations
+        WHERE track_id IS NOT NULL AND artist IS NOT NULL GROUP BY artist
+    UNION ALL SELECT album_title, COUNT(*) FROM locations
+        WHERE track_id IS NOT NULL AND album_title IS NOT NULL GROUP BY album_title";
+
+/// What a source answers when it finds nothing.
+fn no_hits() -> SearchHits {
+    SearchHits {
+        tracks: Vec::new(),
+        albums: Vec::new(),
+        artists: Vec::new(),
+        genres: Vec::new(),
+        corrected: None,
+    }
+}
+
+/// The best `cap` hits for exactly `text`.
+fn hits_for(connection: &Connection, text: &str, cap: usize) -> Result<SearchHits, Error> {
+    let Some(query) = fts_expression(text) else {
+        return Ok(no_hits());
+    };
+    let params: [(&str, &dyn ToSql); 1] = [(":query", &query)];
+
+    let track_ids = distinct_best(connection, SEARCH_TRACK_HITS, &params, cap)?;
+    let mut tracks = Vec::with_capacity(track_ids.len());
+    for id in track_ids {
+        if let Some(track) = primary_summary(connection, &TrackRef::new(LOCAL_SOURCE_KEY, &id)?)? {
+            tracks.push(track);
+        }
+    }
+
+    let album_ids = distinct_best(connection, SEARCH_ALBUM_HITS, &params, cap)?;
+    let mut albums = Vec::with_capacity(album_ids.len());
+    for id in album_ids {
+        if let Some(album) = album_summary(connection, &id)? {
+            albums.push(album);
+        }
+    }
+
+    let artist_ids = distinct_best(connection, SEARCH_ARTIST_HITS, &params, cap)?;
+    let mut artists = Vec::with_capacity(artist_ids.len());
+    for id in artist_ids {
+        if let Some(artist) = artist_summary(connection, &id)? {
+            artists.push(artist);
+        }
+    }
+
+    Ok(SearchHits {
+        tracks,
+        albums,
+        artists,
+        genres: Genres::read(connection)?.matching(text, cap),
+        corrected: None,
+    })
+}
 
 /// The first `limit` distinct keys of a column, in the order the query gives
 /// its rows (best rank first).
@@ -1228,7 +1310,7 @@ impl Index {
     /// requested order.
     pub fn album_page(&self, query: &AlbumQuery) -> Result<Paged<AlbumSummary>, Error> {
         let connection = self.reader();
-        let genres = match genre_scope(&connection, query.genre.as_slice())? {
+        let genres = match genre_scope(&connection, &query.genres)? {
             GenreScope::Any => None,
             GenreScope::Texts(texts) => Some(texts),
             GenreScope::Unknown => return Ok(empty_page()),
@@ -1271,25 +1353,23 @@ impl Index {
     /// One page of the artist list: album artists by default, every credited
     /// artist with `include_track_artists` (V2-D41). An album's sole track artist
     /// counts as its album artist when it has none (UP-D5). Artists are ordered by
-    /// name, or newest first by the day their first track arrived (`ARTIST_ADDED`).
+    /// name, or newest first by the day their first track arrived (`ARTIST_ADDED`). With
+    /// genres, only those with a track that has them all.
     pub fn artist_page(&self, query: &ArtistQuery) -> Result<Paged<ArtistSummary>, Error> {
-        let filter = format!(
-            "EXISTS (SELECT 1 FROM location_artists la
-                JOIN locations l ON l.id = la.location_id
-                WHERE la.artist_id = ar.id AND l.track_id IS NOT NULL
-                  AND (:all = 1 OR la.role = 'album_artist'
-                       OR (la.role = 'artist' AND EXISTS (SELECT 1 FROM albums a
-                           WHERE a.id = l.album_id AND {NO_ALBUM_ARTIST}
-                             AND {SOLE_ARTIST} = ar.id))))"
-        );
+        let filter = artist_filter();
         let all = i64::from(query.include_track_artists);
         let limit = i64::from(query.page.limit);
         let offset = i64::from(query.page.offset);
         let connection = self.reader();
+        let genres = match genre_scope(&connection, &query.genres)? {
+            GenreScope::Any => None,
+            GenreScope::Texts(texts) => Some(texts),
+            GenreScope::Unknown => return Ok(empty_page()),
+        };
         let total = count_rows(
             &connection,
             &format!("SELECT COUNT(*) FROM artists ar WHERE {filter}"),
-            &[(":all", &all)],
+            &[(":all", &all), (":genres", &genres)],
         )?;
         let order = match query.sort {
             ArtistSort::Name => "ar.name COLLATE NOCASE, ar.id".to_owned(),
@@ -1303,7 +1383,12 @@ impl Index {
                 "SELECT ar.id, ar.name FROM artists ar WHERE {filter}
                  ORDER BY {order} LIMIT :limit OFFSET :offset"
             ),
-            &[(":all", &all), (":limit", &limit), (":offset", &offset)],
+            &[
+                (":all", &all),
+                (":genres", &genres),
+                (":limit", &limit),
+                (":offset", &offset),
+            ],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         )?;
         let items = rows
@@ -1445,7 +1530,16 @@ impl Index {
     /// The library's genres by name without case, a value that lists several counting as each
     /// of them; with `within`, what goes with those (`index::genres`).
     pub fn genres(&self, within: &[String]) -> Result<Vec<GenreHit>, Error> {
-        Ok(Genres::read(&self.reader())?.hits(within))
+        let connection = self.reader();
+        let artists = collect_rows(&connection, GENRE_ARTISTS, &[], |row| {
+            Ok(ArtistRow {
+                text: row.get(0)?,
+                artist: row.get(1)?,
+            })
+        })?;
+        Ok(Genres::read(&connection)?
+            .with_artists(artists)
+            .hits(within))
     }
 
     /// One page of a folder under `root`: its subfolders by name, then its
@@ -1566,50 +1660,31 @@ impl Index {
     /// capped at `limit`. Text with no word in it finds nothing. The genres whose name
     /// has the text come with how many tracks they have, not with the tracks: a word like
     /// "rock" can be in most of a library's genres.
+    ///
+    /// When nothing has the text, the hits are those for the name closest to it, and
+    /// `corrected` says so (`index::closest`).
     pub fn search_hits(&self, text: &str, limit: u32) -> Result<SearchHits, Error> {
-        let Some(query) = fts_expression(text) else {
-            return Ok(SearchHits {
-                tracks: Vec::new(),
-                albums: Vec::new(),
-                artists: Vec::new(),
-                genres: Vec::new(),
-            });
-        };
         let cap = usize::try_from(limit).unwrap_or(usize::MAX);
         let connection = self.reader();
-        let params: [(&str, &dyn ToSql); 1] = [(":query", &query)];
-
-        let track_ids = distinct_best(&connection, SEARCH_TRACK_HITS, &params, cap)?;
-        let mut tracks = Vec::with_capacity(track_ids.len());
-        for id in track_ids {
-            if let Some(track) =
-                primary_summary(&connection, &TrackRef::new(LOCAL_SOURCE_KEY, &id)?)?
-            {
-                tracks.push(track);
-            }
+        let hits = hits_for(&connection, text, cap)?;
+        if cap == 0 || !hits.tracks.is_empty() || !hits.genres.is_empty() {
+            return Ok(hits);
         }
-
-        let album_ids = distinct_best(&connection, SEARCH_ALBUM_HITS, &params, cap)?;
-        let mut albums = Vec::with_capacity(album_ids.len());
-        for id in album_ids {
-            if let Some(album) = album_summary(&connection, &id)? {
-                albums.push(album);
-            }
+        let mut names = collect_rows(&connection, SEARCH_NAMES, &[], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?))
+        })?;
+        names.extend(Genres::read(&connection)?.names());
+        let rows = names.iter().map(|(name, rows)| (name.as_str(), *rows));
+        let Some(meant) = closest(text, rows) else {
+            return Ok(hits);
+        };
+        let found = hits_for(&connection, meant, cap)?;
+        if found.tracks.is_empty() && found.genres.is_empty() {
+            return Ok(hits);
         }
-
-        let artist_ids = distinct_best(&connection, SEARCH_ARTIST_HITS, &params, cap)?;
-        let mut artists = Vec::with_capacity(artist_ids.len());
-        for id in artist_ids {
-            if let Some(artist) = artist_summary(&connection, &id)? {
-                artists.push(artist);
-            }
-        }
-
         Ok(SearchHits {
-            tracks,
-            albums,
-            artists,
-            genres: Genres::read(&connection)?.matching(text, cap),
+            corrected: Some(meant.to_owned()),
+            ..found
         })
     }
 }

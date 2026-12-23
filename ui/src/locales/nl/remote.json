@@ -133,6 +133,7 @@
   "filter.tracks": "Nummers filteren",
   "filter.clear": "Filter wissen",
   "filter.loadingAll": "Alle nummers laden…",
+  "filter.corrected": "Resultaten voor {query}",
   "filter.noMatch": "Geen nummers gevonden voor ‘{filter}’",
   "filter.albums": "Albums filteren",
   "filter.artists": "Artiesten filteren",

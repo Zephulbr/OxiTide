@@ -3,10 +3,12 @@
   import { flip } from "svelte/animate";
   import { cubicOut } from "svelte/easing";
   import type { Album } from "../lib/api";
-  import { filterAlbums, sortAlbums, type AlbumSort } from "../lib/albumSort";
+  import { albumNames, filterAlbums, sortAlbums, type AlbumSort } from "../lib/albumSort";
   import { appearance } from "../lib/appearance.svelte";
   import { cardRowFromPageItem } from "../lib/cardRows";
   import MediaCard from "../lib/components/MediaCard.svelte";
+  import { findOrClosest } from "../lib/closestQuery";
+  import Corrected from "../lib/components/Corrected.svelte";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Loading from "../lib/components/Loading.svelte";
@@ -31,7 +33,8 @@
   let sortMode = $state<AlbumSort>("added");
   /// The filter box: title or artist (issue #14).
   let query = $state("");
-  const rows = $derived(sortAlbums(filterAlbums(albums, query), sortMode));
+  const found = $derived(findOrClosest(query, (text) => [...filterAlbums(albums, text)], () => albums.flatMap(albumNames)));
+  const rows = $derived(sortAlbums(found.rows, sortMode));
   /// The sorted albums as cards, converted once per sort; the grid reads them by index.
   const cards = $derived(
     rows.map((album) =>
@@ -101,6 +104,7 @@
 {:else if rows.length === 0}
   <p class="muted no-match">{t("albums.noMatch", { query: query.trim() })}</p>
 {:else}
+  {#if found.corrected !== null}<Corrected query={found.corrected} />{/if}
   <div class="grid pane" class:arrive role="list">
     {#each rows as album, i (album.id)}
       <!-- A sort change glides the cards to their new places, as on Playlists. -->

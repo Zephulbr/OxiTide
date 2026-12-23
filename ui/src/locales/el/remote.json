@@ -133,6 +133,7 @@
   "filter.tracks": "Φιλτράρισμα κομματιών",
   "filter.clear": "Απαλοιφή φίλτρου",
   "filter.loadingAll": "Φόρτωση όλων των κομματιών…",
+  "filter.corrected": "Εμφανίζονται αποτελέσματα για {query}",
   "filter.noMatch": "Κανένα κομμάτι δεν ταιριάζει με «{filter}»",
   "filter.albums": "Φιλτράρισμα άλμπουμ",
   "filter.artists": "Φιλτράρισμα καλλιτεχνών",
