@@ -1217,12 +1217,24 @@ are a Storage section. Nothing here branches on mode; each element reads the sem
   back. No switch for an SSD that says so, a card or stick, an internal, network or unknown drive, or a
   drive that is away (its mark is kept). Rows without the switch keep their one-line shape. Onboarding's
   list never shows it.
-- **Backups list** (`settings/LibraryBackups.svelte`): one row per set, 13px by 18px padding, split
-  by `--line`. The date is weight 550, the reason `--text` at 13px, and the counts and app version
-  12.5px `--text-muted`. An unreadable set's problem is 12.5px `--warning`, with no *Restore…*.
-- **Restore dialog**: the shared `Modal`. Its checkbox is `--text-muted`; *Restore and restart* is the
-  danger button. A refused restore shows the warning notice and *Retry* replaces the confirm label.
-  While a restore runs its buttons are off and Escape does nothing.
+- **Backups** (`settings/Backups.svelte`, `EarlierData.svelte`, both over `BackupRow.svelte`; spec
+  `2026-12-19-oxitide-backups-and-going-back-design.md`): a row is a 30px icon square, a weight 600 line
+  that says what the backup is, a 12.5px `--text-muted` line of facts, then a lock, one button and the
+  menu. The icon says the kind and is never a trash can: `calendar-clock` for a daily one on
+  `--surface-2`, `bookmark` (before a change) and `save` (made by you) on an accent 14% square. The
+  first row is `--success` with a check, or `--warning` while a problem stands. Rows have no rules
+  between them; `--line` separates the first row from the list. A lock's reason is its label, its
+  tooltip and a line of its own in the menu, at full strength under the disabled *Delete…*. The text
+  the info button opens is a `--surface-float` bubble over the list.
+- **Restore dialog** (`settings/RestoreDialog.svelte`): the form `Modal` at 560px, one part per row with
+  `--line` between rows and no box around them. A part that would change something has a native check
+  box; the others have a dash there and a muted title. *Put everything back…* sits behind *More
+  options…* under a `--line`, and turns the same dialog into its confirmation: what goes with a
+  `--danger` cross, what comes back with a `--success` arrow. While it works its buttons are off and
+  Escape does nothing.
+- **Recently deleted** (`views/DeletedPlaylists.svelte`): 44px covers, a weight 600 name over the dates.
+  Its row in the sidebar is quieter than a playlist (13px, `--text-muted`, the icon where the covers
+  are) and is there only while something is in it.
 - **Mark a problem** (preview builds only; `MarkProblemDialog.svelte`, plan
   `2026-11-30-v2-preview-field-log.md`): the shared `Modal`. A `--text-muted` line says the moment
   is already marked, then a three-row textarea (`--surface-2`, 1px `--line`, `--radius-control`)
