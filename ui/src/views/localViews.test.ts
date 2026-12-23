@@ -340,20 +340,25 @@ describe("Local tracks", () => {
   });
 });
 
-describe("Local tracks of one genre", () => {
-  const show = (genre?: string) => {
+describe("Local tracks by genre", () => {
+  const show = (genres?: string[]) => {
     api.libraryTracks.mockResolvedValue({ items: [track(1)], total: 1 });
-    api.libraryGenres.mockResolvedValue(["Jazz", "Rock"]);
+    api.libraryGenres.mockResolvedValue([
+      { name: "Jazz", tracks: 2, albums: 1 },
+      { name: "Rock", tracks: 5, albums: 2 },
+    ]);
     const nav = { ...fakeNav(), replace: vi.fn() } as unknown as Nav & { replace: ReturnType<typeof vi.fn> };
-    const view = render(LocalTracks, { genre, nav, player: fakePlayer(), favorites: fakeFavorites(), toasts });
+    const view = render(LocalTracks, { genres, nav, player: fakePlayer(), favorites: fakeFavorites(), toasts });
     return { nav, view };
   };
-  const asked = () => api.libraryTracks.mock.calls.map(([, query]) => query.genre);
+  const asked = () => api.libraryTracks.mock.calls.map(([, query]) => query.genres);
 
-  it("asks the library for the route's genre, and plays from it", async () => {
-    show("Rock");
+  it("asks the library for the route's genres, shows them as tags, and offers what goes with them", async () => {
+    show(["Rock", "Pop"]);
     await screen.findByText("Song 1");
-    expect(asked()).toEqual(["Rock"]);
+    expect(asked()).toEqual([["Rock", "Pop"]]);
+    expect(api.libraryGenres).toHaveBeenLastCalledWith("local", ["Rock", "Pop"]);
+    expect(screen.getByRole("button", { name: t("filter.removeGenre", { genre: "Pop" }) })).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: t("artist.playAll") }));
     await waitFor(() => expect(api.playTracks).toHaveBeenCalled());
   });
@@ -362,11 +367,34 @@ describe("Local tracks of one genre", () => {
     const { nav, view } = show();
     await screen.findByText("Song 1");
     expect(asked()).toEqual([undefined]);
+    const field = screen.getByRole("combobox");
+    await fireEvent.input(field, { target: { value: "ro" } });
+    await screen.findByRole("option", { name: /Rock/ });
+    await fireEvent.keyDown(field, { key: "Enter" });
+    expect(nav.replace).toHaveBeenLastCalledWith({ name: "local-tracks", genres: ["Rock"] });
+    await view.rerender({ genres: ["Rock"] });
+    await waitFor(() => expect(asked()).toEqual([undefined, ["Rock"]]));
+    await fireEvent.click(screen.getByRole("button", { name: t("filter.removeGenre", { genre: "Rock" }) }));
+    expect(nav.replace).toHaveBeenLastCalledWith({ name: "local-tracks" });
+  });
+});
+
+describe("Local albums by genre", () => {
+  it("finds a genre in the menu, with its number of albums, and filters by it", async () => {
+    api.libraryAlbums.mockResolvedValue({ items: [], total: 0 });
+    api.libraryGenres.mockResolvedValue([
+      { name: "Hard Rock", tracks: 9, albums: 4 },
+      { name: "Jazz", tracks: 2, albums: 1 },
+      { name: "Rock", tracks: 5, albums: 2 },
+    ]);
+    render(LocalAlbums, { nav: fakeNav() });
     await fireEvent.click(await screen.findByRole("button", { name: t("local.albums.genreLabel") }));
-    await fireEvent.click(await screen.findByRole("option", { name: "Rock" }));
-    expect(nav.replace).toHaveBeenCalledWith({ name: "local-tracks", genre: "Rock" });
-    await view.rerender({ genre: "Rock" });
-    await waitFor(() => expect(asked()).toEqual([undefined, "Rock"]));
+    const field = screen.getByRole("combobox", { name: t("filter.findGenre") });
+    await fireEvent.input(field, { target: { value: "rock" } });
+    // The genre of that very name first, whatever the alphabet says.
+    expect(screen.getAllByRole("option").map((option) => option.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Rock 2", "Hard Rock 4"]);
+    await fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(api.libraryAlbums).toHaveBeenLastCalledWith("local", expect.objectContaining({ genre: "Rock" })));
   });
 });
 

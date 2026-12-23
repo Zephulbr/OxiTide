@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { TagEdit, TagFailure, TagProgress, TagReport } from "./api";
 import type { TrackRef } from "./refs";
 import { createTagFix, type TagFixDeps } from "./tagFix.svelte";
+import { createTagJobs, type TagJobsDeps } from "./tagJobs.svelte";
 import { FIXES, edit, fix, indexed, issue } from "./tagHealthFixtures";
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -27,7 +28,7 @@ const failure = (ref: TrackRef, over: Partial<TagFailure> = {}): TagFailure => (
 
 function rig(write?: (job: string, edits: TagEdit[]) => Promise<TagReport>) {
   let progress: ((event: TagProgress) => void) | null = null;
-  const deps: TagFixDeps = {
+  const deps: TagFixDeps & TagJobsDeps = {
     read: vi.fn(async (refs: TrackRef[]) => refs.map((ref) => indexed(ref))),
     write: vi.fn(write ?? (async (_job: string, list: TagEdit[]) => report({ saved: list.map((entry) => entry.ref) }))),
     restore: vi.fn(async (ref) => ({ ref, favorites_moved: [] })),
@@ -37,64 +38,29 @@ function rig(write?: (job: string, edits: TagEdit[]) => Promise<TagReport>) {
     }),
     newJob: () => "job-1",
     notifySaved: vi.fn(),
+    now: () => 0,
   };
-  return { fix: createTagFix(deps), deps, emit: (event: TagProgress) => progress?.(event) };
+  return { fix: createTagFix(deps, createTagJobs(deps)), deps, emit: (event: TagProgress) => progress?.(event) };
 }
 
-describe("an open row's job", () => {
-  const edits = () => FIXES.year().edits;
-  const names = new Map([["local:a" as TrackRef, indexed("local:a")]]);
+describe("the files an open row's job could not save", () => {
+  const names = (...ids: string[]) => new Map(ids.map((id) => [`local:${id}` as TrackRef, indexed(`local:${id}`)]));
 
-  it("writes the row's own edits, says whether every file was saved, and needs no dialog", async () => {
-    const { fix: job, deps } = rig();
-    const list = edits();
-    const running = job.write(list, names);
-    expect([job.writing, job.shown]).toEqual([true, false]);
-    expect(await running).toBe(true);
-    // The very array the row showed: nothing was mapped, filtered or rebuilt.
-    expect(vi.mocked(deps.write).mock.calls[0][1]).toBe(list);
-    expect(deps.notifySaved).toHaveBeenCalledTimes(1);
-    expect([job.phase, job.writing, job.shown]).toEqual(["closed", false, false]);
-    expect(await job.write([], names)).toBe(false);
-    expect(deps.write).toHaveBeenCalledTimes(1);
-  });
-
-  it("opens the dialog with the report when a file failed, and it stays through a retry", async () => {
-    let calls = 0;
-    const { fix: job } = rig(async (_job, list) => {
-      calls += 1;
-      return calls === 1 ? report({ saved: ["local:a"], failed: [failure("local:b")] }) : report({ saved: list.map((entry) => entry.ref) });
-    });
-    expect(await job.write(edits(), names)).toBe(false);
-    expect([job.phase, job.shown]).toEqual(["report", true]);
-    expect(job.now.get("local:a")?.title).toBe("Title of a");
-    await job.retry();
-    expect([job.phase, job.shown, job.failed.length]).toEqual(["report", true, 0]);
-    job.close();
-    expect(job.shown).toBe(false);
-  });
-
-  it("keeps a refused job's reason for the row, without a dialog, until something changes", async () => {
-    const { fix: job } = rig(async () => {
-      throw new Error("busy: another tag job is running");
-    });
-    expect(await job.write(edits(), names)).toBe(false);
-    expect([job.phase, job.shown, job.jobError]).toEqual(["closed", false, "busy"]);
-    job.clearError();
-    expect(job.jobError).toBe("");
-  });
-
-  it("runs one job at a time", async () => {
-    let finish: (value: TagReport) => void = () => {};
-    const { fix: job, deps } = rig(() => new Promise<TagReport>((resolve) => (finish = resolve)));
-    const running = job.write(edits(), names);
-    await settle();
-    expect(await job.write(edits(), names)).toBe(false);
-    job.openAll([issue("inconsistent_year", "A", { fix: FIXES.year() })]);
-    expect(job.issues).toEqual([]);
-    finish(report({ saved: ["local:a", "local:b"] }));
-    expect(await running).toBe(true);
-    expect(deps.write).toHaveBeenCalledTimes(1);
+  it("open the dialog on the report, take in another job's, and can be tried again", async () => {
+    const { fix: dialog, deps } = rig();
+    const [a, b] = FIXES.year().edits;
+    dialog.showFailed(report({ saved: ["local:a"], failed: [failure("local:b")] }), [a, b], names("a", "b"));
+    expect(dialog.phase).toBe("report");
+    expect([dialog.saved, dialog.failed.map((entry) => entry.ref)]).toEqual([["local:a"], ["local:b"]]);
+    const other = edit("c", { title: { set: "C" } });
+    dialog.showFailed(report({ failed: [failure("local:c")] }), [other], names("c"));
+    expect(dialog.failed.map((entry) => entry.ref)).toEqual(["local:b", "local:c"]);
+    expect(dialog.now.get("local:c")?.title).toBe("Title of c");
+    await dialog.retry();
+    expect(vi.mocked(deps.write).mock.calls[0][1]).toEqual([b, other]);
+    expect(dialog.failed).toEqual([]);
+    dialog.close();
+    expect(dialog.phase).toBe("closed");
   });
 });
 

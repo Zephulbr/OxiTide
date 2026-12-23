@@ -104,7 +104,7 @@
 {:else if data.block}
   {#if kind === "all"}
     {#if data.block.genres.length > 0}
-      <GenreHits genres={data.block.genres} onOpen={(genre) => nav.goto({ name: "local-tracks", genre })} />
+      <GenreHits genres={data.block.genres} onOpen={(genre) => nav.goto({ name: "local-tracks", genres: [genre] })} />
     {/if}
     {#if data.block.tracks.length > 0}
       <section class="tracks">

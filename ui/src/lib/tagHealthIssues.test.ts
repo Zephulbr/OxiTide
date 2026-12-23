@@ -8,7 +8,6 @@ import {
   SECTION_TEXT,
   groupBySection,
   issueKey,
-  issueTitle,
   canOpenEditor,
   editorTarget,
   prefillFor,
@@ -41,9 +40,7 @@ describe("the change a closed row shows", () => {
     expect(rowChange(issue("missing_cover", "A", { fix: FIXES.folderImage() }))).toEqual({ from: [null], more: 0, to: t("tagHealth.cover.folder") });
   });
 
-  it("only sets values side by side where nothing has to change, and is nothing for locked files", () => {
-    const several = issue("several_genres", "", { values: values("Pop, Rock", "Hard Rock/AOR", "Pop/Rock") });
-    expect(rowChange(several)).toEqual({ from: ["Pop, Rock", "Hard Rock/AOR"], more: 1 });
+  it("only sets values side by side where no one value is written, and is nothing for locked files", () => {
     const discs = issue("inconsistent_track_total", "A", { values: values("10", "12"), fix: fix("most_common_value", [edit("a", { trackTotal: { set: 10 } })]) });
     expect(rowChange(discs)).toEqual({ from: ["10", "12"], more: 0 });
     expect(rowChange(issue("not_reliable", "A"))).toBeNull();
@@ -51,8 +48,8 @@ describe("the change a closed row shows", () => {
 });
 
 describe("the kinds", () => {
-  it("has the twenty kinds, each with a name and an explanation that are real messages", () => {
-    expect(KIND_ORDER).toHaveLength(20);
+  it("has the nineteen kinds, each with a name and an explanation that are real messages", () => {
+    expect(KIND_ORDER).toHaveLength(19);
     for (const kind of KIND_ORDER) {
       const { name, help } = KIND_TEXT[kind];
       // A message that is missing reads back as its key.
@@ -67,22 +64,17 @@ describe("the kinds", () => {
       issue("missing_title", "A"),
       issue("inconsistent_album_artist", "Split"),
       issue("inconsistent_year", "Y"),
-      issue("near_duplicate_genre", "Punk"),
+      issue("near_duplicate_album_title", "Help!"),
       issue("near_duplicate_artist", "Beatles"),
       issue("not_reliable", "Z"),
     ];
     const sections = groupBySection(issues);
     expect(sections.map((section) => section.id)).toEqual(["splits", "differs", "missing", "locked"]);
     // Artists lead the splits; the rest keep the order given.
-    expect(sections[0].issues.map((entry) => entry.label)).toEqual(["Beatles", "Split", "Punk"]);
+    expect(sections[0].issues.map((entry) => entry.label)).toEqual(["Beatles", "Split", "Help!"]);
     expect(sections[2].issues.map((entry) => entry.label)).toEqual(["B", "A"]);
     expect(groupBySection([])).toEqual([]);
     for (const name of Object.values(SECTION_TEXT)) expect(t(name)).not.toBe(name);
-  });
-
-  it("names the one row with no label by its kind", () => {
-    expect(issueTitle(issue("missing_year", "Abbey Road"))).toBe("Abbey Road");
-    expect(issueTitle(issue("several_genres", ""))).toBe(t("tagHealth.kind.severalGenres"));
   });
 
   it("keys an issue by kind and subject, so a refresh keeps a row's state", () => {
@@ -138,7 +130,6 @@ describe("what Fix… hands the editor", () => {
 
   it("is not offered for files that cannot be identified reliably", () => {
     expect(canOpenEditor(issue("not_reliable", "A"))).toBe(false);
-    expect(canOpenEditor(issue("several_genres", ""))).toBe(false);
     expect(canOpenEditor(issue("missing_title", "A"))).toBe(true);
   });
 });

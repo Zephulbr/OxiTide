@@ -4,7 +4,7 @@ import { t } from "./i18n.svelte";
 import type { ArtRef, TrackRef } from "./refs";
 import { parseNumber, validDate } from "./tagEditor.svelte";
 import { oldValue, type Now } from "./tagFixView";
-import { issueKey, issueTitle, valueText } from "./tagHealthIssues";
+import { issueKey, valueText } from "./tagHealthIssues";
 
 /// An open tag health row (V2-D40), as pure rules: from an issue, what its files say now and
 /// what the user chose, the rows to show (old value, new value) and the edits to write. Where
@@ -18,9 +18,8 @@ import { issueKey, issueTitle, valueText } from "./tagHealthIssues";
 /// - `set`: the fix as a whole (numbers in order: half of it would double them);
 /// - `cover`: the image in the folder, or one from the computer;
 /// - `albums`: the albums that look like compilations;
-/// - `genres`: the genres each value lists;
 /// - `locked`: files the editor leaves alone.
-export type BenchMode = "pick" | "type" | "each" | "set" | "cover" | "albums" | "genres" | "locked";
+export type BenchMode = "pick" | "type" | "each" | "set" | "cover" | "albums" | "locked";
 
 /// The field a kind is about.
 const FIELD: Partial<Record<TagHealthKind, keyof TagChange>> = {
@@ -53,8 +52,6 @@ export function modeOf(issue: TagHealthIssue, now: Now): BenchMode {
   switch (issue.kind) {
     case "not_reliable":
       return "locked";
-    case "several_genres":
-      return "genres";
     case "maybe_compilation":
       return "albums";
     case "missing_cover":
@@ -360,7 +357,7 @@ export function albumRows(hints: readonly TagHealthIssue[]): BenchRow[] {
   return hints.map((issue) => ({
     key: issueKey(issue),
     art: issue.art[0] ?? null,
-    title: issueTitle(issue),
+    title: issue.label,
     sub: [issue.artist ?? "", t("tagHealth.fileCount", { count: issue.files.length })].filter((part) => part !== "").join(" · "),
     old: t("table.column.album"),
     next: t("tagEditor.field.compilation"),

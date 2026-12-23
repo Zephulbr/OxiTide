@@ -1419,12 +1419,14 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
 - **A closed row** (`TagHealthRow`) is one button: a 44px picture (`TagThumb`: the album's cover, a stack of up
   to three for the whole library's, a dashed square with `image` for a missing cover), the title at 600 over its
   kind and artist in 12px `--text-muted`, the change, "12 files", a chevron. A right click opens its menu
-  (*Edit tags…*, *Ignore*). Just written, the change gives way to a check in an accent disc and "Everything
-  saved (12)" until the check has run again.
+  (*Edit tags…*, *Ignore*). While its files are written the change gives way to "Saving 3 of 12…" and a 2px
+  accent bar along the row's lower edge; a change behind another says "Next in line"; written, a check in an
+  accent disc and "Everything saved (12)" until the check has run again; refused, the reason in `--danger`.
 - **The open row** (`TagBench`; one at a time) is a card in the panel: 8px margin, a 38% accent border. Its head
   has a 58px picture, the *problem* at 16px over what it is about, the primary button and the `…` menu. The button
   says how much it writes ("Change 12 files", "Mark 9 albums") and writes at once: the list below is the
-  confirmation. While it runs it reads "Saving 3 of 12…". Under the head, one of:
+  confirmation. The row closes and the page stays free for the next one; a row whose own files are still
+  being written has its button off until they are. Under the head, one of:
   - **The values as tiles** (a radio group, side by side): a 20px disc, the value at 14.5px 600, its number of
     files under it. Chosen: 14% accent, a 1.5px accent outline, the disc filled with a check. Where files of an album
     disagree a last tile, *Something else*, opens a field. A cover has *Image in the folder* and *Choose an
@@ -1438,13 +1440,11 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   with a 2px ring of `--bg`. A click on the row leaves it out: grey cover at half strength, an empty disc, the old
   value and "stays as it is". Numbers in order have no ticks (half of an order would double numbers). The list
   is 302px high at most, five rows and a bit of the next, and scrolls in place.
-- **Several genres** (`TagGenreSplit`): a row per value with the covers of its files, an arrow, and its genres as
-  26px pills: picked, a check and the accent outline; dropped, a well with the name struck through.
 - Under 620px of page width (a container query) a row's change drops under its title, the tiles wrap, and the
   button goes under the head.
 - **Worth a look**: hints that may be right as they are, in a dashed panel with no fill, "Not counted" beside the
-  heading: *Several genres in one value* and "9 albums look like compilations" (its rows are albums, "Album →
-  Compilation"). They are in no count, and the page still says *Your tags look good* when only hints are left.
+  heading: a genre spelled two ways (OxiTide reads the spellings as one, so it only matters to other players) and
+  "9 albums look like compilations" (its rows are albums, "Album → Compilation"). They are in no count, and the page still says *Your tags look good* when only hints are left.
 - **Long lists**: only a window of rows is in the page (the first 100, 100 more whenever the end of the
   list scrolls into view), as the Local lists page, so thousands of issues stay smooth. A refresh keeps
   which sections are folded, and the open row with its choice.
@@ -1465,6 +1465,20 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
   job (busy) is a plain message on the confirmation, which stays open.
 - **Privacy**: a label, a value and a file's title are the user's own tags. They are shown as text and
   never become a message key, an id or a log line.
+
+### 2.13a Genres in Local's lists (2026-12-23)
+
+- **Tracks** (`GenreTagFilter`): the filter field takes the toolbar's width, *Sort* beside it. Typing filters by title
+  and artist as everywhere; the genres that have the words are offered under the field (`.list-glass`, at most
+  380px wide and eight rows, each with its number of tracks, the first lit). Enter or a click makes the genre a **tag at the
+  field's right end**, so the text always starts at the left; more tags than fit take a line of their own, still
+  at the right. A tag is a 28px chip, 7px round, on 17% accent with a 55% accent outline, and a 20px × button. Every
+  tag narrows the list, and what is offered next is what goes with those already there. Backspace in the empty field
+  takes the last one away.
+- **Albums**: the genre menu (`SortSelect` with `search`) has a field on top that narrows it, the genre of that very name
+  first, and each genre's number of albums at the row's end in 12px `--text-muted`. The options scroll under the field at 380px.
+- **Search** (`GenreHits`): the genres that have the word as raised keys with their number of songs, above the songs; one
+  opens Tracks with that genre as a tag.
 
 ### 2.14 The combined Home and Local mixes (V2 M6, T45)
 

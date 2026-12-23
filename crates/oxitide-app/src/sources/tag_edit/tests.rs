@@ -148,7 +148,7 @@ impl Rig {
             filter: None,
             artist: None,
             album: None,
-            genre: None,
+            genres: Vec::new(),
             page: Page {
                 offset: 0,
                 limit: 100,

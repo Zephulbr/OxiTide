@@ -16,7 +16,6 @@ import {
   type BenchOption,
   type BenchRow,
 } from "./tagBench";
-import { startingPicks, tidyEdits } from "./tagFixView";
 import { issueKey } from "./tagHealthIssues";
 
 /// The one open row of the tag health page (V2-D40): what it is about, what its files say now,
@@ -48,8 +47,6 @@ export function createTagBench(deps: TagBenchDeps = defaultDeps) {
   let now = $state.raw<ReadonlyMap<TrackRef, IndexedTags>>(new Map());
   let loaded = $state(false);
   let choice = $state.raw<BenchChoice>(NOTHING);
-  /// *Several genres*: the genres picked for each value, in the issue's order of values.
-  let picks = $state.raw<string[][]>([]);
   /// The rows left out, by their key.
   const off = new SvelteSet<string>();
   let run = 0;
@@ -65,10 +62,7 @@ export function createTagBench(deps: TagBenchDeps = defaultDeps) {
   const on = $derived(changeable.filter((row) => !off.has(row.key)));
   const target = $derived(issue ? targetOf(issue, mode, choice) : null);
   const already = $derived(issue && loaded && target !== null ? alreadyRight(issue, rows) : 0);
-  const edits = $derived.by((): TagEdit[] => {
-    if (mode === "genres") return tidyEdits(issue?.values ?? [], picks);
-    return editsOf(changeable, off);
-  });
+  const edits = $derived<TagEdit[]>(editsOf(changeable, off));
 
   function close() {
     run += 1;
@@ -78,7 +72,6 @@ export function createTagBench(deps: TagBenchDeps = defaultDeps) {
     now = new Map();
     loaded = false;
     choice = NOTHING;
-    picks = [];
     off.clear();
   }
 
@@ -109,7 +102,6 @@ export function createTagBench(deps: TagBenchDeps = defaultDeps) {
     close();
     key = issueKey(entry);
     issue = entry;
-    picks = entry.kind === "several_genres" ? entry.values.map(startingPicks) : [];
     if (!(await read(entry))) return;
     choice = startingChoice(entry, now);
     setOff(startingOff(entry, rowsOf(entry, now, choice)));
@@ -143,14 +135,16 @@ export function createTagBench(deps: TagBenchDeps = defaultDeps) {
       await open(next);
       return;
     }
-    // The picks go by the value's place in the list.
-    const same = JSON.stringify(next.values) === JSON.stringify(issue?.values);
     issue = next;
-    if (next.kind === "several_genres" && !same) picks = next.values.map(startingPicks);
     if (!(await read(next))) return;
     if (choice.pick !== null && !optionsOf(next).some((option) => option.value === choice.pick)) {
       choice = startingChoice(next, now);
     }
+  }
+
+  /// Files were saved: what the open row's files say now is read again.
+  async function refresh() {
+    if (issue && loaded) await read(issue);
   }
 
   function choose(next: Partial<BenchChoice>, keepRows = false) {
@@ -185,9 +179,6 @@ export function createTagBench(deps: TagBenchDeps = defaultDeps) {
     get choice() {
       return choice;
     },
-    get picks() {
-      return picks;
-    },
     get target() {
       return target;
     },
@@ -211,6 +202,7 @@ export function createTagBench(deps: TagBenchDeps = defaultDeps) {
     open,
     openAlbums,
     sync,
+    refresh,
     close,
     toggle,
     /// Ticks every row, or none when all are.
@@ -240,14 +232,6 @@ export function createTagBench(deps: TagBenchDeps = defaultDeps) {
       const mine = run;
       const picked = await deps.pickCover();
       if (picked && mine === run) choose({ cover: "file", picked });
-    },
-    /// Picks or drops one genre of the value at `index`.
-    togglePick(index: number, name: string) {
-      if (!picks[index]) return;
-      picks = picks.map((list, at) => {
-        if (at !== index) return list;
-        return list.includes(name) ? list.filter((genre) => genre !== name) : [...list, name];
-      });
     },
   };
 }

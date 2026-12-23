@@ -1,4 +1,4 @@
-import type { IndexedTags, TagChange, TagEdit, TagHealthIssue, TagHealthValue } from "./api";
+import type { IndexedTags, TagChange, TagEdit, TagHealthIssue } from "./api";
 import { nameOf } from "./fileNames.svelte";
 import { t } from "./i18n.svelte";
 import { FIELD_LABEL, FIELD_ORDER, joinNames, valueText } from "./tagHealthIssues";
@@ -105,21 +105,6 @@ export function mergeEdits(fixes: readonly (readonly TagEdit[])[]): TagEdit[] {
     }
   }
   return [...merged.values()];
-}
-
-/// The genres a value of *Several genres* starts with.
-export function startingPicks(value: TagHealthValue): string[] {
-  return (value.parts ?? []).filter((part) => part.keep).map((part) => part.name);
-}
-
-/// The edits that split genre lists: each value's files get the genres picked for it, in the value's
-/// order. A value with none picked, or whose files already say just that, is left as it is.
-export function tidyEdits(values: readonly TagHealthValue[], picks: readonly (readonly string[])[]): TagEdit[] {
-  return values.flatMap((value, index) => {
-    const genres = (value.parts ?? []).map((part) => part.name).filter((name) => picks[index]?.includes(name));
-    if (genres.length === 0 || genres.join("; ") === value.value) return [];
-    return value.files.map((ref): TagEdit => ({ ref, change: { genres: { set: genres } } }));
-  });
 }
 
 /// The chips that name the albums of a hint row. Two albums of one title say who they are by.

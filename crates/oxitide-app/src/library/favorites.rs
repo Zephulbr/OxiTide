@@ -422,7 +422,7 @@ async fn artist_anchors(
                 filter: None,
                 artist: Some(artist.clone()),
                 album: None,
-                genre: None,
+                genres: Vec::new(),
                 page: Page {
                     offset,
                     limit: ARTIST_PAGE,

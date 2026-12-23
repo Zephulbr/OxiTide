@@ -4,19 +4,29 @@
   import { t } from "../i18n.svelte";
   import { fieldOf, takesOther } from "../tagBench";
   import type { TagBench } from "../tagBench.svelte";
-  import { jobErrorText } from "../tagFailure";
-  import type { TagFix } from "../tagFix.svelte";
   import { FIELD_LABEL } from "../tagHealthIssues";
   import Icon from "./Icon.svelte";
   import Loading from "./Loading.svelte";
   import TagBenchList from "./TagBenchList.svelte";
-  import TagGenreSplit from "./TagGenreSplit.svelte";
 
   /// What an open tag health row holds under its head: the picker (the values found, each with
   /// its number of files, so nothing has to be read twice), a field where there is nothing to
   /// pick, and the songs with what changes. The state is `createTagBench`; the button that
   /// writes sits in the row's head.
-  let { bench, fix, onImage }: { bench: TagBench; fix: TagFix; /** Asks for a cover image. */ onImage: () => void } = $props();
+  let {
+    bench,
+    saving = false,
+    error = "",
+    onImage,
+  }: {
+    bench: TagBench;
+    /// Its files are being written: nothing to choose until they are.
+    saving?: boolean;
+    /// Why its last job was refused, in words.
+    error?: string;
+    /// Asks for a cover image.
+    onImage: () => void;
+  } = $props();
 
   interface Tile {
     key: string;
@@ -27,7 +37,6 @@
   }
 
   const id = $props.id();
-  const saving = $derived(fix.writing);
   const issue = $derived(bench.issue);
   const choice = $derived(bench.choice);
   const field = $derived(issue ? fieldOf(issue.kind) : null);
@@ -77,11 +86,9 @@
   const help = $derived(
     bench.mode === "locked"
       ? t("tagHealth.help.notReliable")
-      : bench.mode === "genres"
-        ? t("tagHealth.help.severalGenres")
-        : bench.mode === "albums"
-          ? t("tagHealth.compilations.intro")
-          : "",
+      : bench.mode === "albums"
+        ? t("tagHealth.compilations.intro")
+        : "",
   );
 
   async function other() {
@@ -147,14 +154,10 @@
     </div>
   {/if}
   {#if help}<p class="help">{help}</p>{/if}
-  {#if fix.jobError !== "" && !fix.shown}
-    <p class="help error" role="alert">{jobErrorText(fix.jobError)}</p>
+  {#if error}
+    <p class="help error" role="alert">{error}</p>
   {/if}
-  {#if bench.mode === "genres"}
-    <TagGenreSplit {bench} disabled={saving} />
-  {:else}
-    <TagBenchList {bench} disabled={saving} />
-  {/if}
+  <TagBenchList {bench} disabled={saving} />
 {/if}
 
 <style>

@@ -28,7 +28,7 @@
   }
 </script>
 
-{#if fix.shown}
+{#if phase !== "closed"}
   <Modal title={t("tagHealth.review.title")} form width={680} icon="wrench" onclose={() => fix.close()}>
     <div class="fix">
       {#if phase === "report"}

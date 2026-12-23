@@ -616,6 +616,13 @@ downloads/sync.
     keep the most specific one), so it is no issue: splitting the files is a hint under *Worth a look*.
     A search of Local names the genres that have the word, with their number of songs, above the songs
     that have it in their own names.
+  - **Amended 2026-12-23, later** (owner, after trying that). *Several genres in one value* is gone from
+    the page: nothing in OxiTide needs it, and its starting picks would have taken genres away. A genre
+    spelled two ways is a hint too, since search, filters and mixes read the spellings as one. Writing
+    goes on in the background: a row closes at once and says how far it is, one more change waits its
+    turn, and only a row with the same files waits. The filter on Tracks takes genres as tags, at the
+    right end of its field so the text keeps its place; each narrows the list. The Albums genre menu
+    gets a search field. No genre tags in playlists: TIDAL's tracks carry no genre.
 - **V2-D41 — Local pages** (agreed 2026-10-17).
   - **Sidebar group:** Albums (grid; sort by artist / title / year / recently added; genre filter
     chip), Artists (album artists by default, *Show all artists* toggle adds featured / track-only

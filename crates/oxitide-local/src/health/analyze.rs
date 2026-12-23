@@ -11,8 +11,8 @@ use xxhash_rust::xxh3::Xxh3;
 use super::load::File;
 use super::split::{self, Folders};
 use super::{
-    compilations, genres, names, numbers, CoverFrom, Fix, FixChange, FixEdit, FixKind, Issue,
-    IssueKind, Options, Set, ValueCount, ROW_COVERS,
+    compilations, names, numbers, CoverFrom, Fix, FixChange, FixEdit, FixKind, Issue, IssueKind,
+    Options, Set, ValueCount, ROW_COVERS,
 };
 use crate::audio_key::LOCAL_SOURCE_KEY;
 use crate::base32::base32_encode;
@@ -90,7 +90,6 @@ pub(super) fn analyze(mut files: Vec<File>, options: Options) -> Vec<Issue> {
     }
     issues.extend(inconsistent_album_artists(&files, &folders));
     issues.extend(names::near_duplicates(&files, &folders));
-    issues.extend(genres::several(&files));
     describe(&mut issues, &files);
 
     issues.sort_by(|a, b| {
@@ -242,7 +241,6 @@ pub(super) fn values<K>(
             value: show(tally),
             count: u32::try_from(tally.files.len()).unwrap_or(u32::MAX),
             files: tally.files.iter().map(|file| file.track_ref()).collect(),
-            parts: Vec::new(),
         })
         .collect()
 }

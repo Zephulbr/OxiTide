@@ -116,13 +116,13 @@ describe("SourcePanel states", () => {
 });
 
 describe("SourcePanel genres", () => {
-  const genres = Array.from({ length: 10 }, (_, i) => ({ name: `Rock ${i}`, tracks: 100 - i }));
+  const genres = Array.from({ length: 10 }, (_, i) => ({ name: `Rock ${i}`, tracks: 100 - i, albums: 1 }));
 
   it("shows the genres that have the word, each opening its songs, and the rest on request", async () => {
     const { nav } = setup(panel({ block: sourceBlock({ ...hits(1), genres }) }));
     expect(screen.getAllByRole("button", { name: /^Rock \d/ })).toHaveLength(8);
     await fireEvent.click(screen.getByRole("button", { name: "Rock 1 99" }));
-    expect(nav.goto).toHaveBeenCalledWith({ name: "local-tracks", genre: "Rock 1" });
+    expect(nav.goto).toHaveBeenCalledWith({ name: "local-tracks", genres: ["Rock 1"] });
     await fireEvent.click(screen.getByRole("button", { name: "2 more" }));
     expect(screen.getAllByRole("button", { name: /^Rock \d/ })).toHaveLength(10);
   });

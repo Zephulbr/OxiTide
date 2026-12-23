@@ -90,7 +90,7 @@ describe("blockIsEmpty", () => {
     const nothing = { tracks: [], albums: [], artists: [], genres: [] };
     expect(blockIsEmpty(sourceBlock(nothing))).toBe(true);
     // A word can be in a genre's name and in no song's.
-    expect(blockIsEmpty(sourceBlock({ ...nothing, genres: [{ name: "Metal", tracks: 105 }] }))).toBe(false);
+    expect(blockIsEmpty(sourceBlock({ ...nothing, genres: [{ name: "Metal", tracks: 105, albums: 24 }] }))).toBe(false);
     expect(blockIsEmpty(sourceBlock(localHits(1)))).toBe(false);
   });
 });

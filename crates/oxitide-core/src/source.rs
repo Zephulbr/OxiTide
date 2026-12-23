@@ -367,7 +367,7 @@ mod tests {
     use super::*;
     use crate::library::{
         AlbumDetail, AlbumQuery, AlbumSort, ArtistDetail, ArtistQuery, FavoriteRefs, FolderEntry,
-        Page, Paged, SearchHits, SortDirection, TrackQuery,
+        GenreHit, Page, Paged, SearchHits, SortDirection, TrackQuery,
     };
     use crate::refs::{AlbumRef, ArtistRef};
     use crate::stream::Segment;
@@ -555,8 +555,12 @@ mod tests {
             })
         }
 
-        async fn genres(&self) -> Result<Vec<String>, SourceError> {
-            Ok(vec!["fake".into()])
+        async fn genres(&self, _within: &[String]) -> Result<Vec<GenreHit>, SourceError> {
+            Ok(vec![GenreHit {
+                name: "fake".into(),
+                tracks: 1,
+                albums: 1,
+            }])
         }
 
         async fn folder(
@@ -1080,7 +1084,7 @@ mod tests {
             roots.items.as_slice(),
             [FolderEntry::Folder { .. }]
         ));
-        assert_eq!(poll_once(source.genres()).unwrap(), ["fake"]);
+        assert_eq!(poll_once(source.genres(&[])).unwrap()[0].name, "fake");
 
         let favorites = poll_once(source.favorite_refs()).unwrap();
         assert_eq!(favorites.tracks.len(), 1);

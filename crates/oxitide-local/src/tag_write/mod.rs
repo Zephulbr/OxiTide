@@ -67,6 +67,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::thread;
 use std::time::Duration;
 
 use lofty::file::FileType;
@@ -666,74 +667,89 @@ fn write_inner(
         }
     }
 
-    // Reading the original comes before the copy: a file that cannot be read
-    // as audio is refused without writing anything.
+    // Reading the original comes before the copy: a file whose tags or header cannot
+    // be read is refused without writing anything.
     let before = verify::read(path, file_type)?;
-    let original_packets = match expected_key {
-        // A FLAC key reads the header only; its frames are compared too.
-        AudioKey::FlacMd5(_) => Some(
-            audio_key::packet_hash(path, extension.as_deref())
-                .map_err(|error| WriteError::Unreadable(error.to_string()))?,
-        ),
-        _ => None,
-    };
 
     let _in_flight = InFlight::acquire(path)?;
+    let extension = extension.as_deref();
 
-    // 2. Copy. A stale copy from a crashed write is ours to remove; anything
-    // else at that name (a folder, a file that cannot be removed) stops the
-    // write before it starts.
-    match fs::symlink_metadata(&temp) {
-        Ok(_) => fs::remove_file(&temp).map_err(WriteError::copy)?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(WriteError::copy(error)),
-    }
-    copy_to_temp(path, &temp)?;
+    // A FLAC key reads the header only, so its frames are compared too. Hashing them is most of
+    // a write's time and reads one file each: the original's go while the copy is made, the
+    // copy's while the rest of it is verified.
+    let hash_frames = matches!(expected_key, AudioKey::FlacMd5(_));
+    // Out here, so a failed write deletes the copy when no thread reads it any more.
     let mut guard = TempGuard {
         path: temp.clone(),
-        armed: true,
+        armed: false,
     };
-    if let Some(hook) = hooks.after_copy {
-        hook(&temp).map_err(WriteError::copy)?;
-    }
+    let (edited, after) = thread::scope(|scope| {
+        let original_packets =
+            hash_frames.then(|| scope.spawn(move || audio_key::packet_hash(path, extension)));
 
-    // 3. Write the tags into the copy.
-    let edited = {
-        let mut file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&temp)
-            .map_err(WriteError::edit)?;
-        let edited = apply::edit_copy(&mut file, file_type, &plan)?;
-        file.sync_all().map_err(WriteError::edit)?;
-        edited
-    };
-    if let Some(hook) = hooks.after_edit {
-        hook(&temp).map_err(WriteError::edit)?;
-    }
-
-    // 4. Verify.
-    let after = verify::read(&temp, file_type)?;
-    let expected = before.fields.expected(&plan)?;
-    if let Some(check) = after.fields.first_difference(&expected) {
-        return Err(WriteError::VerifyFailed(check));
-    }
-    if let Some(head) = &edited.id3v2 {
-        let mut file = File::open(&temp).map_err(WriteError::verify_io)?;
-        let written = id3v2::read_head(&mut file)?;
-        if written.as_ref().map(|w| (w.version, &w.frames)) != Some((head.version, &head.frames)) {
-            return Err(WriteError::VerifyFailed(VerifyCheck::Frames));
+        // 2. Copy. A stale copy from a crashed write is ours to remove; anything
+        // else at that name (a folder, a file that cannot be removed) stops the
+        // write before it starts.
+        match fs::symlink_metadata(&temp) {
+            Ok(_) => fs::remove_file(&temp).map_err(WriteError::copy)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(WriteError::copy(error)),
         }
-    }
-    verify::decodes(&temp, extension.as_deref())
-        .map_err(|_| WriteError::VerifyFailed(VerifyCheck::Decode))?;
-    verify_audio(
-        path,
-        &temp,
-        extension.as_deref(),
-        expected_key,
-        original_packets,
-    )?;
+        copy_to_temp(path, &temp)?;
+        guard.armed = true;
+        if let Some(hook) = hooks.after_copy {
+            hook(&temp).map_err(WriteError::copy)?;
+        }
+
+        // 3. Write the tags into the copy.
+        let edited = {
+            let mut file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&temp)
+                .map_err(WriteError::edit)?;
+            let edited = apply::edit_copy(&mut file, file_type, &plan)?;
+            file.sync_all().map_err(WriteError::edit)?;
+            edited
+        };
+        if let Some(hook) = hooks.after_edit {
+            hook(&temp).map_err(WriteError::edit)?;
+        }
+
+        // 4. Verify.
+        let copy = temp.as_path();
+        let copy_packets =
+            hash_frames.then(|| scope.spawn(move || audio_key::packet_hash(copy, extension)));
+        // The original first: when its own audio cannot be read, that is what is wrong.
+        let original_packets = original_packets
+            .map(joined)
+            .transpose()
+            .map_err(|error| WriteError::Unreadable(error.to_string()))?;
+        let after = verify::read(&temp, file_type)?;
+        let expected = before.fields.expected(&plan)?;
+        if let Some(check) = after.fields.first_difference(&expected) {
+            return Err(WriteError::VerifyFailed(check));
+        }
+        if let Some(head) = &edited.id3v2 {
+            let mut file = File::open(&temp).map_err(WriteError::verify_io)?;
+            let written = id3v2::read_head(&mut file)?;
+            if written.as_ref().map(|w| (w.version, &w.frames))
+                != Some((head.version, &head.frames))
+            {
+                return Err(WriteError::VerifyFailed(VerifyCheck::Frames));
+            }
+        }
+        verify::decodes(&temp, extension)
+            .map_err(|_| WriteError::VerifyFailed(VerifyCheck::Decode))?;
+        verify_audio(
+            path,
+            &temp,
+            extension,
+            expected_key,
+            original_packets.zip(copy_packets.map(joined)),
+        )?;
+        Ok((edited, after))
+    })?;
 
     // 5. Replace.
     if let Some(hook) = hooks.before_replace {
@@ -811,13 +827,21 @@ fn copy_to_temp(original: &Path, temp: &Path) -> Result<(), WriteError> {
     result
 }
 
-/// The audio of the copy is the audio of the original.
+/// What a hashing thread found; a panic in it is this thread's too.
+fn joined<T>(thread: thread::ScopedJoinHandle<'_, T>) -> T {
+    thread
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+/// The audio of the copy is the audio of the original. `packets`: the original's packet hash,
+/// and the copy's, for a file whose key does not cover them.
 fn verify_audio(
     original: &Path,
     copy: &Path,
     extension: Option<&str>,
     expected_key: &AudioKey,
-    original_packets: Option<u128>,
+    packets: Option<(u128, Result<u128, audio_key::AudioKeyError>)>,
 ) -> Result<(), WriteError> {
     let file = File::open(copy).map_err(WriteError::verify_io)?;
     let key = match audio_key::audio_key_from_source(file, extension) {
@@ -835,8 +859,8 @@ fn verify_audio(
             _ => WriteError::VerifyFailed(VerifyCheck::AudioKey),
         });
     }
-    if let Some(expected) = original_packets {
-        let packets = match audio_key::packet_hash(copy, extension) {
+    if let Some((expected, copied)) = packets {
+        let packets = match copied {
             Ok(packets) => packets,
             Err(audio_key::AudioKeyError::Io(error)) => return Err(WriteError::verify_io(error)),
             Err(_) => return Err(WriteError::VerifyFailed(VerifyCheck::AudioPackets)),

@@ -3,7 +3,9 @@
   import type { ArtRef } from "../refs";
   import { t } from "../i18n.svelte";
   import { menu, type MenuItem } from "../menu.svelte";
+  import { jobErrorText } from "../tagFailure";
   import type { RowChange } from "../tagHealthIssues";
+  import type { RowJob } from "../tagJobs.svelte";
   import Icon from "./Icon.svelte";
   import TagThumb from "./TagThumb.svelte";
   import ValueChange from "./ValueChange.svelte";
@@ -21,7 +23,7 @@
     art,
     change = null,
     count = "",
-    done = "",
+    job = null,
     open = false,
     onToggle,
     menuItems,
@@ -40,14 +42,31 @@
     /// The change, at a glance; `null` for none.
     change?: RowChange | null;
     count?: string;
-    /// What was just done with it, in place of the change until the check has run again.
-    done?: string;
+    /// What its job is doing, in place of the change: how far it is, or that it is done.
+    job?: RowJob | null;
     open?: boolean;
     onToggle: () => void;
     menuItems: () => MenuItem[];
     action?: Snippet;
     detail: Snippet;
   } = $props();
+
+  const status = $derived.by((): string => {
+    switch (job?.state) {
+      case "waiting":
+        return t("tagHealth.bench.queued");
+      case "saving":
+        return job.scanning
+          ? t("tagEditor.waiting")
+          : t("tagEditor.saving", { done: Math.min(job.done + 1, job.total), total: job.total });
+      case "saved":
+        return t("tagEditor.report.allSaved", { count: job.count });
+      case "refused":
+        return jobErrorText(job.code);
+      default:
+        return "";
+    }
+  });
 
   function openMenu(event: MouseEvent) {
     const button = event.currentTarget as HTMLElement;
@@ -70,8 +89,10 @@
         {#if open ? about : sub}<span class="sub">{open ? about : sub}</span>{/if}
       </span>
       {#if !open}
-        {#if done}
-          <span class="done"><span class="dot"><Icon name="check" size={13} /></span>{done}</span>
+        {#if job}
+          <span class="job" class:refused={job.state === "refused"}>
+            {#if job.state === "saved"}<span class="dot"><Icon name="check" size={13} /></span>{/if}<span class="tnum">{status}</span>
+          </span>
         {:else}
           {#if change}<span class="change"><ValueChange from={change.from} more={change.more} to={change.to} /></span>{/if}
           {#if count}<span class="count tnum">{count}</span>{/if}
@@ -95,6 +116,9 @@
       </div>
     {/if}
   </div>
+  {#if job?.state === "saving" && !open}
+    <span class="bar" style:--done={job.total > 0 ? job.done / job.total : 0}></span>
+  {/if}
   {#if open}{@render detail()}{/if}
 </div>
 
@@ -186,12 +210,28 @@
   .row-main:hover .fold {
     opacity: 1;
   }
-  .done {
+  .job {
     display: inline-flex;
     flex: none;
     align-items: center;
     gap: 9px;
     font-size: 13px;
+  }
+  .job.refused {
+    color: var(--danger);
+  }
+  /* How far the row's job is, along its lower edge. */
+  .row {
+    position: relative;
+  }
+  .bar {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 2px;
+    background: linear-gradient(var(--accent), var(--accent)) no-repeat 0 0 / calc(var(--done) * 100%) 100%;
+    transition: background-size var(--dur-view) linear;
   }
   .dot {
     display: grid;
@@ -230,7 +270,7 @@
       gap: 5px 13px;
     }
     .change,
-    .done {
+    .job {
       grid-column: 2;
       grid-row: 2;
     }

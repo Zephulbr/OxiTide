@@ -5,6 +5,7 @@
     LOCAL_ART_CHANGED_EVENT,
     type AlbumSort,
     type AlbumSummary,
+    type GenreHit,
     type SortDirection,
   } from "../lib/api";
   import { follow } from "../lib/follow";
@@ -28,7 +29,7 @@
   let sort = $state<AlbumSort>("artist");
   /// "" is no genre filter.
   let genre = $state("");
-  let genres = $state<string[]>([]);
+  let genres = $state.raw<GenreHit[]>([]);
 
   /// Names and years read A to Z; recently added reads newest first.
   function directionOf(order: AlbumSort): SortDirection {
@@ -81,7 +82,7 @@
   $effect(() => {
     untrack(() => {
       api.libraryGenres(LOCAL_SOURCE).then(
-        (names) => (genres = names),
+        (hits) => (genres = hits),
         () => {},
       );
       restart();
@@ -121,8 +122,9 @@
           value={genre}
           options={[
             { value: "", label: t("local.albums.allGenres") },
-            ...genres.map((name) => ({ value: name, label: name })),
+            ...genres.map(({ name, albums }) => ({ value: name, label: name, note: String(albums) })),
           ]}
+          search={{ placeholder: t("filter.findGenre"), none: t("filter.noGenre") }}
           label={t("local.albums.genreLabel")}
           onchange={(value) => {
             genre = value;

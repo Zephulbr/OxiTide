@@ -44,7 +44,6 @@ export const KIND_TEXT: Record<TagHealthKind, { name: MessageKey; help: MessageK
   },
   near_duplicate_artist: { name: "tagHealth.kind.nearDuplicateArtist", help: "tagHealth.help.nearDuplicateArtist" },
   near_duplicate_genre: { name: "tagHealth.kind.nearDuplicateGenre", help: "tagHealth.help.nearDuplicateGenre" },
-  several_genres: { name: "tagHealth.kind.severalGenres", help: "tagHealth.help.severalGenres" },
   not_reliable: { name: "tagHealth.kind.notReliable", help: "tagHealth.help.notReliable" },
   maybe_compilation: { name: "tagHealth.kind.maybeCompilation", help: "tagHealth.help.maybeCompilation" },
 };
@@ -76,7 +75,6 @@ function sectionOf(kind: TagHealthKind): SectionId {
     case "near_duplicate_album_title":
     case "near_duplicate_album_artist":
     case "near_duplicate_artist":
-    case "near_duplicate_genre":
     case "inconsistent_album_artist":
       return "splits";
     case "inconsistent_year":
@@ -133,7 +131,6 @@ export function rowChange(issue: Pick<TagHealthIssue, "kind" | "values" | "fix">
   if (issue.kind === "not_reliable") return null;
   const values = [...new Set(issue.values.map((entry) => entry.value?.trim() || null))];
   const several = { from: values.slice(0, VALUES_SHOWN), more: Math.max(0, values.length - VALUES_SHOWN) };
-  if (issue.kind === "several_genres") return several;
   const { fix } = issue;
   if (fix?.kind === "number_in_order") {
     const missing = issue.kind === "missing_track_number";
@@ -154,11 +151,6 @@ export function rowChange(issue: Pick<TagHealthIssue, "kind" | "values" | "fix">
 /// How many files a row is about: those that change, when the check knows.
 export function rowFiles(issue: Pick<TagHealthIssue, "files" | "fix">): number {
   return issue.fix?.edits.length || issue.files.length;
-}
-
-/// The row's title. Only `several_genres` has no label of its own.
-export function issueTitle(issue: Pick<TagHealthIssue, "kind" | "label">): string {
-  return issue.label || t(KIND_TEXT[issue.kind].name);
 }
 
 function sameChange(a: TagChange, b: TagChange): boolean {
@@ -186,10 +178,9 @@ export function editorTarget(issue: TagHealthIssue): { refs: TrackRef[]; prefill
 }
 
 /// Whether *Edit tags…* is offered: not for files that cannot be identified reliably, which the
-/// editor refuses to write (V2-D32), nor for the several-genres row, whose files share nothing
-/// but having a list.
+/// editor refuses to write (V2-D32).
 export function canOpenEditor(issue: Pick<TagHealthIssue, "kind">): boolean {
-  return issue.kind !== "not_reliable" && issue.kind !== "several_genres";
+  return issue.kind !== "not_reliable";
 }
 
 export const FIELD_LABEL: Record<keyof TagChange, MessageKey> = {

@@ -11,8 +11,8 @@ use std::path::Path;
 
 use oxitide_core::{
     AlbumDetail, AlbumQuery, AlbumRef, AlbumSort, AlbumSummary, ArtRef, ArtistDetail, ArtistLink,
-    ArtistQuery, ArtistRef, ArtistSort, ArtistSummary, AudioFormat, Page, Paged, Ref, RefKind,
-    ReplayGain, SearchHits, SortDirection, TrackQuery, TrackRef, TrackSort, TrackSummary,
+    ArtistQuery, ArtistRef, ArtistSort, ArtistSummary, AudioFormat, GenreHit, Page, Paged, Ref,
+    RefKind, ReplayGain, SearchHits, SortDirection, TrackQuery, TrackRef, TrackSort, TrackSummary,
 };
 use rusqlite::{named_params, types::Type, Connection, OptionalExtension, Row, ToSql};
 
@@ -663,20 +663,20 @@ fn album_filter() -> String {
     )
 }
 
-/// What a list asks of the genre: any, one with these stored texts (bound to `:genres`), or
-/// one the library does not have.
+/// What a list asks of the genre: any, one of these stored texts (bound to `:genres`), or
+/// something no file has.
 enum GenreScope {
     Any,
     Texts(String),
     Unknown,
 }
 
-/// `genre` as the filters bind it; blank is no filter.
-fn genre_scope(connection: &Connection, genre: Option<&str>) -> rusqlite::Result<GenreScope> {
-    let Some(genre) = genre.map(str::trim).filter(|genre| !genre.is_empty()) else {
+/// The genres asked for as the filters bind them; blank ones ask for nothing.
+fn genre_scope(connection: &Connection, genres: &[String]) -> rusqlite::Result<GenreScope> {
+    if genres.iter().all(|genre| genre.trim().is_empty()) {
         return Ok(GenreScope::Any);
-    };
-    Ok(match Genres::read(connection)?.texts_of(genre) {
+    }
+    Ok(match Genres::read(connection)?.texts_of(genres) {
         Some(texts) => GenreScope::Texts(texts),
         None => GenreScope::Unknown,
     })
@@ -1218,7 +1218,7 @@ impl Index {
     /// requested order.
     pub fn album_page(&self, query: &AlbumQuery) -> Result<Paged<AlbumSummary>, Error> {
         let connection = self.reader();
-        let genres = match genre_scope(&connection, query.genre.as_deref())? {
+        let genres = match genre_scope(&connection, query.genre.as_slice())? {
             GenreScope::Any => None,
             GenreScope::Texts(texts) => Some(texts),
             GenreScope::Unknown => return Ok(empty_page()),
@@ -1328,7 +1328,7 @@ impl Index {
             TRACK_FROM
         };
         let connection = self.reader();
-        let genres = match genre_scope(&connection, query.genre.as_deref())? {
+        let genres = match genre_scope(&connection, &query.genres)? {
             GenreScope::Any => None,
             GenreScope::Texts(texts) => Some(texts),
             GenreScope::Unknown => return Ok(empty_page()),
@@ -1432,10 +1432,10 @@ impl Index {
         }))
     }
 
-    /// Every genre a keyed location carries, once each, sorted without case: a value that
-    /// lists several counts as each of them (`index::genres`).
-    pub fn genre_names(&self) -> Result<Vec<String>, Error> {
-        Ok(Genres::read(&self.reader())?.into_names())
+    /// The library's genres by name without case, a value that lists several counting as each
+    /// of them; with `within`, what goes with those (`index::genres`).
+    pub fn genres(&self, within: &[String]) -> Result<Vec<GenreHit>, Error> {
+        Ok(Genres::read(&self.reader())?.hits(within))
     }
 
     /// One page of a folder under `root`: its subfolders by name, then its

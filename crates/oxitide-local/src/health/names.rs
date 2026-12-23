@@ -260,8 +260,8 @@ fn artists(files: &[File]) -> Vec<Issue> {
 }
 
 /// Genres, across the library. A value that lists several genres in one ("Pop, Rock") is
-/// not a spelling of anything and is left out (`genres::several` reports it). The fix writes each file its own genres
-/// with the commonest spelling in place of the others, once.
+/// not a spelling of anything and is left out. The fix writes each file its own genres with the
+/// commonest spelling in place of the others, once.
 fn genres(files: &[File], issues: &mut Vec<Issue>) {
     let groups = by_loose(files.iter().flat_map(|file| {
         file.genres

@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { matchGenres } from "./genreMatch";
+
+const genres = [
+  ["Hard Rock", 226],
+  ["Heavy Metal", 49],
+  ["Metal", 105],
+  ["Pop", 247],
+  ["Pop Rock", 9],
+  ["Punk Rock", 73],
+  ["Rock", 306],
+  ["Rock & Roll", 45],
+  ["Électro", 3],
+].map(([name, tracks]) => ({ name: name as string, tracks: tracks as number, albums: 1 }));
+
+const found = (query: string) => matchGenres(genres, query).map((genre) => genre.name);
+
+describe("the genres a filter offers", () => {
+  it("are those with every word typed, the exact one first, then the largest", () => {
+    expect(found("rock")).toEqual(["Rock", "Hard Rock", "Punk Rock", "Rock & Roll", "Pop Rock"]);
+    expect(found("met")).toEqual(["Metal", "Heavy Metal"]);
+    expect(found("rock pu")).toEqual(["Punk Rock"]);
+    expect(found("ROCK & ROLL")).toEqual(["Rock & Roll"]);
+    expect(found("electro")).toEqual(["Électro"]);
+  });
+
+  it("start at a word, and only the last word may be half typed", () => {
+    expect(found("ock")).toEqual([]);
+    expect(found("ha rock")).toEqual([]);
+    expect(found("night")).toEqual([]);
+    expect(found("")).toEqual([]);
+    expect(found(" - ")).toEqual([]);
+  });
+});

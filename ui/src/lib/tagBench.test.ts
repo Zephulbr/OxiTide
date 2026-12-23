@@ -324,6 +324,19 @@ describe("the open row", () => {
     expect(bench.edits).toEqual(next.fix?.edits);
   });
 
+  it("reads what its files say again when files were saved", async () => {
+    let title = "Before";
+    const { bench } = rig({ read: async (refs) => refs.map((ref) => indexed(ref, { title, genres: punkNow().get(ref)?.genres })) });
+    await bench.refresh();
+    expect(bench.now.size).toBe(0);
+    await bench.open(punk());
+    bench.pick("Punk-Rock");
+    title = "After";
+    await bench.refresh();
+    expect(bench.rows[0].title).toBe("After");
+    expect(bench.choice.pick).toBe("Punk-Rock");
+  });
+
   it("drops an answer that belongs to a row closed since", async () => {
     const { bench } = rig();
     const first = bench.open(punk());
@@ -353,25 +366,6 @@ describe("the open row", () => {
     expect(bench.edits).toEqual(FIXES.compilation("h").edits);
     await bench.sync([], []);
     expect(bench.key).toBe("");
-  });
-
-  it("splits a genre list by the picks, starting with the check's", async () => {
-    const entry = issue("several_genres", "", {
-      files: ["local:a", "local:b"],
-      values: [
-        { value: "Pop, Rock, Metal", count: 1, files: ["local:a"], parts: [{ name: "Pop", keep: false }, { name: "Rock", keep: false }, { name: "Metal", keep: true }] },
-        { value: "Hard Rock/AOR", count: 1, files: ["local:b"], parts: [{ name: "Hard Rock", keep: true }, { name: "AOR", keep: true }] },
-      ],
-    });
-    const { bench } = rig();
-    await bench.open(entry);
-    expect(bench.mode).toBe("genres");
-    // Picked last, still written in the value's own order.
-    bench.togglePick(0, "Rock");
-    bench.togglePick(1, "AOR");
-    expect(bench.edits).toEqual([edit("a", { genres: { set: ["Rock", "Metal"] } }), edit("b", { genres: { set: ["Hard Rock"] } })]);
-    bench.togglePick(1, "Hard Rock");
-    expect(bench.edits.map((change) => change.ref)).toEqual(["local:a"]);
   });
 
   it("has nothing to write for files the editor leaves alone", () => {

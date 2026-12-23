@@ -107,9 +107,9 @@ pub struct TrackQuery {
     /// Only tracks on this album.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub album: Option<AlbumRef>,
-    /// Only tracks of this genre, by a name [`Library::genres`] or a [`GenreHit`] gave.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub genre: Option<String>,
+    /// Only tracks that have every one of these genres, by the names [`Library::genres`] gives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub genres: Vec<String>,
     pub page: Page,
 }
 
@@ -187,12 +187,12 @@ pub struct SearchHits {
     pub genres: Vec<GenreHit>,
 }
 
-/// A genre a search matched.
+/// A genre of a library, with what [`TrackQuery::genres`] and [`AlbumQuery::genre`] find for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GenreHit {
     pub name: String,
-    /// How many tracks [`TrackQuery::genre`] finds for it.
     pub tracks: u32,
+    pub albums: u32,
 }
 
 /// The favorites a source holds, by ref (V2-D12 / V2-D25).
@@ -221,8 +221,10 @@ pub trait Library: Send + Sync {
     async fn tracks(&self, query: &TrackQuery) -> Result<Paged<TrackSummary>, SourceError>;
     async fn album(&self, album: &AlbumRef) -> Result<AlbumDetail, SourceError>;
     async fn artist(&self, artist: &ArtistRef) -> Result<ArtistDetail, SourceError>;
-    /// Genres present in the library, for the album genre filter.
-    async fn genres(&self) -> Result<Vec<String>, SourceError>;
+    /// The genres of the library by name, for the genre filters. With `within`, those of the
+    /// tracks that have every one of these genres, without them: what a list narrowed to
+    /// them can be narrowed to next.
+    async fn genres(&self, within: &[String]) -> Result<Vec<GenreHit>, SourceError>;
     /// One page of the entries of folder `id`; `None` lists the source's
     /// roots.
     async fn folder(&self, id: Option<&str>, page: Page)
@@ -406,7 +408,7 @@ mod tests {
                 filter: Some("prodigy".into()),
                 artist: Some(ArtistRef::tidal(3)),
                 album: Some(AlbumRef::tidal(2)),
-                genre: Some("Jazz".into()),
+                genres: vec!["Jazz".into(), "Live".into()],
                 page: Page {
                     offset: 0,
                     limit: 50,
@@ -419,7 +421,7 @@ mod tests {
                 "filter": "prodigy",
                 "artist": "tidal:3",
                 "album": "tidal:2",
-                "genre": "Jazz",
+                "genres": ["Jazz", "Live"],
                 "page": { "offset": 0, "limit": 50 },
             })
         );
@@ -443,7 +445,7 @@ mod tests {
         assert_eq!(read.filter, None);
         assert_eq!(read.artist, None);
         assert_eq!(read.album, None);
-        assert_eq!(read.genre, None);
+        assert!(read.genres.is_empty());
         assert_eq!(read.sort, TrackSort::Title);
     }
 
@@ -576,6 +578,7 @@ mod tests {
                 genres: vec![GenreHit {
                     name: "Pop Rock".into(),
                     tracks: 9,
+                    albums: 1,
                 }],
             })
             .unwrap(),
@@ -594,7 +597,7 @@ mod tests {
                     "compilation": false,
                 }],
                 "artists": [{ "artist": "tidal:3", "name": "Artist" }],
-                "genres": [{ "name": "Pop Rock", "tracks": 9 }],
+                "genres": [{ "name": "Pop Rock", "tracks": 9, "albums": 1 }],
             })
         );
         assert_eq!(

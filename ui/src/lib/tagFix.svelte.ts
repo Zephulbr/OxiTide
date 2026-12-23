@@ -1,12 +1,9 @@
-import { listen } from "@tauri-apps/api/event";
 import {
   api,
-  LOCAL_TAGS_PROGRESS_EVENT,
   type IndexedTags,
   type TagEdit,
   type TagFailure,
   type TagHealthIssue,
-  type TagProgress,
   type TagReport,
   type TagRestored,
 } from "./api";
@@ -15,45 +12,35 @@ import { SvelteSet } from "svelte/reactivity";
 import type { TrackRef } from "./refs";
 import { refusalCode, tagEditor } from "./tagEditor.svelte";
 import { mergeEdits } from "./tagFixView";
+import { tagJobs, type Names, type TagJobs } from "./tagJobs.svelte";
 import { issueKey } from "./tagHealthIssues";
 
-/// Tag health's writes (V2-D40): the page's one job at a time, through the tag editor's job
-/// (`local_tags_write`), and its report in the editor's words (`tagFailure.ts`). Two ways in:
-///
-/// - `write`: the open row's edits, already on show there. The row says how it goes, and
-///   `TagFixDialog.svelte` opens only when a file failed;
-/// - `openAll`: *Review fixes*, the check's fixes of many issues with a tick each. Its dialog
-///   shows every change, old value beside new, and writes nothing until the user confirms.
+/// The tag health dialog's state (V2-D40). *Review fixes* (`openAll`): the check's fixes of many
+/// issues with a tick each. The dialog shows every change, old value beside new, writes nothing
+/// until the user confirms, and then shows the job's report in the editor's words
+/// (`tagFailure.ts`). It also opens on the files that an open row's job could not save
+/// (`showFailed`). What it writes goes through the page's one line of jobs (`tagJobs`).
 
 export type FixPhase = "closed" | "confirm" | "saving" | "report";
 
 export interface TagFixDeps {
   /// What the index knows of the files: their names, albums and old values.
   read(refs: TrackRef[]): Promise<IndexedTags[]>;
-  write(job: string, edits: TagEdit[]): Promise<TagReport>;
   restore(ref: TrackRef): Promise<TagRestored>;
-  /// Listens for the job's progress; resolves to the unlisten function.
-  onProgress(handler: (progress: TagProgress) => void): Promise<() => void>;
-  newJob(): string;
   /// Tells the Local views the files were saved (what the editor's modal does after its jobs).
   notifySaved(report: TagReport): void;
 }
 
 const defaultDeps: TagFixDeps = {
   read: (refs) => api.localTagsIndexed(refs),
-  write: (job, edits) => api.localTagsWrite(job, edits),
   restore: (ref) => api.localTagsRestore(ref),
-  onProgress: (handler) => listen<TagProgress>(LOCAL_TAGS_PROGRESS_EVENT, (event) => handler(event.payload)),
-  newJob: () => `fix-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
   notifySaved: (report) => tagEditor.notifySaved(report),
 };
 
 const hasFix = (issue: TagHealthIssue) => (issue.fix?.edits.length ?? 0) > 0;
 
-export function createTagFix(deps: TagFixDeps = defaultDeps) {
+export function createTagFix(deps: TagFixDeps = defaultDeps, jobs: Pick<TagJobs, "send"> = tagJobs) {
   let phase = $state<FixPhase>("closed");
-  /// The job is an open row's: no dialog unless a file fails.
-  let inline = $state(false);
   let issues = $state.raw<TagHealthIssue[]>([]);
   /// The issues left out, by `issueKey`.
   const unticked = new SvelteSet<string>();
@@ -69,7 +56,6 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
   let restoreErrors = $state.raw<Record<string, string>>({});
   let restoring = $state("");
   let run = 0;
-  let unlisten: (() => void) | null = null;
 
   const ticked = $derived(issues.filter((issue) => !unticked.has(issueKey(issue))));
 
@@ -83,18 +69,11 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
   /// Files the fixes leave out because their identity depends on their tags.
   const skipped = $derived(ticked.reduce((sum, issue) => sum + (issue.fix?.skipped_meta ?? 0), 0));
 
-  function stopListening() {
-    unlisten?.();
-    unlisten = null;
-  }
-
   function reset() {
     run += 1;
-    stopListening();
     phase = "closed";
     issues = [];
     unticked.clear();
-    inline = false;
     now = new Map();
     nowLoaded = false;
     progress = null;
@@ -150,34 +129,24 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
     ran = list;
     progress = { done: 0, total: list.length, waiting: false };
     phase = "saving";
-    const job = deps.newJob();
     const mine = run;
     try {
-      unlisten = await deps.onProgress((event) => {
-        if (event.job === job) progress = { done: event.done, total: event.total, waiting: event.waiting };
+      const report = await jobs.send(list, (next) => {
+        if (mine === run) progress = next;
       });
-    } catch {
-      unlisten = null;
-    }
-    try {
-      const report = await deps.write(job, list);
       if (mine !== run) return;
       const savedNow = new Set(report.saved);
       saved = [...saved.filter((ref) => !savedNow.has(ref)), ...report.saved];
       failed = report.failed;
       phase = "report";
-      if (report.saved.length > 0) deps.notifySaved(report);
     } catch (error) {
       if (mine !== run) return;
-      // A refused job (busy, too many files) wrote nothing: back to where it came from, with the reason.
+      // A refused job (busy, too many files) wrote nothing: back to the confirmation, with the reason.
       const code = refusalCode(error);
       jobError = code || errorMessage(error);
-      phase = failed.length > 0 ? "report" : inline ? "closed" : "confirm";
+      phase = failed.length > 0 ? "report" : "confirm";
     } finally {
-      if (mine === run) {
-        stopListening();
-        progress = null;
-      }
+      if (mine === run) progress = null;
     }
   }
 
@@ -187,24 +156,19 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
     await runJob(edits);
   }
 
-  /// Writes an open row's edits; `names` is what the row knows of the files. Answers whether
-  /// every file was saved. A refused job leaves its reason in `jobError`; a file that failed
-  /// opens the dialog with the report.
-  async function write(list: TagEdit[], names: ReadonlyMap<TrackRef, IndexedTags>): Promise<boolean> {
-    if (phase === "saving" || list.length === 0) return false;
-    reset();
-    inline = true;
-    now = names;
-    nowLoaded = true;
-    await runJob(list);
-    if (phase !== "report" || failed.length > 0) return false;
-    reset();
-    return true;
-  }
-
-  /// Forgets a refused job's reason (another row was opened, or the choice changed).
-  function clearError() {
-    if (phase === "closed") jobError = "";
+  /// Opens the report on a row's job that could not save every file; `names` is what the row
+  /// knows of them. A report still on show takes the new one in.
+  function showFailed(report: TagReport, list: TagEdit[], names: Names) {
+    if (phase !== "report") {
+      if (phase !== "closed") return;
+      reset();
+      phase = "report";
+      nowLoaded = true;
+    }
+    saved = [...saved, ...report.saved];
+    failed = [...failed, ...report.failed];
+    ran = [...ran, ...list];
+    now = new Map([...now, ...names]);
   }
 
   /// Runs the files that failed again, with the same edits.
@@ -237,14 +201,6 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
   return {
     get phase() {
       return phase;
-    },
-    /// Whether the dialog is on show: an open row's job needs it only for its failures.
-    get shown() {
-      return phase !== "closed" && (!inline || phase === "report" || failed.length > 0);
-    },
-    /// Whether an open row's job is running.
-    get writing() {
-      return inline && phase === "saving";
     },
     get issues() {
       return issues;
@@ -287,8 +243,7 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
     },
     isTicked: (issue: TagHealthIssue) => !unticked.has(issueKey(issue)),
     openAll,
-    write,
-    clearError,
+    showFailed,
     close,
     toggle,
     apply,
@@ -298,3 +253,6 @@ export function createTagFix(deps: TagFixDeps = defaultDeps) {
 }
 
 export type TagFix = ReturnType<typeof createTagFix>;
+
+/// The page's one dialog. A failure of a job that ended after the page was left waits here.
+export const tagFix: TagFix = createTagFix();

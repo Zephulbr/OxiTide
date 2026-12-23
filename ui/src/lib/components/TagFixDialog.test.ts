@@ -5,6 +5,7 @@ import type { IndexedTags, TagEdit, TagFailure, TagProgress, TagReport } from ".
 import type { TrackRef } from "../refs";
 import { t } from "../i18n.svelte";
 import { createTagFix, type TagFixDeps } from "../tagFix.svelte";
+import { createTagJobs, type TagJobsDeps } from "../tagJobs.svelte";
 import { FIXES, edit, fix, indexed, issue } from "../tagHealthFixtures";
 import TagFixDialog from "./TagFixDialog.svelte";
 
@@ -38,7 +39,7 @@ function rig(
   now: (ref: TrackRef) => IndexedTags = (ref) => indexed(ref),
 ) {
   let progress: ((event: TagProgress) => void) | null = null;
-  const deps: TagFixDeps = {
+  const deps: TagFixDeps & TagJobsDeps = {
     read: vi.fn(async (refs: TrackRef[]) => refs.map(now)),
     write: vi.fn(write ?? (async (_job: string, list: TagEdit[]) => report({ saved: list.map((entry) => entry.ref) }))),
     restore: vi.fn(async (ref) => ({ ref, favorites_moved: [] })),
@@ -48,8 +49,9 @@ function rig(
     }),
     newJob: () => "job-1",
     notifySaved: vi.fn(),
+    now: () => 0,
   };
-  const model = createTagFix(deps);
+  const model = createTagFix(deps, createTagJobs(deps));
   render(TagFixDialog, { fix: model });
   return { model, deps, emit: (event: TagProgress) => progress?.(event) };
 }
@@ -80,13 +82,10 @@ describe("TagFixDialog", () => {
     expect(within(dialog).getByText(t("tagHealth.fix.skipped", { count: 3 }))).toBeTruthy();
   });
 
-  it("stays away while an open row's job runs well, and opens with the report when a file fails", async () => {
-    let answer = report({ saved: ["local:a", "local:b"] });
-    const { model } = rig(async () => answer);
-    await model.write(FIXES.year().edits, new Map());
-    expect(screen.queryByRole("dialog")).toBeNull();
-    answer = report({ saved: ["local:a"], failed: [failure("local:b", { code: "read_only" })] });
-    await model.write(FIXES.year().edits, new Map([["local:b" as TrackRef, indexed("local:b")]]));
+  it("opens with the report on the files an open row's job could not save", async () => {
+    const { model } = rig();
+    const names = new Map([["local:b" as TrackRef, indexed("local:b")]]);
+    model.showFailed(report({ saved: ["local:a"], failed: [failure("local:b", { code: "read_only" })] }), FIXES.year().edits, names);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Title of b")).toBeTruthy();
     expect(within(dialog).getByText(t("tagEditor.fail.readOnly"))).toBeTruthy();

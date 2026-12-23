@@ -22,8 +22,8 @@ use std::sync::{Arc, RwLock, RwLockReadGuard};
 
 use oxitide_core::{
     AlbumDetail, AlbumQuery, AlbumRef, AlbumSummary, ArtRef, ArtistDetail, ArtistQuery, ArtistRef,
-    ArtistSummary, FolderEntry, Library, Metadata, Page, Paged, Playback, Quality, Resolved,
-    Search, SearchHits, SourceError, TrackQuery, TrackRef, TrackSummary,
+    ArtistSummary, FolderEntry, GenreHit, Library, Metadata, Page, Paged, Playback, Quality,
+    Resolved, Search, SearchHits, SourceError, TrackQuery, TrackRef, TrackSummary,
 };
 
 use self::reader::Reader;
@@ -321,12 +321,17 @@ impl Library for LocalCatalog {
         })
     }
 
-    fn genres<'life0, 'async_trait>(&'life0 self) -> BoxFuture<'async_trait, Vec<String>>
+    fn genres<'life0, 'life1, 'async_trait>(
+        &'life0 self,
+        within: &'life1 [String],
+    ) -> BoxFuture<'async_trait, Vec<GenreHit>>
     where
         'life0: 'async_trait,
+        'life1: 'async_trait,
         Self: 'async_trait,
     {
-        Box::pin(async move { self.reader.run(|index| index.genre_names()).await })
+        let within = within.to_vec();
+        Box::pin(async move { self.reader.run(move |index| index.genres(&within)).await })
     }
 
     fn folder<'life0, 'life1, 'async_trait>(

@@ -2,7 +2,7 @@
   import { t } from "../i18n.svelte";
   import type { TagFix } from "../tagFix.svelte";
   import { changesOf } from "../tagFixView";
-  import { KIND_TEXT, issueKey, issueTitle } from "../tagHealthIssues";
+  import { KIND_TEXT, issueKey } from "../tagHealthIssues";
   import TagChangeList from "./TagChangeList.svelte";
   import TagThumb from "./TagThumb.svelte";
 
@@ -26,7 +26,7 @@
         <input type="checkbox" checked={on} disabled={saving} onchange={() => fix.toggle(issue)} />
         <TagThumb art={issue.art} size={34} />
         <span class="names">
-          <span class="title">{issueTitle(issue)}</span>
+          <span class="title">{issue.label}</span>
           <span class="sub">{t(KIND_TEXT[issue.kind].name)}</span>
         </span>
         <span class="count tnum">{t("tagHealth.fileCount", { count: issue.fix?.edits.length ?? 0 })}</span>

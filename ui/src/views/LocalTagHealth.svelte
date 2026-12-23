@@ -20,9 +20,11 @@
   import { sources } from "../lib/sources.svelte";
   import { ALBUMS_KEY, createTagBench } from "../lib/tagBench.svelte";
   import { tagEditor } from "../lib/tagEditor.svelte";
-  import { createTagFix } from "../lib/tagFix.svelte";
+  import { jobErrorText } from "../lib/tagFailure";
+  import { tagFix as fix } from "../lib/tagFix.svelte";
   import { albumNames } from "../lib/tagFixView";
   import { tagHealth } from "../lib/tagHealth.svelte";
+  import { tagJobs as jobs } from "../lib/tagJobs.svelte";
   import {
     KIND_TEXT,
     SECTION_TEXT,
@@ -30,7 +32,6 @@
     editorTarget,
     groupBySection,
     issueKey,
-    issueTitle,
     rowChange,
     rowFiles,
     type SectionId,
@@ -59,15 +60,11 @@
   const local = $derived(sources.get(LOCAL_SOURCE));
   const scanning = $derived(sources.activity(LOCAL_SOURCE).kind !== "none");
 
-  const fix = createTagFix();
   const bench = createTagBench();
 
   let limit = $state(ROWS_FIRST);
   /// Sections folded shut.
   let folded = $state<Partial<Record<SectionId, boolean>>>({});
-  /// Rows whose files were just written, by their key, with how many: they say so until the
-  /// check has run again.
-  let done = $state<Record<string, number>>({});
   let ignoredOpen = $state(false);
   let ignoredLimit = $state(IGNORED_FIRST);
   /// Issues whose ignore or undo is in flight, by `issueKey`.
@@ -100,34 +97,25 @@
     if (!complete) limit += ROWS_MORE;
   }
 
-  /// Opens a row, or closes it when it is the open one; not while a job writes the open one's.
+  /// Opens a row, or closes it when it is the open one.
   function toggleRow(key: string, open: () => void) {
-    if (fix.writing) return;
-    fix.clearError();
+    jobs.clear(key);
     if (bench.key === key) bench.close();
     else open();
   }
 
-  /// Small print: what kind of thing it is, and who an album is by. The kind stands alone when
-  /// the title is the kind.
+  /// Small print: what kind of thing it is, and who an album is by.
   function subtitle(issue: TagHealthIssue): string {
-    const kind = issue.label === "" ? "" : t(KIND_TEXT[issue.kind].name);
-    return [kind, issue.artist ?? ""].filter((part) => part !== "").join(" · ");
+    return [t(KIND_TEXT[issue.kind].name), issue.artist ?? ""].filter((part) => part !== "").join(" · ");
   }
 
   /// The open row's small print: what the problem is about.
   function about(issue: TagHealthIssue): string {
-    if (issue.label === "") return t("tagHealth.fileCount", { count: issue.files.length });
     return [issue.label, issue.artist ?? ""].filter((part) => part !== "").join(" · ");
   }
 
   /// The button that writes says how much it writes, since nothing asks again.
   const applyText = $derived.by(() => {
-    if (fix.writing) {
-      const { progress } = fix;
-      if (!progress || progress.waiting) return t("tagEditor.waiting");
-      return t("tagEditor.saving", { done: Math.min(progress.done + 1, progress.total), total: progress.total });
-    }
     if (wantsImage) return t("tagHealth.cover.choose");
     if (bench.mode === "albums") return t("tagHealth.compilations.apply", { count: bench.ticked });
     // Before anything is chosen, how many it would be.
@@ -136,6 +124,16 @@
   /// A cover with no image in the folder and none chosen yet: the button asks for one.
   const wantsImage = $derived(bench.mode === "cover" && bench.choice.cover === "file" && bench.choice.picked === null);
 
+  /// Whether a job still writes one of the open row's files: what they say is about to change, so
+  /// the row waits for it.
+  const writing = $derived(jobs.busy && jobs.touches(bench.rows.flatMap((row) => row.edits.map((edit) => edit.ref))));
+  const refused = $derived.by(() => {
+    const job = jobs.row(bench.key);
+    return job?.state === "refused" ? jobErrorText(job.code) : "";
+  });
+
+  /// Hands the row's change to the line of jobs and closes it: the closed row says how it goes,
+  /// and the page is free for the next one.
   async function apply(event: MouseEvent) {
     if (wantsImage) {
       await pickImage();
@@ -143,13 +141,14 @@
     }
     const row = (event.currentTarget as HTMLElement).closest(".row");
     const { key, edits, now } = bench;
-    const count = edits.length;
-    if (!(await fix.write(edits, now))) return;
-    done[key] = count;
-    if (bench.key === key) bench.close();
+    const job = jobs.write(key, edits).then((report) => {
+      if (report) fix.showFailed(report, edits, now);
+    });
+    bench.close();
     // The button is gone with the open row: the focus stays on the row.
     await tick();
     row?.querySelector<HTMLElement>(".row-main")?.focus();
+    await job;
   }
 
   async function pickImage() {
@@ -220,18 +219,19 @@
   });
 
   // The check ran again: what was just done is in its answer, and the open row takes the new one.
-  let seen = 0;
   $effect(() => {
     if (!report) return;
     const { computed_at } = report;
     const issues = [...report.issues, ...otherHints];
     const compilations = albums;
     untrack(() => {
-      if (computed_at !== seen) done = {};
-      seen = computed_at;
-      if (!fix.writing) void bench.sync(issues, compilations);
+      jobs.settle(computed_at);
+      void bench.sync(issues, compilations);
     });
   });
+
+  // Files were saved (by a row's job or the editor): the open row reads its own again.
+  $effect(() => tagEditor.onSaved(() => untrack(() => void bench.refresh())));
 </script>
 
 {#snippet applyButton()}
@@ -239,7 +239,7 @@
     <Button
       compact={false}
       variant="primary"
-      disabled={fix.writing || !bench.loaded || (bench.edits.length === 0 && !wantsImage)}
+      disabled={writing || !bench.loaded || (bench.edits.length === 0 && !wantsImage)}
       onclick={(event) => void apply(event)}
     >
       {applyText}
@@ -248,13 +248,13 @@
 {/snippet}
 
 {#snippet openDetail()}
-  <TagBench {bench} {fix} onImage={() => void pickImage()} />
+  <TagBench {bench} saving={writing} error={refused} onImage={() => void pickImage()} />
 {/snippet}
 
 {#snippet issueRow(issue: TagHealthIssue)}
   {@const key = issueKey(issue)}
   <TagHealthRow
-    title={issueTitle(issue)}
+    title={issue.label}
     sub={subtitle(issue)}
     problem={t(KIND_TEXT[issue.kind].name)}
     about={about(issue)}
@@ -262,7 +262,7 @@
     art={issue.kind === "missing_cover" ? [] : issue.art}
     change={rowChange(issue)}
     count={t("tagHealth.fileCount", { count: rowFiles(issue) })}
-    done={key in done ? t("tagEditor.report.allSaved", { count: done[key] }) : ""}
+    job={jobs.row(key)}
     open={bench.key === key}
     onToggle={() => toggleRow(key, () => void bench.open(issue))}
     menuItems={() => rowMenu(issue)}
@@ -286,7 +286,7 @@
           title={t("tagHealth.compilations.found", { count: albums.length })}
           art={albumArt}
           change={{ from: albumNames(albums).slice(0, NAMES_SHOWN), more: Math.max(0, albums.length - NAMES_SHOWN) }}
-          done={ALBUMS_KEY in done ? t("tagEditor.report.allSaved", { count: done[ALBUMS_KEY] }) : ""}
+          job={jobs.row(ALBUMS_KEY)}
           open={bench.key === ALBUMS_KEY}
           onToggle={() => toggleRow(ALBUMS_KEY, () => bench.openAlbums(albums))}
           menuItems={hintMenu}
@@ -315,7 +315,7 @@
       </Button>
     {/if}
     {#if view === "ready" && fixable.length > 1}
-      <Button compact={false} variant="primary" icon="wrench" onclick={() => fix.openAll(fixable)}>
+      <Button compact={false} variant="primary" icon="wrench" disabled={jobs.busy} onclick={() => fix.openAll(fixable)}>
         {t("tagHealth.review.open", { count: fixable.length })}
       </Button>
     {/if}
@@ -391,8 +391,8 @@
             {#each report.ignored.slice(0, ignoredLimit) as issue, index (issueKey(issue))}
               <li>
                 <span class="ignored-text">
-                  <span class="ignored-label" id={`tag-ignored-${index}`}>{issueTitle(issue)}</span>
-                  {#if issue.label !== ""}<span class="muted">{t(KIND_TEXT[issue.kind].name)}</span>{/if}
+                  <span class="ignored-label" id={`tag-ignored-${index}`}>{issue.label}</span>
+                  <span class="muted">{t(KIND_TEXT[issue.kind].name)}</span>
                 </span>
                 <Button
                   icon="undo-2"
@@ -417,7 +417,7 @@
 </div>
 
 <TagFixDialog {fix} />
-<div class="sr-only" role="status">{Object.keys(done).length > 0 ? t("tagEditor.report.allSaved", { count: Object.values(done)[0] }) : ""}</div>
+<div class="sr-only" role="status">{jobs.saved > 0 && !jobs.busy ? t("tagEditor.report.allSaved", { count: jobs.saved }) : ""}</div>
 
 <style>
   .health {
