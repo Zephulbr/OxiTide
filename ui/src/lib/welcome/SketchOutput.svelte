@@ -10,8 +10,8 @@
   import type { SketchProps, Target } from "./features";
   import WelcomeArt from "./WelcomeArt.svelte";
 
-  /// The player bar and its output menu, for "TIDAL Connect", at their real place. The page opens with
-  /// the menu already open. Only the menu's Connect part, the badge and the cast's chip are lit, and
+  /// The player bar and its output menu, for "TIDAL Connect", at the panel's lower edge. The page opens
+  /// with the menu already open. Only the menu's Connect part, the badge and the cast's chip are lit, and
   /// they work: the rest waits where it is, dimmed as the sidebar's other rows are while arranging.
   let { cue, onstep, onpoint, onacted }: SketchProps = $props();
 
@@ -88,12 +88,13 @@
 <div class="output" bind:this={root} role="group" aria-label={t("welcome.practice")}>
   {#if menuOpen}
     <div class="menu">
+      <!-- Without the real menu's second lines: it stays under the stack in the corner. -->
       <div class="qualities resting" aria-hidden="true">
         <div class="section">{t("player.streamingQuality")}</div>
         {#each [...QUALITY_TIERS].reverse() as tier (tier.value)}
           <div class="item" class:selected={tier.value === "max"}>
             <span class="lead">{#if tier.value === "max"}<Icon name="check" size={16} />{/if}</span>
-            <span class="text">{tier.label}<span class="detail">{tier.hint}</span></span>
+            <span class="text">{tier.label}</span>
           </div>
         {/each}
       </div>
@@ -363,12 +364,6 @@
     inset: -4px 6px auto;
     height: 1px;
     background: var(--line);
-  }
-  /* A short window: the dimmed qualities give their second lines up, so the menu stays under the stack. */
-  @container welcome (height < 640px) {
-    .qualities .detail {
-      display: none;
-    }
   }
   /* Shorter than the smallest window (the app is zoomed in): the Connect part alone. */
   @container welcome (height < 480px) {

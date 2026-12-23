@@ -6,6 +6,7 @@
   import { focusTrap } from "../focusTrap";
   import { t } from "../i18n.svelte";
   import { menu } from "../menu.svelte";
+  import { isDragTarget } from "../titlebar";
   import Icon from "../components/Icon.svelte";
   import { createCues, type Cue } from "./cues";
   import { FEATURES, WAITING, type FeatureId, type SketchProps, type Target } from "./features";
@@ -16,11 +17,11 @@
   import WelcomeArt from "./WelcomeArt.svelte";
   import { wire, type Box, type Wire } from "./wire";
 
-  /// "Welcome to OxiTide 2.0" (DESIGN §2.21): the whole window, once after the update and again from
-  /// Settings. It starts as a stack of sleeves, one per feature; opening one shrinks the stack into
-  /// the corner and shows that feature's part of the app lit at its real place, with its steps beside
-  /// it like lyrics. The element is a sample of dark Atmosphere (`data-sample`, tokens.css), so it
-  /// looks the same in every mode, Rack included.
+  /// "Welcome to OxiTide 2.0" (DESIGN §2.21): a panel over the dimmed app, once after the update and
+  /// again from Settings. It starts as a stack of sleeves, one per feature; opening one shrinks the
+  /// stack into the corner and shows that feature's part of the app where it sits in a window (the
+  /// panel stands for one), with its steps beside it like lyrics. The panel is a sample of dark
+  /// Atmosphere (`data-sample`, tokens.css), so it looks the same in every mode, Rack included.
   let {
     version,
     landings,
@@ -44,8 +45,6 @@
   /// The pointer rests this long on a sleeve before the room starts to take its colour, so a sweep
   /// across the stack starts one glide at most.
   const DWELL_MS = 280;
-  /// Crossing from a sleeve to its name does not close the stack.
-  const LEAVE_MS = 120;
   /// The page's parts have arrived; the first step lights.
   const ARRIVE_MS = 430;
   /// The steps play one after another: the next one comes this long after the last was acted out,
@@ -84,7 +83,6 @@
   const goingTo = $derived(lifted >= 0 ? FEATURES[lifted] : null);
 
   const stackCues = createCues(() => false);
-  let leaveTimer: ReturnType<typeof setTimeout> | undefined;
 
   onMount(() => {
     onshown?.();
@@ -121,20 +119,9 @@
   }
 
   function onStackMove(event: PointerEvent) {
-    clearTimeout(leaveTimer);
     const index = under(event);
     if (index < 0) settle();
     else bringForward(index);
-  }
-
-  function onNameMove(event: PointerEvent, index: number) {
-    clearTimeout(leaveTimer);
-    if (event.pointerType !== "touch") bringForward(index);
-  }
-
-  function onStackLeave() {
-    clearTimeout(leaveTimer);
-    leaveTimer = setTimeout(settle, LEAVE_MS);
   }
 
   function onSleeveClick(event: MouseEvent, index: number) {
@@ -212,7 +199,6 @@
 
   function openFeature(id: FeatureId) {
     const index = FEATURES.findIndex((entry) => entry.id === id);
-    clearTimeout(leaveTimer);
     stackCues.clear();
     dealing = false;
     openId = id;
@@ -295,9 +281,10 @@
     else if (box.bottom > frame.bottom - below) list.scrollTop += box.bottom - frame.bottom + below;
   }
 
+  /// Where `rect` is in the panel, inside its border.
   function boxOf(rect: DOMRect): Box {
     const frame = root!.getBoundingClientRect();
-    return { x: rect.left - frame.left, y: rect.top - frame.top, w: rect.width, h: rect.height };
+    return { x: rect.left - frame.left - root!.clientLeft, y: rect.top - frame.top - root!.clientTop, w: rect.width, h: rect.height };
   }
 
   /// The line as things stand now; null while either end is missing or scrolled out of sight.
@@ -402,6 +389,13 @@
     if (document.activeElement === root) root?.blur();
   }
 
+  /// A press beside the panel closes it, as with the app's other dialogs. One on the title bar's band
+  /// moves the window.
+  function onVeilDown(event: MouseEvent) {
+    if (event.target !== event.currentTarget || event.button !== 0 || isDragTarget(event.target, event.clientY)) return;
+    close(null);
+  }
+
   /// The mouse's Back means this screen's, not the app's behind it.
   function onSideButton(event: MouseEvent) {
     if (leaving || dialogs.count > 1 || (event.button !== 3 && event.button !== 4)) return;
@@ -461,7 +455,6 @@
   onDestroy(() => {
     stackCues.clear();
     pageCues.clear();
-    clearTimeout(leaveTimer);
     clearTimeout(moodTimer);
     cancelAnimationFrame(frame);
   });
@@ -477,173 +470,171 @@
   onauxclickcapture={onSideButton}
 />
 
-<div
-  class="welcome"
-  class:leaving
-  data-sample
-  data-mode="atmosphere"
-  data-theme="dark"
-  role="dialog"
-  aria-modal="true"
-  aria-label={title}
-  tabindex="-1"
-  inert={leaving || dialogs.count > 1}
-  style:--dyn-primary={tint}
-  style:--dyn-on-primary="#17120e"
-  style:--stack-width={WIDTH}
-  bind:this={root}
-  onkeydown={onKeydown}
-  onpointerdowncapture={onPointerDown}
-  onscrollcapture={() => watch(100)}
-  use:focusTrap={trap}
-  transition:fade={{ duration: reduced ? 0 : 240 }}
->
-  <div class="room" aria-hidden="true">
-    {#each layers as layer (layer.id)}
-      <div class="layer" class:first={layer.id === 0} style:--light={roomOf(layer.art)} onanimationend={() => covered(layer.id)}><WelcomeArt id={layer.art} /></div>
-    {/each}
-  </div>
-
-  <!-- The start. It stays in the document behind a feature's page, out of reach, so the stack keeps
-       its place to come back to. -->
-  <div class="start" class:away={feature !== null}>
-    <header inert={feature !== null}>
-      <div>
-        <h1>{title}</h1>
-        <p class="lead">{t("welcome.lead")}</p>
-      </div>
-      <div class="keys">
-        <button class="key primary play" onclick={() => openFeature(FEATURES[0].id)}><Icon name="play" size={16} />{t("welcome.tour")}</button>
-        <button class="key" onclick={() => close(null)}>{t("common.close")}</button>
-      </div>
-    </header>
-
-    <div class="stage" bind:this={stage}>
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div
-        class="fan"
-        class:small
-        class:open={spread === "open"}
-        class:dealing
-        role="group"
-        aria-label={t("welcome.features")}
-        style:transform={parked}
-        bind:this={fan}
-        onpointermove={onStackMove}
-        onpointerleave={onStackLeave}
-      >
-        {#each lefts as left, i (i)}
-          {@const at = pose(i, front)}
-          {@const item = FEATURES[i]}
-          {@const up = small && i === lifted}
-          {@const style = `--x: ${left}; --shift: ${at.shift}; --scale: ${at.scale}; --light: ${up ? 1 : at.brightness}; z-index: ${20 - at.depth}`}
-          {#if item}
-            <button
-              class="sleeve"
-              class:front={i === front}
-              class:here={item.id === openId}
-              class:up
-              {style}
-              style:--tint={item.tint}
-              aria-label={t("welcome.sleeveLabel", { feature: t(item.name), text: t(item.text) })}
-              aria-current={item.id === openId ? "page" : undefined}
-              bind:this={sleeves[i]}
-              onclick={(event) => onSleeveClick(event, i)}
-              onfocus={() => onSleeveFocus(i)}
-              onblur={onSleeveBlur}
-            >
-              <span class="body">
-                <span class="record"></span>
-                <span class="cover"><WelcomeArt id={item.id} /></span>
-              </span>
-            </button>
-          {:else}
-            <span class="sleeve waiting" {style} aria-hidden="true"><span class="body"><span class="cover"><WelcomeArt id="blank" /></span></span></span>
-          {/if}
-        {/each}
-      </div>
+<div class="veil" class:leaving role="presentation" inert={leaving || dialogs.count > 1} onmousedown={onVeilDown} transition:fade={{ duration: reduced ? 0 : 240 }}>
+  <div
+    class="welcome"
+    data-sample
+    data-mode="atmosphere"
+    data-theme="dark"
+    role="dialog"
+    aria-modal="true"
+    aria-label={title}
+    tabindex="-1"
+    style:--dyn-primary={tint}
+    style:--dyn-on-primary="#17120e"
+    style:--stack-width={WIDTH}
+    bind:this={root}
+    onkeydown={onKeydown}
+    onpointerdowncapture={onPointerDown}
+    onscrollcapture={() => watch(100)}
+    use:focusTrap={trap}
+  >
+    <div class="room" aria-hidden="true">
+      {#each layers as layer (layer.id)}
+        <div class="layer" class:first={layer.id === 0} style:--light={roomOf(layer.art)} onanimationend={() => covered(layer.id)}><WelcomeArt id={layer.art} /></div>
+      {/each}
     </div>
 
-    <!-- The names in a row of their own, so six read as well as four. The sleeves say them already. -->
-    <div class="captions" inert={feature !== null} aria-hidden="true">
-      <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
-      <div class="names" onpointerleave={onStackLeave}>
+    <!-- The start. It stays in the document behind a feature's page, out of reach, so the stack keeps
+         its place to come back to. -->
+    <div class="start" class:away={feature !== null}>
+      <header inert={feature !== null}>
+        <div>
+          <h1>{title}</h1>
+          <p class="lead">{t("welcome.lead")}</p>
+        </div>
+        <div class="keys">
+          <button class="key primary play" onclick={() => openFeature(FEATURES[0].id)}><Icon name="play" size={16} />{t("welcome.tour")}</button>
+          <button class="key" onclick={() => close(null)}>{t("common.close")}</button>
+        </div>
+      </header>
+
+      <div class="stage" bind:this={stage}>
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="fan"
+          class:small
+          class:open={spread === "open"}
+          class:dealing
+          role="group"
+          aria-label={t("welcome.features")}
+          style:transform={parked}
+          bind:this={fan}
+          onpointermove={onStackMove}
+          onpointerleave={settle}
+        >
+          {#each lefts as left, i (i)}
+            {@const at = pose(i, front)}
+            {@const item = FEATURES[i]}
+            {@const up = small && i === lifted}
+            {@const style = `--x: ${left}; --shift: ${at.shift}; --scale: ${at.scale}; --light: ${up ? 1 : at.brightness}; z-index: ${20 - at.depth}`}
+            {#if item}
+              <button
+                class="sleeve"
+                class:front={i === front}
+                class:here={item.id === openId}
+                class:up
+                {style}
+                style:--tint={item.tint}
+                aria-label={t("welcome.sleeveLabel", { feature: t(item.name), text: t(item.text) })}
+                aria-current={item.id === openId ? "page" : undefined}
+                bind:this={sleeves[i]}
+                onclick={(event) => onSleeveClick(event, i)}
+                onfocus={() => onSleeveFocus(i)}
+                onblur={onSleeveBlur}
+              >
+                <span class="body">
+                  <span class="record"></span>
+                  <span class="cover"><WelcomeArt id={item.id} /></span>
+                </span>
+              </button>
+            {:else}
+              <span class="sleeve waiting" {style} aria-hidden="true"><span class="body"><span class="cover"><WelcomeArt id="blank" /></span></span></span>
+            {/if}
+          {/each}
+        </div>
+      </div>
+
+      <!-- What the sleeve in front is. All of them lie in one place, so longer words move nothing. The
+           sleeves say them already. -->
+      <div class="captions" aria-hidden="true">
         {#each FEATURES as item, i (item.id)}
-          <span class="name" class:current={i === front} onpointermove={(event) => onNameMove(event, i)} onclick={() => openFeature(item.id)}>{t(item.name)}</span>
+          <div class="caption" class:current={i === front}>
+            <p class="name">{t(item.name)}</p>
+            <p class="about">{t(item.text)}</p>
+          </div>
         {/each}
-        {#each WAITING as name (name)}<span class="name waiting">{t(name)}</span>{/each}
       </div>
-      {#key front}<p class="about">{t(FEATURES[front].text)}</p>{/key}
+
+      <footer inert={feature !== null}>
+        <button class="quiet" onclick={onnotes}><Icon name="scroll-text" size={16} />{t("updates.releaseNotes")}</button>
+      </footer>
     </div>
 
-    <footer inert={feature !== null}>
-      <button class="quiet" onclick={onnotes}><Icon name="scroll-text" size={16} />{t("updates.releaseNotes")}</button>
-    </footer>
-  </div>
+    {#if feature}
+      {#key feature.id}
+        <div class="feature" data-feature={feature.id}>
+          <div class="sketch" bind:this={sketch}>
+            {#if feature.id === "music"}<SketchLocal {cue} {...sketchProps} />
+            {:else if feature.id === "connect"}<SketchOutput {cue} {...sketchProps} />
+            {:else}<SketchSidebar feature={feature.id} {cue} {...sketchProps} />{/if}
+          </div>
 
-  {#if feature}
-    {#key feature.id}
-      <div class="feature" data-feature={feature.id}>
-        <div class="sketch" bind:this={sketch}>
-          {#if feature.id === "music"}<SketchLocal {cue} {...sketchProps} />
-          {:else if feature.id === "connect"}<SketchOutput {cue} {...sketchProps} />
-          {:else}<SketchSidebar feature={feature.id} {cue} {...sketchProps} />{/if}
+          <div class="words">
+            <h2>{t(feature.name)}</h2>
+            <ol>
+              {#each feature.steps as text, i (text)}
+                <li>
+                  <button class="line" class:current={i === cue.step} aria-current={i === cue.step ? "step" : undefined} bind:this={lines[i]} onclick={() => setStep(i)}><span>{t(text)}</span></button>
+                </li>
+              {/each}
+            </ol>
+            {#if landings.includes(feature.id)}
+              <!-- One accent key a page: on the last one that is Get started. -->
+              <button class="key" class:primary={next !== undefined} onclick={() => close(feature.id)}><Icon name={feature.icon} size={17} />{t(feature.tryIt)}</button>
+            {:else if feature.elsewhere}
+              <p class="elsewhere"><Icon name="info" size={16} /><span>{t(feature.elsewhere)}</span></p>
+            {/if}
+          </div>
+
+          <div class="tour">
+            <button class="quiet back" title={t("welcome.allFeatures")} onclick={goHome}><Icon name="chevron-left" size={15} /><span>{t("welcome.allFeatures")}</span></button>
+            {#if next}
+              <button class="quiet" onclick={() => close(null)}>{t("common.close")}</button>
+              <button class="key next" aria-label={t("welcome.upNextLabel", { feature: t(next.name) })} onclick={() => openFeature(next.id)}>
+                {@render direction(goingTo ?? next)}
+                <Icon name="chevron-right" size={16} />
+              </button>
+            {:else}
+              <span class="last" class:going={goingTo !== null}>
+                <button class="key primary" onclick={() => close(null)}>{t("welcome.getStarted")}</button>
+                {#if goingTo}<span class="next" aria-hidden="true">{@render direction(goingTo)}</span>{/if}
+              </span>
+            {/if}
+            <span class="corner" bind:this={corner}></span>
+          </div>
         </div>
-
-        <div class="words">
-          <h2>{t(feature.name)}</h2>
-          <ol>
-            {#each feature.steps as text, i (text)}
-              <li>
-                <button class="line" class:current={i === cue.step} aria-current={i === cue.step ? "step" : undefined} bind:this={lines[i]} onclick={() => setStep(i)}><span>{t(text)}</span></button>
-              </li>
-            {/each}
-          </ol>
-          {#if landings.includes(feature.id)}
-            <!-- One accent key a page: on the last one that is Get started. -->
-            <button class="key" class:primary={next !== undefined} onclick={() => close(feature.id)}><Icon name={feature.icon} size={17} />{t(feature.tryIt)}</button>
-          {:else if feature.elsewhere}
-            <p class="elsewhere"><Icon name="info" size={16} /><span>{t(feature.elsewhere)}</span></p>
-          {/if}
-        </div>
-
-        <div class="tour">
-          <button class="quiet back" title={t("welcome.allFeatures")} onclick={goHome}><Icon name="chevron-left" size={15} /><span>{t("welcome.allFeatures")}</span></button>
-          {#if next}
-            <button class="quiet" onclick={() => close(null)}>{t("common.close")}</button>
-            <button class="key next" aria-label={t("welcome.upNextLabel", { feature: t(next.name) })} onclick={() => openFeature(next.id)}>
-              {@render direction(goingTo ?? next)}
-              <Icon name="chevron-right" size={16} />
-            </button>
-          {:else}
-            <span class="last" class:going={goingTo !== null}>
-              <button class="key primary" onclick={() => close(null)}>{t("welcome.getStarted")}</button>
-              {#if goingTo}<span class="next" aria-hidden="true">{@render direction(goingTo)}</span>{/if}
-            </span>
-          {/if}
-          <span class="corner" bind:this={corner}></span>
-        </div>
-      </div>
-    {/key}
-
-    {#if drawn}
-      {#key drawn.id}
-        <span
-          class="ring"
-          class:drawing={drawn.fresh}
-          aria-hidden="true"
-          style:left="{drawn.ring.x}px"
-          style:top="{drawn.ring.y}px"
-          style:width="{drawn.ring.w}px"
-          style:height="{drawn.ring.h}px"
-          style:border-radius="{drawn.radius}px"
-        ></span>
-        <svg class="wire" class:drawing={drawn.fresh} aria-hidden="true">
-          <path class="run" pathLength="1" d={drawn.wire.path} /><path class="arrow" d={drawn.wire.arrow} />
-        </svg>
       {/key}
+
+      {#if drawn}
+        {#key drawn.id}
+          <span
+            class="ring"
+            class:drawing={drawn.fresh}
+            aria-hidden="true"
+            style:left="{drawn.ring.x}px"
+            style:top="{drawn.ring.y}px"
+            style:width="{drawn.ring.w}px"
+            style:height="{drawn.ring.h}px"
+            style:border-radius="{drawn.radius}px"
+          ></span>
+          <svg class="wire" class:drawing={drawn.fresh} aria-hidden="true">
+            <path class="run" pathLength="1" d={drawn.wire.path} /><path class="arrow" d={drawn.wire.arrow} />
+          </svg>
+        {/key}
+      {/if}
     {/if}
-  {/if}
+  </div>
 </div>
 
 {#snippet direction(to: (typeof FEATURES)[number])}
@@ -654,28 +645,52 @@
 {/snippet}
 
 <style>
-  .welcome {
-    --edge: 40px;
-    --top: calc(var(--titlebar-h, 0px) + 14px);
+  /* Dims the app as a dialog does (Modal), one layer lower: the release notes open over it. */
+  .veil {
     position: fixed;
     inset: 0;
-    z-index: 9; /* over the app and its notices, under dialogs (10) */
+    z-index: 9;
+    display: grid;
+    place-items: center;
+    background: rgb(0 0 0 / 0.5);
+  }
+  .veil.leaving {
+    pointer-events: none;
+  }
+  /* The whole window at its smallest (720 x 520): the pages need that much. */
+  .welcome {
+    --width: min(100vw, clamp(720px, 60vw, 940px));
+    --height: min(100vh, clamp(520px, 60vh, 620px));
+    --edge: 40px;
+    --clear: 8px;
+    --top: calc(var(--clear) + 14px);
+    position: relative;
+    width: var(--width);
+    height: var(--height);
     container: welcome / size;
     overflow: clip; /* not even by a focused part that lies outside */
+    border: 1px solid transparent;
+    border-radius: var(--radius-sheet);
     outline: none;
-    background: var(--bg);
+    background:
+      linear-gradient(var(--bg), var(--bg)) padding-box,
+      var(--edge-lit) border-box;
+    box-shadow: var(--shadow-glass);
     color: var(--text);
     /* The mark in the sketch follows the colour, as the app's does. */
     --logo-accent: var(--dyn-primary);
     font: 500 14px/1.45 var(--font-ui);
     user-select: none;
   }
-  /* A sample starts from the tokens' own values, so the caption band is told again. */
+  /* The window's caption buttons (32px) lie over it where it reaches up to them. */
   :global(:root[data-chrome="custom"]) .welcome {
-    --titlebar-h: 32px;
+    --clear: max(8px, 32px - (100vh - var(--height)) / 2);
   }
-  .welcome.leaving {
-    pointer-events: none;
+  @media (width <= 720px) and (height <= 520px) {
+    .welcome {
+      border: 0;
+      border-radius: 0;
+    }
   }
 
   /* The room: the app's Backdrop (its blur, scale, scrim and 1.2 s), one layer per colour. */
@@ -712,14 +727,9 @@
     position: absolute;
     inset: 0;
     display: grid;
-    /* The stack is as wide as the window allows, up to a size the art still carries, and gives way
-       when the window is short. */
-    grid-template-rows:
-      auto minmax(0, min(560px, (min(100cqw, 1664px) - 2 * var(--edge)) / var(--stack-width)))
-      auto 1fr auto;
-    max-width: 1664px;
-    margin: 0 auto;
-    padding: calc(var(--titlebar-h, 0px) + clamp(12px, 3.4cqh, 72px)) var(--edge) 22px;
+    /* The stack is as wide as the panel, and gives way when that is short. */
+    grid-template-rows: auto minmax(0, calc((100cqw - 2 * var(--edge)) / var(--stack-width))) auto 1fr auto;
+    padding: calc(var(--clear) + max(12px, 3.4cqh)) var(--edge) 22px;
   }
   .start > :is(header, .captions, footer) {
     transition: opacity var(--dur-view) var(--ease-enter) 60ms;
@@ -740,7 +750,7 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 14px 24px;
-    margin-bottom: clamp(18px, 5cqh, 52px);
+    margin-bottom: max(18px, 5cqh);
   }
   h1 {
     margin: 0;
@@ -817,7 +827,7 @@
     pointer-events: none;
   }
   .fan {
-    --side: min(100cqw / var(--stack-width), 100cqh, 560px);
+    --side: min(100cqw / var(--stack-width), 100cqh);
     position: absolute;
     top: 0;
     left: 0;
@@ -932,41 +942,39 @@
   }
 
   .captions {
-    padding-top: 10px;
+    display: grid;
+    padding-top: 16px;
   }
-  .names {
-    display: flex;
-    flex-wrap: wrap;
-    width: fit-content;
-    margin: 0 -10px;
+  /* The last words are gone before the next ones come. */
+  .caption {
+    grid-area: 1 / 1;
+    visibility: hidden;
+    opacity: 0;
+    transition:
+      opacity 80ms,
+      visibility 0s 80ms;
+  }
+  .caption.current {
+    visibility: inherit;
+    opacity: 1;
+    transition: opacity var(--dur-view) var(--ease-enter) 80ms;
+  }
+  .name,
+  .about {
+    margin: 0;
+    text-wrap: pretty;
   }
   .name {
-    padding: 6px 10px 4px;
-    color: var(--text-muted);
-    font-size: 15px;
-    font-weight: 750;
-    letter-spacing: -0.01em;
-    line-height: 1.3;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: color var(--dur-view);
-  }
-  .name.current {
-    color: var(--text);
-  }
-  .name.waiting {
-    opacity: 0.5;
-    cursor: default;
+    font-family: var(--font-display);
+    font-size: 26px;
+    font-weight: var(--display-weight);
+    letter-spacing: var(--display-tracking);
+    line-height: 1.2;
   }
   .about {
-    margin: 6px 0 0;
-    color: var(--text-muted);
-    animation: about-in 260ms var(--ease-enter);
-  }
-  @keyframes about-in {
-    from {
-      opacity: 0;
-    }
+    margin-top: 4px;
+    font-size: 17px;
+    line-height: 1.4;
   }
   footer {
     grid-row: -2;
@@ -985,7 +993,7 @@
     --words-left: var(--edge);
     --words-right: var(--edge);
     position: absolute;
-    top: calc(var(--top) + clamp(74px, 13cqh, 120px));
+    top: calc(var(--top) + max(74px, 13cqh));
     right: var(--words-right);
     bottom: 0;
     left: var(--words-left);
@@ -1009,25 +1017,25 @@
     bottom: 80px;
   }
   [data-feature="music"] .words {
-    --words-right: calc(100cqw - min(50cqw - 4px, 616px));
+    --words-right: calc(50cqw + 4px);
   }
   .sketch {
     display: contents;
   }
   [data-feature="music"] .sketch {
     position: absolute;
-    top: calc(var(--top) + clamp(78px, 13cqh, 124px));
-    left: min(50cqw + 26px, 646px);
+    top: calc(var(--top) + max(78px, 13cqh));
+    right: var(--edge);
+    left: calc(50cqw + 26px);
     display: block;
-    width: min(534px, 50cqw - 26px - var(--edge));
   }
   h2 {
     margin: 0;
-    font-size: clamp(32px, 1cqw + 28.8px, 48px);
+    font-size: 38px;
     line-height: 1.1;
   }
   ol {
-    margin: clamp(10px, 3.4cqh, 26px) 0 clamp(12px, 3.4cqh, 26px);
+    margin: max(10px, 3.4cqh) 0 max(12px, 3.4cqh);
     padding: 0;
     list-style: none;
   }
@@ -1046,8 +1054,8 @@
   /* Like lyrics: one line lit, the rest waiting. */
   .line {
     display: block;
-    padding: clamp(5px, 1.4cqh, 11px) 0;
-    font-size: clamp(17px, 0.6cqw + 15.5px, 27px);
+    padding: max(5px, 1.4cqh) 0;
+    font-size: 21px;
     font-weight: 700;
     line-height: 1.32;
     text-align: left;
@@ -1205,9 +1213,19 @@
   }
 
   /* ---- Smaller windows, down to 720 x 520 ---- */
-  @container welcome (width < 860px) {
+  @container welcome (width < 860px) or (height < 560px) {
     h1 {
       font-size: 31px;
+    }
+    .captions {
+      padding-top: 12px;
+    }
+    .name {
+      font-size: 21px;
+    }
+    .about {
+      margin-top: 2px;
+      font-size: 15px;
     }
     .keys {
       padding-top: 0;
@@ -1312,7 +1330,10 @@
     .fan.small .here .record {
       transition: none;
     }
-    .about,
+    .caption,
+    .caption.current {
+      transition: none;
+    }
     .words,
     .tour,
     .ring.drawing,
@@ -1331,9 +1352,6 @@
     }
     .cover {
       outline: 1px solid CanvasText;
-    }
-    .name.current {
-      color: Highlight;
     }
     .ring {
       outline: 2px solid Highlight;

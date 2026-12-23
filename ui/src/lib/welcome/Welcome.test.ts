@@ -31,6 +31,7 @@ async function settle(ms = 600) {
 
 const sleeve = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}\\. `) });
 const current = () => document.querySelector(".line.current")?.textContent;
+const caption = () => [...document.querySelectorAll(".caption.current p")].map((line) => line.textContent);
 const heading = () => document.querySelector(".feature h2")?.textContent;
 
 beforeEach(() => {
@@ -61,6 +62,34 @@ describe("the Welcome screen", () => {
       expect(sleeve(name).getAttribute("aria-current")).toBeNull();
     }
     expect(heading()).toBeUndefined();
+  });
+
+  it("says what the sleeve in front is, and only that", async () => {
+    open();
+    await settle();
+    expect(caption()).toEqual(["Your own music", "Now you can also play your local files in OxiTide."]);
+    await fireEvent.keyDown(document.body, { key: "ArrowRight" });
+    await fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    await settle();
+    expect(caption()).toEqual(["Arrange your sidebar", "Put the sections in the order you like, and hide the ones you don't use."]);
+    expect(document.querySelectorAll(".caption.current")).toHaveLength(1);
+  });
+
+  it("closes on a press beside the panel, not on one in it, on the title bar or under a dialog", async () => {
+    const { onclose, dialog } = open();
+    await settle();
+    const veil = dialog.parentElement!;
+    await fireEvent.mouseDown(dialog, { button: 0, clientY: 300 });
+    await fireEvent.mouseDown(veil, { button: 0, clientY: 10 });
+    await fireEvent.mouseDown(veil, { button: 2, clientY: 300 });
+    expect(onclose).not.toHaveBeenCalled();
+    const over = dialogs.register();
+    await tick();
+    expect(veil.inert).toBe(true);
+    over();
+    await tick();
+    await fireEvent.mouseDown(veil, { button: 0, clientY: 300 });
+    expect(onclose.mock.calls).toEqual([[null]]);
   });
 
   it("goes through every feature and ends with Get started", async () => {

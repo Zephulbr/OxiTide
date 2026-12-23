@@ -9351,8 +9351,8 @@
   },
   "welcome.lead": {
     "status": "machine",
-    "source": "9fa98bc0",
-    "draft": "48de9bd2"
+    "source": "df990638",
+    "draft": "ae5f3cd9"
   },
   "welcome.tour": {
     "status": "machine",
@@ -9411,8 +9411,8 @@
   },
   "welcome.music.text": {
     "status": "machine",
-    "source": "c573ce4f",
-    "draft": "bd8b3479"
+    "source": "62d80fe3",
+    "draft": "2b54458e"
   },
   "welcome.music.step1": {
     "status": "machine",
@@ -9441,8 +9441,8 @@
   },
   "welcome.sidebar.text": {
     "status": "machine",
-    "source": "5f07f1cc",
-    "draft": "f988fdf6"
+    "source": "30dbaa53",
+    "draft": "a36c202d"
   },
   "welcome.sidebar.step1": {
     "status": "machine",
@@ -9481,8 +9481,8 @@
   },
   "welcome.connect.text": {
     "status": "machine",
-    "source": "3c415d98",
-    "draft": "1cfba811"
+    "source": "36eb478b",
+    "draft": "cc1ebae8"
   },
   "welcome.connect.step1": {
     "status": "machine",
@@ -9521,8 +9521,8 @@
   },
   "welcome.playlists.text": {
     "status": "machine",
-    "source": "26a9acd3",
-    "draft": "d3c56758"
+    "source": "d022f188",
+    "draft": "7cb4a7cb"
   },
   "welcome.playlists.step1": {
     "status": "machine",

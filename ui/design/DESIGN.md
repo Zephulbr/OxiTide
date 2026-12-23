@@ -1970,22 +1970,27 @@ An option gets a picture when the picture says it faster than words. Two forms, 
 
 ### 2.21 The Welcome screen (2.0, owner; spec `2026-12-22-oxitide-welcome-2-design.md`)
 
-What a new major shows once, and Settings → Updates again: the whole window, over the app and its notices
-(`z-index: 9`, under dialogs), in dark Atmosphere whatever the mode. It is a `data-sample` (§2.20), so it uses the
-real tokens; its accent is the front feature's own colour, set as `--dyn-primary` (so it glides as a cover's does).
+What a new major shows once, and Settings → Updates again: a panel over the app, which is dimmed as under the dialogs
+(50% black) and one layer below them (`z-index: 9`), in dark Atmosphere whatever the mode. It is a `data-sample`
+(§2.20), so it uses the real tokens; its accent is the front feature's own colour, set as `--dyn-primary` (so it glides
+as a cover's does).
+- **Panel:** 60% of the window each way, between 720 x 520 (the smallest window, which it fills) and 940 x 620, with
+  `--radius-sheet`, the lit edge and `--shadow-glass`. Everything in it follows its size (`@container welcome`), never
+  the window's. Where it reaches up to the caption buttons it keeps clear of them. A press beside it closes it.
 - **Start:** the title (44/750) and one line at the left, the accent key *Show me around* and *Close* at the right. The
-  **stack** is History's album fan at full size: each sleeve behind the front one 8% smaller and 12% dimmer, up to 560px
-  a side, as wide as the window allows and shorter when it is short. Pointing opens the stack a little and brings a
+  **stack** is History's album fan at a larger size: each sleeve behind the front one 8% smaller and 12% dimmer, as wide
+  as the panel (307px a side at its largest) and shorter when that is short. Pointing opens the stack a little and brings a
   sleeve forward (380ms); leaving closes it around that one. Sleeves are drawn art with square corners, as albums have,
-  dealt out from a pile at first (680ms). The names are a row of their own (15/750, the front one at full strength),
-  wrapping when narrow, over the front feature's one line.
+  dealt out from a pile at first (680ms). Under it one caption, the front feature's: its name (26 display, 21 in a small
+  panel) over one line (17, or 15), both in `--text`. All captions share one place, so longer words move nothing; the old
+  one is gone (80ms) before the next fades in.
 - **Room:** the Backdrop's recipe (80px blur, the scrim, 1.2s linear) with a layer per colour. A new layer fades in
   *over* the old one, which goes once it is covered: two layers crossing would let the dark through halfway. The
   pointer rests 280ms on a sleeve before its colour starts. A sleeve gives the room only a share of its light (`room`,
-  0.38 for the palest to 0.8), so that `--text-muted` keeps 4.5:1 on every page.
-- **A feature's page:** its part of the app at its real place and size (the sidebar at the left edge, the menu over the
-  player bar, a settings card), and beside it the name (up to 48/750) over its steps, set like lyrics: 21 to 27px/700,
-  the lit one at full strength, the others at 60%. The steps play one after another (at least 3.2s each) until a click
+  0.37 to 0.8, least for the pale ones), so that `--text-muted` keeps 4.5:1 on every page.
+- **A feature's page:** its part of the app at its real size, where it sits in a window (the sidebar at the panel's left
+  edge, the menu over the player bar at its lower one, a settings card), and beside it the name (38, or 29) over its
+  steps, set like lyrics: 21px/700, or 17, the lit one at full strength, the others at 60%. The steps play one after another (at least 3.2s each) until a click
   or a key. In a sketch only what works is lit; the rest is dimmed to 38%. One accent key a page (*try it*; on the last page *Get started*). Where
   the shell has no such part (Rack), a muted line with an `info` icon says where it is, in that key's place.
 - **The line:** 1.5px accent from the lit step to a ring round the part (1.5px at 85%, 9% fill), drawn in 340ms, ending
@@ -1995,7 +2000,7 @@ real tokens; its accent is the front feature's own colour, set as `--dyn-primary
   its sleeve means "this page is open", like the sidebar's "now playing": only that sleeve's is out, and none on the
   start. Pointing at another lifts it 14% and turns *Up next* into *Go to*. *Up next* is a raised key with a chevron.
 - Reduced motion: no deal, no glides, the line at once; the steps still change what they show. Contrast themes: no room,
-  framed sleeves and keys, `Highlight` for the ring, the line and the front name.
+  framed sleeves and keys, `Highlight` for the ring and the line.
 
 ## 3. Where things live
 

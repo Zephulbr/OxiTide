@@ -15,7 +15,7 @@ export type SleeveArt = FeatureId | "blank";
 export interface Feature {
   id: FeatureId;
   name: MessageKey;
-  /// One line under the stack, while its sleeve is in front.
+  /// Under the name below the stack, while its sleeve is in front.
   text: MessageKey;
   steps: readonly MessageKey[];
   /// The button that goes to the real place in the app.
@@ -39,7 +39,7 @@ export const FEATURES: readonly Feature[] = [
     tryIt: "welcome.music.try",
     icon: "folder-plus",
     tint: "#eaa552",
-    room: 0.4,
+    room: 0.37,
   },
   {
     id: "sidebar",
