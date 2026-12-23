@@ -148,7 +148,7 @@
     border: 1px solid var(--line);
     border-radius: var(--radius-sheet);
     background: color-mix(in srgb, var(--bg) 80%, transparent);
-    backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px) var(--glass-frost,);
     animation: picker-in var(--dur-state) var(--ease-enter);
   }
   @keyframes picker-in {

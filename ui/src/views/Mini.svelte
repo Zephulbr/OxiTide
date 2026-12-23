@@ -272,8 +272,8 @@
     flex-direction: column;
     height: 85vh;
     overflow: hidden;
-    background: var(--surface-1);
-    backdrop-filter: blur(var(--glass-blur));
+    background: var(--panel-fill, var(--surface-1));
+    backdrop-filter: var(--panel-glass, blur(var(--glass-blur)));
     border-top: 1px solid var(--line);
     border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
     animation: sheet-in var(--dur-view) var(--ease-enter) both;

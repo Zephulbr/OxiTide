@@ -1,0 +1,30 @@
+/* The floating panels' glass (spec 2026-12-17, TA-D11): the hover sidebar, the floating queue, the
+   player bar with its seek cap, and the mini player's queue sheet share one recipe, one dim and one
+   blur radius. appearance.svelte.ts writes `--panel-dim` and `--panel-blur` on the root.
+
+   Desktop only: the phone page (remote.html) shares modes.css, so nothing here may move there.
+
+   A look without glass sets none of these, and the panels fall back to their own fills. Linux keeps
+   its panels as they were: WebKitGTK filters every backdrop again on each composite, and whether it
+   applies `url()` in `backdrop-filter` is unchecked. */
+:root[data-mode="atmosphere"]:not([data-platform="linux"]) {
+  --glass-blur: var(--panel-blur);
+  /* The room colour over the blurred page. */
+  --panel-fill: color-mix(in srgb, var(--bg) var(--panel-dim), transparent);
+  /* The page behind, blurred, then held to mid grey by the filter (GlassFilters.svelte), so a white
+     cover never washes out the text. */
+  --panel-glass: blur(var(--glass-blur)) saturate(1.6) url(#glass-panel);
+}
+
+/* The bar and its seek cap are filled alike all the way up, so the cap still continues the bar. The
+   Settings pictures of the look (`data-sample`) draw their bar with it too. */
+:root[data-mode="atmosphere"]:not([data-platform="linux"]),
+:root:not([data-platform="linux"]) [data-sample][data-mode="atmosphere"] {
+  --player-veil-top: color-mix(in srgb, var(--bg) var(--panel-dim), transparent);
+  --player-veil: var(--player-veil-top);
+}
+
+/* Film grain is a setting (owner, 2026-12-22). */
+:root[data-grain="off"] {
+  --flag-grain: 0;
+}

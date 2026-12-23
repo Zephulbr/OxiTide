@@ -581,6 +581,11 @@ export interface ModeLook {
 /// config.rs): one setting for every mode, not part of a look.
 export type SidebarRecordSize = "medium" | "large";
 export type SidebarRecordFade = "long" | "medium";
+/// The floating panels' glass (`PanelGlassDto`): dim in percent, blur in px.
+export interface PanelGlass {
+  dim: number;
+  blur: number;
+}
 /// Studio's dark surfaces (`InstrumentTone` in config.rs; Studio is the
 /// `instrument` mode id).
 export type InstrumentTone = "warm" | "neutral" | "black";
@@ -620,6 +625,11 @@ export interface Config {
     /// The sidebar's playing record (defaults large, long fade).
     sidebar_record_size?: SidebarRecordSize;
     sidebar_record_fade?: SidebarRecordFade;
+    /// Film grain (default on), and the floating panels' glass: dim in percent (10–90, default 55)
+    /// and blur in px (10–60, default 28). One value for every look that has them.
+    grain?: boolean;
+    panel_dim?: number;
+    panel_blur?: number;
     close_to_tray: boolean;
     /// Icons on the output picker rows and the quality menu (default on).
     device_icons?: boolean;
@@ -2195,6 +2205,9 @@ export const api = {
   setRowSeparators: (enabled: boolean) => invoke<void>("set_row_separators", { enabled }),
   setSidebarRecordSize: (size: SidebarRecordSize) => invoke<void>("set_sidebar_record_size", { size }),
   setSidebarRecordFade: (fade: SidebarRecordFade) => invoke<void>("set_sidebar_record_fade", { fade }),
+  setGrain: (enabled: boolean) => invoke<void>("set_grain", { enabled }),
+  /// The floating panels' glass; returns the stored (clamped) values.
+  setPanelGlass: (glass: PanelGlass) => invoke<PanelGlass>("set_panel_glass", { ...glass }),
   setPlayerBarStyle: (style: PanelStyle) => invoke<void>("set_player_bar_style", { style }),
   setQueueStyle: (style: PanelStyle) => invoke<void>("set_queue_style", { style }),
   setSmtc: (enabled: boolean) => invoke<void>("set_smtc", { enabled }),

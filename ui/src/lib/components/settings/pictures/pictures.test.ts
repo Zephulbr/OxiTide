@@ -53,6 +53,34 @@ describe("MiniWindow", () => {
     expect(el.dataset.lit).toBeUndefined();
   });
 
+  it("draws the panels' glass, lights them when it changes, and not when a mode brings it", async () => {
+    vi.useFakeTimers();
+    const { container, rerender } = render(MiniWindow, { close: true, queue: "floating", hover: true });
+    const el = container.querySelector<HTMLElement>(".window")!;
+    expect(el.classList).toContain("close");
+    expect(el.classList).not.toContain("glassy");
+    expect(container.querySelectorAll(".cards > span")).toHaveLength(10);
+    expect(container.querySelector(".rows")).toBeTruthy();
+
+    await rerender({ glass: { dim: 55, blur: 28, grain: true } });
+    expect(el.classList).toContain("glassy");
+    expect(el.dataset.lit).toBeUndefined();
+    expect(container.querySelector(".grainy")).toBeTruthy();
+
+    await rerender({ glass: { dim: 70, blur: 28, grain: false } });
+    expect(el.style.getPropertyValue("--dim")).toBe("70%");
+    expect(el.dataset.lit).toBe("glass");
+    // The rail opens for as long as its glass is lit, so its change shows too.
+    expect(el.classList).toContain("peek");
+    expect(container.querySelector(".grainy")).toBeNull();
+    await wait(LIT_MS);
+    expect(el.dataset.lit).toBeUndefined();
+    expect(el.classList).not.toContain("peek");
+
+    await rerender({ glass: undefined });
+    expect(el.dataset.lit).toBeUndefined();
+  });
+
   it("acts out the panels on hover once, and again under the pointer", async () => {
     vi.useFakeTimers();
     const { container, rerender } = render(MiniWindow, { queue: "docked", hover: false });

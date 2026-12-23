@@ -15,7 +15,7 @@ import localBody from "./components/settings/LocalSourceBody.svelte?raw";
 import libraryBackups from "./components/settings/LibraryBackups.svelte?raw";
 import connectSettings from "./components/settings/ConnectSettings.svelte?raw";
 
-const ctx = { rack: false, studio: false, exclusive: false };
+const ctx = { rack: false, studio: false, grain: false, glassPanels: false, exclusive: false };
 
 describe("settings index", () => {
   it("has unique ids on real tabs", () => {
@@ -88,6 +88,11 @@ describe("searchSettings", () => {
     expect(searchSettings("dynamic color", { ...ctx, rack: true })).toEqual([]);
     expect(searchSettings("amoled", ctx)).toEqual([]);
     expect(searchSettings("amoled", { ...ctx, studio: true })[0].id).toBe("studio-tone");
+    expect(searchSettings("grain", ctx)).toEqual([]);
+    expect(searchSettings("grain", { ...ctx, grain: true })[0].id).toBe("grain");
+    expect(searchSettings("panel blur", ctx)).toEqual([]);
+    expect(searchSettings("panel blur", { ...ctx, glassPanels: true })[0].id).toBe("panel-blur");
+    expect(searchSettings("panel dim", { ...ctx, glassPanels: true })[0].id).toBe("panel-dim");
     expect(searchSettings("exclusive fails", ctx)).toEqual([]);
     expect(searchSettings("exclusive fails", { ...ctx, exclusive: true })[0].id).toBe("exclusive-fallback");
   });

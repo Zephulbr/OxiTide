@@ -38,7 +38,7 @@ current system and must be updated in the same change that alters it.
    (`ModeLook` in `config.rs`, `[ui.looks.<mode>]`): switching modes stores the
    current look under the mode being left and restores the next one's; a mode's
    first visit keeps the look it arrives with. Everything else (theme, tone, cat,
-   queue width) is per user. Typeface `auto` still has per-mode defaults; Rack
+   queue width, grain, the panels' dim and blur) is per user. Typeface `auto` still has per-mode defaults; Rack
    replaces Dynamic colour with Lamp colour, and Tone only shows in Studio.
 
 ## 2. Shared foundations
@@ -53,6 +53,7 @@ current system and must be updated in the same change that alters it.
 | Surfaces | `--surface-1..3`, `--surface-float` | Raised layers; float = menus/popovers |
 | Sunken / raised pair | `--surface-sunken` + `--shadow-sunken`, `--surface-raised` + `--shadow-raised` | A control set into its surface (a shaded well with a `--line` inset) and a plate raised on it, lit from above (owner, 2026-12-16, "more depth"): a 1px light line along its top edge, a crisp 1px contact shadow, a soft 2px/6px drop shadow and a faint light rim; never a glow. The sidebar's Track keys and the choice control (§2.17, §2.18), whose plates both add a 16% accent wash. Light theme: a faint warm well and a near-white plate with a white top edge; Studio Neutral lifts the plate without the warm tint; Studio Black keeps only the top edge and rim (a shadow does not show on black); forced colours: `Canvas`, no shadows |
 | Wells and glass | `--well-deep`, `--inset-deep`, `--lip`, `--glass-fill`, `--shadow-glass` | Fields' deeper well and the open list's glass (§2.19) |
+| Floating panels | `--panel-fill`, `--panel-glass` (`styles/glass.css`) | The hover sidebar, the floating queue, the player bar and the mini player's queue sheet; unset in a look without glass, where each keeps its own fill |
 | Hairlines | `--line`, `--edge-lit` | |
 | Resting depth | `--shadow-panel`, `--shadow-cover` | Neutral dark drop shadows (warm-ink and softer in light); never accent-coloured, so never a glow |
 | Semantic | `--danger`, `--success`, `--warning` | Fixed, never cover-derived |
@@ -2001,6 +2002,16 @@ An option gets a picture when the picture says it faster than words. Two forms, 
     equal-power curves; ReplayGain is two albums of three tracks (`lib/settingsPictures.ts`).
 - Contrast themes: the wells and pictures keep their colours (the page's tokens are system colours
   there) with a `GrayText` frame; the chosen tile is `Highlight`.
+- **Window layout's picture is drawn closer** (2026-12-22, owner): the window at 1000 x 625, so the
+  panels are larger, with ten covers in several colours and lines of text for them to lie over. In a look
+  with glass its panels have their real fill and blur at the picture's scale, and the grain. Moving Panel
+  dim or Panel blur outlines the glass panels in the accent and opens the hover sidebar if that is on.
+- **Rows that belong to a mode open and close in place** (2026-12-22, owner; `lib/expand.ts`): Tone,
+  Dynamic color, Grain, Panel dim and Panel blur grow from nothing in 280ms, or shrink to it, and what is
+  below glides with them; the content fades in once there is room. Reduced motion makes it immediate. To
+  keep it at the display's rate the rows start 50ms after the change, the cover colours' 1200ms fade
+  waits until they have settled, and the buttons take their new text colour at once
+  (`data-switching`, app.css).
 - AutoMix's styles have none until AutoMix2 settles them.
 
 ## 3. Where things live

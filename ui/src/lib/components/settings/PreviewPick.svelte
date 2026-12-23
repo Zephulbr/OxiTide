@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { expand as open } from "../../expand";
 
   /// One setting beside a picture (`Preview`): its name and its control. What a `SettingRow`
   /// says under the name is here the name's tooltip, and text for screen readers.
@@ -9,6 +10,7 @@
     description,
     minor = false,
     tag = "div",
+    expand = false,
     children,
   }: {
     /// Search target: the settings search scrolls to [data-setting=id].
@@ -19,11 +21,13 @@
     minor?: boolean;
     /// "label" makes the name click a switch, as a toggle row does.
     tag?: "div" | "label";
+    /// The pick comes and goes with another setting: it opens and closes in place.
+    expand?: boolean;
     children: Snippet;
   } = $props();
 </script>
 
-<svelte:element this={tag} class="pick" class:minor data-setting={id}>
+<svelte:element this={tag} class="pick" class:minor data-setting={id} transition:open={{ on: expand, gap: 9 }}>
   <span class="key" title={description}>{label}{#if description}<span class="sr-only">{description}</span>{/if}</span>
   <span class="control">{@render children()}</span>
 </svelte:element>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { expand as open } from "../../expand";
 
   /// One setting: label + help text on the left, the control on the right.
   /// `stacked` drops the control onto its own line (sliders, wide editors).
@@ -16,6 +17,7 @@
     stacked = false,
     disabled = false,
     tag = "div",
+    expand = false,
     children,
     below,
   }: {
@@ -26,12 +28,14 @@
     stacked?: boolean;
     disabled?: boolean;
     tag?: "div" | "label";
+    /// The row comes and goes with another setting: it opens and closes in place.
+    expand?: boolean;
     children?: Snippet;
     below?: Snippet;
   } = $props();
 </script>
 
-<svelte:element this={tag} class="row set-row" class:stacked class:disabled data-setting={id}>
+<svelte:element this={tag} class="row set-row" class:stacked class:disabled data-setting={id} transition:open={{ on: expand }}>
   {#if label}
     <div class="text">
       <span class="label">{label}</span>

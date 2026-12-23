@@ -87,7 +87,7 @@
     background:
       linear-gradient(var(--modal-fill), var(--modal-fill)) padding-box,
       var(--edge-lit) border-box;
-    backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: blur(var(--glass-blur)) var(--glass-frost,);
   }
   .panel.form {
     display: flex;

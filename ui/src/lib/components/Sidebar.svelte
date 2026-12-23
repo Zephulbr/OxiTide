@@ -903,7 +903,7 @@
     background:
       linear-gradient(var(--tip-fill), var(--tip-fill)) padding-box,
       var(--edge-lit) border-box;
-    backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+    backdrop-filter: blur(var(--glass-blur)) saturate(1.6) var(--glass-frost,);
     box-shadow: var(--shadow-glass);
     color: var(--text);
     font-size: 12.5px;
@@ -1083,6 +1083,8 @@
     width: var(--sidebar-expanded-width);
     height: calc(100% - var(--player-height));
     align-self: start;
+    background: var(--panel-fill, var(--surface-chrome));
+    backdrop-filter: var(--panel-glass, blur(var(--glass-blur)));
     box-shadow: 12px 0 32px rgba(0, 0, 0, 0.45);
     animation: peek-in var(--dur-state) var(--ease-enter);
   }

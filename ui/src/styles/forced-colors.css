@@ -45,6 +45,8 @@
     --selection-bg: Highlight !important;
     --player-veil-top: Canvas !important;
     --player-veil: Canvas !important;
+    --panel-fill: Canvas !important;
+    --panel-glass: none !important;
     --shadow-panel: none !important;
     --shadow-cover: none !important;
     --glass-blur: 0px !important;

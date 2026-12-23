@@ -27,9 +27,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::artwork::PaletteDto;
 use crate::config::{
-    clamp_catjam_scale, clamp_queue_width, CatjamCoat, Config, CoverShape, Density, DynamicColor,
-    InstrumentTone, ModeLook, PanelStyle, QualityDisplay, RackConfig, SidebarRecordFade,
-    SidebarRecordSize, SourcesConfig, Theme, Typeface, UiMode,
+    clamp_catjam_scale, clamp_panel_blur, clamp_panel_dim, clamp_queue_width, CatjamCoat, Config,
+    CoverShape, Density, DynamicColor, InstrumentTone, ModeLook, PanelStyle, QualityDisplay,
+    RackConfig, SidebarRecordFade, SidebarRecordSize, SourcesConfig, Theme, Typeface, UiMode,
 };
 use crate::library::admin::{self, on_plain_thread, BackupSetDto, NoticesDto};
 use crate::library::playlists::{self, PlaylistDetailDto, PlaylistDto};
@@ -5245,6 +5245,42 @@ pub fn set_sidebar_record_fade(
 }
 
 #[tauri::command]
+pub fn set_grain(state: State<'_, AppState>, enabled: bool) -> Result<(), String> {
+    let mut config = state.config();
+    config.ui.grain = enabled;
+    config.save()?;
+    state.set_config(config);
+    Ok(())
+}
+
+/// The floating panels' glass as stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct PanelGlassDto {
+    pub dim: u32,
+    pub blur: u32,
+}
+
+/// Stores the floating panels' dim (10–90 %) and the glass's blur radius
+/// (10–60 px), clamped, and returns what was stored.
+#[tauri::command]
+pub fn set_panel_glass(
+    state: State<'_, AppState>,
+    dim: u32,
+    blur: u32,
+) -> Result<PanelGlassDto, String> {
+    let mut config = state.config();
+    config.ui.panel_dim = clamp_panel_dim(dim);
+    config.ui.panel_blur = clamp_panel_blur(blur);
+    let stored = PanelGlassDto {
+        dim: config.ui.panel_dim,
+        blur: config.ui.panel_blur,
+    };
+    config.save()?;
+    state.set_config(config);
+    Ok(stored)
+}
+
+#[tauri::command]
 pub fn set_dynamic_color(state: State<'_, AppState>, mode: DynamicColor) -> Result<(), String> {
     let mut config = state.config();
     config.ui.dynamic_color = mode;
@@ -6273,6 +6309,8 @@ mod tests {
         "set_row_separators",
         "set_sidebar_record_size",
         "set_sidebar_record_fade",
+        "set_grain",
+        "set_panel_glass",
         "set_player_bar_style",
         "set_queue_style",
         "set_smtc",

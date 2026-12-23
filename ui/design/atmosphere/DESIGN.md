@@ -29,9 +29,23 @@ art, now-playing mark — AR-4), artwork reactivity. Do not add a fifth.
 | `--bg` | `#17120e` (Warm Graphite) | `#f6f1ea` (warm paper) |
 | `--surface-1/2/3` | warm white alphas .05/.07/.09 | warm ink alphas .045/.065/.085 |
 | `--surface-float` | `rgba(23,18,14,.82)` | `rgba(250,246,240,.94)` |
-| `--glass-blur` / `--overlay-blur` | 18px / 8px | same |
+| `--glass-blur` / `--overlay-blur` | the Panel blur setting, 28px (18px on Linux and the phone) / 8px | same |
+| `--panel-fill` | `--bg` at the Panel dim setting, 55% | same |
+| `--panel-glass` | `blur`, `saturate(1.6)`, then the cap `0 .5` | the cap `.5 1` |
 | `--accent` | `--dyn-primary` (cover) | `--dyn-primary` (light-room extraction) |
 | flags | backdrop art, glass blur, grain, disc spin, wave seek, dynamic colour, ambient motion: **on** | same |
+
+**The floating panels share one glass** (owner, 2026-12-22; spec
+`2026-12-17-oxitide-translucent-atmosphere-design.md`, TA-D11; `styles/glass.css`): the hover sidebar, the
+floating queue (card and narrow-window overlay), the player bar with its seek cap, and the mini player's
+queue sheet. The room colour lies over the blurred page at the **Panel dim** (10–90%), and the **Panel
+blur** (10–60px) is the radius of all glass, so menus, dialogs and toasts follow it; they keep their own
+fills. An SVG filter (`GlassFilters.svelte`) holds the blurred page to mid grey on the text's side, so a
+white cover cannot wash out the text: about 3.8:1 for muted text at 55%, calculated. The cap is a straight
+line per channel, which keeps a cover's hue. The docked sidebar and queue are not floating and keep
+`--surface-chrome`. Linux keeps the earlier panels until its own pass.
+
+**Grain is a setting** (owner, 2026-12-22), on by default. Its strength stays fixed.
 
 Dynamic colour: three roles (Primary, Secondary, Tertiary) + backdrop wash, guarded by a
 contrast chain (structural scrim minimums + per-cover composite-ceiling clamping).
@@ -52,9 +66,9 @@ take `--accent`.
   panel styles): a 76px rounded bar over the main column, its seek running round the
   top corners, the queue as a card over the
   page.
-- Player bar (`PlayerBar.svelte`): the glass is filled with `--player-veil`, warm graphite
-  deepening toward the bottom edge (.66 → .86) so bright covers behind it cannot wash out
-  its text (opaque modes use `--surface-2`; light theme a paper version). Left: a 64px
+- Player bar (`PlayerBar.svelte`): the shared panel glass (§2), filled evenly through
+  `--player-veil` (opaque modes use `--surface-2`; Linux and the phone keep warm graphite
+  deepening toward the bottom edge, .66 → .86). Left: a 64px
   cover, then title (15px) / artist (12px) / a "From …" line (11px muted: a 9.5px
   uppercase eyebrow — From album, From playlist, From mix, From artist, From search, or
   plain From — then the source's name as a name link that opens it; when that page is

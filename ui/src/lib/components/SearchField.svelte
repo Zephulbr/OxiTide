@@ -388,7 +388,7 @@
     background:
       linear-gradient(var(--suggest-fill), var(--suggest-fill)) padding-box,
       var(--edge-lit) border-box;
-    backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: blur(var(--glass-blur)) var(--glass-frost,);
     box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
   }
   .suggest-head {

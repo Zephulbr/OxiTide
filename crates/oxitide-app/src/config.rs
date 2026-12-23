@@ -718,6 +718,18 @@ pub fn clamp_queue_width(px: u32) -> u32 {
     px.clamp(260, 420)
 }
 
+/// The floating panels' dim in percent (TA-D11). Under 10 the text over the
+/// page gets hard to read.
+pub fn clamp_panel_dim(percent: u32) -> u32 {
+    percent.clamp(10, 90)
+}
+
+/// The glass's blur radius in px (TA-D11). With no blur the text behind a panel
+/// would show through sharp.
+pub fn clamp_panel_blur(px: u32) -> u32 {
+    px.clamp(10, 60)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiConfig {
@@ -749,6 +761,14 @@ pub struct UiConfig {
     /// The sidebar's playing record, one setting for every mode (not a look).
     pub sidebar_record_size: SidebarRecordSize,
     pub sidebar_record_fade: SidebarRecordFade,
+    /// Film grain over the background, in the looks that have it; default on.
+    /// One setting for all of them, as the two below (not a look).
+    pub grain: bool,
+    /// The floating panels' glass (the hover sidebar, the floating queue, the
+    /// player bar; TA-D11): percent of room colour over the blurred page
+    /// (10–90), and the blur radius of all glass in px (10–60).
+    pub panel_dim: u32,
+    pub panel_blur: u32,
     /// Close hides the window to the tray instead of exiting (QoL-D3).
     pub close_to_tray: bool,
     /// Icons on the output picker's rows and the quality menu; default on.
@@ -924,6 +944,9 @@ impl Default for UiConfig {
             row_separators: true,
             sidebar_record_size: SidebarRecordSize::Large,
             sidebar_record_fade: SidebarRecordFade::Long,
+            grain: true,
+            panel_dim: 55,
+            panel_blur: 28,
             close_to_tray: true,
             device_icons: true,
             language: SYSTEM_LANGUAGE.to_string(),
@@ -1370,6 +1393,9 @@ mod tests {
                 row_separators: false,
                 sidebar_record_size: SidebarRecordSize::Medium,
                 sidebar_record_fade: SidebarRecordFade::Medium,
+                grain: false,
+                panel_dim: 70,
+                panel_blur: 40,
                 close_to_tray: true,
                 device_icons: false,
                 language: "el".into(),
@@ -2115,7 +2141,34 @@ duration_ms = 4000
         assert_eq!(config.ui.queue_width, 320);
         assert_eq!(config.ui.sidebar_record_size, SidebarRecordSize::Large);
         assert_eq!(config.ui.sidebar_record_fade, SidebarRecordFade::Long);
+        assert!(config.ui.grain);
+        assert_eq!((config.ui.panel_dim, config.ui.panel_blur), (55, 28));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn panel_glass_is_clamped() {
+        assert_eq!(clamp_panel_dim(0), 10);
+        assert_eq!(clamp_panel_dim(55), 55);
+        assert_eq!(clamp_panel_dim(100), 90);
+        assert_eq!(clamp_panel_blur(0), 10);
+        assert_eq!(clamp_panel_blur(28), 28);
+        assert_eq!(clamp_panel_blur(200), 60);
+    }
+
+    /// Grain and the panels' glass are one value for every mode, so a switch
+    /// leaves them alone.
+    #[test]
+    fn a_mode_switch_keeps_grain_and_panel_glass() {
+        let mut ui = UiConfig {
+            grain: false,
+            panel_dim: 30,
+            panel_blur: 14,
+            ..UiConfig::default()
+        };
+        ui.switch_mode(UiMode::Instrument);
+        ui.switch_mode(UiMode::Atmosphere);
+        assert_eq!((ui.grain, ui.panel_dim, ui.panel_blur), (false, 30, 14));
     }
 
     /// Review Focus: queue width is clamped to the spec range on both sides.

@@ -12,7 +12,7 @@
 
 <script lang="ts">
   import { untrack, type Snippet } from "svelte";
-  import type { InstrumentTone, PanelStyle } from "../../../api";
+  import type { InstrumentTone, PanelGlass, PanelStyle } from "../../../api";
 
   /// OxiTide's window in miniature, from its real proportions (a 1280 x 800 window: the 248px
   /// sidebar, the 320px queue, the 80px player bar, the 12px float gap). It shows either the
@@ -27,6 +27,8 @@
     queue = null,
     hover = false,
     search = false,
+    close = false,
+    glass,
     children,
   }: {
     look?: { mode: "atmosphere" | "instrument"; tone?: InstrumentTone; theme: "dark" | "light" };
@@ -38,22 +40,32 @@
     hover?: boolean;
     /// The search field at the top right of Home.
     search?: boolean;
+    /// Drawn at the proportions of a 1000 x 625 window, so the panels are larger, with covers and
+    /// text for them to lie over (Window layout; owner, 2026-12-22).
+    close?: boolean;
+    /// The floating panels' real glass at the picture's scale, and the grain over it all.
+    glass?: PanelGlass & { grain: boolean };
     /// Another page in place of Home; it has the window to itself, as Now Playing does.
     children?: Snippet;
   } = $props();
 
-  type Part = "bar" | "queue" | "search";
+  type Part = "bar" | "queue" | "search" | "glass";
   /// A new object for each change, so a second one starts the time again.
   let lit = $state.raw<{ part: Part } | null>(null);
   /// The step of `HOVER_STEPS` being shown, or -1.
   let step = $state(-1);
   const act = $derived(HOVER_STEPS[step]?.at);
 
-  let before = untrack(() => ({ bar, queue, search, hover }));
+  /// Dim and blur as one value: a change of either lights the glass panels' edges. Empty without
+  /// glass, so a mode that brings it or takes it away lights nothing.
+  const pane = $derived(glass ? `${glass.dim}/${glass.blur}` : "");
+  let before = untrack(() => ({ bar, queue, search, hover, glass: pane }));
   $effect.pre(() => {
-    const now = { bar, queue, search, hover };
+    const now = { bar, queue, search, hover, glass: pane };
     untrack(() => {
-      const part = (["bar", "queue", "search"] as const).find((key) => now[key] !== before[key]);
+      const part = (["bar", "queue", "search", "glass"] as const).find(
+        (key) => now[key] !== before[key] && now[key] !== "" && before[key] !== "",
+      );
       if (part && !children) lit = { part };
       if (now.hover !== before.hover) step = now.hover ? 0 : -1;
       before = now;
@@ -74,6 +86,11 @@
 
 <span
   class="window"
+  class:close
+  class:glassy={glass !== undefined}
+  class:peek={hover && lit?.part === "glass"}
+  style:--dim={glass ? `${glass.dim}%` : undefined}
+  style:--blur={glass?.blur}
   class:bar-floats={bar === "floating"}
   class:queue-docks={queue === "docked"}
   class:queue-floats={queue === "floating"}
@@ -103,7 +120,8 @@
     <span class="side lines"></span>
     <span class="page">
       <span class="field"></span>
-      <span class="cards">{#each { length: 8 } as _, i (i)}<span></span>{/each}</span>
+      <span class="cards">{#each { length: close ? 10 : 8 } as _, i (i)}<span></span>{/each}</span>
+      {#if close}<span class="rows"></span>{/if}
     </span>
     <span class="queue lines"></span>
   {/if}
@@ -112,6 +130,7 @@
     <span class="open lines"></span>
     <svg class="pointer" viewBox="0 0 24 24" width="15" height="15"><path d="M5 2l14 11-6.5.8L9 20z" /></svg>
   {/if}
+  {#if glass?.grain}<span class="grainy"></span>{/if}
 </span>
 
 <style>
@@ -377,6 +396,99 @@
   }
   .at-queue .pointer {
     left: 93%;
+  }
+  /* The window at 1000 x 625. `--u` is one of its pixels. */
+  .window.close {
+    --side: 24.8%;
+    --rail: 6.4%;
+    --queue: 32%;
+    --bar: 12.8%;
+    --gap-x: 1.2%;
+    --gap-y: 1.9%;
+    --u: calc(100cqw / 1000);
+    container-type: inline-size;
+  }
+  .window.close .cards,
+  .window.close.queue-docks:not(.acting) .cards {
+    top: calc(var(--u) * 37);
+    left: calc(var(--u) * 32);
+    grid-template-columns: repeat(5, calc(var(--u) * 168));
+    gap: calc(var(--u) * 32);
+    width: auto;
+  }
+  .window.close.search .cards,
+  .window.close.search.queue-docks:not(.acting) .cards {
+    top: calc(var(--u) * 104);
+  }
+  /* Other covers, so what lies behind the panels has colours of its own. */
+  .window.close .cards > span {
+    opacity: 1;
+  }
+  .close .cards > span:nth-child(3n + 2) {
+    background: linear-gradient(200deg, #d8dde0, #6d8f98);
+  }
+  .close .cards > span:nth-child(4n) {
+    background: linear-gradient(160deg, #c6525d, #40233e);
+  }
+  .close .cards > span:nth-child(7) {
+    background: linear-gradient(200deg, #e9c46a, #8f5a2c);
+  }
+  .rows {
+    --rest: transparent 0 calc(var(--u) * 56);
+    top: calc(var(--u) * 440);
+    right: calc(var(--u) * 12);
+    bottom: 0;
+    left: calc(var(--u) * 32);
+    overflow: hidden;
+    background:
+      repeating-linear-gradient(var(--text) 0 calc(var(--u) * 14), var(--rest)) 0 0 / 30% 100% no-repeat,
+      repeating-linear-gradient(var(--text-muted) 0 calc(var(--u) * 14), var(--rest)) 56% 0 / 20% 100% no-repeat,
+      repeating-linear-gradient(var(--text-muted) 0 calc(var(--u) * 14), var(--rest)) 92% 0 / 14% 100% no-repeat;
+    opacity: 0.8;
+    transition: top var(--glide);
+  }
+  .search .rows {
+    top: calc(var(--u) * 506);
+  }
+  .window.close .field {
+    top: calc(var(--u) * 28);
+    right: calc(var(--u) * 32);
+    width: calc(var(--u) * 260);
+    height: calc(var(--u) * 48);
+  }
+  .window.close.queue-floats:not(.acting) .field {
+    right: calc(var(--u) * 364);
+  }
+  /* The panels' real glass (glass.css), at the picture's scale. */
+  .glassy .bar,
+  .glassy .open,
+  .glassy.queue-floats .queue,
+  .glassy.at-queue .queue {
+    --pane: color-mix(in srgb, var(--bg) var(--dim), transparent);
+    background: var(--pane);
+    backdrop-filter: blur(calc(var(--u) * var(--blur))) saturate(1.6) url(#glass-panel);
+  }
+  .glassy .bar {
+    background: linear-gradient(var(--accent), var(--accent)) 0 0 / 42% 2px no-repeat, var(--pane);
+  }
+  .glassy[data-lit="glass"] .bar,
+  .glassy[data-lit="glass"] .open,
+  .glassy[data-lit="glass"].queue-floats .queue {
+    --fade: var(--dur-micro);
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+  }
+  .open {
+    transition: width var(--glide), bottom var(--glide), opacity var(--glide), box-shadow var(--fade, 600ms) var(--ease-in-out);
+  }
+  .peek .open {
+    width: var(--side);
+    opacity: 1;
+  }
+  /* Stronger than the app's 4.5 %, or it would not show at this size. */
+  .grainy {
+    inset: 0;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+    opacity: 0.15;
   }
   @media (prefers-reduced-motion: reduce) {
     .window,

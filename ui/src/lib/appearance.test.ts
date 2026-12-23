@@ -3,6 +3,7 @@ import { api } from "./api";
 import {
   appearance,
   clampLampBrightness,
+  clampPanelGlass,
   clampQueueWidth,
   clampZoom,
   createAppearance,
@@ -29,6 +30,8 @@ vi.mock("./api", () => ({
     setQueueStyle: vi.fn(),
     setSidebarRecordSize: vi.fn(),
     setSidebarRecordFade: vi.fn(),
+    setGrain: vi.fn(),
+    setPanelGlass: vi.fn(),
   },
 }));
 
@@ -440,6 +443,97 @@ describe("sidebar record", () => {
     await expect(appearance.setSidebarRecordFade("medium")).rejects.toThrow("disk full");
     expect(appearance.sidebarRecordSize).toBe("large");
     expect(appearance.sidebarRecordFade).toBe("long");
+  });
+});
+
+describe("grain and the panels' glass", () => {
+  let vars: Record<string, string>;
+  let dataset: Record<string, string>;
+  beforeEach(() => {
+    vars = {};
+    dataset = {};
+    vi.stubGlobal("window", { matchMedia: () => ({ matches: false, addEventListener: () => {} }) });
+    vi.stubGlobal("document", {
+      documentElement: { dataset, style: { setProperty: (k: string, v: string) => (vars[k] = v) } },
+    });
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: vi.fn() });
+    vi.mocked(api.setUiMode).mockResolvedValue(undefined as never);
+    vi.mocked(api.setGrain).mockResolvedValue(undefined);
+    vi.mocked(api.setPanelGlass).mockImplementation(async (glass) => glass);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
+
+  it("clamps to the backend's ranges and fills what is missing", () => {
+    expect(clampPanelGlass({})).toEqual({ dim: 55, blur: 28 });
+    expect(clampPanelGlass({ dim: 0, blur: 400 })).toEqual({ dim: 10, blur: 60 });
+    expect(clampPanelGlass({ dim: 100, blur: 0 })).toEqual({ dim: 90, blur: 10 });
+    expect(clampPanelGlass({ dim: Number.NaN, blur: 14.4 })).toEqual({ dim: 55, blur: 14 });
+  });
+
+  it("starts on the defaults and reads the config", async () => {
+    vi.mocked(api.getConfig).mockResolvedValue({
+      ui: { mode: "atmosphere", theme: "dark", grain: false, panel_dim: 30, panel_blur: 14 },
+    } as never);
+    const a = createAppearance();
+    expect(a.grain).toBe(true);
+    expect(a.panelGlass).toEqual({ dim: 55, blur: 28 });
+    await a.init();
+    expect(a.grain).toBe(false);
+    expect(a.panelGlass).toEqual({ dim: 30, blur: 14 });
+    expect(dataset.grain).toBe("off");
+    expect(vars["--panel-dim"]).toBe("30%");
+    expect(vars["--panel-blur"]).toBe("14px");
+  });
+
+  it("shows grain and panel glass only in Atmosphere, and keeps both choices in the others", async () => {
+    vi.mocked(api.getConfig).mockResolvedValue({ ui: { mode: "atmosphere", theme: "dark" } } as never);
+    const a = createAppearance();
+    await a.init();
+    expect([a.grain, a.glassPanels]).toEqual([true, true]);
+    await a.setMode("instrument");
+    expect([a.grain, a.glassPanels, a.grainSetting]).toEqual([false, false, true]);
+  });
+
+  it("previews without storing, stores on commit, and goes back when that fails", async () => {
+    const a = createAppearance();
+    a.previewPanelGlass({ dim: 80 });
+    a.previewPanelGlass({ dim: 85 });
+    expect(vars["--panel-dim"]).toBe("85%");
+    expect(api.setPanelGlass).not.toHaveBeenCalled();
+    await a.setPanelGlass({ dim: 90 });
+    expect(api.setPanelGlass).toHaveBeenCalledWith({ dim: 90, blur: 28 });
+    vi.mocked(api.setPanelGlass).mockRejectedValueOnce(new Error("disk full"));
+    a.previewPanelGlass({ blur: 50 });
+    await expect(a.setPanelGlass({ blur: 60 })).rejects.toThrow("disk full");
+    // Not the value the slider passed on its way: the last one that was stored.
+    expect(a.panelGlass).toEqual({ dim: 90, blur: 28 });
+    expect(vars["--panel-blur"]).toBe("28px");
+  });
+
+  it("puts grain back when it cannot be stored", async () => {
+    const a = createAppearance();
+    await a.setGrain(false);
+    expect(dataset.grain).toBe("off");
+    vi.mocked(api.setGrain).mockRejectedValueOnce(new Error("disk full"));
+    await expect(a.setGrain(true)).rejects.toThrow("disk full");
+    expect(a.grainSetting).toBe(false);
+    expect(dataset.grain).toBe("off");
+  });
+
+  it("marks a mode change while the rows move, and only a change", async () => {
+    vi.useFakeTimers();
+    const a = createAppearance();
+    await a.setMode("atmosphere");
+    expect("switching" in dataset).toBe(false);
+    await a.setMode("rack");
+    expect("switching" in dataset).toBe(true);
+    vi.runAllTimers();
+    expect("switching" in dataset).toBe(false);
+    vi.useRealTimers();
   });
 });
 

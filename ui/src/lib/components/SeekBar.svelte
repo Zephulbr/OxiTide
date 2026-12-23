@@ -241,7 +241,7 @@
     top: -1.8px;
     height: 10.8px;
     background: var(--player-veil-top);
-    backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: var(--panel-glass, blur(var(--glass-blur)));
     clip-path: url(#seek-cap-clip);
     transform-origin: bottom;
     transition: transform var(--dur-reveal) var(--ease-enter);

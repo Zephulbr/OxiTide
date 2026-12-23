@@ -59,7 +59,7 @@
     background:
       linear-gradient(var(--surface-3), var(--surface-3)) padding-box,
       var(--edge-lit) border-box;
-    backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: blur(var(--glass-blur)) var(--glass-frost,);
     box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
     animation: toast-in var(--dur-view) cubic-bezier(0.2, 0.9, 0.3, 1.2);
   }

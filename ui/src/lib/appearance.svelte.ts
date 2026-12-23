@@ -1,8 +1,10 @@
 import {
-  api, type AnalyzerStyle, type CatjamCoat, type InstrumentTone, type ModeLook, type PanelStyle,
-  type RackSettings, type SidebarRecordFade, type SidebarRecordSize,
+  api, type AnalyzerStyle, type CatjamCoat, type InstrumentTone, type ModeLook, type PanelGlass,
+  type PanelStyle, type RackSettings, type SidebarRecordFade, type SidebarRecordSize,
 } from "./api";
 import { DEFAULT_CATJAM_SCALE, DEFAULT_COAT, clampCatjamScale, isCoat } from "./catjamSprite";
+import { switching } from "./expand";
+import { linux } from "./frameGate";
 import { language } from "./language.svelte";
 import {
   MODE_STORAGE_KEY, readMirror, readThemeMirror, resolveTheme, TONE_STORAGE_KEY, writeMirror,
@@ -51,6 +53,22 @@ function themeStorage(): Storage | undefined {
 
 export function clampQueueWidth(px: number): number {
   return Math.min(QUEUE_WIDTH_MAX, Math.max(QUEUE_WIDTH_MIN, Math.round(px)));
+}
+
+/// The floating panels' glass (TA-D11): how much room colour lies over the blurred page, in
+/// percent, and the blur radius, in px.
+export const PANEL_DIM = { min: 10, max: 90, step: 5 } as const;
+export const PANEL_BLUR = { min: 10, max: 60, step: 2 } as const;
+export const DEFAULT_PANEL_GLASS: PanelGlass = { dim: 55, blur: 28 };
+
+/// Mirrors `clamp_panel_dim` and `clamp_panel_blur` in `config.rs`.
+export function clampPanelGlass(glass: Partial<PanelGlass>): PanelGlass {
+  const within = (value: number | undefined, { min, max }: { min: number; max: number }, fallback: number) =>
+    typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback;
+  return {
+    dim: within(glass.dim, PANEL_DIM, DEFAULT_PANEL_GLASS.dim),
+    blur: within(glass.blur, PANEL_BLUR, DEFAULT_PANEL_GLASS.blur),
+  };
 }
 
 /// Interface zoom (v1.1 spec §12, A-5): 80–150 % in steps of 10.
@@ -133,8 +151,13 @@ export interface Appearance {
   /// The stored choice, before Rack turns it off.
   readonly dynamicColorSetting: DynamicColorSetting;
   readonly backdropArt: boolean;
+  /// The floating panels share one glass that Settings can tune (glass.css); not on Linux.
   readonly glassPanels: boolean;
+  readonly panelGlass: PanelGlass;
+  /// Film grain is on screen: the look has it and the setting is on.
   readonly grain: boolean;
+  /// The stored choice, whatever the look.
+  readonly grainSetting: boolean;
   readonly discSpin: boolean;
   readonly waveSeek: boolean;
   readonly ambientMotion: boolean;
@@ -172,6 +195,10 @@ export interface Appearance {
   setRowSeparators(enabled: boolean): Promise<void>;
   setSidebarRecordSize(size: SidebarRecordSize): Promise<void>;
   setSidebarRecordFade(fade: SidebarRecordFade): Promise<void>;
+  setGrain(enabled: boolean): Promise<void>;
+  /// Shows a value while its slider moves; `setPanelGlass` stores it.
+  previewPanelGlass(patch: Partial<PanelGlass>): void;
+  setPanelGlass(patch: Partial<PanelGlass>): Promise<void>;
   setPlayerBarStyle(style: PanelStyle): Promise<void>;
   setQueueStyle(style: PanelStyle): Promise<void>;
 }
@@ -216,6 +243,10 @@ export function createAppearance(): Appearance {
   let rowSeparators = $state(true);
   let sidebarRecordSize = $state<SidebarRecordSize>("large");
   let sidebarRecordFade = $state<SidebarRecordFade>("long");
+  let grain = $state(true);
+  let panelGlass = $state<PanelGlass>(DEFAULT_PANEL_GLASS);
+  /// The last stored glass, for a slider whose value could not be saved.
+  let storedGlass = DEFAULT_PANEL_GLASS;
   let playerBarStyle = $state<PanelStyle>("docked");
   let queueStyle = $state<PanelStyle>("docked");
   let rack = $state<RackSettings>(defaultRackSettings());
@@ -231,6 +262,9 @@ export function createAppearance(): Appearance {
     root.style.colorScheme = mode === "rack" ? "dark" : resolved;
     root.dataset.density = density;
     root.dataset.rowLines = rowSeparators ? "on" : "off";
+    root.dataset.grain = grain ? "on" : "off";
+    root.style.setProperty("--panel-dim", `${panelGlass.dim}%`);
+    root.style.setProperty("--panel-blur", `${panelGlass.blur}px`);
     root.style.setProperty("--font-ui", fontStack(resolveTypeface(typefaceSetting, mode), customTypeface));
     root.style.setProperty("--queue-width", `${queueWidth}px`);
   }
@@ -269,6 +303,8 @@ export function createAppearance(): Appearance {
       rowSeparators = config.ui.row_separators ?? true;
       if (isRecordSize(config.ui.sidebar_record_size)) sidebarRecordSize = config.ui.sidebar_record_size;
       if (isRecordFade(config.ui.sidebar_record_fade)) sidebarRecordFade = config.ui.sidebar_record_fade;
+      grain = config.ui.grain ?? true;
+      storedGlass = panelGlass = clampPanelGlass({ dim: config.ui.panel_dim, blur: config.ui.panel_blur });
       if (isPanelStyle(config.ui.player_bar_style)) playerBarStyle = config.ui.player_bar_style;
       if (isPanelStyle(config.ui.queue_style)) queueStyle = config.ui.queue_style;
       if (config.rack) rack = { ...defaultRackSettings(), ...config.rack };
@@ -400,6 +436,38 @@ export function createAppearance(): Appearance {
     }
   }
 
+  async function setGrain(enabled: boolean): Promise<void> {
+    const previous = grain;
+    grain = enabled;
+    apply();
+    try {
+      await api.setGrain(enabled);
+    } catch (error) {
+      grain = previous;
+      apply();
+      throw error;
+    }
+  }
+
+  function previewPanelGlass(patch: Partial<PanelGlass>) {
+    panelGlass = clampPanelGlass({ ...panelGlass, ...patch });
+    apply();
+  }
+
+  /// The stored (clamped) values win; a failed save goes back to the last stored ones.
+  async function setPanelGlass(patch: Partial<PanelGlass>): Promise<void> {
+    previewPanelGlass(patch);
+    try {
+      storedGlass = clampPanelGlass((await api.setPanelGlass(panelGlass)) ?? panelGlass);
+    } catch (error) {
+      panelGlass = storedGlass;
+      apply();
+      throw error;
+    }
+    panelGlass = storedGlass;
+    apply();
+  }
+
   async function setPlayerBarStyle(style: PanelStyle): Promise<void> {
     const previous = playerBarStyle;
     playerBarStyle = style;
@@ -477,8 +545,10 @@ export function createAppearance(): Appearance {
     get dynamicColor() { return resolveDynamicColor(dynamicColorSetting, mode); },
     get dynamicColorSetting() { return dynamicColorSetting; },
     get backdropArt() { return mode === "atmosphere"; },
-    get glassPanels() { return mode === "atmosphere"; },
-    get grain() { return mode === "atmosphere"; },
+    get glassPanels() { return mode === "atmosphere" && !linux; },
+    get panelGlass() { return panelGlass; },
+    get grain() { return mode === "atmosphere" && grain; },
+    get grainSetting() { return grain; },
     get discSpin() { return mode === "atmosphere" && !reducedMotion; },
     // A static SVG (no frame loop): Studio gets it too; Rack has its own seek.
     get waveSeek() { return mode !== "rack"; },
@@ -495,6 +565,7 @@ export function createAppearance(): Appearance {
     setRack,
     setZoom,
     setMode: (m) => {
+      if (m !== mode) switching();
       mode = m;
       writeMirror(themeStorage(), MODE_STORAGE_KEY, m);
       return persist(async () => {
@@ -523,6 +594,9 @@ export function createAppearance(): Appearance {
     setRowSeparators,
     setSidebarRecordSize,
     setSidebarRecordFade,
+    setGrain,
+    previewPanelGlass,
+    setPanelGlass,
     setPlayerBarStyle,
     setQueueStyle,
   };

@@ -1199,7 +1199,7 @@
     border: 1px solid var(--line);
     border-radius: var(--radius-control);
     background: var(--surface-float);
-    backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: blur(var(--glass-blur)) var(--glass-frost,);
     box-shadow: var(--shadow-panel);
     font-size: calc(var(--font-body-size) + 1px);
   }

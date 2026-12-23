@@ -7,7 +7,8 @@
 /// can measure 32 ms, and a tighter step waited for a third (~21 fps).
 const LINUX_STEP_MS = 1000 / 30 - 4;
 
-const linux =
+/// The first-frame script (index.html) marks WebKitGTK on the root.
+export const linux =
   typeof document !== "undefined" && document.documentElement.dataset.platform === "linux";
 
 /// Whether this platform gates its loops (Linux). A turn that a compositor

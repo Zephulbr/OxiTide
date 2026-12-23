@@ -19,13 +19,16 @@ export interface SettingEntry extends EntryText {
   id: string;
   tab: SettingsTab;
   en: EntryText;
-  needs?: "rack" | "notRack" | "studio" | "exclusive";
+  needs?: "rack" | "notRack" | "studio" | "grain" | "glassPanels" | "exclusive";
 }
 
 export interface SearchContext {
   rack: boolean;
   /// Studio mode (`instrument`): its Tone row is on the page.
   studio: boolean;
+  /// The look has film grain, and floating panels with glass (Atmosphere): their rows are there.
+  grain: boolean;
+  glassPanels: boolean;
   exclusive: boolean;
 }
 
@@ -79,12 +82,15 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   e("mode", "appearance", "settings.section.lookAndFeel", "settings.mode.label", "settings.keywords.mode"),
   e("studio-tone", "appearance", "settings.section.lookAndFeel", "settings.studioTone.label", "settings.keywords.studioTone", "studio"),
   e("dynamic-color", "appearance", "settings.section.lookAndFeel", "settings.dynamicColor.label", "settings.keywords.dynamicColor", "notRack"),
+  e("grain", "appearance", "settings.section.lookAndFeel", "settings.grain.label", "settings.keywords.grain", "grain"),
   e("language", "appearance", "settings.section.languageAndText", "settings.language.label", "settings.keywords.language"),
   e("typeface", "appearance", "settings.section.languageAndText", "settings.typeface.label", "settings.keywords.typeface"),
   e("zoom", "appearance", "settings.section.languageAndText", "settings.zoom.label", "settings.keywords.zoom"),
   e("player-bar-style", "appearance", "settings.section.windowLayout", "settings.playerBarStyle.label", "settings.keywords.playerBarStyle", "notRack"),
   e("queue-style", "appearance", "settings.section.windowLayout", "settings.queueStyle.label", "settings.keywords.queueStyle", "notRack"),
   e("hover-panels", "appearance", "settings.section.windowLayout", "settings.hoverPanels.label", "settings.keywords.hoverPanels", "notRack"),
+  e("panel-dim", "appearance", "settings.section.windowLayout", "settings.panelDim.label", "settings.keywords.panelDim", "glassPanels"),
+  e("panel-blur", "appearance", "settings.section.windowLayout", "settings.panelBlur.label", "settings.keywords.panelBlur", "glassPanels"),
   e("home-search", "appearance", "settings.section.windowLayout", "settings.homeSearch.label", "settings.keywords.homeSearch"),
   e("density", "appearance", "settings.section.trackLists", "settings.density.label", "settings.keywords.density"),
   e("row-separators", "appearance", "settings.section.trackLists", "settings.rowSeparators.label", "settings.keywords.rowSeparators"),
@@ -183,6 +189,8 @@ function visible(entry: SettingEntry, ctx: SearchContext): boolean {
   if (entry.needs === "rack") return ctx.rack;
   if (entry.needs === "notRack") return !ctx.rack;
   if (entry.needs === "studio") return ctx.studio;
+  if (entry.needs === "grain") return ctx.grain;
+  if (entry.needs === "glassPanels") return ctx.glassPanels;
   if (entry.needs === "exclusive") return ctx.exclusive;
   return true;
 }

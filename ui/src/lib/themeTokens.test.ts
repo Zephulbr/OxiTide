@@ -79,7 +79,7 @@ describe("Windows contrast themes (A-3)", () => {
     for (const name of [
       "bg", "text", "text-muted", "accent", "on-accent", "line",
       "surface-1", "surface-2", "surface-3", "surface-float", "surface-chrome",
-      "selection-bg", "player-veil-top", "player-veil",
+      "selection-bg", "player-veil-top", "player-veil", "panel-fill",
     ]) {
       const match = forced.match(new RegExp(`--${name}:\\s*([A-Za-z]+) !important;`));
       expect(match, name).not.toBeNull();

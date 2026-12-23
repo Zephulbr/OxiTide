@@ -33,6 +33,7 @@
   import ToastHost from "./lib/components/ToastHost.svelte";
   import TrackAnnouncer from "./lib/components/TrackAnnouncer.svelte";
   import DragGhost from "./lib/components/DragGhost.svelte";
+  import GlassFilters from "./lib/components/GlassFilters.svelte";
   import { dragDrop } from "./lib/dragDrop.svelte";
   import ContextMenu from "./lib/components/ContextMenu.svelte";
   import { dialogs } from "./lib/dialogs.svelte";
@@ -1227,6 +1228,7 @@
 {#if cast.quit !== null}
   <CastQuitDialog device={cast.quit} onanswer={(choice, remember) => void cast.answerQuit(choice, remember)} />
 {/if}
+<GlassFilters />
 <ToastHost {toasts} />
 <TrackAnnouncer />
 <DragGhost />

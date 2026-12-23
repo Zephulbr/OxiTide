@@ -251,7 +251,7 @@
     background:
       linear-gradient(var(--menu-fill), var(--menu-fill)) padding-box,
       var(--edge-lit) border-box;
-    backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+    backdrop-filter: blur(var(--glass-blur)) saturate(1.6) var(--glass-frost,);
     box-shadow: var(--shadow-glass);
     outline: none;
     transform-origin: top left;

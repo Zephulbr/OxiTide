@@ -5,6 +5,8 @@ import "./styles/modes.css";
 import "./styles/themes.css";
 import "./styles/fonts.css";
 import "./app.css";
+// The floating panels' glass: the desktop's own, so the phone page (which shares modes.css) keeps its look.
+import "./styles/glass.css";
 // Last, so Rack's [data-mode] rewrites win over the light theme's tokens.
 import "./styles/rack.css";
 // Windows contrast themes map the tokens to system colours over every mode.

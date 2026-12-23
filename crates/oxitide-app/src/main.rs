@@ -820,6 +820,8 @@ fn main() {
             commands::set_row_separators,
             commands::set_sidebar_record_size,
             commands::set_sidebar_record_fade,
+            commands::set_grain,
+            commands::set_panel_glass,
             commands::set_player_bar_style,
             commands::set_queue_style,
             commands::set_smtc,

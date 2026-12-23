@@ -77,6 +77,8 @@
     type CoverShape,
     type TypefaceSetting,
     type UiMode,
+    PANEL_BLUR,
+    PANEL_DIM,
     ZOOM_MAX,
     ZOOM_MIN,
     ZOOM_STEP,
@@ -1058,6 +1060,8 @@
         scope={{
           rack: appearance.mode === "rack",
           studio: appearance.mode === "instrument",
+          grain: appearance.mode === "atmosphere",
+          glassPanels: appearance.glassPanels,
           exclusive: anyExclusive,
         }}
         onselect={jumpTo}
@@ -1162,7 +1166,7 @@
                 <SettingRow
                   id="studio-tone" label={t("settings.studioTone.label")}
                   description={appearance.resolvedTheme === "light" ? t("settings.studioTone.lightHelp") : undefined}
-                  stacked
+                  stacked expand
                 >
                   <PictureTiles
                     label={t("settings.studioTone.label")}
@@ -1178,7 +1182,7 @@
                 <SettingRow
                   id="dynamic-color" label={t("settings.dynamicColor.label")}
                   description={t("settings.dynamicColor.description")}
-                  stacked
+                  stacked expand
                 >
                   <PictureTiles
                     label={t("settings.dynamicColor.label")}
@@ -1188,6 +1192,19 @@
                   >
                     {#snippet picture(color)}<ColorStrip {color} />{/snippet}
                   </PictureTiles>
+                </SettingRow>
+              {/if}
+              {#if appearance.mode === "atmosphere"}
+                <SettingRow
+                  id="grain" label={t("settings.grain.label")}
+                  description={t("settings.grain.description")}
+                  tag="label" expand
+                >
+                  <Toggle
+                    label={t("settings.grain.label")}
+                    checked={appearance.grainSetting}
+                    onchange={(enabled) => appearance.setGrain(enabled).catch(apply)}
+                  />
                 </SettingRow>
               {/if}
             </SettingsSection>
@@ -1255,6 +1272,10 @@
                   <Preview note={t("settings.hoverPanels.description")}>
                     {#snippet picture()}
                       <MiniWindow
+                        close
+                        glass={appearance.glassPanels
+                          ? { ...appearance.panelGlass, grain: appearance.grain }
+                          : undefined}
                         bar={appearance.playerBarStyle}
                         queue={appearance.queueStyle}
                         hover={appearance.hoverPanels}
@@ -1303,6 +1324,38 @@
                         onchange={setHoverPanels}
                       />
                     </PreviewPick>
+                    {#if appearance.glassPanels}
+                      <PreviewPick
+                        id="panel-dim" label={t("settings.panelDim.label")}
+                        description={t("settings.panelDim.description")}
+                        expand
+                      >
+                        <Slider
+                          label={t("settings.panelDim.label")}
+                          {...PANEL_DIM}
+                          width={172}
+                          value={appearance.panelGlass.dim}
+                          format={formatPercent}
+                          oninput={(dim) => appearance.previewPanelGlass({ dim })}
+                          oncommit={(dim) => appearance.setPanelGlass({ dim }).catch(apply)}
+                        />
+                      </PreviewPick>
+                      <PreviewPick
+                        id="panel-blur" label={t("settings.panelBlur.label")}
+                        description={t("settings.panelBlur.description")}
+                        expand
+                      >
+                        <Slider
+                          label={t("settings.panelBlur.label")}
+                          {...PANEL_BLUR}
+                          width={172}
+                          value={appearance.panelGlass.blur}
+                          format={(px) => t("settings.panelBlur.value", { px })}
+                          oninput={(blur) => appearance.previewPanelGlass({ blur })}
+                          oncommit={(blur) => appearance.setPanelGlass({ blur }).catch(apply)}
+                        />
+                      </PreviewPick>
+                    {/if}
                   </Preview>
                 </SettingRow>
               {/if}

@@ -51,7 +51,7 @@
     border: 1px solid var(--line);
     border-radius: var(--radius-control);
     background: color-mix(in srgb, var(--accent) 8%, var(--surface-float));
-    backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: blur(var(--glass-blur)) var(--glass-frost,);
     color: var(--text);
     box-shadow: 0 10px 28px rgb(0 0 0 / 0.4);
     pointer-events: none;

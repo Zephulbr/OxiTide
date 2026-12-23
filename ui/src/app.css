@@ -75,8 +75,8 @@ body.dragging [data-drop-refused] * {
     visibility 0s var(--dur-state);
 }
 
-/* Film grain: one static feTurbulence tile at a fixed ~4.5% (spec §10.1 —
-   deliberately never a user setting). */
+/* Film grain: one static feTurbulence tile at a fixed ~4.5% (spec §10.1). It can be turned off
+   (Settings, glass.css), not tuned. */
 .grain {
   position: fixed;
   inset: 0;
@@ -112,6 +112,15 @@ body.dragging [data-drop-refused] * {
 /* Rack's display is also `.main` but keeps its own frame (RackShell) and
    title labels (rack.css): the bare 32px top, the default title sizes. */
 .main.rack-main { --page-top: 32px; --page-title-size: initial; }
+/* While settings rows open and close after a mode change (lib/expand.ts): the cover colours fade
+   once they are done, since each step of that fade restyles the whole page, and the buttons take
+   their new colour at once, as the page does. */
+:root[data-switching] {
+  transition-delay: 350ms;
+}
+:root[data-switching] button {
+  transition: none;
+}
 /* The skip link focuses the scroller itself; a ring around the whole page
    would be noise, so the landmark opts out of the global focus ring. */
 .main:focus-visible { outline: none; }
@@ -253,7 +262,7 @@ body.dragging [data-drop-refused] * {
   inset: 0;
   z-index: -1;
   background: var(--player-veil);
-  backdrop-filter: blur(var(--glass-blur));
+  backdrop-filter: var(--panel-glass, blur(var(--glass-blur)));
 }
 /* Floating bar (ui.player_bar_style; App drops it on narrow windows): an
    inset card over the main column only. Placed in the grid's main track, so
@@ -306,14 +315,15 @@ body.dragging [data-drop-refused] * {
   right: 0;
   bottom: var(--player-height);
   z-index: 20;
-  backdrop-filter: blur(var(--glass-blur));
+  background: var(--panel-fill, var(--surface-chrome));
+  backdrop-filter: var(--panel-glass, blur(var(--glass-blur)));
   box-shadow: -12px 0 32px rgba(0, 0, 0, 0.45);
 }
 /* Floating queue card (ui.queue_style): non-modal, inset from the window
    edge, clear of the caption buttons above and the player bar below (either
    style: --player-height is the bar's clearance in both), so the rail needs
-   no bottom clearance of its own. It takes the menus' opaque floating veil:
-   the page stays fully live behind it. */
+   no bottom clearance of its own. The page stays fully live behind it, through
+   the panels' glass (glass.css) or, without it, the menus' opaque veil. */
 .queue.card {
   --queue-clear: 0px;
   top: calc(var(--titlebar-h) + var(--float-gap));
@@ -322,7 +332,7 @@ body.dragging [data-drop-refused] * {
   padding-top: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-sheet);
-  background: var(--surface-float);
+  background: var(--panel-fill, var(--surface-float));
   box-shadow: var(--shadow-panel), 0 16px 40px rgb(0 0 0 / 0.3);
   overflow: hidden;
 }
@@ -574,7 +584,7 @@ body.dragging [data-drop-refused] * {
   background:
     linear-gradient(var(--list-tint), var(--list-tint)) padding-box,
     var(--edge-lit) border-box;
-  backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.6) var(--glass-frost,);
   box-shadow: var(--shadow-glass);
   transform-origin: top right;
   animation: list-drop 170ms var(--ease-enter);
