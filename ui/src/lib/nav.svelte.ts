@@ -113,6 +113,8 @@ export type Route =
   /// One of Local's mixes (V2-D15). `id` is the mix's own id (`recent`, `genre:jazz`,
   /// `decade:1990`, `artist:<id>`), not a ref; it is opaque text that may hold spaces.
   | { name: "local-mix"; id: string }
+  /// The OxiTide playlists deleted in the last 30 days (BK-D18).
+  | { name: "deleted-playlists" }
   | { name: "later"; kind?: LaterKind }
   | { name: "mixes" }
   | { name: "profiles" }
@@ -290,6 +292,8 @@ export function parseRoute(value: unknown): Route | null {
       if (trail) route.trail = trail;
       return route;
     }
+    case "deleted-playlists":
+      return { name: "deleted-playlists" };
     case "later": {
       const kind = record.kind;
       return typeof kind === "string" && LATER_KINDS.includes(kind as LaterKind)

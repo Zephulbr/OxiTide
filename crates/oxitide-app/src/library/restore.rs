@@ -23,20 +23,6 @@ use super::{
     schema, Error, Layout,
 };
 
-/// What a restore brings back.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Options {
-    /// Also restore the protected JSON and TOML files the set holds. On by
-    /// default (V2-D31).
-    pub state_files: bool,
-}
-
-impl Default for Options {
-    fn default() -> Self {
-        Self { state_files: true }
-    }
-}
-
 /// What a restore did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
@@ -59,14 +45,10 @@ enum Step {
     Copied { target: PathBuf },
 }
 
-/// Restores `set_name`. The library must not be open. On success the app should
-/// restart. A degraded marker is cleared only when the set predates it.
-pub fn restore(
-    layout: &Layout,
-    set_name: &str,
-    options: Options,
-    now: SystemTime,
-) -> Result<Report, Error> {
+/// Restores `set_name` whole: *Put everything back* (BK-D9). The library must not be
+/// open. On success the app should restart. A degraded marker is cleared only when the
+/// set predates it. Bringing back single parts is `parts.rs`.
+pub fn restore(layout: &Layout, set_name: &str, now: SystemTime) -> Result<Report, Error> {
     refuse_on_async_runtime()?;
     let _ops = ops_lock();
     let set = backup::list_sets(layout)
@@ -78,14 +60,12 @@ pub fn restore(
         .clone()
         .ok_or_else(|| Error::Refused(format!("{set_name} has no readable manifest")))?;
 
-    // The library copy first, then each protected file the set holds (when asked).
-    // A file the set does not hold is left as it is.
+    // The library copy first, then each protected file the set holds. A file the set
+    // does not hold is left as it is.
     let mut plan: Vec<(&str, PathBuf)> = vec![(LIBRARY_FILE, layout.database.clone())];
-    if options.state_files {
-        for file in &layout.protected {
-            if manifest.files.iter().any(|entry| entry.name == file.name) {
-                plan.push((file.name, file.path.clone()));
-            }
+    for file in &layout.protected {
+        if manifest.files.iter().any(|entry| entry.name == file.name) {
+            plan.push((file.name, file.path.clone()));
         }
     }
 
@@ -156,8 +136,8 @@ fn snapshot_readable(path: &Path) -> bool {
             .is_ok_and(|connection| matches!(backup::quick_check(&connection), Ok(None)))
 }
 
-/// The file the set holds under `name` must match the manifest's size and SHA-256.
-fn verify_entry(set: &Path, name: &str, manifest: &Manifest) -> Result<(), Error> {
+/// The file the set holds under `name`, which must match the manifest's size and SHA-256.
+pub(super) fn verify_entry(set: &Path, name: &str, manifest: &Manifest) -> Result<Vec<u8>, Error> {
     let entry = manifest
         .files
         .iter()
@@ -172,7 +152,7 @@ fn verify_entry(set: &Path, name: &str, manifest: &Manifest) -> Result<(), Error
             "{name} in the set does not match its manifest"
         )));
     }
-    Ok(())
+    Ok(bytes)
 }
 
 /// Whether `restore` would accept the set, for the Settings list (V2-D31): every
@@ -224,6 +204,50 @@ fn apply(
         });
     }
     Ok(replaced)
+}
+
+/// Replaces each target with its text, all of them or none (BK-D11: the queue, settings
+/// and sources of a part restore). The caller has already taken the pre-restore set, which
+/// holds the old files, so the copies moved aside are removed once every target is in place.
+pub(super) fn replace_files(files: &[(PathBuf, Vec<u8>)], now: SystemTime) -> Result<(), Error> {
+    let suffix = format!("replaced-{}", backup::stamp(now));
+    let mut steps = Vec::new();
+    let written = files.iter().try_for_each(|(target, bytes)| {
+        // Staged before the live file moves, so the target is missing only for the
+        // moment between two renames.
+        let staged = super::with_suffix(target, ".restore.tmp");
+        let _ = fs::remove_file(&staged);
+        backup::write_synced(&staged, bytes)?;
+        if let Some(aside) = move_database_aside(target, &suffix)? {
+            steps.push(Step::Moved {
+                target: target.clone(),
+                aside,
+            });
+        }
+        fs::rename(&staged, target).map_err(|error| {
+            let _ = fs::remove_file(&staged);
+            Error::io(target, error)
+        })?;
+        steps.push(Step::Copied {
+            target: target.clone(),
+        });
+        Ok(())
+    });
+    if let Err(source) = written {
+        let rolled_back = roll_back(steps);
+        return Err(Error::Restore {
+            source: Box::new(source),
+            rolled_back,
+        });
+    }
+    for step in &steps {
+        if let Step::Moved { aside, .. } = step {
+            if let Err(error) = fs::remove_file(aside) {
+                tracing::warn!(path = %aside.display(), "could not remove a replaced file: {error}");
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Undoes the recorded changes, last first. Returns whether every step undid
@@ -290,7 +314,7 @@ mod tests {
         std::fs::write(scratch.config().join("config.toml"), "theme = \"v2\"\n").expect("edit");
         let before_restore = bytes_of(&layout.database).expect("the live file");
 
-        let report = restore(&layout, &set.name, Options::default(), day(1)).expect("restore");
+        let report = restore(&layout, &set.name, day(1)).expect("restore");
         assert_eq!(report.set, set.name);
         assert!(
             report.pre_restore_set.is_some(),
@@ -361,8 +385,7 @@ mod tests {
         // there makes that copy fail after the library has been replaced.
         std::fs::create_dir_all(scratch.config().join("config.toml.tmp")).expect("blocker");
 
-        let error = restore(&layout, &set.name, Options::default(), day(1))
-            .expect_err("the restore must fail");
+        let error = restore(&layout, &set.name, day(1)).expect_err("the restore must fail");
         match error {
             Error::Restore { rolled_back, .. } => assert!(rolled_back, "every step undone"),
             other => panic!("expected a restore failure, got {other:?}"),
@@ -399,25 +422,55 @@ mod tests {
         std::fs::write(set.path.join("config.toml"), "theme = \"tampered\"\n").expect("tamper");
         let before = bytes_of(&layout.database).expect("live");
 
-        let error = restore(&layout, &set.name, Options::default(), day(1)).expect_err("refused");
+        let error = restore(&layout, &set.name, day(1)).expect_err("refused");
         assert!(matches!(error, Error::Refused(_)), "{error:?}");
         assert_eq!(bytes_of(&layout.database), Some(before), "nothing changed");
     }
 
     #[test]
-    fn a_restore_without_state_files_leaves_them_alone() {
-        let scratch = Scratch::new("library-only");
-        let layout = scratch.layout();
-        let set = library_and_set(&scratch, &layout);
-        std::fs::write(scratch.config().join("config.toml"), "theme = \"v2\"\n").expect("edit");
+    fn replacing_files_is_all_or_nothing_and_leaves_no_old_copies() {
+        let scratch = Scratch::new("replace-files");
+        let session = scratch.config().join("session.json");
+        let config = scratch.config().join("config.toml");
+        std::fs::write(&session, "old queue").expect("session");
+        std::fs::write(&config, "old settings").expect("config");
+        // A folder where the second file is staged: the first one must come back.
+        let blocker = scratch.config().join("config.toml.restore.tmp");
+        std::fs::create_dir_all(&blocker).expect("blocker");
+        let files = [
+            (session.clone(), b"new queue".to_vec()),
+            (config.clone(), b"new settings".to_vec()),
+        ];
+        let read = |path: &Path| std::fs::read_to_string(path).expect("read");
 
-        let report =
-            restore(&layout, &set.name, Options { state_files: false }, day(1)).expect("restore");
-        assert_eq!(report.restored, ["library.db"]);
-        assert_eq!(
-            std::fs::read_to_string(scratch.config().join("config.toml")).expect("config"),
-            "theme = \"v2\"\n"
+        let error = replace_files(&files, day(1)).expect_err("the second file fails");
+        assert!(
+            matches!(
+                error,
+                Error::Restore {
+                    rolled_back: true,
+                    ..
+                }
+            ),
+            "{error:?}"
         );
+        assert_eq!(
+            (read(&session), read(&config)),
+            ("old queue".into(), "old settings".into())
+        );
+
+        std::fs::remove_dir(&blocker).expect("unblock");
+        replace_files(&files, day(1)).expect("replaced");
+        assert_eq!(
+            (read(&session), read(&config)),
+            ("new queue".into(), "new settings".into())
+        );
+        let names: Vec<String> = std::fs::read_dir(scratch.config())
+            .expect("list")
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names.len(), 2, "no old or staged copy is left: {names:?}");
     }
 
     #[test]
@@ -434,7 +487,7 @@ mod tests {
             path: scratch.root().to_path_buf(),
         });
 
-        let error = restore(&blocked, &set.name, Options::default(), day(1)).expect_err("fails");
+        let error = restore(&blocked, &set.name, day(1)).expect_err("fails");
         assert!(matches!(error, Error::Io { .. }), "{error:?}");
         assert_eq!(
             bytes_of(&layout.database),
@@ -456,6 +509,10 @@ mod tests {
             },
             oxitide_local::db::Migration {
                 version: 3,
+                sql: schema::V3,
+            },
+            oxitide_local::db::Migration {
+                version: 4,
                 sql: "CREATE TABLE future (x INTEGER);",
             },
         ];
@@ -466,7 +523,7 @@ mod tests {
         let set = backup::take_set(&layout, Reason::Daily, day(0)).expect("set");
         let before = bytes_of(&layout.database).expect("live");
 
-        let error = restore(&layout, &set.name, Options::default(), day(1)).expect_err("refused");
+        let error = restore(&layout, &set.name, day(1)).expect_err("refused");
         assert!(matches!(error, Error::Refused(message) if message.contains("newer build")));
         assert_eq!(bytes_of(&layout.database), Some(before));
     }
@@ -475,13 +532,7 @@ mod tests {
     fn a_missing_set_is_reported_by_name() {
         let scratch = Scratch::new("no-set");
         let layout = scratch.layout();
-        let error = restore(
-            &layout,
-            "20270101T000000Z-daily",
-            Options::default(),
-            day(0),
-        )
-        .expect_err("no such set");
+        let error = restore(&layout, "20270101T000000Z-daily", day(0)).expect_err("no such set");
         assert!(matches!(error, Error::NoSet(name) if name == "20270101T000000Z-daily"));
     }
 
@@ -499,7 +550,7 @@ mod tests {
             ),
         )
         .expect("marker");
-        restore(&layout, &set.name, Options::default(), day(2)).expect("restore");
+        restore(&layout, &set.name, day(2)).expect("restore");
         assert!(!layout.marker().exists());
     }
 
@@ -537,7 +588,7 @@ mod tests {
         let scratch = Scratch::new("manual-after");
         let layout = scratch.layout();
         let (older, after) = degraded_with_eight_older_sets(&layout);
-        restore(&layout, &after, Options::default(), day(10)).expect("restore");
+        restore(&layout, &after, day(10)).expect("restore");
         assert!(
             layout.marker().exists(),
             "a copy from after `since` keeps the marker"
@@ -553,7 +604,7 @@ mod tests {
         let scratch = Scratch::new("manual-before");
         let layout = scratch.layout();
         let (older, _after) = degraded_with_eight_older_sets(&layout);
-        restore(&layout, &older[0], Options::default(), day(10)).expect("restore");
+        restore(&layout, &older[0], day(10)).expect("restore");
         assert!(
             !layout.marker().exists(),
             "a copy from before `since` clears the marker"
@@ -573,7 +624,7 @@ mod tests {
         let layout = scratch.layout();
         let set = library_and_set(&scratch, &layout);
         std::fs::write(layout.marker(), b"not json at all").expect("marker");
-        restore(&layout, &set.name, Options::default(), day(1)).expect("restore");
+        restore(&layout, &set.name, day(1)).expect("restore");
         assert!(
             layout.marker().exists(),
             "a marker that does not read is never cleared by a restore"

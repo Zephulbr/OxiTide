@@ -36,8 +36,10 @@
 
 pub(crate) mod admin;
 pub(crate) mod backup;
+pub(crate) mod earlier;
 pub(crate) mod favorites;
 pub(crate) mod m3u8;
+pub(crate) mod parts;
 pub(crate) mod playlists;
 mod restore;
 mod schema;
@@ -151,6 +153,8 @@ pub enum Error {
     NoSet(String),
     #[error("the restore was refused: {0}")]
     Refused(String),
+    #[error("this backup cannot be deleted: {0}")]
+    Locked(&'static str),
     #[error("the backup before a schema migration failed, so the migration did not run: {0}")]
     MigrationBackup(Box<Error>),
     #[error("the restore failed: {source} (every change it made was undone: {rolled_back})")]
@@ -901,6 +905,11 @@ pub fn app_layout() -> Option<Layout> {
                 name: "config.toml",
                 path: config::config_path()?,
             },
+            // The queue of a signed-out account (BK-D6).
+            ProtectedFile {
+                name: "session.parked.json",
+                path: session::parked_path()?,
+            },
         ],
     })
 }
@@ -990,6 +999,15 @@ pub fn daily_at_startup(state: &AppState) {
         tracing::warn!("the daily library backup skipped: no data directory");
         return;
     };
+    // Playlists past their 30 days in Recently deleted go first (BK-D18), so the set
+    // taken next no longer carries them.
+    if let Ok(library) = state.library() {
+        match playlists::purge_deleted(&library, SystemTime::now()) {
+            Ok(0) => {}
+            Ok(count) => tracing::info!(count, "deleted playlists past their 30 days removed"),
+            Err(error) => tracing::warn!("Recently deleted could not be cleared: {error}"),
+        }
+    }
     if let Err(error) = backup::run_daily(&layout, SystemTime::now()) {
         tracing::warn!("the daily library backup failed: {error}");
     }
@@ -1054,6 +1072,10 @@ pub(crate) mod testing {
                     ProtectedFile {
                         name: "config.toml",
                         path: config.join("config.toml"),
+                    },
+                    ProtectedFile {
+                        name: "session.parked.json",
+                        path: config.join("session.parked.json"),
                     },
                 ],
             }
@@ -1170,6 +1192,10 @@ mod tests {
         },
         Migration {
             version: 3,
+            sql: schema::V3,
+        },
+        Migration {
+            version: 4,
             sql: "ALTER TABLE favorites ADD COLUMN note TEXT;",
         },
     ];

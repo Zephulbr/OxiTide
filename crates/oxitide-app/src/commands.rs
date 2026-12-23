@@ -32,8 +32,10 @@ use crate::config::{
     InstrumentTone, ModeLook, PanelStyle, QualityDisplay, RackConfig, SidebarRecordFade,
     SidebarRecordSize, SourcesConfig, Theme, Typeface, UiMode,
 };
-use crate::library::admin::{self, on_plain_thread, BackupSetDto, NoticesDto};
-use crate::library::playlists::{self, PlaylistDetailDto, PlaylistDto};
+use crate::library::admin::{self, on_plain_thread, BackupsDto, DeletePlanDto, NoticesDto, Origin};
+use crate::library::earlier::{self, EarlierDto};
+use crate::library::parts::{Choice, RestorePlanDto};
+use crate::library::playlists::{self, DeletedPlaylistDto, PlaylistDetailDto, PlaylistDto};
 use crate::lyrics::{LyricsDto, LyricsRequest};
 use crate::player::{device_list_dto, OutputDeviceListDto, QualityDto};
 use crate::remote::events::FavoriteChange;
@@ -1069,8 +1071,9 @@ pub async fn oxitide_playlist_update(
     .await
 }
 
-/// Deletes a playlist and its entries (V2-D21). A `playlist-delete` backup set is taken
-/// first, on a plain thread; if it cannot be taken nothing is deleted. Answers the set's name.
+/// Moves a playlist to Recently deleted, where it stays 30 days (V2-D21, BK-D18). A
+/// `playlist-delete` backup set is taken first, on a plain thread; if it cannot be taken
+/// nothing is deleted. Answers the set's name.
 #[tauri::command]
 pub async fn oxitide_playlist_delete(
     state: State<'_, AppState>,
@@ -1080,6 +1083,39 @@ pub async fn oxitide_playlist_delete(
     let layout = library_layout()?;
     let notify = |id: Option<&PlaylistRef>| state.playlists_changed(id);
     playlists::delete(library, layout, &notify, &id).await
+}
+
+/// The playlists in Recently deleted, the latest deletion first (BK-D18). `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn oxitide_playlists_deleted(
+    state: State<'_, AppState>,
+) -> Result<Vec<DeletedPlaylistDto>, String> {
+    let library = state.library()?;
+    playlists::deleted(&library).await
+}
+
+/// Brings a playlist back from Recently deleted, the same playlist with its tracks (BK-D18).
+/// `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn oxitide_playlist_undelete(
+    state: State<'_, AppState>,
+    id: PlaylistRef,
+) -> Result<PlaylistDto, String> {
+    let library = state.library()?;
+    let notify = |id: Option<&PlaylistRef>| state.playlists_changed(id);
+    playlists::undelete(&library, &notify, &id).await
+}
+
+/// Removes a playlist in Recently deleted for good (BK-D18). A live playlist is refused.
+/// `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn oxitide_playlist_delete_for_good(
+    state: State<'_, AppState>,
+    id: PlaylistRef,
+) -> Result<(), String> {
+    let library = state.library()?;
+    let notify = |id: Option<&PlaylistRef>| state.playlists_changed(id);
+    playlists::delete_for_good(&library, &notify, &id).await
 }
 
 /// Adds `items` to a playlist at `position` (the end when left out); the entries from
@@ -1178,19 +1214,125 @@ pub async fn library_dismiss_warning(state: State<'_, AppState>) -> Result<(), S
     Ok(())
 }
 
-/// Every backup set, newest first, each with whether restoring it would work
-/// (V2-D31). An unreadable set is listed and marked. Runs on a plain thread.
+/// The Backups section (BK-D13 to BK-D17): every set, newest first, each with whether it
+/// restores and whether it can be deleted. Runs on a plain thread, like every backup
+/// command here.
 #[tauri::command]
-pub async fn library_backups() -> Result<Vec<BackupSetDto>, String> {
+pub async fn library_backups() -> Result<BackupsDto, String> {
     let layout = library_layout()?;
-    on_plain_thread(move || admin::backup_sets(&layout)).await
+    on_plain_thread(move || admin::backups(&layout)).await
 }
 
-/// Restores a backup set and restarts the app (V2-D31). The restore runs on a plain
-/// thread, and the restart is taken from there, so the call answers only when the
-/// restart did not happen. Its pre-restore set is taken first.
+/// *Back up now* (BK-D13): a set that stays until the user deletes it. Answers its name.
 #[tauri::command]
-pub async fn library_restore(app: AppHandle, set: String, state_files: bool) -> Result<(), String> {
+pub async fn library_backup_now(app: AppHandle) -> Result<String, String> {
+    let layout = library_layout()?;
+    on_plain_thread(move || {
+        admin::back_up_now(
+            &app.state::<AppState>(),
+            &layout,
+            std::time::SystemTime::now(),
+        )
+    })
+    .await?
+}
+
+/// Shows a backup set in the file manager, or opens the backups folder without one.
+#[tauri::command]
+pub async fn library_backup_folder(app: AppHandle, set: Option<String>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let layout = library_layout()?;
+    on_plain_thread(move || match set {
+        Some(set) => app
+            .opener()
+            .reveal_item_in_dir(admin::set_folder(&layout, &set)?)
+            .map_err(|error| error.to_string()),
+        None => {
+            std::fs::create_dir_all(&layout.backups).map_err(|error| error.to_string())?;
+            app.opener()
+                .open_path(layout.backups.display().to_string(), None::<&str>)
+                .map_err(|error| error.to_string())
+        }
+    })
+    .await?
+}
+
+/// What deleting a set would lose, for the confirmation (BK-D16).
+#[tauri::command]
+pub async fn library_backup_delete_plan(
+    app: AppHandle,
+    set: String,
+) -> Result<DeletePlanDto, String> {
+    let layout = library_layout()?;
+    on_plain_thread(move || admin::delete_plan(&app.state::<AppState>(), &layout, &set)).await?
+}
+
+/// Deletes a backup set for good. A locked one is refused (BK-D15).
+#[tauri::command]
+pub async fn library_backup_delete(set: String) -> Result<(), String> {
+    let layout = library_layout()?;
+    on_plain_thread(move || admin::delete_set(&layout, &set)).await?
+}
+
+/// What bringing back each part of a set, or of the 1.x copy, would do now (BK-D7,
+/// BK-D12). Changes nothing.
+#[tauri::command]
+pub async fn library_restore_plan(
+    app: AppHandle,
+    origin: Origin,
+) -> Result<RestorePlanDto, String> {
+    let layout = library_layout()?;
+    on_plain_thread(move || {
+        let root = crate::config::data_root();
+        admin::restore_plan(&app.state::<AppState>(), &layout, root.as_deref(), &origin)
+    })
+    .await?
+}
+
+/// Brings back the parts `choice` names, after a backup of the data as it is (BK-D8,
+/// BK-D11). Playlists, favorites and plays are added while the app runs; the queue,
+/// settings and sources are replaced, and then the app restarts and the call does not
+/// answer.
+#[tauri::command]
+pub async fn library_restore_parts(
+    app: AppHandle,
+    origin: Origin,
+    choice: Choice,
+) -> Result<(), String> {
+    let layout = library_layout()?;
+    on_plain_thread(move || {
+        let state = app.state::<AppState>();
+        let root = crate::config::data_root();
+        let report = admin::restore_parts_on_thread(
+            &state,
+            &layout,
+            root.as_deref(),
+            &origin,
+            &choice,
+            std::time::SystemTime::now(),
+            &app,
+        )
+        // A later step can fail once playlists are back: the lists read again either way.
+        .inspect_err(|_| state.playlists_changed(None))?;
+        if !report.playlists.is_empty() {
+            state.playlists_changed(None);
+        }
+        for (kind, reference) in &report.favorites {
+            let target = serde_json::json!({ "kind": kind, "ref": reference });
+            if let Ok(target) = serde_json::from_value::<FavoriteTarget>(target) {
+                state.favorite_changed(target.change(true));
+            }
+        }
+        Ok(())
+    })
+    .await?
+}
+
+/// Puts everything back as it was in a set, and restarts the app (V2-D31, BK-D9). The
+/// restore runs on a plain thread, and the restart is taken from there, so the call
+/// answers only when the restart did not happen. Its pre-restore set is taken first.
+#[tauri::command]
+pub async fn library_restore(app: AppHandle, set: String) -> Result<(), String> {
     let layout = library_layout()?;
     let handle = app.clone();
     on_plain_thread(move || {
@@ -1199,7 +1341,6 @@ pub async fn library_restore(app: AppHandle, set: String, state_files: bool) -> 
             &state,
             &layout,
             &set,
-            state_files,
             std::time::SystemTime::now(),
             admin::RESTORE_WAIT,
             &handle,
@@ -1209,6 +1350,38 @@ pub async fn library_restore(app: AppHandle, set: String, state_files: bool) -> 
     .map(drop)
 }
 
+fn data_root() -> Result<std::path::PathBuf, String> {
+    crate::config::data_root().ok_or_else(|| "no data folder is available".to_owned())
+}
+
+/// The copies of the 1.x data and the 2.0 data set aside by going back (BK-D14), newest
+/// first.
+#[tauri::command]
+pub async fn earlier_data() -> Result<Vec<EarlierDto>, String> {
+    let root = data_root()?;
+    on_plain_thread(move || earlier::list(&root)).await
+}
+
+/// Shows a folder of earlier data in the file manager.
+#[tauri::command]
+pub async fn earlier_data_folder(app: AppHandle, name: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let folder = earlier::folder(&data_root()?, &name).map_err(|error| error.to_string())?;
+    app.opener()
+        .reveal_item_in_dir(folder)
+        .map_err(|error| error.to_string())
+}
+
+/// Deletes a folder of earlier data for good (BK-D16). Only one [`earlier_data`] lists.
+#[tauri::command]
+pub async fn earlier_data_delete(name: String) -> Result<(), String> {
+    let root = data_root()?;
+    on_plain_thread(move || {
+        let moved = earlier::move_finished(&root);
+        earlier::delete(&root, &name, moved).map_err(|error| error.to_string())
+    })
+    .await?
+}
 /// Whether a folder image is preferred over an embedded cover (V2-D30). The setting is
 /// saved to `[local]`, and a scan of every folder is queued to apply it: the scan
 /// chooses the art of the files it already holds again, reading only their covers.

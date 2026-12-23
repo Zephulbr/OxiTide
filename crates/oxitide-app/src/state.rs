@@ -350,9 +350,13 @@ impl AppState {
         }
     }
 
-    /// A restore is replacing the state files (see `restoring`).
+    /// A restore is replacing the state files (see `restoring`). The session saver stops
+    /// writing at once: it saves on its own while music plays, not only at exit.
     pub fn set_restoring(&self, restoring: bool) {
         self.restoring.store(restoring, Ordering::SeqCst);
+        if let Some(saver) = self.session_saver() {
+            saver.hold(restoring);
+        }
     }
 
     pub fn restoring(&self) -> bool {

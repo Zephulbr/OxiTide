@@ -5,7 +5,7 @@
 - **Status:** Agreed with the owner, 2026-12-19, on mock v5 (see §7), after reviews of mocks v1
   to v4. §3 shipped in 1.2.1 (2026-12-20), BK-D4 is in the 2.0 notes, and BK-D5 is built
   (2026-12-23, `docs/agents/app-shell.md`, "Coming back to 2.0"). BK-D6 to BK-D19 are part of 2.0
-  (owner, 2026-12-23) and not built yet.
+  (owner, 2026-12-23) and built (2026-12-23, `docs/agents/app-shell.md`, "Backups and restore"; §4.6).
 - **Parents:** `2026-10-17-oxitide-v2-modular-sources-design.md` (V2-D16 migration, V2-D31
   backups), `plans/2026-11-29-v2-m7-migration.md` (M7-D1 to M7-D7),
   `2026-12-18-oxitide-update-flow-design.md` (UF-D2 "Before you update").
@@ -261,6 +261,22 @@ Read from the code on 2026-12-19 (`release/2.x` at the v1.2.0 forward merge).
   - The mock checked German widths for the card and both restore dialogs.
   - Screen readers: the part list is a group labelled by its question, and parts are native
     check boxes. Locks carry their reason as a label.
+
+### 4.6 As built (2026-12-23)
+
+What the rules above leave open:
+
+- **Playlists that changed.** A playlist you still have but edited since is not a missing one, so a tick never
+  touches it, and the part reads "You still have every playlist and favorite in this backup." instead of "Same as
+  now." Only Put everything back returns it to how it was, and its confirmation names it.
+- **A full history.** The history keeps a set number of plays. When it is full, older plays from a backup would be
+  trimmed again at once, so the part says it is full and has no box.
+- **What counts as a setting.** Where the window is, whether the first-start guide is done and the last search scope
+  are neither counted nor put back. A setting newer than the backup keeps its value.
+- **Folders in the list** that OxiTide did not make are shown and never deleted.
+- **Earlier data** can't be deleted until the first run of 2.0 has finished with it.
+- The rollback's third sentence is "These go back too: queue and 4 settings.": a list after a colon reads right in
+  every language.
 
 ## 5. 2.1
 

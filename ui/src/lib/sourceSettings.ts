@@ -35,10 +35,10 @@ export function movedKeys(keys: readonly string[], key: string, delta: -1 | 1): 
   return next;
 }
 
-/// The label of a backup set's reason (the nine kebab-case codes of `library/backup.rs`).
+/// The label of a backup set's reason (the kebab-case codes of `library/backup.rs`; a daily set
+/// and one the user made have lines of their own in `backups.ts`).
 /// A reason this build does not know, or none, reads as unknown rather than as the raw code.
 const REASON_KEYS: Readonly<Record<string, MessageKey>> = {
-  daily: "settings.backups.reason.daily",
   migration: "settings.backups.reason.migration",
   "migration-1x": "settings.backups.reason.migration1x",
   "forget-missing": "settings.backups.reason.forgetMissing",

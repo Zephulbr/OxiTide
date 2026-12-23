@@ -12,7 +12,7 @@ import languagePicker from "./components/settings/LanguagePicker.svelte?raw";
 // The Sources and Storage rows the index points at (T30): their ids are literal in these files.
 import tidalBody from "./components/settings/TidalSourceBody.svelte?raw";
 import localBody from "./components/settings/LocalSourceBody.svelte?raw";
-import libraryBackups from "./components/settings/LibraryBackups.svelte?raw";
+import backups from "./components/settings/Backups.svelte?raw";
 import connectSettings from "./components/settings/ConnectSettings.svelte?raw";
 
 const ctx = { rack: false, studio: false, exclusive: false };
@@ -35,7 +35,7 @@ describe("settings index", () => {
       languagePicker,
       tidalBody,
       localBody,
-      libraryBackups,
+      backups,
       connectSettings,
     ].join("\n");
     const missing = SETTINGS_INDEX.filter(
@@ -50,7 +50,7 @@ describe("settings index", () => {
   // Rows only a jump opens (not searchable): each is on a real tab, rendered with a
   // literal id, and not also a search entry (the jump would then have two targets).
   it("gives every jump-only row a real tab and a rendered id", () => {
-    const sources = [settingsView, tidalBody, localBody, libraryBackups].join("\n");
+    const sources = [settingsView, tidalBody, localBody, backups].join("\n");
     for (const row of JUMP_ROWS) {
       expect(SETTINGS_TABS).toContain(row.tab);
       expect(sources).toContain(`id="${row.id}"`);

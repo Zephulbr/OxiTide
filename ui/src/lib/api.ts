@@ -1399,18 +1399,121 @@ export interface BackupCounts {
   playlists: number;
   playlist_entries: number;
 }
-/** One backup set (`library_backups`), newest first. An unreadable set is listed
- *  with `readable: false` and the reason in `problem`. */
+/** The playlist a set was taken before deleting. */
+export interface BackupSubject {
+  id: string;
+  name: string;
+}
+/** One backup set (BK-D13), newest first. An unreadable set is listed with
+ *  `readable: false` and the reason in `problem`. */
 export interface BackupSetDto {
   name: string;
   reason: string | null;
+  subject: BackupSubject | null;
   /** RFC 3339, UTC. */
   created_at: string | null;
   app_version: string | null;
-  schema_version: number | null;
   counts: BackupCounts | null;
+  /** The plays in its history; null when it holds none. */
+  plays: number | null;
+  bytes: number;
   readable: boolean;
   problem: string | null;
+  /** Why it can't be deleted (BK-D15): the newest that restores, from before a problem
+   *  that stands, or a folder OxiTide did not make. */
+  lock: "newest" | "problem" | "foreign" | null;
+  /** Taken after the problem that stands began. */
+  after_problem: boolean;
+}
+/** The Backups section (`library_backups`). */
+export interface BackupsDto {
+  app_version: string;
+  sets: BackupSetDto[];
+  /** A problem with the playlists and favorites that stands (BK-D17). `restore_from` names the
+   *  newest set from before it that restores. */
+  problem: { since: string | null; restore_from: string | null } | null;
+  kept_daily: number;
+  kept_before_change: number;
+}
+/** What deleting a set would lose (`library_backup_delete_plan`, BK-D16). */
+export interface BackupDeletePlan {
+  playlists: number;
+  /** The playlists of the set that are nowhere else. */
+  last_copies: BackupSubject[];
+  /** Where the playlist the set is about still is. `until` is Unix milliseconds. */
+  subject: { name: string; here: boolean; until: number | null; other_backups: number } | null;
+}
+/** What a restore reads: a set, or a copy of the 1.x data, by its folder's name. */
+export interface BackupOrigin {
+  kind: "set" | "earlier";
+  name: string;
+}
+export interface MissingPlaylist {
+  id: string;
+  name: string;
+  count: number;
+}
+/** What putting everything back changes (BK-D9). */
+export interface RestoreRollback {
+  playlists_added: string[];
+  playlists_changed: string[];
+  playlists_back: string[];
+  favorites_added: number;
+  favorites_back: number;
+  plays_added: number;
+  plays_back: number;
+  /** The queue's tracks now and in the backup. */
+  queue: [number, number] | null;
+  settings: number;
+  sources: boolean;
+  /** `library.db` is not open, so what happens to the playlists is not known. */
+  library_closed: boolean;
+}
+/** What bringing back each part would do now (`library_restore_plan`, BK-D7). */
+export interface RestorePlanDto {
+  created_at: string | null;
+  library:
+    | { state: "absent" | "unreadable" | "closed" | "same" | "kept" }
+    | { state: "differs"; playlists: MissingPlaylist[]; favorites: number };
+  history:
+    | { state: "absent" | "unreadable" | "same" }
+    | { state: "full"; limit: number }
+    | { state: "differs"; plays: number };
+  queue: { state: "absent" | "unreadable" | "same" } | { state: "differs"; now: number; then: number };
+  settings: { state: "absent" | "unreadable" | "same" } | { state: "differs"; count: number };
+  sources:
+    | { state: "absent" | "unreadable" | "same" }
+    | { state: "differs"; now: number; then: number; folders: boolean };
+  /** Null when putting everything back would change nothing, and for 1.x data. */
+  rollback: RestoreRollback | null;
+  /** The playlist the set was taken before deleting, and where it is now. */
+  subject: {
+    id: string;
+    name: string;
+    count: number;
+    covers: ArtRef[];
+    place: "here" | "deleted" | "gone";
+    deleted_at: number | null;
+  } | null;
+}
+/** The parts to bring back (`library_restore_parts`). `playlists` names each playlist. */
+export interface BackupChoice {
+  playlists: string[];
+  favorites: boolean;
+  history: boolean;
+  queue: boolean;
+  settings: boolean;
+  sources: boolean;
+}
+/** A folder of earlier OxiTide data (`earlier_data`, BK-D14). */
+export interface EarlierDataDto {
+  name: string;
+  kind: "v1_copy" | "v2_set_aside";
+  at: string | null;
+  bytes: number;
+  settings: boolean;
+  history: boolean;
+  queue: boolean;
 }
 /** What removing a source touched in `library.db` (`remove_source`). `favorites` and
  *  `playlist_entries` are 0 unless `alsoDeleteData` was set; `set` names the backup taken first. */
@@ -1440,6 +1543,16 @@ export interface OxitidePlaylist {
   count: number;
   /** Up to four different covers from its first entries, in position order (the row's mosaic). */
   covers: ArtRef[];
+}
+/** A playlist in Recently deleted (`oxitide_playlists_deleted`, BK-D18), the latest first.
+ *  Times are Unix milliseconds; at `until` it goes for good. */
+export interface DeletedPlaylist {
+  id: PlaylistRef;
+  name: string;
+  count: number;
+  covers: ArtRef[];
+  deleted_at: number;
+  until: number;
 }
 /** One entry of a playlist. `snapshot` is the item as it was added: what the row shows when its
  *  source is off or `track` no longer resolves. */
@@ -2055,10 +2168,25 @@ export const api = {
   /** Records the notice as dismissed in `migration.json` (a failure's notice can come back next start). */
   dismissMigrationNotice: () => invoke<void>("dismiss_migration_notice"),
   /** Every backup set, newest first; an unreadable one is listed with `readable: false`. */
-  libraryBackups: () => invoke<BackupSetDto[]>("library_backups"),
-  /** Restores `set` and restarts the app; the promise does not settle once the restart happens. */
-  libraryRestore: (set: string, stateFiles: boolean) =>
-    invoke<void>("library_restore", { set, stateFiles }),
+  libraryBackups: () => invoke<BackupsDto>("library_backups"),
+  /** *Back up now*: a set that stays until the user deletes it. Resolves to its name. */
+  libraryBackupNow: () => invoke<string>("library_backup_now"),
+  /** Shows a set in the file manager; without one, opens the backups folder. */
+  libraryBackupFolder: (set?: string) => invoke<void>("library_backup_folder", { set }),
+  libraryBackupDeletePlan: (set: string) => invoke<BackupDeletePlan>("library_backup_delete_plan", { set }),
+  libraryBackupDelete: (set: string) => invoke<void>("library_backup_delete", { set }),
+  /** What bringing back each part would do now. Changes nothing. */
+  libraryRestorePlan: (origin: BackupOrigin) => invoke<RestorePlanDto>("library_restore_plan", { origin }),
+  /** Brings parts back after a backup of the data as it is. With the queue, settings or sources
+   *  among them the app restarts, so the call does not answer. */
+  libraryRestoreParts: (origin: BackupOrigin, choice: BackupChoice) =>
+    invoke<void>("library_restore_parts", { origin, choice }),
+  /** Puts everything back as it was in a set and restarts the app, so the call only answers when
+   *  that failed. */
+  libraryRestore: (set: string) => invoke<void>("library_restore", { set }),
+  earlierData: () => invoke<EarlierDataDto[]>("earlier_data"),
+  earlierDataFolder: (name: string) => invoke<void>("earlier_data_folder", { name }),
+  earlierDataDelete: (name: string) => invoke<void>("earlier_data_delete", { name }),
   /** Removes a source: disabled, and its own state cleared (TIDAL signs out; Local releases and
    *  deletes its index and forgets its folders). Refused for the last enabled source. Its
    *  favorites and playlist entries stay unless `alsoDeleteData`, which takes a backup first. */
@@ -2080,6 +2208,10 @@ export const api = {
   /** Deletes a playlist after the backend took a `playlist-delete` backup set; resolves to the
    *  set's name. Nothing is deleted when the set cannot be taken. */
   oxitidePlaylistDelete: (id: PlaylistRef) => invoke<string>("oxitide_playlist_delete", { id }),
+  oxitidePlaylistsDeleted: () => invoke<DeletedPlaylist[]>("oxitide_playlists_deleted"),
+  /** Brings a playlist back from Recently deleted, the same one with its tracks. */
+  oxitidePlaylistUndelete: (id: PlaylistRef) => invoke<OxitidePlaylist>("oxitide_playlist_undelete", { id }),
+  oxitidePlaylistDeleteForGood: (id: PlaylistRef) => invoke<void>("oxitide_playlist_delete_for_good", { id }),
   /** Adds items at `position` (the end when left out); the entries from there on move down. */
   oxitidePlaylistAdd: (id: PlaylistRef, items: QueueItem[], position?: number) =>
     invoke<OxitidePlaylist>("oxitide_playlist_add", { id, items, position }),

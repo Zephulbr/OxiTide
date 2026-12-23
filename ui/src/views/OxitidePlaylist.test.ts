@@ -392,7 +392,7 @@ describe("renaming and deleting", () => {
     await screen.findByText(t("collection.deletePlaylist"));
   }
 
-  it("asks first, says a backup is taken, then deletes and goes back", async () => {
+  it("asks first, says how long it can be brought back, then deletes and goes back", async () => {
     api.oxitidePlaylist.mockResolvedValue(page([entry(0)]));
     api.oxitidePlaylistDelete.mockResolvedValue("20261123-playlist-delete");
     sidebarLayout().setPinned(ID, true);
@@ -400,7 +400,7 @@ describe("renaming and deleting", () => {
     await screen.findByText("Song 1");
 
     await openDelete();
-    expect(screen.getByText(/backup/i)).toBeTruthy();
+    expect(screen.getByText(/stays in Recently deleted for 30 days/)).toBeTruthy();
     expect(api.oxitidePlaylistDelete).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole("button", { name: t("menu.delete") }));
 

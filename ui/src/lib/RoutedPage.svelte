@@ -2,6 +2,7 @@
   import Home from "../views/Home.svelte";
   import Album from "../views/Album.svelte";
   import Playlist from "../views/Playlist.svelte";
+  import DeletedPlaylists from "../views/DeletedPlaylists.svelte";
   import OxitidePlaylist from "../views/OxitidePlaylist.svelte";
   import Artist from "../views/Artist.svelte";
   import ArtistAll from "../views/ArtistAll.svelte";
@@ -206,6 +207,7 @@
     {:else if nav.route.name === "local-folders"}<LocalFolders {nav} {player} {favorites} {toasts} {playlistActions} />
     {:else if nav.route.name === "local-folder"}<LocalFolders {nav} {player} {favorites} {toasts} {playlistActions} folderId={nav.route.id} folderLabel={nav.route.label ?? ""} trail={nav.route.trail ?? []} />
     {:else if nav.route.name === "local-tag-health"}<LocalTagHealth {nav} {toasts} />
+    {:else if nav.route.name === "deleted-playlists"}<DeletedPlaylists {toasts} />
     {:else if nav.route.name === "local-mixes"}<LocalMixes {nav} {toasts} />
     {:else if nav.route.name === "local-mix"}<LocalMix id={nav.route.id} {nav} {player} {favorites} {toasts} {playlistActions} />
     {:else if nav.route.name === "profiles"}<Profiles {nav} {toasts} />
