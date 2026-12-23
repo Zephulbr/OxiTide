@@ -562,7 +562,6 @@ mod tests {
                 tracks: 1,
                 albums: 1,
                 artists: Some(1),
-                all_artists: Some(1),
             }])
         }
 

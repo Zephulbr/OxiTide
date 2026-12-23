@@ -259,6 +259,7 @@
 /* prefers-reduced-motion is a hard floor (spec §12): ambient off,
    crossfades instant, slides become 120ms fades. */
 @media (prefers-reduced-motion: reduce) {
+  [data-sample],
   :root {
     --dur-micro: 0ms;
     --dur-reveal: 0ms;

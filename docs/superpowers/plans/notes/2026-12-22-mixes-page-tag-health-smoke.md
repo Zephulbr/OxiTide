@@ -41,7 +41,7 @@ Rock spelled two ways and the likely compilations.
 - [ ] Type "metalica" on Tracks and Artists, "paranoyd" on Albums, and a mistyped name in TIDAL's lists: the right rows
       show under "Showing results for …". Explore set to Local does the same, and an artist who is not there finds nothing.
 - [ ] The small arrow opens every genre in columns; the arrow keys go by the columns, Tab adds, and it stays open for more.
-- [ ] A genre's number is the number of rows the page then has: on Albums, on Artists, and with *Show all artists*.
+- [ ] A genre's number is the number of rows the page then has: on Tracks, Albums and Artists.
 - [ ] Add a genre on Albums, open an album and go back: the genre is still there.
 - [ ] Tracks sorted: the sort's labels stand on a line of their own under the title; *Now playing* works in both places.
 - [ ] Light theme, Studio and the Rack (there the list moves a little); a narrow window; with the queue docked.

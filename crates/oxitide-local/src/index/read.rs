@@ -637,6 +637,12 @@ const ALBUM_YEAR: &str = "(SELECT l.year FROM locations l
     WHERE l.album_id = a.id AND l.track_id IS NOT NULL
     ORDER BY l.volume_id, l.root_path, l.relative_path LIMIT 1)";
 
+/// The year of the album location `l` is on, as `ALBUM_YEAR` reads it, so an album
+/// whose files disagree on the year stays together; the file's own year off an album.
+const TRACK_ALBUM_YEAR: &str = "COALESCE((SELECT y.year FROM locations y
+    WHERE y.album_id = l.album_id AND y.track_id IS NOT NULL
+    ORDER BY y.volume_id, y.root_path, y.relative_path LIMIT 1), l.year)";
+
 /// The artist id of album `a` when it has no album artist and every credited artist
 /// on its keyed locations is the same one (UP-D5); NULL otherwise. An album keyed by
 /// its folder (no album artist, V2-D29) whose files all name one artist reads as
@@ -683,23 +689,10 @@ fn genre_scope(connection: &Connection, genres: &[String]) -> rusqlite::Result<G
     })
 }
 
-/// The artist of a keyed location's credits and whether the artist list has them by default
-/// (`:all` = 0 in [`artist_filter`]), per genre text. The sole artists are read once for
-/// all rows, not looked up for each.
-fn genre_artists() -> String {
-    format!(
-        "WITH sole AS MATERIALIZED (
-             SELECT a.id AS album, {SOLE_ARTIST} AS artist FROM albums a WHERE {NO_ALBUM_ARTIST})
-         SELECT l.genre, la.artist_id,
-                MAX(la.role = 'album_artist'
-                    OR (la.role = 'artist' AND COALESCE(sole.artist = la.artist_id, 0)))
-         FROM location_artists la
-         JOIN locations l ON l.id = la.location_id
-         LEFT JOIN sole ON sole.album = l.album_id
-         WHERE l.track_id IS NOT NULL AND l.genre IS NOT NULL
-         GROUP BY l.genre, la.artist_id"
-    )
-}
+/// Who the keyed locations with each genre text are credited to, in any role.
+const GENRE_ARTISTS: &str = "SELECT DISTINCT l.genre, la.artist_id
+    FROM location_artists la JOIN locations l ON l.id = la.location_id
+    WHERE l.track_id IS NOT NULL AND l.genre IS NOT NULL";
 
 /// An artist is listed when a keyed location credits them: as its album artist, as the sole
 /// artist of an album that has none (UP-D5), or in any role with `:all`; with a genre, when
@@ -900,15 +893,19 @@ const ARTIST_ADDED: &str = "(SELECT MIN(COALESCE(ta.added_at, l.added_at, l.mtim
 /// a track row is created when its first copy is indexed.
 fn track_order(sort: TrackSort, direction: SortDirection) -> String {
     let d = direction_sql(direction);
+    let album = format!(
+        "COALESCE(l.album_title, '') COLLATE NOCASE {d}, l.disc_number {d}, \
+         l.track_number {d}, COALESCE(l.title, '') COLLATE NOCASE {d}"
+    );
     let key = match sort {
         TrackSort::Title => format!("COALESCE(l.title, '') COLLATE NOCASE {d}"),
         TrackSort::Artist => format!(
             "COALESCE(l.artist, '') COLLATE NOCASE {d}, COALESCE(l.title, '') COLLATE NOCASE {d}"
         ),
-        TrackSort::Album => format!(
-            "COALESCE(l.album_title, '') COLLATE NOCASE {d}, l.disc_number {d}, \
-             l.track_number {d}, COALESCE(l.title, '') COLLATE NOCASE {d}"
-        ),
+        TrackSort::Album => album,
+        TrackSort::Year => {
+            format!("{TRACK_ALBUM_YEAR} IS NULL, {TRACK_ALBUM_YEAR} {d}, {album}")
+        }
         TrackSort::RecentlyAdded => format!("t.rowid {d}"),
     };
     format!("{key}, t.id ASC, l.id ASC")
@@ -1534,11 +1531,10 @@ impl Index {
     /// of them; with `within`, what goes with those (`index::genres`).
     pub fn genres(&self, within: &[String]) -> Result<Vec<GenreHit>, Error> {
         let connection = self.reader();
-        let artists = collect_rows(&connection, &genre_artists(), &[], |row| {
+        let artists = collect_rows(&connection, GENRE_ARTISTS, &[], |row| {
             Ok(ArtistRow {
                 text: row.get(0)?,
                 artist: row.get(1)?,
-                listed: row.get(2)?,
             })
         })?;
         Ok(Genres::read(&connection)?

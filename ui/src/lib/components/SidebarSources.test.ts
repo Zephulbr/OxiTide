@@ -7,6 +7,7 @@ import type { CollectionTree } from "../collection.svelte";
 import { t } from "../i18n.svelte";
 import type { Nav } from "../nav.svelte";
 import type { PlaylistActions } from "../playlists.svelte";
+import { arrangeRequest } from "../shellRequests.svelte";
 import { sidebarLayout } from "../sidebarLayout.svelte";
 import { sources } from "../sources.svelte";
 import Sidebar from "./Sidebar.svelte";
@@ -79,6 +80,29 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   sources.apply([]);
+});
+
+describe("asked to arrange (the Welcome screen's button)", () => {
+  it("starts Arrange sidebar, once", async () => {
+    sources.apply([source("tidal", "ready"), source("local", "ready")]);
+    setup();
+    expect(labels()).toContain(t("nav.arrange.title"));
+    arrangeRequest.ask();
+    const done = await screen.findByRole("button", { name: t("nav.arrange.doneLabel") });
+    expect(arrangeRequest.pending).toBe(false);
+    await fireEvent.click(done);
+    expect(labels()).toContain(t("nav.arrange.title"));
+  });
+
+  it("waits while the sidebar is a rail", async () => {
+    setup({ name: "home" }, true);
+    arrangeRequest.ask();
+    await Promise.resolve();
+    expect(arrangeRequest.pending).toBe(true);
+    cleanup();
+    setup();
+    expect(await screen.findByRole("button", { name: t("nav.arrange.doneLabel") })).toBeTruthy();
+  });
 });
 
 describe("the sidebar's sources", () => {

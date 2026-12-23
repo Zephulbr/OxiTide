@@ -47,6 +47,9 @@ pub enum TrackSort {
     Title,
     Artist,
     Album,
+    /// Album by album in order of release year, each in track order; tracks
+    /// with no year come last in either direction.
+    Year,
     RecentlyAdded,
 }
 
@@ -204,13 +207,11 @@ pub struct GenreHit {
     pub name: String,
     pub tracks: u32,
     pub albums: u32,
-    /// The artist list as it is by default. Counted for the filters ([`Library::genres`]), not
-    /// for a search, which runs with every letter and shows no artists of a genre.
+    /// The artist list with [`ArtistQuery::include_track_artists`]. Counted for the filters
+    /// ([`Library::genres`]), not for a search, which runs with every letter and shows no
+    /// artists of a genre.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artists: Option<u32>,
-    /// The artist list with [`ArtistQuery::include_track_artists`], as `artists`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub all_artists: Option<u32>,
 }
 
 /// The favorites a source holds, by ref (V2-D12 / V2-D25).
@@ -335,6 +336,7 @@ mod tests {
             (TrackSort::Title, "\"title\""),
             (TrackSort::Artist, "\"artist\""),
             (TrackSort::Album, "\"album\""),
+            (TrackSort::Year, "\"year\""),
             (TrackSort::RecentlyAdded, "\"recently_added\""),
         ] {
             assert_eq!(serde_json::to_string(&sort).unwrap(), text);
@@ -599,7 +601,6 @@ mod tests {
                     tracks: 9,
                     albums: 1,
                     artists: None,
-                    all_artists: None,
                 }],
                 corrected: None,
             })
@@ -651,10 +652,9 @@ mod tests {
                 tracks: 9,
                 albums: 1,
                 artists: Some(1),
-                all_artists: Some(2),
             })
             .unwrap(),
-            json!({ "name": "Jazz", "tracks": 9, "albums": 1, "artists": 1, "all_artists": 2 })
+            json!({ "name": "Jazz", "tracks": 9, "albums": 1, "artists": 1 })
         );
 
         let favorites = FavoriteRefs {

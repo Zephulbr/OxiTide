@@ -1,4 +1,4 @@
-import { api, type Album } from "./api";
+import { api, type Album, type AlbumSummary } from "./api";
 import { LOCAL_SOURCE } from "./localLibrary";
 import { playLocalRows } from "./localPlayback";
 import type { Route } from "./nav.svelte";
@@ -24,18 +24,31 @@ export interface SpotAlbum {
 export interface Spotlight {
   /// Local's totals; TIDAL's lists carry none.
   counts: { albums: number; tracks: number } | null;
+  /// Up to `SPOT_ALBUMS`; `moreAlbums` when the artist has others.
   albums: SpotAlbum[];
+  moreAlbums: boolean;
   /// "top": TIDAL's top tracks, what the artist page plays; "played": the user's
-  /// most played, from the play history (Local).
-  tracksKind: "top" | "played";
+  /// most played, from the play history (Local); "album": a Local artist with too few
+  /// of those, its tracks album by album from the oldest.
+  tracksKind: "top" | "played" | "album";
   tracks: TrackRow[];
   /// Plays per track, for "played".
   plays: number[];
 }
 
-/// The albums the panel shows (two rows of two) and the tracks it lists.
-export const SPOT_ALBUMS = 4;
-export const SPOT_TRACKS = 3;
+/// The most albums (four rows of two) and tracks the panel shows.
+export const SPOT_ALBUMS = 8;
+export const SPOT_TRACKS = 14;
+/// Fewer played tracks than this is no "Most played" list.
+const PLAYED_MIN = 3;
+
+/// The tracks listed beside `albums` albums: about as tall as the portrait and the
+/// albums (two across) they stand next to.
+export function spotTrackCount(albums: number): number {
+  if (albums <= 2) return 7;
+  if (albums <= 4) return 9;
+  return albums <= 6 ? 11 : SPOT_TRACKS;
+}
 /// TIDAL's top tracks the panel's Play plays, as the artist page does.
 const TIDAL_TOP = 20;
 
@@ -111,7 +124,7 @@ function tidalAlbum(album: Album): SpotAlbum {
 }
 
 /// One of each album: TIDAL lists an album once per version (stereo and Dolby Atmos, a
-/// clean edit), the same title and year, and the panel has room for four.
+/// clean edit), the same title and year, and the panel's room is short.
 function distinctAlbums(albums: readonly Album[]): Album[] {
   const seen = new Set<string>();
   return albums.filter((album) => {
@@ -128,23 +141,33 @@ async function tidalSpotlight(id: number): Promise<Spotlight> {
     // Twice the room, so versions of one album never leave the panel short.
     api.getArtistAlbums(id, "albums", SPOT_ALBUMS * 2, 0),
   ]);
+  const distinct = distinctAlbums(albums);
   return {
     counts: null,
-    albums: distinctAlbums(albums).slice(0, SPOT_ALBUMS).map(tidalAlbum),
+    albums: distinct.slice(0, SPOT_ALBUMS).map(tidalAlbum),
+    moreAlbums: distinct.length > SPOT_ALBUMS,
     tracksKind: "top",
     tracks: trackRows(top),
     plays: [],
   };
 }
 
+/// Oldest first, an album with no year last, then by title: the order of the library's
+/// `year` track sort.
+function byYear(a: AlbumSummary, b: AlbumSummary): number {
+  const years = (a.year ?? Number.POSITIVE_INFINITY) - (b.year ?? Number.POSITIVE_INFINITY);
+  // Two albums with no year: Infinity - Infinity is NaN.
+  return years || a.title.localeCompare(b.title);
+}
+
 async function localSpotlight(artist: ArtistRef): Promise<Spotlight> {
-  const [detail, total, played] = await Promise.all([
+  const [detail, first, played] = await Promise.all([
     api.libraryArtist(artist),
     api.libraryTracks(LOCAL_SOURCE, {
-      sort: "album",
+      sort: "year",
       direction: "ascending",
       artist,
-      page: { offset: 0, limit: 1 },
+      page: { offset: 0, limit: SPOT_TRACKS },
     }),
     // The history is extra: without it the panel still has the albums.
     api.getArtistTopPlays(artist, SPOT_TRACKS).catch(() => []),
@@ -160,9 +183,11 @@ async function localSpotlight(artist: ArtistRef): Promise<Spotlight> {
       plays.push(play.plays);
     }
   });
+  const enough = tracks.length >= PLAYED_MIN;
   return {
-    counts: { albums: detail.albums.length, tracks: total.total },
-    albums: detail.albums.slice(0, SPOT_ALBUMS).map((album) => ({
+    counts: { albums: detail.albums.length, tracks: first.total },
+    moreAlbums: detail.albums.length > SPOT_ALBUMS,
+    albums: [...detail.albums].sort(byYear).slice(0, SPOT_ALBUMS).map((album) => ({
       key: album.album,
       title: album.title,
       art: album.art ?? null,
@@ -170,18 +195,18 @@ async function localSpotlight(artist: ArtistRef): Promise<Spotlight> {
       tracks: album.track_count ?? null,
       route: { name: "album", id: album.album },
     })),
-    tracksKind: "played",
-    tracks,
-    plays,
+    tracksKind: enough ? "played" : "album",
+    tracks: enough ? tracks : first.items,
+    plays: enough ? plays : [],
   };
 }
 
-/// Every Local track of an artist, in album order, a page at a time.
+/// Every Local track of an artist, album by album from the oldest, a page at a time.
 async function allLocalTracks(artist: ArtistRef): Promise<TrackRow[]> {
   const rows: TrackRow[] = [];
   for (;;) {
     const page = await api.libraryTracks(LOCAL_SOURCE, {
-      sort: "album",
+      sort: "year",
       direction: "ascending",
       artist,
       page: { offset: rows.length, limit: 200 },
@@ -193,7 +218,7 @@ async function allLocalTracks(artist: ArtistRef): Promise<TrackRow[]> {
 
 /// The panel's Play and Shuffle, and a click on one of its tracks: TIDAL plays the
 /// artist's top tracks, as the artist page does; Local plays every track of the artist
-/// in album order, from the track clicked.
+/// in the panel's order (`allLocalTracks`), from the track clicked.
 export async function playSpotlight(
   artist: { ref: ArtistRef; name: string },
   spot: Spotlight,
