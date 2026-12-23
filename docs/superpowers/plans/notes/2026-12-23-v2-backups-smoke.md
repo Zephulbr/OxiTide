@@ -1,7 +1,7 @@
 # Backups in Settings → Storage: smoke checks
 
 **Status:** open (built 2026-12-23 on `v2/backups`, on top of `v2/release-identity`). The automated gates are
-green on Windows; nothing here has been run in the real app.
+green on Windows and Linux; the owner started on it in the dev build on 2026-12-23.
 
 - Spec: `docs/superpowers/specs/2026-12-19-oxitide-backups-and-going-back-design.md`, BK-D6 to BK-D19. How it
   works: `docs/agents/app-shell.md`, "Backups and restore".
@@ -25,8 +25,10 @@ Tick each item with one line on what was exercised; a failure gets a line and a 
 - [ ] Delete an OxiTide playlist: the confirmation speaks of 30 days, and "Recently deleted" appears at the end
       of the sidebar's OxiTide playlists (also in the collapsed sidebar's menu).
 - [ ] **Bring back** on that page returns it with its tracks, in order.
-- [ ] Delete it again, then **Restore…** on the "Before deleting …" backup: it offers to bring that playlist
+- [x] Delete it again, then **Restore…** on the "Before deleting …" backup: it offers to bring that playlist
       back, and there is one of it afterwards, not two.
+      Owner, 2026-12-23: "works", with a playlist that had no tracks (log 18:42:52 UTC, `playlists=1`). *Restore
+      something else…* did not look like a button; it is one now (`v2/smoke-fixes`).
 - [ ] **Delete now**, then the same backup again: it comes back from the backup.
 
 ## C. Restoring parts

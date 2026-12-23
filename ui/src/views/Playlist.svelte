@@ -209,8 +209,8 @@
     });
   }
 
-  function openMore(event: MouseEvent) {
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  function openMore(button: HTMLElement) {
+    const rect = button.getBoundingClientRect();
     const items: MenuItem[] = [
       {
         id: "refresh",
@@ -244,7 +244,7 @@
         run: () => (confirmingDelete = true),
       });
     }
-    menu.show(rect.left, rect.bottom + 4, items, event.currentTarget as HTMLElement);
+    menu.show(rect.left, rect.bottom + 4, items, button);
   }
 
   async function confirmDelete() {
@@ -433,7 +433,7 @@
             {/if}
           {/if}
           <DetailAction icon="share-2" label={t("detail.share")} title={t("menu.copyLink")} onclick={share} />
-          <DetailAction icon="ellipsis" label={t("detail.more")} title={t("detail.moreActions")} onclick={openMore} />
+          <DetailAction icon="ellipsis" label={t("detail.more")} title={t("detail.moreActions")} onmenu={openMore} />
         {/snippet}
       </DetailHeader>
     {/if}

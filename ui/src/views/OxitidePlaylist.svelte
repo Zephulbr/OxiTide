@@ -337,8 +337,8 @@
     }
   }
 
-  function openMore(event: MouseEvent) {
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  function openMore(button: HTMLElement) {
+    const rect = button.getBoundingClientRect();
     const pinned = sidebar.prefs.own.pinned.includes(id);
     const items: MenuItem[] = [
       // Pins it to the top of the sidebar's OxiTide playlists (SB-D11).
@@ -368,7 +368,7 @@
         run: () => (confirmingDelete = true),
       },
     ];
-    menu.show(rect.left, rect.bottom + 4, items, event.currentTarget as HTMLElement);
+    menu.show(rect.left, rect.bottom + 4, items, button);
   }
 </script>
 
@@ -408,7 +408,7 @@
       {/snippet}
       {#snippet actions()}
         <DetailAction icon="pencil" label={t("detail.edit")} title={t("playlist.edit")} onclick={startRename} />
-        <DetailAction icon="ellipsis" label={t("detail.more")} title={t("detail.moreActions")} onclick={openMore} />
+        <DetailAction icon="ellipsis" label={t("detail.more")} title={t("detail.moreActions")} onmenu={openMore} />
       {/snippet}
     </DetailHeader>
     {#if renaming}

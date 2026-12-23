@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { MenuItem } from "../../menu.svelte";
-  import { menu } from "../../menu.svelte";
+  import { menu, menuButton, type MenuItem } from "../../menu.svelte";
   import Icon, { type IconName } from "../Icon.svelte";
 
   /// One row of the Backups and Earlier OxiTide data cards (BK-D13, BK-D14): a neutral icon,
@@ -30,8 +29,7 @@
     more?: { label: string; items: () => MenuItem[] };
   } = $props();
 
-  function openMenu(event: MouseEvent) {
-    const button = event.currentTarget as HTMLElement;
+  function openMenu(button: HTMLElement) {
     const rect = button.getBoundingClientRect();
     menu.show(rect.right, rect.bottom + 4, more?.items() ?? [], button, { align: "end" });
   }
@@ -52,7 +50,7 @@
       {/if}
       {@render action?.()}
       {#if more}
-        <button class="more" aria-haspopup="menu" aria-label={more.label} title={more.label} onclick={openMenu}>
+        <button class="more" aria-haspopup="menu" aria-label={more.label} title={more.label} use:menuButton={openMenu}>
           <Icon name="ellipsis" size={16} />
         </button>
       {/if}

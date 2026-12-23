@@ -85,6 +85,17 @@ describe("createPlaySource", () => {
     expect(onPlay).not.toHaveBeenCalled();
   });
 
+  it("reports a restored playlist as resumed, and nothing for other sources", () => {
+    const onResume = vi.fn();
+    const source = createPlaySource(undefined, undefined, onResume);
+    source.restore({ ...album, track_ids: ["tidal:4"] });
+    source.restore(null);
+    source.set(playlist(OTHER_UUID), ["tidal:4"]);
+    expect(onResume).not.toHaveBeenCalled();
+    source.restore({ ...playlist(PLAYLIST_UUID), track_ids: ["tidal:4"] });
+    expect(onResume.mock.calls).toEqual([[PLAYLIST_UUID]]);
+  });
+
   it("persists a restored source without reporting a play", () => {
     const onPlay = vi.fn();
     const persist = vi.fn();

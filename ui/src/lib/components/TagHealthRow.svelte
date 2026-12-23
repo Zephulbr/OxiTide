@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import type { ArtRef } from "../refs";
   import { t } from "../i18n.svelte";
-  import { menu, type MenuItem } from "../menu.svelte";
+  import { menu, menuButton, type MenuItem } from "../menu.svelte";
   import { jobErrorText } from "../tagFailure";
   import type { RowChange } from "../tagHealthIssues";
   import type { RowJob } from "../tagJobs.svelte";
@@ -68,8 +68,7 @@
     }
   });
 
-  function openMenu(event: MouseEvent) {
-    const button = event.currentTarget as HTMLElement;
+  function openMenu(button: HTMLElement) {
     const rect = button.getBoundingClientRect();
     menu.show(rect.right, rect.bottom + 4, menuItems(), button, { align: "end" });
   }
@@ -109,7 +108,7 @@
           aria-label={t("detail.moreActions")}
           title={t("detail.moreActions")}
           aria-haspopup="menu"
-          onclick={openMenu}
+          use:menuButton={openMenu}
         >
           <Icon name="ellipsis" size={16} />
         </button>

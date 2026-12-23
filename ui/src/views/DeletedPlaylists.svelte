@@ -12,7 +12,7 @@
   import { deletedPlaylists } from "../lib/deletedPlaylists.svelte";
   import { errorMessage } from "../lib/errors";
   import { t } from "../lib/i18n.svelte";
-  import { menu } from "../lib/menu.svelte";
+  import { menu, menuButton } from "../lib/menu.svelte";
   import type { Toasts } from "../lib/toasts.svelte";
 
   /// Recently deleted (BK-D18): the OxiTide playlists deleted in the last 30 days, each with
@@ -53,8 +53,7 @@
     void change(playlist, () => api.oxitidePlaylistDeleteForGood(playlist.id), t("deleted.gone", { name: playlist.name }));
   }
 
-  function openMenu(event: MouseEvent, playlist: DeletedPlaylist) {
-    const button = event.currentTarget as HTMLElement;
+  function openMenu(button: HTMLElement, playlist: DeletedPlaylist) {
     const rect = button.getBoundingClientRect();
     const item = {
       id: "delete",
@@ -103,7 +102,7 @@
           aria-haspopup="menu"
           aria-label={t("deleted.more", { name: playlist.name })}
           disabled={busy.has(playlist.id)}
-          onclick={(event) => openMenu(event, playlist)}
+          use:menuButton={(button) => openMenu(button, playlist)}
         >
           <Icon name="ellipsis" size={16} />
         </button>

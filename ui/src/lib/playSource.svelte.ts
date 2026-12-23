@@ -107,10 +107,11 @@ export function legacyPlaylistSource(ref: PlaylistRef | null): SavedPlayFrom | n
 /// queue's Clear action clears it. Queue jumps and transport controls leave it
 /// alone — they keep the same queue. `onPlay` fires whenever a playlist
 /// becomes the source (never on clearing), letting the recency store count
-/// every listened-to playlist.
+/// every listened-to playlist; `onResume` fires when a saved one comes back.
 export function createPlaySource(
   onPlay?: (uuid: string) => void,
   persist?: (source: PlaylistRef | null, from: SavedPlayFrom | null) => void,
+  onResume?: (uuid: string) => void,
 ) {
   let from = $state<PlayFrom | null>(null);
   let trackIds = $state.raw<ReadonlySet<TrackRef>>(new Set());
@@ -152,6 +153,7 @@ export function createPlaySource(
     restore(saved: SavedPlayFrom | null) {
       apply(saved === null ? null : { kind: saved.kind, name: saved.name, route: saved.route }, saved?.track_ids ?? []);
       persist?.(playlistRef, snapshot());
+      if (playlistId !== null) onResume?.(playlistId);
     },
   };
 }
@@ -161,4 +163,5 @@ export type PlaySource = ReturnType<typeof createPlaySource>;
 export const playSource = createPlaySource(
   (id) => playlistRecency().record(id),
   (id, from) => { void api.setPlaySource(id, from).catch(() => {}); },
+  (id) => playlistRecency().resume(id),
 );
