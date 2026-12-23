@@ -16,6 +16,7 @@ struct Fake {
     hour: AtomicU32,
     tracks: Mutex<Vec<MixTrack>>,
     plays: Mutex<Vec<Play>>,
+    others: Mutex<Vec<rules::OtherPlay>>,
     /// The tracks (of `tracks`, by position) that have an analysis.
     analysed: AtomicUsize,
     /// What `analysed_count` answers; `u64::MAX` = the number in `analysed`.
@@ -36,6 +37,7 @@ impl Fake {
             hour: AtomicU32::new(0),
             tracks: Mutex::new(tracks(count)),
             plays: Mutex::new(Vec::new()),
+            others: Mutex::new(Vec::new()),
             analysed: AtomicUsize::new(0),
             count: AtomicU64::new(u64::MAX),
             reads: AtomicUsize::new(0),
@@ -51,13 +53,19 @@ fn tracks(count: usize) -> Vec<MixTrack> {
     (0..count)
         .map(|n| MixTrack {
             track: format!("t{n:03}"),
-            added_at: i64::try_from(n).unwrap(),
+            title: Some(format!("Song {n}")),
+            added_at: i64::try_from(n).unwrap() * rules::DAY_SECS,
             album: None,
+            album_artist: None,
+            compilation: false,
             disc_number: None,
             track_number: None,
             year: None,
             genres: vec!["Rock".to_owned()],
-            artists: Vec::new(),
+            artists: vec![oxitide_local::mixes::MixArtist {
+                id: format!("a{}", n % 4),
+                name: format!("Artist {}", n % 4),
+            }],
             art: None,
         })
         .collect()
@@ -115,6 +123,10 @@ impl MixHost for Fake {
     fn plays(&self) -> Vec<Play> {
         self.play_reads.fetch_add(1, Ordering::SeqCst);
         self.plays.lock().unwrap().clone()
+    }
+
+    fn other_plays(&self) -> Vec<rules::OtherPlay> {
+        self.others.lock().unwrap().clone()
     }
 
     fn now(&self) -> i64 {
@@ -489,4 +501,42 @@ fn an_artist_mix_is_made_on_demand_from_the_cached_rows() {
     assert!(service
         .mix("genre:nothing", Duration::from_secs(5))
         .is_none());
+}
+
+#[test]
+fn a_streamed_song_moves_the_librarys_copy_and_the_artist_mixes_are_listed_apart() {
+    let host = Fake::new(40);
+    let service = MixService::start(host.clone(), timing()).unwrap();
+    let first = service.current(Duration::from_secs(5)).unwrap();
+    assert_eq!(ids(&first, "never_played").len(), 40);
+    let artists: Vec<&str> = first
+        .artist_shelves()
+        .iter()
+        .map(|s| s.id.as_str())
+        .collect();
+    assert_eq!(
+        artists,
+        ["artist:a0", "artist:a1", "artist:a2", "artist:a3"]
+    );
+
+    host.others.lock().unwrap().push(rules::OtherPlay {
+        title: "song 7".to_owned(),
+        artist: "Artist 3".to_owned(),
+        at: NOW - 60,
+        completed: true,
+    });
+    service.note_plays();
+    wait_for(|| {
+        service
+            .cached()
+            .is_some_and(|now| ids(&now, "never_played").len() == 39)
+    });
+    let now = service.cached().unwrap();
+    assert!(!ids(&now, "never_played").contains(&"t007".to_owned()));
+    assert_eq!(now.artist_shelves()[0].id, "artist:a3", "played most");
+    assert_eq!(
+        host.reads.load(Ordering::SeqCst),
+        1,
+        "the index is not read again"
+    );
 }

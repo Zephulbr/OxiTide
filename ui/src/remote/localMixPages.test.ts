@@ -15,7 +15,7 @@ const HASH = "aabcdefghijklmnopqrstuvwxy2";
 afterEach(cleanup);
 
 function shelf(kind: LocalMixShelf["kind"], id: string, parts: LocalMixShelf["parts"] = {}): LocalMixShelf {
-  return { id, kind, parts, track_count: 12, covers: [`local:${HASH}`] };
+  return { id, kind, parts, track_count: 12, covers: [`local:${HASH}`], artists: [] };
 }
 
 function track(n: number, patch: Partial<TrackSummary> = {}): TrackSummary {

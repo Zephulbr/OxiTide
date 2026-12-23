@@ -81,8 +81,9 @@ export function defaultPages(catalog: Pick<PageCatalog, "keys" | "split">): Page
 }
 
 /// A saved page layout made safe against the catalog: unknown and repeated keys dropped, and a
-/// page the save lacks (one added since) appended below the line, so no page is ever lost.
-export function normalizePages(raw: unknown, catalog: Pick<PageCatalog, "keys" | "split">): PageLayout {
+/// page the save lacks (one added since) put after the page it joins, or else below the line, so
+/// no page is ever lost.
+export function normalizePages(raw: unknown, catalog: Pick<PageCatalog, "keys" | "split" | "joins">): PageLayout {
   const fallback = defaultPages(catalog);
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return fallback;
   const record = raw as Record<string, unknown>;
@@ -94,11 +95,20 @@ export function normalizePages(raw: unknown, catalog: Pick<PageCatalog, "keys" |
   const kept = order.length;
   // Nothing usable saved (or a reset that kept only Show more): the catalog's own order.
   if (kept === 0) return { ...fallback, more: record.more === true };
-  for (const key of catalog.keys) if (!order.includes(key)) order.push(key);
-  const split =
+  let split =
     typeof record.split === "number" && Number.isInteger(record.split)
       ? Math.max(0, Math.min(kept, record.split))
       : Math.min(kept, catalog.split);
+  for (const key of catalog.keys) {
+    if (order.includes(key)) continue;
+    const place = order.indexOf(catalog.joins?.[key] ?? "") + 1;
+    if (place === 0) {
+      order.push(key);
+      continue;
+    }
+    order.splice(place, 0, key);
+    if (place <= split) split += 1;
+  }
   return { order, split, more: record.more === true };
 }
 

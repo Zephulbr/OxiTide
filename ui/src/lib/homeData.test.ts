@@ -71,6 +71,15 @@ describe("feed helpers", () => {
     expect(feedAlbumItems([{ ...activity(8, false), releaseType: "" }])[0].release_type).toBeNull();
   });
 
+  it("leaves a single with no linked artist untyped, since its subtitle names the type", () => {
+    const [single, ep] = feedAlbumItems([
+      { ...activity(7, false), subtitle: "Single by X", artists: [] },
+      { ...activity(8, false), subtitle: "EP by X", releaseType: "EP", artists: [] },
+    ]);
+    expect(single).toMatchObject({ subtitle: "Single by X", release_type: null });
+    expect(ep.release_type).toBe("EP");
+  });
+
   it("counts unseen releases", () => {
     expect(unseenCount([activity(1, false), activity(2, true), activity(3, false)])).toBe(2);
   });

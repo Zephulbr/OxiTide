@@ -13,13 +13,13 @@
     { label: "library.albums", icon: "disc-3", route: { name: "favorites", kind: "albums" } },
     { label: "library.artists", icon: "music", route: { name: "favorites", kind: "artists" } },
     { label: "library.playlists", icon: "list-music", route: { name: "playlists", folder: "root" } },
-    { label: "library.mixes", icon: "radio", route: { name: "mixes" } },
+    { label: "library.mixes", icon: "cassette-tape", route: { name: "mixes" } },
     { label: "library.recent", icon: "history", route: { name: "history" } },
   ];
   const LOCAL_LINKS: Link[] = [
     { label: "library.localAlbums", icon: "disc-3", route: { name: "local-albums" } },
     { label: "library.localArtists", icon: "music", route: { name: "local-artists" } },
-    { label: "library.localMixes", icon: "sparkles", route: { name: "local-mixes" } },
+    { label: "library.localMixes", icon: "cassette-tape", route: { name: "local-mixes" } },
   ];
 
   const { api } = useRemote();

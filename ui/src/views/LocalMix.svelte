@@ -15,7 +15,7 @@
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Loading from "../lib/components/Loading.svelte";
-  import MixMosaic from "../lib/components/MixMosaic.svelte";
+  import MixCover from "../lib/components/MixCover.svelte";
   import Segmented from "../lib/components/settings/Segmented.svelte";
   import TrackTable from "../lib/components/TrackTable.svelte";
   import type { Favorites } from "../lib/favorites.svelte";
@@ -260,7 +260,7 @@
     disabled={view.items.length === 0 && list.done}
   >
     {#snippet cover()}
-      <MixMosaic covers={shown.covers} size={480} label={t("detail.coverAlt", { title })} />
+      <MixCover mix={shown} size={480} label={t("detail.coverAlt", { title })} />
     {/snippet}
     {#snippet actions()}
       {#if reason === null && hasMixOrders(shown.kind)}

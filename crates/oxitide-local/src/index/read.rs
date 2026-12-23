@@ -11,11 +11,12 @@ use std::path::Path;
 
 use oxitide_core::{
     AlbumDetail, AlbumQuery, AlbumRef, AlbumSort, AlbumSummary, ArtRef, ArtistDetail, ArtistLink,
-    ArtistQuery, ArtistRef, ArtistSort, ArtistSummary, AudioFormat, Page, Paged, Ref, RefKind,
-    ReplayGain, SearchHits, SortDirection, TrackQuery, TrackRef, TrackSort, TrackSummary,
+    ArtistQuery, ArtistRef, ArtistSort, ArtistSummary, AudioFormat, GenreHit, Page, Paged, Ref,
+    RefKind, ReplayGain, SearchHits, SortDirection, TrackQuery, TrackRef, TrackSort, TrackSummary,
 };
 use rusqlite::{named_params, types::Type, Connection, OptionalExtension, Row, ToSql};
 
+use super::genres::{has_genre, Genres};
 use super::write::{ArtOrigin, LocationKey};
 use super::{Error, Index};
 use crate::audio_key::LOCAL_SOURCE_KEY;
@@ -650,14 +651,36 @@ const SOLE_ARTIST: &str = "(SELECT CASE WHEN COUNT(DISTINCT s.artist_id) = 1
 /// Whether album `a` has no album artist of its own (the condition of [`SOLE_ARTIST`]).
 const NO_ALBUM_ARTIST: &str = "NULLIF(a.album_artist, '') IS NULL";
 
-/// An album is listed when it has at least one keyed location. The genre
-/// token is `"; <genre>; "` (see [`Index::album_page`]): a stored genre text
-/// is `"; "`-joined, so the token matches whole genres only.
-const ALBUM_FILTER: &str = "EXISTS (SELECT 1 FROM locations k
-        WHERE k.album_id = a.id AND k.track_id IS NOT NULL)
-    AND (:genre_token IS NULL OR EXISTS (SELECT 1 FROM locations g
-        WHERE g.album_id = a.id AND g.track_id IS NOT NULL
-          AND instr('; ' || g.genre || '; ', :genre_token) > 0))";
+/// An album is listed when it has at least one keyed location; with a genre, when one of
+/// them has it.
+fn album_filter() -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM locations k
+            WHERE k.album_id = a.id AND k.track_id IS NOT NULL)
+        AND (:genres IS NULL OR EXISTS (SELECT 1 FROM locations g
+            WHERE g.album_id = a.id AND g.track_id IS NOT NULL AND {}))",
+        has_genre("g.genre")
+    )
+}
+
+/// What a list asks of the genre: any, one of these stored texts (bound to `:genres`), or
+/// something no file has.
+enum GenreScope {
+    Any,
+    Texts(String),
+    Unknown,
+}
+
+/// The genres asked for as the filters bind them; blank ones ask for nothing.
+fn genre_scope(connection: &Connection, genres: &[String]) -> rusqlite::Result<GenreScope> {
+    if genres.iter().all(|genre| genre.trim().is_empty()) {
+        return Ok(GenreScope::Any);
+    }
+    Ok(match Genres::read(connection)?.texts_of(genres) {
+        Some(texts) => GenreScope::Texts(texts),
+        None => GenreScope::Unknown,
+    })
+}
 
 /// Track rows: one per track, from its primary location. Used when no album or
 /// artist scopes the list.
@@ -1191,23 +1214,25 @@ fn page_total(total: u64) -> u32 {
 
 impl Index {
     /// One page of the album grid (V2-D41): albums with a keyed location, a
-    /// genre filter matching whole genres, and the requested order.
+    /// genre filter matching whole genres (as `index::genres` reads them), and the
+    /// requested order.
     pub fn album_page(&self, query: &AlbumQuery) -> Result<Paged<AlbumSummary>, Error> {
-        let genre = match query.genre.as_deref().map(str::trim) {
-            None | Some("") => None,
-            Some(genre) if genre.contains(';') => return Ok(empty_page()),
-            Some(genre) => Some(format!("; {genre}; ")),
-        };
         let connection = self.reader();
+        let genres = match genre_scope(&connection, query.genre.as_slice())? {
+            GenreScope::Any => None,
+            GenreScope::Texts(texts) => Some(texts),
+            GenreScope::Unknown => return Ok(empty_page()),
+        };
+        let filter = album_filter();
         let total = count_rows(
             &connection,
-            &format!("SELECT COUNT(*) FROM albums a WHERE {ALBUM_FILTER}"),
-            &[(":genre_token", &genre)],
+            &format!("SELECT COUNT(*) FROM albums a WHERE {filter}"),
+            &[(":genres", &genres)],
         )?;
         let limit = i64::from(query.page.limit);
         let offset = i64::from(query.page.offset);
         let sql = format!(
-            "SELECT a.id FROM albums a WHERE {ALBUM_FILTER}
+            "SELECT a.id FROM albums a WHERE {filter}
              ORDER BY {} LIMIT :limit OFFSET :offset",
             album_order(query.sort, query.direction)
         );
@@ -1215,7 +1240,7 @@ impl Index {
             &connection,
             &sql,
             &[
-                (":genre_token", &genre),
+                (":genres", &genres),
                 (":limit", &limit),
                 (":offset", &offset),
             ],
@@ -1303,10 +1328,17 @@ impl Index {
             TRACK_FROM
         };
         let connection = self.reader();
-        let scope: [(&str, &dyn ToSql); 3] = [
+        let genres = match genre_scope(&connection, &query.genres)? {
+            GenreScope::Any => None,
+            GenreScope::Texts(texts) => Some(texts),
+            GenreScope::Unknown => return Ok(empty_page()),
+        };
+        let from = format!("{from} AND {}", has_genre("l.genre"));
+        let scope: [(&str, &dyn ToSql); 4] = [
             (":album", &album),
             (":artist", &artist),
             (":filter", &filter),
+            (":genres", &genres),
         ];
         let total = count_rows(&connection, &format!("SELECT COUNT(*) {from}"), &scope)?;
         let limit = i64::from(query.page.limit);
@@ -1400,27 +1432,10 @@ impl Index {
         }))
     }
 
-    /// Every genre a keyed location carries, once each, sorted without case.
-    pub fn genre_names(&self) -> Result<Vec<String>, Error> {
-        let connection = self.reader();
-        let no_params: &[(&str, &dyn ToSql)] = &[];
-        let texts = collect_rows(
-            &connection,
-            "SELECT DISTINCT genre FROM locations
-             WHERE genre IS NOT NULL AND track_id IS NOT NULL",
-            no_params,
-            |row| row.get::<_, String>(0),
-        )?;
-        let names: BTreeSet<String> = texts
-            .iter()
-            .flat_map(|text| text.split(';'))
-            .map(str::trim)
-            .filter(|genre| !genre.is_empty())
-            .map(str::to_owned)
-            .collect();
-        let mut names: Vec<String> = names.into_iter().collect();
-        names.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
-        Ok(names)
+    /// The library's genres by name without case, a value that lists several counting as each
+    /// of them; with `within`, what goes with those (`index::genres`).
+    pub fn genres(&self, within: &[String]) -> Result<Vec<GenreHit>, Error> {
+        Ok(Genres::read(&self.reader())?.hits(within))
     }
 
     /// One page of a folder under `root`: its subfolders by name, then its
@@ -1538,13 +1553,16 @@ impl Index {
 
     /// The best `limit` hits for `text` (V2-D11): tracks, then the albums and
     /// artists those tracks belong to, each list ranked by FTS relevance and
-    /// capped at `limit`. Text with no word in it finds nothing.
+    /// capped at `limit`. Text with no word in it finds nothing. The genres whose name
+    /// has the text come with how many tracks they have, not with the tracks: a word like
+    /// "rock" can be in most of a library's genres.
     pub fn search_hits(&self, text: &str, limit: u32) -> Result<SearchHits, Error> {
         let Some(query) = fts_expression(text) else {
             return Ok(SearchHits {
                 tracks: Vec::new(),
                 albums: Vec::new(),
                 artists: Vec::new(),
+                genres: Vec::new(),
             });
         };
         let cap = usize::try_from(limit).unwrap_or(usize::MAX);
@@ -1581,6 +1599,7 @@ impl Index {
             tracks,
             albums,
             artists,
+            genres: Genres::read(&connection)?.matching(text, cap),
         })
     }
 }

@@ -1,33 +1,27 @@
 <script lang="ts">
   import { t } from "../i18n.svelte";
   import { failureText, jobErrorText } from "../tagFailure";
-  import { FILES_MORE, type TagFix } from "../tagFix.svelte";
-  import { describeChange, sharedChange } from "../tagHealthIssues";
+  import type { TagFix } from "../tagFix.svelte";
+  import { fileName } from "../tagFixView";
   import DialogFooter from "./DialogFooter.svelte";
   import Icon from "./Icon.svelte";
   import Modal from "./Modal.svelte";
   import Button from "./settings/Button.svelte";
+  import TagFixChecklist from "./TagFixChecklist.svelte";
 
-  /// The one-click fix of a tag health issue (V2-D40): the exact change first, then the job's
-  /// progress and report. The state is `createTagFix` (`lib/tagFix.svelte.ts`); the words for a
-  /// failure are the tag editor's (`lib/tagFailure.ts`). What the files are called here (a title,
-  /// a file name) is a tag value: shown as text only.
+  /// The tag health dialog (V2-D40): *Review fixes*, with each fix's change and a tick, then the
+  /// job's progress and report; and the report of an open row's job when a file failed. The
+  /// state is `createTagFix` (`lib/tagFix.svelte.ts`); the words for a failure are the tag
+  /// editor's (`lib/tagFailure.ts`). What the files are called here (a title, a file name) is a
+  /// tag value: shown as text only.
   let { fix }: { fix: TagFix } = $props();
 
   const phase = $derived(fix.phase);
   const saving = $derived(phase === "saving");
-  const edits = $derived(fix.edits);
-  const shared = $derived(sharedChange(edits));
-  const listed = $derived(edits.slice(0, fix.shown));
-  const skipped = $derived(fix.issue?.fix?.skipped_meta ?? 0);
+  const files = $derived(fix.edits.length);
   const savedCount = $derived(fix.saved.length);
   const failedCount = $derived(fix.failed.length);
   const retryable = $derived(fix.failed.some((failure) => !failure.restorable));
-
-  function fileName(ref: string): string {
-    const name = fix.names[ref];
-    return name ? name : t("tagHealth.file.unknown");
-  }
 
   function restoreText(code: string): string {
     return code === "original_exists" ? t("tagEditor.restoreExists") : t("tagEditor.restoreFailed");
@@ -35,7 +29,7 @@
 </script>
 
 {#if phase !== "closed"}
-  <Modal title={t("tagHealth.fix.title")} form width={600} onclose={() => fix.close()}>
+  <Modal title={t("tagHealth.review.title")} form width={680} icon="wrench" onclose={() => fix.close()}>
     <div class="fix">
       {#if phase === "report"}
         <div class="scroll">
@@ -53,7 +47,7 @@
             <ul class="rows">
               {#each fix.failed as failure (failure.ref)}
                 <li>
-                  <span class="file">{fileName(failure.ref)}</span>
+                  <span class="file">{fileName(failure.ref, fix.now)}</span>
                   <span class="why">{failureText(failure)}</span>
                   {#if failure.restorable}
                     <button
@@ -82,42 +76,10 @@
         </DialogFooter>
       {:else}
         <div class="scroll">
-          <p class="intro">{t("tagHealth.fix.intro", { count: edits.length })}</p>
-          {#if fix.issue}<p class="subject">{fix.issue.label}</p>{/if}
-
-          {#if shared !== null}
-            <h3>{t("tagHealth.fix.change")}</h3>
-            <dl class="change">
-              {#each shared as line (line.field)}
-                <dt>{line.label}</dt>
-                <dd>{line.value}</dd>
-              {/each}
-            </dl>
-          {:else}
-            <h3>{t("tagHealth.fix.perFile")}</h3>
-          {/if}
-
-          <ul class="rows files" class:names={shared !== null}>
-            {#each listed as edit (edit.ref)}
-              <li>
-                <span class="file">{fileName(edit.ref)}</span>
-                {#if shared === null}
-                  <span class="own">
-                    {#each describeChange(edit.change) as line (line.field)}
-                      <span class="own-field"><span class="own-label">{line.label}</span> <span class="own-value">{line.value}</span></span>
-                    {/each}
-                  </span>
-                {/if}
-              </li>
-            {/each}
-          </ul>
-          {#if edits.length > listed.length}
-            <button type="button" class="quiet more" onclick={() => fix.showMore()} disabled={saving}>
-              {t("tagHealth.showMore", { count: Math.min(edits.length - listed.length, FILES_MORE) })}
-            </button>
-          {/if}
-          {#if skipped > 0}
-            <p class="note muted">{t("tagHealth.fix.skipped", { count: skipped })}</p>
+          <p class="intro">{t("tagHealth.fix.intro", { count: files })}</p>
+          <TagFixChecklist {fix} />
+          {#if fix.skipped > 0}
+            <p class="note muted">{t("tagHealth.fix.skipped", { count: fix.skipped })}</p>
           {/if}
         </div>
 
@@ -142,9 +104,9 @@
             variant="primary"
             icon="wrench"
             onclick={() => void fix.apply()}
-            disabled={saving || edits.length === 0}
+            disabled={saving || files === 0}
           >
-            {t("tagHealth.fix.apply")}
+            {t("tagHealth.review.apply", { count: fix.tickedCount })}
           </Button>
         </DialogFooter>
       {/if}
@@ -173,42 +135,10 @@
     margin: 0;
     line-height: 1.45;
   }
-  .subject {
-    margin: 4px 0 0;
-    color: var(--text-muted);
-    overflow-wrap: anywhere;
-  }
   .summary {
     margin: 0 0 10px;
     font-weight: 600;
   }
-  h3 {
-    margin: 18px 0 8px;
-    color: var(--text-muted);
-    font-size: 12px;
-    font-weight: 600;
-  }
-  .change {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    gap: 6px 14px;
-    margin: 0;
-    padding: 10px 12px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-control);
-    background: var(--surface-2);
-    font-size: 13px;
-  }
-  .change dt {
-    color: var(--text-muted);
-  }
-  .change dd {
-    margin: 0;
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-
-  /* The files: one row each, the file on the left and its own change on the right. */
   .rows {
     margin: 0;
     padding: 0;
@@ -217,9 +147,6 @@
     border-radius: var(--radius-control);
     list-style: none;
     font-size: 13px;
-  }
-  .rows.names {
-    margin-top: 10px;
   }
   .rows li {
     display: flex;
@@ -247,23 +174,6 @@
     color: var(--text-muted);
     font-size: 12px;
   }
-  /* A file's own change: each field is a label and its value, spaced by CSS (the label is a
-     translated message and the value a tag, so nothing is joined into one string). */
-  .own {
-    display: inline-flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 0 14px;
-    margin-left: auto;
-    font-size: 12px;
-  }
-  .own-label {
-    color: var(--text-muted);
-  }
-  .own-value {
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
   .note {
     margin: 10px 0 0;
     font-size: 12px;
@@ -287,8 +197,4 @@
     background: var(--surface-2);
     color: var(--text);
   }
-  .more {
-    margin-top: 8px;
-  }
 </style>
-

@@ -101,12 +101,15 @@ export type Route =
   /// and opaque; `label` is its name, shown in the title and the header.
   | { name: "local-albums" }
   | { name: "local-artists" }
-  | { name: "local-tracks" }
+  /// `genres`: only the tracks that have all of them, by the names the library gives.
+  | { name: "local-tracks"; genres?: string[] }
   | { name: "local-folders" }
   /// `trail`: the folders above it, outermost first, for the page's path line.
   | { name: "local-folder"; id: string; label?: string; trail?: FolderCrumb[] }
   /// The tag health page (V2-D40): the Local library's tag problems and their fixes.
   | { name: "local-tag-health" }
+  /// Every one of Local's mixes (V2-D15).
+  | { name: "local-mixes" }
   /// One of Local's mixes (V2-D15). `id` is the mix's own id (`recent`, `genre:jazz`,
   /// `decade:1990`, `artist:<id>`), not a ref; it is opaque text that may hold spaces.
   | { name: "local-mix"; id: string }
@@ -163,6 +166,9 @@ export function sameRoute(a: Route, b: Route): boolean {
   if (a.name === "explore" && b.name === "explore") {
     return (a.q ?? "") === (b.q ?? "") && a.kind === b.kind && a.scope === b.scope;
   }
+  if (a.name === "local-tracks" && b.name === "local-tracks") {
+    return JSON.stringify(a.genres ?? []) === JSON.stringify(b.genres ?? []);
+  }
   if ("id" in a && "id" in b) return a.id === b.id;
   return true;
 }
@@ -172,6 +178,12 @@ const NUMERIC_ID = /^\d+$/;
 /// The longest folder id a saved route may carry (the library refuses longer
 /// ones, commands.rs), so a damaged entry cannot grow the saved history.
 const MAX_FOLDER_ID = 8192;
+
+/// The longest genre a saved route may carry, and how many (the library refuses more, commands.rs).
+const MAX_GENRE = 200;
+const MAX_GENRES = 20;
+const isGenre = (value: unknown): value is string =>
+  typeof value === "string" && value.trim() !== "" && value.length <= MAX_GENRE;
 
 /// The longest mix id a saved route may carry (a genre's own text is in it).
 export const MAX_MIX_ID = 256;
@@ -247,12 +259,16 @@ export function parseRoute(value: unknown): Route | null {
       return { name: "local-albums" };
     case "local-artists":
       return { name: "local-artists" };
-    case "local-tracks":
-      return { name: "local-tracks" };
+    case "local-tracks": {
+      const genres = Array.isArray(record.genres) ? record.genres.slice(0, MAX_GENRES).filter(isGenre) : [];
+      return genres.length > 0 ? { name: "local-tracks", genres } : { name: "local-tracks" };
+    }
     case "local-folders":
       return { name: "local-folders" };
     case "local-tag-health":
       return { name: "local-tag-health" };
+    case "local-mixes":
+      return { name: "local-mixes" };
     case "local-mix":
       return typeof record.id === "string" && record.id.length > 0 && record.id.length <= MAX_MIX_ID
         ? { name: "local-mix", id: record.id }

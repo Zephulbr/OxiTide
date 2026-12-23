@@ -1005,7 +1005,7 @@ pub async fn execute<R: Runtime>(
         C::LibraryTracks { source, query } => {
             json(commands::library_tracks(state, source, query).await)
         }
-        C::LibraryGenres { source } => json(commands::library_genres(state, source).await),
+        C::LibraryGenres { source } => json(commands::library_genres(state, source, None).await),
         C::LibraryFolder { source, id, page } => {
             json(commands::library_folder(state, source, id, page).await)
         }
@@ -1378,6 +1378,7 @@ mod tests {
         // Tag health reads the whole Local library's tags and keeps the user's ignores
         // (V2-D40): desktop only.
         "local_tag_health",
+        "local_tags_indexed",
         "local_tag_health_ignore",
         "local_tag_health_unignore",
         // OxiTide playlist writes (V2-D21, V2-D26): desktop only. TIDAL's only allowlisted

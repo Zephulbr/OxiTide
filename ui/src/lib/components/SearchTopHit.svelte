@@ -4,7 +4,7 @@
   import { getCardActions } from "../cardActions";
   import { coverTint } from "../coverTint";
   import { errorMessage } from "../errors";
-  import { isAlbumRelease } from "../media";
+  import { isRecordRelease } from "../media";
   import type { Nav, Route } from "../nav.svelte";
   import { playArtistTracks, type TidalArtist } from "../artistTracks";
   import { playSource } from "../playSource.svelte";
@@ -139,7 +139,7 @@
       {#if hit.kind === "artist"}
         <Cover uuid={hit.item.picture ?? hit.item.cover_fallback} size={320} radius={999} alt="" />
       {:else if hit.kind === "album"}
-        <Cover uuid={hit.item.cover} size={320} radius={isAlbumRelease(hit.item.type) ? 0 : 6} alt="" />
+        <Cover uuid={hit.item.cover} size={320} radius={isRecordRelease(hit.item.type) ? 0 : 6} alt="" />
       {:else if hit.kind === "track"}
         <Cover uuid={hit.item.album?.cover} size={320} radius={6} alt="" />
       {:else}

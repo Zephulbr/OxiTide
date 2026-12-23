@@ -1,25 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import type { LocalTags } from "./api";
+import type { IndexedTags } from "./api";
 import { createFileNames, nameOf } from "./fileNames.svelte";
 import type { TrackRef } from "./refs";
+import { indexed } from "./tagHealthFixtures";
 
-const file = (ref: TrackRef, title: string | null, name: string | null = `${ref.slice(6)}.flac`): LocalTags => ({
-  ref,
-  file_name: name,
-  format: "flac",
-  editable: true,
-  reason: null,
-  error: null,
-  tags: title === null ? null : ({ title } as LocalTags["tags"]),
-  cover: null,
-});
+const file = (ref: TrackRef, title: string | null) => indexed(ref, { title });
 
 describe("nameOf", () => {
-  it("prefers the title, then the file name, then nothing", () => {
+  it("prefers the title, then the file name", () => {
     expect(nameOf(file("local:a", "A song"))).toBe("A song");
     expect(nameOf(file("local:a", "  "))).toBe("a.flac");
     expect(nameOf(file("local:a", null))).toBe("a.flac");
-    expect(nameOf(file("local:a", null, null))).toBeNull();
   });
 });
 
@@ -34,8 +25,8 @@ describe("the file names cache", () => {
   });
 
   it("does not ask for a file whose read is still in flight", async () => {
-    const answers: ((files: LocalTags[]) => void)[] = [];
-    const read = vi.fn((_refs: TrackRef[]) => new Promise<LocalTags[]>((resolve) => answers.push(resolve)));
+    const answers: ((files: IndexedTags[]) => void)[] = [];
+    const read = vi.fn((_refs: TrackRef[]) => new Promise<IndexedTags[]>((resolve) => answers.push(resolve)));
     const names = createFileNames(read);
     const first = names.load(["local:a"]);
     const second = names.load(["local:a", "local:b"]);
@@ -59,8 +50,8 @@ describe("the file names cache", () => {
   });
 
   it("forgets everything on clear, and drops a read that was in flight", async () => {
-    let finish: (files: LocalTags[]) => void = () => {};
-    const read = vi.fn(() => new Promise<LocalTags[]>((resolve) => (finish = resolve)));
+    let finish: (files: IndexedTags[]) => void = () => {};
+    const read = vi.fn(() => new Promise<IndexedTags[]>((resolve) => (finish = resolve)));
     const names = createFileNames(read);
     const loading = names.load(["local:a"]);
     names.clear();

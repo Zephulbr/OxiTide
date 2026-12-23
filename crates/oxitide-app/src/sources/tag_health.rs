@@ -141,7 +141,10 @@ impl Computed {
 pub struct TagHealthDto {
     /// The issues that are not ignored.
     pub issues: Vec<Issue>,
-    /// The ignored issues that still exist, to be listed apart and un-ignored.
+    /// What may be right as it is (`IssueKind::is_hint`) and is not ignored: listed apart,
+    /// never counted.
+    pub hints: Vec<Issue>,
+    /// The ignored issues and hints that still exist, to be listed apart and un-ignored.
     pub ignored: Vec<Issue>,
     /// `issues.len()`.
     pub count: u32,
@@ -167,10 +170,12 @@ fn ignored_set(ignores: &[Ignore]) -> HashSet<(&str, &str)> {
 /// The answer for a pass and the current ignores: the issues split, shown first.
 pub fn answer(computed: &Computed, ignores: &[Ignore]) -> TagHealthDto {
     let ignored = ignored_set(ignores);
-    let (mut hidden, mut shown) = (Vec::new(), Vec::new());
+    let (mut hidden, mut hints, mut shown) = (Vec::new(), Vec::new(), Vec::new());
     for issue in &computed.report.issues {
         if ignored.contains(&(issue.subject.as_str(), issue.kind.as_str())) {
             hidden.push(issue.clone());
+        } else if issue.kind.is_hint() {
+            hints.push(issue.clone());
         } else {
             shown.push(issue.clone());
         }
@@ -178,20 +183,24 @@ pub fn answer(computed: &Computed, ignores: &[Ignore]) -> TagHealthDto {
     TagHealthDto {
         count: u32::try_from(shown.len()).unwrap_or(u32::MAX),
         issues: shown,
+        hints,
         ignored: hidden,
         tracks: computed.report.tracks,
         computed_at: computed.at,
     }
 }
 
-/// How many issues are shown with these ignores.
+/// How many issues are shown with these ignores (a hint is no issue).
 pub fn shown_count(computed: &Computed, ignores: &[Ignore]) -> u32 {
     let ignored = ignored_set(ignores);
     let count = computed
         .report
         .issues
         .iter()
-        .filter(|issue| !ignored.contains(&(issue.subject.as_str(), issue.kind.as_str())))
+        .filter(|issue| {
+            !issue.kind.is_hint()
+                && !ignored.contains(&(issue.subject.as_str(), issue.kind.as_str()))
+        })
         .count();
     u32::try_from(count).unwrap_or(u32::MAX)
 }
@@ -621,6 +630,8 @@ mod tests {
             subject: subject.to_owned(),
             album: None,
             label: "label".to_owned(),
+            artist: None,
+            art: Vec::new(),
             files: Vec::new(),
             values: Vec::new(),
             fix: None,
@@ -799,6 +810,15 @@ mod tests {
                 front_cover: Some(Set::Set(CoverFrom::Folder)),
                 ..FixChange::default()
             },
+            FixChange {
+                artists: Some(Set::Set(vec!["The Beatles".to_owned()])),
+                album_artist: Some(Set::Set("The Beatles".to_owned())),
+                ..FixChange::default()
+            },
+            FixChange {
+                compilation: Some(Set::Set(true)),
+                ..FixChange::default()
+            },
         ];
         let wire: Vec<serde_json::Value> = changes
             .iter()
@@ -829,6 +849,19 @@ mod tests {
                 "year": {"set": "1969"},
                 "genres": {"set": ["Rock", "Pop"]},
             })
+        );
+
+        assert_eq!(
+            wire[5]["change"],
+            serde_json::json!({
+                "artists": {"set": ["The Beatles"]},
+                "albumArtist": {"set": "The Beatles"},
+            })
+        );
+
+        assert_eq!(
+            wire[6]["change"],
+            serde_json::json!({"compilation": {"set": true}})
         );
 
         // Deserialized by the job's own types and checked by its own gate.
@@ -888,5 +921,29 @@ mod tests {
         // Un-ignoring brings it back.
         let all = super::answer(&computed, &[]);
         assert_eq!((all.count, all.ignored.len()), (3, 0));
+    }
+
+    #[test]
+    fn a_hint_is_listed_apart_and_never_counted() {
+        let computed = Computed {
+            report: report(vec![
+                issue("a", IssueKind::MissingTitle),
+                issue("b", IssueKind::MaybeCompilation),
+                issue("c", IssueKind::MaybeCompilation),
+            ]),
+            at: 5,
+        };
+        let ignores = [Ignore {
+            subject: "c".to_owned(),
+            kind: "maybe_compilation".to_owned(),
+        }];
+        let answer = answer(&computed, &ignores);
+        let subjects = |issues: &[Issue]| -> Vec<String> {
+            issues.iter().map(|issue| issue.subject.clone()).collect()
+        };
+        assert_eq!(subjects(&answer.issues), ["a"]);
+        assert_eq!(subjects(&answer.hints), ["b"]);
+        assert_eq!(subjects(&answer.ignored), ["c"]);
+        assert_eq!((answer.count, shown_count(&computed, &ignores)), (1, 1));
     }
 }

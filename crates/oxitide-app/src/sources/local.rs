@@ -16,9 +16,9 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use oxitide_core::{
     AlbumDetail, AlbumQuery, AlbumRef, AlbumSummary, ArtistDetail, ArtistQuery, ArtistRef,
-    ArtistSummary, AudioFormat, FavoriteRefs, Favorites, FolderEntry, Library, Metadata, Page,
-    Paged, Playback, Quality, Resolved, Search, SearchHits, Source, SourceActivity, SourceError,
-    SourceKey, SourceKind, SourceState, SourceStatus, TrackRef, TrackSummary,
+    ArtistSummary, AudioFormat, FavoriteRefs, Favorites, FolderEntry, GenreHit, Library, Metadata,
+    Page, Paged, Playback, Quality, Resolved, Search, SearchHits, Source, SourceActivity,
+    SourceError, SourceKey, SourceKind, SourceState, SourceStatus, TrackRef, TrackSummary,
 };
 use oxitide_local::audio_key::LOCAL_SOURCE_KEY;
 use oxitide_local::catalog::LocalCatalog;
@@ -1131,9 +1131,9 @@ impl Library for LocalSource {
         Library::artist(&library.catalog, artist).await
     }
 
-    async fn genres(&self) -> Result<Vec<String>, SourceError> {
+    async fn genres(&self, within: &[String]) -> Result<Vec<GenreHit>, SourceError> {
         let library = self.library()?;
-        Library::genres(&library.catalog).await
+        Library::genres(&library.catalog, within).await
     }
 
     async fn folder(
@@ -1303,7 +1303,7 @@ pub fn open_at_startup(app: &AppHandle) {
     }
     if let Some(history) = state.history() {
         let observed = Arc::downgrade(&source);
-        history.set_local_observer(move || {
+        history.set_observer(move || {
             if let Some(source) = observed.upgrade() {
                 if let Some(service) = source.mixes() {
                     service.note_plays();
@@ -1505,6 +1505,14 @@ impl MixHost for LocalMixHost {
                     })
                     .collect()
             })
+            .unwrap_or_default()
+    }
+
+    fn other_plays(&self) -> Vec<crate::mixes::rules::OtherPlay> {
+        self.app
+            .state::<AppState>()
+            .history()
+            .map(|history| history.other_plays())
             .unwrap_or_default()
     }
 
@@ -3089,6 +3097,7 @@ mod tests {
             album: None,
             artist: None,
             filter: None,
+            genres: Vec::new(),
             page: Page {
                 offset: 0,
                 limit: 10,

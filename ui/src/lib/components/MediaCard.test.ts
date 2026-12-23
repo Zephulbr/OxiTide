@@ -138,6 +138,40 @@ describe("MediaCard collection cards", () => {
   });
 });
 
+describe("MediaCard release types", () => {
+  const show = (item: Partial<PageItem>) => {
+    const { container } = render(MediaCard, {
+      card: cardRowFromPageItem({ ...album, ...item }),
+      variant: "tile",
+      onclick: vi.fn(),
+    });
+    const card = container.querySelector(".media");
+    const line = container.querySelector(".sub")?.textContent ?? null;
+    cleanup();
+    return { square: card?.classList.contains("record"), line };
+  };
+
+  it("names a single before its artists and keeps its rounded corners", () => {
+    fake.actions = actions();
+    expect(show({ release_type: "SINGLE" })).toEqual({ square: false, line: "Single · Arianne" });
+  });
+
+  it("names a single before a plain subtitle, or on its own", () => {
+    for (const provided of [actions(), undefined]) {
+      fake.actions = provided;
+      expect(show({ release_type: "SINGLE", artist_refs: [], subtitle: "2023" }).line).toBe("Single · 2023");
+      expect(show({ release_type: "SINGLE", artist_refs: [] }).line).toBe("Single");
+    }
+  });
+
+  it("draws albums and EPs square, with no label", () => {
+    fake.actions = actions();
+    expect(show({ release_type: "EP" })).toEqual({ square: true, line: "Arianne" });
+    expect(show({ release_type: "ALBUM" })).toEqual({ square: true, line: "Arianne" });
+    expect(show({})).toEqual({ square: false, line: "Arianne" });
+  });
+});
+
 describe("MediaCard from another source's row", () => {
   /// A local album as its source states it: refs and names, no TIDAL id.
   const localAlbum: CardRow = {
@@ -146,7 +180,8 @@ describe("MediaCard from another source's row", () => {
     subtitle: null,
     art: null,
     artists: [{ ref: "local:artist-1", name: "Local artist" }],
-    full_album: false,
+    record: false,
+    single: false,
     id: "local:album-1",
     route: { name: "album", id: "local:album-1" },
     target: { kind: "album", id: "local:album-1", title: "Local LP" },

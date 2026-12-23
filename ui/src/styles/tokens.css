@@ -108,6 +108,11 @@
   --link-wash-l: 0.5;
   --link-wash-c: 0.11;
   --link-wash-a: 0.5;
+
+  /* A flow mix's hue, by its band (`FlowCover`): cool for calm, warm for lively. */
+  --flow-calm: 235;
+  --flow-steady: 165;
+  --flow-lively: 38;
   /* Folder colours (lib/folderColors): the user picks a hue; these knobs
      keep the icon and its wash in the theme's register. */
   --folder-l: 0.76;

@@ -629,6 +629,7 @@ fn main() {
             commands::local_tags_write,
             commands::local_tags_restore,
             commands::local_tag_health,
+            commands::local_tags_indexed,
             commands::local_tag_health_ignore,
             commands::local_tag_health_unignore,
             commands::local_mixes,

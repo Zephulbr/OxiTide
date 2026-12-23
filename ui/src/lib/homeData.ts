@@ -40,6 +40,14 @@ export function madeForYou(sections: PageSection[], cap = 12): PageItem[] {
   return out;
 }
 
+/// The release type a feed card goes by. The feed's subtitle names the type
+/// itself ("Single by X"), and a card shows it when no artist can be linked, so
+/// such a single goes untyped rather than be named twice.
+function feedReleaseType(activity: FeedActivity): string | null {
+  if (activity.releaseType === "SINGLE" && activity.artists.length === 0) return null;
+  return activity.releaseType || null;
+}
+
 /// Feed releases as album cards for a shelf.
 export function feedAlbumItems(activities: FeedActivity[], cap = 12): PageItem[] {
   return activities.slice(0, cap).map((activity) => ({
@@ -49,7 +57,7 @@ export function feedAlbumItems(activities: FeedActivity[], cap = 12): PageItem[]
     item_type: "ALBUM",
     artwork: activity.artwork ?? null,
     explicit: activity.explicit,
-    release_type: activity.releaseType || null,
+    release_type: feedReleaseType(activity),
     artist_refs: activity.artists,
   }));
 }

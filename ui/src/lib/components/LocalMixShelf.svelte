@@ -5,28 +5,38 @@
   import { commonTint, coverTint } from "../coverTint";
   import { mixTitle } from "../mixTitle";
   import Icon from "./Icon.svelte";
-  import MixMosaic from "./MixMosaic.svelte";
+  import MixCover from "./MixCover.svelte";
   import { t } from "../i18n.svelte";
 
-  /// One of Local's mixes as a card on Home (V2-D15, M6 T45): the cover mosaic, the title
-  /// the UI words from the mix's kind and parts, and the track count. The cover opens
-  /// the mix page; the play button, which rises on hover or focus as the other Home
-  /// cards' do, plays it. The hover tint is the most common colour of the mosaic's covers
-  /// (T47). (The DTO is `LocalMixShelf` too; here it is `MixDto`.)
+  /// One of Local's mixes as a card, on Home and the Mixes page (V2-D15, M6 T45): its cover
+  /// (`MixCover`), the title the UI words from the mix's kind and parts, and the artists most
+  /// of it is by. The cover opens the mix page; the play button, which rises on hover or focus
+  /// as the other Home cards' do, plays it. The hover tint is the most common colour of the
+  /// covers (T47); a flow mix has its band's. (The DTO is `LocalMixShelf` too; here `MixDto`.)
   let {
     shelf,
+    grid = false,
     onopen,
     onplay,
   }: {
     shelf: MixDto;
+    /// Fills its cell of a grid, instead of a carousel card's fixed width.
+    grid?: boolean;
     onopen: () => void;
     onplay: () => void;
   } = $props();
 
   const title = $derived(mixTitle(shelf));
+  /// Names are tag values, joined as a cover's line of artists is. A mix with none says how
+  /// long it is.
+  const sub = $derived(
+    shelf.artists.length > 0 ? shelf.artists.join(", ") : t("common.trackCount", { count: shelf.track_count }),
+  );
+  const band = $derived(shelf.kind === "flow" ? (shelf.parts.band ?? "steady") : null);
 
-  /// The mosaic shows the first four covers, so the tint is read from the same ones.
-  const covers = $derived(shelf.covers.slice(0, 4));
+  /// The covers the tint is read from: the ones the mosaic shows, or a *Similar vibe* mix's
+  /// song.
+  const covers = $derived(band ? [] : shelf.covers.slice(0, shelf.kind === "similar" ? 1 : 4));
   /// What a tint belongs to: other covers or the other theme ask again.
   const tintKey = $derived([appearance.resolvedTheme, ...covers].join("|"));
   let found = $state<{ key: string; color: string; complete: boolean } | null>(null);
@@ -69,7 +79,8 @@
 </script>
 
 <div
-  class="media carousel mix"
+  class="media mix {band ?? ''}"
+  class:carousel={!grid}
   role="group"
   aria-label={title}
   style:--card-tint={tint ?? undefined}
@@ -79,7 +90,7 @@
 >
   <span class="art">
     <button type="button" class="cover-hit" aria-label={t("card.open", { title })} onclick={onopen}>
-      <span class="art-clip"><MixMosaic covers={shelf.covers} /></span>
+      <span class="art-clip"><MixCover mix={shelf} /></span>
     </button>
     <button
       type="button"
@@ -93,7 +104,7 @@
   </span>
   <span class="text">
     <span class="title">{title}</span>
-    <span class="sub muted">{t("common.trackCount", { count: shelf.track_count })}</span>
+    <span class="sub muted">{sub}</span>
   </span>
 </div>
 
@@ -113,6 +124,15 @@
     border-radius: var(--radius-card);
     text-align: left;
     color: inherit;
+  }
+  .calm {
+    --card-tint: oklch(0.7 0.11 var(--flow-calm));
+  }
+  .steady {
+    --card-tint: oklch(0.7 0.11 var(--flow-steady));
+  }
+  .lively {
+    --card-tint: oklch(0.7 0.11 var(--flow-lively));
   }
   .carousel {
     width: 210px;
@@ -218,11 +238,15 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* Up to three names: two lines, then an ellipsis. */
   .sub {
-    font-size: 12.5px;
+    display: -webkit-box;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    font-size: 12.5px;
+    line-height: 1.35;
   }
   @media (forced-colors: active) {
     /* Windows contrast themes (A-3): cover tints go. */

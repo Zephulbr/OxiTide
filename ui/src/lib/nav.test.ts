@@ -539,6 +539,24 @@ describe("Local routes", () => {
     expect(nav.route).toEqual({ name: "local-folders" });
   });
 
+  it("keeps the genres the Tracks page is narrowed to, and tells its lists apart", () => {
+    const genres = ["Rock & Roll", "Hard Rock"];
+    expect(parseRoute({ name: "local-tracks", genres })).toEqual({ name: "local-tracks", genres });
+    expect(parseRoute({ name: "local-tracks", genres: ["", "Rock", 7, "x".repeat(201)] })).toEqual({ name: "local-tracks", genres: ["Rock"] });
+    for (const none of [[], ["  "], "Rock", { 0: "Rock" }]) {
+      expect(parseRoute({ name: "local-tracks", genres: none })).toEqual({ name: "local-tracks" });
+    }
+    expect(sameRoute({ name: "local-tracks", genres: ["Rock"] }, { name: "local-tracks" })).toBe(false);
+    expect(sameRoute({ name: "local-tracks", genres: ["Rock"] }, { name: "local-tracks", genres: ["Rock"] })).toBe(true);
+    // The sidebar's Tracks leads back to all of them.
+    const nav = createNav();
+    nav.goto({ name: "local-tracks", genres: ["Rock"] });
+    nav.goto({ name: "local-tracks" });
+    expect(nav.route).toEqual({ name: "local-tracks" });
+    nav.back();
+    expect(nav.route).toEqual({ name: "local-tracks", genres: ["Rock"] });
+  });
+
   it("keeps the tag health page through a saved history", () => {
     expect(parseRoute({ name: "local-tag-health" })).toEqual({ name: "local-tag-health" });
     const raw = JSON.stringify({ history: [{ name: "local-albums" }, { name: "local-tag-health" }], index: 1 });

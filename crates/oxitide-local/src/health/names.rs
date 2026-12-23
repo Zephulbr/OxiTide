@@ -1,39 +1,58 @@
-//! Names that differ only by case, surrounding spaces or trailing punctuation
-//! (`Beatles` / `beatles ` / `Beatles.`), across the library.
+//! Names that are one name written two ways (`Beatles` / `beatles ` / `The Beatles`),
+//! across the library.
 //!
-//! A name's *loose key* is its normalised form (`tags::normalize_name`: NFC, lowercase,
-//! collapsed spaces) without trailing punctuation. `AC/DC` and `ACDC` stay apart: only
-//! the end of a name is looked at. A name that is nothing but punctuation keeps it
-//! (`!!!` is a name).
+//! A name's *loose key* is what is left of it without its spelling: the normalised form
+//! (`tags::normalize_name`) with no accents on Latin letters, no apostrophes, every other
+//! punctuation mark a space (`Punk-Rock` is `Punk Rock`), `&` and a lone `+` read as "and",
+//! and no leading "The" (nor a trailing ", The"). `AC/DC` and `ACDC` stay apart, since
+//! no letters are joined. A name with fewer than two letters or digits left keeps its marks:
+//! `!!!` and `+` are names. The key only ever proposes; the index groups by the normalised
+//! name, and nothing is written before the user has seen it.
 //!
 //! The same loose key with two or more different spellings is one issue, with the
 //! spellings and their files. Two files that spell a name the same way are not an issue,
 //! whatever else they have in common.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+use unicode_normalization::UnicodeNormalization;
 
 use super::analyze::{build_fix, hashed, leader, tally, values, Tally};
+use super::genres as several;
 use super::load::File;
+use super::split::Folders;
 use super::{FixChange, FixKind, Issue, IssueKind, Set};
 use crate::tags::normalize_name;
 
 /// The loose key of a name; see the module doc.
-pub(super) fn loose(name: &str) -> String {
+pub fn loose(name: &str) -> String {
     let normal = normalize_name(name);
-    let trimmed = normal.trim_end_matches(|c: char| {
-        c.is_whitespace()
-            || c.is_ascii_punctuation()
-            || matches!(
-                c,
-                '\u{2026}'
-                    | '\u{2018}'
-                    | '\u{2019}'
-                    | '\u{201c}'
-                    | '\u{201d}'
-                    | '\u{3001}'
-                    | '\u{3002}'
-            )
-    });
+    let mut spaced = String::with_capacity(normal.len());
+    for c in without_accents(&normal) {
+        match c {
+            '\'' | '`' | '\u{b4}' | '\u{2bc}' | '\u{2018}' | '\u{2019}' => {}
+            '&' => spaced.push_str(" and "),
+            '+' => spaced.push('+'),
+            c if is_mark(c) => spaced.push(' '),
+            c => spaced.push(c),
+        }
+    }
+    let mut words: Vec<&str> = spaced
+        .split_whitespace()
+        .map(|word| if word == "+" { "and" } else { word })
+        .collect();
+    if words.len() > 1 {
+        if normal.ends_with(", the") {
+            words.pop();
+        } else if words[0] == "the" {
+            words.remove(0);
+        }
+    }
+    let key: String = words.join(" ").nfc().collect();
+    if key.chars().filter(|c| c.is_alphanumeric()).count() >= 2 {
+        return key;
+    }
+    let trimmed = normal.trim_end_matches(|c: char| c.is_whitespace() || is_mark(c));
     if trimmed.is_empty() {
         normal
     } else {
@@ -41,13 +60,69 @@ pub(super) fn loose(name: &str) -> String {
     }
 }
 
-/// The three library-wide checks. `files` is in album order.
-pub(super) fn near_duplicates(files: &[File]) -> Vec<Issue> {
-    let mut issues = Vec::new();
-    album_artists(files, &mut issues);
-    album_titles(files, &mut issues);
-    artists(files, &mut issues);
+/// Punctuation that separates words.
+fn is_mark(c: char) -> bool {
+    c.is_ascii_punctuation()
+        || matches!(
+            c,
+            '\u{b7}' | '\u{ab}' | '\u{bb}' | '\u{2010}'..='\u{2015}' | '\u{2018}'..='\u{201f}'
+                | '\u{2026}' | '\u{3001}' | '\u{3002}' | '\u{30fb}'
+        )
+}
+
+/// `name` decomposed, without the accents on its Latin letters. A mark on any other letter
+/// stays: in Japanese or Cyrillic it makes another letter.
+fn without_accents(name: &str) -> impl Iterator<Item = char> + '_ {
+    let mut latin = false;
+    name.nfd().filter(move |c| {
+        if ('\u{300}'..='\u{36f}').contains(c) {
+            return !latin;
+        }
+        latin = c.is_ascii_alphabetic();
+        true
+    })
+}
+
+/// The four library-wide checks. `files` is in album order.
+pub(super) fn near_duplicates(files: &[File], folders: &Folders) -> Vec<Issue> {
+    let mut album_artists = album_artists(files);
+    let mut artists = artists(files);
+    join_artists(&mut artists, &mut album_artists);
+    let mut issues = album_artists;
+    album_titles(files, folders, &mut issues);
+    issues.append(&mut artists);
+    genres(files, &mut issues);
     issues
+}
+
+/// One name written two ways as the artist and the album artist of the same files is one
+/// problem: the album artist's change joins the artist's, and its row goes.
+fn join_artists(artists: &mut [Issue], album_artists: &mut Vec<Issue>) {
+    for issue in artists {
+        let Some(at) = album_artists
+            .iter()
+            .position(|other| other.subject == issue.subject)
+        else {
+            continue;
+        };
+        let (Some(fix), Some(other)) = (&mut issue.fix, &album_artists[at].fix) else {
+            continue;
+        };
+        let place: HashMap<_, _> = fix
+            .edits
+            .iter()
+            .enumerate()
+            .map(|(index, edit)| (edit.track.clone(), index))
+            .collect();
+        if fix.value != other.value || !other.edits.iter().all(|e| place.contains_key(&e.track)) {
+            continue;
+        }
+        for edit in &other.edits {
+            fix.edits[place[&edit.track]].change.album_artist = edit.change.album_artist.clone();
+        }
+        fix.skipped_meta = fix.skipped_meta.max(other.skipped_meta);
+        album_artists.remove(at);
+    }
 }
 
 /// Groups `items` by loose key, in the order the keys are first met.
@@ -68,7 +143,8 @@ fn by_loose<T>(items: impl Iterator<Item = (String, T)>) -> Vec<(String, Vec<T>)
 
 /// Album artists: the files' album-artist tags, spelling against spelling. The fix
 /// writes the commonest spelling to the others.
-fn album_artists(files: &[File], issues: &mut Vec<Issue>) {
+fn album_artists(files: &[File]) -> Vec<Issue> {
+    let mut issues = Vec::new();
     let groups = by_loose(files.iter().filter_map(|file| {
         file.album_artist_text()
             .map(|name| (loose(name), (file, name.to_owned())))
@@ -93,17 +169,27 @@ fn album_artists(files: &[File], issues: &mut Vec<Issue>) {
             fix,
         ));
     }
+    issues
 }
 
-/// Album titles, among the files of one album artist (or, with none, of one folder):
-/// two artists who both made a "Greatest Hits" are not near-duplicates. The fix writes
-/// the commonest spelling to the others.
-fn album_titles(files: &[File], issues: &mut Vec<Issue>) {
+/// Album titles, among the files of one album artist (or, with none, of one folder, and in
+/// a folder of several albums of one track artist too): two artists who both made a
+/// "Greatest Hits" are not near-duplicates. The fix writes the commonest spelling to the
+/// others.
+fn album_titles(files: &[File], folders: &Folders, issues: &mut Vec<Issue>) {
     let groups = by_loose(files.iter().filter_map(|file| {
         let title = file.album_title_text()?;
         let scope = match file.album_artist_text() {
             Some(artist) => format!("aa:{}", loose(artist)),
-            None => hashed("dir", &[&file.folder_key()]),
+            None => {
+                let folder = file.folder_key();
+                let artist = if folders.is_one_album(&folder) {
+                    None
+                } else {
+                    file.first_artist()
+                };
+                hashed("dir", &[&folder, artist.as_deref().unwrap_or_default()])
+            }
         };
         Some((
             format!("{scope}\u{1f}{}", loose(title)),
@@ -132,20 +218,33 @@ fn album_titles(files: &[File], issues: &mut Vec<Issue>) {
     }
 }
 
-/// Track artists, by the names the files credit them under. A name is a list value
-/// (`artists`) and a file may credit several, so these get *Fix…* in the editor, never a
-/// one-click fix.
-fn artists(files: &[File], issues: &mut Vec<Issue>) {
+/// Track artists, by the names the files credit them under. The fix writes the commonest
+/// spelling to the others, but only when each of those credits that one artist: a file
+/// that credits several is for the editor, where its whole list can be looked at.
+fn artists(files: &[File]) -> Vec<Issue> {
     let groups = by_loose(files.iter().flat_map(|file| {
         file.credits
             .iter()
             .map(move |credit| (loose(&credit.name), (file, credit.name.clone())))
     }));
+    let mut issues = Vec::new();
     for (key, members) in groups {
         let tallies = tally(members.iter().map(|(file, name)| (*file, name.clone())));
         if tallies.len() < 2 {
             continue;
         }
+        let alone = tallies
+            .iter()
+            .skip(1)
+            .all(|other| other.files.iter().all(|file| file.credits.len() == 1));
+        let fix = alone
+            .then(|| {
+                most_common_spelling(&tallies, |name| FixChange {
+                    artists: Some(Set::Set(vec![name])),
+                    ..FixChange::default()
+                })
+            })
+            .flatten();
         let label = tallies[0].key.trim().to_owned();
         let ordered = distinct(members.iter().map(|(file, _)| *file));
         issues.push(group_issue(
@@ -154,7 +253,72 @@ fn artists(files: &[File], issues: &mut Vec<Issue>) {
             label,
             ordered,
             &tallies,
-            None,
+            fix,
+        ));
+    }
+    issues
+}
+
+/// Genres, across the library. A value that lists several genres in one ("Pop, Rock") is
+/// not a spelling of anything and is left out. The fix writes each file its own genres with the
+/// commonest spelling in place of the others, once.
+fn genres(files: &[File], issues: &mut Vec<Issue>) {
+    let groups = by_loose(files.iter().flat_map(|file| {
+        file.genres
+            .iter()
+            .filter(|genre| several::parts(genre).is_none())
+            .map(move |genre| (loose(genre), (file, genre.clone())))
+    }));
+    for (key, members) in groups {
+        let tallies = tally(members.iter().map(|(file, genre)| (*file, genre.clone())));
+        if tallies.len() < 2 {
+            continue;
+        }
+        let ordered = distinct(members.iter().map(|(file, _)| *file));
+        let fix = leader(&tallies).and_then(|lead| {
+            let variants: HashSet<&str> = tallies
+                .iter()
+                .filter(|other| other.key != lead.key)
+                .map(|other| other.key.as_str())
+                .collect();
+            let respelled = |file: &File| {
+                let mut genres: Vec<String> = Vec::new();
+                for genre in &file.genres {
+                    let genre = if variants.contains(genre.as_str()) {
+                        &lead.key
+                    } else {
+                        genre
+                    };
+                    if !genres.contains(genre) {
+                        genres.push(genre.clone());
+                    }
+                }
+                FixChange {
+                    genres: Some(Set::Set(genres)),
+                    ..FixChange::default()
+                }
+            };
+            build_fix(
+                FixKind::MostCommonSpelling,
+                Some(lead.key.clone()),
+                ordered
+                    .iter()
+                    .filter(|file| {
+                        file.genres
+                            .iter()
+                            .any(|genre| variants.contains(genre.as_str()))
+                    })
+                    .map(|file| (*file, respelled(file))),
+            )
+        });
+        let label = tallies[0].key.clone();
+        issues.push(group_issue(
+            IssueKind::NearDuplicateGenre,
+            key,
+            label,
+            ordered,
+            &tallies,
+            fix,
         ));
     }
 }
@@ -173,6 +337,8 @@ fn group_issue(
         subject,
         album: None,
         label,
+        artist: None,
+        art: Vec::new(),
         files: ordered.iter().map(|file| file.track_ref()).collect(),
         values: values(tallies, |tally| Some(tally.key.clone())),
         fix,

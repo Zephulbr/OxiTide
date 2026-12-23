@@ -7,9 +7,11 @@
 //! # What is a play
 //!
 //! A [`Play`] is one history record (V2-D15: a play is recorded at 30 s listened, so a
-//! skipped track leaves none). Records of other sources are ignored (only `local:` refs
-//! count), and a record whose track is no longer in the index is skipped: the rules
-//! start from the library's tracks and look the plays up, never the other way round.
+//! skipped track leaves none). A play of another source counts for the library's own copy of
+//! the song ([`matched_plays`]: the same title and artist, compared here, on this PC), so a
+//! listener who streams most of the time still has an *On repeat*. A record whose track is no
+//! longer in the index is skipped: the rules start from the library's tracks and look the
+//! plays up, never the other way round.
 //!
 //! # Thresholds
 //!
@@ -31,8 +33,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use oxitide_core::TrackRef;
 use oxitide_local::audio_key::LOCAL_SOURCE_KEY;
+use oxitide_local::health::{listed_genres, loose_name};
 use oxitide_local::mixes::MixTrack;
-use oxitide_local::tags::normalize_name;
 use sha2::{Digest, Sha256};
 
 /// Seconds in a day.
@@ -45,6 +47,17 @@ pub const MIN_SHELF_TRACKS: usize = 10;
 /// The fewest tracks a *Genre* or *Decade* mix needs. These split the whole library, so
 /// a small group is noise.
 pub const MIN_GROUP_TRACKS: usize = 25;
+/// The fewest artists of a *Genre* mix, and the most of its tracks (of 100) one of them may
+/// have: a genre that is one band is that band's own mix.
+pub const MIN_GENRE_ARTISTS: usize = 3;
+pub const MAX_GENRE_SHARE: usize = 60;
+/// *Recently added* needs a track added this long after the library's first: the first scan
+/// adds everything at once, and nothing in it is more recent than the rest.
+pub const FIRST_SCAN_SECS: i64 = DAY_SECS;
+/// The most artist mixes the Mixes page lists.
+pub const MAX_ARTIST_SHELVES: usize = 12;
+/// How many artists a mix names.
+pub const NAMED_ARTISTS: usize = 3;
 /// The most *Genre* shelves, the largest genres first.
 pub const MAX_GENRE_SHELVES: usize = 12;
 /// *On repeat* counts completed plays in this many days before "now".
@@ -72,6 +85,120 @@ pub struct Play {
     pub completed: bool,
 }
 
+/// One finished play of another source's track: what the history says of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherPlay {
+    pub title: String,
+    /// The first credited artist.
+    pub artist: String,
+    pub at: i64,
+    pub completed: bool,
+}
+
+/// Notes a title can carry that leave the recording what it is: "(2011 Remaster)",
+/// "[Mono Version]", "(feat. …)". A live take, a remix or a demo is another recording.
+const SAME_RECORDING: [&str; 9] = [
+    "remaster", "version", "mono", "stereo", "deluxe", "bonus", "feat", "ft", "explicit",
+];
+/// Words that make it another recording whatever else the note says ("Live Version").
+const OTHER_RECORDING: [&str; 6] = [
+    "live",
+    "acoustic",
+    "demo",
+    "remix",
+    "instrumental",
+    "karaoke",
+];
+
+/// Whether a note after a title says nothing about which recording it is.
+fn same_recording(note: &str) -> bool {
+    let words: Vec<&str> = note.split_whitespace().collect();
+    let has = |list: &[&str]| {
+        words
+            .iter()
+            .any(|word| list.iter().any(|known| word.starts_with(known)))
+    };
+    has(&SAME_RECORDING) && !has(&OTHER_RECORDING)
+}
+
+/// A song title without such notes and without its spelling, for comparing across sources.
+fn song_key(title: &str) -> String {
+    let mut kept = String::with_capacity(title.len());
+    let mut rest = title;
+    while let Some(open) = rest.find(['(', '[']) {
+        let Some(length) = rest[open..].find([')', ']']) else {
+            break;
+        };
+        let end = open + length + 1;
+        kept.push_str(&rest[..open]);
+        if !same_recording(&loose_name(&rest[open + 1..end - 1])) {
+            kept.push_str(&rest[open..end]);
+        }
+        rest = &rest[end..];
+    }
+    kept.push_str(rest);
+    // "Song - 2011 Remaster".
+    let text = match kept.rsplit_once(" - ") {
+        Some((song, note)) if same_recording(&loose_name(note)) => song.to_owned(),
+        _ => kept,
+    };
+    loose_name(&text)
+}
+
+/// The plays of other sources that are of a song in the library, as plays of its local copy:
+/// the same title ([`song_key`]) by one of the artists the file credits. A song kept on
+/// several albums counts for the one that is no compilation, then the oldest.
+pub fn matched_plays(tracks: &[MixTrack], others: &[OtherPlay]) -> Vec<Play> {
+    if others.is_empty() {
+        return Vec::new();
+    }
+    let mut songs: HashMap<(String, String), &MixTrack> = HashMap::new();
+    let rank = |track: &MixTrack| {
+        (
+            track.compilation,
+            track.year.unwrap_or(u32::MAX),
+            track.track.clone(),
+        )
+    };
+    for track in tracks {
+        let Some(title) = track
+            .title
+            .as_deref()
+            .map(song_key)
+            .filter(|t| !t.is_empty())
+        else {
+            continue;
+        };
+        for artist in &track.artists {
+            let place = songs
+                .entry((title.clone(), loose_name(&artist.name)))
+                .or_insert(track);
+            if rank(track) < rank(place) {
+                *place = track;
+            }
+        }
+    }
+    // A history has the same few thousand songs over and over: each is looked up once.
+    let mut seen: HashMap<(&str, &str), Option<TrackRef>> = HashMap::new();
+    others
+        .iter()
+        .filter_map(|play| {
+            let track = seen
+                .entry((play.title.as_str(), play.artist.as_str()))
+                .or_insert_with(|| {
+                    let key = (song_key(&play.title), loose_name(&play.artist));
+                    let found = songs.get(&key)?;
+                    TrackRef::new(LOCAL_SOURCE_KEY, &found.track).ok()
+                });
+            Some(Play {
+                track: track.clone()?,
+                at: play.at,
+                completed: play.completed,
+            })
+        })
+        .collect()
+}
+
 /// What the plays say about one local track.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Tally {
@@ -90,7 +217,7 @@ pub struct PlayStats {
 }
 
 impl PlayStats {
-    /// Counts `plays` as of `now`. Plays of other sources are ignored.
+    /// Counts `plays` as of `now`. A play still under another source's ref is ignored.
     pub fn new(plays: &[Play], now: i64) -> Self {
         let window_start = now - ON_REPEAT_DAYS * DAY_SECS;
         let mut by_track: HashMap<String, Tally> = HashMap::new();
@@ -199,6 +326,8 @@ pub struct Shelf {
     pub tracks: Vec<String>,
     /// Up to [`COVER_COUNT`] distinct cover ids, in track order.
     pub covers: Vec<String>,
+    /// The artists most of its tracks are by, at most [`NAMED_ARTISTS`].
+    pub artists: Vec<String>,
 }
 
 // --- the seed ---------------------------------------------------------------
@@ -362,29 +491,71 @@ pub fn never_played<'a>(tracks: &'a [MixTrack], stats: &PlayStats) -> Vec<&'a Mi
     found
 }
 
+/// Whether anything was added after the first scan, so that "recent" says something.
+fn added_later(tracks: &[MixTrack]) -> bool {
+    let times = || tracks.iter().map(|track| track.added_at);
+    matches!((times().min(), times().max()), (Some(first), Some(last)) if last - first > FIRST_SCAN_SECS)
+}
+
+/// The artists of `tracks` by their first credit, the ones on most of them first (ties in
+/// the order met), each once under the name most of the tracks spell.
+fn artists_of(tracks: &[&MixTrack]) -> Vec<(String, usize)> {
+    let mut at: HashMap<String, usize> = HashMap::new();
+    let mut found: Vec<Vec<(&str, usize)>> = Vec::new();
+    for artist in tracks.iter().filter_map(|track| track.artists.first()) {
+        let place = *at.entry(loose_name(&artist.name)).or_insert_with(|| {
+            found.push(Vec::new());
+            found.len() - 1
+        });
+        match found[place]
+            .iter_mut()
+            .find(|(name, _)| *name == artist.name)
+        {
+            Some((_, count)) => *count += 1,
+            None => found[place].push((&artist.name, 1)),
+        }
+    }
+    let mut artists: Vec<(String, usize)> = found
+        .into_iter()
+        .map(|mut names| {
+            let total = names.iter().map(|(_, count)| count).sum();
+            names.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+            (names[0].0.to_owned(), total)
+        })
+        .collect();
+    artists.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    artists
+}
+/// Whether a genre is more than one band's: enough artists, none with most of it.
+fn varied(tracks: &[&MixTrack]) -> bool {
+    let artists = artists_of(tracks);
+    artists.len() >= MIN_GENRE_ARTISTS && artists[0].1 * 100 <= tracks.len() * MAX_GENRE_SHARE
+}
+
 /// One genre of the library.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GenreGroup<'a> {
-    /// The grouping key: the genre normalised (`normalize_name`).
+    /// The grouping key: the genre without its spelling (`loose_name`).
     pub key: String,
     /// The spelling most files use (ties: the smallest).
     pub name: String,
     pub tracks: Vec<&'a MixTrack>,
 }
 
-/// The genres with at least [`MIN_GROUP_TRACKS`] tracks, the largest first (ties by key),
-/// at most [`MAX_GENRE_SHELVES`]. Genres are as the index splits them (V2-D29); a track
-/// with several is in each of their groups, once.
+/// The genres with at least [`MIN_GROUP_TRACKS`] tracks by enough artists ([`varied`]), the
+/// largest first (ties by key), at most [`MAX_GENRE_SHELVES`]. A track with several is in
+/// each of their groups, once. A value that lists several genres in one ("Pop, Rock, Metal")
+/// is in the most specific of them (`listed_genres`), and spellings are one genre.
 pub fn genres(tracks: &[MixTrack]) -> Vec<GenreGroup<'_>> {
     struct Group<'a> {
-        spellings: HashMap<&'a str, u32>,
+        spellings: HashMap<String, u32>,
         tracks: Vec<&'a MixTrack>,
     }
     let mut groups: BTreeMap<String, Group<'_>> = BTreeMap::new();
     for track in tracks {
         let mut seen: Vec<String> = Vec::new();
-        for genre in &track.genres {
-            let key = normalize_name(genre);
+        for genre in track.genres.iter().flat_map(|value| listed_genres(value)) {
+            let key = loose_name(&genre);
             if key.is_empty() || seen.contains(&key) {
                 continue;
             }
@@ -392,22 +563,23 @@ pub fn genres(tracks: &[MixTrack]) -> Vec<GenreGroup<'_>> {
                 spellings: HashMap::new(),
                 tracks: Vec::new(),
             });
-            *group.spellings.entry(genre.as_str()).or_default() += 1;
+            *group.spellings.entry(genre).or_default() += 1;
             group.tracks.push(track);
             seen.push(key);
         }
     }
     let mut found: Vec<GenreGroup<'_>> = groups
         .into_iter()
-        .filter(|(_, group)| group.tracks.len() >= MIN_GROUP_TRACKS)
+        .filter(|(_, group)| group.tracks.len() >= MIN_GROUP_TRACKS && varied(&group.tracks))
         .map(|(key, group)| {
-            let mut spellings: Vec<(&str, u32)> = group.spellings.into_iter().collect();
-            spellings.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+            let mut spellings: Vec<(String, u32)> = group.spellings.into_iter().collect();
+            spellings.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
             GenreGroup {
                 key,
                 name: spellings
-                    .first()
-                    .map(|(name, _)| (*name).to_owned())
+                    .into_iter()
+                    .next()
+                    .map(|(name, _)| name)
                     .unwrap_or_default(),
                 tracks: group.tracks,
             }
@@ -424,10 +596,11 @@ pub fn genres(tracks: &[MixTrack]) -> Vec<GenreGroup<'_>> {
 }
 
 /// The decades with at least [`MIN_GROUP_TRACKS`] tracks, the newest first. A track with
-/// no year, or a year outside 1900 to 2100, is in none.
+/// no year, or a year outside 1900 to 2100, is in none, and neither is one of a compilation:
+/// its year is the year the compilation came out.
 pub fn decades(tracks: &[MixTrack]) -> Vec<(u32, Vec<&MixTrack>)> {
     let mut groups: BTreeMap<u32, Vec<&MixTrack>> = BTreeMap::new();
-    for track in tracks {
+    for track in tracks.iter().filter(|track| !track.compilation) {
         if let Some(year) = track.year.filter(|year| YEARS.contains(year)) {
             groups.entry(year / 10 * 10).or_default().push(track);
         }
@@ -469,6 +642,11 @@ pub(crate) fn shelf(id: String, kind: MixKind, parts: Parts, ordered: &[&MixTrac
         parts,
         tracks: ordered.iter().map(|track| track.track.clone()).collect(),
         covers,
+        artists: artists_of(ordered)
+            .into_iter()
+            .take(NAMED_ARTISTS)
+            .map(|(name, _)| name)
+            .collect(),
     }
 }
 
@@ -487,7 +665,7 @@ pub fn compute(tracks: &[MixTrack], plays: &[Play], now: i64, day: i64) -> Vec<S
     let mut shelves = Vec::new();
 
     let recent = recently_added(tracks);
-    if tracks.len() >= MIN_SHELF_TRACKS && !recent.is_empty() {
+    if tracks.len() >= MIN_SHELF_TRACKS && added_later(tracks) {
         shelves.push(shelf(
             "recent".to_owned(),
             MixKind::Recent,
@@ -547,6 +725,102 @@ pub fn compute(tracks: &[MixTrack], plays: &[Play], now: i64, day: i64) -> Vec<S
         ));
     }
     shelves
+}
+
+/// The artist mixes the Mixes page lists: the artists played most (their tracks' plays, by
+/// first credit), then those with the most tracks, one per spelling of a name, at most
+/// [`MAX_ARTIST_SHELVES`]. Each has the cover on most of the artist's own albums first. A
+/// library too small for any other mix has none of these either.
+pub fn artist_shelves(tracks: &[MixTrack], plays: &[Play], now: i64, day: i64) -> Vec<Shelf> {
+    struct Artist<'a> {
+        id: &'a str,
+        name: String,
+        plays: u32,
+        tracks: Vec<&'a MixTrack>,
+    }
+    if tracks.len() < MIN_SHELF_TRACKS {
+        return Vec::new();
+    }
+    let stats = PlayStats::new(plays, now);
+    let mut at: HashMap<&str, usize> = HashMap::new();
+    let mut artists: Vec<Artist<'_>> = Vec::new();
+    for track in tracks {
+        let Some(first) = track.artists.first() else {
+            continue;
+        };
+        let place = *at.entry(first.id.as_str()).or_insert_with(|| {
+            artists.push(Artist {
+                id: &first.id,
+                name: loose_name(&first.name),
+                plays: 0,
+                tracks: Vec::new(),
+            });
+            artists.len() - 1
+        });
+        artists[place].plays += stats.of(&track.track).plays;
+        artists[place].tracks.push(track);
+    }
+    artists.sort_by(|a, b| {
+        b.plays
+            .cmp(&a.plays)
+            .then_with(|| b.tracks.len().cmp(&a.tracks.len()))
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.id.cmp(b.id))
+    });
+    let mut seen: Vec<String> = Vec::new();
+    let mut shelves = Vec::new();
+    for artist in artists {
+        if shelves.len() >= MAX_ARTIST_SHELVES {
+            break;
+        }
+        // "Various Artists" and the like are nobody's mix.
+        if artist.name.starts_with("various") || seen.contains(&artist.name) {
+            continue;
+        }
+        let Some(mut mix) = artist_mix(tracks, plays, artist.id, now, day) else {
+            continue;
+        };
+        let by_them = |track: &&&MixTrack| {
+            track
+                .album_artist
+                .as_deref()
+                .is_some_and(|name| loose_name(name) == artist.name)
+        };
+        let own: Vec<&&MixTrack> = artist.tracks.iter().filter(by_them).collect();
+        let covers: Vec<&String> = if own.is_empty() {
+            artist
+                .tracks
+                .iter()
+                .filter_map(|t| t.art.as_ref())
+                .collect()
+        } else {
+            own.iter().filter_map(|t| t.art.as_ref()).collect()
+        };
+        if let Some(cover) = commonest(&covers) {
+            mix.covers.retain(|other| other != cover);
+            mix.covers.insert(0, cover.clone());
+            mix.covers.truncate(COVER_COUNT);
+        }
+        seen.push(artist.name);
+        shelves.push(mix);
+    }
+    shelves
+}
+
+/// The value met most often (the first met wins a tie).
+fn commonest<'a>(values: &[&'a String]) -> Option<&'a String> {
+    let mut counts: Vec<(&'a String, usize)> = Vec::new();
+    for value in values {
+        match counts.iter_mut().find(|(seen, _)| seen == value) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((value, 1)),
+        }
+    }
+    let most = counts.iter().map(|(_, count)| *count).max()?;
+    counts
+        .into_iter()
+        .find(|(_, count)| *count == most)
+        .map(|(value, _)| value)
 }
 
 /// A local artist's *Artist mix*: the artist's tracks the user has played least first, ties by

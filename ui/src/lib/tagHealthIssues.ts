@@ -1,4 +1,4 @@
-import type { TagChange, TagEdit, TagHealthIssue, TagHealthKind } from "./api";
+import type { TagChange, TagHealthIssue, TagHealthKind } from "./api";
 import { i18n, t, type MessageKey } from "./i18n.svelte";
 import type { TrackRef } from "./refs";
 
@@ -12,6 +12,7 @@ export const KIND_TEXT: Record<TagHealthKind, { name: MessageKey; help: MessageK
   missing_title: { name: "tagHealth.kind.missingTitle", help: "tagHealth.help.missingTitle" },
   missing_artist: { name: "tagHealth.kind.missingArtist", help: "tagHealth.help.missingArtist" },
   missing_album: { name: "tagHealth.kind.missingAlbum", help: "tagHealth.help.missingAlbum" },
+  missing_year: { name: "tagHealth.kind.missingYear", help: "tagHealth.help.missingYear" },
   missing_cover: { name: "tagHealth.kind.missingCover", help: "tagHealth.help.missingCover" },
   missing_track_number: { name: "tagHealth.kind.missingTrackNumber", help: "tagHealth.help.missingTrackNumber" },
   duplicate_track_number: {
@@ -42,7 +43,9 @@ export const KIND_TEXT: Record<TagHealthKind, { name: MessageKey; help: MessageK
     help: "tagHealth.help.nearDuplicateAlbumArtist",
   },
   near_duplicate_artist: { name: "tagHealth.kind.nearDuplicateArtist", help: "tagHealth.help.nearDuplicateArtist" },
+  near_duplicate_genre: { name: "tagHealth.kind.nearDuplicateGenre", help: "tagHealth.help.nearDuplicateGenre" },
   not_reliable: { name: "tagHealth.kind.notReliable", help: "tagHealth.help.notReliable" },
+  maybe_compilation: { name: "tagHealth.kind.maybeCompilation", help: "tagHealth.help.maybeCompilation" },
 };
 
 /// The kinds, in the order the backend sorts them (the order of the table above).
@@ -54,24 +57,100 @@ export function issueKey(issue: Pick<TagHealthIssue, "kind" | "subject">): strin
   return `${issue.kind}\u001f${issue.subject}`;
 }
 
-export interface IssueGroup {
-  kind: TagHealthKind;
+/// The page's sections, by what an issue does to the library: one thing under two names, files
+/// of an album that disagree, something nobody wrote down, files the editor leaves alone.
+export type SectionId = "splits" | "differs" | "missing" | "locked";
+
+export const SECTION_TEXT: Record<SectionId, MessageKey> = {
+  splits: "tagHealth.section.splits",
+  differs: "tagHealth.section.differs",
+  missing: "tagHealth.section.missing",
+  locked: "tagHealth.kind.notReliable",
+};
+
+const SECTION_ORDER = Object.keys(SECTION_TEXT) as SectionId[];
+
+function sectionOf(kind: TagHealthKind): SectionId {
+  switch (kind) {
+    case "near_duplicate_album_title":
+    case "near_duplicate_album_artist":
+    case "near_duplicate_artist":
+    case "inconsistent_album_artist":
+      return "splits";
+    case "inconsistent_year":
+    case "inconsistent_genre":
+    case "inconsistent_disc_total":
+    case "inconsistent_track_total":
+    case "duplicate_track_number":
+      return "differs";
+    case "not_reliable":
+      return "locked";
+    default:
+      return "missing";
+  }
+}
+
+export interface IssueSection {
+  id: SectionId;
   issues: TagHealthIssue[];
 }
 
-/// The issues grouped by kind, kinds in the page's order, each group in the order given
-/// (the backend sorts by kind then label). One pass.
-export function groupByKind(issues: readonly TagHealthIssue[]): IssueGroup[] {
-  const groups = new Map<TagHealthKind, TagHealthIssue[]>();
+/// The issues by section, in the page's order; inside one, by kind and then as given (the
+/// backend sorts by kind then label). Artists come first among the splits: they show in most
+/// places. One pass.
+export function groupBySection(issues: readonly TagHealthIssue[]): IssueSection[] {
+  const groups = new Map<SectionId, TagHealthIssue[]>();
   for (const issue of issues) {
-    const list = groups.get(issue.kind);
+    const id = sectionOf(issue.kind);
+    const list = groups.get(id);
     if (list) list.push(issue);
-    else groups.set(issue.kind, [issue]);
+    else groups.set(id, [issue]);
   }
-  return KIND_ORDER.filter((kind) => groups.has(kind)).map((kind) => ({
-    kind,
-    issues: groups.get(kind) as TagHealthIssue[],
-  }));
+  const rank = (issue: TagHealthIssue) =>
+    issue.kind === "near_duplicate_artist" ? -2 : issue.kind === "near_duplicate_album_artist" ? -1 : 0;
+  groups.get("splits")?.sort((a, b) => rank(a) - rank(b));
+  return SECTION_ORDER.filter((id) => groups.has(id)).map((id) => ({ id, issues: groups.get(id) as TagHealthIssue[] }));
+}
+
+/// The change a closed row shows.
+export interface RowChange {
+  /// The old values; `null` is one that is not set.
+  from: (string | null)[];
+  /// Old values that are not shown.
+  more: number;
+  /// The new value; `null` while it is the user's to choose, absent when nothing has to change.
+  to?: string | null;
+}
+
+/// The values of a row with no clear answer, side by side.
+const VALUES_SHOWN = 2;
+
+/// An issue's change at a glance: what the check would write over what is there, or that it is
+/// the user's to say. `null` for files the editor leaves alone.
+export function rowChange(issue: Pick<TagHealthIssue, "kind" | "values" | "fix">): RowChange | null {
+  if (issue.kind === "not_reliable") return null;
+  const values = [...new Set(issue.values.map((entry) => entry.value?.trim() || null))];
+  const several = { from: values.slice(0, VALUES_SHOWN), more: Math.max(0, values.length - VALUES_SHOWN) };
+  const { fix } = issue;
+  if (fix?.kind === "number_in_order") {
+    const missing = issue.kind === "missing_track_number";
+    return { from: missing ? [null] : [], more: 0, to: t("tagHealth.fixTo.numberInOrder") };
+  }
+  if (fix?.kind === "use_folder_image") return { from: [null], more: 0, to: t("tagHealth.cover.folder") };
+  const to = fix?.value?.trim();
+  if (to) {
+    const others = values.filter((value) => value !== to);
+    return { from: [others[0] ?? null], more: Math.max(0, others.length - 1), to };
+  }
+  // Each disc its own total: the values say what differs, and the open row the rest.
+  if (fix) return several;
+  if (values.length > 0) return { ...several, to: null };
+  return { from: issue.kind === "duplicate_track_number" ? [] : [null], more: 0, to: null };
+}
+
+/// How many files a row is about: those that change, when the check knows.
+export function rowFiles(issue: Pick<TagHealthIssue, "files" | "fix">): number {
+  return issue.fix?.edits.length || issue.files.length;
 }
 
 function sameChange(a: TagChange, b: TagChange): boolean {
@@ -104,17 +183,7 @@ export function canOpenEditor(issue: Pick<TagHealthIssue, "kind">): boolean {
   return issue.kind !== "not_reliable";
 }
 
-/// One field a change sets, as the dialog shows it.
-export interface ChangeLine {
-  /// Which field it is: a stable key for the view's lists.
-  field: keyof TagChange;
-  /// The field's name, as a message.
-  label: string;
-  /// The new value, a tag value (or a word for a cleared field or a cover).
-  value: string;
-}
-
-const FIELD_LABEL: Record<keyof TagChange, MessageKey> = {
+export const FIELD_LABEL: Record<keyof TagChange, MessageKey> = {
   title: "table.column.title",
   artists: "info.artists",
   album: "table.column.album",
@@ -131,70 +200,23 @@ const FIELD_LABEL: Record<keyof TagChange, MessageKey> = {
   frontCover: "tagEditor.cover.label",
 };
 
-const FIELD_ORDER = Object.keys(FIELD_LABEL) as (keyof TagChange)[];
+export const FIELD_ORDER = Object.keys(FIELD_LABEL) as (keyof TagChange)[];
 
 /// `Intl.ListFormat` is ES2021; the project's TypeScript lib stops at ES2020, so it is typed here.
 type ListFormatter = new (locale: string, options: { style: string; type: string }) => { format(list: string[]): string };
 
 /// A list of names (genres, artists) as the language reads a list: "Rock and Pop". Where the
 /// webview has no `Intl.ListFormat` the names are comma-separated.
-function joinNames(names: string[]): string {
+export function joinNames(names: string[]): string {
   const ListFormat = (Intl as unknown as { ListFormat?: ListFormatter }).ListFormat;
   return ListFormat ? new ListFormat(i18n.locale, { style: "long", type: "conjunction" }).format(names) : names.join(", ");
 }
 
-function valueText(key: keyof TagChange, field: NonNullable<TagChange[keyof TagChange]>): string {
+export function valueText(key: keyof TagChange, field: NonNullable<TagChange[keyof TagChange]>): string {
   if (field.clear) return t("tagHealth.fix.cleared");
   const value = field.set;
   if (key === "frontCover") return t("tagEditor.cover.folderPending");
   if (Array.isArray(value)) return joinNames(value);
   if (typeof value === "boolean") return value ? t("tagHealth.value.yes") : t("tagHealth.value.no");
   return String(value);
-}
-
-/// What a change does, field by field, from the change itself (never from the fix's kind or
-/// its `value`), so the dialog cannot disagree with what the job writes.
-export function describeChange(change: TagChange): ChangeLine[] {
-  const lines: ChangeLine[] = [];
-  for (const key of FIELD_ORDER) {
-    const field = change[key];
-    if (!field) continue;
-    lines.push({ field: key, label: t(FIELD_LABEL[key]), value: valueText(key, field) });
-  }
-  return lines;
-}
-
-/// A fix's change as one block when every file gets the same, else `null` (each file then
-/// shows its own).
-export function sharedChange(edits: readonly TagEdit[]): ChangeLine[] | null {
-  if (edits.length === 0) return [];
-  const first = edits[0].change;
-  return edits.every((edit) => sameChange(edit.change, first)) ? describeChange(first) : null;
-}
-
-/// The one-click fix's button for a field it sets to one value for every file.
-const SET_FIELD: Partial<Record<keyof TagChange, MessageKey>> = {
-  albumArtist: "tagHealth.fixTo.albumArtist",
-  year: "tagHealth.fixTo.year",
-  genres: "tagHealth.fixTo.genre",
-  discTotal: "tagHealth.fixTo.discTotal",
-  trackTotal: "tagHealth.fixTo.trackTotal",
-};
-
-/// The one-click fix's button says the change it makes ("Set year to 1969"), or `null` when
-/// the issue has none. The value comes from the change itself, as in the dialog, so the two
-/// cannot disagree; a change no wording covers falls back to *Fix now*.
-export function fixLabel(issue: Pick<TagHealthIssue, "fix">): string | null {
-  const fix = issue.fix;
-  if (!fix) return null;
-  if (fix.kind === "number_in_order") return t("tagHealth.fixTo.numberInOrder");
-  if (fix.kind === "use_folder_image") return t("tagHealth.fixTo.folderImage");
-  const lines = sharedChange(fix.edits);
-  if (lines?.length === 1) {
-    const [line] = lines;
-    if (fix.kind === "most_common_spelling") return t("tagHealth.fixTo.spelling", { value: line.value });
-    const key = SET_FIELD[line.field];
-    if (key) return t(key, { value: line.value });
-  }
-  return t("tagHealth.action.fixNow");
 }

@@ -192,6 +192,13 @@ downloads/sync.
   not lately), Never played, genre and decade mixes, More from this artist. Feature-based: "similar
   vibe" mixes from a seed track and mixes ordered for smooth AutoMix flow. With a ~750-track library
   the pool is small; external similarity (2.x) widens it.
+  **Amended 2026-12-22** (owner): the mixes have a page of their own, a Local page after Tracks (icon
+  `cassette-tape`, also on TIDAL's Mixes & Radio), and Home keeps one row of them. A play of a TIDAL
+  track always counts for the library's own copy of the song, matched by title and artist on this PC,
+  with no setting and nothing sent. Genre mixes read a list of genres as the genres it names and need
+  three artists, none with most of the tracks; decade mixes leave out albums flagged as compilations;
+  *Recently added* needs music added after the first scan. The artists played most have their mix on
+  the page.
 - **V2-D16 — migration.** One-way. When a preview data root exists the release build adopts it
   instead (V2-D4). Otherwise the 2.0 release build backs up the 1.x data root
   (`config.v1-backup-<date>`), then rewrites saved items with `TrackRef` (`123` → `tidal:123`) and
@@ -587,6 +594,39 @@ downloads/sync.
     stored per album + issue in `library.db` (so it is backed up) and listed under "Ignored" to undo.
   - Results recompute after each scan and save; the issue count shows on the sidebar entry and the
     Local card in Settings → Sources.
+  - **Amended 2026-12-21** (owner's library: 743 files in one folder). In a folder that holds several
+    albums, files of one title are one album only when they name the same artist and their track
+    numbers do not clash, and no fix writes one artist's name, year, genre or numbering to another's
+    files. Near-duplicates also cover accents, punctuation inside a name, `&` / "and" and a leading
+    "The", and are checked for genres too; an artist spelled two ways gets a one-click fix when each
+    file credits that one artist. New check: an album with no year.
+  - **Amended 2026-12-22**. *Several genres in one value* ("Pop, Rock, Metal") is one issue, answered by
+    *Tidy genres*: the user picks each value's genres, a comma list starting with its last and a slash
+    list with all. *Worth a look* lists albums whose title reads like a compilation's and offers to set
+    the compilation flag; it is a hint, never counted, and only the flag has an effect (decade mixes
+    leave flagged albums out). The page is in sections, every fix shows old → new by album, and
+    *Review fixes* applies several at once, each with a tick.
+  - **Amended 2026-12-23** (owner, after trying it: an open row was a wall of text). A row shows its
+    change (old → new) and opens in place, one at a time: the values found are the picker, below them
+    the songs with what changes, the cover as the tick, and one button that says how many files it
+    writes and writes at once. Any value found can be kept, not only the commonest; where files
+    disagree or a value is missing one can be typed; titles start from the file names; a cover can be
+    chosen. The dialog stays for *Review fixes* and for files that failed. A value that lists several
+    genres counts as each of them in search, the Albums filter and a new filter on Tracks (the mixes
+    keep the most specific one), so it is no issue: splitting the files is a hint under *Worth a look*.
+    A search of Local names the genres that have the word, with their number of songs, above the songs
+    that have it in their own names.
+  - **Amended 2026-12-23, later** (owner, after trying that). *Several genres in one value* is gone from
+    the page: nothing in OxiTide needs it, and its starting picks would have taken genres away. A genre
+    spelled two ways is a hint too, since search, filters and mixes read the spellings as one. Writing
+    goes on in the background: a row closes at once and says how far it is, one more change waits its
+    turn, and only a row with the same files waits. The filter on Tracks takes genres as tags, at the
+    right end of its field so the text keeps its place; each narrows the list. The Albums genre menu
+    gets a search field. No genre tags in playlists: TIDAL's tracks carry no genre.
+  - **Amended 2026-12-23, the filter on Tracks** (owner, after trying the tags: the field was huge and its list
+    covered the first results). The genres a word names are offered inside the field, dashed, beside the
+    text; three or four are in view and the arrow keys reach the rest. Tab takes the lit one, Enter
+    keeps the words. The field is small until it is used. Nothing opens over the list.
 - **V2-D41 — Local pages** (agreed 2026-10-17).
   - **Sidebar group:** Albums (grid; sort by artist / title / year / recently added; genre filter
     chip), Artists (album artists by default, *Show all artists* toggle adds featured / track-only

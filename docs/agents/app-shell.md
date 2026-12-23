@@ -130,7 +130,7 @@ Read before touching `crates/oxitide-app`: efficiency rules, the phone remote, t
 - Teardown: a replaced or cleared `TidalResolver` is taken out under the source's lock and dropped after it, so its Tokio runtime shuts down (`shutdown_background`) outside the lock and inside an async command.
 - `get_sources` and one `source_changed` per change (`SourceInfo`, emitted through `sources::emit_source_changed`) are the UI surface; `get_sources` is allowlisted for the phone remote, the three setters are `NOT_EXPOSED`.
 - Generic commands (V2-D26), all async and additive: `get_track_summaries` groups refs by source, calls each source's `metadata()` once (the registry lock is released first), and puts the answers back in input order; a ref of an unknown or disabled source is `None`, and one source's error fails the call. `search_source` names one source (unknown, disabled or without search is an error naming it); `search_top` runs every enabled source with search concurrently and leaves a failing one out of the answer (logged), so one bad source never hides the others. Both clamp `limit` in one place (1..=50) before calling a source. `set_favorite` takes `FavoriteTarget { kind, ref }` and dispatches to the ref's source's `Favorites`; its success ends in the same `AppState::favorite_changed` path as the TIDAL-only setters. `TidalSource` now implements `Search` and `Favorites`, so its caps report both. `get_favorite_refs(source)` is the fifth: it names one source, is refused by name when the source is unknown, disabled or without favorites, and returns the source's whole set as `FavoriteRefs` through `Favorites::favorite_refs` (so a Local read re-finds stale favorites). All five are allowlisted for the phone remote; the parser bounds a summary list at 5000 refs and a search query at 200 characters, parses a `get_favorite_refs` source as a `SourceKey` (the key's own 32-character bound), and leaves the result limit to the command's clamp.
-- Library reads (V2 M4, T27; V2-D25, V2-D26, V2-D41): `library_albums`, `library_artists`, `library_tracks`, `library_genres` and `library_folder` take a `SourceKey`; `library_album` and `library_artist` take a ref and are answered by the ref's own source. Each refuses an unknown, disabled or library-less source by name, and a source failure goes through `call_failed`. The bounds are one place in `commands.rs`: `library_page` clamps a page's `limit` to 1..=`LIBRARY_PAGE_MAX` (200), and `bounded_album_query`, `bounded_artist_query`, `bounded_track_query` and `bounded_folder_id` apply it, refusing a genre or filter past `LIBRARY_TEXT_MAX_CHARS` (200 characters) and a folder id past `LIBRARY_FOLDER_ID_MAX_BYTES` (8192 bytes). The phone parser calls the same functions, so it clamps the limit the same way and refuses over-long text and ids as `bad_params`. All seven are allowlisted, so a paired phone can browse Local's library (V2-D26). `ArtistQuery.sort` (absent = by name, so the phone's requests read as before) also takes `recently_added`: newest first by the earliest added time of any track credited to the artist (`ARTIST_ADDED` in `index/read.rs`: `track_added`, else the file's `added_at`, else its mtime), for the Artists page's Date added. The panel beside the Artists index reads `get_artist_top_plays` (the play history's tally for one artist ref, `History::artist_top_tracks`; not exposed to the phone).
+- Library reads (V2 M4, T27; V2-D25, V2-D26, V2-D41): `library_albums`, `library_artists`, `library_tracks`, `library_genres` and `library_folder` take a `SourceKey`; `library_album` and `library_artist` take a ref and are answered by the ref's own source. Each refuses an unknown, disabled or library-less source by name, and a source failure goes through `call_failed`. The bounds are one place in `commands.rs`: `library_page` clamps a page's `limit` to 1..=`LIBRARY_PAGE_MAX` (200), and `bounded_album_query`, `bounded_artist_query`, `bounded_track_query` and `bounded_folder_id` apply it, refusing a genre or filter past `LIBRARY_TEXT_MAX_CHARS` (200 characters) and a folder id past `LIBRARY_FOLDER_ID_MAX_BYTES` (8192 bytes). The phone parser calls the same functions, so it clamps the limit the same way and refuses over-long text and ids as `bad_params`. All seven are allowlisted, so a paired phone can browse Local's library (V2-D26). `ArtistQuery.sort` (absent = by name, so the phone's requests read as before) also takes `recently_added`: newest first by the earliest added time of any track credited to the artist (`ARTIST_ADDED` in `index/read.rs`: `track_added`, else the file's `added_at`, else its mtime), for the Artists page's Date added. The panel beside the Artists index reads `get_artist_top_plays` (the play history's tally for one artist ref, `History::artist_top_tracks`; not exposed to the phone). **Genres** (`index/genres.rs`, 2026-12-23) are a reading of the stored genre texts, not a table: a value that lists several counts as each of them, and spellings that differ only as `health::loose_name` ignores are one, under the commonest. `AlbumQuery.genre` and `TrackQuery.genres` (every one of them; at most `LIBRARY_GENRES_MAX`, 20) take any spelling. `library_genres(source, within)` answers each genre with its number of tracks and albums, and with `within` those of the tracks that have all of these, without them: what a narrowed list can be narrowed to next. `SearchHits.genres` are the genres with every word of the query in their name (the last as far as it is typed), the exact name first. TIDAL's are always empty.
 
 ## Player lifetime (V2 M4, T24)
 
@@ -179,7 +179,7 @@ The engine is the app's, not TIDAL's (V2-D2). `AppState::player` is built once p
 `crates/oxitide-local/src/tag_write/` (`write_tags`, `write_tags_and_index`) is the only code that changes a file in a library folder. T38's commands call it; it has no commands or UI of its own. Read its module docs (`tag_write/mod.rs`) before touching it.
 
 - **Guarantee.** The tags are written into `.<name>.oxitide-tmp` beside the file, the copy is verified, and only then does it replace the original. Any failure before the replace deletes the copy and leaves the original byte-identical; the tests prove it per step (a real trigger where there is one, a `Hooks` seam otherwise). A crash leaves the copy; the next scan deletes it only if the original `<name>` is confirmed to exist beside it (`ScanFiles::exists`), by the same suffix. If the original is missing or cannot be checked the copy may be the only one, so the scan keeps it untouched and reports `FailureKind::LeftoverKept` (a failure entry with the copy's path, not counted in `failed`).
-- **Verify** (all must hold): every field reads back as requested and every other field, the ones the editor never writes included, as it was (compared through `tags::read_as`, which reads the way a scan does); an MP3's ID3v2 frames are exactly the planned ones; the first frames decode; the audio key equals the index's (`expected_key`, `Stale` when the file was not that audio to begin with); and, for a FLAC, the audio packet hash equals the original's (a FLAC key is the STREAMINFO MD5 and reads the header only, so key equality alone would miss a damaged frame; for every other format the key already is the packet hash).
+- **Verify** (all must hold): every field reads back as requested and every other field, the ones the editor never writes included, as it was (compared through `tags::read_as`, which reads the way a scan does); an MP3's ID3v2 frames are exactly the planned ones; the first frames decode; the audio key equals the index's (`expected_key`, `Stale` when the file was not that audio to begin with); and, for a FLAC, the audio packet hash equals the original's (a FLAC key is the STREAMINFO MD5 and reads the header only, so key equality alone would miss a damaged frame; for every other format the key already is the packet hash). A FLAC's two packet hashes (most of a write's time) run on their own threads, the original's while the copy is made and the copy's beside the other checks; every check is still done before the replace.
 - **Refused before any copy exists:** a `meta:` key (`NotReliable`), a bad request (`InvalidChange { field, reason: InvalidReason }`), WAV, AIFF, Opus and everything but FLAC, MP3, M4A and Ogg Vorbis (`UnsupportedFormat`), a file that cannot be read as audio (`Unreadable`), a read-only file, too little free space. A second write of the same path while one runs is `Busy`. **Refused on the copy** (the original is untouched): a folder that rejects the copy (`FolderNotWritable`), an ID3v2.2, unsynchronised or damaged ID3v2 tag, a FLAC with an ID3v2 tag (`UnsupportedTag(TagProblem)`). No error variant carries a tag value or free text meant for the user; `Unreadable`, `Format` and `Replace` carry a technical detail for logs.
 - **Why MP3 is not `lofty`'s writer.** `lofty` writes ID3v2.3 by discarding every frame v2.3 does not define (`TSOP`, `TSOA`, `TSOT`, `TDTG`, `TMOO`, ...), and always writes v2.4 unless told otherwise. `tag_write/id3v2.rs` edits the frames as raw bytes instead: only the edited fields' frames are replaced, every other frame is kept byte for byte, the version of an existing tag is kept, a file with none gets v2.3 (UTF-16), v2.3 multi-values are joined with `"; "` (V2-D29). `lofty` still writes FLAC, Ogg Vorbis and M4A (it keeps their other blocks and atoms) and the ID3v1 tag, which is updated if the file has one and never added.
 - **Replace.** Windows: `ReplaceFileW` (keeps creation time, attributes, streams); sharing violation 32 (what a handle without delete sharing gets; both files stay as they were) is retried with a doubling delay (`WritePolicy`), then `InUse`; any other failure falls back to `MoveFileExW` after copying attributes and creation time. Unix: mode, best-effort owner, `fsync`, `rename`, directory `fsync`; std only, **not compiled or tested on Windows (the Linux gates are an open item)**. Playback opens with `std::fs::File::open`, which on Windows shares read, write and delete, so a playing file can be replaced and the open handle keeps reading the old file (`tests/tag_write.rs`).
@@ -201,7 +201,8 @@ The logic is `sources/tag_edit.rs` (tests beside it in `tag_edit/tests.rs`, over
 ## Tag health (V2 M5, T39)
 
 Spec V2-D40, V2-D32, V2-D39. The checks are `crates/oxitide-local/src/health/` (`mod.rs` the types and the
-kinds table, `load.rs` the rows, `analyze.rs` the per-album checks and the fixes, `numbers.rs`, `names.rs`); the
+kinds table, `load.rs` the rows, `analyze.rs` the per-album checks and the fixes, `numbers.rs`, `names.rs`, `genres.rs`,
+`compilations.rs`, `split.rs`); the
 service, the cache and the commands' logic are `sources/tag_health.rs`; the ignores are
 `library/tag_health.rs`. **T39 writes no file**: a fix is the `[{ref, change}]` that `local_tags_write` takes.
 
@@ -212,10 +213,29 @@ service, the cache and the commands' logic are `sources/tag_health.rs`; the igno
 - **Kinds** are `IssueKind` (`snake_case` strings, the same strings the ignores store). A `subject` is an album
   ref, `folder:<id>` (files with no album), `albumdir:<id>` (files of one folder sharing an album title) or, for
   a library-wide group, its normalised name; **a subject, label and value hold tag values: never log them**.
+- **Spellings** (`names::loose`): two names are one written two ways when they differ only in case, spaces,
+  punctuation, accents on Latin letters, `&` / "and", or a leading "The". The key only proposes (the index still groups
+  by `normalize_name`); a genre value that lists several ("Pop, Rock") is not compared (next point). An artist gets a fix only when
+  every file it changes credits that one artist, and joins the album artist's row when both are the same files.
+- **Several genres in one value** (`health/genres.rs`) are nothing to report: the app reads such a value as its genres
+  (`every_genre` in the filters and search, `index/genres.rs`; `listed_genres`, the most specific ones, in the mixes:
+  the last of a comma list (a path from wide to narrow), all of those joined by `/ | \`). `parts()` returns nothing for one
+  genre with a mark in its name (`Singer/Songwriter`, `Folk, World, & Country`, `N/A`); add such names there.
+- **Hints** (`IssueKind::is_hint`): `near_duplicate_genre` (whatever goes by genres reads the spellings as one, so only another
+  player sees two), and `maybe_compilation` (`health/compilations.rs`: the title reads like one, five tracks or
+  more, not marked). Each is an ordinary issue in the report, but `answer` puts it in `hints` and it is never in `count` or the
+  event. A compilation's fix sets the `compilation` flag. Only the flag, not the title, counts elsewhere.
+- **What a row shows**: `artist` (an issue about one album) and `art` (up to three covers) are filled in at the end
+  (`analyze::describe`). What the files say *now* is `local_tags_indexed(refs)` (`health::tags_of`): the index, no file is
+  opened, so hundreds answer in milliseconds; its `editable` is false for a `meta:` file; `local_tags_read` opens each file and is for the editor.
 - **Fixes only offer what the job accepts**: files with a `meta:` key are left out and counted
   (`skipped_meta`), a tie offers none, and a numbering or total that the editor's own validation would refuse
   (`number_above_total`, `total_without_number`) is not offered. Tests pin the wire shape by reading it with
   `EditDto` and `TagEditing::prepare`.
+- **Flat folders** (`health/split.rs`): a folder that holds several albums does not say which files belong together, so there
+  files of one title are one album only when they name the same artist and no two share a disc and track number, an album
+  artist is written only to files by that artist, and an album with no album artist whose artists' numbers clash is only
+  asked for its album artist. The owner's library is one flat folder: test every new check against one that mixes artists.
 - **Recompute** (`TagHealth`): `note()` from the end of a scan that added, updated or removed a file (and the first
   scan of a run), from `AppTagEvents::finished` (a job or a restore), and after a folder removal or "forget
   missing". Notes are debounced (`Debounce`, pure over instants: quiet 1.5 s, at most 15 s after the first), so a
@@ -226,7 +246,7 @@ service, the cache and the commands' logic are `sources/tag_health.rs`; the igno
   already had the table as `album_ref, issue`, never written, and the migration renames the columns).
   `remove_source` with its data deletes them all (`SourceRows.ignores`). An ignore of an issue that is gone stays
   and applies again if the issue returns.
-- Commands (async, `NOT_EXPOSED`): `local_tag_health`, `local_tag_health_ignore(subject, kind)`,
+- Commands (async, `NOT_EXPOSED`): `local_tag_health`, `local_tags_indexed(refs)`, `local_tag_health_ignore(subject, kind)`,
   `local_tag_health_unignore(subject, kind)`.
 
 ## Local mixes (V2 M6, T44)
@@ -247,8 +267,18 @@ Spec V2-D15, V2-D11, V2-D23. The rows are `oxitide-local/src/mixes.rs`; the rule
 - **Rules.** Constants in `rules.rs`: a mix is at most 100 tracks (`MIX_LENGTH`); *Recently added*, *On repeat*,
   *Rediscover*, *Never played* need 10 (`MIN_SHELF_TRACKS`), *Genre* and *Decade* 25 (`MIN_GROUP_TRACKS`, at most 12
   genres); on repeat = at least 2 completed plays in the last 30 days; rediscover = at least 3 plays and the last one
-  older than 60 days; an artist mix needs 3 tracks. Only `local:` history records count and a dangling ref is skipped
-  (the rules start from the library's tracks). Genres are grouped by `normalize_name`, shown as the commonest spelling.
+  older than 60 days; an artist mix needs 3 tracks. A dangling ref is skipped (the rules start from the library's tracks).
+- **Plays of every source count** (owner, 2026-12-22; no setting). `HistoryStore::other_plays` gives the plays of other
+  sources by title and first artist, and `rules::matched_plays` makes them plays of the library's own copy: the same title
+  without notes that leave the recording what it is ("(2011 Remaster)", "(feat. …)"; a live take, remix or demo is another
+  recording) by an artist the file credits, both without spelling (`health::loose_name`). On several albums the one that is
+  no compilation wins, then the oldest. It is a text comparison in this process: **no id or title is sent anywhere**.
+- **What a group mix takes.** *Recently added* needs a track added more than a day after the library's first (the first scan
+  adds everything at once). A *Genre* mix reads a value that lists several genres by the ones kept to start with (`listed_genres`)
+  (`health::listed_genres`), groups without spelling, and needs three artists with none on more than 60% of it. A *Decade*
+  leaves out files with the compilation flag (the flag only, never the title). `artist_shelves` (at most 12) are the artists
+  played most, one per spelling, the cover on most of their own albums first; `local_mixes` lists them after the others.
+  Every shelf names up to three `artists`; an artist mix also has the `picture` looked up for it, read when asked.
 - **Order.** *Recently added* keeps its meaning (newest first, an album together in disc/track order). Every other mix
   is a seeded shuffle: SHA-256 of the mixes' day and the mix id seeds an FNV/splitmix rank per track, so the same day
   shows the same list and tomorrow's differs; the seed never leaves the process. The artist mix is least played first,
@@ -261,8 +291,8 @@ Spec V2-D15, V2-D11, V2-D23. The rows are `oxitide-local/src/mixes.rs`; the rule
   feature `Win32_System_Time`; `localtime_r`'s `tm_gmtoff` on Linux; 0 elsewhere or on failure).
 - **Threads and recompute.** One plain thread (`oxitide-mixes`) reads the index on its own read-only connection
   (`oxitide_local::mixes::read`) and runs the rules. `note_index` (scan that changed something, first scan of a run,
-  tag job, folder removal, forget missing) re-reads the index; `note_plays` (a finished play of a local track, via
-  `HistoryStore::set_local_observer`, and a cleared history) re-runs the rules over the rows already read. Both are
+  tag job, folder removal, forget missing) re-reads the index; `note_plays` (a finished play of any source, via
+  `HistoryStore::set_observer`, and a cleared history) re-runs the rules over the rows already read. Both are
   debounced by tag health's `Debounce`. `stop_and_release` pauses the service before `local.db` is deleted, and removing
   Local clears it. The event is `local_mixes_changed` (no payload), sent when the shelves changed.
 - Commands (async): `local_mixes`, `local_mix(id, page)`, `local_artist_mix(artist_ref, page)`; all three are in the

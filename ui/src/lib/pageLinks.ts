@@ -5,6 +5,14 @@ import { classifySection, isPageLink } from "./media";
 /// genres, moods and decades without artwork, so each tile gets a colour wash
 /// whose hue is derived from its name: stable across launches and modes.
 
+/// What a tile needs: TIDAL's page links have it, and Local's mixes are given it.
+export interface LinkTile {
+  title: string;
+  api_path?: string | null;
+  /// A line under the tile.
+  sub?: string;
+}
+
 /// Hue pair (degrees) for a tile's two-stop wash, from an FNV-1a hash of the
 /// lowercased title. The second stop sits 40° on, so neighbours differ in
 /// direction as well as base hue.
@@ -21,7 +29,7 @@ export function linkHues(title: string): [number, number] {
 const DECADE = /^(?:19|20)?\d0['’]?s$/i;
 
 /// A row whose every title is a decade ("1990s", "80s") renders as numerals.
-export function isDecadeRow(items: PageItem[]): boolean {
+export function isDecadeRow(items: readonly LinkTile[]): boolean {
   return items.length > 0 && items.every((item) => DECADE.test(item.title.trim()));
 }
 

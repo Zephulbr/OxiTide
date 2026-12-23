@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SearchHits } from "./api";
 import { createSourceSearch } from "./sourceSearch.svelte";
 
-const none = (): SearchHits => ({ tracks: [], albums: [], artists: [] });
+const none = (): SearchHits => ({ tracks: [], albums: [], artists: [], genres: [] });
 const one = (name: string): SearchHits => ({
   tracks: [],
   albums: [],
   artists: [{ artist: `local:${name}`, name }],
+  genres: [],
 });
 
 type Fetch = (source: string, query: string) => Promise<SearchHits>;

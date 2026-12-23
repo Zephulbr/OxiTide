@@ -16,7 +16,7 @@
   import { volumeSections } from "../lib/albumVolumes";
   import { copyText } from "../lib/clipboard";
   import { formatReleaseDate, formatTotalDuration } from "../lib/format";
-  import { isAlbumRelease } from "../lib/media";
+  import { isRecordRelease } from "../lib/media";
   import { perf } from "../lib/perf.svelte";
   import { makeSyntheticAlbum } from "../lib/perfFixture";
   import { perfHooks } from "../lib/perfHooks";
@@ -187,7 +187,7 @@
         <Cover
           uuid={data.cover}
           size={640}
-          radius={isAlbumRelease(data.type) ? 0 : 12}
+          radius={isRecordRelease(data.type) ? 0 : 12}
           alt={t("detail.coverAlt", { title: data.title })}
         />
       {/snippet}

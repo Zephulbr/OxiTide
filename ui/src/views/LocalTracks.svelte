@@ -3,6 +3,7 @@
   import { api, type TrackSummary } from "../lib/api";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Icon from "../lib/components/Icon.svelte";
+  import GenreTagFilter from "../lib/components/GenreTagFilter.svelte";
   import TrackTable from "../lib/components/TrackTable.svelte";
   import type { Favorites } from "../lib/favorites.svelte";
   import { createPagedList } from "../lib/libraryPager.svelte";
@@ -17,14 +18,19 @@
   import type { Toasts } from "../lib/toasts.svelte";
   import { createTrackView, visibleIndexOf } from "../lib/trackView.svelte";
   import { t } from "../lib/i18n.svelte";
+  import { joinNames } from "../lib/tagHealthIssues";
 
   let {
+    genres = [],
     nav,
     player,
     favorites,
     toasts,
     playlistActions,
   }: {
+    /// The route's genres, none for every track: a search's genre opens here, and the tags of the
+    /// page's own filter are written into the route.
+    genres?: string[];
     nav: Nav;
     player: Player;
     favorites: Favorites;
@@ -34,12 +40,21 @@
   } = $props();
 
   /// The player bar's "From" line for plays started here.
-  const origin = $derived<PlayFrom>({ kind: "section", name: t("route.tracks"), route: { name: "local-tracks" } });
+  const origin = $derived<PlayFrom>(
+    genres.length === 0
+      ? { kind: "section", name: t("route.tracks"), route: { name: "local-tracks" } }
+      : { kind: "section", name: joinNames([...genres]), route: { name: "local-tracks", genres } },
+  );
 
   /// Pages come from `library_tracks` in the library's title order. Sorting and
   /// filtering the table need every row, so the view loads the rest first.
   const list = createPagedList<TrackSummary>((offset, limit) =>
-    api.libraryTracks(LOCAL_SOURCE, { sort: "title", direction: "ascending", page: { offset, limit } }),
+    api.libraryTracks(LOCAL_SOURCE, {
+      sort: "title",
+      direction: "ascending",
+      genres: genres.length === 0 ? undefined : [...genres],
+      page: { offset, limit },
+    }),
   );
 
   const rows = $derived<TrackRow[]>([...list.items]);
@@ -57,11 +72,14 @@
     void list.loadMore();
   }
 
+  // Other genres are another list; the page stays (its key is the route's name).
+  const wanted = $derived(JSON.stringify(genres));
   $effect(() => {
+    void wanted;
     untrack(restart);
   });
 
-  // The tag editor saved files: the list is read again (its titles and order may have changed).
+  // The tag editor saved files: the list is read again (its titles, order and genres may have changed).
   $effect(() => tagEditor.onSaved(() => untrack(restart)));
 
   async function playFrom(index: number) {
@@ -79,6 +97,15 @@
     playLocalRows(origin, view.items, 0, toasts, shuffle);
   }
 </script>
+
+{#snippet filterBar()}
+  <GenreTagFilter
+    {view}
+    tags={genres}
+    load={(within) => api.libraryGenres(LOCAL_SOURCE, within)}
+    onTags={(next) => nav.replace(next.length === 0 ? { name: "local-tracks" } : { name: "local-tracks", genres: next })}
+  />
+{/snippet}
 
 <div class="view-fill">
   <div class="list-head">
@@ -99,10 +126,12 @@
     ><Icon name="play" size={16} /></button>
   </div>
   <p class="list-meta">
-    <span class="muted">{t("common.trackCount", { count: list.total })}</span>
+    <!-- A word filters the rows that are there; the tags are the library's own count. -->
+    <span class="muted">{t("common.trackCount", { count: view.filter.trim() !== "" && list.done ? view.items.length : list.total })}</span>
   </p>
   <TrackTable
     {view}
+    {filterBar}
     {nav}
     {favorites}
     {toasts}

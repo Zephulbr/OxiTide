@@ -172,6 +172,7 @@ pub fn similar(
                 parts: similar_parts(seed),
                 tracks: Vec::new(),
                 covers: Vec::new(),
+                artists: Vec::new(),
             },
             reason,
         )
