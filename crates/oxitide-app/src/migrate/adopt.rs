@@ -1,11 +1,21 @@
-//! Preview adoption (plan `2026-11-29-v2-m7-migration.md`, T60; M7-D2 to M7-D6):
-//! the preview's data becomes the release root's, with what 1.x wrote since.
+//! Adoption: another folder's 2.0 data becomes the release root's, with what 1.x
+//! wrote since. The folder is a [`Donor`], one of two kinds:
+//!
+//! - **The preview** (plan `2026-11-29-v2-m7-migration.md`, T60; M7-D2 to M7-D6).
+//! - **2.0's own data that 1.x set aside** (spec
+//!   `2026-12-19-oxitide-backups-and-going-back-design.md`, BK-D5), when someone
+//!   went back to 1.x and is on 2.0 again.
 //!
 //! The 1.x side is read **from the backup** (T59's, checked again before each
-//! read), the preview side from the preview root, which is **only read**: never
-//! written, renamed or locked for writing (the preview build may be running).
-//! Its databases are copied through SQLite (`VACUUM INTO`, then `quick_check` on
-//! the copy), never as raw files.
+//! read), the other side from the donor's folder, which is **only read**: never
+//! written, renamed or locked for writing. The preview build may be running, so
+//! its databases are copied through SQLite (`VACUUM INTO`, then `quick_check` on
+//! the copy), never as raw files. Nothing else opens a set-aside database, so its
+//! files are copied and the copy is opened, which applies a `-wal` 2.0 left.
+//!
+//! What a set-aside folder does differently: its settings are 2.0's as they are
+//! (nothing was reset), the phones and the update bookkeeping come back too, and
+//! a queue 1.x never saved does not count as newer (see [`Stager::session`]).
 //!
 //! Three phases, so no failure leaves a half-adopted root:
 //!
@@ -15,7 +25,7 @@
 //!    folder (the run's own copies).
 //! 2. **Commit.** The folder is renamed `migration.adopt`: from here a crash
 //!    resumes the plan instead of staging again, so the result does not depend
-//!    on what the preview holds by then.
+//!    on what the donor holds by then.
 //! 3. **Apply.** Each staged entry is renamed into its place. A file the backup
 //!    holds byte for byte is replaced (as T59 replaces it); anything else there
 //!    (a database, or a file the app wrote after a failed run) is moved aside as
@@ -38,9 +48,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{
-    exists, hash_file, hex, named, new_marker, note_backup, read_optional, rename_retrying,
-    sync_dir, try_lock, under, unix_millis, write_atomic, write_marker, write_new_synced, Hook,
-    Manifest, MigrationError, MigrationReport, Outcome, Step, KEPT, MARKER_FILE, PARTIAL_SUFFIX,
+    complete_backups, copy_file, exists, hash_file, hex, named, new_marker, note_backup,
+    parse_dated_name, read_optional, rename_retrying, sync_dir, try_lock, under, unix_millis,
+    write_atomic, write_marker, write_new_synced, Hook, Manifest, MigrationError, MigrationReport,
+    Outcome, Step, KEPT, MANIFEST_FILE, MARKER_FILE, PARTIAL_SUFFIX,
 };
 use crate::config::{Config, HotkeysConfig};
 use crate::history::HistoryRecord;
@@ -56,8 +67,14 @@ const STAGED_DIR: &str = "files";
 const BACKUPS_DIR: &str = "backups";
 /// `library.db`, in the config folder (`config::library_path`).
 const LIBRARY_FILE: &str = "library.db";
-/// The known Connect devices (`cast/mod.rs`), in the config folder.
-const CAST_DEVICES_FILE: &str = "cast_devices.json";
+/// 2.0's own small files in the config folder, brought over as they are: the
+/// known Connect devices (`cast/mod.rs`) and the real formats of played TIDAL
+/// tracks (`tidal_formats.rs`).
+const V2_FILES: &[&str] = &["cast_devices.json", "tidal_formats.jsonl"];
+/// Files both 1.x and 2.0 write. From the preview they stay 1.x's (M7-D5: its
+/// phones are paired with another port). From a set-aside folder they are the
+/// ones 2.0 had here: the paired phones, and what What's new already showed.
+const SET_ASIDE_FILES: &[&str] = &["remote.json", "updates.json"];
 /// SQLite's companions of a database file.
 const DB_SIDECARS: [&str; 4] = ["", "-wal", "-shm", "-journal"];
 
@@ -66,24 +83,34 @@ const UNREADABLE: &str = "did not read";
 const NOT_UTF8: &str = "not UTF-8";
 const DAMAGED: &str = "did not pass its check";
 
-/// A preview root to adopt: it has an `import.json` that reads, whose
-/// `imported_at` is the point after which 1.x's writes are newer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DonorKind {
+    Preview,
+    SetAside,
+}
+
+/// A folder of 2.0 data to adopt, laid out like a data root.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Preview {
+pub(super) struct Donor {
+    kind: DonorKind,
     root: PathBuf,
-    /// `imported_at` as written (RFC 3339 UTC), for `since`.
+    /// The marker's `since` (RFC 3339 UTC): the preview's `imported_at` as
+    /// written, or when 2.0 last wrote the set-aside data.
     since: String,
+    /// 1.x's plays that started at or after this (Unix seconds) are added.
     since_secs: i64,
 }
 
-impl Preview {
+impl Donor {
     /// The preview root at `root`: `Ok(None)` when it has no `import.json` (it is
     /// then not one to adopt: left alone, and the 1.x data is migrated in
     /// place). An `import.json` that cannot be read, or whose `imported_at` does
     /// not read, stops the run (the next start tries again): migrating in place
     /// and writing `migration.json` would leave the preview's data behind for
     /// good.
-    pub(super) fn read(root: &Path) -> Result<Option<Self>, String> {
+    ///
+    /// `imported_at` is the point after which 1.x's writes are newer.
+    pub(super) fn preview(root: &Path) -> Result<Option<Self>, String> {
         let path = root.join(crate::import::MARKER_FILE);
         let Some(bytes) = read_optional(&path)? else {
             return Ok(None);
@@ -93,11 +120,95 @@ impl Preview {
         let since_secs = parse_rfc3339_utc(&marker.imported_at)
             .ok_or_else(|| "the preview's import time did not read".to_string())?;
         Ok(Some(Self {
+            kind: DonorKind::Preview,
             root: root.to_path_buf(),
             since: marker.imported_at,
             since_secs,
         }))
     }
+
+    /// The newest `v2-set-aside-*` folder in the data root that holds 2.0 data
+    /// (BK-D5). Newest by when its data was converted, from its own
+    /// `migration.json`: the folder's name has only a date, and a number that is
+    /// free again once an older folder was deleted.
+    ///
+    /// That time is also the point after which 1.x's plays are newer. 1.x did not
+    /// run between the conversion and going back, and the plays from before the
+    /// conversion are 2.0's already, or were cleared there on purpose. Without a
+    /// marker that reads, the day in the name stands in for it.
+    pub(super) fn newest_set_aside(root: &Path) -> Result<Option<Self>, String> {
+        let entries = match fs::read_dir(root) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(named(root, e)),
+        };
+        let mut found = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|e| named(root, e))?;
+            let name = entry.file_name();
+            let Some((date, n)) = name
+                .to_str()
+                .and_then(|name| parse_dated_name(name, crate::going_back::SET_ASIDE_PREFIX))
+            else {
+                continue;
+            };
+            let path = entry.path();
+            if !path.is_dir() || !holds_v2_data(&path) {
+                continue;
+            }
+            let day = format!("{date}T00:00:00Z");
+            let day_secs = parse_rfc3339_utc(&day).unwrap_or(0);
+            let since_secs = converted_at(&path).unwrap_or(day_secs);
+            let since = last_written(&path).map(rfc3339_utc).unwrap_or(day);
+            found.push((
+                (since_secs, date, n),
+                Self {
+                    kind: DonorKind::SetAside,
+                    root: path,
+                    since,
+                    since_secs,
+                },
+            ));
+        }
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(found.pop().map(|(_, donor)| donor))
+    }
+
+    /// For the log and the errors.
+    fn what(&self) -> &'static str {
+        match self.kind {
+            DonorKind::Preview => "the preview",
+            DonorKind::SetAside => "the 2.0 data 1.x set aside",
+        }
+    }
+}
+
+/// The files that make a folder worth taking back.
+const V2_STATE: &[&str] = &["config.toml", "session.json", "history.jsonl", LIBRARY_FILE];
+
+fn holds_v2_data(root: &Path) -> bool {
+    let config = config_dir(root);
+    V2_STATE.iter().any(|name| config.join(name).is_file())
+        || root
+            .join(oxitide_local::index::DATABASE_FILE_NAME)
+            .is_file()
+}
+
+/// `migration.json`'s `at` in a set-aside folder, in Unix seconds. Read loosely:
+/// a later 2.x may have written an outcome this build does not know.
+fn converted_at(root: &Path) -> Option<i64> {
+    let bytes = fs::read(root.join(MARKER_FILE)).ok()?;
+    let marker = serde_json::from_slice::<serde_json::Value>(&bytes).ok()?;
+    parse_rfc3339_utc(marker.get("at")?.as_str()?)
+}
+
+/// When 2.0 last wrote its data (the moves into the folder keep the times).
+fn last_written(root: &Path) -> Option<SystemTime> {
+    let config = config_dir(root);
+    V2_STATE
+        .iter()
+        .filter_map(|name| fs::metadata(config.join(name)).ok()?.modified().ok())
+        .max()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -221,13 +332,13 @@ fn holds_files(dir: &Path) -> Result<bool, String> {
 pub(super) fn adopt(
     root: &Path,
     backup: Option<(&Path, &Manifest)>,
-    preview: &Preview,
+    donor: &Donor,
     now: SystemTime,
     hook: Hook<'_>,
 ) -> Result<MigrationReport, String> {
     let partial = partial_dir(root);
     fs::create_dir_all(&partial).map_err(|e| named(&partial, e))?;
-    let plan = match stage(root, backup, preview, &partial, now, hook) {
+    let plan = match stage(root, backup, donor, &partial, now, hook) {
         Ok(plan) => plan,
         Err(e) => {
             let _ = fs::remove_dir_all(&partial);
@@ -242,7 +353,8 @@ pub(super) fn adopt(
     sync_dir(root);
     tracing::info!(
         files = plan.entries.len(),
-        "the preview's data is staged; applying it"
+        from = donor.what(),
+        "the data to adopt is staged; applying it"
     );
     finish(root, plan, now, hook)
 }
@@ -259,7 +371,7 @@ fn read_plan(root: &Path) -> Result<Plan, String> {
 }
 
 /// Finish a committed journal after a crash: the same plan, the same result.
-/// The preview root is not read again.
+/// The donor's folder is not read again.
 pub(super) fn resume(
     root: &Path,
     now: SystemTime,
@@ -271,7 +383,7 @@ pub(super) fn resume(
     })?;
     let backup_dir = plan.backup_dir.as_ref().map(PathBuf::from);
     note_backup(backup_dir.as_deref());
-    tracing::info!("finishing the preview adoption a stopped run committed");
+    tracing::info!("finishing the adoption a stopped run committed");
     finish(root, plan, now, hook).map_err(|message| MigrationError {
         message,
         backup_dir,
@@ -299,10 +411,10 @@ pub(super) fn recover_after_panic(root: &Path) {
         Ok(plan) => {
             if roll_back(root, &plan) {
                 remove_journal(root);
-                tracing::info!("the interrupted preview adoption was undone");
+                tracing::info!("the interrupted adoption was undone");
             } else {
                 tracing::error!(
-                    "the interrupted preview adoption could not be fully undone; the next start finishes it"
+                    "the interrupted adoption could not be fully undone; the next start finishes it"
                 );
             }
         }
@@ -333,10 +445,10 @@ fn finish(
     if let Err(error) = done {
         return Err(if roll_back(root, &plan) {
             remove_journal(root);
-            format!("the preview adoption failed and was undone: {error}")
+            format!("the adoption failed and was undone: {error}")
         } else {
             format!(
-                "the preview adoption failed and could not be fully undone; the next start finishes it: {error}"
+                "the adoption failed and could not be fully undone; the next start finishes it: {error}"
             )
         });
     }
@@ -395,20 +507,22 @@ type Dated = (Vec<u8>, Option<u64>);
 struct Stager<'a> {
     root: &'a Path,
     config: PathBuf,
-    preview: &'a Preview,
-    preview_config: PathBuf,
+    donor: &'a Donor,
+    donor_config: PathBuf,
     backup: Option<(&'a Path, &'a Manifest)>,
     staged: PathBuf,
     stamp: String,
     hook: Hook<'a>,
     entries: Vec<PlanEntry>,
     skipped: Vec<SkippedFile>,
+    /// 1.x's plays the history gained.
+    plays_added: u64,
 }
 
 fn stage(
     root: &Path,
     backup: Option<(&Path, &Manifest)>,
-    preview: &Preview,
+    donor: &Donor,
     partial: &Path,
     now: SystemTime,
     hook: Hook<'_>,
@@ -418,30 +532,40 @@ fn stage(
     let mut stager = Stager {
         root,
         config: config_dir(root),
-        preview,
-        preview_config: config_dir(&preview.root),
+        donor,
+        donor_config: config_dir(&donor.root),
         backup,
         staged,
         stamp: stamp(now),
         hook,
         entries: Vec::new(),
         skipped: Vec::new(),
+        plays_added: 0,
     };
     stager.settings()?;
     stager.session("session.json")?;
     stager.session("session.parked.json")?;
     stager.history()?;
     stager.unions()?;
-    stager.preview_only()?;
+    stager.donor_only()?;
     stager.backup_sets()?;
 
+    let shown = donor.root.display().to_string();
+    let (outcome, preview_root, set_aside) = match donor.kind {
+        DonorKind::Preview => (Outcome::Adopted, Some(shown), None),
+        DonorKind::SetAside => (Outcome::TakenBack, None, Some(shown)),
+    };
     let mut marker = new_marker(
-        Outcome::Adopted,
+        outcome,
         now,
         backup.map(|(dir, _)| dir.display().to_string()),
-        Some(preview.root.display().to_string()),
+        preview_root,
     );
-    marker.since = Some(preview.since.clone());
+    marker.set_aside = set_aside;
+    marker.since = Some(donor.since.clone());
+    if donor.kind == DonorKind::SetAside {
+        marker.plays_added = stager.plays_added;
+    }
     marker.files = stager
         .entries
         .iter()
@@ -497,8 +621,8 @@ impl Stager<'_> {
         Ok(Some((bytes, entry.mtime)))
     }
 
-    /// The preview's file at `path`, with its modification time.
-    fn preview_bytes(&self, path: &Path) -> Result<Option<Dated>, String> {
+    /// The donor's file at `path`, with its modification time.
+    fn donor_bytes(&self, path: &Path) -> Result<Option<Dated>, String> {
         let Some(bytes) = read_optional(path)? else {
             return Ok(None);
         };
@@ -510,13 +634,13 @@ impl Stager<'_> {
     }
 
     /// Both sides of `name` (relative to the config folders), each through its
-    /// reader. A preview file that does not read is listed now; a 1.x one is
+    /// reader. A donor's file that does not read is listed now; a 1.x one is
     /// returned for [`Self::settle`], which lists it once it is known whether
     /// the root's copy is replaced.
     fn read_both<T>(
         &mut self,
         name: &str,
-        preview_parse: Parse<'_, T>,
+        donor_parse: Parse<'_, T>,
         v1_parse: Parse<'_, T>,
     ) -> Result<(Side<T>, Side<T>), String> {
         fn decode<T>(bytes: Option<Dated>, parse: Parse<'_, T>) -> Side<T> {
@@ -531,18 +655,18 @@ impl Stager<'_> {
                 },
             }
         }
-        let preview_path = under(&self.preview_config, name);
-        let preview = decode(self.preview_bytes(&preview_path)?, preview_parse);
+        let donor_path = under(&self.donor_config, name);
+        let donor = decode(self.donor_bytes(&donor_path)?, donor_parse);
         let v1 = decode(self.v1_bytes(name)?, v1_parse);
-        if let Side::Unreadable(reason) = &preview {
-            let file = self.preview_shown(&preview_path);
-            tracing::warn!(%file, %reason, "the preview's copy is left out");
+        if let Side::Unreadable(reason) = &donor {
+            let file = self.donor_shown(&donor_path);
+            tracing::warn!(%file, %reason, "the 2.0 copy is left out");
             self.skipped.push(SkippedFile {
                 file,
                 reason: reason.clone(),
             });
         }
-        Ok((preview, v1))
+        Ok((donor, v1))
     }
 
     /// List a 1.x file that did not read: the root's copy when it stays as it
@@ -559,10 +683,11 @@ impl Stager<'_> {
         self.skipped.push(SkippedFile { file, reason });
     }
 
-    /// A preview file named for the notice: from the folder both roots sit in
-    /// (`OxiTide Preview/config/config.toml`), since it is not in the data root.
-    fn preview_shown(&self, path: &Path) -> String {
-        let base = self.preview.root.parent().unwrap_or(&self.preview.root);
+    /// A donor's file named for the notice, starting with the donor's folder
+    /// (`OxiTide Preview/config/config.toml`,
+    /// `v2-set-aside-2026-12-19/config/config.toml`).
+    fn donor_shown(&self, path: &Path) -> String {
+        let base = self.donor.root.parent().unwrap_or(&self.donor.root);
         relative(base, path)
     }
 
@@ -625,29 +750,36 @@ impl Stager<'_> {
 
     /// M7-D3: the preview's settings, with 1.x's value for each field the
     /// preview import reset and the preview still holds as the import set it.
-    /// A preview file that does not read (or none) gives 1.x's, migrated as
-    /// T59 does.
+    /// Set-aside settings are 2.0's own, so they come back byte for byte.
+    /// A file there that does not read (or none) gives 1.x's, migrated as T59
+    /// does.
     fn settings(&mut self) -> Result<(), String> {
         const NAME: &str = "config.toml";
-        let parse = |text: &str| -> Result<(Config, bool), String> {
+        let parse = |text: &str| -> Result<(Config, String), String> {
             let config = Config::parse(text).map_err(|_| UNREADABLE.to_string())?;
-            Ok((config, legacy_exclusive(text)))
+            Ok((config, text.to_string()))
         };
-        let (preview, v1) = self.read_both(NAME, &parse, &parse)?;
+        let (donor, v1) = self.read_both(NAME, &parse, &parse)?;
         let v1_reason = v1.reason();
         let v1_value = v1.value();
-        let result = match preview {
+        let result = match donor {
+            Side::Read((_, text), _) if self.donor.kind == DonorKind::SetAside => Some(text),
             Side::Read((preview, _), _) => {
                 // A 1.x install without a config file that reads ran on its
                 // defaults (1.x moved an unreadable one aside).
-                let (v1, legacy) = v1_value.unwrap_or_else(|| (v1_defaults(), false));
-                Some(adopt_settings(preview, &v1, legacy))
+                let (v1, legacy) = match v1_value {
+                    Some((config, text)) => (config, legacy_exclusive(&text)),
+                    None => (v1_defaults(), false),
+                };
+                Some(adopt_settings(preview, &v1, legacy).to_toml()?)
             }
-            Side::Absent | Side::Unreadable(_) => v1_value.map(|(config, _)| config),
+            Side::Absent | Side::Unreadable(_) => match v1_value {
+                Some((config, _)) => Some(config.to_toml()?),
+                None => None,
+            },
         };
         let staged = match result {
-            Some(config) => {
-                let text = config.to_toml()?;
+            Some(text) => {
                 self.stage_config_file(NAME, text.as_bytes())?;
                 true
             }
@@ -661,14 +793,22 @@ impl Stager<'_> {
     /// original's, from the backup's manifest (so a re-run decides the same);
     /// a manifest without it counts as older. A side that does not read gives
     /// way to the other.
+    ///
+    /// Coming back from 1.x, its file can be newer without 1.x having a queue to
+    /// offer: going back put an old one there (a copy, with the time of the
+    /// copying), or 1.x was only opened and saved an empty one. Neither replaces
+    /// the queue 2.0 had.
     fn session(&mut self, name: &str) -> Result<(), String> {
-        let (preview, v1) = self.read_both(name, &parse_session, &parse_session)?;
-        let preview_newer = preview.mtime() >= v1.mtime();
+        let (donor, v1) = self.read_both(name, &parse_session, &parse_session)?;
+        let nothing_saved = self.donor.kind == DonorKind::SetAside
+            && (matches!(&v1, Side::Read(session, _) if session.queue.is_empty())
+                || self.is_put_back_copy(name)?);
+        let donor_newer = nothing_saved || donor.mtime() >= v1.mtime();
         let v1_reason = v1.reason();
-        let (first, second) = if preview_newer {
-            (preview.value(), v1.value())
+        let (first, second) = if donor_newer {
+            (donor.value(), v1.value())
         } else {
-            (v1.value(), preview.value())
+            (v1.value(), donor.value())
         };
         let staged = match first.or(second) {
             Some(session) => {
@@ -682,30 +822,62 @@ impl Stager<'_> {
         Ok(())
     }
 
-    /// M7-D2: the preview's plays (complete lines only: it may be appending),
-    /// plus 1.x's that started at or after the import, without the ones the
-    /// preview has (same track, same start), in time order. Each side is all
-    /// or nothing: one that does not read is never half-merged.
+    /// Whether 1.x's `name` is still the file going back put there: the same
+    /// bytes as in an earlier 1.x backup, which is where that copy came from.
+    fn is_put_back_copy(&self, name: &str) -> Result<bool, String> {
+        let Some((dir, manifest)) = self.backup else {
+            return Ok(false);
+        };
+        let Some(entry) = manifest.files.iter().find(|entry| entry.path == name) else {
+            return Ok(false);
+        };
+        for earlier in complete_backups(self.root)? {
+            if earlier == dir {
+                continue;
+            }
+            // One that does not read says nothing; the file's time then decides.
+            let Some(bytes) = read_optional(&earlier.join(MANIFEST_FILE))? else {
+                continue;
+            };
+            let Ok(manifest) = serde_json::from_slice::<Manifest>(&bytes) else {
+                continue;
+            };
+            if manifest
+                .files
+                .iter()
+                .any(|file| file.path == name && file.sha256 == entry.sha256)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// M7-D2: the donor's plays (complete lines only: the preview may be
+    /// appending), plus 1.x's that started at or after the donor's
+    /// `since_secs`, without the ones the donor has (same track, same start),
+    /// in time order. Each side is all or nothing: one that does not read is
+    /// never half-merged.
     fn history(&mut self) -> Result<(), String> {
         const NAME: &str = "history.jsonl";
-        let preview_parse = |text: &str| {
-            let complete = match text.rfind('\n') {
-                Some(end) => &text[..=end],
-                None => "",
-            };
-            crate::history::parse_file(complete)
-        };
-        let (preview, v1) = self.read_both(NAME, &preview_parse, &crate::history::parse_file)?;
-        let since = self.preview.since_secs;
+        let donor_parse = |text: &str| crate::history::parse_file(complete_lines(text));
+        let (donor, v1) = self.read_both(NAME, &donor_parse, &crate::history::parse_file)?;
+        let since = self.donor.since_secs;
         let v1_reason = v1.reason();
-        let records = match (preview, v1.value()) {
-            (Side::Read(preview, _), Some(v1)) => Some(merge_history(preview, v1, since)),
-            // No preview history: none was kept there (clearing it removes the
-            // file), so only 1.x's newer plays come over.
-            (Side::Absent, Some(v1)) => Some(merge_history(Vec::new(), v1, since)),
-            // The preview's history does not read: 1.x's, migrated as T59 does.
+        let mut merged = |donor: Vec<HistoryRecord>, v1: Vec<HistoryRecord>| {
+            let had = donor.len();
+            let records = merge_history(donor, v1, since);
+            self.plays_added = (records.len() - had) as u64;
+            records
+        };
+        let records = match (donor, v1.value()) {
+            (Side::Read(donor, _), Some(v1)) => Some(merged(donor, v1)),
+            // No history there: none was kept (clearing it removes the file),
+            // so only 1.x's newer plays come over.
+            (Side::Absent, Some(v1)) => Some(merged(Vec::new(), v1)),
+            // The donor's history does not read: 1.x's, migrated as T59 does.
             (Side::Unreadable(_), Some(v1)) => Some(v1),
-            (Side::Read(preview, _), None) => Some(preview),
+            (Side::Read(donor, _), None) => Some(donor),
             (_, None) => None,
         };
         let staged = match records {
@@ -720,7 +892,7 @@ impl Stager<'_> {
         Ok(())
     }
 
-    /// Track flags (both sides, M7-D2), the JSON caches (the preview's plus
+    /// Track flags (both sides, M7-D2), the JSON caches (the donor's plus
     /// 1.x's entries it lacks) and the learned device capabilities (M7-D5).
     fn unions(&mut self) -> Result<(), String> {
         self.union(
@@ -755,7 +927,7 @@ impl Stager<'_> {
         )
     }
 
-    /// Both sides through `combine` (preview first); one side alone as it is.
+    /// Both sides through `combine` (the donor first); one side alone as it is.
     fn union<T>(
         &mut self,
         name: &str,
@@ -764,10 +936,10 @@ impl Stager<'_> {
         encode: impl FnOnce(&T) -> Result<String, String>,
     ) -> Result<(), String> {
         let parse = |text: &str| parse(text).map_err(fixed_reason);
-        let (preview, v1) = self.read_both(name, &parse, &parse)?;
+        let (donor, v1) = self.read_both(name, &parse, &parse)?;
         let v1_reason = v1.reason();
-        let value = match (preview.value(), v1.value()) {
-            (Some(preview), Some(v1)) => Some(combine(preview, v1)),
+        let value = match (donor.value(), v1.value()) {
+            (Some(donor), Some(v1)) => Some(combine(donor, v1)),
             (one, other) => one.or(other),
         };
         let staged = match value {
@@ -782,28 +954,39 @@ impl Stager<'_> {
         Ok(())
     }
 
-    /// M7-D5, from the preview: `library.db` (with its degraded marker, which
-    /// only means anything beside it), `local.db` and the known Connect
-    /// devices. Never `import.json`, `cast.json`, `remote.json`,
-    /// `tidal_session.json`, logs, thumbnails or the audio cache: 1.x's stay.
-    fn preview_only(&mut self) -> Result<(), String> {
+    /// M7-D5, from the donor alone: `library.db` (with its degraded marker,
+    /// which only means anything beside it), `local.db`, and 2.0's small files.
+    /// Never `import.json`, `cast.json` (a cast long over),
+    /// `tidal_session.json` (it goes with the sign-in in the keyring, which 1.x
+    /// used last), logs, thumbnails or the audio cache.
+    fn donor_only(&mut self) -> Result<(), String> {
         let library = self.stage_database(
-            &self.preview_config.join(LIBRARY_FILE),
+            &self.donor_config.join(LIBRARY_FILE),
             &self.config.join(LIBRARY_FILE),
         )?;
         if library {
             let marker = crate::library::DEGRADED_MARKER_FILE;
-            if let Some((bytes, _)) = self.preview_bytes(&self.preview_config.join(marker))? {
+            if let Some((bytes, _)) = self.donor_bytes(&self.donor_config.join(marker))? {
                 self.stage_config_file(marker, &bytes)?;
             }
         }
-        if let Some((bytes, _)) =
-            self.preview_bytes(&self.preview_config.join(CAST_DEVICES_FILE))?
-        {
-            self.stage_config_file(CAST_DEVICES_FILE, &bytes)?;
+        let shared = match self.donor.kind {
+            DonorKind::Preview => &[],
+            DonorKind::SetAside => SET_ASIDE_FILES,
+        };
+        for name in V2_FILES.iter().chain(shared) {
+            let Some((mut bytes, _)) = self.donor_bytes(&self.donor_config.join(name))? else {
+                continue;
+            };
+            if name.ends_with(".jsonl") {
+                // The preview may be appending: whole lines only.
+                let end = bytes.iter().rposition(|byte| *byte == b'\n');
+                bytes.truncate(end.map_or(0, |end| end + 1));
+            }
+            self.stage_config_file(name, &bytes)?;
         }
         let local = oxitide_local::index::DATABASE_FILE_NAME;
-        self.stage_database(&self.preview.root.join(local), &self.root.join(local))?;
+        self.stage_database(&self.donor.root.join(local), &self.root.join(local))?;
         Ok(())
     }
 
@@ -812,7 +995,11 @@ impl Stager<'_> {
         let rel = relative(self.root, target);
         let staged = self.staged_path(&rel);
         create_parent(&staged)?;
-        match copy_database(source, &staged) {
+        let copied = match self.donor.kind {
+            DonorKind::Preview => copy_database(source, &staged),
+            DonorKind::SetAside => copy_closed_database(source, &staged),
+        };
+        match copied {
             Ok(false) => Ok(false),
             Ok(true) => {
                 let (_, sha256) = hash_file(&staged)?;
@@ -829,8 +1016,8 @@ impl Stager<'_> {
             }
             Err(CopyError::Damaged) => {
                 remove_staged_database(&staged);
-                let file = self.preview_shown(source);
-                tracing::warn!(%file, "the preview's database is damaged; left out");
+                let file = self.donor_shown(source);
+                tracing::warn!(%file, "the database is damaged; left out");
                 self.skipped.push(SkippedFile {
                     file,
                     reason: DAMAGED.to_string(),
@@ -841,12 +1028,12 @@ impl Stager<'_> {
         }
     }
 
-    /// The preview's complete backup sets, each checked as a restore would
+    /// The donor's complete backup sets, each checked as a restore would
     /// check it (on the copy), and only under a name the root does not hold.
     /// A set that is not complete (or that the preview removes meanwhile) is
-    /// left out: the preview keeps it.
+    /// left out: the donor's folder keeps it.
     fn backup_sets(&mut self) -> Result<(), String> {
-        let from = self.preview.root.join(BACKUPS_DIR);
+        let from = self.donor.root.join(BACKUPS_DIR);
         let entries = match fs::read_dir(&from) {
             Ok(entries) => entries,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -862,7 +1049,7 @@ impl Stager<'_> {
         for name in names {
             let rel = format!("{BACKUPS_DIR}/{name}");
             if exists(&under(self.root, &rel))? {
-                tracing::info!(set = %name, "a backup set of that name is already here; the preview's is left");
+                tracing::info!(set = %name, "a backup set of that name is already here; the other is left");
                 continue;
             }
             let staged = self.staged_path(&rel);
@@ -879,12 +1066,17 @@ impl Stager<'_> {
                 }
                 Err(reason) => {
                     let _ = fs::remove_dir_all(&staged);
-                    tracing::warn!(set = %name, %reason, "a preview backup set is not complete; left out");
+                    tracing::warn!(set = %name, %reason, "a backup set is not complete; left out");
                 }
             }
         }
         Ok(())
     }
+}
+
+/// The text through its last newline: what a file being appended to holds whole.
+fn complete_lines(text: &str) -> &str {
+    text.rfind('\n').map_or("", |end| &text[..=end])
 }
 
 /// 1.x's settings when it had no config file that reads: its defaults, with
@@ -981,8 +1173,8 @@ fn fixed_reason(error: String) -> String {
     }
 }
 
-/// The preview's records, plus 1.x's that started at or after `since` and that
-/// the preview does not hold (same track ref, same start), sorted by start
+/// The donor's records, plus 1.x's that started at or after `since` and that
+/// the donor does not hold (same track ref, same start), sorted by start
 /// (stable, so each side's order is kept within a second).
 pub(super) fn merge_history(
     preview: Vec<HistoryRecord>,
@@ -1101,6 +1293,27 @@ fn copy_database(source: &Path, staged: &Path) -> Result<bool, CopyError> {
         "{}: the database kept changing while it was copied",
         source.display()
     )))
+}
+
+/// Copy a database nothing else opens (a set-aside one). The files are copied as
+/// they are, and the copy is opened: SQLite then applies the `-wal` (or rolls back
+/// the `-journal`) that 2.0 left when it did not close the file. The `-shm` is
+/// only an index of the `-wal` and is made again. The source is only read.
+fn copy_closed_database(source: &Path, staged: &Path) -> Result<bool, CopyError> {
+    match fs::symlink_metadata(source) {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => return Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(CopyError::Failed(named(source, e))),
+    }
+    remove_staged_database(staged);
+    for suffix in ["", "-wal", "-journal"] {
+        let from = sidecar(source, suffix);
+        if exists(&from).map_err(CopyError::Failed)? {
+            copy_file(&from, &sidecar(staged, suffix)).map_err(CopyError::Failed)?;
+        }
+    }
+    check_copy(staged).map(|()| true)
 }
 
 fn vacuum_into(source: &str, immutable: bool, staged: &Path) -> Result<(), CopyError> {

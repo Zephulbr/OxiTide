@@ -1616,6 +1616,7 @@
   "notices.migrated": "Vaše data OxiTide teď používají verzi 2.0.",
   "notices.adopted": "OxiTide 2.0 převzal vaše data z OxiTide Preview. Nastavení pochází z verze Preview; změny provedené v 1.x po {date} nebyly přeneseny. Až budete spokojeni, můžete složku verze Preview odstranit.",
   "notices.adoptedUndated": "OxiTide 2.0 převzal vaše data z OxiTide Preview. Nastavení pochází z verze Preview; změny provedené v 1.x po prvním spuštění verze Preview nebyly přeneseny. Až budete spokojeni, můžete složku verze Preview odstranit.",
+  "notices.takenBack": "{count, plural, =0 {Vaše data OxiTide 2.0 jsou zpět: playlisty, zdroje a nastavení ve stavu k {date}.} one {Vaše data OxiTide 2.0 jsou zpět: playlisty, zdroje a nastavení ve stavu k {date}, a k tomu # přehrání z 1.x od té doby.} few {Vaše data OxiTide 2.0 jsou zpět: playlisty, zdroje a nastavení ve stavu k {date}, a k tomu # přehrání z 1.x od té doby.} many {Vaše data OxiTide 2.0 jsou zpět: playlisty, zdroje a nastavení ve stavu k {date}, a k tomu # přehrání z 1.x od té doby.} other {Vaše data OxiTide 2.0 jsou zpět: playlisty, zdroje a nastavení ve stavu k {date}, a k tomu # přehrání z 1.x od té doby.}}",
   "notices.migrationFailed": "OxiTide nemohl dokončit převod vašich dat na verzi 2.0 a používá data z 1.x beze změny. Při příštím spuštění to zkusí znovu.",
   "notices.migrationCopy": "Kopie dat z 1.x je v této složce:",
   "notices.migrationSkipped": "Tyto soubory zůstaly beze změny: {files}.",

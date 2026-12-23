@@ -3,7 +3,9 @@
 - **Date:** 2026-12-19
 - **Owner:** V
 - **Status:** Agreed with the owner, 2026-12-19, on mock v5 (see §7), after reviews of mocks v1
-  to v4. Nothing is implemented yet; the 1.2.1 plan comes next.
+  to v4. §3 shipped in 1.2.1 (2026-12-20), BK-D4 is in the 2.0 notes, and BK-D5 is built
+  (2026-12-23, `docs/agents/app-shell.md`, "Coming back to 2.0"). BK-D6 to BK-D19 are part of 2.0
+  (owner, 2026-12-23) and not built yet.
 - **Parents:** `2026-10-17-oxitide-v2-modular-sources-design.md` (V2-D16 migration, V2-D31
   backups), `plans/2026-11-29-v2-m7-migration.md` (M7-D1 to M7-D7),
   `2026-12-18-oxitide-update-flow-design.md` (UF-D2 "Before you update").
@@ -105,6 +107,12 @@ Read from the code on 2026-12-19 (`release/2.x` at the v1.2.0 forward merge).
     1.x in the meantime can still be brought in by hand from the new 1.x copy (BK-D12).
   - The set-aside folder is kept and listed under Earlier OxiTide data (BK-D14), where it can
     be deleted.
+  - **As built (2026-12-23),** what the rule above leaves open:
+    - A 1.x queue counts as "wrote it last" only when 1.x really saved one: not when it is empty, and
+      not when it is still the copy that going back put there.
+    - Phones paired in 2.0 come back; one paired in 1.x since has to be paired again. The TIDAL
+      sign-in is the one 1.x used last.
+    - A going back that was stopped halfway is finished first, then the data is taken back.
 
 ### 4.2 What a backup holds
 

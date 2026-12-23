@@ -1616,6 +1616,7 @@
   "notices.migrated": "Datele tale OxiTide folosesc acum versiunea 2.0.",
   "notices.adopted": "OxiTide 2.0 a preluat datele tale din OxiTide Preview. Setările vin din versiunea Preview; modificările făcute în 1.x după {date} nu au fost preluate. Poți șterge dosarul versiunii Preview când totul e în regulă.",
   "notices.adoptedUndated": "OxiTide 2.0 a preluat datele tale din OxiTide Preview. Setările vin din versiunea Preview; modificările făcute în 1.x după prima pornire a versiunii Preview nu au fost preluate. Poți șterge dosarul versiunii Preview când totul e în regulă.",
+  "notices.takenBack": "{count, plural, =0 {Datele tale OxiTide 2.0 au revenit: listele de redare, sursele și setările așa cum erau la {date}.} one {Datele tale OxiTide 2.0 au revenit: listele de redare, sursele și setările așa cum erau la {date}, plus # redare în 1.x de atunci.} few {Datele tale OxiTide 2.0 au revenit: listele de redare, sursele și setările așa cum erau la {date}, plus # redări în 1.x de atunci.} other {Datele tale OxiTide 2.0 au revenit: listele de redare, sursele și setările așa cum erau la {date}, plus # de redări în 1.x de atunci.}}",
   "notices.migrationFailed": "OxiTide nu a putut termina mutarea datelor tale la versiunea 2.0 și folosește datele din 1.x așa cum erau. Va încerca din nou la următoarea pornire.",
   "notices.migrationCopy": "O copie a datelor din 1.x se află în acest dosar:",
   "notices.migrationSkipped": "Aceste fișiere au fost lăsate așa cum erau: {files}.",

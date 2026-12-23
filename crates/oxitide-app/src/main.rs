@@ -14,10 +14,10 @@ mod discord;
 mod engine_events;
 mod fetched_art;
 mod field_log;
-// 1.x's going-back gate (1.2.1, BK-D1). Carried from the forward merge but
-// never run here: `main()` does not call it (a migrate.rs test checks), and 2.0
-// takes the set-aside data back instead (BK-D5). Compiled so 1.x fixes merge
-// cleanly and BK-D5 can share its names; nothing on 2.x reaches it yet.
+// 1.x's going-back gate (1.2.1, BK-D1). Carried from the forward merge, but the
+// gate never runs here: `main()` does not call it (a migrate.rs test checks).
+// 2.0 takes the set-aside data back instead (`migrate.rs`, BK-D5), which uses
+// this module's folder names and finishes a run 1.x did not.
 #[allow(dead_code)]
 mod going_back;
 mod history;

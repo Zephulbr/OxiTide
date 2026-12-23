@@ -1616,6 +1616,7 @@
   "notices.migrated": "你的 OxiTide 資料現在使用 2.0。",
   "notices.adopted": "OxiTide 2.0 已接手你的 OxiTide Preview 資料。設定來自 Preview；{date} 之後在 1.x 中所做的變更未被帶過來。確認沒問題後，你可以刪除 Preview 的資料夾。",
   "notices.adoptedUndated": "OxiTide 2.0 已接手你的 OxiTide Preview 資料。設定來自 Preview；Preview 首次啟動之後在 1.x 中所做的變更未被帶過來。確認沒問題後，你可以刪除 Preview 的資料夾。",
+  "notices.takenBack": "{count, plural, =0 {你的 OxiTide 2.0 資料已恢復：播放清單、音源和設定為 {date} 時的狀態。} other {你的 OxiTide 2.0 資料已恢復：播放清單、音源和設定為 {date} 時的狀態，並加上此後在 1.x 中的 # 次播放。}}",
   "notices.migrationFailed": "OxiTide 無法完成將你的資料移轉到 2.0，目前照原樣使用 1.x 的資料。下次啟動時會再試一次。",
   "notices.migrationCopy": "1.x 資料的副本位於此資料夾：",
   "notices.migrationSkipped": "以下檔案保持原樣：{files}。",

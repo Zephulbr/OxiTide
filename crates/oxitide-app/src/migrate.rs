@@ -31,6 +31,13 @@
 //! preview root is only ever read. A preview root without `import.json` is not
 //! one to adopt: the 1.x files are migrated in place, and `migration.json` names
 //! the preview root that was left as it was.
+//!
+//! **Coming back to 2.0 (BK-D5, `adopt.rs`).** OxiTide 1.2.1 moves 2.0's data into
+//! `v2-set-aside-<date>` when it goes back to 1.x. The first run that finds such a
+//! folder takes the newest one's data back the same way: 2.0's data, plus the
+//! plays 1.x recorded since. It comes before the preview, whose data 2.0 had
+//! already adopted. The folder is only ever read, and kept. A going back that
+//! stopped halfway is finished first (`going_back::apply`).
 
 mod adopt;
 
@@ -114,6 +121,8 @@ pub enum Outcome {
     Adopted,
     /// The 1.x files were migrated in place.
     Migrated,
+    /// 2.0's own data, set aside by 1.x, was taken back (BK-D5).
+    TakenBack,
     /// No 1.x file was found; nothing was done.
     Fresh,
 }
@@ -130,7 +139,8 @@ pub struct Marker {
     /// The full path of the backup the run read from.
     #[serde(default)]
     pub backup_dir: Option<String>,
-    /// The preview's `imported_at` (`adopted` only, T60).
+    /// `adopted`: the preview's `imported_at` (T60). `taken_back`: when 2.0
+    /// last wrote the data that was taken back.
     #[serde(default)]
     pub since: Option<String>,
     /// A preview data root that was present: adopted with `adopted`, left as
@@ -138,6 +148,13 @@ pub struct Marker {
     /// way.
     #[serde(default)]
     pub preview_root: Option<String>,
+    /// The full path of the `v2-set-aside-*` folder taken back (`taken_back`
+    /// only). It is kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_aside: Option<String>,
+    /// How many of 1.x's plays were added to the history (`taken_back` only).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub plays_added: u64,
     /// Files rewritten in the 2.0 shape.
     #[serde(default)]
     pub files: Vec<String>,
@@ -150,6 +167,10 @@ pub struct Marker {
     /// Set by `dismiss_migration_notice`.
     #[serde(default)]
     pub dismissed_at: Option<String>,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// A backup folder's `manifest.json`. Paths are relative to the backup folder
@@ -237,7 +258,8 @@ fn no_hook(_: &Step) -> io::Result<()> {
 /// nothing was done (an earlier run finished, or another process holds the
 /// lock). A preview root with an `import.json` is adopted (T60); one whose
 /// `import.json` does not read stops the run (the next start tries again); one
-/// without is recorded and left alone.
+/// without is recorded and left alone. 2.0 data that 1.x set aside is taken back
+/// before either (BK-D5).
 pub fn run_if_needed(
     root: &Path,
     preview_root: Option<&Path>,
@@ -257,18 +279,26 @@ fn run_with(
         backup_dir: None,
     };
     note_backup(None);
+    let config = config_dir(root);
+    // 1.x stopped halfway through going back. The marker may still be here, but
+    // part of the data has moved, so this comes before anything is judged. No
+    // lock is held: the run moves everything in the root, the lock file too.
+    if let Some(choice) = crate::going_back::unfinished(root) {
+        tracing::info!(?choice, "finishing the going back that 1.x did not");
+        crate::going_back::apply(root, &config, choice, now).map_err(early)?;
+    }
     let marker_path = root.join(MARKER_FILE);
     if exists(&marker_path).map_err(early)? {
         adopt::remove_leftover_journal(root);
         return Ok(None);
     }
-    let config = config_dir(root);
-    // A committed adoption is finished from its own plan: the preview is not
+    // A committed adoption is finished from its own plan: its source is not
     // read again, so nothing there can keep it from finishing.
     let committed = adopt::committed(root).map_err(early)?;
-    let adoptable = match preview_root {
-        Some(path) if !committed => adopt::Preview::read(path).map_err(early)?,
-        _ => None,
+    let adoptable = if committed {
+        None
+    } else {
+        find_donor(root, preview_root).map_err(early)?
     };
     let shown_preview = preview_root.map(|path| path.display().to_string());
     let has_1x = !present_1x_files(&config).map_err(early)?.is_empty();
@@ -309,13 +339,13 @@ fn run_with(
         backup_dir: backup.as_ref().map(|(dir, _)| dir.clone()),
     };
 
-    if let Some(preview) = &adoptable {
+    if let Some(donor) = &adoptable {
         let report = adopt::adopt(
             root,
             backup
                 .as_ref()
                 .map(|(dir, manifest)| (dir.as_path(), manifest)),
-            preview,
+            donor,
             now,
             hook,
         )
@@ -350,6 +380,18 @@ fn run_with(
     }))
 }
 
+/// Whose data this run takes: 2.0's own, set aside by 1.x (the newest folder),
+/// else the preview's.
+fn find_donor(root: &Path, preview_root: Option<&Path>) -> Result<Option<adopt::Donor>, String> {
+    if let Some(set_aside) = adopt::Donor::newest_set_aside(root)? {
+        return Ok(Some(set_aside));
+    }
+    match preview_root {
+        Some(path) => adopt::Donor::preview(path),
+        None => Ok(None),
+    }
+}
+
 fn new_marker(
     outcome: Outcome,
     now: SystemTime,
@@ -364,6 +406,8 @@ fn new_marker(
         backup_dir,
         since: None,
         preview_root,
+        set_aside: None,
+        plays_added: 0,
         files: Vec::new(),
         kept: Vec::new(),
         skipped: Vec::new(),
@@ -451,7 +495,12 @@ fn remove_stale_partials(root: &Path) {
 
 /// `config.v1-backup-<YYYY-MM-DD>[-<n>]` → (date, n), `n` = 1 without a suffix.
 fn parse_backup_name(name: &str) -> Option<(String, u32)> {
-    let rest = name.strip_prefix(BACKUP_PREFIX)?;
+    parse_dated_name(name, BACKUP_PREFIX)
+}
+
+/// `<prefix><YYYY-MM-DD>[-<n>]` → (date, n).
+fn parse_dated_name(name: &str, prefix: &str) -> Option<(String, u32)> {
+    let rest = name.strip_prefix(prefix)?;
     let date = rest.get(..10)?;
     let shape_ok = date.char_indices().all(|(i, c)| match i {
         4 | 7 => c == '-',
@@ -586,10 +635,13 @@ fn excluded(components: &[&str], is_dir: bool) -> bool {
     let name = components.last().copied().unwrap_or_default();
     // The app's own run files and backups (the config folder is the data root
     // on Linux): the marker, the lock and the adoption journal are all
-    // `migration.*`. And the logs, which are not data and which this process is
-    // writing (Windows keeps them outside the config folder).
+    // `migration.*`. The 2.0 data 1.x set aside, and its journal: not 1.x's, and
+    // kept where they are. And the logs, which are not data and which this
+    // process is writing (Windows keeps them outside the config folder).
     let run_file = matches!(components, [top] if top.starts_with(BACKUP_PREFIX)
         || top.starts_with(RUN_FILE_PREFIX)
+        || top.starts_with(crate::going_back::SET_ASIDE_PREFIX)
+        || top.starts_with(crate::going_back::JOURNAL_PREFIX)
         || (*top == "logs" && is_dir));
     // Local covers' thumbnails (2.0, disposable), present only when a failed
     // run let the app start.
@@ -1114,6 +1166,8 @@ fn startup_with(
                 skipped = marker.skipped.len(),
                 backup = marker.backup_dir.as_deref().unwrap_or("none"),
                 preview_left = marker.preview_root.is_some() && marker.outcome != Outcome::Adopted,
+                set_aside = marker.set_aside.as_deref().unwrap_or("none"),
+                plays_added = marker.plays_added,
                 "first run done"
             );
             None
@@ -1141,6 +1195,7 @@ fn startup_with(
 #[serde(rename_all = "snake_case")]
 pub enum NoticeOutcome {
     Adopted,
+    TakenBack,
     Migrated,
     Failed,
 }
@@ -1152,8 +1207,11 @@ pub struct MigrationNoticeDto {
     /// The backup folder's full path; absent only when `failed` happened before
     /// the backup completed.
     pub backup_dir: Option<String>,
-    /// The preview's `imported_at` (RFC 3339 UTC), `adopted` only.
+    /// RFC 3339 UTC. `adopted`: the preview's `imported_at`. `taken_back`: when
+    /// 2.0 last wrote the data that is back.
     pub since: Option<String>,
+    /// The plays made in 1.x that were added (`taken_back` only, else 0).
+    pub plays_added: u64,
     /// Files left as they were, relative to the data root with `/`.
     pub skipped: Vec<String>,
 }
@@ -1170,6 +1228,7 @@ fn notice_for(failure: Option<&Failure>, root: Option<&Path>) -> Option<Migratio
             outcome: NoticeOutcome::Failed,
             backup_dir: failure.backup_dir.clone(),
             since: None,
+            plays_added: 0,
             skipped: Vec::new(),
         });
     }
@@ -1187,15 +1246,14 @@ fn notice_for(failure: Option<&Failure>, root: Option<&Path>) -> Option<Migratio
         Outcome::Fresh => return None,
         Outcome::Migrated => NoticeOutcome::Migrated,
         Outcome::Adopted => NoticeOutcome::Adopted,
+        Outcome::TakenBack => NoticeOutcome::TakenBack,
     };
     Some(MigrationNoticeDto {
         outcome,
         backup_dir: marker.backup_dir,
-        since: if outcome == NoticeOutcome::Adopted {
-            marker.since
-        } else {
-            None
-        },
+        // Only an adoption writes them.
+        since: marker.since,
+        plays_added: marker.plays_added,
         skipped: marker.skipped.into_iter().map(|file| file.file).collect(),
     })
 }

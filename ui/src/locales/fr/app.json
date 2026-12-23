@@ -1616,6 +1616,7 @@
   "notices.migrated": "Vos données OxiTide utilisent désormais la version 2.0.",
   "notices.adopted": "OxiTide 2.0 a repris vos données d’OxiTide Preview. Les réglages viennent de la Preview ; les modifications faites dans la 1.x après le {date} n’ont pas été reprises. Vous pouvez supprimer le dossier de la Preview quand tout vous convient.",
   "notices.adoptedUndated": "OxiTide 2.0 a repris vos données d’OxiTide Preview. Les réglages viennent de la Preview ; les modifications faites dans la 1.x après le premier lancement de la Preview n’ont pas été reprises. Vous pouvez supprimer le dossier de la Preview quand tout vous convient.",
+  "notices.takenBack": "{count, plural, =0 {Vos données OxiTide 2.0 sont de retour : listes de lecture, sources et réglages tels qu’au {date}.} one {Vos données OxiTide 2.0 sont de retour : listes de lecture, sources et réglages tels qu’au {date}, plus # écoute dans la 1.x depuis.} many {Vos données OxiTide 2.0 sont de retour : listes de lecture, sources et réglages tels qu’au {date}, plus # d’écoutes dans la 1.x depuis.} other {Vos données OxiTide 2.0 sont de retour : listes de lecture, sources et réglages tels qu’au {date}, plus # écoutes dans la 1.x depuis.}}",
   "notices.migrationFailed": "OxiTide n’a pas pu terminer le passage de vos données à la 2.0 et utilise les données 1.x telles quelles. Il réessaiera au prochain démarrage.",
   "notices.migrationCopy": "Une copie des données 1.x se trouve dans ce dossier :",
   "notices.migrationSkipped": "Ces fichiers ont été laissés tels quels : {files}.",

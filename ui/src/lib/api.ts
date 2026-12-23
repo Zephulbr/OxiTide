@@ -1381,11 +1381,15 @@ export interface NoticesDto {
    serializes snake_case. */
 /** What the first run did with the 1.x data, shown once (`get_migration_notice`). */
 export interface MigrationNoticeDto {
-  outcome: "adopted" | "migrated" | "failed";
+  /** `taken_back`: 2.0's own data, which 1.x had set aside, is in use again (BK-D5). */
+  outcome: "adopted" | "taken_back" | "migrated" | "failed";
   /** Full path of `config.v1-backup-<date>`; null only for a failure before the backup completed. */
   backup_dir: string | null;
-  /** The preview's `imported_at` (RFC 3339 UTC); only for `adopted`. */
+  /** RFC 3339 UTC. `adopted`: the preview's `imported_at`; `taken_back`: when 2.0 last wrote the
+   *  data that is back; else null. */
   since: string | null;
+  /** `taken_back`: how many plays made in 1.x were added; else 0. */
+  plays_added: number;
   /** Files left as they were, relative to the data root with `/`. */
   skipped: string[];
 }
