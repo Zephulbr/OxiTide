@@ -15,7 +15,8 @@ import Welcome from "./Welcome.svelte";
 
 const storage = installMemoryStorage();
 
-const ALL: FeatureId[] = ["music", "sidebar", "connect", "playlists"];
+const ALL: FeatureId[] = ["music", "sidebar", "connect", "playlists", "mixes"];
+const NAMES = ["Your own music", "Arrange your sidebar", "TIDAL Connect", "OxiTide playlists", "Mixes"];
 
 function open(landings: readonly FeatureId[] = ALL) {
   const calls = { onshown: vi.fn(), onnotes: vi.fn(), onclose: vi.fn() };
@@ -58,7 +59,7 @@ describe("the Welcome screen", () => {
     await settle();
     expect(onshown).toHaveBeenCalledOnce();
     expect(dialogs.count).toBe(1);
-    for (const name of ["Your own music", "Arrange your sidebar", "TIDAL Connect", "OxiTide playlists"]) {
+    for (const name of NAMES) {
       expect(sleeve(name).getAttribute("aria-current")).toBeNull();
     }
     expect(heading()).toBeUndefined();
@@ -97,12 +98,12 @@ describe("the Welcome screen", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Show me around" }));
     await settle();
     const seen = [heading()];
-    for (const next of ["Arrange your sidebar", "TIDAL Connect", "OxiTide playlists"]) {
+    for (const next of NAMES.slice(1)) {
       await fireEvent.click(screen.getByRole("button", { name: `Up next: ${next}` }));
       await settle();
       seen.push(heading());
     }
-    expect(seen).toEqual(["Your own music", "Arrange your sidebar", "TIDAL Connect", "OxiTide playlists"]);
+    expect(seen).toEqual(NAMES);
     expect(onclose).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByRole("button", { name: "Get started" }));
     expect(onclose).toHaveBeenCalledWith(null);
@@ -133,7 +134,7 @@ describe("the Welcome screen", () => {
   });
 
   it("offers no 'try it' where the shell has no such place (Rack)", async () => {
-    open(["music", "playlists"]);
+    open(["music", "playlists", "mixes"]);
     await fireEvent.click(sleeve("Arrange your sidebar"));
     await settle();
     expect(screen.queryByRole("button", { name: "Arrange my sidebar" })).toBeNull();
@@ -308,6 +309,58 @@ describe("the TIDAL Connect page", () => {
     await settle(20_000);
     expect(screen.queryByRole("button", { name: /^Stop casting/ })).toBeNull();
     expect(current()).toBe("The quality badge in the player bar opens the output menu.");
+  });
+});
+
+describe("the Mixes page", () => {
+  const row = () => screen.getByRole("button", { name: "Mixes" });
+  const playlists = () => [...document.querySelectorAll(".sketch-sidebar .row .label")].map((label) => label.textContent);
+
+  it("opens Mixes under Local, gets new picks and keeps one, by itself", async () => {
+    open();
+    await fireEvent.click(sleeve("Mixes"));
+    await settle(700);
+    expect(current()).toBe("Open Mixes in the sidebar, under Local.");
+    expect(row().getAttribute("aria-current")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^On repeat/ })).toBeNull();
+    await settle(900);
+    expect(row().getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("button", { name: /^On repeat/ })).toBeTruthy();
+    await settle(2600);
+    expect(current()).toBe("New picks every day, from what you play and how it sounds.");
+    await settle(3400);
+    expect(current()).toBe("Save one as a playlist to keep it.");
+    await settle(2000);
+    expect(playlists()).toEqual(["On repeat", "Sunday records"]);
+  });
+
+  it("works by hand: the sidebar's entry, a mix, Save as playlist", async () => {
+    open();
+    await fireEvent.click(sleeve("Mixes"));
+    await settle();
+    await fireEvent.click(row());
+    await settle();
+    await fireEvent.click(screen.getByRole("button", { name: /^The 1990s/ }));
+    await settle();
+    expect(current()).toBe("Save one as a playlist to keep it.");
+    expect(playlists()).toEqual(["Sunday records"]);
+    await fireEvent.click(screen.getByRole("button", { name: "Save as playlist" }));
+    await settle();
+    expect(playlists()).toEqual(["The 1990s", "Sunday records"]);
+    // The entry leads back to all of them, and nothing is kept any more.
+    await fireEvent.click(row());
+    await settle();
+    expect(current()).toBe("Open Mixes in the sidebar, under Local.");
+    expect(screen.getByRole("button", { name: /^Calm flow/ })).toBeTruthy();
+    expect(playlists()).toEqual(["Sunday records"]);
+  });
+
+  it("sends 'try it' to the Mixes page", async () => {
+    const { onclose } = open();
+    await fireEvent.click(sleeve("Mixes"));
+    await settle();
+    await fireEvent.click(screen.getByRole("button", { name: "Open Mixes" }));
+    expect(onclose.mock.calls).toEqual([["mixes"]]);
   });
 });
 

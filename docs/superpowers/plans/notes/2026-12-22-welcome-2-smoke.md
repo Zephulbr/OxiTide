@@ -1,7 +1,9 @@
 # Welcome to OxiTide 2.0: owner smoke
 
-**Status:** ticked as a whole by the owner on 2026-12-23, on the dev build of `v2/welcome`. The last item (a real 1.x
-install updating) needs a 2.0 installer, so it comes back with the 2.0 release smoke.
+**Status:** section D (the Mixes page): the owner tried it on the dev build of `v2/welcome-mixes` on 2026-12-23 and said
+it looks good; its items were not ticked one by one. A to C were ticked as a whole by the owner the same day, on the dev
+build of `v2/welcome`. C's last item (a real 1.x install updating) needs a 2.0 installer, so it comes back with the 2.0
+release smoke.
 
 - Spec: `docs/superpowers/specs/2026-12-22-oxitide-welcome-2-design.md`; design: `ui/design/DESIGN.md` §2.21.
 - Open it with Settings → System → Updates → **What's new in 2.0** (2.x builds), or in a dev build
@@ -43,3 +45,12 @@ install updating) needs a 2.0 installer, so it comes back with the 2.0 release s
       Output).
 - [x] Your language: the texts fit and read well.
 - [x] The update itself: a 1.x install updated to 2.0 shows it once, after the login or setup, and not again.
+
+## D. The Mixes page (2026-12-23)
+
+- [ ] The tape is the fifth record on the start, and all of them still fit; the tour ends on Mixes with Get started.
+- [ ] The steps play: Mixes opens under Local, the covers change, one mix is saved into the sidebar's playlists.
+- [ ] By hand: the Mixes entry, each of the four mixes, Save as playlist.
+- [ ] Open Mixes: the real Mixes page, in Rack too.
+- [ ] The smallest window: words, covers and the button do not touch.
+- [ ] Your language: the texts fit and read well.

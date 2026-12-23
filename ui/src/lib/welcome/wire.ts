@@ -10,10 +10,11 @@ export interface Box {
 
 /// How the line reaches its part:
 /// - `side`: from the words' side, whichever that is;
-/// - `above`: down onto a part of the player bar;
+/// - `above`: down onto a part of the player bar, or of the page below the words;
 /// - `below`: under the button beside it, then up (the plus, which has one between it and the words);
-/// - `around`: down past the open output menu, then along the player bar.
-export type Arrival = "side" | "above" | "below" | "around";
+/// - `around`: down past the open output menu, then along the player bar;
+/// - `under`: down beside the words, between them and the sidebar, to the page's part below them.
+export type Arrival = "side" | "above" | "below" | "around" | "under";
 
 export interface WireInput {
   target: Box;
@@ -72,6 +73,15 @@ export function wire({ target, first, last, clear, menuLeft = 0, arrival = "side
   const midY = target.y + target.h / 2;
   const right = target.x + target.w;
 
+  if (arrival === "under") {
+    const from: Point = [first.x - GAP, first.y + first.h / 2];
+    const x = from[0] - 20;
+    const to: Point = [target.x - 1, target.y + Math.min(target.h / 2, 64)];
+    const bend: Point = [x, to[1] - 42];
+    const start = `M${at(from)} Q${at([x, from[1]])} ${at([x, from[1] + 18])} V${round(bend[1])}`;
+    return build(start, [bend, [x, to[1] - 8], [x + 6, to[1]], to]);
+  }
+
   // The words are right of the part: the sidebar's pages.
   if (right < first.x) {
     const from: Point = [first.x - GAP, first.y + first.h / 2];
@@ -93,6 +103,12 @@ export function wire({ target, first, last, clear, menuLeft = 0, arrival = "side
 
   if (arrival === "above") {
     const to: Point = [target.x + target.w / 2, target.y - 1];
+    // The words reach over the part: straight down from under them.
+    if (to[0] < from[0] + 24) {
+      const top: Point = [to[0], last.y + last.h + 6];
+      const third = (to[1] - top[1]) / 3;
+      return build(`M${at(top)}`, [top, [to[0], top[1] + third], [to[0], to[1] - third], to]);
+    }
     const bend: Point = [Math.max(from[0], Math.min(clear, to[0] - 60)), from[1]];
     return build(`M${at(from)} H${round(bend[0])}`, [bend, [to[0] - 20, from[1]], [to[0], from[1] + 50], to]);
   }

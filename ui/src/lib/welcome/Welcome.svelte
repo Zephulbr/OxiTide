@@ -10,8 +10,9 @@
   import Icon from "../components/Icon.svelte";
   import { createCues, type Cue } from "./cues";
   import { FEATURES, WAITING, type FeatureId, type SketchProps, type Target } from "./features";
-  import { places, pose, sleeveAt, stackWidth, type Spread } from "./stack";
+  import { cornerWidth, places, pose, sleeveAt, stackWidth, type Spread } from "./stack";
   import SketchLocal from "./SketchLocal.svelte";
+  import SketchMixes from "./SketchMixes.svelte";
   import SketchOutput from "./SketchOutput.svelte";
   import SketchSidebar from "./SketchSidebar.svelte";
   import WelcomeArt from "./WelcomeArt.svelte";
@@ -483,6 +484,7 @@
     style:--dyn-primary={tint}
     style:--dyn-on-primary="#17120e"
     style:--stack-width={WIDTH}
+    style:--corner-width={cornerWidth(COUNT)}
     bind:this={root}
     onkeydown={onKeydown}
     onpointerdowncapture={onPointerDown}
@@ -577,6 +579,7 @@
           <div class="sketch" bind:this={sketch}>
             {#if feature.id === "music"}<SketchLocal {cue} {...sketchProps} />
             {:else if feature.id === "connect"}<SketchOutput {cue} {...sketchProps} />
+              {:else if feature.id === "mixes"}<SketchMixes {cue} {...sketchProps} />
             {:else}<SketchSidebar feature={feature.id} {cue} {...sketchProps} />{/if}
           </div>
 
@@ -985,6 +988,8 @@
 
   /* ---- A feature's page ---- */
   .feature {
+    /* Beside the sidebar, for the pages that show it. */
+    --words-start: calc(var(--sidebar-expanded-width) + 82px);
     position: absolute;
     inset: 0;
     z-index: 1;
@@ -1009,8 +1014,21 @@
   }
   /* Each page keeps its words clear of the part of the app it lights. */
   [data-feature="sidebar"] .words,
-  [data-feature="playlists"] .words {
-    --words-left: calc(var(--sidebar-expanded-width) + 82px);
+  [data-feature="playlists"] .words,
+  [data-feature="mixes"] .words {
+    --words-left: var(--words-start);
+  }
+  /* The page's cards stand below. */
+  [data-feature="mixes"] {
+    --shelf: 172px;
+    --shelf-bottom: 24px;
+  }
+  [data-feature="mixes"] .words {
+    bottom: calc(var(--shelf) + var(--shelf-bottom));
+    padding-bottom: 0;
+  }
+  [data-feature="mixes"] ol {
+    margin-block: 14px;
   }
   [data-feature="connect"] .words {
     --words-right: 386px;
@@ -1090,8 +1108,9 @@
     animation: words-in 260ms var(--ease-enter) 120ms backwards;
   }
   [data-feature="sidebar"] .tour,
-  [data-feature="playlists"] .tour {
-    left: calc(var(--sidebar-expanded-width) + 82px);
+  [data-feature="playlists"] .tour,
+  [data-feature="mixes"] .tour {
+    left: var(--words-start);
   }
   /* In a narrow window with long words this is what gives way. */
   .back {
@@ -1110,10 +1129,10 @@
   .key {
     flex: none;
   }
-  /* The small stack's place: a 54px sleeve and what shows of the other three. */
+  /* The small stack's place: a 54px sleeve and what shows of the others. */
   .corner {
     flex: none;
-    width: 122px;
+    width: calc(54px * var(--corner-width));
     height: 54px;
   }
   .next {
@@ -1255,17 +1274,22 @@
     [data-feature="connect"] .words {
       --words-right: 316px;
     }
-    [data-feature="sidebar"] .words,
-    [data-feature="playlists"] .words {
-      --words-left: calc(var(--sidebar-expanded-width) + 56px);
+    .feature {
+      --words-start: calc(var(--sidebar-expanded-width) + 56px);
+    }
+    [data-feature="mixes"] {
+      --shelf: 110px;
+      --shelf-bottom: 18px;
     }
     [data-feature="sidebar"] .tour,
-    [data-feature="playlists"] .tour {
+    [data-feature="playlists"] .tour,
+    [data-feature="mixes"] .tour {
       left: calc(var(--sidebar-expanded-width) + 24px);
       gap: 8px;
     }
     [data-feature="sidebar"] .back,
-    [data-feature="playlists"] .back {
+    [data-feature="playlists"] .back,
+    [data-feature="mixes"] .back {
       margin-left: 0;
     }
   }
@@ -1285,12 +1309,12 @@
     [data-feature="connect"] .words {
       --words-right: 304px;
     }
-    [data-feature="sidebar"] .words,
-    [data-feature="playlists"] .words {
-      --words-left: calc(var(--sidebar-expanded-width) + 44px);
+    .feature {
+      --words-start: calc(var(--sidebar-expanded-width) + 44px);
     }
     [data-feature="sidebar"] .tour,
-    [data-feature="playlists"] .tour {
+    [data-feature="playlists"] .tour,
+    [data-feature="mixes"] .tour {
       left: calc(var(--sidebar-expanded-width) + 8px);
       gap: 4px;
     }
