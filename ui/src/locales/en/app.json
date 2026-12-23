@@ -936,7 +936,6 @@
   "sort.option.artistAz": "Artist A–Z",
   "filter.tracks": "Filter tracks",
   "filter.removeGenre": "Remove {genre}",
-  "filter.noGenre": "No genre matches",
   "filter.clear": "Clear filter",
   "filter.close": "Close filter",
   "filter.clearAndClose": "Clear and close filter",

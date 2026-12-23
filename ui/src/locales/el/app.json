@@ -936,7 +936,6 @@
   "sort.option.artistAz": "Καλλιτέχνης Α–Ω",
   "filter.tracks": "Φιλτράρισμα κομματιών",
   "filter.removeGenre": "Αφαίρεση: {genre}",
-  "filter.noGenre": "Κανένα είδος δεν ταιριάζει",
   "filter.clear": "Απαλοιφή φίλτρου",
   "filter.close": "Κλείσιμο φίλτρου",
   "filter.clearAndClose": "Απαλοιφή και κλείσιμο φίλτρου",

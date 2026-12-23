@@ -7,9 +7,10 @@
   import Icon from "./Icon.svelte";
   import LipOutline from "./LipOutline.svelte";
 
-  /// The filter field of Local's Tracks, Albums and Artists, with genres in it. A small field at
-  /// rest; used, it widens once, and a lip comes out under it with the genres the text names (the
-  /// largest ones before any text). A genre taken becomes a tag at the field's right end, so typing
+  /// The filter field of Local's Tracks, Albums and Artists, with genres in it. The words filter the
+  /// rows as in any list; genres only narrow it once they are taken. A small field at rest; used, it
+  /// widens once, and a lip comes out under it with the genres the text names (the largest ones
+  /// before any text), and none for words that name no genre. A genre taken becomes a tag at the field's right end, so typing
   /// always starts at the left; every tag narrows the list further.
   ///
   /// The lit genre stands in lighter text in the field: that is what Tab adds. The arrows light
@@ -67,7 +68,7 @@
   const matches = $derived(
     typed ? matchGenres(offers, value, count) : [...offers].sort((a, b) => count(b) - count(a)),
   );
-  const open = $derived(focused && !shut && offers.length > 0);
+  const open = $derived(focused && !shut && matches.length > 0);
   const many = $derived(matches.length > IN_ROW);
   const panel = $derived(open && many && all);
   const at = $derived(Math.min(active, Math.max(0, matches.length - 1)));
@@ -219,8 +220,7 @@
     else if (key === "Escape") {
       event.stopPropagation();
       close();
-    } else if (matches.length === 0) return;
-    else if (vertical && panel) void move(key === "ArrowDown" ? columns() : -columns(), false);
+    } else if (vertical && panel) void move(key === "ArrowDown" ? columns() : -columns(), false);
     else if (vertical) void move(key === "ArrowDown" ? 1 : -1, true);
     else if (key === "ArrowRight" && caretAtEnd()) void move(1, true);
     // Back along the row; at its first genre the caret moves into the text.
@@ -247,7 +247,6 @@
   class:used={value !== "" || tags.length > 0}
   class:open
   class:flat={panel}
-  data-source-tone="local"
   style:--lip-w={many || width === 0 ? undefined : `${width}px`}
   style:--lip-h={height === 0 ? undefined : `${height}px`}
   onmousedown={(event) => event.target !== input && event.preventDefault()}
@@ -256,7 +255,6 @@
   <div class="glow" aria-hidden="true"></div>
   <LipOutline />
   <div class="field">
-    <span class="mark" aria-hidden="true"><Icon name="hard-drive" size={16} /></span>
     <div class="text">
       {#if ending !== ""}
         <span class="ending" aria-hidden="true"
@@ -313,42 +311,38 @@
   </div>
   {#if drawn}
     <div class="lip" class:row={!drawn.panel} class:many={drawn.many} bind:this={content} aria-hidden={!open}>
-      {#if drawn.matches.length === 0}
-        <p>{t("filter.noGenre")}</p>
-      {:else}
-        {#key drawn.panel}
-          <div
-            bind:this={scroller}
-            id={`${id}-list`}
-            class={drawn.panel ? "grid" : "offers"}
-            class:before
-            class:after
-            role="listbox"
-            aria-orientation={drawn.panel ? undefined : "horizontal"}
-            aria-label={t("tagEditor.field.genres")}
-            onscroll={edges}
-          >
-            {#each drawn.matches as genre, index (genre.name)}
-              {@const on = lit !== undefined && index === at}
-              <!-- svelte-ignore a11y_click_events_have_key_events -->
-              <div
-                id={`${id}-${index}`}
-                class="offer"
-                class:active={on}
-                role="option"
-                tabindex="-1"
-                aria-selected={on}
-                title={genre.name}
-                onclick={() => add(genre.name)}
-              >
-                <span class="name">{genre.name}</span>
-                <span class="count tnum">{formatCount(count(genre))}</span>
-                {#if on && !drawn.panel}<kbd>Tab</kbd>{/if}
-              </div>
-            {/each}
-          </div>
-        {/key}
-      {/if}
+      {#key drawn.panel}
+        <div
+          bind:this={scroller}
+          id={`${id}-list`}
+          class={drawn.panel ? "grid" : "offers"}
+          class:before
+          class:after
+          role="listbox"
+          aria-orientation={drawn.panel ? undefined : "horizontal"}
+          aria-label={t("tagEditor.field.genres")}
+          onscroll={edges}
+        >
+          {#each drawn.matches as genre, index (genre.name)}
+            {@const on = lit !== undefined && index === at}
+            <!-- svelte-ignore a11y_click_events_have_key_events -->
+            <div
+              id={`${id}-${index}`}
+              class="offer"
+              class:active={on}
+              role="option"
+              tabindex="-1"
+              aria-selected={on}
+              title={genre.name}
+              onclick={() => add(genre.name)}
+            >
+              <span class="name">{genre.name}</span>
+              <span class="count tnum">{formatCount(count(genre))}</span>
+              {#if on && !drawn.panel}<kbd>Tab</kbd>{/if}
+            </div>
+          {/each}
+        </div>
+      {/key}
     </div>
   {/if}
 </div>
@@ -415,11 +409,11 @@
   .genre-filter:hover {
     --fill: linear-gradient(var(--surface-1), var(--surface-1)), var(--well-deep);
   }
-  /* The outline is the focus ring, in the source's colour, as Explore's search has it. */
+  /* The outline is the focus ring, as every field's (app.css `.search-input`). */
   .genre-filter:has(input:focus) {
     --d: 1.5px;
     --fill: var(--well-deep);
-    --edge: color-mix(in srgb, var(--tone) 70%, transparent);
+    --edge: color-mix(in srgb, var(--accent) 70%, transparent);
   }
   .glow {
     position: absolute;
@@ -427,7 +421,7 @@
     inset: -8px -8px auto;
     height: calc(var(--H) + var(--offer-open) * var(--offer-h) + 16px);
     border-radius: 26px;
-    background: color-mix(in srgb, var(--tone) 32%, transparent);
+    background: color-mix(in srgb, var(--accent) 32%, transparent);
     filter: blur(22px);
     opacity: 0;
     pointer-events: none;
@@ -448,26 +442,6 @@
     gap: 7px;
     height: var(--H);
     padding: 0 6px 0 12px;
-  }
-  /* A plain field at rest: the library's mark comes in as it is used. */
-  .mark {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 0;
-    margin-right: -7px;
-    overflow: hidden;
-    color: var(--tone);
-    opacity: 0;
-    transition:
-      width var(--dur-view) var(--ease-enter),
-      margin var(--dur-view) var(--ease-enter),
-      opacity var(--dur-state) var(--ease-enter);
-  }
-  :is(.used, .open, .genre-filter:focus-within) .mark {
-    width: 17px;
-    margin-right: 2px;
-    opacity: 1;
   }
   .text {
     position: relative;
@@ -638,12 +612,6 @@
       opacity var(--dur-state) var(--ease-enter) var(--dur-state),
       transform var(--dur-view) var(--ease-enter) calc(var(--dur-state) / 2);
   }
-  .lip p {
-    margin: 0;
-    color: var(--text-muted);
-    font-size: 12.5px;
-    line-height: 26px;
-  }
   .offers,
   .grid {
     --fade: 22px;
@@ -753,7 +721,6 @@
   @media (prefers-reduced-motion: reduce) {
     .genre-filter,
     .genre-filter:is(.open, :focus-within),
-    .mark,
     .lip,
     .open .lip {
       transition: none;

@@ -936,7 +936,6 @@
   "sort.option.artistAz": "Виконавець А–Я",
   "filter.tracks": "Фільтрувати треки",
   "filter.removeGenre": "Прибрати {genre}",
-  "filter.noGenre": "Немає відповідних жанрів",
   "filter.clear": "Очистити фільтр",
   "filter.close": "Закрити фільтр",
   "filter.clearAndClose": "Очистити й закрити фільтр",

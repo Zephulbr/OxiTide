@@ -936,7 +936,6 @@
   "sort.option.artistAz": "Interpret A–Ž",
   "filter.tracks": "Filtrovat skladby",
   "filter.removeGenre": "Odebrat {genre}",
-  "filter.noGenre": "Žádný žánr neodpovídá",
   "filter.clear": "Vymazat filtr",
   "filter.close": "Zavřít filtr",
   "filter.clearAndClose": "Vymazat a zavřít filtr",

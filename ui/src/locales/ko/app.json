@@ -936,7 +936,6 @@
   "sort.option.artistAz": "아티스트 가나다순",
   "filter.tracks": "곡 필터",
   "filter.removeGenre": "{genre} 제거",
-  "filter.noGenre": "일치하는 장르 없음",
   "filter.clear": "필터 지우기",
   "filter.close": "필터 닫기",
   "filter.clearAndClose": "필터 지우고 닫기",

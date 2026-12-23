@@ -936,7 +936,6 @@
   "sort.option.artistAz": "Előadó (A–Z)",
   "filter.tracks": "Számok szűrése",
   "filter.removeGenre": "{genre} eltávolítása",
-  "filter.noGenre": "Nincs egyező műfaj",
   "filter.clear": "Szűrő törlése",
   "filter.close": "Szűrő bezárása",
   "filter.clearAndClose": "Szűrő törlése és bezárása",

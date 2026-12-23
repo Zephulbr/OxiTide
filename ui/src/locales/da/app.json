@@ -936,7 +936,6 @@
   "sort.option.artistAz": "Kunstner A–Å",
   "filter.tracks": "Filtrer numre",
   "filter.removeGenre": "Fjern {genre}",
-  "filter.noGenre": "Ingen genre matcher",
   "filter.clear": "Ryd filter",
   "filter.close": "Luk filter",
   "filter.clearAndClose": "Ryd og luk filter",

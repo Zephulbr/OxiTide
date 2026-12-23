@@ -936,7 +936,6 @@
   "sort.option.artistAz": "アーティスト（A～Z）",
   "filter.tracks": "曲を絞り込む",
   "filter.removeGenre": "{genre}を外す",
-  "filter.noGenre": "一致するジャンルはありません",
   "filter.clear": "絞り込みをクリア",
   "filter.close": "絞り込みを閉じる",
   "filter.clearAndClose": "絞り込みをクリアして閉じる",

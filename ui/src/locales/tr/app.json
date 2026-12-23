@@ -936,7 +936,6 @@
   "sort.option.artistAz": "Sanatçı A–Z",
   "filter.tracks": "Parçaları filtrele",
   "filter.removeGenre": "{genre} türünü kaldır",
-  "filter.noGenre": "Eşleşen tür yok",
   "filter.clear": "Filtreyi temizle",
   "filter.close": "Filtreyi kapat",
   "filter.clearAndClose": "Filtreyi temizle ve kapat",

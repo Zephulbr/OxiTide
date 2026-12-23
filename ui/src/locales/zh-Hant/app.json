@@ -936,7 +936,6 @@
   "sort.option.artistAz": "藝人 A–Z",
   "filter.tracks": "篩選曲目",
   "filter.removeGenre": "移除{genre}",
-  "filter.noGenre": "沒有相符的曲風",
   "filter.clear": "清除篩選",
   "filter.close": "關閉篩選",
   "filter.clearAndClose": "清除並關閉篩選",

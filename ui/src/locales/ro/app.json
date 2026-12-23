@@ -936,7 +936,6 @@
   "sort.option.artistAz": "Artist A–Z",
   "filter.tracks": "Filtrează piesele",
   "filter.removeGenre": "Elimină {genre}",
-  "filter.noGenre": "Niciun gen nu se potrivește",
   "filter.clear": "Șterge filtrul",
   "filter.close": "Închide filtrul",
   "filter.clearAndClose": "Șterge și închide filtrul",

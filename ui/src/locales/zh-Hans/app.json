@@ -936,7 +936,6 @@
   "sort.option.artistAz": "艺人 A–Z",
   "filter.tracks": "筛选曲目",
   "filter.removeGenre": "移除{genre}",
-  "filter.noGenre": "没有匹配的流派",
   "filter.clear": "清除筛选",
   "filter.close": "关闭筛选",
   "filter.clearAndClose": "清除并关闭筛选",

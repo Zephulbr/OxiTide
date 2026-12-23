@@ -70,16 +70,25 @@ describe("GenreTagFilter", () => {
   });
 
   it("filters by the words typed and offers the genres they name, the lit one finished in the field", async () => {
-    const { type, onText, input, ending } = await setup();
+    const { type, onText, ending } = await setup();
     await type("ro");
     expect(onText).toHaveBeenLastCalledWith("ro");
     expect(offered()).toEqual(["Rock 306 Tab", "Hard Rock 226", "Punk Rock 73", "Folk Rock 41"]);
     expect(ending()).toBe("rock");
-    await type("night");
+  });
+
+  it("is a plain filter for words that name no genre: no lip, and the keys do nothing of their own", async () => {
+    const { type, press, onText, input, ending } = await setup();
+    await type("metallica");
+    expect(onText).toHaveBeenLastCalledWith("metallica");
     expect(offered()).toEqual([]);
-    expect(screen.getByText(t("filter.noGenre"))).toBeTruthy();
+    expect(input.getAttribute("aria-expanded")).toBe("false");
     expect(ending()).toBeUndefined();
-    expect(input.getAttribute("aria-expanded")).toBe("true");
+    for (const key of ["Tab", "Enter", "ArrowDown", "ArrowRight", "Escape"]) expect(await press(key)).toBe(false);
+    expect(input.value).toBe("metallica");
+    // A letter less, and there is one again.
+    await type("metal");
+    expect(offered()).toEqual(["Metal 105 Tab"]);
   });
 
   it("writes the whole name after the text where the text is a word further in, and in the empty field", async () => {
@@ -244,7 +253,7 @@ describe("GenreTagFilter", () => {
   it("stays shut for a library without genres", async () => {
     const { type } = await setup({ genres: [] });
     await type("rock");
-    expect(screen.queryByText(t("filter.noGenre"))).toBeNull();
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 
   it("asks again what goes with the tags when they or the library change", async () => {

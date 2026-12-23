@@ -936,7 +936,6 @@
   "sort.option.artistAz": "Artist A–Ö",
   "filter.tracks": "Filtrera låtar",
   "filter.removeGenre": "Ta bort {genre}",
-  "filter.noGenre": "Ingen genre matchar",
   "filter.clear": "Rensa filter",
   "filter.close": "Stäng filter",
   "filter.clearAndClose": "Rensa och stäng filter",

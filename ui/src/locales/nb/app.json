@@ -936,7 +936,6 @@
   "sort.option.artistAz": "Artist A–Å",
   "filter.tracks": "Filtrer spor",
   "filter.removeGenre": "Fjern {genre}",
-  "filter.noGenre": "Ingen sjanger passer",
   "filter.clear": "Tøm filteret",
   "filter.close": "Lukk filteret",
   "filter.clearAndClose": "Tøm og lukk filteret",

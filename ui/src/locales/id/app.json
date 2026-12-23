@@ -936,7 +936,6 @@
   "sort.option.artistAz": "Artis A–Z",
   "filter.tracks": "Filter lagu",
   "filter.removeGenre": "Hapus {genre}",
-  "filter.noGenre": "Tidak ada genre yang cocok",
   "filter.clear": "Hapus filter",
   "filter.close": "Tutup filter",
   "filter.clearAndClose": "Hapus dan tutup filter",

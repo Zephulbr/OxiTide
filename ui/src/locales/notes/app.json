@@ -946,7 +946,6 @@
   "sort.option.artistAz": "Sort option.",
   "filter.tracks": "Search box that filters the visible list.",
   "filter.removeGenre": "Name of the small × button on a genre tag in the track filter. {genre} is the genre's name.",
-  "filter.noGenre": "Shown in the genre menu when no genre has the typed letters.",
   "filter.clear": "Button.",
   "filter.close": "Button.",
   "filter.clearAndClose": "Button.",

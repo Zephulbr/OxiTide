@@ -936,7 +936,6 @@
   "sort.option.artistAz": "Artisti A–Ö",
   "filter.tracks": "Suodata kappaleita",
   "filter.removeGenre": "Poista {genre}",
-  "filter.noGenre": "Mikään lajityyppi ei täsmää",
   "filter.clear": "Tyhjennä suodatin",
   "filter.close": "Sulje suodatin",
   "filter.clearAndClose": "Tyhjennä ja sulje suodatin",

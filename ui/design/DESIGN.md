@@ -1474,12 +1474,13 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
     lip hangs beside the summary and into the header's 24px margin, so one row of genres moves nothing below. On Tracks
     the *Sort* key, *Now playing*, shuffle and play are there too; a sort's chips take a line of their own under it.
   - **Field**: 38px high, 230px wide at rest and a plain field; used (focused, or with text or a tag in it) it widens
-    once, to at most 420px, and the `hard-drive` mark comes in, in Local's colour.
-  - **Lip** (`LipOutline`): field and lip are one well (§2.19) cut from one shape, as Explore's, with a 1.5px ring at 70% of
-    Local's colour and a soft light behind (32%, 22px blur, at 60%; 35% behind the panel). On focus the field widens over
+    once, to at most 420px. No mark and no source colour: those belong to Explore, where the sources meet (owner).
+  - **Lip** (`LipOutline`): field and lip are one well (§2.19) cut from one shape, as Explore's, with every field's
+    1.5px accent ring and a soft accent light behind (32%, 22px blur, at 60%; 35% behind the panel). On focus the field widens over
     `--dur-view` and the lip follows half a `--dur-state` later; closing runs the other way round.
   - **Offers**: a row of 26px chips, 7px round, **dashed** in 45% accent, each with how many of the page's rows it leaves,
-    the largest first, or those the text names. The lit one has a full accent outline and a `Tab` keycap. An
+    the largest first, or those the text names; for words that name none the lip goes in, and it is a plain filter.
+    The lit one has a full accent outline and a `Tab` keycap. An
     edge the row goes past fades over 22px; with more than three, the field's right end says how many
     ("2/12", 11.5px) and has a chevron.
   - **All genres** (the chevron): the lip slides out to the field's sides and the steps straighten into one panel. Names
