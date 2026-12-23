@@ -175,7 +175,9 @@ stacks (`.col`; two where 520px each fit, about 1060px of content, else one; `.w
 both). Stacks keep a constant height: controls that do not apply are disabled, not removed
 (EQ bands, ReplayGain sliders, AutoMix). The shorter stack's cards share the leftover height
 evenly, each spreading it across its rows, so both columns always end on one line — when
-adding a card, put it in the shorter stack. The page header carries a settings search
+adding a card, put it in the shorter stack. In System the right stack
+(`.beside`: Updates, Troubleshooting) comes between the two cards left of it, so Updates is at the top right in two
+columns and still second in one (owner, 2026-12-23). The page header carries a settings search
 (`SettingsSearch`, a combobox over `lib/settingsIndex.ts`): results name the tab and card, and
 choosing one opens the tab, scrolls the row to the middle, rings it briefly and focuses its
 control. Every searchable row carries `id="…"` (rendered as `data-setting`); **a new setting
