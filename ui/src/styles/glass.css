@@ -11,8 +11,8 @@
   --glass-blur: var(--panel-blur);
   /* The room colour over the blurred page. */
   --panel-fill: color-mix(in srgb, var(--bg) var(--panel-dim), transparent);
-  /* The page behind, blurred, then held to mid grey by the filter (GlassFilters.svelte), so a white
-     cover never washes out the text. */
+  /* The page behind, blurred. The filter (GlassFilters.svelte) then holds bright covers down to mid
+     grey, so they never wash out the text. */
   --panel-glass: blur(var(--glass-blur)) saturate(1.6) url(#glass-panel);
 }
 

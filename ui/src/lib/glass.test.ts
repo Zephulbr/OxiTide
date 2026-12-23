@@ -80,12 +80,29 @@ describe("floating glass", () => {
     expect(appSource.indexOf("<GlassFilters />")).toBeGreaterThan(appSource.lastIndexOf("{:else if"));
   });
 
-  it("caps the page behind with one straight line per channel, which keeps a cover's hue", () => {
-    const caps = [.../"([\d. ]+)" : "([\d. ]+)"/.exec(filters)!].slice(1).map((v) => v.split(" ").map(Number));
-    expect(caps).toEqual([
-      [0.5, 1],
-      [0, 0.5],
-    ]);
+  describe("holds bright covers down in dark", () => {
+    const rows = /<feColorMatrix[^>]*values="([^"]+)"/.exec(filters)![1].trim().split(/\s+/).map(Number);
+    /// Black over the page, as opaque as the matrix's last row says.
+    const kept = ([r, g, b]: number[]) => 1 - (rows[15] * r + rows[16] * g + rows[17] * b + rows[19]);
+
+    it("lays plain black, so a colour keeps its hue", () => {
+      expect(rows).toHaveLength(20);
+      expect(rows.slice(0, 15)).toEqual(Array(15).fill(0));
+    });
+
+    it("takes a white cover to mid grey, and nothing past it", () => {
+      expect(kept([1, 1, 1])).toBeCloseTo(0.5, 5);
+      for (let step = 0; step < 20; step++) {
+        const grey = step / 20;
+        expect(grey * kept([grey, grey, grey])).toBeLessThan(0.5);
+      }
+    });
+
+    // Halving everything made the panels darker than the page even at the lowest dim.
+    it("leaves a dark page nearly as it is", () => {
+      expect(kept([0.2, 0.17, 0.14])).toBeGreaterThan(0.9);
+      expect(kept([0.37, 0.33, 0.2])).toBeGreaterThan(0.8);
+    });
   });
 
   it("stays off the phone page, which shares modes.css, and off Linux", () => {

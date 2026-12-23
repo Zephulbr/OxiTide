@@ -31,7 +31,7 @@ art, now-playing mark — AR-4), artwork reactivity. Do not add a fifth.
 | `--surface-float` | `rgba(23,18,14,.82)` | `rgba(250,246,240,.94)` |
 | `--glass-blur` / `--overlay-blur` | the Panel blur setting, 28px (18px on Linux and the phone) / 8px | same |
 | `--panel-fill` | `--bg` at the Panel dim setting, 55% | same |
-| `--panel-glass` | `blur`, `saturate(1.6)`, then the cap `0 .5` | the cap `.5 1` |
+| `--panel-glass` | `blur`, `saturate(1.6)`, then black at half the copy's brightness | the last step is a line per channel, `.5 1` |
 | `--accent` | `--dyn-primary` (cover) | `--dyn-primary` (light-room extraction) |
 | flags | backdrop art, glass blur, grain, disc spin, wave seek, dynamic colour, ambient motion: **on** | same |
 
@@ -40,10 +40,13 @@ art, now-playing mark — AR-4), artwork reactivity. Do not add a fifth.
 floating queue (card and narrow-window overlay), the player bar with its seek cap, and the mini player's
 queue sheet. The room colour lies over the blurred page at the **Panel dim** (10–90%), and the **Panel
 blur** (10–60px) is the radius of all glass, so menus, dialogs and toasts follow it; they keep their own
-fills. An SVG filter (`GlassFilters.svelte`) holds the blurred page to mid grey on the text's side, so a
-white cover cannot wash out the text: about 3.8:1 for muted text at 55%, calculated. The cap is a straight
-line per channel, which keeps a cover's hue. The docked sidebar and queue are not floating and keep
-`--surface-chrome`. Linux keeps the earlier panels until its own pass.
+fills. An SVG filter (`GlassFilters.svelte`) holds bright covers down, so they cannot wash out the text:
+in dark it lays black over the copy, half as opaque as the copy is bright. White goes to mid grey, a dark
+page stays nearly as it is, and a colour keeps its hue. Muted text at 55%, calculated: about 3.8:1 over a
+white cover, 5.5:1 over an ordinary dark page. Halving every channel instead made the panels darker than
+the page at any dim (owner, 2026-12-23). Light still uses a straight line per channel until its own pass.
+The docked sidebar and queue are not floating and keep `--surface-chrome`. Linux keeps the earlier panels
+until its own pass.
 
 **Grain is a setting** (owner, 2026-12-22), on by default. Its strength stays fixed.
 
