@@ -651,7 +651,6 @@
   "local.albums.genreLabel": "Tyylilaji",
   "local.albums.allGenres": "Kaikki tyylilajit",
   "local.albums.sortYear": "Vuosi",
-  "local.artists.showAll": "Näytä kaikki artistit",
   "local.artists.count": "{count, plural, one {# artisti} other {# artistia}}",
   "local.folders.empty": "Tämä kansio on tyhjä.",
   "local.folders.playFolder": "Toista kansio",

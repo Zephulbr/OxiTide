@@ -651,7 +651,6 @@
   "local.albums.genreLabel": "Gatunek",
   "local.albums.allGenres": "Wszystkie gatunki",
   "local.albums.sortYear": "Rok",
-  "local.artists.showAll": "Pokaż wszystkich wykonawców",
   "local.artists.count": "{count, plural, one {# wykonawca} few {# wykonawcy} many {# wykonawców} other {# wykonawców}}",
   "local.folders.empty": "Ten folder jest pusty.",
   "local.folders.playFolder": "Odtwórz folder",

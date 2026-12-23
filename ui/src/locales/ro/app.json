@@ -651,7 +651,6 @@
   "local.albums.genreLabel": "Gen",
   "local.albums.allGenres": "Toate genurile",
   "local.albums.sortYear": "An",
-  "local.artists.showAll": "Afișează toți artiștii",
   "local.artists.count": "{count, plural, one {# artist} few {# artiști} other {# de artiști}}",
   "local.folders.empty": "Acest dosar este gol.",
   "local.folders.playFolder": "Redă dosarul",

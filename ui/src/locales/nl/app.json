@@ -651,7 +651,6 @@
   "local.albums.genreLabel": "Genre",
   "local.albums.allGenres": "Alle genres",
   "local.albums.sortYear": "Jaar",
-  "local.artists.showAll": "Alle artiesten tonen",
   "local.artists.count": "{count, plural, one {# artiest} other {# artiesten}}",
   "local.folders.empty": "Deze map is leeg.",
   "local.folders.playFolder": "Map afspelen",

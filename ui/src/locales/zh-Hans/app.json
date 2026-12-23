@@ -651,7 +651,6 @@
   "local.albums.genreLabel": "流派",
   "local.albums.allGenres": "所有流派",
   "local.albums.sortYear": "年份",
-  "local.artists.showAll": "显示所有艺术家",
   "local.artists.count": "{count, plural, other {# 位艺术家}}",
   "local.folders.empty": "此文件夹为空。",
   "local.folders.playFolder": "播放文件夹",

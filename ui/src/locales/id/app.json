@@ -651,7 +651,6 @@
   "local.albums.genreLabel": "Genre",
   "local.albums.allGenres": "Semua genre",
   "local.albums.sortYear": "Tahun",
-  "local.artists.showAll": "Tampilkan semua artis",
   "local.artists.count": "{count, plural, other {# artis}}",
   "local.folders.empty": "Folder ini kosong.",
   "local.folders.playFolder": "Putar folder",

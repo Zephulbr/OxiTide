@@ -1592,8 +1592,8 @@ export interface Page { offset: number; limit: number }
 export interface Paged<T> { items: T[]; total: number }
 /** The album grid's order. */
 export type AlbumSort = "artist" | "title" | "year" | "recently_added";
-/** The track table's order. */
-export type TrackSort = "title" | "artist" | "album" | "recently_added";
+/** The track table's order; `year` is album by album in order of release, tracks with no year last. */
+export type TrackSort = "title" | "artist" | "album" | "year" | "recently_added";
 export type SortDirection = "ascending" | "descending";
 /** The album grid's request: order, optional genre, one page. */
 export interface AlbumQuery {

@@ -4,7 +4,8 @@
   import { appearance } from "../appearance.svelte";
   import { isHttpUrl, isTidalLink, linkBrand, linkLabel } from "../artistLinks";
   import { artistArt, coverUrl } from "../artwork";
-  import { artRefFromLegacy, type ArtRef } from "../refs";
+  import { artRefFromLegacy, type ArtistRef, type ArtRef } from "../refs";
+  import { playArtistOpen, takeArtistOpen } from "../artistOpen";
   import { formatCount } from "../format";
   import { heroScrim } from "../heroScrim";
   import BioText from "./BioText.svelte";
@@ -19,6 +20,7 @@
   /// TIDAL's artist page head, and a Local artist's (with no profile: no bio, links or fans).
   let {
     artist,
+    opens,
     profile,
     kicker,
     stats,
@@ -33,6 +35,9 @@
   }: {
     /// The name and the picture (a TIDAL uuid or any `ArtRef`, a Local picture included).
     artist: Pick<Artist, "name" | "picture" | "cover_fallback">;
+    /// The page's artist: opened from the Artists page's panel, the header grows out of
+    /// it (`lib/artistOpen.ts`).
+    opens?: ArtistRef;
     /// Four album covers for a Local artist with no picture: the portrait is then their
     /// 2×2 collage, as on the artist grid (T6). The backdrop and tint keep the first.
     covers?: readonly ArtRef[];
@@ -54,7 +59,22 @@
   /// The Favorite button's last toggle (FavoriteHeart pops or breaks it).
   let heartFx = $state<HeartFx | null>(null);
 
-  let tint = $state<{ primary: string; secondary: string; tertiary: string } | null>(null);
+  // svelte-ignore state_referenced_locally
+  const opening = takeArtistOpen(opens);
+  let heroEl = $state<HTMLElement | null>(null);
+  $effect(() => {
+    if (!opening || !heroEl) return;
+    const hero = heroEl;
+    // Before the first paint, but after the page has put its scroll at the top.
+    const frame = requestAnimationFrame(() => playArtistOpen(opening, hero));
+    return () => {
+      cancelAnimationFrame(frame);
+      opening.ghost.remove();
+    };
+  });
+
+  /// The panel's colours to start with, so the header does not change colour as it grows.
+  let tint = $state<{ primary: string; secondary: string; tertiary: string } | null>(opening?.tint ?? null);
   let bioModal = $state(false);
   let linksModal = $state(false);
 
@@ -141,7 +161,7 @@
   <p class="stats tnum">{before}<span class="count">{formatCount(n)}</span>{after}</p>
 {/snippet}
 
-<header class="artist-hero pane" style={heroStyle}>
+<header class="artist-hero pane" style={heroStyle} bind:this={heroEl}>
   <div class="tint" aria-hidden="true"></div>
   {#if backdrop}
     <div class="photo" style="background-image:url({backdrop})" aria-hidden="true"></div>
@@ -149,22 +169,22 @@
   <div class="scrim" aria-hidden="true"></div>
   <div class="content">
     {#if covers.length === 4}
-      <span class="portrait collage" role="img" aria-label={artist.name}>
+      <span class="portrait collage" data-open-part="face" role="img" aria-label={artist.name}>
         {#each covers as cover, n (n)}<Cover uuid={cover} size={320} radius={0} alt="" />{/each}
       </span>
     {:else}
-      <span class="portrait">
+      <span class="portrait" data-open-part="face">
         <Cover uuid={art.uuid} size={art.size} radius={999} alt={artist.name} />
       </span>
     {/if}
     <div class="meta">
-      <span class="kicker">{kicker ?? t("card.artist")}</span>
+      <span class="kicker" data-open-part="kicker">{kicker ?? t("card.artist")}</span>
       <div class="name-row">
-        <h2>{artist.name}</h2>
+        <h2 data-open-part="name">{artist.name}</h2>
         {#if fans !== null || listeners !== null}
           <!-- Fans on top (always loaded with the profile), listeners under
                them, so a failed listeners read only drops the second line. -->
-          <div class="counts">
+          <div class="counts" data-open-late>
             {#if fans !== null}
               {@render count("artist.fans", fans)}
             {/if}
@@ -173,11 +193,11 @@
             {/if}
           </div>
         {:else if stats}
-          <p class="stats tnum">{stats}</p>
+          <p class="stats tnum" data-open-late>{stats}</p>
         {/if}
       </div>
       {#if bioSegments.some((segment) => segment.text.trim() !== "")}
-        <p class="bio" bind:this={bioEl}><BioText segments={bioSegments} onArtist={onOpenArtist} /></p>
+        <p class="bio" data-open-late bind:this={bioEl}><BioText segments={bioSegments} onArtist={onOpenArtist} /></p>
         <!-- Always laid out; the measurement only toggles visibility. The
              overflow is measured a frame after a width change, so letting it
              add or remove the button would change the hero's height late and
@@ -185,6 +205,7 @@
         <button
           class="more"
           class:unneeded={!canExpand}
+          data-open-late
           aria-haspopup="dialog"
           onclick={() => (bioModal = true)}
         >
@@ -195,16 +216,17 @@
            (Links last) pushed to the far edge. It wraps in CSS only (AR-9). -->
       <div class="controls">
         <div class="transport">
-          <button class="btn-play" onclick={onPlay} {disabled}>
+          <button class="btn-play" data-open-part="play" onclick={onPlay} {disabled}>
             <Icon name="play" size={22} /> {t("menu.play")}
           </button>
-          <button class="btn-shuffle" onclick={onShuffle} {disabled}>
+          <button class="btn-shuffle" data-open-part="shuffle" onclick={onShuffle} {disabled}>
             <Icon name="shuffle" size={22} /> {t("menu.shuffle")}
           </button>
           {#if favorite}
             <button
               class="btn-favorite"
               class:on={favorite.active}
+              data-open-late
               aria-pressed={favorite.active}
               aria-label={favorite.active ? t("artist.unfavorite") : t("artist.favorite")}
               title={favorite.active ? t("artist.unfavorite") : t("artist.favorite")}
@@ -218,7 +240,7 @@
           {/if}
         </div>
         {#if actions || links.length > 0}
-          <div class="actions">
+          <div class="actions" data-open-late>
             {@render actions?.()}
             {#if links.length > 0}
               <DetailAction

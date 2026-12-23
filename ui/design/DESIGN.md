@@ -457,7 +457,8 @@ on hover); in Rack only (`appearance.vinylRecords`) it is a **record** (portrait
 vinyl disc; `--vinyl*` material tokens, black in every theme). Hover only zooms the image inside
 its circle and underlines the name like a `NameLink` (no card wash or lift). Dates have no
 letters, so the grid has none. **Name A–Z and Z–A** (Local's default) are an index with a panel
-(`ArtistIndex`): a 300px list on the left and the panel beside it, 24px apart; below 760px of page
+(`ArtistIndex`): a 300px list on the left and the panel beside it, 24px apart, running to the page's
+right edge under the header's controls (2026-12-22; it stopped at 880px before); below 760px of page
 (the queue dock on a small window) the panel gives way and the list stands alone. The list's
 sections each have their letter in a 34px column of its own, so letters never collide whatever
 the window: the display face at 800, 22px, `--text` at 40%, sticky 8px from the top while its
@@ -481,13 +482,24 @@ closes; picking scrolls the section to the top and focuses its first artist. The
 (`ArtistSpotlight`), sticky 16px from the top, is the artist page hero at panel size: the
 palette tint (Dynamic colour), the blurred photo (backdrop art) and the scrim, under a 140px
 portrait, the "Artist" kicker (11px 700, 0.14em, uppercase), the name in the display face at
-34px, Local's counts (13px `--text-muted`), and Play (`--accent`), Shuffle and Open as 34px
-pills. Under them its albums, uncropped (60px covers, two across, one under 420px of panel),
-then three tracks: the user's most played for Local (from the play history, with each one's play
-count), TIDAL's top tracks for TIDAL (with their length). Small headings are 11px 700 uppercase
+34px, Local's counts (13px `--text-muted`; tracks alone for an artist with no album of its own),
+and Play and Shuffle as the header's raised keys (§2.19) at 40px, with Open as quiet text beside
+them. Under them its albums, uncropped (60px covers, two across, one under 420px of panel, a lone
+album over the row): up to eight, Local's oldest first, then *View all*. Its tracks are the user's
+most played for Local once three have been played (from the play history, with each one's play
+count), before that simply its tracks, album by album from the oldest; TIDAL's top tracks for TIDAL.
+From 1020px of panel (a container query) the tracks stand in a second column of equal width, 40px
+apart, level with the kicker; as many as reach about as low as the albums (7, 9, 11 or 14 for one to
+four rows of albums). Narrower, they go under the albums, and the panel keeps to four albums and
+seven tracks. With one album the rows leave out its name. Small headings are 11px 700 uppercase
 `--text-muted`. While an artist's albums load, four quiet 68px placeholders hold their place.
-Play plays TIDAL's top tracks, or every Local track of the artist in album order; a track plays
-from itself. An artist with no picture but four album covers of its own (Local) shows them as a
+Play plays TIDAL's top tracks, or every Local track of the artist in the panel's order; a track plays
+from itself. **Opening** an artist (Open, *View all* on Local, or its row) grows the panel into the
+artist page's header over 440ms (Now Playing's morph curve): the portrait, the kicker, the name, Play
+and Shuffle travel to their places there, the panel's albums and tracks dissolve in the first 130ms,
+and what only the page has (the counts, the bio, the heart, the shelves) fades in after 170ms. With
+reduced motion, or no panel on screen, the page arrives as any other.
+An artist with no picture but four album covers of its own (Local) shows them as a
 2×2 collage in the circle instead of one cropped cover, with a gap between the covers (2.4% of
 the portrait, at least 1px, the room's `--bg`) so they read as four records; and so does its
 page's 260px portrait (`ArtistHero`'s `covers`); the hero's blurred backdrop and tint keep the
@@ -1105,8 +1117,8 @@ branches on mode.
     in `--text` with its counts under it, and an *Album* pill (`disc-3`) when the whole folder is
     one album. The page has the other Local pages' 24px side padding.
 - **Local list toolbar**: the page title, then the count in `--text` at 62%, then the filter box,
-  then the genre and sort selects (the shared `SortSelect`). On the artists page, *Show all artists* is a pill with a
-  1px `--line` outline; when on, it takes the accent tint of the nav's current item.
+  then the genre and sort selects (the shared `SortSelect`). The artists page lists everyone, the artists credited
+  only on tracks included.
 - **Empty state**: the shared `EmptyState`. Its action is the set-up entry while no folder is set up.
 - **Search scope for Local**: the same switch and blocks as TIDAL's (§2.1). Local's state lines read
   "Drive not connected" (unavailable), "Local is not set up yet." with *Set up Local* (needs setup), or

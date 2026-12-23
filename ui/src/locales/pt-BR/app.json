@@ -651,7 +651,6 @@
   "local.albums.genreLabel": "Gênero",
   "local.albums.allGenres": "Todos os gêneros",
   "local.albums.sortYear": "Ano",
-  "local.artists.showAll": "Mostrar todos os artistas",
   "local.artists.count": "{count, plural, one {# artista} many {# artistas} other {# artistas}}",
   "local.folders.empty": "Esta pasta está vazia.",
   "local.folders.playFolder": "Reproduzir pasta",

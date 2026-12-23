@@ -25,9 +25,6 @@
 
   let { nav, toasts }: { nav: Nav; toasts: Toasts } = $props();
 
-  /// Off: album artists only. On: also the artists who appear only on tracks.
-  let showAll = $state(false);
-
   /// Name A–Z (the default), Z–A, or Date added: newest first by the day an artist's
   /// first track arrived. Remembered like a track list's sort (Settings, "Remember sorting").
   const SORT_KEY = "artists:local";
@@ -37,8 +34,9 @@
   /// The library's own order: by name (the page sorts the names itself), or by date.
   const libraryOrder = $derived(sortMode === "date" ? "recently_added" : "name");
 
+  /// Everyone in the library, the artists who appear only on tracks included.
   const list = createPagedList<ArtistSummary>((offset, limit) =>
-    api.libraryArtists(LOCAL_SOURCE, { include_track_artists: showAll, sort: libraryOrder, page: { offset, limit } }),
+    api.libraryArtists(LOCAL_SOURCE, { include_track_artists: true, sort: libraryOrder, page: { offset, limit } }),
   );
 
   const local = $derived(sources.get(LOCAL_SOURCE));
@@ -135,15 +133,6 @@
       label={t("profiles.sortLabel")}
       onchange={(value) => setSort(value as ArtistSort)}
     />
-    <button
-      class="toggle"
-      class:on={showAll}
-      aria-pressed={showAll}
-      onclick={() => {
-        showAll = !showAll;
-        restart();
-      }}
-    >{t("local.artists.showAll")}</button>
   </header>
   {#if list.items.length === 0 && list.loading}
     <Loading />
@@ -213,28 +202,6 @@
   .summary {
     color: color-mix(in srgb, var(--text) 62%, transparent);
     font-size: 14px;
-  }
-  .toggle {
-    padding: 6px 14px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    color: var(--text-muted);
-    font-size: 13px;
-  }
-  .toggle:hover {
-    color: var(--text);
-    background: var(--surface-2);
-  }
-  .toggle.on {
-    color: var(--accent);
-    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
-  }
-  @media (forced-colors: active) {
-    .toggle.on {
-      outline: 1px solid Highlight;
-      outline-offset: -1px;
-    }
   }
   .sentinel {
     height: 1px;

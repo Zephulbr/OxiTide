@@ -651,7 +651,6 @@
   "local.albums.genreLabel": "風格",
   "local.albums.allGenres": "所有風格",
   "local.albums.sortYear": "年份",
-  "local.artists.showAll": "顯示所有藝人",
   "local.artists.count": "{count, plural, other {# 位藝人}}",
   "local.folders.empty": "此資料夾是空的。",
   "local.folders.playFolder": "播放資料夾",

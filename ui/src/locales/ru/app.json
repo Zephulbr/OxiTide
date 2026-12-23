@@ -651,7 +651,6 @@
   "local.albums.genreLabel": "Жанр",
   "local.albums.allGenres": "Все жанры",
   "local.albums.sortYear": "Год",
-  "local.artists.showAll": "Показать всех исполнителей",
   "local.artists.count": "{count, plural, one {# исполнитель} few {# исполнителя} many {# исполнителей} other {# исполнителя}}",
   "local.folders.empty": "Эта папка пуста.",
   "local.folders.playFolder": "Воспроизвести папку",
