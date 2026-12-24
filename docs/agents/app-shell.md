@@ -41,6 +41,10 @@ Read before touching `crates/oxitide-app`: efficiency rules, the phone remote, t
     saves nothing; the UI passes it to `set_cache_dir`, so the same checks apply. The plugin
     is registered for this alone: the capability grants no `dialog:` permission, so the
     webview cannot open dialogs itself. Keep it that way unless a feature needs it.
+    On Linux every dialog goes through the desktop portal (LX-D4, the plugin's `xdg-portal`
+    feature), so KDE shows its own; without a portal it runs `zenity`. With neither, the
+    dialog acts as if cancelled and the log has an error from `rfd`. Do not turn the plugin's
+    default `gtk3` feature back on: `rfd` then ignores the portal.
 - Output picker (spec `2026-11-05-oxitide-output-device-picker-design.md`):
   - **`get_output_devices`** (async) returns `OutputDeviceListDto` (`player::device_list_dto`:
     prefs merged, unplugged selected or pinned devices kept, id-drift `moved` pairs) and
@@ -444,6 +448,10 @@ Spec V2-D14, V2-D28, V2-D42. The reads and writes are `oxitide-local/src/analysi
   `window::hide_main` / `window::show`** (close to tray, the tray and hotkey toggle, `show_main` for the tray,
   single-instance relaunch and MPRIS, the first show, a phone's pairing request); a test fails on `.hide()` or
   `.show()` anywhere else. It works on Windows and Linux, unlike `webview_idle`.
+- **Frame rate on Linux** (`linux_display.rs`): this executable defines `gdk_monitor_get_width_mm` and `_height_mm` in
+  libgdk's place, so WebKitGTK finds the monitor's vertical blank, and turns off its preference for about 60 fps. The
+  two functions must stay exported (`nm -D`; a test checks it) and keep GDK's signatures
+  (`plans/notes/2026-12-24-linux-frame-pacing.md`).
 - **Lifetime.** Attached in `open_at_startup` before the index opens (it waits). Exit: `LocalSource::shutdown` stops it
   (1 s; a decode stops at its next buffer). Removing Local: `stop_and_release` pauses it with tag health and the mixes
   (both threads let go of the index) and clears the cache; a removal that does not happen resumes it.
@@ -517,7 +525,10 @@ Spec V2-D22, V2-D31, V2-D23; code `library/m3u8.rs` (the format: pure, text in a
 - **Linux**: in a GNOME session only (`XDG_CURRENT_DESKTOP`, a colon-separated list, names `GNOME` in any case:
   `in_gnome`, T51; so a value left from an old GNOME install cannot override KDE's Region settings),
   `dconf read /org/gnome/desktop/interface/clock-format` first (`'12h'` / `'24h'` only when the user set it;
-  killed after 1 s; a missing `dconf` is skipped), else, and on every other desktop, the first hour conversion of
+  killed after 1 s; a missing `dconf` is skipped); in a Cinnamon session (`in_cinnamon`),
+  `gsettings get org.cinnamon.desktop.interface clock-use-24h`, whose default counts too: the panel clock follows it in
+  every locale, and `dconf` prints nothing for a default. Both programs run without the AppImage's library and
+  module paths (`system_command`). Else, and on every other desktop, the first hour conversion of
   `nl_langinfo_l(T_FMT)` on a `newlocale(LC_TIME_MASK, "")` object (**never `setlocale`**: the process is threaded).
   With no locale chosen (`LC_ALL` / `LC_TIME` / `LANG` unset, or `C` / `POSIX` / `C.*`) the locale says nothing.
 - Anywhere else, and on any failure: `null`, and the UI formats times as the language does. Nothing is cached in the
@@ -550,6 +561,13 @@ Spec `2026-11-25-oxitide-tidal-connect-design.md`, plan `2026-11-28-v2-m6b-conne
 - **Phone** (TC-D12): `remote_cast_devices` (`[]` with no socket when devices are off or none are known; else one ≤ 5 s browse for the known ids), `remote_cast_to` (`forbidden` unless devices are on and the id is known; the desktop's path, recorded as the phone's, never adding a known device; it switches while casting, as `cast_to` does), `remote_stop_cast`; allowlisted and remote-only. A cast command's failure keeps its code on the wire (`rpc::command_error`). `RemoteState.castDevice` (the device's name) and `castAvailable` (devices on and a known device, no browse; it reaches the phone with the next state).
 - **Access token** (`oxitide-tidal`): `TidalClient::access_token() -> Option<AccessToken>` for the device's server infos; `AccessToken` has a redacted `Debug`, no `Display`, and `expose()` for the one place that sends it.
 - **The perf seam** (T65a, `src/perf_cast/`): only in a build with the off-by-default `perf-cast` feature **and** under `OXITIDE_PERF_SCENARIO=S18`, `Cast::default` builds the controller with a loopback `Finder` to T62's fake receiver and its test CA, keeps the cast's files in a temp folder, and `cast::app::context` hands every cast a placeholder `TidalClient` whose cloud queue is an in-process fake (`perf_cast_status` reports it, `NOT_EXPOSED`); without both nothing changes, and without the feature neither the fake nor `test-support` is in the binary (`docs/agents/perf.md`, S18).
+
+## Launch commands on Linux (LX-D5)
+
+- `launch.rs`: `--toggle-window`, `--play-pause`, `--next`, `--previous`, `--volume-up` and `--volume-down`, for a shortcut set in the desktop (list and examples: `docs/linux-build.md`). They run `hotkeys::run`, so a new `HotkeyAction` needs a command too (a test fails without one).
+- `launch::run_command` is the first line of `main`, before the config, the logs and the field log. A command calls the running app over D-Bus and ends, so a key pressed often costs no startup, and it writes nothing. The call uses the bus name, path and method of tauri-plugin-single-instance; compare them when that plugin is updated. It waits 5 s at most, and an app that hangs is never started a second time.
+- The app gets the arguments in the single-instance callback and runs the action on the main thread (the volume steps write the config). A command writes no `second_launch` row, because its process wrote no start row either.
+- Exactly one argument, matched exactly. Off Linux the arguments are ignored, as before.
 
 ## Preview identity
 

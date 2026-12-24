@@ -38,7 +38,9 @@ tauri-plugin-deep-link = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-global-shortcut = "2"
 # The folder picker runs from Rust only; no capability grants the webview a dialog.
-tauri-plugin-dialog = "2"
+# On Linux through the desktop portal, so KDE shows its own dialog (LX-D4); without a
+# portal the plugin falls back to zenity. The feature does nothing on Windows.
+tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
 reqwest.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
@@ -111,10 +113,18 @@ windows = { version = "0.62", features = [
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
-# The version GTK 3 (tao, wry) uses.
+# The page's frame rate (`linux_display.rs`): the monitor's size as the kernel
+# has it, and the webview's settings. The GTK crates are the versions wry uses;
+# `glib` also names the program (`linux/app_id.rs`).
+drm = "0.15"
+gdk-sys = "0.18"
 glib = "0.18"
+webkit2gtk = "2.0"
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 mpris-server = { version = "0.10", default-features = false, features = ["tokio"] }
+# A command's call to the running app (`launch.rs`). The version mpris-server and Tauri's
+# plugins already bring in.
+zbus = { version = "5", default-features = false, features = ["blocking-api", "tokio"] }
 
 # Unsupported platforms (macOS is out of scope per spec §2) keep keyring's
 # featureless mock store so they still compile.

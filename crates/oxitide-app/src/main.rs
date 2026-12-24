@@ -24,9 +24,12 @@ mod history;
 mod hotkeys;
 mod identity;
 mod import;
+mod launch;
 mod library;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(any(target_os = "linux", test))]
+mod linux_display;
 mod local_art;
 mod lrc;
 mod lyrics;
@@ -207,6 +210,9 @@ fn handle_deep_link(app: &tauri::AppHandle, raw: &str) {
 }
 
 fn main() {
+    // Before everything else: a command for the running app ends here (LX-D5).
+    #[cfg(target_os = "linux")]
+    launch::run_command();
     let _ = perf::install();
     // After the perf session (which turns it off), before logging (whose
     // warnings it records).
@@ -361,7 +367,16 @@ fn main() {
     }
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            // `oxitide-app --play-pause` and the like (Linux, LX-D5). On the main thread,
+            // as the tray's actions are: the volume steps write the config.
+            if let Some(action) = launch::command(&argv).filter(|_| cfg!(target_os = "linux")) {
+                let handle = app.clone();
+                if let Err(e) = app.run_on_main_thread(move || hotkeys::run(&handle, action)) {
+                    tracing::warn!("a command could not run: {e}");
+                }
+                return;
+            }
             field_log::note_second_launch();
             window::show_main(app);
         }))
@@ -451,6 +466,8 @@ fn main() {
                 // Before the first show, so the system frame never flashes.
                 titlebar::install(&window);
                 webview_idle::install(&window);
+                #[cfg(target_os = "linux")]
+                linux_display::install(&window);
                 thumbbar::install(&window);
                 let config = app.state::<AppState>().config();
                 if let Err(e) = window::apply(&window, &config) {

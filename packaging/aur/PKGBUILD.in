@@ -9,6 +9,8 @@ arch=('x86_64')
 url="https://github.com/Zephulbr/OxiTide"
 license=('AGPL-3.0-or-later')
 depends=('webkit2gtk-4.1' 'gtk3' 'alsa-lib' 'librsvg' 'hicolor-icon-theme' 'xdg-utils' 'desktop-file-utils')
+optdepends=('xdg-desktop-portal: file dialogs (with your desktop'"'"'s portal backend)'
+            'zenity: file dialogs without a portal')
 makedepends=('rust' 'nodejs' 'npm' 'pkgconf' 'git')
 # makepkg's default `lto` builds ring's C objects as GCC LTO bitcode, which
 # rust-lld cannot link (undefined ring_core_* symbols).
