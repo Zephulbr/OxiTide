@@ -571,7 +571,9 @@ Spec `2026-11-25-oxitide-tidal-connect-design.md`, plan `2026-11-28-v2-m6b-conne
 ## The system accent (TA-D4, LX-D13)
 
 - `system_accent.rs` has the desktop's accent and tells the UI of a change (`system_accent`). It starts at the first `get_system_accent`, not at startup. Windows: `UISettings`' accent and `ColorValuesChanged`.
-- Linux (`linux/accent.rs`): the portal's `accent-color`, else GTK's `accent_bg_color` or `theme_selected_bg_color`. GTK 3 never reads the user's `gtk-3.0/gtk.css` again, so it is loaded into a provider of our own when the folder or the theme changes, 150 ms after the last write. Load such a file through the FFI call without an error argument: with one, GTK empties the provider at the first line it does not know. With `GTK_THEME` set (the AppImage) GTK's colours are not the user's and are skipped.
+- Linux: `linux/colors.rs`, below. GTK 3 never reads the user's `gtk-3.0/gtk.css` again, so it is loaded into a provider of our own when the folder or the theme changes, 150 ms after the last write. Load such a file through the FFI call without an error argument: with one, GTK empties the provider at the first line it does not know. With `GTK_THEME` set (the AppImage) GTK's colours are not the user's and are skipped.
+- **The desktop's colours** (LX-D13 to LX-D17): `linux/colors.rs` finds and follows the sources (`colors.toml`, the portal's accent, KDE's `kdeglobals`, GTK's named colours; `[linux] color_source`); `desktop_tone.rs` parses, merges and fits them, knows no desktop and is tested everywhere. User docs: `docs/linux-theming.md`. A new key in the colour file goes there too, and is optional.
+- `InstrumentTone::Desktop` is never in the config file, where it is `instrument_tone = "neutral"` with `desktop_tone = true` (the rule of `glass`: an older version drops every setting at a value it does not know).
 - `linux/portal.rs` holds what every portal user shares: the connection with its 5 s limit, and the proxy.
 
 ## Global hotkeys in a Wayland session (LX-D6, LX-D7)

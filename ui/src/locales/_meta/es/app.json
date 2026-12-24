@@ -659,6 +659,46 @@
     "source": "175b6dca",
     "draft": "563b37e9"
   },
+  "settings.opt.tone.desktop": {
+    "status": "machine",
+    "source": "9bd88f24",
+    "draft": "557fb176"
+  },
+  "settings.opt.toneHelp.desktop": {
+    "status": "machine",
+    "source": "f7af8eb6",
+    "draft": "4aa0007b"
+  },
+  "settings.theme.byDesktop": {
+    "status": "machine",
+    "source": "ae997af1",
+    "draft": "645c9b18"
+  },
+  "settings.colorSource.label": {
+    "status": "machine",
+    "source": "b060381b",
+    "draft": "4f6abffa"
+  },
+  "settings.colorSource.description": {
+    "status": "machine",
+    "source": "ed81387e",
+    "draft": "2bfcb265"
+  },
+  "settings.colorSource.problem": {
+    "status": "machine",
+    "source": "b532b146",
+    "draft": "089ab469"
+  },
+  "settings.opt.colorSource.auto": {
+    "status": "machine",
+    "source": "02862497",
+    "draft": "b803f24d"
+  },
+  "settings.opt.colorSource.file": {
+    "status": "machine",
+    "source": "50009ce1",
+    "draft": "75d6b457"
+  },
   "settings.coverShape.label": {
     "status": "machine",
     "source": "9fe3e459",

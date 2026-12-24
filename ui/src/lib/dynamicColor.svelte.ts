@@ -18,9 +18,9 @@ export function createDynamicColor(player: Player) {
     const seed = appearance.accentSeed;
     if (seed) {
       const look = appearance.accentLook;
-      void applier.onSeed(seed, theme, `${look.mode}|${look.tone}`, () => accentPalette(seed, look));
+      void applier.onSeed(seed, theme, `${look.mode}|${look.tone}|${look.ground ?? ""}`, () => accentPalette(seed, look));
       return;
     }
-    void applier.onTrack(cover, appearance.dynamicColor, theme, appearance.material !== null);
+    void applier.onTrack(cover, appearance.dynamicColor, theme, appearance.material !== null || appearance.deskTone !== null);
   });
 }

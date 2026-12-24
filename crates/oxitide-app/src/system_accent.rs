@@ -1,5 +1,5 @@
 //! The desktop's own accent colour, followed live (TA-D4, LX-D14): Windows' personalization
-//! accent, or on Linux what `linux/accent.rs` finds. Nothing is read or followed until
+//! accent, or on Linux what `linux/colors.rs` finds. Nothing is read or followed until
 //! something asks: the accent row in Settings, or a look that uses it.
 
 use std::sync::Mutex;
@@ -12,7 +12,6 @@ pub type Rgb = (u8, u8, u8);
 const EVENT: &str = "system_accent";
 
 static ACCENT: Mutex<Option<Rgb>> = Mutex::new(None);
-static STARTED: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
 
 fn accent() -> std::sync::MutexGuard<'static, Option<Rgb>> {
     ACCENT.lock().unwrap_or_else(|e| e.into_inner())
@@ -20,7 +19,7 @@ fn accent() -> std::sync::MutexGuard<'static, Option<Rgb>> {
 
 /// The accent now. The first call reads it and starts following it.
 pub async fn get(app: &AppHandle) -> Option<String> {
-    STARTED.get_or_init(|| imp::start(app)).await;
+    imp::start(app).await;
     accent().map(crate::palette::color_code)
 }
 
@@ -33,7 +32,7 @@ pub fn changed(app: &AppHandle, new: Option<Rgb>) {
 }
 
 #[cfg(target_os = "linux")]
-use crate::linux::accent as imp;
+use crate::linux::colors as imp;
 
 #[cfg(windows)]
 mod imp {

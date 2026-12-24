@@ -1257,6 +1257,8 @@ mod tests {
         "set_accent_custom",
         "accent_palette",
         "get_system_accent",
+        "get_desktop_colors",
+        "set_color_source",
         "set_rack_settings",
         "set_glass_settings",
         "get_window_material",

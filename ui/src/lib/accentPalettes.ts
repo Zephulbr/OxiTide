@@ -6,7 +6,7 @@ const kept = new Map<string, Promise<CoverPalette>>();
 const MOST = 32;
 
 export function accentPalette(color: string, look: AccentLook): Promise<CoverPalette> {
-  const key = `${color}|${look.theme}|${look.mode}|${look.tone}`;
+  const key = `${color}|${look.theme}|${look.mode}|${look.tone}|${look.ground ?? ""}`;
   const known = kept.get(key);
   if (known) return known;
   const palette = api.accentPalette(color, look);

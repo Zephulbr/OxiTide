@@ -10,6 +10,7 @@
     type AnalyzerStyle,
     type CacheStatus,
     type CatjamCoat,
+    type ColorSource,
     type Config,
     type CrossfadeSettings,
     type DeckFace,
@@ -264,6 +265,29 @@
     { value: "neutral", get label() { return t("settings.opt.tone.neutral"); }, get hint() { return t("settings.opt.toneHelp.neutral"); } },
     { value: "black", get label() { return t("settings.opt.tone.black"); }, get hint() { return t("settings.opt.toneHelp.black"); } },
   ];
+  /// The desktop's colours, where there are any (Linux, LX-D14).
+  const toneOptions = $derived(
+    appearance.desktopColors?.tone || appearance.instrumentTone === "desktop"
+      ? [...TONE_OPTIONS, { value: "desktop" as const, label: t("settings.opt.tone.desktop"), hint: t("settings.opt.toneHelp.desktop") }]
+      : TONE_OPTIONS,
+  );
+  $effect(() => {
+    if (tab === "appearance") appearance.askDesktopColors();
+  });
+  /// The sources that have colours now, and the chosen one.
+  const colorSourceOptions = $derived.by(() => {
+    const colors = appearance.desktopColors;
+    if (!colors) return [];
+    const labels: Record<ColorSource, string> = {
+      auto: t("settings.opt.colorSource.auto"),
+      gtk: "GTK",
+      kde: "KDE / Qt",
+      file: t("settings.opt.colorSource.file"),
+    };
+    return (["auto", "gtk", "kde", "file"] as const)
+      .filter((source) => source === "auto" || source === colors.chosen || colors.sources.includes(source))
+      .map((value) => ({ value, label: labels[value] }));
+  });
   const TYPEFACE_OPTIONS: { value: TypefaceSetting; label: string; hint?: string }[] = [
     { value: "auto", get label() { return t("settings.opt.typeface.auto"); }, get hint() { return t("settings.opt.typeface.autoHint"); } },
     { value: "manrope", label: "Manrope" },
@@ -1187,14 +1211,17 @@
             <SettingsSection title={t("settings.section.lookAndFeel")} icon="palette">
               <SettingRow
                 id="theme" label={t("settings.theme.label")}
-                description={appearance.theme === "system"
-                  ? t("settings.theme.systemHelp")
-                  : t("settings.theme.description")}
+                description={appearance.deskTone
+                  ? t("settings.theme.byDesktop")
+                  : appearance.theme === "system"
+                    ? t("settings.theme.systemHelp")
+                    : t("settings.theme.description")}
               >
                 <Segmented
                   label={t("settings.theme.label")}
                   value={appearance.theme}
                   options={THEME_OPTIONS}
+                  disabled={appearance.deskTone !== null}
                   onchange={(value) => appearance.setTheme(value).catch(apply)}
                 />
               </SettingRow>
@@ -1212,7 +1239,7 @@
                     {:else if mode === "glass"}
                       <GlassScene {...washOf(appearance.glass.material)} panels={appearance.panelGlass} grain={appearance.grainSetting} />
                     {:else}
-                      <MiniWindow look={{ mode, tone: appearance.instrumentTone, theme: appearance.resolvedTheme }} />
+                      <MiniWindow look={{ mode, tone: appearance.instrumentTone, theme: appearance.resolvedTheme, desk: mode === "instrument" ? appearance.deskTone : null }} />
                     {/if}
                   {/snippet}
                 </PictureTiles>
@@ -1263,21 +1290,41 @@
                 <!-- The tones are the dark theme's, so the tiles are dark in the light one too. -->
                 <SettingRow
                   id="studio-tone" label={t("settings.studioTone.label")}
-                  description={appearance.resolvedTheme === "light" ? t("settings.studioTone.lightHelp") : undefined}
+                  description={appearance.resolvedTheme === "light" && !appearance.deskTone ? t("settings.studioTone.lightHelp") : undefined}
                   stacked expand
                 >
                   <PictureTiles
                     label={t("settings.studioTone.label")}
                     value={appearance.instrumentTone}
-                    options={TONE_OPTIONS}
+                    options={toneOptions}
                     onchange={(value) => appearance.setInstrumentTone(value).catch(apply)}
                   >
-                    {#snippet picture(tone)}<MiniWindow look={{ mode: "instrument", tone, theme: "dark" }} />{/snippet}
+                    {#snippet picture(tone)}
+                      {@const desk = tone === "desktop" ? appearance.desktopColors?.tone : null}
+                      <MiniWindow look={{ mode: "instrument", tone, theme: desk && !desk.dark ? "light" : "dark", desk }} />
+                    {/snippet}
                   </PictureTiles>
                 </SettingRow>
               {/if}
               {#if appearance.mode !== "rack"}
                 <AccentSettings onerror={apply} />
+              {/if}
+              {#if appearance.desktopColors && (appearance.deskTone || (appearance.mode !== "rack" && appearance.accentSetting === "system"))}
+                {@const colors = appearance.desktopColors}
+                <SettingRow
+                  id="color-source" label={t("settings.colorSource.label")}
+                  description={colors.problem
+                    ? t("settings.colorSource.problem", { file: colors.file, reason: colors.problem })
+                    : t("settings.colorSource.description", { file: colors.file })}
+                  expand
+                >
+                  <Segmented
+                    label={t("settings.colorSource.label")}
+                    value={colors.chosen}
+                    options={colorSourceOptions}
+                    onchange={(value) => appearance.setColorSource(value).catch(apply)}
+                  />
+                </SettingRow>
               {/if}
               {#if appearance.hasGrain}
                 <SettingRow

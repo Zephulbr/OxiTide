@@ -8,6 +8,7 @@ mod background;
 mod cast;
 mod commands;
 mod config;
+mod desktop_tone;
 mod device_caps;
 mod diagnostics;
 mod discord;
@@ -838,6 +839,8 @@ fn main() {
             commands::set_accent_custom,
             commands::accent_palette,
             commands::get_system_accent,
+            commands::get_desktop_colors,
+            commands::set_color_source,
             commands::set_rack_settings,
             commands::set_glass_settings,
             commands::get_window_material,

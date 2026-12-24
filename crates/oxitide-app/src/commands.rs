@@ -5543,16 +5543,23 @@ pub fn set_accent_custom(state: State<'_, AppState>, color: String) -> Result<St
     Ok(color)
 }
 
-/// The accent roles of a chosen colour in one look (custom and system accents).
+/// The accent roles of a chosen colour in one look (custom and system accents). `ground` is the
+/// surface it lies on where the look's own is not known here (the Desktop tone).
 #[tauri::command(async)]
 pub fn accent_palette(
     color: String,
     theme: crate::palette::Room,
     mode: UiMode,
     tone: InstrumentTone,
+    ground: Option<String>,
 ) -> Result<PaletteDto, String> {
-    let seed = crate::palette::parse_color(&color).ok_or("not a color code")?;
-    let palette = crate::palette::seed_palette(seed, mode, tone, theme);
+    use crate::palette::{luminance, parse_color, seed_ceiling, seed_palette};
+    let seed = parse_color(&color).ok_or("not a color code")?;
+    let ceiling = match ground.as_deref().and_then(parse_color) {
+        Some(ground) => luminance(ground),
+        None => seed_ceiling(mode, tone, theme),
+    };
+    let palette = seed_palette(seed, theme, ceiling);
     Ok(PaletteDto::from(palette))
 }
 
@@ -5561,6 +5568,39 @@ pub fn accent_palette(
 #[tauri::command]
 pub async fn get_system_accent(app: tauri::AppHandle) -> Option<String> {
     crate::system_accent::get(&app).await
+}
+
+/// The desktop's colours for Studio's Desktop tone, or null where there is no such thing
+/// (Windows). The first call starts following them; changes come as `desktop_colors` events.
+#[tauri::command]
+pub async fn get_desktop_colors(
+    app: tauri::AppHandle,
+) -> Option<crate::desktop_tone::DesktopColors> {
+    #[cfg(target_os = "linux")]
+    return Some(crate::linux::colors::desktop_colors(&app).await);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app;
+        None
+    }
+}
+
+/// Where the desktop's colours come from (Linux).
+#[tauri::command]
+pub fn set_color_source(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    source: crate::desktop_tone::ColorSource,
+) -> Result<(), String> {
+    let mut config = state.config();
+    config.linux.color_source = source;
+    config.save()?;
+    state.set_config(config);
+    #[cfg(target_os = "linux")]
+    crate::linux::colors::set_source(&app, source);
+    #[cfg(not(target_os = "linux"))]
+    let _ = app;
+    Ok(())
 }
 
 #[tauri::command]
@@ -6632,6 +6672,7 @@ mod tests {
         "set_dynamic_color",
         "set_accent",
         "set_accent_custom",
+        "set_color_source",
         "set_rack_settings",
         "set_glass_settings",
         "set_level_meter",

@@ -45,8 +45,9 @@
 
 /* Studio tones (ui.instrument_tone, `data-tone`): the block above is Warm.
    Neutral and Black swap the whole dark recipe for zero-chroma greys; the
-   light theme keeps its warm paper (themes.css), so they skip it. */
-[data-mode="instrument"][data-tone="neutral"]:not([data-theme="light"]) {
+   light theme keeps its warm paper (themes.css), so they skip it. Desktop (Linux) starts from
+   Neutral, or from the light theme, and `lib/deskTone.ts` lays the desktop's colours over it. */
+[data-mode="instrument"]:is([data-tone="neutral"], [data-tone="desktop"]):not([data-theme="light"]) {
   --accent-brand: #f2f2f2;
   --on-accent-brand: #121212;
   --bg: #121212;

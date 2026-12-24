@@ -247,7 +247,7 @@ fn srgb_to_oklch_tuple(rgb: (u8, u8, u8)) -> Oklch {
     srgb_to_oklch(rgb.0, rgb.1, rgb.2)
 }
 
-fn luminance(rgb: (u8, u8, u8)) -> f32 {
+pub(crate) fn luminance(rgb: (u8, u8, u8)) -> f32 {
     0.2126 * srgb_to_linear(rgb.0 as f32 / 255.0)
         + 0.7152 * srgb_to_linear(rgb.1 as f32 / 255.0)
         + 0.0722 * srgb_to_linear(rgb.2 as f32 / 255.0)
@@ -475,16 +475,42 @@ pub fn color_code(rgb: (u8, u8, u8)) -> String {
     hex(rgb)
 }
 
+/// `start` moved away from `ground` (a luminance) until text in it has `ratio`: lighter in a dark
+/// room, darker in a light one, at its own hue and as much of its chroma as sRGB has there.
+pub(crate) fn readable(start: Oklch, ground: f32, ratio: f32, room: Room) -> (u8, u8, u8) {
+    let away = if room == Room::Dark { 0.005 } else { -0.005 };
+    let mut color = start;
+    loop {
+        color.c = start.c.min(gamut_chroma(color.l, color.h, start.c));
+        let rgb = oklch_to_srgb(color);
+        let next = color.l + away;
+        if contrast_ratio(rgb, ground) >= ratio || !(0.0..=1.0).contains(&next) {
+            return rgb;
+        }
+        color.l = next;
+    }
+}
+
+/// `rgb` at another lightness, with its hue and as much of its chroma as sRGB has there.
+pub(crate) fn shifted(rgb: (u8, u8, u8), l: f32) -> (u8, u8, u8) {
+    let color = srgb_to_oklch(rgb.0, rgb.1, rgb.2);
+    let c = color.c.min(gamut_chroma(l, color.h, color.c));
+    oklch_to_srgb(Oklch { l, c, h: color.h })
+}
+
 /// The luminance a chosen accent must stand out from. It is fixed per look, so the accent
 /// never changes with the track: Studio's lightest surface, or an average cover under
 /// Atmosphere's scrim, which is about as bright as the desktop in [`desktop_ceiling`].
-fn seed_ceiling(mode: UiMode, tone: InstrumentTone, room: Room) -> f32 {
+pub fn seed_ceiling(mode: UiMode, tone: InstrumentTone, room: Room) -> f32 {
     let studio = mode == UiMode::Instrument;
     luminance(match (room, tone) {
         // `--surface-3` in modes.css and themes.css.
         (Room::Light, _) if studio => (0xea, 0xe2, 0xd7),
         (Room::Dark, InstrumentTone::Warm) if studio => (0x2b, 0x24, 0x1c),
-        (Room::Dark, InstrumentTone::Neutral) if studio => (0x26, 0x26, 0x26),
+        // The Desktop tone has surfaces of its own; the caller knows them.
+        (Room::Dark, InstrumentTone::Neutral | InstrumentTone::Desktop) if studio => {
+            (0x26, 0x26, 0x26)
+        }
         (Room::Dark, InstrumentTone::Black) if studio => (0x1a, 0x1a, 0x1a),
         (Room::Dark, _) => (67, 67, 67),
         (Room::Light, _) if mode == UiMode::Glass => (148, 148, 148),
@@ -513,29 +539,18 @@ fn ink_on(fill: (u8, u8, u8), r: &RoomConsts) -> String {
 /// where it can be read, and otherwise moves away from the ground until it can: lighter in
 /// a dark room, darker in a light one. Unlike a cover's accent it keeps a low chroma, so
 /// grey stays grey.
-pub fn seed_palette(seed: (u8, u8, u8), mode: UiMode, tone: InstrumentTone, room: Room) -> Palette {
+///
+/// `ceiling` is the luminance of the ground ([`seed_ceiling`], or the Desktop tone's surface).
+pub fn seed_palette(seed: (u8, u8, u8), room: Room, ceiling: f32) -> Palette {
     let r = room_consts(room);
-    let ceiling = seed_ceiling(mode, tone, room);
-    let away = if room == Room::Dark { 0.005 } else { -0.005 };
-    let fit = |start: Oklch| {
-        let mut color = start;
-        loop {
-            color.c = start.c.min(gamut_chroma(color.l, color.h, start.c));
-            let rgb = oklch_to_srgb(color);
-            let next = color.l + away;
-            if contrast_ratio(rgb, ceiling) >= 4.5 || !(0.0..=1.0).contains(&next) {
-                return (color, rgb);
-            }
-            color.l = next;
-        }
-    };
-    let chosen = srgb_to_oklch(seed.0, seed.1, seed.2);
-    let (primary, primary_rgb) = if contrast_ratio(seed, ceiling) >= 4.5 {
-        (chosen, seed)
+    let fit = |start: Oklch| readable(start, ceiling, 4.5, room);
+    let primary_rgb = if contrast_ratio(seed, ceiling) >= 4.5 {
+        seed
     } else {
-        fit(chosen)
+        fit(srgb_to_oklch(seed.0, seed.1, seed.2))
     };
-    let (_, tertiary) = fit(Oklch {
+    let primary = srgb_to_oklch(primary_rgb.0, primary_rgb.1, primary_rgb.2);
+    let tertiary = fit(Oklch {
         l: clamp(primary.l - 0.10, r.tertiary_l.0, r.tertiary_l.1),
         c: primary.c.min(r.tertiary_c.1),
         h: primary.h,
@@ -1164,7 +1179,7 @@ mod tests {
                 for tone in TONES {
                     let ceiling = seed_ceiling(mode, tone, room);
                     for seed in seeds {
-                        let palette = seed_palette(seed, mode, tone, room);
+                        let palette = seed_palette(seed, room, ceiling);
                         let at = format!("{seed:?} {mode:?} {tone:?} {room:?}: {palette:?}");
                         for role in [&palette.primary, &palette.tertiary] {
                             let ratio = contrast_ratio(hex_to_rgb(role), ceiling);
@@ -1181,7 +1196,9 @@ mod tests {
 
     #[test]
     fn a_readable_accent_stays_exactly_as_chosen() {
-        let palette = |seed, mode, room| seed_palette(seed, mode, InstrumentTone::Warm, room);
+        let palette = |seed, mode, room| {
+            seed_palette(seed, room, seed_ceiling(mode, InstrumentTone::Warm, room))
+        };
         let amber = parse_color(crate::config::DEFAULT_ACCENT).unwrap();
         let amber = palette(amber, UiMode::Atmosphere, Room::Dark);
         assert_eq!(amber.primary, crate::config::DEFAULT_ACCENT);
@@ -1192,7 +1209,8 @@ mod tests {
     #[test]
     fn a_moved_accent_keeps_its_hue_and_grey_stays_grey() {
         let dark = |seed| {
-            let palette = seed_palette(seed, UiMode::Atmosphere, InstrumentTone::Warm, Room::Dark);
+            let ceiling = seed_ceiling(UiMode::Atmosphere, InstrumentTone::Warm, Room::Dark);
+            let palette = seed_palette(seed, Room::Dark, ceiling);
             srgb_to_oklch_tuple(hex_to_rgb(&palette.primary))
         };
         let navy = srgb_to_oklch(30, 58, 138);

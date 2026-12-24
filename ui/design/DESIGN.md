@@ -2074,7 +2074,8 @@ An option gets a picture when the picture says it faster than words. Two forms, 
     right edge (4.5s). At rest the sidebar is a rail.
   - Cover shape is Now Playing in the same small window: the cover over its title, five lyric lines
     with one lit, the player bar in its set style, no sidebar.
-  - Tone's tiles are dark in the light theme too, because the tones are the dark theme's.
+  - Tone's tiles are dark in the light theme too, because the tones are the dark theme's. *Desktop*
+    (Linux) is drawn in the desktop's own colours, light or dark.
   - Accent color's four tiles (`ColorStrip`) are a title, the quality label and the seek bar in that
     accent, with a square that says where it comes from: a fixed two-colour cover (`--source-local`,
     `--source-tidal`), a monitor, the colour wheel, the brand's dot. System and Custom are drawn in the
