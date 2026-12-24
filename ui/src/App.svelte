@@ -30,6 +30,7 @@
   import PlaylistPicker from "./lib/components/PlaylistPicker.svelte";
   import TrackInfoHost from "./lib/components/TrackInfoHost.svelte";
   import CollectionDialogs from "./lib/components/CollectionDialogs.svelte";
+  import Wallpaper from "./lib/components/Wallpaper.svelte";
   import ToastHost from "./lib/components/ToastHost.svelte";
   import TrackAnnouncer from "./lib/components/TrackAnnouncer.svelte";
   import DragGhost from "./lib/components/DragGhost.svelte";
@@ -1361,6 +1362,7 @@
   <CastQuitDialog device={cast.quit} onanswer={(choice, remember) => void cast.answerQuit(choice, remember)} />
 {/if}
 <GlassFilters />
+{#if appearance.material === "wallpaper"}<Wallpaper />{/if}
 <ToastHost {toasts} />
 <TrackAnnouncer />
 <DragGhost />

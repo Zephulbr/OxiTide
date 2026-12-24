@@ -19,15 +19,16 @@ export interface SettingEntry extends EntryText {
   id: string;
   tab: SettingsTab;
   en: EntryText;
-  needs?: "rack" | "notRack" | "studio" | "glass" | "grain" | "glassPanels" | "exclusive";
+  needs?: "rack" | "notRack" | "studio" | "glass" | "glassMaterial" | "glassWallpaper" | "grain" | "glassPanels" | "exclusive";
 }
 
 export interface SearchContext {
   rack: boolean;
   /// Studio mode (`instrument`): its Tone row is on the page.
   studio: boolean;
-  /// Glass mode: its Material and Tint rows are on the page.
+  /// Glass mode: its Tint row is on the page, and above it Material, or on Linux Wallpaper.
   glass: boolean;
+  wallpaper: boolean;
   /// The look has film grain, and floating panels with glass (Atmosphere, Glass): their rows are there.
   grain: boolean;
   glassPanels: boolean;
@@ -82,7 +83,8 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 
   e("theme", "appearance", "settings.section.lookAndFeel", "settings.theme.label", "settings.keywords.theme"),
   e("mode", "appearance", "settings.section.lookAndFeel", "settings.mode.label", "settings.keywords.mode"),
-  e("glass-material", "appearance", "settings.section.lookAndFeel", "settings.glassMaterial.label", "settings.keywords.glassMaterial", "glass"),
+  e("glass-material", "appearance", "settings.section.lookAndFeel", "settings.glassMaterial.label", "settings.keywords.glassMaterial", "glassMaterial"),
+  e("glass-wallpaper", "appearance", "settings.section.lookAndFeel", "settings.wallpaper.label", "settings.keywords.glassMaterial", "glassWallpaper"),
   e("glass-tint", "appearance", "settings.section.lookAndFeel", "settings.glassTint.label", "settings.keywords.glassTint", "glass"),
   e("studio-tone", "appearance", "settings.section.lookAndFeel", "settings.studioTone.label", "settings.keywords.studioTone", "studio"),
   e("accent-color", "appearance", "settings.section.lookAndFeel", "settings.accent.label", "settings.keywords.accent", "notRack"),
@@ -195,6 +197,8 @@ function visible(entry: SettingEntry, ctx: SearchContext): boolean {
   if (entry.needs === "notRack") return !ctx.rack;
   if (entry.needs === "studio") return ctx.studio;
   if (entry.needs === "glass") return ctx.glass;
+  if (entry.needs === "glassMaterial") return ctx.glass && !ctx.wallpaper;
+  if (entry.needs === "glassWallpaper") return ctx.glass && ctx.wallpaper;
   if (entry.needs === "grain") return ctx.grain;
   if (entry.needs === "glassPanels") return ctx.glassPanels;
   if (entry.needs === "exclusive") return ctx.exclusive;

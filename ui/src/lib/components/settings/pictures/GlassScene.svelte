@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { GlassMaterial, PanelGlass } from "../../../api";
+  import type { PanelGlass, ShownMaterial } from "../../../api";
   import { appearance } from "../../../appearance.svelte";
   import DeskPicture from "./DeskPicture.svelte";
   import GrainPicture from "./GrainPicture.svelte";
@@ -14,7 +14,7 @@
     panels,
     grain = false,
   }: {
-    material: GlassMaterial;
+    material: ShownMaterial;
     /// CSS colour of the tint over the material, and its alpha in percent.
     tintColor: string;
     tint: number;
@@ -36,12 +36,12 @@
   style:--dim={`${panels.dim}%`}
   style:--blur={panels.blur}
   style:--ground={`var(--ground-${material}, var(--bg))`}
-  style:--hold={`url(#glass-panel-${material})`}
+  style:--hold={material === "wallpaper" ? "brightness(1)" : `url(#glass-panel-${material})`}
 >
   <DeskPicture />
   <span class="win">
-    {#if material === "acrylic"}<span class="behind"><DeskPicture /></span>{/if}
-    <span class="shade" class:acrylic={material === "acrylic"}></span>
+    {#if material !== "mica"}<span class="behind"><DeskPicture bare={material === "wallpaper"} /></span>{/if}
+    <span class="shade" class:see-through={material !== "mica"}></span>
     <span class="app">
       <span class="tint"></span>
       <span class="side"></span>
@@ -79,7 +79,8 @@
     background: var(--bg);
     box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14), 0 5px 16px rgb(0 0 0 / 0.5);
   }
-  /* Acrylic: the same desktop in the same place, blurred and darkened as Windows does it. */
+  /* Acrylic: the same desktop in the same place, blurred and darkened as Windows does it. The
+     wallpaper on Linux likewise, without the window that lies on it. */
   .behind {
     position: absolute;
     top: -10.98%;
@@ -94,14 +95,14 @@
     /* Mica: one tone from the wallpaper. */
     background: #28262f;
   }
-  .shade.acrylic {
+  .shade.see-through {
     background: rgb(36 36 39 / 0.7);
   }
   /* Windows' light materials, from the measured values (spike note, finding 19). */
   .scene[data-theme="light"] .shade {
     background: #f4f1f3;
   }
-  .scene[data-theme="light"] .shade.acrylic {
+  .scene[data-theme="light"] .shade.see-through {
     background: rgb(211 211 213 / 0.64);
   }
   /* The page in a layer of its own, as the see-through page is: the glass blurs only what is in

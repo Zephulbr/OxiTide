@@ -646,6 +646,25 @@ fn picture_response(body: Vec<u8>) -> Response<Vec<u8>> {
     response
 }
 
+/// Answers with a PNG that `make` prepares off the main thread, or with 404 (Glass's wallpaper on
+/// Linux). Its address changes with it, but nothing keeps it.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn answer_picture(
+    responder: UriSchemeResponder,
+    make: impl FnOnce() -> Option<Vec<u8>> + Send + 'static,
+) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut response = status_response(StatusCode::NOT_FOUND);
+        if let Some(picture) = make() {
+            *response.status_mut() = StatusCode::OK;
+            *response.body_mut() = picture;
+            let png = HeaderValue::from_static("image/png");
+            response.headers_mut().insert(CONTENT_TYPE, png);
+        }
+        responder.respond(response);
+    });
+}
+
 /// An answer without a picture. It is not cached: the same request may succeed
 /// once the library is open or the file is back.
 fn status_response(code: StatusCode) -> Response<Vec<u8>> {

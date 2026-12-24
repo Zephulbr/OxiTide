@@ -5,8 +5,9 @@
    Desktop only: the phone page (remote.html) shares modes.css, so nothing here may move there.
 
    A look without glass sets none of these, and the panels fall back to their own fills. Linux keeps
-   its panels as they were: WebKitGTK filters every backdrop again on each composite, and whether it
-   applies `url()` in `backdrop-filter` is unchecked. */
+   its panels as they were: WebKitGTK filters every backdrop again on each composite, and it drops a
+   `backdrop-filter` with a `url()` in it as a whole, blur included, while it says that it works. So
+   no rule with one may reach Linux (glass.test.ts). */
 :root[data-mode="atmosphere"]:not([data-platform="linux"]) {
   --glass-blur: var(--panel-blur);
   /* The room colour over the blurred page; over a material, a shade of the glass itself. */
@@ -14,6 +15,11 @@
   /* The page behind, blurred. The filter (GlassFilters.svelte) then holds bright covers down, so they
      never wash out the text. */
   --panel-glass: blur(var(--glass-blur)) saturate(1.6) var(--panel-hold, url(#glass-panel));
+}
+
+/* A filter that changes nothing in place of the `url()` one, for the Settings pictures there. */
+:root[data-platform="linux"] {
+  --panel-hold: brightness(1);
 }
 
 /* The bar and its seek cap are filled alike all the way up, so the cap still continues the bar. The
@@ -33,6 +39,10 @@
    ground under the copy; the floating panels' own filter does that already. */
 :root[data-material] {
   --canvas: transparent;
+}
+/* On Linux the wallpaper is a part of the page (Wallpaper.svelte), so there is always something solid
+   behind a glass surface, and its plain blur does. */
+:root[data-material]:not([data-platform="linux"]) {
   --glass-frost: url(#glass-frost);
 }
 
@@ -46,20 +56,30 @@
   --ground-mica: #262626;
   --shade-depth: 35%;
 }
-:root[data-material="acrylic"] {
+:root[data-material="acrylic"]:not([data-platform="linux"]) {
   --glass-ground: var(--ground-acrylic, var(--bg));
   --panel-hold: url(#glass-panel-acrylic);
 }
-:root[data-material="mica"] {
+:root[data-material="mica"]:not([data-platform="linux"]) {
   --glass-ground: var(--ground-mica, var(--bg));
   --panel-hold: url(#glass-panel-mica);
 }
-:root[data-material][data-theme="dark"] {
+:root[data-material][data-theme="dark"]:not([data-platform="linux"]) {
   --panel-shade: color-mix(
     in srgb,
     #000 var(--shade-depth),
     color-mix(in srgb, var(--glass-tint, var(--bg)) var(--tint-alpha, 20%), var(--glass-ground))
   );
+}
+/* Over the wallpaper on Linux the player bar is a shade of the glass, not Atmosphere's brown. It has
+   no filter there that holds a bright cover down, so it stays about as covering as Atmosphere's. */
+:root[data-material][data-platform="linux"] {
+  --player-veil-top: rgb(0 0 0 / 0.52);
+  --player-veil: linear-gradient(to top, rgb(0 0 0 / 0.62), var(--player-veil-top));
+}
+:root[data-material][data-platform="linux"][data-theme="light"] {
+  --player-veil-top: rgb(255 255 255 / 0.5);
+  --player-veil: linear-gradient(to top, rgb(255 255 255 / 0.66), var(--player-veil-top));
 }
 #tint {
   transition: background-color var(--dur-mood) linear;

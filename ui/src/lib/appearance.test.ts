@@ -157,9 +157,9 @@ describe("Glass", () => {
   });
 
   it("reads a [glass] section with values it does not know as the defaults", () => {
-    expect(cleanGlass(undefined)).toEqual({ material: "acrylic", tint_color: "cover", acrylic_tint: 25, mica_tint: 55 });
+    expect(cleanGlass(undefined)).toEqual({ material: "acrylic", tint_color: "cover", acrylic_tint: 25, mica_tint: 55, wallpaper_tint: 40 });
     expect(cleanGlass({ material: "smoke", tint_color: "neon", acrylic_tint: -5, mica_tint: NaN } as never)).toEqual({
-      material: "acrylic", tint_color: "cover", acrylic_tint: 0, mica_tint: 55,
+      material: "acrylic", tint_color: "cover", acrylic_tint: 0, mica_tint: 55, wallpaper_tint: 40,
     });
   });
 });

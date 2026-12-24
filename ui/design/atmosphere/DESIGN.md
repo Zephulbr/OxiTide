@@ -396,3 +396,10 @@ room itself:
 - **It stays see-through without the focus** (owner), where Windows would paint the window one flat grey.
 - **When Windows draws no material** (transparency effects off, energy saver, a contrast theme) Glass shows
   the album art, a line under Material says why, and it comes back by itself.
+- **On Linux the ground is the wallpaper** (2026-12-24; spec `2026-12-24-oxitide-linux-desktop-design.md`,
+  track D), softly blurred: about a fifteenth of the picture's width. Its brightness lies between 18 and 92 of
+  255 in dark and 172 and 246 in light, with the colours strengthened by 1.6, so any wallpaper carries the
+  text. On X11 it stands still behind the moving window, like the desktop itself; elsewhere it covers the
+  window. Its tint starts at 40. Other windows never show through. The panels keep Linux's plain blur, and
+  the player bar is a shade of the glass: black at 52–62%, in light white at 50–66%. A new wallpaper fades
+  in over 400 ms, or at once with reduced motion. With no wallpaper, Glass shows the album art.

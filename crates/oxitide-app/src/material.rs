@@ -43,6 +43,9 @@ pub enum NoMaterial {
     Contrast,
     /// A call failed; the window is solid until the next start.
     Failed,
+    /// Linux: no wallpaper was found, and none was chosen.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    NoWallpaper,
 }
 
 /// The UI's view, whatever the mode is: whether Glass can be offered, and whether it
@@ -128,6 +131,14 @@ fn state() -> std::sync::MutexGuard<'static, State> {
 /// What Windows allows, read (and followed from then on) at the first question, so a
 /// start in another mode does not pay for it.
 pub fn current() -> WindowMaterial {
+    #[cfg(target_os = "linux")]
+    return crate::linux::wallpaper::material();
+    #[cfg(not(target_os = "linux"))]
+    ask()
+}
+
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn ask() -> WindowMaterial {
     let known = state().system;
     let system = known.unwrap_or_else(|| {
         imp::watch();
@@ -139,6 +150,14 @@ pub fn current() -> WindowMaterial {
 
 /// One line for the diagnostics report.
 pub fn summary() -> String {
+    #[cfg(target_os = "linux")]
+    return crate::linux::wallpaper::summary();
+    #[cfg(not(target_os = "linux"))]
+    described()
+}
+
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn described() -> String {
     let applied = state().applied;
     match applied {
         Applied::Material(material, dark) => {
@@ -168,7 +187,10 @@ pub fn apply(window: &WebviewWindow, config: &Config) {
         .theme()
         .is_ok_and(|theme| theme == tauri::Theme::Dark);
     // The mode first: asking Windows costs a little, and only Glass needs the answer.
-    let want = if config.ui.mode == UiMode::Glass {
+    #[cfg(target_os = "linux")]
+    crate::linux::wallpaper::turn(window, config.ui.mode == UiMode::Glass);
+    // On Linux the window stays as it is: the page draws the wallpaper.
+    let want = if config.ui.mode == UiMode::Glass && cfg!(not(target_os = "linux")) {
         wanted(config, os_dark, current())
     } else {
         None

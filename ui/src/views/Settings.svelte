@@ -17,6 +17,7 @@
     type DspSettings,
     type EqSettings,
     type GlassMaterial,
+    type ShownMaterial,
     type LampColor,
     type MeterStyle,
     type NoMaterial,
@@ -85,6 +86,7 @@
     type CoverShape,
     type TypefaceSetting,
     type UiMode,
+    tintKey,
     PANEL_BLUR,
     PANEL_DIM,
     ZOOM_MAX,
@@ -231,7 +233,9 @@
   ];
   const MODE_OPTIONS: { value: UiMode; label: string; hint: string }[] = [
     { value: "atmosphere", get label() { return t("settings.opt.mode.atmosphere"); }, get hint() { return t("settings.opt.modeHelp.atmosphere"); } },
-    { value: "glass", get label() { return t("settings.opt.mode.glass"); }, get hint() { return t("settings.opt.modeHelp.glass"); } },
+    { value: "glass", get label() { return t("settings.opt.mode.glass"); }, get hint() {
+      return appearance.glassMaterial === "wallpaper" ? t("settings.opt.modeHelp.glassWallpaper") : t("settings.opt.modeHelp.glass");
+    } },
     { value: "instrument", get label() { return t("settings.opt.mode.instrument"); }, get hint() { return t("settings.opt.modeHelp.instrument"); } },
     { value: "rack", label: "Hi-Fi Rack", get hint() { return t("settings.opt.modeHelp.rack"); } },
   ];
@@ -251,13 +255,24 @@
     get "energy-saver"() { return t("settings.noMaterial.energySaver"); },
     get contrast() { return t("settings.noMaterial.contrast"); },
     get failed() { return t("settings.noMaterial.failed"); },
+    get "no-wallpaper"() { return t("settings.noMaterial.noWallpaper"); },
   };
   /// Each material keeps its own tint, and its pictures show it.
-  const tintKey = (material: GlassMaterial) => (material === "mica" ? "mica_tint" : "acrylic_tint");
-  const washOf = (material: GlassMaterial) => {
+  const washOf = (material: ShownMaterial) => {
     const tint = tintAlpha(appearance.glass[tintKey(material)]);
     return { material, tint, tintColor: tintLayer.color(appearance.glass.tint_color, tint) };
   };
+  /// Glass uses a picture of the user's in place of the desktop's wallpaper (Linux).
+  const pickedWallpaper = $derived(!!config?.linux?.wallpaper);
+  async function useWallpaper(own: boolean) {
+    try {
+      if (!own) await api.clearWallpaper();
+      if (!own || (await api.pickWallpaper())) config = await api.getConfig();
+    } catch (e) {
+      apply(e);
+    }
+  }
+
   // The pictures on this page show the cover's colour in any mode.
   $effect(() => (tab === "appearance" ? tintLayer.watch() : undefined));
   const TONE_OPTIONS: { value: InstrumentTone; label: string; hint: string }[] = [
@@ -1138,6 +1153,7 @@
           rack: appearance.mode === "rack",
           studio: appearance.mode === "instrument",
           glass: appearance.shownMode === "glass",
+          wallpaper: appearance.glassMaterial === "wallpaper",
           grain: appearance.hasGrain,
           glassPanels: appearance.glassPanels,
           exclusive: anyExclusive,
@@ -1237,14 +1253,26 @@
                     {#if mode === "rack"}
                       <MiniRack />
                     {:else if mode === "glass"}
-                      <GlassScene {...washOf(appearance.glass.material)} panels={appearance.panelGlass} grain={appearance.grainSetting} />
+                      <GlassScene {...washOf(appearance.glassMaterial)} panels={appearance.panelGlass} grain={appearance.grainSetting} />
                     {:else}
                       <MiniWindow look={{ mode, tone: appearance.instrumentTone, theme: appearance.resolvedTheme, desk: mode === "instrument" ? appearance.deskTone : null }} />
                     {/if}
                   {/snippet}
                 </PictureTiles>
               </SettingRow>
-              {#if appearance.shownMode === "glass"}
+              {#if appearance.shownMode === "glass" && appearance.glassMaterial === "wallpaper"}
+                <SettingRow
+                  id="glass-wallpaper" label={t("settings.wallpaper.label")}
+                  description={pickedWallpaper ? t("settings.wallpaper.picked") : t("settings.wallpaper.description")}
+                  below={appearance.noMaterial ? noMaterial : undefined}
+                  expand
+                >
+                  {#if pickedWallpaper}
+                    <Button onclick={() => void useWallpaper(false)}>{t("settings.wallpaper.useDesktop")}</Button>
+                  {/if}
+                  <Button onclick={() => void useWallpaper(true)}>{t("settings.wallpaper.choose")}</Button>
+                </SettingRow>
+              {:else if appearance.shownMode === "glass"}
                 <SettingRow
                   id="glass-material" label={t("settings.glassMaterial.label")}
                   description={t("settings.glassMaterial.description")}
@@ -1263,6 +1291,8 @@
                     {/snippet}
                   </PictureTiles>
                 </SettingRow>
+              {/if}
+              {#if appearance.shownMode === "glass"}
                 <SettingRow
                   id="glass-tint" label={t("settings.glassTint.label")}
                   description={t("settings.glassTint.description")}
@@ -1280,8 +1310,8 @@
                       min={0} max={100} step={5}
                       value={appearance.tint}
                       format={String}
-                      oninput={(v) => appearance.previewGlass({ [tintKey(appearance.glass.material)]: v })}
-                      oncommit={(v) => appearance.setGlass({ [tintKey(appearance.glass.material)]: v }).catch(apply)}
+                      oninput={(v) => appearance.previewGlass({ [tintKey(appearance.glassMaterial)]: v })}
+                      oncommit={(v) => appearance.setGlass({ [tintKey(appearance.glassMaterial)]: v }).catch(apply)}
                     />
                   </div>
                 </SettingRow>

@@ -6,7 +6,7 @@ are deliberately different products on one engine; this file holds what they sha
 | Mode | `data-mode` | Personality | Design file |
 |---|---|---|---|
 | Atmosphere (default) | `atmosphere` | A listening room at night; the record sleeve is the lamp. Glass over the artwork, motion answers the music. | [atmosphere/DESIGN.md](atmosphere/DESIGN.md) |
-| Glass (2.1) | `atmosphere` + `data-material` | Atmosphere with the desktop in place of the cover: Windows' Acrylic or Mica behind the page, under a tint. | [atmosphere/DESIGN.md](atmosphere/DESIGN.md), §6 |
+| Glass (2.1) | `atmosphere` + `data-material` | Atmosphere with the desktop in place of the cover: Windows' Acrylic or Mica behind the page, or on Linux the blurred wallpaper, under a tint. | [atmosphere/DESIGN.md](atmosphere/DESIGN.md), §6 |
 | Studio (formerly Instrument) | `instrument` | The mastering desk: Atmosphere with the dial at zero. Static, dense, nothing moves unless you touched it. Dark tones: Warm / Neutral / Black (`data-tone`). | [instrument/DESIGN.md](instrument/DESIGN.md) |
 | Hi-Fi Rack | `rack` | A premium late-80s/90s component stack: black glass, amber VFDs, light-bar keys, real needles. | [rack/DESIGN.md](rack/DESIGN.md) |
 
@@ -31,7 +31,7 @@ current system and must be updated in the same change that alters it.
    (`atmosphere | instrument | rack`) and `data-theme` (`dark | light`). Rack is always
    dark and ignores `data-theme` (no light variant is planned). `data-tone`
    (`warm | neutral | black`) is always present but only Studio (`instrument`) in the
-   dark theme reads it. `data-material` (`acrylic | mica`) is there only while Glass shows a window
+   dark theme reads it. `data-material` (`acrylic | mica | wallpaper`) is there only while Glass shows a window
    material: Glass is Atmosphere over another ground, never a `data-mode` of its own, and without a
    material it is Atmosphere.
 4. **Feature flags** live as CSS numbers (`--flag-*`) for presentation gates and as JS
@@ -2065,7 +2065,8 @@ An option gets a picture when the picture says it faster than words. Two forms, 
     cover colours are let through. `MiniRack` does the same with Rack's materials and its amber lamp.
     `GlassScene` is Glass's tile, and its Material tiles: the window on a drawn desktop with another
     window partly behind it, always in Glass's look, with the tint and the bar's glass that are set.
-    With Glass on, Window layout's picture lies on that desktop too.
+    With Glass on, Window layout's picture lies on that desktop too. On Linux only the desktop's own
+    picture shows through it, never the other window.
   - In Window layout the part a setting changes (player bar, queue, search field) turns to `--accent`
     at 78% for 1.4s, then fades over 600ms. The search field sits where Home has it, at the top right,
     but clear of a floating queue; there is no greeting, which read as a second field.

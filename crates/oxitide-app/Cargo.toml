@@ -127,6 +127,8 @@ gdk-sys = "0.18"
 glib = "0.18"
 gtk = "0.18"
 webkit2gtk = "2.0"
+# The screen's background on X11 (`linux/wallpaper.rs`); global-hotkey's version.
+x11rb = "0.13"
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 mpris-server = { version = "0.10", default-features = false, features = ["tokio"] }
 # A command's call to the running app (`launch.rs`). The version mpris-server and Tauri's

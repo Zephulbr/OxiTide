@@ -5651,6 +5651,65 @@ pub fn get_window_material() -> crate::material::WindowMaterial {
     crate::material::current()
 }
 
+/// Glass's wallpaper on Linux: which picture (for its address) and where the window lies on it, or
+/// null without one. Changes come as `wallpaper` and `wallpaper_place`. A sync command: GTK.
+#[tauri::command]
+pub fn get_wallpaper() -> Option<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    return serde_json::to_value(crate::linux::wallpaper::current()?).ok();
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
+/// Lets the user choose a picture in place of the desktop's wallpaper (Linux). Returns whether one
+/// was chosen. Rust reads it; the webview never asks for a file by its path.
+#[tauri::command]
+pub async fn pick_wallpaper(app: tauri::AppHandle) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let mut dialog = app.dialog().file().add_filter(
+        "JPEG / PNG / WebP",
+        &["jpg", "jpeg", "png", "webp", "JPG", "JPEG", "PNG"],
+    );
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    dialog.pick_file(move |choice| {
+        let _ = reply.send(choice.and_then(|path| path.into_path().ok()));
+    });
+    let Some(picture) = answer.await.ok().flatten() else {
+        return Ok(false);
+    };
+    set_wallpaper(&app, picture.to_string_lossy().into_owned()).await?;
+    Ok(true)
+}
+
+/// Back to the desktop's wallpaper.
+#[tauri::command]
+pub async fn clear_wallpaper(app: tauri::AppHandle) -> Result<(), String> {
+    set_wallpaper(&app, String::new()).await
+}
+
+/// On the main thread, like every config writer.
+async fn set_wallpaper(app: &tauri::AppHandle, picture: String) -> Result<(), String> {
+    let handle = app.clone();
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let state = handle.state::<AppState>();
+        let mut config = state.config();
+        config.linux.wallpaper = picture;
+        let saved = config.save();
+        if saved.is_ok() {
+            state.set_config(config);
+            #[cfg(target_os = "linux")]
+            crate::linux::wallpaper::reload(&handle);
+        }
+        let _ = reply.send(saved);
+    })
+    .map_err(|e| e.to_string())?;
+    answer.await.map_err(|e| e.to_string())?
+}
+
 /// Start or stop the Rack level meters (RK-D7). While enabled, the current
 /// engine's tap measures written audio and `level_frame` is emitted ~30 Hz.
 /// The tap is re-enabled every tick so an engine rebuilt after re-login is
@@ -6672,6 +6731,8 @@ mod tests {
         "set_dynamic_color",
         "set_accent",
         "set_accent_custom",
+        // GTK: main thread only.
+        "get_wallpaper",
         "set_color_source",
         "set_rack_settings",
         "set_glass_settings",

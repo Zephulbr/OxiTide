@@ -6,3 +6,4 @@ pub mod colors;
 pub mod portal;
 pub mod session;
 pub mod shortcuts;
+pub mod wallpaper;

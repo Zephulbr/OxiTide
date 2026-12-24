@@ -16,7 +16,7 @@ import backups from "./components/settings/Backups.svelte?raw";
 import accentSettings from "./components/settings/AccentSettings.svelte?raw";
 import connectSettings from "./components/settings/ConnectSettings.svelte?raw";
 
-const ctx = { rack: false, studio: false, glass: false, grain: false, glassPanels: false, exclusive: false };
+const ctx = { rack: false, studio: false, glass: false, wallpaper: false, grain: false, glassPanels: false, exclusive: false };
 
 describe("settings index", () => {
   it("has unique ids on real tabs", () => {
@@ -95,6 +95,11 @@ describe("searchSettings", () => {
     // Glass is found through Mode until it is on; then its own rows come first.
     expect(searchSettings("acrylic", ctx).map((e) => e.id)).toEqual(["mode"]);
     expect(searchSettings("acrylic", { ...ctx, glass: true }).map((e) => e.id)).toContain("glass-material");
+    // Linux has one material, so its row is the wallpaper's.
+    const linux = searchSettings("wallpaper", { ...ctx, glass: true, wallpaper: true }).map((e) => e.id);
+    expect(linux[0]).toBe("glass-wallpaper");
+    expect(linux).not.toContain("glass-material");
+    expect(searchSettings("wallpaper", { ...ctx, wallpaper: true }).map((e) => e.id)).not.toContain("glass-wallpaper");
     expect(searchSettings("tint", { ...ctx, glass: true })[0].id).toBe("glass-tint");
     expect(searchSettings("grain", ctx)).toEqual([]);
     expect(searchSettings("grain", { ...ctx, grain: true })[0].id).toBe("grain");
