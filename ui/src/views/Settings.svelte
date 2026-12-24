@@ -37,6 +37,7 @@
   import UpdatesSection from "../lib/components/UpdatesSection.svelte";
   import DeveloperSection from "../lib/components/DeveloperSection.svelte";
   import Loading from "../lib/components/Loading.svelte";
+  import AccentSettings from "../lib/components/settings/AccentSettings.svelte";
   import AutoMixPanel from "../lib/components/settings/AutoMixPanel.svelte";
   import CastNotApplied from "../lib/components/settings/CastNotApplied.svelte";
   import ConnectPicker from "../lib/components/settings/ConnectPicker.svelte";
@@ -55,7 +56,6 @@
   import PreviewPick from "../lib/components/settings/PreviewPick.svelte";
   import PictureTiles from "../lib/components/settings/PictureTiles.svelte";
   import Preview from "../lib/components/settings/Preview.svelte";
-  import ColorStrip from "../lib/components/settings/pictures/ColorStrip.svelte";
   import CoverPicture from "../lib/components/settings/pictures/CoverPicture.svelte";
   import CrossfadePicture from "../lib/components/settings/pictures/CrossfadePicture.svelte";
   import GlassScene from "../lib/components/settings/pictures/GlassScene.svelte";
@@ -81,7 +81,6 @@
     clampLampBrightness,
     fontStack,
     type Density,
-    type DynamicColorSetting,
     type CoverShape,
     type TypefaceSetting,
     type UiMode,
@@ -264,11 +263,6 @@
     { value: "warm", get label() { return t("settings.opt.tone.warm"); }, get hint() { return t("settings.opt.toneHelp.warm"); } },
     { value: "neutral", get label() { return t("settings.opt.tone.neutral"); }, get hint() { return t("settings.opt.toneHelp.neutral"); } },
     { value: "black", get label() { return t("settings.opt.tone.black"); }, get hint() { return t("settings.opt.toneHelp.black"); } },
-  ];
-  const DYNAMIC_OPTIONS: { value: DynamicColorSetting; label: string }[] = [
-    { value: "full", get label() { return t("settings.opt.dynamic.full"); } },
-    { value: "accent", get label() { return t("settings.opt.dynamic.accent"); } },
-    { value: "off", get label() { return t("settings.opt.dynamic.off"); } },
   ];
   const TYPEFACE_OPTIONS: { value: TypefaceSetting; label: string; hint?: string }[] = [
     { value: "auto", get label() { return t("settings.opt.typeface.auto"); }, get hint() { return t("settings.opt.typeface.autoHint"); } },
@@ -623,10 +617,6 @@
   function setTypeface(value: TypefaceSetting) {
     appearance.setTypeface(value).catch(apply);
     if (value === "custom") validateFont(customDraft);
-  }
-
-  function setDynamicColor(setting: DynamicColorSetting) {
-    appearance.setDynamicColor(setting).catch(apply);
   }
 
   function apply(failure: unknown) {
@@ -1287,20 +1277,7 @@
                 </SettingRow>
               {/if}
               {#if appearance.mode !== "rack"}
-                <SettingRow
-                  id="dynamic-color" label={t("settings.dynamicColor.label")}
-                  description={t("settings.dynamicColor.description")}
-                  stacked expand
-                >
-                  <PictureTiles
-                    label={t("settings.dynamicColor.label")}
-                    value={appearance.dynamicColorSetting}
-                    options={DYNAMIC_OPTIONS}
-                    onchange={setDynamicColor}
-                  >
-                    {#snippet picture(color)}<ColorStrip {color} />{/snippet}
-                  </PictureTiles>
-                </SettingRow>
+                <AccentSettings onerror={apply} />
               {/if}
               {#if appearance.hasGrain}
                 <SettingRow

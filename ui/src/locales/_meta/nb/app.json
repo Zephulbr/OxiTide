@@ -394,16 +394,6 @@
     "source": "c2c8b72e",
     "draft": "6a23c05e"
   },
-  "settings.dynamicColor.label": {
-    "status": "machine",
-    "source": "71c7275a",
-    "draft": "afd623b3"
-  },
-  "settings.dynamicColor.description": {
-    "status": "machine",
-    "source": "85c80be9",
-    "draft": "d04fd213"
-  },
   "settings.glassMaterial.label": {
     "status": "machine",
     "source": "616cb218",
@@ -573,6 +563,101 @@
     "status": "machine",
     "source": "1b0e3bab",
     "draft": "611a853c"
+  },
+  "settings.accent.label": {
+    "status": "machine",
+    "source": "baeefbad",
+    "draft": "608de58b"
+  },
+  "settings.accent.help.cover": {
+    "status": "machine",
+    "source": "d8d41d69",
+    "draft": "4fdbb708"
+  },
+  "settings.accent.help.system": {
+    "status": "machine",
+    "source": "6d713e67",
+    "draft": "1ad0b822"
+  },
+  "settings.accent.help.noSystem": {
+    "status": "machine",
+    "source": "03283aaf",
+    "draft": "b1fa1455"
+  },
+  "settings.accent.help.custom": {
+    "status": "machine",
+    "source": "9a42a114",
+    "draft": "3508a885"
+  },
+  "settings.accent.help.oxitide": {
+    "status": "machine",
+    "source": "8e34dc55",
+    "draft": "f7238f7b"
+  },
+  "settings.accentSecond.label": {
+    "status": "machine",
+    "source": "8ad7f73e",
+    "draft": "ef67cf64"
+  },
+  "settings.accentSecond.description": {
+    "status": "machine",
+    "source": "a308cea3",
+    "draft": "0552c09a"
+  },
+  "settings.accentCustom.label": {
+    "status": "machine",
+    "source": "d90a691b",
+    "draft": "e0405611"
+  },
+  "settings.accentCustom.hue": {
+    "status": "machine",
+    "source": "4d7056f0",
+    "draft": "6a23c05e"
+  },
+  "settings.accentCustom.strength": {
+    "status": "machine",
+    "source": "63ee3a1b",
+    "draft": "7d209194"
+  },
+  "settings.accentCustom.code": {
+    "status": "machine",
+    "source": "7ff832cd",
+    "draft": "0ed94c56"
+  },
+  "settings.accentCustom.lighter": {
+    "status": "machine",
+    "source": "d13718d3",
+    "draft": "3656bea6"
+  },
+  "settings.accentCustom.darker": {
+    "status": "machine",
+    "source": "9245c450",
+    "draft": "1f47106a"
+  },
+  "settings.accentCustom.wrongCode": {
+    "status": "machine",
+    "source": "d483b8dd",
+    "draft": "635b902d"
+  },
+  "settings.opt.accent.cover": {
+    "status": "machine",
+    "source": "fa8d8456",
+    "draft": "077a2c25"
+  },
+  "settings.opt.accent.system": {
+    "status": "machine",
+    "source": "6725e7bb",
+    "draft": "6725e7bb"
+  },
+  "settings.opt.accent.custom": {
+    "status": "machine",
+    "source": "494ca78f",
+    "draft": "44fbc529"
+  },
+  "settings.keywords.accent": {
+    "status": "machine",
+    "source": "175b6dca",
+    "draft": "233740c3"
   },
   "settings.coverShape.label": {
     "status": "machine",
@@ -1924,21 +2009,6 @@
     "source": "986a117c",
     "draft": "c4e1b7dd"
   },
-  "settings.opt.dynamic.full": {
-    "status": "machine",
-    "source": "008dacb6",
-    "draft": "008dacb6"
-  },
-  "settings.opt.dynamic.accent": {
-    "status": "machine",
-    "source": "926d4639",
-    "draft": "90906d9e"
-  },
-  "settings.opt.dynamic.off": {
-    "status": "machine",
-    "source": "ca7981b4",
-    "draft": "e03535d4"
-  },
   "settings.opt.typeface.auto": {
     "status": "machine",
     "source": "21b111cb",
@@ -2698,11 +2768,6 @@
     "status": "machine",
     "source": "b7c4d562",
     "draft": "6695a2b4"
-  },
-  "settings.keywords.dynamicColor": {
-    "status": "machine",
-    "source": "f8e836f6",
-    "draft": "f2d1db12"
   },
   "settings.keywords.grain": {
     "status": "machine",

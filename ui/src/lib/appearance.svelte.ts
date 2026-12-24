@@ -1,5 +1,5 @@
 import {
-  api, type AnalyzerStyle, type CatjamCoat, type GlassMaterial, type GlassSettings, type InstrumentTone,
+  api, type AccentLook, type AccentSource, type AnalyzerStyle, type CatjamCoat, type GlassMaterial, type GlassSettings, type InstrumentTone,
   type ModeLook, type NoMaterial, type PanelGlass, type PanelStyle, type RackSettings, type SidebarRecordFade,
   type SidebarRecordSize, type TintColor, type UiMode, type WindowMaterial,
 } from "./api";
@@ -121,6 +121,17 @@ export function resolveDynamicColor(s: DynamicColorSetting, mode: UiMode): Dynam
   return mode === "rack" ? "off" : s;
 }
 
+/// Mirrors `DEFAULT_ACCENT` in `config.rs`.
+export const DEFAULT_ACCENT = "#e8a868";
+const ACCENT_SOURCES: readonly AccentSource[] = ["cover", "system", "custom", "oxitide"];
+
+/// Where the accent comes from. A config from before that was a choice has only Dynamic color,
+/// whose Off meant the brand's own.
+export function resolveAccent(stored: unknown, dynamic: DynamicColorSetting): AccentSource {
+  const known = ACCENT_SOURCES.find((source) => source === stored);
+  return known ?? (dynamic === "off" ? "oxitide" : "cover");
+}
+
 /// The fallback after the chosen face: the language's CJK system fonts when
 /// the UI is in Japanese, Korean or Chinese (`--font-cjk`, set per `:lang()`
 /// in tokens.css), then system-ui (spec §6; v1.1 i18n spec §9).
@@ -186,6 +197,14 @@ export interface Appearance {
   readonly dynamicColor: DynamicColorMode;
   /// The stored choice, before Rack turns it off.
   readonly dynamicColorSetting: DynamicColorSetting;
+  /// Where the accent comes from, as chosen, and the custom colour's code.
+  readonly accentSetting: AccentSource;
+  readonly accentCustom: string;
+  /// The desktop's accent; null when it reports none, undefined until it has been asked.
+  readonly systemAccent: string | null | undefined;
+  /// The colour the accent is made from now, or null: the cover's, or the brand's.
+  readonly accentSeed: string | null;
+  readonly accentLook: AccentLook;
   readonly backdropArt: boolean;
   /// The floating panels share one glass that Settings can tune (glass.css); not on Linux.
   readonly glassPanels: boolean;
@@ -224,6 +243,11 @@ export interface Appearance {
   setDensity(density: Density): Promise<void>;
   setCoverShape(shape: CoverShape): Promise<void>;
   setDynamicColor(setting: DynamicColorSetting): Promise<void>;
+  setAccent(source: AccentSource): Promise<void>;
+  setAccentCustom(code: string): Promise<void>;
+  /// Reads the desktop's accent, which the backend then follows (`systemAccentChanged`).
+  askSystemAccent(): void;
+  systemAccentChanged(accent: string | null): void;
   setQueueWidth(px: number): Promise<void>;
   setOneko(enabled: boolean): Promise<void>;
   setCatjam(enabled: boolean): Promise<void>;
@@ -276,6 +300,9 @@ export function createAppearance(): Appearance {
   let density = $state<Density>("comfortable");
   let coverShape = $state<CoverShape>("disc");
   let dynamicColorSetting = $state<DynamicColorSetting>("full");
+  let accentSetting = $state<AccentSource>("cover");
+  let accentCustom = $state(DEFAULT_ACCENT);
+  let systemAccent = $state<string | null | undefined>(undefined);
   let queueWidth = $state(320);
   let reducedMotion = $state(false);
   let oneko = $state(false);
@@ -306,6 +333,32 @@ export function createAppearance(): Appearance {
   const atmospheric = $derived(styleMode(mode) === "atmosphere");
   const material = $derived(mode === "glass" && windowMaterial.available ? glass.material : null);
   const tint = $derived(glass.material === "mica" ? glass.mica_tint : glass.acrylic_tint);
+  /// What the accent comes from now: Rack has its lamp, and a desktop without an accent leaves
+  /// the cover's. Until the desktop has answered it is the brand's, not the cover's for a moment.
+  const accentSource = $derived.by<AccentSource>(() => {
+    if (mode === "rack") return "oxitide";
+    if (accentSetting === "system" && systemAccent === null) return "cover";
+    return accentSetting;
+  });
+  const accentSeed = $derived.by(() => {
+    if (accentSource === "custom") return accentCustom;
+    return accentSource === "system" ? (systemAccent ?? null) : null;
+  });
+  const accentLook = $derived<AccentLook>({ theme: resolveTheme(theme, prefersDark), mode, tone: instrumentTone });
+
+  function applyAccent(look: { accent?: unknown; accent_custom?: string }) {
+    accentSetting = resolveAccent(look.accent, dynamicColorSetting);
+    accentCustom = look.accent_custom || DEFAULT_ACCENT;
+    if (accentSetting === "system") askSystemAccent();
+  }
+
+  function askSystemAccent() {
+    if (systemAccent !== undefined) return;
+    void Promise.resolve()
+      .then(() => api.getSystemAccent())
+      .then((accent) => (systemAccent = accent ?? null))
+      .catch(() => (systemAccent = null));
+  }
 
   function apply() {
     const root = document.documentElement;
@@ -369,6 +422,7 @@ export function createAppearance(): Appearance {
       density = config.ui.density;
       coverShape = config.ui.cover_shape;
       dynamicColorSetting = config.ui.dynamic_color;
+      applyAccent(config.ui);
       queueWidth = config.ui.queue_width;
       oneko = config.ui.oneko;
       catjam = config.ui.catjam ?? false;
@@ -410,6 +464,7 @@ export function createAppearance(): Appearance {
     if (isPanelStyle(look.queue_style)) queueStyle = look.queue_style;
     hoverPanels = look.hover_panels;
     dynamicColorSetting = look.dynamic_color;
+    applyAccent(look);
     apply();
   }
 
@@ -587,6 +642,31 @@ export function createAppearance(): Appearance {
     }
   }
 
+  async function setAccent(source: AccentSource): Promise<void> {
+    const previous = { accentSetting, dynamicColorSetting };
+    accentSetting = source;
+    // The cover needs a setting that uses it, as in `UiConfig::set_accent`.
+    if (source === "cover" && dynamicColorSetting === "off") dynamicColorSetting = "full";
+    if (source === "system") askSystemAccent();
+    try {
+      await api.setAccent(source);
+    } catch (error) {
+      ({ accentSetting, dynamicColorSetting } = previous);
+      throw error;
+    }
+  }
+
+  async function setAccentCustom(code: string): Promise<void> {
+    const previous = accentCustom;
+    accentCustom = code;
+    try {
+      accentCustom = (await api.setAccentCustom(code)) || code;
+    } catch (error) {
+      accentCustom = previous;
+      throw error;
+    }
+  }
+
   /// Rust applies the zoom to the webview (it knows whether the mini player
   /// shows); the stored value wins, a failure reverts.
   async function setZoom(percent: number): Promise<void> {
@@ -646,8 +726,13 @@ export function createAppearance(): Appearance {
     get sidebarRecordFade() { return sidebarRecordFade; },
     get playerBarStyle() { return playerBarStyle; },
     get queueStyle() { return queueStyle; },
-    get dynamicColor() { return resolveDynamicColor(dynamicColorSetting, mode); },
+    get dynamicColor() { return accentSource === "cover" ? resolveDynamicColor(dynamicColorSetting, mode) : "off"; },
     get dynamicColorSetting() { return dynamicColorSetting; },
+    get accentSetting() { return accentSetting; },
+    get accentCustom() { return accentCustom; },
+    get systemAccent() { return systemAccent; },
+    get accentSeed() { return accentSeed; },
+    get accentLook() { return accentLook; },
     get backdropArt() { return atmospheric && material === null; },
     get glassPanels() { return atmospheric && !linux; },
     get panelGlass() { return panelGlass; },
@@ -690,6 +775,10 @@ export function createAppearance(): Appearance {
     setDensity: (d) => { density = d; return persist(() => api.setDensity(d)); },
     setCoverShape: (s) => { coverShape = s; return persist(() => api.setCoverShape(s)); },
     setDynamicColor: (s) => { dynamicColorSetting = s; return persist(() => api.setDynamicColor(s)); },
+    setAccent,
+    setAccentCustom,
+    askSystemAccent,
+    systemAccentChanged: (accent) => { systemAccent = accent; },
     setQueueWidth: (px) => { queueWidth = clampQueueWidth(px); return persist(() => api.setQueueWidth(queueWidth)); },
     setOneko,
     setCatjam,

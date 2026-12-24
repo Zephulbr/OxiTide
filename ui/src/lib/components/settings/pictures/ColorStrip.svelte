@@ -1,16 +1,19 @@
 <script lang="ts">
-  import type { DynamicColorMode } from "../../../appearance.svelte";
+  import type { AccentSource } from "../../../api";
   import { tierLabel } from "../../../quality";
+  import Icon from "../../Icon.svelte";
 
-  /// What each Dynamic color choice takes from a cover: Full its first colour and its second
-  /// (the quality labels), Accent-only the first, Off none. The cover is a fixed two-colour
-  /// stand-in (the two source tokens, which every theme has), so the three stay told apart
-  /// whatever is playing and whichever is on.
-  let { color }: { color: DynamicColorMode } = $props();
+  /// A few of the interface's parts in one accent: a title, the quality label (`tier`) and the
+  /// seek bar. The square says where the colour comes from. The cover is a fixed two-colour
+  /// stand-in (the two source tokens, which every theme has), so the tiles stay told apart
+  /// whatever is playing.
+  let { source, main, tier }: { source: AccentSource; main: string; tier: string } = $props();
 </script>
 
-<span class="strip {color}">
-  <span class="cover"></span>
+<span class="strip" style:--main={main} style:--tier={tier}>
+  <span class="from {source}">
+    {#if source === "system"}<Icon name="monitor" size={16} />{/if}
+  </span>
   <span class="lines"></span>
   <span class="tier">{tierLabel("max")}</span>
   <span class="seek"></span>
@@ -18,10 +21,6 @@
 
 <style>
   .strip {
-    --first: var(--source-local);
-    --second: var(--source-tidal);
-    --main: var(--first);
-    --tier: var(--accent-brand);
     display: grid;
     grid-template-columns: 26px 1fr auto;
     align-items: center;
@@ -31,17 +30,31 @@
     background: var(--bg);
     box-shadow: 0 0 0 1px var(--line);
   }
-  .strip.full {
-    --tier: var(--second);
-  }
-  .strip.off {
-    --main: var(--accent-brand);
-  }
-  .cover {
+  .from {
+    display: grid;
+    place-items: center;
     width: 26px;
     height: 26px;
     border-radius: 4px;
-    background: linear-gradient(135deg, var(--first) 35%, var(--second));
+  }
+  .cover {
+    background: linear-gradient(135deg, var(--source-local) 35%, var(--source-tidal));
+  }
+  .system {
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--main);
+  }
+  .custom {
+    border-radius: 50%;
+    background: conic-gradient(
+      in oklch longer hue,
+      oklch(0.75 0.13 0),
+      oklch(0.75 0.13 360)
+    );
+  }
+  .oxitide {
+    border-radius: 50%;
+    background: var(--accent-brand);
   }
   .lines {
     display: grid;

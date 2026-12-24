@@ -52,6 +52,7 @@ mod session;
 mod shell_text;
 mod sources;
 mod state;
+mod system_accent;
 mod system_clock;
 #[cfg(test)]
 mod test_dirs;
@@ -833,6 +834,10 @@ fn main() {
             commands::set_density,
             commands::set_cover_shape,
             commands::set_dynamic_color,
+            commands::set_accent,
+            commands::set_accent_custom,
+            commands::accent_palette,
+            commands::get_system_accent,
             commands::set_rack_settings,
             commands::set_glass_settings,
             commands::get_window_material,

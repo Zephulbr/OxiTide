@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::config::{InstrumentTone, UiMode};
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Oklch {
     pub l: f32,
@@ -448,6 +450,107 @@ fn on_accent(primary: (u8, u8, u8), r: &RoomConsts) -> String {
         hex(r.ink)
     } else {
         hex(r.text)
+    }
+}
+
+/// A colour code as the user types it: `#rrggbb` or `#rgb`, the `#` optional.
+pub fn parse_color(code: &str) -> Option<(u8, u8, u8)> {
+    let code = code.trim();
+    let digits = code.strip_prefix('#').unwrap_or(code);
+    if !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let wide: String = match digits.len() {
+        3 => digits.chars().flat_map(|c| [c, c]).collect(),
+        6 => digits.to_string(),
+        _ => return None,
+    };
+    let value = u32::from_str_radix(&wide, 16).ok()?;
+    let [_, r, g, b] = value.to_be_bytes();
+    Some((r, g, b))
+}
+
+/// [`parse_color`]'s result in the one form that is stored.
+pub fn color_code(rgb: (u8, u8, u8)) -> String {
+    hex(rgb)
+}
+
+/// The luminance a chosen accent must stand out from. It is fixed per look, so the accent
+/// never changes with the track: Studio's lightest surface, or an average cover under
+/// Atmosphere's scrim, which is about as bright as the desktop in [`desktop_ceiling`].
+fn seed_ceiling(mode: UiMode, tone: InstrumentTone, room: Room) -> f32 {
+    let studio = mode == UiMode::Instrument;
+    luminance(match (room, tone) {
+        // `--surface-3` in modes.css and themes.css.
+        (Room::Light, _) if studio => (0xea, 0xe2, 0xd7),
+        (Room::Dark, InstrumentTone::Warm) if studio => (0x2b, 0x24, 0x1c),
+        (Room::Dark, InstrumentTone::Neutral) if studio => (0x26, 0x26, 0x26),
+        (Room::Dark, InstrumentTone::Black) if studio => (0x1a, 0x1a, 0x1a),
+        (Room::Dark, _) => (67, 67, 67),
+        (Room::Light, _) if mode == UiMode::Glass => (148, 148, 148),
+        (Room::Light, _) => (186, 186, 186),
+    })
+}
+
+/// The room's ink on a chosen accent, or plain black or white where that is too weak: a
+/// mid-grey accent is possible here, and one of the two always reads on it.
+fn ink_on(fill: (u8, u8, u8), r: &RoomConsts) -> String {
+    let on = |ink| contrast_ratio(ink, luminance(fill));
+    [r.ink, r.text]
+        .into_iter()
+        .filter(|ink| on(*ink) >= 4.5)
+        .max_by(|a, b| on(*a).total_cmp(&on(*b)))
+        .map_or_else(
+            || {
+                let (black, white) = ((0, 0, 0), (255, 255, 255));
+                hex(if on(black) >= on(white) { black } else { white })
+            },
+            hex,
+        )
+}
+
+/// The accent roles of a colour the user or the system chose (TA-D4). It stays as it is
+/// where it can be read, and otherwise moves away from the ground until it can: lighter in
+/// a dark room, darker in a light one. Unlike a cover's accent it keeps a low chroma, so
+/// grey stays grey.
+pub fn seed_palette(seed: (u8, u8, u8), mode: UiMode, tone: InstrumentTone, room: Room) -> Palette {
+    let r = room_consts(room);
+    let ceiling = seed_ceiling(mode, tone, room);
+    let away = if room == Room::Dark { 0.005 } else { -0.005 };
+    let fit = |start: Oklch| {
+        let mut color = start;
+        loop {
+            color.c = start.c.min(gamut_chroma(color.l, color.h, start.c));
+            let rgb = oklch_to_srgb(color);
+            let next = color.l + away;
+            if contrast_ratio(rgb, ceiling) >= 4.5 || !(0.0..=1.0).contains(&next) {
+                return (color, rgb);
+            }
+            color.l = next;
+        }
+    };
+    let chosen = srgb_to_oklch(seed.0, seed.1, seed.2);
+    let (primary, primary_rgb) = if contrast_ratio(seed, ceiling) >= 4.5 {
+        (chosen, seed)
+    } else {
+        fit(chosen)
+    };
+    let (_, tertiary) = fit(Oklch {
+        l: clamp(primary.l - 0.10, r.tertiary_l.0, r.tertiary_l.1),
+        c: primary.c.min(r.tertiary_c.1),
+        h: primary.h,
+    });
+    Palette {
+        primary: hex(primary_rgb),
+        on_primary: ink_on(primary_rgb, &r),
+        secondary: hex(oklch_to_srgb(Oklch {
+            l: r.plain_secondary_l,
+            c: primary.c.min(r.secondary_c_cap),
+            h: primary.h,
+        })),
+        tertiary: hex(tertiary),
+        backdrop: hex(r.room_avg),
+        ceiling_l: ceiling,
     }
 }
 
@@ -1035,5 +1138,83 @@ mod tests {
             extract_palette(&pixels, 48, 48, Room::Dark).primary,
             extract_palette(&pixels, 48, 48, Room::Light).primary
         );
+    }
+
+    const MODES: [UiMode; 3] = [UiMode::Atmosphere, UiMode::Glass, UiMode::Instrument];
+    const TONES: [InstrumentTone; 3] = [
+        InstrumentTone::Warm,
+        InstrumentTone::Neutral,
+        InstrumentTone::Black,
+    ];
+
+    #[test]
+    fn a_chosen_accent_can_be_read_in_every_look() {
+        let seeds = [
+            (0, 0, 0),
+            (255, 255, 255),
+            (128, 128, 128),
+            (31, 158, 222),
+            (30, 58, 138),
+            (255, 230, 0),
+            (220, 20, 60),
+            (0, 255, 0),
+        ];
+        for room in [Room::Dark, Room::Light] {
+            for mode in MODES {
+                for tone in TONES {
+                    let ceiling = seed_ceiling(mode, tone, room);
+                    for seed in seeds {
+                        let palette = seed_palette(seed, mode, tone, room);
+                        let at = format!("{seed:?} {mode:?} {tone:?} {room:?}: {palette:?}");
+                        for role in [&palette.primary, &palette.tertiary] {
+                            let ratio = contrast_ratio(hex_to_rgb(role), ceiling);
+                            assert!(ratio >= 4.5, "{ratio} for {at}");
+                        }
+                        let ink = hex_to_rgb(&palette.on_primary);
+                        let fill = luminance(hex_to_rgb(&palette.primary));
+                        assert!(contrast_ratio(ink, fill) >= 4.5, "ink for {at}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_readable_accent_stays_exactly_as_chosen() {
+        let palette = |seed, mode, room| seed_palette(seed, mode, InstrumentTone::Warm, room);
+        let amber = parse_color(crate::config::DEFAULT_ACCENT).unwrap();
+        let amber = palette(amber, UiMode::Atmosphere, Room::Dark);
+        assert_eq!(amber.primary, crate::config::DEFAULT_ACCENT);
+        let navy = palette((30, 58, 138), UiMode::Atmosphere, Room::Light);
+        assert_eq!(navy.primary, "#1e3a8a");
+    }
+
+    #[test]
+    fn a_moved_accent_keeps_its_hue_and_grey_stays_grey() {
+        let dark = |seed| {
+            let palette = seed_palette(seed, UiMode::Atmosphere, InstrumentTone::Warm, Room::Dark);
+            srgb_to_oklch_tuple(hex_to_rgb(&palette.primary))
+        };
+        let navy = srgb_to_oklch(30, 58, 138);
+        let lighter = dark((30, 58, 138));
+        assert!(
+            lighter.l > navy.l,
+            "a dark blue gets lighter in a dark room"
+        );
+        assert!((lighter.h - navy.h).abs() < 3.0, "{} {}", lighter.h, navy.h);
+        assert!(dark((60, 60, 60)).c < 0.005);
+    }
+
+    #[test]
+    fn color_codes_are_read_in_both_lengths() {
+        assert_eq!(parse_color(" #1F9ede "), Some((0x1f, 0x9e, 0xde)));
+        assert_eq!(parse_color("1f9ede"), Some((0x1f, 0x9e, 0xde)));
+        assert_eq!(parse_color("#fa0"), Some((0xff, 0xaa, 0x00)));
+        for junk in [
+            "", "#", "#12", "#12345", "#gggggg", "red", "#+12345", "##1f9ede",
+        ] {
+            assert_eq!(parse_color(junk), None, "{junk:?}");
+        }
+        assert_eq!(color_code((0x1f, 0x9e, 0x0e)), "#1f9e0e");
     }
 }

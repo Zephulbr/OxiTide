@@ -13,6 +13,7 @@ import languagePicker from "./components/settings/LanguagePicker.svelte?raw";
 import tidalBody from "./components/settings/TidalSourceBody.svelte?raw";
 import localBody from "./components/settings/LocalSourceBody.svelte?raw";
 import backups from "./components/settings/Backups.svelte?raw";
+import accentSettings from "./components/settings/AccentSettings.svelte?raw";
 import connectSettings from "./components/settings/ConnectSettings.svelte?raw";
 
 const ctx = { rack: false, studio: false, glass: false, grain: false, glassPanels: false, exclusive: false };
@@ -37,6 +38,7 @@ describe("settings index", () => {
       localBody,
       backups,
       connectSettings,
+      accentSettings,
     ].join("\n");
     const missing = SETTINGS_INDEX.filter(
       (entry) =>
@@ -86,6 +88,8 @@ describe("searchSettings", () => {
     expect(searchSettings("lamp", ctx)).toEqual([]);
     expect(searchSettings("lamp", { ...ctx, rack: true }).map((e) => e.id)).toContain("rack-lamp");
     expect(searchSettings("dynamic color", { ...ctx, rack: true })).toEqual([]);
+    // The name it had before 2.1 still finds it.
+    expect(searchSettings("dynamic color", ctx)[0].id).toBe("accent-color");
     expect(searchSettings("amoled", ctx)).toEqual([]);
     expect(searchSettings("amoled", { ...ctx, studio: true })[0].id).toBe("studio-tone");
     // Glass is found through Mode until it is on; then its own rows come first.

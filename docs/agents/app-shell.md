@@ -568,6 +568,12 @@ Spec `2026-11-25-oxitide-tidal-connect-design.md`, plan `2026-11-28-v2-m6b-conne
 - **Access token** (`oxitide-tidal`): `TidalClient::access_token() -> Option<AccessToken>` for the device's server infos; `AccessToken` has a redacted `Debug`, no `Display`, and `expose()` for the one place that sends it.
 - **The perf seam** (T65a, `src/perf_cast/`): only in a build with the off-by-default `perf-cast` feature **and** under `OXITIDE_PERF_SCENARIO=S18`, `Cast::default` builds the controller with a loopback `Finder` to T62's fake receiver and its test CA, keeps the cast's files in a temp folder, and `cast::app::context` hands every cast a placeholder `TidalClient` whose cloud queue is an in-process fake (`perf_cast_status` reports it, `NOT_EXPOSED`); without both nothing changes, and without the feature neither the fake nor `test-support` is in the binary (`docs/agents/perf.md`, S18).
 
+## The system accent (TA-D4, LX-D13)
+
+- `system_accent.rs` has the desktop's accent and tells the UI of a change (`system_accent`). It starts at the first `get_system_accent`, not at startup. Windows: `UISettings`' accent and `ColorValuesChanged`.
+- Linux (`linux/accent.rs`): the portal's `accent-color`, else GTK's `accent_bg_color` or `theme_selected_bg_color`. GTK 3 never reads the user's `gtk-3.0/gtk.css` again, so it is loaded into a provider of our own when the folder or the theme changes, 150 ms after the last write. Load such a file through the FFI call without an error argument: with one, GTK empties the provider at the first line it does not know. With `GTK_THEME` set (the AppImage) GTK's colours are not the user's and are skipped.
+- `linux/portal.rs` holds what every portal user shares: the connection with its 5 s limit, and the proxy.
+
 ## Global hotkeys in a Wayland session (LX-D6, LX-D7)
 
 - `hotkeys::is_direct()` says whether the app registers keys itself: Windows and an X11 session. In a Wayland session `register_all` and `set_capture` do nothing (a grab through Xwayland succeeds and then sees only other X11 windows). It asks the session, not GDK, so the AppImage counts as Wayland there.

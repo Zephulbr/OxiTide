@@ -30,7 +30,7 @@
     background:
       linear-gradient(var(--surface-3), var(--surface-3)) padding-box,
       var(--edge-lit) border-box;
-    backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: blur(var(--glass-blur)) var(--glass-frost,);
     box-shadow: var(--shadow-panel);
     color: var(--text);
     font-size: 13px;

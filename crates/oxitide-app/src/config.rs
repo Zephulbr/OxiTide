@@ -686,6 +686,26 @@ pub enum DynamicColor {
     Off,
 }
 
+/// Where the accent colour comes from (TA-D4; plan P-9). A new key beside
+/// `dynamic_color`, so an older version still reads its own. Unset, the older key decides,
+/// in the UI (`resolveAccent`): off is the brand's accent, anything else the cover's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AccentSource {
+    /// The playing cover; `dynamic_color` says how much of it.
+    Cover,
+    /// The desktop's own accent.
+    System,
+    /// `accent_custom`.
+    Custom,
+    /// The brand's.
+    Oxitide,
+}
+
+/// The custom accent until the user picks one: an amber like the logo's, light enough to stay
+/// as it is in the dark theme.
+pub const DEFAULT_ACCENT: &str = "#e8a868";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Density {
@@ -818,6 +838,10 @@ pub struct UiConfig {
     pub density: Density,
     pub cover_shape: CoverShape,
     pub dynamic_color: DynamicColor,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accent: Option<AccentSource>,
+    /// `#rrggbb`, used while `accent` is `custom`.
+    pub accent_custom: String,
     pub queue_width: u32,
     pub player_bar_style: PanelStyle,
     pub queue_style: PanelStyle,
@@ -919,6 +943,9 @@ pub struct ModeLook {
     pub queue_style: PanelStyle,
     pub hover_panels: bool,
     pub dynamic_color: DynamicColor,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accent: Option<AccentSource>,
+    pub accent_custom: String,
 }
 
 impl Default for ModeLook {
@@ -965,6 +992,8 @@ impl UiConfig {
             queue_style: self.queue_style,
             hover_panels: self.hover_panels,
             dynamic_color: self.dynamic_color,
+            accent: self.accent,
+            accent_custom: self.accent_custom.clone(),
         }
     }
 
@@ -978,6 +1007,16 @@ impl UiConfig {
         self.queue_style = look.queue_style;
         self.hover_panels = look.hover_panels;
         self.dynamic_color = look.dynamic_color;
+        self.accent = look.accent;
+        self.accent_custom = look.accent_custom;
+    }
+
+    /// Chooses the accent's source. The cover needs a `dynamic_color` that uses it.
+    pub fn set_accent(&mut self, source: AccentSource) {
+        self.accent = Some(source);
+        if source == AccentSource::Cover && self.dynamic_color == DynamicColor::Off {
+            self.dynamic_color = DynamicColor::Full;
+        }
     }
 
     /// The file's `glass = true` back into the mode. Beside another mode it means
@@ -1025,6 +1064,8 @@ impl Default for UiConfig {
             density: Density::Comfortable,
             cover_shape: CoverShape::Disc,
             dynamic_color: DynamicColor::Full,
+            accent: None,
+            accent_custom: DEFAULT_ACCENT.into(),
             queue_width: 320,
             player_bar_style: PanelStyle::Docked,
             queue_style: PanelStyle::Docked,
@@ -1495,6 +1536,8 @@ mod tests {
                 density: Density::Comfortable,
                 cover_shape: CoverShape::Disc,
                 dynamic_color: DynamicColor::Full,
+                accent: Some(AccentSource::System),
+                accent_custom: "#336699".into(),
                 queue_width: 320,
                 player_bar_style: PanelStyle::Floating,
                 queue_style: PanelStyle::Floating,
@@ -2441,6 +2484,45 @@ duration_ms = 4000
             DynamicColor::Full
         );
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_accent_is_a_new_key_and_an_older_config_has_none() {
+        let old = Config::parse("[ui]\ndynamic_color = \"off\"\n").unwrap();
+        assert_eq!(old.ui.accent, None);
+        assert_eq!(old.ui.accent_custom, DEFAULT_ACCENT);
+        // Untouched, it stays out of the file, so an older version decides as before.
+        assert!(!old.to_toml().unwrap().contains("accent = "));
+    }
+
+    #[test]
+    fn each_mode_keeps_its_own_accent() {
+        let mut ui = UiConfig::default();
+        ui.set_accent(AccentSource::Custom);
+        ui.accent_custom = "#336699".into();
+        ui.switch_mode(UiMode::Instrument);
+        ui.set_accent(AccentSource::Oxitide);
+        let back = ui.switch_mode(UiMode::Atmosphere);
+        assert_eq!(back.accent, Some(AccentSource::Custom));
+        assert_eq!(back.accent_custom, "#336699");
+        let studio = ui.switch_mode(UiMode::Instrument);
+        assert_eq!(studio.accent, Some(AccentSource::Oxitide));
+    }
+
+    #[test]
+    fn choosing_the_cover_uses_the_cover() {
+        let mut ui = UiConfig {
+            dynamic_color: DynamicColor::Off,
+            ..UiConfig::default()
+        };
+        ui.set_accent(AccentSource::Oxitide);
+        assert_eq!(ui.dynamic_color, DynamicColor::Off);
+        ui.set_accent(AccentSource::Cover);
+        assert_eq!(ui.dynamic_color, DynamicColor::Full);
+        // Without the second colour it stays that way.
+        ui.dynamic_color = DynamicColor::Accent;
+        ui.set_accent(AccentSource::Cover);
+        assert_eq!(ui.dynamic_color, DynamicColor::Accent);
     }
 
     #[test]

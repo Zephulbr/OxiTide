@@ -28,10 +28,10 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::artwork::PaletteDto;
 use crate::config::{
-    clamp_catjam_scale, clamp_panel_blur, clamp_panel_dim, clamp_queue_width, CatjamCoat, Config,
-    CoverShape, Density, DynamicColor, GlassConfig, InstrumentTone, ModeLook, PanelStyle,
-    QualityDisplay, RackConfig, SidebarRecordFade, SidebarRecordSize, SourcesConfig, Theme,
-    Typeface, UiMode,
+    clamp_catjam_scale, clamp_panel_blur, clamp_panel_dim, clamp_queue_width, AccentSource,
+    CatjamCoat, Config, CoverShape, Density, DynamicColor, GlassConfig, InstrumentTone, ModeLook,
+    PanelStyle, QualityDisplay, RackConfig, SidebarRecordFade, SidebarRecordSize, SourcesConfig,
+    Theme, Typeface, UiMode,
 };
 use crate::library::admin::{self, on_plain_thread, BackupsDto, DeletePlanDto, NoticesDto, Origin};
 use crate::library::earlier::{self, EarlierDto};
@@ -5520,6 +5520,49 @@ pub fn set_panel_glass(
     Ok(stored)
 }
 
+/// Where the accent comes from, in the current mode's look.
+#[tauri::command]
+pub fn set_accent(state: State<'_, AppState>, source: AccentSource) -> Result<(), String> {
+    let mut config = state.config();
+    config.ui.set_accent(source);
+    config.save()?;
+    state.set_config(config);
+    Ok(())
+}
+
+/// The custom accent. Returns the code as stored; one that is not a colour changes nothing.
+#[tauri::command]
+pub fn set_accent_custom(state: State<'_, AppState>, color: String) -> Result<String, String> {
+    let color = crate::palette::parse_color(&color)
+        .map(crate::palette::color_code)
+        .ok_or("not a color code")?;
+    let mut config = state.config();
+    config.ui.accent_custom = color.clone();
+    config.save()?;
+    state.set_config(config);
+    Ok(color)
+}
+
+/// The accent roles of a chosen colour in one look (custom and system accents).
+#[tauri::command(async)]
+pub fn accent_palette(
+    color: String,
+    theme: crate::palette::Room,
+    mode: UiMode,
+    tone: InstrumentTone,
+) -> Result<PaletteDto, String> {
+    let seed = crate::palette::parse_color(&color).ok_or("not a color code")?;
+    let palette = crate::palette::seed_palette(seed, mode, tone, theme);
+    Ok(PaletteDto::from(palette))
+}
+
+/// The desktop's accent as `#rrggbb`, or null when it reports none. The first call starts
+/// following it; changes come as `system_accent` events.
+#[tauri::command]
+pub async fn get_system_accent(app: tauri::AppHandle) -> Option<String> {
+    crate::system_accent::get(&app).await
+}
+
 #[tauri::command]
 pub fn set_dynamic_color(state: State<'_, AppState>, mode: DynamicColor) -> Result<(), String> {
     let mut config = state.config();
@@ -6587,6 +6630,8 @@ mod tests {
         "set_density",
         "set_cover_shape",
         "set_dynamic_color",
+        "set_accent",
+        "set_accent_custom",
         "set_rack_settings",
         "set_glass_settings",
         "set_level_meter",

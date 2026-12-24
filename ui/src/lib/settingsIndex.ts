@@ -85,7 +85,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   e("glass-material", "appearance", "settings.section.lookAndFeel", "settings.glassMaterial.label", "settings.keywords.glassMaterial", "glass"),
   e("glass-tint", "appearance", "settings.section.lookAndFeel", "settings.glassTint.label", "settings.keywords.glassTint", "glass"),
   e("studio-tone", "appearance", "settings.section.lookAndFeel", "settings.studioTone.label", "settings.keywords.studioTone", "studio"),
-  e("dynamic-color", "appearance", "settings.section.lookAndFeel", "settings.dynamicColor.label", "settings.keywords.dynamicColor", "notRack"),
+  e("accent-color", "appearance", "settings.section.lookAndFeel", "settings.accent.label", "settings.keywords.accent", "notRack"),
   e("grain", "appearance", "settings.section.lookAndFeel", "settings.grain.label", "settings.keywords.grain", "grain"),
   e("language", "appearance", "settings.section.languageAndText", "settings.language.label", "settings.keywords.language"),
   e("typeface", "appearance", "settings.section.languageAndText", "settings.typeface.label", "settings.keywords.typeface"),

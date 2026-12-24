@@ -300,7 +300,7 @@
     border: 1px solid var(--line);
     border-radius: var(--radius-control);
     background: var(--surface-float);
-    backdrop-filter: blur(var(--glass-blur));
+    backdrop-filter: blur(var(--glass-blur)) var(--glass-frost,);
     box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
     color: var(--text);
     font-size: 12.5px;

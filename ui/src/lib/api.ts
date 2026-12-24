@@ -340,6 +340,16 @@ export interface CoverPalette {
   ceiling_l: number;
 }
 
+/** Mirrors `config::AccentSource`. */
+export type AccentSource = "cover" | "system" | "custom" | "oxitide";
+/** What a chosen accent must stand out from. */
+export interface AccentLook {
+  theme: "dark" | "light";
+  mode: "atmosphere" | "instrument" | "rack" | "glass";
+  tone: InstrumentTone;
+}
+export const SYSTEM_ACCENT_EVENT = "system_accent";
+
 export interface QueueItem {
   track_id: TrackRef; title: string; artist: string; album: string;
   duration_secs: number; cover?: ArtRef | null;
@@ -588,6 +598,8 @@ export interface ModeLook {
   queue_style: PanelStyle;
   hover_panels: boolean;
   dynamic_color: "full" | "accent" | "off";
+  accent?: AccentSource | null;
+  accent_custom?: string;
 }
 /// The sidebar's playing record (`SidebarRecordSize` / `SidebarRecordFade` in
 /// config.rs): one setting for every mode, not part of a look.
@@ -643,6 +655,9 @@ export interface Config {
     density: "comfortable" | "compact";
     cover_shape: "disc" | "sleeve";
     dynamic_color: "full" | "accent" | "off";
+    /** Unset in a config from before 2.1 (`resolveAccent`). */
+    accent?: AccentSource | null;
+    accent_custom?: string;
     queue_width: number;
     player_bar_style: PanelStyle;
     queue_style: PanelStyle;
@@ -2441,6 +2456,13 @@ export const api = {
   getDiagnostics: () => invoke<string>("get_diagnostics"),
   /// `ground`: what the accents are fitted to, the cover behind the page or an ordinary desktop
   /// (Glass).
+  setAccent: (source: AccentSource) => invoke<void>("set_accent", { source }),
+  /** Returns the code as stored (`#rrggbb`); rejects one that is not a colour. */
+  setAccentCustom: (color: string) => invoke<string>("set_accent_custom", { color }),
+  /** The accent roles of a chosen colour in one look. */
+  accentPalette: (color: string, look: AccentLook) => invoke<CoverPalette>("accent_palette", { color, ...look }),
+  /** The desktop's accent, or null; changes follow as `system_accent` events. */
+  getSystemAccent: () => invoke<string | null>("get_system_accent"),
   analyzeCover: (art: ArtRef, theme: "dark" | "light", ground: "cover" | "desktop" = "cover") =>
     invoke<CoverPalette>("analyze_cover", { uuid: art, theme, ground }),
   getUpdateSupport: () => invoke<UpdateSupport>("get_update_support"),

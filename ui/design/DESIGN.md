@@ -2047,7 +2047,7 @@ An option gets a picture when the picture says it faster than words. Two forms, 
   name, for a look. The same radio group, keys (`lib/choiceKeys.ts`), well and sliding plate as
   `Segmented`; 6px between tiles, 5px 5px 7px round them, the plate at `--radius-control`.
   *Compact* tiles sit beside the row's text, at most 300px together (Cover shape); the others share the row's width
-  (Mode, Tone, Dynamic color). An option's `hint` is its tooltip.
+  (Mode, Tone, Accent color). An option's `hint` is its tooltip.
 - **One preview beside its controls** (`settings/Preview.svelte` with a `PreviewPick` per setting):
   a sunken well (170 to 300px, 8px padding; *bare* has none) and the names and controls in two shared
   columns, under the well once the row is too narrow. Settings that change the same thing share one:
@@ -2075,8 +2075,10 @@ An option gets a picture when the picture says it faster than words. Two forms, 
   - Cover shape is Now Playing in the same small window: the cover over its title, five lyric lines
     with one lit, the player bar in its set style, no sidebar.
   - Tone's tiles are dark in the light theme too, because the tones are the dark theme's.
-  - Dynamic color's cover is a fixed two-colour stand-in (`--source-local`, `--source-tidal`), so its
-    three tiles differ whatever plays. Full differs from Accent-only in the quality label alone.
+  - Accent color's four tiles (`ColorStrip`) are a title, the quality label and the seek bar in that
+    accent, with a square that says where it comes from: a fixed two-colour cover (`--source-local`,
+    `--source-tidal`), a monitor, the colour wheel, the brand's dot. System and Custom are drawn in the
+    fitted colour, as the page would be. *Second color* off turns the cover tile's label to the brand's.
   - Crossfade is two tracks and one seam, 16 units a second in a 520-unit box, with the engine's
     equal-power curves; ReplayGain is two albums of three tracks (`lib/settingsPictures.ts`).
 - Contrast themes: the wells and pictures keep their colours (the page's tokens are system colours
@@ -2086,7 +2088,7 @@ An option gets a picture when the picture says it faster than words. Two forms, 
   with glass its panels have their real fill and blur at the picture's scale, and the grain. Moving Panel
   dim or Panel blur outlines the glass panels in the accent and opens the hover sidebar if that is on.
 - **Rows that belong to a mode open and close in place** (2026-12-22, owner; `lib/expand.ts`): Material,
-  Tint, Tone, Dynamic color, Grain, Panel dim and Panel blur grow from nothing in 280ms, or shrink to it, and what is
+  Tint, Tone, Accent color and what belongs to its choice, Grain, Panel dim and Panel blur grow from nothing in 280ms, or shrink to it, and what is
   below glides with them; the content fades in once there is room. Reduced motion makes it immediate. To
   keep it at the display's rate the rows start 50ms after the change, the cover colours' 1200ms fade
   waits until they have settled, and the buttons take their new text colour at once

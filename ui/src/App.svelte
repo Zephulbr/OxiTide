@@ -116,7 +116,7 @@
   import { rowToQueueItem } from "./lib/rows";
   import { scrobbled } from "./lib/scrobbled.svelte";
   import { trackFlags } from "./lib/trackFlags.svelte";
-  import { api, FAVORITE_CHANGED_EVENT, FIELD_MARK_REQUESTED_EVENT, SCROBBLE_AUTH_ERROR_EVENT, SCROBBLE_SCROBBLED_EVENT, WINDOW_MATERIAL_EVENT, trackToQueueItem, type AppGate, type FavoriteChange, type QueueItem, type RepeatMode, type SessionExpired, type StreamMeta, type WindowMaterial } from "./lib/api";
+  import { api, FAVORITE_CHANGED_EVENT, FIELD_MARK_REQUESTED_EVENT, SCROBBLE_AUTH_ERROR_EVENT, SCROBBLE_SCROBBLED_EVENT, SYSTEM_ACCENT_EVENT, WINDOW_MATERIAL_EVENT, trackToQueueItem, type AppGate, type FavoriteChange, type QueueItem, type RepeatMode, type SessionExpired, type StreamMeta, type WindowMaterial } from "./lib/api";
   import type { QualityDisplay } from "./lib/quality";
   import { updates } from "./lib/updates.svelte";
   import { SLEEP_FADE_MS } from "./lib/sleepTimer.svelte";
@@ -452,6 +452,16 @@
     });
     void updates.announceWhatsNew();
     return () => updates.detach();
+  });
+
+  // The desktop's accent colour changed: a look that uses it follows.
+  $effect(() => {
+    const unlisten = listen<string | null>(SYSTEM_ACCENT_EVENT, (event) => {
+      appearance.systemAccentChanged(event.payload);
+    });
+    return () => {
+      unlisten.then((off) => off());
+    };
   });
 
   // Windows' transparency effects, energy saver or contrast theme changed: Glass follows.

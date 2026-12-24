@@ -21,17 +21,15 @@ use futures_util::StreamExt;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_global_shortcut::{Modifiers, Shortcut};
 use zbus::zvariant::{DeserializeDict, DynamicType, OwnedObjectPath, OwnedValue, Type, Value};
-use zbus::{proxy::CacheProperties, Connection, Proxy};
+use zbus::{Connection, Proxy};
 
+use super::portal::{connect, proxy, LIMIT, PORTAL_PATH};
 use crate::config::HotkeysConfig;
 use crate::hotkeys::{self, HotkeyPhase, HotkeyStatus, HotkeyWay};
 use crate::shell_text::{self, ShellText};
 use crate::state::AppState;
 
-const PORTAL: &str = "org.freedesktop.portal.Desktop";
-const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const SHORTCUTS: &str = "org.freedesktop.portal.GlobalShortcuts";
-const LIMIT: Duration = Duration::from_secs(5);
 /// A portal that restarts is given this long to come back, this many times in a row.
 const RETRY_AFTER: Duration = Duration::from_secs(3);
 const RETRIES: u32 = 3;
@@ -392,20 +390,6 @@ fn keys_of(shortcuts: Vec<(String, Info)>) -> BTreeMap<String, String> {
         .collect()
 }
 
-async fn proxy<'a>(
-    connection: &Connection,
-    path: &'a str,
-    interface: &'a str,
-) -> zbus::Result<Proxy<'a>> {
-    zbus::proxy::Builder::new(connection)
-        .destination(PORTAL)?
-        .path(path)?
-        .interface(interface)?
-        .cache_properties(CacheProperties::No)
-        .build()
-        .await
-}
-
 async fn shortcuts_proxy(connection: &Connection) -> zbus::Result<Proxy<'static>> {
     proxy(connection, PORTAL_PATH, SHORTCUTS).await
 }
@@ -420,10 +404,7 @@ impl Portal {
     /// Connects, says who the app is, and asks for the interface's version: an error means
     /// this desktop has none.
     async fn open() -> Result<Self, Failure> {
-        let connection = zbus::connection::Builder::session()?
-            .method_timeout(LIMIT)
-            .build()
-            .await?;
+        let connection = connect().await?;
         if let Some(id) = super::app_id::installed() {
             let options: HashMap<&str, Value> = HashMap::new();
             let registry = proxy(
