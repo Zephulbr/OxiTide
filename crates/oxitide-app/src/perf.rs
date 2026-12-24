@@ -22,6 +22,10 @@ use crate::thread_priority::{self, ThreadPriority};
 
 pub const SCENARIO_ENV: &str = "OXITIDE_PERF_SCENARIO";
 pub const DIR_ENV: &str = "OXITIDE_PERF_DIR";
+/// A data root of its own for a perf run (the Local scenarios, V2-D42): settings, history,
+/// `local.db` and caches live there, so a run on the generated library never meets the
+/// user's. Read only in a perf session.
+pub const DATA_ROOT_ENV: &str = "OXITIDE_PERF_DATA_ROOT";
 
 static SESSION: OnceLock<Arc<PerfSession>> = OnceLock::new();
 
@@ -386,6 +390,49 @@ pub(crate) fn audio_fields(
     }
 }
 
+/// The data root a perf run asks for: `None` outside a perf session, where the variable
+/// means nothing. A session that names one it cannot have is an error, never the user's
+/// own data.
+fn data_root_from(
+    scenario: Option<&str>,
+    root: Option<&std::ffi::OsStr>,
+) -> Result<Option<PathBuf>, String> {
+    let Some(root) = root.filter(|root| !root.is_empty()) else {
+        return Ok(None);
+    };
+    if scenario.is_none_or(|name| name.trim().is_empty()) {
+        return Ok(None);
+    }
+    let root = PathBuf::from(root);
+    if !root.is_absolute() {
+        return Err(format!(
+            "{DATA_ROOT_ENV} must be an absolute path, not {}",
+            root.display()
+        ));
+    }
+    Ok(Some(root))
+}
+
+/// This run's own data root ([`DATA_ROOT_ENV`]), else `None`. Ends the process on a value
+/// that cannot be used: running on would write perf data into the user's.
+pub fn data_root() -> Option<&'static Path> {
+    static ROOT: OnceLock<Option<PathBuf>> = OnceLock::new();
+    ROOT.get_or_init(|| {
+        let scenario = std::env::var(SCENARIO_ENV).ok();
+        match data_root_from(
+            scenario.as_deref(),
+            std::env::var_os(DATA_ROOT_ENV).as_deref(),
+        ) {
+            Ok(root) => root,
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(2);
+            }
+        }
+    })
+    .as_deref()
+}
+
 /// Start the session from the environment. `None` (with no side effects) when
 /// `OXITIDE_PERF_SCENARIO` is unset; a warning and `None` when the directory is
 /// unusable.
@@ -508,8 +555,6 @@ pub fn ui_metrics(metrics: serde_json::Value) {
 }
 
 /// See [`PerfSession::probe`]; nothing without a perf session.
-// Only S18's fake calls it, in a `perf-cast` build.
-#[cfg_attr(not(feature = "perf-cast"), allow(dead_code))]
 pub fn probe(name: &str, fields: serde_json::Value) {
     if let Some(session) = session() {
         session.probe(name, fields);
@@ -1142,6 +1187,21 @@ mod tests {
 
     fn temp_dir(tag: &str) -> PathBuf {
         crate::test_dirs::scratch_path(&format!("perf-test-{tag}"))
+    }
+
+    #[test]
+    fn a_data_root_counts_only_in_a_perf_session_and_only_when_absolute() {
+        let own = temp_dir("data-root");
+        let from = |scenario, root: &Path| data_root_from(scenario, Some(root.as_os_str()));
+        assert_eq!(from(Some("S20"), &own), Ok(Some(own.clone())));
+        // Left over in the environment of a normal start.
+        assert_eq!(from(None, &own), Ok(None));
+        assert_eq!(from(Some(" "), &own), Ok(None));
+        // A perf run without one uses the identity's data, as the TIDAL scenarios do.
+        assert_eq!(data_root_from(Some("S1"), None), Ok(None));
+        assert_eq!(from(Some("S1"), Path::new("")), Ok(None));
+        // Never the user's data by mistake.
+        assert!(from(Some("S20"), Path::new("perf/root")).is_err());
     }
 
     #[test]

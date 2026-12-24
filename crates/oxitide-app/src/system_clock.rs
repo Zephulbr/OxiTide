@@ -4,9 +4,10 @@
 //!
 //! Windows: the user's short time format (`LOCALE_SSHORTTIME`, what the taskbar clock
 //! shows). Linux: in a GNOME session (`XDG_CURRENT_DESKTOP` names GNOME, M6 T51), GNOME's
-//! `clock-format` when the user has set it; else, and on every other desktop, the time
-//! format of the `LC_TIME` locale. Elsewhere, and whenever the OS cannot say, the answer is `None`
-//! and the UI keeps the language's default.
+//! `clock-format` when the user has set it; in a Cinnamon session its `clock-use-24h`,
+//! which its panel clock follows whatever the locale; else, and on every other desktop, the
+//! time format of the `LC_TIME` locale. Elsewhere, and whenever the OS cannot say, the answer
+//! is `None` and the UI keeps the language's default.
 //!
 //! The parsers are pure and run on every platform's tests; only the reads are per OS.
 
@@ -79,17 +80,39 @@ fn gnome_clock(answer: &str) -> Option<HourClock> {
     }
 }
 
-/// Whether `XDG_CURRENT_DESKTOP` (a colon-separated list, `ubuntu:GNOME`) names GNOME, in
-/// any case. GNOME's `clock-format` is asked only then (owner, 2026-11-27): a value left
-/// from an old GNOME install must not override KDE's Region settings or another desktop's
-/// locale.
+/// What `gsettings get` prints for Cinnamon's `clock-use-24h`: the value in force, whether
+/// the user set it or it is the key's default.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn in_gnome(current_desktop: Option<&str>) -> bool {
+fn cinnamon_clock(answer: &str) -> Option<HourClock> {
+    match answer.trim() {
+        "false" => Some(HourClock::Twelve),
+        "true" => Some(HourClock::TwentyFour),
+        _ => None,
+    }
+}
+
+/// Whether `XDG_CURRENT_DESKTOP` (a colon-separated list, `ubuntu:GNOME`) has one of
+/// `names`, in any case.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn in_desktop(current_desktop: Option<&str>, names: &[&str]) -> bool {
     current_desktop.is_some_and(|desktops| {
         desktops
             .split(':')
-            .any(|desktop| desktop.trim().eq_ignore_ascii_case("GNOME"))
+            .any(|desktop| names.iter().any(|n| desktop.trim().eq_ignore_ascii_case(n)))
     })
+}
+
+/// GNOME's `clock-format` is asked only in GNOME (owner, 2026-11-27): a value left from an
+/// old GNOME install must not override KDE's Region settings or another desktop's locale.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn in_gnome(current_desktop: Option<&str>) -> bool {
+    in_desktop(current_desktop, &["GNOME"])
+}
+
+/// The same for Cinnamon's switch (owner, 2026-12-24).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn in_cinnamon(current_desktop: Option<&str>) -> bool {
+    in_desktop(current_desktop, &["X-Cinnamon", "Cinnamon"])
 }
 
 /// Whether the environment names a locale for times: the first of `LC_ALL`, `LC_TIME` and
@@ -169,26 +192,51 @@ mod platform {
     use std::time::Duration;
 
     use super::{
-        answer_within, chose_a_time_locale, gnome_clock, in_gnome, posix_clock, HourClock,
+        answer_within, chose_a_time_locale, cinnamon_clock, gnome_clock, in_cinnamon, in_gnome,
+        posix_clock, HourClock,
     };
 
-    const DCONF_LIMIT: Duration = Duration::from_secs(1);
+    const ANSWER_LIMIT: Duration = Duration::from_secs(1);
 
     pub fn read() -> Option<HourClock> {
-        // In a GNOME session GNOME's own setting wins when the user has set it; the locale
-        // says otherwise, and always outside GNOME.
-        gnome().or_else(locale)
+        // The desktop's own setting wins where it has one that we know; the locale says
+        // otherwise, and on every other desktop.
+        let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
+        let own = if in_gnome(desktop.as_deref()) {
+            gnome()
+        } else if in_cinnamon(desktop.as_deref()) {
+            cinnamon()
+        } else {
+            None
+        };
+        own.or_else(locale)
     }
 
-    /// `None` outside a GNOME session (`dconf` is not started then), without `dconf`, at
-    /// the key's default, and past [`DCONF_LIMIT`].
-    fn gnome() -> Option<HourClock> {
-        if !in_gnome(std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref()) {
-            return None;
+    /// One of the system's own programs, run on the system's libraries. An AppImage points
+    /// these at what it bundles: another GLib, and a module folder that may lack dconf's, with
+    /// which `gsettings` answers the key's default whatever the user set.
+    fn system_command(program: &str) -> Command {
+        let mut command = Command::new(program);
+        for bundled in ["LD_LIBRARY_PATH", "GIO_MODULE_DIR", "GSETTINGS_SCHEMA_DIR"] {
+            command.env_remove(bundled);
         }
-        let mut command = Command::new("dconf");
+        command
+    }
+
+    /// `None` without `dconf`, at the key's default, and past [`ANSWER_LIMIT`].
+    fn gnome() -> Option<HourClock> {
+        let mut command = system_command("dconf");
         command.args(["read", "/org/gnome/desktop/interface/clock-format"]);
-        gnome_clock(&answer_within(&mut command, DCONF_LIMIT)?)
+        gnome_clock(&answer_within(&mut command, ANSWER_LIMIT)?)
+    }
+
+    /// `gsettings`, not `dconf`: Cinnamon's default is 24 hours, which its panel clock shows
+    /// in every locale, and `dconf` prints nothing for a default. `None` without `gsettings`
+    /// or the key, and past [`ANSWER_LIMIT`].
+    fn cinnamon() -> Option<HourClock> {
+        let mut command = system_command("gsettings");
+        command.args(["get", "org.cinnamon.desktop.interface", "clock-use-24h"]);
+        cinnamon_clock(&answer_within(&mut command, ANSWER_LIMIT)?)
     }
 
     /// The time format of the locale the environment names for `LC_TIME`. A locale object
@@ -314,6 +362,34 @@ mod tests {
             (None, false),
         ] {
             assert_eq!(in_gnome(desktop), gnome, "{desktop:?}");
+        }
+    }
+
+    #[test]
+    fn cinnamons_switch_is_read_either_way() {
+        for (answer, clock) in [
+            ("true\n", Some(TwentyFour)),
+            ("false\n", Some(Twelve)),
+            ("", None),
+            ("'24h'", None),
+            ("No such key", None),
+        ] {
+            assert_eq!(cinnamon_clock(answer), clock, "{answer:?}");
+        }
+    }
+
+    #[test]
+    fn cinnamons_switch_is_asked_only_in_a_cinnamon_session() {
+        for (desktop, cinnamon) in [
+            (Some("X-Cinnamon"), true),
+            (Some("x-cinnamon"), true),
+            (Some("Cinnamon"), true),
+            (Some("GNOME"), false),
+            (Some("KDE"), false),
+            (Some(""), false),
+            (None, false),
+        ] {
+            assert_eq!(in_cinnamon(desktop), cinnamon, "{desktop:?}");
         }
     }
 

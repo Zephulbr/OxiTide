@@ -70,6 +70,12 @@
     { "metric": "underrun_count", "max": 0, "required": true },
     { "metric": "memory_max_mb", "max": 830 }
   ],
+  "S9-fast": [
+    { "metric": "memory_drift_mb", "max": 50 },
+    { "metric": "memory_drift_app_mb", "max": 25, "required": true },
+    { "metric": "underrun_count", "max": 0, "required": true },
+    { "metric": "memory_max_mb", "max": 830 }
+  ],
   "S11": [
     { "metric": "cpu_app_pct", "max": 0.9, "of": "median" },
     { "metric": "cpu_webview_pct", "max": 0.9, "of": "median" },
@@ -123,5 +129,69 @@
     { "metric": "frame_p99_ms:atmosphere", "max": 33 },
     { "metric": "long_task_max_ms", "max": 100 },
     { "metric": "memory_max_mb", "max": 693 }
+  ],
+  "S1-local": [
+    { "metric": "first_paint_ms", "max": 1500 },
+    { "metric": "ui_ready_ms", "max": 2500 },
+    { "metric": "memory_max_mb", "max": 735 },
+    { "metric": "long_task_max_ms", "max": 100 },
+    { "metric": "startup_step_max_ms", "max": 100 }
+  ],
+  "S2-local": [
+    { "metric": "first_paint_ms", "max": 1000 },
+    { "metric": "memory_max_mb", "max": 730 },
+    { "metric": "long_task_max_ms", "max": 100 },
+    { "metric": "startup_step_max_ms", "max": 100 }
+  ],
+  "S7-mixed": [
+    { "metric": "queue_build_ms", "max": 250, "required": true }
+  ],
+  "S19-1k": [
+    { "metric": "scan_first_ms", "max": 1000, "required": true },
+    { "metric": "scan_ms", "max": 10000, "required": true },
+    { "metric": "scan_files", "min": 1000, "required": true },
+    { "metric": "long_task_max_ms", "max": 100 }
+  ],
+  "S19-20k": [
+    { "metric": "scan_first_ms", "max": 1000, "required": true },
+    { "metric": "scan_ms", "max": 120000, "required": true },
+    { "metric": "scan_files", "min": 20000, "required": true },
+    { "metric": "long_task_max_ms", "max": 100 }
+  ],
+  "S20": [
+    { "metric": "rescan_ms", "max": 5000, "required": true },
+    { "metric": "rescan_files", "min": 20000, "required": true }
+  ],
+  "S21": [
+    { "metric": "ttfs_ms", "max": 300, "required": true },
+    { "metric": "ttfs_ms_mean", "max": 150 }
+  ],
+  "S22": [
+    { "metric": "advance_max_gap_ms", "max": 100, "required": true },
+    { "metric": "underrun_count", "max": 0, "required": true }
+  ],
+  "S23-instrument": [
+    { "metric": "frame_p95_ms:instrument", "max": 16.7, "required": true },
+    { "metric": "frame_p99_ms:instrument", "max": 33, "required": true },
+    { "metric": "filter_max_ms", "max": 50, "required": true },
+    { "metric": "sort_max_ms", "max": 150, "required": true },
+    { "metric": "album_open_ms", "max": 500, "required": true },
+    { "metric": "long_task_max_ms", "max": 100 }
+  ],
+  "S23-atmosphere": [
+    { "metric": "frame_p95_ms:atmosphere", "max": 20, "required": true },
+    { "metric": "frame_p99_ms:atmosphere", "max": 33, "required": true },
+    { "metric": "filter_max_ms", "max": 50, "required": true },
+    { "metric": "sort_max_ms", "max": 150, "required": true },
+    { "metric": "album_open_ms", "max": 500, "required": true },
+    { "metric": "long_task_max_ms", "max": 100 }
+  ],
+  "S23-rack": [
+    { "metric": "frame_p95_ms:rack", "max": 16.7, "required": true },
+    { "metric": "frame_p99_ms:rack", "max": 33, "required": true },
+    { "metric": "filter_max_ms", "max": 50, "required": true },
+    { "metric": "sort_max_ms", "max": 150, "required": true },
+    { "metric": "album_open_ms", "max": 500, "required": true },
+    { "metric": "long_task_max_ms", "max": 100 }
   ]
 }

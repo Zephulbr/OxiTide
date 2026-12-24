@@ -121,10 +121,41 @@ pub const CAST_LOG_DEFAULT: bool = SELECTED.cast_log_default;
 pub const FIELD_LOG: bool = SELECTED.field_log;
 pub const LOG_FILES_KEPT: usize = SELECTED.log_files_kept;
 
+/// `build.rs`'s guard against passing one half of the switch without the other.
+#[cfg(test)]
+#[path = "../build_identity.rs"]
+mod build_identity;
+
 #[cfg(test)]
 mod tests {
+    use super::build_identity::{mismatch, RELEASE_IDENTIFIER};
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn a_half_switched_build_is_refused() {
+        assert_eq!(RELEASE_IDENTIFIER, RELEASE.identifier);
+        let overlay = json("tauri.identity-release.conf.json").to_string();
+        let overlay = Some(overlay.as_str());
+        let updater_only = Some(r#"{"bundle":{"createUpdaterArtifacts":true}}"#);
+        // Whole switches: the release, and the preview with or without other
+        // `--config` files.
+        assert_eq!(mismatch(true, "release", overlay), None);
+        assert_eq!(mismatch(true, "debug", overlay), None);
+        assert_eq!(mismatch(false, "release", None), None);
+        assert_eq!(mismatch(false, "release", updater_only), None);
+        // The tests and Clippy build the feature without the Tauri CLI.
+        assert_eq!(mismatch(true, "debug", None), None);
+        // Half switches.
+        for config in [None, updater_only, Some("not json")] {
+            let problem = mismatch(true, "release", config).expect("refused");
+            assert!(problem.contains("run on OxiTide's data"), "{problem}");
+        }
+        for profile in ["release", "debug"] {
+            let problem = mismatch(false, profile, overlay).expect("refused");
+            assert!(problem.contains("run as OxiTide Preview"), "{problem}");
+        }
+    }
 
     fn json(file: &str) -> serde_json::Value {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);

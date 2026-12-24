@@ -14,17 +14,22 @@ mod discord;
 mod engine_events;
 mod fetched_art;
 mod field_log;
-// 1.x's going-back gate (1.2.1, BK-D1). Carried from the forward merge but
-// never run here: `main()` does not call it (a migrate.rs test checks), and 2.0
-// takes the set-aside data back instead (BK-D5). Compiled so 1.x fixes merge
-// cleanly and BK-D5 can share its names; nothing on 2.x reaches it yet.
+// 1.x's going-back gate (1.2.1, BK-D1). Carried from the forward merge, but the
+// gate never runs here: `main()` does not call it (a migrate.rs test checks).
+// 2.0 takes the set-aside data back instead (`migrate.rs`, BK-D5), which uses
+// this module's folder names and finishes a run 1.x did not.
 #[allow(dead_code)]
 mod going_back;
 mod history;
 mod hotkeys;
 mod identity;
 mod import;
+mod launch;
 mod library;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(any(target_os = "linux", test))]
+mod linux_display;
 mod local_art;
 mod lrc;
 mod lyrics;
@@ -47,6 +52,7 @@ mod session;
 mod shell_text;
 mod sources;
 mod state;
+mod system_accent;
 mod system_clock;
 #[cfg(test)]
 mod test_dirs;
@@ -206,12 +212,18 @@ fn handle_deep_link(app: &tauri::AppHandle, raw: &str) {
 }
 
 fn main() {
+    // Before everything else: a command for the running app ends here (LX-D5).
+    #[cfg(target_os = "linux")]
+    launch::run_command();
     let _ = perf::install();
     // After the perf session (which turns it off), before logging (whose
     // warnings it records).
     let field_log_on = field_log::install();
     #[cfg(target_os = "linux")]
-    tray::set_application_name();
+    {
+        tray::set_application_name();
+        linux::app_id::set_program_name();
+    }
     init_logging();
     panic_log::install();
     if field_log_on {
@@ -357,7 +369,16 @@ fn main() {
     }
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            // `oxitide-app --play-pause` and the like (Linux, LX-D5). On the main thread,
+            // as the tray's actions are: the volume steps write the config.
+            if let Some(action) = launch::command(&argv).filter(|_| cfg!(target_os = "linux")) {
+                let handle = app.clone();
+                if let Err(e) = app.run_on_main_thread(move || hotkeys::run(&handle, action)) {
+                    tracing::warn!("a command could not run: {e}");
+                }
+                return;
+            }
             field_log::note_second_launch();
             window::show_main(app);
         }))
@@ -428,6 +449,8 @@ fn main() {
             if let Err(e) = hotkeys::register_all(app.handle(), &config.hotkeys) {
                 tracing::warn!("global hotkeys unavailable: {e}");
             }
+            #[cfg(target_os = "linux")]
+            linux::shortcuts::start(app.handle(), &config.hotkeys);
             if let Some(scrobbler) = app.state::<AppState>().scrobbler() {
                 let handle = app.handle().clone();
                 scrobbler.set_status_sink(std::sync::Arc::new(move |status| {
@@ -447,6 +470,8 @@ fn main() {
                 // Before the first show, so the system frame never flashes.
                 titlebar::install(&window);
                 webview_idle::install(&window);
+                #[cfg(target_os = "linux")]
+                linux_display::install(&window);
                 thumbbar::install(&window);
                 let config = app.state::<AppState>().config();
                 if let Err(e) = window::apply(&window, &config) {
@@ -608,7 +633,16 @@ fn main() {
             commands::get_notices,
             commands::library_dismiss_warning,
             commands::library_backups,
+            commands::library_backup_now,
+            commands::library_backup_folder,
+            commands::library_backup_delete_plan,
+            commands::library_backup_delete,
+            commands::library_restore_plan,
+            commands::library_restore_parts,
             commands::library_restore,
+            commands::earlier_data,
+            commands::earlier_data_folder,
+            commands::earlier_data_delete,
             commands::local_prefer_folder_art,
             commands::local_fetch_artist_pictures,
             commands::local_fetch_missing_covers,
@@ -640,6 +674,9 @@ fn main() {
             commands::oxitide_playlist_create,
             commands::oxitide_playlist_update,
             commands::oxitide_playlist_delete,
+            commands::oxitide_playlists_deleted,
+            commands::oxitide_playlist_undelete,
+            commands::oxitide_playlist_delete_for_good,
             commands::oxitide_playlist_add,
             commands::oxitide_playlist_remove,
             commands::oxitide_playlist_move,
@@ -797,6 +834,10 @@ fn main() {
             commands::set_density,
             commands::set_cover_shape,
             commands::set_dynamic_color,
+            commands::set_accent,
+            commands::set_accent_custom,
+            commands::accent_palette,
+            commands::get_system_accent,
             commands::set_rack_settings,
             commands::set_glass_settings,
             commands::get_window_material,
@@ -837,6 +878,9 @@ fn main() {
             commands::set_update_check_on_start,
             commands::set_hotkey,
             commands::set_hotkey_capture,
+            commands::get_hotkey_status,
+            commands::set_up_portal_hotkeys,
+            commands::change_portal_hotkeys,
             commands::set_cache_max_size_mb,
             commands::set_cache_clear_on_exit,
             commands::set_cache_dir,
@@ -856,6 +900,7 @@ fn main() {
             commands::perf_mark,
             commands::perf_quit,
             commands::perf_close_window,
+            commands::perf_add_library,
             commands::get_perf_snapshot,
             commands::perf_submit_ui_metrics,
             commands::perf_queue_build,

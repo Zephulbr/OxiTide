@@ -368,6 +368,29 @@ body.dragging [data-drop-refused] * {
   initial-value: 0;
 }
 
+/* The lip under a filter field with genres (GenreTagFilter, LipOutline): how far it is out (0 to 1),
+   how far it has slid out to the field's sides (0 to 1), and its size. */
+@property --offer-open {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --offer-flat {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --offer-w {
+  syntax: "<length-percentage>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --offer-h {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 /* Depth on the controls (2026-12-17, owner): what you press is a raised key lit
    from above, what you type into is a well, and the plate means chosen. The
    border stays, transparent, so contrast themes still frame every control. */
@@ -652,6 +675,37 @@ body.dragging [data-drop-refused] * {
 .page-head > .search-input.page-filter {
   flex: 0 1 240px;
   min-width: 140px;
+}
+/* Local's Albums, Artists and Tracks: a field with a lip (GenreTagFilter) and the page's other tools
+   (`.side`) on the title's own line. The lip hangs beside the summary under the title and in the
+   margin below, so the list stays where it is; the field gets the width the rest leaves. */
+.page-head.with-lip {
+  align-items: flex-start;
+}
+.page-head.with-lip > .title-block {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin-right: auto;
+}
+.page-head.with-lip > .title-block > h2 {
+  margin-block: 0;
+}
+.page-head.with-lip > .title-block > .summary {
+  color: color-mix(in srgb, var(--text) 62%, transparent);
+  font-size: 14px;
+}
+.page-head.with-lip > :is(.genre-filter, .side) {
+  margin-top: calc((var(--page-title-size, 32px) * 1.1 - 38px) / 2);
+}
+.page-head.with-lip > .side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
 }
 .page-head > .count {
   margin-right: 6px;

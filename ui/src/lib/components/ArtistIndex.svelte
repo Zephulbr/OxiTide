@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import { articleSplit, type IndexArtist } from "../artistIndex";
+  import { cancelArtistOpen } from "../artistOpen";
   import { OTHER_SECTION, sectionOf, type ArtistGroup } from "../artistSort";
   import { t } from "../i18n.svelte";
   import type { Route } from "../nav.svelte";
@@ -38,6 +39,7 @@
   const REST_MS = 90;
 
   let list = $state<HTMLElement | null>(null);
+  let spot = $state<ArtistSpotlight | null>(null);
   let chosen = $state<string | null>(null);
   let restTimer: ReturnType<typeof setTimeout> | undefined;
   let picking = $state<{ current: string; rect: { left: number; top: number; width: number; height: number } } | null>(
@@ -71,8 +73,18 @@
       select(artist);
       return;
     }
+    open(artist);
+  }
+
+  /// Opens the artist's page; the panel, when it shows that artist, grows into it.
+  function open(artist: IndexArtist) {
+    clearTimeout(restTimer);
+    if (selected?.key === artist.key) spot?.beginOpen();
     onOpen(artist);
   }
+
+  // Back before the artist's page was up: its opening is over.
+  onMount(cancelArtistOpen);
 
   function rows(): HTMLButtonElement[] {
     return [...(list?.querySelectorAll<HTMLButtonElement>("button.row") ?? [])];
@@ -198,9 +210,10 @@
   {#if selected}
     <aside class="spot-col">
       <ArtistSpotlight
+        bind:this={spot}
         artist={selected}
         {toasts}
-        onOpen={selected.ref !== null ? () => onOpen(selected) : undefined}
+        onOpen={selected.ref !== null ? () => open(selected) : undefined}
         {onOpenRoute}
       />
     </aside>
@@ -220,10 +233,11 @@
 <style>
   /* The index and the panel beside it; the page is the size container (a query, not
      a JS count: AGENTS.md). */
-  /* The panel stops at 880px: on a wide window it stays a card, not a band. */
+  /* The panel runs to the page's right edge, under the header's controls; with the room
+     it sets its tracks beside its albums (ArtistSpotlight). */
   .artist-index {
     display: grid;
-    grid-template-columns: minmax(0, 300px) minmax(0, 880px);
+    grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
     align-items: start;
     gap: 24px;
     padding-top: 18px;

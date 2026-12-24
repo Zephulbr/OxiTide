@@ -36,6 +36,7 @@
   import { hereTargets, menuArtists } from "../nameLinks";
   import type { Nav } from "../nav.svelte";
   import ArtistLinks from "./ArtistLinks.svelte";
+  import Corrected from "./Corrected.svelte";
   import NameLink from "./NameLink.svelte";
   import Icon from "./Icon.svelte";
   import Cover from "./Cover.svelte";
@@ -59,7 +60,7 @@
     fill = false,
     showAlbum = true,
     showFilter = true,
-    filterBar,
+    header,
     compact = false,
     /// Multi-volume album groups (album page); ignored while a sort/filter is
     /// engaged. Grouped lists render whole (no virtualization) and section
@@ -108,8 +109,10 @@
     /// Render the filter/status toolbar above the table. Views that surface
     /// the filter in their header (playlist) pass false.
     showFilter?: boolean;
-    /// The page's own filter in the toolbar, in place of the plain one (Local's genre tags).
-    filterBar?: Snippet;
+    /// The page's own header, in place of the toolbar over the table (Local's Tracks). It is given
+    /// the Sort key and *Now playing* to place; once the list is sorted these go on a line of
+    /// their own under it, where the sort's chips have room.
+    header?: Snippet<[Snippet]>;
     /// A short preview list (search overview): no toolbar, header, number or
     /// quality column; the artists sit under the title, and the album column
     /// shows only while the list is wide enough for it.
@@ -716,25 +719,35 @@
   </colgroup>
 {/snippet}
 
-{#if !compact}
+{#snippet tools()}
+  <SortBar {view} keys={sortKeys} />
+  {#if playingIndex >= 0}
+    <button
+      class="locate"
+      class:following
+      type="button"
+      aria-pressed={following}
+      title={following ? i18n.t("table.followingHint") : i18n.t("table.locateHint")}
+      onclick={scrollToPlaying}
+      ondblclick={() => (following = !following)}
+    >
+      <Icon name="circle-dot" size={14} /> {following ? i18n.t("table.following") : i18n.t("table.nowPlaying")}
+    </button>
+  {/if}
+{/snippet}
+{#snippet noTools()}{/snippet}
+
+{#if header}
+  {@const sorted = view.levels.length > 0}
+  {@render header(sorted ? noTools : tools)}
+  {#if sorted}<div class="table-tools">{@render tools()}</div>{/if}
+{:else if !compact}
   <div class="table-tools">
-    {#if filterBar}{@render filterBar()}{:else if showFilter}<TrackFilter {view} />{/if}
-    <SortBar {view} keys={sortKeys} />
-    {#if playingIndex >= 0}
-      <button
-        class="locate"
-        class:following
-        type="button"
-        aria-pressed={following}
-        title={following ? i18n.t("table.followingHint") : i18n.t("table.locateHint")}
-        onclick={scrollToPlaying}
-        ondblclick={() => (following = !following)}
-      >
-        <Icon name="circle-dot" size={14} /> {following ? i18n.t("table.following") : i18n.t("table.nowPlaying")}
-      </button>
-    {/if}
+    {#if showFilter}<TrackFilter {view} />{/if}
+    {@render tools()}
   </div>
 {/if}
+{#if view.corrected !== null && !compact}<Corrected query={view.corrected} />{/if}
 
 {#snippet body()}
 <div
@@ -1469,19 +1482,23 @@
   /* Queue/playlist actions hide until the row is hovered or focused; the
      heart stays visible except on the favorites list, where every row is a
      favorite (an unfavorited row keeps its outline heart). Pointer-events
-     follow so hidden buttons can't be hit. */
+     follow so hidden buttons can't be hit. Their colour fades only while they
+     show: every row of the favorites list holds a hidden heart in the accent, and
+     each of the 36 steps of a cover-colour glide (tokens.css) started a fade in
+     every one of them, a quarter of the step's work (2026-12-24). */
   .actions-cell .reveal {
     opacity: 0;
     pointer-events: none;
-    transition:
-      opacity var(--dur-micro),
-      background-color var(--dur-micro),
-      color var(--dur-micro);
+    transition: opacity var(--dur-micro);
   }
   .row:hover .actions-cell .reveal,
   .row:focus-within .actions-cell .reveal {
     opacity: 1;
     pointer-events: auto;
+    transition:
+      opacity var(--dur-micro),
+      background-color var(--dur-micro),
+      color var(--dur-micro);
   }
   /* One readout for every source (UP-D3): no tag, just the numbers in two
      slots. The rate slot is one width and ends flush, so the rates and the

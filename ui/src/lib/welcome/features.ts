@@ -9,7 +9,7 @@ import type { Arrival } from "./wire";
 /// What's new sheet's greeting (`updates.svelte.ts`).
 export const WELCOME_MAJOR = 2;
 
-export type FeatureId = "music" | "sidebar" | "connect" | "playlists";
+export type FeatureId = "music" | "sidebar" | "connect" | "playlists" | "mixes";
 export type SleeveArt = FeatureId | "blank";
 
 export interface Feature {
@@ -74,11 +74,21 @@ export const FEATURES: readonly Feature[] = [
     tint: "#e8a869",
     room: 0.38,
   },
+  {
+    id: "mixes",
+    name: "welcome.mixes.name",
+    text: "welcome.mixes.text",
+    steps: ["welcome.mixes.step1", "welcome.mixes.step2", "welcome.mixes.step3"],
+    tryIt: "welcome.mixes.try",
+    icon: "cassette-tape",
+    tint: "#9fd8a6",
+    room: 0.46,
+  },
 ];
 
-/// Sleeves at the back of the stack whose pages are still to come. Before 2.0 ships each becomes a
-/// feature above, with its art (owner, 2026-12-21).
-export const WAITING: readonly MessageKey[] = ["welcome.tagEditor.name", "welcome.mixes.name"];
+/// Sleeves at the back of the stack whose pages are still to come: the Tag editor's, until the owner
+/// says it is ready (2026-12-23). Before 2.0 ships it becomes a feature above, with its art.
+export const WAITING: readonly MessageKey[] = ["welcome.tagEditor.name"];
 
 /// What a sketch points the line at. `el` is read again whenever the window changes size.
 export interface Target {

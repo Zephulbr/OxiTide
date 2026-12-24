@@ -8,5 +8,7 @@
   "taskbar.previous": "Forrige",
   "taskbar.play": "Spill av",
   "taskbar.pause": "Pause",
-  "taskbar.next": "Neste"
+  "taskbar.next": "Neste",
+  "hotkey.volumeUp": "Volum opp",
+  "hotkey.volumeDown": "Volum ned"
 }

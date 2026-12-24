@@ -11,14 +11,15 @@ const SEPARATORS = /[^\p{L}\p{N}\p{M}]+/gu;
 const PUNCTUATION = /[^\p{L}\p{N}\p{M}\s]+/gu;
 const SPACES = /\s+/gu;
 
-function fold(text: string): string {
+/// Without case and accents.
+export function foldText(text: string): string {
   return text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase();
 }
 
 /// The query as matched: folded, its words joined by single spaces. Empty
 /// when the query has no letters or digits (nothing to filter by).
 export function searchNeedle(query: string): string {
-  return fold(query).replace(SEPARATORS, " ").trim();
+  return foldText(query).replace(SEPARATORS, " ").trim();
 }
 
 /// What one field is matched against: its words joined by single spaces
@@ -26,7 +27,7 @@ export function searchNeedle(query: string): string {
 /// forms rather than one with every space removed, so "ear" does not find
 /// "The Arcade".
 export function searchForms(text: string): string[] {
-  const folded = fold(text);
+  const folded = foldText(text);
   const spaced = folded.replace(SEPARATORS, " ").trim();
   const compact = folded.replace(PUNCTUATION, "").replace(SPACES, " ").trim();
   return compact === spaced ? [spaced] : [spaced, compact];

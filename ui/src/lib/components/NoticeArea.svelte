@@ -1,14 +1,18 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { fly } from "svelte/transition";
   import { listen } from "@tauri-apps/api/event";
   import { api, SOURCE_CHANGED_EVENT, type NoticesDto, type SourceInfo, type SourceState } from "../api";
+  import { appearance } from "../appearance.svelte";
   import { cast, type Cast } from "../cast.svelte";
   import { formatStamp } from "../clock.svelte";
+  import { dialogs } from "../dialogs.svelte";
   import { errorMessage } from "../errors";
   import { i18n, t } from "../i18n.svelte";
   import {
     formatMigrationDate,
     joinFileNames,
+    MIGRATION_NOTICE_MS,
     migrationNotice,
     migrationView,
     type MigrationNotice,
@@ -21,7 +25,7 @@
   import TidalSignInForm from "./TidalSignInForm.svelte";
   /// The notices at the top of the window (V2-D31, V2-D36): fetched at the start and when a
   /// source's state changes, one quiet row each, dismissible. The release build's first-run
-  /// notice (M7-D7) comes first, asked for once per start.
+  /// notice (M7-D7) comes first, asked for once per start; with good news it goes away by itself.
   let {
     tidalSignedIn,
     onSignedIn,
@@ -32,7 +36,7 @@
   }: {
     tidalSignedIn: boolean;
     onSignedIn: () => void;
-    /// The library notice's button: Settings → Storage, at the library's backups (T30).
+    /// "Open backups": Settings → Storage, at Backups (T30). The 1.x copy is listed below them.
     onOpenBackups: () => void;
     dismissals?: { readonly ids: ReadonlySet<NoticeView["id"]>; dismiss(id: NoticeView["id"]): void };
     migration?: Pick<MigrationNotice, "notice" | "start" | "dismiss">;
@@ -65,6 +69,32 @@
     migration.dismiss().catch((e) => {
       actionError = errorMessage(e);
     });
+  }
+
+  // The notice's time counts only while it can be read: not under a dialog (Welcome opens over
+  // it at this same start), not in a hidden window, and not while it is pointed at or focused.
+  let timeLeft = MIGRATION_NOTICE_MS;
+  let pointed = $state(false);
+  let focused = $state(false);
+  let hidden = $state(document.hidden);
+  const counting = $derived(
+    migrationShown !== null && migrationShown.leaves && !pointed && !focused && !hidden && dialogs.count === 0,
+  );
+  $effect(() => {
+    if (!counting) return;
+    const from = performance.now();
+    // Nobody asked for this dismissal, so a refusal is not reported: the next start shows it again.
+    const timer = setTimeout(() => void migration.dismiss().catch(() => {}), timeLeft);
+    return () => {
+      clearTimeout(timer);
+      timeLeft -= performance.now() - from;
+    };
+  });
+
+  function openCopy(leaves: boolean) {
+    onOpenBackups();
+    // It has done its job; bad news stays until it is closed.
+    if (leaves) dismissMigration();
   }
 
   // A change can arrive several times in a second (a scan reports progress), so one
@@ -139,56 +169,66 @@
   }
 </script>
 
-{#if migrationShown || views.length > 0 || actionError || casting.offer !== null}
-  <section class="notices">
-    <!-- A device left playing comes first: it is playing now. -->
-    {#if casting.offer !== null}
-      <CastReattachBanner device={casting.offer} onanswer={(reconnect) => void casting.reattach(reconnect)} />
-    {/if}
-    {#if migrationShown}
-      {@const view = migrationShown}
-      <div class="notice {view.tone}" role={view.tone === "warning" ? "alert" : "status"}>
-        <Icon name={view.tone === "warning" ? "alert-triangle" : "info"} size={16} />
-        <div class="body">
-          <p>{t(view.key, view.params)}</p>
-          {#if view.folder}
-            <p>{t("notices.migrationCopy")}</p>
-            <code class="path">{view.folder}</code>
-          {/if}
-          {#if view.skipped}
-            <p>{t("notices.migrationSkipped", { files: view.skipped })}</p>
-          {/if}
-        </div>
-        <button class="dismiss" aria-label={t("notices.dismiss")} onclick={dismissMigration}>
-          <Icon name="x" size={14} />
-        </button>
+<svelte:document onvisibilitychange={() => (hidden = document.hidden)} />
+
+<!-- Always here (empty, it takes no room), so the last notice can fade out. -->
+<section class="notices">
+  <!-- A device left playing comes first: it is playing now. -->
+  {#if casting.offer !== null}
+    <CastReattachBanner device={casting.offer} onanswer={(reconnect) => void casting.reattach(reconnect)} />
+  {/if}
+  {#if migrationShown}
+    {@const view = migrationShown}
+    <div
+      class="notice {view.tone}"
+      role={view.tone === "warning" ? "alert" : "status"}
+      onpointerenter={() => (pointed = true)}
+      onpointerleave={() => (pointed = false)}
+      onfocusin={() => (focused = true)}
+      onfocusout={() => (focused = false)}
+      out:fly={{ y: -8, duration: appearance.reducedMotion ? 0 : 240 }}
+    >
+      <Icon name={view.tone === "warning" ? "alert-triangle" : "info"} size={16} />
+      <div class="body">
+        <p>{t(view.key, view.params)}</p>
+        {#if view.skipped}
+          <p>{t("notices.migrationSkipped", { files: view.skipped })}</p>
+        {/if}
+        {#if view.copy}
+          <p class="actions">
+            <button class="link" onclick={() => openCopy(view.leaves)}>{t("notices.openBackups")}</button>
+          </p>
+        {/if}
       </div>
-    {/if}
-    {#each views as view (view.id)}
-      <div class="notice {view.tone}" role={view.tone === "warning" ? "alert" : "status"}>
-        <Icon name={view.tone === "warning" ? "alert-triangle" : "info"} size={16} />
-        <div class="body">
-          <p>{t(view.key, view.params)}</p>
-          {#if view.settings || view.tidal}
-            <p class="actions">
-              {#if view.settings}
-                <button class="link" onclick={onOpenBackups}>{t("notices.openBackups")}</button>
-              {/if}
-              {#if view.tidal}
-                <button class="link" onclick={() => (signInOpen = true)}>{t("notices.signIn")}</button>
-                <button class="link" onclick={disableTidal}>{t("notices.disableTidal")}</button>
-              {/if}
-            </p>
-          {/if}
-        </div>
-        <button class="dismiss" aria-label={t("notices.dismiss")} onclick={() => dismiss(view)}>
-          <Icon name="x" size={14} />
-        </button>
+      <button class="dismiss" aria-label={t("notices.dismiss")} onclick={dismissMigration}>
+        <Icon name="x" size={14} />
+      </button>
+    </div>
+  {/if}
+  {#each views as view (view.id)}
+    <div class="notice {view.tone}" role={view.tone === "warning" ? "alert" : "status"}>
+      <Icon name={view.tone === "warning" ? "alert-triangle" : "info"} size={16} />
+      <div class="body">
+        <p>{t(view.key, view.params)}</p>
+        {#if view.settings || view.tidal}
+          <p class="actions">
+            {#if view.settings}
+              <button class="link" onclick={onOpenBackups}>{t("notices.openBackups")}</button>
+            {/if}
+            {#if view.tidal}
+              <button class="link" onclick={() => (signInOpen = true)}>{t("notices.signIn")}</button>
+              <button class="link" onclick={disableTidal}>{t("notices.disableTidal")}</button>
+            {/if}
+          </p>
+        {/if}
       </div>
-    {/each}
-    {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
-  </section>
-{/if}
+      <button class="dismiss" aria-label={t("notices.dismiss")} onclick={() => dismiss(view)}>
+        <Icon name="x" size={14} />
+      </button>
+    </div>
+  {/each}
+  {#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
+</section>
 
 {#if signInOpen}
   <Modal title={t("login.title")} onclose={() => (signInOpen = false)}>
@@ -215,15 +255,19 @@
     width: min(560px, calc(100vw - 32px));
     transform: translateX(-50%);
   }
+  /* The toasts' glass (ToastHost): the page behind is blurred, and the tone is the icon's alone. */
   .notice {
     --tone: var(--text-muted);
     display: flex;
     align-items: flex-start;
     gap: 10px;
     padding: 10px 10px 10px 12px;
-    border: 1px solid color-mix(in srgb, var(--tone) 40%, transparent);
+    border: 1px solid transparent;
     border-radius: var(--radius-control);
-    background: var(--surface-2);
+    background:
+      linear-gradient(var(--surface-3), var(--surface-3)) padding-box,
+      var(--edge-lit) border-box;
+    backdrop-filter: blur(var(--glass-blur)) var(--glass-frost,);
     box-shadow: var(--shadow-panel);
     color: var(--text);
     font-size: 13px;
@@ -250,19 +294,6 @@
   .body p {
     margin: 0;
   }
-  /* The first-run notice's backup folder: selectable, as Settings shows the cache folder.
-     There is no command to open a folder, so the path is the way to find it. */
-  .path {
-    display: block;
-    padding: 6px 10px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-control);
-    background: var(--surface-1);
-    color: var(--text-muted);
-    font-size: 12.5px;
-    overflow-wrap: anywhere;
-    user-select: all;
-  }
   .actions {
     display: flex;
     flex-wrap: wrap;
@@ -285,7 +316,7 @@
   }
   .dismiss:hover {
     color: var(--text);
-    background: var(--surface-3);
+    background: color-mix(in srgb, var(--text) 10%, transparent);
   }
   .error {
     margin: 0;

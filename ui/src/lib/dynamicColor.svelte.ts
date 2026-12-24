@@ -1,4 +1,5 @@
 import type { CoverPalette as ApiPalette } from "./api";
+import { accentPalette } from "./accentPalettes";
 import { appearance } from "./appearance.svelte";
 import { applyToDocument, createPaletteApplier } from "./coverPalette";
 import { coverPalette } from "./coverPalettes";
@@ -14,6 +15,12 @@ export function createDynamicColor(player: Player) {
   const cover = $derived(player.state.current?.cover ?? null);
   const theme = $derived(appearance.resolvedTheme);
   $effect(() => {
+    const seed = appearance.accentSeed;
+    if (seed) {
+      const look = appearance.accentLook;
+      void applier.onSeed(seed, theme, `${look.mode}|${look.tone}`, () => accentPalette(seed, look));
+      return;
+    }
     void applier.onTrack(cover, appearance.dynamicColor, theme, appearance.material !== null);
   });
 }

@@ -14,6 +14,7 @@
   import { tidalDtoRef } from "../lib/refs";
   import { splitQuickLinks, withoutVideoLinks } from "../lib/pageLinks";
   import EmptyState from "../lib/components/EmptyState.svelte";
+  import Corrected from "../lib/components/Corrected.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Icon, { type IconName } from "../lib/components/Icon.svelte";
   import Loading from "../lib/components/Loading.svelte";
@@ -40,7 +41,7 @@
   import type { Player } from "../lib/player.svelte";
   import type { TrackRow } from "../lib/rows";
   import type { Toasts } from "../lib/toasts.svelte";
-  import { t, tSplit, type MessageKey } from "../lib/i18n.svelte";
+  import { t, type MessageKey } from "../lib/i18n.svelte";
 
   let {
     nav,
@@ -266,7 +267,7 @@
   /// TIDAL's tab data: its own answer, converted for the Top block.
   const tidalPanel = $derived<PanelData>({
     notice: tidalNotice,
-    block: search.results ? tidalBlock(search.results) : null,
+    block: search.results ? tidalBlock(search.results, corrected) : null,
     busy: search.loading,
     error: search.results ? "" : search.error,
   });
@@ -728,8 +729,7 @@
   </div>
 {/if}
 {#if searching && activeTab === "tidal" && corrected && search.results}
-  {@const [before, after] = tSplit("search.corrected", "query")}
-  <p class="corrected" role="status">{before}<strong>{corrected}</strong>{after}</p>
+  <Corrected query={corrected} center />
 {/if}
 </div>
 </header>
@@ -1268,17 +1268,6 @@
      the accent. */
   .kinds .chip {
     padding: 0 14px;
-  }
-  /* A corrected search says what it searched for, under the chips. */
-  .corrected {
-    margin: 0;
-    color: var(--text-muted);
-    font-size: 13px;
-    text-align: center;
-  }
-  .corrected strong {
-    color: var(--text);
-    font-weight: 600;
   }
   .kinds .chip[aria-pressed="true"] {
     border-color: transparent;

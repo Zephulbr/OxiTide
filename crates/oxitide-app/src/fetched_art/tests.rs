@@ -182,6 +182,7 @@ async fn artist_art(index: &Arc<Index>, name: &str) -> Option<ArtRef> {
         .artists(&oxitide_core::ArtistQuery {
             include_track_artists: true,
             sort: oxitide_core::ArtistSort::Name,
+            genres: Vec::new(),
             page: oxitide_core::Page {
                 offset: 0,
                 limit: 10,

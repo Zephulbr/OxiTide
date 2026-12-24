@@ -133,6 +133,7 @@
   "filter.tracks": "篩選曲目",
   "filter.clear": "清除篩選",
   "filter.loadingAll": "正在載入所有曲目…",
+  "filter.corrected": "顯示 {query} 的結果",
   "filter.noMatch": "沒有符合「{filter}」的曲目",
   "filter.albums": "篩選專輯",
   "filter.artists": "篩選藝人",

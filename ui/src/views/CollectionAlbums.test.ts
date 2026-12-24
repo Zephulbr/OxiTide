@@ -60,6 +60,15 @@ describe("Albums: the filter box (issue #14)", () => {
     expect(screen.queryByText("Kid A")).toBeNull();
   });
 
+  it("forgives a typing mistake, and says what it shows", async () => {
+    render(CollectionAlbums, { nav: nav() });
+    await screen.findByText("Lemonade");
+    await fireEvent.input(screen.getByLabelText("Search albums"), { target: { value: "radiohaed" } });
+    expect(screen.getByText("OK Computer")).toBeTruthy();
+    expect(screen.queryByText("Lemonade")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Showing results for Radiohead");
+  });
+
   it("says so when nothing matches, and the count stays the collection's", async () => {
     render(CollectionAlbums, { nav: nav() });
     await screen.findByText("Lemonade");

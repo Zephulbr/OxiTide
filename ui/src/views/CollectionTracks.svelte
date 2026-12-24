@@ -38,7 +38,7 @@
 
   /// S6-only: the perf bridge swaps in a synthetic 10k list so filter/sort
   /// budgets are measured at the spec's scale. Null in every normal run.
-  let synthetic = $state<TrackRow[] | null>(null);
+  let synthetic = $state.raw<TrackRow[] | null>(null);
   const rows = $derived(synthetic ?? trackRows(favoritesPager.items));
 
   async function ensureAllFavorites() {

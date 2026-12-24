@@ -47,14 +47,14 @@ const MARKER_FILE: &str = "migration.json";
 /// The journal; every file this module writes in the data root starts with
 /// `going-back.`.
 const JOURNAL_FILE: &str = "going-back.json";
-const JOURNAL_PREFIX: &str = "going-back.";
+pub const JOURNAL_PREFIX: &str = "going-back.";
 const JOURNAL_VERSION: u32 = 1;
 /// 2.0's backups of the 1.x config folder: `config.v1-backup-<date>[-<n>]`.
 const BACKUP_PREFIX: &str = "config.v1-backup-";
 const MANIFEST_FILE: &str = "manifest.json";
 const MANIFEST_VERSION: u32 = 1;
 /// Where 2.0's data waits: `v2-set-aside-<date>[-<n>]`.
-const SET_ASIDE_PREFIX: &str = "v2-set-aside-";
+pub const SET_ASIDE_PREFIX: &str = "v2-set-aside-";
 const PARTIAL_SUFFIX: &str = ".partial";
 const COPY_SUFFIX: &str = ".going-back.tmp";
 
@@ -441,6 +441,19 @@ fn read_journal(root: &Path) -> Result<Option<Journal>, String> {
     }
 }
 
+/// The choice of a run that did not finish, for 2.0's first run, which finishes
+/// it with [`apply`] before it takes the data back (BK-D5). A journal that does
+/// not read is left where it is.
+pub fn unfinished(root: &Path) -> Option<Choice> {
+    match read_journal(root) {
+        Ok(journal) => journal.map(|journal| journal.choice),
+        Err(e) => {
+            tracing::warn!("{e}; left as it is");
+            None
+        }
+    }
+}
+
 fn write_journal(root: &Path, journal: &Journal) -> Result<(), String> {
     let bytes = serde_json::to_vec_pretty(journal).map_err(|e| e.to_string())?;
     write_atomic(&root.join(JOURNAL_FILE), &bytes)
@@ -476,6 +489,26 @@ pub fn apply(
     now: SystemTime,
 ) -> Result<PathBuf, String> {
     apply_with(root, config_dir, choice, now, &no_hook)
+}
+
+/// For `migrate.rs`'s tests: a run that stops, as if the process ended, after
+/// `steps` steps.
+#[cfg(test)]
+pub(crate) fn apply_stopping_after(
+    root: &Path,
+    config_dir: &Path,
+    choice: Choice,
+    now: SystemTime,
+    steps: usize,
+) -> Result<PathBuf, String> {
+    let passed = std::cell::Cell::new(0);
+    apply_with(root, config_dir, choice, now, &|_| {
+        if passed.get() == steps {
+            return Err(io::Error::other("stopped"));
+        }
+        passed.set(passed.get() + 1);
+        Ok(())
+    })
 }
 
 fn apply_with(

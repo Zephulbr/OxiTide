@@ -134,6 +134,22 @@ describe("Profiles: the own profile", () => {
   });
 });
 
+describe("Profiles: the filter", () => {
+  it("forgives a typing mistake, unless the own profile is what was typed", async () => {
+    me.profile = { userId: 42, name: "Artits" };
+    render(Profiles, props());
+    await screen.findByText("Artist One");
+    const box = screen.getByLabelText("Search artists");
+    await fireEvent.input(box, { target: { value: "artist onne" } });
+    expect(screen.getByText("Artist One", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByText("Artist One", { ignore: "strong" })).toBeTruthy();
+    expect(screen.queryByText("Own Artist")).toBeNull();
+    await fireEvent.input(box, { target: { value: "artits" } });
+    expect(screen.getByText("Your profile")).toBeTruthy();
+    expect(screen.queryByText("Artist One")).toBeNull();
+  });
+});
+
 describe("Profiles: name order", () => {
   it("lists the artists as an index, the own profile first, and remembers the order", async () => {
     me.profile = { userId: 42, name: "Vee", artistId: 7 };

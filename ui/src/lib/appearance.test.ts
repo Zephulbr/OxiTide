@@ -11,6 +11,7 @@ import {
   defaultRackSettings,
   fontStack,
   resolveAnalyzer,
+  resolveAccent,
   resolveDynamicColor,
   resolveTypeface,
 } from "./appearance.svelte";
@@ -322,6 +323,15 @@ describe("resolveTypeface", () => {
   it("explicit picks always win", () => {
     expect(resolveTypeface("system", "atmosphere")).toBe("system");
     expect(resolveTypeface("custom", "instrument")).toBe("custom");
+  });
+});
+
+describe("resolveAccent", () => {
+  it("reads a config from before the accent had a source", () => {
+    expect(resolveAccent(undefined, "off")).toBe("oxitide");
+    expect(resolveAccent(null, "accent")).toBe("cover");
+    expect(resolveAccent("purple", "full")).toBe("cover");
+    expect(resolveAccent("system", "off")).toBe("system");
   });
 });
 

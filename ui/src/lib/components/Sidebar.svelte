@@ -8,11 +8,12 @@
   import type { Nav } from "../nav.svelte";
   import type { CollectionActions } from "../collectionActions.svelte";
   import type { CollectionTree } from "../collection.svelte";
-  import { menu, type MenuItem } from "../menu.svelte";
+  import { menu, menuButton, type MenuItem } from "../menu.svelte";
   import { capturePill, playPill, type PillSnapshot } from "../navMotion";
   import type { PlaylistActions } from "../playlists.svelte";
   import { dragDrop, dropZone, type DropZone } from "../dragDrop.svelte";
   import { getM3u8Transfer } from "../m3u8Transfer.svelte";
+  import { deletedPlaylists } from "../deletedPlaylists.svelte";
   import { oxitidePlaylists } from "../oxitidePlaylists.svelte";
   import { oxitidePlaylistDropZone, playlistDropKey } from "../playlistDrop";
   import { isOxitidePlaylistRef } from "../refs";
@@ -381,9 +382,13 @@
     return dragDrop.verdict?.ok ? "target" : "refused";
   }
 
+  /// Recently deleted (BK-D18): its row is there while something is in it, or it is open.
+  const binned = $derived(deletedPlaylists.list.length);
+  const binOpen = $derived(nav.route.name === "deleted-playlists");
+
   /// The collapsed rail has room for one icon: it lists the playlists in a menu, pinned first.
-  function openOwnMenu(event: MouseEvent) {
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  function openOwnMenu(button: HTMLElement) {
+    const rect = button.getBoundingClientRect();
     const items: MenuItem[] = [
       ...ownArranged.order.map((p) => ({
         id: p.id,
@@ -410,8 +415,20 @@
             },
           ]
         : []),
+      ...(binned > 0
+        ? [
+            {
+              id: "deleted-playlists",
+              label: t("route.deletedPlaylists"),
+              icon: "trash-2" as const,
+              divider: true,
+              selected: binOpen,
+              run: () => nav.goto({ name: "deleted-playlists" }),
+            },
+          ]
+        : []),
     ];
-    menu.show(rect.right + 4, rect.top, items, event.currentTarget as HTMLElement);
+    menu.show(rect.right + 4, rect.top, items, button);
   }
 </script>
 
@@ -531,10 +548,10 @@
       {#if rail}
         <button
           class="nav-item"
-          class:active={ownOpen !== null}
-          aria-current={ownOpen !== null ? "page" : undefined}
+          class:active={ownOpen !== null || binOpen}
+          aria-current={ownOpen !== null || binOpen ? "page" : undefined}
           aria-haspopup="menu"
-          onclick={openOwnMenu}
+          use:menuButton={openOwnMenu}
           title={t("nav.oxitidePlaylists")}
           aria-label={t("nav.oxitidePlaylists")}
         >
@@ -613,6 +630,19 @@
             <span>{more ? t("nav.showLess") : t("nav.showMore")}</span>
             {#if !more}<span class="more-count tnum" aria-hidden="true">{ownRest.hidden}</span>{/if}
             <Icon name={more ? "chevron-up" : "chevron-down"} size={16} />
+          </button>
+        {/if}
+        <!-- The way into Recently deleted (BK-D18), only while something is in it. -->
+        {#if (binned > 0 || binOpen) && !arrange}
+          <button
+            class="bin"
+            class:active={binOpen}
+            aria-current={binOpen ? "page" : undefined}
+            onclick={() => nav.goto({ name: "deleted-playlists" })}
+          >
+            <Icon name="trash-2" size={16} />
+            <span>{t("route.deletedPlaylists")}</span>
+            <span class="more-count tnum">{binned}</span>
           </button>
         {/if}
       {/if}
@@ -1009,6 +1039,40 @@
     font-size: 12px;
     opacity: 0.8;
   }
+  /* Recently deleted, at the end of the playlists: quieter than one of them. Its icon stands
+     where their covers do. */
+  .bin {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    padding: 7px 9px 7px 7px;
+    border-radius: var(--radius-control);
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 500;
+    text-align: left;
+  }
+  .bin > :global(svg) {
+    flex: none;
+    width: calc(var(--thumb-size) + 14px);
+  }
+  .bin > span:not(.more-count) {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bin:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .bin.active {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--accent);
+  }
   /* A dragged track resting on it: the drop ring and wash, and with motion a fill sweeping
      across it over the spring's dwell before it opens (a closed source's, SB-D5). */
   .more.arming {
@@ -1033,6 +1097,10 @@
     }
   }
   @media (forced-colors: active) {
+    .bin.active {
+      outline: 1px solid Highlight;
+      outline-offset: -1px;
+    }
     .more.arming {
       outline: 2px solid Highlight;
       outline-offset: -2px;

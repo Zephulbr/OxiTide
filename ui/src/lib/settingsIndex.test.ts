@@ -12,7 +12,8 @@ import languagePicker from "./components/settings/LanguagePicker.svelte?raw";
 // The Sources and Storage rows the index points at (T30): their ids are literal in these files.
 import tidalBody from "./components/settings/TidalSourceBody.svelte?raw";
 import localBody from "./components/settings/LocalSourceBody.svelte?raw";
-import libraryBackups from "./components/settings/LibraryBackups.svelte?raw";
+import backups from "./components/settings/Backups.svelte?raw";
+import accentSettings from "./components/settings/AccentSettings.svelte?raw";
 import connectSettings from "./components/settings/ConnectSettings.svelte?raw";
 
 const ctx = { rack: false, studio: false, glass: false, grain: false, glassPanels: false, exclusive: false };
@@ -35,8 +36,9 @@ describe("settings index", () => {
       languagePicker,
       tidalBody,
       localBody,
-      libraryBackups,
+      backups,
       connectSettings,
+      accentSettings,
     ].join("\n");
     const missing = SETTINGS_INDEX.filter(
       (entry) =>
@@ -50,7 +52,7 @@ describe("settings index", () => {
   // Rows only a jump opens (not searchable): each is on a real tab, rendered with a
   // literal id, and not also a search entry (the jump would then have two targets).
   it("gives every jump-only row a real tab and a rendered id", () => {
-    const sources = [settingsView, tidalBody, localBody, libraryBackups].join("\n");
+    const sources = [settingsView, tidalBody, localBody, backups].join("\n");
     for (const row of JUMP_ROWS) {
       expect(SETTINGS_TABS).toContain(row.tab);
       expect(sources).toContain(`id="${row.id}"`);
@@ -86,6 +88,8 @@ describe("searchSettings", () => {
     expect(searchSettings("lamp", ctx)).toEqual([]);
     expect(searchSettings("lamp", { ...ctx, rack: true }).map((e) => e.id)).toContain("rack-lamp");
     expect(searchSettings("dynamic color", { ...ctx, rack: true })).toEqual([]);
+    // The name it had before 2.1 still finds it.
+    expect(searchSettings("dynamic color", ctx)[0].id).toBe("accent-color");
     expect(searchSettings("amoled", ctx)).toEqual([]);
     expect(searchSettings("amoled", { ...ctx, studio: true })[0].id).toBe("studio-tone");
     // Glass is found through Mode until it is on; then its own rows come first.

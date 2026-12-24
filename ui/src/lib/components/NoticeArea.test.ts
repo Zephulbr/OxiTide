@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import type { MigrationNoticeDto, NoticesDto } from "../api";
 import { systemClock } from "../clock.svelte";
+import { dialogs } from "../dialogs.svelte";
 import { createNoticeDismissals } from "../noticeDismissals.svelte";
 
 const mocks = vi.hoisted(() => {
@@ -32,7 +33,7 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: mocks.openUrl }));
 vi.mock("../api", () => ({ api: mocks.api, SOURCE_CHANGED_EVENT: "source_changed" }));
 
 import NoticeArea from "./NoticeArea.svelte";
-import { createMigrationNotice, type MigrationNotice } from "../migrationNotice.svelte";
+import { createMigrationNotice, MIGRATION_NOTICE_MS, type MigrationNotice } from "../migrationNotice.svelte";
 
 const none: NoticesDto = { library: null, local_db: null, tidal_signed_out: false };
 
@@ -57,6 +58,15 @@ function renderArea(
   };
   return { props, ...render(NoticeArea, { props }) };
 }
+
+// jsdom has no Web Animations, which the notice's fade uses. A stub that ends at once.
+beforeAll(() => {
+  Element.prototype.animate ??= function () {
+    const animation = { cancel() {}, onfinish: null as null | (() => void) };
+    queueMicrotask(() => animation.onfinish?.());
+    return animation as unknown as Animation;
+  };
+});
 
 beforeEach(() => {
   mocks.api.getMigrationNotice.mockResolvedValue(null);
@@ -196,7 +206,11 @@ describe("the notice area", () => {
 
 describe("the first-run notice (M7-D7)", () => {
   const backup = String.raw`C:\Users\someone\AppData\Roaming\OxiTide\config.v1-backup-2026-11-29`;
-  const migrated: MigrationNoticeDto = { outcome: "migrated", backup_dir: backup, since: null, skipped: [] };
+  const migrated: MigrationNoticeDto = { outcome: "migrated", backup_dir: backup, since: null, plays_added: 0, skipped: [] };
+  const failed: MigrationNoticeDto = { ...migrated, outcome: "failed" };
+  const partly: MigrationNoticeDto = { ...migrated, skipped: ["history.json", "cache/home.json"] };
+  const MIGRATED =
+    "Your settings, history and queue came over from OxiTide 1.x. A copy of the old data is kept, in case you want to go back to 1.x.";
 
   it("shows nothing when there is nothing to say", async () => {
     renderArea();
@@ -206,64 +220,93 @@ describe("the first-run notice (M7-D7)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("says the data now uses 2.0, with the backup folder as selectable text", async () => {
+  it("says what came over from 1.x and that a copy is kept, with a link and no path", async () => {
     mocks.api.getMigrationNotice.mockResolvedValue(migrated);
-    renderArea();
+    const { props } = renderArea();
     const notice = await screen.findByRole("status");
-    expect(within(notice).getByText("Your OxiTide data now uses 2.0.")).toBeTruthy();
-    expect(within(notice).getByText("A copy of the 1.x data is in this folder:")).toBeTruthy();
-    const path = within(notice).getByText(backup);
-    expect(path.tagName).toBe("CODE");
-    expect(path.classList.contains("path")).toBe(true);
-    expect(within(notice).queryByText(/left as they were/)).toBeNull();
+    expect(within(notice).getByText(MIGRATED)).toBeTruthy();
+    expect(notice.textContent).not.toContain("config.v1-backup");
+    expect(within(notice).queryByText(/couldn't read/)).toBeNull();
+    // The link has done its job: the notice goes, and does not come back at the next start.
+    await fireEvent.click(within(notice).getByRole("button", { name: "Open backups" }));
+    expect(props.onOpenBackups).toHaveBeenCalledOnce();
+    await waitFor(() => expect(mocks.api.dismissMigrationNotice).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.queryByText(MIGRATED)).toBeNull());
   });
 
-  it("says the preview's data was taken over, with the import's date alone", async () => {
+  it("says the preview's data came over, and which settings to change again, by date alone", async () => {
     mocks.api.getMigrationNotice.mockResolvedValue({
       outcome: "adopted",
       backup_dir: backup,
       // Noon UTC, so the date is the same in every zone the tests run in.
       since: "2026-11-20T12:00:00Z",
+      plays_added: 0,
       skipped: [],
     } satisfies MigrationNoticeDto);
     renderArea();
-    const text = await screen.findByText(/OxiTide 2\.0 took over your OxiTide Preview data\./);
-    expect(text.textContent).toContain("changes made in 1.x after Nov 20, 2026 were not carried over.");
-    expect(text.textContent).toContain("You can remove the preview's folder once you are happy.");
-    expect(text.textContent).not.toMatch(/\d:\d\d/);
-    expect(screen.getByText(backup)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Your playlists, settings and history came over from OxiTide Preview. If you changed settings in OxiTide 1.x after Nov 20, 2026, change them again here.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open backups" })).toBeTruthy();
   });
 
   it.each([null, "not a date"])("words the preview's takeover without a date it cannot read: %s", async (since) => {
-    mocks.api.getMigrationNotice.mockResolvedValue({ outcome: "adopted", backup_dir: backup, since, skipped: [] });
+    mocks.api.getMigrationNotice.mockResolvedValue({ outcome: "adopted", backup_dir: backup, since, plays_added: 0, skipped: [] });
     renderArea();
-    const text = await screen.findByText(/OxiTide 2\.0 took over your OxiTide Preview data\./);
-    expect(text.textContent).toContain("changes made in 1.x after the preview first started were not carried over.");
+    const text = await screen.findByText(/came over from OxiTide Preview\./);
+    expect(text.textContent).toContain(
+      "If you changed settings in OxiTide 1.x after you first opened the preview, change them again here.",
+    );
   });
 
-  it("warns as an alert when the move failed, with the copy's folder when there is one", async () => {
-    mocks.api.getMigrationNotice.mockResolvedValue({ outcome: "failed", backup_dir: backup, since: null, skipped: [] });
+  const back = "Your OxiTide 2.0 playlists, settings and sources are back, as you left them on Nov 20, 2026.";
+  it.each([
+    [0, back],
+    [1, `${back} 1 play from 1.x since then was added to your history.`],
+    [12, `${back} 12 plays from 1.x since then were added to your history.`],
+  ])("says 2.0's own data is back, with the %i plays made in 1.x since", async (plays_added, text) => {
+    mocks.api.getMigrationNotice.mockResolvedValue({
+      outcome: "taken_back",
+      backup_dir: backup,
+      since: "2026-11-20T12:00:00Z",
+      plays_added,
+      skipped: [],
+    } satisfies MigrationNoticeDto);
     renderArea();
+    const notice = await screen.findByRole("status");
+    expect(within(notice).getByText(text)).toBeTruthy();
+    expect(within(notice).getByRole("button", { name: "Open backups" })).toBeTruthy();
+  });
+
+  it("warns as an alert when the move failed, and stays when its copy is looked at", async () => {
+    mocks.api.getMigrationNotice.mockResolvedValue(failed);
+    const { props } = renderArea();
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(
-      "OxiTide couldn't finish moving your data to 2.0 and is using the 1.x data as it was. It will try again next time it starts.",
+      "OxiTide couldn't update your data for 2.0, so it's using your 1.x data for now. It will try again the next time you start it.",
     );
-    expect(within(alert).getByText(backup)).toBeTruthy();
+    await fireEvent.click(within(alert).getByRole("button", { name: "Open backups" }));
+    expect(props.onOpenBackups).toHaveBeenCalledOnce();
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(mocks.api.dismissMigrationNotice).not.toHaveBeenCalled();
   });
 
-  it("shows no folder for a failure before the backup completed", async () => {
-    mocks.api.getMigrationNotice.mockResolvedValue({ outcome: "failed", backup_dir: null, since: null, skipped: [] });
+  it("offers no backups for a failure before the copy was made", async () => {
+    mocks.api.getMigrationNotice.mockResolvedValue({ ...failed, backup_dir: null });
     renderArea();
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("OxiTide couldn't finish moving your data to 2.0");
-    expect(within(alert).queryByText("A copy of the 1.x data is in this folder:")).toBeNull();
-    expect(alert.querySelector("code")).toBeNull();
+    expect(alert.textContent).toContain("OxiTide couldn't update your data for 2.0");
+    expect(within(alert).queryByRole("button", { name: "Open backups" })).toBeNull();
   });
 
-  it("lists the files that were left as they were", async () => {
-    mocks.api.getMigrationNotice.mockResolvedValue({ ...migrated, skipped: ["history.json", "cache/home.json"] });
+  it("lists the files that could not be read", async () => {
+    mocks.api.getMigrationNotice.mockResolvedValue(partly);
     renderArea();
-    expect(await screen.findByText("These files were left as they were: history.json and cache/home.json.")).toBeTruthy();
+    expect(
+      await screen.findByText("OxiTide couldn't read these files, so they weren't brought over: history.json and cache/home.json."),
+    ).toBeTruthy();
   });
 
   it("Dismiss records the dismissal and hides the notice", async () => {
@@ -272,7 +315,7 @@ describe("the first-run notice (M7-D7)", () => {
     const notice = await screen.findByRole("status");
     await fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(mocks.api.dismissMigrationNotice).toHaveBeenCalledOnce());
-    expect(screen.queryByText("Your OxiTide data now uses 2.0.")).toBeNull();
+    await waitFor(() => expect(screen.queryByText(MIGRATED)).toBeNull());
     expect(mocks.api.libraryDismissWarning).not.toHaveBeenCalled();
   });
 
@@ -283,17 +326,17 @@ describe("the first-run notice (M7-D7)", () => {
     await fireEvent.click(within(await screen.findByRole("status")).getByRole("button", { name: "Dismiss" }));
     const error = await screen.findByRole("alert");
     expect(error.textContent).toContain("disk full");
-    expect(screen.queryByText("Your OxiTide data now uses 2.0.")).toBeNull();
+    await waitFor(() => expect(screen.queryByText(MIGRATED)).toBeNull());
   });
 
   it("is asked for once per start, so a remount (mini mode) does not ask again", async () => {
     mocks.api.getMigrationNotice.mockResolvedValue(migrated);
     const migration = migrationStore();
     const first = renderArea({ migration });
-    await screen.findByText("Your OxiTide data now uses 2.0.");
+    await screen.findByText(MIGRATED);
     first.unmount();
     renderArea({ migration });
-    expect(await screen.findByText("Your OxiTide data now uses 2.0.")).toBeTruthy();
+    expect(await screen.findByText(MIGRATED)).toBeTruthy();
     expect(mocks.api.getMigrationNotice).toHaveBeenCalledOnce();
     expect(mocks.api.getNotices).toHaveBeenCalledTimes(2);
   });
@@ -304,7 +347,98 @@ describe("the first-run notice (M7-D7)", () => {
     renderArea();
     await screen.findByText("TIDAL is signed out.");
     const rows = await screen.findAllByRole("status");
-    expect(rows[0].textContent).toContain("Your OxiTide data now uses 2.0.");
+    expect(rows[0].textContent).toContain(MIGRATED);
     expect(rows[1].textContent).toContain("TIDAL is signed out.");
+  });
+
+  describe("goes away by itself", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function shown(dto: MigrationNoticeDto) {
+      mocks.api.getMigrationNotice.mockResolvedValue(dto);
+      const view = renderArea();
+      await vi.advanceTimersByTimeAsync(0);
+      return { ...view, notice: view.container.querySelector<HTMLElement>(".notice")! };
+    }
+    const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+    const gone = () => screen.queryByText(MIGRATED) === null;
+
+    it("after 8 seconds, for good", async () => {
+      expect(MIGRATION_NOTICE_MS).toBe(8000);
+      await shown(migrated);
+      await wait(7900);
+      expect(gone()).toBe(false);
+      expect(mocks.api.dismissMigrationNotice).not.toHaveBeenCalled();
+      await wait(200);
+      expect(gone()).toBe(true);
+      expect(mocks.api.dismissMigrationNotice).toHaveBeenCalledOnce();
+    });
+
+    it("saying nothing when that could not be recorded: the next start shows it again", async () => {
+      mocks.api.dismissMigrationNotice.mockRejectedValue("io: disk full");
+      await shown(migrated);
+      await wait(8100);
+      expect(gone()).toBe(true);
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("not while it is pointed at or focused, and then with the time it had left", async () => {
+      const { notice } = await shown(migrated);
+      await wait(5000);
+      await fireEvent.pointerEnter(notice);
+      await wait(60_000);
+      expect(gone()).toBe(false);
+      await fireEvent.focusIn(notice);
+      await fireEvent.pointerLeave(notice);
+      await wait(60_000);
+      expect(gone()).toBe(false);
+      await fireEvent.focusOut(notice);
+      await wait(2900);
+      expect(gone()).toBe(false);
+      await wait(200);
+      expect(gone()).toBe(true);
+    });
+
+    it("not under a dialog, such as the Welcome screen of the same start", async () => {
+      const close = dialogs.register();
+      await shown(migrated);
+      await wait(60_000);
+      expect(gone()).toBe(false);
+      close();
+      await wait(7900);
+      expect(gone()).toBe(false);
+      await wait(200);
+      expect(gone()).toBe(true);
+    });
+
+    it("not while the window is hidden", async () => {
+      const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+      try {
+        await shown(migrated);
+        await wait(60_000);
+        expect(gone()).toBe(false);
+        hidden.mockReturnValue(false);
+        document.dispatchEvent(new Event("visibilitychange"));
+        await wait(8100);
+        expect(gone()).toBe(true);
+      } finally {
+        hidden.mockRestore();
+      }
+    });
+
+    it.each([
+      ["a failure", failed],
+      ["files that could not be read", partly],
+    ])("never with bad news: %s", async (_, dto) => {
+      const { notice } = await shown(dto);
+      await wait(600_000);
+      expect(notice.isConnected).toBe(true);
+      expect(mocks.api.dismissMigrationNotice).not.toHaveBeenCalled();
+    });
   });
 });

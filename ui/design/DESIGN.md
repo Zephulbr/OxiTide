@@ -78,7 +78,10 @@ left; a muted `.count` and the tools on the right, all 38px tall. Tools come fro
 family — `.search-input` for search/filter, `SortSelect` for sort, `.tool-btn` (icon +
 label) for actions — never mixed with round icon buttons in the same row. In-list filters
 (track lists, Artists, Albums, Playlists) fold case, accents and punctuation
-(`lib/searchText.ts`): "ac dc" finds AC/DC. The collection grids (Albums, Playlists,
+(`lib/searchText.ts`): "ac dc" finds AC/DC. When nothing has what was typed, a filter shows the rows for
+the closest name in the list ("metalica": Metallica) under one line, `Corrected.svelte`: "Showing results for
+**Metallica**", 13px in `--text-muted` with the name in `--text` at 600. Explore says it the same way, for TIDAL's
+correction and for a source's own. The collection grids (Albums, Playlists,
 Profiles) put their filter box (`.search-input.page-filter`, 240px, giving way first down to
 140px) just before the sort menu; the count under the title stays the collection's, and a
 query that matches nothing shows a muted line in the grid's place. Albums match title or
@@ -180,7 +183,9 @@ stacks (`.col`; two where 520px each fit, about 1060px of content, else one; `.w
 both). Stacks keep a constant height: controls that do not apply are disabled, not removed
 (EQ bands, ReplayGain sliders, AutoMix). The shorter stack's cards share the leftover height
 evenly, each spreading it across its rows, so both columns always end on one line — when
-adding a card, put it in the shorter stack. The page header carries a settings search
+adding a card, put it in the shorter stack. In System the right stack
+(`.beside`: Updates, Troubleshooting) comes between the two cards left of it, so Updates is at the top right in two
+columns and still second in one (owner, 2026-12-23). The page header carries a settings search
 (`SettingsSearch`, a combobox over `lib/settingsIndex.ts`): results name the tab and card, and
 choosing one opens the tab, scrolls the row to the middle, rings it briefly and focuses its
 control. Every searchable row carries `id="…"` (rendered as `data-setting`); **a new setting
@@ -462,7 +467,8 @@ on hover); in Rack only (`appearance.vinylRecords`) it is a **record** (portrait
 vinyl disc; `--vinyl*` material tokens, black in every theme). Hover only zooms the image inside
 its circle and underlines the name like a `NameLink` (no card wash or lift). Dates have no
 letters, so the grid has none. **Name A–Z and Z–A** (Local's default) are an index with a panel
-(`ArtistIndex`): a 300px list on the left and the panel beside it, 24px apart; below 760px of page
+(`ArtistIndex`): a 300px list on the left and the panel beside it, 24px apart, running to the page's
+right edge under the header's controls (2026-12-22; it stopped at 880px before); below 760px of page
 (the queue dock on a small window) the panel gives way and the list stands alone. The list's
 sections each have their letter in a 34px column of its own, so letters never collide whatever
 the window: the display face at 800, 22px, `--text` at 40%, sticky 8px from the top while its
@@ -486,13 +492,24 @@ closes; picking scrolls the section to the top and focuses its first artist. The
 (`ArtistSpotlight`), sticky 16px from the top, is the artist page hero at panel size: the
 palette tint (Dynamic colour), the blurred photo (backdrop art) and the scrim, under a 140px
 portrait, the "Artist" kicker (11px 700, 0.14em, uppercase), the name in the display face at
-34px, Local's counts (13px `--text-muted`), and Play (`--accent`), Shuffle and Open as 34px
-pills. Under them its albums, uncropped (60px covers, two across, one under 420px of panel),
-then three tracks: the user's most played for Local (from the play history, with each one's play
-count), TIDAL's top tracks for TIDAL (with their length). Small headings are 11px 700 uppercase
+34px, Local's counts (13px `--text-muted`; tracks alone for an artist with no album of its own),
+and Play and Shuffle as the header's raised keys (§2.19) at 40px, with Open as quiet text beside
+them. Under them its albums, uncropped (60px covers, two across, one under 420px of panel, a lone
+album over the row): up to eight, Local's oldest first, then *View all*. Its tracks are the user's
+most played for Local once three have been played (from the play history, with each one's play
+count), before that simply its tracks, album by album from the oldest; TIDAL's top tracks for TIDAL.
+From 1020px of panel (a container query) the tracks stand in a second column of equal width, 40px
+apart, level with the kicker; as many as reach about as low as the albums (7, 9, 11 or 14 for one to
+four rows of albums). Narrower, they go under the albums, and the panel keeps to four albums and
+seven tracks. With one album the rows leave out its name. Small headings are 11px 700 uppercase
 `--text-muted`. While an artist's albums load, four quiet 68px placeholders hold their place.
-Play plays TIDAL's top tracks, or every Local track of the artist in album order; a track plays
-from itself. An artist with no picture but four album covers of its own (Local) shows them as a
+Play plays TIDAL's top tracks, or every Local track of the artist in the panel's order; a track plays
+from itself. **Opening** an artist (Open, *View all* on Local, or its row) grows the panel into the
+artist page's header over 440ms (Now Playing's morph curve): the portrait, the kicker, the name, Play
+and Shuffle travel to their places there, the panel's albums and tracks dissolve in the first 130ms,
+and what only the page has (the counts, the bio, the heart, the shelves) fades in after 170ms. With
+reduced motion, or no panel on screen, the page arrives as any other.
+An artist with no picture but four album covers of its own (Local) shows them as a
 2×2 collage in the circle instead of one cropped cover, with a gap between the covers (2.4% of
 the portrait, at least 1px, the room's `--bg`) so they read as four records; and so does its
 page's 260px portrait (`ArtistHero`'s `covers`); the hero's blurred backdrop and tint keep the
@@ -1111,9 +1128,9 @@ branches on mode.
     underline on hover). Its subfolders are 52px rows: a 40px cover or the `folder` mark, the name
     in `--text` with its counts under it, and an *Album* pill (`disc-3`) when the whole folder is
     one album. The page has the other Local pages' 24px side padding.
-- **Local list toolbar**: the page title, then the count in `--text` at 62%, then the filter box,
-  then the genre and sort selects (the shared `SortSelect`). On the artists page, *Show all artists* is a pill with a
-  1px `--line` outline; when on, it takes the accent tint of the nav's current item.
+- **Local list toolbar**: the page title over the count in `--text` at 62%, then the filter with its
+  genres (§2.13a), then the sort select (the shared `SortSelect`). The artists page lists everyone, the artists
+  credited only on tracks included.
 - **Empty state**: the shared `EmptyState`. Its action is the set-up entry while no folder is set up.
 - **Search scope for Local**: the same switch and blocks as TIDAL's (§2.1). Local's state lines read
   "Drive not connected" (unavailable), "Local is not set up yet." with *Set up Local* (needs setup), or
@@ -1143,17 +1160,20 @@ shell around them. Nothing here branches on mode; every surface reads the semant
   and the sign-in controls. It is 440px at most, with a 48px gap above it.
 - **Notice area** (`lib/components/NoticeArea.svelte`): one quiet strip at the top of the window,
   centred, 560px at most, `position: fixed`, so a notice never moves a page's height. Each notice
-  is a `--surface-2` row with `--shadow-panel` and a 1px border in its tone: `--accent` for
-  information, `--warning` for a problem. Its links are `--accent` text, underlined, and its
-  dismiss button is a 24px icon button. It is hidden in the mini player and during onboarding
-  and the login.
+  is the toasts' glass, so the page behind it never shows through sharply: `--surface-3` under the
+  `--edge-lit` rim, `blur(var(--glass-blur))`, with `--shadow-panel`. Its tone is on the icon
+  alone: `--accent` for information, `--warning` for a problem. Its links are `--accent` text,
+  underlined, and its dismiss button is a 24px icon button. It is hidden in the mini player and
+  during onboarding and the login.
 - **First-run notice** (V2 M7, M7-D7; `lib/migrationNotice.svelte.ts`): the release build's one-time
   word on the 1.x data is the first row of the notice area, in the same row style (information
-  tone, or warning when the move failed). The backup folder sits on its own line under its sentence
-  as a selectable path, styled as Settings' cache folder: a `--surface-1` block on a `--line` border
-  with `--radius-control`, 12.5px `--text-muted`, wrapping anywhere, `user-select: all` (one click
-  selects the whole path). There is no *Open folder* button: the app has no command that opens a
-  folder.
+  tone, or warning when the move failed). It says what came over in everyday words, and *Open
+  backups* leads to Settings → Storage, where *Earlier OxiTide data* lists the 1.x copy; it shows no
+  path. Good news goes away by itself after 8 seconds (a 240ms fade up by 8px, none with reduced
+  motion), for good. The time counts only while the notice can be read: not under a dialog (Welcome
+  opens over it at the same start), not in a hidden window, and not while it is pointed at or holds
+  the focus. *Open backups* ends it too. Bad news, a failed move or files that could not be read,
+  stays until it is closed.
 
 ### 2.9 Sources and backups (V2 M4, T30)
 
@@ -1207,12 +1227,26 @@ are a Storage section. Nothing here branches on mode; each element reads the sem
   back. No switch for an SSD that says so, a card or stick, an internal, network or unknown drive, or a
   drive that is away (its mark is kept). Rows without the switch keep their one-line shape. Onboarding's
   list never shows it.
-- **Backups list** (`settings/LibraryBackups.svelte`): one row per set, 13px by 18px padding, split
-  by `--line`. The date is weight 550, the reason `--text` at 13px, and the counts and app version
-  12.5px `--text-muted`. An unreadable set's problem is 12.5px `--warning`, with no *Restore…*.
-- **Restore dialog**: the shared `Modal`. Its checkbox is `--text-muted`; *Restore and restart* is the
-  danger button. A refused restore shows the warning notice and *Retry* replaces the confirm label.
-  While a restore runs its buttons are off and Escape does nothing.
+- **Backups** (`settings/Backups.svelte`, `EarlierData.svelte`, both over `BackupRow.svelte`; spec
+  `2026-12-19-oxitide-backups-and-going-back-design.md`): a row is a 30px icon square, a weight 600 line
+  that says what the backup is, a 12.5px `--text-muted` line of facts, then a lock, one button and the
+  menu. The icon says the kind and is never a trash can: `calendar-clock` for a daily one on
+  `--surface-2`, `bookmark` (before a change) and `save` (made by you) on an accent 14% square. The
+  first row is `--success` with a check, or `--warning` while a problem stands. Rows have no rules
+  between them; `--line` separates the first row from the list. A lock's reason is its label, its
+  tooltip and a line of its own in the menu, at full strength under the disabled *Delete…*. The text
+  the info button opens is a `--surface-float` bubble over the list.
+- **Restore dialog** (`settings/RestoreDialog.svelte`): the form `Modal` at 560px, one part per row with
+  `--line` between rows and no box around them. A part that would change something has a native check
+  box; the others have a dash there and a muted title. *Put everything back…* sits behind *More
+  options…* under a `--line`, and turns the same dialog into its confirmation: what goes with a
+  `--danger` cross, what comes back with a `--success` arrow. While it works its buttons are off and
+  Escape does nothing. A backup taken before a deletion opens on that playlist alone, and *Restore
+  something else from this backup* is the neutral `Button` under its text, with a `chevron-down` after it
+  in place of an ellipsis (owner, 2026-12-23: as plain text it did not look like a button; it opens a list).
+- **Recently deleted** (`views/DeletedPlaylists.svelte`): 44px covers, a weight 600 name over the dates.
+  Its row in the sidebar is quieter than a playlist (13px, `--text-muted`, the icon where the covers
+  are) and is there only while something is in it.
 - **Mark a problem** (preview builds only; `MarkProblemDialog.svelte`, plan
   `2026-11-30-v2-preview-field-log.md`): the shared `Modal`. A `--text-muted` line says the moment
   is already marked, then a three-row textarea (`--surface-2`, 1px `--line`, `--radius-control`)
@@ -1475,24 +1509,33 @@ renders like any Local page, in the semantic tokens and the shared controls; no 
 
 ### 2.13a Genres in Local's lists (2026-12-23)
 
-- **Tracks** (`GenreTagFilter`): everything is in the field, and nothing opens over the list (owner, 2026-12-23).
-  - **Width**: 300px at rest. Used (focused, or with text or a tag in it) it widens once, to at most 720px
-    (`--dur-state`), and stays so; *Sort* keeps the toolbar's right end.
-  - **Offers**: typing filters by title and artist as everywhere, and the genres that have the words stand beside the text,
-    each a 26px chip, 7px round, **dashed** in 45% accent, with its number of tracks. The lit one has a full accent
-    outline and a `Tab` keycap on accent; where its name starts with the text, the rest of it stands after the text in
-    `--text-muted`. Three or four are in view. The row slides under the arrows, an edge it goes past fades
-    over 22px, and with more than three a counter ("2/12" and a chevron, 11.5px) says where the lit one is; a click on
-    it lights the next.
-  - **Tags**: a genre taken is a **solid** chip at the field's right end, behind a 1px line, so the text always
-    starts at the left; more tags than fit take a line of their own, still at the right. 28px, 7px round, on 17% accent
-    with a 55% accent outline, and a 20px × button. Every tag narrows the list, and what is offered next is what
-    goes with those already there.
-  - **Keys**: Tab takes the lit genre, and only while one is offered; ↑ ↓ light another, round the ends, as ← → do with
-    the caret at the text's end; Enter and Escape keep the words and put the offers away until the next letter or
-    arrow; Backspace in the empty field takes the last tag away.
-- **Albums**: the genre menu (`SortSelect` with `search`) has a field on top that narrows it, the genre of that very name
-  first, and each genre's number of albums at the row's end in 12px `--text-muted`. The options scroll under the field at 380px.
+- **One filter field** on Local's Tracks, Albums and Artists (`GenreTagFilter`; owner, 2026-12-23, after two earlier
+  ones): Explore's search in small. TIDAL's lists keep their plain field, because their songs carry no genre.
+  - **Header** (app.css `.page-head.with-lip`): the field and the page's other tools stand on the title's own line. The
+    lip hangs beside the summary and into the header's 24px margin, so one row of genres moves nothing below. On Tracks
+    the *Sort* key, *Now playing*, shuffle and play are there too; a sort's chips take a line of their own under it.
+  - **Field**: 38px high, 230px wide at rest and a plain field; used (focused, or with text or a tag in it) it widens
+    once, to at most 420px. No mark and no source colour: those belong to Explore, where the sources meet (owner).
+  - **Lip** (`LipOutline`): field and lip are one well (§2.19) cut from one shape, as Explore's, with every field's
+    1.5px accent ring and a soft accent light behind (32%, 22px blur, at 60%; 35% behind the panel). On focus the field widens over
+    `--dur-view` and the lip follows half a `--dur-state` later; closing runs the other way round.
+  - **Offers**: a row of 26px pills (round as the keys on Explore's lip; owner), **dashed** in 45% accent, each with how many of the page's rows it leaves,
+    the largest first, or those the text names; for words that name none the lip goes in, and it is a plain filter.
+    The lit one has a full accent outline and a `Tab` keycap. An
+    edge the row goes past fades over 22px; with more than three, the field's right end says how many
+    ("2/12", 11.5px) and has a chevron.
+  - **All genres** (the chevron): the lip slides out to the field's sides and the steps straighten into one panel. Names
+    on the left, numbers on the right, in columns of at least 126px and 28px rows, seven of them at most; more fade
+    out at the bottom, with no scroll bar. The lit one is a pill on 17% accent. Only this moves the list.
+  - **What Tab adds** stands in the field in `--text-muted`: the rest of the name after the text that starts it, all of it
+    after a 12px `arrow-right` where the text is a word further in, or the name alone in the empty field.
+  - **Tags**: a genre taken is a **solid** pill at the field's right end, so the text always starts at the left. 28px,
+    on 17% accent with a 55% accent outline, and a 20px × button. They keep to one line and at most 62% of the
+    field; earlier ones fade out at the left. What is offered next is what goes with those already there.
+  - **Keys**: nothing is lit until a letter, an arrow or the chevron asks, so Tab passes through the field. Tab takes the
+    lit genre; ↑ ↓ light another, by the columns in the panel, as ← → do with the caret at the text's end; Enter and
+    Escape keep the words and close the lip until the next letter, arrow or click; Backspace in the empty field takes
+    the last tag away.
 - **Search** (`GenreHits`): the genres that have the word as raised keys with their number of songs, above the songs; one
   opens Tracks with that genre as a tag.
 
@@ -2004,7 +2047,7 @@ An option gets a picture when the picture says it faster than words. Two forms, 
   name, for a look. The same radio group, keys (`lib/choiceKeys.ts`), well and sliding plate as
   `Segmented`; 6px between tiles, 5px 5px 7px round them, the plate at `--radius-control`.
   *Compact* tiles sit beside the row's text, at most 300px together (Cover shape); the others share the row's width
-  (Mode, Tone, Dynamic color). An option's `hint` is its tooltip.
+  (Mode, Tone, Accent color). An option's `hint` is its tooltip.
 - **One preview beside its controls** (`settings/Preview.svelte` with a `PreviewPick` per setting):
   a sunken well (170 to 300px, 8px padding; *bare* has none) and the names and controls in two shared
   columns, under the well once the row is too narrow. Settings that change the same thing share one:
@@ -2032,8 +2075,10 @@ An option gets a picture when the picture says it faster than words. Two forms, 
   - Cover shape is Now Playing in the same small window: the cover over its title, five lyric lines
     with one lit, the player bar in its set style, no sidebar.
   - Tone's tiles are dark in the light theme too, because the tones are the dark theme's.
-  - Dynamic color's cover is a fixed two-colour stand-in (`--source-local`, `--source-tidal`), so its
-    three tiles differ whatever plays. Full differs from Accent-only in the quality label alone.
+  - Accent color's four tiles (`ColorStrip`) are a title, the quality label and the seek bar in that
+    accent, with a square that says where it comes from: a fixed two-colour cover (`--source-local`,
+    `--source-tidal`), a monitor, the colour wheel, the brand's dot. System and Custom are drawn in the
+    fitted colour, as the page would be. *Second color* off turns the cover tile's label to the brand's.
   - Crossfade is two tracks and one seam, 16 units a second in a 520-unit box, with the engine's
     equal-power curves; ReplayGain is two albums of three tracks (`lib/settingsPictures.ts`).
 - Contrast themes: the wells and pictures keep their colours (the page's tokens are system colours
@@ -2043,7 +2088,7 @@ An option gets a picture when the picture says it faster than words. Two forms, 
   with glass its panels have their real fill and blur at the picture's scale, and the grain. Moving Panel
   dim or Panel blur outlines the glass panels in the accent and opens the hover sidebar if that is on.
 - **Rows that belong to a mode open and close in place** (2026-12-22, owner; `lib/expand.ts`): Material,
-  Tint, Tone, Dynamic color, Grain, Panel dim and Panel blur grow from nothing in 280ms, or shrink to it, and what is
+  Tint, Tone, Accent color and what belongs to its choice, Grain, Panel dim and Panel blur grow from nothing in 280ms, or shrink to it, and what is
   below glides with them; the content fades in once there is room. Reduced motion makes it immediate. To
   keep it at the display's rate the rows start 50ms after the change, the cover colours' 1200ms fade
   waits until they have settled, and the buttons take their new text colour at once
@@ -2061,7 +2106,7 @@ as a cover's does).
   the window's. Where it reaches up to the caption buttons it keeps clear of them. A press beside it closes it.
 - **Start:** the title (44/750) and one line at the left, the accent key *Show me around* and *Close* at the right. The
   **stack** is History's album fan at a larger size: each sleeve behind the front one 8% smaller and 12% dimmer, as wide
-  as the panel (307px a side at its largest) and shorter when that is short. Pointing opens the stack a little and brings a
+  as the panel (276px a side at its largest, with six) and shorter when that is short. Pointing opens the stack a little and brings a
   sleeve forward (380ms); leaving closes it around that one. Sleeves are drawn art with square corners, as albums have,
   dealt out from a pile at first (680ms). Under it one caption, the front feature's: its name (26 display, 21 in a small
   panel) over one line (17, or 15), both in `--text`. All captions share one place, so longer words move nothing; the old
@@ -2075,10 +2120,15 @@ as a cover's does).
   steps, set like lyrics: 21px/700, or 17, the lit one at full strength, the others at 60%. The steps play one after another (at least 3.2s each) until a click
   or a key. In a sketch only what works is lit; the rest is dimmed to 38%. One accent key a page (*try it*; on the last page *Get started*). Where
   the shell has no such part (Rack), a muted line with an `info` icon says where it is, in that key's place.
+- **Mixes** has the sidebar (Local open, *Mixes* lit as the open page) and, under the words, a row of four mix cards
+  (`MixCover`'s mosaic and `FlowCover`) or the opened mix's header (its cover, title and *Save as playlist*; Play and
+  Shuffle dimmed, as icons only: their words need the room in many languages). The words keep that height (`--shelf`,
+  172px, or 110 in a small panel) clear. New picks
+  change the covers one after another (420ms, 70ms apart).
 - **The line:** 1.5px accent from the lit step to a ring round the part (1.5px at 85%, 9% fill), drawn in 340ms, ending
   in an open arrow turned the way the line arrives. It never crosses the steps' text or an open menu, and stays on
   its part while that moves or scrolls.
-- **The small stack:** 54px sleeves in the top right corner, the same elements in one transform (560ms). A record out of
+- **The small stack:** 54px sleeves in the top right corner, 19px of each other one showing, the same elements in one transform (560ms). A record out of
   its sleeve means "this page is open", like the sidebar's "now playing": only that sleeve's is out, and none on the
   start. Pointing at another lifts it 14% and turns *Up next* into *Go to*. *Up next* is a raised key with a chevron.
 - Reduced motion: no deal, no glides, the line at once; the steps still change what they show. Contrast themes: no room,

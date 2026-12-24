@@ -133,6 +133,7 @@
   "filter.tracks": "곡 필터",
   "filter.clear": "필터 지우기",
   "filter.loadingAll": "모든 곡을 불러오는 중…",
+  "filter.corrected": "다음 검색어의 결과를 표시합니다: {query}",
   "filter.noMatch": "일치하는 곡 없음: “{filter}”",
   "filter.albums": "앨범 필터",
   "filter.artists": "아티스트 필터",

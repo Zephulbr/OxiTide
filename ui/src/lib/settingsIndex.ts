@@ -85,7 +85,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   e("glass-material", "appearance", "settings.section.lookAndFeel", "settings.glassMaterial.label", "settings.keywords.glassMaterial", "glass"),
   e("glass-tint", "appearance", "settings.section.lookAndFeel", "settings.glassTint.label", "settings.keywords.glassTint", "glass"),
   e("studio-tone", "appearance", "settings.section.lookAndFeel", "settings.studioTone.label", "settings.keywords.studioTone", "studio"),
-  e("dynamic-color", "appearance", "settings.section.lookAndFeel", "settings.dynamicColor.label", "settings.keywords.dynamicColor", "notRack"),
+  e("accent-color", "appearance", "settings.section.lookAndFeel", "settings.accent.label", "settings.keywords.accent", "notRack"),
   e("grain", "appearance", "settings.section.lookAndFeel", "settings.grain.label", "settings.keywords.grain", "grain"),
   e("language", "appearance", "settings.section.languageAndText", "settings.language.label", "settings.keywords.language"),
   e("typeface", "appearance", "settings.section.languageAndText", "settings.typeface.label", "settings.keywords.typeface"),
@@ -158,7 +158,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   e("history-record", "storage", "settings.section.listeningHistory", "settings.historyRecord.label", "settings.keywords.historyRecord"),
   e("history-max", "storage", "settings.section.listeningHistory", "settings.historyMaxLabel", "settings.keywords.historyMax"),
   e("history-clear", "storage", "settings.section.listeningHistory", "settings.historyClear.label", "settings.keywords.historyClear"),
-  e("library-backups", "storage", "settings.section.libraryBackups", "settings.section.libraryBackups", "settings.keywords.libraryBackups"),
+  e("library-backups", "storage", "backups.title", "backups.title", "settings.keywords.libraryBackups"),
 
   e("close-to-tray", "system", "settings.section.windowAndStartup", "settings.closeToTray.label", "settings.keywords.closeToTray"),
   e("start-mini", "system", "settings.section.windowAndStartup", "settings.startMini.label", "settings.keywords.startMini"),

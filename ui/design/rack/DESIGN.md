@@ -334,8 +334,9 @@ so it sits on the glass like the other shelves.
 
 Same structure as every mode. Segmented choices → key trays; toggles → single key
 labelled On/Off; ranges → horizontal faders with a VFD value; text inputs, selects and
-read-only values (device, cache use, hotkeys) → VFD readouts (the Tracks filter with its genres is one
-VFD window, field and all; the ending Tab would add is its text at 45%). Rack group in Appearance:
+read-only values (device, cache use, hotkeys) → VFD readouts (Local's filter with genres
+is one VFD window: no outline, light or fillets, its genres a second line of the display as wide as the field, and the
+ending Tab would add its text at 45%. The headers are shorter here, so that line moves the list by 19px). Rack group in Appearance:
 Deck face, Amp meters, Lamp colour (keys whose bars glow in their own colour; Cover's bar
 is a hue sweep), EQ unit, Lamp brightness.
 

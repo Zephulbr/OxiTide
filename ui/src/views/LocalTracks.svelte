@@ -1,21 +1,24 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { api, type TrackSummary } from "../lib/api";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Icon from "../lib/components/Icon.svelte";
   import GenreTagFilter from "../lib/components/GenreTagFilter.svelte";
+  import Loading from "../lib/components/Loading.svelte";
   import TrackTable from "../lib/components/TrackTable.svelte";
   import type { Favorites } from "../lib/favorites.svelte";
   import { createPagedList } from "../lib/libraryPager.svelte";
   import { LOCAL_SOURCE, libraryErrorMessage } from "../lib/localLibrary";
   import { playLocalRows } from "../lib/localPlayback";
-  import type { Nav } from "../lib/nav.svelte";
+  import { genreListRoute, type Nav } from "../lib/nav.svelte";
   import type { Player } from "../lib/player.svelte";
   import type { PlaylistActions } from "../lib/playlists.svelte";
   import type { PlayFrom } from "../lib/playSource.svelte";
   import type { TrackRow } from "../lib/rows";
   import { tagEditor } from "../lib/tagEditor.svelte";
   import type { Toasts } from "../lib/toasts.svelte";
+  import { perf } from "../lib/perf.svelte";
+  import { perfHooks } from "../lib/perfHooks";
   import { createTrackView, visibleIndexOf } from "../lib/trackView.svelte";
   import { t } from "../lib/i18n.svelte";
   import { joinNames } from "../lib/tagHealthIssues";
@@ -80,7 +83,23 @@
   });
 
   // The tag editor saved files: the list is read again (its titles, order and genres may have changed).
-  $effect(() => tagEditor.onSaved(() => untrack(restart)));
+  let saves = $state(0);
+  $effect(() =>
+    tagEditor.onSaved(() => {
+      saves += 1;
+      untrack(restart);
+    }),
+  );
+
+  $effect(() => {
+    if (!perf.active) return;
+    perfHooks.toggleViewSort = (key) => view.toggleSort(key);
+    perfHooks.listReady = () => list.done && !view.preparing;
+    return () => {
+      delete perfHooks.toggleViewSort;
+      delete perfHooks.listReady;
+    };
+  });
 
   async function playFrom(index: number) {
     const clicked = view.items[index];
@@ -98,40 +117,50 @@
   }
 </script>
 
-{#snippet filterBar()}
-  <GenreTagFilter
-    {view}
-    tags={genres}
-    load={(within) => api.libraryGenres(LOCAL_SOURCE, within)}
-    onTags={(next) => nav.replace(next.length === 0 ? { name: "local-tracks" } : { name: "local-tracks", genres: next })}
-  />
+{#snippet header(tools: Snippet)}
+  <header class="page-head with-lip">
+    <div class="title-block">
+      <h2>{t("route.tracks")}</h2>
+      <span class="summary tnum">
+        <!-- A word filters the rows that are there; the tags are the library's own count. -->
+        {t("common.trackCount", { count: view.filter.trim() !== "" && list.done ? view.items.length : list.total })}
+        {#if view.preparing}<Loading label={t("filter.loadingAll")} />{/if}
+        {#if view.error}{view.error} <button type="button" class="retry" onclick={() => view.retry()}>{t("common.retry")}</button>{/if}
+      </span>
+    </div>
+    <GenreTagFilter
+      value={view.filter}
+      onText={(text) => view.setFilter(text)}
+      tags={genres}
+      onTags={(next) => nav.replace(genreListRoute("local-tracks", next))}
+      load={(within) => api.libraryGenres(LOCAL_SOURCE, within)}
+      revision={saves}
+      placeholder={t("filter.tracks")}
+    />
+    <div class="side">
+      {@render tools()}
+      <button
+        class="list-action"
+        onclick={() => playAll(true)}
+        disabled={view.items.length === 0 && list.done}
+        aria-label={t("menu.shuffle")}
+        title={t("menu.shuffle")}
+      ><Icon name="shuffle" size={16} /></button>
+      <button
+        class="list-action"
+        onclick={() => playAll(false)}
+        disabled={view.items.length === 0 && list.done}
+        aria-label={t("artist.playAll")}
+        title={t("artist.playAll")}
+      ><Icon name="play" size={16} /></button>
+    </div>
+  </header>
 {/snippet}
 
 <div class="view-fill">
-  <div class="list-head">
-    <h2>{t("route.tracks")}</h2>
-    <button
-      class="list-action"
-      onclick={() => playAll(true)}
-      disabled={view.items.length === 0 && list.done}
-      aria-label={t("menu.shuffle")}
-      title={t("menu.shuffle")}
-    ><Icon name="shuffle" size={16} /></button>
-    <button
-      class="list-action"
-      onclick={() => playAll(false)}
-      disabled={view.items.length === 0 && list.done}
-      aria-label={t("artist.playAll")}
-      title={t("artist.playAll")}
-    ><Icon name="play" size={16} /></button>
-  </div>
-  <p class="list-meta">
-    <!-- A word filters the rows that are there; the tags are the library's own count. -->
-    <span class="muted">{t("common.trackCount", { count: view.filter.trim() !== "" && list.done ? view.items.length : list.total })}</span>
-  </p>
   <TrackTable
     {view}
-    {filterBar}
+    {header}
     {nav}
     {favorites}
     {toasts}
@@ -152,18 +181,13 @@
 </div>
 
 <style>
-  .list-head {
+  .summary {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 12px;
   }
-  /* Not a .page-head, so it takes the page-title size itself (app.css). */
-  .list-head h2 {
-    flex: 1;
-    min-width: 0;
-    margin: 0;
-    font-size: var(--page-title-size, 32px);
-    line-height: 1.1;
+  .retry {
+    color: var(--accent);
   }
   .list-action {
     display: grid;
@@ -179,10 +203,5 @@
   }
   .list-action:disabled {
     opacity: 0.4;
-  }
-  .list-meta {
-    display: flex;
-    align-items: center;
-    gap: 6px;
   }
 </style>

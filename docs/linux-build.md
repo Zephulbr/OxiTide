@@ -135,6 +135,11 @@ Known costs (`plans/notes/2026-10-28-linux-home-lag.md`):
   `GDK_BACKEND=x11` do not lower it, so continuous animations go through
   `ui/src/lib/frameGate.ts`. A CSS animation, even with a `steps()` timing, presents
   every display frame.
+- **The page's frame rate.** `webkit://gpu` in any WebKitGTK window names the source: *VBlank type* `DRM` is the
+  monitor's own rate, `Timer` a free-running 60 Hz. The journal says why
+  (`journalctl -b -g 'vblank monitor'`). `crates/oxitide-app/src/linux_display.rs` makes WebKit find the monitor and use
+  its full rate (`plans/notes/2026-12-24-linux-frame-pacing.md`); `WEBKIT_FORCE_VBLANK_TIMER=1` brings the old pacing
+  back for a comparison. Keep the window on top while measuring: compositors slow a covered one down.
 
 ## 7. Keyring / Secret Service
 
@@ -161,7 +166,8 @@ survives a restart and the notice is absent.
 targets to `deb` + `AppImage`, sets `license = "AGPL-3.0-or-later"`, replaces the
 base long description (which says "for Windows"), adds `libasound2`, `xdg-utils`,
 and `desktop-file-utils` to the deb `Depends` (Tauri appends
-`libwebkit2gtk-4.1-0` and `libgtk-3-0` automatically), and points at
+`libwebkit2gtk-4.1-0` and `libgtk-3-0` automatically), recommends
+`xdg-desktop-portal | zenity` for the file dialogs, and points at
 `linux/oxitide.desktop.hbs` (app-dir-relative, resolved after the CLI chdirs to
 the app directory). That template terminates the `MimeType=x-scheme-handler/tidal;`
 line that the bundler derives from `plugins.deep-link.desktop.schemes` (Tauri's
@@ -221,6 +227,32 @@ AUR: build/install the `PKGBUILD` attached to a release (rendered from the
 renders it locally for an existing tag) on Arch against `webkit2gtk-4.1`
 (`makepkg -si`). The recipe sets `options=('!lto')`: under makepkg's default `lto`
 the link fails (found and verified on `v0.6.0`, `plans/notes/2026-11-05-linux-v1-final-run.md`).
+
+## Keyboard shortcuts from the desktop
+
+In an X11 session OxiTide registers its global hotkeys itself. In a Wayland session the desktop's
+portal does it, where there is one (GNOME 48 and later, KDE, Hyprland): Settings → System → Media
+keys & hotkeys → Set up…. On any desktop, a shortcut set in the desktop or the compositor can also run
+a command, which acts on the running app:
+
+| Command | What it does |
+|---|---|
+| `oxitide-app --toggle-window` | Shows or hides the window; starts OxiTide when it is not running |
+| `oxitide-app --play-pause` | Plays or pauses |
+| `oxitide-app --next`, `--previous` | The next or previous track |
+| `oxitide-app --volume-up`, `--volume-down` | OxiTide's volume, in steps of 5 % |
+
+The program is `oxitide-app` from the deb, `oxitide` from the AUR package, and the file's own path for
+the AppImage. Without a running app, every command but `--toggle-window` prints a line and ends with
+status 1. A command takes exactly one of these arguments; anything else is an ordinary launch.
+
+    # Hyprland (hyprland.conf)
+    bind = SUPER, M, exec, oxitide-app --toggle-window
+
+    # niri
+    Mod+M { spawn "oxitide-app" "--toggle-window"; }
+
+On Cinnamon: System Settings → Keyboard → Shortcuts → Custom Shortcuts.
 
 ## Desktop behaviour worth knowing
 

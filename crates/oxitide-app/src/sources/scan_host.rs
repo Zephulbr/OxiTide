@@ -671,6 +671,7 @@ impl Core {
         };
         source.set_activity(SourceActivity::Scanning { done: 0, total: 0 });
         self.signal_at(Instant::now());
+        crate::perf::probe("local_scan", serde_json::json!({ "event": "started" }));
 
         let mut returned = Vec::new();
         let report = {
@@ -695,6 +696,18 @@ impl Core {
                 &mut watch,
             )
         };
+        crate::perf::probe(
+            "local_scan",
+            serde_json::json!({
+                "event": "finished",
+                "seen": report.seen,
+                "added": report.added,
+                "updated": report.updated,
+                "removed": report.removed,
+                "failed": report.failed,
+                "complete": !report.cancelled && report.error.is_none(),
+            }),
+        );
         for key in returned {
             self.queue(Scope::Roots(vec![key]));
         }

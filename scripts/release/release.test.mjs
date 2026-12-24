@@ -5,6 +5,7 @@ import { versionProblems, workspaceVersion } from "./check-version.mjs";
 import { branchProblem, releaseBranch } from "./check-branch.mjs";
 import { mainProblem } from "./check-main.mjs";
 import { archPkgver, renderPkgbuild } from "./make-pkgbuild.mjs";
+import { buildArgs, bundleProblems, identityFor, productName } from "./identity.mjs";
 import {
   CHANGELOG_LIMIT,
   compareVersions,
@@ -133,13 +134,22 @@ test("the AUR template renders to the tagged source", () => {
   assert.doesNotMatch(pkgbuild, /@[A-Z]+@|#commit=/);
 });
 
+test("the AUR recipe builds the tag's identity", () => {
+  const template = readFileSync(new URL("../../packaging/aur/PKGBUILD.in", import.meta.url), "utf8");
+  assert.match(
+    renderPkgbuild(template, "v2.0.0"),
+    /tauri build --no-bundle --features oxitide-app\/release-identity --config crates\/oxitide-app\/tauri\.identity-release\.conf\.json$/m,
+  );
+  assert.match(renderPkgbuild(template, "v2.0.0-4"), /tauri build --no-bundle$/m);
+});
+
 test("a CRLF template renders with LF line endings", () => {
-  assert.equal(renderPkgbuild("pkgver=@PKGVER@\r\n_tag=@TAG@\r\n", "v1.0.0"), "pkgver=1.0.0\n_tag=v1.0.0\n");
+  assert.equal(renderPkgbuild("pkgver=@PKGVER@\r\n_tag=@TAG@\r\nbuild @IDENTITY@\r\n", "v1.0.0-1"), "pkgver=1.0.01\n_tag=v1.0.0-1\nbuild\n");
 });
 
 test("a template missing or repeating a placeholder is an error", () => {
   assert.throws(() => renderPkgbuild("pkgver=@PKGVER@\n", "v1.0.0"), /@TAG@ exactly once/);
-  assert.throws(() => renderPkgbuild("@PKGVER@ @PKGVER@ @TAG@", "v1.0.0"), /@PKGVER@ exactly once/);
+  assert.throws(() => renderPkgbuild("@PKGVER@ @PKGVER@ @TAG@ @IDENTITY@", "v1.0.0"), /@PKGVER@ exactly once/);
 });
 
 test("workspaceVersion reads [workspace.package] only", () => {
@@ -323,4 +333,35 @@ test("main takes released versions only", () => {
   assert.equal(mainProblem("2.0.0"), null, "the 2.0 release itself");
   assert.match(mainProblem("2.0.0-0"), /not a released version/, "V2 before it ships");
   assert.match(mainProblem("1.2.0-1"), /not a released version/);
+});
+
+test("a final tag builds the release identity, a suffixed one the preview", () => {
+  assert.equal(identityFor("v2.0.0"), "release");
+  assert.equal(identityFor("v2.0.0-4"), "preview");
+  assert.throws(() => identityFor("2.0.0"), /not of the form/);
+  assert.deepEqual(buildArgs("v2.0.0-4"), []);
+  // Both halves of the switch, and files that exist.
+  const args = buildArgs("v2.0.0");
+  assert.deepEqual(args.slice(0, 3), ["--features", "oxitide-app/release-identity", "--config"]);
+  assert.ok(readFileSync(new URL(`../../${args[3]}`, import.meta.url), "utf8").includes("identifier"));
+  assert.ok(args.every((arg) => !arg.includes(" ")), "the workflow splits the line on spaces");
+  assert.equal(productName("v2.0.0"), "OxiTide");
+  assert.equal(productName("v2.0.0-4"), "OxiTide Preview");
+});
+
+test("bundles of the other identity or version are refused", () => {
+  const release = ["nsis/OxiTide_2.0.0_x64-setup.exe", "nsis/OxiTide_2.0.0_x64-setup.exe.sig", "msi/OxiTide_2.0.0_x64_en-US.msi"];
+  const preview = ["nsis/OxiTide Preview_2.0.0_x64-setup.exe"];
+  assert.deepEqual(bundleProblems(release, "v2.0.0", "OxiTide"), []);
+  assert.match(bundleProblems(preview, "v2.0.0", "OxiTide")[0], /not a bundle of "OxiTide" v2\.0\.0/);
+  assert.match(bundleProblems(release, "v2.0.0-4", "OxiTide Preview")[0], /not a bundle of "OxiTide Preview"/);
+  assert.equal(bundleProblems(release, "v2.0.1", "OxiTide").length, 2);
+  assert.deepEqual(bundleProblems(["nsis/readme.txt"], "v2.0.0", "OxiTide"), ["no bundles found"]);
+});
+
+test("the release workflow passes the identity to the build and checks the result", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8");
+  assert.match(workflow, /identity=\$\(node scripts\/release\/identity\.mjs "\$GITHUB_REF_NAME"\)/);
+  assert.match(workflow, /app:build -- --config crates\/oxitide-app\/tauri\.release\.conf\.json \$identity$/m);
+  assert.match(workflow, /identity\.mjs "\$GITHUB_REF_NAME" --check target\/release\/bundle/);
 });

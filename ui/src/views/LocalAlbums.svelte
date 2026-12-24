@@ -5,31 +5,38 @@
     LOCAL_ART_CHANGED_EVENT,
     type AlbumSort,
     type AlbumSummary,
-    type GenreHit,
     type SortDirection,
   } from "../lib/api";
   import { follow } from "../lib/follow";
   import { albumCardFromSummary } from "../lib/cardRows";
+  import { findOrClosest } from "../lib/closestQuery";
+  import Corrected from "../lib/components/Corrected.svelte";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
+  import GenreTagFilter from "../lib/components/GenreTagFilter.svelte";
   import Loading from "../lib/components/Loading.svelte";
   import MediaCard from "../lib/components/MediaCard.svelte";
   import SortSelect from "../lib/components/SortSelect.svelte";
   import { endReached } from "../lib/endReached";
   import { createPagedList } from "../lib/libraryPager.svelte";
   import { LOCAL_SOURCE, libraryErrorMessage, memoizedBy, openLocalSetup } from "../lib/localLibrary";
-  import type { Nav } from "../lib/nav.svelte";
+  import { genreListRoute, type Nav } from "../lib/nav.svelte";
   import { formsMatch, searchForms, searchNeedle } from "../lib/searchText";
   import { sources } from "../lib/sources.svelte";
   import { tagEditor } from "../lib/tagEditor.svelte";
+  import { joinNames } from "../lib/tagHealthIssues";
   import { t } from "../lib/i18n.svelte";
 
-  let { nav }: { nav: Nav } = $props();
+  let {
+    genres = [],
+    nav,
+  }: {
+    /// The route's genres, none for every album: the tags of the page's filter are written into it.
+    genres?: string[];
+    nav: Nav;
+  } = $props();
 
   let sort = $state<AlbumSort>("artist");
-  /// "" is no genre filter.
-  let genre = $state("");
-  let genres = $state.raw<GenreHit[]>([]);
 
   /// Names and years read A to Z; recently added reads newest first.
   function directionOf(order: AlbumSort): SortDirection {
@@ -40,7 +47,7 @@
     api.libraryAlbums(LOCAL_SOURCE, {
       sort,
       direction: directionOf(sort),
-      genre: genre === "" ? undefined : genre,
+      genres: genres.length === 0 ? undefined : [...genres],
       page: { offset, limit },
     }),
   );
@@ -49,12 +56,16 @@
   /// folds it. It needs every album, so the rest load first, as on the Tracks page.
   let query = $state("");
   const needle = $derived(searchNeedle(query));
-  const formsOf = memoizedBy((album: AlbumSummary) =>
-    [album.title, album.artist, ...(album.artists ?? []).map((artist) => artist.name)].flatMap(searchForms),
+  const namesOf = (album: AlbumSummary) => [album.title, album.artist, ...(album.artists ?? []).map((artist) => artist.name)];
+  const formsOf = memoizedBy((album: AlbumSummary) => namesOf(album).flatMap(searchForms));
+  const matching = (text: string) => list.items.filter((album) => formsMatch(formsOf(album), searchNeedle(text)));
+  /// A mistyped name is only taken for another one once every album is there to be it.
+  const found = $derived(
+    needle === "" || !list.done
+      ? { rows: needle === "" ? list.items : matching(query), corrected: null }
+      : findOrClosest(query, matching, () => list.items.flatMap(namesOf)),
   );
-  const shown = $derived(
-    needle === "" ? list.items : list.items.filter((album) => formsMatch(formsOf(album), needle)),
-  );
+  const shown = $derived(found.rows);
 
   const cardOf = memoizedBy(albumCardFromSummary);
   const cards = $derived(shown.map(cardOf));
@@ -68,7 +79,7 @@
     if (needle !== "") untrack(loadAllIfNeeded);
   });
 
-  /// A new sort or genre is a new list: it starts again from its first page.
+  /// A new sort or other genres are a new list: it starts again from its first page.
   function restart() {
     list.reset();
     void list.loadMore();
@@ -79,18 +90,21 @@
     if (!list.loading && !list.done) void list.loadMore();
   }
 
+  // Other genres are another list; the page stays (its key is the route's name).
+  const wanted = $derived(JSON.stringify(genres));
   $effect(() => {
-    untrack(() => {
-      api.libraryGenres(LOCAL_SOURCE).then(
-        (hits) => (genres = hits),
-        () => {},
-      );
-      restart();
-    });
+    void wanted;
+    untrack(restart);
   });
 
-  // The tag editor saved files: albums may have been renamed, merged or split.
-  $effect(() => tagEditor.onSaved(() => untrack(restart)));
+  // The tag editor saved files: albums may have been renamed, merged or split, and genres changed.
+  let saves = $state(0);
+  $effect(() =>
+    tagEditor.onSaved(() => {
+      saves += 1;
+      untrack(restart);
+    }),
+  );
 
   // Covers were looked up or forgotten (V2-D44).
   $effect(() => {
@@ -100,7 +114,7 @@
 </script>
 
 <div class="albums">
-  <header class="page-head">
+  <header class="page-head with-lip">
     <div class="title-block">
       <h2>{t("route.albums")}</h2>
       <!-- Space held while loading (no "0 albums" flash, no header reflow), as on TIDAL's Artists. -->
@@ -109,29 +123,17 @@
         style:visibility={list.items.length === 0 || list.error !== "" ? "hidden" : undefined}
       >{t("albums.count", { count: list.total })}</span>
     </div>
-    <input
-      class="search-input page-filter"
-      placeholder={t("albums.search")}
+    <GenreTagFilter
       value={query}
-      oninput={(event) => (query = event.currentTarget.value)}
-      aria-label={t("albums.search")}
+      onText={(text) => (query = text)}
+      tags={genres}
+      onTags={(next) => nav.replace(genreListRoute("local-albums", next))}
+      load={(within) => api.libraryGenres(LOCAL_SOURCE, within)}
+      revision={saves}
+      count={(genre) => genre.albums}
+      placeholder={t("albums.search")}
     />
-    <div class="tools">
-      {#if genres.length > 0}
-        <SortSelect
-          value={genre}
-          options={[
-            { value: "", label: t("local.albums.allGenres") },
-            ...genres.map(({ name, albums }) => ({ value: name, label: name, note: String(albums) })),
-          ]}
-          search={{ placeholder: t("filter.findGenre"), none: t("filter.noGenre") }}
-          label={t("local.albums.genreLabel")}
-          onchange={(value) => {
-            genre = value;
-            restart();
-          }}
-        />
-      {/if}
+    <div class="side">
       <SortSelect
         value={sort}
         options={[
@@ -152,7 +154,7 @@
     <Loading />
   {:else if list.items.length === 0 && list.error !== ""}
     <ErrorState message={libraryErrorMessage(list.error)} onRetry={restart} />
-  {:else if list.items.length === 0 && list.done}
+  {:else if list.items.length === 0 && list.done && genres.length === 0}
     <EmptyState
       message={t("local.empty")}
       action={local?.state === "needs_setup" ? { label: t("nav.local.setUp"), run: () => openLocalSetup(nav) } : undefined}
@@ -160,8 +162,9 @@
   {:else if shown.length === 0 && !list.done && list.error === ""}
     <Loading />
   {:else if shown.length === 0 && list.error === ""}
-    <p class="muted no-match">{t("albums.noMatch", { query: query.trim() })}</p>
+    <p class="muted no-match">{t("albums.noMatch", { query: joinNames([...genres, query.trim()].filter(Boolean)) })}</p>
   {:else}
+    {#if found.corrected !== null}<Corrected query={found.corrected} />{/if}
     <div class="grid pane arrive" role="list">
       {#each cards as card (card.id)}
         <div class="cell" role="listitem">
@@ -215,26 +218,6 @@
   }
   .no-match {
     margin-top: 48px;
-  }
-  .title-block {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-  .title-block h2 {
-    margin: 0;
-  }
-  .tools {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    align-items: center;
-  }
-  .summary {
-    color: color-mix(in srgb, var(--text) 62%, transparent);
-    font-size: 14px;
   }
   .sentinel {
     height: 1px;

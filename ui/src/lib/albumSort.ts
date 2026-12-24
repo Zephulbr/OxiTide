@@ -16,11 +16,14 @@ const formsCache = new WeakMap<Album, string[]>();
 function albumForms(album: Album): string[] {
   let forms = formsCache.get(album);
   if (!forms) {
-    forms = [album.title, ...album.artists.map((artist) => artist.name)].flatMap(searchForms);
+    forms = albumNames(album).flatMap(searchForms);
     formsCache.set(album, forms);
   }
   return forms;
 }
+
+/// The names an album is found by.
+export const albumNames = (album: Album): string[] => [album.title, ...album.artists.map((artist) => artist.name)];
 
 /// Albums whose title or any credited artist matches `query` (case, accents
 /// and punctuation folded: "beyonce" finds Beyoncé; `lib/searchText.ts`), in

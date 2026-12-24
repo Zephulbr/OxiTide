@@ -10,12 +10,15 @@
   import { sortEntries, type CollectionSort } from "../lib/collectionSort";
   import {
     entryKey,
+    entryName,
     matchCollection,
     walkCollection,
     type CollectionWalk,
     type FoundEntry,
   } from "../lib/collectionSearch";
   import { searchNeedle } from "../lib/searchText";
+  import { findOrClosest } from "../lib/closestQuery";
+  import Corrected from "../lib/components/Corrected.svelte";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import FolderArt from "../lib/components/FolderArt.svelte";
@@ -90,9 +93,16 @@
   /// and Move starts from it.
   const placed = (list: readonly CollectionEntry[]): FoundEntry[] =>
     list.map((entry) => ({ entry, parentId: folderId ?? "root", parentName: null }));
+  /// A mistyped name is only taken for another one once the folders below are in too.
+  const matched = $derived.by(() => {
+    const within = walk?.found ?? placed(entries);
+    const run = (text: string) => matchCollection(within, text);
+    if (!searching || walk === null) return { rows: run(query), corrected: null };
+    return findOrClosest(query, run, () => within.map(({ entry }) => entryName(entry)));
+  });
   const rows = $derived.by((): FoundEntry[] => {
     if (!searching) return placed(sortEntries(entries, sortMode, rank));
-    const matches = matchCollection(walk?.found ?? placed(entries), query);
+    const matches = matched.rows;
     const byKey = new Map(matches.map((found) => [entryKey(found.entry), found]));
     return sortEntries(
       matches.map((found) => found.entry),
@@ -246,6 +256,7 @@
 {:else if rows.length === 0}
   <EmptyState message={folderId ? t("playlists.folderEmpty") : t("picker.noPlaylists")} />
 {:else}
+  {#if matched.corrected !== null}<Corrected query={matched.corrected} />{/if}
   <div class="grid pane" class:arrive role="list">
     {#each rows as { entry, parentId, parentName } (entryKey(entry))}
       <div

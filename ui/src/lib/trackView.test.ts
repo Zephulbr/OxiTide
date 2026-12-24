@@ -204,6 +204,46 @@ describe("track view filter", () => {
     expect(ids(view.items)).toEqual([2]);
   });
 
+  it("forgives a typing mistake once nothing has what was typed, and says what it took it for", () => {
+    const list = [track(1, "Enter Sandman", 100, "Metallica"), track(2, "One", 100, "Metallica"), track(3, "Peace Sells", 100, "Megadeth")];
+    const view = createTrackView(() => list);
+    view.setFilter("metalica");
+    expect(ids(view.items)).toEqual([1, 2]);
+    expect(view.corrected).toBe("Metallica");
+    expect(view.filter).toBe("metalica");
+    // The rest of the list still follows the matches in a play from here.
+    expect(ids(matchesThenRest(view))).toEqual([1, 2, 3]);
+
+    view.setFilter("mega");
+    expect(ids(view.items)).toEqual([3]);
+    expect(view.corrected).toBeNull();
+    view.setFilter("nothing like it");
+    expect(view.items).toEqual([]);
+    expect(view.corrected).toBeNull();
+    view.setFilter("");
+    expect(ids(view.items)).toEqual([1, 2, 3]);
+  });
+
+  it("takes nothing for a mistake before the whole list is there", async () => {
+    const pager = createTrackPager(
+      "filter-closest",
+      async (offset, limit) => ({
+        items: offset === 0 ? [dto(1, "One", 100, "Metallica")] : [dto(2, "Tribute", 100, "Metalica")],
+        offset,
+        limit,
+        total: 2,
+      }),
+      { pageSize: 1, prefetch: false },
+    );
+    await pager.loadMore();
+    const view = createTrackView(() => trackRows(pager.items), () => pager.ensureAll());
+    view.setFilter("metalica");
+    expect(view.corrected).toBeNull();
+    await vi.waitFor(() => expect(view.preparing).toBe(false));
+    expect(ids(view.items)).toEqual([2]);
+    expect(view.corrected).toBeNull();
+  });
+
   it("trims the filter and ignores an empty one", () => {
     const view = createTrackView(() => SOURCE);
 

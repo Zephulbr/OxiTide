@@ -151,6 +151,40 @@ pub(crate) fn parse_file(text: &str) -> Result<Vec<HistoryRecord>, String> {
     Ok(records)
 }
 
+/// A `history.jsonl` in file order (oldest first), as the store loads it: a line that does
+/// not read is skipped, so one bad line never loses the rest.
+pub(crate) fn parse_lines(text: &str) -> Vec<HistoryRecord> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .filter_map(|line| match from_line(line) {
+            Ok(record) => Some(record),
+            Err(e) => {
+                tracing::warn!("skipping malformed history line: {e}");
+                None
+            }
+        })
+        .collect()
+}
+
+/// The records of `other` that `current` lacks (same track, same start), the newest first.
+pub(crate) fn missing_from(
+    current: &[HistoryRecord],
+    other: &[HistoryRecord],
+) -> Vec<HistoryRecord> {
+    let mut seen: HashSet<(&TrackRef, i64)> = current
+        .iter()
+        .map(|record| (&record.track_id, record.started_at))
+        .collect();
+    let mut missing: Vec<HistoryRecord> = other
+        .iter()
+        .filter(|record| seen.insert((&record.track_id, record.started_at)))
+        .cloned()
+        .collect();
+    missing.sort_by_key(|record| std::cmp::Reverse(record.started_at));
+    missing
+}
+
 /// The text a rewrite writes for `records` in file order: one line each.
 pub(crate) fn encode_file(records: &[HistoryRecord]) -> Result<String, String> {
     let mut text = String::new();
@@ -349,6 +383,8 @@ pub fn history_path() -> Option<PathBuf> {
 
 enum WriterMsg {
     Append(HistoryRecord),
+    /// Add the plays the log lacks (a backup's, BK-D8); answers how many were added.
+    Merge(Vec<HistoryRecord>, Sender<Result<usize, String>>),
     Clear,
     Flush(Sender<()>),
 }
@@ -500,6 +536,34 @@ impl HistoryStore {
         }
     }
 
+    /// Every recorded play, newest first (the in-flight play excluded).
+    pub fn all(&self) -> Vec<HistoryRecord> {
+        self.flush();
+        self.records.lock().unwrap().iter().cloned().collect()
+    }
+
+    /// The most plays the log keeps.
+    pub fn max_entries(&self) -> usize {
+        self.max_entries.load(Ordering::SeqCst).max(1)
+    }
+
+    /// Adds the plays of `records` the log lacks, each at its place in time, and returns how
+    /// many (BK-D8). Nothing already in the log is removed: a full log takes none, and one
+    /// that is nearly full takes the newest.
+    pub fn merge(&self, records: Vec<HistoryRecord>) -> Result<usize, String> {
+        let (ack, answer) = std::sync::mpsc::channel();
+        self.tx
+            .send(WriterMsg::Merge(records, ack))
+            .map_err(|_| "the history is not running".to_string())?;
+        let added = answer
+            .recv_timeout(Duration::from_secs(30))
+            .map_err(|_| "the history did not answer".to_string())??;
+        if added > 0 {
+            self.plays_changed();
+        }
+        Ok(added)
+    }
+
     /// Newest-first page; the in-flight play is prepended (spec §6.3) and is
     /// included in `total`.
     pub fn page(&self, offset: usize, limit: usize) -> (Vec<HistoryRecord>, usize) {
@@ -616,17 +680,7 @@ fn load_records(path: &Path, max_entries: usize) -> (VecDeque<HistoryRecord>, bo
     let Ok(text) = fs::read_to_string(path) else {
         return (VecDeque::new(), false);
     };
-    let mut records = VecDeque::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        match from_line(line) {
-            Ok(record) => records.push_front(record),
-            Err(e) => tracing::warn!("skipping malformed history line: {e}"),
-        }
-    }
+    let mut records: VecDeque<HistoryRecord> = parse_lines(&text).into_iter().rev().collect();
     let mut trimmed = false;
     while records.len() > max_entries.max(1) {
         records.pop_back();
@@ -645,7 +699,7 @@ fn writer_main(
     *records.lock().unwrap() = loaded;
     if trimmed {
         let snapshot = records.lock().unwrap().clone();
-        rewrite(&path, &snapshot);
+        let _ = rewrite(&path, &snapshot);
     }
     loop {
         match rx.recv() {
@@ -671,8 +725,12 @@ fn writer_main(
                     // A cap trim rewrites the whole file; measured ~82 ms in a
                     // debug build at the 10k cap (2 MB), so the §9 rotation
                     // fallback is not needed.
-                    rewrite(&path, &snapshot);
+                    let _ = rewrite(&path, &snapshot);
                 }
+            }
+            Ok(WriterMsg::Merge(other, ack)) => {
+                let max = max_entries.load(Ordering::SeqCst).max(1);
+                let _ = ack.send(merge_records(&path, &records, &other, max));
             }
             Ok(WriterMsg::Clear) => {
                 records.lock().unwrap().clear();
@@ -691,6 +749,29 @@ fn writer_main(
     }
 }
 
+/// Writes the merged log first and shows it only then, so a failed write changes nothing.
+fn merge_records(
+    path: &Path,
+    records: &Mutex<VecDeque<HistoryRecord>>,
+    other: &[HistoryRecord],
+    max: usize,
+) -> Result<usize, String> {
+    let current: Vec<HistoryRecord> = records.lock().unwrap().iter().cloned().collect();
+    let mut added = missing_from(&current, other);
+    added.truncate(max.saturating_sub(current.len()));
+    if added.is_empty() {
+        return Ok(0);
+    }
+    let count = added.len();
+    let mut merged = current;
+    merged.append(&mut added);
+    merged.sort_by_key(|record| std::cmp::Reverse(record.started_at));
+    let merged = VecDeque::from(merged);
+    rewrite(path, &merged).map_err(|error| format!("the history could not be written: {error}"))?;
+    *records.lock().unwrap() = merged;
+    Ok(count)
+}
+
 fn append_line(path: &Path, line: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -701,8 +782,8 @@ fn append_line(path: &Path, line: &str) -> std::io::Result<()> {
     file.flush()
 }
 
-/// Atomic rewrite (temp file + rename), oldest first.
-fn rewrite(path: &Path, records: &VecDeque<HistoryRecord>) {
+/// Atomic rewrite (temp file + rename), oldest first. A failure is logged here too.
+fn rewrite(path: &Path, records: &VecDeque<HistoryRecord>) -> std::io::Result<()> {
     let mut text = String::new();
     for record in records.iter().rev() {
         if let Ok(line) = to_line(record) {
@@ -714,12 +795,11 @@ fn rewrite(path: &Path, records: &VecDeque<HistoryRecord>) {
         let _ = fs::create_dir_all(parent);
     }
     let tmp = path.with_extension("jsonl.tmp");
-    if fs::write(&tmp, text)
+    fs::write(&tmp, text)
         .and_then(|_| fs::rename(&tmp, path))
-        .is_err()
-    {
-        tracing::warn!("failed to rewrite history at {}", path.display());
-    }
+        .inspect_err(|error| {
+            tracing::warn!("failed to rewrite history at {}: {error}", path.display());
+        })
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -1372,7 +1452,7 @@ mod tests {
         assert!(wire.get("version").is_none());
 
         // A rewrite (cap trim) turns the older line into the current form.
-        rewrite(&path, &store.records.lock().unwrap().clone());
+        rewrite(&path, &store.records.lock().unwrap().clone()).unwrap();
         let first: serde_json::Value =
             serde_json::from_str(fs::read_to_string(&path).unwrap().lines().next().unwrap())
                 .unwrap();

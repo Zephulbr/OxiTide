@@ -133,6 +133,7 @@
   "filter.tracks": "Filtra i brani",
   "filter.clear": "Cancella filtro",
   "filter.loadingAll": "Caricamento di tutti i brani…",
+  "filter.corrected": "Risultati per {query}",
   "filter.noMatch": "Nessun brano corrisponde a «{filter}»",
   "filter.albums": "Filtra gli album",
   "filter.artists": "Filtra gli artisti",

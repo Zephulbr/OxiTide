@@ -116,7 +116,11 @@ export function createTrackPager(
   const concurrency = options.concurrency ?? 4;
 
   const cached = recall(key);
-  let items = $state<Track[]>(cached ? [...cached.items] : []);
+  /// Raw, and replaced whole by every change: a deep `$state` list wraps each track, album and
+  /// artist in a proxy the first time it is read, and `trackRows` reads them all. The Tracks page
+  /// then held about 7,000 proxies for nothing (a loaded track never changes), and WebView2 let far
+  /// more garbage pile up beside them (`plans/notes/2026-12-24-v2-page-memory.md`).
+  let items = $state.raw<Track[]>(cached?.items ?? []);
   let total = $state(cached?.total ?? 0);
   let done = $state(cached?.done ?? false);
   let loading = $state(false);
@@ -135,18 +139,17 @@ export function createTrackPager(
   let needsResync = false;
 
   function publish() {
-    // The cache entry deliberately shares the live array: every mutation
-    // publishes immediately, and a rehydrating pager copies on mount.
+    // The cache entry shares the array: no pager writes into one, so none needs a copy.
     remember(key, { items, total, nextOffset, done });
   }
 
-  /// Append a fetched window in place and advance past it.
+  /// Append a fetched window and advance past it.
   function applyWindow(page: TrackPage, offset: number, limit: number) {
     const incoming = dedupe
       ? page.items.filter((t) => !loadedIds.has(t.id))
       : page.items;
     if (incoming.length > 0) {
-      items.push(...incoming);
+      items = [...items, ...incoming];
       if (dedupe) for (const t of incoming) loadedIds.add(t.id);
     }
     if (page.total > 0) total = page.total;
@@ -159,14 +162,9 @@ export function createTrackPager(
   }
 
   function applyRemoval(id: number) {
-    let removed = false;
-    for (let i = items.length - 1; i >= 0; i--) {
-      if (items[i].id === id) {
-        items.splice(i, 1);
-        removed = true;
-      }
-    }
-    if (!removed) return;
+    const kept = items.filter((t) => t.id !== id);
+    if (kept.length === items.length) return;
+    items = kept;
     loadedIds.delete(id);
     if (total > 0) total -= 1;
     nextOffset = Math.max(0, nextOffset - 1);
@@ -185,8 +183,10 @@ export function createTrackPager(
     if (from === to) return;
     if (from < 0 || from >= items.length) return;
     if (to < 0 || to >= items.length) return;
-    const [moved] = items.splice(from, 1);
-    items.splice(to, 0, moved);
+    const next = [...items];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    items = next;
     publish();
   }
 

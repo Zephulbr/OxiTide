@@ -3,8 +3,12 @@ import { searchNeedle } from "./searchText";
 
 /// The genres with every word typed in their name, the last one as far as it is typed, as the
 /// library's own search matches them (`index/genres.rs`): the genre of that very name first,
-/// then those on the most tracks. Nothing typed matches nothing.
-export function matchGenres(genres: readonly GenreHit[], query: string): GenreHit[] {
+/// then the largest by `count`. Nothing typed matches nothing.
+export function matchGenres(
+  genres: readonly GenreHit[],
+  query: string,
+  count: (genre: GenreHit) => number = (genre) => genre.tracks,
+): GenreHit[] {
   const needle = searchNeedle(query);
   if (needle === "") return [];
   const words = needle.split(" ");
@@ -15,7 +19,7 @@ export function matchGenres(genres: readonly GenreHit[], query: string): GenreHi
       const own = name.split(" ");
       return words.every((word) => own.includes(word)) && own.some((word) => word.startsWith(last));
     })
-    .sort((a, b) => Number(b.name === needle) - Number(a.name === needle) || b.genre.tracks - a.genre.tracks)
+    .sort((a, b) => Number(b.name === needle) - Number(a.name === needle) || count(b.genre) - count(a.genre))
     .map(({ genre }) => genre);
 }
 

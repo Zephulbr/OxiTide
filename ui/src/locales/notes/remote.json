@@ -133,6 +133,7 @@
   "filter.tracks": "Placeholder and accessible name of the box that filters a playlist's (or the Tracks list's) own tracks by title or artist. Same wording as the desktop app.",
   "filter.clear": "Button. Same wording as the desktop app.",
   "filter.loadingAll": "Status while the rest of the list loads so the filter covers every track. Same wording as the desktop app.",
+  "filter.corrected": "The filter found nothing for what was typed, so the list shows a name in it that is spelled almost the same; {query} is that name (shown bold). Same wording as the desktop app's search.corrected.",
   "filter.noMatch": "Empty filtered list. {filter} is the text typed. Same wording as the desktop app's table.noMatch.",
   "filter.albums": "Placeholder and accessible name of the box that filters Library → Albums by title or artist. Word it like filter.tracks.",
   "filter.artists": "Placeholder and accessible name of the box that filters Library → Artists by name. Word it like filter.tracks.",

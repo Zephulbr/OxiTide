@@ -41,6 +41,22 @@ export function createPaletteApplier(
     }
   };
   return {
+    /// A colour that does not come from a cover (the custom and the system accent, desktop app
+    /// only). `look` is what else its roles depend on.
+    async onSeed(seed: string, theme: "dark" | "light", look: string, fetch: () => Promise<CoverPalette>) {
+      const key = `seed|${theme}|${look}|${seed}`;
+      if (key === lastKey) return;
+      lastKey = key;
+      const id = ++request;
+      try {
+        const palette = await fetch();
+        if (id !== request) return;
+        apply(paletteTokens(palette, "full"));
+        appliedTheme = theme;
+      } catch {
+        if (id === request) clearIfStale(theme);
+      }
+    },
     /// `glass`: the accents are fitted to an ordinary desktop, not to the cover (desktop app only).
     async onTrack(cover: ArtRef | null, mode: "full" | "accent" | "off", theme: "dark" | "light", glass = false) {
       const key = `${mode}|${theme}|${glass ? "glass" : ""}|${cover ?? ""}`;

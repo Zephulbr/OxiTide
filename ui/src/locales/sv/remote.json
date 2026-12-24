@@ -133,6 +133,7 @@
   "filter.tracks": "Filtrera låtar",
   "filter.clear": "Rensa filter",
   "filter.loadingAll": "Läser in alla låtar…",
+  "filter.corrected": "Visar resultat för {query}",
   "filter.noMatch": "Inga låtar matchar ”{filter}”",
   "filter.albums": "Filtrera album",
   "filter.artists": "Filtrera artister",

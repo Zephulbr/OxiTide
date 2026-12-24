@@ -50,6 +50,39 @@ describe("playlist recency store", () => {
     expect(recency.rank("bad")).toBe(0);
   });
 
+  /// A queue restored from a session these times do not know (a backup, a preview's data,
+  /// another build's web storage) is what is played from now.
+  it("puts a resumed playlist first", () => {
+    let now = 1000;
+    const recency = createPlaylistRecency(fakeStorage(), () => now);
+    recency.record("old");
+    now = 2000;
+    recency.record("new");
+    now = 3000;
+    recency.resume("unknown");
+    expect(recency.rank("unknown")).toBe(3000);
+    now = 4000;
+    recency.resume("old");
+    expect(recency.rank("old")).toBe(4000);
+  });
+
+  it("puts a resumed playlist first when nothing was played yet", () => {
+    const recency = createPlaylistRecency(fakeStorage(), () => 5);
+    recency.resume("p1");
+    expect(recency.rank("p1")).toBe(5);
+  });
+
+  it("keeps the time of a resumed playlist that is the latest already", () => {
+    let now = 1000;
+    const recency = createPlaylistRecency(fakeStorage(), () => now);
+    recency.record("old");
+    now = 2000;
+    recency.record("new");
+    now = 9000;
+    recency.resume("new");
+    expect(recency.rank("new")).toBe(2000);
+  });
+
   it("caps the stored history, dropping the oldest entries", () => {
     const storage = fakeStorage();
     let now = 0;

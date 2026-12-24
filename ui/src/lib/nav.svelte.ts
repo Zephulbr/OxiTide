@@ -99,9 +99,9 @@ export type Route =
   | { name: "tracks" }
   /// The Local library's pages (V2-D41). A folder's id is the library's own
   /// and opaque; `label` is its name, shown in the title and the header.
-  | { name: "local-albums" }
-  | { name: "local-artists" }
-  /// `genres`: only the tracks that have all of them, by the names the library gives.
+  /// `genres`: only what has a track with all of them, by the names the library gives.
+  | { name: "local-albums"; genres?: string[] }
+  | { name: "local-artists"; genres?: string[] }
   | { name: "local-tracks"; genres?: string[] }
   | { name: "local-folders" }
   /// `trail`: the folders above it, outermost first, for the page's path line.
@@ -113,6 +113,8 @@ export type Route =
   /// One of Local's mixes (V2-D15). `id` is the mix's own id (`recent`, `genre:jazz`,
   /// `decade:1990`, `artist:<id>`), not a ref; it is opaque text that may hold spaces.
   | { name: "local-mix"; id: string }
+  /// The OxiTide playlists deleted in the last 30 days (BK-D18).
+  | { name: "deleted-playlists" }
   | { name: "later"; kind?: LaterKind }
   | { name: "mixes" }
   | { name: "profiles" }
@@ -166,9 +168,7 @@ export function sameRoute(a: Route, b: Route): boolean {
   if (a.name === "explore" && b.name === "explore") {
     return (a.q ?? "") === (b.q ?? "") && a.kind === b.kind && a.scope === b.scope;
   }
-  if (a.name === "local-tracks" && b.name === "local-tracks") {
-    return JSON.stringify(a.genres ?? []) === JSON.stringify(b.genres ?? []);
-  }
+  if (isGenreList(a) && isGenreList(b)) return JSON.stringify(a.genres ?? []) === JSON.stringify(b.genres ?? []);
   if ("id" in a && "id" in b) return a.id === b.id;
   return true;
 }
@@ -184,6 +184,16 @@ const MAX_GENRE = 200;
 const MAX_GENRES = 20;
 const isGenre = (value: unknown): value is string =>
   typeof value === "string" && value.trim() !== "" && value.length <= MAX_GENRE;
+
+/// Local's lists that genres narrow.
+type GenreList = Extract<Route, { genres?: string[] }>;
+const isGenreList = (route: Route): route is GenreList =>
+  route.name === "local-albums" || route.name === "local-artists" || route.name === "local-tracks";
+
+/// The route of one of Local's lists narrowed to `genres`; for none, the plain list's.
+export function genreListRoute(name: GenreList["name"], genres: readonly string[]): Route {
+  return genres.length > 0 ? { name, genres: [...genres] } : { name };
+}
 
 /// The longest mix id a saved route may carry (a genre's own text is in it).
 export const MAX_MIX_ID = 256;
@@ -256,13 +266,12 @@ export function parseRoute(value: unknown): Route | null {
     case "tracks":
       return { name: "tracks" };
     case "local-albums":
-      return { name: "local-albums" };
     case "local-artists":
-      return { name: "local-artists" };
-    case "local-tracks": {
-      const genres = Array.isArray(record.genres) ? record.genres.slice(0, MAX_GENRES).filter(isGenre) : [];
-      return genres.length > 0 ? { name: "local-tracks", genres } : { name: "local-tracks" };
-    }
+    case "local-tracks":
+      return genreListRoute(
+        record.name,
+        Array.isArray(record.genres) ? record.genres.slice(0, MAX_GENRES).filter(isGenre) : [],
+      );
     case "local-folders":
       return { name: "local-folders" };
     case "local-tag-health":
@@ -283,6 +292,8 @@ export function parseRoute(value: unknown): Route | null {
       if (trail) route.trail = trail;
       return route;
     }
+    case "deleted-playlists":
+      return { name: "deleted-playlists" };
     case "later": {
       const kind = record.kind;
       return typeof kind === "string" && LATER_KINDS.includes(kind as LaterKind)

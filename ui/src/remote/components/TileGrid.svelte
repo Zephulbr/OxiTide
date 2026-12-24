@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Tile } from "../convert";
-  import { FILTER_MIN, filterTiles } from "../filter";
+  import { FILTER_MIN, findTiles } from "../filter";
+  import Corrected from "./Corrected.svelte";
   import FilterBox from "./FilterBox.svelte";
   import Shelf from "./Shelf.svelte";
   import { t } from "../i18n.svelte";
@@ -11,11 +12,13 @@
   let { tiles, label, subtitle = true }: { tiles: Tile[]; label: string; subtitle?: boolean } = $props();
 
   let query = $state("");
-  const shown = $derived(filterTiles(tiles, query, { subtitle }));
+  const found = $derived(findTiles(tiles, query, { subtitle }));
+  const shown = $derived(found.rows);
 </script>
 
 {#if tiles.length >= FILTER_MIN || query}<FilterBox bind:value={query} {label} />{/if}
 {#if query.trim() && shown.length === 0}
   <p class="muted">{t("filter.noItems", { filter: query.trim() })}</p>
 {/if}
+{#if found.corrected !== null}<Corrected query={found.corrected} />{/if}
 <Shelf tiles={shown} grid />

@@ -1,4 +1,4 @@
-import type { Album, Track } from "./api";
+import type { Album, QueueItem, Track } from "./api";
 
 const FIRST = ["The", "A", "My", "Your", "Our", "Every", "Last", "First"];
 const SECOND = ["Midnight", "Golden", "Silent", "Electric", "Broken", "Endless", "Hidden", "Neon"];
@@ -26,6 +26,16 @@ export function makeSyntheticTracks(count: number): Track[] {
     });
   }
   return tracks;
+}
+
+/// A queue of both sources' items in turn (S7-mixed); the longer list's rest follows.
+export function mixQueues(first: readonly QueueItem[], second: readonly QueueItem[]): QueueItem[] {
+  const mixed: QueueItem[] = [];
+  for (let i = 0; i < Math.max(first.length, second.length); i++) {
+    if (i < first.length) mixed.push(first[i]);
+    if (i < second.length) mixed.push(second[i]);
+  }
+  return mixed;
 }
 
 /// Deterministic synthetic album for the 500-track open gate; reuses the track

@@ -123,8 +123,8 @@ impl DiskCache {
     }
 
     /// Find a committed entry for `track_id` at `quality` without knowing
-    /// its manifest hash, for playing offline when `playbackinfo` cannot be
-    /// fetched. Entries with a stream sidecar win (they keep ReplayGain),
+    /// its manifest hash: for starting a track before `playbackinfo` has
+    /// answered, and for playing offline when it cannot be fetched. Entries with a stream sidecar win (they keep ReplayGain),
     /// then the newest. Returns the key, the file, and the sidecar bytes if
     /// any (entries cached before sidecars have none); touches the mtime.
     pub fn find_offline(
@@ -242,6 +242,12 @@ impl DiskCache {
         }
         let total: u64 = self.entries().iter().map(|entry| entry.size).sum();
         self.on_disk_bytes.store(total, Ordering::SeqCst);
+    }
+
+    /// Drop an entry's sidecar: the source serves another version of the track
+    /// now. The audio stays, for playing offline until the new version is here.
+    pub fn forget_sidecar(&self, key: &CacheKey) {
+        let _ = fs::remove_file(meta_of(&self.path_for(key)));
     }
 
     pub fn remove(&self, key: &CacheKey) {

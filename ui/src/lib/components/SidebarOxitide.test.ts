@@ -22,6 +22,8 @@ vi.mock("../playlistView.svelte", () => ({
 
 const own = vi.hoisted(() => ({ list: [] as { id: string; name: string; count: number; covers: string[] }[], loaded: true }));
 vi.mock("../oxitidePlaylists.svelte", () => ({ oxitidePlaylists: own }));
+const binned = vi.hoisted(() => ({ list: [] as { id: string }[] }));
+vi.mock("../deletedPlaylists.svelte", () => ({ deletedPlaylists: binned }));
 
 const A = "oxitide:11111111-1111-4111-8111-111111111111";
 const B = "oxitide:22222222-2222-4222-8222-222222222222";
@@ -69,6 +71,7 @@ afterEach(() => {
   cleanup();
   menu.close(false);
   own.list = [];
+  binned.list = [];
   playSource.set(null);
   sources.apply([]);
 });
@@ -132,6 +135,28 @@ describe("the sidebar's OxiTide playlists section", () => {
     expect(screen.getByText(t("nav.oxitideEmpty"))).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: t("picker.newPlaylist") }));
     expect(playlistActions.openCreateOxitide).toHaveBeenCalledTimes(1);
+  });
+
+  it("leads to Recently deleted only while something is in it", async () => {
+    own.list = [{ id: A, name: "Road trip", count: 1, covers: [] }];
+    setup();
+    expect(screen.queryByText("Recently deleted")).toBeNull();
+    cleanup();
+    binned.list = [{ id: B }];
+    const { nav } = setup();
+    const row = screen.getByRole("button", { name: /Recently deleted/ });
+    expect(row.textContent?.replace(/\s+/g, " ").trim()).toBe("Recently deleted 1");
+    await fireEvent.click(row);
+    expect(nav.goto).toHaveBeenCalledWith({ name: "deleted-playlists" });
+  });
+
+  it("has Recently deleted at the end of the collapsed rail's menu too", async () => {
+    binned.list = [{ id: B }];
+    setup({ name: "deleted-playlists" }, true);
+    const button = screen.getByRole("button", { name: t("nav.oxitidePlaylists") });
+    expect(button.getAttribute("aria-current")).toBe("page");
+    await fireEvent.click(button);
+    expect(menu.open?.items.slice(-1)[0]).toMatchObject({ id: "deleted-playlists", selected: true });
   });
 
   it("opens a playlist with its full ref as the route's id", async () => {

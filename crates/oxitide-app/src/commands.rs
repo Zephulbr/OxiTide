@@ -28,20 +28,22 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::artwork::PaletteDto;
 use crate::config::{
-    clamp_catjam_scale, clamp_panel_blur, clamp_panel_dim, clamp_queue_width, CatjamCoat, Config,
-    CoverShape, Density, DynamicColor, GlassConfig, InstrumentTone, ModeLook, PanelStyle,
-    QualityDisplay, RackConfig, SidebarRecordFade, SidebarRecordSize, SourcesConfig, Theme,
-    Typeface, UiMode,
+    clamp_catjam_scale, clamp_panel_blur, clamp_panel_dim, clamp_queue_width, AccentSource,
+    CatjamCoat, Config, CoverShape, Density, DynamicColor, GlassConfig, InstrumentTone, ModeLook,
+    PanelStyle, QualityDisplay, RackConfig, SidebarRecordFade, SidebarRecordSize, SourcesConfig,
+    Theme, Typeface, UiMode,
 };
-use crate::library::admin::{self, on_plain_thread, BackupSetDto, NoticesDto};
-use crate::library::playlists::{self, PlaylistDetailDto, PlaylistDto};
+use crate::library::admin::{self, on_plain_thread, BackupsDto, DeletePlanDto, NoticesDto, Origin};
+use crate::library::earlier::{self, EarlierDto};
+use crate::library::parts::{Choice, RestorePlanDto};
+use crate::library::playlists::{self, DeletedPlaylistDto, PlaylistDetailDto, PlaylistDto};
 use crate::lyrics::{LyricsDto, LyricsRequest};
 use crate::player::{device_list_dto, OutputDeviceListDto, QualityDto};
 use crate::remote::events::FavoriteChange;
 use crate::sources::local::{
-    blocking, pick_root, refuse_clash, root_id, show_in_folder, track_file, LocalForgetDto,
-    LocalRootDto, LocalSource, LocalTrackFileDto, NativeFolderPicker, NativeImagePicker,
-    NativeReveal,
+    blocking, pick_root, refuse_clash, root_id, show_in_folder, track_file, FolderPicker,
+    LocalForgetDto, LocalRootDto, LocalSource, LocalTrackFileDto, NativeFolderPicker,
+    NativeImagePicker, NativeReveal,
 };
 use crate::sources::playlist_transfer::{
     self, ExportReportDto, ImportReportDto, NativePlaylistFiles,
@@ -510,15 +512,53 @@ pub async fn local_add_folder(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Option<LocalRootDto>, String> {
-    let source = local_source(&state)?;
+    let picker = NativeFolderPicker(app.clone());
+    add_library_folder(app, &state, &picker).await
+}
+
+/// Perf scenarios of the Local source (V2-D42): adds the generated library as the user
+/// would, without the dialog. Only in a perf run with a data root of its own, so a path
+/// from the webview can never reach the user's library folders.
+#[tauri::command]
+pub async fn perf_add_library(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: std::path::PathBuf,
+) -> Result<(), String> {
+    if crate::perf::data_root().is_none() {
+        return Err("no perf data root".into());
+    }
+    add_library_folder(app, &state, &GivenFolder(path))
+        .await
+        .map(|_| ())
+}
+
+/// A folder named up front, in place of the dialog.
+struct GivenFolder(std::path::PathBuf);
+
+impl FolderPicker for GivenFolder {
+    fn pick_folder(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<std::path::PathBuf>> + Send + '_>>
+    {
+        Box::pin(std::future::ready(Some(self.0.clone())))
+    }
+}
+
+/// Picks a folder, saves it as a library folder and starts its scan.
+async fn add_library_folder(
+    app: AppHandle,
+    state: &AppState,
+    picker: &dyn FolderPicker,
+) -> Result<Option<LocalRootDto>, String> {
+    let source = local_source(state)?;
     // A folder is only saved when it can be scanned.
     source.require_host()?;
     let lookup = source.lookup();
     let existing = state.config().local.roots;
-    let picker = NativeFolderPicker(app.clone());
     // The dialog is the only await here. The volume queries and the clash check
     // run on the blocking pool inside `pick_root`.
-    let Some(root) = pick_root(&picker, lookup, existing).await? else {
+    let Some(root) = pick_root(picker, lookup, existing).await? else {
         return Ok(None);
     };
     let (saved, target) = (root.clone(), Arc::clone(&source));
@@ -1070,8 +1110,9 @@ pub async fn oxitide_playlist_update(
     .await
 }
 
-/// Deletes a playlist and its entries (V2-D21). A `playlist-delete` backup set is taken
-/// first, on a plain thread; if it cannot be taken nothing is deleted. Answers the set's name.
+/// Moves a playlist to Recently deleted, where it stays 30 days (V2-D21, BK-D18). A
+/// `playlist-delete` backup set is taken first, on a plain thread; if it cannot be taken
+/// nothing is deleted. Answers the set's name.
 #[tauri::command]
 pub async fn oxitide_playlist_delete(
     state: State<'_, AppState>,
@@ -1081,6 +1122,39 @@ pub async fn oxitide_playlist_delete(
     let layout = library_layout()?;
     let notify = |id: Option<&PlaylistRef>| state.playlists_changed(id);
     playlists::delete(library, layout, &notify, &id).await
+}
+
+/// The playlists in Recently deleted, the latest deletion first (BK-D18). `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn oxitide_playlists_deleted(
+    state: State<'_, AppState>,
+) -> Result<Vec<DeletedPlaylistDto>, String> {
+    let library = state.library()?;
+    playlists::deleted(&library).await
+}
+
+/// Brings a playlist back from Recently deleted, the same playlist with its tracks (BK-D18).
+/// `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn oxitide_playlist_undelete(
+    state: State<'_, AppState>,
+    id: PlaylistRef,
+) -> Result<PlaylistDto, String> {
+    let library = state.library()?;
+    let notify = |id: Option<&PlaylistRef>| state.playlists_changed(id);
+    playlists::undelete(&library, &notify, &id).await
+}
+
+/// Removes a playlist in Recently deleted for good (BK-D18). A live playlist is refused.
+/// `NOT_EXPOSED`.
+#[tauri::command]
+pub async fn oxitide_playlist_delete_for_good(
+    state: State<'_, AppState>,
+    id: PlaylistRef,
+) -> Result<(), String> {
+    let library = state.library()?;
+    let notify = |id: Option<&PlaylistRef>| state.playlists_changed(id);
+    playlists::delete_for_good(&library, &notify, &id).await
 }
 
 /// Adds `items` to a playlist at `position` (the end when left out); the entries from
@@ -1179,19 +1253,125 @@ pub async fn library_dismiss_warning(state: State<'_, AppState>) -> Result<(), S
     Ok(())
 }
 
-/// Every backup set, newest first, each with whether restoring it would work
-/// (V2-D31). An unreadable set is listed and marked. Runs on a plain thread.
+/// The Backups section (BK-D13 to BK-D17): every set, newest first, each with whether it
+/// restores and whether it can be deleted. Runs on a plain thread, like every backup
+/// command here.
 #[tauri::command]
-pub async fn library_backups() -> Result<Vec<BackupSetDto>, String> {
+pub async fn library_backups() -> Result<BackupsDto, String> {
     let layout = library_layout()?;
-    on_plain_thread(move || admin::backup_sets(&layout)).await
+    on_plain_thread(move || admin::backups(&layout)).await
 }
 
-/// Restores a backup set and restarts the app (V2-D31). The restore runs on a plain
-/// thread, and the restart is taken from there, so the call answers only when the
-/// restart did not happen. Its pre-restore set is taken first.
+/// *Back up now* (BK-D13): a set that stays until the user deletes it. Answers its name.
 #[tauri::command]
-pub async fn library_restore(app: AppHandle, set: String, state_files: bool) -> Result<(), String> {
+pub async fn library_backup_now(app: AppHandle) -> Result<String, String> {
+    let layout = library_layout()?;
+    on_plain_thread(move || {
+        admin::back_up_now(
+            &app.state::<AppState>(),
+            &layout,
+            std::time::SystemTime::now(),
+        )
+    })
+    .await?
+}
+
+/// Shows a backup set in the file manager, or opens the backups folder without one.
+#[tauri::command]
+pub async fn library_backup_folder(app: AppHandle, set: Option<String>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let layout = library_layout()?;
+    on_plain_thread(move || match set {
+        Some(set) => app
+            .opener()
+            .reveal_item_in_dir(admin::set_folder(&layout, &set)?)
+            .map_err(|error| error.to_string()),
+        None => {
+            std::fs::create_dir_all(&layout.backups).map_err(|error| error.to_string())?;
+            app.opener()
+                .open_path(layout.backups.display().to_string(), None::<&str>)
+                .map_err(|error| error.to_string())
+        }
+    })
+    .await?
+}
+
+/// What deleting a set would lose, for the confirmation (BK-D16).
+#[tauri::command]
+pub async fn library_backup_delete_plan(
+    app: AppHandle,
+    set: String,
+) -> Result<DeletePlanDto, String> {
+    let layout = library_layout()?;
+    on_plain_thread(move || admin::delete_plan(&app.state::<AppState>(), &layout, &set)).await?
+}
+
+/// Deletes a backup set for good. A locked one is refused (BK-D15).
+#[tauri::command]
+pub async fn library_backup_delete(set: String) -> Result<(), String> {
+    let layout = library_layout()?;
+    on_plain_thread(move || admin::delete_set(&layout, &set)).await?
+}
+
+/// What bringing back each part of a set, or of the 1.x copy, would do now (BK-D7,
+/// BK-D12). Changes nothing.
+#[tauri::command]
+pub async fn library_restore_plan(
+    app: AppHandle,
+    origin: Origin,
+) -> Result<RestorePlanDto, String> {
+    let layout = library_layout()?;
+    on_plain_thread(move || {
+        let root = crate::config::data_root();
+        admin::restore_plan(&app.state::<AppState>(), &layout, root.as_deref(), &origin)
+    })
+    .await?
+}
+
+/// Brings back the parts `choice` names, after a backup of the data as it is (BK-D8,
+/// BK-D11). Playlists, favorites and plays are added while the app runs; the queue,
+/// settings and sources are replaced, and then the app restarts and the call does not
+/// answer.
+#[tauri::command]
+pub async fn library_restore_parts(
+    app: AppHandle,
+    origin: Origin,
+    choice: Choice,
+) -> Result<(), String> {
+    let layout = library_layout()?;
+    on_plain_thread(move || {
+        let state = app.state::<AppState>();
+        let root = crate::config::data_root();
+        let report = admin::restore_parts_on_thread(
+            &state,
+            &layout,
+            root.as_deref(),
+            &origin,
+            &choice,
+            std::time::SystemTime::now(),
+            &app,
+        )
+        // A later step can fail once playlists are back: the lists read again either way.
+        .inspect_err(|_| state.playlists_changed(None))?;
+        if !report.playlists.is_empty() {
+            state.playlists_changed(None);
+        }
+        for (kind, reference) in &report.favorites {
+            let target = serde_json::json!({ "kind": kind, "ref": reference });
+            if let Ok(target) = serde_json::from_value::<FavoriteTarget>(target) {
+                state.favorite_changed(target.change(true));
+            }
+        }
+        Ok(())
+    })
+    .await?
+}
+
+/// Puts everything back as it was in a set, and restarts the app (V2-D31, BK-D9). The
+/// restore runs on a plain thread, and the restart is taken from there, so the call
+/// answers only when the restart did not happen. Its pre-restore set is taken first.
+#[tauri::command]
+pub async fn library_restore(app: AppHandle, set: String) -> Result<(), String> {
     let layout = library_layout()?;
     let handle = app.clone();
     on_plain_thread(move || {
@@ -1200,7 +1380,6 @@ pub async fn library_restore(app: AppHandle, set: String, state_files: bool) -> 
             &state,
             &layout,
             &set,
-            state_files,
             std::time::SystemTime::now(),
             admin::RESTORE_WAIT,
             &handle,
@@ -1210,6 +1389,38 @@ pub async fn library_restore(app: AppHandle, set: String, state_files: bool) -> 
     .map(drop)
 }
 
+fn data_root() -> Result<std::path::PathBuf, String> {
+    crate::config::data_root().ok_or_else(|| "no data folder is available".to_owned())
+}
+
+/// The copies of the 1.x data and the 2.0 data set aside by going back (BK-D14), newest
+/// first.
+#[tauri::command]
+pub async fn earlier_data() -> Result<Vec<EarlierDto>, String> {
+    let root = data_root()?;
+    on_plain_thread(move || earlier::list(&root)).await
+}
+
+/// Shows a folder of earlier data in the file manager.
+#[tauri::command]
+pub async fn earlier_data_folder(app: AppHandle, name: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let folder = earlier::folder(&data_root()?, &name).map_err(|error| error.to_string())?;
+    app.opener()
+        .reveal_item_in_dir(folder)
+        .map_err(|error| error.to_string())
+}
+
+/// Deletes a folder of earlier data for good (BK-D16). Only one [`earlier_data`] lists.
+#[tauri::command]
+pub async fn earlier_data_delete(name: String) -> Result<(), String> {
+    let root = data_root()?;
+    on_plain_thread(move || {
+        let moved = earlier::move_finished(&root);
+        earlier::delete(&root, &name, moved).map_err(|error| error.to_string())
+    })
+    .await?
+}
 /// Whether a folder image is preferred over an embedded cover (V2-D30). The setting is
 /// saved to `[local]`, and a scan of every folder is queued to apply it: the scan
 /// chooses the art of the files it already holds again, reading only their covers.
@@ -1881,20 +2092,19 @@ fn library_text(field: &str, text: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Bounds an album query before a source sees it: the page is clamped, and a
-/// genre past `LIBRARY_TEXT_MAX_CHARS` is refused.
+/// Bounds an album query before a source sees it: the page is clamped, and too
+/// many genres or one past `LIBRARY_TEXT_MAX_CHARS` are refused.
 pub fn bounded_album_query(mut query: AlbumQuery) -> Result<AlbumQuery, String> {
-    if let Some(genre) = &query.genre {
-        library_text("genre", genre)?;
-    }
+    library_genre_names(&query.genres)?;
     query.page = library_page(query.page);
     Ok(query)
 }
 
-/// Bounds an artist query: the page is clamped.
-pub fn bounded_artist_query(mut query: ArtistQuery) -> ArtistQuery {
+/// Bounds an artist query as an album query is bounded.
+pub fn bounded_artist_query(mut query: ArtistQuery) -> Result<ArtistQuery, String> {
+    library_genre_names(&query.genres)?;
     query.page = library_page(query.page);
-    query
+    Ok(query)
 }
 
 /// Bounds a track query: the page is clamped, and a filter or a genre past
@@ -2012,7 +2222,7 @@ async fn artists_of(
 ) -> Result<Paged<ArtistSummary>, SourceCallError> {
     let source = enabled_source(registry, key.as_str())?;
     let library = library_of(&*source, key.as_str())?;
-    let query = bounded_artist_query(query);
+    let query = bounded_artist_query(query).map_err(SourceCallError::Refused)?;
     library
         .artists(&query)
         .await
@@ -2047,7 +2257,7 @@ async fn tracks_of(
 }
 
 /// The genres of a source's library, for the genre filters (V2-D41), each with its number of
-/// tracks and albums; with `within`, those of the tracks that have all of these.
+/// tracks, albums and artists; with `within`, those of the tracks that have all of these.
 #[tauri::command]
 pub async fn library_genres(
     state: State<'_, AppState>,
@@ -5310,6 +5520,49 @@ pub fn set_panel_glass(
     Ok(stored)
 }
 
+/// Where the accent comes from, in the current mode's look.
+#[tauri::command]
+pub fn set_accent(state: State<'_, AppState>, source: AccentSource) -> Result<(), String> {
+    let mut config = state.config();
+    config.ui.set_accent(source);
+    config.save()?;
+    state.set_config(config);
+    Ok(())
+}
+
+/// The custom accent. Returns the code as stored; one that is not a colour changes nothing.
+#[tauri::command]
+pub fn set_accent_custom(state: State<'_, AppState>, color: String) -> Result<String, String> {
+    let color = crate::palette::parse_color(&color)
+        .map(crate::palette::color_code)
+        .ok_or("not a color code")?;
+    let mut config = state.config();
+    config.ui.accent_custom = color.clone();
+    config.save()?;
+    state.set_config(config);
+    Ok(color)
+}
+
+/// The accent roles of a chosen colour in one look (custom and system accents).
+#[tauri::command(async)]
+pub fn accent_palette(
+    color: String,
+    theme: crate::palette::Room,
+    mode: UiMode,
+    tone: InstrumentTone,
+) -> Result<PaletteDto, String> {
+    let seed = crate::palette::parse_color(&color).ok_or("not a color code")?;
+    let palette = crate::palette::seed_palette(seed, mode, tone, theme);
+    Ok(PaletteDto::from(palette))
+}
+
+/// The desktop's accent as `#rrggbb`, or null when it reports none. The first call starts
+/// following it; changes come as `system_accent` events.
+#[tauri::command]
+pub async fn get_system_accent(app: tauri::AppHandle) -> Option<String> {
+    crate::system_accent::get(&app).await
+}
+
 #[tauri::command]
 pub fn set_dynamic_color(state: State<'_, AppState>, mode: DynamicColor) -> Result<(), String> {
     let mut config = state.config();
@@ -5678,6 +5931,38 @@ pub fn set_hotkey_capture(
         let config = state.config();
         crate::hotkeys::set_capture(&app, &config.hotkeys, active)
     })
+}
+
+/// How global hotkeys work here (LX-D6). In a Wayland session the first call asks the
+/// desktop's portal, for 5 s at most. Changes follow as `hotkey_status` events.
+#[tauri::command]
+pub async fn get_hotkey_status() -> crate::hotkeys::HotkeyStatus {
+    #[cfg(target_os = "linux")]
+    if !crate::hotkeys::is_direct() {
+        return crate::linux::shortcuts::status().await;
+    }
+    crate::hotkeys::HotkeyStatus::direct()
+}
+
+/// Asks the desktop to take OxiTide's hotkeys; its own dialog chooses the keys. Returns at
+/// once: the answer is a `hotkey_status` event.
+#[tauri::command(async)]
+pub fn set_up_portal_hotkeys(app: tauri::AppHandle) {
+    #[cfg(target_os = "linux")]
+    if !crate::hotkeys::is_direct() {
+        crate::linux::shortcuts::set_up(&app);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = app;
+}
+
+/// Opens the desktop's dialog to change the keys (portal version 2).
+#[tauri::command]
+pub async fn change_portal_hotkeys() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return crate::linux::shortcuts::change().await;
+    #[cfg(not(target_os = "linux"))]
+    Err("no portal on this platform".into())
 }
 
 #[tauri::command]
@@ -6345,6 +6630,8 @@ mod tests {
         "set_density",
         "set_cover_shape",
         "set_dynamic_color",
+        "set_accent",
+        "set_accent_custom",
         "set_rack_settings",
         "set_glass_settings",
         "set_level_meter",
@@ -8117,7 +8404,7 @@ mod tests {
         async fn albums(&self, query: &AlbumQuery) -> Result<Paged<AlbumSummary>, SourceError> {
             self.library_read(format!(
                 "albums {:?} {} {}",
-                query.genre, query.page.offset, query.page.limit
+                query.genres, query.page.offset, query.page.limit
             ))?;
             let album = AlbumRef::new(self.key.as_str(), "1").unwrap();
             Ok(Paged {
@@ -8174,6 +8461,7 @@ mod tests {
                 name: "Jazz".to_string(),
                 tracks: 1,
                 albums: 1,
+                artists: Some(1),
             }])
         }
 
@@ -8271,6 +8559,7 @@ mod tests {
             albums: Vec::new(),
             artists: Vec::new(),
             genres: Vec::new(),
+            corrected: None,
         }
     }
 
@@ -8775,7 +9064,7 @@ mod tests {
         let albums = bounded_album_query(AlbumQuery {
             sort: AlbumSort::Year,
             direction: SortDirection::Ascending,
-            genre: Some("Jazz".into()),
+            genres: vec!["Jazz".into()],
             page: wide,
         })
         .unwrap();
@@ -8789,24 +9078,31 @@ mod tests {
         assert!(bounded_album_query(AlbumQuery {
             sort: AlbumSort::Year,
             direction: SortDirection::Ascending,
-            genre: Some("g".repeat(201)),
+            genres: vec!["g".repeat(201)],
             page: wide,
         })
         .unwrap_err()
         .contains("genre"));
 
-        let artists = bounded_artist_query(ArtistQuery {
-            include_track_artists: true,
-            sort: oxitide_core::ArtistSort::Name,
-            page: wide,
-        });
+        let of_artists = |genres| {
+            bounded_artist_query(ArtistQuery {
+                include_track_artists: true,
+                sort: oxitide_core::ArtistSort::Name,
+                genres,
+                page: wide,
+            })
+        };
         assert_eq!(
-            artists.page,
+            of_artists(Vec::new()).unwrap().page,
             Page {
                 offset: 5,
                 limit: 200
             }
         );
+        assert!(of_artists(vec!["g".to_string(); LIBRARY_GENRES_MAX]).is_ok());
+        assert!(of_artists(vec!["g".to_string(); LIBRARY_GENRES_MAX + 1])
+            .unwrap_err()
+            .contains("20 genres"));
 
         let tracks = bounded_track_query(TrackQuery {
             sort: TrackSort::Title,
@@ -8868,7 +9164,7 @@ mod tests {
             AlbumQuery {
                 sort: AlbumSort::Title,
                 direction: SortDirection::Ascending,
-                genre: Some("Jazz".into()),
+                genres: vec!["Jazz".into()],
                 page: wide,
             },
         )
@@ -8881,6 +9177,7 @@ mod tests {
             ArtistQuery {
                 include_track_artists: true,
                 sort: oxitide_core::ArtistSort::Name,
+                genres: Vec::new(),
                 page: Page {
                     offset: 40,
                     limit: 0,
@@ -8921,7 +9218,7 @@ mod tests {
         assert_eq!(
             local.library_calls(),
             [
-                "albums Some(\"Jazz\") 40 200",
+                "albums [\"Jazz\"] 40 200",
                 "artists true 40 1",
                 "tracks Some(\"prodigy\") Some(\"local:3\") None 40 200",
                 "genres",
@@ -8968,7 +9265,7 @@ mod tests {
                     AlbumQuery {
                         sort: AlbumSort::Title,
                         direction: SortDirection::Ascending,
-                        genre: None,
+                        genres: Vec::new(),
                         page,
                     },
                 )
@@ -8980,6 +9277,7 @@ mod tests {
                     ArtistQuery {
                         include_track_artists: false,
                         sort: oxitide_core::ArtistSort::Name,
+                        genres: Vec::new(),
                         page,
                     },
                 )
@@ -9074,6 +9372,7 @@ mod tests {
                 albums: Vec::new(),
                 artists: Vec::new(),
                 genres: Vec::new(),
+                corrected: None,
             },
         };
         assert_eq!(

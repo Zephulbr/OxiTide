@@ -8,5 +8,7 @@
   "taskbar.previous": "이전",
   "taskbar.play": "재생",
   "taskbar.pause": "일시정지",
-  "taskbar.next": "다음"
+  "taskbar.next": "다음",
+  "hotkey.volumeUp": "볼륨 높이기",
+  "hotkey.volumeDown": "볼륨 낮추기"
 }

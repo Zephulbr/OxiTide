@@ -236,8 +236,9 @@ Checked against the versions in `Cargo.lock` (tauri 2.12.0, window-vibrancy 0.8.
 
   The outcome is a note in `docs/superpowers/plans/notes/` with its **Status:** line.
 
-- **TA-D10: Linux, in the owner's Linux pass.** A transparent GTK window and WebKitGTK webview,
-  with blur requested where the compositor offers a way to ask: KWin's blur on Wayland and X11, and
+- **TA-D10: Linux, in the owner's Linux pass.** (Worked out in
+  `2026-12-24-oxitide-linux-desktop-design.md`, track D, which replaces the details here.)
+  A transparent GTK window and WebKitGTK webview, with blur requested where the compositor offers a way to ask: KWin's blur on Wayland and X11, and
   the `ext-background-effect-v1` Wayland protocol where a compositor supports it. Elsewhere the
   compositor's own rules apply (Hyprland, Blur my Shell). Either way the blur is the desktop's,
   with the user's own settings. The System accent reads the portal (TA-D4). That pass answers:

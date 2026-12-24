@@ -4,14 +4,16 @@
 //! `library.db` and a `local.db` with rows, and library backup sets). No real
 //! id, token or data folder is ever read or written.
 
+mod set_aside;
+
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use super::super::tests::{
-    backup_dir, backups, db_rows, fill_v1, history, io_error, json_of, lyrics, marker_of,
+    at, backup_dir, backups, db_rows, fill_v1, history, io_error, json_of, lyrics, marker_of,
     normalized, now, palettes, session_v1, set_mtime, shown, snapshot, write, write_at,
-    write_bytes, Temp, ART, CONFIG_TOML, DATE, V1_MTIME_SECS,
+    write_bytes, Temp, ART, CONFIG_TOML, DATE, NOW_SECS, V1_MTIME_SECS,
 };
 use super::super::{
     notice_for, run_if_needed, run_with, startup, startup_with, Failure, NoticeOutcome,
@@ -317,6 +319,12 @@ fn fill_preview(preview: &Path) {
         &config.join("cast_devices.json"),
         r#"{"version":1,"devices":[{"id":"cast-1","name":"Living room","last_used":5}]}"#,
     );
+    // One whole line, and one it is appending.
+    write(
+        &config.join("tidal_formats.jsonl"),
+        "{\"id\":\"42\",\"tier\":\"LOSSLESS\",\"bit_depth\":16,\"sample_rate\":44100}\n{\"id\":\"4",
+    );
+    write(&config.join("updates.json"), r#"{"notes_seen":"2.0.0-3"}"#);
     // The preview's own copies of what stays 1.x's, and what is never carried.
     write(&config.join("cast.json"), r#"{"version":1}"#);
     write(
@@ -411,6 +419,7 @@ fn a_preview_root_is_adopted_end_to_end() {
         "device_caps.json",
         "library.db",
         "cast_devices.json",
+        "tidal_formats.jsonl",
     ]
     .iter()
     .map(|name| shown(root, name))
@@ -527,6 +536,12 @@ fn a_preview_root_is_adopted_end_to_end() {
         fs::read(preview_config.join("cast_devices.json")).unwrap()
     );
 
+    assert_eq!(
+        fs::read_to_string(config.join("tidal_formats.jsonl")).unwrap(),
+        "{\"id\":\"42\",\"tier\":\"LOSSLESS\",\"bit_depth\":16,\"sample_rate\":44100}\n",
+        "whole lines only"
+    );
+
     // Kept from 1.x, byte for byte; never carried from the preview.
     for name in [
         "remote.json",
@@ -543,6 +558,7 @@ fn a_preview_root_is_adopted_end_to_end() {
     }
     for name in [
         "cast.json",
+        "updates.json",
         "cache/77646172-lossless-0000000000000002.fmp4",
         crate::import::MARKER_FILE,
     ] {

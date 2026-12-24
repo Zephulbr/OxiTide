@@ -6,6 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { scanMetrics } from "./local.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -287,7 +288,7 @@ export function metricsFor(run) {
   const trackStarts = []; // {at: first_pcm, from: its info_ready}
   let announced = null; // the latest info_ready since the last first_pcm
   let played = false;
-  let advanceMax = 0;
+  let advanceMax = null;
   for (const line of run.lines) {
     if (line.kind === "mark") metrics[`${line.name}_ms`] = line.t_ms;
     if (line.kind === "ttfs") metrics.ttfs_ms = line.ms;
@@ -309,7 +310,7 @@ export function metricsFor(run) {
         metrics.cache_misses += 1;
         cacheDecisions.push(0);
       }
-      if (line.event === "advance") advanceMax = Math.max(advanceMax, line.gap_ms ?? 0);
+      if (line.event === "advance") advanceMax = Math.max(advanceMax ?? 0, line.gap_ms ?? 0);
       if (line.event === "info_ready") announced = line.t_ms;
       if (line.event === "first_pcm") {
         played = true;
@@ -339,6 +340,11 @@ export function metricsFor(run) {
     // S18: the app says its fake device is on; the driver reports the sync and the
     // fake's counts once the fake's cloud queue matched the engine's after the edits.
     if (line.kind === "probe" && line.name === "cast_fake") metrics.cast_fake = 1;
+    if (line.kind === "ui_metrics" && line.metrics?.local) {
+      const { first_tracks_ms: first, list_load_ms: load } = line.metrics.local;
+      if (typeof first === "number") metrics.scan_first_ms = first;
+      if (typeof load === "number") metrics.list_load_ms = load;
+    }
     if (line.kind === "ui_metrics" && line.metrics?.s18) {
       Object.assign(metrics, s18Metrics(line.metrics.s18));
     }
@@ -385,7 +391,8 @@ export function metricsFor(run) {
     )
     .map(([from, to]) => metrics[`${to}_ms`] - metrics[`${from}_ms`]);
   if (appSteps.length > 0) metrics.startup_step_max_ms = Math.max(...appSteps);
-  if (advanceMax > 0) metrics.advance_max_gap_ms = advanceMax;
+  // A gap of 0 ms is a measurement too; a run without a transition has none.
+  if (advanceMax !== null) metrics.advance_max_gap_ms = advanceMax;
   if (memories.length > 0) {
     metrics.memory_max_mb = Math.max(...memories.map((m) => m.mb));
     metrics.memory_drift_mb = settledDrift(memories);
@@ -411,6 +418,8 @@ export function metricsFor(run) {
   if (idle !== null) metrics.ipc_idle_events = idle;
   Object.assign(metrics, pageMetrics(pageRows.filter((r) => r.t_ms >= from)));
   Object.assign(metrics, threadMetrics(run.lines.filter((l) => l.kind === "thread")));
+  // Every scan counts, the one each start makes included.
+  Object.assign(metrics, scanMetrics(run.lines.filter((l) => l.kind === "probe" && l.name === "local_scan")));
   // A drive is looked up when its track starts, after `measure_start`; every row counts.
   Object.assign(metrics, driveMetrics(run.lines.filter((l) => l.kind === "drive")));
   // Only a run whose app said it records buffering can report none.
