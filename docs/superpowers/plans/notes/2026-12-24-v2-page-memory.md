@@ -1,6 +1,7 @@
 # Why 2.0's pages were heavier than 1.x's
 
-**Status:** two causes found and fixed on `v2/lighter-tracks` (2026-12-24). The quick look on the fix is not run yet.
+**Status:** two causes found and fixed on `v2/lighter-tracks` (2026-12-24). The quick look on the
+fix keeps every memory and frame limit (last section).
 
 The quick look `corpus-20261224-003503` had 2.0 at 80 to 180 MB over 1.x (`corpus-20261111-043215`) on Tracks and in
 Rack: S13 failed once on memory (882 MB, limit 865), S5-instrument once on `frame_p99_ms` (34.8, limit 33). The two
@@ -69,3 +70,32 @@ would take a third off the total, and is the owner's call: it was offered on 202
 - **CatJam:** no difference with it off.
 - **The colour glide as such:** without it the short S13 ends about 45 MB lower, but 1.x has the same glide.
 - **The quality readout** in the rows (four more elements each): no measurable cost per step.
+
+## The quick look on the fix
+
+`corpus-20261224-025114` (release build of `bd4a6ab8`, at volume 0; `check.mjs` exit 1, no gate evidence). Worst run:
+
+| | 1.x, November | 2.0 before | 2.0 now | Limit |
+|---|---|---|---|---|
+| S13 memory | 749 MB | 882 | 784 | 865 |
+| S5-instrument memory | 642 MB | 743 | 665 | 750 |
+| S5-instrument `frame_p99_ms` | 20.8 | 34.8 | 27.8 | 33 |
+| S5-atmosphere memory | 640 MB | 719 | 654 | 745 |
+| S6 memory | 658 MB | 765 | 688 | 805 |
+| S6 filter | 37 ms | 44.8 | 32.6 | 50 |
+| S4 memory | 730 MB | 792 | 764 | 855 |
+| S11 memory | 594 MB | 714 | 661 | 718 |
+
+2.0 is still 15 to 70 MB over 1.x here, about 15 of it the app's own process. Two rows failed on the first try and held
+on the second, and neither is the page:
+
+- **S13 `cpu_app_pct` 2.0 (limit 1.9): the harness.** Every S13 that has to fetch its track reads 2.0, 1.x's first run of
+  November too, and every one that finds it in the cache 1.6 to 1.7. The corpus takes the median of three runs; the quick
+  look runs S13 once, right after S3-miss empties the cache, so it always failed. S13 now waits until its track is stored
+  before it measures: 1.7 from an empty cache (memory 809 MB, everything within its limits).
+- **S3-hit `ttfs_ms` 515 (limit 300): the wait for TIDAL's answer.** A play asks TIDAL for the track before it looks in
+  the cache (`resolve_start` to `decode_start`). That took about 415 ms instead of the usual 160 when the track was
+  played again as soon as it was stored: 465, 494, 413 and 240 ms to the first sound in four more tries from an empty
+  cache. A stored track of an earlier start takes 190 to 210. The rows of November's 1.x corpus hold the same wait
+  (423 ms, for the next track, which no budget reads). Why TIDAL answers late there is not known. **It can fail the full
+  corpus**, whose first S3-hit run starts from an empty cache.
