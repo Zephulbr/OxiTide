@@ -544,6 +544,13 @@ Spec `2026-11-25-oxitide-tidal-connect-design.md`, plan `2026-11-28-v2-m6b-conne
 - **Access token** (`oxitide-tidal`): `TidalClient::access_token() -> Option<AccessToken>` for the device's server infos; `AccessToken` has a redacted `Debug`, no `Display`, and `expose()` for the one place that sends it.
 - **The perf seam** (T65a, `src/perf_cast/`): only in a build with the off-by-default `perf-cast` feature **and** under `OXITIDE_PERF_SCENARIO=S18`, `Cast::default` builds the controller with a loopback `Finder` to T62's fake receiver and its test CA, keeps the cast's files in a temp folder, and `cast::app::context` hands every cast a placeholder `TidalClient` whose cloud queue is an in-process fake (`perf_cast_status` reports it, `NOT_EXPOSED`); without both nothing changes, and without the feature neither the fake nor `test-support` is in the binary (`docs/agents/perf.md`, S18).
 
+## Launch commands on Linux (LX-D5)
+
+- `launch.rs`: `--toggle-window`, `--play-pause`, `--next`, `--previous`, `--volume-up` and `--volume-down`, for a shortcut set in the desktop (list and examples: `docs/linux-build.md`). They run `hotkeys::run`, so a new `HotkeyAction` needs a command too (a test fails without one).
+- `launch::run_command` is the first line of `main`, before the config, the logs and the field log. A command calls the running app over D-Bus and ends, so a key pressed often costs no startup, and it writes nothing. The call uses the bus name, path and method of tauri-plugin-single-instance; compare them when that plugin is updated. It waits 5 s at most, and an app that hangs is never started a second time.
+- The app gets the arguments in the single-instance callback and runs the action on the main thread (the volume steps write the config). A command writes no `second_launch` row, because its process wrote no start row either.
+- Exactly one argument, matched exactly. Off Linux the arguments are ignored, as before.
+
 ## Preview identity
 
 Until 2.0 ships, `main` builds two identities from one switch (spec V2-D4, plan `2026-11-12-v2-m0-m1-foundations.md` T2). The values live only in `crates/oxitide-app/src/identity.rs`; no other file hard-codes a product name, identifier, data-root name, keyring service, remote port, scheme, log prefix or media-session name.
