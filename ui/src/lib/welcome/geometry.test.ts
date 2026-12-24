@@ -123,13 +123,6 @@ describe("the line", () => {
     expect(Math.max(a[0], b[0])).toBeLessThan(tip[0]);
   });
 
-  it("goes round the open menu to the quality badge", () => {
-    const line = wire({ target: { x: 745, y: 590, w: 110, h: 30 }, first: text, last: text, clear: 516, menuLeft: 570, arrival: "around" });
-    // Its long way down is between the words and the menu.
-    expect(line.path).toContain("H527 Q543 214 543 230 V531");
-    expect(arrow(line.arrow)[1]).toEqual([744, 605]);
-  });
-
   it("leaves from the last line of a step that wraps", () => {
     const last: Box = { x: 40, y: 230, w: 90, h: 28 };
     const line = wire({ target: { x: 500, y: 400, w: 120, h: 36 }, first: text, last, clear: 400 });

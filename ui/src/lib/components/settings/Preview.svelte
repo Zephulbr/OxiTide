@@ -47,10 +47,15 @@
     padding: 0;
     overflow: hidden;
   }
-  /* Names and controls in two columns the picks share (`PreviewPick` is a subgrid). */
+  /* Names and controls in two columns the picks share (`PreviewPick` is a subgrid). The width is
+     what they come to anyway, but said out loud: with `auto` WebKitGTK keeps the first one it
+     measured, so a label that grows (the chosen option is bolder, another language) made its
+     control wrap. */
   .picks {
     display: grid;
     flex: 0 1 auto;
+    width: max-content;
+    max-width: 100%;
     grid-template-columns: fit-content(120px) minmax(0, max-content);
     align-items: center;
     gap: 9px 14px;

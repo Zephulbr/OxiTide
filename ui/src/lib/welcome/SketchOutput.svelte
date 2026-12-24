@@ -11,15 +11,16 @@
   import WelcomeArt from "./WelcomeArt.svelte";
 
   /// The player bar and its output menu, for "TIDAL Connect", at the panel's lower edge. The page opens
-  /// with the menu already open. Only the menu's Connect part, the badge and the cast's chip are lit, and
-  /// they work: the rest waits where it is, dimmed as the sidebar's other rows are while arranging.
+  /// with the menu closed and the line on the badge, so following the arrow opens it (WL-D23). Only the
+  /// menu's Connect part, the badge and the cast's chip are lit, and they work: the rest waits where it
+  /// is, dimmed as the sidebar's other rows are while arranging.
   let { cue, onstep, onpoint, onacted }: SketchProps = $props();
 
   const SPEAKERS: readonly MessageKey[] = ["welcome.sample.speaker1", "welcome.sample.speaker2"];
   const TRANSPORT: readonly IconName[] = ["shuffle", "skip-back", "pause", "skip-forward", "repeat"];
 
   let root = $state<HTMLElement | null>(null);
-  let menuOpen = $state(true);
+  let menuOpen = $state(false);
   /// *Show Connect devices* is on.
   let listed = $state(false);
   let playingOn = $state<MessageKey | null>(null);
@@ -35,11 +36,11 @@
     el: () => root?.querySelector(`[data-part=${name}]`),
     ...options,
   });
-  /// The badge, past the open menu or straight down to it.
-  const plate = () => part("plate", { arrival: menuOpen ? "around" : "above", radius: 20 });
+  /// Only pointed at while the menu is closed: a click on it then opens the menu.
+  const plate = () => part("plate", { arrival: "above", radius: 20 });
 
   const ACTS: readonly { menu: boolean; listed: boolean; on: MessageKey | null; target: () => Target }[] = [
-    { menu: true, listed: false, on: null, target: plate },
+    { menu: false, listed: false, on: null, target: plate },
     { menu: true, listed: false, on: null, target: () => part("show") },
     { menu: true, listed: true, on: null, target: () => part("speaker") },
     { menu: false, listed: true, on: SPEAKERS[0], target: () => part("chip", { arrival: "above", radius: 20 }) },

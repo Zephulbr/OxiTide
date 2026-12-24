@@ -2074,7 +2074,7 @@
   "welcome.sidebar.rack": "On the \"Arrange your sidebar\" page, only while the app is in its Hi-Fi Rack mode. Atmosphere and Studio are the other two modes (settings.opt.mode.*).",
   "welcome.connect.name": "Name of a new feature; TIDAL's name for playing on network speakers. Keep it.",
   "welcome.connect.text": "What \"TIDAL Connect\" is, in one large, simple line under that name while its record is pointed at. The speakers are on the user's own network.",
-  "welcome.connect.step1": "Step 1 of \"TIDAL Connect\". The badge shows the streaming quality, such as MAX. The menu is already open beside this line, so say what opens it, not \"click\". Use the words of welcome.connect.try for the output menu.",
+  "welcome.connect.step1": "Step 1 of \"TIDAL Connect\". The badge shows the streaming quality, such as MAX. The menu is still closed, and an arrow points from this line at the badge: a click on it opens the menu. Use the words of welcome.connect.try for the output menu.",
   "welcome.connect.step2": "Step 2 of \"TIDAL Connect\". \"Show Connect devices\" is the menu entry cast.turnOn: use the same words.",
   "welcome.connect.step3": "Step 3 of \"TIDAL Connect\". A streamer is a network audio player.",
   "welcome.connect.step4": "Step 4 of \"TIDAL Connect\": the device plays, OxiTide controls it.",
