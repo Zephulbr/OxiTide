@@ -16,6 +16,8 @@
   import { libraryErrorMessage } from "../lib/localLibrary";
   import { playLocalRows } from "../lib/localPlayback";
   import type { Nav } from "../lib/nav.svelte";
+  import { perf } from "../lib/perf.svelte";
+  import { perfHooks } from "../lib/perfHooks";
   import type { Player } from "../lib/player.svelte";
   import type { PlaylistActions } from "../lib/playlists.svelte";
   import type { PlayFrom } from "../lib/playSource.svelte";
@@ -103,6 +105,14 @@
       );
     }),
   );
+
+  $effect(() => {
+    if (!perf.active) return;
+    perfHooks.shownAlbum = () => (detail !== null && detail.tracks.length > 0 ? id : null);
+    return () => {
+      delete perfHooks.shownAlbum;
+    };
+  });
 
   function playFrom(index: number) {
     playLocalRows(origin, view.items, index, toasts);

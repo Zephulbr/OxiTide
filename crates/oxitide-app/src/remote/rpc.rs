@@ -1301,6 +1301,7 @@ mod tests {
         "perf_submit_ui_metrics",
         "perf_queue_build",
         "perf_cast_status",
+        "perf_add_library",
         "get_remote_status",
         "set_remote_enabled",
         "set_remote_settings",
