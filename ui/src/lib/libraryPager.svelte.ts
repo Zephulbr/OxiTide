@@ -1,9 +1,13 @@
 import type { Paged } from "./api";
 
-/// The most one `library_*` call returns: the command clamps a page's limit to
-/// 200 (commands.rs), so a page asked for more is shortened and the offset
-/// advances by what came back.
+/// What a list opens with and loads as it is scrolled.
 export const LIBRARY_PAGE = 200;
+
+/// What `ensureAll` can ask for at a time, the most one `library_*` call returns
+/// (`LIBRARY_PAGE_MAX`, commands.rs). For a list the library counts and sorts whole for
+/// each call: 20,000 tracks took 5 s to load 200 at a time. Not for one whose cost is in
+/// its rows (folders), or whose pages are asked about elsewhere (OxiTide playlists).
+export const LIBRARY_BULK = 2_000;
 
 export interface PagedList<T> {
   /// The items loaded so far, in the order the library gave them.
@@ -26,10 +30,12 @@ export interface PagedList<T> {
 
 /// A list the library pages through. `fetch` gets an offset and a limit; the
 /// rows that come back are appended as they are, so an item keeps its identity
-/// and the selection and row state built on it survive a later page.
+/// and the selection and row state built on it survive a later page. `bulkSize` is the
+/// page `ensureAll` loads the rest in.
 export function createPagedList<T>(
   fetch: (offset: number, limit: number) => Promise<Paged<T>>,
   pageSize: number = LIBRARY_PAGE,
+  bulkSize: number = pageSize,
 ): PagedList<T> {
   let items = $state.raw<T[]>([]);
   let total = $state(0);
@@ -39,14 +45,14 @@ export function createPagedList<T>(
   let generation = 0;
   let inFlight: Promise<void> | null = null;
 
-  function loadMore(): Promise<void> {
+  function load(limit: number): Promise<void> {
     if (inFlight !== null) return inFlight;
     if (loaded && items.length >= total) return Promise.resolve();
     const current = generation;
     const offset = items.length;
     loading = true;
     error = "";
-    const request = fetch(offset, pageSize).then(
+    const request = fetch(offset, limit).then(
       (page) => {
         if (current !== generation) return;
         items = [...items, ...page.items];
@@ -84,11 +90,12 @@ export function createPagedList<T>(
     get done() {
       return loaded && items.length >= total;
     },
-    loadMore,
+    loadMore: () => load(pageSize),
     async ensureAll() {
       while (error === "" && !(loaded && items.length >= total)) {
         const before = items.length;
-        await loadMore();
+        // A page already on its way is waited for first, whatever its size.
+        await load(bulkSize);
         if (error !== "" || items.length === before) return;
       }
     },

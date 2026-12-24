@@ -121,7 +121,7 @@
   import UpdateSheet from "./lib/components/UpdateSheet.svelte";
   import Welcome from "./lib/welcome/Welcome.svelte";
   import { WELCOME_MAJOR, type FeatureId } from "./lib/welcome/features";
-  import { LIBRARY_PAGE } from "./lib/libraryPager.svelte";
+  import { LIBRARY_BULK } from "./lib/libraryPager.svelte";
   import { LOCAL_SOURCE, openLocalSetup } from "./lib/localLibrary";
   import { arrangeRequest, outputMenuRequest } from "./lib/shellRequests.svelte";
 
@@ -638,7 +638,7 @@
           const page = await api.libraryTracks(LOCAL_SOURCE, {
             sort: "title",
             direction: "ascending",
-            page: { offset: local.length, limit: LIBRARY_PAGE },
+            page: { offset: local.length, limit: LIBRARY_BULK },
           });
           if (page.items.length === 0) return false;
           local.push(...page.items.slice(0, count / 2 - local.length).map(rowToQueueItem));

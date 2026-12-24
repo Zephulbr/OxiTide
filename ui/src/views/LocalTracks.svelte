@@ -7,7 +7,7 @@
   import Loading from "../lib/components/Loading.svelte";
   import TrackTable from "../lib/components/TrackTable.svelte";
   import type { Favorites } from "../lib/favorites.svelte";
-  import { createPagedList } from "../lib/libraryPager.svelte";
+  import { createPagedList, LIBRARY_BULK, LIBRARY_PAGE } from "../lib/libraryPager.svelte";
   import { LOCAL_SOURCE, libraryErrorMessage } from "../lib/localLibrary";
   import { playLocalRows } from "../lib/localPlayback";
   import { genreListRoute, type Nav } from "../lib/nav.svelte";
@@ -51,13 +51,16 @@
 
   /// Pages come from `library_tracks` in the library's title order. Sorting and
   /// filtering the table need every row, so the view loads the rest first.
-  const list = createPagedList<TrackSummary>((offset, limit) =>
-    api.libraryTracks(LOCAL_SOURCE, {
-      sort: "title",
-      direction: "ascending",
-      genres: genres.length === 0 ? undefined : [...genres],
-      page: { offset, limit },
-    }),
+  const list = createPagedList<TrackSummary>(
+    (offset, limit) =>
+      api.libraryTracks(LOCAL_SOURCE, {
+        sort: "title",
+        direction: "ascending",
+        genres: genres.length === 0 ? undefined : [...genres],
+        page: { offset, limit },
+      }),
+    LIBRARY_PAGE,
+    LIBRARY_BULK,
   );
 
   const rows = $derived<TrackRow[]>([...list.items]);
