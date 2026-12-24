@@ -1,6 +1,6 @@
 import {
   api, type AccentLook, type AccentSource, type AnalyzerStyle, type ColorSource, type DesktopColors, type DeskTone, type CatjamCoat, type GlassMaterial, type GlassSettings, type InstrumentTone,
-  type ModeLook, type NoMaterial, type PanelGlass, type PanelStyle, type RackSettings, type SidebarRecordFade,
+  type ModeLook, type NoMaterial, type ShownMaterial, type PanelGlass, type PanelStyle, type RackSettings, type SidebarRecordFade,
   type SidebarRecordSize, type TintColor, type UiMode, type WindowMaterial,
 } from "./api";
 import { applyDeskTone, DESK_STORAGE_KEY, parseDeskMirror } from "./deskTone";
@@ -23,7 +23,11 @@ const TINT_COLORS: readonly TintColor[] = ["cover", "vivid", "room"];
 export type StyleMode = Exclude<UiMode, "glass">;
 export const styleMode = (mode: UiMode): StyleMode => (mode === "glass" ? "atmosphere" : mode);
 
-export const DEFAULT_GLASS: GlassSettings = { material: "acrylic", tint_color: "cover", acrylic_tint: 25, mica_tint: 55 };
+export const DEFAULT_GLASS: GlassSettings = {
+  material: "acrylic", tint_color: "cover", acrylic_tint: 25, mica_tint: 55, wallpaper_tint: 40,
+};
+/// Which of the tints belongs to a material.
+export const tintKey = (material: ShownMaterial) => `${material}_tint` as const;
 
 /// Mirrors `GlassConfig` in `config.rs`: an unknown or missing value is the default.
 export function cleanGlass(glass: Partial<GlassSettings> | undefined): GlassSettings {
@@ -36,6 +40,7 @@ export function cleanGlass(glass: Partial<GlassSettings> | undefined): GlassSett
     tint_color: one(glass?.tint_color, TINT_COLORS, DEFAULT_GLASS.tint_color),
     acrylic_tint: tint(glass?.acrylic_tint, DEFAULT_GLASS.acrylic_tint),
     mica_tint: tint(glass?.mica_tint, DEFAULT_GLASS.mica_tint),
+    wallpaper_tint: tint(glass?.wallpaper_tint, DEFAULT_GLASS.wallpaper_tint),
   };
 }
 const INSTRUMENT_TONES: readonly InstrumentTone[] = ["warm", "neutral", "black", "desktop"];
@@ -160,7 +165,9 @@ export interface Appearance {
   readonly glassSupported: boolean;
   /// The window material behind the page now, or null: another mode, or Glass while Windows draws
   /// none (it shows the album art then).
-  readonly material: GlassMaterial | null;
+  readonly material: ShownMaterial | null;
+  /// The one Glass uses or would use: the setting on Windows, the wallpaper on Linux.
+  readonly glassMaterial: ShownMaterial;
   /// Why Glass shows no material now; null when it does, and in another mode.
   readonly noMaterial: NoMaterial | null;
   readonly glass: GlassSettings;
@@ -332,19 +339,20 @@ export function createAppearance(): Appearance {
   let glass = $state<GlassSettings>(DEFAULT_GLASS);
   let storedGlassSettings = DEFAULT_GLASS;
   /// Until the backend answers, Glass shows what it showed last, as the first frame does.
-  const lastMaterial = readMirror<GlassMaterial | "none">(
-    themeStorage(), MATERIAL_STORAGE_KEY, [...GLASS_MATERIALS, "none"], "none",
+  const lastMaterial = readMirror<ShownMaterial | "none">(
+    themeStorage(), MATERIAL_STORAGE_KEY, linux ? ["wallpaper", "none"] : [...GLASS_MATERIALS, "none"], "none",
   );
-  if (lastMaterial !== "none") glass = { ...DEFAULT_GLASS, material: lastMaterial };
-  let windowMaterial = $state<WindowMaterial>({ supported: !linux, available: lastMaterial !== "none", reason: null });
+  if (lastMaterial !== "none" && lastMaterial !== "wallpaper") glass = { ...DEFAULT_GLASS, material: lastMaterial };
+  let windowMaterial = $state<WindowMaterial>({ supported: true, available: lastMaterial !== "none", reason: null });
   let playerBarStyle = $state<PanelStyle>("docked");
   let queueStyle = $state<PanelStyle>("docked");
   let rack = $state<RackSettings>(defaultRackSettings());
   let zoom = $state(ZOOM_DEFAULT);
   /// Atmosphere's look: over the album art, or over a material.
   const atmospheric = $derived(styleMode(mode) === "atmosphere");
-  const material = $derived(mode === "glass" && windowMaterial.available ? glass.material : null);
-  const tint = $derived(glass.material === "mica" ? glass.mica_tint : glass.acrylic_tint);
+  const glassMaterial = $derived<ShownMaterial>(linux ? "wallpaper" : glass.material);
+  const material = $derived(mode === "glass" && windowMaterial.available ? glassMaterial : null);
+  const tint = $derived(glass[tintKey(glassMaterial)]);
   /// What the accent comes from now: Rack has its lamp, and a desktop without an accent leaves
   /// the cover's. Until the desktop has answered it is the brand's, not the cover's for a moment.
   const accentSource = $derived.by<AccentSource>(() => {
@@ -440,7 +448,7 @@ export function createAppearance(): Appearance {
 
   /// For the next start's first frame (index.html): what Glass shows now, or would.
   function mirrorGlass() {
-    writeMirror(themeStorage(), MATERIAL_STORAGE_KEY, windowMaterial.available ? glass.material : "none");
+    writeMirror(themeStorage(), MATERIAL_STORAGE_KEY, windowMaterial.available ? glassMaterial : "none");
     writeMirror(themeStorage(), TINT_STORAGE_KEY, String(tintAlpha(tint)));
   }
 
@@ -762,6 +770,7 @@ export function createAppearance(): Appearance {
     get glassSupported() { return windowMaterial.supported; },
     get material() { return material; },
     get noMaterial() { return mode === "glass" && !windowMaterial.available ? windowMaterial.reason : null; },
+    get glassMaterial() { return glassMaterial; },
     get glass() { return glass; },
     get tint() { return tint; },
     get tintAlpha() { return tintAlpha(tint); },

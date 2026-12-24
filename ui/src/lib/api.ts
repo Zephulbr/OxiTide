@@ -644,6 +644,8 @@ export type InstrumentTone = "warm" | "neutral" | "black" | "desktop";
 /// Instrument is Studio in the UI. Glass is Atmosphere over a window material (2.1).
 export type UiMode = "instrument" | "atmosphere" | "rack" | "glass";
 export type GlassMaterial = "acrylic" | "mica";
+/** What lies behind the page in Glass: Windows' material, or on Linux the wallpaper. */
+export type ShownMaterial = GlassMaterial | "wallpaper";
 export type TintColor = "cover" | "vivid" | "room";
 /// `[glass]`. The tints are slider positions, 0 to 100 (`lib/glassTint.ts`), one per material.
 export interface GlassSettings {
@@ -651,9 +653,11 @@ export interface GlassSettings {
   tint_color: TintColor;
   acrylic_tint: number;
   mica_tint: number;
+  /** Linux: over the wallpaper. */
+  wallpaper_tint: number;
 }
 /// Why Windows draws no material now (`NoMaterial` in material.rs).
-export type NoMaterial = "transparency" | "energy-saver" | "contrast" | "failed";
+export type NoMaterial = "transparency" | "energy-saver" | "contrast" | "failed" | "no-wallpaper";
 export const WINDOW_MATERIAL_EVENT = "window_material";
 /// Whether Glass can be offered on this system, and whether it would show its material now. Also
 /// what `WINDOW_MATERIAL_EVENT` carries.
@@ -662,6 +666,21 @@ export interface WindowMaterial {
   available: boolean;
   reason: NoMaterial | null;
 }
+/** Glass's wallpaper on Linux (`linux/wallpaper.rs`): `serial` is in its address, and `place` says
+ * where the window lies on it, or null when it covers the window. */
+export interface Wallpaper {
+  serial: number;
+  place: WallpaperPlace | null;
+}
+/** The page's corner as shares of the picture, and the picture's size in windows. */
+export interface WallpaperPlace {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export const WALLPAPER_EVENT = "wallpaper";
+export const WALLPAPER_PLACE_EVENT = "wallpaper_place";
 export interface Config {
   audio: {
     output_device: string;
@@ -775,6 +794,8 @@ export interface Config {
   dsp: DspSettings;
   rack: RackSettings;
   glass?: GlassSettings;
+  /** Linux only. */
+  linux?: { color_source: ColorSource; wallpaper: string };
   remote: RemoteSettings;
   updates: { check_on_start: boolean };
   /** Keep playing similar tracks when the queue ends (default on). */
@@ -2409,6 +2430,10 @@ export const api = {
   /// The whole `[glass]` section; returns the stored (clamped) values.
   setGlassSettings: (settings: GlassSettings) =>
     invoke<GlassSettings>("set_glass_settings", { settings }),
+  getWallpaper: () => invoke<Wallpaper | null>("get_wallpaper"),
+  /** Linux: a picture in place of the desktop's wallpaper; false when the dialog was closed. */
+  pickWallpaper: () => invoke<boolean>("pick_wallpaper"),
+  clearWallpaper: () => invoke<void>("clear_wallpaper"),
   getWindowMaterial: () => invoke<WindowMaterial>("get_window_material"),
   setRackSettings: (settings: RackSettings) =>
     invoke<RackSettings>("set_rack_settings", { settings }),

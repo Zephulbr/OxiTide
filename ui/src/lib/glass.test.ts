@@ -144,15 +144,25 @@ describe("floating glass", () => {
   it("opens only the page's own ground to a window material", () => {
     expect(read("../app.css")).toMatch(/^body \{\n {2}background: var\(--canvas\);/m);
     expect(read("../styles/tokens.css")).toContain("--canvas: var(--bg);");
-    expect(glass).toMatch(/:root\[data-material\] \{[^}]*--canvas: transparent;[^}]*--glass-frost: url\(#glass-frost\);/);
+    expect(glass).toMatch(/^:root\[data-material\] \{\n {2}--canvas: transparent;\n\}/m);
+    expect(glass).toMatch(/^:root\[data-material\]:not\(\[data-platform="linux"\]\) \{\n {2}--glass-frost: url\(#glass-frost\);\n\}/m);
     const users = Object.entries(SOURCES).filter(([, source]) => source.includes("var(--canvas"));
     expect(users.map(([path]) => path)).toEqual(["app.css"]);
+  });
+
+  // WebKitGTK drops a whole `backdrop-filter` with a `url()` in it, blur included, and still says that
+  // it supports it (Linux spec, F1). A token with one may not reach Linux.
+  it("keeps every SVG filter away from Linux", () => {
+    const rules = [...glass.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)];
+    const withUrl = rules.filter(([, , body]) => body.includes("url("));
+    expect(withUrl.length).toBeGreaterThan(2);
+    for (const [, selector] of withUrl) expect(selector).toContain(':not([data-platform="linux"])');
   });
 
   it("stays off the phone page, which shares modes.css, and off Linux", () => {
     expect(read("../styles/modes.css")).not.toContain("--panel-");
     expect(read("../remote/main.ts")).not.toContain("glass.css");
-    const rules = [...glass.matchAll(/^:root[^{]*(?=\{)/gm)].map((m) => m[0]).filter((s) => !s.includes("data-grain") && !s.includes("data-material"));
+    const rules = [...glass.matchAll(/^:root[^{]*(?=\{)/gm)].map((m) => m[0]).filter((s) => !s.includes("data-grain") && !s.includes("data-material") && s.trim() !== ':root[data-platform="linux"]');
     expect(rules.length).toBeGreaterThan(0);
     for (const rule of rules) {
       for (const selector of rule.split(",\n")) expect(selector).toContain(':not([data-platform="linux"])');

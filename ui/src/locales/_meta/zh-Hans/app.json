@@ -404,6 +404,41 @@
     "source": "77c1c170",
     "draft": "477c3b09"
   },
+  "settings.wallpaper.label": {
+    "status": "machine",
+    "source": "a7f173cd",
+    "draft": "bbaa9f06"
+  },
+  "settings.wallpaper.description": {
+    "status": "machine",
+    "source": "ca5aff21",
+    "draft": "bcf9adcc"
+  },
+  "settings.wallpaper.picked": {
+    "status": "machine",
+    "source": "19f9505d",
+    "draft": "03e5b5b6"
+  },
+  "settings.wallpaper.choose": {
+    "status": "machine",
+    "source": "10e54e0c",
+    "draft": "79b21b81"
+  },
+  "settings.wallpaper.useDesktop": {
+    "status": "machine",
+    "source": "ca704199",
+    "draft": "26870e1e"
+  },
+  "settings.noMaterial.noWallpaper": {
+    "status": "machine",
+    "source": "a77ffb00",
+    "draft": "d2275ba4"
+  },
+  "settings.opt.modeHelp.glassWallpaper": {
+    "status": "machine",
+    "source": "fdecad30",
+    "draft": "ea05aea2"
+  },
   "settings.glassTint.label": {
     "status": "machine",
     "source": "6a822da0",

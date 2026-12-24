@@ -63,7 +63,7 @@
             }
           } catch (e) {}
         }
-        if (glass && (material === "acrylic" || material === "mica")) {
+        if (glass && (material === "acrylic" || material === "mica" || material === "wallpaper")) {
           root.dataset.material = material;
           if (/^\d{1,2}$/.test(tint)) root.style.setProperty("--tint-alpha", tint + "%");
         }

@@ -406,6 +406,14 @@ fn main() {
         .register_asynchronous_uri_scheme_protocol(local_art::SCHEME, {
             let covers = local_covers.clone();
             move |_context, request, responder| {
+                #[cfg(target_os = "linux")]
+                if request.uri().path().starts_with(linux::wallpaper::PATH) {
+                    local_art::answer_picture(responder, {
+                        let path = request.uri().path().to_owned();
+                        move || linux::wallpaper::answer(&path)
+                    });
+                    return;
+                }
                 local_art::answer(covers.clone(), request, responder);
             }
         })
@@ -844,6 +852,9 @@ fn main() {
             commands::set_rack_settings,
             commands::set_glass_settings,
             commands::get_window_material,
+            commands::get_wallpaper,
+            commands::pick_wallpaper,
+            commands::clear_wallpaper,
             commands::set_level_meter,
             commands::set_queue_width,
             commands::set_mini_mode,

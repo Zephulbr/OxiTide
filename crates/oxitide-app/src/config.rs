@@ -610,6 +610,8 @@ pub struct GlassConfig {
     pub tint_color: TintColor,
     pub acrylic_tint: u8,
     pub mica_tint: u8,
+    /// Linux: over the wallpaper.
+    pub wallpaper_tint: u8,
 }
 
 impl Default for GlassConfig {
@@ -619,6 +621,7 @@ impl Default for GlassConfig {
             tint_color: TintColor::Cover,
             acrylic_tint: 25,
             mica_tint: 55,
+            wallpaper_tint: 40,
         }
     }
 }
@@ -627,6 +630,7 @@ impl GlassConfig {
     pub fn clamped(mut self) -> Self {
         self.acrylic_tint = self.acrylic_tint.min(100);
         self.mica_tint = self.mica_tint.min(100);
+        self.wallpaper_tint = self.wallpaper_tint.min(100);
         self
     }
 }
@@ -1290,6 +1294,8 @@ pub struct HotkeysConfig {
 pub struct LinuxConfig {
     /// Where the desktop's colours come from (LX-D13).
     pub color_source: crate::desktop_tone::ColorSource,
+    /// A picture for Glass in place of the desktop's wallpaper (LX-D18); empty for the desktop's.
+    pub wallpaper: String,
 }
 
 /// Why the config file could not be read at startup (issue #24): the app runs
@@ -1641,9 +1647,11 @@ mod tests {
                 tint_color: TintColor::Vivid,
                 acrylic_tint: 10,
                 mica_tint: 90,
+                wallpaper_tint: 35,
             },
             linux: LinuxConfig {
                 color_source: crate::desktop_tone::ColorSource::File,
+                wallpaper: "/home/me/hills.jpg".into(),
             },
             rack: RackConfig {
                 deck_face: DeckFace::Cd,
@@ -2470,10 +2478,12 @@ duration_ms = 4000
         let clamped = GlassConfig {
             acrylic_tint: 200,
             mica_tint: 101,
+            wallpaper_tint: 200,
             ..glass
         }
         .clamped();
         assert_eq!((clamped.acrylic_tint, clamped.mica_tint), (100, 100));
+        assert_eq!(clamped.wallpaper_tint, 100);
     }
 
     /// Review Focus: queue width is clamped to the spec range on both sides.

@@ -13,7 +13,7 @@
 <script lang="ts">
   import { untrack, type Snippet } from "svelte";
   import { deskStyle } from "../../../deskTone";
-  import type { DeskTone, GlassMaterial, InstrumentTone, PanelGlass, PanelStyle } from "../../../api";
+  import type { DeskTone, InstrumentTone, PanelGlass, PanelStyle, ShownMaterial } from "../../../api";
   import DeskPicture from "./DeskPicture.svelte";
   import GrainPicture from "./GrainPicture.svelte";
 
@@ -52,7 +52,7 @@
     glass?: PanelGlass & { grain: boolean };
     /// Glass mode: the window lies on a made-up desktop, behind its material and its tint (a CSS
     /// colour, and its alpha in percent).
-    desk?: { material: GlassMaterial; tintColor: string; tint: number };
+    desk?: { material: ShownMaterial; tintColor: string; tint: number };
     /// Another page in place of Home; it has the window to itself, as Now Playing does.
     children?: Snippet;
   } = $props();
@@ -149,8 +149,8 @@
 
 {#if desk}
   <span class="frame">
-    {#if desk.material === "acrylic"}<span class="behind"><DeskPicture /></span>{/if}
-    <span class="shade" class:acrylic={desk.material === "acrylic"}></span>
+    {#if desk.material !== "mica"}<span class="behind"><DeskPicture bare={desk.material === "wallpaper"} /></span>{/if}
+    <span class="shade" class:see-through={desk.material !== "mica"}></span>
     {@render view()}
   </span>
 {:else}
@@ -532,13 +532,13 @@
     inset: 0;
     background: #28262f;
   }
-  .shade.acrylic {
+  .shade.see-through {
     background: rgb(36 36 39 / 0.7);
   }
   :global(:root[data-theme="light"]) .shade {
     background: #f4f1f3;
   }
-  :global(:root[data-theme="light"]) .shade.acrylic {
+  :global(:root[data-theme="light"]) .shade.see-through {
     background: rgb(211 211 213 / 0.64);
   }
   .window.see {

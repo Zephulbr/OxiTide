@@ -1,7 +1,8 @@
 # Linux: a native feel, the desktop's colours, glass (design)
 
 - **Date:** 2026-12-24
-- **Status:** Approved (owner's go, 2026-12-24). Track A is built (2026-12-24); the rest waits for 2.1.
+- **Status:** Approved (owner's go, 2026-12-24). Track A is built and merged; B, C and D1 are built for
+  2.1 (all 2026-12-24). D2 waits for the KDE and niri machines.
 - **Owner:** V
 - **Scope:** the desktop app on Linux, on `release/2.x`. 1.x, Windows' behaviour and the phone remote do not
   change.
@@ -45,6 +46,7 @@ On 2026-12-24, on the owner's PC: Linux Mint 27, Cinnamon 6.8.7 on X11 (Muffin 6
 | F9 | **The portal takes only an app ID that has an installed desktop file.** `OxiTide` was accepted (the deb's `OxiTide.desktop`), `oxitide` and the reverse-DNS identifier were refused. |
 | F10 | **A blurred wallpaper is cheap to make:** 3984 x 2241 loaded at 480 px wide in 63 ms, blurred in 6 ms, 4 KB as JPEG. |
 | F11 | **GTK 3 costs the app process about twice GTK 4** per frame: 4 % against 1.7 % of a core at 30 painted frames a second, the same page at 1700 x 1000, same WebKitGTK version. A rough run of 4 s each. |
+| F12 | **On X11 the wallpaper can be read as the desktop shows it.** The root window's `_XROOTPMAP_ID` names a pixmap with every monitor's background, already scaled and placed. On Cinnamon it equals the screen pixel for pixel; 2560 x 1440 is read and shrunk in 29 ms. |
 
 From sources, not tested here:
 
@@ -127,11 +129,11 @@ owner's step.
 
 | # | Decision |
 |---|---|
-| LX-D18 | **Wallpaper glass** needs nothing from the compositor, so it works on Cinnamon, X11 and Sway. OxiTide draws a blurred copy of the wallpaper as its own background, as Mica does on Windows. Other windows do not show through. The window stays **opaque**, so the panels' blur works as in Atmosphere (F2) and there is no see-through window to pay for. The wallpaper is loaded at 480 px and blurred **once** in Rust (F10); no CSS filter runs. It is found through Cinnamon's, GNOME's and MATE's settings and Plasma's config, followed live. Where it cannot be found, the user picks a picture. |
+| LX-D18 | **Wallpaper glass** needs nothing from the compositor, so it works on Cinnamon, X11 and Sway. OxiTide draws a blurred copy of the wallpaper as its own background, as Mica does on Windows. Other windows do not show through. The window stays **opaque**, so the panels' blur works as in Atmosphere (F2) and there is no see-through window to pay for. It is made small and blurred **once** in Rust (F10); no CSS filter runs on it. First comes the picture the user chose; then, on X11, the screen's own background (F12), which works on any desktop or tool that sets one and lines up with it; then the file named in Cinnamon's, GNOME's or MATE's settings or Plasma's config. All are followed live. Where nothing is found, Glass shows the album art and says that a picture can be chosen. |
 | LX-D19 | **Compositor blur** shows what is really behind, where the compositor offers it: `ext-background-effect-v1`, else `org_kde_kwin_blur`. Our objects are made on GTK's own Wayland connection, in a queue of our own, on the main thread. The rules that Chatpane's and Hyprland's reports give: bind only while Glass is on, and always set a region then; make the effect again at every map, since GTK destroys the surface when the window hides; never touch a destroyed surface, which ends GTK's connection; follow the capability event, and fall back when blur goes away. X11 has none, KWin's included. |
-| LX-D20 | **Material,** in Settings while Glass is on: **Blur** and **Wallpaper**, as Acrylic and Mica are on Windows. Only what works is offered, and Blur is the default where it does. If neither works, Glass shows the album art and says why (P-7). niri blurs only the wallpaper unless the user's rule says otherwise; that is their setting, and we leave it. |
-| LX-D21 | **The panels need Linux's own recipe under Blur** (F1): `backdrop-filter: blur()` over a 95 % base in the glass ground's colour, never `url()`. Under Wallpaper the page is opaque, so they keep Atmosphere's glass. A test on `glass.css` fails if a rule that reaches Linux has `url()` in a `backdrop-filter`. |
-| LX-D22 | **Contrast.** Under Wallpaper we know what is behind: the accent's ground (P-5) is the blurred picture's own mean under the tint. Under Blur the compositor adds no tint of its own, so its slider starts at 55 % alpha (TA-D3) until it has been seen on KDE and niri. |
+| LX-D20 | **Material,** in Settings while Glass is on: **Blur** and **Wallpaper**, as Acrylic and Mica are on Windows. Only what works is offered, and Blur is the default where it does. Until D2 there is only the wallpaper, so the row is *Wallpaper*: *Choose a picture…* and *Use the desktop's*. If neither works, Glass shows the album art and says why (P-7). niri blurs only the wallpaper unless the user's rule says otherwise; that is their setting, and we leave it. |
+| LX-D21 | **The panels need Linux's own recipe under Blur** (F1): `backdrop-filter: blur()` over a 95 % base in the glass ground's colour, never `url()`. Under Wallpaper the page is opaque, so they keep Atmosphere's glass; only the player bar's veil is a shade of the glass, not Atmosphere's brown. A test on `glass.css` fails if a rule that reaches Linux has `url()` in a `backdrop-filter`. |
+| LX-D22 | **Contrast.** Under Wallpaper we make what is behind: the picture's brightness is pressed into a fixed range (18 to 92 of 255 in dark, 172 to 246 in light), its colours strengthened first. The text then reads on a white wallpaper as on a black one, and the accents keep P-5's grounds: in dark the brightest spot is about 70 under the starting tint of 40, beside P-5's 67; in light nothing is as dark as its 148. Under Blur the compositor adds no tint of its own, so its slider starts at 55 % alpha (TA-D3) until it has been seen on KDE and niri. |
 | LX-D23 | **The wallpaper stays private.** Its path and picture never go into a log, the diagnostics or the phone remote, and are never sent anywhere. The page gets it through the `oxiart` protocol under a fixed name, never a path. |
 
 **Lining it up.** On X11 the app knows where its window is, so the picture can stand still while the window moves over
@@ -187,10 +189,12 @@ desktop_tone = true
 
 [linux]
 color_source = "auto"       # or "gtk", "kde", "file"
-glass_material = "auto"     # or "blur", "wallpaper"
 wallpaper = ""              # a picture chosen by the user
-wallpaper_tint = 55
-blur_tint = 69              # 55 % alpha on the 0–80 % scale
+glass_material = "auto"     # or "blur", "wallpaper" (D2)
+
+[glass]
+wallpaper_tint = 40         # beside acrylic_tint and mica_tint
+blur_tint = 69              # 55 % alpha on the 0–80 % scale (D2)
 ```
 
 The first frame mirrors the Desktop tone's background and text in localStorage, as tone and theme already are, and
@@ -210,7 +214,7 @@ translator notes, and the new rows get settings-search entries.
 | B Window controls (LX-D10 to D12) | 2.1 | – | fully, on X11 |
 | C1 Sources, System accent (LX-D13, D14, D16); built 2026-12-24 | 2.1 | the Glass plan's phase 4 | GTK, portal and file; KDE later |
 | C2 Desktop tone, colour file, `kdeglobals` (LX-D15, D17); built 2026-12-24 | 2.1 | C1 | fully |
-| D1 Wallpaper glass (LX-D18, D22, D23) | 2.1 | `v2.1/glass` | fully |
+| D1 Wallpaper glass (LX-D18, D22, D23); built 2026-12-24 | 2.1 | `v2.1/glass` | fully |
 | D2 Compositor blur (LX-D19 to D21) | 2.1 | D1 | no: KDE and niri |
 
 A1 to A3 do not depend on each other. B, C and D are independent tracks. Each track in 2.1 gets a plan before it is
@@ -258,4 +262,5 @@ desktop.
 ## 10. Open questions (owner)
 
 1. **Title bar, Auto on KDE:** OxiTide's bar, as designed, or KDE's own? To be decided on that machine.
-2. **Does the lined-up wallpaper feel right** while the window is dragged? To be decided in track D's test.
+2. **Does the lined-up wallpaper feel right** while the window is dragged? Built, and correct in a test display; the owner
+   decides on the real screen (`plans/notes/2026-12-24-linux-glass-smoke.md`).

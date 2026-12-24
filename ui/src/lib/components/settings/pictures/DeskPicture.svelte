@@ -1,9 +1,10 @@
 <script lang="ts">
   /// A made-up desktop for Glass's pictures: dusk over hills, and a light window that the drawn
-  /// OxiTide partly covers. Fills its parent.
+  /// OxiTide partly covers. Fills its parent. `bare` leaves the window out.
+  let { bare = false }: { bare?: boolean } = $props();
 </script>
 
-<span class="desk"></span>
+<span class="desk" class:bare></span>
 
 <style>
   .desk {
@@ -16,7 +17,7 @@
       radial-gradient(26% 34% at 70% 30%, #ffd9a0, transparent),
       linear-gradient(170deg, #40589c 5%, #a0628e 52%, #e59a6c 86%);
   }
-  .desk::after {
+  .desk:not(.bare)::after {
     content: "";
     position: absolute;
     top: 34%;
