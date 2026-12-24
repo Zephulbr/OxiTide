@@ -213,6 +213,15 @@ Apache-2.0). TLS to a device is the existing `rustls` / `tokio-rustls` /
 embedded as `crates/oxitide-connect/src/tidal_connect_ca.pem` so the verifier can
 check a device's chain). Test-only, not shipped: `rcgen` 0.14 and `yasna` 0.6
 (MIT OR Apache-2.0), which generate the tests' certificates.
+Also since 2.0, for the Local source (`crates/oxitide-local`): `rusqlite` 0.41 with
+`libsqlite3-sys` 0.39 (MIT; the bundled SQLite itself is in the public domain),
+`hashlink` 0.12, `fallible-iterator` 0.3 and `fallible-streaming-iterator` 0.1 (MIT OR
+Apache-2.0); `lofty` 0.25 with `lofty_attr`, `ogg_pager` and `paste` (MIT OR Apache-2.0)
+and `data-encoding` (MIT) for tags; `unicode-normalization` 0.1 ((MIT OR Apache-2.0) AND
+Unicode-3.0); `xxhash-rust` 0.8 (BSL-1.0); and, for more cover formats, `gif`, `weezl` and
+`image-webp` (MIT OR Apache-2.0), `quick-error` (MIT/Apache-2.0) and `color_quant` (MIT).
+On Linux the page's frame rate uses `drm` 0.15 with `drm-ffi`, `drm-sys` and `drm-fourcc`
+(MIT) and `bytemuck_derive` (Zlib OR Apache-2.0 OR MIT).
 
 HE-AAC test media is self-generated mathematical audio; provenance and encoder
 regeneration instructions are in `crates/oxitide-audio/tests/fixtures/README.md`.
@@ -221,9 +230,10 @@ The fixture encoder is a development tool only, not bundled with OxiTide.
 Notice-sensitive items worth calling out:
 
 - **MPL-2.0** (file-level copyleft, unmodified): `symphonia` and its
-  `symphonia-*` crates (0.6.1), `cssparser`, `selectors`, `dtoa-short`,
-  `option-ext`.
-- **CDLA-Permissive-2.0**: `webpki-roots` (Mozilla CA root data).
+  `symphonia-*` crates (0.6.1), `cssparser`, `cssparser-macros`, `selectors`,
+  `dtoa-short`, `option-ext`, and on Linux `mpris-server`.
+- **BSL-1.0**: `xxhash-rust`.
+- **CDLA-Permissive-2.0**: `webpki-roots` and `webpki-root-certs` (Mozilla CA root data).
 - **Unicode-3.0**: the `icu_*`/`zerovec` family.
 
 To regenerate the full inventory (and, with `cargo-about`, the complete license
