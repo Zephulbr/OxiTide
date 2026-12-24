@@ -38,7 +38,9 @@ tauri-plugin-deep-link = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-global-shortcut = "2"
 # The folder picker runs from Rust only; no capability grants the webview a dialog.
-tauri-plugin-dialog = "2"
+# On Linux through the desktop portal, so KDE shows its own dialog (LX-D4); without a
+# portal the plugin falls back to zenity. The feature does nothing on Windows.
+tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
 reqwest.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }

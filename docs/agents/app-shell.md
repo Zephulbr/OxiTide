@@ -41,6 +41,10 @@ Read before touching `crates/oxitide-app`: efficiency rules, the phone remote, t
     saves nothing; the UI passes it to `set_cache_dir`, so the same checks apply. The plugin
     is registered for this alone: the capability grants no `dialog:` permission, so the
     webview cannot open dialogs itself. Keep it that way unless a feature needs it.
+    On Linux every dialog goes through the desktop portal (LX-D4, the plugin's `xdg-portal`
+    feature), so KDE shows its own; without a portal it runs `zenity`. With neither, the
+    dialog acts as if cancelled and the log has an error from `rfd`. Do not turn the plugin's
+    default `gtk3` feature back on: `rfd` then ignores the portal.
 - Output picker (spec `2026-11-05-oxitide-output-device-picker-design.md`):
   - **`get_output_devices`** (async) returns `OutputDeviceListDto` (`player::device_list_dto`:
     prefs merged, unplugged selected or pinned devices kept, id-drift `moved` pairs) and
