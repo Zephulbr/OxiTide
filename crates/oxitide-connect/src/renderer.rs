@@ -18,6 +18,10 @@
 //! **Credentials.** The user id and the access token come from the
 //! `TidalClient` (TC-D2: never the refresh token); the token is refreshed
 //! first when it is close to expiry or has no known expiry (§5.5).
+//!
+//! **Connections.** A cast talks to TIDAL on connections of its own
+//! (`TidalClient::with_own_connections`): they end with its runtime, which
+//! would take a request of the app's, or of the next cast's, with them.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -196,6 +200,7 @@ pub(crate) async fn connect_to(
     options: CastOptions,
 ) -> Result<ConnectRenderer> {
     let runtime = OwnedRuntime::new()?;
+    let client = client.with_own_connections();
     let opened = runtime
         .handle()
         .spawn(open(
@@ -251,6 +256,7 @@ pub(crate) async fn reattach_to(
     options: CastOptions,
 ) -> Result<Reattached> {
     let runtime = OwnedRuntime::new()?;
+    let client = client.with_own_connections();
     let job = {
         let (target, client, options) = (target.clone(), client.clone(), options.clone());
         runtime.handle().spawn(async move {
