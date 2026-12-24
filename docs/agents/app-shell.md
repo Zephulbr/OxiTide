@@ -521,7 +521,10 @@ Spec V2-D22, V2-D31, V2-D23; code `library/m3u8.rs` (the format: pure, text in a
 - **Linux**: in a GNOME session only (`XDG_CURRENT_DESKTOP`, a colon-separated list, names `GNOME` in any case:
   `in_gnome`, T51; so a value left from an old GNOME install cannot override KDE's Region settings),
   `dconf read /org/gnome/desktop/interface/clock-format` first (`'12h'` / `'24h'` only when the user set it;
-  killed after 1 s; a missing `dconf` is skipped), else, and on every other desktop, the first hour conversion of
+  killed after 1 s; a missing `dconf` is skipped); in a Cinnamon session (`in_cinnamon`),
+  `gsettings get org.cinnamon.desktop.interface clock-use-24h`, whose default counts too: the panel clock follows it in
+  every locale, and `dconf` prints nothing for a default. Both programs run without the AppImage's library and
+  module paths (`system_command`). Else, and on every other desktop, the first hour conversion of
   `nl_langinfo_l(T_FMT)` on a `newlocale(LC_TIME_MASK, "")` object (**never `setlocale`**: the process is threaded).
   With no locale chosen (`LC_ALL` / `LC_TIME` / `LANG` unset, or `C` / `POSIX` / `C.*`) the locale says nothing.
 - Anywhere else, and on any failure: `null`, and the UI formats times as the language does. Nothing is cached in the
