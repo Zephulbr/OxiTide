@@ -12043,33 +12043,50 @@ mod tests {
     }
 
     /// `transition_with` on any resolver of tracks 1 and 2.
+    ///
+    /// The fixture is so short that its whole end is held back at once, so the
+    /// transition is planned as soon as track 1 is decoded. On a busy machine
+    /// track 2's opening may not be decoded by then, or only its first moments:
+    /// the engine rightly plans with what it has. These tests are about
+    /// transitions that had the opening, so the pair is played again until the
+    /// AutoMix capture, which holds what the plan was made from, has all of it.
     fn transition_on(
         resolver: Arc<dyn Playback>,
         files: HashMap<String, Vec<u8>>,
         settings: DspSettings,
         source: Option<Arc<dyn MeasureSource>>,
     ) -> (Engine, TransitionReport) {
-        let engine = build_engine(
-            resolver,
-            Arc::new(crate::fetch::MapFetcher { files }),
-            Box::new(PacedOutput {
-                inner: NullOutput::new(),
-                per_frame: TRANSITION_PACE,
-            }),
-            Quality::Lossless,
-        );
-        engine.set_measure_source(source);
-        engine.set_dsp(settings);
-        engine
-            .handle(EngineCmd::PlayTracks {
-                items: vec![album_item(1, "A"), album_item(2, "B")],
-                start: 0,
-            })
-            .unwrap();
-        wait_for(|| engine.state().last_transition.is_some());
-        let report = *engine.state().last_transition.unwrap();
-        engine.handle(EngineCmd::Clear).unwrap();
-        (engine, report)
+        for _ in 0..20 {
+            let engine = build_engine(
+                resolver.clone(),
+                Arc::new(crate::fetch::MapFetcher {
+                    files: files.clone(),
+                }),
+                Box::new(PacedOutput {
+                    inner: NullOutput::new(),
+                    per_frame: TRANSITION_PACE,
+                }),
+                Quality::Lossless,
+            );
+            engine.set_measure_source(source.clone());
+            engine.set_dsp(settings.clone());
+            engine
+                .handle(EngineCmd::PlayTracks {
+                    items: vec![album_item(1, "A"), album_item(2, "B")],
+                    start: 0,
+                })
+                .unwrap();
+            wait_for(|| engine.state().last_transition.is_some());
+            let report = *engine.state().last_transition.unwrap();
+            engine.handle(EngineCmd::Clear).unwrap();
+            // The fixture is 2 s of 44.1 kHz stereo.
+            let whole = |c: &Capture| c.head.len() >= 2 * 2 * 44_100;
+            let capture = engine.inner.last_capture.lock().unwrap().clone();
+            if !automix::active(&settings.crossfade) || capture.is_some_and(|c| whole(&c)) {
+                return (engine, report);
+            }
+        }
+        panic!("track 2's opening was not decoded in time in 20 transitions");
     }
 
     fn source(
