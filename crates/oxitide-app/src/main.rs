@@ -25,6 +25,8 @@ mod hotkeys;
 mod identity;
 mod import;
 mod library;
+#[cfg(any(target_os = "linux", test))]
+mod linux_display;
 mod local_art;
 mod lrc;
 mod lyrics;
@@ -446,6 +448,8 @@ fn main() {
                 // Before the first show, so the system frame never flashes.
                 titlebar::install(&window);
                 webview_idle::install(&window);
+                #[cfg(target_os = "linux")]
+                linux_display::install(&window);
                 thumbbar::install(&window);
                 let config = app.state::<AppState>().config();
                 if let Err(e) = window::apply(&window, &config) {

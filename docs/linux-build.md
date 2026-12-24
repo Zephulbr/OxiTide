@@ -135,6 +135,11 @@ Known costs (`plans/notes/2026-10-28-linux-home-lag.md`):
   `GDK_BACKEND=x11` do not lower it, so continuous animations go through
   `ui/src/lib/frameGate.ts`. A CSS animation, even with a `steps()` timing, presents
   every display frame.
+- **The page's frame rate.** `webkit://gpu` in any WebKitGTK window names the source: *VBlank type* `DRM` is the
+  monitor's own rate, `Timer` a free-running 60 Hz. The journal says why
+  (`journalctl -b -g 'vblank monitor'`). `crates/oxitide-app/src/linux_display.rs` makes WebKit find the monitor and use
+  its full rate (`plans/notes/2026-12-24-linux-frame-pacing.md`); `WEBKIT_FORCE_VBLANK_TIMER=1` brings the old pacing
+  back for a comparison. Keep the window on top while measuring: compositors slow a covered one down.
 
 ## 7. Keyring / Secret Service
 
