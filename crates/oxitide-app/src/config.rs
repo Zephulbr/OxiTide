@@ -1101,6 +1101,11 @@ pub struct HotkeysConfig {
     pub volume_up: String,
     pub volume_down: String,
     pub show_hide: String,
+    /// Linux, Wayland: what the user answered when the desktop's portal asked about the
+    /// hotkeys (LX-D6). After a yes the app binds them again at every start, and the desktop
+    /// keeps the keys; after a no it asks only when told to. Unset: not asked yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub portal: Option<bool>,
 }
 
 /// Why the config file could not be read at startup (issue #24): the app runs

@@ -8,5 +8,7 @@
   "taskbar.previous": "Anterioara",
   "taskbar.play": "Redă",
   "taskbar.pause": "Pauză",
-  "taskbar.next": "Următoarea"
+  "taskbar.next": "Următoarea",
+  "hotkey.volumeUp": "Volum mai tare",
+  "hotkey.volumeDown": "Volum mai încet"
 }

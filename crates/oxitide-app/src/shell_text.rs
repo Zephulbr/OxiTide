@@ -46,11 +46,17 @@ pub enum ShellText {
     TaskbarPlay,
     TaskbarPause,
     TaskbarNext,
+    /// What the desktop's own shortcut dialog calls the volume hotkeys (Linux portal);
+    /// the other four use the tray's words.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    HotkeyVolumeUp,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    HotkeyVolumeDown,
 }
 
 impl ShellText {
     #[cfg(test)]
-    pub const ALL: [ShellText; 10] = [
+    pub const ALL: [ShellText; 12] = [
         ShellText::TrayShowHide,
         ShellText::TrayPlayPause,
         ShellText::TrayNext,
@@ -61,6 +67,8 @@ impl ShellText {
         ShellText::TaskbarPlay,
         ShellText::TaskbarPause,
         ShellText::TaskbarNext,
+        ShellText::HotkeyVolumeUp,
+        ShellText::HotkeyVolumeDown,
     ];
 
     pub fn key(self) -> &'static str {
@@ -75,6 +83,8 @@ impl ShellText {
             ShellText::TaskbarPlay => "taskbar.play",
             ShellText::TaskbarPause => "taskbar.pause",
             ShellText::TaskbarNext => "taskbar.next",
+            ShellText::HotkeyVolumeUp => "hotkey.volumeUp",
+            ShellText::HotkeyVolumeDown => "hotkey.volumeDown",
         }
     }
 }

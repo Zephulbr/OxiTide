@@ -8,5 +8,7 @@
   "taskbar.previous": "Föregående",
   "taskbar.play": "Spela upp",
   "taskbar.pause": "Pausa",
-  "taskbar.next": "Nästa"
+  "taskbar.next": "Nästa",
+  "hotkey.volumeUp": "Höj volymen",
+  "hotkey.volumeDown": "Sänk volymen"
 }

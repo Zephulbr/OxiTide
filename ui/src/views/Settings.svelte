@@ -3,6 +3,8 @@
   import { listen } from "@tauri-apps/api/event";
   import { tick, untrack } from "svelte";
   import {
+    HOTKEY_STATUS_EVENT,
+    type HotkeyStatus,
     api,
     SCROBBLE_STATUS_EVENT,
     type AnalyzerStyle,
@@ -41,6 +43,7 @@
   import SourcesPanel from "../lib/components/settings/SourcesPanel.svelte";
   import Button from "../lib/components/settings/Button.svelte";
   import CacheLocation from "../lib/components/settings/CacheLocation.svelte";
+  import DesktopHotkeys from "../lib/components/settings/DesktopHotkeys.svelte";
   import EqBands from "../lib/components/settings/EqBands.svelte";
   import NumberField from "../lib/components/settings/NumberField.svelte";
   import OutputDevicePicker from "../lib/components/settings/OutputDevicePicker.svelte";
@@ -523,6 +526,26 @@
     };
   });
 
+  // Who registers the global hotkeys: OxiTide, or on Linux in a Wayland session the desktop
+  // (LX-D7). Asked when the System tab opens, since it may ask the desktop's portal.
+  let hotkeyStatus = $state<HotkeyStatus | null>(null);
+  const desktopHotkeys = $derived(hotkeyStatus && hotkeyStatus.way !== "direct" ? hotkeyStatus : null);
+  $effect(() => {
+    if (tab !== "system") return;
+    let stop: (() => void) | undefined;
+    let left = false;
+    // The event first, so no change falls between the answer and the listening.
+    void listen<HotkeyStatus>(HOTKEY_STATUS_EVENT, ({ payload }) => (hotkeyStatus = payload))
+      .then((un) => (left ? un() : (stop = un)))
+      .then(() => api.getHotkeyStatus())
+      .then((status) => (hotkeyStatus = status))
+      .catch(() => {});
+    return () => {
+      left = true;
+      stop?.();
+    };
+  });
+
   // Recording only makes sense on the System tab; leaving it cancels capture.
   $effect(() => {
     if (tab !== "system") capture.cancel();
@@ -845,7 +868,8 @@
   /// inside OxiTide), and one another in-app action has asks before moving it.
   function onShortcutKey(id: string, action: BindableAction, slot: number, accelerator: string) {
     const wanted = normalizeAccelerator(accelerator);
-    const global = config ? HOTKEY_ACTIONS.find((entry) => normalizeAccelerator(config!.hotkeys[entry.id]) === wanted) : undefined;
+    // Keys left from an X11 session catch nothing where the desktop has the hotkeys.
+    const global = config && !desktopHotkeys ? HOTKEY_ACTIONS.find((entry) => normalizeAccelerator(config!.hotkeys[entry.id]) === wanted) : undefined;
     if (global) {
       capture.cancel();
       toasts.show(t("settings.shortcutGlobal", { keys: displayAccelerator(accelerator), other: global.label }), {
@@ -2042,7 +2066,9 @@
 
             <SettingsSection
               title={t("settings.section.mediaKeysAndHotkeys")}
-              description={t("settings.section.globalHotkeys.description")}
+              description={desktopHotkeys
+                ? t("settings.section.globalHotkeys.desktop")
+                : t("settings.section.globalHotkeys.description")}
               icon="keyboard"
             >
               <ToggleRow
@@ -2051,6 +2077,9 @@
                 checked={config.integrations.smtc}
                 onchange={setSmtc}
               />
+              {#if desktopHotkeys}
+                <DesktopHotkeys status={desktopHotkeys} {toasts} />
+              {:else}
               {#each HOTKEY_ACTIONS as entry (entry.id)}
                 <SettingRow id={`hotkey-${entry.id}`} label={entry.label}>
                   <kbd class:unset={!config.hotkeys[entry.id]}>
@@ -2069,6 +2098,7 @@
                   >{t("sort.clear")}</Button>
                 </SettingRow>
               {/each}
+              {/if}
             </SettingsSection>
             </div>
             {#if hotkeyConflict}

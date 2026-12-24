@@ -1277,6 +1277,9 @@ mod tests {
         "set_close_to_tray",
         "set_hotkey",
         "set_hotkey_capture",
+        "get_hotkey_status",
+        "set_up_portal_hotkeys",
+        "change_portal_hotkeys",
         "set_cache_max_size_mb",
         "set_cache_clear_on_exit",
         // Desktop storage settings and the startup config notice.

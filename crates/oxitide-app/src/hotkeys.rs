@@ -2,7 +2,10 @@
 //! `tauri-plugin-global-shortcut`. Registration is best-effort: a conflicting
 //! accelerator surfaces to the caller and never blocks startup.
 
+use std::collections::BTreeMap;
+
 use oxitide_audio::engine::EngineCmd;
+use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState};
 
@@ -20,6 +23,68 @@ pub enum HotkeyAction {
     VolumeUp,
     VolumeDown,
     ShowHide,
+}
+
+/// How global hotkeys work in this session (LX-D6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub enum HotkeyWay {
+    /// The app registers the keys itself: Windows, and an X11 session.
+    Direct,
+    /// The desktop's portal has them, and the desktop chooses the keys.
+    Portal,
+    /// Neither works; a shortcut set in the desktop can run a command (`launch.rs`).
+    Commands,
+}
+
+/// How far the portal is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub enum HotkeyPhase {
+    /// Not asked for, or the user closed the desktop's dialog.
+    Idle,
+    /// The desktop has been asked and has not answered; its dialog may be open.
+    Waiting,
+    Ready,
+}
+
+/// What Settings shows. `keys` and `commands` are by action name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HotkeyStatus {
+    pub way: HotkeyWay,
+    pub phase: HotkeyPhase,
+    /// The keys as the desktop describes them; an action without one is not in it.
+    pub keys: BTreeMap<String, String>,
+    /// The desktop has a dialog to change the keys.
+    pub can_change: bool,
+    pub commands: BTreeMap<String, String>,
+}
+
+impl HotkeyStatus {
+    pub fn direct() -> Self {
+        Self {
+            way: HotkeyWay::Direct,
+            phase: HotkeyPhase::Idle,
+            keys: BTreeMap::new(),
+            can_change: false,
+            commands: BTreeMap::new(),
+        }
+    }
+}
+
+/// Emitted with a [`HotkeyStatus`] when it changes.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub const STATUS_EVENT: &str = "hotkey_status";
+
+/// Whether this session lets the app register keys itself. A Wayland session does not: a
+/// grab through Xwayland succeeds, and then only sees keys pressed in other X11 windows.
+pub fn is_direct() -> bool {
+    #[cfg(target_os = "linux")]
+    return !crate::linux::session::is_wayland();
+    #[cfg(not(target_os = "linux"))]
+    true
 }
 
 /// Every action the UI can bind, in display order. `love` is absent while
@@ -234,8 +299,12 @@ fn adjust_volume(app: &AppHandle, delta: f32) {
 
 /// Register every configured accelerator, clearing the previous set first.
 /// Duplicate chords and a failed registration name the offending action;
-/// malformed persisted values are logged and skipped.
+/// malformed persisted values are logged and skipped. Does nothing where the app cannot
+/// register keys itself ([`is_direct`]).
 pub fn register_all(app: &AppHandle, config: &HotkeysConfig) -> Result<(), String> {
+    if !is_direct() {
+        return Ok(());
+    }
     if let Some((first, second)) = duplicate_binding(config) {
         return Err(format!("{second} duplicates the {first} binding"));
     }
@@ -258,6 +327,9 @@ pub fn register_all(app: &AppHandle, config: &HotkeysConfig) -> Result<(), Strin
 /// Suspend every registered hotkey while capture is active, then restore the
 /// configured set when it ends.
 pub fn set_capture(app: &AppHandle, config: &HotkeysConfig, active: bool) -> Result<(), String> {
+    if !is_direct() {
+        return Ok(());
+    }
     if active {
         app.global_shortcut()
             .unregister_all()

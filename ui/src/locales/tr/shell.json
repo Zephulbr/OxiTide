@@ -8,5 +8,7 @@
   "taskbar.previous": "Önceki",
   "taskbar.play": "Çal",
   "taskbar.pause": "Duraklat",
-  "taskbar.next": "Sonraki"
+  "taskbar.next": "Sonraki",
+  "hotkey.volumeUp": "Sesi artır",
+  "hotkey.volumeDown": "Sesi azalt"
 }

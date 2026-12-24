@@ -230,8 +230,10 @@ the link fails (found and verified on `v0.6.0`, `plans/notes/2026-11-05-linux-v1
 
 ## Keyboard shortcuts from the desktop
 
-OxiTide's own global hotkeys need an X11 session. On any desktop, a shortcut set in the desktop or
-the compositor can run a command instead, which acts on the running app:
+In an X11 session OxiTide registers its global hotkeys itself. In a Wayland session the desktop's
+portal does it, where there is one (GNOME 48 and later, KDE, Hyprland): Settings → System → Media
+keys & hotkeys → Set up…. On any desktop, a shortcut set in the desktop or the compositor can also run
+a command, which acts on the running app:
 
 | Command | What it does |
 |---|---|

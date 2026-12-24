@@ -29,6 +29,18 @@ function userPlay<T>(run: () => Promise<T>): Promise<T> {
   return userTrackChange(run);
 }
 
+/** Mirrors `hotkeys::HotkeyStatus`: who registers the global hotkeys. `direct` is OxiTide itself
+ * (Windows, X11); in a Wayland session the desktop's portal does, or nobody (`commands`). `keys`
+ * and `commands` are by action. */
+export interface HotkeyStatus {
+  way: "direct" | "portal" | "commands";
+  phase: "idle" | "waiting" | "ready";
+  keys: Partial<Record<HotkeyAction, string>>;
+  can_change: boolean;
+  commands: Partial<Record<HotkeyAction, string>>;
+}
+export const HOTKEY_STATUS_EVENT = "hotkey_status";
+
 /// The maximize button's box in CSS px; `right` is measured from the window's
 /// right edge to the button's left edge (mirrors `titlebar::SnapTarget`).
 export interface SnapTarget { right: number; top: number; width: number; height: number }
@@ -683,6 +695,8 @@ export interface Config {
     volume_up: string;
     volume_down: string;
     show_hide: string;
+    /** Linux, Wayland: the user's answer to the desktop's portal; absent until asked. */
+    portal?: boolean | null;
   };
   dsp: DspSettings;
   rack: RackSettings;
@@ -2355,6 +2369,10 @@ export const api = {
   setHotkey: (action: HotkeyAction, accelerator: string, replace: HotkeyAction | null = null) =>
     invoke<void>("set_hotkey", { action, accelerator, replace }),
   setHotkeyCapture: (active: boolean) => invoke<void>("set_hotkey_capture", { active }),
+  /** How global hotkeys work in this session; changes follow as `hotkey_status` events. */
+  getHotkeyStatus: () => invoke<HotkeyStatus>("get_hotkey_status"),
+  setUpPortalHotkeys: () => invoke<void>("set_up_portal_hotkeys"),
+  changePortalHotkeys: () => invoke<void>("change_portal_hotkeys"),
   setDiscord: (enabled: boolean) => invoke<void>("set_discord", { enabled }),
   setCacheMaxSizeMb: (mb: number) => invoke<void>("set_cache_max_size_mb", { mb }),
   setCacheClearOnExit: (enabled: boolean) =>
