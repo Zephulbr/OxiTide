@@ -5,6 +5,7 @@
   import {
     HOTKEY_STATUS_EVENT,
     type HotkeyStatus,
+    type TitleBarSetting,
     api,
     SCROBBLE_STATUS_EVENT,
     type AnalyzerStyle,
@@ -262,6 +263,11 @@
   const COVER_OPTIONS: { value: CoverShape; label: string }[] = [
     { value: "disc", get label() { return t("settings.opt.cover.disc"); } },
     { value: "sleeve", get label() { return t("settings.opt.cover.sleeve"); } },
+  ];
+  const TITLE_BAR_OPTIONS: { value: TitleBarSetting; label: string }[] = [
+    { value: "auto", get label() { return t("settings.opt.titleBar.auto"); } },
+    { value: "oxitide", get label() { return t("settings.opt.titleBar.oxitide"); } },
+    { value: "system", get label() { return t("settings.opt.titleBar.system"); } },
   ];
   const PANEL_STYLE_OPTIONS: { value: PanelStyle; label: string }[] = [
     { value: "docked", get label() { return t("settings.opt.panelStyle.docked"); } },
@@ -525,6 +531,18 @@
       window.removeEventListener("keydown", handler, true);
     };
   });
+
+  // Who draws the title bar: a choice on Linux only (LX-D10), from the next start on.
+  let titleBar = $state<TitleBarSetting | null>(null);
+  api.getWindowChrome().then((chrome) => (titleBar = chrome.setting)).catch(() => {});
+  function setTitleBar(value: TitleBarSetting) {
+    const previous = titleBar;
+    titleBar = value;
+    api.setTitleBar(value).catch((e) => {
+      titleBar = previous;
+      apply(e);
+    });
+  }
 
   // Who registers the global hotkeys: OxiTide, or on Linux in a Wayland session the desktop
   // (LX-D7). Asked when the System tab opens, since it may ask the desktop's portal.
@@ -1084,6 +1102,7 @@
           rack: appearance.mode === "rack",
           studio: appearance.mode === "instrument",
           exclusive: anyExclusive,
+          titleBar: titleBar !== null,
         }}
         onselect={jumpTo}
       />
@@ -1329,6 +1348,20 @@
                       />
                     </PreviewPick>
                   </Preview>
+                </SettingRow>
+              {/if}
+              {#if titleBar}
+                <SettingRow
+                  id="title-bar"
+                  label={t("settings.titleBar.label")}
+                  description={t("settings.titleBar.description")}
+                >
+                  <Segmented
+                    label={t("settings.titleBar.label")}
+                    value={titleBar}
+                    options={TITLE_BAR_OPTIONS}
+                    onchange={setTitleBar}
+                  />
                 </SettingRow>
               {/if}
             </SettingsSection>

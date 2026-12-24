@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import Sidebar from "./lib/components/Sidebar.svelte";
   import PlayerBar from "./lib/components/PlayerBar.svelte";
@@ -40,7 +40,7 @@
   import PerfHud from "./lib/components/PerfHud.svelte";
   import WindowControls from "./lib/components/WindowControls.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { isDragTarget } from "./lib/titlebar";
+  import { applyWindowChrome, isDragTarget } from "./lib/titlebar";
   import { createNav, type Route } from "./lib/nav.svelte";
   import { settingsJump } from "./lib/settingsJump.svelte";
   import {
@@ -113,7 +113,7 @@
   import { rowToQueueItem } from "./lib/rows";
   import { scrobbled } from "./lib/scrobbled.svelte";
   import { trackFlags } from "./lib/trackFlags.svelte";
-  import { api, FAVORITE_CHANGED_EVENT, FIELD_MARK_REQUESTED_EVENT, SCROBBLE_AUTH_ERROR_EVENT, SCROBBLE_SCROBBLED_EVENT, trackToQueueItem, type AppGate, type FavoriteChange, type QueueItem, type RepeatMode, type SessionExpired, type StreamMeta } from "./lib/api";
+  import { api, FAVORITE_CHANGED_EVENT, FIELD_MARK_REQUESTED_EVENT, SCROBBLE_AUTH_ERROR_EVENT, SCROBBLE_SCROBBLED_EVENT, trackToQueueItem, type AppGate, type FavoriteChange, type QueueItem, type RepeatMode, type SessionExpired, type StreamMeta, type BarClick, type WindowChrome, WINDOW_CHROME_EVENT } from "./lib/api";
   import type { QualityDisplay } from "./lib/quality";
   import { updates } from "./lib/updates.svelte";
   import { SLEEP_FADE_MS } from "./lib/sleepTimer.svelte";
@@ -197,16 +197,19 @@
     untrack(() => dragDrop.cancel());
   });
 
-  // Custom window chrome (Windows): Rust decides; `data-chrome` turns on the
-  // caption band (--titlebar-h) for every shell.
-  let customChrome = $state(false);
-  api
-    .getCustomTitlebar()
-    .then((custom) => {
-      customChrome = custom;
-      if (custom) document.documentElement.dataset.chrome = "custom";
-    })
-    .catch(() => {});
+  // The UI's own title bar (Windows, Linux): Rust decides; `data-chrome` turns on the caption
+  // band (--titlebar-h) for every shell. On Linux the desktop's settings can move the buttons.
+  let windowChrome = $state<WindowChrome | null>(null);
+  const customChrome = $derived(windowChrome?.bar === "custom");
+  function applyChrome(chrome: WindowChrome) {
+    windowChrome = chrome;
+    applyWindowChrome(document.documentElement, chrome);
+  }
+  api.getWindowChrome().then(applyChrome).catch(() => {});
+  onMount(() => {
+    const stop = listen<WindowChrome>(WINDOW_CHROME_EVENT, ({ payload }) => applyChrome(payload));
+    return () => void stop.then((un) => un()).catch(() => {});
+  });
 
   let qualityDisplay = $state<QualityDisplay>("compact");
   let booting = $state(true);
@@ -1099,11 +1102,24 @@
     if (!isDragTarget(event.target, event.clientY)) return;
     event.preventDefault();
     const win = getCurrentWindow();
-    if (event.detail === 2) {
-      if (!(appShown && mini.active)) void win.toggleMaximize();
-    } else {
-      void win.startDragging();
-    }
+    if (event.detail !== 2) void win.startDragging();
+    else barAction(windowChrome?.double_click ?? "none");
+  }
+
+  /// What the desktop has a click on the title bar do.
+  function barAction(action: BarClick) {
+    const win = getCurrentWindow();
+    if (action === "maximize" && !(appShown && mini.active)) void win.toggleMaximize();
+    else if (action === "minimize") void win.minimize();
+    else if (action === "menu") void api.showWindowMenu();
+  }
+
+  function onTitlebarMenu(event: MouseEvent) {
+    if (!customChrome || !isDragTarget(event.target, event.clientY)) return;
+    const action = windowChrome?.right_click ?? "none";
+    if (action === "none") return;
+    event.preventDefault();
+    barAction(action);
   }
 
   function onSideButton(event: MouseEvent) {
@@ -1316,6 +1332,7 @@
 
 <svelte:window
   onkeydown={onKeydown}
+  oncontextmenu={onTitlebarMenu}
   onmousedown={(e) => {
     onSideButton(e);
     onTitlebarPress(e);
@@ -1329,7 +1346,7 @@
 <ToastHost {toasts} />
 <TrackAnnouncer />
 <DragGhost />
-{#if customChrome}<WindowControls maximizable={!(appShown && mini.active)} />{/if}
+{#if windowChrome && customChrome}<WindowControls chrome={windowChrome} maximizable={!(appShown && mini.active)} />{/if}
 {#if customChrome && !(appShown && mini.active)}<UpdateBadge {updates} placement="caption" />{/if}
 {#if appShown && !booting && !mini.active && updates.welcome}
   <Welcome

@@ -3436,6 +3436,7 @@ dependencies = [
  "gdk-sys",
  "getrandom 0.3.4",
  "glib",
+ "gtk",
  "if-addrs",
  "image",
  "keyring",
