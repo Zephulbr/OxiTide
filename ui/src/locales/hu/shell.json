@@ -8,5 +8,7 @@
   "taskbar.previous": "Előző",
   "taskbar.play": "Lejátszás",
   "taskbar.pause": "Szünet",
-  "taskbar.next": "Következő"
+  "taskbar.next": "Következő",
+  "hotkey.volumeUp": "Hangerő fel",
+  "hotkey.volumeDown": "Hangerő le"
 }

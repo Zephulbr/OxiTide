@@ -447,6 +447,8 @@ fn main() {
             if let Err(e) = hotkeys::register_all(app.handle(), &config.hotkeys) {
                 tracing::warn!("global hotkeys unavailable: {e}");
             }
+            #[cfg(target_os = "linux")]
+            linux::shortcuts::start(app.handle(), &config.hotkeys);
             if let Some(scrobbler) = app.state::<AppState>().scrobbler() {
                 let handle = app.handle().clone();
                 scrobbler.set_status_sink(std::sync::Arc::new(move |status| {
@@ -872,6 +874,9 @@ fn main() {
             commands::set_update_check_on_start,
             commands::set_hotkey,
             commands::set_hotkey_capture,
+            commands::get_hotkey_status,
+            commands::set_up_portal_hotkeys,
+            commands::change_portal_hotkeys,
             commands::set_cache_max_size_mb,
             commands::set_cache_clear_on_exit,
             commands::set_cache_dir,

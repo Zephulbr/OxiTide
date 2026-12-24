@@ -8,5 +8,7 @@
   "taskbar.previous": "Anterior",
   "taskbar.play": "Tocar",
   "taskbar.pause": "Pausar",
-  "taskbar.next": "Próxima"
+  "taskbar.next": "Próxima",
+  "hotkey.volumeUp": "Aumentar o volume",
+  "hotkey.volumeDown": "Diminuir o volume"
 }

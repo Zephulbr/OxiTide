@@ -8,5 +8,7 @@
   "taskbar.previous": "Sebelumnya",
   "taskbar.play": "Putar",
   "taskbar.pause": "Jeda",
-  "taskbar.next": "Berikutnya"
+  "taskbar.next": "Berikutnya",
+  "hotkey.volumeUp": "Naikkan volume",
+  "hotkey.volumeDown": "Turunkan volume"
 }

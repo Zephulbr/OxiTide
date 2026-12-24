@@ -1054,6 +1054,11 @@
     "source": "f18ebd9c",
     "draft": "bc6229fb"
   },
+  "settings.section.globalHotkeys.desktop": {
+    "status": "machine",
+    "source": "1701585b",
+    "draft": "3214558b"
+  },
   "settings.section.globalHotkeys.description": {
     "status": "machine",
     "source": "60bf9970",
@@ -2348,6 +2353,56 @@
     "status": "machine",
     "source": "7ea93caa",
     "draft": "8ac262b1"
+  },
+  "settings.hotkeys.byDesktop": {
+    "status": "machine",
+    "source": "9318695c",
+    "draft": "d79e2ae6"
+  },
+  "settings.hotkeys.idle": {
+    "status": "machine",
+    "source": "8c35f550",
+    "draft": "4f6fed24"
+  },
+  "settings.hotkeys.waiting": {
+    "status": "machine",
+    "source": "9a34927f",
+    "draft": "aebc3b61"
+  },
+  "settings.hotkeys.ready": {
+    "status": "machine",
+    "source": "0d0d11ad",
+    "draft": "99cfdf3c"
+  },
+  "settings.hotkeys.readyElsewhere": {
+    "status": "machine",
+    "source": "a6f76425",
+    "draft": "9c2dbf78"
+  },
+  "settings.hotkeys.none": {
+    "status": "machine",
+    "source": "9229a09e",
+    "draft": "fccff773"
+  },
+  "settings.hotkeys.noneHelp": {
+    "status": "machine",
+    "source": "92dde5a2",
+    "draft": "922ec909"
+  },
+  "settings.hotkeys.setUp": {
+    "status": "machine",
+    "source": "703abab9",
+    "draft": "e14920ed"
+  },
+  "settings.hotkeys.change": {
+    "status": "machine",
+    "source": "a6b4705c",
+    "draft": "750d4a54"
+  },
+  "settings.hotkeys.copyCommand": {
+    "status": "machine",
+    "source": "44c75cbe",
+    "draft": "e7826844"
   },
   "settings.hotkeyConflict.title": {
     "status": "machine",

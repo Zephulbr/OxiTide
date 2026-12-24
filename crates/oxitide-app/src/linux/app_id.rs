@@ -20,9 +20,7 @@ fn on_wayland(var: impl Fn(&str) -> Option<String>) -> bool {
         let first = backends.split(',').next().unwrap_or_default().trim();
         first == "wayland" || first == "*"
     });
-    let session = set("WAYLAND_DISPLAY").is_some()
-        || set("XDG_SESSION_TYPE").is_some_and(|kind| kind == "wayland");
-    wayland_first && session
+    wayland_first && super::session::wayland(&var)
 }
 
 /// The program name a Wayland window needs, or `None` to keep the binary's.
@@ -34,6 +32,11 @@ fn program_name(wayland: bool, installed: impl Fn(&str) -> bool) -> Option<&'sta
         .iter()
         .copied()
         .find(|name| *name != HANDLER && installed(name))
+}
+
+/// The app ID to give the desktop portal: it takes only one with an installed desktop file.
+pub fn installed() -> Option<&'static str> {
+    program_name(true, desktop_file_installed)
 }
 
 /// Names the program after its desktop file in a Wayland session. Called once at the start

@@ -5819,6 +5819,38 @@ pub fn set_hotkey_capture(
     })
 }
 
+/// How global hotkeys work here (LX-D6). In a Wayland session the first call asks the
+/// desktop's portal, for 5 s at most. Changes follow as `hotkey_status` events.
+#[tauri::command]
+pub async fn get_hotkey_status() -> crate::hotkeys::HotkeyStatus {
+    #[cfg(target_os = "linux")]
+    if !crate::hotkeys::is_direct() {
+        return crate::linux::shortcuts::status().await;
+    }
+    crate::hotkeys::HotkeyStatus::direct()
+}
+
+/// Asks the desktop to take OxiTide's hotkeys; its own dialog chooses the keys. Returns at
+/// once: the answer is a `hotkey_status` event.
+#[tauri::command(async)]
+pub fn set_up_portal_hotkeys(app: tauri::AppHandle) {
+    #[cfg(target_os = "linux")]
+    if !crate::hotkeys::is_direct() {
+        crate::linux::shortcuts::set_up(&app);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = app;
+}
+
+/// Opens the desktop's dialog to change the keys (portal version 2).
+#[tauri::command]
+pub async fn change_portal_hotkeys() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return crate::linux::shortcuts::change().await;
+    #[cfg(not(target_os = "linux"))]
+    Err("no portal on this platform".into())
+}
+
 #[tauri::command]
 pub fn set_cache_max_size_mb(state: State<'_, AppState>, mb: u64) -> Result<(), String> {
     require_cache(&state)?.set_max_bytes(mb.saturating_mul(1024 * 1024));

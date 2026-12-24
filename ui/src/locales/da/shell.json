@@ -8,5 +8,7 @@
   "taskbar.previous": "Forrige",
   "taskbar.play": "Afspil",
   "taskbar.pause": "Pause",
-  "taskbar.next": "Næste"
+  "taskbar.next": "Næste",
+  "hotkey.volumeUp": "Skru op",
+  "hotkey.volumeDown": "Skru ned"
 }

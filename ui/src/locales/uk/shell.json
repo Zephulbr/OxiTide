@@ -8,5 +8,7 @@
   "taskbar.previous": "Попередній",
   "taskbar.play": "Відтворити",
   "taskbar.pause": "Призупинити",
-  "taskbar.next": "Наступний"
+  "taskbar.next": "Наступний",
+  "hotkey.volumeUp": "Збільшити гучність",
+  "hotkey.volumeDown": "Зменшити гучність"
 }

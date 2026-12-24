@@ -31,6 +31,47 @@ pub fn command<S: AsRef<str>>(argv: &[S]) -> Option<HotkeyAction> {
         .map(|(_, action)| *action)
 }
 
+/// The command for each hotkey action, as the user types it into the desktop's settings.
+#[cfg(any(target_os = "linux", test))]
+pub fn commands(program: &str) -> std::collections::BTreeMap<String, String> {
+    crate::hotkeys::ACTIONS
+        .into_iter()
+        .filter_map(|name| {
+            let action = crate::hotkeys::action_from_name(name)?;
+            let (flag, _) = COMMANDS.iter().find(|(_, a)| *a == action)?;
+            Some((name.to_string(), format!("{program} {flag}")))
+        })
+        .collect()
+}
+
+/// What starts this app from a shell: the AppImage's file, the binary's name when its folder
+/// is in `PATH`, else its full path.
+#[cfg(target_os = "linux")]
+pub fn program() -> String {
+    let set = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+    let exe = std::env::current_exe().unwrap_or_else(|_| "oxitide-app".into());
+    program_in(set("APPIMAGE"), &exe, &set("PATH").unwrap_or_default())
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn program_in(appimage: Option<String>, exe: &std::path::Path, path: &str) -> String {
+    let program = match (appimage, exe.parent(), exe.file_name()) {
+        (Some(file), _, _) => file,
+        (None, Some(dir), Some(name))
+            if path.split(':').any(|p| dir == std::path::Path::new(p)) =>
+        {
+            name.to_string_lossy().into_owned()
+        }
+        _ => exe.to_string_lossy().into_owned(),
+    };
+    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
+    if program.chars().all(plain) {
+        program
+    } else {
+        format!("'{}'", program.replace('\'', "'\\''"))
+    }
+}
+
 /// What came of giving a command to the running app.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,6 +192,29 @@ mod tests {
         for argv in launches {
             assert_eq!(command(argv), None, "{argv:?}");
         }
+    }
+
+    #[test]
+    fn the_commands_shown_are_the_ones_understood() {
+        let shown = commands("oxitide-app");
+        assert_eq!(shown["prev"], "oxitide-app --previous");
+        for (name, line) in shown {
+            let argv: Vec<&str> = line.split(' ').collect();
+            assert_eq!(command(&argv), crate::hotkeys::action_from_name(&name));
+        }
+    }
+
+    #[test]
+    fn the_program_is_named_as_a_shell_finds_it() {
+        let deb = std::path::Path::new("/usr/bin/oxitide-app");
+        let path = "/usr/local/bin:/usr/bin";
+        assert_eq!(program_in(None, deb, path), "oxitide-app");
+        assert_eq!(program_in(None, deb, "/bin"), "/usr/bin/oxitide-app");
+        let image = Some("/home/me/My Apps/OxiTide_2.0.0_amd64.AppImage".to_string());
+        assert_eq!(
+            program_in(image, deb, path),
+            "'/home/me/My Apps/OxiTide_2.0.0_amd64.AppImage'"
+        );
     }
 
     #[test]

@@ -8,5 +8,7 @@
   "taskbar.previous": "Προηγούμενο",
   "taskbar.play": "Αναπαραγωγή",
   "taskbar.pause": "Παύση",
-  "taskbar.next": "Επόμενο"
+  "taskbar.next": "Επόμενο",
+  "hotkey.volumeUp": "Αύξηση έντασης",
+  "hotkey.volumeDown": "Μείωση έντασης"
 }

@@ -1,7 +1,7 @@
 # Linux: a native feel, the desktop's colours, glass (design)
 
 - **Date:** 2026-12-24
-- **Status:** Approved (owner's go, 2026-12-24). Track A is being built; the rest waits for 2.1.
+- **Status:** Approved (owner's go, 2026-12-24). Track A is built (2026-12-24); the rest waits for 2.1.
 - **Owner:** V
 - **Scope:** the desktop app on Linux, on `release/2.x`. 1.x, Windows' behaviour and the phone remote do not
   change.
@@ -81,9 +81,9 @@ From sources, not tested here:
 |---|---|
 | LX-D4 | **File dialogs through the portal.** `tauri-plugin-dialog` gets `default-features = false, features = ["xdg-portal"]`. KDE then shows its own dialog. Cinnamon goes on showing GTK's. If the portal fails, the plugin's library falls back to `zenity`. This covers the music folder, the cache folder, playlist import and export, and the cover picker. The profile picture's `<input type="file">` is WebKit's own and stays. Menus and drop-downs are ours and stay. |
 | LX-D5 | **Commands for any desktop's own shortcuts,** on Linux: `--toggle-window`, `--play-pause`, `--next`, `--previous`, `--volume-up`, `--volume-down`. They run the same `HotkeyAction`s as the hotkeys. A command is handled before anything else in `main`: it calls the running app over D-Bus, the way the single-instance plugin does for a second launch, and ends. So it pays for no startup and writes nothing (37 ms, against 2.1 s for a second launch, both debug builds). Only a single argument that matches exactly counts, so a `tidal://` link is never read as one. Without a running app, `--toggle-window` starts it and the others exit with status 1 and one line on stderr. A plain second launch shows the window, as now. Windows ignores them: its global hotkeys work everywhere. |
-| LX-D6 | **Global hotkeys pick a way that works.** The session decides, not GDK's backend, because the AppImage runs on X11 inside a Wayland session. **X11 session:** as today. **Wayland session:** the `GlobalShortcuts` portal, with our keys as the preferred ones; the desktop's dialog has the last word. **Neither:** none. The portal counts as working only when `BindShortcuts` has answered. The user may be reading the desktop's dialog, so that call has no limit: until it answers, Settings says it is waiting for the desktop and already shows the commands (niri's can hang). Every call that shows no dialog has a limit of 5 s. Binding is asked for only when the user sets a hotkey or already had some, never at a first start. |
-| LX-D7 | **Settings says which one it is.** With the portal, the rows show the keys the desktop reports, and *Change…* opens the desktop's own dialog where the portal has one (version 2). With none, the rows give way to one line and the commands of LX-D5, each with a copy button. The text "another app may be using it" is never shown for a session that cannot do hotkeys. |
-| LX-D8 | **One app ID, the installed desktop file's name.** `media_controls::desktop_entry` already finds it (`OxiTide` for the deb, `oxitide` for the AUR). In a Wayland session the program name is set to it before GTK starts, so the window's `app_id` matches the desktop file and bars and docks find the icon. The same ID is registered with the portal (`org.freedesktop.host.portal.Registry`) before any other portal call. X11 keeps `oxitide-app`, which `StartupWMClass` names. With no desktop file installed, nothing is registered and nothing fails. |
+| LX-D6 | **Global hotkeys pick a way that works.** The session decides, not GDK's backend, because the AppImage runs on X11 inside a Wayland session. **X11 session:** as today. **Wayland session:** the `GlobalShortcuts` portal, with all six actions and our keys as the preferred ones; the desktop's dialog has the last word. **Neither:** none. The portal counts as working only when `BindShortcuts` has answered. The user may be reading the desktop's dialog, so the answer has no limit: until it comes, Settings says it is waiting for the desktop and already shows the commands. Every call itself has a limit of 5 s, which also catches a portal that hangs (niri 26.04). A failure lasts until the next start. Binding is asked for only when the user presses *Set up…*, at a start after they did, or once if they have hotkeys from an X11 session. A closed dialog is a no, and it is kept (`[hotkeys] portal = false`). |
+| LX-D7 | **Settings says which one it is.** With the portal, the rows show the keys the desktop reports. *Set up…* asks for them, and *Change…* opens the desktop's own dialog where the portal has one (version 2). With none, each row shows its command from LX-D5 with a copy button, under one line that says why. The text "another app may be using it" is never shown for a session that cannot do hotkeys. |
+| LX-D8 | **One app ID, the installed desktop file's name.** `media_controls::desktop_entry` already finds it (`OxiTide` for the deb, `oxitide` for the AUR). In a Wayland session the program name is set to it before GTK starts, so the window's `app_id` matches the desktop file and bars and docks find the icon. The hotkeys register the same ID with the portal (`org.freedesktop.host.portal.Registry`) as the first call on a connection of their own, because the file dialogs already use another one. X11 keeps `oxitide-app`, which `StartupWMClass` names. With no desktop file installed, nothing is registered and nothing fails. |
 | LX-D9 | **The AppImage stays as it is:** X11, GTK's default theme, updates itself. It gets the dialogs, the shortcuts, the accent and the colour file, but no compositor blur. The Linux notes say to take the deb or the AUR package for a Wayland desktop. |
 
 ### Track B: the window
@@ -246,8 +246,8 @@ fit, and the config read by 2.0's parser.
 - **Portals differ.** Each is asked once, with a limit where no dialog is involved, off the main thread, and failure
   leaves what we have now.
 - **Theme tools write files at any moment.** A half-written file is a parse error, which keeps the last good colours.
-- **New dependencies:** `ashpd` (comes with the portal dialogs; also used for the shortcuts) and, for D2 only,
-  `wayland-client` and `wayland-protocols`. `cargo audit` and `THIRD_PARTY_NOTICES.md` as usual.
+- **New dependencies:** `ashpd` and the `wayland-*` crates come with the portal dialogs (D2 uses the latter). The
+  commands and the shortcuts use `zbus`, which was already there. `cargo audit` and `THIRD_PARTY_NOTICES.md` as usual.
 
 ## 9. Out of scope
 

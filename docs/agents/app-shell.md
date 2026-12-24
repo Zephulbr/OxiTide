@@ -562,6 +562,14 @@ Spec `2026-11-25-oxitide-tidal-connect-design.md`, plan `2026-11-28-v2-m6b-conne
 - **Access token** (`oxitide-tidal`): `TidalClient::access_token() -> Option<AccessToken>` for the device's server infos; `AccessToken` has a redacted `Debug`, no `Display`, and `expose()` for the one place that sends it.
 - **The perf seam** (T65a, `src/perf_cast/`): only in a build with the off-by-default `perf-cast` feature **and** under `OXITIDE_PERF_SCENARIO=S18`, `Cast::default` builds the controller with a loopback `Finder` to T62's fake receiver and its test CA, keeps the cast's files in a temp folder, and `cast::app::context` hands every cast a placeholder `TidalClient` whose cloud queue is an in-process fake (`perf_cast_status` reports it, `NOT_EXPOSED`); without both nothing changes, and without the feature neither the fake nor `test-support` is in the binary (`docs/agents/perf.md`, S18).
 
+## Global hotkeys in a Wayland session (LX-D6, LX-D7)
+
+- `hotkeys::is_direct()` says whether the app registers keys itself: Windows and an X11 session. In a Wayland session `register_all` and `set_capture` do nothing (a grab through Xwayland succeeds and then sees only other X11 windows). It asks the session, not GDK, so the AppImage counts as Wayland there.
+- `linux/shortcuts.rs` is the `GlobalShortcuts` portal over `zbus`, on a connection of its own, because the app ID (`app_id::installed`) has to be registered before any other portal call on a connection. It binds all six actions; keys from an X11 session go along as `preferred_trigger`, in the portal's notation (`trigger`).
+- **The portal is trusted only after `BindShortcuts` has answered.** A refusal, an error or a call that hangs past 5 s leaves the commands (`HotkeyWay::Commands`) until the next start. The answer itself has no limit, because the user may be reading the desktop's dialog. A portal that restarts gets the shortcuts bound again.
+- **When it asks:** the *Set up…* button, and at a start when `[hotkeys] portal = true`. Without an answer yet, a start asks if there are hotkeys from X11. A closed dialog is kept as `portal = false`, so no start asks again.
+- UI: `get_hotkey_status` and the `hotkey_status` event (`HotkeyStatus`: way, phase, keys, commands); `DesktopHotkeys.svelte` takes the place of the recording rows unless the way is `direct`. All three commands are `NOT_EXPOSED`.
+
 ## Launch commands on Linux (LX-D5)
 
 - `launch.rs`: `--toggle-window`, `--play-pause`, `--next`, `--previous`, `--volume-up` and `--volume-down`, for a shortcut set in the desktop (list and examples: `docs/linux-build.md`). They run `hotkeys::run`, so a new `HotkeyAction` needs a command too (a test fails without one).
