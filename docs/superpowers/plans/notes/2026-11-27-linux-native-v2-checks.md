@@ -9,6 +9,9 @@ style of `2026-11-05-linux-v1-final-run.md`, and tick each item here with what w
 
 ## Integration (the owner's main concern)
 
+The design for this part is `docs/superpowers/specs/2026-12-24-oxitide-linux-desktop-design.md`: dialogs, hotkeys, the
+window, the desktop's colours and Glass. Its §7 lists the checks per machine. None of it gates 2.0 (LX-D1).
+
 - [ ] How the app integrates with **KDE Plasma on Wayland**: window chrome, the custom title bar, tray, global
       hotkeys, MPRIS, drag and drop, scaling. The owner is not happy with it today; collect what is wrong first.
 - [ ] **GTK and Qt themes**: whether the webview, the native dialogs (file picker, folder picker) and the tray
