@@ -6,9 +6,9 @@ import { cornerWidth, places, pose, sleeveAt, stackWidth } from "./stack";
 import { wire, type Box } from "./wire";
 
 const N = FEATURES.length;
-const W = WAITING.length;
 
-describe("the stack", () => {
+// Without a sleeve waiting for its page, as a release has it, and with one.
+describe.each([0, 1])("the stack, with %i waiting", (W) => {
   it("keeps the sleeve in front where it is when it closes up", () => {
     for (let front = 0; front < N; front += 1) {
       expect(places("rest", front, N, W)[front]).toBeCloseTo(places("open", front, N, W)[front]);
@@ -46,7 +46,7 @@ describe("the stack", () => {
     expect(sleeveAt(lefts[1] + 0.99, lefts, 1)).toBe(1);
     expect(sleeveAt(lefts[1] + 1.05, lefts, 1)).toBe(2);
     expect(sleeveAt(lefts[2] + 1.05, lefts, 1)).toBe(3);
-    expect(sleeveAt(lefts[5] + 1.01, lefts, 1)).toBe(-1);
+    expect(sleeveAt(lefts[N + W - 1] + 1.01, lefts, 1)).toBe(-1);
   });
 
   it("a slow sweep brings each sleeve forward once, both ways", () => {
@@ -187,7 +187,7 @@ describe("done with a step", () => {
 });
 
 describe("the features", () => {
-  // The Tag editor is a blank sleeve for now (owner, 2026-12-23): 2.0 must not ship with it.
+  // A preview may show a blank sleeve for a page still to come; a release may not (WL-D13).
   it("have no sleeve waiting for its page in a release", () => {
     const version = /^version = "([^"]+)"/m.exec(cargo)?.[1] ?? "";
     expect(version).toMatch(/^\d+\.\d+\.\d+/);

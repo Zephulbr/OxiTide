@@ -2086,7 +2086,6 @@
   "welcome.playlists.step2": "Step 2 of \"OxiTide playlists\". The tracks are dragged from pages inside OxiTide; it does not take files dropped from the file manager, so don't suggest that.",
   "welcome.playlists.step3": "Step 3 of \"OxiTide playlists\". M3U8 is a playlist file format; the button is a small arrow pointing down beside the plus button.",
   "welcome.playlists.try": "Button that closes the welcome screen and opens the dialog for a new OxiTide playlist.",
-  "welcome.tagEditor.name": "Name of a new feature: editing the tags (title, artist, album, cover) of the user's own files.",
   "welcome.mixes.name": "Name of a new feature: mixes made from the user's own files. Same word as route.mixes.",
   "welcome.mixes.text": "What \"Mixes\" are, in one large, simple line under that name while its record is pointed at. The music is the user's own files.",
   "welcome.mixes.step1": "Step 1 of \"Mixes\". A line points from it to the sidebar's Mixes entry. Use the words of route.mixes and source.local, which stands over it there.",
