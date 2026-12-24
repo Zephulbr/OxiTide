@@ -1482,19 +1482,23 @@
   /* Queue/playlist actions hide until the row is hovered or focused; the
      heart stays visible except on the favorites list, where every row is a
      favorite (an unfavorited row keeps its outline heart). Pointer-events
-     follow so hidden buttons can't be hit. */
+     follow so hidden buttons can't be hit. Their colour fades only while they
+     show: every row of the favorites list holds a hidden heart in the accent, and
+     each of the 36 steps of a cover-colour glide (tokens.css) started a fade in
+     every one of them, a quarter of the step's work (2026-12-24). */
   .actions-cell .reveal {
     opacity: 0;
     pointer-events: none;
-    transition:
-      opacity var(--dur-micro),
-      background-color var(--dur-micro),
-      color var(--dur-micro);
+    transition: opacity var(--dur-micro);
   }
   .row:hover .actions-cell .reveal,
   .row:focus-within .actions-cell .reveal {
     opacity: 1;
     pointer-events: auto;
+    transition:
+      opacity var(--dur-micro),
+      background-color var(--dur-micro),
+      color var(--dur-micro);
   }
   /* One readout for every source (UP-D3): no tag, just the numbers in two
      slots. The rate slot is one width and ends flush, so the rates and the

@@ -388,6 +388,21 @@ const awaitWarmCache = async (beforeBytes, label = "cache write", maxMs = 300000
   throw new Error(`timed out waiting for ${label}`);
 };
 
+/// Waits until the track playing is in the cache, or was there before. Unlike `awaitWarmCache`
+/// this also holds on a full cache, where storing one track evicts another.
+const awaitStored = async (beforeBytes, label, maxMs = 180_000) => {
+  if ((await invoke("get_perf_snapshot")).cache_hits > 0) return;
+  const deadline = Date.now() + maxMs;
+  let quietSince = null;
+  while (Date.now() < deadline) {
+    const status = await invoke("get_cache_status");
+    quietSince = status.pending_bytes > 0 ? null : (quietSince ?? Date.now());
+    if (cacheSettled(status, beforeBytes, quietSince === null ? 0 : Date.now() - quietSince)) return;
+    await delay(500);
+  }
+  throw new Error(`timed out waiting for ${label}`);
+};
+
 /// Chromium's cumulative page counters plus the animations running right now,
 /// written as a `ui_metrics` row with a `page` field. The checker turns two
 /// rows into per-minute rates, so work an idle window still does (style,
@@ -620,8 +635,12 @@ const scenarioFallback = async (id) => {
       const first = requireTracks(await scenarioTracks("S13"), 1)[0];
       // Repeat, so a short track cannot end inside the window.
       await invoke("set_repeat", { mode: "all" });
+      const stored = (await invoke("get_cache_status")).used_bytes;
       await playItems([trackToQueueItem(first)]);
       await awaitPlaying("S13 playback");
+      // Storing the track is not Rack's work: every run that had to fetch it read 2.0 % app
+      // CPU, every one that found it 1.6 to 1.7 (2026-11-11, 2026-12-24).
+      await awaitStored(stored, "S13 track stored");
       await evaluate('window.__perf.goto("tracks")');
       await until('!!document.querySelector("[data-perf-scroll]")', "track table");
       await delay(3000);

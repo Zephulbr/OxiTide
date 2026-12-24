@@ -727,35 +727,36 @@ describe("pager ensureAll recovery", () => {
   });
 });
 
-describe("pager in-place updates", () => {
-  it("appends windows in place so the rendered array identity is stable", async () => {
+describe("pager list updates", () => {
+  it("keeps the very tracks it was given, not reactive copies of them", async () => {
+    const given = [track(1), track(2)];
+    const load = vi.fn(async () => ({ items: given, total: 2 }) as TrackPage);
+    const pager = createTrackPager("plain-tracks", load, { pageSize: 2, prefetch: false });
+    await pager.loadMore();
+
+    expect(pager.items[0]).toBe(given[0]);
+    expect(pager.items[1]).toBe(given[1]);
+    expect(cachedPagerItems("plain-tracks")![0]).toBe(given[0]);
+  });
+
+  it("replaces the list on every change and leaves the old one as it was", async () => {
     const load = vi.fn(async (offset: number, limit: number) =>
       page([track(offset + 1), track(offset + 2)], offset, limit, 4),
     );
-    const pager = createTrackPager("in-place-append", load, { pageSize: 2, prefetch: false });
-    const first = pager.items;
-
-    await pager.loadMore();
-    await pager.loadMore();
-
-    expect(pager.items).toBe(first);
-    expect(ids(pager.items)).toEqual([1, 2, 3, 4]);
-  });
-
-  it("removes and moves rows in place", async () => {
-    const load = vi.fn(async (offset: number, limit: number) =>
-      page([track(1), track(2), track(3)], offset, limit, 3),
-    );
-    const pager = createTrackPager("in-place-edit", load, { pageSize: 3, prefetch: false });
+    const pager = createTrackPager("replaced-list", load, { pageSize: 2, prefetch: false });
     await pager.loadMore();
     const first = pager.items;
+    await pager.loadMore();
+    const second = pager.items;
+    pager.moveItem(0, 3);
+    const third = pager.items;
+    pager.removeItem(3);
 
-    pager.moveItem(0, 2);
-    expect(pager.items).toBe(first);
-    pager.removeItem(1);
-    expect(pager.items).toBe(first);
-
-    expect(ids(pager.items)).toEqual([2, 3]);
+    expect(ids(first)).toEqual([1, 2]);
+    expect(ids(second)).toEqual([1, 2, 3, 4]);
+    expect(ids(third)).toEqual([2, 3, 4, 1]);
+    expect(ids(pager.items)).toEqual([2, 4, 1]);
+    expect(ids(cachedPagerItems("replaced-list")!)).toEqual([2, 4, 1]);
   });
 
   it("allows a removed row to come back from a later page", async () => {
@@ -773,7 +774,7 @@ describe("pager in-place updates", () => {
     expect(ids(pager.items)).toEqual([1, 2, 3]);
   });
 
-  it("reorders duplicate rows in place without corrupting the cache", async () => {
+  it("reorders duplicate rows without corrupting the cache", async () => {
     const load = vi.fn(async (offset: number, limit: number) =>
       page([track(1), track(2), track(1)], offset, limit, 3),
     );
@@ -783,11 +784,9 @@ describe("pager in-place updates", () => {
       dedupe: false,
     });
     await pager.loadMore();
-    const first = pager.items;
 
     pager.moveItem(0, 2);
 
-    expect(pager.items).toBe(first);
     expect(ids(pager.items)).toEqual([2, 1, 1]);
     const rehydrated = createTrackPager("dup-move", load, {
       pageSize: 3,
