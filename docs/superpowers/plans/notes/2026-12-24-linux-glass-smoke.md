@@ -1,6 +1,6 @@
 # Linux: Glass from the wallpaper, checks
 
-**Status:** open. The scripted half and the cost ran on 2026-12-24; the checks by hand have not started.
+**Status:** open. The scripted half and the cost ran on 2026-12-24; of the checks by hand, one is settled.
 
 - Spec: `../../specs/2026-12-24-oxitide-linux-desktop-design.md`, track D, step D1.
 - Machine: Mint 27, Cinnamon 6.8.7 on X11, GTK 3.24.52, WebKitGTK 2.52.6. The preview build with its own data folders,
@@ -26,7 +26,7 @@ needs.
 
 | Check | Mint + Cinnamon | CachyOS + KDE | CachyOS + niri |
 |---|---|---|---|
-| **Drag the window: does the still picture feel right,** or should it move with the window? (spec §10, question 2) | | – | – |
+| Drag the window: the picture stands still, without wobble or stutter | the owner keeps it still (2026-12-24, spec §10) | – | – |
 | Drag, scroll, play: as smooth as Atmosphere | | | |
 | Change the wallpaper in the desktop's settings; a slideshow | | | |
 | *Choose a picture…*, then *Use the desktop's* | | | |

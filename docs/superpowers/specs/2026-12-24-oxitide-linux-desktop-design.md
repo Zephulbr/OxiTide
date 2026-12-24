@@ -137,9 +137,11 @@ owner's step.
 | LX-D23 | **The wallpaper stays private.** Its path and picture never go into a log, the diagnostics or the phone remote, and are never sent anywhere. The page gets it through the `oxiart` protocol under a fixed name, never a path. |
 
 **Lining it up.** On X11 the app knows where its window is, so the picture can stand still while the window moves over
-it, which looks far more like glass. Every step of a drag then presents a frame, and presented frames are what cost
-the GTK thread (`plans/notes/2026-10-28-linux-home-lag.md`). Track D tries it first. If a drag stutters, the picture
-is fixed to the window, as it is on Wayland, where an app cannot know its position.
+it, which looks far more like glass, and is what Mica does. **Settled by the owner (2026-12-24): it stands still.**
+Every step of a drag then presents a frame, so moving the window costs clearly more than in Atmosphere. Scrolling costs
+a little more, and at rest nothing (`plans/notes/2026-12-24-linux-glass-smoke.md`, "Cost"). There is no setting for it.
+On Wayland, where an app cannot know its position, the picture covers the window and moves with it. Should a drag
+stutter on a slower computer, fixing the picture to the window there is the way out.
 
 ## 4. The colour file
 
@@ -262,5 +264,5 @@ desktop.
 ## 10. Open questions (owner)
 
 1. **Title bar, Auto on KDE:** OxiTide's bar, as designed, or KDE's own? To be decided on that machine.
-2. **Does the lined-up wallpaper feel right** while the window is dragged? Built, and correct in a test display; the owner
-   decides on the real screen (`plans/notes/2026-12-24-linux-glass-smoke.md`).
+2. ~~Does the lined-up wallpaper feel right while the window is dragged?~~ Settled 2026-12-24: it stands still (track D,
+   "Lining it up").
