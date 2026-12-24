@@ -1,8 +1,9 @@
 import {
-  api, type AccentLook, type AccentSource, type AnalyzerStyle, type CatjamCoat, type GlassMaterial, type GlassSettings, type InstrumentTone,
+  api, type AccentLook, type AccentSource, type AnalyzerStyle, type ColorSource, type DesktopColors, type DeskTone, type CatjamCoat, type GlassMaterial, type GlassSettings, type InstrumentTone,
   type ModeLook, type NoMaterial, type PanelGlass, type PanelStyle, type RackSettings, type SidebarRecordFade,
   type SidebarRecordSize, type TintColor, type UiMode, type WindowMaterial,
 } from "./api";
+import { applyDeskTone, DESK_STORAGE_KEY, parseDeskMirror } from "./deskTone";
 import { DEFAULT_CATJAM_SCALE, DEFAULT_COAT, clampCatjamScale, isCoat } from "./catjamSprite";
 import { switching } from "./expand";
 import { linux } from "./frameGate";
@@ -37,7 +38,7 @@ export function cleanGlass(glass: Partial<GlassSettings> | undefined): GlassSett
     mica_tint: tint(glass?.mica_tint, DEFAULT_GLASS.mica_tint),
   };
 }
-const INSTRUMENT_TONES: readonly InstrumentTone[] = ["warm", "neutral", "black"];
+const INSTRUMENT_TONES: readonly InstrumentTone[] = ["warm", "neutral", "black", "desktop"];
 
 export function defaultRackSettings(): RackSettings {
   return { deck_face: "display", meters: "needles", analyzer: "auto", lamp: "amber", eq_unit: true, lamp_brightness: 100 };
@@ -168,8 +169,12 @@ export interface Appearance {
   readonly tintAlpha: number;
   readonly theme: ThemeSetting;
   readonly resolvedTheme: ResolvedTheme;
-  /// Studio's dark surfaces; modes.css reads it as `data-tone` (Studio + dark only).
+  /// Studio's surfaces; modes.css reads it as `data-tone` (Studio + dark only).
   readonly instrumentTone: InstrumentTone;
+  /// The desktop's colours (Linux): null where there are none, undefined until asked.
+  readonly desktopColors: DesktopColors | null | undefined;
+  /// Studio in the desktop's colours, while it is; it brings its own light or dark.
+  readonly deskTone: DeskTone | null;
   readonly typeface: TypefaceSetting;
   readonly customTypeface: string;
   readonly density: Density;
@@ -248,6 +253,10 @@ export interface Appearance {
   /// Reads the desktop's accent, which the backend then follows (`systemAccentChanged`).
   askSystemAccent(): void;
   systemAccentChanged(accent: string | null): void;
+  /// Reads the desktop's colours, which the backend then follows (`desktopColorsChanged`).
+  askDesktopColors(): void;
+  desktopColorsChanged(colors: DesktopColors | null): void;
+  setColorSource(source: ColorSource): Promise<void>;
   setQueueWidth(px: number): Promise<void>;
   setOneko(enabled: boolean): Promise<void>;
   setCatjam(enabled: boolean): Promise<void>;
@@ -303,6 +312,9 @@ export function createAppearance(): Appearance {
   let accentSetting = $state<AccentSource>("cover");
   let accentCustom = $state(DEFAULT_ACCENT);
   let systemAccent = $state<string | null | undefined>(undefined);
+  let desktopColors = $state.raw<DesktopColors | null | undefined>(undefined);
+  /// What the last start showed, until this one has asked.
+  const lastTone = readDesk();
   let queueWidth = $state(320);
   let reducedMotion = $state(false);
   let oneko = $state(false);
@@ -344,12 +356,56 @@ export function createAppearance(): Appearance {
     if (accentSource === "custom") return accentCustom;
     return accentSource === "system" ? (systemAccent ?? null) : null;
   });
-  const accentLook = $derived<AccentLook>({ theme: resolveTheme(theme, prefersDark), mode, tone: instrumentTone });
+  const deskTone = $derived.by(() => {
+    if (mode !== "instrument" || instrumentTone !== "desktop") return null;
+    return desktopColors === undefined ? lastTone : (desktopColors?.tone ?? null);
+  });
+  /// The Desktop tone is as light or dark as the desktop, whatever the theme setting says.
+  const resolvedTheme = $derived<ResolvedTheme>(
+    deskTone ? (deskTone.dark ? "dark" : "light") : resolveTheme(theme, prefersDark),
+  );
+  const accentLook = $derived<AccentLook>({
+    theme: resolvedTheme, mode, tone: instrumentTone, ...(deskTone && { ground: deskTone.surface_3 }),
+  });
 
   function applyAccent(look: { accent?: unknown; accent_custom?: string }) {
     accentSetting = resolveAccent(look.accent, dynamicColorSetting);
     accentCustom = look.accent_custom || DEFAULT_ACCENT;
     if (accentSetting === "system") askSystemAccent();
+  }
+
+  function readDesk(): DeskTone | null {
+    try {
+      return parseDeskMirror(themeStorage()?.getItem(DESK_STORAGE_KEY));
+    } catch {
+      return null;
+    }
+  }
+
+  function askDesktopColors() {
+    if (desktopColors !== undefined) return;
+    void Promise.resolve()
+      .then(() => api.getDesktopColors())
+      .then((colors) => desktopColorsChanged(colors ?? null))
+      .catch(() => desktopColorsChanged(null));
+  }
+
+  function desktopColorsChanged(colors: DesktopColors | null) {
+    desktopColors = colors;
+    if (colors?.tone) writeMirror(themeStorage(), DESK_STORAGE_KEY, JSON.stringify(colors.tone));
+    apply();
+  }
+
+  async function setColorSource(source: ColorSource): Promise<void> {
+    const previous = desktopColors;
+    // The colours follow as an event.
+    if (previous) desktopColors = { ...previous, chosen: source };
+    try {
+      await api.setColorSource(source);
+    } catch (error) {
+      desktopColors = previous;
+      throw error;
+    }
   }
 
   function askSystemAccent() {
@@ -362,7 +418,9 @@ export function createAppearance(): Appearance {
 
   function apply() {
     const root = document.documentElement;
-    const resolved = resolveTheme(theme, prefersDark);
+    const resolved = resolvedTheme;
+    if (mode === "instrument" && instrumentTone === "desktop") askDesktopColors();
+    applyDeskTone(root, deskTone);
     root.dataset.mode = styleMode(mode);
     if (material) root.dataset.material = material;
     else delete root.dataset.material;
@@ -708,7 +766,9 @@ export function createAppearance(): Appearance {
     get tint() { return tint; },
     get tintAlpha() { return tintAlpha(tint); },
     get theme() { return theme; },
-    get resolvedTheme() { return resolveTheme(theme, prefersDark); },
+    get resolvedTheme() { return resolvedTheme; },
+    get desktopColors() { return desktopColors; },
+    get deskTone() { return deskTone; },
     get instrumentTone() { return instrumentTone; },
     get typeface() { return typefaceSetting; },
     get customTypeface() { return customTypeface; },
@@ -779,6 +839,9 @@ export function createAppearance(): Appearance {
     setAccentCustom,
     askSystemAccent,
     systemAccentChanged: (accent) => { systemAccent = accent; },
+    askDesktopColors,
+    desktopColorsChanged,
+    setColorSource,
     setQueueWidth: (px) => { queueWidth = clampQueueWidth(px); return persist(() => api.setQueueWidth(queueWidth)); },
     setOneko,
     setCatjam,

@@ -191,11 +191,20 @@ pub fn first_show_gate(app: &AppHandle, gate: u8) {
 pub fn boot_background(config: &Config, os_dark: bool) -> (u8, u8, u8) {
     use crate::config::{InstrumentTone, UiMode};
     let dark = config.ui.theme.is_dark(os_dark);
+    #[cfg(target_os = "linux")]
+    if config.ui.mode == UiMode::Instrument && config.ui.instrument_tone == InstrumentTone::Desktop
+    {
+        if let Some(color) = crate::linux::colors::background(config.linux.color_source, os_dark) {
+            return color;
+        }
+    }
     match (config.ui.mode, dark, config.ui.instrument_tone) {
         // Rack is always dark (RK-D12).
         (UiMode::Rack, _, _) => (0x05, 0x05, 0x05),
         (_, false, _) => (0xf6, 0xf1, 0xea),
-        (UiMode::Instrument, true, InstrumentTone::Neutral) => (0x12, 0x12, 0x12),
+        (UiMode::Instrument, true, InstrumentTone::Neutral | InstrumentTone::Desktop) => {
+            (0x12, 0x12, 0x12)
+        }
         (UiMode::Instrument, true, InstrumentTone::Black) => (0, 0, 0),
         _ => (0x17, 0x12, 0x0e),
     }

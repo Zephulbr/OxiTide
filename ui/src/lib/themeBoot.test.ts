@@ -15,6 +15,7 @@ interface BootResult {
   tone?: string;
   material?: string;
   tint?: string;
+  bg?: string;
 }
 
 function runBootScript(options: {
@@ -48,6 +49,7 @@ function runBootScript(options: {
   );
   const result: BootResult = { theme: dataset.theme, colorScheme: style.colorScheme };
   if (dataset.mode) result.mode = dataset.mode;
+  if (vars["--bg"]) result.bg = vars["--bg"];
   if (dataset.tone) result.tone = dataset.tone;
   if (dataset.material) result.material = dataset.material;
   if (vars["--tint-alpha"]) result.tint = vars["--tint-alpha"];
@@ -156,5 +158,19 @@ describe("theme boot script", () => {
       expect(html).toContain("html[data-material], html[data-material] #boot { background: transparent; }");
       expect(html).toMatch(/#tint \{ display: none;[^}]*z-index: -1;/);
     });
+  });
+
+  it("draws Studio's Desktop tone as the desktop was last", () => {
+    const desk = JSON.stringify({ dark: false, background: "#eff1f5", text: "#4c4f69" });
+    const look = { "oxitide.mode": "instrument", "oxitide.tone": "desktop", "oxitide.desk": desk };
+    const light = runBootScript({ stored: "dark", look });
+    expect(light).toMatchObject({ theme: "light", colorScheme: "light", tone: "desktop", bg: "#eff1f5" });
+    // Another mode has its own room, and a broken mirror changes nothing.
+    expect(runBootScript({ stored: "dark", look: { ...look, "oxitide.mode": "atmosphere" } }).theme).toBe("dark");
+    for (const bad of ["", "null", "{", JSON.stringify({ background: "url(x)", text: "#000000" })]) {
+      const result = runBootScript({ stored: "dark", look: { ...look, "oxitide.desk": bad } });
+      expect(result.theme).toBe("dark");
+      expect(result.bg).toBeUndefined();
+    }
   });
 });

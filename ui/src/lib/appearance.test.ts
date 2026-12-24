@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DesktopColors, DeskTone } from "./api";
 import { api } from "./api";
 import {
   appearance,
@@ -36,6 +37,8 @@ vi.mock("./api", () => ({
     setPanelGlass: vi.fn(),
     setGlassSettings: vi.fn(),
     getWindowMaterial: vi.fn(),
+    getDesktopColors: vi.fn(),
+    setColorSource: vi.fn(),
   },
 }));
 
@@ -323,6 +326,69 @@ describe("resolveTypeface", () => {
   it("explicit picks always win", () => {
     expect(resolveTypeface("system", "atmosphere")).toBe("system");
     expect(resolveTypeface("custom", "instrument")).toBe("custom");
+  });
+});
+
+describe("Studio's Desktop tone", () => {
+  const tone: DeskTone = {
+    dark: false, background: "#eff1f5", surface_1: "#e6e9ef", surface_2: "#e0e2e8", surface_3: "#dadce2", float: "#e6e9ef",
+    text: "#3b3e55", text_muted: "#5c5f77", line: "#bcc0cc", error: null, success: null, warning: null,
+  };
+  const colors: DesktopColors = { tone, sources: ["gtk"], chosen: "auto", file: "~/.config/oxitide/colors.toml", problem: null };
+  let props: Record<string, string>;
+  let dataset: Record<string, string>;
+
+  beforeEach(() => {
+    props = {};
+    dataset = {};
+    const style = {
+      setProperty: (name: string, value: string) => (props[name] = value),
+      removeProperty: (name: string) => delete props[name],
+    };
+    vi.stubGlobal("document", { documentElement: { dataset, style } });
+    vi.stubGlobal("window", { matchMedia: () => ({ matches: true, addEventListener: () => {} }) });
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const start = async (ui: object) => {
+    vi.mocked(api.getConfig).mockResolvedValue({ ui: { mode: "instrument", theme: "dark", dynamic_color: "full", typeface: "auto", ...ui } } as never);
+    const a = createAppearance();
+    await a.init();
+    return a;
+  };
+
+  it("is as light as the desktop, and gives the page back to Studio's own tones", async () => {
+    vi.mocked(api.getDesktopColors).mockResolvedValue(colors);
+    const a = await start({ instrument_tone: "desktop" });
+    await vi.waitFor(() => expect(a.deskTone).toEqual(tone));
+    expect(a.resolvedTheme).toBe("light");
+    expect(dataset).toMatchObject({ theme: "light", tone: "desktop", desk: "" });
+    expect(props["--bg"]).toBe("#eff1f5");
+    // A chosen accent is fitted to the tone's own surface.
+    expect(a.accentLook).toMatchObject({ theme: "light", tone: "desktop", ground: "#dadce2" });
+    await a.setInstrumentTone("black");
+    expect(a.deskTone).toBeNull();
+    expect(a.resolvedTheme).toBe("dark");
+    expect(props["--bg"]).toBeUndefined();
+    expect(dataset.desk).toBeUndefined();
+  });
+
+  it("is Neutral where the desktop has no colours, and follows the ones that come later", async () => {
+    vi.mocked(api.getDesktopColors).mockResolvedValue({ ...colors, tone: null });
+    const a = await start({ instrument_tone: "desktop" });
+    await vi.waitFor(() => expect(a.desktopColors).not.toBeUndefined());
+    expect(a.deskTone).toBeNull();
+    expect(dataset.theme).toBe("dark");
+    a.desktopColorsChanged(colors);
+    expect(props["--text"]).toBe("#3b3e55");
+  });
+
+  it("is asked for only when Studio uses it", async () => {
+    vi.mocked(api.getDesktopColors).mockClear();
+    await start({ instrument_tone: "warm" });
+    await start({ mode: "atmosphere", instrument_tone: "desktop" });
+    expect(api.getDesktopColors).not.toHaveBeenCalled();
   });
 });
 

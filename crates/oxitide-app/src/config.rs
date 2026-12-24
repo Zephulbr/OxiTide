@@ -31,6 +31,8 @@ pub struct Config {
     pub rack: RackConfig,
     /// Glass's window material and tint (2.1, TA-D3).
     pub glass: GlassConfig,
+    /// Linux only (2.1).
+    pub linux: LinuxConfig,
     /// Phone remote (Track 11). Off by default.
     pub remote: RemoteConfig,
     /// Update checks (Track 12). On by default.
@@ -660,6 +662,9 @@ pub enum InstrumentTone {
     Warm,
     Neutral,
     Black,
+    /// The desktop's own colours (Linux, LX-D14), light ones too. Never in the file, where it is
+    /// [`UiConfig::desktop_tone`].
+    Desktop,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -832,6 +837,10 @@ pub struct UiConfig {
     pub glass: bool,
     pub theme: Theme,
     pub instrument_tone: InstrumentTone,
+    /// Only in the file, as `glass` is and for its reason: the Desktop tone is
+    /// `instrument_tone = "neutral"`, which an older version shows, with this.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub desktop_tone: bool,
     pub typeface: Typeface,
     /// Font family name used when `typeface == Custom`.
     pub custom_typeface: String,
@@ -1027,6 +1036,15 @@ impl UiConfig {
         }
     }
 
+    /// The file's `desktop_tone = true` back into the tone. Beside another tone it means
+    /// nothing: the tone was changed by a version that does not know it.
+    fn read_desktop_tone(&mut self) {
+        if std::mem::take(&mut self.desktop_tone) && self.instrument_tone == InstrumentTone::Neutral
+        {
+            self.instrument_tone = InstrumentTone::Desktop;
+        }
+    }
+
     /// Stores the active look under the mode being left and restores the
     /// next mode's, if it was ever left before. Returns the look now active.
     pub fn switch_mode(&mut self, mode: UiMode) -> ModeLook {
@@ -1059,6 +1077,7 @@ impl Default for UiConfig {
             glass: false,
             theme: Theme::Dark,
             instrument_tone: InstrumentTone::Warm,
+            desktop_tone: false,
             typeface: Typeface::Auto,
             custom_typeface: String::new(),
             density: Density::Comfortable,
@@ -1265,6 +1284,14 @@ pub struct HotkeysConfig {
     pub portal: Option<bool>,
 }
 
+/// `[linux]`: how the app takes part in the desktop.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LinuxConfig {
+    /// Where the desktop's colours come from (LX-D13).
+    pub color_source: crate::desktop_tone::ColorSource,
+}
+
 /// Why the config file could not be read at startup (issue #24): the app runs
 /// on defaults, so the UI tells the user instead of silently resetting.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1353,15 +1380,23 @@ impl Config {
         config.audio.migrate_volume();
         config.audio.migrate_devices();
         config.ui.read_glass();
+        config.ui.read_desktop_tone();
         Ok(config)
     }
 
     /// The text `save_to` writes.
     pub fn to_toml(&self) -> Result<String, String> {
-        let text = if self.ui.mode == UiMode::Glass {
+        let desktop = self.ui.instrument_tone == InstrumentTone::Desktop;
+        let text = if self.ui.mode == UiMode::Glass || desktop {
             let mut stored = self.clone();
-            stored.ui.mode = UiMode::Atmosphere;
-            stored.ui.glass = true;
+            if self.ui.mode == UiMode::Glass {
+                stored.ui.mode = UiMode::Atmosphere;
+                stored.ui.glass = true;
+            }
+            if desktop {
+                stored.ui.instrument_tone = InstrumentTone::Neutral;
+                stored.ui.desktop_tone = true;
+            }
             toml::to_string_pretty(&stored)
         } else {
             toml::to_string_pretty(self)
@@ -1531,6 +1566,7 @@ mod tests {
                 glass: false,
                 theme: Theme::Dark,
                 instrument_tone: InstrumentTone::Black,
+                desktop_tone: false,
                 typeface: Typeface::Manrope,
                 custom_typeface: String::new(),
                 density: Density::Comfortable,
@@ -1605,6 +1641,9 @@ mod tests {
                 tint_color: TintColor::Vivid,
                 acrylic_tint: 10,
                 mica_tint: 90,
+            },
+            linux: LinuxConfig {
+                color_source: crate::desktop_tone::ColorSource::File,
             },
             rack: RackConfig {
                 deck_face: DeckFace::Cd,
@@ -2493,6 +2532,27 @@ duration_ms = 4000
         assert_eq!(old.ui.accent_custom, DEFAULT_ACCENT);
         // Untouched, it stays out of the file, so an older version decides as before.
         assert!(!old.to_toml().unwrap().contains("accent = "));
+    }
+
+    #[test]
+    fn the_desktop_tone_is_neutral_to_an_older_version() {
+        let mut config = Config::default();
+        config.ui.instrument_tone = InstrumentTone::Desktop;
+        let text = config.to_toml().unwrap();
+        assert!(
+            text.contains("instrument_tone = \"neutral\"\ndesktop_tone = true"),
+            "{text}"
+        );
+        assert!(!text.contains("\"desktop\""));
+        assert_eq!(Config::parse(&text).unwrap(), config);
+        // An older version that changed the tone has the last word.
+        let changed = text.replace(
+            "instrument_tone = \"neutral\"",
+            "instrument_tone = \"black\"",
+        );
+        let back = Config::parse(&changed).unwrap();
+        assert_eq!(back.ui.instrument_tone, InstrumentTone::Black);
+        assert!(!back.to_toml().unwrap().contains("desktop_tone"));
     }
 
     #[test]

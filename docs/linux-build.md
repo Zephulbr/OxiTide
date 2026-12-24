@@ -254,6 +254,11 @@ status 1. A command takes exactly one of these arguments; anything else is an or
 
 On Cinnamon: System Settings → Keyboard → Shortcuts → Custom Shortcuts.
 
+## The desktop's colours
+
+The system accent, Studio's Desktop tone and the colour file for matugen and similar tools:
+[`linux-theming.md`](linux-theming.md).
+
 ## Desktop behaviour worth knowing
 
 Seen on bare metal (CachyOS, KDE Wayland, PipeWire; `plans/notes/2026-11-10-linux-v1-handoff-run.md`):

@@ -347,7 +347,35 @@ export interface AccentLook {
   theme: "dark" | "light";
   mode: "atmosphere" | "instrument" | "rack" | "glass";
   tone: InstrumentTone;
+  /** The surface it lies on, where the look's own is not the backend's to know (the Desktop tone). */
+  ground?: string;
 }
+/** Mirrors `desktop_tone::Tone`: the desktop's colours, fitted. */
+export interface DeskTone {
+  dark: boolean;
+  background: string;
+  surface_1: string;
+  surface_2: string;
+  surface_3: string;
+  float: string;
+  text: string;
+  text_muted: string;
+  line: string;
+  error: string | null;
+  success: string | null;
+  warning: string | null;
+}
+/** Mirrors `desktop_tone::ColorSource`. */
+export type ColorSource = "auto" | "gtk" | "kde" | "file";
+/** Mirrors `desktop_tone::DesktopColors` (Linux). */
+export interface DesktopColors {
+  tone: DeskTone | null;
+  sources: ColorSource[];
+  chosen: ColorSource;
+  file: string;
+  problem: string | null;
+}
+export const DESKTOP_COLORS_EVENT = "desktop_colors";
 export const SYSTEM_ACCENT_EVENT = "system_accent";
 
 export interface QueueItem {
@@ -612,7 +640,7 @@ export interface PanelGlass {
 }
 /// Studio's dark surfaces (`InstrumentTone` in config.rs; Studio is the
 /// `instrument` mode id).
-export type InstrumentTone = "warm" | "neutral" | "black";
+export type InstrumentTone = "warm" | "neutral" | "black" | "desktop";
 /// Instrument is Studio in the UI. Glass is Atmosphere over a window material (2.1).
 export type UiMode = "instrument" | "atmosphere" | "rack" | "glass";
 export type GlassMaterial = "acrylic" | "mica";
@@ -2463,6 +2491,9 @@ export const api = {
   accentPalette: (color: string, look: AccentLook) => invoke<CoverPalette>("accent_palette", { color, ...look }),
   /** The desktop's accent, or null; changes follow as `system_accent` events. */
   getSystemAccent: () => invoke<string | null>("get_system_accent"),
+  /** Null where there is no such thing (Windows); changes follow as `desktop_colors` events. */
+  getDesktopColors: () => invoke<DesktopColors | null>("get_desktop_colors"),
+  setColorSource: (source: ColorSource) => invoke<void>("set_color_source", { source }),
   analyzeCover: (art: ArtRef, theme: "dark" | "light", ground: "cover" | "desktop" = "cover") =>
     invoke<CoverPalette>("analyze_cover", { uuid: art, theme, ground }),
   getUpdateSupport: () => invoke<UpdateSupport>("get_update_support"),

@@ -12,7 +12,8 @@
 
 <script lang="ts">
   import { untrack, type Snippet } from "svelte";
-  import type { GlassMaterial, InstrumentTone, PanelGlass, PanelStyle } from "../../../api";
+  import { deskStyle } from "../../../deskTone";
+  import type { DeskTone, GlassMaterial, InstrumentTone, PanelGlass, PanelStyle } from "../../../api";
   import DeskPicture from "./DeskPicture.svelte";
   import GrainPicture from "./GrainPicture.svelte";
 
@@ -34,7 +35,8 @@
     desk,
     children,
   }: {
-    look?: { mode: "atmosphere" | "instrument"; tone?: InstrumentTone; theme: "dark" | "light" };
+    /// `desk`: the Desktop tone's colours, which no stylesheet has.
+    look?: { mode: "atmosphere" | "instrument"; tone?: InstrumentTone; theme: "dark" | "light"; desk?: DeskTone | null };
     bar?: PanelStyle;
     /// The open queue's style; null draws it closed.
     queue?: PanelStyle | null;
@@ -115,6 +117,7 @@
   data-mode={look?.mode}
   data-tone={look?.tone}
   data-theme={look?.theme}
+  style={look?.desk ? deskStyle(look.desk) : undefined}
   style:--dyn-primary={look ? "inherit" : undefined}
   style:--dyn-on-primary={look ? "inherit" : undefined}
   style:--dyn-tertiary={look ? "inherit" : undefined}
