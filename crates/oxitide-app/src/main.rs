@@ -26,6 +26,8 @@ mod identity;
 mod import;
 mod launch;
 mod library;
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(any(target_os = "linux", test))]
 mod linux_display;
 mod local_art;
@@ -216,7 +218,10 @@ fn main() {
     // warnings it records).
     let field_log_on = field_log::install();
     #[cfg(target_os = "linux")]
-    tray::set_application_name();
+    {
+        tray::set_application_name();
+        linux::app_id::set_program_name();
+    }
     init_logging();
     panic_log::install();
     if field_log_on {
