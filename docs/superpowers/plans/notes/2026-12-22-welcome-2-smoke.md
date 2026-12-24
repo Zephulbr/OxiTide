@@ -1,6 +1,6 @@
 # Welcome to OxiTide 2.0: owner smoke
 
-**Status:** section E is open. Section D (the Mixes page): the owner tried it on the dev build of `v2/welcome-mixes` on 2026-12-23 and said
+**Status:** section E passed (owner, 2026-12-24). Section D (the Mixes page): the owner tried it on the dev build of `v2/welcome-mixes` on 2026-12-23 and said
 it looks good; its items were not ticked one by one. A to C were ticked as a whole by the owner the same day, on the dev
 build of `v2/welcome`. C's last item (a real 1.x install updating) needs a 2.0 installer, so it comes back with the 2.0
 release smoke.
@@ -57,5 +57,6 @@ release smoke.
 
 ## E. The TIDAL Connect page's start (2026-12-24, WL-D23)
 
-- [ ] The page opens with the menu closed and the arrow on the quality badge; a click there opens the menu and moves on
-      to Show Connect devices. Left alone, the menu opens by itself with that second step.
+- [x] The page opens with the menu closed and the arrow on the quality badge; a click there opens the menu and moves on
+      to Show Connect devices. Left alone, the menu opens by itself with that second step. (Owner, 2026-12-24: passed as
+      a whole, with the Settings buttons of the same PR, #115.)
