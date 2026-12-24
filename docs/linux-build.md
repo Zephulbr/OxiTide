@@ -227,6 +227,30 @@ renders it locally for an existing tag) on Arch against `webkit2gtk-4.1`
 (`makepkg -si`). The recipe sets `options=('!lto')`: under makepkg's default `lto`
 the link fails (found and verified on `v0.6.0`, `plans/notes/2026-11-05-linux-v1-final-run.md`).
 
+## Keyboard shortcuts from the desktop
+
+OxiTide's own global hotkeys need an X11 session. On any desktop, a shortcut set in the desktop or
+the compositor can run a command instead, which acts on the running app:
+
+| Command | What it does |
+|---|---|
+| `oxitide-app --toggle-window` | Shows or hides the window; starts OxiTide when it is not running |
+| `oxitide-app --play-pause` | Plays or pauses |
+| `oxitide-app --next`, `--previous` | The next or previous track |
+| `oxitide-app --volume-up`, `--volume-down` | OxiTide's volume, in steps of 5 % |
+
+The program is `oxitide-app` from the deb, `oxitide` from the AUR package, and the file's own path for
+the AppImage. Without a running app, every command but `--toggle-window` prints a line and ends with
+status 1. A command takes exactly one of these arguments; anything else is an ordinary launch.
+
+    # Hyprland (hyprland.conf)
+    bind = SUPER, M, exec, oxitide-app --toggle-window
+
+    # niri
+    Mod+M { spawn "oxitide-app" "--toggle-window"; }
+
+On Cinnamon: System Settings → Keyboard → Shortcuts → Custom Shortcuts.
+
 ## Desktop behaviour worth knowing
 
 Seen on bare metal (CachyOS, KDE Wayland, PipeWire; `plans/notes/2026-11-10-linux-v1-handoff-run.md`):
