@@ -1,7 +1,7 @@
 # The perf corpus in under 2 hours
 
-**Status:** built 2026-12-23 on `v2/perf-shorter-runs`; tested against stand-ins, not yet with the app. The first real
-quick look settles it (last section).
+**Status:** in `release/2.x` (#96). The first real quick look ran as planned on 2026-12-24 (24 min); S8 and `S9-fast`
+have not run with the app yet (last section).
 
 The owner asked whether the ~40-minute look ahead and the ~5-hour corpus can be shorter without losing what they show.
 Everything below is read from the raw rows of the 2026-11 corpora (`.superpowers/perf/runs-archive-*`), mostly the
@@ -60,7 +60,8 @@ last full one, `corpus-20261111-043215` (4 h 52 min, 72 launches).
 
 ## Open
 
-- [ ] The first quick look with the app: `app gone … s after the driver` in the scenario logs stays under 10 s (the 30 s
-      used to hide a slow exit), S1/S2/S5 read as they did with the longer pause, and no scenario has a warning line.
+- [x] The first quick look with the app, `corpus-20261224-003503` (24 min with its second tries): the app was gone within
+      0.1 s of the driver every time, no scenario had a warning line, and S5 and S11 read as they did under the old harness
+      on 2026-12-20.
 - [ ] The first `S9-fast`: 160 changes in its log, and its growth beside S9's of November (+23 to +106).
 - [ ] The first S8: ten misses, then ten hits.
