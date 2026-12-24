@@ -734,19 +734,46 @@ const FETCHED_COVER: &str = "(SELECT f.art_id FROM fetched_art f
     WHERE f.kind = 'album' AND f.subject = a.id AND f.art_source = 'local'
     ORDER BY f.checked_at DESC, f.service LIMIT 1)";
 
-/// One track summary, read from one location joined to its track. The columns
-/// are read by position in [`summary_row`]. A file with no image shows the cover
-/// looked up for its album, if there is one.
-const SUMMARY_SQL: &str = "SELECT t.id, l.title, l.artist, l.album_id, l.album_title,
+/// The columns of a track summary, from one location `l` joined to its track `t`. They
+/// are read by position in [`summary_row`]. A file with no image shows the cover looked
+/// up for its album, if there is one.
+macro_rules! summary_columns {
+    () => {
+        "t.id, l.title, l.artist, l.album_id, l.album_title,
         l.track_number, l.disc_number, l.year, l.explicit,
         COALESCE(l.art_id, (SELECT f.art_id FROM fetched_art f
             WHERE f.kind = 'album' AND f.subject = l.album_id AND f.art_source = 'local'
             ORDER BY f.checked_at DESC, f.service LIMIT 1)),
         t.codec, t.sample_rate, t.bit_depth, t.channels, t.bitrate_kbps, t.duration_ms,
         l.id, l.relative_path,
-        EXISTS (SELECT 1 FROM locations x WHERE x.track_id = t.id AND x.available = 1)
-    FROM locations l JOIN tracks t ON t.id = l.track_id
-    WHERE l.id = :location";
+        EXISTS (SELECT 1 FROM locations x WHERE x.track_id = t.id AND x.available = 1)"
+    };
+}
+
+/// One track summary.
+const SUMMARY_SQL: &str = concat!(
+    "SELECT ",
+    summary_columns!(),
+    " FROM locations l JOIN tracks t ON t.id = l.track_id
+    WHERE l.id = :location"
+);
+
+/// The summaries of a list of locations, a JSON array of ids, each with its place in the
+/// list (column 19). A query for each of them cost a 20,000-track list over a second.
+const SUMMARIES_SQL: &str = concat!(
+    "SELECT ",
+    summary_columns!(),
+    ", page.key
+    FROM json_each(:locations) page
+    CROSS JOIN locations l ON l.id = page.value
+    JOIN tracks t ON t.id = l.track_id"
+);
+
+/// The artist credits of the same list, in tag order (role `artist`).
+const SUMMARIES_ARTISTS_SQL: &str = "SELECT page.key, la.artist_id, la.name
+    FROM json_each(:locations) page
+    CROSS JOIN location_artists la ON la.location_id = page.value AND la.role = 'artist'
+    ORDER BY page.key, la.position";
 
 // The FTS table is named in full, never aliased. `bm25()` is not allowed inside
 // an aggregate, and SQLite flattens a subquery into an aggregate's outer query,
@@ -961,9 +988,8 @@ fn ref_column<K: RefKind>(column: usize, id: &str) -> rusqlite::Result<Ref<K>> {
     })
 }
 
-fn summary_row(connection: &Connection, row: &Row<'_>) -> rusqlite::Result<TrackSummary> {
+fn summary_row(row: &Row<'_>, artists: Vec<ArtistLink>) -> rusqlite::Result<TrackSummary> {
     let track: TrackRef = ref_column(0, &row.get::<_, String>(0)?)?;
-    let location: i64 = row.get(16)?;
     let relative_path: String = row.get(17)?;
     let title = row
         .get::<_, Option<String>>(1)?
@@ -973,7 +999,7 @@ fn summary_row(connection: &Connection, row: &Row<'_>) -> rusqlite::Result<Track
         track,
         title,
         artist: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
-        artists: artist_links(connection, location)?,
+        artists,
         album: row.get(4)?,
         album_ref: optional_ref(3, row.get(3)?)?,
         duration_secs: u32::try_from(duration_ms.max(0) / 1000).unwrap_or(u32::MAX),
@@ -999,9 +1025,43 @@ fn summary_at(connection: &Connection, location: i64) -> rusqlite::Result<Option
     let mut statement = connection.prepare_cached(SUMMARY_SQL)?;
     let mut rows = statement.query(named_params! { ":location": location })?;
     match rows.next()? {
-        Some(row) => summary_row(connection, row).map(Some),
+        Some(row) => summary_row(row, artist_links(connection, location)?).map(Some),
         None => Ok(None),
     }
+}
+
+/// [`summary_at`] for each of `locations`, in order, without those still indexing: two
+/// statements for the whole list.
+fn summaries_at(connection: &Connection, locations: &[i64]) -> rusqlite::Result<Vec<TrackSummary>> {
+    if locations.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<String> = locations.iter().map(i64::to_string).collect();
+    let ids = format!("[{}]", ids.join(","));
+    let place = |row: &Row<'_>, column: usize| -> rusqlite::Result<usize> {
+        let key: i64 = row.get(column)?;
+        usize::try_from(key).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(column, key))
+    };
+
+    let mut credits: Vec<Vec<ArtistLink>> = vec![Vec::new(); locations.len()];
+    let mut statement = connection.prepare_cached(SUMMARIES_ARTISTS_SQL)?;
+    let mut rows = statement.query(named_params! { ":locations": ids })?;
+    while let Some(row) = rows.next()? {
+        let artist = ref_column(1, &row.get::<_, String>(1)?)?;
+        credits[place(row, 0)?].push(ArtistLink {
+            artist,
+            name: row.get(2)?,
+        });
+    }
+
+    let mut found: Vec<Option<TrackSummary>> = vec![None; locations.len()];
+    let mut statement = connection.prepare_cached(SUMMARIES_SQL)?;
+    let mut rows = statement.query(named_params! { ":locations": ids })?;
+    while let Some(row) = rows.next()? {
+        let at = place(row, 19)?;
+        found[at] = Some(summary_row(row, std::mem::take(&mut credits[at]))?);
+    }
+    Ok(found.into_iter().flatten().collect())
 }
 
 /// A track's summary from its primary copy (V2-D6). `None` for a ref from
@@ -1446,12 +1506,7 @@ impl Index {
         params.push((":limit", &limit));
         params.push((":offset", &offset));
         let locations = collect_rows(&connection, &sql, &params, |row| row.get::<_, i64>(0))?;
-        let mut items = Vec::with_capacity(locations.len());
-        for location in locations {
-            if let Some(track) = summary_at(&connection, location)? {
-                items.push(track);
-            }
-        }
+        let items = summaries_at(&connection, &locations)?;
         Ok(Paged {
             items,
             total: page_total(total),
@@ -1478,12 +1533,7 @@ impl Index {
             &[(":album", &album.id())],
             |row| row.get::<_, i64>(0),
         )?;
-        let mut tracks = Vec::with_capacity(locations.len());
-        for location in locations {
-            if let Some(track) = summary_at(&connection, location)? {
-                tracks.push(track);
-            }
-        }
+        let tracks = summaries_at(&connection, &locations)?;
         Ok(Some(AlbumDetail {
             album: summary,
             tracks,
@@ -1625,11 +1675,8 @@ impl Index {
                 &params,
                 |row| row.get::<_, i64>(0),
             )?;
-            for location in locations {
-                if let Some(track) = summary_at(&connection, location)? {
-                    items.push(FolderItem::Track(track));
-                }
-            }
+            let tracks = summaries_at(&connection, &locations)?;
+            items.extend(tracks.into_iter().map(FolderItem::Track));
         }
 
         Ok(Paged {

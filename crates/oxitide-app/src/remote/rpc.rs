@@ -551,6 +551,15 @@ fn trusted_cover(cover: Option<ArtRef>) -> Option<ArtRef> {
     })
 }
 
+/// A library page for the phone: `limit` in 1..=`MAX_PAGE_LIMIT`. The desktop takes larger
+/// ones (`commands::LIBRARY_PAGE_MAX`); these go over the network in one message.
+fn phone_page(page: Page) -> Page {
+    Page {
+        offset: page.offset,
+        limit: page.limit.clamp(1, MAX_PAGE_LIMIT),
+    }
+}
+
 /// The allowlist: map a wire call to a command or refuse it.
 pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
     use RemoteCommand as C;
@@ -686,23 +695,26 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
             source: args!(params, { source: SourceKey }),
         },
         // The queries are core's own shapes; the bounds are the desktop's
-        // (`commands::bounded_*`), so a phone and the desktop get the same page.
+        // (`commands::bounded_*`), but for the phone's smaller pages.
         "library_albums" => {
-            let (source, query) = args!(params, { source: SourceKey, query: AlbumQuery });
+            let (source, mut query) = args!(params, { source: SourceKey, query: AlbumQuery });
+            query.page = phone_page(query.page);
             C::LibraryAlbums {
                 source,
                 query: commands::bounded_album_query(query).map_err(RpcError::bad_params)?,
             }
         }
         "library_artists" => {
-            let (source, query) = args!(params, { source: SourceKey, query: ArtistQuery });
+            let (source, mut query) = args!(params, { source: SourceKey, query: ArtistQuery });
+            query.page = phone_page(query.page);
             C::LibraryArtists {
                 source,
                 query: commands::bounded_artist_query(query).map_err(RpcError::bad_params)?,
             }
         }
         "library_tracks" => {
-            let (source, query) = args!(params, { source: SourceKey, query: TrackQuery });
+            let (source, mut query) = args!(params, { source: SourceKey, query: TrackQuery });
+            query.page = phone_page(query.page);
             C::LibraryTracks {
                 source,
                 query: commands::bounded_track_query(query).map_err(RpcError::bad_params)?,
@@ -717,7 +729,7 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
             C::LibraryFolder {
                 source,
                 id: commands::bounded_folder_id(id).map_err(RpcError::bad_params)?,
-                page: commands::library_page(page),
+                page: phone_page(page),
             }
         }
         "library_album" => C::LibraryAlbum {
@@ -739,7 +751,7 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
             }
             C::LocalMix {
                 id,
-                page: commands::library_page(page),
+                page: phone_page(page),
                 order,
             }
         }
@@ -747,14 +759,14 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
             let (artist_ref, page) = args!(params, { artist_ref: ArtistRef, page: Page });
             C::LocalArtistMix {
                 artist_ref,
-                page: commands::library_page(page),
+                page: phone_page(page),
             }
         }
         "local_similar_mix" => {
             let (track_ref, page) = args!(params, { track_ref: TrackRef, page: Page });
             C::LocalSimilarMix {
                 track_ref,
-                page: commands::library_page(page),
+                page: phone_page(page),
             }
         }
         "local_sound_mixes" => C::LocalSoundMixes,
@@ -763,7 +775,7 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
             let (id, page) = args!(params, { id: PlaylistRef, page: Page });
             C::OxitidePlaylist {
                 id,
-                page: commands::library_page(page),
+                page: phone_page(page),
             }
         }
         // The same guards as `queue_add`: at most `MAX_PLAY_ITEMS` items, and only a
@@ -1737,9 +1749,9 @@ mod tests {
                     page,
                     Page {
                         offset: 5,
-                        limit: commands::LIBRARY_PAGE_MAX
+                        limit: MAX_PAGE_LIMIT
                     },
-                    "the desktop's clamp"
+                    "the phone's clamp"
                 );
             }
             other => panic!("unexpected {other:?}"),
@@ -2053,7 +2065,7 @@ mod tests {
         .unwrap()
         {
             RemoteCommand::LibraryArtists { query, .. } => {
-                assert_eq!(query.page.limit, commands::LIBRARY_PAGE_MAX);
+                assert_eq!(query.page.limit, MAX_PAGE_LIMIT);
             }
             other => panic!("unexpected {other:?}"),
         }

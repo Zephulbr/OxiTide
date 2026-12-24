@@ -10,7 +10,7 @@
   import MediaCard from "../lib/components/MediaCard.svelte";
   import TrackTable from "../lib/components/TrackTable.svelte";
   import type { Favorites } from "../lib/favorites.svelte";
-  import { createPagedList } from "../lib/libraryPager.svelte";
+  import { createPagedList, LIBRARY_BULK, LIBRARY_PAGE } from "../lib/libraryPager.svelte";
   import { LOCAL_SOURCE, libraryErrorMessage, memoizedBy } from "../lib/localLibrary";
   import { playLocalRows } from "../lib/localPlayback";
   import type { Nav } from "../lib/nav.svelte";
@@ -50,8 +50,11 @@
   /// tracks to play (it needs a few the user has not worn out), else null and no button.
   let moreMixId = $state<string | null>(null);
 
-  const tracks = createPagedList<TrackSummary>((offset, limit) =>
-    api.libraryTracks(LOCAL_SOURCE, { sort: "album", direction: "ascending", artist: id, page: { offset, limit } }),
+  const tracks = createPagedList<TrackSummary>(
+    (offset, limit) =>
+      api.libraryTracks(LOCAL_SOURCE, { sort: "album", direction: "ascending", artist: id, page: { offset, limit } }),
+    LIBRARY_PAGE,
+    LIBRARY_BULK,
   );
 
   const rows = $derived<TrackRow[]>([...tracks.items]);

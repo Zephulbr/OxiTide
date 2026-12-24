@@ -40,5 +40,28 @@ The last three are from a debug build in the three modes (the page is the same) 
 - **The filter's keystroke is over its limit in WebKitGTK.** The slow one is the keystroke that replaces every row on
   screen. Finding the matches among 20,000 tracks takes 2 ms, so the time goes into drawing the rows. S6 has the same
   limit with 10,000 rows and reads 28 to 37 ms on Windows.
-- **The first filter or sort waits for the whole list:** 4.7 s for 20,000 tracks, in 100 calls of 200 rows. No budget
-  covers it. M4 noted a sort in the library itself as a follow-up. The scenarios record it as `list_load_ms`.
+- **The first filter or sort waited for the whole list:** 4.9 s for 20,000 tracks. Fixed the same day; see below. No
+  budget covers it. The scenarios record it as `list_load_ms`.
+
+## The wait for the whole list
+
+Tracks and an artist's page filter and sort in the page, so the first filter or sort loads every row. That took 100
+calls of 200 rows, and each call counted and sorted the whole library again and then asked for every row by itself.
+
+- **A page's rows are read together** (`summaries_at`, `index/read.rs`): two queries for a page instead of two for each
+  row. Reading 20,000 tracks 200 at a time went from 2.1 s to 0.9.
+- **The rest of the list comes 2,000 rows at a time** (`LIBRARY_BULK`): 0.17 s in the library. A list still opens with
+  200, and the phone's pages stay at 200 or fewer. The other lists keep 200: 2,000 albums gain little (0.33 s to 0.25),
+  a folder's cost is in its rows, a playlist asks TIDAL about each page's tracks, and artists were not measured.
+
+S23-instrument, three runs each, the same PC and an optimised build without LTO, on a virtual display:
+
+| | Before | After |
+|---|---|---|
+| `list_load_ms` | 4,897 to 4,910 | 816 to 846 |
+| Peak memory, the page | 409 to 420 MB | 411 to 464 MB |
+| Peak memory, the app | 292 to 294 MB | 297 to 298 MB |
+| `filter_max_ms` | 57 to 58 | 59 |
+
+Not tried: sorting and filtering in the library itself, M4's follow-up. It would move the sort's rules and the typo help
+into SQL, too much for this close to the release.

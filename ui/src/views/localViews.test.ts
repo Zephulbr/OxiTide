@@ -365,6 +365,22 @@ describe("Local artists", () => {
 });
 
 describe("Local tracks", () => {
+  it("opens with a small page, and a filter loads the rest in one large one", async () => {
+    const all = Array.from({ length: 450 }, (_, i) => track(i + 1));
+    api.libraryTracks.mockImplementation(async (_source: string, query: { page: { offset: number; limit: number } }) => ({
+      items: all.slice(query.page.offset, query.page.offset + query.page.limit),
+      total: all.length,
+    }));
+    render(LocalTracks, { nav: fakeNav(), player: fakePlayer(), favorites: fakeFavorites(), toasts });
+    await screen.findByText("Song 1");
+    await fireEvent.input(screen.getByLabelText(t("filter.tracks")), { target: { value: "song 450" } });
+    await screen.findByText("Song 450");
+    expect(api.libraryTracks.mock.calls.map(([, query]) => query.page)).toEqual([
+      { offset: 0, limit: 200 },
+      { offset: 200, limit: 2000 },
+    ]);
+  });
+
   it("plays all from the tracks that can play, leaving out one on a drive that is not connected", async () => {
     api.libraryTracks.mockResolvedValue({ items: [track(1), track(2, false), track(3)], total: 3 });
     render(LocalTracks, { nav: fakeNav(), player: fakePlayer(), favorites: fakeFavorites(), toasts });

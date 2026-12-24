@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Paged } from "./api";
-import { createPagedList } from "./libraryPager.svelte";
+import { createPagedList, LIBRARY_BULK, LIBRARY_PAGE } from "./libraryPager.svelte";
 
 /// A library of `total` numbered rows that answers each request with at most
 /// `serverLimit` of them, as the command clamps a page's limit.
-function library(total: number, serverLimit = 200) {
+function library(total: number, serverLimit = LIBRARY_BULK) {
   const fetch = vi.fn(async (offset: number, limit: number): Promise<Paged<number>> => {
     const take = Math.min(limit, serverLimit, Math.max(0, total - offset));
     return { items: Array.from({ length: take }, (_, i) => offset + i), total };
@@ -35,6 +35,38 @@ describe("the paged list", () => {
     expect(list.done).toBe(true);
     expect(fetch).toHaveBeenCalledTimes(5);
     expect(list.items[999]).toBe(999);
+  });
+
+  it("opens with a small page and loads the rest in large ones when asked to", async () => {
+    const { fetch } = library(5000);
+    const list = createPagedList(fetch, LIBRARY_PAGE, LIBRARY_BULK);
+    await list.loadMore();
+    await list.ensureAll();
+    expect(fetch.mock.calls).toEqual([
+      [0, LIBRARY_PAGE],
+      [200, LIBRARY_BULK],
+      [2200, LIBRARY_BULK],
+      [4200, LIBRARY_BULK],
+    ]);
+    expect(list.items).toEqual(Array.from({ length: 5000 }, (_, i) => i));
+    expect(list.done).toBe(true);
+  });
+
+  it("takes shorter pages than it asked for, without a gap", async () => {
+    const { fetch } = library(1000, 300);
+    const list = createPagedList(fetch, LIBRARY_PAGE, LIBRARY_BULK);
+    await list.ensureAll();
+    expect(list.items).toEqual(Array.from({ length: 1000 }, (_, i) => i));
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it("waits for the page on its way before it loads the rest", async () => {
+    const { fetch } = library(1000);
+    const list = createPagedList(fetch, LIBRARY_PAGE, LIBRARY_BULK);
+    const scrolled = list.loadMore();
+    await Promise.all([scrolled, list.ensureAll()]);
+    expect(fetch.mock.calls).toEqual([[0, LIBRARY_PAGE], [200, LIBRARY_BULK]]);
+    expect(list.items).toEqual(Array.from({ length: 1000 }, (_, i) => i));
   });
 
   it("ends the list on an empty page even when the total claims more rows", async () => {

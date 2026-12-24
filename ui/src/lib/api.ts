@@ -1718,7 +1718,7 @@ export interface FavoriteRefs {
 
 /* The generic library reads (V2-D25 / V2-D26 / V2-D41): one set of pages for every source
    with a `Library`. These mirror core's `library.rs` JSON (snake_case; `genre`, `filter`,
-   `artist` and `album` omitted when absent). The app clamps a page's `limit` to 1..=200 and
+   `artist` and `album` omitted when absent). The app clamps a page's `limit` to 1..=2,000 and
    refuses filter text past 200 characters (`commands.rs`, `LIBRARY_PAGE_MAX` and
    `LIBRARY_TEXT_MAX_CHARS`). Nothing calls them yet (T31). */
 /** One window into a result: `limit` items from `offset`. */

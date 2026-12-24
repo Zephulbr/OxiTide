@@ -1676,6 +1676,60 @@ async fn a_track_summary_takes_its_primary_copys_tags_and_its_album_ref() {
     assert_eq!(unknown, [None], "a ref the index does not know is None");
 }
 
+/// A page's rows are read together, a summary by itself: both say the same, credits in tag
+/// order and covers included, whatever the page's order and size.
+#[tokio::test]
+async fn a_page_of_tracks_says_what_each_summary_says() {
+    let library = shelf();
+    let mut several = song("Several", "One, Two and Three", 1);
+    several.artists = ["Zeta", "Alpha", "Mid"].map(str::to_owned).to_vec();
+    several.album_artist = Some("Alpha".to_owned());
+    add_with_art(
+        &library,
+        "Several/01.flac",
+        several,
+        900,
+        &ArtRef::new("local", "0123456789abcdef0123456789abcdef").unwrap(),
+    );
+    let mut nobody = song("Nobody", "", 1);
+    nobody.artists = Vec::new();
+    add(&library.index, &library.root, "Nobody/01.flac", nobody, 901);
+
+    for direction in [SortDirection::Ascending, SortDirection::Descending] {
+        let rows = async |offset, limit| {
+            let page = page(offset, limit);
+            let query = track_query(TrackSort::Title, direction, None, None, None, page);
+            library.catalog.tracks(&query).await.unwrap()
+        };
+        let all = rows(0, 1_000).await;
+        assert_eq!(all.items.len() as u32, all.total);
+        let refs: Vec<TrackRef> = all.items.iter().map(|row| row.track.clone()).collect();
+        let alone = library.catalog.track_summaries(&refs).await.unwrap();
+        assert_eq!(
+            all.items.iter().cloned().map(Some).collect::<Vec<_>>(),
+            alone
+        );
+
+        let mut paged = Vec::new();
+        while (paged.len() as u32) < all.total {
+            paged.extend(rows(paged.len() as u32, 3).await.items);
+        }
+        assert_eq!(paged, all.items);
+
+        let of = |title: &str| all.items.iter().find(|row| row.title == title).unwrap();
+        let credits = |title| -> Vec<&str> {
+            of(title)
+                .artists
+                .iter()
+                .map(|artist| artist.name.as_str())
+                .collect()
+        };
+        assert_eq!(credits("Several"), ["Zeta", "Alpha", "Mid"]);
+        assert!(of("Several").art.is_some());
+        assert_eq!(credits("Nobody"), [""; 0]);
+    }
+}
+
 #[tokio::test]
 async fn a_title_less_file_is_named_after_its_file() {
     let library = shelf();
@@ -2457,6 +2511,31 @@ async fn twenty_thousand_locations_query_times() {
         started,
         sorted.total,
     );
+
+    // What a filter or a sort on the Tracks page waits for, by the size of its pages.
+    for size in [200, 500, 1_000, 2_000, 5_000, 20_000] {
+        let started = Instant::now();
+        let mut loaded = 0;
+        while loaded < 20_000 {
+            let page = catalog
+                .tracks(&track_query(
+                    TrackSort::Title,
+                    SortDirection::Ascending,
+                    None,
+                    None,
+                    None,
+                    page(loaded, size),
+                ))
+                .await
+                .unwrap();
+            loaded += page.items.len() as u32;
+        }
+        time(
+            &format!("tracks: every row, {size} at a time"),
+            started,
+            loaded,
+        );
+    }
 
     let started = Instant::now();
     let by_year = catalog

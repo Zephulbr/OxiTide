@@ -2054,8 +2054,10 @@ async fn favorite_refs_of(
 }
 
 /// The largest page a library read answers (V2-D41). A table pages through
-/// 10k+ rows, so a larger `limit` is clamped to this, never refused.
-pub const LIBRARY_PAGE_MAX: u32 = 200;
+/// 10k+ rows, so a larger `limit` is clamped to this, never refused. Each page counts and
+/// sorts the whole list again, so a list that is needed whole comes in few large ones
+/// (`lib/libraryPager.svelte.ts`); the phone's pages stay small (`remote/rpc.rs`).
+pub const LIBRARY_PAGE_MAX: u32 = 2_000;
 
 /// The longest filter text a library read takes, in characters: a track's
 /// filter and an album's genre. The search box's bound, so the phone and the
@@ -2071,9 +2073,8 @@ pub const LIBRARY_GENRES_MAX: usize = 20;
 /// and the bound leaves room past it.
 pub const LIBRARY_FOLDER_ID_MAX_BYTES: usize = 8192;
 
-/// The one clamp of a library page's `limit` (1..=`LIBRARY_PAGE_MAX`). The
-/// library commands and the phone parser both call it, so both answer the same
-/// page.
+/// The one clamp of a library page's `limit` (1..=`LIBRARY_PAGE_MAX`) for the library
+/// commands. The phone parser has a smaller one of its own before it.
 pub fn library_page(page: Page) -> Page {
     Page {
         offset: page.offset,
@@ -8889,20 +8890,20 @@ mod tests {
         assert_eq!(
             library_page(Page {
                 offset: 0,
-                limit: 200
+                limit: LIBRARY_PAGE_MAX
             }),
             Page {
                 offset: 0,
-                limit: 200
+                limit: LIBRARY_PAGE_MAX
             }
         );
         assert_eq!(
             library_page(Page {
                 offset: 0,
-                limit: 201
+                limit: LIBRARY_PAGE_MAX + 1
             })
             .limit,
-            200
+            LIBRARY_PAGE_MAX
         );
         assert_eq!(
             library_page(Page {
@@ -8911,7 +8912,7 @@ mod tests {
             }),
             Page {
                 offset: u32::MAX,
-                limit: 200
+                limit: LIBRARY_PAGE_MAX
             }
         );
     }
@@ -8934,7 +8935,7 @@ mod tests {
     fn library_queries_are_bounded_before_a_source_sees_them() {
         let wide = Page {
             offset: 5,
-            limit: 999,
+            limit: 9_999,
         };
         let albums = bounded_album_query(AlbumQuery {
             sort: AlbumSort::Year,
@@ -8947,7 +8948,7 @@ mod tests {
             albums.page,
             Page {
                 offset: 5,
-                limit: 200
+                limit: LIBRARY_PAGE_MAX
             }
         );
         assert!(bounded_album_query(AlbumQuery {
@@ -8971,7 +8972,7 @@ mod tests {
             of_artists(Vec::new()).unwrap().page,
             Page {
                 offset: 5,
-                limit: 200
+                limit: LIBRARY_PAGE_MAX
             }
         );
         assert!(of_artists(vec!["g".to_string(); LIBRARY_GENRES_MAX]).is_ok());
@@ -9030,7 +9031,7 @@ mod tests {
         let key = SourceKey::new("local").unwrap();
         let wide = Page {
             offset: 40,
-            limit: 999,
+            limit: 9_999,
         };
 
         let albums = albums_of(
@@ -9093,11 +9094,11 @@ mod tests {
         assert_eq!(
             local.library_calls(),
             [
-                "albums [\"Jazz\"] 40 200",
+                "albums [\"Jazz\"] 40 2000",
                 "artists true 40 1",
-                "tracks Some(\"prodigy\") Some(\"local:3\") None 40 200",
+                "tracks Some(\"prodigy\") Some(\"local:3\") None 40 2000",
                 "genres",
-                "folder None 40 200",
+                "folder None 40 2000",
                 "folder Some(\"abc\") 0 1",
             ]
         );

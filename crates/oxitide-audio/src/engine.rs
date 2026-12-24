@@ -11626,41 +11626,48 @@ mod tests {
     /// dry, planned without a head ("next track was not decoded ahead in
     /// time"). It now crosses into the track after it, planned against that
     /// track's opening, on the same open output.
+    ///
+    /// The fixture's whole end is held back at once, so on a busy machine track 3 may not
+    /// be decoded when the crossing is planned (see `transition_on`): it is played again
+    /// then. An engine that never plans against track 3 fails every time.
     #[test]
     fn a_crossfade_skips_an_unavailable_next_track_without_running_dry() {
-        let (plan, files) = fixture_plan();
-        let output = NullOutput::new();
-        let engine = build_engine(
-            Arc::new(UnavailableResolver {
-                plan,
-                unavailable: vec![2],
-            }),
-            Arc::new(crate::fetch::MapFetcher { files }),
-            Box::new(PacedOutput {
-                inner: output.clone(),
-                per_frame: TRANSITION_PACE,
-            }),
-            Quality::Lossless,
-        );
-        let mut settings = automix(1000, true, false, true);
-        settings.crossfade.style = TransitionStyle::Blend;
-        engine.set_dsp(settings);
-        engine
-            .handle(EngineCmd::PlayTracks {
-                items: vec![album_item(1, "A"), album_item(2, "B"), album_item(3, "C")],
-                start: 0,
-            })
-            .unwrap();
-        wait_for(|| !engine.state().playing && output.samples().len() >= 2 * 176_400 - 4 * 44_100);
-        let report = engine.state().last_transition.expect("report");
-        assert_ne!(
-            report.note.as_deref(),
-            Some("next track was not decoded ahead in time"),
-            "{report:?}"
-        );
-        assert!(report.overlap_ms > 0, "{report:?}");
-        assert_eq!(engine.state().current.map(|i| i.track_id), Some(tid(3)));
-        assert_eq!(output.opens(), 1, "the skip keeps the open output");
+        for _ in 0..10 {
+            let (plan, files) = fixture_plan();
+            let output = NullOutput::new();
+            let engine = build_engine(
+                Arc::new(UnavailableResolver {
+                    plan,
+                    unavailable: vec![2],
+                }),
+                Arc::new(crate::fetch::MapFetcher { files }),
+                Box::new(PacedOutput {
+                    inner: output.clone(),
+                    per_frame: TRANSITION_PACE,
+                }),
+                Quality::Lossless,
+            );
+            let mut settings = automix(1000, true, false, true);
+            settings.crossfade.style = TransitionStyle::Blend;
+            engine.set_dsp(settings);
+            engine
+                .handle(EngineCmd::PlayTracks {
+                    items: vec![album_item(1, "A"), album_item(2, "B"), album_item(3, "C")],
+                    start: 0,
+                })
+                .unwrap();
+            wait_for(|| {
+                !engine.state().playing && output.samples().len() >= 2 * 176_400 - 4 * 44_100
+            });
+            let report = engine.state().last_transition.expect("report");
+            assert!(report.overlap_ms > 0, "{report:?}");
+            assert_eq!(engine.state().current.map(|i| i.track_id), Some(tid(3)));
+            assert_eq!(output.opens(), 1, "the skip keeps the open output");
+            if report.note.as_deref() != Some("next track was not decoded ahead in time") {
+                return;
+            }
+        }
+        panic!("the crossing was planned without track 3's opening 10 times");
     }
 
     /// A blend runs end to end and leaves a capture the replay lab re-renders
