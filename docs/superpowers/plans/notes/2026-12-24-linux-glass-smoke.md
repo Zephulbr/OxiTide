@@ -1,6 +1,6 @@
 # Linux: Glass from the wallpaper, checks
 
-**Status:** open. The scripted half ran on 2026-12-24; the cost and the checks by hand have not started.
+**Status:** open. The scripted half and the cost ran on 2026-12-24; the checks by hand have not started.
 
 - Spec: `../../specs/2026-12-24-oxitide-linux-desktop-design.md`, track D, step D1.
 - Machine: Mint 27, Cinnamon 6.8.7 on X11, GTK 3.24.52, WebKitGTK 2.52.6. The preview build with its own data folders,
@@ -38,5 +38,15 @@ needs.
 
 ## Cost
 
-Open: CPU of the app and its web process against Atmosphere, idle, scrolling and dragging, on the real screen. Nothing is
-drawn while the screen is locked, so it cannot be measured then.
+On the real screen (2560 x 1440 at 165 Hz, Cinnamon on X11), a debug build, 1600 x 1000 on top, two runs of each look in
+turn. Per cent of one core, app process / web process:
+
+| | Atmosphere | Glass |
+|---|---|---|
+| At rest, just after the start | 7–8 / 14–16 | 6 / 14 |
+| Scrolling Settings, 165 frames/s in both | 16–17 / 42–43 | 16–18 / 48–50 |
+| The window moved without a pause | 8 / 5 | 25–28 / 43–55 |
+
+So only moving the window costs, because the page draws a frame for each step to keep the picture still. It got about 151
+places a second, 12 ms or less apart in 95 % of them. The window was moved by a script, not dragged; nothing played, so
+Atmosphere had no album art. On Wayland the picture covers the window and moving costs nothing more.
