@@ -308,7 +308,6 @@
         first: rects[0],
         last: rects[rects.length - 1],
         clear: Math.max(...texts.map((box) => box.x + box.w)) + 14,
-        menuLeft: root.querySelector<HTMLElement>(".menu")?.offsetLeft,
         arrival: target.arrival,
       }),
     };

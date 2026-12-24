@@ -258,6 +258,30 @@ describe("going back", () => {
 });
 
 describe("the TIDAL Connect page", () => {
+  it("opens with the menu closed, so following the arrow to the badge opens it", async () => {
+    open();
+    await fireEvent.click(sleeve("TIDAL Connect"));
+    await settle(900);
+    const badge = screen.getByRole("button", { name: "Streaming quality" });
+    expect(current()).toBe("The quality badge in the player bar opens the output menu.");
+    expect(badge.getAttribute("aria-expanded")).toBe("false");
+    await fireEvent.click(badge);
+    await settle();
+    expect(badge.getAttribute("aria-expanded")).toBe("true");
+    expect(current()).toBe("The first time, turn on Show Connect devices.");
+  });
+
+  it("opens the menu by itself with its second step", async () => {
+    open();
+    await fireEvent.click(sleeve("TIDAL Connect"));
+    await settle(900);
+    const badge = screen.getByRole("button", { name: "Streaming quality" });
+    expect(badge.getAttribute("aria-expanded")).toBe("false");
+    await settle(3400);
+    expect(current()).toBe("The first time, turn on Show Connect devices.");
+    expect(badge.getAttribute("aria-expanded")).toBe("true");
+  });
+
   it("leads back to the badge when its menu is closed", async () => {
     open();
     await fireEvent.click(sleeve("TIDAL Connect"));
@@ -274,11 +298,12 @@ describe("the TIDAL Connect page", () => {
     expect(current()).toBe("The first time, turn on Show Connect devices.");
   });
 
-  it("opens on the menu, casts when a speaker is picked, and Stop ends the cast", async () => {
+  it("casts when a speaker is picked, and Stop ends the cast", async () => {
     open();
     await fireEvent.click(sleeve("TIDAL Connect"));
     await settle(900);
-    expect(current()).toBe("The quality badge in the player bar opens the output menu.");
+    await fireEvent.click(screen.getByRole("button", { name: "Streaming quality" }));
+    await settle();
     await fireEvent.click(screen.getByRole("button", { name: /^Show Connect devices/ }));
     await settle();
     expect(current()).toBe("Pick a speaker or streamer.");
