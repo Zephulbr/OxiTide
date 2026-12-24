@@ -1,11 +1,14 @@
 # Unattended release corpus: runs a list of perf scenarios back to back
 # (release build), then prints `check.mjs --metrics` and the budget check.
 #
-#   powershell -ExecutionPolicy Bypass -File scripts/perf/run-corpus.ps1 [-Quick] [-Identity preview|release] [-ConfirmRelease]
+#   powershell -ExecutionPolicy Bypass -File scripts/perf/run-corpus.ps1 [-Quick] [-Local] [-Identity preview|release] [-ConfirmRelease]
 #
 # Without -Quick it is the full corpus, the one that counts for a release gate (under 2 h).
 # -Quick is a look ahead in about 25 minutes: every short scenario three times and one run
 # of S13, S4 and S11. It leaves out S12, S8 and the soak, and is no gate evidence.
+#
+# -Local runs the Local source's scenarios instead (V2-D42; an estimated 35 min, with -Quick
+# 15): a generated library on a data root of its own, no TIDAL account needed.
 #
 # -Runs sets one count for every scenario; without it each has its own (the plan below).
 # After each scenario its budgets are checked and logged. One that fails is run again at
@@ -38,6 +41,7 @@ param(
     [string[]]$Scenarios = @(),
     [int]$Runs = 0,
     [switch]$Quick,
+    [switch]$Local,
     [int]$Port = 9222,
     [ValidateSet("preview", "release")][string]$Identity = "preview",
     [switch]$ConfirmRelease
@@ -45,6 +49,12 @@ param(
 $ErrorActionPreference = "Stop"
 # `-File` passes "S1,S2" as one string.
 $Scenarios = @($Scenarios | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if ($Local -and $Scenarios) { throw "-Local names its scenarios itself; leave out -Scenarios" }
+$localScenarios = @(
+    "S19-1k", "S19-20k", "S1-local", "S2-local", "S7-mixed", "S20", "S21", "S22",
+    "S23-instrument", "S23-atmosphere", "S23-rack"
+)
+if ($Local) { $Scenarios = $localScenarios }
 if (-not $Scenarios) {
     $short = @(
         "S1", "S2",
@@ -94,6 +104,11 @@ $plan = @{
     # (docs/agents/perf.md); pass them with -Scenarios. A run plays two tracks of over
     # 4 min, and S16 / S16-local need tracks left to analyse at each run's start.
     "S16" = @(1, 1, 30); "S16-local" = @(1, 1, 30); "S16-local-off" = @(1, 1, 30)
+    # The -Local list. The first scenario on the 20,000-track library also makes and indexes it.
+    "S19-1k" = @(5, 3, 20); "S19-20k" = @(3, 1, 45)
+    "S1-local" = @(5, 3, 30); "S2-local" = @(5, 3, 15); "S7-mixed" = @(5, 3, 15)
+    "S20" = @(3, 1, 15); "S21" = @(5, 3, 15); "S22" = @(3, 1, 15)
+    "S23-instrument" = @(5, 1, 20); "S23-atmosphere" = @(5, 1, 20); "S23-rack" = @(5, 1, 20)
 }
 # What a failure asks for besides the second try: S9-fast's is the 2 h soak instead of one,
 # and S16-local's is its pair with the analysis off, which says whether the analysis is why.
@@ -136,6 +151,14 @@ Log "data root: $($target.DataRoot)"
 if (($Scenarios -contains "S18") -and -not (Test-PerfCastExe $exe)) {
     $Scenarios = @($Scenarios | Where-Object { $_ -ne "S18" })
     Log "S18 skipped: the exe was built without the perf-cast feature (build it with $PerfCastBuildHint to run S18)"
+}
+# Made here, so the time it takes is not a scenario's.
+if ($Scenarios | Where-Object { $localScenarios -contains $_ }) {
+    foreach ($id in @("S19-1k", "S20")) {
+        node (Join-Path $PSScriptRoot "local-run.mjs") library --scenario $id
+        if ($LASTEXITCODE -ne 0) { throw "the generated library could not be made" }
+    }
+    Log "the generated libraries are in $(Join-Path $perfRoot 'local')"
 }
 Log "$(if ($Quick) { 'quick look (no gate evidence)' } else { 'full corpus' }): $(($Scenarios | ForEach-Object { "$_ x$(Get-RunCount $_)" }) -join ', ')"
 

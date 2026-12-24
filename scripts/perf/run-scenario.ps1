@@ -5,6 +5,9 @@
 # a plain build of main is); release additionally needs -ConfirmRelease.
 # -Release and -Identity are independent: the default app:build:perf on main is
 # a release-profile *preview* app.
+# The Local scenarios (S1-local, S2-local, S7-mixed, S19 to S23; V2-D42) play a
+# generated library on a data root of their own under .superpowers\perf\local, which
+# local-run.mjs prepares: the identity's own data is neither read nor written.
 param(
     [Parameter(Mandatory = $true)][string]$Scenario,
     [int]$Runs = 5,
@@ -76,21 +79,22 @@ if (-not $Release -and -not (Test-NetConnection -ComputerName localhost -Port 14
     if (-not (Wait-ForPort 1420 60)) { throw "Vite did not start on port 1420" }
 }
 
-$env:OXITIDE_PERF_DIR = $perfDir
-$env:OXITIDE_PERF_SCENARIO = $Scenario
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$Port"
 
-for ($i = 1; $i -le $Runs; $i++) {
-    Write-Host "run $i/$Runs ($Scenario)"
+# One launch of the app for scenario $id, its rows in $dir. Sets $script:driverFailed.
+function Invoke-PerfRun([string]$id, [string]$dir, [string[]]$extraArgs = @()) {
+    $script:driverFailed = $false
+    $env:OXITIDE_PERF_DIR = $dir
+    $env:OXITIDE_PERF_SCENARIO = $id
     $proc = Start-Process -FilePath $exePath -PassThru
     try {
         if ($Manual) {
-            Read-Host "Perform the $Scenario scenario in the app, then press Enter to close it"
+            Read-Host "Perform the $id scenario in the app, then press Enter to close it"
         } else {
-            $driverArgs = @("$root\scripts\perf\drive.mjs", "--scenario", $Scenario, "--port", "$Port")
+            $driverArgs = @("$root\scripts\perf\drive.mjs", "--scenario", $id, "--port", "$Port") + $extraArgs
             if ($Minutes -gt 0) { $driverArgs += @("--minutes", "$Minutes") }
             node @driverArgs
-            if ($LASTEXITCODE -ne 0) { Write-Warning "driver reported a failure for run $i" }
+            $script:driverFailed = $LASTEXITCODE -ne 0
         }
     } finally {
         # The driver asks the app to quit (perf_quit) so exit work runs; only
@@ -106,6 +110,48 @@ for ($i = 1; $i -le $Runs; $i++) {
         if (-not (Wait-ForPortClosed $Port 15)) { Write-Warning "port $Port is still taken 15 s after the app went" }
         Start-Sleep -Seconds $SettleSeconds
     }
+}
+
+# --- Local scenarios ----------------------------------------------------------
+$localRun = Join-Path $PSScriptRoot "local-run.mjs"
+$localArgs = @("--scenario", $Scenario, "--exe", $exePath, "--identity", $identityInfo.Name)
+$isLocal = (node $localRun known --scenario $Scenario) -eq "yes"
+# Before each run: the library, and the data root the app is pointed at. A path the app
+# cannot use ends it (perf.rs), so a mistake here never reaches the identity's data.
+function Set-LocalRun {
+    $answer = node $localRun before @localArgs
+    if ($LASTEXITCODE -ne 0) { throw "$Scenario could not be prepared" }
+    $prepared = $answer | ConvertFrom-Json
+    if (-not $prepared.dataRoot) { throw "$Scenario has no data root" }
+    $env:OXITIDE_PERF_DATA_ROOT = $prepared.dataRoot
+    $env:WEBVIEW2_USER_DATA_FOLDER = $prepared.webview
+    return $prepared
+}
+
+try {
+    for ($i = 1; $i -le $Runs; $i++) {
+        $extraArgs = @()
+        if ($isLocal) {
+            $local = Set-LocalRun
+            $extraArgs = @("--library", $local.library, "--tracks", "$($local.tracks)")
+            if ($local.prepare) {
+                Write-Host "indexing the $($local.tracks)-track library for $Scenario ..."
+                $prepareDir = Join-Path $root ".superpowers\perf\local\prepare"
+                New-Item -ItemType Directory -Force -Path $prepareDir | Out-Null
+                Invoke-PerfRun "local-prepare" $prepareDir $extraArgs
+                if ($script:driverFailed) { throw "the library could not be indexed" }
+                node $localRun prepared @localArgs
+                if ($LASTEXITCODE -ne 0) { throw "the prepared data root could not be marked" }
+                # Again, for what the scenario itself needs (TIDAL on for S1-local and S2-local).
+                $local = Set-LocalRun
+            }
+        }
+        Write-Host "run $i/$Runs ($Scenario)"
+        Invoke-PerfRun $Scenario $perfDir $extraArgs
+        if ($script:driverFailed) { Write-Warning "driver reported a failure for run $i" }
+    }
+} finally {
+    Remove-Item Env:OXITIDE_PERF_DATA_ROOT, Env:WEBVIEW2_USER_DATA_FOLDER -ErrorAction SilentlyContinue
 }
 
 if (-not $SkipCheck) {
