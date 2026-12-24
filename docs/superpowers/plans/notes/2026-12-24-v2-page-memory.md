@@ -1,6 +1,6 @@
 # Why 2.0's pages were heavier than 1.x's
 
-**Status:** two causes found and fixed on `v2/lighter-tracks` (2026-12-24). The quick look on the
+**Status:** two causes found and fixed (2026-12-24, #98; the slow S3-hit in #99). The quick look on the
 fix keeps every memory and frame limit (last section).
 
 The quick look `corpus-20261224-003503` had 2.0 at 80 to 180 MB over 1.x (`corpus-20261111-043215`) on Tracks and in
@@ -97,5 +97,21 @@ on the second, and neither is the page:
   the cache (`resolve_start` to `decode_start`). That took about 415 ms instead of the usual 160 when the track was
   played again as soon as it was stored: 465, 494, 413 and 240 ms to the first sound in four more tries from an empty
   cache. A stored track of an earlier start takes 190 to 210. The rows of November's 1.x corpus hold the same wait
-  (423 ms, for the next track, which no budget reads). Why TIDAL answers late there is not known. **It can fail the full
-  corpus**, whose first S3-hit run starts from an empty cache.
+  (423 ms, for the next track, which no budget reads). It could fail the full corpus, whose first S3-hit run starts from
+  an empty cache; the next section is what came of it.
+
+## A stored track no longer waits for TIDAL
+
+The wait is TIDAL's own. With the HTTP client's connection log on, the slow request goes out within 1 ms on an open
+connection that is reused, and the answer comes 416 ms later, against 158 to 165 for the others. It is not a retry (none
+is logged) and not a new connection (TIDAL's edge is 8 ms away). So the track to play now starts from its stored copy
+at once and TIDAL is asked alongside (`play_stored`, `docs/agents/audio.md`). Release builds, to the first sound:
+
+| | Before | Now |
+|---|---|---|
+| A stored track, nothing playing | 186 to 203 ms | 28 to 30 ms |
+| The same track again, as soon as it is stored | 465, 494, 413, 240 ms | 120, 157, 93, 161 ms |
+| A stored track again while it plays | 189 to 208 ms | 140 to 155 ms |
+
+What is left while something plays is the old audio in the device ring, which plays out first; the new track follows it
+without a gap. Memory is level (644 to 652 MB before, 644 to 648 now, on the same page).
