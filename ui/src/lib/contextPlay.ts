@@ -128,7 +128,7 @@ export function createEarlyPlays() {
       start: number,
       isLatest: () => boolean,
     ): Promise<StartResult> {
-      // A copy: the pager appends to its live array as windows land.
+      // These rows, not the pager's: its list goes on growing while the play starts.
       const head = [...rows];
       const started = await startPlay(from, head, start, { isLatest });
       if (typeof started !== "string") void finish(pager, from, head, started);
