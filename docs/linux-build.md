@@ -161,7 +161,8 @@ survives a restart and the notice is absent.
 targets to `deb` + `AppImage`, sets `license = "AGPL-3.0-or-later"`, replaces the
 base long description (which says "for Windows"), adds `libasound2`, `xdg-utils`,
 and `desktop-file-utils` to the deb `Depends` (Tauri appends
-`libwebkit2gtk-4.1-0` and `libgtk-3-0` automatically), and points at
+`libwebkit2gtk-4.1-0` and `libgtk-3-0` automatically), recommends
+`xdg-desktop-portal | zenity` for the file dialogs, and points at
 `linux/oxitide.desktop.hbs` (app-dir-relative, resolved after the CLI chdirs to
 the app directory). That template terminates the `MimeType=x-scheme-handler/tidal;`
 line that the bundler derives from `plugins.deep-link.desktop.schemes` (Tauri's

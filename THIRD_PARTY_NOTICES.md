@@ -201,6 +201,10 @@ Since 1.1.15 (2026-12-04) the cache folder picker uses `tauri-plugin-dialog` 2.8
 and its `tauri-plugin-fs` 2.6 (both Apache-2.0 OR MIT), and `rfd` 0.16 (MIT),
 which opens the system's native folder dialog; in 2.0 the same picker also
 chooses Local library folders.
+On Linux since 2.0 that dialog goes through the desktop portal: `ashpd` 0.11, `urlencoding`
+2.1, `dlib` 0.5 and the `wayland-*` crates (`wayland-client` 0.31, `wayland-backend` 0.3,
+`wayland-protocols` 0.32, `wayland-sys` 0.31; all MIT), with `downcast-rs` 1.2, `pollster`
+0.4, `scoped-tls` 1.0 and `rand` 0.9 (all MIT OR Apache-2.0).
 Since 2.0 (M6b, 2026-11-28) `crates/oxitide-connect` (TIDAL Connect casting) adds
 `mdns-sd` 0.22 (Apache-2.0 OR MIT; mDNS discovery, no default features) with
 `flume` 0.12 (Apache-2.0/MIT), `spin` 0.9 (MIT) and `socket-pktinfo` 0.4 (MIT);
