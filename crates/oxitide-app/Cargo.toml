@@ -111,6 +111,8 @@ windows = { version = "0.62", features = [
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+# The version GTK 3 (tao, wry) uses.
+glib = "0.18"
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 mpris-server = { version = "0.10", default-features = false, features = ["tokio"] }
 

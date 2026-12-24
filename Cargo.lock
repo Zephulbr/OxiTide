@@ -3336,6 +3336,7 @@ dependencies = [
  "discord-rich-presence",
  "futures-util",
  "getrandom 0.3.4",
+ "glib",
  "if-addrs",
  "image",
  "keyring",

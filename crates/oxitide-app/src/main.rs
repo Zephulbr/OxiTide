@@ -25,6 +25,8 @@ mod hotkeys;
 mod identity;
 mod import;
 mod library;
+#[cfg(target_os = "linux")]
+mod linux;
 mod local_art;
 mod lrc;
 mod lyrics;
@@ -210,7 +212,10 @@ fn main() {
     // warnings it records).
     let field_log_on = field_log::install();
     #[cfg(target_os = "linux")]
-    tray::set_application_name();
+    {
+        tray::set_application_name();
+        linux::app_id::set_program_name();
+    }
     init_logging();
     panic_log::install();
     if field_log_on {

@@ -137,7 +137,7 @@ async fn serve(
     tokio::task::spawn_local(player.run());
     player.set_identity(IDENTITY).await?;
     player
-        .set_desktop_entry(desktop_entry(desktop_file_installed))
+        .set_desktop_entry(desktop_entry(crate::linux::app_id::desktop_file_installed))
         .await?;
     player.set_can_raise(true).await?;
     player.set_can_seek(true).await?;
@@ -481,33 +481,6 @@ async fn track_art(track: &TrackMeta, effects: &mpsc::Sender<AdapterEffect>) -> 
         }
     });
     None
-}
-
-/// Whether `{name}.desktop` is installed in an XDG `applications` directory
-/// (`$XDG_DATA_HOME`, then `$XDG_DATA_DIRS`, with the spec's defaults).
-fn desktop_file_installed(name: &str) -> bool {
-    let home = std::env::var_os("XDG_DATA_HOME")
-        .filter(|dir| !dir.is_empty())
-        .map(std::path::PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| std::path::Path::new(&home).join(".local/share"))
-        });
-    let system = std::env::var("XDG_DATA_DIRS")
-        .ok()
-        .filter(|dirs| !dirs.is_empty())
-        .unwrap_or_else(|| "/usr/local/share:/usr/share".to_string());
-    home.into_iter()
-        .chain(
-            system
-                .split(':')
-                .filter(|dir| !dir.is_empty())
-                .map(std::path::PathBuf::from),
-        )
-        .any(|dir| {
-            dir.join("applications")
-                .join(format!("{name}.desktop"))
-                .is_file()
-        })
 }
 
 fn empty_metadata() -> Metadata {

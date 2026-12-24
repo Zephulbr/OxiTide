@@ -523,6 +523,13 @@ Spec V2-D22, V2-D31, V2-D23; code `library/m3u8.rs` (the format: pure, text in a
 - Anywhere else, and on any failure: `null`, and the UI formats times as the language does. Nothing is cached in the
   app; the UI asks at startup and on window focus.
 
+## The app ID on Linux (LX-D8)
+
+- On Wayland a window names its app with an ID, and docks and bars look for `<id>.desktop`. GTK 3 takes the ID from the program name. `linux/app_id.rs` sets that name, before GTK starts, to the installed desktop file's (`OxiTide` from the deb, `oxitide` from the AUR package; `identity::DESKTOP_ENTRIES`). MPRIS `DesktopEntry` uses the same lookup.
+- Only when GDK will open the window on Wayland. On X11 the program name stays `oxitide-app`, which `StartupWMClass` names, so the AppImage (always X11) is untouched. With no desktop file installed nothing changes. The deep-link plugin's `oxitide-app-handler` does not count: it has no icon.
+- WebKitGTK's data folder does not follow the program name (Tauri sets it from the identifier).
+- To see the ID: `WAYLAND_DEBUG=1 oxitide-app 2>&1 | grep set_app_id`.
+
 ## TIDAL Connect (V2 M6b, T57, T63, T66)
 
 Spec `2026-11-25-oxitide-tidal-connect-design.md`, plan `2026-11-28-v2-m6b-connect.md`. It lives in `crates/oxitide-app/src/cast/` (`AppState::cast`) over `oxitide-connect`'s adapter (`ConnectRenderer`: the `Renderer`, the queue mirror, token upkeep). At startup nothing runs but setting the cast log's switch and one `stat` of `cast.json`; no socket opens unless *Show Connect devices* is on and a browse or a cast is asked for.
