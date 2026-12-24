@@ -209,6 +209,18 @@ pub struct TidalClient {
 }
 
 impl TidalClient {
+    /// The same session, tokens and refresh lock on HTTP connections of its own.
+    ///
+    /// A connection runs on the Tokio runtime that opened it. When that runtime ends, the
+    /// connection dies in the shared pool, and so does a request on it, whoever sent it; a write
+    /// is not retried. So work on a runtime that ends before the app does (a cast) takes this.
+    pub fn with_own_connections(&self) -> Self {
+        Self {
+            http: http_client(),
+            ..self.clone()
+        }
+    }
+
     pub fn new(
         http: reqwest::Client,
         base_url: impl Into<String>,

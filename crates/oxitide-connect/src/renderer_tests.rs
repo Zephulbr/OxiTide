@@ -785,6 +785,32 @@ async fn a_failed_create_or_a_refused_load_is_load_failed() {
     }));
 }
 
+/// A connection dies with the runtime that opened it, and a request on it too. The cast's
+/// runtime ends with the cast, so nothing else may use its connections: a switch to another
+/// device failed now and then, when the next cast's first request was on one of the last's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cast_that_ends_takes_no_request_of_the_apps_with_it() {
+    let rig = rig().await;
+    let favorites = "/users/1/favorites/tracks";
+    Mock::given(method("POST"))
+        .and(path(favorites))
+        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_millis(400)))
+        .mount(&rig.server)
+        .await;
+    let renderer = rig.cast(&tracks(1..=3), 0, true).await;
+
+    let client = rig.client.clone();
+    let added = tokio::spawn(async move {
+        let track = [("trackIds", "1".to_string())];
+        client.post_form(favorites, &track).await
+    });
+    // The server has the request and is still busy with it.
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(!added.is_finished());
+    drop(renderer);
+    added.await.unwrap().expect("the favorite is added");
+}
+
 #[tokio::test]
 async fn a_certificate_from_elsewhere_fails_the_connect_with_nothing_sent() {
     let rig = rig().await;
