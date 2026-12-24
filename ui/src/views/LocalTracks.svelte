@@ -17,6 +17,8 @@
   import type { TrackRow } from "../lib/rows";
   import { tagEditor } from "../lib/tagEditor.svelte";
   import type { Toasts } from "../lib/toasts.svelte";
+  import { perf } from "../lib/perf.svelte";
+  import { perfHooks } from "../lib/perfHooks";
   import { createTrackView, visibleIndexOf } from "../lib/trackView.svelte";
   import { t } from "../lib/i18n.svelte";
   import { joinNames } from "../lib/tagHealthIssues";
@@ -88,6 +90,16 @@
       untrack(restart);
     }),
   );
+
+  $effect(() => {
+    if (!perf.active) return;
+    perfHooks.toggleViewSort = (key) => view.toggleSort(key);
+    perfHooks.listReady = () => list.done && !view.preparing;
+    return () => {
+      delete perfHooks.toggleViewSort;
+      delete perfHooks.listReady;
+    };
+  });
 
   async function playFrom(index: number) {
     const clicked = view.items[index];

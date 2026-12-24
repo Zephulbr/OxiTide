@@ -1220,14 +1220,22 @@ impl Config {
 
 /// `%APPDATA%\<identity>\config\config.toml` (Linux: `~/.config/oxitide...`).
 pub fn config_path() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join("config.toml"))
+}
+
+/// The folder of `config.toml` and the files beside it. A perf run can have a data root
+/// of its own (`perf::data_root`).
+fn config_dir() -> Option<PathBuf> {
+    if let Some(root) = crate::perf::data_root() {
+        return Some(crate::import::config_dir(root));
+    }
     directories::ProjectDirs::from("", "", crate::identity::PROJECT_DIRS_NAME)
-        .map(|dirs| dirs.config_dir().join("config.toml"))
+        .map(|dirs| dirs.config_dir().to_path_buf())
 }
 
 /// The audio and JSON caches, beside the config.
 pub fn default_cache_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("", "", crate::identity::PROJECT_DIRS_NAME)
-        .map(|dirs| dirs.config_dir().join("cache"))
+    config_dir().map(|dir| dir.join("cache"))
 }
 
 /// `library.db` (V2-D23), beside `config.toml` and `session.json`: the file
@@ -1246,7 +1254,10 @@ pub fn backups_dir() -> Option<PathBuf> {
 /// `~/.config/oxitidepreview` on Linux. The identity switch picks the name,
 /// so a preview build and the 1.x install never share a folder.
 pub fn data_root() -> Option<PathBuf> {
-    project_data_root(crate::identity::PROJECT_DIRS_NAME)
+    match crate::perf::data_root() {
+        Some(root) => Some(root.to_path_buf()),
+        None => project_data_root(crate::identity::PROJECT_DIRS_NAME),
+    }
 }
 
 /// The 1.x data root, read by the first-run import.
@@ -1274,11 +1285,7 @@ fn project_data_root(name: &str) -> Option<PathBuf> {
 /// `ProjectDirs::config_dir()` appends `\config`).
 #[cfg(windows)]
 pub fn logs_dir() -> Option<PathBuf> {
-    directories::BaseDirs::new().map(|dirs| {
-        dirs.config_dir()
-            .join(crate::identity::PROJECT_DIRS_NAME)
-            .join("logs")
-    })
+    data_root().map(|root| root.join("logs"))
 }
 
 /// `~/.config/<identity>/logs`: next to the config, session, and cache, which
@@ -1286,8 +1293,7 @@ pub fn logs_dir() -> Option<PathBuf> {
 /// the literal name here split the app across two directories.
 #[cfg(not(windows))]
 pub fn logs_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("", "", crate::identity::PROJECT_DIRS_NAME)
-        .map(|dirs| dirs.config_dir().join("logs"))
+    config_dir().map(|dir| dir.join("logs"))
 }
 
 #[cfg(test)]

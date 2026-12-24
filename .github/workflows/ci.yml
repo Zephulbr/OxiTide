@@ -151,7 +151,7 @@ jobs:
       - name: Release scripts
         run: node --test scripts/release/release.test.mjs
       - name: Perf checker
-        run: node --test scripts/perf/check.test.mjs
+        run: node --test scripts/perf/check.test.mjs scripts/perf/local.test.mjs
       - name: Field log report
         run: node --test scripts/field/report.test.mjs
 

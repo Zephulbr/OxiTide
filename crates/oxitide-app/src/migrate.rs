@@ -1103,6 +1103,10 @@ fn noted_backup() -> Option<PathBuf> {
 /// notice; it never blocks startup: the app runs on the 1.x files as they are,
 /// which every module reads tolerantly.
 pub fn run_at_startup() {
+    // A perf run's own data root holds no 1.x data, and takes over no preview's.
+    if crate::perf::data_root().is_some() {
+        return;
+    }
     let failure = startup(
         crate::identity::IMPORTS_RELEASE_DATA,
         startup_roots,

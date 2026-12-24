@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { makeSyntheticAlbum, makeSyntheticTracks } from "./perfFixture";
+import { trackToQueueItem } from "./api";
+import { makeSyntheticAlbum, makeSyntheticTracks, mixQueues } from "./perfFixture";
 
 describe("makeSyntheticTracks", () => {
   it("is deterministic and unique", () => {
@@ -27,5 +28,13 @@ describe("makeSyntheticTracks", () => {
     expect(tracks[0].album?.id).toBe(album.id);
     const again = makeSyntheticAlbum(500);
     expect(again.tracks[42].title).toBe(tracks[42].title);
+  });
+});
+
+describe("mixQueues", () => {
+  it("takes the two queues in turn, and the rest of the longer one", () => {
+    const [a, b, c, d, e] = makeSyntheticTracks(5).map(trackToQueueItem);
+    expect(mixQueues([a, b, c], [d, e])).toEqual([a, d, b, e, c]);
+    expect(mixQueues([], [d, e])).toEqual([d, e]);
   });
 });

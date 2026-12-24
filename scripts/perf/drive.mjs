@@ -3,6 +3,7 @@
 // Requires Node 22+ (global WebSocket). Exits non-zero on failure.
 import { setTimeout as delay } from "node:timers/promises";
 import { commandChannel } from "./cdp.mjs";
+import { albumRun, localPlan, PREPARE_SCENARIO } from "./local.mjs";
 import { analysisOutcome, localQueueItem, longRows, requireLongTracks, s16Plan } from "./s16.mjs";
 import { S18_ITEMS, S18_SPACING_MS, s18Item, s18Plan, s18StatusProblem, s18SyncMs } from "./s18.mjs";
 import { cacheSettled, soakDone, soakPlan } from "./soak.mjs";
@@ -268,6 +269,166 @@ const s16 = async (id) => {
   if (plan.analysing) await invoke("perf_mark", { name: "s16_analysed" });
 };
 
+/// Waits until the Local library holds every generated track and no scan runs: every start
+/// scans the folders again.
+const localSettled = async (label, tracks, maxMs) => {
+  const quiet = `(async () => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    const local = (await invoke("get_sources")).find((s) => s.key === "local");
+    if (local?.activity?.kind !== "none") return false;
+    const page = await invoke("library_tracks", {
+      source: "local",
+      query: { sort: "title", direction: "ascending", page: { offset: 0, limit: 1 } },
+    }).catch(() => null);
+    return page !== null && page.total === ${tracks};
+  })()`;
+  const deadline = Date.now() + maxMs;
+  // Twice: at the start the scan may not have begun yet.
+  for (let held = 0; held < 2; ) {
+    held = (await evaluate(quiet)) ? held + 1 : 0;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${label} (${tracks} tracks)`);
+    await delay(held > 0 ? 1000 : 250);
+  }
+};
+
+const localRows = async (offset, limit) =>
+  (
+    await invoke("library_tracks", {
+      source: "local",
+      query: { sort: "album", direction: "ascending", page: { offset, limit } },
+    })
+  ).items;
+
+/// The Local scenarios (V2-D42): the generated library on a data root of its own
+/// (`local-run.mjs`), signed in or not. S1-local and S2-local only start the app, like S1
+/// and S2.
+const localScenario = async (id, applyMode) => {
+  const plan = localPlan(id) ?? { tracks: Number(flag("--tracks")), fresh: false };
+  const library = flag("--library");
+  const { tracks } = plan;
+  await until("!!window.__TAURI_INTERNALS__ && !!window.__perf", "app page", 60_000);
+  if (plan.fresh || id === PREPARE_SCENARIO) {
+    if (!library) throw new Error(`${id}: --library is missing`);
+    // The index opens on the startup thread; a folder is refused until it has.
+    await until(
+      `window.__TAURI_INTERNALS__.invoke("library_tracks", {
+        source: "local",
+        query: { sort: "title", direction: "ascending", page: { offset: 0, limit: 1 } },
+      }).then(() => true, () => false)`,
+      "the Local index",
+    );
+  }
+  if (id === PREPARE_SCENARIO) {
+    if ((await invoke("local_roots")).length === 0) await invoke("perf_add_library", { path: library });
+    await localSettled("the library", tracks, 900_000);
+    return;
+  }
+  if (plan.fresh) {
+    // S19: a first scan, from adding the folder. The scan's own time is in the app's
+    // `local_scan` rows; the first tracks are timed from here, as the library answers them.
+    await delay(2000);
+    await measureStart();
+    const first = await evaluate(`(async () => {
+      const invoke = window.__TAURI_INTERNALS__.invoke;
+      const query = { sort: "title", direction: "ascending", page: { offset: 0, limit: 50 } };
+      const started = performance.now();
+      await invoke("perf_add_library", { path: ${JSON.stringify(library)} });
+      while (performance.now() - started < 60_000) {
+        const page = await invoke("library_tracks", { source: "local", query });
+        if (page.items.length > 0) return performance.now() - started;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      return null;
+    })()`);
+    if (first === null) throw new Error(`${id}: no track was listed within a minute`);
+    console.log(`${id}: the first tracks after ${Math.round(first)} ms`);
+    await invoke("perf_submit_ui_metrics", { metrics: { local: { first_tracks_ms: first } } });
+    await localSettled(`${id}'s scan`, tracks, 900_000);
+    // The UI sends its long tasks every 5 s.
+    await delay(6000);
+    return;
+  }
+  await localSettled(`${id}'s library`, tracks, 300_000);
+  if (id === "S7-mixed") {
+    for (let i = 0; i < 3; i++) {
+      const loaded = await evaluate("window.__perf.measureQueueLoad(10000, true)");
+      if (!loaded) throw new Error("S7-mixed: the Local library has too few tracks");
+      await delay(1000);
+    }
+    await invoke("queue_clear");
+    await delay(5000);
+  } else if (id === "S20") {
+    // The start's own scan was the first rescan; this is a second one, with warm folders.
+    await invoke("local_rescan");
+    await delay(1000);
+    await localSettled("S20's rescan", tracks, 300_000);
+  } else if (id === "S21") {
+    // A file no earlier run has read, most likely: any of the library's.
+    const [row] = await localRows(Math.floor(Math.random() * tracks), 1);
+    const item = localQueueItem(row);
+    console.log(`S21: ${item.track_id}`);
+    await playItems([item]);
+    await awaitPlaying("S21 playback", 10_000);
+  } else if (id === "S22") {
+    await invoke("set_repeat", { mode: "off" });
+    const run = albumRun(await localRows(Math.floor(Math.random() * (tracks - 200)), 200));
+    if (!run) throw new Error("S22: no album with three tracks");
+    const items = run.map(localQueueItem);
+    console.log(`S22: ${items.map((i) => `${i.track_id}:${i.duration_secs}s`).join(", ")}`);
+    await playItems(items);
+    await awaitCurrentTrack(items[2].track_id, "S22 two natural transitions", 60_000);
+    await delay(1500);
+  } else if (id.startsWith("S23")) {
+    await applyMode();
+    await evaluate('window.__perf.goto("local-tracks")');
+    await until('!!document.querySelector("[data-perf-filter]")', "the Tracks filter");
+    // The first filter loads the rest of the list; what is timed is typing in a full one.
+    const loadMs = await evaluate(`(async () => {
+      const started = performance.now();
+      window.__perf.setFilter("a");
+      while (!window.__perf.listReady()) {
+        if (performance.now() - started > 60_000) return null;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return performance.now() - started;
+    })()`);
+    if (loadMs === null) throw new Error(`${id}: the ${tracks} rows were not loaded within a minute`);
+    console.log(`${id}: ${tracks} rows loaded in ${Math.round(loadMs)} ms`);
+    await invoke("perf_submit_ui_metrics", { metrics: { local: { list_load_ms: loadMs } } });
+    await evaluate('window.__perf.setFilter("")');
+    await delay(1000);
+    for (const query of ["a", "th", "the ", "the e", ""]) {
+      if (!(await evaluate(`window.__perf.measureFilter(${JSON.stringify(query)})`))) {
+        throw new Error(`${id}: filter measurement unavailable`);
+      }
+      await delay(300);
+    }
+    for (const key of ["title", "duration", "title"]) {
+      if (!(await evaluate(`window.__perf.measureSort(${JSON.stringify(key)})`))) {
+        throw new Error(`${id}: sort measurement unavailable`);
+      }
+      await delay(500);
+    }
+    const albums = [...new Set((await localRows(0, 200)).map((row) => row.album_ref).filter(Boolean))].slice(0, 5);
+    for (const album of albums) {
+      if (!(await evaluate(`window.__perf.openLocalAlbum(${JSON.stringify(album)})`))) {
+        throw new Error(`${id}: album ${album} did not open`);
+      }
+      await delay(500);
+    }
+    await evaluate('window.__perf.goto("local-tracks")');
+    await until('!!document.querySelector("[data-perf-scroll]")', "track table");
+    await delay(3000);
+    // Frames and long tasks are those of the scrolling, as in S5.
+    await measureStart();
+    for (let i = 0; i < 12; i++) {
+      await evaluate("window.__perf.scrollTracks(1200)");
+      await delay(600);
+    }
+    await delay(6000);
+  }
+};
+
 /// S18's fake, as `perf_cast_status` reports it; a failed call (an exe older than the
 /// command) reads as no fake.
 const castFake = () => invoke("perf_cast_status").catch(() => null);
@@ -466,7 +627,7 @@ const scenarioFallback = async (id) => {
       ? "instrument"
       : id === "S13"
         ? "rack"
-        : null;
+        : (localPlan(id)?.mode ?? null);
   let originalMode = null;
   let modeApplied = false;
   /// Runs after login and `__perf` are up. The config read must happen here,
@@ -529,7 +690,9 @@ const scenarioFallback = async (id) => {
       () => snapPage("start"),
       () => {},
     );
-    if (id.startsWith("S5")) {
+    if (id === PREPARE_SCENARIO || (localPlan(id) && !localPlan(id).tidal)) {
+      await localScenario(id, applyScenarioMode);
+    } else if (id.startsWith("S5")) {
       await awaitLoggedIn();
       await until("!!window.__perf", "__perf bridge");
       await applyScenarioMode();

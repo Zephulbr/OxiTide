@@ -40,9 +40,9 @@ use crate::lyrics::{LyricsDto, LyricsRequest};
 use crate::player::{device_list_dto, OutputDeviceListDto, QualityDto};
 use crate::remote::events::FavoriteChange;
 use crate::sources::local::{
-    blocking, pick_root, refuse_clash, root_id, show_in_folder, track_file, LocalForgetDto,
-    LocalRootDto, LocalSource, LocalTrackFileDto, NativeFolderPicker, NativeImagePicker,
-    NativeReveal,
+    blocking, pick_root, refuse_clash, root_id, show_in_folder, track_file, FolderPicker,
+    LocalForgetDto, LocalRootDto, LocalSource, LocalTrackFileDto, NativeFolderPicker,
+    NativeImagePicker, NativeReveal,
 };
 use crate::sources::playlist_transfer::{
     self, ExportReportDto, ImportReportDto, NativePlaylistFiles,
@@ -511,15 +511,53 @@ pub async fn local_add_folder(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Option<LocalRootDto>, String> {
-    let source = local_source(&state)?;
+    let picker = NativeFolderPicker(app.clone());
+    add_library_folder(app, &state, &picker).await
+}
+
+/// Perf scenarios of the Local source (V2-D42): adds the generated library as the user
+/// would, without the dialog. Only in a perf run with a data root of its own, so a path
+/// from the webview can never reach the user's library folders.
+#[tauri::command]
+pub async fn perf_add_library(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: std::path::PathBuf,
+) -> Result<(), String> {
+    if crate::perf::data_root().is_none() {
+        return Err("no perf data root".into());
+    }
+    add_library_folder(app, &state, &GivenFolder(path))
+        .await
+        .map(|_| ())
+}
+
+/// A folder named up front, in place of the dialog.
+struct GivenFolder(std::path::PathBuf);
+
+impl FolderPicker for GivenFolder {
+    fn pick_folder(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<std::path::PathBuf>> + Send + '_>>
+    {
+        Box::pin(std::future::ready(Some(self.0.clone())))
+    }
+}
+
+/// Picks a folder, saves it as a library folder and starts its scan.
+async fn add_library_folder(
+    app: AppHandle,
+    state: &AppState,
+    picker: &dyn FolderPicker,
+) -> Result<Option<LocalRootDto>, String> {
+    let source = local_source(state)?;
     // A folder is only saved when it can be scanned.
     source.require_host()?;
     let lookup = source.lookup();
     let existing = state.config().local.roots;
-    let picker = NativeFolderPicker(app.clone());
     // The dialog is the only await here. The volume queries and the clash check
     // run on the blocking pool inside `pick_root`.
-    let Some(root) = pick_root(&picker, lookup, existing).await? else {
+    let Some(root) = pick_root(picker, lookup, existing).await? else {
         return Ok(None);
     };
     let (saved, target) = (root.clone(), Arc::clone(&source));
