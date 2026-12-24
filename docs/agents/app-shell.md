@@ -444,6 +444,10 @@ Spec V2-D14, V2-D28, V2-D42. The reads and writes are `oxitide-local/src/analysi
   `window::hide_main` / `window::show`** (close to tray, the tray and hotkey toggle, `show_main` for the tray,
   single-instance relaunch and MPRIS, the first show, a phone's pairing request); a test fails on `.hide()` or
   `.show()` anywhere else. It works on Windows and Linux, unlike `webview_idle`.
+- **Frame rate on Linux** (`linux_display.rs`): this executable defines `gdk_monitor_get_width_mm` and `_height_mm` in
+  libgdk's place, so WebKitGTK finds the monitor's vertical blank, and turns off its preference for about 60 fps. The
+  two functions must stay exported (`nm -D`; a test checks it) and keep GDK's signatures
+  (`plans/notes/2026-12-24-linux-frame-pacing.md`).
 - **Lifetime.** Attached in `open_at_startup` before the index opens (it waits). Exit: `LocalSource::shutdown` stops it
   (1 s; a decode stops at its next buffer). Removing Local: `stop_and_release` pauses it with tag health and the mixes
   (both threads let go of the index) and clears the cache; a removal that does not happen resumes it.

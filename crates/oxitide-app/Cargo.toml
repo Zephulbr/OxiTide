@@ -111,6 +111,12 @@ windows = { version = "0.62", features = [
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+# The page's frame rate (`linux_display.rs`): the monitor's size as the kernel
+# has it, and the webview's settings. The GTK crates are the versions wry uses.
+drm = "0.15"
+gdk-sys = "0.18"
+glib = "0.18"
+webkit2gtk = "2.0"
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 mpris-server = { version = "0.10", default-features = false, features = ["tokio"] }
 
