@@ -86,9 +86,9 @@ export const FEATURES: readonly Feature[] = [
   },
 ];
 
-/// Sleeves at the back of the stack whose pages are still to come: the Tag editor's, until the owner
-/// says it is ready (2026-12-23). Before 2.0 ships it becomes a feature above, with its art.
-export const WAITING: readonly MessageKey[] = ["welcome.tagEditor.name"];
+/// Blank sleeves at the back of the stack, for features whose pages are still to come: none now
+/// (WL-D24). A release must have none (`geometry.test.ts`).
+export const WAITING: readonly MessageKey[] = [];
 
 /// What a sketch points the line at. `el` is read again whenever the window changes size.
 export interface Target {

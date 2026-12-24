@@ -2084,7 +2084,7 @@ as a cover's does).
   the window's. Where it reaches up to the caption buttons it keeps clear of them. A press beside it closes it.
 - **Start:** the title (44/750) and one line at the left, the accent key *Show me around* and *Close* at the right. The
   **stack** is History's album fan at a larger size: each sleeve behind the front one 8% smaller and 12% dimmer, as wide
-  as the panel (276px a side at its largest, with six) and shorter when that is short. Pointing opens the stack a little and brings a
+  as the panel (291px a side at its largest, with five) and shorter when that is short. Pointing opens the stack a little and brings a
   sleeve forward (380ms); leaving closes it around that one. Sleeves are drawn art with square corners, as albums have,
   dealt out from a pile at first (680ms). Under it one caption, the front feature's: its name (26 display, 21 in a small
   panel) over one line (17, or 15), both in `--text`. All captions share one place, so longer words move nothing; the old
