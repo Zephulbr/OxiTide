@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PageItem } from "./api";
-import { MAX_MIX_ID, NAV_KEY, createNav, parseRoute, routeForPageItem, sameRoute } from "./nav.svelte";
+import { MAX_MIX_ID, NAV_KEY, createNav, genreListRoute, parseRoute, routeForPageItem, sameRoute } from "./nav.svelte";
 
 type NavStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -555,6 +555,17 @@ describe("Local routes", () => {
     expect(nav.route).toEqual({ name: "local-tracks" });
     nav.back();
     expect(nav.route).toEqual({ name: "local-tracks", genres: ["Rock"] });
+  });
+
+  it("keeps the genres of Local's Albums and Artists too", () => {
+    for (const name of ["local-albums", "local-artists"] as const) {
+      expect(parseRoute({ name, genres: ["Rock", " "] })).toEqual({ name, genres: ["Rock"] });
+      expect(parseRoute({ name })).toEqual({ name });
+      expect(sameRoute({ name, genres: ["Rock"] }, { name })).toBe(false);
+      expect(genreListRoute(name, [])).toEqual({ name });
+      expect(genreListRoute(name, ["Pop"])).toEqual({ name, genres: ["Pop"] });
+    }
+    expect(sameRoute({ name: "local-albums", genres: ["Rock"] }, { name: "local-artists", genres: ["Rock"] })).toBe(false);
   });
 
   it("keeps the tag health page through a saved history", () => {

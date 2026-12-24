@@ -9,7 +9,7 @@ const STEP: Record<Spread, readonly [number, number]> = {
   pile: [0.03, 0.02],
   rest: [0.447, 0.12],
   open: [0.487, 0.17],
-  small: [0.42, 0],
+  small: [0.36, 0],
 };
 
 /// Each sleeve further back is this much smaller and dimmer (History's own steps).
@@ -30,6 +30,11 @@ export function places(spread: Spread, front: number, features: number, waiting:
 /// The open stack's width, which the page keeps free for it.
 export function stackWidth(features: number, waiting: number): number {
   return Math.max(...places("open", 0, features, waiting)) + 1;
+}
+
+/// The small stack's width in the corner.
+export function cornerWidth(features: number): number {
+  return places("small", 0, features, 0)[features - 1] + 1;
 }
 
 export interface Pose {

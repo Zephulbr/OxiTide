@@ -84,11 +84,22 @@ function mount() {
 describe("The Local artist's head", () => {
   it("is TIDAL's artist hero: the name, the album count, and a heart for the Local artist", async () => {
     api.localArtistMix.mockResolvedValue(mix(0));
+    api.libraryArtist.mockResolvedValue({
+      artist: { artist: "local:band1", name: "Band" },
+      albums: [{ album: "local:b1", title: "Album 1", artist: "Band", compilation: false }],
+    });
     const { favorites } = mount();
     expect(await screen.findByRole("heading", { name: "Band" })).toBeTruthy();
-    expect(screen.getByText(t("albums.count", { count: 0 }))).toBeTruthy();
+    expect(screen.getByText(t("albums.count", { count: 1 }))).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: t("artist.favorite") }));
     expect(favorites.toggleArtist).toHaveBeenCalledWith("local:band1");
+  });
+
+  it("counts the tracks of an artist with no album of its own", async () => {
+    api.localArtistMix.mockResolvedValue(mix(0));
+    mount();
+    expect(await screen.findByText(t("common.trackCount", { count: 1 }))).toBeTruthy();
+    expect(screen.queryByText(t("albums.count", { count: 0 }))).toBeNull();
   });
 
   it("draws the artist's four covers two by two in the portrait when it has no picture (T6)", async () => {

@@ -8,5 +8,7 @@
   "taskbar.previous": "Edellinen",
   "taskbar.play": "Toista",
   "taskbar.pause": "Tauko",
-  "taskbar.next": "Seuraava"
+  "taskbar.next": "Seuraava",
+  "hotkey.volumeUp": "Äänenvoimakkuus ylös",
+  "hotkey.volumeDown": "Äänenvoimakkuus alas"
 }

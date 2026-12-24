@@ -8,7 +8,7 @@
   import { createHoverIntent } from "../hoverIntent.svelte";
   import { t } from "../i18n.svelte";
   import { openLocalSetup } from "../localLibrary";
-  import { menu, menuFor, type MenuItem } from "../menu.svelte";
+  import { menu, menuButton, menuFor, type MenuItem } from "../menu.svelte";
   import type { Nav } from "../nav.svelte";
   import { createNavGlide, plateAt, slidePlate, type GlideSnapshot } from "../navMotion";
   import type { PlaylistActions } from "../playlists.svelte";
@@ -269,14 +269,14 @@
     return more ? { key: zone } : { key: zone, spring: { ms: SPRING_MS, open: () => layout.setTreeMore(key, true) } };
   }
 
-  function showAtButton(event: MouseEvent, items: MenuItem[]) {
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    menu.show(rect.left, rect.bottom + 4, items, event.currentTarget as HTMLElement);
+  function showAtButton(button: HTMLElement, items: MenuItem[]) {
+    const rect = button.getBoundingClientRect();
+    menu.show(rect.left, rect.bottom + 4, items, button);
   }
 
-  function openViewMenu(event: MouseEvent) {
+  function openViewMenu(button: HTMLElement) {
     showAtButton(
-      event,
+      button,
       playlistViewMenuItems(playlistViewPrefs.prefs, {
         setSort: (key) => playlistViewPrefs.setSort(key),
         setFilter: (filter) => playlistViewPrefs.setFilter(filter),
@@ -284,8 +284,8 @@
     );
   }
 
-  function openCreateMenu(event: MouseEvent) {
-    showAtButton(event, [
+  function openCreateMenu(button: HTMLElement) {
+    showAtButton(button, [
       { id: "new-playlist", label: t("nav.newPlaylist"), icon: "list-plus", run: () => playlistActions.openCreate() },
       { id: "new-folder", label: t("nav.newFolder"), icon: "folder-plus", run: () => actions.openCreateFolder("root") },
     ]);
@@ -466,10 +466,10 @@
     <!-- TIDAL's own playlists stay in TIDAL's section (V2-D11). -->
     <div class="playlist-head">
       <span class="playlist-title" id="source-playlists-{entry.key}">{t("route.playlists")}</span>
-      <button class="mini" onclick={openCreateMenu} title={t("nav.newPlaylistOrFolder")} aria-label={t("nav.newPlaylistOrFolder")}>
+      <button class="mini" use:menuButton={openCreateMenu} title={t("nav.newPlaylistOrFolder")} aria-label={t("nav.newPlaylistOrFolder")}>
         <Icon name="plus" size={16} />
       </button>
-      <button class="mini" onclick={openViewMenu} title={t("nav.playlistView")} aria-label={t("nav.playlistViewLabel")}>
+      <button class="mini" use:menuButton={openViewMenu} title={t("nav.playlistView")} aria-label={t("nav.playlistViewLabel")}>
         <Icon name="sliders-horizontal" size={16} />
       </button>
     </div>

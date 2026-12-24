@@ -511,6 +511,7 @@ mod tests {
                 albums: Vec::new(),
                 artists: Vec::new(),
                 genres: Vec::new(),
+                corrected: None,
             })
         }
     }
@@ -560,6 +561,7 @@ mod tests {
                 name: "fake".into(),
                 tracks: 1,
                 albums: 1,
+                artists: Some(1),
             }])
         }
 
@@ -1061,7 +1063,7 @@ mod tests {
         let page = poll_once(source.albums(&AlbumQuery {
             sort: AlbumSort::Title,
             direction: SortDirection::Ascending,
-            genre: None,
+            genres: Vec::new(),
             page: Page {
                 offset: 0,
                 limit: 10,

@@ -140,12 +140,16 @@
   <div class="artist-page">
     <!-- TIDAL's artist head: the portrait, its blurred backdrop and tint, the big name, Play,
          Shuffle and the heart. A Local artist has no TIDAL profile, so no bio, links or fans:
-         the album count takes the fans' place. -->
+         the album count takes the fans' place, or the track count for an artist with no
+         album of its own (a guest on someone else's). -->
     <ArtistHero
       artist={{ name: data.artist.name, picture: data.artist.art ?? null }}
+      opens={id}
       covers={data.artist.covers ?? []}
       profile={null}
-      stats={t("albums.count", { count: data.albums.length })}
+      stats={data.albums.length > 0
+        ? t("albums.count", { count: data.albums.length })
+        : t("common.trackCount", { count: tracks.total })}
       disabled={view.items.length === 0 && tracks.done}
       favorite={{ active: favorites.hasArtist(id), onToggle: () => void favorites.toggleArtist(id) }}
       onPlay={() => playAll(false)}

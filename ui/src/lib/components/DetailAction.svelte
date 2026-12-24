@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { menuButton } from "../menu.svelte";
   import FavoriteHeart, { type HeartFx } from "./FavoriteHeart.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
 
@@ -11,6 +12,7 @@
     disabled = false,
     title,
     onclick,
+    onmenu,
     heartFx = null,
   }: {
     icon: IconName;
@@ -23,11 +25,17 @@
     disabled?: boolean;
     title?: string;
     onclick?: (event: MouseEvent) => void;
+    /// Opens a menu at the button, in place of `onclick`; pressing it again closes the menu.
+    onmenu?: (button: HTMLElement) => void;
     /// A favorite toggle's last change; with `icon="heart"` the heart is
     /// FavoriteHeart (it beats on hover, pops on favorite, breaks on
     /// unfavorite).
     heartFx?: HeartFx | null;
   } = $props();
+
+  function opensMenu(node: HTMLElement) {
+    return onmenu ? menuButton(node, (button) => onmenu(button)) : undefined;
+  }
 </script>
 
 <button
@@ -39,6 +47,7 @@
   {title}
   {disabled}
   {onclick}
+  use:opensMenu
 >
   {#if icon === "heart"}
     <FavoriteHeart size={20} fx={heartFx} />

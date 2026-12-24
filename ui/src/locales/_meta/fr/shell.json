@@ -48,5 +48,15 @@
     "status": "machine",
     "source": "1ff57a29",
     "draft": "df2df3bc"
+  },
+  "hotkey.volumeUp": {
+    "status": "machine",
+    "source": "81233d97",
+    "draft": "dc912cf3"
+  },
+  "hotkey.volumeDown": {
+    "status": "machine",
+    "source": "6ad50765",
+    "draft": "4d6e44f1"
   }
 }

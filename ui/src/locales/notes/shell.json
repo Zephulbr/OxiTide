@@ -8,5 +8,7 @@
   "taskbar.previous": "Tooltip of the Windows taskbar preview's previous-track button.",
   "taskbar.play": "Tooltip of the taskbar preview's play button (verb).",
   "taskbar.pause": "Tooltip of the taskbar preview's pause button (verb).",
-  "taskbar.next": "Tooltip of the taskbar preview's next-track button."
+  "taskbar.next": "Tooltip of the taskbar preview's next-track button.",
+  "hotkey.volumeUp": "Name of a keyboard shortcut in the Linux desktop's own shortcut dialog: raises OxiTide's volume. The same words as the app's hotkey.volumeUp.",
+  "hotkey.volumeDown": "Name of a keyboard shortcut in the Linux desktop's own shortcut dialog: lowers OxiTide's volume. The same words as the app's hotkey.volumeDown."
 }

@@ -133,6 +133,7 @@
   "filter.tracks": "Számok szűrése",
   "filter.clear": "Szűrő törlése",
   "filter.loadingAll": "Az összes szám betöltése…",
+  "filter.corrected": "Találatok erre: {query}",
   "filter.noMatch": "Nincs a szűrőnek megfelelő szám: „{filter}”",
   "filter.albums": "Albumok szűrése",
   "filter.artists": "Előadók szűrése",

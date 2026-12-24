@@ -24,6 +24,7 @@
 //! the engine's track lookup. All methods are blocking: call them from a
 //! blocking context, not from an async runtime thread (V2-D23).
 
+mod closest;
 mod fetched;
 mod genres;
 mod read;

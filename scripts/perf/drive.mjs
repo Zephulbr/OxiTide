@@ -2,8 +2,11 @@
 // Drives a scripted perf scenario through the WebView2 CDP endpoint.
 // Requires Node 22+ (global WebSocket). Exits non-zero on failure.
 import { setTimeout as delay } from "node:timers/promises";
+import { commandChannel } from "./cdp.mjs";
+import { albumRun, localPlan, PREPARE_SCENARIO } from "./local.mjs";
 import { analysisOutcome, localQueueItem, longRows, requireLongTracks, s16Plan } from "./s16.mjs";
 import { S18_ITEMS, S18_SPACING_MS, s18Item, s18Plan, s18StatusProblem, s18SyncMs } from "./s18.mjs";
+import { cacheSettled, soakDone, soakPlan } from "./soak.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -36,31 +39,12 @@ async function connect() {
 
 const wsUrl = await connect();
 const ws = new WebSocket(wsUrl);
-const pending = new Map();
-let nextId = 1;
-ws.addEventListener("message", (event) => {
-  const msg = JSON.parse(event.data);
-  const resolve = pending.get(msg.id);
-  if (resolve) {
-    pending.delete(msg.id);
-    resolve(msg);
-  }
-});
+const channel = commandChannel(ws);
+const send = channel.send;
 await new Promise((resolve, reject) => {
   ws.addEventListener("open", resolve, { once: true });
   ws.addEventListener("error", reject, { once: true });
 });
-
-function send(method, params = {}) {
-  const id = nextId++;
-  return new Promise((resolve, reject) => {
-    pending.set(id, (msg) => (msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result)));
-    ws.send(JSON.stringify({ id, method, params }));
-    setTimeout(() => {
-      if (pending.delete(id)) reject(new Error(`${method} timed out`));
-    }, 30000);
-  });
-}
 
 async function evaluate(expression) {
   const result = await send("Runtime.evaluate", {
@@ -285,6 +269,166 @@ const s16 = async (id) => {
   if (plan.analysing) await invoke("perf_mark", { name: "s16_analysed" });
 };
 
+/// Waits until the Local library holds every generated track and no scan runs: every start
+/// scans the folders again.
+const localSettled = async (label, tracks, maxMs) => {
+  const quiet = `(async () => {
+    const invoke = window.__TAURI_INTERNALS__.invoke;
+    const local = (await invoke("get_sources")).find((s) => s.key === "local");
+    if (local?.activity?.kind !== "none") return false;
+    const page = await invoke("library_tracks", {
+      source: "local",
+      query: { sort: "title", direction: "ascending", page: { offset: 0, limit: 1 } },
+    }).catch(() => null);
+    return page !== null && page.total === ${tracks};
+  })()`;
+  const deadline = Date.now() + maxMs;
+  // Twice: at the start the scan may not have begun yet.
+  for (let held = 0; held < 2; ) {
+    held = (await evaluate(quiet)) ? held + 1 : 0;
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${label} (${tracks} tracks)`);
+    await delay(held > 0 ? 1000 : 250);
+  }
+};
+
+const localRows = async (offset, limit) =>
+  (
+    await invoke("library_tracks", {
+      source: "local",
+      query: { sort: "album", direction: "ascending", page: { offset, limit } },
+    })
+  ).items;
+
+/// The Local scenarios (V2-D42): the generated library on a data root of its own
+/// (`local-run.mjs`), signed in or not. S1-local and S2-local only start the app, like S1
+/// and S2.
+const localScenario = async (id, applyMode) => {
+  const plan = localPlan(id) ?? { tracks: Number(flag("--tracks")), fresh: false };
+  const library = flag("--library");
+  const { tracks } = plan;
+  await until("!!window.__TAURI_INTERNALS__ && !!window.__perf", "app page", 60_000);
+  if (plan.fresh || id === PREPARE_SCENARIO) {
+    if (!library) throw new Error(`${id}: --library is missing`);
+    // The index opens on the startup thread; a folder is refused until it has.
+    await until(
+      `window.__TAURI_INTERNALS__.invoke("library_tracks", {
+        source: "local",
+        query: { sort: "title", direction: "ascending", page: { offset: 0, limit: 1 } },
+      }).then(() => true, () => false)`,
+      "the Local index",
+    );
+  }
+  if (id === PREPARE_SCENARIO) {
+    if ((await invoke("local_roots")).length === 0) await invoke("perf_add_library", { path: library });
+    await localSettled("the library", tracks, 900_000);
+    return;
+  }
+  if (plan.fresh) {
+    // S19: a first scan, from adding the folder. The scan's own time is in the app's
+    // `local_scan` rows; the first tracks are timed from here, as the library answers them.
+    await delay(2000);
+    await measureStart();
+    const first = await evaluate(`(async () => {
+      const invoke = window.__TAURI_INTERNALS__.invoke;
+      const query = { sort: "title", direction: "ascending", page: { offset: 0, limit: 50 } };
+      const started = performance.now();
+      await invoke("perf_add_library", { path: ${JSON.stringify(library)} });
+      while (performance.now() - started < 60_000) {
+        const page = await invoke("library_tracks", { source: "local", query });
+        if (page.items.length > 0) return performance.now() - started;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      return null;
+    })()`);
+    if (first === null) throw new Error(`${id}: no track was listed within a minute`);
+    console.log(`${id}: the first tracks after ${Math.round(first)} ms`);
+    await invoke("perf_submit_ui_metrics", { metrics: { local: { first_tracks_ms: first } } });
+    await localSettled(`${id}'s scan`, tracks, 900_000);
+    // The UI sends its long tasks every 5 s.
+    await delay(6000);
+    return;
+  }
+  await localSettled(`${id}'s library`, tracks, 300_000);
+  if (id === "S7-mixed") {
+    for (let i = 0; i < 3; i++) {
+      const loaded = await evaluate("window.__perf.measureQueueLoad(10000, true)");
+      if (!loaded) throw new Error("S7-mixed: the Local library has too few tracks");
+      await delay(1000);
+    }
+    await invoke("queue_clear");
+    await delay(5000);
+  } else if (id === "S20") {
+    // The start's own scan was the first rescan; this is a second one, with warm folders.
+    await invoke("local_rescan");
+    await delay(1000);
+    await localSettled("S20's rescan", tracks, 300_000);
+  } else if (id === "S21") {
+    // A file no earlier run has read, most likely: any of the library's.
+    const [row] = await localRows(Math.floor(Math.random() * tracks), 1);
+    const item = localQueueItem(row);
+    console.log(`S21: ${item.track_id}`);
+    await playItems([item]);
+    await awaitPlaying("S21 playback", 10_000);
+  } else if (id === "S22") {
+    await invoke("set_repeat", { mode: "off" });
+    const run = albumRun(await localRows(Math.floor(Math.random() * (tracks - 200)), 200));
+    if (!run) throw new Error("S22: no album with three tracks");
+    const items = run.map(localQueueItem);
+    console.log(`S22: ${items.map((i) => `${i.track_id}:${i.duration_secs}s`).join(", ")}`);
+    await playItems(items);
+    await awaitCurrentTrack(items[2].track_id, "S22 two natural transitions", 60_000);
+    await delay(1500);
+  } else if (id.startsWith("S23")) {
+    await applyMode();
+    await evaluate('window.__perf.goto("local-tracks")');
+    await until('!!document.querySelector("[data-perf-filter]")', "the Tracks filter");
+    // The first filter loads the rest of the list; what is timed is typing in a full one.
+    const loadMs = await evaluate(`(async () => {
+      const started = performance.now();
+      window.__perf.setFilter("a");
+      while (!window.__perf.listReady()) {
+        if (performance.now() - started > 60_000) return null;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return performance.now() - started;
+    })()`);
+    if (loadMs === null) throw new Error(`${id}: the ${tracks} rows were not loaded within a minute`);
+    console.log(`${id}: ${tracks} rows loaded in ${Math.round(loadMs)} ms`);
+    await invoke("perf_submit_ui_metrics", { metrics: { local: { list_load_ms: loadMs } } });
+    await evaluate('window.__perf.setFilter("")');
+    await delay(1000);
+    for (const query of ["a", "th", "the ", "the e", ""]) {
+      if (!(await evaluate(`window.__perf.measureFilter(${JSON.stringify(query)})`))) {
+        throw new Error(`${id}: filter measurement unavailable`);
+      }
+      await delay(300);
+    }
+    for (const key of ["title", "duration", "title"]) {
+      if (!(await evaluate(`window.__perf.measureSort(${JSON.stringify(key)})`))) {
+        throw new Error(`${id}: sort measurement unavailable`);
+      }
+      await delay(500);
+    }
+    const albums = [...new Set((await localRows(0, 200)).map((row) => row.album_ref).filter(Boolean))].slice(0, 5);
+    for (const album of albums) {
+      if (!(await evaluate(`window.__perf.openLocalAlbum(${JSON.stringify(album)})`))) {
+        throw new Error(`${id}: album ${album} did not open`);
+      }
+      await delay(500);
+    }
+    await evaluate('window.__perf.goto("local-tracks")');
+    await until('!!document.querySelector("[data-perf-scroll]")', "track table");
+    await delay(3000);
+    // Frames and long tasks are those of the scrolling, as in S5.
+    await measureStart();
+    for (let i = 0; i < 12; i++) {
+      await evaluate("window.__perf.scrollTracks(1200)");
+      await delay(600);
+    }
+    await delay(6000);
+  }
+};
+
 /// S18's fake, as `perf_cast_status` reports it; a failed call (an exe older than the
 /// command) reads as no fake.
 const castFake = () => invoke("perf_cast_status").catch(() => null);
@@ -405,6 +549,21 @@ const awaitWarmCache = async (beforeBytes, label = "cache write", maxMs = 300000
   throw new Error(`timed out waiting for ${label}`);
 };
 
+/// Waits until the track playing is in the cache, or was there before. Unlike `awaitWarmCache`
+/// this also holds on a full cache, where storing one track evicts another.
+const awaitStored = async (beforeBytes, label, maxMs = 180_000) => {
+  if ((await invoke("get_perf_snapshot")).cache_hits > 0) return;
+  const deadline = Date.now() + maxMs;
+  let quietSince = null;
+  while (Date.now() < deadline) {
+    const status = await invoke("get_cache_status");
+    quietSince = status.pending_bytes > 0 ? null : (quietSince ?? Date.now());
+    if (cacheSettled(status, beforeBytes, quietSince === null ? 0 : Date.now() - quietSince)) return;
+    await delay(500);
+  }
+  throw new Error(`timed out waiting for ${label}`);
+};
+
 /// Chromium's cumulative page counters plus the animations running right now,
 /// written as a `ui_metrics` row with a `page` field. The checker turns two
 /// rows into per-minute rates, so work an idle window still does (style,
@@ -468,7 +627,7 @@ const scenarioFallback = async (id) => {
       ? "instrument"
       : id === "S13"
         ? "rack"
-        : null;
+        : (localPlan(id)?.mode ?? null);
   let originalMode = null;
   let modeApplied = false;
   /// Runs after login and `__perf` are up. The config read must happen here,
@@ -531,7 +690,9 @@ const scenarioFallback = async (id) => {
       () => snapPage("start"),
       () => {},
     );
-    if (id.startsWith("S5")) {
+    if (id === PREPARE_SCENARIO || (localPlan(id) && !localPlan(id).tidal)) {
+      await localScenario(id, applyScenarioMode);
+    } else if (id.startsWith("S5")) {
       await awaitLoggedIn();
       await until("!!window.__perf", "__perf bridge");
       await applyScenarioMode();
@@ -637,8 +798,12 @@ const scenarioFallback = async (id) => {
       const first = requireTracks(await scenarioTracks("S13"), 1)[0];
       // Repeat, so a short track cannot end inside the window.
       await invoke("set_repeat", { mode: "all" });
+      const stored = (await invoke("get_cache_status")).used_bytes;
       await playItems([trackToQueueItem(first)]);
       await awaitPlaying("S13 playback");
+      // Storing the track is not Rack's work: every run that had to fetch it read 2.0 % app
+      // CPU, every one that found it 1.6 to 1.7 (2026-11-11, 2026-12-24).
+      await awaitStored(stored, "S13 track stored");
       await evaluate('window.__perf.goto("tracks")');
       await until('!!document.querySelector("[data-perf-scroll]")', "track table");
       await delay(3000);
@@ -739,10 +904,32 @@ const scenarioFallback = async (id) => {
           .sort((a, b) => (a.duration ?? 0) - (b.duration ?? 0))
           .slice(0, 10)
           .map(trackToQueueItem);
+        // From an empty cache, so the first pass stores all ten and the second one's
+        // hits are of what it stored. Each track plays only until it is in the cache
+        // (first pass) or has started from it (second): the same ten misses and ten
+        // hits as playing them out twice, in minutes.
+        await invoke("clear_cache");
         await playItems(items);
-        const totalSecs = items.reduce((sum, item) => sum + (item.duration_secs ?? 0), 0);
-        console.log(`S8: 10 tracks, totalSecs=${totalSecs}, waiting ~${2 * totalSecs + 90}s`);
-        await delay((2 * totalSecs + 90) * 1000);
+        for (const pass of [1, 2]) {
+          for (const [i, item] of items.entries()) {
+            const before = (await invoke("get_cache_status")).used_bytes;
+            await awaitCurrentTrack(item.track_id, `S8 pass ${pass}, track ${i + 1}`);
+            await awaitPlaying(`S8 pass ${pass}, track ${i + 1} playing`);
+            const deadline = Date.now() + 180_000;
+            let quietSince = null;
+            while (pass === 1) {
+              const status = await invoke("get_cache_status");
+              quietSince = status.pending_bytes > 0 ? null : (quietSince ?? Date.now());
+              if (cacheSettled(status, before, quietSince === null ? 0 : Date.now() - quietSince)) break;
+              if (Date.now() > deadline) throw new Error(`S8: track ${item.track_id} was still being stored after 3 min`);
+              await delay(500);
+            }
+            await delay(2000);
+            if (pass === 1 || i < items.length - 1) await invoke("next");
+          }
+          const status = await invoke("get_cache_status");
+          console.log(`S8: pass ${pass} done, ${Math.round(status.used_bytes / 1_048_576)} MB in the cache`);
+        }
       } finally {
         try {
           if (originalQuality) await invoke("set_preferred_quality", { quality: originalQuality });
@@ -752,8 +939,8 @@ const scenarioFallback = async (id) => {
         }
       }
     } else if (id.startsWith("S9")) {
-      const minutesRaw = Number(flag("--minutes", "120"));
-      const minutes = Number.isFinite(minutesRaw) && minutesRaw > 0 ? minutesRaw : 120;
+      const plan = soakPlan(id, { minutes: Number(flag("--minutes")), paceSeconds: Number(flag("--pace")) });
+      console.log(`${id}: a track change every ${plan.paceMs / 1000} s, ${plan.changes ? `${plan.changes} changes` : `${plan.endMs / 60_000} min`}`);
       await awaitLoggedIn();
       await applySoakLook();
       const originalQuality = await evaluate(
@@ -764,11 +951,11 @@ const scenarioFallback = async (id) => {
         await invoke("set_repeat", { mode: "all" });
         await playItems(items);
         const startedAt = Date.now();
-        const deadline = startedAt + minutes * 60 * 1000;
         let iteration = 0;
         let highQuality = false;
         let lastLoggedMin = 0;
-        while (Date.now() < deadline) {
+        while (!soakDone(plan, iteration, Date.now() - startedAt)) {
+          const changeAt = Date.now();
           iteration += 1;
           await invoke("next");
           if (iteration % 4 === 0) {
@@ -783,17 +970,18 @@ const scenarioFallback = async (id) => {
           const elapsedMin = Math.floor((Date.now() - startedAt) / 60000);
           if (elapsedMin >= lastLoggedMin + 5) {
             lastLoggedMin = elapsedMin;
-            console.log(`S9: ${elapsedMin} min elapsed`);
+            console.log(`${id}: ${elapsedMin} min elapsed, ${iteration} changes`);
           }
-          await delay(Math.min(45000, Math.max(0, deadline - Date.now())));
+          const left = plan.endMs === null ? Infinity : startedAt + plan.endMs - Date.now();
+          await delay(Math.max(0, Math.min(changeAt + plan.paceMs - Date.now(), left)));
         }
-        console.log(`S9: done after ${minutes} min`);
+        console.log(`${id}: done after ${Math.round((Date.now() - startedAt) / 60_000)} min, ${iteration} changes`);
       } finally {
         try {
           if (originalQuality) await invoke("set_preferred_quality", { quality: originalQuality });
           await invoke("set_repeat", { mode: "off" });
         } catch (e) {
-          console.error(`S9 settings restore failed: ${e.message}`);
+          console.error(`${id} settings restore failed: ${e.message}`);
         }
       }
     } else {
@@ -837,7 +1025,8 @@ await scenarioFallback(scenario).catch((e) => {
 // End through the normal exit path (session flush, history finalize); the
 // runner force-kills only if the app is still up afterwards.
 if (!args.includes("--no-quit")) {
-  // The page goes away mid-call, so the reply may never come.
-  await Promise.race([invoke("perf_quit").catch(() => {}), delay(3000)]);
+  // The page goes away mid-call: the open command then fails, which ends the wait.
+  // The 3 s are for an app that stays up; unreferenced, they cost nothing otherwise.
+  await Promise.race([invoke("perf_quit").catch(() => {}), delay(3000, undefined, { ref: false })]);
 }
-ws.close();
+channel.close();

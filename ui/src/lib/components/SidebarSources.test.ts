@@ -1,15 +1,18 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import userEvent from "@testing-library/user-event";
 import type { SourceInfo } from "../api";
 import type { CollectionActions } from "../collectionActions.svelte";
 import type { CollectionTree } from "../collection.svelte";
 import { t } from "../i18n.svelte";
+import { menu } from "../menu.svelte";
 import type { Nav } from "../nav.svelte";
 import type { PlaylistActions } from "../playlists.svelte";
 import { arrangeRequest } from "../shellRequests.svelte";
 import { sidebarLayout } from "../sidebarLayout.svelte";
 import { sources } from "../sources.svelte";
+import ContextMenu from "./ContextMenu.svelte";
 import Sidebar from "./Sidebar.svelte";
 
 vi.mock("../api", () => ({ api: {} }));
@@ -102,6 +105,24 @@ describe("asked to arrange (the Welcome screen's button)", () => {
     cleanup();
     setup();
     expect(await screen.findByRole("button", { name: t("nav.arrange.doneLabel") })).toBeTruthy();
+  });
+});
+
+describe("the playlist tree's buttons", () => {
+  // With the app's own menu host, which closes an open menu on the press before the click.
+  it.each(["nav.playlistViewLabel", "nav.newPlaylistOrFolder"] as const)("%s closes its menu on the second press", async (key) => {
+    sources.apply([source("tidal", "ready")]);
+    setup();
+    render(ContextMenu, { menu });
+    const user = userEvent.setup();
+    const button = screen.getByRole("button", { name: t(key) });
+    await user.click(button);
+    expect(menu.open?.opener).toBe(button);
+    await user.click(button);
+    expect(menu.open).toBeNull();
+    await user.click(button);
+    expect(menu.open?.opener).toBe(button);
+    menu.close(false);
   });
 });
 

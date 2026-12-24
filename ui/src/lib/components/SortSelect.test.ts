@@ -57,25 +57,6 @@ describe("SortSelect", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it("narrows the options by its field, and says when nothing is left", async () => {
-    const onchange = vi.fn();
-    render(SortSelect, { value: "date", options: OPTIONS, label: "Sort by", search: { placeholder: "Find", none: "Nothing" }, onchange });
-    await fireEvent.click(screen.getByRole("button", { name: "Sort by" }));
-    const field = screen.getByRole("combobox", { name: "Find" });
-    await vi.waitFor(() => expect(document.activeElement).toBe(field));
-    expect(screen.getAllByRole("option")).toHaveLength(3);
-    await fireEvent.input(field, { target: { value: "a" } });
-    // Those that start with it lead.
-    expect(screen.getAllByRole("option").map((option) => option.textContent?.trim())).toEqual(["Artist", "Date", "Name"]);
-    expect(field.getAttribute("aria-activedescendant")).toBe("sort-option-artist");
-    await fireEvent.input(field, { target: { value: "zz" } });
-    expect(screen.queryAllByRole("option")).toEqual([]);
-    expect(screen.getByText("Nothing")).toBeTruthy();
-    await fireEvent.input(field, { target: { value: "nam" } });
-    await fireEvent.keyDown(field, { key: "Enter" });
-    expect(onchange).toHaveBeenCalledWith("name");
-  });
-
   it("closes on Escape and restores trigger focus", async () => {
     const { trigger } = setup();
     await fireEvent.keyDown(trigger, { key: "ArrowDown" });

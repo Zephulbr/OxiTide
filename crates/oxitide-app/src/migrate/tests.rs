@@ -1038,6 +1038,7 @@ fn the_notice_reports_each_outcome_and_dismissal_is_stored() {
             "outcome": "failed",
             "backup_dir": "C:/x/config.v1-backup-2026-11-29",
             "since": null,
+            "plays_added": 0,
             "skipped": []
         })
     );
@@ -1065,6 +1066,7 @@ fn the_notice_reports_each_outcome_and_dismissal_is_stored() {
             "outcome": "migrated",
             "backup_dir": backup_dir(root.path(), "").display().to_string(),
             "since": null,
+            "plays_added": 0,
             "skipped": [shown(root.path(), "session.json")]
         })
     );

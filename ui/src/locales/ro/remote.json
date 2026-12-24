@@ -133,6 +133,7 @@
   "filter.tracks": "Filtrează piesele",
   "filter.clear": "Șterge filtrul",
   "filter.loadingAll": "Se încarcă toate piesele…",
+  "filter.corrected": "Se afișează rezultate pentru {query}",
   "filter.noMatch": "Nicio piesă nu se potrivește cu „{filter}”",
   "filter.albums": "Filtrează albumele",
   "filter.artists": "Filtrează artiștii",

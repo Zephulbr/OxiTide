@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
@@ -260,6 +260,9 @@ struct Inner {
     cache: Arc<DiskCache>,
     /// Which download may run ahead of its decoder (see `fetch::AheadGate`).
     ahead_gate: Arc<AheadGate>,
+    /// Tracks their source turned down while a stored copy played: the next
+    /// start asks before it plays (`play_stored`), until the source says yes.
+    ask_first: Mutex<HashSet<TrackRef>>,
     quality: Mutex<Quality>,
     /// Whether a lower-than-requested served quality plays or errors.
     allow_fallback: AtomicBool,
@@ -540,6 +543,7 @@ impl Engine {
             fetcher: OnceLock::new(),
             cache,
             ahead_gate: Arc::new(AheadGate::default()),
+            ask_first: Mutex::new(HashSet::new()),
             quality: Mutex::new(quality),
             allow_fallback: AtomicBool::new(allow_fallback),
             stream_meta: Mutex::new(None),
@@ -1268,6 +1272,9 @@ struct TrackStream {
     cache_key: Arc<Mutex<Option<CacheKey>>>,
     /// The read-ahead of a local file, once the producer has opened it.
     reader: Arc<Mutex<Option<ReadAheadControl>>>,
+    /// The source turned the track down after its stored copy had started
+    /// (`play_stored`): the worker starts it over, asking first.
+    refused: Arc<AtomicBool>,
     /// Events pre-read from `rx` while this stream waits as the prefetch (the
     /// AutoMix head); every read consumes them first, in order.
     pending: VecDeque<Result<StreamEvent>>,
@@ -1451,6 +1458,7 @@ fn start_track_ranked(
     let buffer = StreamBuffer::new();
     let cache_key = Arc::new(Mutex::new(None));
     let reader = Arc::new(Mutex::new(None));
+    let refused = Arc::new(AtomicBool::new(false));
     let stream = TrackStream {
         item: item.clone(),
         rx,
@@ -1458,6 +1466,7 @@ fn start_track_ranked(
         cache: inner.cache.clone(),
         cache_key: cache_key.clone(),
         reader: reader.clone(),
+        refused: refused.clone(),
         pending: VecDeque::new(),
         pending_info: None,
         pending_frames: 0,
@@ -1467,6 +1476,21 @@ fn start_track_ranked(
     let spawned = std::thread::Builder::new()
         .name("oxitide-decode".into())
         .spawn(move || {
+            // Only the track to play now: a prefetch has the time to ask.
+            if priority
+                && play_stored(
+                    &decode_inner,
+                    &item,
+                    mode,
+                    generation,
+                    seek_ms,
+                    &tx,
+                    &cache_key,
+                    refused,
+                )
+            {
+                return;
+            }
             decode_track(
                 decode_inner,
                 item,
@@ -1631,6 +1655,7 @@ fn decode_track(
             return;
         }
     };
+    inner.ask_first.lock().unwrap().remove(&item.track_id);
     tracing::debug!(
         "resolved track {}: codec={:?} rate={:?} bits={:?} timescale={} segments={} init={} first_media={:?}",
         item.track_id,
@@ -1670,55 +1695,17 @@ fn decode_track(
     match &cache_key {
         Some(key) => match inner.cache.lookup(key) {
             Some(path) => {
+                if play_entry(
+                    &inner, &item, mode, generation, seek_ms, &tx, key, &path, &plan,
+                ) {
+                    return;
+                }
                 fire_perf(
                     &inner,
-                    AudioPerfEvent::CacheHit {
+                    AudioPerfEvent::CacheMiss {
                         track_id: item.track_id.clone(),
                     },
                 );
-                let result = decode_from_file(
-                    &inner,
-                    &item,
-                    mode,
-                    generation,
-                    seek_ms,
-                    &tx,
-                    &path,
-                    &plan,
-                    plan.needs_he_aac(),
-                );
-                match result {
-                    Ok(()) => return,
-                    Err((e, emitted_pcm)) => {
-                        // Sink errors mean playback was cancelled, not that
-                        // the cached audio is corrupt.
-                        if inner.generation.load(Ordering::SeqCst) != generation
-                            || matches!(e, Error::Output(_))
-                        {
-                            let _ = tx.send(Err(e));
-                            inner.notify_worker();
-                            return;
-                        }
-                        tracing::warn!(
-                            "cache entry {} failed to decode ({e}); evicting",
-                            key.file_name()
-                        );
-                        inner.cache.remove(key);
-                        // Evict even after PCM was emitted, but only refetch
-                        // before any PCM: otherwise the prefix would replay.
-                        if emitted_pcm {
-                            let _ = tx.send(Err(e));
-                            inner.notify_worker();
-                            return;
-                        }
-                        fire_perf(
-                            &inner,
-                            AudioPerfEvent::CacheMiss {
-                                track_id: item.track_id.clone(),
-                            },
-                        );
-                    }
-                }
             }
             None => fire_perf(
                 &inner,
@@ -1737,6 +1724,173 @@ fn decode_track(
     decode_from_network(
         inner, item, mode, generation, seek_ms, tx, buffer, plan, cache_key, ticket,
     );
+}
+
+/// Decode a cache entry. `true` when this producer is done with the track: it
+/// played, playback moved on, or it broke off with audio already out (the
+/// error is sent). `false` when the entry was unreadable before any audio: it
+/// is evicted, and the caller fetches the track instead.
+#[allow(clippy::too_many_arguments)]
+fn play_entry(
+    inner: &Arc<Inner>,
+    item: &QueueItem,
+    mode: OutputMode,
+    generation: u64,
+    seek_ms: Option<u64>,
+    tx: &SyncSender<Result<StreamEvent>>,
+    key: &CacheKey,
+    path: &std::path::Path,
+    plan: &StreamPlan,
+) -> bool {
+    fire_perf(
+        inner,
+        AudioPerfEvent::CacheHit {
+            track_id: item.track_id.clone(),
+        },
+    );
+    let result = decode_from_file(
+        inner,
+        item,
+        mode,
+        generation,
+        seek_ms,
+        tx,
+        path,
+        plan,
+        plan.needs_he_aac(),
+    );
+    let Err((e, emitted_pcm)) = result else {
+        return true;
+    };
+    // Sink errors mean playback was cancelled, not that the cached audio is
+    // corrupt.
+    let cancelled =
+        inner.generation.load(Ordering::SeqCst) != generation || matches!(e, Error::Output(_));
+    if !cancelled {
+        tracing::warn!(
+            "cache entry {} failed to decode ({e}); evicting",
+            key.file_name()
+        );
+        inner.cache.remove(key);
+        // Evict even after PCM was emitted, but only refetch before any PCM:
+        // otherwise the prefix would replay.
+        if !emitted_pcm {
+            return false;
+        }
+    }
+    let _ = tx.send(Err(e));
+    inner.notify_worker();
+    true
+}
+
+/// Start a track from its stored copy at once, and ask its source alongside
+/// (`ask_alongside`). TIDAL takes 160 ms to answer and sometimes over 400, on
+/// every start and seek, for audio that is already here. `false` when there is
+/// no copy to start from (or it turned out unreadable): the caller asks first,
+/// as for any other track.
+#[allow(clippy::too_many_arguments)]
+fn play_stored(
+    inner: &Arc<Inner>,
+    item: &QueueItem,
+    mode: OutputMode,
+    generation: u64,
+    seek_ms: Option<u64>,
+    tx: &SyncSender<Result<StreamEvent>>,
+    cache_key_slot: &Arc<Mutex<Option<CacheKey>>>,
+    refused: Arc<AtomicBool>,
+) -> bool {
+    if inner.ask_first.lock().unwrap().contains(&item.track_id) {
+        return false;
+    }
+    let quality = *inner.quality.lock().unwrap();
+    // Without a sidecar the served quality and the ReplayGain are unknown.
+    let Some((key, path, Some(meta))) = inner.cache.find_offline(&item.track_id, quality) else {
+        return false;
+    };
+    let Ok(plan) = serde_json::from_slice::<StreamPlan>(&meta) else {
+        return false;
+    };
+    let lower = plan.quality.is_some_and(|served| served < quality);
+    if lower && !inner.allow_fallback.load(Ordering::SeqCst) {
+        return false;
+    }
+    *cache_key_slot.lock().unwrap() = Some(key.clone());
+    inner.cache.protect(&key);
+    fire_perf(
+        inner,
+        AudioPerfEvent::ResolveStart {
+            track_id: item.track_id.clone(),
+        },
+    );
+    let played = ask_alongside(inner, item.track_id.clone(), quality, key.clone(), refused) && {
+        fire_perf(
+            inner,
+            AudioPerfEvent::DecodeStart {
+                track_id: item.track_id.clone(),
+            },
+        );
+        play_entry(
+            inner, item, mode, generation, seek_ms, tx, &key, &path, &plan,
+        )
+    };
+    if !played {
+        cache_key_slot.lock().unwrap().take();
+        inner.cache.unprotect(&key);
+    }
+    played
+}
+
+/// Ask the source about a track whose stored copy already plays, on a thread of
+/// its own. Its answer still counts:
+/// - it refuses the track, or the session is over: the worker starts the track
+///   again and asks first (`TrackStream::refused`), so a refusal ends as it
+///   always has;
+/// - it serves another version now: this play goes on, and the copy loses its
+///   sidecar, so the next start asks first and fetches the new version;
+/// - it cannot be reached, or fails otherwise: the copy plays on, as offline.
+///
+/// `false` when the thread could not start.
+fn ask_alongside(
+    inner: &Arc<Inner>,
+    track_id: TrackRef,
+    quality: Quality,
+    key: CacheKey,
+    refused: Arc<AtomicBool>,
+) -> bool {
+    let inner = inner.clone();
+    let spawned = std::thread::Builder::new()
+        .name("oxitide-ask".into())
+        .spawn(move || match inner.resolver.resolve(&track_id, quality) {
+            Ok(resolved) => {
+                let StreamSource::Segmented(plan) = resolved.stream else {
+                    return;
+                };
+                if plan
+                    .manifest_hash
+                    .is_some_and(|hash| hash != key.manifest_hash)
+                {
+                    tracing::info!(
+                        "track {track_id} has a newer version; the next play fetches it"
+                    );
+                    inner.cache.forget_sidecar(&key);
+                }
+            }
+            Err(
+                e @ (SourceError::Unavailable(_) | SourceError::NotFound(_) | SourceError::Auth(_)),
+            ) => {
+                tracing::info!("track {track_id} was refused while its stored copy played ({e})");
+                inner.ask_first.lock().unwrap().insert(track_id);
+                refused.store(true, Ordering::SeqCst);
+                inner.notify_worker();
+            }
+            Err(e) => {
+                tracing::info!("no answer for track {track_id} ({e}); its stored copy plays on");
+            }
+        });
+    if let Err(e) = &spawned {
+        tracing::warn!("failed to spawn the ask thread: {e}");
+    }
+    spawned.is_ok()
 }
 
 /// Play a cached copy of `item` at `quality` when TIDAL cannot be reached to
@@ -3110,7 +3264,7 @@ fn run_session(
     let mut advanced = false;
     let mut frames: u64;
     let mut last_emit;
-    loop {
+    'tracks: loop {
         if inner.generation.load(Ordering::SeqCst) != gen {
             return SessionOutcome::Superseded;
         }
@@ -3631,6 +3785,18 @@ fn run_session(
                 // The device drained its ring while nothing was written.
                 output_refills(inner, rate);
                 continue;
+            }
+            // The source turned the track down after its stored copy had
+            // started. Start it over where it is, asking first this time: the
+            // answer then skips it, ends the session or plays it, above.
+            if stream.refused.load(Ordering::SeqCst) {
+                if let Err(e) = output.fade_out() {
+                    tracing::debug!("refusal fade-out failed: {e}");
+                }
+                let at = inner.position_ms.load(Ordering::SeqCst);
+                let item = stream.item.clone();
+                stream = start_track(inner, &item, mode, gen, (at > 0).then_some(at));
+                continue 'tracks;
             }
             // Playing on a fallback and the selected device is back: move to
             // it now, like re-selecting it in Settings (the track restarts at
@@ -10268,6 +10434,290 @@ mod tests {
             .any(|e| matches!(e, EngineEvent::Error { .. })));
     }
 
+    /// Answers per track, late when its gate is closed.
+    struct AskedResolver {
+        plans: HashMap<u64, StreamPlan>,
+        refusals: HashMap<u64, SourceError>,
+        /// Tracks whose answer waits for `gate`.
+        gated: Vec<u64>,
+        gate: Arc<Gate>,
+        order: Arc<Mutex<Vec<u64>>>,
+    }
+
+    impl AskedResolver {
+        fn new(plans: impl IntoIterator<Item = (u64, StreamPlan)>) -> Self {
+            Self {
+                plans: plans.into_iter().collect(),
+                refusals: HashMap::new(),
+                gated: Vec::new(),
+                gate: Arc::new(Gate::new()),
+                order: Arc::new(Mutex::new(Vec::new())),
+            }
+        }
+        fn gated(mut self, id: u64) -> Self {
+            self.gated.push(id);
+            self
+        }
+        fn refusing(mut self, id: u64, with: SourceError) -> Self {
+            self.refusals.insert(id, with);
+            self
+        }
+    }
+
+    impl Playback for AskedResolver {
+        fn resolve(
+            &self,
+            track_id: &TrackRef,
+            _quality: Quality,
+        ) -> std::result::Result<Resolved, SourceError> {
+            let id = track_id.tidal_id().expect("TIDAL test track");
+            self.order.lock().unwrap().push(id);
+            if self.gated.contains(&id) {
+                self.gate.wait(id);
+            }
+            match self.refusals.get(&id) {
+                Some(refusal) => Err(refusal.clone()),
+                None => Ok(Resolved::from_plan(self.plans[&id].clone())),
+            }
+        }
+    }
+
+    /// An engine over `resolver` with track 1 stored (hash `0x1`, with its
+    /// sidecar) and played at about real time, plus its fetch counter.
+    struct StoredRig {
+        engine: Engine,
+        output: NullOutput,
+        cache: Arc<DiskCache>,
+        key: CacheKey,
+        fetched: Arc<AtomicUsize>,
+        errors: Arc<Mutex<Vec<(String, String)>>>,
+    }
+
+    fn stored_rig(resolver: Arc<AskedResolver>, bytes: &[u8], sidecar: &StreamPlan) -> StoredRig {
+        let (_, files) = fixture_plan();
+        let cache = test_cache();
+        let key = CacheKey {
+            track_id: tid(1),
+            quality: Quality::Lossless,
+            manifest_hash: 0x1,
+        };
+        let mut writer = cache.begin_write(&key).unwrap();
+        writer.write_all(bytes).unwrap();
+        writer.set_meta(serde_json::to_vec(&sidecar.without_urls()).unwrap());
+        writer.commit();
+        let fetched = Arc::new(AtomicUsize::new(0));
+        let output = NullOutput::new();
+        let engine = Engine::new(
+            resolver,
+            {
+                let calls = fetched.clone();
+                move || -> Arc<dyn Fetcher> { Arc::new(CountingFetcher { files, calls }) }
+            },
+            Box::new(PacedOutput {
+                inner: output.clone(),
+                per_frame: ABOUT_REAL_TIME,
+            }),
+            Quality::Lossless,
+            cache.clone(),
+            true,
+        );
+        let errors = Arc::new(Mutex::new(Vec::new()));
+        let seen = errors.clone();
+        engine.subscribe(Arc::new(move |e| {
+            if let EngineEvent::Error { code, message } = e {
+                seen.lock().unwrap().push((code, message));
+            }
+        }));
+        StoredRig {
+            engine,
+            output,
+            cache,
+            key,
+            fetched,
+            errors,
+        }
+    }
+
+    fn play(engine: &Engine, ids: &[u64]) {
+        engine
+            .handle(EngineCmd::PlayTracks {
+                items: ids.iter().map(|&id| item(id)).collect(),
+                start: 0,
+            })
+            .unwrap();
+    }
+
+    fn tone() -> Vec<u8> {
+        fixture_plan().1["mem://tone"].clone()
+    }
+
+    #[test]
+    fn a_stored_track_plays_without_waiting_for_its_source() {
+        let plan = cached_plan("mem://tone", 0x1);
+        let resolver = Arc::new(AskedResolver::new([(1, plan.clone())]).gated(1));
+        let rig = stored_rig(resolver.clone(), &tone(), &plan);
+
+        play(&rig.engine, &[1]);
+        // The source is asked, and has not answered by the time the track ends.
+        wait_for_order(&resolver.order, 1);
+        wait_for(|| !rig.engine.state().playing && rig.output.samples().len() >= 176_400);
+        assert_eq!(rig.output.samples().len(), 176_400);
+        // A seek does not wait either.
+        let inner = &rig.engine.inner;
+        let generation = inner.generation.load(Ordering::SeqCst);
+        let mut seeked = start_track(inner, &item(1), OutputMode::Shared, generation, Some(1000));
+        let Ok(start) = wait_for_info(inner, &mut seeked, generation) else {
+            panic!("the seek did not start");
+        };
+        assert_eq!(start.start_frames, 44_100);
+        resolver.gate.release(1);
+
+        assert_eq!(rig.fetched.load(Ordering::SeqCst), 0);
+        assert!(rig.errors.lock().unwrap().is_empty());
+        assert!(rig.cache.lookup(&rig.key).is_some());
+    }
+
+    #[test]
+    fn a_stored_track_its_source_refuses_is_skipped_when_the_answer_comes() {
+        let plan = cached_plan("mem://tone", 0x1);
+        let resolver = Arc::new(
+            AskedResolver::new([(2, cached_plan("mem://tone", 0x2))])
+                .gated(1)
+                .refusing(1, SourceError::Unavailable("tidal error: forbidden".into())),
+        );
+        let rig = stored_rig(resolver.clone(), &tone(), &plan);
+
+        play(&rig.engine, &[1, 2]);
+        wait_for(|| !rig.output.samples().is_empty());
+        assert_eq!(rig.engine.state().current.map(|i| i.track_id), Some(tid(1)));
+        resolver.gate.release(1);
+        wait_for(|| rig.engine.state().current.map(|i| i.track_id) == Some(tid(2)));
+        let of_the_first = rig.output.samples().len();
+        assert!(
+            of_the_first < 176_400,
+            "the refused track played on to its end"
+        );
+        wait_for(|| !rig.engine.state().playing);
+        assert_eq!(
+            rig.output.samples().len(),
+            of_the_first + 176_400,
+            "the next track must play in full"
+        );
+        // A skip in a longer queue is silent, as when it is refused up front.
+        assert!(rig.errors.lock().unwrap().is_empty());
+
+        // Asked first from now on: no audio before the refusal.
+        play(&rig.engine, &[1]);
+        wait_for(|| !rig.errors.lock().unwrap().is_empty());
+        assert_eq!(rig.output.samples().len(), of_the_first + 176_400);
+        let (code, message) = rig.errors.lock().unwrap()[0].clone();
+        assert_eq!(code, "playback");
+        assert!(message.contains("skipped 1 unavailable track"), "{message}");
+    }
+
+    #[test]
+    fn a_session_that_is_over_ends_a_stored_track_with_its_own_error() {
+        let plan = cached_plan("mem://tone", 0x1);
+        let resolver = Arc::new(
+            AskedResolver::new([])
+                .gated(1)
+                .refusing(1, SourceError::Auth("tidal error: unauthorized".into())),
+        );
+        let rig = stored_rig(resolver.clone(), &tone(), &plan);
+
+        play(&rig.engine, &[1]);
+        wait_for(|| !rig.output.samples().is_empty());
+        resolver.gate.release(1);
+        wait_for(|| !rig.errors.lock().unwrap().is_empty());
+
+        assert_eq!(rig.errors.lock().unwrap()[0].0, "auth");
+        assert!(!rig.engine.state().playing);
+        assert!(rig.output.samples().len() < 176_400);
+        assert_eq!(rig.engine.state().queue.len(), 1, "the queue must be kept");
+    }
+
+    #[test]
+    fn a_failure_that_is_no_refusal_leaves_the_stored_track_playing() {
+        for failure in [
+            SourceError::Network("tidal error: rate limited".into()),
+            SourceError::Offline("offline".into()),
+            SourceError::Other("manifest error: bad".into()),
+        ] {
+            let plan = cached_plan("mem://tone", 0x1);
+            let resolver = Arc::new(AskedResolver::new([]).refusing(1, failure.clone()));
+            let rig = stored_rig(resolver, &tone(), &plan);
+
+            play(&rig.engine, &[1]);
+            wait_for(|| !rig.engine.state().playing && rig.output.samples().len() >= 176_400);
+
+            assert_eq!(rig.output.samples().len(), 176_400, "{failure:?}");
+            assert!(rig.errors.lock().unwrap().is_empty(), "{failure:?}");
+        }
+    }
+
+    #[test]
+    fn a_newer_version_is_fetched_by_the_play_after_the_stored_one() {
+        let newer = cached_plan("mem://tone", 0x2);
+        let resolver = Arc::new(AskedResolver::new([(1, newer)]));
+        let rig = stored_rig(resolver, &tone(), &cached_plan("mem://tone", 0x1));
+
+        play(&rig.engine, &[1]);
+        wait_for(|| !rig.engine.state().playing && rig.output.samples().len() >= 176_400);
+        assert_eq!(rig.output.samples().len(), 176_400);
+        assert_eq!(
+            rig.fetched.load(Ordering::SeqCst),
+            0,
+            "the stored version must play out"
+        );
+
+        play(&rig.engine, &[1]);
+        wait_for(|| !rig.engine.state().playing && rig.output.samples().len() >= 176_400 * 2);
+        assert_eq!(rig.fetched.load(Ordering::SeqCst), 1);
+        let newer_key = CacheKey {
+            manifest_hash: 0x2,
+            ..rig.key.clone()
+        };
+        assert!(rig.cache.lookup(&newer_key).is_some());
+        // From here the newer one is what starts at once.
+        let (found, _, meta) = rig
+            .cache
+            .find_offline(&tid(1), Quality::Lossless)
+            .expect("nothing stored");
+        assert_eq!((found, meta.is_some()), (newer_key, true));
+    }
+
+    #[test]
+    fn a_stored_copy_of_lower_quality_waits_for_the_answer_without_fallback() {
+        let mut lower = cached_plan("mem://tone", 0x1);
+        lower.quality = Some(Quality::Low);
+        let resolver = Arc::new(AskedResolver::new([(1, lower.clone())]));
+        let rig = stored_rig(resolver, &tone(), &lower);
+        rig.engine.set_allow_fallback(false);
+
+        play(&rig.engine, &[1]);
+        wait_for(|| !rig.errors.lock().unwrap().is_empty());
+
+        let (_, message) = rig.errors.lock().unwrap()[0].clone();
+        assert!(message.contains("track unavailable at low"), "{message}");
+        assert!(rig.output.samples().is_empty(), "it played all the same");
+    }
+
+    #[test]
+    fn an_unreadable_stored_copy_is_fetched_again() {
+        let plan = cached_plan("mem://tone", 0x1);
+        let resolver = Arc::new(AskedResolver::new([(1, plan.clone())]));
+        let rig = stored_rig(resolver, b"this is not an mp4", &plan);
+
+        play(&rig.engine, &[1]);
+        wait_for(|| !rig.engine.state().playing && rig.output.samples().len() >= 176_400);
+
+        assert_eq!(rig.output.samples().len(), 176_400);
+        assert_eq!(rig.fetched.load(Ordering::SeqCst), 1);
+        assert!(rig.errors.lock().unwrap().is_empty());
+        let stored = rig.cache.lookup(&rig.key).expect("not stored again");
+        assert_eq!(std::fs::read(stored).unwrap(), tone());
+    }
+
     #[test]
     fn cache_miss_writes_the_entry_then_a_replay_makes_zero_fetcher_calls() {
         let (_, files) = fixture_plan();
@@ -11593,33 +12043,50 @@ mod tests {
     }
 
     /// `transition_with` on any resolver of tracks 1 and 2.
+    ///
+    /// The fixture is so short that its whole end is held back at once, so the
+    /// transition is planned as soon as track 1 is decoded. On a busy machine
+    /// track 2's opening may not be decoded by then, or only its first moments:
+    /// the engine rightly plans with what it has. These tests are about
+    /// transitions that had the opening, so the pair is played again until the
+    /// AutoMix capture, which holds what the plan was made from, has all of it.
     fn transition_on(
         resolver: Arc<dyn Playback>,
         files: HashMap<String, Vec<u8>>,
         settings: DspSettings,
         source: Option<Arc<dyn MeasureSource>>,
     ) -> (Engine, TransitionReport) {
-        let engine = build_engine(
-            resolver,
-            Arc::new(crate::fetch::MapFetcher { files }),
-            Box::new(PacedOutput {
-                inner: NullOutput::new(),
-                per_frame: TRANSITION_PACE,
-            }),
-            Quality::Lossless,
-        );
-        engine.set_measure_source(source);
-        engine.set_dsp(settings);
-        engine
-            .handle(EngineCmd::PlayTracks {
-                items: vec![album_item(1, "A"), album_item(2, "B")],
-                start: 0,
-            })
-            .unwrap();
-        wait_for(|| engine.state().last_transition.is_some());
-        let report = *engine.state().last_transition.unwrap();
-        engine.handle(EngineCmd::Clear).unwrap();
-        (engine, report)
+        for _ in 0..20 {
+            let engine = build_engine(
+                resolver.clone(),
+                Arc::new(crate::fetch::MapFetcher {
+                    files: files.clone(),
+                }),
+                Box::new(PacedOutput {
+                    inner: NullOutput::new(),
+                    per_frame: TRANSITION_PACE,
+                }),
+                Quality::Lossless,
+            );
+            engine.set_measure_source(source.clone());
+            engine.set_dsp(settings.clone());
+            engine
+                .handle(EngineCmd::PlayTracks {
+                    items: vec![album_item(1, "A"), album_item(2, "B")],
+                    start: 0,
+                })
+                .unwrap();
+            wait_for(|| engine.state().last_transition.is_some());
+            let report = *engine.state().last_transition.unwrap();
+            engine.handle(EngineCmd::Clear).unwrap();
+            // The fixture is 2 s of 44.1 kHz stereo.
+            let whole = |c: &Capture| c.head.len() >= 2 * 2 * 44_100;
+            let capture = engine.inner.last_capture.lock().unwrap().clone();
+            if !automix::active(&settings.crossfade) || capture.is_some_and(|c| whole(&c)) {
+                return (engine, report);
+            }
+        }
+        panic!("track 2's opening was not decoded in time in 20 transitions");
     }
 
     fn source(

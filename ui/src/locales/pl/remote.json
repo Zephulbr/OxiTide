@@ -133,6 +133,7 @@
   "filter.tracks": "Filtruj utwory",
   "filter.clear": "Wyczyść filtr",
   "filter.loadingAll": "Wczytywanie wszystkich utworów…",
+  "filter.corrected": "Wyniki dla: {query}",
   "filter.noMatch": "Brak utworów pasujących do „{filter}”",
   "filter.albums": "Filtruj albumy",
   "filter.artists": "Filtruj wykonawców",

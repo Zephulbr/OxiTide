@@ -115,6 +115,19 @@ describe("SourcePanel states", () => {
   });
 });
 
+describe("SourcePanel corrections", () => {
+  it("says what the results are for when it is not what was typed", () => {
+    setup(panel({ block: sourceBlock({ ...hits(2), corrected: "Metallica" }) }));
+    expect(screen.getByRole("status").textContent).toBe("Showing results for Metallica");
+    expect(screen.getByText("Song 1")).toBeTruthy();
+  });
+
+  it("says nothing over an answer to the query itself", () => {
+    setup(panel({ block: sourceBlock(hits(2)) }));
+    expect(screen.queryByText(/Showing results for/)).toBeNull();
+  });
+});
+
 describe("SourcePanel genres", () => {
   const genres = Array.from({ length: 10 }, (_, i) => ({ name: `Rock ${i}`, tracks: 100 - i, albums: 1 }));
 

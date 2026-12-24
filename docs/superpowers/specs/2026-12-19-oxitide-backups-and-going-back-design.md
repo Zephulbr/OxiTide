@@ -3,7 +3,9 @@
 - **Date:** 2026-12-19
 - **Owner:** V
 - **Status:** Agreed with the owner, 2026-12-19, on mock v5 (see §7), after reviews of mocks v1
-  to v4. Nothing is implemented yet; the 1.2.1 plan comes next.
+  to v4. §3 shipped in 1.2.1 (2026-12-20), BK-D4 is in the 2.0 notes, and BK-D5 is built
+  (2026-12-23, `docs/agents/app-shell.md`, "Coming back to 2.0"). BK-D6 to BK-D19 are part of 2.0
+  (owner, 2026-12-23) and built (2026-12-23, `docs/agents/app-shell.md`, "Backups and restore"; §4.6).
 - **Parents:** `2026-10-17-oxitide-v2-modular-sources-design.md` (V2-D16 migration, V2-D31
   backups), `plans/2026-11-29-v2-m7-migration.md` (M7-D1 to M7-D7),
   `2026-12-18-oxitide-update-flow-design.md` (UF-D2 "Before you update").
@@ -105,6 +107,12 @@ Read from the code on 2026-12-19 (`release/2.x` at the v1.2.0 forward merge).
     1.x in the meantime can still be brought in by hand from the new 1.x copy (BK-D12).
   - The set-aside folder is kept and listed under Earlier OxiTide data (BK-D14), where it can
     be deleted.
+  - **As built (2026-12-23),** what the rule above leaves open:
+    - A 1.x queue counts as "wrote it last" only when 1.x really saved one: not when it is empty, and
+      not when it is still the copy that going back put there.
+    - Phones paired in 2.0 come back; one paired in 1.x since has to be paired again. The TIDAL
+      sign-in is the one 1.x used last.
+    - A going back that was stopped halfway is finished first, then the data is taken back.
 
 ### 4.2 What a backup holds
 
@@ -169,9 +177,9 @@ Read from the code on 2026-12-19 (`release/2.x` at the v1.2.0 forward merge).
     list are ignored on this path.
 - **BK-D10 — A set taken before a change opens on undoing that change.** A set taken before
   deleting a playlist opens on "Bring back Road trip?", showing the playlist and "It comes back
-  next to your playlists. Nothing else changes.", with Cancel and Bring back. The link
-  "Restore something else from this backup…" opens the full list with Playlists ticked. The
-  manifest gains the operation's subject (the playlist id and name), so the dialog knows what
+  next to your playlists. Nothing else changes.", with Cancel and Bring back. The button
+  "Restore something else from this backup", with a down arrow, opens the full list with Playlists
+  ticked. The manifest gains the operation's subject (the playlist id and name), so the dialog knows what
   the change took.
   - **Never two copies.** A playlist is identified by its id wherever it comes from.
     - If the playlist is in Recently deleted (BK-D18), bringing it back from a backup
@@ -253,6 +261,22 @@ Read from the code on 2026-12-19 (`release/2.x` at the v1.2.0 forward merge).
   - The mock checked German widths for the card and both restore dialogs.
   - Screen readers: the part list is a group labelled by its question, and parts are native
     check boxes. Locks carry their reason as a label.
+
+### 4.6 As built (2026-12-23)
+
+What the rules above leave open:
+
+- **Playlists that changed.** A playlist you still have but edited since is not a missing one, so a tick never
+  touches it, and the part reads "You still have every playlist and favorite in this backup." instead of "Same as
+  now." Only Put everything back returns it to how it was, and its confirmation names it.
+- **A full history.** The history keeps a set number of plays. When it is full, older plays from a backup would be
+  trimmed again at once, so the part says it is full and has no box.
+- **What counts as a setting.** Where the window is, whether the first-start guide is done and the last search scope
+  are neither counted nor put back. A setting newer than the backup keeps its value.
+- **Folders in the list** that OxiTide did not make are shown and never deleted.
+- **Earlier data** can't be deleted until the first run of 2.0 has finished with it.
+- The rollback's third sentence is "These go back too: queue and 4 settings.": a list after a colon reads right in
+  every language.
 
 ## 5. 2.1
 

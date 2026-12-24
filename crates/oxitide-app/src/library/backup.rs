@@ -6,7 +6,8 @@
 //! built in `<name>.partial/` and renamed when complete; a set that fails is
 //! removed, so no half-written set is ever listed or restored.
 //!
-//! Retention keeps the 7 newest daily sets and the 5 newest pre-operation sets.
+//! Retention keeps the 7 newest daily sets and the 5 newest pre-operation sets. A set
+//! the user made (`manual`, BK-D13) counts towards neither and stays until they delete it.
 //! Only a set whose name, manifest and library copy all read is ever deleted:
 //! an unreadable or damaged set is kept and does not count towards the quotas.
 //! Because the newest good set of each kind is always among the survivors, the
@@ -39,11 +40,12 @@ const RFC3339_LEN: usize = 20;
 /// A daily set is due once the newest one is this old (V2-D31).
 const DAILY_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 /// Retention (V2-D31): how many of each kind survive, newest first.
-const DAILY_KEPT: usize = 7;
-const PRE_OPERATION_KEPT: usize = 5;
+pub(super) const DAILY_KEPT: usize = 7;
+pub(super) const PRE_OPERATION_KEPT: usize = 5;
 
-/// Why a set was taken. `Daily` is the rolling set; every other reason is taken
-/// just before one operation and counts towards the pre-operation quota.
+/// Why a set was taken. `Daily` is the rolling set and `Manual` one the user made with
+/// *Back up now*; every other reason is taken just before one operation and counts
+/// towards the pre-operation quota.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reason {
     Daily,
@@ -55,10 +57,11 @@ pub enum Reason {
     CarryOver,
     Migration1x,
     SourceRemove,
+    Manual,
 }
 
 impl Reason {
-    const ALL: [Reason; 9] = [
+    const ALL: [Reason; 10] = [
         Reason::Daily,
         Reason::Migration,
         Reason::ForgetMissing,
@@ -68,6 +71,7 @@ impl Reason {
         Reason::CarryOver,
         Reason::Migration1x,
         Reason::SourceRemove,
+        Reason::Manual,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -81,12 +85,17 @@ impl Reason {
             Reason::CarryOver => "carry-over",
             Reason::Migration1x => "migration-1x",
             Reason::SourceRemove => "source-remove",
+            Reason::Manual => "manual",
         }
     }
+}
 
-    fn is_daily(self) -> bool {
-        self == Reason::Daily
-    }
+/// What the operation a set was taken for was about (BK-D10): the playlist about to be
+/// deleted. Absent for every other reason, and in sets written before it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Subject {
+    pub id: String,
+    pub name: String,
 }
 
 /// Row counts of the three tables, as the manifest records them.
@@ -113,6 +122,8 @@ pub struct Manifest {
     /// The schema version of the copied `library.db`.
     pub schema_version: u32,
     pub reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<Subject>,
     /// RFC 3339, UTC.
     pub created_at: String,
     pub counts: Counts,
@@ -323,19 +334,39 @@ pub(super) fn is_damage(error: &rusqlite::Error) -> bool {
     )
 }
 
-/// The row counts of the three tables, which all exist from schema v1.
+/// Whether this file's playlists can be in Recently deleted (schema 3, BK-D18). A copy in
+/// an older set has no such column: every playlist in it is a live one.
+pub(super) fn has_deleted_at(connection: &Connection) -> rusqlite::Result<bool> {
+    connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('playlists') WHERE name = 'deleted_at')",
+        [],
+        |row| row.get(0),
+    )
+}
+
+/// The row counts of the three tables, which all exist from schema v1. A playlist in
+/// Recently deleted counts neither itself nor its entries.
 pub(super) fn counts_of(connection: &Connection) -> rusqlite::Result<Counts> {
-    let rows = |table: &str| -> rusqlite::Result<u64> {
-        let count: i64 =
-            connection.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                row.get(0)
-            })?;
+    let rows = |query: &str| -> rusqlite::Result<u64> {
+        let count: i64 = connection.query_row(query, [], |row| row.get(0))?;
         Ok(u64::try_from(count).unwrap_or(0))
     };
+    let (playlists, entries) = if has_deleted_at(connection)? {
+        (
+            "SELECT COUNT(*) FROM playlists WHERE deleted_at IS NULL",
+            "SELECT COUNT(*) FROM playlist_entries e
+             JOIN playlists p ON p.id = e.playlist_id WHERE p.deleted_at IS NULL",
+        )
+    } else {
+        (
+            "SELECT COUNT(*) FROM playlists",
+            "SELECT COUNT(*) FROM playlist_entries",
+        )
+    };
     Ok(Counts {
-        favorites: rows("favorites")?,
-        playlists: rows("playlists")?,
-        playlist_entries: rows("playlist_entries")?,
+        favorites: rows("SELECT COUNT(*) FROM favorites")?,
+        playlists: rows(playlists)?,
+        playlist_entries: rows(entries)?,
     })
 }
 
@@ -488,6 +519,7 @@ fn fill_set(
     layout: &Layout,
     dir: &Path,
     reason: Reason,
+    subject: Option<Subject>,
     now: SystemTime,
 ) -> Result<Manifest, Error> {
     let staged = dir.join("library.db.tmp");
@@ -510,6 +542,7 @@ fn fill_set(
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
         schema_version: checked.schema_version,
         reason: reason.as_str().to_owned(),
+        subject,
         created_at: rfc3339(now),
         counts: checked.counts,
         files,
@@ -555,12 +588,22 @@ pub(super) fn create_set_locked(
     reason: Reason,
     now: SystemTime,
 ) -> Result<BackupSet, Error> {
+    create_set_about(layout, reason, None, now)
+}
+
+/// [`create_set_locked`] for an operation on one playlist, which the manifest names.
+fn create_set_about(
+    layout: &Layout,
+    reason: Reason,
+    subject: Option<Subject>,
+    now: SystemTime,
+) -> Result<BackupSet, Error> {
     fs::create_dir_all(&layout.backups).map_err(|error| Error::io(&layout.backups, error))?;
     let name = unique_name(&layout.backups, &stamp(now), reason);
     let partial = layout.backups.join(format!("{name}.partial"));
     let path = layout.backups.join(&name);
     fs::create_dir(&partial).map_err(|error| Error::io(&partial, error))?;
-    let manifest = match fill_set(layout, &partial, reason, now) {
+    let manifest = match fill_set(layout, &partial, reason, subject, now) {
         Ok(manifest) => manifest,
         Err(error) => {
             remove_dir(&partial);
@@ -651,9 +694,25 @@ pub(super) fn take_locked(
 /// Takes a set of `reason` and applies retention. Every pre-operation set (V2-D31)
 /// is taken through this, on a plain thread.
 pub fn take_set(layout: &Layout, reason: Reason, now: SystemTime) -> Result<BackupSet, Error> {
+    take_set_about(layout, reason, None, &[], now)
+}
+
+/// [`take_set`] whose manifest names what the operation is about, and whose retention
+/// also spares the sets in `protect` (the one a restore is reading).
+pub(super) fn take_set_about(
+    layout: &Layout,
+    reason: Reason,
+    subject: Option<Subject>,
+    protect: &[&str],
+    now: SystemTime,
+) -> Result<BackupSet, Error> {
     refuse_on_async_runtime()?;
     let _ops = ops_lock();
-    take_locked(layout, reason, now)
+    let set = create_set_about(layout, reason, subject, now)?;
+    let mut spared = vec![set.name.as_str()];
+    spared.extend(protect);
+    prune_locked(layout, &spared);
+    Ok(set)
 }
 
 /// Removes an unfinished `.partial` set and a `.removing` set whose deletion did
@@ -691,10 +750,14 @@ pub(super) fn prune_locked(layout: &Layout, protect: &[&str]) -> Vec<String> {
         else {
             continue;
         };
-        if !marker.may_delete(created) || check_copy(&set.path.join(LIBRARY_FILE)).is_err() {
+        // A set the user made is theirs to delete.
+        if reason == Reason::Manual
+            || !marker.may_delete(created)
+            || check_copy(&set.path.join(LIBRARY_FILE)).is_err()
+        {
             continue;
         }
-        if reason.is_daily() {
+        if reason == Reason::Daily {
             daily.push(set);
         } else {
             pre_operation.push(set);
@@ -736,6 +799,87 @@ fn delete_set(set: &BackupSet) -> Result<(), Error> {
     }
     fs::rename(&set.path, &removing).map_err(|error| Error::io(&set.path, error))?;
     fs::remove_dir_all(&removing).map_err(|error| Error::io(&removing, error))
+}
+
+/// Why the user may not delete a set (BK-D15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lock {
+    /// The newest set that restores, while no problem stands.
+    Newest,
+    /// From before the problem that stands (the degraded marker).
+    Problem,
+    /// A folder whose name is not a set's: not OxiTide's to delete.
+    Foreign,
+}
+
+/// The lock of each of `sets` (newest first), in their order. `restores` says whether a
+/// set would restore. While a problem stands only the sets from before it are locked: the
+/// newest one may hold the problem itself. A damaged set is deletable unless it is from
+/// before a problem, when nothing that might still help goes.
+pub(super) fn locks(
+    layout: &Layout,
+    sets: &[BackupSet],
+    restores: impl Fn(&BackupSet) -> bool,
+) -> Vec<Option<Lock>> {
+    let marker = super::retention_protection(layout);
+    let mut newest_found = false;
+    sets.iter()
+        .map(|set| {
+            let (Some(created), Some(_)) = (set.created_at, set.reason) else {
+                return Some(Lock::Foreign);
+            };
+            if marker != super::Protection::Absent {
+                return (!marker.may_delete(created)).then_some(Lock::Problem);
+            }
+            if !newest_found && restores(set) {
+                newest_found = true;
+                return Some(Lock::Newest);
+            }
+            None
+        })
+        .collect()
+}
+
+/// Deletes the set `name` for the user (BK-D16). A locked set is refused, whatever the
+/// caller believes: the locks are worked out again here, under the operations lock.
+pub(super) fn delete_named(
+    layout: &Layout,
+    name: &str,
+    restores: impl Fn(&BackupSet) -> bool,
+) -> Result<(), Error> {
+    refuse_on_async_runtime()?;
+    let _ops = ops_lock();
+    let sets = list_sets(layout);
+    let index = sets
+        .iter()
+        .position(|set| set.name == name)
+        .ok_or_else(|| Error::NoSet(name.to_owned()))?;
+    if let Some(lock) = locks(layout, &sets, restores)[index] {
+        return Err(Error::Locked(match lock {
+            Lock::Newest => "it is the newest backup that restores",
+            Lock::Problem => "it is from before the problem that stands",
+            Lock::Foreign => "OxiTide did not make this folder",
+        }));
+    }
+    delete_set(&sets[index])?;
+    tracing::info!(set = %name, "library backup set deleted by the user");
+    Ok(())
+}
+
+/// The bytes the files under `path` take. What cannot be read counts as nothing.
+pub(super) fn folder_bytes(path: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(path) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => folder_bytes(&entry.path()),
+            Ok(kind) if kind.is_file() => entry.metadata().map_or(0, |meta| meta.len()),
+            _ => 0,
+        })
+        .sum()
 }
 
 /// The rolling daily set (V2-D31). Taken once the newest daily set is at least a

@@ -11,6 +11,8 @@
   import ArtistGrid from "../lib/components/ArtistGrid.svelte";
   import ArtistIndex from "../lib/components/ArtistIndex.svelte";
   import ArtistRecord from "../lib/components/ArtistRecord.svelte";
+  import { findOrClosest } from "../lib/closestQuery";
+  import Corrected from "../lib/components/Corrected.svelte";
   import EmptyState from "../lib/components/EmptyState.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Loading from "../lib/components/Loading.svelte";
@@ -66,7 +68,14 @@
     mine && mine.name.toLowerCase().includes(query.trim().toLowerCase()) ? mine : null,
   );
 
-  const shown = $derived(visibleArtists(others, query, sortMode));
+  const matching = (text: string) => visibleArtists(others, text, sortMode);
+  /// The own profile answers what was typed too: then nothing was mistyped.
+  const found = $derived(
+    mineShown
+      ? { rows: matching(query), corrected: null }
+      : findOrClosest(query, matching, () => others.map((artist) => artist.name)),
+  );
+  const shown = $derived(found.rows);
   const indexOf = memoizedBy(
     (artist: Artist): IndexArtist => ({
       key: tidalDtoRef(artist.id),
@@ -179,6 +188,7 @@
       onchange={(value) => setSort(value as ArtistSort)}
     />
   </header>
+  {#if found.corrected !== null}<Corrected query={found.corrected} />{/if}
 
   <!-- The own card does not wait on the favorites: it holds its place (first,
        top left) over the loading or error line, and the grid fills in around

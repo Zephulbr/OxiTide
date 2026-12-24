@@ -8,5 +8,7 @@
   "taskbar.previous": "Předchozí",
   "taskbar.play": "Přehrát",
   "taskbar.pause": "Pozastavit",
-  "taskbar.next": "Další"
+  "taskbar.next": "Další",
+  "hotkey.volumeUp": "Zvýšit hlasitost",
+  "hotkey.volumeDown": "Snížit hlasitost"
 }

@@ -324,6 +324,7 @@
   <!-- A picture just changed here shows before TIDAL's record catches up. -->
   <ArtistHero
     artist={{ ...artist, picture: profilePicture.for(artist.id, artist.picture) }}
+    opens={id}
     {profile}
     kicker={mine ? "Your profile" : "Artist"}
     disabled={topTracks.length === 0}

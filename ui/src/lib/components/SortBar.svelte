@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { menu, type MenuItem } from "../menu.svelte";
+  import { menu, menuButton, type MenuItem } from "../menu.svelte";
   import { SORT_LABELS, type SortKey } from "../trackSort";
   import type { TrackView } from "../trackView.svelte";
   import Icon from "./Icon.svelte";
@@ -14,8 +14,7 @@
 
   const unused = $derived(keys.filter((key) => !view.levels.some((level) => level.key === key)));
 
-  function openAdd(event: MouseEvent) {
-    const opener = event.currentTarget as HTMLElement;
+  function openAdd(opener: HTMLElement) {
     const rect = opener.getBoundingClientRect();
     const first = view.levels.length === 0;
     const items: MenuItem[] = unused.map((key) => ({
@@ -40,7 +39,7 @@
 
 <div class="sort-bar" bind:this={root} role="group" aria-label={t("sort.label")}>
   {#if view.levels.length === 0}
-    <button class="quiet" type="button" onclick={openAdd} disabled={view.preparing || unused.length === 0}>
+    <button class="quiet" type="button" use:menuButton={openAdd} disabled={view.preparing || unused.length === 0}>
       <Icon name="arrow-up-down" size={14} /> {t("sort.label")}
     </button>
   {:else}
@@ -72,7 +71,7 @@
       </span>
     {/each}
     {#if unused.length > 0}
-      <button class="quiet" type="button" onclick={openAdd} disabled={view.preparing}>
+      <button class="quiet" type="button" use:menuButton={openAdd} disabled={view.preparing}>
         <Icon name="plus" size={14} /> {t("sort.add")}
       </button>
     {/if}

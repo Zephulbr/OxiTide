@@ -18,6 +18,10 @@ pub(super) const MIGRATIONS: &[Migration] = &[
         version: 2,
         sql: V2,
     },
+    Migration {
+        version: 3,
+        sql: V3,
+    },
 ];
 
 /// The schema version this build writes.
@@ -77,4 +81,11 @@ CREATE TABLE tag_health_ignores (
 pub(super) const V2: &str = r#"
 ALTER TABLE tag_health_ignores RENAME COLUMN album_ref TO subject;
 ALTER TABLE tag_health_ignores RENAME COLUMN issue TO kind;
+"#;
+
+/// Recently deleted (BK-D18). A deleted playlist keeps its row, its id and its entries,
+/// with the time it was deleted (Unix milliseconds, UTC); a live one has none. One row per
+/// id either way, so bringing a playlist back can never make a second copy of it.
+pub(super) const V3: &str = r#"
+ALTER TABLE playlists ADD COLUMN deleted_at INTEGER;
 "#;

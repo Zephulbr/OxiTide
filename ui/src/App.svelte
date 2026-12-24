@@ -60,7 +60,7 @@
   import MarkProblemDialog from "./lib/components/MarkProblemDialog.svelte";
   import { dismissBootScreen } from "./lib/bootScreen";
   import { perfHooks } from "./lib/perfHooks";
-  import { makeSyntheticTracks } from "./lib/perfFixture";
+  import { makeSyntheticTracks, mixQueues } from "./lib/perfFixture";
   import { errorMessage } from "./lib/errors";
   import { showConfigProblem } from "./lib/configProblem";
   import { menu } from "./lib/menu.svelte";
@@ -82,6 +82,7 @@
   import { createSleepTimer } from "./lib/sleepTimer.svelte";
   import { createAuthGate } from "./lib/authGate";
   import { createSourceGate, startSourceGate } from "./lib/sourceGate.svelte";
+  import { deletedPlaylists } from "./lib/deletedPlaylists.svelte";
   import { oxitidePlaylists } from "./lib/oxitidePlaylists.svelte";
   import { tagHealth } from "./lib/tagHealth.svelte";
   import { sources } from "./lib/sources.svelte";
@@ -111,7 +112,8 @@
   import { clearViewCache } from "./lib/viewCache";
   import { clearPlaylistCovers } from "./lib/playlistArt.svelte";
   import { legacyPlaylistSource, parseSavedPlayFrom, playSource, type SavedPlayFrom } from "./lib/playSource.svelte";
-  import { refSource, tidalDtoRef, type TrackRef } from "./lib/refs";
+  import { refSource, tidalDtoRef, type AlbumRef, type TrackRef } from "./lib/refs";
+  import { rowToQueueItem } from "./lib/rows";
   import { scrobbled } from "./lib/scrobbled.svelte";
   import { trackFlags } from "./lib/trackFlags.svelte";
   import { api, FAVORITE_CHANGED_EVENT, FIELD_MARK_REQUESTED_EVENT, SCROBBLE_AUTH_ERROR_EVENT, SCROBBLE_SCROBBLED_EVENT, WINDOW_MATERIAL_EVENT, trackToQueueItem, type AppGate, type FavoriteChange, type QueueItem, type RepeatMode, type SessionExpired, type StreamMeta, type WindowMaterial } from "./lib/api";
@@ -122,7 +124,8 @@
   import UpdateSheet from "./lib/components/UpdateSheet.svelte";
   import Welcome from "./lib/welcome/Welcome.svelte";
   import { WELCOME_MAJOR, type FeatureId } from "./lib/welcome/features";
-  import { openLocalSetup } from "./lib/localLibrary";
+  import { LIBRARY_PAGE } from "./lib/libraryPager.svelte";
+  import { LOCAL_SOURCE, openLocalSetup } from "./lib/localLibrary";
   import { arrangeRequest, outputMenuRequest } from "./lib/shellRequests.svelte";
 
   interface ExpiredSession {
@@ -642,8 +645,20 @@
       /// Load a synthetic queue the way a restored session does (paused, no
       /// fetch) and time it until the UI has applied the resulting state: the
       /// command, the engine's state broadcast, IPC and the reducer.
-      measureQueueLoad: async (count: number) => {
-        const items = makeSyntheticTracks(count).map(trackToQueueItem);
+      /// `mixed`: every second item is one of the Local library's (S7-mixed).
+      measureQueueLoad: async (count: number, mixed = false) => {
+        const local: QueueItem[] = [];
+        while (mixed && local.length < count / 2) {
+          const page = await api.libraryTracks(LOCAL_SOURCE, {
+            sort: "title",
+            direction: "ascending",
+            page: { offset: local.length, limit: LIBRARY_PAGE },
+          });
+          if (page.items.length === 0) return false;
+          local.push(...page.items.slice(0, count / 2 - local.length).map(rowToQueueItem));
+        }
+        const synthetic = makeSyntheticTracks(count - local.length).map(trackToQueueItem);
+        const items = mixQueues(synthetic, local);
         const started = performance.now();
         await api.restoreSession(items, 0, 0, false, "off");
         while (player.state.queue.length !== count) {
@@ -666,6 +681,21 @@
         input.value = String(start);
         input.dispatchEvent(new Event("input", { bubbles: true }));
         input.dispatchEvent(new Event("change", { bubbles: true }));
+        return true;
+      },
+      /// Local's Tracks page has every row and nothing is being prepared (S23).
+      listReady: () => perfHooks.listReady?.() ?? false,
+      /// Opens a Local album and times it until its tracks are on the page: the route,
+      /// the library's answer and the first frame with them (S23).
+      openLocalAlbum: async (id: string) => {
+        const started = performance.now();
+        nav.goto({ name: "album", id: id as AlbumRef });
+        while (perfHooks.shownAlbum?.() !== id) {
+          if (performance.now() - started > 10_000) return false;
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        }
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        perf.recordInteraction("album", performance.now() - started);
         return true;
       },
       setMode: (mode: UiMode) => appearance.setMode(mode),
@@ -825,7 +855,7 @@
   /// The Welcome screen's features this shell has a place for. Rack has no sidebar to arrange, and
   /// its amplifier has no output menu.
   const welcomeLandings = $derived<readonly FeatureId[]>(
-    appearance.rackShell ? ["music", "playlists"] : ["music", "sidebar", "connect", "playlists"],
+    appearance.rackShell ? ["music", "playlists", "mixes"] : ["music", "sidebar", "connect", "playlists", "mixes"],
   );
 
   /// The Welcome screen opened by itself and has closed: say where to find it again, once no dialog is
@@ -874,6 +904,9 @@
       case "playlists":
         playlistActions.openCreateOxitide();
         break;
+      case "mixes":
+        nav.goto({ name: "local-mixes" });
+        break;
     }
   }
 
@@ -900,6 +933,7 @@
     // OxiTide's own playlists depend on no source: the sidebar and the picker read them
     // from the start, even with TIDAL signed out (its pages are replaced by a sign-in).
     oxitidePlaylists.start();
+    deletedPlaylists.start();
     // The tag health count (the sidebar entry and Settings' card) is read from the start; the
     // backend answers empty while Local is off or not set up.
     tagHealth.start();

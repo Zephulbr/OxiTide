@@ -94,6 +94,15 @@ describe("Playlists: the filter box (issue #14)", () => {
     expect(tree.calls.filter((id) => id === "gym")).toHaveLength(1);
   });
 
+  it("forgives a typing mistake once every folder is in", async () => {
+    render(Playlists, props());
+    await screen.findByText("Morning Coffee");
+    await fireEvent.input(screen.getByLabelText("Search playlists"), { target: { value: "runing cofee" } });
+    await screen.findByText("Cardio · 3 tracks");
+    expect(screen.queryByText("Morning Coffee")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Showing results for Running Coffee");
+  });
+
   it("says when nothing matches", async () => {
     render(Playlists, props());
     await screen.findByText("Morning Coffee");

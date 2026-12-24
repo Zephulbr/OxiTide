@@ -8,5 +8,7 @@
   "taskbar.previous": "上一首",
   "taskbar.play": "播放",
   "taskbar.pause": "暫停",
-  "taskbar.next": "下一首"
+  "taskbar.next": "下一首",
+  "hotkey.volumeUp": "調高音量",
+  "hotkey.volumeDown": "調低音量"
 }

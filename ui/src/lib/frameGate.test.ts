@@ -60,6 +60,44 @@ describe("frameGate", () => {
     expect([frameDue(1033, 1000), frameDue(1033, 1000, 1000 / 30 - 1)]).toEqual([true, true]);
   });
 
+  /// How many of the frames a monitor of `hz` shows from `from` on are drawn, per
+  /// second, with rAF times rounded to whole ms as WebKit does.
+  function drawn(frameDue: (t: number) => boolean, hz: number, from: number, frames: number) {
+    let count = 0;
+    for (let i = 0; i < frames; i++) {
+      if (frameDue(Math.round(from + (i * 1000) / hz))) count += 1;
+    }
+    return (count * hz) / frames;
+  }
+
+  it("draws evenly near 60 fps on a fast monitor on Linux", async () => {
+    for (const [hz, fps] of [[120, 60], [144, 48], [165, 55], [240, 60]]) {
+      const frameDue = await load("linux");
+      drawn(frameDue, hz, 1000, 24);
+      const from = 1000 + (24 * 1000) / hz;
+      const due = Array.from({ length: 600 }, (_, i) => i).filter((i) => frameDue(Math.round(from + (i * 1000) / hz)));
+      const gaps = new Set(due.slice(1).map((at, i) => at - due[i]));
+      expect([...gaps], `${hz} Hz`).toEqual([hz / fps]);
+    }
+  });
+
+  it("keeps 30 fps at 60 and 75 Hz, and after moving to such a monitor", async () => {
+    for (const [hz, fps] of [[60, 30], [75, 25]]) {
+      expect(Math.abs(drawn(await load("linux"), hz, 1000, 600) - fps), `${hz} Hz`).toBeLessThan(2);
+    }
+    const frameDue = await load("linux");
+    drawn(frameDue, 165, 1000, 330);
+    drawn(frameDue, 60, 3010, 60);
+    expect(drawn(frameDue, 60, 4010, 600)).toBeCloseTo(30, 0);
+  });
+
+  it("does not change pace for a few late frames", async () => {
+    const frameDue = await load("linux");
+    drawn(frameDue, 165, 1000, 165);
+    drawn(frameDue, 60, 2000, 12);
+    expect(drawn(frameDue, 165, 2200, 30)).toBeGreaterThan(48);
+  });
+
   it("leaves the spin to CSS off Linux", async () => {
     const gatedSpin = await loadSpin();
     const frames = fakeFrames();

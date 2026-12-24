@@ -4,9 +4,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildArgs } from "./identity.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const PLACEHOLDERS = ["@PKGVER@", "@TAG@"];
+const PLACEHOLDERS = ["@PKGVER@", "@TAG@", "@IDENTITY@"];
 
 /// Arch pkgver for a vX.Y.Z[-pre] tag. pkgver may not contain "-", and the
 /// prerelease must sort before the release: vercmp has 1.0.0rc.1 < 1.0.0, but
@@ -28,7 +29,9 @@ export function renderPkgbuild(template, tag) {
   return template
     .replace(/\r\n/g, "\n")
     .replace("@PKGVER@", archPkgver(tag))
-    .replace("@TAG@", tag);
+    .replace("@TAG@", tag)
+    // A preview passes nothing: no trailing space either.
+    .replace(/ ?@IDENTITY@/, buildArgs(tag).map((arg) => ` ${arg}`).join(""));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

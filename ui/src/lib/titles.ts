@@ -16,6 +16,7 @@ const ROUTE_KEYS = {
   "local-tag-health": "route.tagHealth",
   "local-mixes": "route.mixes",
   "local-mix": "route.mix",
+  "deleted-playlists": "route.deletedPlaylists",
   later: "route.later",
   mixes: "route.mixes",
   profiles: "nav.profiles",

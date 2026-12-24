@@ -3,7 +3,8 @@
   import Icon from "../../lib/components/Icon.svelte";
   import { useRemote } from "../context";
   import type { RowTrack } from "../convert";
-  import { FILTER_MIN, filterRows, matchesThenRest } from "../filter";
+  import { FILTER_MIN, filterRows, findRows, matchesThenRest } from "../filter";
+  import Corrected from "./Corrected.svelte";
   import type { TrackPaging } from "../paged.svelte";
   import FilterBox from "./FilterBox.svelte";
   import Sentinel from "./Sentinel.svelte";
@@ -41,7 +42,9 @@
 
   const hasMore = $derived(!!paging && !paging.done);
   const filtered = $derived(query.trim() !== "");
-  const shown = $derived(filterRows(tracks, query));
+  /// A mistyped name is only taken for another one once every track is there to be it.
+  const found = $derived(hasMore ? { rows: filterRows(tracks, query), corrected: null } : findRows(tracks, query));
+  const shown = $derived(found.rows);
   /// Each row's place in the whole list: a stable key while the filter
   /// changes, so kept rows are not rebuilt (and do not replay their rise-in).
   const place = $derived(new Map(tracks.map((row, i) => [row, i])));
@@ -148,6 +151,7 @@
 </script>
 
 {#if showFilter}<FilterBox bind:value={query} label={t("filter.tracks")} />{/if}
+{#if found.corrected !== null}<Corrected query={found.corrected} />{/if}
 
 {#if shown.length > 0}
   <div class="actions">

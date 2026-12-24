@@ -149,7 +149,8 @@ pub fn import_if_needed(source: &Path, dest: &Path) -> Result<Option<ImportRepor
 /// Called before anything reads `config.toml`. Failures are logged and never
 /// block startup; the missing marker lets the next run try again.
 pub fn run_at_startup() {
-    if !crate::identity::IMPORTS_RELEASE_DATA {
+    // A perf run's own data root starts empty, whatever 1.x has.
+    if !crate::identity::IMPORTS_RELEASE_DATA || crate::perf::data_root().is_some() {
         return;
     }
     let (Some(dest), Some(source)) = (

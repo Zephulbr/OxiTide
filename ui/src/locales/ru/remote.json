@@ -133,6 +133,7 @@
   "filter.tracks": "Фильтр треков",
   "filter.clear": "Очистить фильтр",
   "filter.loadingAll": "Загрузка всех треков…",
+  "filter.corrected": "Показаны результаты по запросу {query}",
   "filter.noMatch": "Нет треков по запросу «{filter}»",
   "filter.albums": "Фильтр альбомов",
   "filter.artists": "Фильтр исполнителей",

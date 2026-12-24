@@ -8,5 +8,7 @@
   "taskbar.previous": "前へ",
   "taskbar.play": "再生",
   "taskbar.pause": "一時停止",
-  "taskbar.next": "次へ"
+  "taskbar.next": "次へ",
+  "hotkey.volumeUp": "音量を上げる",
+  "hotkey.volumeDown": "音量を下げる"
 }

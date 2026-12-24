@@ -158,7 +158,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   e("history-record", "storage", "settings.section.listeningHistory", "settings.historyRecord.label", "settings.keywords.historyRecord"),
   e("history-max", "storage", "settings.section.listeningHistory", "settings.historyMaxLabel", "settings.keywords.historyMax"),
   e("history-clear", "storage", "settings.section.listeningHistory", "settings.historyClear.label", "settings.keywords.historyClear"),
-  e("library-backups", "storage", "settings.section.libraryBackups", "settings.section.libraryBackups", "settings.keywords.libraryBackups"),
+  e("library-backups", "storage", "backups.title", "backups.title", "settings.keywords.libraryBackups"),
 
   e("close-to-tray", "system", "settings.section.windowAndStartup", "settings.closeToTray.label", "settings.keywords.closeToTray"),
   e("start-mini", "system", "settings.section.windowAndStartup", "settings.startMini.label", "settings.keywords.startMini"),
