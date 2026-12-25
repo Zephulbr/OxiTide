@@ -1,7 +1,7 @@
 # Contributing to OxiTide
 
-OxiTide is an unofficial TIDAL desktop client maintained by one person, mostly for personal
-use. Bug reports, translations and small fixes are welcome.
+OxiTide is a music player for TIDAL (as an unofficial client) and your own files, maintained by
+one person, mostly for personal use. Bug reports, translations and small fixes are welcome.
 
 - **Bugs and ideas:** open an issue on GitHub (github.com/Zephulbr/OxiTide). Include your
   OS, the OxiTide version (Settings → System → Updates) and what you did.
