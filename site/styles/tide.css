@@ -25,6 +25,7 @@
    with the glide itself, so it costs no restyle of its own. */
 [data-gliding="slow"] { --glide: 5s; }
 /* The rooms. */
+[data-room="tapes"], [data-bd="tapes"]   { --room: #0b0e1d; --glow: #2f3c80; --acc: #aab8f5; --tert: #f3c9a0; }
 [data-room="slack"], [data-bd="slack"]   { --room: #0b1715; --glow: #1f5a52; --acc: #9fdcc9; --tert: #e8dfb2; }
 [data-room="ferry"], [data-bd="ferry"]   { --room: #150912; --glow: #6a2348; --acc: #f4ac86; --tert: #ffd9a0; }
 [data-room="sodium"], [data-bd="sodium"] { --room: #120c06; --glow: #6a4512; --acc: #f2b44d; --tert: #ffd27a; }

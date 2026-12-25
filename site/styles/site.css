@@ -209,8 +209,8 @@ main, header, footer { position: relative; z-index: 1; }
 /* Closed, the queue's bars rest. */
 .queue:not(.open) .eq i { animation-play-state: paused; }
 /* Off screen (script sets [data-off] on the section), a section's endless
-   motions rest: its records, its bars, the crossfade playhead. */
-[data-off] :is(.disc, .eqs i, .playhead) { animation-play-state: paused; }
+   motions rest: its records, its bars, the crossfade playhead, the drive. */
+[data-off] :is(.disc, .eqs i, .playhead, .pulse, .led) { animation-play-state: paused; }
 
 /* Sections */
 .stage { position: relative; padding: 150px 0 70px; }
@@ -270,6 +270,113 @@ details.more .in b { color: var(--ink); }
 .dots { display: flex; gap: 10px; justify-content: center; margin-top: 6px; }
 .dots li { width: 34px; height: 4px; border-radius: 2px; background: color-mix(in oklab, var(--ink) 20%, transparent); cursor: pointer; transition: background .4s, width .4s; }
 .dots li.on { background: var(--acc); width: 56px; }
+
+/* Your music (2026-12-25): one of OxiTide's playlists, with tracks from TIDAL
+   and from files, and the USB drive some of them are on. The rows play in
+   turn; pull the plug and the drive's rows wait for it, as in the app. The
+   playlist is solid, so the plug's tip goes in behind its edge; the drive has
+   colours of its own (nothing on it glides). Transform and opacity only. */
+#music > .wrap { width: min(1080px, 100vw - 64px); }
+.mus { margin-top: 70px; }
+.mus-b { --wire: 104px; display: grid; grid-template-columns: minmax(0, 1fr) 300px; column-gap: var(--wire); }
+.mus-pl { position: relative; z-index: 1; padding: 18px 10px 10px; border-radius: 18px; background: color-mix(in oklab, var(--room) 91%, var(--ink)); box-shadow: 0 30px 70px rgba(0,0,0,.35), inset 0 0 0 1px var(--line); }
+.mus-hd { display: flex; align-items: center; gap: 16px; padding: 0 12px 16px; }
+.mus-mos { flex: none; display: grid; grid-template-columns: 1fr 1fr; width: 64px; height: 64px; border-radius: 8px; overflow: hidden; box-shadow: 0 8px 18px rgba(0,0,0,.35); }
+.mus-hd small { display: block; font: 700 11px var(--disp); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+.mus-hd b { display: block; font: 800 22px/1.2 var(--disp); letter-spacing: -.02em; }
+.mus-hd .ct { display: block; font-size: 13.5px; color: var(--ink-3); }
+.mus-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto 48px; align-items: center; column-gap: 14px; width: 100%; padding: 8px 12px 8px 10px; border: 0; border-radius: 10px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; transition: background-color .25s; }
+.mus-row > .cover { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 6px; }
+.mus-row .eqs { display: none; }
+.mus-row .tt { min-width: 0; }
+.mus-row .tt > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mus-row .tt b { display: block; font: 700 16px/1.3 var(--disp); letter-spacing: -.005em; transition: color .25s; }
+.mus-row .tt small { display: block; font-size: 13px; color: var(--ink-3); }
+/* Where a track comes from: a small tag, as the site's badges are drawn. */
+.mus-row .src { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px 4px 8px; border: 1px solid var(--line); border-radius: 7px; font: 700 12px/1.4 var(--disp); color: var(--ink-2); white-space: nowrap; }
+.mus-row .src svg { flex: none; width: 14px; height: 14px; color: var(--acc); }
+.mus-row[data-src="usb"] .src svg { color: var(--tert); }
+.mus-row .off { display: none; }
+.mus-row .tm { text-align: right; font: 500 13.5px var(--sans); font-variant-numeric: tabular-nums; color: var(--ink-3); }
+.mus-row:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.mus-row:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
+.mus-row.on { background: color-mix(in oklab, var(--acc) 15%, transparent); }
+.mus-row.on b { color: var(--acc); }
+.mus-row.on > .cover::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: rgba(8,10,22,.62); }
+.mus-row.on .eqs { position: relative; display: flex; height: 16px; }
+/* Its drive is away: the row dims and says so (the app's own word). */
+.mus-row > * { transition: opacity .35s; }
+.mus-row.away { cursor: default; background: none; }
+.mus-row.away > :not(.src) { opacity: .38; }
+.mus-row.away .src { border-style: dashed; color: var(--ink-3); }
+.mus-row.away .nm { display: none; } .mus-row.away .off { display: inline; }
+.mus-row.away .src svg { opacity: .5; }
+/* The socket on the playlist's edge, and the cable that goes into it. */
+.mus-port { position: absolute; z-index: 1; right: -5px; top: 50%; width: 10px; height: 34px; margin-top: -17px; border-radius: 4px; background: #04060d; box-shadow: 0 0 0 1px rgba(255,255,255,.16); }
+/* The case is level with the socket; its words hang under it. */
+.mus-drv { position: relative; display: grid; grid-template-rows: 1fr auto 1fr; }
+.mus-pull { grid-row: 2; position: relative; transition: transform .7s cubic-bezier(.2,.8,.2,1); }
+.mus-drv.out .mus-pull { transform: translateX(34px); }
+.mus-wire { position: absolute; right: 100%; top: 50%; width: var(--wire); height: 0; }
+.mus-wire i { position: absolute; }
+.mus-wire .tip { left: -9px; top: -6px; width: 18px; height: 12px; border-radius: 3px 0 0 3px; background: linear-gradient(#eef0f6, #9aa1b6 70%, #7a8198); }
+.mus-wire .plug { left: 8px; top: -12px; width: 34px; height: 24px; border-radius: 6px; background: linear-gradient(#59649c, #2b345f 55%, #1d2444); box-shadow: 0 6px 12px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.2); }
+.mus-wire .cord { left: 38px; right: -4px; top: -4px; height: 8px; border-radius: 0; background: linear-gradient(#4a558a, #262e54 60%, #171d38); }
+/* What the drive sends while one of its tracks plays. */
+.mus-wire .pulse { left: 42px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: var(--tert); box-shadow: 0 0 10px 2px color-mix(in oklab, var(--tert) 70%, transparent); opacity: 0; }
+.mus-drv.busy .pulse { animation: mus-send 1.3s linear infinite; }
+@keyframes mus-send { 0% { transform: translateX(62px); opacity: 0; } 18%, 82% { opacity: 1; } 100% { transform: translateX(0); opacity: 0; } }
+/* The drive: a moulded case, a paper label, a light. */
+.mus-ssd { position: relative; z-index: 1; aspect-ratio: 300 / 190; border-radius: 26px; background: linear-gradient(150deg, #46518a, #262f5a 46%, #181e3c); box-shadow: 0 28px 54px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.24), inset 0 -3px 8px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.06); }
+.mus-ssd::before { content: ""; position: absolute; top: 26px; bottom: 58px; right: 24px; width: 30px; border-radius: 4px; background: repeating-linear-gradient(rgba(0,0,0,.42) 0 3px, rgba(255,255,255,.07) 3px 4px, transparent 4px 10px); }
+.mus-ssd .lab { position: absolute; left: 24px; top: 26px; bottom: 26px; right: 76px; display: flex; flex-direction: column; justify-content: space-between; padding: 13px 15px 14px; border-radius: 5px; background: linear-gradient(#e8955f, #e8955f) 0 46px / 100% 5px no-repeat, #f3e9d8; color: #1b2142; transform: rotate(-1.2deg); box-shadow: 0 3px 7px rgba(0,0,0,.35); }
+.mus-ssd .lab b { font: 800 20px/1.15 var(--disp); letter-spacing: -.02em; }
+.mus-ssd .lab small { font: 700 10.5px/1.6 var(--disp); letter-spacing: .03em; color: rgba(27,33,66,.72); }
+.mus-ssd .led { position: absolute; right: 35px; bottom: 30px; width: 9px; height: 9px; border-radius: 50%; background: #8fe3b0; box-shadow: 0 0 12px 1px #6fd79a; transition: opacity .3s; }
+.mus-drv.busy .led { animation: mus-led .42s steps(2, jump-none) infinite alternate; }
+@keyframes mus-led { from { opacity: 1; } to { opacity: .35; } }
+.mus-drv.out .led { opacity: .12; }
+.mus-st { grid-row: 3; align-self: start; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 22px; }
+.mus-st b { display: block; font: 800 15px/1.3 var(--disp); }
+.mus-st span { display: block; min-height: 2.9em; font-size: 13px; line-height: 1.45; color: var(--ink-3); }
+.mus-st button { flex: none; align-self: flex-start; padding: 8px 16px; border-radius: 999px; border: 1px solid color-mix(in oklab, var(--acc) 45%, transparent); background: none; font: 700 13.5px/1.6 var(--disp); color: var(--ink); white-space: nowrap; cursor: pointer; transition: background-color .25s, border-color .25s; }
+.mus-st button:hover { border-color: var(--acc); background: color-mix(in oklab, var(--acc) 14%, transparent); }
+.mus-st button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+/* Narrower: the drive goes under the playlist, its cable up into it. */
+@media (max-width: 960px) {
+  .mus-b { --wire: 58px; grid-template-columns: minmax(0, 1fr); row-gap: var(--wire); justify-items: center; }
+  .mus-pl { width: 100%; }
+  .mus-port { right: auto; left: 50%; top: auto; bottom: -5px; width: 34px; height: 10px; margin: 0 0 0 -17px; }
+  .mus-drv { width: min(300px, 100%); grid-template-rows: auto auto; }
+  .mus-pull { grid-row: 1; } .mus-st { grid-row: 2; }
+  .mus-drv.out .mus-pull { transform: translateY(18px); }
+  .mus-wire { right: auto; left: 50%; top: auto; bottom: 100%; width: 0; height: var(--wire); }
+  .mus-wire .tip { left: -6px; top: -9px; width: 12px; height: 18px; border-radius: 3px 3px 0 0; background: linear-gradient(90deg, #eef0f6, #9aa1b6 70%, #7a8198); }
+  .mus-wire .plug { left: -12px; top: 8px; width: 24px; height: 28px; }
+  .mus-wire .cord { left: -4px; right: auto; top: 32px; bottom: -4px; width: 8px; height: auto; background: linear-gradient(90deg, #4a558a, #262e54 60%, #171d38); }
+  .mus-wire .pulse { left: -3px; top: 36px; }
+  .mus-drv.busy .pulse { animation-name: mus-send-up; }
+  .mus-st { margin-top: 38px; }
+}
+@keyframes mus-send-up { 0% { transform: translateY(22px); opacity: 0; } 18%, 82% { opacity: 1; } 100% { transform: translateY(0); opacity: 0; } }
+@media (max-width: 640px) {
+  .mus { margin-top: 0; }
+  .mus-pl { padding: 14px 6px 8px; }
+  .mus-hd { padding: 0 8px 12px; gap: 14px; }
+  .mus-mos { width: 56px; height: 56px; }
+  /* The tag takes the artist's line. */
+  .mus-row { grid-template-columns: 44px minmax(0, 1fr) auto; column-gap: 12px; padding: 7px 8px; }
+  .mus-row > .cover { grid-row: 1 / 3; }
+  .mus-row .tt { grid-area: 1 / 2; align-self: end; }
+  .mus-row .tt b { font-size: 15px; }
+  .mus-row .tt small { display: none; }
+  .mus-row .src { grid-area: 2 / 2; justify-self: start; align-self: start; margin-top: 2px; padding: 0; border: 0; font-size: 12px; }
+  .mus-row .tm { grid-area: 1 / 3 / 3 / 4; font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mus-pull, .mus-row > * { transition: none; }
+  .mus-drv.busy .pulse, .mus-drv.busy .led { animation: none; }
+}
 
 /* Sound at the width of the rest of the page (the looks' frame), not the
    full 1280 wrap. */
@@ -877,7 +984,7 @@ code { font: 500 .88em ui-monospace, Consolas, monospace; background: color-mix(
      Looks uses a timeline on its scroller, since its frame is sticky. */
   @supports (animation-timeline: view()) {
     @media (prefers-reduced-motion: no-preference) {
-      :is(#sound, #remote, #extras, #install) > .stage, .foot .wrap {
+      :is(#music, #sound, #remote, #extras, #install) > .stage, .foot .wrap {
         animation: pull-up linear both; animation-timeline: view(); animation-range: cover 0px cover 60svh;
       }
       .lk-scroll { view-timeline: --lk block; }
@@ -949,6 +1056,7 @@ button.dl-row { width: 100%; font: inherit; color: inherit; text-align: left; cu
      drift. The glow blends normally, and the overlay grain (hardly visible
      on these colours) is left out; the specks stay. */
   .backdrop .bd { filter: none; animation: none; }
+  .backdrop .bd.art-tapes { background-image: url("../assets/covers/soft/home-tapes.webp"); }
   .backdrop .bd.art-slack { background-image: url("../assets/covers/soft/slack-water.webp"); }
   .backdrop .bd.art-ferry { background-image: url("../assets/covers/soft/night-ferry.webp"); }
   .backdrop .bd.art-sodium { background-image: url("../assets/covers/soft/sodium-lights.webp"); }
