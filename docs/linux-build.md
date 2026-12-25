@@ -163,9 +163,8 @@ survives a restart and the notice is absent.
 ## Packaging
 
 `crates/oxitide-app/tauri.linux.conf.json` (merged only on Linux) sets the bundle
-targets to `deb` + `AppImage`, sets `license = "AGPL-3.0-or-later"`, replaces the
-base long description (which says "for Windows"), adds `libasound2`, `xdg-utils`,
-and `desktop-file-utils` to the deb `Depends` (Tauri appends
+targets to `deb` + `AppImage`, sets `license = "AGPL-3.0-or-later"`, adds
+`libasound2`, `xdg-utils`, and `desktop-file-utils` to the deb `Depends` (Tauri appends
 `libwebkit2gtk-4.1-0` and `libgtk-3-0` automatically), recommends
 `xdg-desktop-portal | zenity` for the file dialogs, and points at
 `linux/oxitide.desktop.hbs` (app-dir-relative, resolved after the CLI chdirs to

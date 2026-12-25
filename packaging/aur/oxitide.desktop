@@ -2,7 +2,7 @@
 Type=Application
 Name=OxiTide
 GenericName=Music Player
-Comment=Unofficial TIDAL desktop client
+Comment=Unofficial TIDAL client and player for your own music files
 Exec=oxitide %u
 Icon=oxitide
 Terminal=false

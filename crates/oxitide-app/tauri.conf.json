@@ -51,8 +51,8 @@
     "publisher": "OxiTide",
     "copyright": "AGPL-3.0-or-later",
     "category": "Music",
-    "shortDescription": "Unofficial TIDAL desktop client",
-    "longDescription": "OxiTide Preview is an unofficial TIDAL desktop client for Windows with bit-perfect playback, a streaming cache, and a native Tauri UI.",
+    "shortDescription": "Unofficial TIDAL client and player for your own music files",
+    "longDescription": "OxiTide Preview plays TIDAL and the music files on your own drives, with bit-perfect output. Either one is enough on its own. It is an unofficial client, not affiliated with TIDAL.",
     "icon": [
       "icons/preview/32x32.png",
       "icons/preview/128x128.png",
