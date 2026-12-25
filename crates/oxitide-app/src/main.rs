@@ -354,7 +354,8 @@ fn main() {
 
     // A release build without its config overlay would carry the preview
     // identifier while writing the 1.x data root: refuse to start.
-    let context = tauri::generate_context!();
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+    let mut context = tauri::generate_context!();
     if context.config().identifier != identity::IDENTIFIER
         || context.config().product_name.as_deref() != Some(identity::PRODUCT_NAME)
     {
@@ -365,6 +366,8 @@ fn main() {
             identity::PRODUCT_NAME
         );
     }
+    #[cfg(target_os = "linux")]
+    linux::chrome::init(&mut context, state.config().ui.title_bar);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -883,7 +886,9 @@ fn main() {
             commands::get_config_problem,
             commands::open_config_folder,
             commands::pick_cache_dir,
-            commands::get_custom_titlebar,
+            commands::get_window_chrome,
+            commands::set_title_bar,
+            commands::show_window_menu,
             commands::set_snap_target,
             commands::get_logs_dir,
             commands::open_logs_folder,

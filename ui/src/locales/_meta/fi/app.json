@@ -559,6 +559,16 @@
     "source": "d7132b12",
     "draft": "cee0367b"
   },
+  "settings.titleBar.label": {
+    "status": "machine",
+    "source": "11bca4ac",
+    "draft": "4161fb02"
+  },
+  "settings.titleBar.description": {
+    "status": "machine",
+    "source": "1b3b3a33",
+    "draft": "7a39a52c"
+  },
   "settings.playerBarStyle.label": {
     "status": "machine",
     "source": "c83f550d",
@@ -1964,6 +1974,21 @@
     "source": "fc457d42",
     "draft": "45cb6666"
   },
+  "settings.opt.titleBar.auto": {
+    "status": "machine",
+    "source": "02862497",
+    "draft": "06815bcc"
+  },
+  "settings.opt.titleBar.oxitide": {
+    "status": "machine",
+    "source": "a85fd5f8",
+    "draft": "a85fd5f8"
+  },
+  "settings.opt.titleBar.system": {
+    "status": "machine",
+    "source": "6725e7bb",
+    "draft": "de2ea1a2"
+  },
   "settings.opt.analyzer.auto": {
     "status": "machine",
     "source": "02862497",
@@ -2618,6 +2643,11 @@
     "status": "machine",
     "source": "bdafffd8",
     "draft": "be0e918a"
+  },
+  "settings.keywords.titleBar": {
+    "status": "machine",
+    "source": "7850fc03",
+    "draft": "8c4f60aa"
   },
   "settings.keywords.playerBarStyle": {
     "status": "machine",

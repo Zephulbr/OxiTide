@@ -299,6 +299,10 @@ pub fn mini_stash_after<E>(
 /// logical ones; stored that way, a scale change restored the wrong size.
 #[cfg(target_os = "linux")]
 fn stored_extent(window: &WebviewWindow, size: PhysicalSize<u32>) -> (u32, u32) {
+    // Under our own title bar tao's size includes the shadow (LX, F7).
+    if let Some(content) = crate::linux::chrome::content_size(window) {
+        return content;
+    }
     let logical = size.to_logical::<f64>(window.scale_factor().unwrap_or(1.0));
     (logical.width.round() as u32, logical.height.round() as u32)
 }
@@ -319,10 +323,20 @@ fn stored_size(width: u32, height: u32) -> Size {
     Size::Physical(PhysicalSize::new(width, height))
 }
 
+/// Where the window is, as [`apply_geometry`] takes it. Under our own title bar on Linux
+/// tao's position includes the shadow.
+fn position(window: &WebviewWindow) -> Option<PhysicalPosition<i32>> {
+    #[cfg(target_os = "linux")]
+    if let Some((x, y)) = crate::linux::chrome::position(window) {
+        return Some(PhysicalPosition::new(x, y));
+    }
+    window.outer_position().ok()
+}
+
 /// Read the live window geometry for the pre-mini stash.
 pub fn read_geometry(window: &WebviewWindow) -> tauri::Result<FullGeometry> {
     let (width, height) = stored_extent(window, window.inner_size()?);
-    let position = window.outer_position().ok();
+    let position = position(window);
     Ok(FullGeometry {
         width,
         height,
@@ -444,7 +458,7 @@ pub fn capture(window: &WebviewWindow, config: &mut Config) {
     if window.is_minimized().unwrap_or(false) {
         return;
     }
-    if let Ok(position) = window.outer_position() {
+    if let Some(position) = position(window) {
         config.ui.window_x = Some(position.x);
         config.ui.window_y = Some(position.y);
     }

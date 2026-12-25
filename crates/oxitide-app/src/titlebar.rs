@@ -1,6 +1,6 @@
-//! Custom window chrome. On Windows the main window runs undecorated and the UI
-//! draws its own caption buttons (`ui/src/lib/components/WindowControls.svelte`)
-//! and drag band; other platforms keep the system frame.
+//! Custom window chrome: the UI draws the caption buttons
+//! (`ui/src/lib/components/WindowControls.svelte`) and the drag band. On Windows the main
+//! window runs undecorated for it; on Linux `linux/chrome.rs` decides and makes the window.
 //!
 //! Windows 11 only opens the Snap Layouts flyout when the window answers
 //! `WM_NCHITTEST` with `HTMAXBUTTON`, and the WebView2 child swallows every hit
@@ -12,7 +12,7 @@
 //! `None` to hide it (mini player). Approach adapted from tauri-plugin-frame
 //! (MIT).
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The HTML maximize button's box in CSS pixels. `right` is the distance from
 /// the window's right edge to the button's left edge.
@@ -39,15 +39,88 @@ fn overlay_rect(target: SnapTarget, client_width: i32, dpi: u32) -> (i32, i32, i
     )
 }
 
-/// Whether this platform uses the custom chrome.
-pub fn custom() -> bool {
-    cfg!(windows)
+/// Who draws the title bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(windows, allow(dead_code))]
+pub enum Bar {
+    System,
+    /// The UI: a drag band and caption buttons.
+    Custom,
+    /// Nobody: a tiling compositor's window.
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CaptionButton {
+    Minimize,
+    Maximize,
+    Close,
+}
+
+/// What a click on the title bar does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(windows, allow(dead_code))]
+pub enum BarClick {
+    None,
+    Maximize,
+    Minimize,
+    /// The window manager's menu.
+    Menu,
+}
+
+/// The title bar as the UI draws it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WindowChrome {
+    pub bar: Bar,
+    /// The buttons at each end, in order.
+    pub left: Vec<CaptionButton>,
+    pub right: Vec<CaptionButton>,
+    pub double_click: BarClick,
+    pub right_click: BarClick,
+    /// The maximize button reports its place for Windows' Snap Layouts.
+    pub snap: bool,
+    /// The user's choice where there is one (Linux).
+    pub setting: Option<crate::config::TitleBar>,
+}
+
+/// Emitted with a [`WindowChrome`] when the desktop's title bar settings change (Linux).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub const CHROME_EVENT: &str = "window_chrome";
+
+/// The title bar in this run. Main thread only.
+pub fn chrome(setting: crate::config::TitleBar) -> WindowChrome {
+    #[cfg(target_os = "linux")]
+    return crate::linux::chrome::chrome(setting);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = setting;
+        use CaptionButton::*;
+        WindowChrome {
+            bar: if cfg!(windows) {
+                Bar::Custom
+            } else {
+                Bar::System
+            },
+            left: Vec::new(),
+            right: vec![Minimize, Maximize, Close],
+            double_click: BarClick::Maximize,
+            right_click: BarClick::None,
+            snap: cfg!(windows),
+            setting: None,
+        }
+    }
 }
 
 #[cfg(windows)]
 pub use imp::{install, set_target};
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub use crate::linux::chrome::install;
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn install(_window: &tauri::WebviewWindow) {}
 
 #[cfg(not(windows))]

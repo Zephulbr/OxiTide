@@ -1,7 +1,7 @@
 # Linux: a native feel, the desktop's colours, glass (design)
 
 - **Date:** 2026-12-24
-- **Status:** Approved (owner's go, 2026-12-24). Track A is built (2026-12-24); the rest waits for 2.1.
+- **Status:** Approved (owner's go, 2026-12-24). Track A is in 2.0, track B is built for 2.1 (both 2026-12-24); C and D are to come.
 - **Owner:** V
 - **Scope:** the desktop app on Linux, on `release/2.x`. 1.x, Windows' behaviour and the phone remote do not
   change.
@@ -102,8 +102,8 @@ How the window is made (F6, F7):
   builder runs). A later switch is too late on Wayland
   ([report](https://github.com/unslothai/unsloth/pull/15568)).
 - `stored_extent` and `note_resized` read `gtk_window_get_size` on Linux, never the widget's or tao's size.
-- Corners: the page is square over GTK's rounded frame. Track B starts with a small test of rounding the page itself
-  (`border-radius` on the root over a see-through window). If that costs frames, the corners stay square.
+- Corners: GTK cuts them out after the page has drawn and puts the shadow back behind them, with the theme's radius.
+  The page stays opaque. (Rounding the page itself needs a see-through webview, and showed the window's grey there.)
 - The update badge sits beside the buttons on whichever side they are; with no bar it is the sidebar's card, as with
   the system frame today.
 
@@ -240,7 +240,8 @@ fit, and the config read by 2.0's parser.
 ## 8. Risks
 
 - **The empty title bar relies on GTK 3's behaviour** and on Tauri setting nothing over it. *System* in the setting is
-  the way back.
+  the way back. GTK draws the shadow itself then, which costs the app process some CPU while the page moves
+  (`plans/notes/2026-12-24-linux-window-smoke.md`).
 - **A Wayland mistake ends the app,** since our objects share GTK's connection. That is why LX-D19 is last, on its own,
   and off unless Glass is on.
 - **Portals differ.** Each is asked once, with a limit where no dialog is involved, off the main thread, and failure
