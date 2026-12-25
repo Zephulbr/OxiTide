@@ -1177,7 +1177,7 @@
                     {#if mode === "rack"}
                       <MiniRack />
                     {:else}
-                      <MiniWindow look={{ mode, tone: appearance.instrumentTone, theme: appearance.resolvedTheme }} />
+                      <MiniWindow look={{ mode, tone: appearance.instrumentTone, theme: appearance.chosenTheme }} />
                     {/if}
                   {/snippet}
                 </PictureTiles>
@@ -1186,7 +1186,7 @@
                 <!-- The tones are the dark theme's, so the tiles are dark in the light one too. -->
                 <SettingRow
                   id="studio-tone" label={t("settings.studioTone.label")}
-                  description={appearance.resolvedTheme === "light" ? t("settings.studioTone.lightHelp") : undefined}
+                  description={appearance.chosenTheme === "light" ? t("settings.studioTone.lightHelp") : undefined}
                   stacked
                 >
                   <PictureTiles

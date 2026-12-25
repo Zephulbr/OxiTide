@@ -148,6 +148,12 @@
   .window[data-sample] {
     transition: none;
   }
+  /* A dark look on a light page (the Tone tiles): the page's cover colours are tuned as dark ink
+     on paper, so its covers would sink into the room. The same hues, lit for a dark one. */
+  :global([data-theme="light"]) .window[data-theme="dark"] {
+    --accent: oklch(from var(--dyn-primary) max(l, 0.74) c h);
+    --quality-tier: oklch(from var(--dyn-tertiary) max(l, 0.7) c h);
+  }
   /* The changed part: at once, then a slow fade (each part's `box-shadow` carries the tint). */
   .window[data-lit="bar"] .bar,
   .window[data-lit="queue"] .queue,

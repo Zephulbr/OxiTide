@@ -389,7 +389,7 @@
       linear-gradient(var(--suggest-fill), var(--suggest-fill)) padding-box,
       var(--edge-lit) border-box;
     backdrop-filter: blur(var(--glass-blur));
-    box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
+    box-shadow: 0 6px 18px rgb(var(--drop-ink) / calc(0.4 * var(--drop-depth)));
   }
   .suggest-head {
     display: flex;

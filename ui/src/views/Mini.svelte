@@ -255,7 +255,7 @@
   .sheet-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.35);
+    background: rgb(var(--drop-ink) / calc(0.35 * var(--drop-depth)));
     z-index: 10;
   }
   .queue-sheet {

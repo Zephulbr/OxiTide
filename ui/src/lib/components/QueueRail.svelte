@@ -883,10 +883,10 @@
     --row-wash: var(--surface-2);
   }
   .q-row.current {
-    --row-wash: color-mix(in srgb, var(--accent) 18%, transparent);
+    --row-wash: color-mix(in srgb, var(--accent) var(--row-now), transparent);
   }
   .q-row.current:hover {
-    --row-wash: color-mix(in srgb, var(--accent) 24%, transparent);
+    --row-wash: color-mix(in srgb, var(--accent) var(--row-now-hover), transparent);
   }
   .q-row.played .thumb,
   .q-row.played .text,
@@ -1116,7 +1116,7 @@
     /* No backdrop-filter: the ghost lives inside the queue's glass, and nested
        glass is dropped by Chromium (and barred by the motion rules); the
        opaque float veil carries it. */
-    box-shadow: 0 14px 32px rgb(0 0 0 / 0.45);
+    box-shadow: 0 14px 32px rgb(var(--drop-ink) / calc(0.45 * var(--drop-depth)));
     transform: scale(1.02);
     pointer-events: none;
   }

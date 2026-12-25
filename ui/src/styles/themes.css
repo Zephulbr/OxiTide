@@ -6,12 +6,12 @@
   /* Warm paper counterpart to Warm Graphite (foundation §4.4). */
   --bg: #f6f1ea;
   --text: #2a211a;
-  --text-muted: #665a4f;
+  --text-muted: #54483d;
   --accent-brand: #2a211a;
   --on-accent-brand: #ffffff;
-  --danger: #b3261e;
-  --success: #1e6b3a;
-  --warning: #8a5a00;
+  --danger: #a0221b;
+  --success: #1b5f34;
+  --warning: #734b00;
 
   /* Static fallbacks for cleared inline --dyn-* values (Review Focus 4). */
   --dyn-primary: #2a211a;
@@ -33,15 +33,29 @@
   --shadow-raised:
     inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 1px rgb(42 33 26 / 0.2), 0 2px 6px rgb(42 33 26 / 0.14),
     inset 0 0 0 1px rgba(42, 33, 26, 0.06);
-  --edge-lit: linear-gradient(135deg, rgba(255, 255, 255, 0.85), rgba(42, 33, 26, 0.05) 45%, rgba(42, 33, 26, 0.18));
+  --edge-lit: linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.35) 45%, rgba(42, 33, 26, 0.12));
   --lip: rgba(255, 255, 255, 0.9);
-  --inset-deep: rgb(42 33 26 / 0.2);
-  --well-deep: rgba(42, 33, 26, 0.1);
-  --glass-fill: rgba(250, 246, 240, 0.6);
+  --inset-deep: rgb(42 33 26 / 0.18);
+  --well-deep: rgba(255, 253, 249, 0.55);
+  --glass-fill: rgba(250, 246, 240, 0.8);
   --shadow-glass:
     inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 0 0 1px rgba(42, 33, 26, 0.06), 0 1px 1px rgb(42 33 26 / 0.22),
     0 4px 10px rgb(42 33 26 / 0.14), 0 20px 44px rgb(42 33 26 / 0.22);
   --glare-alpha: 0.10;
+  --drop-ink: 42 33 26;
+  --drop-depth: 0.55;
+  --lit-tint-from: 20%;
+  --lit-tint-to: 10%;
+  --hero-tint-alpha: 0.26;
+  --hero-photo-alpha: 0.24;
+  --cover-veil: rgba(246, 241, 234, 0.72);
+  --text-soft: color-mix(in srgb, var(--text) 74%, transparent);
+  --quiet-alpha: 0.92;
+  --modal-dim: rgb(42 33 26 / 0.36);
+  --toast-fill: var(--surface-float);
+  /* The accent is on the text's side here, so the same wash costs its row more contrast. */
+  --row-now: 14%;
+  --row-now-hover: 19%;
   --grain-alpha: 0.025;
   --shadow-panel: 0 1px 2px rgb(42 33 26 / 0.1), 0 8px 22px rgb(42 33 26 / 0.12);
   --shadow-cover: 0 1px 3px rgb(42 33 26 / 0.2), 0 8px 18px rgb(42 33 26 / 0.16);
@@ -51,16 +65,21 @@
   --link-wash-a: 0.8;
   --folder-l: 0.55;
   --folder-c: 0.14;
-  --source-tidal: #12839a;
-  --source-local: #a8621f;
+  --source-tidal: #0e7489;
+  --source-local: #985718;
 
   --room-top: #efe9e0;
-  --scrim-top: rgba(246, 241, 234, 0.55);
-  --scrim-bottom: rgba(246, 241, 234, 0.78);
+  /* Thicker than the dark pair: muted text keeps 4.5:1 over a black cover. */
+  --scrim-top: rgba(246, 241, 234, 0.84);
+  --scrim-bottom: rgba(246, 241, 234, 0.9);
+  --backdrop-saturate: 2.2;
 }
 
 [data-mode="atmosphere"][data-theme="light"] {
-  --surface-1: rgba(42, 33, 26, 0.045);
+  /* Panels and the chrome are lit paper over the cover's colour, as Studio's are lighter than
+     its page; ink on them only marks (hover, chips), or every panel looks dirty. */
+  --surface-1: rgba(255, 253, 249, 0.46);
+  --lit-fill: rgba(255, 253, 249, 0.5);
   --surface-2: rgba(42, 33, 26, 0.065);
   --surface-3: rgba(42, 33, 26, 0.085);
   --surface-float: rgba(250, 246, 240, 0.94);
@@ -70,6 +89,7 @@
 
 [data-mode="instrument"][data-theme="light"] {
   --surface-1: #fbf8f3;
+  --lit-fill: var(--surface-1);
   --surface-2: #f2ece3;
   --surface-3: #eae2d7;
   --surface-float: #fffdf9;

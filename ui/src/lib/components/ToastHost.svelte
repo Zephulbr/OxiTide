@@ -57,10 +57,10 @@
     border: 1px solid transparent;
     border-radius: var(--radius-control);
     background:
-      linear-gradient(var(--surface-3), var(--surface-3)) padding-box,
+      linear-gradient(var(--toast-fill), var(--toast-fill)) padding-box,
       var(--edge-lit) border-box;
     backdrop-filter: blur(var(--glass-blur));
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+    box-shadow: 0 8px 24px rgb(var(--drop-ink) / calc(0.4 * var(--drop-depth)));
     animation: toast-in var(--dur-view) cubic-bezier(0.2, 0.9, 0.3, 1.2);
   }
   /* Severity lives on the glyph only — no stripes (spec §8/§14). */

@@ -265,7 +265,7 @@
     border: 1px solid transparent;
     border-radius: var(--radius-control);
     background:
-      linear-gradient(var(--surface-3), var(--surface-3)) padding-box,
+      linear-gradient(var(--toast-fill), var(--toast-fill)) padding-box,
       var(--edge-lit) border-box;
     backdrop-filter: blur(var(--glass-blur));
     box-shadow: var(--shadow-panel);

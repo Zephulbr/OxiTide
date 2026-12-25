@@ -705,7 +705,7 @@
   .layer {
     position: absolute;
     inset: 0;
-    filter: blur(80px) saturate(1.15) brightness(var(--light));
+    filter: blur(80px) saturate(var(--backdrop-saturate)) brightness(var(--light));
     transform: scale(1.25);
     animation: room-in var(--dur-mood) linear;
   }

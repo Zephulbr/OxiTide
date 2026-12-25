@@ -287,7 +287,10 @@ fn fill_preview(preview: &Path) {
     );
     write(
         &config.join("cache/palettes.json"),
-        &palettes().replace(&format!("dark|{ART}"), &format!("light|tidal:{ART}")),
+        // 2.0's own version: the light palettes of version 6 are dropped (artwork.rs).
+        &palettes()
+            .replace("\"version\":6", "\"version\":7")
+            .replace(&format!("dark|{ART}"), &format!("light|tidal:{ART}")),
     );
     write(
         &config.join("cache/album_dates.json"),

@@ -28,7 +28,7 @@ current system and must be updated in the same change that alters it.
    tokens, which exist only under `[data-mode="rack"]`.
 3. **Mode and theme are orthogonal attributes** on `<html>`: `data-mode`
    (`atmosphere | instrument | rack`) and `data-theme` (`dark | light`). Rack is always
-   dark and ignores `data-theme` (no light variant is planned). `data-tone`
+   dark: `data-theme` is `dark` there whatever the setting (no light variant is planned). `data-tone`
    (`warm | neutral | black`) is always present but only Studio (`instrument`) in the
    dark theme reads it.
 4. **Feature flags** live as CSS numbers (`--flag-*`) for presentation gates and as JS
@@ -55,6 +55,9 @@ current system and must be updated in the same change that alters it.
 | Wells and glass | `--well-deep`, `--inset-deep`, `--lip`, `--glass-fill`, `--shadow-glass` | Fields' deeper well and the open list's glass (§2.19) |
 | Hairlines | `--line`, `--edge-lit` | |
 | Resting depth | `--shadow-panel`, `--shadow-cover` | Neutral dark drop shadows (warm-ink and softer in light); never accent-coloured, so never a glow |
+| Drawn shadows | `--drop-ink`, `--drop-depth` | For a component's own drop shadow: `rgb(var(--drop-ink) / calc(0.4 * var(--drop-depth)))`, black in dark, about half as deep in warm ink in light |
+| Over a cover | `--cover-veil` | Under an icon in `--text` or `--accent`: black 45%, paper 72% in light. Never a fixed black: light's ink vanishes on it |
+| Over the page | `--modal-dim`, `--toast-fill` | A dialog's dim; a toast's and a start notice's fill |
 | Semantic | `--danger`, `--success`, `--warning` | Fixed, never cover-derived |
 
 **Panel edges.** `.lit` (app.css) is the key-lit panel: `--surface-2` fill with the
@@ -683,8 +686,8 @@ Sources icon (All `library`, TIDAL the `tidal` mark, Local `hard-drive`).
   22% `--tone` fill and a 42% inset ring before): `--surface-raised` with `--shadow-raised`, washed
   with the picked source's colour (22% `--tone`, an inset shadow so it fades with the shadows), and
   the picked option's icon in `--tone`. On All it is the plain plate. It glides over 1.5 × `--dur-view`.
-- **Source colours:** `--source-tidal` (#5ecde4; light #12839a) and `--source-local` (#e0a062; light
-  #a8621f) in tokens.css / themes.css. `data-source-tone="<kind>"` maps them onto `--tone` (app.css); a
+- **Source colours:** `--source-tidal` (#5ecde4; light #0e7489) and `--source-local` (#e0a062; light
+  #985718) in tokens.css / themes.css. `data-source-tone="<kind>"` maps them onto `--tone` (app.css); a
   source with no colour of its own takes `--text-muted`. Fixed, not the cover accent, so the sources stay
   told apart whatever is playing.
 - **The field** swaps its magnifier for the picked source's mark in `--tone` (the glyph pops in: scale
@@ -2026,7 +2029,8 @@ so contrast themes still frame it. Rack skins its own keys and readouts and is n
     own size, 6px padding and opening.
 - **Tokens** (per mode and theme): `--lip`, `--inset-deep`, `--well-deep`, `--glass-fill` and
   `--shadow-glass` (the open list's). Dark: a warm 7% lip, a 38% black shade, a 26% black well;
-  light: a white lip, a 20% warm-ink shade, a 10% warm-ink well. Studio Black: a black well with
+  light: a white lip, an 18% warm-ink shade, a 55% paper well (2026-12-25; a 10% ink
+  well read as a disabled field). Studio Black: a black well with
   no shade and an 8% lip. Studio has no blur, so `--glass-fill` is its opaque `--surface-float`
   (Rack too). Forced colours: `Canvas`, no shadows.
   `--surface-key` (2026-12-18), a key's fill beside the plate's `--surface-raised`: dark 4% warm

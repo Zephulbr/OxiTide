@@ -262,7 +262,7 @@
     align-items: center;
     gap: 4px 10px;
     max-width: 100%;
-    color: color-mix(in srgb, var(--text) 62%, transparent);
+    color: var(--text-soft);
     font-size: 13px;
   }
   .label {
@@ -296,7 +296,7 @@
     border-radius: 50%;
     color: var(--on-accent);
     background: var(--accent);
-    box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
+    box-shadow: 0 4px 14px rgb(var(--drop-ink) / calc(0.35 * var(--drop-depth)));
     transition:
       box-shadow var(--dur-state) var(--ease-enter),
       filter var(--dur-micro) var(--ease-enter);
@@ -309,7 +309,7 @@
   .top-hit:focus-within .play {
     box-shadow:
       0 0 14px color-mix(in srgb, var(--accent) 45%, transparent),
-      0 4px 14px rgb(0 0 0 / 0.35);
+      0 4px 14px rgb(var(--drop-ink) / calc(0.35 * var(--drop-depth)));
   }
   .play:hover {
     filter: brightness(1.08);

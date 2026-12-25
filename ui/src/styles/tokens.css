@@ -97,6 +97,35 @@
      `cover` seats artwork on it. */
   --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.16), 0 8px 22px rgb(0 0 0 / 0.17);
   --shadow-cover: 0 1px 3px rgb(0 0 0 / 0.35), 0 8px 18px rgb(0 0 0 / 0.3);
+  /* The ink of the drop shadows components draw themselves (popups, the disc, the
+     floating queue) and a multiplier for their alpha, so black pools in the dark
+     theme are soft warm ink on paper: rgb(var(--drop-ink) / calc(0.4 * var(--drop-depth))). */
+  --drop-ink: 0 0 0;
+  --drop-depth: 1;
+  /* The veil a cover takes under an icon in the text or accent colour (a row's play sign and
+     playing mark, the player bar's expand sign), so it is the room's own end: paper in light. */
+  --cover-veil: rgb(0 0 0 / 0.45);
+  /* A page head's count: text, a step back, stronger than muted. */
+  --text-soft: color-mix(in srgb, var(--text) 62%, transparent);
+  /* The opacity of a count or eyebrow a step quieter than the muted text beside it. */
+  --quiet-alpha: 0.8;
+  /* What a dialog puts over the page behind it. */
+  --modal-dim: rgb(0 0 0 / 0.5);
+  /* A toast's and a start notice's fill, over the blurred page. */
+  --toast-fill: var(--surface-3);
+  /* How much accent a playing list row takes, at rest and under the pointer. */
+  --row-now: 18%;
+  --row-now-hover: 24%;
+  /* The lit panels (app.css `.lit`, `.lit-tint`): their fill, and how strong the tinted
+     one's accent edge is at each end. The fill is see-through in Atmosphere, so the edge's
+     gradient tints the whole panel through it. */
+  --lit-fill: var(--surface-2);
+  --lit-tint-from: 30%;
+  --lit-tint-to: 14%;
+  /* The artist hero's paint (ArtistHero, ArtistSpotlight): the palette's share and the
+     blurred photo's. The palette is made of text colours, so light paints it thin. */
+  --hero-tint-alpha: 1;
+  --hero-photo-alpha: 0.45;
   /* Peak alpha of the sleeve's hover glare (Warm Graphite key light). */
   --glare-alpha: 0.16;
   /* Vinyl (Profiles records): a material, black in every theme and mode. */
@@ -131,6 +160,9 @@
   --room-top: #1d1712;
   --scrim-top: rgba(23, 18, 14, 0.55);
   --scrim-bottom: rgba(23, 18, 14, 0.78);
+  /* How much colour the blurred cover keeps under the scrim: a paper scrim is
+     thicker (dark covers go muddy under a thin one), so light turns it up. */
+  --backdrop-saturate: 1.15;
   /* Film-grain opacity multiplier (spec §10.1); drops in light (§4.4). */
   --grain-alpha: 0.045;
 

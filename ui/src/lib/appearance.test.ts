@@ -83,6 +83,19 @@ describe("rack mode", () => {
     expect(a.rack.deck_face).toBe("cd");
   });
 
+  // RK-D12: the light tokens must not reach Rack, whatever theme the other modes have.
+  it("draws dark in the light theme, and light again outside Rack", async () => {
+    const a = createAppearance();
+    await a.init();
+    await a.setTheme("light");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(document.documentElement.style.colorScheme).toBe("dark");
+    expect([a.resolvedTheme, a.chosenTheme]).toEqual(["dark", "light"]);
+    await a.setMode("atmosphere");
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(a.resolvedTheme).toBe("light");
+  });
+
   it("leaving rack drops the shell flag", async () => {
     const a = createAppearance();
     await a.init();

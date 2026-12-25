@@ -23,6 +23,8 @@
     --bg: Canvas !important;
     --text: CanvasText !important;
     --text-muted: CanvasText !important;
+    --text-soft: CanvasText !important;
+    --cover-veil: Canvas !important;
     --accent: Highlight !important;
     --on-accent: HighlightText !important;
     --logo-accent: CanvasText !important;

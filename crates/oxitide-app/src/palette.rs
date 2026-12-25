@@ -31,6 +31,9 @@ impl Room {
 /// Per-room extraction constants. Everything that used to be a module const
 /// and assumed a dark room lives here.
 struct RoomConsts {
+    /// What Primary and Tertiary keep against the ceiling (§5.3). More in the light room:
+    /// a wash of the accent darkens the paper under the accent's own text (a playing row).
+    min_contrast: f32,
     bg: (u8, u8, u8),
     room_avg: (u8, u8, u8),
     text: (u8, u8, u8),
@@ -51,6 +54,7 @@ struct RoomConsts {
 fn room_consts(room: Room) -> RoomConsts {
     match room {
         Room::Dark => RoomConsts {
+            min_contrast: 4.5,
             bg: (0x17, 0x12, 0x0e),
             room_avg: (0x1a, 0x15, 0x10),
             text: (0xf2, 0xec, 0xe6),
@@ -68,17 +72,20 @@ fn room_consts(room: Room) -> RoomConsts {
             plain_tertiary_l: 0.72,
         },
         Room::Light => RoomConsts {
+            min_contrast: 5.5,
             bg: (0xf6, 0xf1, 0xea),
             room_avg: (0xee, 0xe7, 0xdd),
             text: (0x2a, 0x21, 0x1a),
             ink: (0xff, 0xff, 0xff),
-            scrim: 0.55,
-            primary_l: (0.15, 0.24),
+            // The light scrim's thinnest part (`--scrim-top` in themes.css).
+            scrim: 0.84,
+            // A colour, not ink: below about 0.34 every hue reads as black.
+            primary_l: (0.34, 0.50),
             primary_c: (0.08, 0.21),
             secondary_l: (0.80, 0.92),
             secondary_c_cap: 0.04,
             secondary_dark: false,
-            tertiary_l: (0.30, 0.52),
+            tertiary_l: (0.34, 0.52),
             tertiary_c: (0.06, 0.14),
             plain_l: 0.30,
             plain_secondary_l: 0.80,
@@ -98,7 +105,9 @@ pub struct Palette {
     /// bar's surface tint, so the cap matches the bar per cover (including
     /// monochrome art, where the three roles fall back).
     pub backdrop: String,
-    /// P90 luminance of the blurred + scrimmed backdrop (§5.3 composite ceiling).
+    /// Luminance of the blurred + scrimmed backdrop at the end text has it hardest: its P90
+    /// under the dark room's light text (§5.3 composite ceiling), its P10 under the light
+    /// room's dark text.
     pub ceiling_l: f32,
 }
 
@@ -258,14 +267,16 @@ fn blurred_average(blurred: &[(u8, u8, u8)], r: &RoomConsts) -> (u8, u8, u8) {
     ((r / n) as u8, (g / n) as u8, (b / n) as u8)
 }
 
-/// Scrim → luminance map → P90 (§5.3 step 2).
+/// Scrim → luminance map → P90, or P10 in the light room, whose text is the dark side
+/// (§5.3 step 2).
 fn composite_ceiling(blurred: &[(u8, u8, u8)], r: &RoomConsts) -> f32 {
     let mut ls: Vec<f32> = blurred
         .iter()
         .map(|&p| luminance(composite(p, r)))
         .collect();
     ls.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    ls[(ls.len() as f32 * 0.9) as usize].min(1.0)
+    let at = if r.secondary_dark { 0.9 } else { 0.1 };
+    ls[(ls.len() as f32 * at) as usize].min(1.0)
 }
 
 fn box_blur(
@@ -494,24 +505,30 @@ pub fn extract_palette(
         h: seed.h,
     };
     primary.c = primary.c.min(gamut_chroma(primary.l, primary.h, primary.c));
-    primary =
-        fit_contrast(primary, r.primary_l.0, r.primary_l.1, ceiling, 4.5).unwrap_or_else(|| {
-            if room == Room::Light {
-                // Best effort on light surfaces: the darkest in-gamut envelope
-                // point keeps the accent usable when 4.5:1 is unreachable.
-                let mut fallback = Oklch {
-                    l: r.primary_l.0,
-                    c: primary.c,
-                    h: primary.h,
-                };
-                fallback.c = fallback
-                    .c
-                    .min(gamut_chroma(fallback.l, fallback.h, fallback.c));
-                fallback
-            } else {
-                primary
-            }
-        });
+    primary = fit_contrast(
+        primary,
+        r.primary_l.0,
+        r.primary_l.1,
+        ceiling,
+        r.min_contrast,
+    )
+    .unwrap_or_else(|| {
+        if room == Room::Light {
+            // Best effort on light surfaces: the darkest in-gamut envelope
+            // point keeps the accent usable when 4.5:1 is unreachable.
+            let mut fallback = Oklch {
+                l: r.primary_l.0,
+                c: primary.c,
+                h: primary.h,
+            };
+            fallback.c = fallback
+                .c
+                .min(gamut_chroma(fallback.l, fallback.h, fallback.c));
+            fallback
+        } else {
+            primary
+        }
+    });
     let primary_rgb = oklch_to_srgb(primary);
     let on_primary = on_accent(primary_rgb, &r);
 
@@ -561,22 +578,28 @@ pub fn extract_palette(
         ),
         h: tertiary_seed.h,
     };
-    let tertiary = fit_contrast(tertiary, r.tertiary_l.0, r.tertiary_l.1, ceiling, 4.5)
-        .unwrap_or_else(|| {
-            if room == Room::Light {
-                let mut fallback = Oklch {
-                    l: r.tertiary_l.0,
-                    c: tertiary.c,
-                    h: tertiary.h,
-                };
-                fallback.c = fallback
-                    .c
-                    .min(gamut_chroma(fallback.l, fallback.h, fallback.c));
-                fallback
-            } else {
-                tertiary
-            }
-        });
+    let tertiary = fit_contrast(
+        tertiary,
+        r.tertiary_l.0,
+        r.tertiary_l.1,
+        ceiling,
+        r.min_contrast,
+    )
+    .unwrap_or_else(|| {
+        if room == Room::Light {
+            let mut fallback = Oklch {
+                l: r.tertiary_l.0,
+                c: tertiary.c,
+                h: tertiary.h,
+            };
+            fallback.c = fallback
+                .c
+                .min(gamut_chroma(fallback.l, fallback.h, fallback.c));
+            fallback
+        } else {
+            tertiary
+        }
+    });
 
     Palette {
         primary: hex(primary_rgb),
@@ -891,23 +914,49 @@ mod tests {
         );
     }
 
-    /// Review Focus 5: when 4.5:1 is unreachable on light surfaces, the accent
-    /// darkens to the envelope's best point instead of staying pale.
+    /// The light room's accent stays a colour: under the older envelope (L up to 0.24)
+    /// every cover's accent read as black. A black cover is the darkest paper there is,
+    /// and the accent clears it too.
     #[test]
-    fn light_room_unreachable_floor_keeps_a_dark_accent() {
-        let pixels = solid((200, 30, 40), 48 * 48);
-        let palette = extract_palette(&pixels, 48, 48, Room::Light);
-        let oklch = srgb_to_oklch_tuple(hex_to_rgb(&palette.primary));
-        assert!(
-            oklch.l <= 0.25,
-            "light-room fallback must be dark: L {}",
-            oklch.l
-        );
-        assert!(
-            hue_diff(oklch.h, 30.0) < 40.0,
-            "hue should track the art: {}",
-            oklch.h
-        );
+    fn light_room_accents_are_colours_that_clear_the_paper() {
+        for color in [(200, 30, 40), (30, 80, 220), (30, 130, 60), (240, 190, 40)] {
+            let mut dark_cover = solid((8, 8, 8), 48 * 48);
+            for p in dark_cover.iter_mut().take((48 * 48) / 8) {
+                *p = color;
+            }
+            for pixels in [solid(color, 48 * 48), dark_cover] {
+                let palette = extract_palette(&pixels, 48, 48, Room::Light);
+                let rgb = hex_to_rgb(&palette.primary);
+                let oklch = srgb_to_oklch_tuple(rgb);
+                assert!(
+                    oklch.l >= 0.33 && oklch.c >= 0.07,
+                    "{color:?}: {} reads as black",
+                    palette.primary
+                );
+                assert!(
+                    hue_diff(oklch.h, srgb_to_oklch_tuple(color).h) < 40.0,
+                    "{color:?}: hue should track the art: {}",
+                    oklch.h
+                );
+                let contrast = contrast_ratio(rgb, palette.ceiling_l);
+                assert!(contrast >= 5.4, "{color:?}: {contrast} on its paper");
+            }
+        }
+    }
+
+    /// Dark text has it hardest over the darkest part of the backdrop, light text over
+    /// the brightest.
+    #[test]
+    fn the_ceiling_is_the_end_each_rooms_text_has_it_hardest() {
+        let mut pixels = solid((250, 250, 250), 48 * 48);
+        for p in pixels.iter_mut().take(48 * 24) {
+            *p = (5, 5, 5);
+        }
+        let of = |pixels: &[(u8, u8, u8)], room| extract_palette(pixels, 48, 48, room).ceiling_l;
+        let black = solid((5, 5, 5), 48 * 48);
+        let white = solid((250, 250, 250), 48 * 48);
+        assert!((of(&pixels, Room::Light) - of(&black, Room::Light)).abs() < 0.02);
+        assert!((of(&pixels, Room::Dark) - of(&white, Room::Dark)).abs() < 0.02);
     }
 
     #[test]

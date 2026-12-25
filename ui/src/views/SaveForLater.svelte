@@ -282,7 +282,7 @@
     margin: 0;
   }
   .summary {
-    color: color-mix(in srgb, var(--text) 62%, transparent);
+    color: var(--text-soft);
     font-size: 14px;
   }
   .chips {
@@ -350,7 +350,7 @@
     left: 16px;
     padding: 2px 7px;
     border-radius: var(--radius-control, 6px);
-    background: var(--surface-3);
+    background: var(--surface-float);
     color: var(--text);
     font-size: 10px;
     font-weight: 700;

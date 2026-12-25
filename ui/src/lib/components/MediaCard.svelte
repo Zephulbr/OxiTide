@@ -398,7 +398,7 @@
     inset: 0;
     z-index: -1;
     border-radius: var(--art-radius);
-    box-shadow: 0 10px 22px rgb(0 0 0 / 0.38);
+    box-shadow: 0 10px 22px rgb(var(--drop-ink) / calc(0.38 * var(--drop-depth)));
     opacity: 0;
     transition: opacity var(--dur-state) var(--ease-enter);
   }

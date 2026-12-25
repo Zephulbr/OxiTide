@@ -39,7 +39,7 @@
     gap: 12px;
     padding: 28px;
     border-radius: var(--radius-card);
-    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 18px 48px rgb(var(--drop-ink) / calc(0.35 * var(--drop-depth)));
   }
   .card h1 {
     margin: 0;

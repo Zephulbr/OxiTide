@@ -916,7 +916,7 @@
   /* A size: how many entries the tree's Show more holds (SB-D12). */
   .more-count {
     font-size: 12px;
-    opacity: 0.8;
+    opacity: var(--quiet-alpha);
   }
 
   /* Switcher: the sources as equal keys in a recessed track (they wrap to a second row when

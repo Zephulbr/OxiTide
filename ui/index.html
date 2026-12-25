@@ -40,8 +40,10 @@
         if (lang && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(lang)) {
           root.lang = lang === "en-XA" ? "en" : lang;
         }
+        // Rack has no light variant (RK-D12).
+        if (m === "rack") t = "dark";
         root.dataset.theme = t;
-        root.style.colorScheme = m === "rack" ? "dark" : t;
+        root.style.colorScheme = t;
         if (m === "atmosphere" || m === "instrument" || m === "rack") root.dataset.mode = m;
         if (tone === "warm" || tone === "neutral" || tone === "black") root.dataset.tone = tone;
         // WebKitGTK-only render fallbacks key off this (WebView2 never says Linux).
