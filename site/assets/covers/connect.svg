@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+  <!-- "TIDAL Connect": a speaker across the room, and the music reaching it. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#0b1a1c"/>
+      <stop offset="1" stop-color="#17403f"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="600" fill="url(#bg)"/>
+  <g fill="none" stroke="#8fcabd" stroke-width="16" stroke-linecap="round">
+    <path d="M64 372a170 170 0 0 1 164 164"/>
+    <path d="M64 272a270 270 0 0 1 264 264" opacity=".65"/>
+    <path d="M64 172a370 370 0 0 1 364 364" opacity=".35"/>
+  </g>
+  <circle cx="72" cy="528" r="22" fill="#f3e9d8"/>
+  <rect x="352" y="66" width="184" height="284" rx="22" fill="#f3e9d8"/>
+  <circle cx="444" cy="132" r="26" fill="#17403f"/>
+  <circle cx="444" cy="248" r="66" fill="#17403f"/>
+  <circle cx="444" cy="248" r="30" fill="#e8955f"/>
+</svg>

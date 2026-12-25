@@ -15,12 +15,17 @@ ul, ol { padding: 0; list-style: none; }
 .art-ferry  { --art: url("../assets/covers/night-ferry.svg"); }
 .art-sodium { --art: url("../assets/covers/sodium-lights.svg"); }
 .art-field  { --art: url("../assets/covers/field-notes.svg"); }
+.art-tapes  { --art: url("../assets/covers/home-tapes.svg"); }
 /* The app's own mark as a record (the hero's). Its centre label takes the mark's teal. */
 .art-oxitide { --art: url("../assets/covers/oxitide.svg"); --label-ring: #6fa79c; }
 /* Sound's tags: the three features as records of their own. */
 .art-exclusive { --art: url("../assets/covers/exclusive.svg"); }
 .art-asio      { --art: url("../assets/covers/asio.svg"); }
 .art-automix   { --art: url("../assets/covers/automix.svg"); }
+/* Your music's, the same way. */
+.art-mixes   { --art: url("../assets/covers/mixes.svg"); }
+.art-tags    { --art: url("../assets/covers/tag-editor.svg"); }
+.art-connect { --art: url("../assets/covers/connect.svg"); }
 .cover { background: var(--art) center / cover no-repeat; }
 
 /* The record: a cover pressed onto a spinning disc. */
