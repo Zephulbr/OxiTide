@@ -27,10 +27,11 @@ art, now-playing mark — AR-4), artwork reactivity. Do not add a fifth.
 | Token | Dark | Light |
 |---|---|---|
 | `--bg` | `#17120e` (Warm Graphite) | `#f6f1ea` (warm paper) |
-| `--surface-1/2/3` | warm white alphas .05/.07/.09 | warm ink alphas .045/.065/.085 |
+| `--surface-1/2/3` | warm white alphas .05/.07/.09 | `--surface-1` (panels, the chrome) lit paper `rgba(255,253,249,.46)`; `-2/-3` (hover, chips) warm ink alphas .065/.085 |
+| Backdrop scrim, top → bottom | .55 → .78 | .84 → .9, and the blurred cover at `saturate(2.2)` (dark 1.15) |
 | `--surface-float` | `rgba(23,18,14,.82)` | `rgba(250,246,240,.94)` |
 | `--glass-blur` / `--overlay-blur` | 18px / 8px | same |
-| `--accent` | `--dyn-primary` (cover) | `--dyn-primary` (light-room extraction) |
+| `--accent` | `--dyn-primary` (cover) | `--dyn-primary` (light-room extraction: OKLCH L .34 to .50, at least 5.5:1 on the darkest tenth of its paper) |
 | flags | backdrop art, glass blur, grain, disc spin, wave seek, dynamic colour, ambient motion: **on** | same |
 
 Dynamic colour: three roles (Primary, Secondary, Tertiary) + backdrop wash, guarded by a
@@ -43,6 +44,17 @@ behind the big name, deepest behind the small bio and links), scaled by `--scrim
 only a 0.3 floor (for the blurred photo) and pale ones get the full scrim. The small
 kicker and the fan/listener labels use `--text` at 82% rather than muted; the two numbers
 take `--accent`.
+
+**The light room** (2026-12-25). Three rules keep it paper and not a washed-out dark theme:
+- *The cover tints, never dims.* A thin paper scrim over a dark cover goes grey-brown, so the
+  scrim is thick and the colour comes back by saturation. `palette.rs` uses the same scrim
+  (`themeTokens.test.ts` holds them together) and measures the **darkest** part of the backdrop,
+  since dark text has it hardest there.
+- *Panels are lighter than the page.* The sidebar, cards and `.lit` panels (`--lit-fill`) are lit
+  paper; ink alphas only mark something on them.
+- *Accents are dark, so they are painted thin.* A wash that glows in the dark theme is dirt on
+  paper: the hero's palette and photo (`--hero-tint-alpha`, `--hero-photo-alpha`), `.lit-tint`'s
+  edge (`--lit-tint-from/-to`) and the playing row (`--row-now`, `--row-now-hover`) are weaker.
 
 ## 3. Layout
 

@@ -633,7 +633,7 @@
   .art-sleeve {
     position: relative;
     padding: 0;
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 24px 64px rgb(var(--drop-ink) / calc(0.45 * var(--drop-depth)));
     --tilt-scale: 1;
     /* The leave settle: slower than the hover tracking, decelerating into
        flat (var(--ease-enter)'s fast-start curve) so the return never snaps. */

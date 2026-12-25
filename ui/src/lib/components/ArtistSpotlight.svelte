@@ -281,7 +281,7 @@
     inset: 0;
     z-index: -3;
     background: linear-gradient(135deg, var(--hero-primary), var(--hero-secondary) 55%, var(--hero-tertiary));
-    opacity: var(--flag-dynamic-color);
+    opacity: calc(var(--flag-dynamic-color) * var(--hero-tint-alpha));
     transition: opacity var(--dur-view) var(--ease-enter);
   }
   .photo {
@@ -290,9 +290,9 @@
     z-index: -2;
     background-size: cover;
     background-position: center 30%;
-    filter: blur(48px) saturate(1.2);
+    filter: blur(48px) saturate(calc(var(--backdrop-saturate) + 0.05));
     transform: scale(1.1);
-    opacity: calc(0.45 * var(--flag-backdrop-art));
+    opacity: calc(var(--hero-photo-alpha) * var(--flag-backdrop-art));
   }
   .scrim {
     --s: max(0.3, calc(var(--scrim, 0.6) * var(--flag-dynamic-color)));

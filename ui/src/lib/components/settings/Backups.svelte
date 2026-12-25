@@ -301,7 +301,7 @@
     border-radius: var(--radius-control);
     background: var(--surface-float);
     backdrop-filter: blur(var(--glass-blur));
-    box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+    box-shadow: 0 12px 32px rgb(var(--drop-ink) / calc(0.35 * var(--drop-depth)));
     color: var(--text);
     font-size: 12.5px;
     line-height: 1.45;

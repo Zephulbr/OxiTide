@@ -222,7 +222,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0 6px;
-    color: color-mix(in srgb, var(--text) 62%, transparent);
+    color: var(--text-soft);
     font-size: 14px;
   }
   section {

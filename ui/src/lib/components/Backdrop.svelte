@@ -71,7 +71,7 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
-    filter: blur(80px) saturate(1.15);
+    filter: blur(80px) saturate(var(--backdrop-saturate));
     transform: scale(1.25); /* hide the blurred edge falloff */
     opacity: 0;
     transition: opacity var(--dur-mood) linear;

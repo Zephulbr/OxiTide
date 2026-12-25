@@ -74,7 +74,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgb(0 0 0 / 0.5);
+    background: var(--modal-dim);
   }
   .panel {
     --modal-fill: color-mix(in srgb, var(--accent) 8%, var(--surface-float));

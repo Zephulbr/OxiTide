@@ -1037,7 +1037,7 @@
   }
   .more-count {
     font-size: 12px;
-    opacity: 0.8;
+    opacity: var(--quiet-alpha);
   }
   /* Recently deleted, at the end of the playlists: quieter than one of them. Its icon stands
      where their covers do. */
@@ -1160,7 +1160,7 @@
     width: var(--sidebar-expanded-width);
     height: calc(100% - var(--player-height));
     align-self: start;
-    box-shadow: 12px 0 32px rgba(0, 0, 0, 0.45);
+    box-shadow: 12px 0 32px rgb(var(--drop-ink) / calc(0.45 * var(--drop-depth)));
     animation: peek-in var(--dur-state) var(--ease-enter);
   }
   .sidebar.peek.closing {

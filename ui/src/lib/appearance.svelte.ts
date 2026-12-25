@@ -102,7 +102,10 @@ export function fontStack(typeface: Typeface, custom: string): string {
 export interface Appearance {
   readonly mode: UiMode;
   readonly theme: ThemeSetting;
+  /// The theme the page draws: always dark in Rack.
   readonly resolvedTheme: ResolvedTheme;
+  /// The setting with System resolved, whatever the mode: what Atmosphere and Studio draw.
+  readonly chosenTheme: ResolvedTheme;
   /// Studio's dark surfaces; modes.css reads it as `data-tone` (Studio + dark only).
   readonly instrumentTone: InstrumentTone;
   readonly typeface: TypefaceSetting;
@@ -221,14 +224,17 @@ export function createAppearance(): Appearance {
   let rack = $state<RackSettings>(defaultRackSettings());
   let zoom = $state(ZOOM_DEFAULT);
 
+  /// What the page draws: Rack is always dark; it has no light variant (RK-D12). The
+  /// light tokens must not reach it either, or its keys and readouts take paper colours.
+  const drawnTheme = (): ResolvedTheme => (mode === "rack" ? "dark" : resolveTheme(theme, prefersDark));
+
   function apply() {
     const root = document.documentElement;
-    const resolved = resolveTheme(theme, prefersDark);
+    const resolved = drawnTheme();
     root.dataset.mode = mode;
     root.dataset.theme = resolved;
     root.dataset.tone = instrumentTone;
-    // Rack is always dark; it has no light variant (RK-D12).
-    root.style.colorScheme = mode === "rack" ? "dark" : resolved;
+    root.style.colorScheme = resolved;
     root.dataset.density = density;
     root.dataset.rowLines = rowSeparators ? "on" : "off";
     root.style.setProperty("--font-ui", fontStack(resolveTypeface(typefaceSetting, mode), customTypeface));
@@ -456,7 +462,8 @@ export function createAppearance(): Appearance {
   return {
     get mode() { return mode; },
     get theme() { return theme; },
-    get resolvedTheme() { return resolveTheme(theme, prefersDark); },
+    get resolvedTheme() { return drawnTheme(); },
+    get chosenTheme() { return resolveTheme(theme, prefersDark); },
     get instrumentTone() { return instrumentTone; },
     get typeface() { return typefaceSetting; },
     get customTypeface() { return customTypeface; },

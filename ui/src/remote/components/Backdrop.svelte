@@ -59,7 +59,7 @@
     width: 120%;
     height: 120%;
     object-fit: cover;
-    filter: blur(56px) saturate(1.2);
+    filter: blur(56px) saturate(calc(var(--backdrop-saturate) + 0.05));
     opacity: 0;
     transform: scale(1.15);
     transition: opacity var(--dur-mood) linear;

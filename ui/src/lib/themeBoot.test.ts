@@ -102,9 +102,10 @@ describe("theme boot script", () => {
     ).toEqual({ theme: "dark", colorScheme: "dark", mode: "instrument", tone: "black" });
   });
 
-  it("keeps Rack's colour scheme dark in the light theme", () => {
+  // `data-theme` too: the light tokens would put paper colours on Rack's keys and readouts.
+  it("draws Rack dark in the light theme", () => {
     expect(runBootScript({ stored: "light", look: { "oxitide.mode": "rack" } })).toEqual({
-      theme: "light",
+      theme: "dark",
       colorScheme: "dark",
       mode: "rack",
     });

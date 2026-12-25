@@ -22,7 +22,10 @@ const EXTRACT_SIDE: u32 = 48;
 const PALETTE_MAX_ENTRIES: usize = 2_000;
 /// Bump when `extract_palette`'s output changes: older files are discarded so
 /// already-seen covers are refetched under the new rules.
-const CACHE_VERSION: u32 = 6; // 5 → 6: palettes are keyed by room now
+const CACHE_VERSION: u32 = 7; // 6 → 7: the light room's accents are colours, not near-black
+/// The version whose dark palettes are still right: only its light ones are dropped. 1.x
+/// writes it, so refusing it would list the file as left out in the upgrade's notice.
+const DARK_ONLY_VERSION: u32 = 6;
 
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct DiskCache {
@@ -31,16 +34,19 @@ pub(crate) struct DiskCache {
     palettes: HashMap<String, PaletteDto>,
 }
 
-/// `palettes.json`'s reader: another version does not read, and the keys come
+/// `palettes.json`'s reader: another version does not read (but see
+/// `DARK_ONLY_VERSION`), and the keys come
 /// back as `<room>|<ArtRef>` (1.x's `<room>|<uuid>` included; an entry whose art
 /// id does not read is dropped, this is only a cache).
 pub(crate) fn parse_file(text: &str) -> Result<DiskCache, String> {
-    let cache = serde_json::from_str::<DiskCache>(text).map_err(|error| error.to_string())?;
-    if cache.version != CACHE_VERSION {
-        return Err(format!("unsupported version {}", cache.version));
+    let mut cache = serde_json::from_str::<DiskCache>(text).map_err(|error| error.to_string())?;
+    match cache.version {
+        CACHE_VERSION => {}
+        DARK_ONLY_VERSION => cache.palettes.retain(|key, _| !key.starts_with("light|")),
+        other => return Err(format!("unsupported version {other}")),
     }
     Ok(DiskCache {
-        version: cache.version,
+        version: CACHE_VERSION,
         palettes: read_palettes(cache.palettes),
     })
 }
@@ -661,6 +667,24 @@ mod tests {
             .unwrap();
         assert_eq!(palette.primary, "#aaaaaa");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// 1.x's file (version 6) keeps its dark palettes; its light accents were near-black.
+    #[test]
+    fn a_version_6_file_keeps_its_dark_palettes_only() {
+        let entry = r##"{"primary":"#aaaaaa","on_primary":"#000000","secondary":"#111111","tertiary":"#222222","backdrop":"#333333","ceiling_l":0.5}"##;
+        let of = |version: u32| {
+            parse_file(&format!(
+                r#"{{"version":{version},"palettes":{{"dark|{UUID}":{entry},"light|{UUID}":{entry}}}}}"#
+            ))
+        };
+        let old = of(DARK_ONLY_VERSION).unwrap();
+        assert_eq!(
+            old.palettes().keys().collect::<Vec<_>>(),
+            [&format!("dark|tidal:{UUID}")]
+        );
+        assert_eq!(of(CACHE_VERSION).unwrap().palettes().len(), 2);
+        assert!(of(DARK_ONLY_VERSION - 1).is_err());
     }
 
     /// A JPEG of one colour, the form the thumbnail cache holds.

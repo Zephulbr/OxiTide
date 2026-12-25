@@ -324,16 +324,16 @@
       var(--hero-secondary) 55%,
       var(--hero-tertiary)
     );
-    opacity: var(--flag-dynamic-color);
+    opacity: calc(var(--flag-dynamic-color) * var(--hero-tint-alpha));
   }
   .photo {
     position: absolute;
     inset: -12%;
     background-size: cover;
     background-position: center 30%;
-    filter: blur(60px) saturate(1.2);
+    filter: blur(60px) saturate(calc(var(--backdrop-saturate) + 0.05));
     transform: scale(1.1);
-    opacity: calc(0.45 * var(--flag-backdrop-art));
+    opacity: calc(var(--hero-photo-alpha) * var(--flag-backdrop-art));
   }
   /* The palette roles are tuned as *text* colours against the room (light in
      the dark theme), so painted as a background they can be as light as the

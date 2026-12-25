@@ -265,7 +265,7 @@
   .count {
     font-size: 12px;
     color: var(--text-muted);
-    opacity: 0.8;
+    opacity: var(--quiet-alpha);
     white-space: nowrap;
   }
   .row :global(svg) {

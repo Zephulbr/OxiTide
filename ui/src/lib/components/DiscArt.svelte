@@ -71,7 +71,7 @@
     aspect-ratio: 1;
     border-radius: 50%;
     overflow: hidden;
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 12px 40px rgb(var(--drop-ink) / calc(0.5 * var(--drop-depth)));
     will-change: transform;
   }
   .grooves {

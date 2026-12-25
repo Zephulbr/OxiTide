@@ -807,7 +807,7 @@
     inset: 0;
     display: grid;
     place-items: center;
-    background: rgba(0, 0, 0, 0.45);
+    background: var(--cover-veil);
     color: var(--text);
     opacity: 0;
     transition: opacity var(--dur-micro);
@@ -876,7 +876,7 @@
     font-weight: 800;
     letter-spacing: 0.09em;
     text-transform: uppercase;
-    opacity: 0.8;
+    opacity: var(--quiet-alpha);
   }
   .from :global(.name-link:hover) {
     color: var(--text);

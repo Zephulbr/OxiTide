@@ -33,7 +33,8 @@ describe("light token layer", () => {
       "bg", "text", "text-muted", "accent-brand", "on-accent-brand",
       "danger", "success", "warning",
       "surface-1", "surface-2", "surface-3", "surface-float", "line",
-      "edge-lit", "glare-alpha",
+      "edge-lit", "glare-alpha", "cover-veil", "text-soft", "modal-dim", "toast-fill",
+      "drop-ink", "drop-depth", "well-deep", "glass-fill",
       "dyn-primary", "dyn-on-primary", "dyn-secondary", "dyn-tertiary", "dyn-backdrop",
     ]) {
       expect(light, name).toMatch(new RegExp(`--${name}:`));
@@ -47,6 +48,26 @@ describe("light token layer", () => {
       expect(ratio, `${name} on light bg`).toBeGreaterThanOrEqual(4.5);
     }
     expect(contrast(hexFor(light, "dyn-on-primary"), hexFor(light, "dyn-primary"))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  /// The backdrop's paper scrim is thinnest at its top, and a black cover shows through it
+  /// darkest, so what reads there reads over every cover. palette.rs fits the accents to the
+  /// same scrim.
+  it("keeps text at 4.5:1 on the paper over a black cover", () => {
+    const [r, g, b, a] = light.match(/--scrim-top: rgba\(([^)]+)\)/)![1].split(",").map(Number);
+    const paper = "#" + [r, g, b].map((c) => Math.round(c * a).toString(16).padStart(2, "0")).join("");
+    for (const name of ["text", "text-muted", "danger", "success", "warning"]) {
+      expect(contrast(hexFor(light, name), paper), `${name} on ${paper}`).toBeGreaterThanOrEqual(4.5);
+    }
+    const rust = readFileSync(new URL("../../../crates/oxitide-app/src/palette.rs", import.meta.url), "utf8");
+    expect(rust).toContain(`scrim: ${a},`);
+  });
+
+  /// Explore's scopes and Settings write in these on plain paper.
+  it("keeps the source colours at 4.5:1 on the light room", () => {
+    for (const name of ["source-tidal", "source-local"]) {
+      expect(contrast(hexFor(light, name), hexFor(light, "bg")), name).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it("defines the theme-paired room and scrim tokens in the dark layer", () => {

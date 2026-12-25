@@ -170,7 +170,7 @@
     margin: 0;
   }
   .summary {
-    color: color-mix(in srgb, var(--text) 62%, transparent);
+    color: var(--text-soft);
     font-size: 14px;
   }
   /* Playlists' card padding and caption type: at this cover size the

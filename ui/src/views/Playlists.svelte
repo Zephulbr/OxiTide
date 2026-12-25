@@ -416,7 +416,7 @@
     margin: 0;
   }
   .summary {
-    color: color-mix(in srgb, var(--text) 62%, transparent);
+    color: var(--text-soft);
     font-size: 14px;
   }
   /* A folder's local description, under the page title. */
@@ -523,7 +523,7 @@
     top: 8px;
     left: 8px;
     display: block;
-    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.45)) drop-shadow(0 3px 8px rgb(0 0 0 / 0.3));
+    filter: drop-shadow(0 1px 2px rgb(var(--drop-ink) / calc(0.45 * var(--drop-depth)))) drop-shadow(0 3px 8px rgb(var(--drop-ink) / calc(0.3 * var(--drop-depth))));
     pointer-events: none;
   }
   .card.source .title {
@@ -639,7 +639,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: color-mix(in srgb, var(--text) 62%, transparent);
+    color: var(--text-soft);
     font-size: 14px;
   }
 </style>

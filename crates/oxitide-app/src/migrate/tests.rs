@@ -536,7 +536,7 @@ fn a_full_1x_root_is_backed_up_and_migrated() {
     );
     assert!(lyrics["tracks"].get("7").is_none());
     let palettes = json_of(&config.join("cache/palettes.json"));
-    assert_eq!(palettes["version"], 6);
+    assert_eq!(palettes["version"], 7);
     assert_eq!(
         palettes["palettes"][format!("dark|tidal:{ART}")]["primary"],
         "#aaaaaa"

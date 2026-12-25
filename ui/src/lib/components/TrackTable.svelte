@@ -1304,7 +1304,7 @@
     inset: 0;
     display: grid;
     place-items: center;
-    background: rgba(0, 0, 0, 0.45);
+    background: var(--cover-veil);
     opacity: 0;
     transition: opacity var(--dur-micro);
     color: var(--text);
@@ -1318,13 +1318,13 @@
     inset: 0;
     display: grid;
     place-items: center;
-    background: rgba(0, 0, 0, 0.45);
+    background: var(--cover-veil);
   }
   .row.playing {
-    --row-wash: color-mix(in srgb, var(--accent) 18%, transparent);
+    --row-wash: color-mix(in srgb, var(--accent) var(--row-now), transparent);
   }
   .row.playing:hover {
-    --row-wash: color-mix(in srgb, var(--accent) 24%, transparent);
+    --row-wash: color-mix(in srgb, var(--accent) var(--row-now-hover), transparent);
   }
   .row.playing .title-text {
     color: var(--accent);

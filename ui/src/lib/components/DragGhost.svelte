@@ -53,7 +53,7 @@
     background: color-mix(in srgb, var(--accent) 8%, var(--surface-float));
     backdrop-filter: blur(var(--glass-blur));
     color: var(--text);
-    box-shadow: 0 10px 28px rgb(0 0 0 / 0.4);
+    box-shadow: 0 10px 28px rgb(var(--drop-ink) / calc(0.4 * var(--drop-depth)));
     pointer-events: none;
     will-change: transform;
     animation: ghost-in var(--dur-micro) var(--ease-enter);

@@ -307,7 +307,7 @@ body.dragging [data-drop-refused] * {
   bottom: var(--player-height);
   z-index: 20;
   backdrop-filter: blur(var(--glass-blur));
-  box-shadow: -12px 0 32px rgba(0, 0, 0, 0.45);
+  box-shadow: -12px 0 32px rgb(var(--drop-ink) / calc(0.45 * var(--drop-depth)));
 }
 /* Floating queue card (ui.queue_style): non-modal, inset from the window
    edge, clear of the caption buttons above and the player bar below (either
@@ -323,7 +323,7 @@ body.dragging [data-drop-refused] * {
   border: 1px solid var(--line);
   border-radius: var(--radius-sheet);
   background: var(--surface-float);
-  box-shadow: var(--shadow-panel), 0 16px 40px rgb(0 0 0 / 0.3);
+  box-shadow: var(--shadow-panel), 0 16px 40px rgb(var(--drop-ink) / calc(0.3 * var(--drop-depth)));
   overflow: hidden;
 }
 .queue.card > .queue-rail {
@@ -684,7 +684,7 @@ body.dragging [data-drop-refused] * {
   margin-block: 0;
 }
 .page-head.with-lip > .title-block > .summary {
-  color: color-mix(in srgb, var(--text) 62%, transparent);
+  color: var(--text-soft);
   font-size: 14px;
 }
 .page-head.with-lip > :is(.genre-filter, .side) {
@@ -728,7 +728,7 @@ h3 {
 .lit {
   border: 1px solid transparent;
   background:
-    linear-gradient(var(--surface-2), var(--surface-2)) padding-box,
+    linear-gradient(var(--lit-fill), var(--lit-fill)) padding-box,
     var(--edge-lit) border-box;
 }
 
@@ -817,11 +817,11 @@ h3 {
         color-mix(in srgb, var(--accent) 7%, transparent)
       )
       padding-box,
-    linear-gradient(var(--surface-2), var(--surface-2)) padding-box,
+    linear-gradient(var(--lit-fill), var(--lit-fill)) padding-box,
     linear-gradient(
         135deg,
-        color-mix(in srgb, var(--accent) 30%, transparent),
-        color-mix(in srgb, var(--accent) 14%, transparent)
+        color-mix(in srgb, var(--accent) var(--lit-tint-from), transparent),
+        color-mix(in srgb, var(--accent) var(--lit-tint-to), transparent)
       )
       border-box;
 }
