@@ -4,7 +4,7 @@
 pkgname=oxitide
 pkgver=@PKGVER@
 pkgrel=1
-pkgdesc="Unofficial TIDAL desktop client"
+pkgdesc="Unofficial TIDAL client and player for your own music files"
 arch=('x86_64')
 url="https://github.com/Zephulbr/OxiTide"
 license=('AGPL-3.0-or-later')
