@@ -6,6 +6,7 @@ import { branchProblem, releaseBranch } from "./check-branch.mjs";
 import { mainProblem } from "./check-main.mjs";
 import { archPkgver, renderPkgbuild } from "./make-pkgbuild.mjs";
 import { buildArgs, bundleProblems, identityFor, productName } from "./identity.mjs";
+import { KEYRING, packagesEntry, releaseFile, signInline } from "./make-apt-repo.mjs";
 import {
   CHANGELOG_LIMIT,
   compareVersions,
@@ -18,7 +19,9 @@ import {
   selectEntries,
   toItem,
 } from "./notes.mjs";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -364,4 +367,100 @@ test("the release workflow passes the identity to the build and checks the resul
   assert.match(workflow, /identity=\$\(node scripts\/release\/identity\.mjs "\$GITHUB_REF_NAME"\)/);
   assert.match(workflow, /app:build -- --config crates\/oxitide-app\/tauri\.release\.conf\.json \$identity$/m);
   assert.match(workflow, /identity\.mjs "\$GITHUB_REF_NAME" --check target\/release\/bundle/);
+});
+
+const APP = fileURLToPath(new URL("../../crates/oxitide-app/", import.meta.url));
+const appConfig = (name) => JSON.parse(readFileSync(join(APP, name), "utf8"));
+const releaseDeb = () => appConfig("tauri.identity-release.conf.json").bundle.linux.deb;
+const onLinux = { skip: process.platform !== "linux" && "needs sh, gpg and gpgv" };
+
+test("the apt index names the tag's own download and its hashes", () => {
+  const bytes = Buffer.from("a deb");
+  const entry = packagesEntry({
+    control: "Package: oxi-tide\nVersion: 2.0.0\nDescription: One\n Two\n",
+    name: "OxiTide_2.0.0_amd64.deb",
+    tag: "v2.0.0",
+    bytes,
+  });
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  assert.match(entry, /^Package: oxi-tide\nVersion: 2\.0\.0\nDescription: One\n Two\nFilename: /);
+  assert.ok(entry.includes("\nFilename: download/v2.0.0/OxiTide_2.0.0_amd64.deb\nSize: 5\n"));
+  assert.ok(entry.includes(`\nSHA256: ${sha256}\n`));
+  assert.ok(entry.endsWith("\n"));
+
+  const release = releaseFile({ packages: entry, date: new Date("2027-01-02T03:04:05Z") });
+  const index = createHash("sha256").update(entry).digest("hex");
+  assert.ok(release.includes("\nDate: Sat, 02 Jan 2027 03:04:05 +0000\n"));
+  assert.ok(release.includes(`\nSHA256:\n ${index} ${entry.length} Packages\n`));
+});
+
+test("the apt index is signed, and only with the key the .deb installs", onLinux, () => {
+  const dir = mkdtempSync(join(tmpdir(), "oxiapt-"));
+  const env = { ...process.env, GNUPGHOME: dir };
+  const gpg = (...args) => execFileSync("gpg", ["--batch", "--quiet", ...args], { env, stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    gpg("--passphrase", "", "--quick-gen-key", "test", "ed25519", "sign", "never");
+    const secret = gpg("--armor", "--export-secret-keys");
+    const keyring = join(dir, "test.gpg");
+    writeFileSync(keyring, gpg("--export"));
+    assert.match(signInline("Origin: OxiTide\n", secret, keyring).toString(), /BEGIN PGP SIGNED MESSAGE/);
+    assert.throws(() => signInline("Origin: OxiTide\n", secret, KEYRING));
+  } finally {
+    execFileSync("gpgconf", ["--kill", "all"], { env });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the .deb registers the repository, and keeps out of the way after that", onLinux, () => {
+  const deb = releaseDeb();
+  const dpkgRoot = mkdtempSync(join(tmpdir(), "oxideb-"));
+  const sources = join(dpkgRoot, "etc/apt/sources.list.d/oxitide.sources");
+  const run = (script, ...args) =>
+    execFileSync("sh", [join(APP, script), ...args], { env: { ...process.env, DPKG_ROOT: dpkgRoot } });
+  try {
+    // No apt on this system: nothing to do, and no error.
+    run(deb.postInstallScript, "configure", "");
+    assert.ok(!existsSync(sources));
+
+    mkdirSync(join(dpkgRoot, "etc/apt/sources.list.d"), { recursive: true });
+    run(deb.postInstallScript, "configure", "1.2.1");
+    const written = readFileSync(sources, "utf8");
+    const { pathname } = new URL(appConfig("tauri.conf.json").plugins.updater.endpoints[0]);
+    const [, base] = /^(.*\/releases\/)latest\/download\/latest\.json$/.exec(pathname);
+    assert.ok(written.includes(`\nURIs: https://github.com${base}\nSuites: latest/download/\n`));
+    // apt compares the two and warns on every update when they differ.
+    const release = releaseFile({ packages: "", date: new Date() });
+    assert.ok(release.includes("\nCodename: latest/download\n"));
+    const [, keyring] = /\nSigned-By: (.+)\n/.exec(written);
+    assert.equal(join(APP, deb.files[keyring]), KEYRING);
+
+    const edited = written.replace("Enabled: yes", "Enabled: no");
+    writeFileSync(sources, edited);
+    run(deb.postRemoveScript, "upgrade", "2.0.1");
+    run(deb.postInstallScript, "configure", "2.0.0");
+    assert.equal(readFileSync(sources, "utf8"), edited);
+
+    run(deb.postRemoveScript, "remove");
+    assert.ok(!existsSync(sources));
+  } finally {
+    rmSync(dpkgRoot, { recursive: true, force: true });
+  }
+});
+
+test("the release .deb replaces the preview's, which has no repository", () => {
+  // Tauri's package name: the product name in kebab case.
+  const preview = productName("v2.0.0-1").replace(/([a-z])([A-Z])/g, "$1-$2").replaceAll(" ", "-").toLowerCase();
+  assert.equal(preview, "oxi-tide-preview");
+  assert.deepEqual(releaseDeb().conflicts, [preview]);
+  assert.deepEqual(releaseDeb().replaces, [preview]);
+  const shared = appConfig("tauri.linux.conf.json").bundle.linux.deb;
+  assert.equal(shared.postInstallScript, undefined);
+  assert.equal(shared.files, undefined);
+});
+
+test("the release workflow attaches the apt repository", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/release.yml", import.meta.url), "utf8");
+  assert.match(workflow, /APT_SIGNING_KEY: \$\{\{ secrets\.APT_SIGNING_KEY \}\}\s+run: node scripts\/release\/make-apt-repo\.mjs artifacts out "\$GITHUB_REF_NAME"/);
+  assert.match(workflow, /apt=\(out\/InRelease out\/Packages\)/);
+  assert.match(workflow, /gh release create[\s\S]*"\$\{apt\[@\]\}"/);
 });

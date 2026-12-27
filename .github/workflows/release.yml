@@ -139,6 +139,13 @@ jobs:
       - name: Render the AUR PKGBUILD
         run: node scripts/release/make-pkgbuild.mjs "$GITHUB_REF_NAME" out
 
+      # Two more files on the release make it an apt repository, which is how
+      # installed .debs update. Nothing is written for a preview tag.
+      - name: Write the apt repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: node scripts/release/make-apt-repo.mjs artifacts out "$GITHUB_REF_NAME"
+
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -155,8 +162,12 @@ jobs:
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
             pre=(--prerelease)
           fi
+          apt=()
+          if [ -f out/InRelease ]; then
+            apt=(out/InRelease out/Packages)
+          fi
           gh release create "$GITHUB_REF_NAME" \
             --draft --verify-tag "${pre[@]}" \
             --title "OxiTide ${GITHUB_REF_NAME#v}" \
             "${notes[@]}" \
-            "${files[@]}" out/latest.json out/SHA256SUMS.txt out/PKGBUILD
+            "${files[@]}" out/latest.json out/SHA256SUMS.txt out/PKGBUILD "${apt[@]}"

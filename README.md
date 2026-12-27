@@ -197,7 +197,8 @@ Get-FileHash .\OxiTide_<version>_x64-setup.exe -Algorithm SHA256
 
 **Updates.** Windows installs and the Linux AppImage check for a new release shortly after start and offer it in
 **Settings → System → Updates**. Nothing downloads until you click. Updates are verified against a signing key built
-into the app. Turn the startup check off in the same place. deb and AUR installs update through the package manager.
+into the app. Turn the startup check off in the same place. The `.deb` updates with
+your system, through apt, and an AUR install through the package manager.
 
 **Coming from 1.x.** OxiTide 2.0 converts your data on its first start and keeps a copy of the old files, so you can go
 back. Read *Before you update* in the [release notes](docs/release-notes/v2.0.0.md) first.

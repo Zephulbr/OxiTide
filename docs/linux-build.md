@@ -257,8 +257,10 @@ On Cinnamon: System Settings → Keyboard → Shortcuts → Custom Shortcuts.
 
 Seen on bare metal (CachyOS, KDE Wayland, PipeWire; `plans/notes/2026-11-10-linux-v1-handoff-run.md`):
 
-- **AppImage updates.** Only the AppImage updates itself (Settings → System → Updates); deb and
-  AUR installs update through the package manager. Run the AppImage directly (AppRun sets
+- **deb updates.** The release `.deb` adds `/etc/apt/sources.list.d/oxitide.sources`, so new versions come with the
+  system's updates. To stop that, set `Enabled: no` in it. The preview's `.deb` adds nothing, and the release's
+  replaces it.
+- **AppImage updates.** Only the AppImage updates itself (Settings → System → Updates). Run the AppImage directly (AppRun sets
   `$APPIMAGE`, the file the updater replaces), not with `--appimage-extract-and-run`, from a
   folder the user can write (e.g. `~/Applications`). The file is replaced in place and keeps its
   name, so desktop entries pointing at it keep working.
