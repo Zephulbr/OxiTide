@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+  <!-- "Home Tapes": a cassette under a lamp at night, one line written on its
+       label. The room of Your music: files you own. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a3a9a"/>
+      <stop offset="1" stop-color="#0b1024"/>
+    </linearGradient>
+    <radialGradient id="lamp" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#8f9ff5" stop-opacity=".4"/>
+      <stop offset="1" stop-color="#aab8f5" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="600" height="600" fill="url(#bg)"/>
+  <circle cx="300" cy="210" r="310" fill="url(#lamp)"/>
+  <rect x="84" y="166" width="432" height="278" rx="24" fill="#6f83f0"/>
+  <rect x="112" y="192" width="376" height="166" rx="10" fill="#bcc8ff"/>
+  <path d="M138 217h132" stroke="#2a3a9a" stroke-width="6" stroke-linecap="round" opacity=".8"/>
+  <rect x="112" y="238" width="376" height="14" fill="#f08e55"/>
+  <rect x="186" y="266" width="228" height="72" rx="36" fill="#141b3b"/>
+  <rect x="270" y="284" width="60" height="36" rx="4" fill="#4a59a8"/>
+  <g fill="#e6eafc">
+    <circle cx="228" cy="302" r="22"/>
+    <circle cx="372" cy="302" r="22"/>
+  </g>
+  <g fill="#141b3b">
+    <circle cx="228" cy="302" r="10"/>
+    <circle cx="372" cy="302" r="10"/>
+  </g>
+  <path d="M166 444l22-60h224l22 60z" fill="#5468dc"/>
+  <g fill="#141b3b">
+    <circle cx="212" cy="424" r="8"/>
+    <circle cx="388" cy="424" r="8"/>
+    <rect x="258" y="416" width="16" height="16" rx="3"/>
+    <rect x="326" y="416" width="16" height="16" rx="3"/>
+  </g>
+  <g fill="#4c5cb6">
+    <circle cx="102" cy="184" r="6"/>
+    <circle cx="498" cy="184" r="6"/>
+    <circle cx="102" cy="426" r="6"/>
+    <circle cx="498" cy="426" r="6"/>
+  </g>
+</svg>

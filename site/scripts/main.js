@@ -3,7 +3,7 @@ const root = document.documentElement;
 // pick, 2026-11-01); the install section bookends it in the same room. The
 // page's own room is set in the markup and never changes (tide.css).
 // Room: [cover, album, artist].
-const covers = { slack: ["art-slack", "Slack Water"], ferry: ["art-ferry", "Night Ferry"], sodium: ["art-sodium", "Sodium Lights"], field: ["art-field", "Field Notes"], oxi: ["art-oxitide", "OxiTide", "v0.5.0"] };
+const covers = { slack: ["art-slack", "Slack Water"], ferry: ["art-ferry", "Night Ferry"], sodium: ["art-sodium", "Sodium Lights"], field: ["art-field", "Field Notes"], tapes: ["art-tapes", "Home Tapes"], oxi: ["art-oxitide", "OxiTide", "v2.0.0"] };
 // The room per look (Atmosphere, Studio, Rack), matching the album each
 // mockup plays (looks.js): teal, then amber from the first morph on.
 const lookRoom = ["slack", "sodium", "sodium"];
@@ -116,7 +116,7 @@ function setRoom(r) {
 // What the bar says is playing follows the screen (owner pick): whatever a
 // mockup on screen is playing, else the cover of the section's room.
 let nowOverride = null, nowKey = "";
-let duoNow = ["art-field", "Field Notes"];
+let duoNow = ["art-field", "Field Notes"], musNow = null;
 function paintDock() {
   const [art, name, by = "Orla Venn"] = nowOverride || covers[room] || covers.slack;
   dockArt.className = "disc " + art;
@@ -151,6 +151,7 @@ function screenNow(i) {
   const s = secs[i], mid = geo.vh * 0.5;
   if (s.id === "looks") { const r = lkRect(); if (r.top <= mid && r.bottom > mid) return covers[lookRoom[+(lk.dataset.look || 0)]]; }
   if (s.id === "remote") return duoNow;
+  if (s.id === "music") return musNow;
   return null;
 }
 function askRoom(r) {
@@ -269,7 +270,7 @@ const say = (msg) => {
   toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
 };
 async function sendToComputer() {
-  const data = { title: "OxiTide", text: "OxiTide, an unofficial TIDAL desktop client for Windows and Linux. Open this on your computer to download it.", url: pageUrl };
+  const data = { title: "OxiTide", text: "OxiTide, a player for TIDAL and your own music files, for Windows and Linux. Open this on your computer to download it.", url: pageUrl };
   if (navigator.share && (!navigator.canShare || navigator.canShare(data))) {
     try { await navigator.share(data); return; } catch (err) { if (err.name === "AbortError") return; }
   }
@@ -305,6 +306,64 @@ function announceSection(i) {
   // Short, as it sits over the bottom of the page.
   announceTimer = setTimeout(() => announce.classList.remove("show"), 2200);
 }
+// Your music: the playlist's tracks play in turn. Partway round the drive is
+// unplugged: its rows wait and play skips them, until it is back. A press of
+// yours (a row, or the drive's button) ends the tour and does just that;
+// coming back on screen starts it again.
+const mus = $("[data-mus]");
+if (mus) {
+  const rows = [...mus.querySelectorAll("[data-mus-row]")];
+  const drv = mus.querySelector("[data-mus-drv]"), plug = mus.querySelector("[data-mus-plug]");
+  const st = mus.querySelector("[data-mus-st]"), note = mus.querySelector("[data-mus-note]");
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const onDrive = (i) => rows[i].dataset.src === "usb";
+  let at = 0, plugged = true, timer = 0;
+  const paint = () => {
+    rows.forEach((r, i) => {
+      const away = !plugged && onDrive(i);
+      r.classList.toggle("on", i === at);
+      r.classList.toggle("away", away);
+      r.setAttribute("aria-current", String(i === at));
+      r.setAttribute("aria-disabled", String(away));
+    });
+    drv.classList.toggle("out", !plugged);
+    drv.classList.toggle("busy", plugged && onDrive(at));
+    st.textContent = plugged ? "Plugged in" : "Not connected";
+    note.textContent = plugged ? "Its tracks play like any other." : "Its tracks wait for it, the rest plays on.";
+    plug.textContent = plugged ? "Unplug it" : "Plug it in";
+    plug.setAttribute("aria-label", plug.textContent + ": Travel drive");
+    // The bar at the bottom shows what plays here.
+    const row = rows[at];
+    musNow = [row.querySelector(".cover").className.match(/art-\w+/)[0], row.querySelector("b").textContent];
+    schedule();
+  };
+  // The next track that can play.
+  const next = () => { do at = (at + 1) % rows.length; while (!plugged && onDrive(at)); };
+  const setPlug = (v) => { plugged = v; if (!v && onDrive(at)) next(); };
+  // The tour: what happens, and how long it is left to be seen.
+  const TOUR = [
+    [() => { setPlug(true); at = 0; }, 3000],
+    [next, 3800],
+    [next, 1900],
+    [() => setPlug(false), 3000],
+    [next, 2800],
+    [() => setPlug(true), 2200],
+    [() => { at = 3; }, 3400],
+  ];
+  const tour = (k) => { TOUR[k][0](); paint(); timer = setTimeout(tour, TOUR[k][1], (k + 1) % TOUR.length); };
+  const yours = (fn) => { clearTimeout(timer); fn(); paint(); };
+  rows.forEach((r, i) => r.addEventListener("click", () => { if (plugged || !onDrive(i)) yours(() => { at = i; }); }));
+  plug.addEventListener("click", () => yours(() => setPlug(!plugged)));
+  let seen = false;
+  new IntersectionObserver(([e]) => {
+    if (e.isIntersecting === seen) return;
+    seen = e.isIntersecting;
+    clearTimeout(timer);
+    if (seen && !still.matches) tour(0);
+  }, { threshold: 0.35 }).observe(mus);
+  paint();
+}
+
 // Phone remote demo: the phone acts, a dot crosses the link, the desktop follows.
 const duo = $("[data-duo]");
 if (duo) {

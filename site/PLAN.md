@@ -1,10 +1,12 @@
 # OxiTide showcase site: plan
 
+Status (2026-12-25): the page describes OxiTide 2.0: a new section, Your music, and new texts (see "Changes for 2.0"). It goes live with the merge of `release/2.x` into `main`.
+
 Status (2026-11-02): the page is the "Tide" redesign, ported here from its prototype (local only; deleted once ported, 2026-11-02). It replaces the v1 page built on 2026-10-29. v1 is archived locally in `.superpowers/site-v1` (gitignored; `site/` had never been committed). Published 2026-11-02 at <https://zephulbr.github.io/OxiTide/> (GitHub Pages, `.github/workflows/pages.yml`).
 
 ## Goal
 
-A single static page that showcases OxiTide: what it looks like, what it adds on top of TIDAL, and where to download it. It should feel like the app, a music player, not a generic landing page.
+A single static page that showcases OxiTide: what it looks like, that it plays TIDAL and your own files, what it adds on top of them, and where to download it. It should feel like the app, a music player, not a generic landing page.
 
 Non-goals:
 - No accounts, analytics, comments, or backend.
@@ -28,7 +30,7 @@ Non-goals:
 ## Design ("Tide", owner picks 2026-10-30 to 2026-11-02)
 
 - Dark only.
-- Rooms: each section has the colours of a cover "playing" for it. As you scroll, the backdrop and the player bar glide between them, slowly and eased, with a short settle before a switch. The sections' own accents stay in their room. Hero and install: the OxiTide logo's room. Looks: Slack Water (teal), turning to Sodium Lights (amber) at the first look change. Sound: Sodium Lights. Phone remote: Field Notes (green). And More: Night Ferry (purple).
+- Rooms: each section has the colours of a cover "playing" for it. As you scroll, the backdrop and the player bar glide between them, slowly and eased, with a short settle before a switch. The sections' own accents stay in their room. Hero and install: the OxiTide logo's room. Your music: Home Tapes (night blue). Looks: Slack Water (teal), turning to Sodium Lights (amber) at the first look change. Sound: Sodium Lights. Phone remote: Field Notes (green). And More: Night Ferry (purple).
 - Background: the room's cover, blurred and toned down, with a glow; texture is a barely visible grain.
 - The bar is the header: there are no in-page headings. One sentence is set into each section's visual, and the bottom player bar announces each section like a track change. The bar starts as a now-playing pill in the hero and grows into a full player bar (record, section title, transport, section queue, Download). Its segmented progress bar seeks through the page.
 - Cover art is original placeholder art. Never use TIDAL album covers or artist images.
@@ -36,13 +38,14 @@ Non-goals:
 
 ## Page structure
 
-0. **Hero**: "Now playing · Unofficial TIDAL desktop client", the name, app-style badges (Bit-perfect, Fast, Three looks, Phone remote, No telemetry), download rows for Windows and Linux (experimental), "Needs a paid TIDAL plan". The logo is a record rising over water, with its reflection.
-1. **Three looks**: one large frame that morphs Atmosphere → Studio → Hi-Fi Rack as you scroll, with the look's name above it. The cover and title travel between their places under a veil while the window swaps. The Rack's meters are v1's drawn VU faces.
-2. **Sound**: the crossfade styles (Classic, Quick, Blend, Auto) as an album page's tracks. Beside them, the app's "Last transition" readout is printed on a record sleeve, with the style's record half out. The record swaps when the style changes, and comes further out on hover. Exclusive output, ASIO and AutoMix (experimental) follow as small tags. EQ and ReplayGain are no longer shown (owner pick, 2026-11-02).
-3. **Phone remote**: a desktop and a phone side by side, acting out play/pause, volume, skip and like. Chips run each step. Scrolling on, the computer's screen grows into the next section.
-4. **And More**: a lyrics-view mockup, one screen tall, for the song "The Small Things". Each line is a small feature: network resilience, synced lyrics (LRCLIB), scrobbling, global hotkeys, mini player, close to tray, taskbar controls, history and stats, idle when paused, no telemetry. Each line acts itself out on the mockup, and the mockup works as a small player.
-5. **Install**: one "Download OxiTide" row that goes back up to the hero's download rows.
-6. **Footer** ("liner notes"): the app mark and one line, then Project and Notes link columns, then the small print (not affiliated with TIDAL, paid plan needed, version).
+0. **Hero**: "Now playing · TIDAL and your own files", the name, app-style badges (Bit-perfect, Fast, Three looks, Phone remote, No telemetry), download rows for Windows and Linux (experimental), "An unofficial client. TIDAL needs a paid plan, your own files need no account." The logo is a record rising over water, with its reflection.
+1. **Your music** (2026-12-25): one of OxiTide's playlists, with tracks from TIDAL and from files, and a USB drive plugged into it. The tracks play in turn. Unplug the drive (its button, or the tour does it) and its rows dim and say "Unavailable", the app's own word, while play goes on with the rest. Mixes, the tag editor and TIDAL Connect follow as small tags, like Sound's.
+2. **Three looks**: one large frame that morphs Atmosphere → Studio → Hi-Fi Rack as you scroll, with the look's name above it. The cover and title travel between their places under a veil while the window swaps. The Rack's meters are v1's drawn VU faces.
+3. **Sound**: the crossfade styles (Classic, Quick, Blend, Auto) as an album page's tracks. Beside them, the app's "Last transition" readout is printed on a record sleeve, with the style's record half out. The record swaps when the style changes, and comes further out on hover. Exclusive output, ASIO and AutoMix (experimental) follow as small tags. EQ and ReplayGain are no longer shown (owner pick, 2026-11-02).
+4. **Phone remote**: a desktop and a phone side by side, acting out play/pause, volume, skip and like. Chips run each step. Scrolling on, the computer's screen grows into the next section.
+5. **And More**: a lyrics-view mockup, one screen tall, for the song "The Small Things". Each line is a small feature: network resilience, synced lyrics, scrobbling, global hotkeys, mini player, close to tray, taskbar controls, history and stats, idle when paused, no telemetry. Each line acts itself out on the mockup, and the mockup works as a small player.
+6. **Install**: one "Download OxiTide" row that goes back up to the hero's download rows.
+7. **Footer** ("liner notes"): the app mark and one line, then Project and Notes link columns, then the small print (unofficial, not affiliated with TIDAL, a paid plan to play from TIDAL, version).
 
 ## Accessibility and performance
 
@@ -58,7 +61,8 @@ Non-goals:
 
 ## Legal and wording
 
-- "Unofficial TIDAL desktop client" appears in the hero, and "Not affiliated with TIDAL" in the footer.
+- "An unofficial client" appears in the hero, and "An unofficial client, not affiliated with TIDAL" in the footer and on the share image.
+- TIDAL's logo is not used, not even as a source's icon: the app has it there, the site draws a cloud.
 - Do not use TIDAL's logo or name in a way that suggests endorsement. Use the name only to describe compatibility.
 - Licence: AGPL-3.0-or-later, linked from the footer.
 - Last.fm and ListenBrainz: scrobbling is described as working (OxiTide ships its own Last.fm key since `9f02491`; connecting happens in the browser).
@@ -70,6 +74,15 @@ Non-goals:
 3. **Feature sections**: done in v1, then redesigned as Tide (prototyped 2026-10-30 to 2026-11-02, ported 2026-11-02).
 4. **Polish**: done: phone layouts, reduced motion, the a11y pass, meta tags and favicon, link check. Open: a copy review, a pass on a real mid-range laptop plus Safari and Firefox, and Lighthouse on the published URL.
 5. **Publish**: done 2026-11-02 on GitHub Pages (`og:url`, a canonical link, and the share image `og:image` at `assets/og-image.png`; Lighthouse 100s on the live URL). Open: a custom domain if wanted, and a link from the README.
+
+## Changes for 2.0 (2026-12-25)
+
+- **Your music** is new, right after the hero: 2.0's headline is that OxiTide plays your own files. It reuses Sound's layout (a sentence, a list, an object beside it, tags below), so the page keeps one way of explaining things. Its cover, Home Tapes, and the three tag covers are original art. **Not an owner pick yet**, unlike the other sections.
+- The hero, the footer, the page's title and description, and the share texts and image say "TIDAL and your own files". The paid plan is now a condition for TIDAL only.
+- And More: the privacy card lists every service 2.0 can contact (MusicBrainz and Connect speakers are new), and lyrics no longer claim to come from LRCLIB alone.
+- Looks: Studio's sidebar shows 2.0's groups, TIDAL and Local.
+- The version is stamped at deploy (`README.md`, Deploying).
+- Smoothness (a headless browser at 1440 × 900, so only the comparison counts): a 9 s scroll took 239 frames against 234 on the old page, both at a median of 33.4 ms. Your music parked on screen costs what Sound does. Open: the real numbers on the 144 Hz machine, and a real phone.
 
 ## Open decisions
 

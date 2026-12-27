@@ -8,6 +8,8 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      # A release's version bump: the page shows the version (below).
+      - "Cargo.toml"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -41,6 +43,14 @@ jobs:
           v="${GITHUB_SHA::8}"
           sed -i -E "s#((href|src)=\"(styles|scripts)/[a-z]+\.(css|js))\"#\1?v=$v\"#g" _site/index.html
           grep -c "?v=$v" _site/index.html
+      # The page shows the version beside its downloads. It was typed in by hand
+      # and stayed at v0.5.0 through 1.2.1, so each deploy writes the workspace's.
+      - name: Stamp the version
+        run: |
+          v="v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          sed -i -E "s#\bv[0-9]+\.[0-9]+\.[0-9]+\b#$v#g" _site/index.html _site/scripts/main.js
+          grep -c "$v" _site/index.html
+          grep -c "$v" _site/scripts/main.js
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

@@ -5,8 +5,8 @@
 <h1 align="center">OxiTide</h1>
 
 <p align="center">
-  A native, unofficial TIDAL desktop client with a bit-perfect audio engine, three visual modes,<br>
-  and a phone remote. Built with Tauri 2, Rust and Svelte 5.
+  A native music player for TIDAL and your own files, with a bit-perfect audio engine, three visual modes,<br>
+  and a phone remote. An unofficial TIDAL client, built with Tauri 2, Rust and Svelte 5.
 </p>
 
 <p align="center">
@@ -22,17 +22,20 @@
 
 > [!IMPORTANT]
 > **OxiTide is an unofficial, third-party project. It is not affiliated with, endorsed by, or connected to TIDAL.**
-> "TIDAL" is a trademark of its owner. A paid TIDAL subscription is required. OxiTide plays only what your
-> own account can already stream. It does not bypass subscriptions, does not download or export songs,
-> and does not circumvent DRM.
+> "TIDAL" is a trademark of its owner. Playing from TIDAL requires a paid TIDAL subscription, and OxiTide plays only
+> what your own account can already stream. It does not bypass subscriptions, does not download or export songs,
+> and does not circumvent DRM. Your own music files need no account.
 
 ## Why OxiTide
 
+- **TIDAL and your own files.** Stream from TIDAL, play the music on your internal and USB drives, or mix both in one
+  playlist. Either one is enough on its own.
 - **Bit-perfect output.** WASAPI exclusive mode on Windows, ASIO on Windows, and ALSA on Linux. When sound
   processing changes the signal, OxiTide tells you.
-- **Three looks.** Atmosphere, Studio and Hi-Fi Rack, each with light and dark themes, and settings for density,
-  colour and more.
+- **Three looks.** Atmosphere, Studio and Hi-Fi Rack, with settings for density, colour and more. Atmosphere and
+  Studio come in light and dark.
 - **Phone remote.** Control playback, the queue and your library from a phone on your local network. Nothing to install on the phone.
+- **Casting.** Play TIDAL on the TIDAL Connect speakers and streamers on your network.
 - **Scrobbling built in.** Last.fm and ListenBrainz, each with its own switch, and a retry queue for offline plays.
 - **Light on your machine.** A native Tauri shell. It goes idle when paused, releases the audio device after 30 seconds
   of pause, and reduces its memory use while hidden to the tray.
@@ -105,23 +108,45 @@ A hardware-style skin with needle and spectrum meters.
 
 ## Features
 
+### Your own music
+
+- Add folders on internal and USB drives. OxiTide indexes them in the background and keeps track of a file when it
+  moves. Unplug a drive and its tracks wait until it is back.
+- Plays FLAC, ALAC, AAC, MP3, WAV, AIFF and Ogg Vorbis.
+- **Tag editor and tag health.** Fix titles, artists, albums and covers for one track or many at once, and see what is
+  missing or inconsistent across your library. Every change is made on a copy and checked before it replaces the file.
+  Works with FLAC, MP3, M4A and Ogg Vorbis.
+- **Mixes.** New picks every day, from what you play and how your music sounds, worked out on your machine.
+- **OxiTide playlists.** Playlists that hold TIDAL tracks and your own files together, with M3U8 import and export.
+- Favorites, history, scrobbling, lyrics and the phone remote work with your files too.
+
+### TIDAL Connect casting
+
+- Play the TIDAL queue on Connect speakers and streamers on your network, with OxiTide as the remote.
+- Off until you turn on **Show Connect devices** in **Settings → Connections**.
+- The device streams from TIDAL itself, so sound processing and bit-perfect output don't apply, and local tracks are
+  skipped.
+
 ### Playback engine
 
 - Own Rust audio engine with gapless playback, a queue with local history, and a streaming cache that prefetches the next track.
-- **Bit-perfect output.** Exclusive mode on WASAPI, or ASIO on Windows.
-- **Customize your sound** 10-band EQ, ReplayGain and crossfade.
+- **Bit-perfect output.** WASAPI exclusive mode or ASIO on Windows, and ALSA on Linux.
+- **Customize your sound.** 10-band EQ, ReplayGain and crossfade.
 - **AutoMix (experimental).** Trims silence, overlaps tracks of different formats, and can beat-match transitions.
   Choose Classic, Quick, Blend or Auto.
 
 ### Customisable interface
 
 - **Three modes to choose from:** Atmosphere, Studio and Hi-Fi Rack.
-- **Appearance:** light or dark theme, density, dynamic colour from cover art (or off), and row separators.
-- **Accessibility:** keyboard navigation, focus handling, and reduced motion.
+- **Appearance:** light or dark theme (Atmosphere and Studio), density, dynamic colour from cover art (or off), and row
+  separators.
+- **Sidebar:** reorder or hide its sections, and stack your sources or switch between them.
+- **Languages:** English and 23 more. Most are machine drafts, and [corrections are welcome](CONTRIBUTING.md#translating).
+- **Accessibility:** keyboard navigation with keys you can change, focus handling, and reduced motion.
 
 ### Phone remote control
 
-- An opt-in web page on your phone that controls playback, the queue, search and your library.
+- An opt-in web page on your phone that controls playback, the queue, search and your library, local files included.
 - Pair by scanning a QR code shown on the desktop. The code works once and expires after five minutes.
 - Works only from devices on your local network. Off by default.
 
@@ -131,6 +156,7 @@ A hardware-style skin with needle and spectrum meters.
 - System tray with close-to-tray, and a native Windows 11 title bar with Snap Layouts.
 - Windows taskbar thumbnail controls, and media keys through SMTC (Windows) or MPRIS (Linux).
 - Discord Rich Presence (optional), and global hotkeys you define yourself.
+- Daily backups of your playlists, favorites, history, queue and settings. Bring back one part or everything.
 
 ### Scrobbling
 
@@ -142,9 +168,10 @@ A hardware-style skin with needle and spectrum meters.
 
 ## What it isn't
 
-- **Not a downloader.** There is no offline export. The playback cache is a buffer for smooth playback and gapless
-  transitions, and you can clear it at any time.
+- **Not a downloader.** TIDAL tracks can't be saved or exported. The playback cache is a buffer for smooth playback and
+  gapless transitions, and you can clear it at any time.
 - **Not affiliated with TIDAL.** It does not bypass subscriptions, and it does not play anything your account cannot stream.
+- **No network folders.** Your own music has to be on an internal or USB drive.
 - **No music video playback** and no native mobile app. The phone remote is a web page.
 - **Windows first.** Linux is a work in progress: it builds, installs and plays, with known issues (see
   [Platform status](#platform-status)). macOS is not planned.
@@ -172,14 +199,19 @@ Get-FileHash .\OxiTide_<version>_x64-setup.exe -Algorithm SHA256
 **Settings → System → Updates**. Nothing downloads until you click. Updates are verified against a signing key built
 into the app. Turn the startup check off in the same place. deb and AUR installs update through the package manager.
 
+**Coming from 1.x.** OxiTide 2.0 converts your data on its first start and keeps a copy of the old files, so you can go
+back. Read *Before you update* in the [release notes](docs/release-notes/v2.0.0.md) first.
+
 ## Getting started
 
-1. Launch OxiTide and choose **Log in with TIDAL**. Your browser opens TIDAL's login page. There is no embedded web view.
-2. After you sign in, the browser hands control back to the app through a `tidal://` link and OxiTide unlocks on its own.
-   If the browser doesn't open the app, use **Browser didn't open the app?**: sign in, then paste the address of the page
-   you land on back into OxiTide.
-3. Pick an output device and quality under **Settings → Playback**. Exclusive mode and ASIO are for bit-perfect output.
-   Leave them off if you share the device with other apps.
+1. Launch OxiTide. A short guide asks where your music comes from: TIDAL, local music, or both. You can change this later
+   in **Settings → Sources**.
+2. **TIDAL:** choose **Log in with TIDAL**. Your browser opens TIDAL's login page. There is no embedded web view. After
+   you sign in, the browser hands control back to the app through a `tidal://` link. If the browser doesn't open the app,
+   use **Browser didn't open the app?**: sign in, then paste the address of the page you land on back into OxiTide.
+3. **Local music:** add the folders that hold your music. OxiTide reads them in the background while you listen.
+4. Pick an output device under **Settings → Playback**, and TIDAL's streaming quality under **Settings → Sources**.
+   Exclusive mode and ASIO are for bit-perfect output. Leave them off if you share the device with other apps.
 
 **Keyboard shortcuts**
 
@@ -194,15 +226,21 @@ into the app. Turn the startup check off in the same place. deb and AUR installs
 | `Alt+←` / `Alt+→` | Back / forward |
 | `Ctrl+B` | Collapse / expand the sidebar |
 | `Q` | Show / hide the queue |
+| `N` | Open / close now playing |
+| `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Zoom in / out / reset |
 | `Esc` | Close the top-most panel |
 
-Global hotkeys are defined in **Settings → System**.
+All but the zoom keys and `Esc` can be changed in **Settings → System → Keyboard shortcuts**. Global hotkeys, which work
+from any app, are on the same page.
 
 ## Privacy and security
 
-- **No telemetry, no accounts of its own.** The only services OxiTide contacts are TIDAL (to function), GitHub for
-  update checks (on by default; turn it off in **Settings → System**), LRCLIB when you open lyrics, and the services
-  you connect (Last.fm, ListenBrainz, Discord).
+- **No telemetry, no accounts of its own.** OxiTide contacts TIDAL if you sign in, GitHub for update checks (on by
+  default; turn it off in **Settings → System**), and LRCLIB when you open lyrics. Everything else is off until you turn
+  it on: Last.fm, ListenBrainz, Discord, TIDAL Connect devices on your network, and looking up missing covers
+  (MusicBrainz, the Cover Art Archive) and artist pictures (TIDAL) for your own music.
+- **Your files stay yours.** They never leave your machine, and OxiTide changes one only when you save a change to its
+  tags.
 - **Credentials** are stored in the OS keyring (Windows Credential Manager, or the Secret Service on Linux) and never logged.
 - **Phone remote** is off by default. When on, it accepts only devices on your local network, requires QR pairing,
   and exposes a fixed allowlist of actions.
@@ -217,9 +255,10 @@ public issue.
 
 | | Windows | Linux |
 |---|---|---|
-| Playback and library | Supported, primary target | Work in progress (tested on KDE Wayland + PipeWire; Ubuntu 22.04 is the oldest base) |
+| Playback and library | Supported, primary target | Work in progress (tested on KDE Wayland + PipeWire and Cinnamon on X11; Ubuntu 22.04 is the oldest base) |
 | Output | WASAPI shared/exclusive, ASIO | ALSA |
 | Media controls | SMTC and media keys | MPRIS |
+| Global hotkeys | Yes | X11, and Wayland where the desktop supports it (GNOME, KDE, Hyprland); or [bind commands](docs/linux-build.md#keyboard-shortcuts-from-the-desktop) in any desktop |
 | Credential storage | Credential Manager | Secret Service |
 | Packaging | NSIS, MSI | AppImage, deb, AUR recipe (`PKGBUILD` attached to each release) |
 
@@ -252,16 +291,23 @@ npm --prefix ui test
 > `cargo run -p oxitide-app` on its own fails with "localhost refused to connect": the debug build loads the Vite
 > dev server, which must already be running. Use `app:dev`.
 
+What you build this way is **OxiTide Preview**. It installs beside OxiTide and keeps its own settings, playlists and
+history.
+
 Continuous integration runs the same checks on Windows and Ubuntu 22.04 for every push and pull request.
 
 ## Project layout
 
 | Path | What it is |
 |---|---|
+| `crates/oxitide-core` | The types every source shares: references, quality, errors, capabilities. No I/O. |
 | `crates/oxitide-tidal` | Async TIDAL API client: PKCE login, token refresh, catalog, search, library. No UI dependencies. |
+| `crates/oxitide-local` | Local files: library folders, the index, tags and the tag writer, artwork, analysis, mixes. |
+| `crates/oxitide-connect` | TIDAL Connect casting: finding devices, the session with one. |
 | `crates/oxitide-audio` | Playback engine: queue, decoding, cache, DSP, WASAPI / ASIO / ALSA output. |
-| `crates/oxitide-app` | Tauri shell: commands, integrations, tray, phone-remote server, self-update. |
+| `crates/oxitide-app` | Tauri shell: the sources, commands, integrations, tray, phone-remote server, self-update. |
 | `ui/` | Svelte 5 interface, including the phone-remote page (`ui/remote.html`). |
+| `site/` | The [website](https://zephulbr.github.io/OxiTide/). |
 | `scripts/` | Icon generation, the performance harness, and release tooling. |
 | `packaging/` | Linux packaging recipes (AUR). |
 | `docs/` | Specs, plans, build and release guides. |
@@ -287,6 +333,7 @@ Third-party attributions (vendored fonts, assets and Rust dependencies) are in
 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 Shoutout to the [TidalLuna Plug-Ins](https://github.com/Inrixia/luna-plugins) : [CoverTheme](https://github.com/Inrixia/luna-plugins#CoverTheme) from [n1ckoates](https://github.com/n1ckoates) and [cover-colored-ui](https://github.com/jxnxsdev/luna-plugins) from [jxnxsdev](https://github.com/jxnxsdev) that inspired the Atmosphere theme
+
 ## License
 
 [AGPL-3.0-or-later](LICENSE).

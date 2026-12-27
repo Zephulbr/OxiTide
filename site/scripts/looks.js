@@ -59,7 +59,7 @@ const html = `
   <div class="lk-bar">${np(SLACK)}${ctl}${right}</div>
 </div>
 <div class="lk-layer lk-studio">${ttl}
-  <div class="s-side"><span class="logo">OxiTide</span><span>Home</span><span>Explore</span><span class="on">Library</span><span>History</span><small>Playlists</small><span>Late Ferries</span><span>Quiet Hours</span></div>
+  <div class="s-side"><span class="logo">OxiTide</span><span>Home</span><span>Explore</span><small>TIDAL</small><span class="on">Albums</span><span>Tracks</span><small>Local</small><span>Albums</span><span>Mixes</span><small>Playlists</small><span>Late Ferries</span></div>
   <div class="s-main">
     <div class="s-head"><span class="cover ${SODIUM.art}" data-part="cover"></span><div><small>Album · 2026</small><h4 data-part="title">${SODIUM.name}</h4><p>Orla Venn · 9 tracks · 38 min</p><div class="s-btns"><span>Play</span><span>Shuffle</span><span>Save</span></div></div></div>
     <div class="s-rows">${rowHtml(SODIUM)}</div>
