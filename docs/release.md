@@ -56,12 +56,26 @@ built by `.github/workflows/release.yml` from a version tag; nothing is uploaded
    before tagging, see "Release notes" below), otherwise GitHub generates a list of changes.
 4. Smoke the draft's installer on a clean machine, edit the notes if needed, then **publish**.
    Publishing is what makes `…/releases/latest/download/latest.json` resolve — installed copies
-   only see the update after this step. The same goes for apt. **Once 2.0 is out, clear "Set as the latest release" on
-   any 1.x release**: it has no apt index, so `apt update` would fail on every installed 2.0 `.deb`, and the updater
-   would read 1.x's manifest.
+   only see the update after this step. The same goes for apt. For a 1.x release after 2.0, read
+   "A 1.x release is never Latest" below first.
 5. Record the evidence in the release's gate note: the release run id, and for any gate item
    backed by a machine record, that record's id (a perf corpus id with `check.mjs`'s exit code, a
    CI run id). A tick without its id does not count as evidence (`AGENTS.md`, Workflow).
+
+## A 1.x release is never Latest
+
+**Once 2.0.0 is published, no 1.x release may be marked "Latest" on GitHub.** Everything that updates reads
+`releases/latest/download/`, so a 1.x release there takes the place of 2.x:
+
+- `apt update` reports an error on every installed 2.0 `.deb`, because a 1.x release has no apt index.
+- The app's updater reads 1.x's manifest, so nobody hears of a newer 2.x until it is put right.
+
+Publish it without the mark: clear **Set as the latest release** on the draft, or run
+
+    gh release edit v1.Y.Z --draft=false --latest=false
+
+If it happened anyway, `gh release edit v2.Y.Z --latest` on the newest 2.x release puts it back. The price is that 1.x
+installs are not offered a 1.x fix in the app, only 2.x: whoever stays on 1.x downloads the fix by hand.
 
 ## Release notes
 
