@@ -1,7 +1,9 @@
 # Maintainer: OxiTide project <https://github.com/Zephulbr/OxiTide/issues>
 # Template: the release workflow renders it with scripts/release/make-pkgbuild.mjs
 # and attaches the resulting PKGBUILD to the draft release. Do not fill it in by hand.
-pkgname=oxitide
+# Not `oxitide`: another player has that name, its AUR package included, and it owns
+# /usr/bin/oxitide. The files below are named as in the .deb, so both can be installed.
+pkgname=oxitide-zephulbr
 pkgver=@PKGVER@
 pkgrel=1
 pkgdesc="Unofficial TIDAL client and player for your own music files"
@@ -33,12 +35,12 @@ build() {
 
 package() {
   cd "$pkgname"
-  install -Dm755 target/release/oxitide-app "$pkgdir/usr/bin/oxitide"
-  install -Dm644 packaging/aur/oxitide.desktop "$pkgdir/usr/share/applications/oxitide.desktop"
-  install -Dm644 crates/oxitide-app/icons/32x32.png "$pkgdir/usr/share/icons/hicolor/32x32/apps/oxitide.png"
-  install -Dm644 crates/oxitide-app/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/oxitide.png"
-  install -Dm644 crates/oxitide-app/icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/oxitide.png"
-  install -Dm644 crates/oxitide-app/icons/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/oxitide.png"
+  install -Dm755 target/release/oxitide-app "$pkgdir/usr/bin/oxitide-app"
+  install -Dm644 packaging/aur/oxitide.desktop "$pkgdir/usr/share/applications/OxiTide.desktop"
+  install -Dm644 crates/oxitide-app/icons/32x32.png "$pkgdir/usr/share/icons/hicolor/32x32/apps/oxitide-app.png"
+  install -Dm644 crates/oxitide-app/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/oxitide-app.png"
+  install -Dm644 crates/oxitide-app/icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/oxitide-app.png"
+  install -Dm644 crates/oxitide-app/icons/icon.png "$pkgdir/usr/share/icons/hicolor/512x512/apps/oxitide-app.png"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 THIRD_PARTY_NOTICES.md "$pkgdir/usr/share/licenses/$pkgname/THIRD_PARTY_NOTICES.md"
 }

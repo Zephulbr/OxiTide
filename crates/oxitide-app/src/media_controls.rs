@@ -321,7 +321,7 @@ pub fn seek_target(state: &MprisState, offset_ms: i64) -> u64 {
 }
 
 /// `.desktop` ids MPRIS `DesktopEntry` may name, most specific first: the
-/// deb/AppImage bundle's desktop file, the AUR package's (release identity),
+/// packages' desktop file, the AUR package's before 2.0 (release identity),
 /// and the handler entry the deep-link plugin writes for dev and AppImage
 /// runs. Desktops resolve the player's name and icon from it.
 #[cfg(any(target_os = "linux", test))]

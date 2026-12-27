@@ -290,8 +290,30 @@ mod tests {
                 .expect("bundle is an object")
                 .keys()
                 .collect::<Vec<_>>(),
-            ["icon", "longDescription"]
+            ["icon", "linux", "longDescription"]
         );
+        // Release only on purpose: its .deb updates through apt and replaces
+        // the preview's (spec 2026-12-27, LP-D1 and LP-D5). None of these may
+        // also be in the base, whose value the overlay would hide.
+        let linux = object["bundle"]["linux"]
+            .as_object()
+            .expect("linux is an object");
+        assert_eq!(linux.keys().collect::<Vec<_>>(), ["deb"]);
+        let deb = linux["deb"].as_object().expect("deb is an object");
+        assert_eq!(
+            deb.keys().collect::<Vec<_>>(),
+            [
+                "conflicts",
+                "files",
+                "postInstallScript",
+                "postRemoveScript",
+                "replaces"
+            ]
+        );
+        let shared = json("tauri.linux.conf.json");
+        for key in deb.keys() {
+            assert!(shared["bundle"]["linux"]["deb"].get(key).is_none(), "{key}");
+        }
 
         // The preview has its own mark (colours swapped, built by
         // scripts/icons/build-icons.mjs); the overlay lists the release set,

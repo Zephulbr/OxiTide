@@ -60,6 +60,12 @@ network addresses.
   grants is kept in the OS keyring. To use your own app key, set it in `config.toml` or through
   `OXITIDE_LASTFM_API_KEY` / `OXITIDE_LASTFM_API_SECRET`.
 
+## Updates through apt
+
+On Debian, Ubuntu and Mint, the `.deb` adds OxiTide's releases on GitHub to your system's package sources. Your system
+then contacts GitHub whenever it looks for updates, whether OxiTide is running or not. To stop that, set `Enabled: no` in
+`/etc/apt/sources.list.d/oxitide.sources`. Removing the package removes the file.
+
 ## Phone remote
 
 Off by default. When on, it listens only for devices on your local network (private and CGNAT ranges), requires QR

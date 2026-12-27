@@ -1,0 +1,3 @@
+# The apt signing key is binary; the maintainer scripts run under sh, which rejects CRLF.
+crates/oxitide-app/linux/deb/*.gpg binary
+crates/oxitide-app/linux/deb/*.sh text eol=lf

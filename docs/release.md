@@ -17,9 +17,17 @@ built by `.github/workflows/release.yml` from a version tag; nothing is uploaded
      (PowerShell). **Do not pipe the file into `gh secret set` from Windows PowerShell 5.1**: it
      prepends a UTF-8 byte-order mark and the build fails with "failed to decode base64 secret key:
      Invalid symbol 239".
-2. **Repository slug.** The updater endpoint in `tauri.conf.json` assumes
-   `github.com/Zephulbr/OxiTide`. Change it if the repository lives elsewhere.
-3. **Actions permissions.** Settings → Actions → General: workflows may create releases
+2. **Package-signing key.** The Linux `.deb` updates from an apt repository that is part of each release, signed with a
+   GPG key of its own (spec `superpowers/specs/2026-12-27-oxitide-linux-packages-design.md`). The public half is
+   `crates/oxitide-app/linux/deb/oxitide-archive-keyring.gpg`; the private half is `~/.tauri/oxitide-apt.key` and the
+   secret `APT_SIGNING_KEY`. It has no password and does not expire.
+   - **Back `~/.tauri/oxitide-apt.key` up beside the update-signing key.** If it is lost, every installed `.deb` refuses
+     the next release's index, and users must install a newer one by hand.
+   - Set it with `gh secret set APT_SIGNING_KEY < ~/.tauri/oxitide-apt.key`.
+3. **Repository slug.** The updater endpoint in `tauri.conf.json` assumes
+   `github.com/Zephulbr/OxiTide`, and so does the apt source in `crates/oxitide-app/linux/deb/postinst.sh`. Change both
+   if the repository lives elsewhere.
+4. **Actions permissions.** Settings → Actions → General: workflows may create releases
    (the `publish` job asks for `contents: write` itself).
 
 ## Release steps
@@ -41,16 +49,33 @@ built by `.github/workflows/release.yml` from a version tag; nothing is uploaded
    (job `gates`, the same jobs as `ci.yml`; nothing is built if they fail), builds Windows (NSIS,
    MSI) and Linux (deb, AppImage) bundles, signs the updater artifacts, and creates a **draft**
    release containing
-   the bundles, `latest.json`, `SHA256SUMS.txt`, and the AUR `PKGBUILD` (rendered from
+   the bundles, `latest.json`, `SHA256SUMS.txt`, the apt index (`InRelease` and `Packages`, by `make-apt-repo.mjs`;
+   not for a preview), and the AUR `PKGBUILD` (rendered from
    `packaging/aur/PKGBUILD.in` by `make-pkgbuild.mjs`, building the tagged source).
    The notes come from `docs/release-notes/vX.Y.Z.md` when that file exists at the tag (write it
    before tagging, see "Release notes" below), otherwise GitHub generates a list of changes.
 4. Smoke the draft's installer on a clean machine, edit the notes if needed, then **publish**.
    Publishing is what makes `…/releases/latest/download/latest.json` resolve — installed copies
-   only see the update after this step.
+   only see the update after this step (from 2.0 on, apt too). **For a 1.x release after 2.0, read
+   "A 1.x release is never Latest" below first.**
 5. Record the evidence in the release's gate note: the release run id, and for any gate item
    backed by a machine record, that record's id (a perf corpus id with `check.mjs`'s exit code, a
    CI run id). A tick without its id does not count as evidence (`AGENTS.md`, Workflow).
+
+## A 1.x release is never Latest
+
+**Once 2.0.0 is published, no 1.x release may be marked "Latest" on GitHub.** Everything that updates reads
+`releases/latest/download/`, so a 1.x release there takes the place of 2.x:
+
+- `apt update` reports an error on every installed 2.0 `.deb`, because a 1.x release has no apt index.
+- The app's updater reads 1.x's manifest, so nobody hears of a newer 2.x until it is put right.
+
+Publish it without the mark: clear **Set as the latest release** on the draft, or run
+
+    gh release edit v1.Y.Z --draft=false --latest=false
+
+If it happened anyway, `gh release edit v2.Y.Z --latest` on the newest 2.x release puts it back. The price is that 1.x
+installs are not offered a 1.x fix in the app, only 2.x: whoever stays on 1.x downloads the fix by hand.
 
 ## Release notes
 
@@ -154,7 +179,7 @@ How changes move between them:
   (`v2.0.0-1`) as a prerelease itself; only a plain `vX.Y.Z` can become Latest.
 - **The tag decides the identity** (`scripts/release/identity.mjs`). A final tag (`v2.0.0`) builds
   **OxiTide**, which replaces 1.x and converts its data. A suffixed one (`v2.0.0-4`) builds **OxiTide
-  Preview**, which installs beside it. The workflow passes the arguments and then checks that the bundles
+  Preview**, which installs beside it (not from a `.deb`: the release's replaces the preview's). The workflow passes the arguments and then checks that the bundles
   have the right name. By hand, for a release-identity build:
   `npm --prefix ui run app:build -- $(node scripts/release/identity.mjs v2.0.0)` (in PowerShell, put the
   printed arguments after `--` yourself). **Do not start such a build on your own data** unless it is meant
@@ -171,12 +196,12 @@ How changes move between them:
 
 - Windows installers are not Authenticode-signed (SmartScreen warns: *More info → Run anyway*);
   verify downloads against `SHA256SUMS.txt`. Updates are still verified against the minisign key.
-- The updater runs for Windows installs and for the Linux AppImage. deb/AUR installs update through
-  the package manager.
+- The updater runs for Windows installs and for the Linux AppImage. The `.deb` (from 2.0.0) updates through apt, from the
+  release's own index; an AUR install through the package manager.
 - The AUR recipe is a template (`pkgver=@PKGVER@`, `_tag=@TAG@`); never fill it in by hand. The
   rendered `PKGBUILD` fetches `#tag=vX.Y.Z` from the GitHub `url` (anonymous HTTPS; a Codeberg source
   needs credentials and broke `makepkg`), so the tag must be on GitHub (step 2 pushes it there). A prerelease tag drops its hyphens (`v1.0.0-rc.1` → `pkgver=1.0.0rc.1`)
-  so it sorts before the release. The package is not on the AUR yet; to publish, copy the release's
+  so it sorts before the release. The package is `oxitide-zephulbr` (`oxitide` is another player). It is not on the AUR yet; to publish, copy the release's
   `PKGBUILD` into the AUR repo and run `makepkg --printsrcinfo > .SRCINFO`.
 - A copy only updates to releases published after it contained the updater, so the first
   updater-enabled version must be installed by hand.

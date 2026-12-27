@@ -19,6 +19,17 @@
       "icons/icon.png",
       "icons/icon.ico"
     ],
-    "longDescription": "OxiTide plays TIDAL and the music files on your own drives, with bit-perfect output. Either one is enough on its own. It is an unofficial client, not affiliated with TIDAL."
+    "longDescription": "OxiTide plays TIDAL and the music files on your own drives, with bit-perfect output. Either one is enough on its own. It is an unofficial client, not affiliated with TIDAL.",
+    "linux": {
+      "deb": {
+        "conflicts": ["oxi-tide-preview"],
+        "replaces": ["oxi-tide-preview"],
+        "files": {
+          "/usr/share/keyrings/oxitide-archive-keyring.gpg": "linux/deb/oxitide-archive-keyring.gpg"
+        },
+        "postInstallScript": "linux/deb/postinst.sh",
+        "postRemoveScript": "linux/deb/postrm.sh"
+      }
+    }
   }
 }
