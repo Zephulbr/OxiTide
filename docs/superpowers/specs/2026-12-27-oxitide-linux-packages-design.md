@@ -1,8 +1,8 @@
 # Linux: installing and updating (design)
 
 - **Date:** 2026-12-27
-- **Status:** Approved in part (owner, 2026-12-27). LP-D1 to LP-D5 are built and go into 2.0.0. LP-D6 to LP-D8 are
-  proposed, and LP-D7 waits for the AUR to take new accounts.
+- **Status:** Approved in part (owner, 2026-12-27). LP-D1 to LP-D5 and LP-D9 are built and go into 2.0.0. LP-D6 and LP-D8
+  are proposed, and LP-D7 waits for the AUR to take new accounts. Updates through pacman without the AUR: later (owner).
 - **Owner:** V
 - **Scope:** how the Linux packages are published and updated. Builds on
   `2026-10-13-oxitide-track12-distribution-design.md` (Track 12) and takes the AUR and rpm out of its and Track 8's
@@ -18,7 +18,7 @@
 - Another player is called OxiTide ([yelanxin/OxiTide](https://github.com/yelanxin/OxiTide), closed source, TIDAL and
   local files, Linux too). Its packages are `oxitide` (deb, rpm) and `oxitide-bin` (AUR, since August 2026), and it
   installs `/usr/bin/oxitide`. Our `.deb` is `oxi-tide` with `/usr/bin/oxitide-app`, so the two can be installed
-  together; our `PKGBUILD` (`oxitide`, `/usr/bin/oxitide`) clashes with it.
+  together; our `PKGBUILD` (`oxitide`, `/usr/bin/oxitide`) clashed with it.
 
 ## 2. Decisions
 
@@ -30,8 +30,9 @@
 | LP-D4 | **A signing key of its own** (ed25519, no expiry, no password; `docs/release.md`, One-time setup). apt needs an OpenPGP key and the updater's is minisign. The script checks its signature against the public key in the package, so a wrong secret fails the release and not the installed copies. |
 | LP-D5 | **Release identity only.** A preview tag writes no index, and the preview's package has no scripts. |
 | LP-D6 | *Proposed.* **`.deb` and AUR installs check for updates too** and say how to get one, instead of downloading it. Not through the updater plugin's own `.deb` install: when the system's password prompt is cancelled it asks for the password in a window of its own, then runs `sudo`. |
-| LP-D7 | *Waiting.* **An AUR package from the release workflow.** The owner has no AUR account, and new sign-ups are paused (2026-12-27). The name is `oxitide-zephulbr` when it builds from source, as today's `PKGBUILD` does, and `oxitide-zephulbr-bin` when it repacks the release's `.deb`. It installs `oxitide-app`, like the `.deb`, because `/usr/bin/oxitide` is the other app's. |
+| LP-D7 | *Waiting.* **An AUR package from the release workflow.** The owner has no AUR account, and new sign-ups are paused (2026-12-27). One that repacks the release's `.deb`, so that nobody compiles, would be `oxitide-zephulbr-bin`. |
 | LP-D8 | *Proposed.* **An rpm.** Tauri builds one without extra tools (tried 2026-12-27; not installed anywhere yet). Its index needs a folder, which a release cannot have, so it would go on the Pages site and point at the release's file. |
+| LP-D9 | **The Arch recipe is `oxitide-zephulbr`** (owner, 2026-12-27), with the `.deb`'s file names: `/usr/bin/oxitide-app`, `OxiTide.desktop`, `oxitide-app.png`. It declares no conflict with `oxitide`, which would shut out the other player, so whoever has our old package removes it by hand; the release notes say so. |
 
 **Not here:** Flathub. Its [rules](https://docs.flathub.org/docs/for-app-authors/requirements) allow no AI-assisted
 manifest and ask for as few permissions as possible, and exclusive output needs direct access to the sound cards.

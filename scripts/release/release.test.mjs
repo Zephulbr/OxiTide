@@ -146,6 +146,20 @@ test("the AUR recipe builds the tag's identity", () => {
   assert.match(renderPkgbuild(template, "v2.0.0-4"), /tauri build --no-bundle$/m);
 });
 
+test("the AUR package keeps clear of the other OxiTide", () => {
+  const read = (path) => readFileSync(new URL(`../../packaging/aur/${path}`, import.meta.url), "utf8");
+  const recipe = read("PKGBUILD.in");
+  assert.match(recipe, /^pkgname=oxitide-zephulbr$/m);
+  // The other player owns /usr/bin/oxitide; the .deb's names are free.
+  assert.doesNotMatch(recipe, /\$pkgdir\S*\/oxitide(\.\w+)?"/);
+  const installed = [...recipe.matchAll(/"\$pkgdir\/usr\/(?:bin|share\/icons\/\S+\/apps)\/([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual([...new Set(installed)].sort(), ["oxitide-app", "oxitide-app.png"]);
+  const desktop = read("oxitide.desktop");
+  assert.match(desktop, /^Exec=oxitide-app %u$/m);
+  assert.match(desktop, /^Icon=oxitide-app$/m);
+  assert.match(desktop, /^StartupWMClass=oxitide-app$/m);
+});
+
 test("a CRLF template renders with LF line endings", () => {
   assert.equal(renderPkgbuild("pkgver=@PKGVER@\r\n_tag=@TAG@\r\nbuild @IDENTITY@\r\n", "v1.0.0-1"), "pkgver=1.0.01\n_tag=v1.0.0-1\nbuild\n");
 });

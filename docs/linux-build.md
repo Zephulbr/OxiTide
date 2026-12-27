@@ -241,7 +241,7 @@ a command, which acts on the running app:
 | `oxitide-app --next`, `--previous` | The next or previous track |
 | `oxitide-app --volume-up`, `--volume-down` | OxiTide's volume, in steps of 5 % |
 
-The program is `oxitide-app` from the deb, `oxitide` from the AUR package, and the file's own path for
+The program is `oxitide-app` from the deb and the AUR package, and the file's own path for
 the AppImage. Without a running app, every command but `--toggle-window` prints a line and ends with
 status 1. A command takes exactly one of these arguments; anything else is an ordinary launch.
 

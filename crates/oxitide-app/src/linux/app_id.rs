@@ -2,8 +2,8 @@
 //!
 //! On Wayland a window names its app with an ID, and docks, bars and the overview look for
 //! `<id>.desktop` to find the icon and the name. GTK 3 takes the ID from the program name,
-//! which is the binary's (`oxitide-app`), while the deb installs `OxiTide.desktop` and the
-//! AUR package `oxitide.desktop`. X11 has no such trouble: `StartupWMClass` in the desktop
+//! which is the binary's (`oxitide-app`), while the deb and the AUR package install
+//! `OxiTide.desktop` (the AUR's was `oxitide.desktop` before 2.0). X11 has no such trouble: `StartupWMClass` in the desktop
 //! file names the binary, so the program name stays as it is there.
 
 use crate::identity::DESKTOP_ENTRIES;

@@ -536,7 +536,7 @@ Spec V2-D22, V2-D31, V2-D23; code `library/m3u8.rs` (the format: pure, text in a
 
 ## The app ID on Linux (LX-D8)
 
-- On Wayland a window names its app with an ID, and docks and bars look for `<id>.desktop`. GTK 3 takes the ID from the program name. `linux/app_id.rs` sets that name, before GTK starts, to the installed desktop file's (`OxiTide` from the deb, `oxitide` from the AUR package; `identity::DESKTOP_ENTRIES`). MPRIS `DesktopEntry` uses the same lookup.
+- On Wayland a window names its app with an ID, and docks and bars look for `<id>.desktop`. GTK 3 takes the ID from the program name. `linux/app_id.rs` sets that name, before GTK starts, to the installed desktop file's (`OxiTide` from the deb and the AUR package, whose file was `oxitide.desktop` before 2.0; `identity::DESKTOP_ENTRIES`). MPRIS `DesktopEntry` uses the same lookup.
 - Only when GDK will open the window on Wayland. On X11 the program name stays `oxitide-app`, which `StartupWMClass` names, so the AppImage (always X11) is untouched. With no desktop file installed nothing changes. The deep-link plugin's `oxitide-app-handler` does not count: it has no icon.
 - WebKitGTK's data folder does not follow the program name (Tauri sets it from the identifier).
 - To see the ID: `WAYLAND_DEBUG=1 oxitide-app 2>&1 | grep set_app_id`.

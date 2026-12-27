@@ -56,8 +56,8 @@ built by `.github/workflows/release.yml` from a version tag; nothing is uploaded
    before tagging, see "Release notes" below), otherwise GitHub generates a list of changes.
 4. Smoke the draft's installer on a clean machine, edit the notes if needed, then **publish**.
    Publishing is what makes `…/releases/latest/download/latest.json` resolve — installed copies
-   only see the update after this step. The same goes for apt. For a 1.x release after 2.0, read
-   "A 1.x release is never Latest" below first.
+   only see the update after this step (from 2.0 on, apt too). **For a 1.x release after 2.0, read
+   "A 1.x release is never Latest" below first.**
 5. Record the evidence in the release's gate note: the release run id, and for any gate item
    backed by a machine record, that record's id (a perf corpus id with `check.mjs`'s exit code, a
    CI run id). A tick without its id does not count as evidence (`AGENTS.md`, Workflow).
@@ -201,7 +201,7 @@ How changes move between them:
 - The AUR recipe is a template (`pkgver=@PKGVER@`, `_tag=@TAG@`); never fill it in by hand. The
   rendered `PKGBUILD` fetches `#tag=vX.Y.Z` from the GitHub `url` (anonymous HTTPS; a Codeberg source
   needs credentials and broke `makepkg`), so the tag must be on GitHub (step 2 pushes it there). A prerelease tag drops its hyphens (`v1.0.0-rc.1` → `pkgver=1.0.0rc.1`)
-  so it sorts before the release. The package is not on the AUR yet; to publish, copy the release's
+  so it sorts before the release. The package is `oxitide-zephulbr` (`oxitide` is another player). It is not on the AUR yet; to publish, copy the release's
   `PKGBUILD` into the AUR repo and run `makepkg --printsrcinfo > .SRCINFO`.
 - A copy only updates to releases published after it contained the updater, so the first
   updater-enabled version must be installed by hand.
