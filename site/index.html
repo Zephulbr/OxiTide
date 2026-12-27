@@ -111,56 +111,6 @@
 
 </section>
 
-<!-- Your music (2026-12-25, for 2.0): one of OxiTide's playlists, with tracks
-     from TIDAL and from files, and the USB drive some of them are on. The rows
-     play in turn; unplug the drive and its rows wait for it, as in the app.
-     Its line is the section's sentence, set as in Sound. -->
-<section id="music" data-say="TIDAL, and your own files." data-room="tapes" data-title="Your music" aria-labelledby="music-h">
-  <h2 class="sr-only" id="music-h">Your music</h2>
-  <div class="wrap stage">
-    <div class="mus" data-mus>
-      <div class="xf-hd">
-        <p class="xf-say">TIDAL and your own files, <em>in one playlist.</em></p>
-        <p class="xf-sub">Use both, or just one. Files can sit on this computer or on a USB drive.</p>
-      </div>
-      <div class="mus-b">
-        <div class="mus-pl">
-          <div class="mus-hd"><span class="mus-mos" aria-hidden="true"><i class="cover art-slack"></i><i class="cover art-tapes"></i><i class="cover art-sodium"></i><i class="cover art-field"></i></span><span><small>OxiTide playlist</small><b>Sunday records</b><span class="ct">5 tracks · 18 min</span></span></div>
-          <ol class="mus-list" aria-label="Sunday records, a playlist">
-            <li><button type="button" class="mus-row" data-mus-row data-src="tidal"><span class="cover art-slack"><span class="eqs" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="tt"><b>First Light on the Pier</b><small>Orla Venn · Slack Water</small></span><span class="src"><svg aria-hidden="true"><use href="#i-cloud"/></svg><span class="nm">TIDAL</span></span><span class="tm">3:48</span></button></li>
-            <li><button type="button" class="mus-row" data-mus-row data-src="usb"><span class="cover art-tapes"><span class="eqs" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="tt"><b>Kitchen Take</b><small>Orla Venn · Home Tapes</small></span><span class="src"><svg aria-hidden="true"><use href="#i-drive"/></svg><span class="nm">Travel drive</span><span class="off">Unavailable</span></span><span class="tm">2:51</span></button></li>
-            <li><button type="button" class="mus-row" data-mus-row data-src="tidal"><span class="cover art-sodium"><span class="eqs" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="tt"><b>Night Shift Radio</b><small>Orla Venn · Sodium Lights</small></span><span class="src"><svg aria-hidden="true"><use href="#i-cloud"/></svg><span class="nm">TIDAL</span></span><span class="tm">4:05</span></button></li>
-            <li><button type="button" class="mus-row" data-mus-row data-src="usb"><span class="cover art-tapes"><span class="eqs" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="tt"><b>Rain on the Skylight</b><small>Orla Venn · Home Tapes</small></span><span class="src"><svg aria-hidden="true"><use href="#i-drive"/></svg><span class="nm">Travel drive</span><span class="off">Unavailable</span></span><span class="tm">3:24</span></button></li>
-            <li><button type="button" class="mus-row" data-mus-row data-src="pc"><span class="cover art-field"><span class="eqs" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="tt"><b>Field Notes</b><small>Orla Venn · Field Notes</small></span><span class="src"><svg aria-hidden="true"><use href="#i-monitor"/></svg><span class="nm">This PC</span></span><span class="tm">4:12</span></button></li>
-          </ol>
-          <i class="mus-port" aria-hidden="true"></i>
-        </div>
-        <!-- The drive, with its cable into the playlist. Its button pulls the
-             plug and puts it back. -->
-        <div class="mus-drv" data-mus-drv>
-          <div class="mus-pull">
-            <span class="mus-wire" aria-hidden="true"><i class="tip"></i><i class="cord"></i><i class="plug"></i><i class="pulse"></i></span>
-            <div class="mus-ssd" aria-hidden="true"><span class="lab"><b>Travel drive</b><small>FLAC · ALAC · MP3 · AAC<br>WAV · AIFF · Ogg Vorbis</small></span><i class="led"></i></div>
-          </div>
-          <div class="mus-st"><p><b data-mus-st>Plugged in</b><span data-mus-note>Its tracks play like any other.</span></p><button type="button" data-mus-plug>Unplug it</button></div>
-        </div>
-      </div>
-    </div>
-
-    <div class="shelf">
-      <p class="shelf-hd">More from Your music</p>
-      <ul class="shelf-row">
-        <li class="lp"><div class="lp-art" aria-hidden="true"><i class="lp-rec art-mixes"></i><i class="lp-sleeve cover art-mixes"></i></div>
-          <div class="lp-t"><b>Mixes</b><small>New picks every day, from what you play and how it sounds.</small></div></li>
-        <li class="lp"><div class="lp-art" aria-hidden="true"><i class="lp-rec art-tags"></i><i class="lp-sleeve cover art-tags"></i></div>
-          <div class="lp-t"><b>Tag editor</b><small>Titles, artists and covers, for one track or many at once.</small></div></li>
-        <li class="lp"><div class="lp-art" aria-hidden="true"><i class="lp-rec art-connect"></i><i class="lp-sleeve cover art-connect"></i></div>
-          <div class="lp-t"><b>TIDAL Connect</b><small>Plays TIDAL on the speakers and streamers around your home.</small></div></li>
-      </ul>
-    </div>
-  </div>
-</section>
-
 <section id="looks" data-say="One player, three rooms." data-room="slack" data-title="Three looks" aria-labelledby="looks-h">
   <h2 class="sr-only" id="looks-h">Three looks</h2>
   <div class="wrap stage" style="padding-bottom:0"></div>
@@ -226,6 +176,56 @@
           <div class="lp-t"><b>ASIO</b><small>Straight to an ASIO driver, with a fallback you choose.</small></div></li>
         <li class="lp"><div class="lp-art" aria-hidden="true"><i class="lp-rec art-automix"></i><i class="lp-sleeve cover art-automix"></i></div><span class="lp-stk">Experimental</span>
           <div class="lp-t"><b>AutoMix</b><small>Trims silence and matches beats, analysed on your computer.</small></div></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- Your music (2026-12-25, for 2.0): one of OxiTide's playlists, with tracks
+     from TIDAL and from files, and the USB drive some of them are on. The rows
+     play in turn; unplug the drive and its rows wait for it, as in the app.
+     Its line is the section's sentence, set as in Sound. -->
+<section id="music" data-say="TIDAL, and your own files." data-room="tapes" data-title="Your music" aria-labelledby="music-h">
+  <h2 class="sr-only" id="music-h">Your music</h2>
+  <div class="wrap stage">
+    <div class="mus" data-mus>
+      <div class="xf-hd">
+        <p class="xf-say">TIDAL and your own files, <em>in one playlist.</em></p>
+        <p class="xf-sub">Use both, or just one. Files can sit on this computer or on a USB drive.</p>
+      </div>
+      <div class="mus-b">
+        <div class="mus-pl">
+          <div class="mus-hd"><span class="mus-mos" aria-hidden="true"><i class="cover art-slack"></i><i class="cover art-tapes"></i><i class="cover art-sodium"></i><i class="cover art-field"></i></span><span><small>OxiTide playlist</small><b>Sunday records</b><span class="ct">5 tracks · 18 min</span></span></div>
+          <ol class="mus-list" aria-label="Sunday records, a playlist">
+            <li><button type="button" class="mus-row" data-mus-row data-src="tidal"><span class="cover art-slack"><span class="eqs" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="tt"><b>First Light on the Pier</b><small>Orla Venn · Slack Water</small></span><span class="src"><svg aria-hidden="true"><use href="#i-cloud"/></svg><span class="nm">TIDAL</span></span><span class="tm">3:48</span></button></li>
+            <li><button type="button" class="mus-row" data-mus-row data-src="usb"><span class="cover art-tapes"><span class="eqs" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="tt"><b>Kitchen Take</b><small>Orla Venn · Home Tapes</small></span><span class="src"><svg aria-hidden="true"><use href="#i-drive"/></svg><span class="nm">Travel drive</span><span class="off">Unavailable</span></span><span class="tm">2:51</span></button></li>
+            <li><button type="button" class="mus-row" data-mus-row data-src="tidal"><span class="cover art-sodium"><span class="eqs" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="tt"><b>Night Shift Radio</b><small>Orla Venn · Sodium Lights</small></span><span class="src"><svg aria-hidden="true"><use href="#i-cloud"/></svg><span class="nm">TIDAL</span></span><span class="tm">4:05</span></button></li>
+            <li><button type="button" class="mus-row" data-mus-row data-src="usb"><span class="cover art-tapes"><span class="eqs" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="tt"><b>Rain on the Skylight</b><small>Orla Venn · Home Tapes</small></span><span class="src"><svg aria-hidden="true"><use href="#i-drive"/></svg><span class="nm">Travel drive</span><span class="off">Unavailable</span></span><span class="tm">3:24</span></button></li>
+            <li><button type="button" class="mus-row" data-mus-row data-src="pc"><span class="cover art-field"><span class="eqs" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="tt"><b>Field Notes</b><small>Orla Venn · Field Notes</small></span><span class="src"><svg aria-hidden="true"><use href="#i-monitor"/></svg><span class="nm">This PC</span></span><span class="tm">4:12</span></button></li>
+          </ol>
+          <i class="mus-port" aria-hidden="true"></i>
+        </div>
+        <!-- The drive, with its cable into the playlist. Its button pulls the
+             plug and puts it back. -->
+        <div class="mus-drv" data-mus-drv>
+          <div class="mus-pull">
+            <span class="mus-wire" aria-hidden="true"><i class="tip"></i><i class="cord"></i><i class="plug"></i><i class="pulse"></i></span>
+            <div class="mus-ssd" aria-hidden="true"><span class="lab"><b>Travel drive</b><small>FLAC · ALAC · MP3 · AAC<br>WAV · AIFF · Ogg Vorbis</small></span><i class="led"></i></div>
+          </div>
+          <div class="mus-st"><p><b data-mus-st>Plugged in</b><span data-mus-note>Its tracks play like any other.</span></p><button type="button" data-mus-plug>Unplug it</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="shelf">
+      <p class="shelf-hd">More from Your music</p>
+      <ul class="shelf-row">
+        <li class="lp"><div class="lp-art" aria-hidden="true"><i class="lp-rec art-mixes"></i><i class="lp-sleeve cover art-mixes"></i></div>
+          <div class="lp-t"><b>Mixes</b><small>New picks every day, from what you play and how it sounds.</small></div></li>
+        <li class="lp"><div class="lp-art" aria-hidden="true"><i class="lp-rec art-tags"></i><i class="lp-sleeve cover art-tags"></i></div>
+          <div class="lp-t"><b>Tag editor</b><small>Titles, artists and covers, for one track or many at once.</small></div></li>
+        <li class="lp"><div class="lp-art" aria-hidden="true"><i class="lp-rec art-connect"></i><i class="lp-sleeve cover art-connect"></i></div>
+          <div class="lp-t"><b>TIDAL Connect</b><small>Plays TIDAL on the speakers and streamers around your home.</small></div></li>
       </ul>
     </div>
   </div>
