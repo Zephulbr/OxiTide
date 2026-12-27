@@ -1638,7 +1638,7 @@
   "settings.localFolderArt.description": "Käytä albumin kansion kansikuvaa (cover.jpg, folder.png) tiedostoihin upotetun kuvan sijaan. Seuraava skannaus ottaa muutoksen käyttöön.",
   "settings.keywords.localFolderArt": "kansikuva taide kansio kuva jpg png upotettu",
   "settings.localArtistPictures.label": "Artistikuvat TIDALista",
-  "settings.localArtistPictures.description": "Hae kirjaston jokaiselle artistille kuva TIDALista TIDAL-tilillä. Artistin nimi ja albumien nimet lähetetään TIDALille, ja kuvaa käytetään vain, jos jokin artistin albumeista täsmää. Poistaminen käytöstä poistaa löydetyt kuvat.",
+  "settings.localArtistPictures.description": "Hae kirjaston jokaiselle artistille kuva TIDALista TIDAL-tilillä. Vain artistin nimi lähetetään TIDALille, ja kuvaa käytetään vain, jos jokin artistin albumeista täsmää. Poistaminen käytöstä poistaa löydetyt kuvat.",
   "settings.keywords.localArtistPictures": "artisti kuva valokuva tidal hae lataa verkko",
   "settings.localMissingCovers.label": "Puuttuvat kansikuvat MusicBrainzista",
   "settings.localMissingCovers.description": "Hae kansikuva albumeille, joiden tiedostoissa sitä ei ole, MusicBrainzista ja Cover Art Archivesta. Albumin nimi ja artisti lähetetään niille. Poistaminen käytöstä poistaa ladatut kansikuvat.",

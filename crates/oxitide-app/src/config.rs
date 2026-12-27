@@ -146,7 +146,7 @@ pub struct LocalConfig {
     pub read_beside_playback: Vec<VolumeId>,
     /// *Artist pictures from TIDAL* (V2-D44): look up local artists' pictures on TIDAL
     /// with the signed-in account. Off by default, also for a `[local]` written before
-    /// it: a lookup sends artist names and album titles to TIDAL.
+    /// it: a lookup sends the artists' names to TIDAL.
     pub fetch_artist_pictures: bool,
     /// *Missing covers from MusicBrainz* (V2-D44): look up the covers of albums whose
     /// files have none on MusicBrainz and the Cover Art Archive. Off by default, also

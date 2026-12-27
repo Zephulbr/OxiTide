@@ -1638,7 +1638,7 @@
   "settings.localFolderArt.description": "アルバムのフォルダーにある画像（cover.jpg、folder.png）を、ファイルに埋め込まれた画像より優先して使います。次のスキャンで反映されます。",
   "settings.keywords.localFolderArt": "カバー アート フォルダー 画像 jpg png 埋め込み",
   "settings.localArtistPictures.label": "TIDAL のアーティスト写真",
-  "settings.localArtistPictures.description": "ライブラリの各アーティストの写真を、TIDAL アカウントで TIDAL から探します。アーティスト名とアルバム名が TIDAL に送信され、アルバムのいずれかが一致した場合にのみ写真が使われます。オフにすると、見つかった写真は削除されます。",
+  "settings.localArtistPictures.description": "ライブラリの各アーティストの写真を、TIDAL アカウントで TIDAL から探します。TIDAL に送信されるのはアーティスト名だけで、アルバムのいずれかが一致した場合にのみ写真が使われます。オフにすると、見つかった写真は削除されます。",
   "settings.keywords.localArtistPictures": "アーティスト 写真 画像 tidal 取得 ダウンロード オンライン",
   "settings.localMissingCovers.label": "不足しているジャケットを MusicBrainz から",
   "settings.localMissingCovers.description": "ファイルにジャケットがないアルバムのジャケットを、MusicBrainz と Cover Art Archive で探します。アルバム名とアーティスト名が送信されます。オフにすると、ダウンロードしたジャケットは削除されます。",

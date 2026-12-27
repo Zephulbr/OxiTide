@@ -1638,7 +1638,7 @@
   "settings.localFolderArt.description": "Использовать обложку из папки альбома (cover.jpg, folder.png) вместо изображения, встроенного в файлы. Изменение применит следующее сканирование.",
   "settings.keywords.localFolderArt": "обложка картинка папка изображение jpg png встроенная",
   "settings.localArtistPictures.label": "Фото исполнителей из TIDAL",
-  "settings.localArtistPictures.description": "Искать в TIDAL фото для каждого исполнителя из библиотеки через аккаунт TIDAL. В TIDAL отправляются имя исполнителя и названия альбомов, а фото используется, только если совпадает один из его альбомов. Отключение удаляет найденные фото.",
+  "settings.localArtistPictures.description": "Искать в TIDAL фото для каждого исполнителя из библиотеки через аккаунт TIDAL. В TIDAL отправляется только имя исполнителя, а фото используется, только если совпадает один из его альбомов. Отключение удаляет найденные фото.",
   "settings.keywords.localArtistPictures": "исполнитель фото изображение tidal загрузить онлайн",
   "settings.localMissingCovers.label": "Недостающие обложки из MusicBrainz",
   "settings.localMissingCovers.description": "Искать в MusicBrainz и Cover Art Archive обложку альбомов, в файлах которых её нет. Им отправляются название и исполнитель альбома. Отключение удаляет загруженные обложки.",

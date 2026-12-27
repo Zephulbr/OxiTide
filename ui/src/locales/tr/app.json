@@ -1638,7 +1638,7 @@
   "settings.localFolderArt.description": "Albüm klasöründeki kapak görselini (cover.jpg, folder.png) dosyalara gömülü görsel yerine kullan. Bir sonraki tarama değişikliği uygular.",
   "settings.keywords.localFolderArt": "kapak sanat klasör görsel jpg png gömülü",
   "settings.localArtistPictures.label": "TIDAL’dan sanatçı fotoğrafları",
-  "settings.localArtistPictures.description": "Kitaplıktaki her sanatçı için TIDAL hesabıyla TIDAL’da bir fotoğraf ara. Sanatçının adı ve albüm adları TIDAL’a gönderilir; bir fotoğraf yalnızca albümlerinden biri eşleşirse kullanılır. Kapatmak bulunan fotoğrafları kaldırır.",
+  "settings.localArtistPictures.description": "Kitaplıktaki her sanatçı için TIDAL hesabıyla TIDAL’da bir fotoğraf ara. TIDAL’a yalnızca sanatçının adı gönderilir; bir fotoğraf yalnızca albümlerinden biri eşleşirse kullanılır. Kapatmak bulunan fotoğrafları kaldırır.",
   "settings.keywords.localArtistPictures": "sanatçı fotoğraf resim tidal getir indir çevrimiçi",
   "settings.localMissingCovers.label": "MusicBrainz’den eksik kapaklar",
   "settings.localMissingCovers.description": "Dosyalarında kapak olmayan albümlerin kapağını MusicBrainz ve Cover Art Archive’da ara. Albümün adı ve sanatçısı onlara gönderilir. Kapatmak indirilen kapakları kaldırır.",

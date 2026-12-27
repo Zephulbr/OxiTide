@@ -1638,7 +1638,7 @@
   "settings.localFolderArt.description": "使用專輯資料夾中的封面圖片（cover.jpg、folder.png），而非檔案中嵌入的圖片。下次掃描時套用。",
   "settings.keywords.localFolderArt": "封面 圖片 資料夾 jpg png 嵌入 藝術",
   "settings.localArtistPictures.label": "來自 TIDAL 的藝人照片",
-  "settings.localArtistPictures.description": "使用 TIDAL 帳號，在 TIDAL 上為資料庫中的每位藝人尋找照片。藝人名稱和專輯標題會傳送給 TIDAL，只有當其某張專輯相符時才會使用照片。關閉後會移除已找到的照片。",
+  "settings.localArtistPictures.description": "使用 TIDAL 帳號，在 TIDAL 上為資料庫中的每位藝人尋找照片。只會將藝人名稱傳送給 TIDAL，並且僅當其某張專輯相符時才會使用照片。關閉後會移除已找到的照片。",
   "settings.keywords.localArtistPictures": "藝人 照片 圖片 tidal 取得 下載 線上",
   "settings.localMissingCovers.label": "來自 MusicBrainz 的缺少封面",
   "settings.localMissingCovers.description": "在 MusicBrainz 和 Cover Art Archive 上為檔案中沒有封面的專輯尋找封面。專輯標題和藝人會傳送給它們。關閉後會移除已下載的封面。",

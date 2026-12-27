@@ -1638,7 +1638,7 @@
   "settings.localFolderArt.description": "Ein Coverbild im Albumordner (cover.jpg, folder.png) statt des Bildes in den Audiodateien verwenden. Der nächste Scan übernimmt die Änderung.",
   "settings.keywords.localFolderArt": "cover bild ordner jpg png eingebettet artwork",
   "settings.localArtistPictures.label": "Künstlerbilder von TIDAL",
-  "settings.localArtistPictures.description": "Für jeden Künstler der Bibliothek ein Bild auf TIDAL suchen, über das TIDAL-Konto. Dabei werden Künstlernamen und Albumtitel an TIDAL gesendet; ein Bild wird nur verwendet, wenn eines der Alben übereinstimmt. Beim Ausschalten werden die gefundenen Bilder entfernt.",
+  "settings.localArtistPictures.description": "Für jeden Künstler der Bibliothek ein Bild auf TIDAL suchen, über das TIDAL-Konto. Dabei wird nur der Künstlername an TIDAL gesendet; ein Bild wird nur verwendet, wenn eines der Alben übereinstimmt. Beim Ausschalten werden die gefundenen Bilder entfernt.",
   "settings.keywords.localArtistPictures": "künstler bild foto tidal abrufen herunterladen online",
   "settings.localMissingCovers.label": "Fehlende Cover von MusicBrainz",
   "settings.localMissingCovers.description": "Für Alben, deren Dateien kein Cover haben, das Cover bei MusicBrainz und im Cover Art Archive suchen. Dabei werden Albumtitel und Künstler an diese Dienste gesendet. Beim Ausschalten werden die heruntergeladenen Cover entfernt.",

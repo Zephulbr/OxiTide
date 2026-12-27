@@ -2,7 +2,8 @@
 //! covers from MusicBrainz / the Cover Art Archive for albums whose files have none.
 //!
 //! Both are off by default (`[local] fetch_artist_pictures`, `fetch_missing_covers`):
-//! a lookup sends the library's artist names and album titles to that service.
+//! TIDAL gets the library's artist names (their albums are compared here), MusicBrainz
+//! the titles and artists of the albums without a cover.
 //!
 //! The job runs in the background, never as part of a scan: woken when the library
 //! opens or a scan ends, when a setting changes and when TIDAL signs in, and every few
