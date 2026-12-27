@@ -1638,7 +1638,7 @@
   "settings.localFolderArt.description": "Utiliser une image de couverture dans le dossier de l’album (cover.jpg, folder.png) plutôt que celle intégrée aux fichiers. Le prochain scan applique le changement.",
   "settings.keywords.localFolderArt": "pochette couverture image dossier jpg png intégrée",
   "settings.localArtistPictures.label": "Photos d’artistes depuis TIDAL",
-  "settings.localArtistPictures.description": "Rechercher une photo pour chaque artiste de la bibliothèque sur TIDAL, avec le compte TIDAL. Le nom de l’artiste et les titres de ses albums sont envoyés à TIDAL, et une photo n’est utilisée que si l’un de ses albums correspond. La désactivation supprime les photos trouvées.",
+  "settings.localArtistPictures.description": "Rechercher une photo pour chaque artiste de la bibliothèque sur TIDAL, avec le compte TIDAL. Seul le nom de l’artiste est envoyé à TIDAL, et une photo n’est utilisée que si l’un de ses albums correspond. La désactivation supprime les photos trouvées.",
   "settings.keywords.localArtistPictures": "artiste photo image tidal récupérer télécharger en ligne",
   "settings.localMissingCovers.label": "Pochettes manquantes depuis MusicBrainz",
   "settings.localMissingCovers.description": "Rechercher sur MusicBrainz et dans le Cover Art Archive la pochette des albums dont les fichiers n’en ont pas. Le titre et l’artiste de l’album leur sont envoyés. La désactivation supprime les pochettes téléchargées.",

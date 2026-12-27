@@ -713,9 +713,9 @@ downloads/sync.
   branch). Research: `plans/notes/2026-12-04-local-artwork-metadata-research.md`.
   - **Two opt-in lookups**, off by default, each its own toggle in Settings → Sources → Local
     (`[local] fetch_artist_pictures`, `fetch_missing_covers`), because each sends library names to
-    a service: *Artist pictures from TIDAL* (artist names and album titles, through the signed-in
-    account) and *Missing covers from MusicBrainz* (album title and artist, to MusicBrainz and the
-    Cover Art Archive).
+    a service: *Artist pictures from TIDAL* (artist names only, through the signed-in account; the
+    albums are compared here) and *Missing covers from MusicBrainz* (album title and artist, to
+    MusicBrainz and the Cover Art Archive).
   - **Confirmed matches only:** a TIDAL artist counts when its name matches (`tags::match_key`:
     case, accents, punctuation, a leading "The", "&") and one of its albums or EPs matches an album
     the local artist is credited on (`tags::title_key` drops edition suffixes). A MusicBrainz

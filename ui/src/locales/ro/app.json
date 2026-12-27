@@ -1638,7 +1638,7 @@
   "settings.localFolderArt.description": "Folosește o copertă din dosarul albumului (cover.jpg, folder.png) în locul celei încorporate în fișiere. Următoarea scanare aplică schimbarea.",
   "settings.keywords.localFolderArt": "copertă artă dosar imagine jpg png încorporată",
   "settings.localArtistPictures.label": "Imagini ale artiștilor din TIDAL",
-  "settings.localArtistPictures.description": "Caută pe TIDAL o imagine pentru fiecare artist din bibliotecă, cu contul TIDAL. Numele artistului și titlurile albumelor sunt trimise la TIDAL, iar o imagine este folosită doar dacă unul dintre albumele sale se potrivește. Dezactivarea elimină imaginile găsite.",
+  "settings.localArtistPictures.description": "Caută pe TIDAL o imagine pentru fiecare artist din bibliotecă, cu contul TIDAL. Doar numele artistului este trimis la TIDAL, iar o imagine este folosită doar dacă unul dintre albumele sale se potrivește. Dezactivarea elimină imaginile găsite.",
   "settings.keywords.localArtistPictures": "artist imagine fotografie tidal preluare descărcare online",
   "settings.localMissingCovers.label": "Coperți lipsă din MusicBrainz",
   "settings.localMissingCovers.description": "Caută pe MusicBrainz și în Cover Art Archive coperta albumelor ale căror fișiere nu au una. Titlul și artistul albumului le sunt trimise. Dezactivarea elimină coperțile descărcate.",

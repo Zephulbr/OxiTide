@@ -1638,7 +1638,7 @@
   "settings.localFolderArt.description": "Bruk et omslagsbilde i albumets mappe (cover.jpg, folder.png) i stedet for bildet som er innebygd i filene. Neste skanning bruker endringen.",
   "settings.keywords.localFolderArt": "omslag kunst mappe bilde jpg png innebygd",
   "settings.localArtistPictures.label": "Artistbilder fra TIDAL",
-  "settings.localArtistPictures.description": "Slå opp et bilde for hver artist i biblioteket på TIDAL, med TIDAL-kontoen. Artistnavn og albumtitler sendes til TIDAL, og et bilde brukes bare når et av artistens album stemmer. Slår du det av, fjernes bildene som ble funnet.",
+  "settings.localArtistPictures.description": "Slå opp et bilde for hver artist i biblioteket på TIDAL, med TIDAL-kontoen. Bare artistnavnet sendes til TIDAL, og et bilde brukes bare når et av artistens album stemmer. Slår du det av, fjernes bildene som ble funnet.",
   "settings.keywords.localArtistPictures": "artist bilde foto tidal hente laste ned online",
   "settings.localMissingCovers.label": "Manglende omslag fra MusicBrainz",
   "settings.localMissingCovers.description": "Slå opp omslaget til album der filene ikke har noe, på MusicBrainz og i Cover Art Archive. Albumets tittel og artist sendes til dem. Slår du det av, fjernes de nedlastede omslagene.",

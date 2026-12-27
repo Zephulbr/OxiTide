@@ -1638,7 +1638,7 @@
   "settings.localFolderArt.description": "Použít obal ze složky alba (cover.jpg, folder.png) místo obrázku vloženého v souborech. Změnu použije příští prohledání.",
   "settings.keywords.localFolderArt": "obal obrázek složka jpg png vložený",
   "settings.localArtistPictures.label": "Fotky interpretů z TIDALu",
-  "settings.localArtistPictures.description": "Vyhledat na TIDALu fotku každého interpreta v knihovně pomocí účtu TIDAL. Na TIDAL se odešle jméno interpreta a názvy alb a fotka se použije, jen když některé jeho album odpovídá. Vypnutím se nalezené fotky odstraní.",
+  "settings.localArtistPictures.description": "Vyhledat na TIDALu fotku každého interpreta v knihovně pomocí účtu TIDAL. Na TIDAL se odešle jen jméno interpreta a fotka se použije, jen když některé jeho album odpovídá. Vypnutím se nalezené fotky odstraní.",
   "settings.keywords.localArtistPictures": "interpret fotka obrázek tidal stáhnout online",
   "settings.localMissingCovers.label": "Chybějící obaly z MusicBrainz",
   "settings.localMissingCovers.description": "Vyhledat v MusicBrainz a Cover Art Archive obal alb, jejichž soubory žádný nemají. Odešle se jim název a interpret alba. Vypnutím se stažené obaly odstraní.",

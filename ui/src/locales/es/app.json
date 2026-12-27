@@ -1638,7 +1638,7 @@
   "settings.localFolderArt.description": "Usar una imagen de portada de la carpeta del álbum (cover.jpg, folder.png) en lugar de la incrustada en sus archivos. El siguiente escaneo aplica el cambio.",
   "settings.keywords.localFolderArt": "portada arte carpeta imagen jpg png incrustada",
   "settings.localArtistPictures.label": "Fotos de artistas de TIDAL",
-  "settings.localArtistPictures.description": "Buscar en TIDAL una foto para cada artista de la biblioteca, con la cuenta de TIDAL. Se envían a TIDAL el nombre del artista y los títulos de sus álbumes, y solo se usa una foto si uno de sus álbumes coincide. Al desactivarlo se quitan las fotos encontradas.",
+  "settings.localArtistPictures.description": "Buscar en TIDAL una foto para cada artista de la biblioteca, con la cuenta de TIDAL. Solo se envía a TIDAL el nombre del artista, y solo se usa una foto si uno de sus álbumes coincide. Al desactivarlo se quitan las fotos encontradas.",
   "settings.keywords.localArtistPictures": "artista foto imagen tidal obtener descargar en línea",
   "settings.localMissingCovers.label": "Portadas que faltan, de MusicBrainz",
   "settings.localMissingCovers.description": "Buscar en MusicBrainz y en el Cover Art Archive la portada de los álbumes cuyos archivos no tienen ninguna. Se les envían el título y el artista del álbum. Al desactivarlo se quitan las portadas descargadas.",

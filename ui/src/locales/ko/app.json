@@ -1638,7 +1638,7 @@
   "settings.localFolderArt.description": "앨범 폴더의 표지 이미지(cover.jpg, folder.png)를 파일에 포함된 이미지 대신 사용합니다. 다음 스캔부터 적용됩니다.",
   "settings.keywords.localFolderArt": "표지 아트 폴더 이미지 jpg png 포함",
   "settings.localArtistPictures.label": "TIDAL의 아티스트 사진",
-  "settings.localArtistPictures.description": "TIDAL 계정으로 라이브러리의 각 아티스트 사진을 TIDAL에서 찾습니다. 아티스트 이름과 앨범 제목이 TIDAL로 전송되며, 앨범 중 하나가 일치할 때만 사진을 사용합니다. 끄면 찾은 사진이 제거됩니다.",
+  "settings.localArtistPictures.description": "TIDAL 계정으로 라이브러리의 각 아티스트 사진을 TIDAL에서 찾습니다. TIDAL로 전송되는 것은 아티스트 이름뿐이며, 앨범 중 하나가 일치할 때만 사진을 사용합니다. 끄면 찾은 사진이 제거됩니다.",
   "settings.keywords.localArtistPictures": "아티스트 사진 이미지 tidal 가져오기 다운로드 온라인",
   "settings.localMissingCovers.label": "MusicBrainz에서 빠진 커버 가져오기",
   "settings.localMissingCovers.description": "파일에 커버가 없는 앨범의 커버를 MusicBrainz와 Cover Art Archive에서 찾습니다. 앨범 제목과 아티스트가 전송됩니다. 끄면 다운로드한 커버가 제거됩니다.",

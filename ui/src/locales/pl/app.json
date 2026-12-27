@@ -1638,7 +1638,7 @@
   "settings.localFolderArt.description": "Używaj obrazu okładki z folderu albumu (cover.jpg, folder.png) zamiast obrazu osadzonego w plikach. Następne skanowanie zastosuje zmianę.",
   "settings.keywords.localFolderArt": "okładka grafika folder obraz jpg png osadzona",
   "settings.localArtistPictures.label": "Zdjęcia wykonawców z TIDAL",
-  "settings.localArtistPictures.description": "Wyszukuj w TIDAL zdjęcie każdego wykonawcy z biblioteki, używając konta TIDAL. Do TIDAL wysyłana jest nazwa wykonawcy i tytuły albumów, a zdjęcie jest używane tylko wtedy, gdy któryś z jego albumów się zgadza. Wyłączenie usuwa znalezione zdjęcia.",
+  "settings.localArtistPictures.description": "Wyszukuj w TIDAL zdjęcie każdego wykonawcy z biblioteki, używając konta TIDAL. Do TIDAL wysyłana jest tylko nazwa wykonawcy, a zdjęcie jest używane tylko wtedy, gdy któryś z jego albumów się zgadza. Wyłączenie usuwa znalezione zdjęcia.",
   "settings.keywords.localArtistPictures": "wykonawca zdjęcie obraz tidal pobierz online",
   "settings.localMissingCovers.label": "Brakujące okładki z MusicBrainz",
   "settings.localMissingCovers.description": "Wyszukuj w MusicBrainz i Cover Art Archive okładkę albumów, których pliki jej nie mają. Wysyłany jest do nich tytuł i wykonawca albumu. Wyłączenie usuwa pobrane okładki.",
