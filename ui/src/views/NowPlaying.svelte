@@ -389,7 +389,7 @@
               onclick={() => lyrics.setTab("lyrics")}
               onkeydown={(event) => onTabKeydown(event, "lyrics")}
             >
-              {i18n.t("nowPlaying.lyrics")}
+              <span>{i18n.t("nowPlaying.lyrics")}</span>
             </button>
             <button
               id="np-tab-next"
@@ -401,7 +401,7 @@
               onclick={() => lyrics.setTab("next")}
               onkeydown={(event) => onTabKeydown(event, "next")}
             >
-              {i18n.t("nowPlaying.nextUp")}
+              <span>{i18n.t("nowPlaying.nextUp")}</span>
             </button>
           </div>
         {/if}
@@ -880,8 +880,11 @@
     gap: 16px;
     align-self: center;
   }
+  /* WebKitGTK forces horizontal-tb on buttons, so the label inside carries the
+     vertical text. The button is a flex box because WebKitGTK gives a block or
+     inline-block one no width for a vertical child. */
   .spine button {
-    writing-mode: vertical-rl;
+    display: flex;
     padding: 2px 0 2px 6px;
     border: none;
     border-left: 1px solid transparent;
@@ -898,6 +901,9 @@
       color var(--dur-state) var(--ease-in-out),
       border-color var(--dur-state) var(--ease-in-out),
       transform var(--dur-micro) var(--ease-enter);
+  }
+  .spine button span {
+    writing-mode: vertical-rl;
   }
   .spine button.active {
     color: var(--text);
