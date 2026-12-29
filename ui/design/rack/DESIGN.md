@@ -65,8 +65,9 @@ display; Settings' narrow tab tray wraps.
 Expanded deck right column: amp (wide: DSP keys stacked left, 150px meters centred,
 1.35× knob right) · spectrum (150px) · Now playing (lyrics VFD 1.25fr — nine lines
 fading 17% per line, 15px, current 23px with glow — beside a 1fr column: track-info
-glass window with printed labels, then a "Signal path" tray of five lamps TIDAL ·
-Decoder · DSP · Output · Bit-perfect with values printed under them; the info captions
+glass window with printed labels, then a "Signal path" tray of five chained lamps TIDAL ·
+Decoder · DSP · Output · Bit-perfect, each over its name and value in a column as wide as
+they need (equal columns ran the names together in most windows); the info captions
 — Title, Artist, Album, Track, Length, Quality — are 9.5px 800 uppercase +.14em in the
 accent at 70%, and the values are lit in the full accent with a soft glow, the title
 bold, over faint row rules) · Up next (glass
@@ -80,7 +81,10 @@ over the stack. At its 260px floor the VFD drops the XFADE annunciator (a contai
 under 250px of VFD) so the track counter stays in the window.
 
 Queue: with the column visible, the Queue key swaps the Playlists unit for the **queue
-changer** (§5.11); folded or in Now Playing it is the drawer over the display.
+changer** (§5.11). Beside the turntable the changer takes the Up next slot and shares the slack
+with Now playing (3 : 2); in a shorter window units give way whole, in this order, so the
+queue never covers or squashes one: Now playing (≤ 1380px tall), the extra unit (≤ 1000px),
+then the changer's own readout and disc keys (≤ 780px). Folded, the queue is the drawer.
 
 ## 3. Materials and colour
 
