@@ -114,8 +114,10 @@
     media.addEventListener("change", sync);
     return () => media.removeEventListener("change", sync);
   });
-  /// The queue is the changer unit in the column; a drawer where there is none.
-  const queueDrawer = $derived(nav.queueOpen && (fold || expanded));
+  /// The queue is the changer unit in the column: in the Playlists slot, or in the
+  /// Up next slot beside the turntable. Folded there is no column to hold it, so it
+  /// is a drawer; over the turntable a drawer hid the units under it (issue #125).
+  const queueDrawer = $derived(nav.queueOpen && fold);
 
   // The compact column can scroll on short windows; the expanded layout must
   // start at the top or its units render cut off.
@@ -244,13 +246,16 @@
           <ol class="path" aria-label={t("rack.signalPath")}>
             <li><span class="rk-led on">TIDAL</span><small>{formatQuality(player.state.stream, "compact", player.state.preferred_quality)}</small></li>
             <li><span class="rk-led" class:on={!!player.state.stream?.codec}>Decoder</span><small>{player.state.stream?.codec?.toUpperCase() ?? "—"}</small></li>
-            <li><span class="rk-led" class:on={player.state.dsp_active}>DSP</span><small>{player.state.dsp_active ? player.state.dsp_stages.join(", ") : t("rack.bypass")}</small></li>
+            <li><span class="rk-led" class:on={player.state.dsp_active}>DSP</span><small title={player.state.dsp_active ? player.state.dsp_stages.join(", ") : undefined}>{player.state.dsp_active ? player.state.dsp_stages.join(", ") : t("rack.bypass")}</small></li>
             <li><span class="rk-led on">Output</span><small>{player.state.output_mode === "exclusive" ? t("device.mode.exclusive") : t("device.mode.shared")}</small></li>
             <li><span class="rk-led" class:on={player.state.bit_perfect} class:green={player.state.bit_perfect}>Bit-perfect</span><small>{player.state.bit_perfect ? t("rack.yes") : t("rack.no")}</small></li>
           </ol>
         </div>
         </div>
       </section>
+      {#if nav.queueOpen && !fold}
+        <ChangerUnit {player} {toasts} {favorites} {playlistActions} onClose={() => nav.toggleQueue()} {go} />
+      {:else}
       <section class="rk-unit changer" aria-label={t("home.upNext")}>
         <div class="rk-head"><h2 class="rk-name">Up next</h2>
           <span class="rk-silk">{queueIndex >= 0 ? t("rack.trackNOfTotal", { n: queueIndex + 1, total: player.state.queue.length }) : ""}</span>
@@ -270,6 +275,7 @@
           {/each}
         </ol>
       </section>
+      {/if}
     {:else}
       {#if appearance.rack.eq_unit}<EqUnit {toasts} />{/if}
       {#if nav.queueOpen}
@@ -419,7 +425,7 @@
     transform: perspective(200px) rotateX(-16deg);
     transform-origin: 50% 40%;
   }
-  .right {
+  .selector > .right {
     margin-left: auto;
     display: flex;
     align-items: center;
@@ -590,6 +596,40 @@
     grid-column: 2;
     grid-row: 4;
   }
+  /* The open queue takes the Up next slot and shares the slack with Now playing.
+     Where the window is too short for both it takes Now playing's slot as well,
+     then the extra unit's: a unit gives way whole, none is covered or squashed. */
+  .rack.expanded:not(.fold) .column:has(> :global(.changerunit)) {
+    grid-template-rows: auto auto minmax(0, 2fr) minmax(0, 3fr);
+  }
+  .rack.expanded:not(.fold) .column > :global(.changerunit) {
+    grid-column: 2;
+    grid-row: 4;
+    min-height: 0;
+  }
+  @media (max-height: 1380px) {
+    .rack.expanded:not(.fold) .column:has(> :global(.changerunit)) .lyricsunit {
+      display: none;
+    }
+    .rack.expanded:not(.fold) .column > :global(.changerunit) {
+      grid-row: 3 / 5;
+    }
+  }
+  @media (max-height: 1000px) {
+    .rack.expanded:not(.fold) .column:has(> :global(.changerunit)) .extra {
+      display: none;
+    }
+    .rack.expanded:not(.fold) .column > :global(.changerunit) {
+      grid-row: 2 / 5;
+    }
+  }
+  /* Then the changer's own readout and disc keys, so the list keeps a few rows. */
+  @media (max-height: 780px) {
+    .rack.expanded:not(.fold) .column > :global(.changerunit .readout),
+    .rack.expanded:not(.fold) .column > :global(.changerunit .discs) {
+      display: none;
+    }
+  }
   /* The wide right column gets full-size meters. */
   .rack.expanded .column :global(.amp .meters) {
     height: 150px;
@@ -704,13 +744,16 @@
   .pathlabel {
     margin: 2px 4px 0;
   }
-  /* Signal path: lamps chained left to right, value printed under each. */
+  /* Signal path: lamps chained left to right, name and value printed under each.
+     The columns fit their names: five equal ones beside the lamps were narrower
+     than "Bit-perfect" in most windows, and the names ran into each other. */
   .path {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 4px;
+    grid-template-columns: repeat(5, auto);
+    grid-template-rows: auto auto;
+    gap: 5px 4px;
     margin: 0;
-    padding: 8px 10px;
+    padding: 9px 8px 8px;
     list-style: none;
     border-radius: 6px;
     background: var(--rack-tray);
@@ -718,23 +761,39 @@
   }
   .path li {
     display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
     justify-items: center;
-    gap: 5px;
     min-width: 0;
     position: relative;
   }
-  .path li + li::before {
+  .path .rk-led {
+    flex-direction: column;
+    letter-spacing: 0.04em;
+    text-align: center;
+    /* "Bit-perfect" breaks at its hyphen in the narrowest column. */
+    white-space: normal;
+  }
+  /* The chain runs from each lamp to its column's edges. */
+  .path li + li::before,
+  .path li:not(:last-child)::after {
     content: "";
     position: absolute;
-    top: 4px;
-    right: calc(50% + 34px);
-    left: calc(-50% + 34px);
+    top: 3px;
     height: 1px;
     background: var(--rack-silk-dim);
     opacity: 0.4;
   }
+  .path li + li::before {
+    left: -2px;
+    right: calc(50% + 7px);
+  }
+  .path li:not(:last-child)::after {
+    left: calc(50% + 7px);
+    right: -2px;
+  }
   .path small {
-    max-width: 100%;
+    max-width: min(100%, 72px);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

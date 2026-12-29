@@ -548,6 +548,8 @@ impl Engine {
         ready_rx
             .recv()
             .expect("playback worker failed to initialize");
+        #[cfg(test)]
+        tests::stop_with_this_test(&inner);
         Self { inner }
     }
 
@@ -3920,8 +3922,11 @@ mod tests {
     use crate::cache::{CacheKey, DiskCache};
     use crate::output::NullOutput;
     use crate::source::Segment;
+    use std::cell::RefCell;
     use std::collections::HashMap;
+    use std::panic::AssertUnwindSafe;
     use std::sync::atomic::AtomicUsize;
+    use std::sync::Weak;
 
     struct FakeResolver {
         plan: StreamPlan,
@@ -4128,6 +4133,47 @@ mod tests {
             CACHE_COUNTER.fetch_add(1, Ordering::SeqCst)
         ));
         DiskCache::new(dir, 64 * 1024 * 1024)
+    }
+
+    /// The engines a test built, shut down when its thread ends. An engine plays on without its
+    /// handle, and [`NullOutput`] keeps every sample it gets, as fast as they are decoded: the tests
+    /// that repeat a track once filled 25 GB when all of them ran in one process (`cargo test`).
+    struct Built(RefCell<Vec<Weak<Inner>>>);
+
+    impl Drop for Built {
+        fn drop(&mut self) {
+            for inner in self.0.get_mut().iter().filter_map(Weak::upgrade) {
+                // A failed test can leave a poisoned lock; a panic here would end the process.
+                let stop = AssertUnwindSafe(|| Engine { inner }.shutdown());
+                let _ = std::panic::catch_unwind(stop);
+            }
+        }
+    }
+
+    pub(super) fn stop_with_this_test(inner: &Arc<Inner>) {
+        thread_local!(static BUILT: Built = const { Built(RefCell::new(Vec::new())) });
+        BUILT.with(|built| built.0.borrow_mut().push(Arc::downgrade(inner)));
+    }
+
+    #[test]
+    fn an_engine_ends_with_the_test_that_built_it() {
+        let test = std::thread::spawn(|| {
+            let (plan, files) = fixture_plan();
+            let (engine, output) = engine_with(plan, files);
+            engine
+                .handle(EngineCmd::PlayTracks {
+                    items: vec![item(1)],
+                    start: 0,
+                })
+                .unwrap();
+            engine
+                .handle(EngineCmd::SetRepeat(RepeatMode::All))
+                .unwrap();
+            wait_for(|| !output.samples().is_empty());
+            Arc::downgrade(&engine.inner)
+        });
+        let inner = test.join().unwrap();
+        wait_for(|| inner.strong_count() == 0);
     }
 
     fn build_engine(
