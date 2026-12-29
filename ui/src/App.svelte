@@ -231,6 +231,9 @@
   // no room to inset either.
   const barFloats = $derived(appearance.playerBarStyle === "floating" && !queueOverlay);
   const queueCard = $derived(appearance.queueStyle === "floating" && !queueOverlay);
+  /// The queue opens as the docked rail, which narrows the page. Rack draws it in
+  /// its own column instead, so nothing there would end the rail's page hold.
+  const queueDocks = $derived(!appearance.rackShell && !queueOverlay && !queueCard);
 
   function startQueueDrag(event: PointerEvent) {
     event.preventDefault();
@@ -720,13 +723,13 @@
   // Closing is handled by the rail's outro start, when it is still laid out.
   let queueWasOpen = false;
   $effect.pre(() => {
-    if (nav.queueOpen && !queueWasOpen && !queueOverlay && !queueCard) {
+    if (nav.queueOpen && !queueWasOpen && queueDocks) {
       prepareOpenGlide(document.getElementById("main"), { glide: !appearance.reducedMotion });
     }
   });
   $effect(() => {
     const open = nav.queueOpen;
-    if (open && !queueWasOpen && !queueOverlay && !queueCard) {
+    if (open && !queueWasOpen && queueDocks) {
       commitOpenGlide(document.getElementById("main"), appearance.queueWidth);
     }
     queueWasOpen = open;
