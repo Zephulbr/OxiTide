@@ -50,8 +50,8 @@ describe("the phone's mix routes", () => {
 
   it("refuses a mix id too long to be one, and a mix path with no id", () => {
     expect(parseHash(`#/local/mix/${"x".repeat(256)}`)).toEqual({ name: "local-mix", id: "x".repeat(256) });
-    expect(parseHash(`#/local/mix/${"x".repeat(257)}`)).toEqual({ name: "now" });
-    expect(parseHash("#/local/mix")).toEqual({ name: "now" });
+    expect(parseHash(`#/local/mix/${"x".repeat(257)}`)).toEqual({ name: "home" });
+    expect(parseHash("#/local/mix")).toEqual({ name: "home" });
   });
 });
 

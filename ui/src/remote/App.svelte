@@ -61,8 +61,8 @@
     const token = pairingToken(location.hash);
     if (token) {
       // Never leave the pairing code in the address bar or history.
-      history.replaceState(null, "", `${location.pathname}#/now`);
-      route = { name: "now" };
+      history.replaceState(null, "", `${location.pathname}#/home`);
+      route = { name: "home" };
       void pair(token);
     } else {
       store.start();

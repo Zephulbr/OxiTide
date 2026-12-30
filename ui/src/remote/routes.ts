@@ -48,9 +48,10 @@ export function localRoute(kind: "album" | "artist", ref: string): RemoteRoute |
   return TOKEN.test(id) ? { name: kind === "album" ? "local-album" : "local-artist", id } : null;
 }
 
+/// A bare address, a pairing link and anything unknown open Home (RM2-D7).
 export function parseHash(hash: string): RemoteRoute {
   const parts = safeDecode(hash.replace(/^#\/?/, "").split("/").filter(Boolean));
-  const [head = "now", arg] = parts;
+  const [head = "home", arg] = parts;
   if ((SIMPLE as readonly string[]).includes(head) && parts.length === 1) {
     return { name: head as (typeof SIMPLE)[number] };
   }
@@ -85,10 +86,10 @@ export function parseHash(hash: string): RemoteRoute {
       break;
     }
   }
-  return { name: "now" };
+  return { name: "home" };
 }
 
-/// `decodeURIComponent` throws on a bad escape; a mangled hash is the Now Playing page.
+/// `decodeURIComponent` throws on a bad escape; a mangled hash is Home.
 function safeDecode(parts: string[]): string[] {
   try {
     return parts.map(decodeURIComponent);

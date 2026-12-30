@@ -49,7 +49,7 @@ describe("the phone's Local routes", () => {
       "#/local/tracks",
       "#/local",
     ]) {
-      expect(parseHash(hash), hash).toEqual({ name: "now" });
+      expect(parseHash(hash), hash).toEqual({ name: "home" });
     }
   });
 

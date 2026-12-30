@@ -72,14 +72,14 @@ describe("routes", () => {
     for (const route of routes) expect(parseHash(hrefFor(route))).toEqual(route);
   });
 
-  it("falls back to Now Playing on junk", () => {
-    expect(parseHash("")).toEqual({ name: "now" });
-    expect(parseHash("#/album/abc")).toEqual({ name: "now" });
-    expect(parseHash("#/nope")).toEqual({ name: "now" });
-    expect(parseHash("#p=token")).toEqual({ name: "now" });
-    expect(parseHash("#/playlist/%E0%A4%A")).toEqual({ name: "now" });
+  it("falls back to Home on junk", () => {
+    expect(parseHash("")).toEqual({ name: "home" });
+    expect(parseHash("#/album/abc")).toEqual({ name: "home" });
+    expect(parseHash("#/nope")).toEqual({ name: "home" });
+    expect(parseHash("#p=token")).toEqual({ name: "home" });
+    expect(parseHash("#/playlist/%E0%A4%A")).toEqual({ name: "home" });
     for (const bad of ["#/page", "#/page/..%2Fusers%2F1/X", "#/page/x%3Fy=1/X"]) {
-      expect(parseHash(bad)).toEqual({ name: "now" });
+      expect(parseHash(bad)).toEqual({ name: "home" });
     }
   });
 
