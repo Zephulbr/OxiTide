@@ -37,16 +37,18 @@
 </ul>
 
 <style>
+  /* `50% - 6px`: never fewer than two columns, so a phone (the remote shows
+     these tiles too) is not one tall column. */
   .links {
     list-style: none;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(176px, 50% - 6px), 1fr));
     gap: 12px;
     margin: 0 0 24px;
     padding: 2px;
   }
   .links.decades {
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(150px, 50% - 6px), 1fr));
   }
   li {
     min-width: 0;

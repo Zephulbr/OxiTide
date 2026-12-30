@@ -23,6 +23,7 @@
   import Playlists from "./pages/Playlists.svelte";
   import Queue from "./pages/Queue.svelte";
   import Search from "./pages/Search.svelte";
+  import TidalPage from "./pages/TidalPage.svelte";
   import { hrefFor, parseHash, tabFor } from "./routes";
   import { createClient, guessDeviceName, pairingToken } from "./rpc";
   import { RemoteStore } from "./store.svelte";
@@ -136,6 +137,8 @@
         <Search />
       {:else if route.name === "home" || route.name === "explore" || route.name === "foryou"}
         <Feed source={route.name} />
+      {:else if route.name === "page"}
+        <TidalPage path={route.path} title={route.title} />
       {:else if route.name === "mixes"}
         <Mixes />
       {:else if route.name === "library"}

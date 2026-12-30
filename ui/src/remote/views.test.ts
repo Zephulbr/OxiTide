@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { LyricsDto, RemoteState, Track } from "../lib/api";
+import type { LyricsDto, PageItem, PageSection, RemoteState, Track } from "../lib/api";
 import { RemoteActions } from "./actions.svelte";
 import type { RemoteApi } from "./api";
 import Lyrics from "./components/Lyrics.svelte";
 import { REMOTE_KEY } from "./context";
 import Favorites from "./pages/Favorites.svelte";
+import Feed from "./pages/Feed.svelte";
 import NowPlaying from "./pages/NowPlaying.svelte";
 import Playlist from "./pages/Playlist.svelte";
 import Search from "./pages/Search.svelte";
+import TidalPage from "./pages/TidalPage.svelte";
 import { RemoteStore } from "./store.svelte";
 
 /// Phone views against a fake API: the context every page reads.
@@ -90,6 +92,67 @@ describe("state events for the same track", () => {
     await sleep(0);
     expect(getTrack).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("link", { name: "A" })).toBeTruthy();
+  });
+});
+
+describe("Explore", () => {
+  const link = (title: string, path: string): PageItem => ({ id: "", title, item_type: "PAGE_LINKS", api_path: path });
+  const explore: PageSection[] = [
+    {
+      title: "Featured",
+      kind: "FEATURED_PROMOTIONS",
+      items: [
+        { id: "12", title: "An album", item_type: "ALBUM" },
+        { ...link("Rising", "pages/rising"), item_type: "CATEGORY_PAGES" },
+        { id: "", title: "A story", item_type: "EXTURL", url: "https://tidal.com/magazine/a-story" },
+      ],
+    },
+    { title: "Genres", kind: "PAGE_LINKS_CLOUD", items: [link("Hip-Hop", "pages/genre_hip_hop"), link("Pop", "pages/genre_pop")] },
+    { title: "Videos", kind: "PAGE_LINKS_CLOUD", items: [link("Music videos", "pages/videos")] },
+  ];
+
+  afterEach(() => {
+    location.hash = "";
+  });
+
+  // TIDAL sends genres and moods without artwork: they were blank, dead cards.
+  it("shows genres as name tiles that open their page", async () => {
+    const { context } = setup({ getExplore: async () => explore });
+    render(Feed, { props: { source: "explore" }, context });
+    const genres = await screen.findByRole("list", { name: "Genres" });
+    expect([...genres.querySelectorAll("button")].map((b) => [b.textContent?.trim(), b.disabled])).toEqual([
+      ["Hip-Hop", false],
+      ["Pop", false],
+    ]);
+    await fireEvent.click(screen.getByRole("button", { name: "Hip-Hop" }));
+    expect(location.hash).toBe("#/page/genre_hip_hop/Hip-Hop");
+  });
+
+  it("leaves out video pages and has no dead promotions", async () => {
+    const { context } = setup({ getExplore: async () => explore });
+    render(Feed, { props: { source: "explore" }, context });
+    await screen.findByText("Genres");
+    expect(screen.queryByText("Videos")).toBeNull();
+    const hrefOf = (name: string) => screen.getByRole("link", { name }).getAttribute("href");
+    expect(hrefOf("An album")).toBe("#/album/12");
+    expect(hrefOf("Rising")).toBe("#/page/rising/Rising");
+    expect(hrefOf("A story")).toBe("https://tidal.com/magazine/a-story");
+    expect(document.querySelectorAll("button:disabled")).toHaveLength(0);
+  });
+
+  it("opens a genre's page under its name, with its own links", async () => {
+    const getPage = vi.fn(async () => [
+      { title: "Albums", kind: "ALBUM_LIST", items: [{ id: "5", title: "Loud", item_type: "ALBUM" }] },
+      { title: "More", kind: "PAGE_LINKS", items: [link("Trap", "pages/genre_trap")] },
+      { title: "Empty", kind: "ALBUM_LIST", items: [] },
+    ]);
+    const { context } = setup({ getPage });
+    render(TidalPage, { props: { path: "pages/genre_hip_hop", title: "Hip-Hop" }, context });
+    expect(screen.getByRole("heading", { level: 1, name: "Hip-Hop" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Loud" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Trap" })).toBeTruthy();
+    expect(screen.queryByText("Empty")).toBeNull();
+    expect(getPage).toHaveBeenCalledWith("pages/genre_hip_hop");
   });
 });
 
