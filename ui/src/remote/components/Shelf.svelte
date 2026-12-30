@@ -21,9 +21,10 @@
 {#if title}<h2 class="section-title">{title}</h2>{/if}
 <ul class:grid class:scroller={!grid}>
   {#each tiles as tile, i (tile.key)}
+    {@const href = tile.route ? hrefFor(tile.route) : tile.url}
     <li style:--delay={`${i < 10 ? i * 40 : 0}ms`}>
-      {#if tile.route}
-        <a href={hrefFor(tile.route)} class="tile">
+      {#if href}
+        <a {href} class="tile" target={tile.route ? undefined : "_blank"} rel={tile.route ? undefined : "noreferrer"}>
           <Art src={tile.image} size="100%" round={tile.round} />
           <span class="title ellipsis" class:center={tile.round}>{tile.title}</span>
           {#if tile.subtitle}<span class="sub muted ellipsis" class:center={tile.round}>{tile.subtitle}</span>{/if}
