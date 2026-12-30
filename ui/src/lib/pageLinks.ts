@@ -64,3 +64,11 @@ export function splitQuickLinks(sections: PageSection[]): {
   }
   return { quick, rest };
 }
+
+/// A TIDAL page a page link opens (`pages/genre_jazz`); Rust re-validates it.
+export type PagePath = `pages/${string}`;
+const PAGE_PATH = /^pages\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/;
+
+export function isPagePath(value: unknown): value is PagePath {
+  return typeof value === "string" && value.length <= 166 && PAGE_PATH.test(value);
+}

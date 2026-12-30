@@ -61,7 +61,8 @@
 
 <style>
   .lyrics {
-    height: min(52vh, 440px);
+    width: 100cqw;
+    height: 100cqh;
     overflow-y: auto;
     padding: 8px 4px;
     mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent);

@@ -4,8 +4,8 @@
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Loading from "../lib/components/Loading.svelte";
   import PageSections from "../lib/components/PageSections.svelte";
-  import type { Nav, PagePath } from "../lib/nav.svelte";
-  import { withoutVideoLinks } from "../lib/pageLinks";
+  import type { Nav } from "../lib/nav.svelte";
+  import { withoutVideoLinks, type PagePath } from "../lib/pageLinks";
   import type { Player } from "../lib/player.svelte";
   import type { Toasts } from "../lib/toasts.svelte";
   import { t } from "../lib/i18n.svelte";

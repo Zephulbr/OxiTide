@@ -1,4 +1,5 @@
 import type { PageItem } from "../lib/api";
+import { isPagePath, type PagePath } from "../lib/pageLinks";
 
 /// The remote's hash routes (spec §6.5: no routing library).
 export type RemoteRoute =
@@ -9,6 +10,9 @@ export type RemoteRoute =
   | { name: "explore" }
   | { name: "foryou" }
   | { name: "mixes" }
+  /// A TIDAL page a page link opens (a genre, mood or decade). The PC's reply has
+  /// no title, so the link's own name travels with it.
+  | { name: "page"; path: PagePath; title: string }
   | { name: "library" }
   | { name: "history" }
   | { name: "favorites"; kind: "tracks" | "albums" | "artists" }
@@ -75,6 +79,11 @@ export function parseHash(hash: string): RemoteRoute {
     case "mix":
       if (arg && TOKEN.test(arg)) return { name: head, id: arg };
       break;
+    case "page": {
+      const path = `pages/${arg ?? ""}`;
+      if (isPagePath(path)) return { name: "page", path, title: parts[2] ?? "" };
+      break;
+    }
   }
   return { name: "now" };
 }
@@ -106,6 +115,8 @@ export function hrefFor(route: RemoteRoute): string {
       return `#/favorites/${route.kind}`;
     case "playlists":
       return route.folder === "root" ? "#/playlists" : `#/playlists/${encodeURIComponent(route.folder)}`;
+    case "page":
+      return `#/page/${encodeURIComponent(route.path.slice("pages/".length))}/${encodeURIComponent(route.title)}`;
     case "album":
     case "artist":
     case "playlist":
@@ -118,6 +129,7 @@ export function hrefFor(route: RemoteRoute): string {
 
 /// Where a feed item leads (mirrors the desktop's `routeForPageItem`).
 export function routeForItem(item: PageItem): RemoteRoute | null {
+  if (isPagePath(item.api_path)) return { name: "page", path: item.api_path, title: item.title };
   if (!item.id) return null;
   const type = item.item_type.toUpperCase();
   if (type === "MIX" || type === "MIX_LIST") return { name: "mix", id: item.id };
@@ -140,6 +152,7 @@ export function tabFor(route: RemoteRoute): "now" | "home" | "search" | "library
     case "explore":
     case "foryou":
     case "mixes":
+    case "page":
       return "home";
     default:
       return "library";

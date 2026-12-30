@@ -154,7 +154,7 @@
 <style>
   .stage {
     position: relative;
-    width: min(100%, 52vh);
+    width: min(100cqw, 100cqh);
     aspect-ratio: 1;
     margin: 0 auto;
     touch-action: none;
