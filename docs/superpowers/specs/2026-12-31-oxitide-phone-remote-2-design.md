@@ -1,8 +1,8 @@
 # Phone remote, second version (design)
 
 - **Date:** 2026-12-31
-- **Status:** Design settled with the owner over an interactive mock-up (2026-12-31); their verdict on its sixth
-  version and on this text is open. Nothing is built.
+- **Status:** settled with the owner over an interactive mock-up of six versions (2026-12-31). Being built: see the
+  plan.
 - **Owner:** V
 - **Scope:** the phone page (`ui/src/remote/`), what the PC tells it and lets it do (`crates/oxitide-app/src/remote/`),
   and the sleep timer, which moves out of the desktop window. For 2.1.
@@ -112,7 +112,7 @@ From sources, not tried on the owner's phone:
 
 | # | Decision |
 |---|---|
-| RM2-D23 | **Home** has the chips Home, For you and Mixes. Explore is gone from it. |
+| RM2-D23 | **Home** has the chips Home, For you and Mixes. Explore is gone from it. Without TIDAL both are empty: then Home shows the local mixes, and a bare address opens Library (owner). |
 | RM2-D24 | **Explore is browsing and search in one.** A glass search bar floats right over the small player, with TIDAL / Local at its left. A swipe on it switches the source; when typing or scrolled it shrinks to one row beside the cover and shows only the source in use. Above it, when empty, the last eight searches, kept on the phone and removable. With one source there is no switch. Results: the best match, then songs, albums, artists, playlists, with chips to see one kind. |
 | RM2-D25 | **Library** has TIDAL / Local at the top (when both are there), three keys (Tracks, Mixes, and Recent for TIDAL), chips for Playlists, Albums and Artists, and a sort key. |
 
@@ -121,7 +121,7 @@ From sources, not tried on the owner's phone:
 | # | Decision |
 |---|---|
 | RM2-D26 | **Local music.** Search in Local, all local tracks with a *Hearted* chip, hearts on local tracks, albums and artists, and OxiTide playlists: open, play, and add to them. *Add to playlist* lists TIDAL's and OxiTide's; a local track gets only OxiTide's. Creating (other than RM2-D29), renaming and deleting playlists stay on the PC. |
-| RM2-D27 | **Where it plays.** The player's top says it, and a tap lists the PC's outputs and, below, the TIDAL Connect players it knows. This takes back one part of RM-D7: a phone may now pick **which** output plays. Modes, names, hidden devices and every other setting stay on the PC. While the PC casts, picking an output brings the music back to the PC, as there. Before an output that would play louder than now, the phone asks, by the PC's own rule and setting (F2). |
+| RM2-D27 | **Where it plays.** The player's top says it, and a tap lists the PC's outputs and, below, the TIDAL Connect players it knows. This takes back one part of RM-D7: a phone may now pick **which** output plays. Modes, names, hidden devices and every other setting stay on the PC. While the PC casts, picking an output brings the music back to the PC, as there. Before an output that would play louder than now, the phone asks, by the PC's own rule and setting (F2). The PC's quality menu asks the same from then on (owner). |
 | RM2-D28 | **One sleep timer,** shared by the PC and every phone. It moves into the PC's core (F1). The phone offers 15, 30, 45 and 60 minutes, the end of the track, *Fade out now* (what the moon does today) and, when one runs, *Turn off*. The PC keeps its menu, own minutes included. A restart still ends it. |
 | RM2-D29 | **The queue forgives.** Removing a row and *Play next* for one song offer *Undo*. *Clear* removes what comes next, asks first, and the music plays on; with Autoplay on, its suggestions follow, as at the end of any queue. *Save as playlist* makes an OxiTide playlist from the whole queue, as on the PC. |
 | RM2-D30 | **A tapped lyric line jumps there,** when the lyrics are timed. Scrolling the lyrics stops them from following; a key brings them back. |
@@ -256,9 +256,8 @@ The Android app (its own spec, after this: notification controls, hardware volum
 keeping Back off the edge), an iOS app, Save for Later, a guest mode, pasting a TIDAL link, matching the PC's mode,
 playing on the phone, editing playlists, HTTPS.
 
-## 12. Open questions (owner)
+## 12. Answered (owner, 2026-12-31)
 
-1. **Should the PC's quality menu ask before an exclusive output too** (F2)? It is one line there, and could go into a
-   PC release on its own.
-2. **Home's order for someone with only local music.** Home and For you are TIDAL's. Proposal: without TIDAL the app
-   opens on Library, and Home shows the local mixes.
+1. **The PC's quality menu asks before an exclusive output too** (F2), by the same rule and setting as Settings. It
+   goes in with RM2-D27.
+2. **Without TIDAL the page opens on Library,** and Home shows the local mixes (RM2-D23).
