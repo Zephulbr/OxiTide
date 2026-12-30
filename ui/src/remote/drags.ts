@@ -1,0 +1,111 @@
+import type { ActionReturn } from "svelte/action";
+import { Finger, HOLD_MS } from "./gestures";
+
+export interface Drags {
+  /// The finger has decided (`finger.axis`, `finger.sign`). True takes it; false leaves it to the browser and to
+  /// whatever else listens. `start` is what it went down on.
+  claim(finger: Finger, start: Element): boolean;
+  drag(finger: Finger): void;
+  /// `lifted` is false when the browser or the system took the finger away: then nothing went through.
+  end(finger: Finger, t: number, lifted: boolean): void;
+  /// The finger rested without moving. True takes it: the tap that follows is swallowed.
+  hold?(start: Element): boolean;
+}
+
+/// Feeds one finger at a time to `handlers` (`use:drags={…}`). A second finger is ignored. The tap that ends a
+/// drag never reaches what is under it. What the browser may still do by itself is the element's `touch-action`.
+export function drags(node: HTMLElement, handlers: Drags): ActionReturn<Drags> {
+  let now = handlers;
+  let finger: Finger | null = null;
+  let start: Element | null = null;
+  let taken = false;
+  let swallow = false;
+  let resting: ReturnType<typeof setTimeout> | null = null;
+
+  const stopResting = () => {
+    if (resting) clearTimeout(resting);
+    resting = null;
+  };
+  const forget = () => {
+    stopResting();
+    finger = null;
+    start = null;
+    taken = false;
+  };
+  const take = (id: number) => {
+    taken = true;
+    swallow = true;
+    try {
+      node.setPointerCapture?.(id);
+    } catch {
+      // The finger is already gone; its end still arrives.
+    }
+  };
+
+  const down = (event: PointerEvent) => {
+    swallow = false;
+    if (finger || !event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return;
+    finger = new Finger(event.pointerId, event.clientX, event.clientY, event.timeStamp);
+    start = event.target;
+    if (now.hold) {
+      resting = setTimeout(() => {
+        resting = null;
+        if (!finger || !start || !now.hold?.(start)) return;
+        swallow = true;
+        finger = null;
+      }, HOLD_MS);
+    }
+  };
+  const move = (event: PointerEvent) => {
+    if (!finger || !start || event.pointerId !== finger.id) return;
+    const decided = finger.move(event.clientX, event.clientY, event.timeStamp);
+    if (decided) {
+      stopResting();
+      if (!now.claim(finger, start)) return forget();
+      take(event.pointerId);
+    }
+    if (taken) now.drag(finger);
+  };
+  const up = (event: PointerEvent) => {
+    if (!finger || event.pointerId !== finger.id) return;
+    const ended = finger;
+    const was = taken;
+    forget();
+    if (was) now.end(ended, event.timeStamp, event.type === "pointerup");
+  };
+  const click = (event: MouseEvent) => {
+    if (!swallow) return;
+    swallow = false;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  // A long press on a cover or a link opens the browser's own menu, and a mouse drags the picture away.
+  const menu = (event: Event) => {
+    if (now.hold && (resting || swallow)) event.preventDefault();
+  };
+  const native = (event: Event) => event.preventDefault();
+
+  node.addEventListener("pointerdown", down);
+  node.addEventListener("pointermove", move);
+  node.addEventListener("pointerup", up);
+  node.addEventListener("pointercancel", up);
+  node.addEventListener("click", click, true);
+  node.addEventListener("contextmenu", menu);
+  node.addEventListener("dragstart", native);
+
+  return {
+    update(next) {
+      now = next;
+    },
+    destroy() {
+      forget();
+      node.removeEventListener("pointerdown", down);
+      node.removeEventListener("pointermove", move);
+      node.removeEventListener("pointerup", up);
+      node.removeEventListener("pointercancel", up);
+      node.removeEventListener("click", click, true);
+      node.removeEventListener("contextmenu", menu);
+      node.removeEventListener("dragstart", native);
+    },
+  };
+}
