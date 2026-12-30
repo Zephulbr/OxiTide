@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="dark">
+<title>Phone shell test</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+:root{--bg:#17120e;--text:#f2ece6;--muted:#a99f94;--accent:#f2a680;--line:rgba(255,240,225,.1);--key:rgba(255,240,225,.07);
+ --raised:inset 0 1px 0 rgba(255,240,225,.16),0 1px 1px rgb(0 0 0/.32),0 2px 6px rgb(0 0 0/.26),inset 0 0 0 1px rgba(255,240,225,.07);
+ --lift:inset 0 1px 0 rgba(255,240,225,.22),inset 0 0 0 1px rgba(255,240,225,.06),0 4px 10px rgb(0 0 0/.32),0 18px 40px rgb(0 0 0/.46);
+ --gap:10px;--kb:0px;--at:0}
+html{background:var(--bg);color:var(--text);font:400 15px/1.4 system-ui,sans-serif;-webkit-text-size-adjust:100%}
+body{margin:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+button,input{font:inherit;color:inherit;background:none;border:0;padding:0}
+h1{font-size:30px;margin:0 0 12px;letter-spacing:-.015em}h2{font-size:19px;margin:28px 0 10px}
+p{margin:0}.mu{color:var(--muted);font-size:13px}
+
+/* The three pages. "doc": the document scrolls, the page beside is laid over it at its own place. "box": each scrolls by itself. */
+#stage{position:relative;min-height:100vh;min-height:100lvh;overflow:clip}
+.page{position:absolute;left:0;right:0;top:0;visibility:hidden;touch-action:pan-y;padding:calc(18px + env(safe-area-inset-top)) 16px 190px;background:var(--bg)}
+.page.on{position:relative;visibility:visible}
+.page.beside{visibility:visible}
+.move .page.on,.move .page.beside{will-change:transform}
+.glide .page.on,.glide .page.beside{transition:transform .26s cubic-bezier(.2,.7,.3,1)}
+[data-way=box],[data-way=box] body{height:100%;overflow:hidden}
+[data-way=box] #stage{position:fixed;inset:0;min-height:0;overflow:hidden}
+[data-way=box] .page{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
+
+.shelf{display:flex;gap:12px;overflow-x:auto;margin:0 -16px;padding:0 16px 4px;scrollbar-width:none;touch-action:pan-x pan-y;overscroll-behavior-x:contain}
+.shelf::-webkit-scrollbar{display:none}
+.shelf div{flex:none;width:148px}.shelf img{width:148px;height:148px;border-radius:12px;display:block;margin-bottom:6px;background:#2a221b}
+.row{display:flex;align-items:center;gap:12px;height:62px}.row img{width:46px;height:46px;border-radius:8px;background:#2a221b}
+.row b{display:block;font-weight:600}
+
+.box{border-radius:16px;padding:14px;background:var(--key);box-shadow:var(--raised)}
+.box ol{margin:8px 0 0;padding-left:20px}.box li{margin:9px 0;padding-left:2px}.box li span{display:block;color:var(--accent);font-size:13px;min-height:18px}
+.opts{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 2px}
+.opts button{height:44px;padding:0 14px;border-radius:99px;background:var(--key);box-shadow:var(--raised)}
+.opts button[aria-pressed=true]{background:var(--accent);color:#17120e;font-weight:650}
+
+.glass{background:color-mix(in srgb,var(--accent) 7%,rgba(23,18,14,.5));-webkit-backdrop-filter:blur(18px) saturate(2) contrast(.68) brightness(.66);backdrop-filter:blur(18px) saturate(2) contrast(.68) brightness(.66);box-shadow:var(--lift)}
+[data-glass=off] .glass{-webkit-backdrop-filter:none;backdrop-filter:none;background:#2a221b}
+.fix{position:fixed;z-index:5;bottom:calc(10px + env(safe-area-inset-bottom))}
+#tabs{left:50%;margin-left:-137px;width:274px;height:60px;border-radius:99px;touch-action:none}
+#tabs i{position:absolute;top:4px;bottom:4px;left:4px;width:88px;border-radius:99px;background:rgba(255,240,225,.12);box-shadow:var(--raised);transform:translateX(calc(88px*var(--at)))}
+#tabs button{position:absolute;top:0;bottom:0;width:88px;display:grid;place-items:center}
+#tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#card{left:10px;right:10px;bottom:calc(80px + env(safe-area-inset-bottom));height:76px;border-radius:14px;padding:18px 14px 0 92px;transform-origin:100% 100%}
+#cover{left:0;width:76px;height:76px;border-radius:14px;overflow:hidden;touch-action:none;bottom:calc(80px + env(safe-area-inset-bottom));transform-origin:0 0;z-index:6;will-change:transform}
+#cover img{width:100%;height:100%;display:block;pointer-events:none}
+#search{left:10px;right:10px;height:52px;border-radius:99px;bottom:calc(166px + env(safe-area-inset-bottom));padding:0 18px;display:none}
+#search input{width:100%;height:100%;outline:0;font-size:16px;user-select:text;-webkit-user-select:text}
+[data-tab="1"] #search{display:block}
+.typing #search{bottom:calc(10px + var(--kb))}.typing #tabs,.typing #card,.typing #cover{visibility:hidden}
+#say{left:50%;transform:translateX(-50%);bottom:auto;top:calc(14px + env(safe-area-inset-top));z-index:9;padding:9px 16px;border-radius:99px;background:#f2ece6;color:#17120e;font-weight:650;opacity:0;pointer-events:none;transition:opacity .2s;white-space:nowrap}
+#say.a{opacity:1}
+.ruler{position:absolute;width:0;visibility:hidden;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="stage">
+ <section class="page on"><h1>Home</h1>
+  <div class="box"><b>Try these, in any order</b>
+   <ol>
+    <li>Scroll down this page and back up.<span id="r1"></span></li>
+    <li>Swipe sideways through the three pages, from different heights. A shelf should still scroll by itself.<span id="r2"></span></li>
+    <li>On the second page, tap the search bar and type a word.<span id="r3"></span></li>
+    <li>Scroll down until only the cover is left, then swipe it to the <b>left</b> ten times, the way you would with one hand.<span id="r4"></span></li>
+    <li>Change the two switches below and do 1 and 2 again. Say how each feels.</li>
+   </ol>
+   <p class="mu" style="margin-top:12px">What scrolls</p>
+   <div class="opts" data-set="way"><button data-v="doc">The page (bar hides)</button><button data-v="box">Boxes (bar stays)</button></div>
+   <p class="mu" style="margin-top:12px">Glass</p>
+   <div class="opts" data-set="glass"><button data-v="on">On</button><button data-v="off">Off</button></div>
+   <p class="mu" style="margin-top:12px">Cover's distance from the edge</p>
+   <div class="opts" data-set="gap"><button data-v="10">10</button><button data-v="18">18</button><button data-v="26">26</button><button data-v="34">34</button></div>
+   <p class="mu" style="margin-top:12px">With these settings it is</p>
+   <div class="opts" id="feel"><button data-v="smooth">Smooth</button><button data-v="ok">Nearly</button><button data-v="bad">Not smooth</button></div>
+  </div>
+ </section>
+ <section class="page"><h1>Explore</h1></section>
+ <section class="page"><h1>Library</h1></section>
+</div>
+<div id="search" class="fix glass"><input type="search" enterkeyhint="search" autocomplete="off" placeholder="Tap here and type" aria-label="Search"></div>
+<div id="card" class="fix glass"><b>A song that plays</b><p class="mu">Somebody</p></div>
+<button id="cover" class="fix" aria-label="Cover"></button>
+<nav id="tabs" class="fix glass"><i></i>
+ <button style="left:4px" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+ <button style="left:92px" aria-label="Explore"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"/></svg></button>
+ <button style="left:180px" aria-label="Library"><svg viewBox="0 0 24 24"><path d="m16 6 4 14M12 6v14M8 8v12M4 4v16"/></svg></button>
+</nav>
+<div id="say" class="fix" role="status"></div>
+<i class="ruler" id="lvh" style="height:100lvh"></i><i class="ruler" id="svh" style="height:100svh"></i><i class="ruler" id="dvh" style="height:100dvh"></i>
+<script>
+"use strict";
+const $ = (q) => document.querySelector(q), root = document.documentElement, body = document.body;
+const pages = [...document.querySelectorAll(".page")], tabs = $("#tabs"), cover = $("#cover"), card = $("#card"), field = $("#search input");
+const set = { way: "doc", glass: "on", gap: "10" };
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const report = (kind, data) => fetch("/report", { method: "POST", body: JSON.stringify({ kind, ...set, ...data }), keepalive: true }).catch(() => {});
+let sayT; const say = (text) => { const e = $("#say"); e.textContent = text; e.classList.add("a"); clearTimeout(sayT); sayT = setTimeout(() => e.classList.remove("a"), 1100); };
+
+/* ---- Made-up covers, as real pictures, so that decoding and painting cost what they do in the app ---- */
+const art = [];
+for (let i = 0; i < 36; i++) {
+  const c = document.createElement("canvas"); c.width = c.height = 320; const g = c.getContext("2d"), h = i * 47 % 360;
+  const f = g.createLinearGradient(0, 0, 320, 320); f.addColorStop(0, `hsl(${h} 60% ${30 + i % 5 * 12}%)`); f.addColorStop(1, `hsl(${h + 70} 55% 18%)`);
+  g.fillStyle = f; g.fillRect(0, 0, 320, 320); g.globalAlpha = .55;
+  for (let k = 0; k < 9; k++) { g.fillStyle = `hsl(${h + k * 25} 70% ${40 + k * 5}%)`; g.beginPath(); g.arc((k * 97 + i * 31) % 320, (k * 53 + i * 71) % 320, 24 + k * 9, 0, 7); g.fill(); }
+  art.push(c.toDataURL("image/jpeg", .85));
+}
+let n = 0; const pic = () => `<img alt="" decoding="async" loading="lazy" src="${art[n++ % art.length]}">`;
+pages.forEach((p, i) => {
+  let out = "";
+  for (let s = 0; s < 7; s++) out += `<h2>Shelf ${s + 1}</h2><div class="shelf">${Array.from({ length: 12 }, (_, k) => `<div>${pic()}Album ${k + 1}<p class="mu">Somebody</p></div>`).join("")}</div>`;
+  out += "<h2>Songs</h2>" + Array.from({ length: 50 }, (_, k) => `<div class="row">${pic()}<p><b>Song ${k + 1}</b><span class="mu">Somebody, page ${i + 1}</span></p></div>`).join("");
+  p.insertAdjacentHTML("beforeend", out);
+});
+cover.innerHTML = `<img alt="" src="${art[4]}">`;
+
+/* ---- Scrolling, in either way ---- */
+let cur = 0, seen = 0; const kept = [0, 0, 0];
+const doc = () => set.way === "doc";
+const getY = () => (doc() ? window.scrollY : pages[cur].scrollTop);
+const setY = (y) => (doc() ? window.scrollTo(0, y) : (pages[cur].scrollTop = y));
+const room = () => (doc() ? root.scrollHeight - window.innerHeight : pages[cur].scrollHeight - pages[cur].clientHeight);
+
+/* ---- The bottom makes room, with the finger ---- */
+let sm = 0, W = root.clientWidth;
+function place() {
+  const g = +set.gap, k = 1 - .263 * sm, x = 10 + (W - g - 56 - 10) * sm, down = 70 * sm + 20 * sm; // 76 becomes 56, at the right and at the bottom
+  cover.style.transform = `translate(${x.toFixed(1)}px,${down.toFixed(1)}px) scale(${k.toFixed(4)})`;
+  card.style.transform = `translate(0,${(70 * sm).toFixed(1)}px) scaleX(${(1 - .8 * sm).toFixed(3)})`; card.style.opacity = clamp(1 - sm * 1.6);
+  tabs.style.transform = `translateY(${(90 * sm).toFixed(1)}px)`; tabs.style.opacity = clamp(1 - sm * 1.3);
+  tabs.style.pointerEvents = card.style.pointerEvents = sm > .5 ? "none" : "";
+}
+let restT, gliding = 0;
+function goTo(to) { cancelAnimationFrame(gliding); const step = () => { sm += (to - sm) * .22; if (Math.abs(to - sm) < .004) sm = to; place(); if (sm !== to) gliding = requestAnimationFrame(step); }; step(); }
+function scrolled() {
+  const y = getY(), d = y - seen; seen = y; if (!d || typing || sw) return;
+  cancelAnimationFrame(gliding);
+  if (y < 12 || y > room() - 20) goTo(0); else { sm = clamp(sm + d / 120); place(); clearTimeout(restT); restT = setTimeout(() => goTo(sm > .5 ? 1 : 0), 140); }
+}
+addEventListener("scroll", scrolled, { passive: true });
+pages.forEach((p) => p.addEventListener("scroll", scrolled, { passive: true }));
+
+/* ---- Frames: how even they come while something moves ---- */
+let frames = null, idle = 0;
+function watch() { frames = []; let last = 0; const step = (t) => { if (!frames) return; if (last) frames.push(t - last); last = t; requestAnimationFrame(step); }; requestAnimationFrame(step); }
+function frameStats() { const f = (frames ?? []).slice().sort((a, b) => a - b); frames = null; if (!f.length) return null; const at = (q) => +f[Math.min(f.length - 1, Math.floor(f.length * q))].toFixed(1); return { n: f.length, median: at(.5), p95: at(.95), worst: at(1), late: f.filter((v) => v > idle * 1.6).length }; }
+
+/* ---- Tab to tab ---- */
+let sw = null, swipes = 0, late = 0, all = 0;
+function bring(i) {
+  if (sw.i === i) return; if (sw.el) { sw.el.classList.remove("beside"); sw.el.style.cssText = ""; }
+  sw.i = i; sw.el = pages[i] ?? null; if (!sw.el) return;
+  sw.el.classList.add("beside"); if (doc()) sw.el.style.top = getY() - kept[i] + "px"; else sw.el.scrollTop = kept[i];
+}
+function drag(dx) {
+  bring(cur + (dx < 0 ? 1 : -1)); if (!sw.el) dx *= .25; sw.dx = dx;
+  pages[cur].style.transform = `translateX(${dx.toFixed(1)}px)`; if (sw.el) sw.el.style.transform = `translateX(${(dx + Math.sign(sw.i - cur) * W).toFixed(1)}px)`;
+  root.style.setProperty("--at", clamp(cur - dx / W, 0, 2));
+}
+function release(go) {
+  const s = sw, dir = Math.sign(s.i - cur); s.go = go && !!s.el; body.classList.add("glide");
+  pages[cur].style.transform = `translateX(${s.go ? -dir * W : 0}px)`; if (s.el) s.el.style.transform = `translateX(${s.go ? 0 : dir * W}px)`;
+  tabs.querySelector("i").style.transition = "transform .26s cubic-bezier(.2,.7,.3,1)"; root.style.setProperty("--at", s.go ? s.i : cur);
+  s.t = setTimeout(settle, 280);
+}
+function settle() {
+  const s = sw; if (!s) return; clearTimeout(s.t); const from = cur, y0 = getY();
+  body.classList.remove("move", "glide"); tabs.querySelector("i").style.transition = "";
+  pages[from].style.transform = ""; if (s.el) { s.el.classList.remove("beside"); s.el.style.cssText = ""; }
+  if (s.go) { kept[from] = y0; pages[from].classList.remove("on"); cur = s.i; pages[cur].classList.add("on"); setY(kept[cur]); root.dataset.tab = cur; }
+  sw = null; seen = getY(); if (s.go && seen < 12) goTo(0);
+  const f = frameStats(); if (f && s.touch) { all += f.n; late += f.late; }
+  if (s.go) {
+    swipes++; const off = Math.round(getY() - kept[cur]); $("#r2").textContent = `${swipes} so far, ${all ? Math.round(100 * late / all) : 0} % of the frames came late`;
+    report("swipe", { from, to: cur, y0: Math.round(y0), y1: Math.round(getY()), off, touch: !!s.touch, frames: f });
+  }
+}
+function tabTo(i) { settle(); if (i === cur) return setY(0); sw = { i: -9, el: null, dx: 0 }; body.classList.add("move"); bring(i); sw.el.style.transform = `translateX(${Math.sign(i - cur) * W}px)`; void sw.el.offsetWidth; release(true); }
+[...tabs.querySelectorAll("button")].forEach((b, i) => b.addEventListener("click", () => tabTo(i)));
+
+let ptr = null;
+$("#stage").addEventListener("pointerdown", (e) => { if (ptr || !e.isPrimary) return; if (sw) settle(); ptr = { id: e.pointerId, x: e.clientX, y: e.clientY, own: !!e.target.closest(".shelf"), on: false, past: [] }; });
+$("#stage").addEventListener("pointermove", (e) => {
+  if (!ptr || e.pointerId !== ptr.id || ptr.own) return; const dx = e.clientX - ptr.x, dy = e.clientY - ptr.y;
+  if (!ptr.on) { if (Math.hypot(dx, dy) < 8) return; if (Math.abs(dy) >= Math.abs(dx)) { ptr = null; return; } ptr.on = true; ptr.x0 = ptr.x + Math.sign(dx) * 8; sw = { i: -9, el: null, touch: true }; body.classList.add("move"); $("#stage").setPointerCapture(e.pointerId); watch(); }
+  ptr.past.push([e.timeStamp, e.clientX]); while (ptr.past.length > 2 && e.timeStamp - ptr.past[0][0] > 100) ptr.past.shift(); drag(e.clientX - ptr.x0);
+});
+function lift(e) {
+  if (!ptr || e.pointerId !== ptr.id) return; const p = ptr; ptr = null; if (!p.on) return;
+  const a = p.past[0], dx = sw.dx, v = a && e.timeStamp > a[0] ? (e.clientX - a[1]) / (e.timeStamp - a[0]) : 0;
+  release(e.type === "pointerup" && (Math.abs(dx) > .28 * W || (Math.abs(v) > .35 && Math.abs(dx) > 24 && v * dx > 0)));
+}
+$("#stage").addEventListener("pointerup", lift); $("#stage").addEventListener("pointercancel", lift);
+$("#stage").addEventListener("click", (e) => { if (sw) e.preventDefault(); });
+
+/* ---- The cover that stays, and Android's Back at the edge ---- */
+let cov = null, tries = 0, backs = 0, lastCover = null;
+const again = () => history.pushState({ stay: 1 }, "");
+cover.addEventListener("pointerdown", (e) => { cov = { id: e.pointerId, x: e.clientX, y: e.clientY, t: Date.now(), edge: Math.round(W - e.clientX) }; lastCover = cov; cover.setPointerCapture(e.pointerId); });
+cover.addEventListener("pointermove", (e) => { if (cov) cover.firstChild.style.transform = `translateX(${clamp(e.clientX - cov.x, -30, 30) / 2}px)`; });
+function coverDone(e) {
+  if (!cov) return; const c = cov, dx = e.clientX - c.x; cov = null; cover.firstChild.style.transform = "";
+  if (e.type === "pointercancel") { c.cancelled = true; setTimeout(() => { if (!c.back) counted(c, "cancelled"); }, 700); return; }
+  if (Math.abs(dx) < 12) return say(sm > .5 ? "That was a tap" : "Scroll down first");
+  setTimeout(() => { if (!c.back) { if (dx < 0) counted(c, "left"); else { say("Next"); report("cover", { edge: c.edge, how: "right" }); } } }, 250);
+}
+cover.addEventListener("pointerup", coverDone); cover.addEventListener("pointercancel", coverDone);
+function counted(c, how) { tries++; if (how === "back") backs++; say(how === "left" ? "Previous" : how === "back" ? "Android took it as Back" : "The browser took it"); $("#r4").textContent = `${tries} swipes, ${backs} taken as Back`; report("cover", { edge: c.edge, how, lone: sm > .5 }); }
+addEventListener("popstate", () => { again(); const c = lastCover; if (c && Date.now() - c.t < 1500 && !c.back) { c.back = true; counted(c, "back"); } else { say("Back"); report("back", {}); } });
+
+/* ---- The keyboard ---- */
+let typing = false, before = null; const vv = window.visualViewport;
+const lift2 = () => { const under = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)); root.style.setProperty("--kb", (typing ? under : 0) + "px"); };
+vv.addEventListener("resize", lift2); vv.addEventListener("scroll", lift2);
+field.addEventListener("focus", () => {
+  before = before ?? { inner: window.innerHeight, vv: Math.round(vv.height) }; typing = true; body.classList.add("typing"); lift2();
+  setTimeout(() => {
+    lift2(); const bar = $("#search").getBoundingClientRect(), after = { inner: window.innerHeight, vv: Math.round(vv.height), top: Math.round(vv.offsetTop) };
+    const by = before.inner - after.inner > 100 ? "the page got shorter" : before.vv - after.vv > 100 ? "only the visible part got shorter" : "no keyboard seen";
+    const free = Math.round(after.top + after.vv - bar.bottom); $("#r3").textContent = `${by}; the bar is ${free} px over the keyboard`;
+    report("keyboard", { before, after, by, free, kb: root.style.getPropertyValue("--kb") });
+  }, 1000);
+});
+field.addEventListener("blur", () => { typing = false; body.classList.remove("typing"); root.style.setProperty("--kb", "0px"); setTimeout(() => { before = null; seen = getY(); }, 600); });
+field.addEventListener("keydown", (e) => { if (e.key === "Enter") field.blur(); });
+
+/* ---- The address bar ---- */
+let low = window.innerHeight, high = low, told = 0;
+function heights() { if (typing || before) return; const h = window.innerHeight; low = Math.min(low, h); high = Math.max(high, h); if (high - low > 24) { $("#r1").textContent = `The address bar hides (${high - low} px)`; if (told !== high - low) { told = high - low; report("bar", { low, high }); } } }
+addEventListener("resize", () => { W = root.clientWidth; place(); heights(); });
+
+/* ---- Switches ---- */
+function apply() {
+  root.dataset.way = set.way; root.dataset.glass = set.glass;
+  document.querySelectorAll("[data-set]").forEach((g) => g.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", set[g.dataset.set] === b.dataset.v)));
+}
+document.querySelectorAll("[data-set]").forEach((g) => g.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b || set[g.dataset.set] === b.dataset.v) return; settle(); const y = getY(); set[g.dataset.set] = b.dataset.v; apply(); setY(y); seen = getY(); swipes = late = all = 0; place(); report("switch", {}); }));
+$("#feel").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; say("Noted, thanks"); report("feel", { feel: b.dataset.v, swipes, late, all }); });
+
+if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+again(); root.dataset.tab = 0; apply(); place();
+/* The screen's own rhythm, to know what "late" means on it. */
+(function () { const f = []; let last = 0; const step = (t) => { if (last) f.push(t - last); last = t; if (f.length < 40) return requestAnimationFrame(step); f.sort((a, b) => a - b); idle = f[20];
+  const h = (q) => $(q).getBoundingClientRect().height; report("start", { frame: +idle.toFixed(1), w: W, inner: window.innerHeight, vv: Math.round(vv.height), lvh: h("#lvh"), svh: h("#svh"), dvh: h("#dvh"), dpr: devicePixelRatio, blur: CSS.supports("backdrop-filter", "blur(1px)"), agent: navigator.userAgent }); }; setTimeout(() => requestAnimationFrame(step), 700); })();
+</script>
+</body>
+</html>
