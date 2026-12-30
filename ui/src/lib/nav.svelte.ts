@@ -1,5 +1,6 @@
 import type { LaterKind, PageItem } from "./api";
 import { t } from "./i18n.svelte";
+import { isPagePath, type PagePath } from "./pageLinks";
 
 export const NAV_KEY = "oxitide.nav";
 
@@ -19,14 +20,6 @@ const ARTIST_TABS: readonly ArtistTab[] = [
 /// Tabs of the History page; route values, so they live with the route.
 export type HistoryTab = "recent" | "stats";
 const HISTORY_TABS: readonly HistoryTab[] = ["recent", "stats"];
-
-/// A TIDAL page a page link opens (`pages/genre_jazz`); Rust re-validates it.
-export type PagePath = `pages/${string}`;
-const PAGE_PATH = /^pages\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/;
-
-export function isPagePath(value: unknown): value is PagePath {
-  return typeof value === "string" && value.length <= 166 && PAGE_PATH.test(value);
-}
 
 /// Where a section's "View all" reloads it from: a fixed feed or a linked page.
 /// `listeningHistory` is TIDAL's every-history-mix page (Home's history row).

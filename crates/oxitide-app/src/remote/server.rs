@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use axum::body::Bytes;
+use axum::body::{to_bytes, Body, Bytes};
 use axum::extract::connect_info::Connected;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
@@ -35,8 +35,14 @@ use super::pairing::{
 use super::rpc::{self, RemoteCommand, RpcError, RpcRequest, RpcResponse, MAX_RESPONSE_BYTES};
 use super::{AssetSource, RemoteEvents, RemoteSession};
 
-/// Request bodies above this are refused (`413`).
+/// Request bodies above this are refused (`413`), except a paired phone's calls.
 pub const MAX_BODY_BYTES: usize = 64 * 1024;
+/// The same for `/api/rpc`. A play or queue call sends its rows with their
+/// metadata, up to `rpc::MAX_PLAY_ITEMS` of them at 160 to 450 bytes each (long
+/// Greek or Cyrillic names); 64 KB held only 150 to 400 rows.
+pub const MAX_RPC_BODY_BYTES: usize = 4 * 1024 * 1024;
+/// How long a call's body may take to arrive.
+const RPC_BODY_TIMEOUT: Duration = Duration::from_secs(30);
 /// Concurrent event streams across all phones.
 pub const MAX_STREAMS: usize = 8;
 /// Concurrent RPC calls.
@@ -395,11 +401,13 @@ async fn dispatch(ctx: &Ctx, request: RpcRequest) -> Result<Value, RpcError> {
     }
 }
 
+/// The body is read last: only a paired phone holding a call slot can make the PC
+/// buffer `MAX_RPC_BODY_BYTES`, and a stalled upload gives its slot back.
 async fn rpc_call(
     State(ctx): State<Arc<Ctx>>,
     ConnectInfo(conn): ConnectInfo<ConnInfo>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Body,
 ) -> Response {
     if let Err(denied) = authenticate(&ctx, conn.remote.ip(), &headers) {
         return denied.into_response();
@@ -409,6 +417,23 @@ async fn rpc_call(
             StatusCode::SERVICE_UNAVAILABLE,
             &RpcError::new("busy", "too many requests in flight"),
         );
+    };
+    let body = tokio::time::timeout(RPC_BODY_TIMEOUT, to_bytes(body, MAX_RPC_BODY_BYTES)).await;
+    let body = match body {
+        Ok(Ok(body)) => body,
+        // Too long, or the phone hung up (then nobody reads this answer).
+        Ok(Err(_)) => {
+            return error_response(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                &RpcError::new("too_large", "the request is too large"),
+            )
+        }
+        Err(_) => {
+            return error_response(
+                StatusCode::REQUEST_TIMEOUT,
+                &RpcError::new("timeout", "the request took too long to arrive"),
+            )
+        }
     };
     let request = match serde_json::from_slice::<RpcRequest>(&body) {
         Ok(request) => request,
@@ -930,16 +955,97 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(no_marker.status(), 403);
+        h.service.stop();
+    }
+
+    /// Rows as the phone sends them (`toPageInput` in ui/src/remote/convert.ts).
+    fn play_call(rows: usize) -> Value {
+        let items: Vec<Value> = (0..rows)
+            .map(|i| {
+                json!({
+                    "id": 100_000_000 + i,
+                    "title": "Symphony No. 5 in C Minor, Op. 67: I. Allegro con brio",
+                    "artists": ["Berliner Philharmoniker, Herbert von Karajan"],
+                    "album": "Beethoven: The Nine Symphonies (Remastered 2016)",
+                    "duration": 432,
+                    "cover": "660f113b-e63f-4c2b-a021-33350ca6948b",
+                    "explicit": false,
+                })
+            })
+            .collect();
+        json!({"method": "play_page_items", "params": {"items": items, "start": 7, "shuffle": false}})
+    }
+
+    /// Issue #137: the phone sends the whole list it plays from, and 64 KB refused
+    /// anything past some 300 tracks.
+    #[tokio::test]
+    async fn a_phone_can_play_the_longest_list_it_may_send() {
+        let h = harness(false).await;
+        let cookie = h.pair().await;
+        let call = play_call(rpc::MAX_PLAY_ITEMS);
+        assert!(call.to_string().len() > 10 * MAX_BODY_BYTES);
+        let response = h
+            .post("/api/rpc", call)
+            .header(header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let commands = h.session.commands.lock().unwrap().clone();
+        assert_eq!(commands.len(), 1);
+        assert!(commands[0].starts_with("PlayPageItems"));
+        assert_eq!(
+            commands[0].matches("Allegro").count(),
+            rpc::MAX_PLAY_ITEMS,
+            "every row arrives"
+        );
+        h.service.stop();
+    }
+
+    #[tokio::test]
+    async fn oversized_bodies_are_refused() {
+        let h = harness(false).await;
+        let cookie = h.pair().await;
+        let call = json!({"method": "search", "params": {"query": "x".repeat(MAX_RPC_BODY_BYTES)}});
         let oversize = h
-            .post(
-                "/api/rpc",
-                json!({"method": "search", "params": {"query": "x".repeat(70_000)}}),
-            )
+            .post("/api/rpc", call)
             .header(header::COOKIE, &cookie)
             .send()
             .await
             .unwrap();
         assert_eq!(oversize.status(), 413);
+        let pairing = h
+            .post("/api/pair", json!({"token": "x".repeat(MAX_BODY_BYTES)}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(pairing.status(), 413);
+        assert!(h.session.commands.lock().unwrap().is_empty());
+        h.service.stop();
+    }
+
+    /// The large limit is for paired phones: anyone else is answered from the
+    /// headers alone, before a byte of the body is taken.
+    #[tokio::test]
+    async fn an_unpaired_peer_is_refused_before_its_body() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let h = harness(false).await;
+        for cookie in ["", "Cookie: oxi_remote=forged\r\n"] {
+            let mut stream = TcpStream::connect(&h.host).await.unwrap();
+            let head = format!(
+                "POST /api/rpc HTTP/1.1\r\nHost: {}\r\nOrigin: http://{}\r\n\
+                 Content-Type: application/json\r\nX-Oxi-Remote: 1\r\n{cookie}\
+                 Content-Length: {MAX_RPC_BODY_BYTES}\r\n\r\n",
+                h.host, h.host
+            );
+            stream.write_all(head.as_bytes()).await.unwrap();
+            let mut answer = [0u8; 12];
+            tokio::time::timeout(Duration::from_secs(5), stream.read_exact(&mut answer))
+                .await
+                .expect("answered without the body")
+                .unwrap();
+            assert_eq!(&answer, b"HTTP/1.1 401", "{cookie:?}");
+        }
         h.service.stop();
     }
 

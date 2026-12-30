@@ -23,12 +23,16 @@ const SHARED = new Set([
   "src/lib/locale.svelte.ts",
   "src/lib/lyrics.ts",
   "src/lib/media.ts",
+  // Page links (Explore's genres, moods, decades): which paths are pages, tile hues.
+  "src/lib/pageLinks.ts",
   // List-filter text folding ("ac dc" finds AC/DC), shared with the desktop.
   "src/lib/searchText.ts",
 
   "src/lib/components/Icon.svelte",
   // The favorite heart's motion; it imports only svelte and Icon.
   "src/lib/components/FavoriteHeart.svelte",
+  // Name tiles for page links; it imports only pageLinks.
+  "src/lib/components/PageLinkGrid.svelte",
 ]);
 const BARE = new Set(["svelte", "svelte/reactivity", "svelte/transition", "intl-messageformat"]);
 

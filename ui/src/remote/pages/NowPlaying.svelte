@@ -126,17 +126,19 @@
   </div>
 {:else}
   <section class="np" aria-label={t("np.label")}>
-    {#if showLyrics}
-      <Lyrics track={current} positionMs={position} />
-    {:else}
-      <CoverStage
-        cover={current.cover ?? null}
-        playing={playback?.playing ?? false}
-        volume={shownVolume}
-        fixed={volumeFixed}
-        onvolume={onVolume}
-      />
-    {/if}
+    <div class="art">
+      {#if showLyrics}
+        <Lyrics track={current} positionMs={position} />
+      {:else}
+        <CoverStage
+          cover={current.cover ?? null}
+          playing={playback?.playing ?? false}
+          volume={shownVolume}
+          fixed={volumeFixed}
+          onvolume={onVolume}
+        />
+      {/if}
+    </div>
 
     <div class="meta">
       {#key current.trackId}
@@ -287,9 +289,6 @@
       >
         <Icon name="ellipsis" size={20} />
       </button>
-      <a class="icon-btn" href="#/queue" aria-label={t("tab.queue")}>
-        <Icon name="list-music" size={20} />
-      </a>
     </div>
   </section>
 {/if}
@@ -304,13 +303,25 @@
     color: var(--text-muted);
     text-align: center;
   }
+  /* The screen above the tab bar: the artwork takes what the controls leave, so
+     none of them ends up behind the bar on a short phone. */
   .np {
     display: flex;
     flex-direction: column;
     gap: 14px;
-    padding: 16px var(--remote-gutter) 24px;
+    min-height: calc(100vh - var(--remote-tabbar) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    min-height: calc(100dvh - var(--remote-tabbar) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 16px var(--remote-gutter) 12px;
     max-width: 560px;
     margin: 0 auto;
+  }
+  /* Sizes the cover and the lyrics (`cqw` / `cqh`). */
+  .art {
+    flex: 1 1 0;
+    min-height: 160px;
+    display: grid;
+    place-items: center;
+    container-type: size;
   }
   .meta {
     display: flex;

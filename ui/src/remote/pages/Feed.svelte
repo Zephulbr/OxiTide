@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { withoutVideoLinks } from "../../lib/pageLinks";
   import Loader from "../components/Loader.svelte";
   import Sections from "../components/Sections.svelte";
   import { useRemote } from "../context";
@@ -14,8 +15,10 @@
     { id: "mixes", label: "library.mixes" },
   ] as const;
 
-  function load() {
-    return source === "home" ? api.getHome() : source === "explore" ? api.getExplore() : api.getForYou();
+  async function load() {
+    if (source === "home") return api.getHome();
+    if (source === "foryou") return api.getForYou();
+    return withoutVideoLinks(await api.getExplore());
   }
 </script>
 

@@ -67,6 +67,8 @@ describe("routes", () => {
       { name: "artist", id: 7 },
       { name: "playlist", id: "1f2e-3d" },
       { name: "mix", id: "0123abc" },
+      { name: "page", path: "pages/genre_hip_hop", title: "Hip-Hop" },
+      { name: "page", path: "pages/single-module-page/abc-1/4/77/1", title: "Dance / Électro 100%" },
     ];
     for (const route of routes) expect(parseHash(hrefFor(route))).toEqual(route);
   });
@@ -77,6 +79,9 @@ describe("routes", () => {
     expect(parseHash("#/nope")).toEqual({ name: "now" });
     expect(parseHash("#p=token")).toEqual({ name: "now" });
     expect(parseHash("#/playlist/%E0%A4%A")).toEqual({ name: "now" });
+    for (const bad of ["#/page", "#/page/..%2Fusers%2F1/X", "#/page/x%3Fy=1/X"]) {
+      expect(parseHash(bad)).toEqual({ name: "now" });
+    }
   });
 
   it("maps feed items and tabs", () => {
@@ -88,6 +93,13 @@ describe("routes", () => {
     expect(routeForItem(item("TRACK", "5"))).toBeNull();
     expect(tabFor({ name: "album", id: 1 })).toBe("library");
     expect(tabFor({ name: "explore" })).toBe("home");
+  });
+
+  it("opens page links, whatever row they sit in", () => {
+    const link: PageItem = { id: "", title: "Jazz", item_type: "PAGE_LINKS", api_path: "pages/genre_jazz" };
+    expect(routeForItem(link)).toEqual({ name: "page", path: "pages/genre_jazz", title: "Jazz" });
+    expect(routeForItem({ ...link, api_path: "users/1" })).toBeNull();
+    expect(tabFor({ name: "page", path: "pages/genre_jazz", title: "Jazz" })).toBe("home");
   });
 });
 
