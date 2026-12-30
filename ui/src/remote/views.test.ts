@@ -95,6 +95,16 @@ describe("state events for the same track", () => {
   });
 });
 
+describe("Now Playing", () => {
+  it("leaves the queue to its tab", () => {
+    const { store, context } = setup({ getTrack: async (id) => track(id, "One") });
+    store.applyState(remoteState(), true);
+    render(NowPlaying, { context });
+    expect(screen.getByRole("button", { name: "Lyrics" })).toBeTruthy();
+    expect(document.querySelector('a[href="#/queue"]')).toBeNull();
+  });
+});
+
 describe("Explore", () => {
   const link = (title: string, path: string): PageItem => ({ id: "", title, item_type: "PAGE_LINKS", api_path: path });
   const explore: PageSection[] = [

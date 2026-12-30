@@ -868,6 +868,9 @@ The phone page served by the LAN remote is a separate entry, not a fourth mode.
   (`PageLinkGrid.svelte`), never cards, since TIDAL sends them without artwork. A tile opens its
   page under its own name (`remote/pages/TidalPage.svelte`); promotions that link out open in the
   phone's browser, and video pages are left out, as on the desktop.
+- **Now Playing fits the screen:** the artwork (or the lyrics in its place) takes what the
+  controls leave above the tab bar, down to 160px, so no control ends up behind the bar on a
+  short phone. The queue is reached from its tab only.
 - **List filter** (2026-11-18, issue #4): long lists put a pill filter box
   (`remote/components/FilterBox.svelte`: the Search box's look, not sticky, 44px) above the
   list, once it has 20 items (`FILTER_MIN`; shorter lists show none). Track lists (Playlist,

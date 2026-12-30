@@ -126,7 +126,7 @@
     {:else if store.session}
       <div class="banner" role="status">{store.session}</div>
     {/if}
-    <main>
+    <main class:player={route.name === "now"}>
       {#key routeKey}
       <div class="view" in:fly={{ y: 14, duration: motion(260), opacity: 0 }}>
       {#if route.name === "now"}
@@ -210,6 +210,10 @@
   main {
     padding-top: env(safe-area-inset-top);
     padding-bottom: calc(var(--remote-tabbar) + var(--remote-minibar) + env(safe-area-inset-bottom) + 8px);
+  }
+  /* Now Playing has no mini bar over it. */
+  main.player {
+    padding-bottom: calc(var(--remote-tabbar) + env(safe-area-inset-bottom));
   }
   .dock {
     position: fixed;
