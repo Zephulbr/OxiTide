@@ -68,9 +68,4 @@
       transition: none;
     }
   }
-  @media (forced-colors: active) {
-    .plate {
-      border: 2px solid Highlight;
-    }
-  }
 </style>

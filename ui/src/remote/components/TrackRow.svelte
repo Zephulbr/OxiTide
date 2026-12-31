@@ -141,7 +141,7 @@
     position: relative;
     display: flex;
     align-items: center;
-    height: 60px;
+    height: calc(60px + 20px * var(--large, 0));
     padding: 0 8px 0 var(--remote-gutter);
     transition: transform 0.24s cubic-bezier(0.2, 0.7, 0.3, 1);
   }

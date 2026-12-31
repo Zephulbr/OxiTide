@@ -5,6 +5,7 @@
   import type { Flights } from "../coverFlight";
   import { clamp } from "../dock";
   import { drags, type Drags } from "../drags";
+  import { focusOn, ringed } from "../focus";
   import { meaning, swiped, SWIPES, tabRule } from "../gestures";
   import { motion } from "../motion";
   import type { OpenPage } from "../nav.svelte";
@@ -48,7 +49,7 @@
     before = {
       leaving: back ? flights.leave(shown, els[shown] ?? null) : null,
       link: back ? flights.link(shown) : null,
-      keyed: document.activeElement?.matches(":focus-visible") ?? false,
+      keyed: ringed(),
     };
     shown = next;
   });
@@ -61,10 +62,19 @@
     else flights.arrive(key, page);
     const link = before?.link;
     const goal = again ? (link && page.contains(link) ? link : null) : page.querySelector<HTMLElement>(".back");
-    goal?.focus({ preventScroll: true, focusVisible: before?.keyed ?? false } as FocusOptions);
+    focusOn(goal, before?.keyed ?? false);
   }
 
   let first = true;
+  // Under the open player nothing of the page is drawn. Once it is told to close, all of it is: a page that a link in the
+  // player opens takes the focus (below), and what is hidden can't.
+  $effect(() => {
+    if (!stage) return;
+    const node = stage;
+    const open = nav.has("player");
+    return shell.watch(() => node.classList.toggle("under", open && shell.player.at >= 1));
+  });
+
   $effect(() => {
     const key = top;
     untrack(() => {
@@ -128,13 +138,6 @@
       clearTimeout(rest);
       window.removeEventListener("scroll", onScroll);
     };
-  });
-
-  // Under the open player nothing of the page is drawn.
-  $effect(() => {
-    if (!stage) return;
-    const node = stage;
-    return shell.watch(() => node.classList.toggle("under", shell.player.at >= 1));
   });
 
   /* ---- Typing: the tabs and the title are out of the way ---- */

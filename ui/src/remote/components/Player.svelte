@@ -9,6 +9,7 @@
   import { art, fromQueueItem, type RowTrack } from "../convert";
   import { bottom, clamp, playerFrame, smooth, type Spot } from "../dock";
   import { drags, type Drags } from "../drags";
+  import { adrift, focusOn, holder, ringed } from "../focus";
   import { endsOpen, meaning, PANEL_TRAVEL, swiped, SWIPES, type Move, type Zone } from "../gestures";
   import { t } from "../i18n.svelte";
   import { motion } from "../motion";
@@ -188,6 +189,7 @@
       sheet.style.opacity = (smooth(0.12, 0.5, up) * smooth(0.6, 1, p)).toFixed(3);
       sheet.style.transform = up >= 1 ? "" : `translateY(${((1 - up) * (height - 200)).toFixed(1)}px)`;
     }
+    arrived();
   }
   $effect(() => {
     void [pane, ground, top, face, deck, bar, sheet];
@@ -329,16 +331,35 @@
 
   /* ---- The focus ---- */
 
-  // It takes the focus with it, and leaves it where it came from.
-  let came: Element | null = null;
+  // It comes along into the player, and from there into the queue, and goes back to what opened them.
+  let opener: HTMLElement | null = null;
+  let raiser: HTMLElement | null = null;
+  let was = { open: false, up: false };
+  /// Waits until what comes up is there: what is hidden can't have the focus, and no frame on the way has time for it.
+  let arrive: (() => void) | null = null;
+  function arrived() {
+    if (!arrive || shell.player.at < 1 || shell.panel.at !== shell.panel.goal) return;
+    const go = arrive;
+    arrive = null;
+    go();
+  }
   $effect(() => {
-    if (open) {
-      came = document.activeElement;
-      close?.focus({ preventScroll: true });
-    } else if (came instanceof HTMLElement) {
-      came.focus({ preventScroll: true });
-      came = null;
-    }
+    const now = { open, up: open && panel };
+    untrack(() => {
+      const [from, ring] = [holder(), ringed()];
+      if (now.open && !was.open) opener = from;
+      if (now.up && !was.up) raiser = was.open ? from : null;
+      const lowered = was.up && !now.up;
+      arrive = null;
+      if (now.open) {
+        arrive = () => {
+          const to = now.up ? sheet?.querySelector<HTMLElement>(".seg .plate") : lowered ? (raiser ?? close) : close;
+          if (adrift() || holder() === from) focusOn(to, ring);
+        };
+        arrived();
+      } else if (was.open && adrift()) focusOn(opener, ring);
+      was = now;
+    });
   });
 
   /* ---- Fingers ---- */
@@ -663,7 +684,7 @@
           >
             {#if following !== null}<Art src={art(next?.cover, 80)} size={38} />{/if}
             <span class="text">
-              <small class="muted">{t("next.label")}</small>
+              <small class="muted ellipsis">{t("next.label")}</small>
               <b class="ellipsis">{following === null ? t("next.end") : (next?.title ?? t("common.loading"))}</b>
             </span>
           </button>
@@ -786,7 +807,7 @@
     grid-template-columns: 44px minmax(0, 1fr) 44px;
     align-items: center;
     justify-items: center;
-    height: 56px;
+    height: calc(56px + 50px * var(--large, 0));
     padding: 4px 8px 0;
   }
   header .icon-btn {
@@ -822,10 +843,10 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    max-height: 32px;
+    max-height: calc(32px + 32px * var(--large, 0));
     overflow: hidden;
     font-size: 12px;
-    line-height: 16px;
+    line-height: calc(4 / 3);
     color: var(--text-muted);
   }
   .what > span {
@@ -845,7 +866,7 @@
   }
   /* The cover takes what the controls leave, so none of them ends up off the screen on a short phone. */
   .face {
-    top: calc(56px + var(--over));
+    top: calc(56px + 50px * var(--large, 0) + var(--over));
     bottom: 0;
     display: flex;
     flex-direction: column;
@@ -1047,7 +1068,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 54px;
+    height: calc(54px + 16px * var(--large, 0));
     padding: 0 12px 0 8px;
     border-radius: 14px;
     text-align: left;
@@ -1102,11 +1123,11 @@
     text-align: center;
   }
   .parked {
-    top: calc(60px + var(--over));
+    top: calc(60px + 50px * var(--large, 0) + var(--over));
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 60px;
+    height: calc(60px + 18px * var(--large, 0));
     padding: 0 12px 0 16px;
     visibility: hidden;
   }
@@ -1125,7 +1146,7 @@
     font-size: 13px;
   }
   .panel {
-    top: calc(124px + var(--over));
+    top: calc(124px + 68px * var(--large, 0) + var(--over));
     bottom: 0;
     display: flex;
     flex-direction: column;

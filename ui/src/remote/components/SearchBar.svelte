@@ -9,6 +9,7 @@
   import { motion } from "../motion";
   import { Glide, GLIDE, OUT } from "../shell";
   import type { Source } from "../sources.svelte";
+  import { textSize, widest } from "../textSize.svelte";
 
   /// Explore's search (RM2-D24): glass that floats over the small player, where the thumb is, with the source at its
   /// left. A swipe along it changes the source. When the page scrolls, or while you type, it goes down beside the
@@ -19,8 +20,12 @@
 
   const SOURCES: Source[] = ["tidal", "local"];
   const nameOf = (source: Source) => (source === "tidal" ? "TIDAL" : t("source.local"));
-  /// One source's word in the well, and how far a finger goes for the plate to be over the other.
+  /// One source's word in the well, or more where the language or the phone's text size needs it, and how far a finger
+  /// goes for the plate to be over the other.
   const WORD_PX = 62;
+  let word = WORD_PX;
+  /// With texts this large only the source in use has room, as beside the cover that stays.
+  const LARGE = 1.25;
   const REACH_PX = 110;
 
   let root = $state<HTMLElement | null>(null);
@@ -48,18 +53,20 @@
     root.style.setProperty("--full", `${box.full.toFixed(0)}px`);
     bar.style.opacity = there.toFixed(3);
     root.style.visibility = there > 0 ? "visible" : "hidden";
-    tight = box.tight;
+    tight = textSize.times > LARGE ? 1 : box.tight;
     if (well) {
-      well.style.width = `${(6 + WORD_PX * (2 - tight)).toFixed(1)}px`;
-      well.style.setProperty("--at", `${(plate.at * WORD_PX * (1 - tight)).toFixed(1)}px`);
-      well.style.setProperty("--strip", `${(-plate.at * WORD_PX * tight).toFixed(1)}px`);
+      well.style.width = `${(6 + word * (2 - tight)).toFixed(1)}px`;
+      well.style.setProperty("--word", `${word.toFixed(1)}px`);
+      well.style.setProperty("--at", `${(plate.at * word * (1 - tight)).toFixed(1)}px`);
+      well.style.setProperty("--strip", `${(-plate.at * word * tight).toFixed(1)}px`);
     }
     words?.style.setProperty("--tight", tight.toFixed(3));
   }
 
   $effect(() => {
-    void [root, bar, well, words];
-    return shell.watch(paint);
+    void [root, bar, words, textSize.times];
+    word = Math.max(WORD_PX, widest(well?.querySelectorAll(".word")) + 10);
+    return untrack(() => shell.watch(paint));
   });
   $effect(() => {
     const goal = SOURCES.indexOf(search.source);
@@ -240,7 +247,7 @@
     left: 3px;
     top: 3px;
     bottom: 3px;
-    width: 62px;
+    width: var(--word, 62px);
     border-radius: 999px;
     transform: translateX(var(--at, 0));
   }
@@ -253,7 +260,7 @@
   }
   .strip button {
     flex: none;
-    width: 62px;
+    width: var(--word, 62px);
     padding: 0 5px;
     font-size: 13.5px;
     font-weight: 650;

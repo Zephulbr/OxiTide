@@ -7,13 +7,14 @@
   import { motion } from "../motion";
   import { dropIndex, rowOnScreen, scrollTopFor, visibleRange } from "../queueDrag";
   import { t } from "../i18n.svelte";
+  import { textSize } from "../textSize.svelte";
   import { untrack } from "svelte";
   import type { TrackRef } from "../../lib/api";
 
   /// The queue in the player (RM2-D21), in a box that scrolls by itself. The keys for it are in the bar above.
   const { store, api, actions } = useRemote();
 
-  const ROW = 64;
+  const ROW = $derived(64 + Math.round(22 * (textSize.times - 1)));
   let scroller = $state<HTMLElement | null>(null);
   let scrolled = $state(0);
   let view = $state(800);
@@ -110,7 +111,7 @@
     <p class="muted">{t("queue.empty")}</p>
   {:else}
     <p class="muted count">{t("common.trackCount", { count: total })}</p>
-    <ol class="list" bind:this={list} style:height={`${total * ROW}px`}>
+    <ol class="list" bind:this={list} style:height={`${total * ROW}px`} style:--row={`${ROW}px`}>
       {#each rows as index (index)}
         {@const item = store.queueItem(index)}
         {@const dragging = drag?.from === index}
@@ -184,7 +185,7 @@
     position: absolute;
     left: 0;
     right: 0;
-    height: 64px;
+    height: var(--row);
     display: flex;
     align-items: center;
     gap: 2px;

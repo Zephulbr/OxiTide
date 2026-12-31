@@ -109,6 +109,8 @@ html {
   /* Past the end, sideways or down, is a swipe of ours: never the browser's Back or its reload. Firefox takes this
      from the root element only. */
   overscroll-behavior: none;
+  /* What the focus moves to must not end up under the page's top or behind the glass at the bottom. */
+  scroll-padding: calc(68px + env(safe-area-inset-top)) 0 calc(var(--remote-bottom) + 70px + env(safe-area-inset-bottom));
 }
 
 html,
@@ -176,6 +178,15 @@ h3 {
 
 .muted {
   color: var(--text-muted);
+}
+
+/* What `textSize.svelte.ts` measures. */
+.text-probe {
+  position: absolute;
+  visibility: hidden;
+  display: block;
+  font-size: 100px;
+  line-height: 1;
 }
 
 .ellipsis {
@@ -299,6 +310,32 @@ h3 {
   box-shadow: var(--shadow-raised);
 }
 
+/* A contrast theme drops every gradient and shadow (`styles/forced-colors.css`): the glass needs a plain colour, keys
+   and wells an edge, what is chosen a frame, and a word on the accent goes without the theme's own patch behind it. */
+@media (forced-colors: active) {
+  .glass {
+    background: Canvas;
+  }
+  :is(.key, .chips > *):not(.primary, :focus-visible),
+  .well:not(input),
+  .toast {
+    outline: 1px solid ButtonBorder;
+    outline-offset: -1px;
+  }
+  .plate {
+    border: 2px solid Highlight;
+  }
+  .key.primary,
+  .pill.primary,
+  .chips > .primary {
+    forced-color-adjust: none;
+  }
+  .glass:has(input:focus) {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
 @media (forced-colors: none) {
   .glass .well {
     background: linear-gradient(var(--remote-well), var(--remote-well)), var(--well-deep);
@@ -315,11 +352,18 @@ h3 {
 .seg button {
   position: relative;
   height: 38px;
-  padding: 0 18px;
+  padding: 0 calc(18px - 9px * var(--large, 0));
   border-radius: 999px;
   font-size: 14px;
   font-weight: 650;
   color: var(--text-muted);
+}
+
+/* Two long words, and still the keys beside them. */
+@media (max-width: 339px) {
+  .seg button {
+    padding: 0 calc(11px - 4px * var(--large, 0));
+  }
 }
 
 /* The finger gets 44. */
@@ -354,7 +398,7 @@ h3 {
   flex: none;
   display: inline-flex;
   align-items: center;
-  height: 36px;
+  height: calc(36px + 10px * var(--large, 0));
   padding: 0 15px;
   border-radius: 999px;
   font-size: 14px;

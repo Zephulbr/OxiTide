@@ -1,10 +1,13 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import Icon from "../../lib/components/Icon.svelte";
-  import { useRemote } from "../context";
+  import { useFrame, useRemote } from "../context";
+  import { adrift, focusOn, holder, ringed } from "../focus";
   import { t } from "../i18n.svelte";
   import RemoteSettings from "./RemoteSettings.svelte";
 
   const { actions } = useRemote();
+  const { nav } = useFrame();
   let panel = $state<HTMLDivElement | null>(null);
   let input = $state<HTMLInputElement | null>(null);
   /// The name that is being typed.
@@ -13,12 +16,27 @@
     name = actions.sheet?.name?.value ?? "";
   });
 
+  /// What had the focus before the first of them. One sheet may follow another, and what lies under them can have it
+  /// again only once the last is off the list of what is open.
+  let from: { node: HTMLElement | null; ring: boolean } | null = null;
+  $effect(() => {
+    const up = actions.sheet !== null || nav.has("sheet");
+    untrack(() => {
+      if (up) return void (from ??= { node: holder(), ring: ringed() });
+      if (from && adrift()) focusOn(from.node, from.ring);
+      from = null;
+    });
+  });
   $effect(() => {
     if (!actions.sheet) return;
     if (input) {
       input.focus();
       input.select();
-    } else panel?.querySelector<HTMLButtonElement>("button")?.focus();
+      return;
+    }
+    // What is still loading can't have it: the sheet itself has it then, and the next Tab goes to what is there.
+    const first = panel?.querySelector("button");
+    focusOn(first?.disabled ? panel : first, ringed());
   });
 
   /// Where the keyboard lies over the page instead of making it smaller (iOS), the sheet goes up with it.
@@ -47,9 +65,9 @@
 {#if actions.sheet}
   {@const sheet = actions.sheet}
   <div class="scrim" role="presentation" onclick={() => (actions.sheet = null)}></div>
-  <div class="sheet" role="dialog" aria-modal="true" aria-label={sheet.title} bind:this={panel}>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label={sheet.title} tabindex="-1" bind:this={panel}>
     <header>
-      <strong class="ellipsis">{sheet.title}</strong>
+      <strong class="lines">{sheet.title}</strong>
       {#if sheet.subtitle}<span class="muted ellipsis">{sheet.subtitle}</span>{/if}
     </header>
     {#if sheet.settings}<RemoteSettings />{/if}
@@ -81,7 +99,7 @@
           >
             {#if item.icon}<Icon name={item.icon} size={20} />{:else if item.icon === null}<span class="none"></span>{/if}
             <span class="two">
-              <span class="ellipsis">{item.label}</span>
+              <span class="lines">{item.label}</span>
               {#if item.detail}<span class="muted ellipsis">{item.detail}</span>{/if}
             </span>
             {#if item.chosen}<Icon name="check" size={20} />{/if}
@@ -116,6 +134,10 @@
     -webkit-backdrop-filter: blur(var(--overlay-blur));
     animation: rise var(--dur-view) var(--ease-enter);
   }
+  .sheet:focus-visible {
+    outline: none;
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  }
   @keyframes rise {
     from {
       transform: translateY(24px);
@@ -139,7 +161,7 @@
     gap: 14px;
     width: 100%;
     min-height: 48px;
-    padding: 0 4px;
+    padding: 3px 4px;
     text-align: left;
   }
   li .chosen {
@@ -153,6 +175,16 @@
     padding: 12px 4px 2px;
     font-size: 13px;
     font-weight: 650;
+  }
+  /* Up to two: what a key does has to be readable in every language. */
+  .lines {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
   }
   .none {
     flex: none;

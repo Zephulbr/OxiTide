@@ -108,9 +108,4 @@
     border-radius: 999px;
     outline-offset: -5px;
   }
-  @media (forced-colors: active) {
-    .plate {
-      border: 2px solid Highlight;
-    }
-  }
 </style>

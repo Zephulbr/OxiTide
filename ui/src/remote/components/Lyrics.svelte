@@ -8,7 +8,7 @@
   import { motion } from "../motion";
 
   /// The lyrics in the player (RM2-D30). Timed ones follow the song, and a tap on a line goes there. A finger that
-  /// scrolls them stops the following, and a key takes it up again.
+  /// scrolls them stops the following, as does the focus on one of the lines, and a key takes it up again.
   let { track }: { track: RemoteTrack } = $props();
   const { api, store, actions } = useRemote();
 
@@ -90,6 +90,7 @@
     aria-label={t("np.lyrics")}
     ontouchmove={own}
     onwheel={own}
+    onfocusin={(event) => event.target instanceof Element && event.target.matches(":focus-visible") && own()}
     onkeydown={(event) => SCROLLS.includes(event.key) && own()}
   >
     {#if status === "loading"}

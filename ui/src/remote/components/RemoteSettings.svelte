@@ -188,4 +188,13 @@
   .screen .disc {
     border-radius: 50%;
   }
+  @media (forced-colors: active) {
+    [aria-pressed="true"] .picture {
+      border: 2px solid Highlight;
+    }
+    /* They are pictures of the two looks, not in the theme's colours. */
+    .phone {
+      forced-color-adjust: none;
+    }
+  }
 </style>

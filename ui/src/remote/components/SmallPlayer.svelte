@@ -485,4 +485,9 @@
       transition-duration: 0.01s;
     }
   }
+  @media (forced-colors: active) {
+    .pour {
+      display: none;
+    }
+  }
 </style>

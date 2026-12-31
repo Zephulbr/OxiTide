@@ -4,11 +4,13 @@
   import { useFrame, useRemote } from "../context";
   import { clamp, keysAt, smooth } from "../dock";
   import { drags, type Drags } from "../drags";
+  import { focusOn, ringed } from "../focus";
   import { meaning, swiped, SWIPES } from "../gestures";
   import { t } from "../i18n.svelte";
   import { roundKeys, type PageKeys } from "../keys.svelte";
   import { TABS } from "../routes";
   import { Glide, GLIDE } from "../shell";
+  import { textSize, widest } from "../textSize.svelte";
   import SourceKeys from "./SourceKeys.svelte";
 
   /// What the page has to press, where the thumb is: glass over the small player, which goes down beside the cover that
@@ -22,7 +24,7 @@
   const KEY_PX = 46;
   const PAD_PX = 3;
   const BOX_PX = 128;
-  /// The two sources: as wide as this, or a little less on a narrow phone.
+  /// The two sources: as wide as this or as their words need, or less on a narrow phone.
   const SOURCES_PX = { most: 126, least: 104 };
 
   const mine = $derived(keys.shown(nav.tab));
@@ -51,10 +53,14 @@
     flushSync();
     input?.focus();
   }
+  /// The focus goes from the box back to the key that opened it.
   function closeSearch() {
+    const ring = ringed();
     if (find) find.query = "";
     wanted = false;
     input?.blur();
+    flushSync();
+    focusOn(root?.querySelector<HTMLElement>(".field button"), ring);
   }
   // Another page's search is another search.
   $effect.pre(() => {
@@ -97,7 +103,7 @@
     const place = (content: number, wide: number) => keysAt(width || 360, shell.away.at, shell.empty, content, wide);
     const key = Math.min(KEY_PX, (place(0, 1).width - 2 * PAD_PX) / Math.max(1, round));
     const free = (wide: number) => wide - 2 * PAD_PX - round * key;
-    const sources = (all: number) => (it?.source ? clamp(all, SOURCES_PX.least, SOURCES_PX.most) : 0);
+    const sources = (all: number) => (it?.source ? clamp(all, SOURCES_PX.least, Math.max(SOURCES_PX.most, words)) : 0);
     const lead = sources(free(place(0, 1).width));
     const box = place(size.at + lead, open.at);
     root.style.width = `${box.width.toFixed(1)}px`;
@@ -119,8 +125,11 @@
   const open = new Glide(0, () => paint());
   const size = new Glide(0, () => paint());
 
+  let words = 0;
   $effect(() => {
-    void [root, strip, shown, round];
+    void [root, shown, round, textSize.times];
+    // Each has 4 at its sides, and the well and the glass have theirs.
+    words = 2 * widest(strip?.querySelectorAll(".lead .ellipsis")) + 26;
     return untrack(() => shell.watch(paint));
   });
   $effect(() => {

@@ -39,6 +39,7 @@
   import { sourcesKey } from "./sources";
   import { Sources } from "./sources.svelte";
   import { RemoteStore } from "./store.svelte";
+  import { textSize } from "./textSize.svelte";
   import { t, tSplit } from "./i18n.svelte";
 
   const client = createClient();
@@ -55,6 +56,7 @@
   actions.go = (href) => nav.go(href);
   actions.back = () => nav.back();
   startDynamicColor(api, store);
+  textSize.look();
 
   let pairing = $state<{ token: string; error: string } | null>(null);
 
@@ -82,6 +84,7 @@
     else store.start();
     const onVisible = () => {
       if (document.visibilityState !== "visible") return;
+      textSize.look();
       store.wake();
       void checkSources();
     };
@@ -223,7 +226,7 @@
   }
 </script>
 
-<svelte:window {onkeydown} {onclick} />
+<svelte:window {onkeydown} {onclick} onresize={() => textSize.look()} />
 
 <Backdrop cover={store.state?.current?.cover ?? null} hidden={full} />
 

@@ -6,8 +6,9 @@ import { RemoteActions } from "./actions.svelte";
 import type { RemoteApi } from "./api";
 import QueuePanel from "./components/QueuePanel.svelte";
 import Sheet from "./components/Sheet.svelte";
-import { REMOTE_KEY } from "./context";
+import { FRAME_KEY, REMOTE_KEY } from "./context";
 import { choose } from "./pageFixture";
+import { openFrame } from "./playerFixture";
 import { RemoteError } from "./rpc";
 import { RemoteStore } from "./store.svelte";
 
@@ -55,7 +56,10 @@ function setup(calls: Partial<RemoteApi> = {}) {
   store.applyState(state(), true);
   const api = calls as RemoteApi;
   const actions = new RemoteActions(api);
-  const context = new Map<unknown, unknown>([[REMOTE_KEY, { api, store, actions }]]);
+  const context = new Map<unknown, unknown>([
+    [REMOTE_KEY, { api, store, actions }],
+    [FRAME_KEY, openFrame()],
+  ]);
   return { store, actions, context };
 }
 

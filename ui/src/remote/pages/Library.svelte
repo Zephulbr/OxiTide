@@ -193,8 +193,9 @@
 
 <style>
   .ways {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    /* Three beside each other, or as many as have room for their names. */
+    display: flex;
+    flex-wrap: wrap;
     gap: 10px;
     margin: 14px 0 0;
   }
@@ -202,10 +203,17 @@
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    min-width: 0;
+    flex: 1 1 0;
+    min-width: min-content;
+    max-width: 100%;
     min-height: 86px;
     padding: 13px 12px 11px;
     border-radius: 14px;
+  }
+  @media (max-width: 339px) {
+    .ways a {
+      padding-inline: 9px;
+    }
   }
   .ways a :global(svg) {
     color: var(--accent);

@@ -398,7 +398,8 @@
     display: grid;
     justify-items: center;
     gap: 0.12em;
-    font-size: calc(var(--s) * 0.09);
+    /* As large as the label it stands on, whatever the phone does to texts. */
+    font-size: calc(var(--s) * 0.09 / (1 + var(--large, 0)));
     line-height: 1;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;

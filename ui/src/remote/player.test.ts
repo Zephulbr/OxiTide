@@ -285,6 +285,19 @@ describe("the lyrics", () => {
     await waitFor(() => expect(sung()).toBe("Third line"));
   });
 
+  it("stop following when keys go to one of the lines, and not when a finger does", async () => {
+    await open(timed);
+    const line = document.querySelector<HTMLElement>(".lyrics li button")!;
+    let ring = false;
+    const matches = line.matches.bind(line);
+    line.matches = (selector) => (selector === ":focus-visible" ? ring : matches(selector));
+    await fireEvent.focusIn(line);
+    expect(screen.queryByRole("button", { name: "Follow the song" })).toBeNull();
+    ring = true;
+    await fireEvent.focusIn(line);
+    expect(button("Follow the song")).toBeTruthy();
+  });
+
   it("stop following when they are scrolled, until the key is tapped", async () => {
     await open(timed);
     expect(screen.queryByRole("button", { name: "Follow the song" })).toBeNull();

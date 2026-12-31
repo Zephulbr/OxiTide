@@ -141,4 +141,13 @@
       animation: none;
     }
   }
+  /* A contrast theme has plain ground: no picture under the words. */
+  @media (forced-colors: active) {
+    .backdrop {
+      background: Canvas;
+    }
+    .backdrop > * {
+      display: none;
+    }
+  }
 </style>
