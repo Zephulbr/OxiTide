@@ -504,6 +504,31 @@
     "source": "7639236c",
     "draft": "cd5a43b0"
   },
+  "settings.theme": {
+    "status": "machine",
+    "source": "efb52e71",
+    "draft": "d5df3708"
+  },
+  "settings.theme.phone": {
+    "status": "machine",
+    "source": "eb89efb5",
+    "draft": "9a05ab68"
+  },
+  "settings.theme.phoneNow": {
+    "status": "machine",
+    "source": "6a3c8722",
+    "draft": "f604438c"
+  },
+  "settings.theme.light": {
+    "status": "machine",
+    "source": "dbcd5e7b",
+    "draft": "2f3e8dcc"
+  },
+  "settings.theme.dark": {
+    "status": "machine",
+    "source": "60acc53f",
+    "draft": "fde8bb83"
+  },
   "settings.shape": {
     "status": "machine",
     "source": "06e2e29f",

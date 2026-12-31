@@ -26,5 +26,5 @@ export function lightFor(tone: number | undefined, room: Room): number {
 /// most: made brighter it would turn grey.
 export function glowFor(tone: number | undefined, room: Room): { light: number; strength: number } {
   if (room === "dark") return { light: tone === undefined ? 0.6 : Math.min(1, 0.364 / Math.max(0.17, tone)), strength: 0.86 };
-  return { light: 1, strength: tone === undefined ? 0.32 : Math.min(0.86, 0.3 / Math.max(0.17, 0.95 - tone)) };
+  return { light: 1, strength: tone === undefined ? 0.2 : Math.min(0.63, 0.12 + 0.74 * tone) };
 }

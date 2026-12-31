@@ -39,9 +39,9 @@ describe("the light room", () => {
   });
 
   it("lays a black sleeve's glow on thinner, and never brightens or dims one", () => {
-    expect(glowFor(0, "light")).toEqual({ light: 1, strength: expect.closeTo(0.316, 2) });
-    expect(glowFor(0.45, "light").strength).toBeCloseTo(0.6, 2);
-    expect(glowFor(0.95, "light")).toEqual({ light: 1, strength: 0.86 });
+    expect(glowFor(0, "light")).toEqual({ light: 1, strength: 0.12 });
+    expect(glowFor(0.45, "light").strength).toBeCloseTo(0.45, 2);
+    expect(glowFor(0.95, "light")).toEqual({ light: 1, strength: 0.63 });
   });
 
   it("leaves enough light under the ink for a title, whatever the cover", () => {

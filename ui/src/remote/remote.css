@@ -35,8 +35,13 @@
   --remote-dim: color-mix(in srgb, var(--bg) 60%, transparent);
   /* The queue's playing row, the songs before it, and the lyrics' lines beside the sung one. */
   --remote-now: var(--surface-2);
-  --remote-past: 0.58;
+  --remote-past: 0.6;
   --remote-unsung: 0.43;
+  /* Under a well that lies in the glass: the chosen word in it has a light plate. */
+  --remote-well: rgb(0 0 0 / 0.27);
+  /* The two looks, in the pictures to choose them by. */
+  --remote-dark: #17120e;
+  --remote-light: #f6f1ea;
   --remote-key-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.22), transparent 54%, rgb(0 0 0 / 0.1));
   --remote-key-lift:
     inset 0 1px 0 rgba(255, 255, 255, 0.44), 0 1px 1px rgb(0 0 0 / 0.36), 0 2px 6px rgb(0 0 0 / 0.3);
@@ -51,26 +56,37 @@
   --text-soft: color-mix(in srgb, var(--text) 76%, transparent);
 }
 
-/* The light look (RM2-D33): the same glass over a light page. The frost lifts what is behind it, so that a black
-   sleeve can't darken the glass under its ink; the fill is as thin as in the dark, or it would be paper. Ink greys a
-   coloured page, so what the page fades into, and the playing row, take the accent. */
+/* The light look (RM2-D33), as the owner tuned it on the phone: the same glass over a light page, clear, with keys of
+   glass, deep shadows, and much of the cover's colour behind the page. The frost lifts what is behind the glass, so
+   that a black sleeve can't darken it under its ink. Ink greys a coloured page, so what the page fades into, and the
+   playing row, take the accent. */
 [data-theme="light"] {
-  --remote-frost: blur(18px) saturate(2.2) contrast(0.56) brightness(1.28);
-  --remote-glass: color-mix(in srgb, var(--accent) 6%, rgba(252, 249, 244, 0.54));
-  --remote-glass-thin: color-mix(in srgb, var(--accent) 5%, rgba(252, 249, 244, 0.42));
-  --remote-glass-bar: color-mix(in srgb, var(--accent) 8%, rgba(252, 249, 244, 0.48));
+  --remote-frost: blur(18px) saturate(2.4) contrast(0.48) brightness(1.46);
+  --remote-glass: color-mix(in srgb, var(--accent) 6%, rgba(252, 249, 244, 0.2));
+  --remote-glass-thin: color-mix(in srgb, var(--accent) 5%, rgba(252, 249, 244, 0.08));
+  --remote-glass-bar: color-mix(in srgb, var(--accent) 8%, rgba(252, 249, 244, 0.14));
   --remote-glass-solid: color-mix(in srgb, var(--accent) 5%, rgb(252, 249, 244));
   --remote-spark: rgba(255, 255, 255, 0.85);
   --remote-sheen: rgba(255, 255, 255, 0.5);
   --remote-pour-saturate: 1.6;
   --remote-key-lift:
     inset 0 1px 0 rgba(255, 255, 255, 0.44), 0 1px 1px rgb(42 33 26 / 0.26), 0 2px 6px rgb(42 33 26 / 0.22);
-  --remote-wash: color-mix(in srgb, color-mix(in srgb, var(--accent) 45%, white) 34%, transparent);
+  --remote-wash: color-mix(in srgb, color-mix(in srgb, var(--accent) 45%, white) 30%, transparent);
   --remote-shade: color-mix(in srgb, var(--accent) 15%, var(--bg));
   --remote-dim: rgb(42 33 26 / 0.3);
-  --remote-now: color-mix(in srgb, var(--accent) 12%, transparent);
-  --remote-past: 0.7;
-  --remote-unsung: 0.55;
+  --remote-now: color-mix(in srgb, var(--accent) 9%, transparent);
+  --remote-past: 0.76;
+  --remote-unsung: 0.62;
+  --remote-well: transparent;
+  /* Thinner than the desktop's, whose text lies on panels. So what the PC worked out to be readable there, the accent
+     and the quality's colour, is a shade darker here, and so is the small grey text. */
+  --scrim-top: rgba(246, 241, 234, 0.7);
+  --scrim-bottom: rgba(246, 241, 234, 0.76);
+  --surface-key: rgba(255, 255, 255, 0.2);
+  --drop-depth: 1.2;
+  --text-muted: #463b32;
+  --accent: color-mix(in srgb, var(--dyn-primary) 86%, black);
+  --quality-tier: color-mix(in srgb, var(--dyn-tertiary) 86%, black);
 }
 
 /* What the room really looks like at the top: the cover's mean colour as its picture is drawn there, under the scrim,
@@ -80,7 +96,7 @@
     --remote-shade: color-mix(
       in srgb,
       color-mix(in srgb, var(--accent) 45%, white) 18%,
-      color-mix(in srgb, oklch(from var(--dyn-backdrop) l calc(c * 1.7) h) 15%, var(--bg))
+      color-mix(in srgb, oklch(from var(--dyn-backdrop) l calc(c * 1.7) h) 29%, var(--bg))
     );
   }
 }
@@ -281,6 +297,12 @@ h3 {
     linear-gradient(color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent) 16%, transparent)),
     var(--surface-raised);
   box-shadow: var(--shadow-raised);
+}
+
+@media (forced-colors: none) {
+  .glass .well {
+    background: linear-gradient(var(--remote-well), var(--remote-well)), var(--well-deep);
+  }
 }
 
 /* Two or three choices side by side. */

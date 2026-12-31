@@ -4,8 +4,10 @@
   import { art } from "../convert";
   import { t } from "../i18n.svelte";
   import { coverShape, type Shape, type ShapeChoice } from "../shape.svelte";
+  import { theme, type ThemeChoice } from "../theme.svelte";
 
-  /// What this phone keeps for itself (RM2-D17): the shape of the playing cover, shown with that cover.
+  /// What this phone keeps for itself: light or dark (RM2-D35), and the shape of the playing cover (RM2-D17), shown
+  /// with that cover.
   const { store } = useRemote();
   const pc = $derived<Shape>(store.state?.coverShape ?? "disc");
   const picture = $derived(art(store.state?.current?.cover ?? null, 160));
@@ -13,6 +15,11 @@
     pc: t("settings.shape.pc"),
     disc: t("settings.shape.disc"),
     sleeve: t("settings.shape.sleeve"),
+  });
+  const looks = $derived<Record<ThemeChoice, string>>({
+    phone: t("settings.theme.phone"),
+    light: t("settings.theme.light"),
+    dark: t("settings.theme.dark"),
   });
 </script>
 
@@ -23,8 +30,19 @@
   </span>
 {/snippet}
 
+<h3 id="theme">{t("settings.theme")}</h3>
+<div class="choices themes" role="group" aria-labelledby="theme">
+  {#each ["phone", "light", "dark"] as const as choice (choice)}
+    <button aria-pressed={theme.choice === choice} onclick={() => theme.choose(choice)}>
+      <span class="picture"><span class="phone {choice}"><i></i></span></span>
+      <b>{looks[choice]}</b>
+      {#if choice === "phone"}<small class="muted">{t("settings.theme.phoneNow", { theme: theme.phone })}</small>{/if}
+    </button>
+  {/each}
+</div>
+
 <h3 id="cover-shape">{t("settings.shape")}</h3>
-<div class="shapes" role="group" aria-labelledby="cover-shape">
+<div class="choices shapes" role="group" aria-labelledby="cover-shape">
   {#each ["pc", "disc", "sleeve"] as const as choice (choice)}
     <button aria-pressed={coverShape.choice === choice} onclick={() => coverShape.choose(choice)}>
       <span class="picture">
@@ -41,7 +59,7 @@
     margin: 14px 4px 10px;
     font-size: 15px;
   }
-  .shapes {
+  .choices {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
@@ -102,6 +120,43 @@
     border-radius: 50%;
     background: var(--vinyl);
     box-shadow: 0 0 0 1px var(--quality-tier);
+  }
+  /* A phone in that look: a cover, and the small player under it. */
+  .phone {
+    position: relative;
+    width: 44px;
+    height: 76px;
+    border: 2px solid var(--text-muted);
+    border-radius: 10px;
+    background: linear-gradient(118deg, var(--remote-light) 50%, var(--remote-dark) 50.5%);
+  }
+  .phone.light {
+    background: var(--remote-light);
+  }
+  .phone.dark {
+    background: var(--remote-dark);
+  }
+  .phone i,
+  .phone::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    translate: -50% 0;
+  }
+  .phone i {
+    top: 14px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 1px var(--text-muted);
+  }
+  .phone::after {
+    bottom: 8px;
+    width: 30px;
+    height: 9px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--remote-dark), var(--remote-light) 55%);
   }
   /* The PC's screen, on its foot. */
   .screen {

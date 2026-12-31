@@ -395,7 +395,7 @@
   .words small {
     font-size: 13px;
     line-height: 1.3;
-    color: color-mix(in srgb, var(--text) 88%, transparent);
+    color: color-mix(in srgb, var(--text) 95%, transparent);
   }
   .words .casting {
     color: var(--accent);
