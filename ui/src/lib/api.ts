@@ -473,6 +473,8 @@ export interface OutputDeviceList {
   selected: string;
   /** `ui.device_icons`. */
   icons: boolean;
+  /** `audio.exclusive_volume_warning`: ask before an output that plays louder than now. */
+  volume_warning: boolean;
   /** [old id, new id]: a device back under a new id (`moveDevicePrefs`). */
   moved: [string, string][];
 }

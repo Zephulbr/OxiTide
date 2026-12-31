@@ -21,6 +21,7 @@ vi.mock("../api", () => ({
     setPreferredQuality: vi.fn(async () => {}),
     setOutputDevice: vi.fn(async () => {}),
     getOutputDevices: vi.fn(async () => outputList),
+    setExclusiveVolumeWarning: vi.fn(async () => {}),
   },
 }));
 
@@ -46,6 +47,7 @@ let outputList: unknown = {
   pinned: [],
   selected: "",
   icons: true,
+  volume_warning: true,
   moved: [],
 };
 
@@ -287,6 +289,7 @@ describe("PlayerBar: quality plate", () => {
       pinned: ["tv", "dac", "gone"],
       selected: "dac",
       icons: true,
+      volume_warning: true,
       moved: [],
     };
     const { outputDevices } = await import("../outputDeviceStore.svelte");
@@ -310,5 +313,48 @@ describe("PlayerBar: quality plate", () => {
 
     outputs[0].run();
     expect(api.setOutputDevice).toHaveBeenCalledWith("tv");
+  });
+
+  it("asks before an output that would play louder than now, as Settings does (2.1)", async () => {
+    const dac = device("dac", "DX5", { prefs: { nickname: "", icon: "", pinned: true, hidden: false, mode: "exclusive" } });
+    outputList = {
+      system_default: { now: null, mode: "shared" },
+      devices: [dac],
+      pinned: ["dac"],
+      selected: "",
+      icons: true,
+      volume_warning: true,
+      moved: [],
+    };
+    const { outputDevices } = await import("../outputDeviceStore.svelte");
+    const pick = async () => {
+      await outputDevices.refresh();
+      await fireEvent.click(screen.getByRole("button", { name: /^Streaming quality/ }));
+      await settle();
+      menu.open?.items.find((item) => item.id === "output-dac")?.run();
+      menu.close(false);
+      await settle();
+    };
+    setup({ stream: lossless, preferred_quality: "lossless", volume: 0.4, volume_fixed: false });
+
+    await pick();
+    expect(api.setOutputDevice).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.setOutputDevice).not.toHaveBeenCalled();
+
+    await pick();
+    await fireEvent.click(screen.getByRole("checkbox"));
+    await fireEvent.click(screen.getByRole("button", { name: "Use exclusive mode" }));
+    expect(api.setOutputDevice).toHaveBeenCalledWith("dac");
+    expect(api.setExclusiveVolumeWarning).toHaveBeenCalledWith(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // "Don't show again" holds.
+    outputList = { ...(outputList as object), volume_warning: false };
+    vi.mocked(api.setOutputDevice).mockClear();
+    await pick();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.setOutputDevice).toHaveBeenCalledWith("dac");
   });
 });

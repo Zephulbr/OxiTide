@@ -12,6 +12,7 @@
     displayName,
     numberRuns,
     pickerView,
+    becomesExclusive,
     playsExclusive,
     supportsLine,
   } from "../../outputDevices";
@@ -51,8 +52,8 @@
 
   /// Run `change` now, or through `beforeExclusive` when it makes the playing
   /// output exclusive.
-  function guarded(becomesExclusive: boolean, change: () => void) {
-    if (becomesExclusive && beforeExclusive) beforeExclusive(change);
+  function guarded(turnsExclusive: boolean, change: () => void) {
+    if (turnsExclusive && beforeExclusive) beforeExclusive(change);
     else change();
   }
 
@@ -120,7 +121,7 @@
   function select(id: string) {
     if (!list || (id === list.selected && !casting)) return;
     const current = list;
-    guarded(playsExclusive(current, id) && !playsExclusive(current, current.selected), () => switchTo(id));
+    guarded(becomesExclusive(current, id), () => switchTo(id));
   }
 
   function switchTo(id: string) {
@@ -138,8 +139,8 @@
 
   function setMode(id: string, mode: OutputMode) {
     if (!list) return;
-    const becomesExclusive = mode === "exclusive" && id === list.selected && !playsExclusive(list, id);
-    guarded(becomesExclusive, () => applyMode(id, mode));
+    const turnsExclusive = mode === "exclusive" && id === list.selected && !playsExclusive(list, id);
+    guarded(turnsExclusive, () => applyMode(id, mode));
   }
 
   function applyMode(id: string, mode: OutputMode) {

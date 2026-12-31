@@ -2,7 +2,10 @@
 // Pure: OutputDevicePicker.svelte and the player bar's quality menu render from it.
 import type { DeviceGroup, DeviceKind, OutputDevice, OutputDeviceList } from "./api";
 import type { IconName } from "./components/Icon.svelte";
+import { chosenIcon, kindIcon } from "./deviceIcons";
 import { t, type MessageKey } from "./i18n.svelte";
+
+export { kindIcon };
 
 /** Fired by the backend when devices change or capability checks finish. */
 export const OUTPUT_DEVICES_CHANGED_EVENT = "output_devices_changed";
@@ -36,35 +39,13 @@ export function displayName(device: OutputDevice): string {
   return nickname || device.name;
 }
 
-/** The icon a device type gets when no icon was chosen. */
-export function kindIcon(kind: DeviceKind): IconName {
-  switch (kind) {
-    case "headphones":
-    case "headset":
-      return "headphones";
-    case "hdmi":
-      return "monitor";
-    case "spdif":
-    case "line":
-      return "cable";
-    case "bluetooth":
-      return "bluetooth";
-    case "usb":
-      return "usb";
-    case "virtual":
-      return "audio-lines";
-    default:
-      return "speaker";
-  }
-}
-
 /** The row's icon, or null for "No icon". An unplugged device shows a plug. */
 export function deviceIcon(device: OutputDevice): IconName | null {
   if (!device.connected) return "unplug";
   const chosen = device.prefs.icon;
   if (chosen === "none") return null;
-  const choice = DEVICE_ICON_CHOICES.find((c) => c.value === chosen && c.icon);
-  if (choice?.icon) return choice.icon;
+  const icon = chosenIcon(chosen);
+  if (icon) return icon;
   if (device.group === "asio") return device.wrapper ? "audio-lines" : kindIcon(device.kind === "unknown" ? "virtual" : device.kind);
   return kindIcon(device.kind);
 }
@@ -150,6 +131,26 @@ export function playsExclusive(list: OutputDeviceList, id: string): boolean {
   const device = list.devices.find((d) => d.id === id);
   if (!device) return false;
   return device.group === "asio" || device.prefs.mode === "exclusive";
+}
+
+/** Whether switching to output `id` turns exclusive on. */
+export function becomesExclusive(list: OutputDeviceList, id: string): boolean {
+  return playsExclusive(list, id) && !playsExclusive(list, list.selected);
+}
+
+/**
+ * Whether turning exclusive plays louder than now, so the user is asked first:
+ * an exclusive output plays at 100 % and leaves the level to the device or the
+ * system. `warn` is the setting ("Don't show again" turns it off). `louder` in
+ * `remote/outputs.rs` is the same rule, for a phone's pick; both tests hold the
+ * same cases.
+ */
+export function raisesVolume(
+  exclusive: boolean,
+  now: { volume: number; volume_fixed: boolean },
+  warn: boolean,
+): boolean {
+  return exclusive && warn && !now.volume_fixed && now.volume < 1;
 }
 
 export interface DeviceGroupView {

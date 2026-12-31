@@ -23,6 +23,7 @@ vi.mock("../api", () => ({
       pinned: [],
       selected: "",
       icons: true,
+      volume_warning: true,
       moved: [],
     })),
   },

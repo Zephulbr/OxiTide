@@ -25,7 +25,7 @@
   import { showLocalFile } from "../localFile";
   import { openSimilarVibe } from "../localMixes";
   import { outputDevices } from "../outputDeviceStore.svelte";
-  import { deviceIcon, displayName, modeLabel, pinnedDevices } from "../outputDevices";
+  import { becomesExclusive, deviceIcon, displayName, modeLabel, pinnedDevices, raisesVolume } from "../outputDevices";
   import { settingsJump, TIDAL_SIGN_IN_ROW } from "../settingsJump.svelte";
   import { outputMenuRequest } from "../shellRequests.svelte";
   import { api, type QueueItem, type RepeatMode, type Track } from "../api";
@@ -51,6 +51,7 @@
   import SeekBar from "./SeekBar.svelte";
   import VolumeSlider from "./VolumeSlider.svelte";
   import SleepTimerControl from "./SleepTimerControl.svelte";
+  import VolumeWarning from "./VolumeWarning.svelte";
   import type { SleepTimer } from "../sleepTimer.svelte";
 
   let {
@@ -286,8 +287,21 @@
     ];
   }
 
+  /// The switch that waits for the volume question's answer.
+  let pendingOutput = $state<(() => void) | null>(null);
+
+  function switchOutput(id: string) {
+    const list = outputDevices.list;
+    if (list) outputDevices.set({ ...list, selected: id });
+    api.setOutputDevice(id).then(
+      () => void outputDevices.refresh(),
+      () => void outputDevices.refresh(),
+    );
+  }
+
   /// The pinned output devices (spec 2026-11-05 §8.2): pick one to switch at
-  /// the track's position. None pinned, no section.
+  /// the track's position. None pinned, no section. One that would play louder
+  /// than now asks first, as in Settings.
   function outputItems(): MenuItem[] {
     const list = outputDevices.list;
     if (!list) return [];
@@ -310,11 +324,9 @@
           // While casting any output, the current one too, moves playback back to
           // the PC (T66; the backend stops the cast first).
           if (current && castDevice === null) return;
-          outputDevices.set({ ...list, selected: device.id });
-          api.setOutputDevice(device.id).then(
-            () => void outputDevices.refresh(),
-            () => void outputDevices.refresh(),
-          );
+          const change = () => switchOutput(device.id);
+          if (raisesVolume(becomesExclusive(list, device.id), player.state, list.volume_warning)) pendingOutput = change;
+          else change();
         },
       };
     });
@@ -648,6 +660,18 @@
     </span>
   {/if}
 </div>
+
+{#if pendingOutput}
+  <VolumeWarning
+    onyes={() => {
+      const change = pendingOutput;
+      pendingOutput = null;
+      change?.();
+    }}
+    oncancel={() => (pendingOutput = null)}
+    onerror={(e) => toasts?.show(errorMessage(e), { severity: "error" })}
+  />
+{/if}
 
 <style>
   /* Three zones: track info left, transport centered, queue/volume/quality

@@ -59,6 +59,7 @@ function setList(patch: Partial<OutputDeviceList> = {}) {
     pinned: ["dac"],
     selected: "dac",
     icons: true,
+    volume_warning: true,
     moved: [],
     ...patch,
   };

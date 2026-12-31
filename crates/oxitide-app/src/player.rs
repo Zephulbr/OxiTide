@@ -263,6 +263,9 @@ pub struct OutputDeviceListDto {
     pub selected: String,
     /// `ui.device_icons`, so the quality menu needs no config read.
     pub icons: bool,
+    /// `audio.exclusive_volume_warning`, for the same reason: ask before an
+    /// exclusive output that plays louder than now.
+    pub volume_warning: bool,
     /// `(old id, new id)`: a device whose id changed (a USB DAC on another
     /// port) that should take over the old id's settings (`move_device_prefs`).
     pub moved: Vec<(String, String)>,
@@ -423,6 +426,7 @@ pub fn device_list_dto(
         pinned: audio.pinned.clone(),
         selected: audio.output_device.clone(),
         icons: true,
+        volume_warning: audio.exclusive_volume_warning,
         moved,
     }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { OutputDevice, OutputDeviceList } from "./api";
 import {
+  becomesExclusive,
   connectionLabel,
   deviceError,
   deviceIcon,
@@ -10,6 +11,7 @@ import {
   numberRuns,
   pickerView,
   pinnedDevices,
+  raisesVolume,
   supportsLine,
 } from "./outputDevices";
 
@@ -38,6 +40,7 @@ function list(devices: OutputDevice[], extra: Partial<OutputDeviceList> = {}): O
     pinned: [],
     selected: "",
     icons: true,
+    volume_warning: true,
     moved: [],
     ...extra,
   };
@@ -167,6 +170,33 @@ describe("deviceError", () => {
     );
     expect(quiet).toHaveBeenCalled();
     quiet.mockRestore();
+  });
+});
+
+describe("the question before exclusive output", () => {
+  it("is about turning exclusive, not about being it", () => {
+    const devices = [
+      device("spk"),
+      device("dac", {}, { mode: "exclusive" }),
+      device("asio:x", { group: "asio" }),
+    ];
+    const onSpeakers = list(devices, { selected: "spk" });
+    expect(becomesExclusive(onSpeakers, "dac")).toBe(true);
+    expect(becomesExclusive(onSpeakers, "asio:x")).toBe(true);
+    expect(becomesExclusive(onSpeakers, "")).toBe(false);
+    expect(becomesExclusive(list(devices, { selected: "dac" }), "asio:x")).toBe(false);
+  });
+
+  // The cases of `louder_is_the_pcs_own_rule` in `remote/outputs.rs`.
+  it.each([
+    [true, false, 0.8, true, true],
+    [true, false, 0, true, true],
+    [true, false, 1, true, false],
+    [true, true, 0.8, true, false],
+    [true, false, 0.8, false, false],
+    [false, false, 0.8, true, false],
+  ])("exclusive %s, fixed %s, volume %s, warning %s: %s", (exclusive, fixed, volume, warn, expected) => {
+    expect(raisesVolume(exclusive, { volume, volume_fixed: fixed }, warn)).toBe(expected);
   });
 });
 

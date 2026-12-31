@@ -26,6 +26,8 @@
   } from "../lib/api";
   import { canToggle, queuedLabel, serviceLabel } from "../lib/scrobble";
   import ConfirmDialog from "../lib/components/ConfirmDialog.svelte";
+  import VolumeWarning from "../lib/components/VolumeWarning.svelte";
+  import { raisesVolume } from "../lib/outputDevices";
   import { trackFlags } from "../lib/trackFlags.svelte";
   import ErrorState from "../lib/components/ErrorState.svelte";
   import Icon from "../lib/components/Icon.svelte";
@@ -692,18 +694,14 @@
   /// unless the user chose "Don't show again". The picker calls it for a
   /// switch from shared to exclusive output.
   function withVolumeWarning(change: () => void) {
-    const louder = !player.state.volume_fixed && player.state.volume < 1;
-    if (config?.audio.exclusive_volume_warning !== false && louder) pendingFixedVolume = change;
+    const warn = outputDevices.list?.volume_warning !== false;
+    if (raisesVolume(true, player.state, warn)) pendingFixedVolume = change;
     else change();
   }
 
-  function confirmFixedVolume(optedOut: boolean) {
+  function confirmFixedVolume() {
     const change = pendingFixedVolume;
     pendingFixedVolume = null;
-    if (optedOut) {
-      saveAudio({ exclusive_volume_warning: false });
-      api.setExclusiveVolumeWarning(false).catch(apply);
-    }
     change?.();
   }
 
@@ -1571,15 +1569,7 @@
               />
             </SettingsSection>
             {#if pendingFixedVolume}
-              <ConfirmDialog
-                title={t("settings.exclusiveVolume.title")}
-                message={t("settings.exclusiveVolume.message")}
-                confirmLabel={t("settings.exclusiveVolume.confirm")}
-                destructive={false}
-                optOutLabel={t("settings.dontShowAgain")}
-                onconfirm={confirmFixedVolume}
-                oncancel={() => (pendingFixedVolume = null)}
-              />
+              <VolumeWarning onyes={confirmFixedVolume} oncancel={() => (pendingFixedVolume = null)} onerror={apply} />
             {/if}
 
             <SettingsSection

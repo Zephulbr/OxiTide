@@ -949,8 +949,9 @@ fill turns `--text-muted` at 50% opacity, without the hover glow. The mute butto
 a disabled `lock` icon, with the hint "Volume fixed at 100% in exclusive mode; set the
 level on your DAC or with the system volume" as tooltip and label. The Rack knob and the
 phone remote follow their own sections. Turning on a fixed volume while the slider is
-below 100% opens a non-destructive `ConfirmDialog` (accent confirm "Use exclusive
-mode") with a "Don't show again" checkbox (`optOutLabel`).
+below 100%, in Settings or in the player bar's quality menu (2.1), opens `VolumeWarning`:
+a non-destructive `ConfirmDialog` (accent confirm "Use exclusive mode") with a "Don't
+show again" checkbox (`optOutLabel`).
 
 ### 2.4 Accessibility floors (all modes)
 

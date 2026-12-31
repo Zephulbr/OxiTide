@@ -50,6 +50,7 @@ const OUTPUTS = {
   pinned: ["dac"],
   selected: "dac",
   icons: true,
+  volume_warning: true,
   moved: [],
 };
 
