@@ -152,7 +152,7 @@ describe("A Local mix", () => {
     expect(localMix).toHaveBeenCalledWith("genre:jazz", { offset: 0, limit: 200 });
     expect(screen.getByRole("heading", { name: "Jazz mix" })).toBeTruthy();
     expect(screen.getByText(/Unavailable/)).toBeTruthy();
-    await fireEvent.click(screen.getByRole("button", { name: /^Play$/ }));
+    await fireEvent.click(await screen.findByRole("button", { name: /^Play$/ }));
     await waitFor(() => expect(playTracks).toHaveBeenCalledTimes(1));
     const [items, start, shuffle] = playTracks.mock.calls[0] as unknown as [{ track_id: string }[], number, boolean];
     expect(items.map((item) => item.track_id)).toEqual(["local:t1", "local:t3"]);

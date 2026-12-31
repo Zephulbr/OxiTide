@@ -44,6 +44,7 @@
           .join(" · ")
       : ""}
     {list}
+    find={list}
     more={artist
       ? [{ label: t("menu.goToArtist"), icon: "music", run: () => actions.go(hrefFor({ name: "artist", id: artist.id })) }]
       : []}
@@ -58,7 +59,7 @@
   </PageHead>
   <Loader {load} key={id} bind:value={found}>
     {#snippet children()}
-      <TrackList {list} numbered filterable />
+      <TrackList {list} numbered />
     {/snippet}
   </Loader>
 </div>

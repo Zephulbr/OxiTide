@@ -2,12 +2,13 @@
   import { useFrame, useRemote } from "../context";
   import { smooth } from "../dock";
   import type { Tab } from "../routes";
+  import KeyBar from "./KeyBar.svelte";
   import SearchBar from "./SearchBar.svelte";
   import SmallPlayer from "./SmallPlayer.svelte";
   import TabPill from "./TabPill.svelte";
 
   /// What floats at the bottom of every page (RM2-D10, D11, D24): the tabs, over them the small player when
-  /// something plays, and on Explore the search bar. It measures the screen for everything that lies over the page.
+  /// something plays, and on Explore the search bar, elsewhere the page's own keys. It measures the screen for everything that lies over the page.
   let {
     onagain,
     onnear,
@@ -91,6 +92,7 @@
   <TabPill onagain={again} />
   {#if track}<SmallPlayer {track} {onnear} {onsettle} />{/if}
   <SearchBar bind:this={bar} />
+  <KeyBar />
 </div>
 
 <style>

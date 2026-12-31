@@ -333,6 +333,12 @@ h3 {
   padding: calc(12px + env(safe-area-inset-top)) var(--remote-gutter) var(--remote-page-end);
 }
 
+/* Its keys lie over the small player (`KeyBar.svelte`). */
+.page.keyed,
+.page:has(> .keyed) {
+  padding-bottom: calc(var(--remote-page-end) + 62px);
+}
+
 /* A tab's own title. The other pages have `PageHead`. */
 .tab-title {
   margin: 4px 0 12px;

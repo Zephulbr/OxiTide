@@ -82,7 +82,7 @@ From sources, not tried on the owner's phone:
 | RM2-D5 | **Each tab keeps its page and its place.** All three stay loaded, so changing is instant. A tab loads again when it is opened more than 30 minutes after it loaded, when the PC's sources change, and on *Try again*. |
 | RM2-D6 | **A swipe sideways changes the tab,** on the three tabs' own pages only. The page beside comes along with the finger, and the pill's plate and Explore's search bar follow. Shelves and chips scroll themselves. At either end the page only gives a little. |
 | RM2-D7 | **Back closes one layer at a time:** the keyboard, a sheet, the queue or lyrics, the player, then the page. Pages keep their addresses (`#/album/…`), so a reload stays where it was. The old `#/now` opens the player and `#/queue` the player with the queue. A new pairing and a bare address open Home. |
-| RM2-D8 | **A page's top bar is two pieces of glass:** Back at the left, ⋯ at the right. The page's title appears as plain text between them once the big one has scrolled away. When the page's own Play key is gone too, the right piece grows and Play comes out of it. |
+| RM2-D8 | **A page's top is Back on a piece of glass, and its title:** plain text in the middle, once the big one has scrolled away. What a page has to press is at the bottom (RM2-D34). Until the owner's third try the top had a second piece at the right, with ⋯ and then Play. |
 | RM2-D9 | **The cover you tap becomes the page's cover,** and goes back to its place on Back. Where there is no cover to follow, the page fades in. |
 
 ### The bottom
@@ -114,7 +114,8 @@ From sources, not tried on the owner's phone:
 |---|---|
 | RM2-D23 | **Home** has the chips Home, For you and Mixes. Explore is gone from it. Without TIDAL both are empty: then Home shows the local mixes, and a bare address opens Library (owner). |
 | RM2-D24 | **Explore is browsing and search in one.** A glass search bar floats right over the small player, with TIDAL / Local at its left. A swipe on it switches the source; when typing or scrolled it shrinks to one row beside the cover and shows only the source in use. Above it, when empty, the last eight searches, kept on the phone and removable. With one source there is no switch. Results: the best match, then songs, albums, artists, playlists, with chips to see one kind. |
-| RM2-D25 | **Library** has TIDAL / Local at the top (when both are there), three keys (Tracks, Mixes, and Recent for TIDAL), chips for Playlists, Albums and Artists, and a sort key. |
+| RM2-D25 | **Library** has three keys (Tracks, Mixes, and Recent for TIDAL), chips for Playlists, Albums and Artists, and, at the bottom (RM2-D34), TIDAL / Local (when both are there), a sort key and a search. |
+| RM2-D34 | **What a page has to press is where the thumb is** (owner, after the third try). One glass bar in the place of Explore's search bar: over the small player, and beside the cover that stays while the page is scrolled. From the left ⋯, Play / Pause, Shuffle, Search; the search opens into a box and the others go to the left. Only Back and the title stay on top. The same rule moves the Library's switch, sort key and search down, and the search of long grids. The heart stays under the title and is also in ⋯. |
 
 ### Features
 
@@ -147,7 +148,8 @@ gesture code.
 | Small player | cover 76 × 76, bar 76 high, corners 14, 10 from the sides |
 | Cover that stays | 56, in a 5 rim (66 in all), the rim 10 from the bottom, the cover 26 from the right (tried on the phone, §10) |
 | Search bar | 52 high, 10 over the player; at the bottom 56 high, and 97 are free at its right for the cover that stays |
-| Top bar pieces | 52; the right one 98 with Play |
+| Back on a page | 52, 8 from the top and 10 from the left |
+| A page's keys | the search bar's place and height; 46 a key, ending at the right; opened, as wide as the search bar |
 | Side margin of a page | 16 |
 
 **Gestures.** A finger decides after 8 px, for the longer direction. "Quick" is the speed over the last 100 ms.
@@ -219,6 +221,7 @@ browser.
 | Every song shows its length | Only an album's numbered rows do | Room for the title; the queue and the player show it too |
 | Play on *Tracks* and *Recent* turns into Pause | It always plays the list | They hold most of what plays from elsewhere, so it would say Pause nearly always |
 | TIDAL and Local each have their last searches | One list for both | What one lacks is looked for in the other |
+| Play, Shuffle, ⋯ and the filter are in the page, the top bar has two pieces | They are in one bar at the bottom | RM2-D34 |
 | Dark | Dark and light | F9 |
 | English, written in it | `t()`, in every language | |
 
@@ -227,7 +230,7 @@ browser.
 - **PC:** without a phone nothing runs, as before. With one, a state costs one more read of the config and the timer.
   Changing tabs asks the PC for less than today, since the pages stay loaded.
 - **Phone:** while a finger moves, only `transform`, `opacity` and `clip-path` change, except that the small player's
-  glass also changes its size while the bottom makes room. At most two large blurred surfaces lie over a scrolling page (the tabs or the search bar, and the small player), and the two small pieces at the top of a page that is not a tab. The page under the open player is not drawn, and shelves off the screen are skipped
+  glass also changes its size while the bottom makes room. At most three blurred surfaces lie over a scrolling page (the tabs, the search bar or a page's keys, and the small player), and Back at the top of a page that is not a tab. The page under the open player is not drawn, and shelves off the screen are skipped
   (`content-visibility`). The record stops when paused, hidden or covered.
 - The room behind the pages is blurred once per cover, on a small canvas, not in every frame, and stops drifting while
   something scrolls. `pc.mjs --measure` counts a phone's frames, with one part of the page off at a time.

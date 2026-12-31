@@ -543,22 +543,52 @@ async function run(part, browser, width, height, dir) {
 
     /* ---- The page's top (RM2-D8) ---- */
     await go("#/playlist/made-up-0");
-    const end = "main .sheet.top .bar .end";
     const name = "main .sheet.top .bar .name";
-    let pieces = [...(await boxes("main .sheet.top .bar .piece"))];
-    check("the page's top is two pieces of 52", pieces.length === 2 && pieces.every((p) => near(p.w, 52) && near(p.h, 52)) && near(pieces[0].x, 10) && near(pieces[1].right, 10), pieces);
-    check("with no title between them while the page's own is there", (await one(name)).seen === 0);
-    await page.eval("window.scrollTo(0, 700)");
-    const wide = await have(end, (box) => near(box?.w, 98));
+    const piece = (await boxes("main .sheet.top .bar .piece"));
+    check("the page's top is Back on glass of 52", piece.length === 1 && near(piece[0].w, 52) && near(piece[0].h, 52) && near(piece[0].x, 10) && near(piece[0].y, 8), piece);
+    check("with no title beside it while the page's own is there", (await one(name)).seen === 0);
+
+    /* ---- The page's keys, where the thumb is (RM2-D34) ---- */
+    const keysAt = ".keys";
+    const all = ".keys .bar button";
+    const labels = () => page.eval(`[...document.querySelectorAll(${JSON.stringify(all)})].filter((el) => getComputedStyle(el).visibility !== "hidden").map((el) => el.getAttribute("aria-label"))`);
+    let keys = await have(keysAt, (box) => box?.seen === 1 && near(box.w, 190));
+    now = await look();
+    check("the keys are 52 high, 10 over the small player, at its right end", near(keys.h, 52) && near(keys.w, 190) && near(keys.right, 10) && near(now.cover.y - keys.y - keys.h, 10), [keys, now.cover]);
+    check("from the left the menu, Play, Shuffle and the search", (await labels()).join() === "More for Sunday, slowly,Play,Shuffle,Filter tracks", await labels());
+    // By its scrollbar, further than it takes for the bottom to make room.
+    for (let y = 60; y <= 700; y += 80) { await page.eval(`window.scrollTo(0, ${y})`); await sleep(30); }
     const title = await have(name, (box) => box?.seen === 1);
-    check("scrolled away, the title stands there and the right one is 98 wide", near(wide.w, 98) && title.seen === 1 && title.x + title.w <= wide.x, [title, wide]);
-    check("as far down as before", near(wide.y, 8), wide.y);
+    check("scrolled away, the title stands at the top, in the middle", title.seen === 1 && near(title.x + title.w / 2, width / 2, 2) && near((await one("main .sheet.top .bar .piece")).y, 8), title);
+    keys = await have(keysAt, (box) => near(box?.h, 56));
+    now = await until((s) => near(s.cover.w, 56) && s.pill.seen === 0);
+    await sleep(300);
+    now = await look();
+    keys = await one(keysAt);
+    check("and the keys are beside the cover that stays", near(now.glass.x - keys.x - keys.w, 10) && near(middle(keys)[1], middle(now.glass)[1]) && near(keys.w, 190), [keys, now.glass]);
     await shot("page-top");
     let was = asked("play_page_items");
-    await page.tap(middle(await one("main .sheet.top .bar .play")));
-    check("its key plays the page", await past("play_page_items", was));
+    await page.tap(middle((await boxes(all))[1]));
+    check("Play plays the page", await past("play_page_items", was));
+    for (const end = Date.now() + 2500; (await labels())[1] !== "Pause" && Date.now() < end; ) await sleep(50);
+    check("and is Pause now", (await labels())[1] === "Pause", await labels());
+    const play = (await boxes(all))[1];
+    await page.tap(middle((await boxes(all))[3]));
+    await have(keysAt, (box) => near(box?.x, 10));
+    await sleep(350);
+    const field = await one(".keys input");
+    keys = await one(keysAt);
+    check("a tap opens the search, and the keys go to the left", near(keys.x, 10) && near(now.glass.x - keys.x - keys.w, 10) && (await boxes(all))[1].x < play.x && field.w >= (width < 360 ? 64 : 80), [keys, field]);
+    check("with the keyboard", await page.eval(`document.activeElement?.matches(".keys input") ?? false`));
+    await shot("page-search");
+    await page.eval(`(() => { const box = document.querySelector(".keys input"); box.value = "carousel"; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await sleep(400);
+    const found = await boxes("main .sheet.top [data-song]");
+    check("what is found is on the screen", found.length > 0 && found.length < 10 && found[0].y >= 52 && found[0].y < height - 200, found.length);
+    await page.tap(middle((await boxes(all))[(await labels()).length === 4 ? 3 : (await boxes(all)).length - 1]));
+    keys = await have(keysAt, (box) => near(box?.w, 190));
+    check("× closes it, and all of the list is there", near(keys.w, 190) && (await boxes("main .sheet.top [data-song]")).length > 10, keys);
     await page.eval("window.scrollTo(0, 0)");
-    check("and the big one is a Pause now", await says("main .sheet.top .acts .play", "Pause"), await text("main .sheet.top .acts .play"));
     check("the record is half out of the sleeve", (await boxes("main .sheet.top .jacket.out")).length === 1);
     await sleep(700);
     now = await look();
@@ -647,20 +677,24 @@ async function run(part, browser, width, height, dir) {
     await sleep(350);
     check("empty, it has the last searches over it, on the screen", recent !== null && (await one(".search .recent")).y >= 0 && near((await one(".search .recent")).w, width - 20), recent);
     await shot("explore-recent");
-    const keys = await boxes(".search .recent button");
-    check("each at least 44 high", keys.length === 2 && keys.every((key) => key.h >= 44), keys);
-    await page.tap(middle(keys[0]));
+    const again = await boxes(".search .recent button");
+    check("each at least 44 high", again.length === 2 && again.every((key) => key.h >= 44), again);
+    await page.tap(middle(again[0]));
     check("and a tap searches again", (await have("main .sheet.top .best")) !== null && (await page.eval(`document.querySelector(".search input").value`)) === "low orbit");
     await type("");
 
     /* ---- The Library keeps what was chosen (RM2-D25) ---- */
     await sleep(700);
     await go("#/library");
-    const source = "main .sheet.top .seg [aria-pressed=true]";
+    const source = ".keys .source [aria-pressed=true]";
     const pick = async (selector, i) => page.tap(middle((await boxes(selector))[i]));
-    await pick("main .sheet.top .seg button", 1);
-    check("the Library has the files' side", await says(source, "Local"), await text(source));
-    await pick("main .sheet.top .tools .sort", 0);
+    await have(".keys .source button", (box) => box?.w > 40);
+    const well = await one(".keys .source");
+    await page.drag([well.x + well.w - 12, middle(well)[1]], [well.x + well.w - 12 - 80, middle(well)[1] + 2], 160);
+    check("a swipe along the Library's keys goes to the files' side", await says(source, "Local"), await text(source));
+    check("and to no other tab", (await look()).hash === "#/library");
+    await sleep(700);
+    await pick(".keys [aria-label='Sort by']", 0);
     await until((s) => s.sheet === "Sort by");
     await sleep(300);
     await pick("[role=dialog] li button", 1);
@@ -682,7 +716,7 @@ async function run(part, browser, width, height, dir) {
       const fails = await text("main .sheet.top .state");
       check(`and ${hash} has something to show`, fails === null && (await page.eval(`document.querySelectorAll("main .sheet.top a, main .sheet.top [data-song]").length`)) > 0, fails);
       // Some take a finger a little beyond their edge, with a box of their own (`::after`).
-      const little = await page.eval(`[...document.querySelectorAll("main .sheet.top :is(.key, .icon-btn, .main):not([inert])")].map((b) => { const r = b.getBoundingClientRect(); const more = getComputedStyle(b, "::after"); const by = (side) => more.position === "absolute" && more.content !== "none" ? Math.max(0, -parseFloat(more[side]) || 0) : 0; return [b.getAttribute("aria-label") ?? b.textContent.trim(), Math.round(r.width + by("left") + by("right")), Math.round(r.height + by("top") + by("bottom"))]; }).filter(([, w, h]) => w > 0 && (w < 44 || h < 44)).slice(0, 3)`);
+      const little = await page.eval(`[...document.querySelectorAll("main .sheet.top :is(.key, .icon-btn, .main):not([inert]), .keys .bar button")].map((b) => { const r = b.getBoundingClientRect(); const more = getComputedStyle(b, "::after"); const by = (side) => more.position === "absolute" && more.content !== "none" ? Math.max(0, -parseFloat(more[side]) || 0) : 0; return [b.getAttribute("aria-label") ?? b.textContent.trim(), Math.round(r.width + by("left") + by("right")), Math.round(r.height + by("top") + by("bottom"))]; }).filter(([, w, h]) => w > 0 && (w < 44 || h < 44)).slice(0, 3)`);
       check(`with no key too small for a finger on ${hash}`, little.length === 0, little);
     }
 
@@ -693,7 +727,7 @@ async function run(part, browser, width, height, dir) {
       await page.goto(`http://127.0.0.1:${at}/remote`);
       now = await until((s) => s.hash === "#/library" && s.page === "Library", 8000);
       check("without TIDAL a bare address opens the Library", now.hash === "#/library" && now.page === "Library", [now.hash, now.page]);
-      check("which has no sources to choose from", (await boxes("main .sheet.top .seg")).length === 0);
+      check("which has no sources to choose from", (await boxes(".keys .source")).length === 0 && (await boxes(".keys .bar button")).length === 1);
       await go("#/home");
       check("and Home has the mixes of the PC's own files", await says("main .sheet.top .section-title", "Mixes from your files"), await text("main .sheet.top .section-title"));
     } finally {

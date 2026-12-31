@@ -1,19 +1,21 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import Icon from "../../lib/components/Icon.svelte";
   import Loader from "../components/Loader.svelte";
   import Sections from "../components/Sections.svelte";
   import Shelf from "../components/Shelf.svelte";
   import TileGrid from "../components/TileGrid.svelte";
   import { useRemote } from "../context";
-  import { mixTile } from "../convert";
+  import { mixTile, type Tile } from "../convert";
   import { t } from "../i18n.svelte";
   import { localMixTiles } from "../local";
   import type { HomeFeed } from "../routes";
+  import { TileList } from "../tileList.svelte";
 
   /// Home, with its three lists (RM2-D23). Which one is chosen is part of the address, but no step of Back. Without
   /// TIDAL there are none, and Home shows the mixes the PC makes from its own files.
   let { source }: { source: HomeFeed } = $props();
-  const { api, actions, sources, store } = useRemote();
+  const { api, actions, keys, sources, store } = useRemote();
   const live = $derived(store.phase === "live");
 
   const LISTS = [
@@ -21,9 +23,23 @@
     { id: "foryou", label: "feed.forYou" },
     { id: "mixes", label: "library.mixes" },
   ] as const;
+
+  let mixes = $state.raw<Tile[] | null>(null);
+  const list = new TileList(() => mixes ?? [], () => t("filter.mixes"));
+  const find = $derived(source === "mixes" && sources.tidal ? list : null);
+  onMount(() =>
+    keys.tab("home", {
+      get title() {
+        return t("tab.home");
+      },
+      get find() {
+        return find;
+      },
+    }),
+  );
 </script>
 
-<div class="page">
+<div class="page" class:keyed={find?.long}>
   <header>
     <span class="sign"><Icon name="monitor" size={22} /></span>
     <div>
@@ -59,12 +75,12 @@
       {/each}
     </nav>
     {#if source === "mixes"}
-      <Loader load={api.getFavoriteMixes}>
-        {#snippet children(mixes)}
-          {#if mixes.length === 0}
+      <Loader load={async () => (await api.getFavoriteMixes()).map(mixTile)} bind:value={mixes}>
+        {#snippet children(tiles)}
+          {#if tiles.length === 0}
             <p class="muted">{t("mixes.empty")}</p>
           {:else}
-            <TileGrid tiles={mixes.map(mixTile)} label={t("filter.mixes")} />
+            <TileGrid {list} />
           {/if}
         {/snippet}
       </Loader>

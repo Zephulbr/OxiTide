@@ -5,6 +5,7 @@ import {
   edgePath,
   EDGE,
   glowFor,
+  keysAt,
   LONE,
   playerFrame,
   RIM,
@@ -38,6 +39,25 @@ describe("Explore's search bar", () => {
     expect([over.width, over.y + over.height]).toEqual([364, -80]);
     const typing = searchAt(384, 1, true);
     expect([typing.width, typing.y + typing.height]).toEqual([364, -10]);
+  });
+});
+
+describe("a page's own keys", () => {
+  it.each(WIDTHS)("lie where the search bar does, at its right end, at %i px", (width) => {
+    for (const away of [0, 0.5, 1]) {
+      const bar = searchAt(width, away, false);
+      const keys = keysAt(width, away, false, 190, 0);
+      expect(keys.width).toBe(190);
+      expect(keys.x + keys.width).toBeCloseTo(bar.x + bar.width);
+      expect([keys.y, keys.height]).toEqual([bar.y, bar.height]);
+      // Their search takes all of it.
+      expect(keysAt(width, away, false, 190, 1)).toMatchObject({ x: bar.x, width: bar.width });
+    }
+  });
+
+  it("are never wider than there is room", () => {
+    const { width } = searchAt(320, 1, false);
+    expect(keysAt(320, 1, false, 400, 0).width).toBe(width);
   });
 });
 

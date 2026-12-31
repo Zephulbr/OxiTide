@@ -7,7 +7,7 @@ import type { RemoteApi } from "./api";
 import Lyrics from "./components/Lyrics.svelte";
 import Player from "./components/Player.svelte";
 import { FRAME_KEY, REMOTE_KEY } from "./context";
-import { choose, fakeRemote, type FakeApi } from "./pageFixture";
+import { choose, fakeRemote, mount, type FakeApi } from "./pageFixture";
 import Explore from "./pages/Explore.svelte";
 import Feed from "./pages/Feed.svelte";
 import Playlist from "./pages/Playlist.svelte";
@@ -190,6 +190,12 @@ describe("Explore", () => {
   });
 });
 
+/// Opens the search among the page's keys, and types.
+async function look(query: string) {
+  await fireEvent.click(await screen.findByRole("button", { name: "Filter tracks" }));
+  await fireEvent.input(screen.getByRole("searchbox", { name: "Filter tracks" }), { target: { value: query } });
+}
+
 /// A TIDAL-like list: `total` counts every row, but `items` leaves the
 /// unavailable ones out (they are never returned).
 function tidalList(total: number, unavailable: Set<number>, titleOf: (i: number) => string) {
@@ -215,9 +221,8 @@ describe("paged lists", () => {
   it("a filter covers favorites past a run of unavailable tracks", { timeout: 20_000 }, async () => {
     const run = new Set(Array.from({ length: 248 }, (_, k) => 1000 + k));
     const { fetch, offsets } = tidalList(3367, run, veilTitle);
-    const { context } = setup({ getFavoriteTracksPage: fetch });
-    render(Songs, { props: { of: "tidal" }, context });
-    await fireEvent.input(await screen.findByRole("searchbox"), { target: { value: "veil" } });
+    mount(Songs, { getFavoriteTracksPage: fetch }, { of: "tidal" });
+    await look("veil");
     await screen.findByText("Veil 3300", {}, { timeout: 15_000 });
     await waitFor(() => expect(screen.queryByText("Loading all tracks…")).toBeNull());
     for (const i of VEILS) expect(screen.getByText(`Veil ${i}`)).toBeTruthy();
@@ -230,9 +235,8 @@ describe("paged lists", () => {
     const scattered = new Set(Array.from({ length: 248 }, (_, k) => 7 + k * 5));
     const { fetch } = tidalList(1367, scattered, (i) => `Song ${i}`);
     const enqueue = vi.fn(async () => {});
-    const { context, actions } = setup({ getFavoriteTracksPage: fetch });
+    const { actions } = mount(Songs, { getFavoriteTracksPage: fetch }, { of: "tidal" }).fake;
     actions.enqueue = enqueue;
-    render(Songs, { props: { of: "tidal" }, context });
     await screen.findByText("Song 0");
     await fireEvent.click(screen.getByRole("button", { name: "More for Tracks" }));
     void choose({ actions }, "Add all to queue");
@@ -261,9 +265,8 @@ describe("paged lists", () => {
   it("a tapped filter match plays it, then the rest of the list", { timeout: 20_000 }, async () => {
     const { fetch } = tidalList(450, new Set(), veilTitle);
     const playPageItems = vi.fn(async () => {});
-    const { context } = setup({ getFavoriteTracksPage: fetch, playPageItems });
-    render(Songs, { props: { of: "tidal" }, context });
-    await fireEvent.input(await screen.findByRole("searchbox"), { target: { value: "veil" } });
+    mount(Songs, { getFavoriteTracksPage: fetch, playPageItems }, { of: "tidal" });
+    await look("veil");
     await fireEvent.click(await screen.findByRole("button", { name: "Play Veil 5 by Artist" }));
     await waitFor(() => expect(playPageItems).toHaveBeenCalledTimes(1), { timeout: 15_000 });
     const [items, start] = playPageItems.mock.calls[0] as unknown as [{ id: number }[], number];

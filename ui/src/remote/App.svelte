@@ -14,6 +14,7 @@
   import { provideFrame, provideRemote } from "./context";
   import { Flights, tapped } from "./coverFlight";
   import { bottom, smooth } from "./dock";
+  import { Keys } from "./keys.svelte";
   import { linkIn } from "./links";
   import { Nav, type OpenPage } from "./nav.svelte";
   import Album from "./pages/Album.svelte";
@@ -47,7 +48,7 @@
   const shell = new Shell();
   const flights = new Flights();
   const sources = new Sources(api);
-  provideRemote({ api, store, actions, sources, search: new Search(api, sources) });
+  provideRemote({ api, store, actions, sources, search: new Search(api, sources), keys: new Keys() });
   provideFrame({ nav, shell });
   store.onFavorite = (change) => actions.applyFavorite(change);
   actions.go = (href) => nav.go(href);
@@ -196,7 +197,7 @@
     const stop = shell.watch(() => {
       node.classList.toggle("up", shell.player.at > 0.5);
       const away = shell.away.at;
-      const bar = 62 * shell.search.at * (1 - smooth(0.4, 1, away));
+      const bar = 62 * Math.max(shell.search.at, shell.keys.at) * (1 - smooth(0.4, 1, away));
       const over = (shell.empty ? 88 : bottom(shell.room.width || 360, { away }).clear) + bar;
       node.style.setProperty("--clear", `${over.toFixed(0)}px`);
     });

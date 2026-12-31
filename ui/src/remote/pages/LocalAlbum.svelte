@@ -44,6 +44,7 @@
           .join(" · ")
       : ""}
     {list}
+    find={list}
     more={artist ? [{ label: t("menu.goToArtist"), icon: "music", run: () => actions.go(hrefFor(artist)) }] : []}
   >
     {#snippet by()}

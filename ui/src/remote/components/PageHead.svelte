@@ -1,17 +1,18 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { onMount, type Snippet } from "svelte";
   import FavoriteHeart, { toggledFx, type HeartFx } from "../../lib/components/FavoriteHeart.svelte";
-  import Icon from "../../lib/components/Icon.svelte";
   import type { SheetItem } from "../actions.svelte";
   import { useRemote } from "../context";
   import type { Seed } from "../coverFlight";
   import { t } from "../i18n.svelte";
+  import { roundKeys, type Findable, type PageKeys } from "../keys.svelte";
   import type { SongList } from "../songList.svelte";
   import Art from "./Art.svelte";
   import PageBar from "./PageBar.svelte";
 
-  /// The head of a page that is not a tab: its bar (RM2-D8), then its cover, title and keys. It stands directly in
-  /// `.page`, so that the bar stays for as long as the page goes.
+  /// The head of a page that is not a tab: its bar (RM2-D8), then its cover, its title and its heart. It stands
+  /// directly in `.page`, so that the bar stays for as long as the page goes. What there is to press goes to the bar at
+  /// the bottom (`KeyBar.svelte`).
   let {
     look = "plain",
     title,
@@ -21,6 +22,7 @@
     text = "",
     by,
     list = null,
+    find = null,
     second,
     more = [],
     favorite = null,
@@ -40,8 +42,10 @@
     by?: Snippet;
     /// What Play plays, and the menu adds.
     list?: SongList | null;
+    /// What the search looks in.
+    find?: Findable | null;
     /// What stands where Shuffle is otherwise.
-    second?: { label: string; icon: "radio"; run: () => void };
+    second?: PageKeys["second"];
     /// More for the menu.
     more?: SheetItem[];
     /// `null` hides the heart (no favorites for this kind).
@@ -49,42 +53,40 @@
     onfavorite?: () => void;
   } = $props();
 
-  const { actions } = useRemote();
+  const { actions, keys } = useRemote();
 
   const name = $derived(title || (seed?.title ?? ""));
   const picture = $derived(image || (seed?.image ?? ""));
   const nothing = $derived(!list || list.shown.length === 0);
 
   let heading = $state<HTMLElement | null>(null);
-  let keys = $state<HTMLElement | null>(null);
   let past = $state(false);
-  let armed = $state(false);
 
   /// How far down the bar reaches.
   const BAR_PX = 62;
   // One word per crossing, nothing for a scroll in between.
   $effect(() => {
     if (!heading || typeof IntersectionObserver === "undefined") return;
-    const [title, acts] = [heading, keys];
+    const title = heading;
     const observer = new IntersectionObserver(
       (entries) => {
         // Under another page this one is scrolled along with it, which says nothing.
         const sheet = title.closest(".sheet");
         if (sheet && !sheet.classList.contains("top")) return;
-        for (const { target, isIntersecting, boundingClientRect } of entries) {
-          const gone = !isIntersecting && boundingClientRect.top < BAR_PX;
-          if (target === title) past = gone;
-          if (target === (acts ?? title)) armed = gone;
-        }
+        const { isIntersecting, boundingClientRect } = entries[entries.length - 1];
+        past = !isIntersecting && boundingClientRect.top < BAR_PX;
       },
       { rootMargin: `-${BAR_PX}px 0px 0px 0px` },
     );
     observer.observe(title);
-    if (acts) observer.observe(acts);
     return () => observer.disconnect();
   });
 
   const items = $derived.by<SheetItem[]>(() => [
+    // The heart is up here with the title, out of a thumb's reach once the page has scrolled.
+    ...(favorite !== null
+      ? [{ label: favorite ? t("np.unfavorite") : t("np.favorite"), icon: "heart" as const, run: () => onfavorite?.() }]
+      : []),
     ...(list
       ? ([
           { label: t("menu.playNext"), icon: "skip-forward", disabled: nothing, run: () => list.withShown((rows) => actions.playNext(rows)) },
@@ -95,20 +97,32 @@
     ...more,
   ]);
 
+  const own: PageKeys = {
+    get title() {
+      return name;
+    },
+    get menu() {
+      return items;
+    },
+    get list() {
+      return list;
+    },
+    get second() {
+      return second;
+    },
+    get find() {
+      return find;
+    },
+  };
+  onMount(() => keys.page(own));
+
   /// The heart's last toggle (the desktop's FavoriteHeart pops or breaks it).
   let heartFx = $state<HeartFx | null>(null);
 </script>
 
-<PageBar
-  title={name}
-  {past}
-  {armed}
-  sounding={list?.sounding}
-  onplay={list && !nothing ? () => list.press() : undefined}
-  onmenu={items.length > 0 ? () => (actions.sheet = { title: name, items }) : undefined}
-/>
+<PageBar title={name} {past} />
 
-<header class="hero {look}">
+<header class="hero {look}" class:keyed={roundKeys(own) > 0}>
   {#if look === "cover"}
     <div class="jacket" class:out={list?.on}>
       <!-- This one is on: its record is half out of the sleeve, turning. -->
@@ -128,52 +142,26 @@
   {#if by}<p class="by">{@render by()}</p>{/if}
   {#if note}<p class="note muted">{note}</p>{/if}
   {#if text}<p class="text muted">{text}</p>{/if}
-  {#if list}
-    <div class="acts" bind:this={keys}>
-      {#if second}
-        <button class="key round" aria-label={second.label} title={second.label} onclick={second.run}>
-          <Icon name={second.icon} size={22} />
-        </button>
-      {:else if look !== "plain"}
-        {@render shuffle(list)}
-      {/if}
-      <button class="key primary play" disabled={nothing || list.preparing} onclick={() => list.press()}>
-        <Icon name={list.sounding ? "pause" : "play"} size={20} />
-        {list.sounding ? t("np.pause") : t("np.play")}
-      </button>
-      {#if look === "plain"}{@render shuffle(list)}{/if}
-      {#if favorite !== null}
-        <button
-          class="key round heart"
-          class:on={favorite}
-          aria-pressed={favorite}
-          aria-label={favorite ? t("np.unfavorite") : t("np.favorite")}
-          onclick={() => {
-            heartFx = toggledFx(heartFx, favorite === true);
-            onfavorite?.();
-          }}
-        >
-          <FavoriteHeart size={22} fx={heartFx} />
-        </button>
-      {:else if look !== "plain"}
-        <!-- Play stays in the middle. -->
-        <span class="round"></span>
-      {/if}
-    </div>
-    <p class="wait muted" role="status">{list.preparing ? t("list.loadingAll") : ""}</p>
+  {#if favorite !== null}
+    <button
+      class="key round heart"
+      class:on={favorite}
+      aria-pressed={favorite}
+      aria-label={favorite ? t("np.unfavorite") : t("np.favorite")}
+      onclick={() => {
+        heartFx = toggledFx(heartFx, favorite === true);
+        onfavorite?.();
+      }}
+    >
+      <FavoriteHeart size={22} fx={heartFx} />
+    </button>
   {/if}
 </header>
-
-{#snippet shuffle(list: SongList)}
-  <button class="key round" aria-label={t("np.shuffle")} disabled={nothing || list.preparing} onclick={() => list.playAll(true)}>
-    <Icon name="shuffle" size={21} />
-  </button>
-{/snippet}
 
 <style>
   .hero {
     margin-top: -40px;
-    padding-bottom: 6px;
+    padding-bottom: 16px;
     text-align: center;
   }
   .jacket {
@@ -283,37 +271,10 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-  .acts {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-    margin-top: 16px;
-  }
-  .acts .round {
-    flex: none;
+  .heart {
     width: 48px;
     height: 48px;
-  }
-  .play {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-width: 148px;
-    height: 52px;
-    padding: 0 26px 0 20px;
-    border-radius: 999px;
-    font-size: 16px;
-    font-weight: 750;
-  }
-  .play :global(svg path),
-  .play :global(svg polygon),
-  .play :global(svg rect) {
-    fill: currentColor;
-  }
-  .play:focus-visible {
-    border-radius: 999px;
+    margin: 12px auto 0;
   }
   .heart.on {
     color: var(--accent);
@@ -321,16 +282,11 @@
   .heart.on :global(svg path) {
     fill: currentColor;
   }
-  .wait {
-    min-height: 18px;
-    margin-top: 6px;
-    font-size: 12px;
-  }
 
   /* An artist's picture runs to the edges and fades into the page. */
   .hero.picture {
     margin: calc(-60px - env(safe-area-inset-top)) calc(-1 * var(--remote-gutter)) 0;
-    padding: 0 var(--remote-gutter) 6px;
+    padding: 0 var(--remote-gutter) 8px;
   }
   div.picture {
     height: calc(330px + env(safe-area-inset-top));
@@ -364,9 +320,6 @@
   }
   .plain h1 {
     font-size: 30px;
-  }
-  .plain .acts {
-    justify-content: flex-start;
   }
   .plain .text {
     margin-inline: 0;

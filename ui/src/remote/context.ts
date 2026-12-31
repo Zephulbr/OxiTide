@@ -1,6 +1,7 @@
 import { getContext, setContext } from "svelte";
 import type { RemoteActions } from "./actions.svelte";
 import type { RemoteApi } from "./api";
+import type { Keys } from "./keys.svelte";
 import type { Nav } from "./nav.svelte";
 import type { Search } from "./search.svelte";
 import type { Shell } from "./shell";
@@ -13,6 +14,7 @@ export interface Remote {
   actions: RemoteActions;
   sources: Sources;
   search: Search;
+  keys: Keys;
 }
 
 /// The context key; exported so a page test can mount a page under a fake remote.

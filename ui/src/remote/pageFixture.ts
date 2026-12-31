@@ -3,7 +3,9 @@ import { vi } from "vitest";
 import type { SourceInfo } from "../lib/api";
 import { RemoteActions } from "./actions.svelte";
 import type { RemoteApi } from "./api";
+import KeyBar from "./components/KeyBar.svelte";
 import { FRAME_KEY, REMOTE_KEY, type Remote } from "./context";
+import { Keys } from "./keys.svelte";
 import { Nav } from "./nav.svelte";
 import { Search } from "./search.svelte";
 import { Shell } from "./shell";
@@ -47,10 +49,10 @@ export function fakeRemote(api: FakeApi = {}, list: readonly SourceInfo[] | null
   const sources = new Sources(full);
   sources.list = list;
   sources.asked = true;
-  return { api: full, store, actions: new RemoteActions(full), sources, search: new Search(full, sources) };
+  return { api: full, store, actions: new RemoteActions(full), sources, search: new Search(full, sources), keys: new Keys() };
 }
 
-/// A page by itself, under a fake PC with these sources.
+/// A page and its keys at the bottom, under a fake PC with these sources.
 export function mount(
   component: Parameters<typeof render>[0],
   api: FakeApi = {},
@@ -58,7 +60,24 @@ export function mount(
   list: readonly SourceInfo[] | null = [TIDAL],
 ) {
   const fake = fakeRemote(api, list);
-  return { fake, ...render(component, { props, context: new Map<unknown, unknown>([[REMOTE_KEY, fake]]) }) };
+  const context = new Map<unknown, unknown>([
+    [REMOTE_KEY, fake],
+    [FRAME_KEY, onLibrary()],
+  ]);
+  const page = render(component, { props, context });
+  render(KeyBar, { context });
+  return { fake, ...page };
+}
+
+/// The Library is the open tab.
+export function onLibrary() {
+  const nav = new Nav();
+  nav.tab = "library";
+  const shell = new Shell();
+  shell.empty = false;
+  shell.resize({ width: 384, height: 800, base: 800 });
+  shell.tab.set(2);
+  return { nav, shell };
 }
 
 /// Explore is the open tab, with the bottom of a phone of 384 × 800 under it.

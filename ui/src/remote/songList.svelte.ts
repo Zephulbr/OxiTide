@@ -1,6 +1,8 @@
 import type { Remote } from "./context";
 import type { RowTrack } from "./convert";
 import { FILTER_MIN, filterRows, findRows, matchesThenRest } from "./filter";
+import { t } from "./i18n.svelte";
+import type { Findable } from "./keys.svelte";
 import type { TrackPaging } from "./paged.svelte";
 
 /// The PC plays at most this many tracks from one call.
@@ -14,9 +16,9 @@ export interface SongListOptions {
   whole?: boolean;
 }
 
-/// A page's songs, shared by the keys in its head and the rows under them: what the filter leaves, the pages still
-/// to read, and playing or adding all of it.
-export class SongList {
+/// A page's songs, shared by its keys (`KeyBar.svelte`) and the rows: what the filter leaves, the pages still to read,
+/// and playing or adding all of it.
+export class SongList implements Findable {
   query = $state("");
   loadingMore = $state(false);
   /// The rest is being read before all of it plays or is added.
@@ -44,6 +46,10 @@ export class SongList {
     return this.options.whole === true && !!id && this.ids.has(id);
   });
   readonly sounding = $derived.by(() => this.on && this.remote.store.state?.playing === true);
+
+  get label(): string {
+    return t("filter.tracks");
+  }
 
   /// One page load at a time: the end of the list, the keys and the filter all page through `paging.more`, which
   /// reads from the pager's next offset, so two overlapping calls would read the same page twice.

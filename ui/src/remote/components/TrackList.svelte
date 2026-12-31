@@ -1,17 +1,21 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { t } from "../i18n.svelte";
+  import { showStart } from "../listStart";
   import type { SongList } from "../songList.svelte";
   import Corrected from "./Corrected.svelte";
-  import FilterBox from "./FilterBox.svelte";
   import Sentinel from "./Sentinel.svelte";
   import TrackRow from "./TrackRow.svelte";
 
-  /// A page's songs; the keys for all of them are in its head (`PageHead`). `numbered` shows album track numbers. A
-  /// list that is read page by page loads the next one as its end scrolls into view. `filterable` adds a filter box
-  /// (title or artist) once the list is long; a filter loads the whole list so it covers every track, and Play,
-  /// Shuffle and *Add all* then work on the matches.
-  let { list, numbered = false, filterable = false }: { list: SongList; numbered?: boolean; filterable?: boolean } = $props();
+  /// A page's songs; the keys for all of them are at the bottom (`KeyBar`). `numbered` shows album track numbers. A
+  /// list that is read page by page loads the next one as its end scrolls into view. The search among the keys (title
+  /// or artist) loads the whole list, so it covers every track; Play, Shuffle and *Add all* then work on the matches.
+  let { list, numbered = false }: { list: SongList; numbered?: boolean } = $props();
+
+  let start = $state<HTMLElement | null>(null);
+  $effect(() => {
+    if (list.query) untrack(() => showStart(start));
+  });
 
   /// Each row's place in the whole list: a stable key while the filter changes, so kept rows are not rebuilt (and do
   /// not replay their rise-in).
@@ -22,7 +26,7 @@
   });
 </script>
 
-{#if filterable && list.long}<FilterBox bind:value={list.query} label={t("filter.tracks")} />{/if}
+<i bind:this={start}></i>
 {#if list.found.corrected !== null}<Corrected query={list.found.corrected} />{/if}
 
 {#each list.shown as row, i (`${row.trackId}-${place.get(row)}`)}
@@ -54,6 +58,9 @@
 {/if}
 
 <style>
+  i {
+    display: block;
+  }
   .tail {
     display: flex;
     align-items: center;

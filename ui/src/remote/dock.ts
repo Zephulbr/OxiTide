@@ -122,6 +122,14 @@ export function searchAt(width: number, away: number, empty: boolean): Omit<Box,
   };
 }
 
+/// A page's own keys (`KeyBar.svelte`) in the same place: as wide as they are, at the right end, where the thumb is;
+/// all of it for as far as their search is `open`.
+export function keysAt(width: number, away: number, empty: boolean, content: number, open: number): Omit<Box, "radius"> {
+  const box = searchAt(width, away, empty);
+  const wide = lerp(Math.min(content, box.width), box.width, open);
+  return { x: box.x + box.width - wide, y: box.y, width: wide, height: box.height };
+}
+
 /// The player on its way from the small one (`from`, in the screen's own px) to the whole screen, for how far it
 /// is open. As what `clip-path: inset()` takes.
 export function playerFrame(from: Box, width: number, height: number, open: number) {

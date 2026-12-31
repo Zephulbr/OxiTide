@@ -49,13 +49,14 @@
     title={t(list.title)}
     note={found && found.total > 0 ? t("common.trackCount", { count: found.total }) : ""}
     list={songs}
+    find={songs}
   />
   <Loader load={() => untrack(() => list.open().first())} key={of} bind:value={found}>
     {#snippet children(paged)}
       {#if paged.total === 0}
         <p class="muted">{t(list.empty)}</p>
       {:else}
-        <TrackList list={songs} filterable />
+        <TrackList list={songs} />
       {/if}
     {/snippet}
   </Loader>

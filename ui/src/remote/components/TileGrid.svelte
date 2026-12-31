@@ -1,24 +1,24 @@
 <script lang="ts">
-  import type { Tile } from "../convert";
-  import { FILTER_MIN, findTiles } from "../filter";
-  import Corrected from "./Corrected.svelte";
-  import FilterBox from "./FilterBox.svelte";
-  import Shelf from "./Shelf.svelte";
+  import { untrack } from "svelte";
+  import { showStart } from "../listStart";
+  import type { TileList } from "../tileList.svelte";
   import { t } from "../i18n.svelte";
+  import Corrected from "./Corrected.svelte";
+  import Shelf from "./Shelf.svelte";
 
-  /// A Library grid (albums, artists, mixes) with a filter box once it has
-  /// `FILTER_MIN` tiles. `subtitle` says whether the subtitle is content to
-  /// match (an album's artists) or a kind label (an artist tile's "Artist").
-  let { tiles, label, subtitle = true }: { tiles: Tile[]; label: string; subtitle?: boolean } = $props();
+  /// A grid that comes whole (playlists, albums, artists, mixes). The search for it is among the page's keys.
+  let { list }: { list: TileList } = $props();
 
-  let query = $state("");
-  const found = $derived(findTiles(tiles, query, { subtitle }));
-  const shown = $derived(found.rows);
+  let start = $state<HTMLElement | null>(null);
+  $effect(() => {
+    if (list.query) untrack(() => showStart(start));
+  });
 </script>
 
-{#if tiles.length >= FILTER_MIN || query}<FilterBox bind:value={query} {label} />{/if}
-{#if query.trim() && shown.length === 0}
-  <p class="muted">{t("filter.noItems", { filter: query.trim() })}</p>
-{/if}
-{#if found.corrected !== null}<Corrected query={found.corrected} />{/if}
-<Shelf tiles={shown} grid />
+<div bind:this={start}>
+  {#if list.query.trim() && list.found.rows.length === 0}
+    <p class="muted">{t("filter.noItems", { filter: list.query.trim() })}</p>
+  {/if}
+  {#if list.found.corrected !== null}<Corrected query={list.found.corrected} />{/if}
+  <Shelf tiles={list.found.rows} grid />
+</div>

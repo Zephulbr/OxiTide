@@ -2,18 +2,20 @@
   import Icon, { type IconName } from "../../lib/components/Icon.svelte";
   import Loader from "../components/Loader.svelte";
   import LocalGrid from "../components/LocalGrid.svelte";
-  import SourceKeys from "../components/SourceKeys.svelte";
   import TileGrid from "../components/TileGrid.svelte";
   import { useRemote } from "../context";
   import { localAlbumTile, localArtistTile } from "../convert";
   import { remoteI18n, t, type RemoteKey } from "../i18n.svelte";
-  import { LibraryChoice, SHELVES, SORTS, tidalShelf, type Shelf, type Sort } from "../library.svelte";
+  import { LibraryChoice, SHELVES, SORTS, tidalShelf, type Dated, type Shelf, type Sort } from "../library.svelte";
   import { hrefFor, type RemoteRoute } from "../routes";
-  import { untrack } from "svelte";
+  import type { Source } from "../sources.svelte";
+  import { TileList } from "../tileList.svelte";
+  import { onMount, untrack } from "svelte";
 
   /// Everything that is yours, on one page (RM2-D25): keys for the long lists, and a shelf of playlists, albums or
-  /// artists under them, from TIDAL or from the PC's own files.
-  const { api, actions, sources } = useRemote();
+  /// artists under them, from TIDAL or from the PC's own files. Where it comes from, its order and its search are at the
+  /// bottom, among the page's keys.
+  const { api, actions, keys, sources } = useRemote();
   const choice = new LibraryChoice(sources);
 
   const NAMES = {
@@ -36,6 +38,36 @@
     albums: "filter.albums",
     artists: "filter.artists",
   } as const satisfies Record<Shelf, RemoteKey>;
+
+  /* ---- TIDAL's shelves come whole, so the phone can look in them; the PC's come page by page ---- */
+
+  let whole = $state.raw<Dated[] | null>(null);
+  const list = new TileList(
+    () => (whole ? choice.sorted(whole, remoteI18n.locale) : []),
+    () => t(FILTER[choice.shelf]),
+    () => choice.shelf === "albums",
+  );
+  $effect.pre(() => {
+    void [choice.source, choice.shelf];
+    untrack(() => (list.query = ""));
+  });
+
+  onMount(() =>
+    keys.tab("library", {
+      get title() {
+        return t("tab.library");
+      },
+      get source() {
+        return sources.both ? { now: choice.source, use: (source: Source) => choice.use(source) } : null;
+      },
+      get sort() {
+        return { label: t("library.sort"), run: pickSort };
+      },
+      get find() {
+        return choice.source === "tidal" ? list : null;
+      },
+    }),
+  );
 
   /* ---- What the keys say about their lists. Without an answer they say nothing. ---- */
 
@@ -103,9 +135,8 @@
   }
 </script>
 
-<div class="page">
+<div class="page keyed">
   <h1 class="tab-title">{t("tab.library")}</h1>
-  {#if sources.both}<SourceKeys source={choice.source} onpick={(source) => choice.use(source)} />{/if}
 
   <nav class="ways" aria-label={t("tab.library")}>
     {#each ways as way (hrefFor(way.route))}
@@ -119,27 +150,22 @@
     {/each}
   </nav>
 
-  <div class="tools">
-    <div class="chips" role="group" aria-label={t("feed.browse")}>
-      {#each SHELVES[choice.source] as shelf (shelf)}
-        <button class="key" class:primary={choice.shelf === shelf} aria-pressed={choice.shelf === shelf} onclick={() => choice.show(shelf)}>
-          {t(NAMES[shelf])}
-        </button>
-      {/each}
-    </div>
-    <button class="key round sort" aria-label={t("library.sort")} title={t("library.sort")} onclick={pickSort}>
-      <Icon name="arrow-up-down" size={19} />
-    </button>
+  <div class="chips" role="group" aria-label={t("feed.browse")}>
+    {#each SHELVES[choice.source] as shelf (shelf)}
+      <button class="key" class:primary={choice.shelf === shelf} aria-pressed={choice.shelf === shelf} onclick={() => choice.show(shelf)}>
+        {t(NAMES[shelf])}
+      </button>
+    {/each}
   </div>
 
   {#if choice.source === "tidal"}
     {@const { shelf } = choice}
-    <Loader load={() => tidalShelf(api, shelf)} key={shelf}>
+    <Loader load={() => tidalShelf(api, shelf)} key={shelf} bind:value={whole}>
       {#snippet children(tiles)}
         {#if tiles.length === 0}
           <p class="muted">{t(EMPTY[shelf])}</p>
         {:else}
-          <TileGrid tiles={choice.sorted(tiles, remoteI18n.locale)} label={t(FILTER[shelf])} subtitle={shelf === "albums"} />
+          <TileGrid {list} />
         {/if}
       {/snippet}
     </Loader>
@@ -199,31 +225,8 @@
     overflow-wrap: anywhere;
     font-size: 12px;
   }
-  .tools {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 18px 0 10px;
-  }
-  .tools .chips {
-    flex: 1;
-    min-width: 0;
-    gap: 6px;
-    margin: 0;
-    padding: 4px 0;
-  }
-  .tools .chips > * {
-    padding: 0 12px;
-  }
-  .sort {
-    position: relative;
-    width: 40px;
-    height: 40px;
-  }
-  /* The finger gets more. */
-  .sort::after {
-    content: "";
-    position: absolute;
-    inset: -3px;
+  .chips {
+    margin-top: 14px;
+    margin-bottom: 6px;
   }
 </style>

@@ -2204,20 +2204,25 @@ new; the light look is not tuned yet. Reference: `ui/design/phone/reference-mock
   row, Play, Shuffle and the three *all* rows of the ⋯ menu first load the rest of the list (Play and Shuffle
   are disabled and "Loading the whole list…" shows meanwhile). Unavailable TIDAL tracks are counted
   but never sent, so a list ends at its reported total, not at a page with no rows.
-- **The top of a page that is not a tab** (`PageBar.svelte`): two pieces of glass, 52px high, 8px from the top: Back at
-  the left, ⋯ at the right. They stay while the page scrolls. Once the page's title has gone up under them it stands
-  between them as plain text (16px, 700), over a shade of `--bg` that is dense down to the text and clear 26px below
-  the glass. Once the Play key has gone too, the right piece grows to 98px and Play (42px) comes out of it.
+- **The top of a page that is not a tab** (`PageBar.svelte`): Back on a piece of glass, 52px, 8px from the top left. It
+  stays while the page scrolls. Once the page's title has gone up under it, it stands in the middle of the top as plain
+  text (16px, 700), over a shade of `--bg` that is dense down to the text and clear 26px below the glass.
+- **A page's keys** (`KeyBar.svelte`) lie where the thumb is, not in the page: one glass bar in the place of Explore's
+  search bar, 52px high, 10px over the small player, and 56px high beside the cover that stays while the page is
+  scrolled. It is as wide as its keys (46px each) and ends at the right. From the left: ⋯, *Play* (accent, 42px), shuffle
+  (*Radio* for an artist) and the search. The search opens to the left into a box as wide as the bar can be (260ms), and
+  the other keys go left with it; where the box would have under 128px beside the cover (phones narrower than about
+  380px) the first key goes out at the left. × closes it. In the Library the bar holds the two sources, the sort key and
+  the search, and a swipe along it changes the source. Grids of 20 or more (mixes, a folder) have the search alone.
 - **The head of a page** (`PageHead.svelte`), one of three:
   - *Cover:* the cover in the middle, 52% of the width and at most 216px, the title (26px), who it is by (accent links),
-    a small line (year · count · length), then shuffle, *Play* (52px high, in the middle) and the heart. When the page is
-    what plays, the cover steps to the left and its record comes half out of it, turning (12s), at rest on pause.
-  - *Picture* (an artist): 330px from edge to edge, fading into the page under a 36px name. *Radio* stands in
-    shuffle's place.
-  - *Plain* (a list without a cover): a 30px title at the left, *Play*, then shuffle.
+    a small line (year · count · length), then the heart. When the page is what plays, the cover steps to the left and
+    its record comes half out of it, turning (12s), at rest on pause.
+  - *Picture* (an artist): 330px from edge to edge, fading into the page under a 36px name.
+  - *Plain* (a list without a cover): a 30px title at the left.
 
-  *Play next*, *Add all to queue* and *Add all to playlist* are in ⋯. *Play* pauses and goes on when the album, playlist or
-  mix is what plays; on *Tracks* and *Recent* it always plays the list.
+  ⋯ in the page's keys has the heart again, *Play next*, *Add all to queue* and *Add all to playlist*. *Play* pauses and goes
+  on when the album, playlist or mix is what plays; on *Tracks* and *Recent* it always plays the list.
 - **The tapped cover becomes the page's** (`coverFlight.ts`): it grows from its tile into the head (420ms) while the
   rest rises (280ms), and goes back to its tile on Back (340ms), if that is still on the screen. Until the PC answers the
   page shows what the tile showed. Without a cover to follow, or with reduced motion, the page fades in.
@@ -2237,16 +2242,15 @@ new; the light look is not tuned yet. Reference: `ui/design/phone/reference-mock
   - **Results:** chips for the kinds there are (All, Tracks, Albums, Artists, Playlists), the best match (*Top result*) as a large row
     with its own Play, the first four songs and *See all tracks*, then a shelf per kind; one kind alone is a grid. When
     nothing is found, a key (*Look in your files*, *Look on TIDAL*) searches the other source. TIDAL's own correction, or the PC's, keeps its line.
-- **Library:** TIDAL and Local in a well when both are there; three raised keys (86px, accent icon, name, a small line
-  that wraps): Tracks, Mixes, Recent; chips for Playlists, Albums, Artists (Local has the last two) and a round sort key;
-  under them the shelf as a grid. The phone keeps the source, the chip and the sorting.
+- **Library:** three raised keys (86px, accent icon, name, a small line that wraps): Tracks, Mixes, Recent; chips for
+  Playlists, Albums, Artists (Local has the last two); under them the shelf as a grid. TIDAL and Local, the sort key and
+  the search are in the page's keys at the bottom. The phone keeps the source, the chip and the sorting.
 - **Explore's links:** rows of page links (genres, moods, decades) are the desktop's name tiles
   (`PageLinkGrid.svelte`), never cards, since TIDAL sends them without artwork. A tile opens its
   page under its own name (`remote/pages/TidalPage.svelte`); promotions that link out open in the
   phone's browser, and video pages are left out, as on the desktop.
-- **List filter** (2026-11-18, issue #4): long lists put a pill filter box
-  (`remote/components/FilterBox.svelte`: a glass pill with the `search` sign, not sticky, 44px) above the
-  list, once it has 20 items (`FILTER_MIN`; shorter lists show none). Track lists (Playlist,
+- **List filter** (2026-11-18, issue #4): the search in a page's keys, once the list has 20 items (`FILTER_MIN`; shorter
+  lists show none). While someone types, the list begins right under the page's top. Track lists (Playlist,
   Tracks, Mix, Album, Recent) match title or artist like the desktop filter,
   load the rest of the list first, and Play, Shuffle and the menu's *all* rows then act on the matches
   (Play queues matches, then the rest; Shuffle only the matches); album rows keep their track

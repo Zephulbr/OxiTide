@@ -29,10 +29,11 @@
     image={art(found?.mix.artwork, 640)}
     note={found ? [t("kind.mix"), t("common.trackCount", { count: found.rows.length })].join(" · ") : ""}
     {list}
+    find={list}
   />
   <Loader {load} key={id} bind:value={found}>
     {#snippet children()}
-      <TrackList {list} filterable />
+      <TrackList {list} />
     {/snippet}
   </Loader>
 </div>

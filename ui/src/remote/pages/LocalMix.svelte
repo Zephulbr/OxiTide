@@ -68,6 +68,7 @@
           .join(" · ")
       : ""}
     list={found && found.reason === null ? list : null}
+    find={list}
   />
   <Loader {load} key={id} bind:value={found}>
     {#snippet children(result)}

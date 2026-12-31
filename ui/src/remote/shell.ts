@@ -133,8 +133,9 @@ export class Shell {
   readonly away = new Glide(0, this.repaint);
   /// Where between the tabs the page is: 0 Home, 1 Explore, 2 Library.
   readonly tab = new Glide(0, this.repaint);
-  /// How much of Explore's search bar is there.
+  /// How much of Explore's search bar is there, and of the bar with a page's own keys.
   readonly search = new Glide(0, this.repaint);
+  readonly keys = new Glide(0, this.repaint);
   /// The cover is a record (0) or a sleeve (1).
   readonly square = new Glide(0, this.repaint);
   /// How far (px) the player's cover is off its place, sideways.

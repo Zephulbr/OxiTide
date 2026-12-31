@@ -45,10 +45,11 @@
       : ""}
     text={playlist?.description ?? ""}
     {list}
+    find={list}
   />
   <Loader {load} key={id} bind:value={found}>
     {#snippet children()}
-      <TrackList {list} filterable />
+      <TrackList {list} />
     {/snippet}
   </Loader>
 </div>

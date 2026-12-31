@@ -3,29 +3,14 @@
   import { useRemote } from "../context";
   import { t } from "../i18n.svelte";
 
-  /// The top of a page that is not a tab (RM2-D8): the way back on one piece of glass, the page's keys on another.
-  /// Once the page's own title has gone up under them it stands between the two, and once its Play key has, Play
-  /// comes out of the right one. `PageHead` says when.
-  let {
-    title,
-    past = false,
-    armed = false,
-    sounding = false,
-    onplay,
-    onmenu,
-  }: {
-    title: string;
-    past?: boolean;
-    armed?: boolean;
-    sounding?: boolean;
-    onplay?: () => void;
-    onmenu?: () => void;
-  } = $props();
+  /// The top of a page that is not a tab (RM2-D8): the way back on a piece of glass and, once the page's own title has
+  /// gone up under it, that title. What there is to press is at the bottom (`KeyBar.svelte`).
+  let { title, past = false }: { title: string; past?: boolean } = $props();
 
   const { actions } = useRemote();
 </script>
 
-<div class="bar" class:past class:armed={armed && !!onplay}>
+<div class="bar" class:past>
   <i class="shade"></i>
   <span class="piece glass">
     <button class="icon-btn back" aria-label={t("common.back")} onclick={() => actions.back()}>
@@ -34,25 +19,6 @@
   </span>
   <!-- The heading itself says it to a screen reader. -->
   <strong class="name ellipsis" aria-hidden="true">{title}</strong>
-  {#if onmenu}
-    <span class="piece glass end">
-      {#if onplay}
-        <button
-          class="key primary round play"
-          inert={!armed}
-          aria-label={sounding ? t("np.pause") : t("common.playNamed", { title })}
-          onclick={onplay}
-        >
-          <Icon name={sounding ? "pause" : "play"} size={20} />
-        </button>
-      {/if}
-      <button class="icon-btn more" aria-label={t("row.more", { title })} onclick={onmenu}>
-        <Icon name="ellipsis" size={22} />
-      </button>
-    </span>
-  {:else}
-    <span class="none"></span>
-  {/if}
 </div>
 
 <style>
@@ -65,7 +31,7 @@
     gap: 12px;
     height: 52px;
     margin: -4px -6px 0;
-    /* Between the two pieces the page is what a finger meets. */
+    /* Beside the glass the page is what a finger meets. */
     pointer-events: none;
   }
   .shade {
@@ -87,55 +53,24 @@
   .piece {
     --fill: color-mix(in srgb, var(--accent) 6%, var(--glass-fill));
     --spot: 26px;
-    position: relative;
     flex: none;
+    display: grid;
+    place-items: center;
     width: 52px;
     height: 52px;
     border-radius: 999px;
     pointer-events: auto;
   }
-  .none {
-    flex: none;
-    width: 52px;
-  }
   .piece .icon-btn {
-    position: absolute;
-    right: 0;
-    top: 0;
     width: 50px;
     height: 50px;
     color: var(--text);
   }
-  .end {
-    transition: width 0.24s cubic-bezier(0.2, 0.7, 0.3, 1);
-  }
-  .armed .end {
-    width: 98px;
-  }
-  .play {
-    position: absolute;
-    left: 4px;
-    top: 4px;
-    width: 42px !important;
-    height: 42px !important;
-    opacity: 0;
-    scale: 0.6;
-    transition:
-      opacity var(--dur-state) var(--ease-enter),
-      scale 0.24s cubic-bezier(0.2, 0.7, 0.3, 1);
-  }
-  .armed .play {
-    opacity: 1;
-    scale: 1;
-  }
-  .play :global(svg path),
-  .play :global(svg polygon),
-  .play :global(svg rect) {
-    fill: currentColor;
-  }
   .name {
     flex: 1;
     min-width: 0;
+    /* As much at the right as the glass takes at the left, so that it is in the middle of the page. */
+    margin-right: 64px;
     text-align: center;
     font-size: 16px;
     font-weight: 700;
@@ -151,8 +86,6 @@
     translate: none;
   }
   @media (prefers-reduced-motion: reduce) {
-    .end,
-    .play,
     .name {
       transition: none;
     }
