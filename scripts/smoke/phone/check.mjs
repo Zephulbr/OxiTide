@@ -2,7 +2,7 @@
 // it with the measures of the spec (2026-12-31-oxitide-phone-remote-2-design.md, §5).
 //
 //   npm --prefix ui run build
-//   node scripts/smoke/phone/check.mjs [--browser chromium|firefox] [--width 385] [--part shell|player|pages] [--shots <dir>]
+//   node scripts/smoke/phone/check.mjs [--browser chromium|firefox] [--width 385] [--part shell|player|pages|extras] [--shots <dir>]
 //
 // Exit code 0 when every check holds. A headless browser has no address bar, no keyboard and no edge of the screen
 // that means Back: those, and how smooth it is, only a phone can show. A finger made by Firefox's test interface
@@ -22,8 +22,9 @@ const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : n
 const shots = option("--shots");
 /// The smallest phone still sold, a common small one, the owner's, a large one. The heights are with the address bar.
 const SCREENS = [[320, 568], [360, 640], [385, 734], [412, 800]].filter(([w]) => !option("--width") || w === Number(option("--width")));
-/// The bottom, the tabs and the way into the player and out of it; what is in the player; and the pages themselves.
-const PARTS = ["shell", "player", "pages"].filter((name) => !option("--part") || name === option("--part"));
+/// The bottom, the tabs and the way into the player and out of it; what is in the player; the pages themselves; and
+/// where it plays, the sleep timer, the queue's own sheet, hearts and OxiTide's playlists.
+const PARTS = ["shell", "player", "pages", "extras"].filter((name) => !option("--part") || name === option("--part"));
 const BROWSERS = ["chromium", "firefox"].filter((name) => !option("--browser") || name === option("--browser"));
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -73,7 +74,7 @@ const LOOK = `(() => {
 })()`;
 
 async function run(part, browser, width, height, dir) {
-  const pc = createPc({ local: part === "pages" });
+  const pc = createPc({ local: part === "pages" || part === "extras" });
   const port = await pc.listen();
   const page = await launch(browser, dir, { width, height });
   const failed = [];
@@ -485,31 +486,250 @@ async function run(part, browser, width, height, dir) {
     await shot("full");
   }
 
+  /// The boxes of all that `selector` finds, and how well they show.
+  const boxes = (selector) =>
+    page.eval(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: innerWidth - r.right, seen: Number(getComputedStyle(el).opacity) }; })`);
+  const one = async (selector) => (await boxes(selector))[0] ?? null;
+  /// Waits until `is` holds of the first one, and returns it either way.
+  const have = async (selector, is = (box) => box !== null, ms = 2500) => {
+    let box = await one(selector);
+    for (const end = Date.now() + ms; !is(box) && Date.now() < end; box = await one(selector)) await sleep(50);
+    return box;
+  };
+  const text = (selector) => page.eval(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim() ?? null`);
+  const says = async (selector, what, ms = 2500) => {
+    let now = await text(selector);
+    for (const end = Date.now() + ms; now !== what && Date.now() < end; now = await text(selector)) await sleep(50);
+    return now === what;
+  };
+  /// Follows a link to `hash`, and waits for what is there.
+  const go = async (hash) => {
+    await page.eval(`(() => { const a = document.createElement("a"); a.href = ${JSON.stringify(hash)}; document.body.append(a); a.click(); a.remove(); })()`);
+    for (const end = Date.now() + 3000; Date.now() < end; await sleep(50)) {
+      if (await page.eval(`location.hash === ${JSON.stringify(hash)} && !document.querySelector("main .sheet.top [aria-busy]")`)) break;
+    }
+    await sleep(450);
+  };
+
+  async function extras() {
+    /// The row or the key of the open sheet that begins with `label`, brought into sight.
+    const choice = (label) =>
+      page.eval(`(() => { const el = [...document.querySelectorAll("[role=dialog] button")].find((b) => b.textContent.trim().startsWith(${JSON.stringify(label)})); if (!el) return null; el.scrollIntoView({ block: "nearest" }); const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, off: el.disabled, on: el.getAttribute("aria-pressed") === "true", text: el.textContent.trim() }; })()`);
+    const press = async (label) => {
+      let box = await choice(label);
+      for (const end = Date.now() + 2500; (!box || box.off) && Date.now() < end; box = await choice(label)) await sleep(50);
+      if (!box || box.off) return check(`“${label}” can be pressed`, false, box);
+      await page.tap(middle(box));
+    };
+    /// Waits for the sheet called `name`, and looks whether all of it can be reached.
+    const sheet = async (name) => {
+      const now = await until((s) => s.sheet === name);
+      await sleep(300);
+      check(`the sheet “${name}” comes up`, now.sheet === name, now.sheet);
+      const box = await have("[role=dialog]", (it) => it?.seen === 1 && near(it.y + it.h, height, 1.5));
+      const rows = await boxes("[role=dialog] button");
+      check("from the bottom, as wide as the screen", near(box?.x, 0) && near(box?.right, 0) && near(box.y + box.h, height, 1.5) && box.y >= 0, box);
+      check("with rows of at least 44", rows.every((row) => row.h >= 44), rows.map((row) => row.h));
+      check("and nothing is wider than the screen", (await look()).wide <= 0);
+    };
+    const gone = () => until((s) => s.sheet === null);
+    const last = (method) => pc.calls.filter((c) => c.method === method).pop()?.params;
+
+    await page.goto(`http://127.0.0.1:${port}/remote`);
+    let now = await until((s) => near(s.glass?.right, 10, 0.2) && s.room > 800, 8000);
+    await sleep(400);
+    now = await look();
+    await page.tap(middle(now.words));
+    now = await until((s) => s.open);
+    await sleep(500);
+
+    /* ---- Where it plays (RM2-D27) ---- */
+    const top = ".player header .where";
+    const place = `${top} b span`;
+    check("the player's top says where it plays", await says(place, "System default"), await text(place));
+    check("and is a key of at least 44", (await one(top)).h >= 44, await one(top));
+    await page.tap(middle(await one(top)));
+    await sheet("Where it plays");
+    check("the one in use is marked", (await choice("System default"))?.on === true);
+    const reads = async (label, what) => {
+      for (const end = Date.now() + 2500; !(await choice(label))?.text.includes(what) && Date.now() < end; ) await sleep(50);
+      return (await choice(label))?.text.includes(what) === true;
+    };
+    check("TIDAL Connect's players are there once the PC has looked", (await reads("Streamer", "Available")) && (await choice("Kitchen"))?.off === true, await choice("Streamer"));
+    await shot("where");
+    await press("USB DAC");
+    await sheet("Play at full volume?");
+    await shot("louder");
+    check("the PC still plays where it did", pc.state().output.name === null);
+    let was = asked("remote_set_output");
+    await press("Play at 100%");
+    check("after a yes it goes there", (await past("remote_set_output", was)) && last("remote_set_output").fullVolume === true && (await says(place, "USB DAC")), await text(place));
+    await gone();
+    await page.tap(middle(await one(top)));
+    await until((s) => s.sheet !== null);
+    await press("Headphones");
+    check("one that cannot be opened is named", await says(".toast", "Couldn't switch to Headphones."), await text(".toast"));
+    await page.tap(middle(await one(top)));
+    await until((s) => s.sheet !== null);
+    await press("Streamer upstairs");
+    check("a TIDAL Connect player takes over", await says(place, "Streamer upstairs"), await text(place));
+    await sleep(400);
+    now = await look();
+    check("and all of the player still fits", now.over <= 1 && now.wide <= 0, [now.over, now.wide]);
+    await page.tap(middle(await one(top)));
+    await until((s) => s.sheet !== null);
+    await press("System default");
+    check("and the PC takes it back", (await says(place, "System default")) && pc.state().castDevice === null, await text(place));
+    await gone();
+    await sleep(300);
+
+    /* ---- The sleep timer (RM2-D28) ---- */
+    const moon = ".player .moon";
+    const round = await one(moon);
+    check("the moon is a round key of at least 44", round.w >= 44 && near(round.w, round.h), round);
+    await page.tap(middle(round));
+    await sheet("Sleep timer");
+    await shot("sleep");
+    await press("30 minutes");
+    await gone();
+    await have(`${moon} small`);
+    await sleep(300);
+    const [left, key] = [await one(`${moon} small`), await one(moon)];
+    check("set, it says what is left", /^(30:00|29:5\d)$/.test(await text(`${moon} small`)), await text(`${moon} small`));
+    check("inside the key, which stays as it was", near(key.w, round.w) && near(key.h, round.h) && left.w <= key.w - 6 && left.y > key.y && left.y + left.h < key.y + key.h, [left, key]);
+    const before = await text(`${moon} small`);
+    await sleep(1200);
+    check("and counts down", (await text(`${moon} small`)) !== before, before);
+    await shot("moon");
+    await page.tap(middle(round));
+    await until((s) => s.sheet === "Sleep timer");
+    await sleep(300);
+    check("the sheet marks it", (await choice("30 minutes"))?.on === true);
+    await press("Turn off");
+    await gone();
+    check("off, the moon is only a moon", await have(`${moon} small`, (box) => box === null).then((box) => box === null));
+
+    /* ---- The queue (RM2-D29) ---- */
+    await page.tap(middle(now.next));
+    now = await until((s) => s.list !== null && near(s.fly.w, 52, 0.5));
+    await sleep(400);
+    const length = pc.state().queueLen;
+    const gap = await page.eval(`(() => { const all = [...document.querySelectorAll(".player .scroller li")]; const i = all.findIndex((li) => li.getAttribute("aria-current") === "true") + 2; const r = [...all[i].querySelectorAll("button")].find((b) => b.getAttribute("aria-label")?.startsWith("Remove")).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    was = asked("queue_remove");
+    await page.tap(gap);
+    check("a row can be taken out", (await past("queue_remove", was)) && pc.state().queueLen === length - 1, pc.state().queueLen);
+    was = asked("queue_insert");
+    const undo = await have(".toast button");
+    await sleep(300);
+    const said = await one(".toast");
+    check("what it says is at the bottom, where the thumb is", said.y > height * 0.6 && said.y + said.h < height - 40, said);
+    await page.tap(middle((await one(".toast button")) ?? undo));
+    const back = (await past("queue_insert", was)) ? last("queue_insert") : null;
+    check("and Undo puts it back where it was, with its links", back?.index === pc.state().currentIndex + 2 && !!back.items[0].album_id && pc.state().queueLen === length, back);
+    const more = ".player .tools .icon-btn:last-child";
+    await sleep(700);
+    await page.tap(middle(await one(more)));
+    await sheet("Queue");
+    await press("Save as playlist");
+    await sheet("Save queue as playlist");
+    const field = "[role=dialog] input";
+    check("the name can be typed over at once", await page.eval(`(() => { const box = document.querySelector(${JSON.stringify(field)}); return document.activeElement === box && box.value.startsWith("Queue, ") && box.selectionEnd === box.value.length; })()`));
+    await shot("save");
+    await page.eval(`(() => { const box = document.querySelector(${JSON.stringify(field)}); box.value = "For the drive"; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await press("Save");
+    check("it says what it saved", (await have(".toast button")) !== null && (await text(".toast")).startsWith("Saved as For the drive"), await text(".toast"));
+    await sleep(300);
+    await page.tap(middle(await one(more)));
+    await until((s) => s.sheet === "Queue");
+    await press("Clear what comes next");
+    await sheet("Clear what comes next?");
+    was = asked("queue_clear_next");
+    await press("Clear what comes next");
+    check("only what comes is cleared", (await past("queue_clear_next", was)) && pc.state().queueLen === pc.state().currentIndex + 1 && pc.state().playing, pc.state().queueLen);
+    await gone();
+    await sleep(400);
+    await shot("queue");
+    await page.eval("history.back()");
+    await until((s) => s.list === null);
+    await page.eval("history.back()");
+    await until((s) => s.shut);
+
+    /* ---- OxiTide's playlists (RM2-D26) ---- */
+    await go("#/library");
+    const tile = await page.eval(`(() => { const el = [...document.querySelectorAll("main .sheet.top a[href^='#/oxitide/']")].find((a) => a.textContent.includes("For the drive")); el.scrollIntoView({ block: "center" }); const r = el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    await sleep(500);
+    await shot("library-own");
+    await page.tap(tile);
+    now = await until((s) => s.page === "For the drive");
+    await sleep(700);
+    check("the saved one is in the Library, and opens", now.page === "For the drive" && (await boxes("main .sheet.top [data-song]")).length > 0, now.page);
+    await go("#/oxitide/made-up-0");
+    now = await look();
+    check("one with songs from everywhere shows them all", now.page === "Ferry and home" && now.wide <= 0 && (await boxes("main .sheet.top [data-song]")).length > 10, [now.page, now.wide]);
+    await shot("oxitide");
+    was = asked("play_tracks");
+    await page.tap(middle(await one(".keys .play")));
+    const kinds = (await past("play_tracks", was)) ? new Set(last("play_tracks").items.map((item) => item.track_id.split(":")[0])) : new Set();
+    check("and plays them all", kinds.has("tidal") && kinds.has("local"), [...kinds]);
+
+    /* ---- Hearts for the PC's files, and Add to playlist (RM2-D26) ---- */
+    await go("#/local/tracks");
+    await have(".keys .fill");
+    await sleep(400);
+    const keys = await boxes(".keys .bar button");
+    // On the narrowest phone five of them are a little less than a finger wide, and as high as ever.
+    check("five keys fit in one row", keys.length === 5 && keys.every((one) => one.w >= (width < 340 ? 37 : 42)) && (await one(".keys")).x >= 10 && near((await one(".keys")).right, 10), keys.map((one) => one.w));
+    const songs = () => page.eval(`document.querySelector("main .sheet.top .lead .note, main .sheet.top header .muted, main .sheet.top .note")?.textContent.trim() ?? null`);
+    const all = await songs();
+    await page.tap(middle(await one(".keys .fill")));
+    await have(".keys .fill.on");
+    await sleep(500);
+    check("the heart leaves only the hearted ones", (await songs()) !== all && (await songs())?.includes("Only favorites") && last("get_track_summaries")?.refs.length > 0, [all, await songs()]);
+    await shot("hearted");
+    const rest = async () => {
+      const [r] = await boxes("main .sheet.top [data-song]");
+      await page.drag([width * 0.6, r.y + r.h / 2], [width * 0.6, r.y + r.h / 2], 700);
+      await until((s) => s.sheet !== null);
+      await sleep(300);
+    };
+    await rest();
+    check("a file's menu knows its heart", (await choice("Remove from favorites")) !== null, await page.eval(`document.querySelector("[role=dialog]")?.textContent`));
+    const song = last("get_track_summaries").refs[0];
+    pc.heart("track", song, false);
+    await sleep(300);
+    check("and hears of one that is taken away on the PC", (await choice("Add to favorites")) !== null);
+    await shot("menu-file");
+    was = asked("set_favorite");
+    await press("Add to favorites");
+    check("a tap gives it back", (await past("set_favorite", was)) && last("set_favorite").item.ref === song && last("set_favorite").favorite === true, last("set_favorite"));
+    await gone();
+    await rest();
+    const free = [await one(".toast"), await one("[role=dialog]")];
+    check("a message keeps clear of the sheet", free[0] !== null && free[0].y + free[0].h <= free[1].y, free);
+    await press("Add to playlist");
+    await sheet("Add to playlist");
+    check("a file goes only into OxiTide's playlists", (await choice("Kitchen radio")) !== null && (await choice("Kitchen dancing")) === null);
+    await shot("add-to");
+    was = asked("oxitide_playlist_add");
+    await press("Kitchen radio");
+    check("and is added there", (await past("oxitide_playlist_add", was)) && last("oxitide_playlist_add").items[0].track_id === song && (await says(".toast", "Added to Kitchen radio")), await text(".toast"));
+    // Scrolled away the five keys lie beside the cover that stays.
+    await gone();
+    await page.tap(middle(await one(".keys .fill")));
+    await have(".keys .fill:not(.on)");
+    await sleep(600);
+    for (let y = 60; y <= 700; y += 80) { await page.eval(`window.scrollTo(0, ${y})`); await sleep(30); }
+    await have(".keys", (box) => near(box?.h, 56));
+    now = await until((s) => near(s.cover.w, 56) && s.pill.seen === 0);
+    await sleep(300);
+    now = await look();
+    const bar = await one(".keys");
+    const beside = await boxes(".keys .bar button");
+    check("five keys fit beside the cover that stays", bar.x >= 9 && near(now.glass.x - bar.x - bar.w, 10) && beside.every((one) => one.x >= bar.x && one.x + one.w <= bar.x + bar.w + 0.5), [bar, now.glass]);
+    await shot("five-keys");
+  }
+
   async function pages() {
-    /// The boxes of all that `selector` finds, and how well they show.
-    const boxes = (selector) =>
-      page.eval(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: innerWidth - r.right, seen: Number(getComputedStyle(el).opacity) }; })`);
-    const one = async (selector) => (await boxes(selector))[0] ?? null;
-    /// Waits until `is` holds of the first one, and returns it either way.
-    const have = async (selector, is = (box) => box !== null, ms = 2500) => {
-      let box = await one(selector);
-      for (const end = Date.now() + ms; !is(box) && Date.now() < end; box = await one(selector)) await sleep(50);
-      return box;
-    };
-    const text = (selector) => page.eval(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim() ?? null`);
-    const says = async (selector, what, ms = 2500) => {
-      let now = await text(selector);
-      for (const end = Date.now() + ms; now !== what && Date.now() < end; now = await text(selector)) await sleep(50);
-      return now === what;
-    };
-    /// Follows a link to `hash`, and waits for what is there.
-    const go = async (hash) => {
-      await page.eval(`(() => { const a = document.createElement("a"); a.href = ${JSON.stringify(hash)}; document.body.append(a); a.click(); a.remove(); })()`);
-      for (const end = Date.now() + 3000; Date.now() < end; await sleep(50)) {
-        if (await page.eval(`location.hash === ${JSON.stringify(hash)} && !document.querySelector("main .sheet.top [aria-busy]")`)) break;
-      }
-      await sleep(450);
-    };
     /// Where `selector` is in every frame of the next `ms`.
     const follow = (selector, ms) =>
       page.eval(`(() => { const at = window.__at = []; const end = performance.now() + ${ms}; (function step() { const el = document.querySelector(${JSON.stringify(selector)}); if (el) { const r = el.getBoundingClientRect(); at.push([r.x, r.y, r.width]); } if (performance.now() < end) requestAnimationFrame(step); })(); })()`);
@@ -708,7 +928,7 @@ async function run(part, browser, width, height, dir) {
     await sleep(500);
     for (const hash of [
       "#/home", "#/foryou", "#/mixes", "#/library", "#/favorites/tracks", "#/favorites/mixes", "#/history", "#/local/tracks", "#/local/mixes",
-      "#/album/104", "#/artist/4", "#/playlist/made-up-0", "#/local/album/rec3", "#/local/artist/band2", "#/local/mix/recent", "#/page/genre_pop/Pop",
+      "#/album/104", "#/artist/4", "#/playlist/made-up-0", "#/oxitide/made-up-0", "#/local/album/rec3", "#/local/artist/band2", "#/local/mix/recent", "#/page/genre_pop/Pop",
     ]) {
       await go(hash);
       now = await look();
@@ -716,7 +936,8 @@ async function run(part, browser, width, height, dir) {
       const fails = await text("main .sheet.top .state");
       check(`and ${hash} has something to show`, fails === null && (await page.eval(`document.querySelectorAll("main .sheet.top a, main .sheet.top [data-song]").length`)) > 0, fails);
       // Some take a finger a little beyond their edge, with a box of their own (`::after`).
-      const little = await page.eval(`[...document.querySelectorAll("main .sheet.top :is(.key, .icon-btn, .main):not([inert]), .keys .bar button")].map((b) => { const r = b.getBoundingClientRect(); const more = getComputedStyle(b, "::after"); const by = (side) => more.position === "absolute" && more.content !== "none" ? Math.max(0, -parseFloat(more[side]) || 0) : 0; return [b.getAttribute("aria-label") ?? b.textContent.trim(), Math.round(r.width + by("left") + by("right")), Math.round(r.height + by("top") + by("bottom"))]; }).filter(([, w, h]) => w > 0 && (w < 44 || h < 44)).slice(0, 3)`);
+      const least = width < 340 && hash === "#/local/tracks" ? 37 : 44;
+      const little = await page.eval(`[...document.querySelectorAll("main .sheet.top :is(.key, .icon-btn, .main):not([inert]), .keys .bar button")].map((b) => { const r = b.getBoundingClientRect(); const more = getComputedStyle(b, "::after"); const by = (side) => more.position === "absolute" && more.content !== "none" ? Math.max(0, -parseFloat(more[side]) || 0) : 0; return [b.getAttribute("aria-label") ?? b.textContent.trim(), Math.round(r.width + by("left") + by("right")), Math.round(r.height + by("top") + by("bottom"))]; }).filter(([, w, h]) => w > 0 && (w < ${least} || h < 44)).slice(0, 3)`);
       check(`with no key too small for a finger on ${hash}`, little.length === 0, little);
     }
 
@@ -737,7 +958,7 @@ async function run(part, browser, width, height, dir) {
   }
 
   try {
-    await within(150_000, { shell, player, pages }[part]());
+    await within(150_000, { shell, player, pages, extras }[part]());
     check("the page asked nothing the PC does not know, and nothing went wrong", page.log.length === 0, page.log.slice(0, 4));
   } catch (e) {
     failed.push(`${name}: stopped: ${e.stack ?? e}`);

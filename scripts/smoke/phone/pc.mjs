@@ -165,6 +165,22 @@ const localMixes = [
   { id: "decade:1990", kind: "decade", parts: { decade: 1990 } },
   { id: "artist:local:band1", kind: "artist", parts: { artist: { ref: "local:band1", name: ARTISTS[1] } } },
 ].map((mix, i) => ({ ...mix, track_count: 30, covers: [cover(30 + i * 6)], artists: [] }));
+/// What the PC can play on. An exclusive one always plays at 100%, so the PC asks first.
+const outputs = [
+  { id: "", name: null, now: "Speakers (Realtek Audio)", kind: "speakers", exclusive: false, connected: true },
+  { id: "dac", name: "USB DAC", now: null, kind: "usb", exclusive: true, connected: true },
+  { id: "tv", name: "The TV in the living room", now: null, kind: "hdmi", exclusive: false, connected: true },
+  // Another program has it.
+  { id: "phones", name: "Headphones", now: null, kind: "headphones", exclusive: false, connected: true, busy: true },
+].map(({ busy = false, ...one }) => ({ ...one, icon: "", busy }));
+/// TIDAL Connect players the PC knows. One is switched off.
+const players = [
+  { id: "made-up-streamer", name: "Streamer upstairs", found: true },
+  { id: "made-up-kitchen", name: "Kitchen", found: false },
+];
+/// How long the PC looks for them.
+const BROWSE_MS = 900;
+
 const soundMixes = [{ id: "flow:calm", kind: "flow", parts: { band: "calm" }, track_count: 25, covers: [cover(64)], artists: [] }];
 
 /// The order a Local list is asked for. The newest is the first here.
@@ -218,11 +234,19 @@ function palette(ref, theme) {
 
 /* ---- The PC ---- */
 
+/// An answer that says why not, as the PC words it: a code and a message.
+class Refused extends Error {}
+
 /// `loaded` hears of every time a phone loads the page. With `measured` the page measures itself and that is told.
 export function createPc({ tidal = true, local = false, empty = false, sleeve = false, fixed = false, slow = 40, loaded = () => {}, measured = null } = {}) {
   const queueRow = (t) => ({
     track_id: `tidal:${t.id}`, title: t.title, artist: t.artists[0].name, album: t.album.title, duration_secs: t.duration,
     cover: t.album.cover,
+    artist_refs: t.artists.map((a) => ({ ref: `tidal:${a.id}`, name: a.name })), album_id: `tidal:${t.album.id}`,
+  });
+  const localRow = (t) => ({
+    track_id: t.track, title: t.title, artist: t.artist, album: t.album, duration_secs: t.duration_secs, cover: t.art,
+    artist_refs: t.artists, album_id: t.album_ref,
   });
   let queue = empty ? [] : tracks.filter((_, i) => i % 5 === 1).map(queueRow);
   let rev = 1;
@@ -235,6 +259,34 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
   let repeat = "off";
   let at = { ms: 63_000, since: Date.now() };
   const hearts = new Set(tracks.filter((_, i) => i % 11 === 0).map((t) => t.id));
+  /// Those of the PC's own files, the oldest first.
+  const fileHearts = {
+    track: new Set(localTracks.filter((_, i) => i % 13 === 4).map((t) => t.track)),
+    album: new Set(["local:rec3"]),
+    artist: new Set(["local:band2"]),
+  };
+  let output = outputs[0];
+  /// The sleep timer: `until` is when it ends, or null where the track's end does.
+  let timer = null;
+  /// OxiTide's own playlists, with songs from TIDAL and from the files.
+  const own = [
+    { name: "Ferry and home", about: "Songs from everywhere, for the way back.", rows: tracks.filter((_, i) => i % 19 === 3).slice(0, 9).map(queueRow) },
+    { name: "Kitchen radio", about: "", rows: [] },
+  ].map((one, i) => ({
+    ...one,
+    id: `oxitide:made-up-${i}`,
+    at: Date.now() - i * 86_400_000,
+    rows: [...one.rows, ...localTracks.filter((_, n) => n % 31 === 7 + i).slice(0, 9).map(localRow)].map((row, n, all) => all[(n * 5) % all.length]),
+  }));
+  const ownDto = ({ id, name, about, at, rows }) => ({
+    id, name, description: about, created_at: at, updated_at: at, count: rows.length,
+    covers: [...new Set(rows.map((row) => row.cover))].slice(0, 4),
+  });
+  const ownById = (id) => {
+    const one = own.find((playlist) => playlist.id === id);
+    if (!one) throw new Refused("not_found: no such playlist");
+    return one;
+  };
   const streams = new Set();
   const calls = [];
   let eventId = 0;
@@ -266,7 +318,11 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
       bitPerfect: false,
       dspStages: [],
       castDevice: null,
-      castAvailable: false,
+      castAvailable: true,
+      output: { name: output.name, exclusive: output.exclusive },
+      sleep: timer
+        ? { mode: timer.until ? "duration" : "endOfTrack", minutes: timer.minutes, leftMs: timer.until && Math.max(0, timer.until - Date.now()) }
+        : { mode: "off", minutes: null, leftMs: null },
       ...said,
     };
   };
@@ -291,10 +347,24 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
     else if (repeat === "all") start(0);
     else playing = false;
   };
+  const pause = () => {
+    at = { ms: position(), since: Date.now() };
+    playing = false;
+  };
   const beat = setInterval(() => {
+    if (timer?.until && Date.now() >= timer.until) {
+      timer = null;
+      pause();
+      return tell();
+    }
     if (!playing || !row()) return;
     if (position() >= row().duration_secs * 1000) {
+      const ends = timer !== null && !timer.until;
       next();
+      if (ends) {
+        timer = null;
+        pause();
+      }
       tell();
     } else send("position", { positionMs: position(), durationMs: row().duration_secs * 1000 });
   }, 1000);
@@ -320,6 +390,13 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
   };
   const byId = (id) => tracks.find((t) => t.id === Number(id));
   const listOf = (seed, count) => Array.from({ length: count }, (_, i) => tracks[(seed * 31 + i * 7) % tracks.length]);
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const heartFile = (kind, ref, favorite) => {
+    if (favorite) fileHearts[kind].add(ref);
+    else fileHearts[kind].delete(ref);
+    send("favorite", { kind, id: ref, favorite });
+  };
 
   const reads = {
     get_remote_state: state,
@@ -397,7 +474,16 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
       const corrected = meant([...ARTISTS, ...ALBUMS], query);
       return corrected ? { ...hits(corrected), corrected } : own;
     },
-    remote_cast_devices: () => [],
+    remote_outputs: () => outputs.map(({ busy, ...one }) => ({ ...one, selected: one.id === output.id })),
+    remote_cast_devices: () => sleep(BROWSE_MS).then(() => players),
+    get_favorite_refs: () => ({ tracks: [...fileHearts.track], albums: [...fileHearts.album], artists: [...fileHearts.artist] }),
+    get_track_summaries: ({ refs }) => refs.map((ref) => (local && localTracks.find((t) => t.track === ref)) || null),
+    oxitide_playlists: () => own.map(ownDto),
+    oxitide_playlist: ({ id, page }) => {
+      const one = ownById(id);
+      const rows = one.rows.map((snapshot, position) => ({ position, track: snapshot.track_id, snapshot, added_at: one.at }));
+      return { playlist: ownDto(one), entries: paged(rows, page) };
+    },
     library_albums: ({ query }) => paged(ordered(localAlbums, query, (a) => a.title), query?.page ?? {}),
     library_artists: ({ query }) => paged(ordered(localArtists, query, (a) => a.name), query?.page ?? {}),
     library_tracks: ({ query }) => {
@@ -442,10 +528,22 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
       }
     },
     set_repeat: ({ mode }) => void (repeat = mode),
-    fade_and_pause: () => {
-      at = { ms: position(), since: Date.now() };
-      playing = false;
+    fade_and_pause: pause,
+    set_sleep_timer: ({ minutes = null, endOfTrack = false }) => {
+      timer = minutes || endOfTrack ? { minutes, until: minutes && Date.now() + minutes * 60_000 } : null;
+      return state().sleep;
     },
+    remote_set_output: ({ id, fullVolume }) => {
+      const to = outputs.find((one) => one.id === id);
+      if (!to) throw new Refused("forbidden: not an output of this PC");
+      if (to.exclusive && !output.exclusive && !fullVolume) throw new Refused("louder: this output plays at full volume");
+      if (to.busy) throw new Refused("failed: the device is in use");
+      output = to;
+      said.volumeFixed = to.exclusive;
+      said.castDevice = null;
+    },
+    remote_cast_to: ({ deviceId }) => void (said.castDevice = players.find((one) => one.id === deviceId)?.name ?? null),
+    remote_stop_cast: () => void (said.castDevice = null),
     retry: () => {},
     play_page_items: ({ items, start: first }) => replace(items.map((i) => queueRow(byId(i.id) ?? tracks[0])), first),
     play_track_ids: ({ ids, start: first }) => replace(ids.map((id) => queueRow(byId(id) ?? tracks[0])), first),
@@ -474,24 +572,36 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
       index = now ? items.indexOf(now) : null;
       rev += 1;
     },
-    queue_clear: () => {
-      queue = [];
-      index = null;
-      playing = false;
+    queue_insert: ({ index: to, items }) => {
+      queue = [...queue.slice(0, to), ...items, ...queue.slice(to)];
+      if (index !== null && to <= index) index += items.length;
       rev += 1;
+    },
+    queue_clear_next: () => {
+      queue = queue.slice(0, (index ?? -1) + 1);
+      rev += 1;
+    },
+    remote_save_queue: ({ name }) => {
+      own.unshift({ id: `oxitide:made-up-${own.length}`, name, about: "", at: Date.now(), rows: [...queue] });
+      return ownDto(own[0]);
+    },
+    oxitide_playlist_add: ({ id, items }) => {
+      const one = ownById(id);
+      one.rows = [...one.rows, ...items];
+      one.at = Date.now();
+      return ownDto(one);
     },
     queue_jump: ({ index: to }) => start(to),
     set_favorite_track: ({ trackId, favorite }) => {
       if (favorite) hearts.add(trackId);
       else hearts.delete(trackId);
-      send("favorite", { kind: "track", id: trackId, favorite });
+      send("favorite", { kind: "track", id: `tidal:${trackId}`, favorite });
     },
+    set_favorite: ({ item: { kind, ref }, favorite }) => heartFile(kind, ref, favorite),
     set_favorite_album: () => {},
     set_favorite_artist: () => {},
     add_playlist_tracks: ({ trackIds }) => trackIds,
   };
-
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   async function rpc(req, res) {
     let body = "";
@@ -505,8 +615,12 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
     await sleep(slow);
     const answer = reads[method] ?? writes[method];
     if (!answer) return json(res, 400, { ok: false, error: `unknown_method: ${method}` });
-    const result = answer(params ?? {}) ?? null;
-    json(res, 200, { ok: true, result });
+    try {
+      json(res, 200, { ok: true, result: (await answer(params ?? {})) ?? null });
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      return json(res, 200, { ok: false, error: e.message });
+    }
     if (writes[method]) tell();
   }
 
@@ -573,6 +687,8 @@ export function createPc({ tidal = true, local = false, empty = false, sleeve = 
       Object.assign(said, fields);
       tell();
     },
+    /// Somebody hearts one of its files there, or takes the heart away: `kind` is track, album or artist.
+    heart: heartFile,
     /// Its playback stops with an error.
     fail: (code, message) => send("error", { code, message }),
     listen: (port = 0, host = "127.0.0.1") =>
