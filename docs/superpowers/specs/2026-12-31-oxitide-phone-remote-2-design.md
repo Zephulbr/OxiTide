@@ -131,8 +131,8 @@ From sources, not tried on the owner's phone:
 
 | # | Decision |
 |---|---|
-| RM2-D31 | **Every gesture has a key.** Next, previous, volume, tabs, ⋯ and close can all be pressed. The cover's volume and the seek line are sliders for a keyboard and a screen reader. When the focus reaches the bottom, it comes back. |
-| RM2-D32 | **Reduced motion:** the record does not turn, nothing travels or grows, the bottom goes and comes in one step. Contrast themes and browsers without blur get an opaque fill. |
+| RM2-D31 | **Every gesture has a key.** Next, previous, volume, tabs, ⋯ and close can all be pressed. The cover's volume and the seek line are sliders for a keyboard and a screen reader. When the focus reaches the bottom, it comes back. It goes into what opens and back to what opened it, with a ring only after keys. |
+| RM2-D32 | **Reduced motion:** the record does not turn, nothing travels or grows, the bottom goes and comes in one step. Contrast themes and browsers without blur get an opaque fill. With texts twice as large (Android's own setting) nothing runs into something else. |
 | RM2-D33 | **The light look is tuned with the owner** in a phase of its own (F9), in the real page, on the phone. Until then the light theme is readable but not finished. Every text is measured over a colourful, a white, a pale and a black cover, in both looks (`contrast.mjs`): in the dark that holds a pale cover down behind the pages. Tuned 2026-12-31: clear glass, keys of glass, strong colour, deep shadows (`DESIGN.md` §4 has the numbers). |
 | RM2-D35 | **Light, dark, or the phone's own,** in *Remote settings*: Same as the phone (the default), Light, Dark (owner, after tuning the light look: with a phone set to dark it would never be seen). That choice stays on the phone. |
 

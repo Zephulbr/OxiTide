@@ -2144,9 +2144,9 @@ as a cover's does).
 
 ## 4. Phone remote (Track 11)
 
-The phone page served by the LAN remote is a separate entry, not a fourth mode. Its second version (v2.1, spec
-`2026-12-31-oxitide-phone-remote-2-design.md`) is being built in phases. The shell, the player, the pages and
-the light look below are new. Reference: `ui/design/phone/reference-mockup.html`.
+The phone page served by the LAN remote is a separate entry, not a fourth mode. This is its second version (v2.1, spec
+`2026-12-31-oxitide-phone-remote-2-design.md`). Reference: `ui/design/phone/reference-mockup.html`; where the two
+differ, this text is what was built.
 
 - **Look:** Atmosphere tokens (`data-mode="atmosphere"`) with **Dynamic color (full)**: the PC
   analyses the current cover (`analyze_cover` over RPC, cached on the PC) and the page
@@ -2191,7 +2191,18 @@ the light look below are new. Reference: `ui/design/phone/reference-mockup.html`
 - **Depth** (as §2.19): what you press is a raised key (`.key`), what you choose or slide in is a well (`.well`), and
   the plate in it is what is chosen. What floats over the page is glass (`.glass` in `remote.css`): the page behind it
   blurred by 18px with its range narrowed (`--remote-frost`), so a white sleeve cannot wash the text out, a lit edge,
-  and a light that falls on the upper edge (`--spot`). Without blur, and in contrast themes, its fill is opaque.
+  and a light that falls on the upper edge (`--spot`). Without blur its fill is opaque.
+- **Contrast themes** drop every gradient and shadow, so there the glass is plain `Canvas` with an edge, keys, wells and
+  messages have a 1px edge, the plate a 2px `Highlight` frame, and what is on the accent keeps the page's own colours,
+  or the theme lays a patch over the word. The room and the cover's glow in the small player are not drawn.
+- **The focus** goes along: into the player (its chevron), the queue or the lyrics (the chosen word), a sheet (its first
+  row, or the sheet itself while that loads) and a page (*Back*), and back to what opened it. It has a 2px ring in the
+  accent once keys have moved it, never after a finger. A page scrolls so that what has it is never under the top or
+  behind the bottom, and the bottom comes back when the focus gets there.
+- **Large text:** Android's own text size goes up to twice the usual, and Firefox follows it. What is as high as its text
+  grows with it (`--large`, 0 to 1): a song 60 to 80px, a queue row 64 to 86px, the player's top 56 to 106px. The
+  Library's keys go into a second row when their names need it, and from 1.25 on Explore's bar shows only the source in
+  use, as it does beside the cover that stays.
 - **The bottom** (`dock.ts` has the numbers). A glass pill, 274 × 60, 10px from the bottom, with three icons: Home,
   Explore, Library. Over it the small player: a 76px cover with a glass bar of the same height coming out of it, 10px
   from the sides, corners 14px. The cover's colours glow into the bar, less for a cover that is hard to read on
@@ -2223,7 +2234,7 @@ the light look below are new. Reference: `ui/design/phone/reference-mockup.html`
   instead of 20, with what is left under it (11px, 700, tabular); the key keeps its size. Its sheet has 15, 30, 45 and
   60 minutes, *End of current track*, *Fade out now* and, while one runs, *Turn off*.
 - **Sheets** (`Sheet.svelte`) come from the bottom, so their rows are near the thumb: a title with an optional small line,
-  a text, a field for a name with its key beside it, then rows of 48px, in groups with a small heading where there are
+  a text, a field for a name with its key beside it, then rows of 48px whose names may take two lines, in groups with a small heading where there are
   two kinds. One of several has a check at its end. The field's name is selected, ready to be typed over.
 - **The cover** (`Record.svelte`): there is one, drawn over everything else of the player. It is the small player's at
   the bottom, grows into the big one, and parks at 52px over the queue. Its shape is the PC's (*Cover shape* of the PC's
@@ -2284,7 +2295,7 @@ the light look below are new. Reference: `ui/design/phone/reference-mockup.html`
   - **Results:** chips for the kinds there are (All, Tracks, Albums, Artists, Playlists), the best match (*Top result*) as a large row
     with its own Play, the first four songs and *See all tracks*, then a shelf per kind; one kind alone is a grid. When
     nothing is found, a key (*Look in your files*, *Look on TIDAL*) searches the other source. TIDAL's own correction, or the PC's, keeps its line.
-- **Library:** three raised keys (86px, accent icon, name, a small line that wraps): Tracks, Mixes, Recent; chips for
+- **Library:** three raised keys (86px, accent icon, the name in full, a small line that wraps): Tracks, Mixes, Recent; chips for
   Playlists, Albums, Artists; under them the shelf as a grid. OxiTide's own playlists come first among TIDAL's and are all
   there is on the Local side, with "OxiTide · 18 tracks" under the name. TIDAL and Local, the sort key and
   the search are in the page's keys at the bottom. The phone keeps the source, the chip and the sorting.
@@ -2310,8 +2321,8 @@ the light look below are new. Reference: `ui/design/phone/reference-mockup.html`
   *Clear what comes next*, which asks first. Taking a row out offers *Undo* for 6s. The chevron, Back and a finger down go back to the cover first. The tile *Up next* says
   what the engine plays next, repeat included, or that the queue ends.
 - **Lyrics:** when timed, the sung line is at full strength, a third of the way down, and the others at 43% (light 62%). A tap on
-  a line plays from there. A finger that
-  scrolls stops the following, and the key *Follow the song* takes it up again.
+  a line plays from there. A finger that scrolls stops the following, and so do keys that go to a line, or the next line
+  sung would take theirs off the screen. The key *Follow the song* takes it up again.
 - **Queue** (`remote/components/QueuePanel.svelte`): scrolls in a box of its own, and opens scrolled to the playing row (one row
   of context above it), and follows it to the next track only while that row was on screen, as
   the desktop rail does; a listener who scrolled away is left there. The playing row has a
