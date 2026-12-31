@@ -10,6 +10,7 @@ pub mod firewall;
 pub mod guard;
 pub mod host;
 pub mod net;
+pub mod outputs;
 pub mod pairing;
 pub mod qr;
 pub mod rpc;
@@ -28,7 +29,9 @@ use serde_json::Value;
 use tokio::sync::watch;
 
 use crate::config::CoverShape;
+use crate::sleep_timer::SleepTimerDto;
 use events::{FavoriteChange, Hub, SessionKind};
+use outputs::OutputNow;
 use pairing::{DeviceStore, PairRequestDto};
 use rpc::RemoteCommand;
 
@@ -52,6 +55,14 @@ pub trait RemoteSession: Send + Sync + 'static {
     /// `RemoteState.coverShape`: how the PC draws the playing cover (RM2-D17).
     fn cover_shape(&self) -> CoverShape {
         CoverShape::default()
+    }
+    /// `RemoteState.output`: where the PC plays (RM2-D27).
+    fn output(&self) -> OutputNow {
+        OutputNow::default()
+    }
+    /// `RemoteState.sleep`: the sleep timer as it is now (RM2-D28).
+    fn sleep(&self) -> SleepTimerDto {
+        SleepTimerDto::default()
     }
     fn command(&self, command: RemoteCommand) -> BoxFuture<'static, Result<Value, String>>;
     /// The JPEG cover of the Local image whose content hash is `id`, at one of

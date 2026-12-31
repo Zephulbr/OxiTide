@@ -3,6 +3,7 @@
 //! not know is unreachable. `execute` runs a command through the existing
 //! `commands::*` functions, so filters and session handling apply unchanged.
 
+use oxitide_audio::engine::EngineCmd;
 use oxitide_audio::queue::{QueueItem, RepeatMode};
 use oxitide_core::{
     AlbumQuery, AlbumRef, ArtRef, ArtistQuery, ArtistRef, Page, PlaylistRef, SourceKey, TrackQuery,
@@ -15,7 +16,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime};
 
+use super::outputs;
 use crate::commands::{self, FavoriteTarget, PageTrackDto};
+use crate::sleep_timer::{self, SleepRequest};
 use crate::state::AppState;
 
 /// Largest page a paged method may request.
@@ -29,8 +32,8 @@ pub const MAX_SEARCH_QUERY_CHARS: usize = 200;
 pub const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Every method a paired phone may call; `parse` refuses anything else.
-/// `get_queue_page`, `queue_jump`, and `get_remote_state` are remote-only
-/// (no desktop command of that name).
+/// Some are remote-only (no desktop command of that name, `REMOTE_ONLY` in the
+/// tests).
 pub const ALLOWLIST: &[&str] = &[
     // Transport
     "play_pause",
@@ -42,6 +45,8 @@ pub const ALLOWLIST: &[&str] = &[
     "set_repeat",
     "fade_and_pause",
     "retry",
+    // The sleep timer the PC shows too (RM2-D28); the state carries it.
+    "set_sleep_timer",
     // Playback start
     "play_track_ids",
     "play_page_items",
@@ -53,6 +58,12 @@ pub const ALLOWLIST: &[&str] = &[
     "queue_remove",
     "queue_reorder",
     "queue_clear",
+    // *Undo* of a removal (RM2-D29), with `queue_add`'s guards on what it carries.
+    "queue_insert",
+    // Only what comes next; `queue_clear` takes the playing track too.
+    "queue_clear_next",
+    // The whole queue as an OxiTide playlist: the phone sends its name, never the rows.
+    "remote_save_queue",
     "get_queue_page",
     "queue_jump",
     // State
@@ -133,6 +144,10 @@ pub const ALLOWLIST: &[&str] = &[
     "remote_cast_devices",
     "remote_cast_to",
     "remote_stop_cast",
+    // Which of the PC's outputs plays (RM2-D27), phone only: the devices that are there and
+    // not hidden, and a pick checked against that list. Every setting stays on the desktop.
+    "remote_outputs",
+    "remote_set_output",
 ];
 
 /// The error codes a cast command's failure keeps on its way to the phone (its *Play on*
@@ -147,6 +162,9 @@ const CAST_ERROR_CODES: &[&str] = &[
     "already_casting",
     "connect_changed",
 ];
+
+/// The same for a pick of the PC's output (`outputs::check`).
+const OUTPUT_ERROR_CODES: &[&str] = &["forbidden", "louder"];
 
 /// The session seam's command type (RM-D12): one variant per allowlisted
 /// method, parameters already validated.
@@ -171,6 +189,9 @@ pub enum RemoteCommand {
         duration_ms: u64,
     },
     Retry,
+    SetSleepTimer {
+        request: SleepRequest,
+    },
     PlayTrackIds {
         ids: Vec<u64>,
         start: usize,
@@ -200,6 +221,14 @@ pub enum RemoteCommand {
         to: usize,
     },
     QueueClear,
+    QueueInsert {
+        index: usize,
+        items: Vec<QueueItem>,
+    },
+    QueueClearNext,
+    RemoteSaveQueue {
+        name: String,
+    },
     GetQueuePage {
         offset: usize,
         limit: usize,
@@ -385,26 +414,33 @@ pub enum RemoteCommand {
         device_id: String,
     },
     RemoteStopCast,
+    RemoteOutputs,
+    RemoteSetOutput {
+        id: String,
+        full_volume: bool,
+    },
 }
 
 impl RemoteCommand {
-    /// The cast commands, whose failures keep their code (`command_error`).
-    pub fn is_cast(&self) -> bool {
-        matches!(
-            self,
-            Self::RemoteCastDevices | Self::RemoteCastTo { .. } | Self::RemoteStopCast
-        )
+    /// The codes a failure of this command keeps on its way to the phone, which words
+    /// them (`command_error`).
+    pub fn error_codes(&self) -> &'static [&'static str] {
+        match self {
+            Self::RemoteCastDevices | Self::RemoteCastTo { .. } | Self::RemoteStopCast => {
+                CAST_ERROR_CODES
+            }
+            Self::RemoteOutputs | Self::RemoteSetOutput { .. } => OUTPUT_ERROR_CODES,
+            _ => &[],
+        }
     }
 }
 
-/// A command's failure for the wire. A cast command's `<code>: <message>` keeps its code
-/// when it is one the phone words ([`CAST_ERROR_CODES`]); everything else is `failed`.
-pub fn command_error(cast: bool, message: String) -> RpcError {
-    if cast {
-        if let Some((code, rest)) = message.split_once(": ") {
-            if let Some(code) = CAST_ERROR_CODES.iter().find(|known| **known == code) {
-                return RpcError::new(code, rest);
-            }
+/// A command's failure for the wire. Its `<code>: <message>` keeps the code when it is one
+/// of the command's `codes` (`RemoteCommand::error_codes`); everything else is `failed`.
+pub fn command_error(codes: &'static [&'static str], message: String) -> RpcError {
+    if let Some((code, rest)) = message.split_once(": ") {
+        if let Some(code) = codes.iter().find(|known| **known == code) {
+            return RpcError::new(code, rest);
         }
     }
     RpcError::new("failed", message)
@@ -412,6 +448,8 @@ pub fn command_error(cast: bool, message: String) -> RpcError {
 
 /// The longest device id a phone may send (a TXT `id` is short).
 const MAX_DEVICE_ID_BYTES: usize = 256;
+/// The longest output id: Windows endpoint ids and ASIO driver names stay far below.
+const MAX_OUTPUT_ID_BYTES: usize = 1024;
 
 /// A failed call, sent as `"<code>: <message>"`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -556,6 +594,17 @@ fn trusted_cover(cover: Option<ArtRef>) -> Option<ArtRef> {
     })
 }
 
+/// Queue items as a phone may send them: at most `MAX_PLAY_ITEMS`, and only a trusted cover.
+fn trusted_items(items: Vec<QueueItem>) -> Result<Vec<QueueItem>, RpcError> {
+    Ok(bounded(items)?
+        .into_iter()
+        .map(|item| QueueItem {
+            cover: trusted_cover(item.cover),
+            ..item
+        })
+        .collect())
+}
+
 /// A library page for the phone: `limit` in 1..=`MAX_PAGE_LIMIT`. The desktop takes larger
 /// ones (`commands::LIBRARY_PAGE_MAX`); these go over the network in one message.
 fn phone_page(page: Page) -> Page {
@@ -597,6 +646,14 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
             duration_ms: args!(params, { duration_ms: u64 }),
         },
         "retry" => C::Retry,
+        "set_sleep_timer" => {
+            let (minutes, end_of_track) =
+                args!(params, { minutes: Option<u32>, end_of_track: Option<bool> });
+            C::SetSleepTimer {
+                request: SleepRequest::from_args(minutes, end_of_track)
+                    .map_err(RpcError::bad_params)?,
+            }
+        }
         "play_track_ids" => {
             let (ids, start, shuffle) =
                 args!(params, { ids: Vec<u64>, start: usize, shuffle: Option<bool> });
@@ -627,25 +684,13 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
             let (items, start, shuffle) =
                 args!(params, { items: Vec<QueueItem>, start: usize, shuffle: Option<bool> });
             C::PlayTracks {
-                items: bounded(items)?
-                    .into_iter()
-                    .map(|item| QueueItem {
-                        cover: trusted_cover(item.cover),
-                        ..item
-                    })
-                    .collect(),
+                items: trusted_items(items)?,
                 start,
                 shuffle,
             }
         }
         "queue_add" | "queue_play_next" => {
-            let items = bounded(args!(params, { items: Vec<QueueItem> }))?
-                .into_iter()
-                .map(|item| QueueItem {
-                    cover: trusted_cover(item.cover),
-                    ..item
-                })
-                .collect();
+            let items = trusted_items(args!(params, { items: Vec<QueueItem> }))?;
             if method == "queue_add" {
                 C::QueueAdd { items }
             } else {
@@ -660,6 +705,18 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
             C::QueueReorder { from, to }
         }
         "queue_clear" => C::QueueClear,
+        "queue_insert" => {
+            let (index, items) = args!(params, { index: usize, items: Vec<QueueItem> });
+            C::QueueInsert {
+                index,
+                items: trusted_items(items)?,
+            }
+        }
+        "queue_clear_next" => C::QueueClearNext,
+        "remote_save_queue" => C::RemoteSaveQueue {
+            name: crate::library::playlists::valid_name(&args!(params, { name: String }))
+                .map_err(RpcError::bad_params)?,
+        },
         "get_queue_page" => {
             let (offset, limit) = args!(params, { offset: usize, limit: usize });
             C::GetQueuePage {
@@ -790,13 +847,7 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
                 args!(params, { id: PlaylistRef, items: Vec<QueueItem>, position: Option<u32> });
             C::OxitidePlaylistAdd {
                 id,
-                items: bounded(items)?
-                    .into_iter()
-                    .map(|item| QueueItem {
-                        cover: trusted_cover(item.cover),
-                        ..item
-                    })
-                    .collect(),
+                items: trusted_items(items)?,
                 position,
             }
         }
@@ -946,6 +997,18 @@ pub fn parse(method: &str, params: Value) -> Result<RemoteCommand, RpcError> {
             C::RemoteCastTo { device_id }
         }
         "remote_stop_cast" => C::RemoteStopCast,
+        "remote_outputs" => C::RemoteOutputs,
+        // `""` is the system default; the id is checked against the list the phone gets.
+        "remote_set_output" => {
+            let (id, full_volume) = args!(params, { id: String, full_volume: Option<bool> });
+            if id.len() > MAX_OUTPUT_ID_BYTES {
+                return Err(RpcError::bad_params("not an output id"));
+            }
+            C::RemoteSetOutput {
+                id,
+                full_volume: full_volume.unwrap_or(false),
+            }
+        }
         _ => return Err(RpcError::new("unknown_method", method.to_string())),
     })
 }
@@ -973,6 +1036,7 @@ pub async fn execute<R: Runtime>(
         C::SetRepeat { mode } => json(commands::set_repeat(state, mode)),
         C::FadeAndPause { duration_ms } => json(commands::fade_and_pause(state, duration_ms)),
         C::Retry => json(commands::retry(state)),
+        C::SetSleepTimer { request } => json(sleep_timer::set(&state, request)),
         C::PlayTrackIds {
             ids,
             start,
@@ -993,6 +1057,26 @@ pub async fn execute<R: Runtime>(
         C::QueueRemove { index } => json(commands::queue_remove(state, index)),
         C::QueueReorder { from, to } => json(commands::queue_reorder(state, from, to)),
         C::QueueClear => json(commands::queue_clear(state)),
+        C::QueueInsert { index, items } => json(commands::queue_insert(state, index, items)),
+        C::QueueClearNext => {
+            let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+            json(
+                player
+                    .engine
+                    .handle(EngineCmd::ClearNext)
+                    .map_err(|error| error.to_string()),
+            )
+        }
+        C::RemoteSaveQueue { name } => {
+            // The rows come from the engine, so the phone never sends them.
+            let player = state.player().ok_or_else(|| "not logged in".to_string())?;
+            let queue = player.engine.state().queue;
+            if queue.is_empty() {
+                return Err("the queue is empty".to_string());
+            }
+            let items = queue.to_vec();
+            json(commands::oxitide_playlist_create(state, name, String::new(), Some(items)).await)
+        }
         C::QueueJump { index } => {
             // The desktop rail's jump (`play_tracks(queue, index)`), with the
             // queue taken from the engine so the phone never uploads items.
@@ -1136,6 +1220,8 @@ pub async fn execute<R: Runtime>(
                 .stop(false, crate::cast::log::StopReason::Phone);
             json(Ok(()))
         }
+        C::RemoteOutputs => json(outputs::list(app).await),
+        C::RemoteSetOutput { id, full_volume } => json(outputs::pick(app, id, full_volume).await),
     }
 }
 
@@ -1156,6 +1242,12 @@ mod tests {
         "remote_cast_devices",
         "remote_cast_to",
         "remote_stop_cast",
+        // The desktop's are `get_output_devices` and `set_output_device` (RM2-D27).
+        "remote_outputs",
+        "remote_set_output",
+        // RM2-D29.
+        "queue_clear_next",
+        "remote_save_queue",
     ];
 
     /// Desktop commands deliberately unreachable from a phone (spec §6.3).
@@ -1189,8 +1281,6 @@ mod tests {
         "get_artist_albums",
         // Desktop Explore's per-type paging; the phone's search uses `search`.
         "search_type",
-        // Slot drops from the desktop queue rail; the phone has no drag UI.
-        "queue_insert",
         // The second half of a desktop play started from loaded rows (a
         // search play's later artist tracks, the rest of Tracks); the
         // phone's plays send whole lists.
@@ -1245,6 +1335,8 @@ mod tests {
         "set_play_source",
         "clear_session",
         "get_config",
+        // The whole picker, with its settings and hidden devices; the phone's are
+        // `remote_outputs` and `remote_set_output`.
         "get_output_devices",
         "set_output_device",
         "set_device_mode",
@@ -1290,8 +1382,8 @@ mod tests {
         "set_zoom",
         "set_beat_tracking",
         "set_position_feed_live",
+        // The phone's state carries it.
         "get_sleep_timer",
-        "set_sleep_timer",
         "set_hover_panels",
         "set_row_separators",
         "set_sidebar_record_size",
@@ -1493,6 +1585,10 @@ mod tests {
             "play_tracks" => json!({"items": [{"track_id": 1, "title": "T"}], "start": 0}),
             "queue_remove" | "queue_jump" => json!({"index": 2}),
             "queue_reorder" => json!({"from": 1, "to": 3}),
+            "queue_insert" => json!({"index": 2, "items": [{"track_id": 1, "title": "T"}]}),
+            "remote_save_queue" => json!({"name": "Friday"}),
+            "set_sleep_timer" => json!({"minutes": 30}),
+            "remote_set_output" => json!({"id": ""}),
             "get_queue_page" | "get_history_page" | "get_favorite_tracks_page" => {
                 json!({"offset": 0, "limit": 50})
             }
@@ -1578,18 +1674,28 @@ mod tests {
     /// TC-D12: the phone words a cast failure by its code; any other command's error, or a
     /// code it does not know, is `failed`.
     #[test]
-    fn cast_failures_keep_their_code_and_nothing_else_does() {
-        let error = command_error(true, "forbidden: not a device this PC has cast to".into());
+    fn a_failure_keeps_only_the_codes_of_its_command() {
+        let codes = |method: &str| parse(method, sample_params(method)).unwrap().error_codes();
+        let cast = codes("remote_cast_to");
+        let error = command_error(cast, "forbidden: not a device this PC has cast to".into());
         assert_eq!(error.code, "forbidden");
         assert_eq!(error.message, "not a device this PC has cast to");
         assert_eq!(
-            command_error(true, "nothing_to_cast: x".into()).code,
+            command_error(cast, "nothing_to_cast: x".into()).code,
             "nothing_to_cast"
         );
-        assert_eq!(command_error(true, "load_failed: x".into()).code, "failed");
-        assert_eq!(command_error(true, "no code here".into()).code, "failed");
-        let other = command_error(false, "forbidden: x".into());
-        assert_eq!(other.code, "failed", "only the cast commands");
+        assert_eq!(command_error(cast, "load_failed: x".into()).code, "failed");
+        assert_eq!(command_error(cast, "no code here".into()).code, "failed");
+        let output = codes("remote_set_output");
+        for code in ["forbidden", "louder"] {
+            assert_eq!(command_error(output, format!("{code}: x")).code, code);
+        }
+        assert_eq!(
+            command_error(output, "already_casting: x".into()).code,
+            "failed"
+        );
+        let other = command_error(codes("next"), "forbidden: x".into());
+        assert_eq!(other.code, "failed", "any other command");
         assert_eq!(other.message, "forbidden: x");
         assert!(parse("remote_cast_to", json!({"deviceId": ""})).is_err());
         assert!(parse("remote_cast_to", json!({"deviceId": "x".repeat(300)})).is_err());
@@ -1598,8 +1704,98 @@ mod tests {
             parse("remote_cast_to", json!({"deviceId": "fake"})).unwrap(),
             RemoteCommand::RemoteCastTo { device_id } if device_id == "fake"
         ));
-        assert!(parse("remote_stop_cast", Value::Null).unwrap().is_cast());
-        assert!(!parse("next", Value::Null).unwrap().is_cast());
+        assert_eq!(codes("remote_stop_cast"), cast);
+    }
+
+    /// RM2-D27: an id is only bounded here; `outputs::check` holds it against the list.
+    #[test]
+    fn an_output_pick_asks_unless_it_says_full_volume() {
+        let pick = |params: Value| match parse("remote_set_output", params).unwrap() {
+            RemoteCommand::RemoteSetOutput { id, full_volume } => (id, full_volume),
+            other => panic!("unexpected {other:?}"),
+        };
+        assert_eq!(pick(json!({"id": ""})), (String::new(), false));
+        assert_eq!(
+            pick(json!({"id": "asio:Focusrite", "fullVolume": true})),
+            ("asio:Focusrite".to_string(), true)
+        );
+        for bad in [
+            json!({}),
+            json!({"id": 5}),
+            json!({"id": "x".repeat(MAX_OUTPUT_ID_BYTES + 1)}),
+        ] {
+            assert_eq!(
+                parse("remote_set_output", bad).unwrap_err().code,
+                "bad_params"
+            );
+        }
+    }
+
+    #[test]
+    fn a_phone_sets_the_sleep_timer_within_its_bounds() {
+        let set = |params: Value| match parse("set_sleep_timer", params) {
+            Ok(RemoteCommand::SetSleepTimer { request }) => Ok(request),
+            Ok(other) => panic!("unexpected {other:?}"),
+            Err(error) => Err(error.code),
+        };
+        assert_eq!(set(json!({"minutes": 45})), Ok(SleepRequest::Minutes(45)));
+        assert_eq!(
+            set(json!({"endOfTrack": true})),
+            Ok(SleepRequest::EndOfTrack)
+        );
+        assert_eq!(set(Value::Null), Ok(SleepRequest::Off));
+        for bad in [
+            json!({"minutes": 0}),
+            json!({"minutes": 100_000}),
+            json!({"minutes": -5}),
+            json!({"minutes": 15, "endOfTrack": true}),
+        ] {
+            assert_eq!(set(bad.clone()), Err("bad_params"), "{bad}");
+        }
+    }
+
+    /// RM2-D29: *Undo* sends a row back whole, with the guards of any other item.
+    #[test]
+    fn a_removed_row_comes_back_with_its_links_and_only_a_trusted_cover() {
+        let params = json!({"index": 3, "items": [{
+            "track_id": "tidal:1", "title": "T", "album_id": "tidal:7",
+            "artist_refs": [{"id": "tidal:9", "name": "A"}],
+            "cover": "https://evil.example/x.jpg"
+        }]});
+        match parse("queue_insert", params).unwrap() {
+            RemoteCommand::QueueInsert { index, items } => {
+                assert_eq!(index, 3);
+                assert_eq!(items[0].album_id, Some(AlbumRef::tidal(7)));
+                assert_eq!(items[0].artist_refs.len(), 1);
+                assert!(items[0].cover.is_none());
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        let many: Vec<Value> = (0..=MAX_PLAY_ITEMS)
+            .map(|_| json!({"track_id": "tidal:1", "title": "T"}))
+            .collect();
+        assert_eq!(
+            parse("queue_insert", json!({"index": 0, "items": many}))
+                .unwrap_err()
+                .code,
+            "bad_params"
+        );
+    }
+
+    #[test]
+    fn a_saved_queue_needs_a_name() {
+        match parse("remote_save_queue", json!({"name": "  Friday  "})).unwrap() {
+            RemoteCommand::RemoteSaveQueue { name } => assert_eq!(name, "Friday"),
+            other => panic!("unexpected {other:?}"),
+        }
+        for name in [String::new(), "   ".into(), "x".repeat(201)] {
+            assert_eq!(
+                parse("remote_save_queue", json!({"name": name}))
+                    .unwrap_err()
+                    .code,
+                "bad_params"
+            );
+        }
     }
 
     #[test]

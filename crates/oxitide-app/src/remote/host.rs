@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use super::events::SessionKind;
 use super::net::{self, InterfaceDto};
+use super::outputs::OutputNow;
 use super::pairing::{devices_path, DeviceStore, PairRequestDto};
 use super::rpc::{self, RemoteCommand};
 use super::{
@@ -119,6 +120,14 @@ impl<R: Runtime> RemoteSession for TauriSession<R> {
 
     fn cover_shape(&self) -> CoverShape {
         self.app.state::<AppState>().cover_shape()
+    }
+
+    fn output(&self) -> OutputNow {
+        self.app.state::<AppState>().output_now()
+    }
+
+    fn sleep(&self) -> crate::sleep_timer::SleepTimerDto {
+        self.app.state::<AppState>().sleep.dto()
     }
 
     fn command(&self, command: RemoteCommand) -> BoxFuture<'static, Result<Value, String>> {

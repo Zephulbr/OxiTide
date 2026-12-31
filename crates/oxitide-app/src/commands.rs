@@ -486,10 +486,11 @@ fn local_source(state: &AppState) -> Result<Arc<LocalSource>, String> {
 /// Runs `work` on the main thread and waits for its answer. The config writers
 /// run there, beside every other settings command, so two writers never
 /// interleave their read-modify-write of the whole config (AGENTS.md).
-async fn on_main_thread<T, F>(app: &AppHandle, work: F) -> Result<T, String>
+pub(crate) async fn on_main_thread<R, T, F>(app: &AppHandle<R>, work: F) -> Result<T, String>
 where
+    R: tauri::Runtime,
     T: Send + 'static,
-    F: FnOnce(AppHandle) -> Result<T, String> + Send + 'static,
+    F: FnOnce(AppHandle<R>) -> Result<T, String> + Send + 'static,
 {
     let (reply, answer) = tokio::sync::oneshot::channel();
     let handle = app.clone();
@@ -4895,6 +4896,7 @@ pub fn set_output_device(state: State<'_, AppState>, device_id: String) -> Resul
     config.audio.prune_devices();
     config.save()?;
     state.set_config(config);
+    crate::remote::host::setting_changed(&state);
     Ok(())
 }
 
@@ -4925,6 +4927,7 @@ pub fn set_device_mode(
     config.audio.prune_devices();
     config.save()?;
     state.set_config(config);
+    crate::remote::host::setting_changed(&state);
     Ok(())
 }
 
@@ -4991,6 +4994,8 @@ pub fn set_device_prefs(
     config.audio.prune_devices();
     config.save()?;
     state.set_config(config);
+    // The phones show the output's own name.
+    crate::remote::host::setting_changed(&state);
     Ok(())
 }
 
@@ -5041,6 +5046,7 @@ pub fn move_device_prefs(
     config.audio.prune_devices();
     config.save()?;
     state.set_config(config);
+    crate::remote::host::setting_changed(&state);
     Ok(())
 }
 

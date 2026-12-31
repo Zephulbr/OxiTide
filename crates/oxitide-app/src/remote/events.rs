@@ -15,8 +15,10 @@ use oxitide_core::{AlbumRef, ArtRef, ArtistRef, TrackRef};
 use serde::Serialize;
 use tokio::sync::{broadcast, watch};
 
+use super::outputs::OutputNow;
 use super::RemoteSession;
 use crate::config::CoverShape;
+use crate::sleep_timer::SleepTimerDto;
 
 /// State events are coalesced to at most 10 per second.
 pub const STATE_INTERVAL: Duration = Duration::from_millis(100);
@@ -80,6 +82,10 @@ pub struct RemoteState {
     /// Whether the PC draws the playing cover as a record or a sleeve (RM2-D17); the
     /// phone does the same unless its own setting says otherwise.
     pub cover_shape: CoverShape,
+    /// Where the PC plays while it does not cast (RM2-D27).
+    pub output: OutputNow,
+    /// The sleep timer (RM2-D28); `leftMs` is what was left when this was sent.
+    pub sleep: SleepTimerDto,
 }
 
 impl RemoteState {
@@ -105,6 +111,8 @@ impl RemoteState {
             cast_device: None,
             cast_available: false,
             cover_shape: CoverShape::default(),
+            output: OutputNow::default(),
+            sleep: SleepTimerDto::default(),
         }
     }
 }
@@ -131,8 +139,8 @@ fn track(item: &QueueItem, explicit: Option<bool>, audio_quality: Option<String>
 }
 
 /// Convert an engine snapshot; `explicit` is the cached flag for the current
-/// track (queue items carry none). `cast_available` and `cover_shape` are the
-/// hub's to set (`Hub::with_session`).
+/// track (queue items carry none). `cast_available`, `cover_shape`, `output` and
+/// `sleep` are the hub's to set (`Hub::with_session`).
 pub fn slim(state: &PlaybackState, explicit: Option<bool>, queue_rev: u64) -> RemoteState {
     RemoteState {
         logged_in: true,
@@ -162,6 +170,8 @@ pub fn slim(state: &PlaybackState, explicit: Option<bool>, queue_rev: u64) -> Re
         cast_device: state.cast.as_ref().map(|cast| cast.device_name.clone()),
         cast_available: false,
         cover_shape: CoverShape::default(),
+        output: OutputNow::default(),
+        sleep: SleepTimerDto::default(),
     }
 }
 
@@ -363,9 +373,13 @@ impl Hub {
     fn with_session(&self) -> impl FnOnce(RemoteState) -> RemoteState {
         let cast_available = self.session.cast_available();
         let cover_shape = self.session.cover_shape();
+        let output = self.session.output();
+        let sleep = self.session.sleep();
         move |state| RemoteState {
             cast_available: cast_available && state.logged_in,
             cover_shape,
+            output,
+            sleep,
             ..state
         }
     }
@@ -429,8 +443,11 @@ impl Hub {
                 let explicit = item
                     .as_ref()
                     .and_then(|c| self.session.explicit(&c.track_id));
+                // The kept state may be minutes old, and so what was left then.
+                let sleep = self.session.sleep();
                 let mut inner = self.inner.lock().unwrap();
                 if let Some(latest) = inner.latest.as_mut() {
+                    latest.sleep = sleep;
                     latest.current = item.as_ref().map(|i| track(i, explicit, None));
                     latest.duration_ms = item
                         .as_ref()
@@ -694,6 +711,8 @@ pub(crate) mod tests {
         pub playback: Mutex<Option<PlaybackState>>,
         pub lookups: AtomicUsize,
         pub shape: Mutex<CoverShape>,
+        pub output: Mutex<OutputNow>,
+        pub sleep: Mutex<SleepTimerDto>,
         pub commands: Mutex<Vec<String>>,
         /// Covers the Local index "knows", by content hash.
         pub covers: Mutex<std::collections::HashMap<String, Vec<u8>>>,
@@ -725,6 +744,12 @@ pub(crate) mod tests {
         fn cover_shape(&self) -> CoverShape {
             self.lookups.fetch_add(1, Ordering::SeqCst);
             *self.shape.lock().unwrap()
+        }
+        fn output(&self) -> OutputNow {
+            self.output.lock().unwrap().clone()
+        }
+        fn sleep(&self) -> SleepTimerDto {
+            *self.sleep.lock().unwrap()
         }
         fn command(
             &self,
@@ -842,6 +867,51 @@ pub(crate) mod tests {
         assert_eq!(shape(&next.await.unwrap().unwrap()), "sleeve");
         session.logged_in.store(false, Ordering::SeqCst);
         assert_eq!(hub.snapshot().cover_shape, CoverShape::Sleeve);
+    }
+
+    /// RM2-D27, RM2-D28: neither has an engine event of its own either.
+    #[tokio::test]
+    async fn the_output_and_the_sleep_timer_reach_a_phone() {
+        use crate::sleep_timer::SleepMode;
+        let session = FakeSession::with(playback(vec![item(1)], Some(0)));
+        let hub = Hub::new(session.clone(), Some(tokio::runtime::Handle::current()));
+        let (_tx, shutdown) = watch::channel(false);
+        let mut stream = Box::pin(client_stream(hub.clone(), "d1".into(), shutdown, ()));
+        let read = |frame: &SseMessage| -> (serde_json::Value, serde_json::Value) {
+            let state: serde_json::Value = serde_json::from_str(&frame.data).unwrap();
+            (state["output"].clone(), state["sleep"].clone())
+        };
+        let first = read(&stream.next().await.unwrap());
+        assert_eq!(
+            first.0,
+            serde_json::json!({"name": null, "exclusive": false})
+        );
+        assert_eq!(
+            first.1,
+            serde_json::json!({"mode": "off", "minutes": null, "leftMs": null})
+        );
+
+        *session.output.lock().unwrap() = OutputNow {
+            name: Some("Desk DAC".into()),
+            exclusive: true,
+        };
+        let left = |left_ms| SleepTimerDto {
+            mode: SleepMode::Duration,
+            minutes: Some(30),
+            left_ms: Some(left_ms),
+        };
+        *session.sleep.lock().unwrap() = left(1_800_000);
+        hub.notify_state();
+        let told = read(&stream.next().await.unwrap());
+        assert_eq!(told.0["name"], "Desk DAC");
+        assert_eq!(told.1["leftMs"], 1_800_000);
+
+        // The next song, ten minutes later: what is left now, not what was left then.
+        *session.sleep.lock().unwrap() = left(1_200_000);
+        hub.on_engine_event(&EngineEvent::NowPlaying(Some(item(2))));
+        let next = tokio::time::timeout(Duration::from_secs(1), stream.next());
+        let told = read(&next.await.unwrap().unwrap());
+        assert_eq!(told.1["leftMs"], 1_200_000);
     }
 
     #[test]

@@ -232,6 +232,11 @@ impl AppState {
         self.config.lock().unwrap().ui.cover_shape
     }
 
+    /// Where the PC plays, for the same readers.
+    pub fn output_now(&self) -> crate::remote::outputs::OutputNow {
+        crate::remote::outputs::now(&self.config.lock().unwrap().audio)
+    }
+
     /// Store `config` and let the registry follow its `[sources]` section.
     /// Returns the source infos the section change has to announce (empty when
     /// nothing moved), so a command that writes the section can emit them.
@@ -545,11 +550,13 @@ impl AppState {
         }
     }
 
-    /// The sleep timer was set, turned off, or is over: tell the desktop UI.
+    /// The sleep timer was set, turned off, or is over: tell the desktop UI and
+    /// every phone.
     pub fn sleep_timer_changed(&self) {
         if let Some(handle) = self.app_handle() {
             let _ = handle.emit(crate::sleep_timer::SLEEP_TIMER_EVENT, self.sleep.dto());
         }
+        crate::remote::host::setting_changed(self);
     }
 
     /// An OxiTide playlist changed (`oxitide_playlists_changed`, the desktop UI only):

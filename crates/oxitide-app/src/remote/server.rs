@@ -405,11 +405,11 @@ async fn dispatch(ctx: &Ctx, request: RpcRequest) -> Result<Value, RpcError> {
             to_value(serde_json::to_value(ctx.hub.queue_page(offset, limit)))
         }
         command => {
-            let cast = command.is_cast();
+            let codes = command.error_codes();
             ctx.session
                 .command(command)
                 .await
-                .map_err(|message| rpc::command_error(cast, message))
+                .map_err(|message| rpc::command_error(codes, message))
         }
     }
 }
