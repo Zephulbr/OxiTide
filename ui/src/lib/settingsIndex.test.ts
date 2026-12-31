@@ -15,7 +15,7 @@ import localBody from "./components/settings/LocalSourceBody.svelte?raw";
 import backups from "./components/settings/Backups.svelte?raw";
 import connectSettings from "./components/settings/ConnectSettings.svelte?raw";
 
-const ctx = { rack: false, studio: false, exclusive: false };
+const ctx = { rack: false, studio: false, exclusive: false, titleBar: false };
 
 describe("settings index", () => {
   it("has unique ids on real tabs", () => {
@@ -90,6 +90,8 @@ describe("searchSettings", () => {
     expect(searchSettings("amoled", { ...ctx, studio: true })[0].id).toBe("studio-tone");
     expect(searchSettings("exclusive fails", ctx)).toEqual([]);
     expect(searchSettings("exclusive fails", { ...ctx, exclusive: true })[0].id).toBe("exclusive-fallback");
+    expect(searchSettings("title bar", ctx).map((entry) => entry.id)).not.toContain("title-bar");
+    expect(searchSettings("title bar", { ...ctx, titleBar: true })[0].id).toBe("title-bar");
   });
 
   it("finds the output mode through the device list", () => {

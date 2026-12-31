@@ -570,6 +570,15 @@ Spec `2026-11-25-oxitide-tidal-connect-design.md`, plan `2026-11-28-v2-m6b-conne
 - **When it asks:** the *Set up…* button, and at a start when `[hotkeys] portal = true`. Without an answer yet, a start asks if there are hotkeys from X11. A closed dialog is kept as `portal = false`, so no start asks again.
 - UI: `get_hotkey_status` and the `hotkey_status` event (`HotkeyStatus`: way, phase, keys, commands); `DesktopHotkeys.svelte` takes the place of the recording rows unless the way is `direct`. All three commands are `NOT_EXPOSED`.
 
+## The title bar on Linux (LX-D10 to LX-D12)
+
+- `[ui] title_bar` (`auto`, `oxitide`, `system`) is decided once per start in `linux/chrome.rs` (`init`, before the window exists). Auto is ours, and none on the tiling compositors in `TILING`, where the window is created without decorations.
+- **Ours keeps the decorations on.** GTK gets an empty title bar and goes on drawing the shadow and the resize edges; `set_decorations(false)` would lose both.
+- **Sizes:** the widget, GDK and tao count the shadow as part of the window. Anything saved or compared goes through `stored_extent` and `position` in `window.rs`, which ask GTK. A size taken from `inner_size()` directly grows by the shadow at every start.
+- **Corners** are cut in GTK after the page has drawn, and the theme's shadow is put back behind them; the page stays opaque. A provider of ours rounds the frame's bottom corners, which many themes leave square. Maximized, tiled and fullscreen windows are not cut.
+- **The desktop's habits** come from GTK's settings (`gtk-decoration-layout`, `gtk-titlebar-double-click`, `gtk-titlebar-right-click`). The window menu needs the event of the press itself, so the webview's right press is kept (`PRESS`).
+- Measured 2026-12-24 at 165 frames a second: 5 points of a core for GTK's own shadow and 1 to 2 for the corners, only while the page moves.
+
 ## Launch commands on Linux (LX-D5)
 
 - `launch.rs`: `--toggle-window`, `--play-pause`, `--next`, `--previous`, `--volume-up` and `--volume-down`, for a shortcut set in the desktop (list and examples: `docs/linux-build.md`). They run `hotkeys::run`, so a new `HotkeyAction` needs a command too (a test fails without one).

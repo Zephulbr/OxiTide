@@ -39,6 +39,25 @@ export interface HotkeyStatus {
   can_change: boolean;
   commands: Partial<Record<HotkeyAction, string>>;
 }
+/** Mirrors `config::TitleBar`: `auto` is OxiTide, and nobody on a tiling compositor. */
+export type TitleBarSetting = "auto" | "oxitide" | "system";
+export type CaptionButton = "minimize" | "maximize" | "close";
+export type BarClick = "none" | "maximize" | "minimize" | "menu";
+/** Mirrors `titlebar::WindowChrome`. `custom` is this UI's own bar; `none` a tiling compositor's
+ * window. `left` and `right` are the buttons at each end, in order. */
+export interface WindowChrome {
+  bar: "system" | "custom" | "none";
+  left: CaptionButton[];
+  right: CaptionButton[];
+  double_click: BarClick;
+  right_click: BarClick;
+  /** The maximize button reports its place for Windows' Snap Layouts. */
+  snap: boolean;
+  /** The user's choice where there is one (Linux). */
+  setting: TitleBarSetting | null;
+}
+export const WINDOW_CHROME_EVENT = "window_chrome";
+
 export const HOTKEY_STATUS_EVENT = "hotkey_status";
 
 /// The maximize button's box in CSS px; `right` is measured from the window's
@@ -2386,7 +2405,11 @@ export const api = {
   clearCache: () => invoke<void>("clear_cache"),
   getConfigProblem: () => invoke<ConfigProblem | null>("get_config_problem"),
   openConfigFolder: () => invoke<void>("open_config_folder"),
-  getCustomTitlebar: () => invoke<boolean>("get_custom_titlebar"),
+  /** Who draws the title bar, and how; changes follow as `window_chrome` events (Linux). */
+  getWindowChrome: () => invoke<WindowChrome>("get_window_chrome"),
+  /** Linux: from the next start on. */
+  setTitleBar: (titleBar: TitleBarSetting) => invoke<void>("set_title_bar", { titleBar }),
+  showWindowMenu: () => invoke<void>("show_window_menu"),
   setSnapTarget: (target: SnapTarget | null) => invoke<void>("set_snap_target", { target }),
   getLogsDir: () => invoke<string>("get_logs_dir"),
   openLogsFolder: () => invoke<void>("open_logs_folder"),

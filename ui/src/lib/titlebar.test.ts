@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { isDragTarget, TITLEBAR_HEIGHT } from "./titlebar";
+import type { WindowChrome } from "./api";
+import { applyWindowChrome, isDragTarget, TITLEBAR_HEIGHT } from "./titlebar";
 
 function el(html: string): HTMLElement {
   const host = document.createElement("div");
@@ -34,5 +35,39 @@ describe("isDragTarget", () => {
   it("rejects non-element targets", () => {
     expect(isDragTarget(null, 5)).toBe(false);
     expect(isDragTarget(window, 5)).toBe(false);
+  });
+});
+
+describe("applyWindowChrome", () => {
+  const bar: WindowChrome = {
+    bar: "custom",
+    left: [],
+    right: ["minimize", "maximize", "close"],
+    double_click: "maximize",
+    right_click: "menu",
+    snap: false,
+    setting: "auto",
+  };
+
+  it("tells the stylesheets how much of each corner the buttons take", () => {
+    const root = document.createElement("div");
+    applyWindowChrome(root, bar);
+    expect(root.dataset.chrome).toBe("custom");
+    expect(root.dataset.captionLeft).toBe("false");
+    expect(root.style.getPropertyValue("--caption-right")).toBe("138px");
+    applyWindowChrome(root, { ...bar, left: ["close"], right: [] });
+    expect(root.dataset.captionLeft).toBe("true");
+    expect(root.style.getPropertyValue("--caption-left")).toBe("46px");
+    expect(root.style.getPropertyValue("--caption-right")).toBe("0px");
+  });
+
+  it("leaves no band where the system draws the bar or nobody does", () => {
+    const root = document.createElement("div");
+    applyWindowChrome(root, bar);
+    for (const other of ["system", "none"] as const) {
+      applyWindowChrome(root, { ...bar, bar: other });
+      expect(root.dataset.chrome).toBeUndefined();
+      expect(root.style.getPropertyValue("--caption-right")).toBe("0px");
+    }
   });
 });

@@ -119,6 +119,7 @@ libc = "0.2"
 drm = "0.15"
 gdk-sys = "0.18"
 glib = "0.18"
+gtk = "0.18"
 webkit2gtk = "2.0"
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
 mpris-server = { version = "0.10", default-features = false, features = ["tokio"] }

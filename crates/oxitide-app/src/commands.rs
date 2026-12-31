@@ -30,7 +30,7 @@ use crate::artwork::PaletteDto;
 use crate::config::{
     clamp_catjam_scale, clamp_queue_width, CatjamCoat, Config, CoverShape, Density, DynamicColor,
     InstrumentTone, ModeLook, PanelStyle, QualityDisplay, RackConfig, SidebarRecordFade,
-    SidebarRecordSize, SourcesConfig, Theme, Typeface, UiMode,
+    SidebarRecordSize, SourcesConfig, Theme, TitleBar, Typeface, UiMode,
 };
 use crate::library::admin::{self, on_plain_thread, BackupsDto, DeletePlanDto, NoticesDto, Origin};
 use crate::library::earlier::{self, EarlierDto};
@@ -5986,10 +5986,31 @@ pub async fn analyze_cover(
     service.palette(&uuid, theme).await.map(PaletteDto::from)
 }
 
-/// Whether the window runs undecorated with the UI's own caption buttons.
+/// Who draws the title bar, and how the UI's one looks and behaves. A sync command, so it
+/// runs on the main thread, where GTK's settings are. Changes follow as `window_chrome`.
 #[tauri::command]
-pub fn get_custom_titlebar() -> bool {
-    crate::titlebar::custom()
+pub fn get_window_chrome(state: State<'_, AppState>) -> crate::titlebar::WindowChrome {
+    crate::titlebar::chrome(state.config().ui.title_bar)
+}
+
+/// Who draws the title bar (Linux), from the next start on.
+#[tauri::command]
+pub fn set_title_bar(state: State<'_, AppState>, title_bar: TitleBar) -> Result<(), String> {
+    let mut config = state.config();
+    config.ui.title_bar = title_bar;
+    config.save()?;
+    state.set_config(config);
+    Ok(())
+}
+
+/// The window manager's own menu, for a right click on the UI's title bar (Linux). A sync
+/// command: GTK's main thread.
+#[tauri::command]
+pub fn show_window_menu(window: tauri::WebviewWindow) {
+    #[cfg(target_os = "linux")]
+    crate::linux::chrome::show_menu(&window);
+    #[cfg(not(target_os = "linux"))]
+    let _ = window;
 }
 
 /// Where the UI's maximize button is, for the Snap Layouts overlay; `None`
@@ -6537,6 +6558,7 @@ mod tests {
         "set_sidebar_record_fade",
         "set_player_bar_style",
         "set_queue_style",
+        "set_title_bar",
         "set_smtc",
         "set_discord",
         "set_close_to_tray",
@@ -6554,7 +6576,9 @@ mod tests {
         "rename_remote_device",
         "revoke_remote_device",
         "resolve_remote_pair_request",
-        "get_custom_titlebar",
+        // GTK: main thread only.
+        "get_window_chrome",
+        "show_window_menu",
         "set_snap_target",
         "get_update_support",
         "set_update_check_on_start",

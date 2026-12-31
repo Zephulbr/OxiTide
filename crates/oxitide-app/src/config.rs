@@ -667,6 +667,17 @@ pub enum PanelStyle {
     Floating,
 }
 
+/// Who draws the title bar on Linux (LX-D10). `Auto` is OxiTide, and nobody on a tiling
+/// compositor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TitleBar {
+    #[default]
+    Auto,
+    Oxitide,
+    System,
+}
+
 /// The jamming cat's coat (CatJam, CJ-D12); mirrors `COAT_IDS` in
 /// `ui/src/lib/catjamSprite.ts`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -734,6 +745,8 @@ pub struct UiConfig {
     pub queue_width: u32,
     pub player_bar_style: PanelStyle,
     pub queue_style: PanelStyle,
+    /// Linux: who draws the title bar, from the next start on.
+    pub title_bar: TitleBar,
     /// Launch the window in the mini player (spec MP-D7); default off.
     pub start_in_mini: bool,
     pub oneko: bool,
@@ -915,6 +928,7 @@ impl Default for UiConfig {
             queue_width: 320,
             player_bar_style: PanelStyle::Docked,
             queue_style: PanelStyle::Docked,
+            title_bar: TitleBar::Auto,
             start_in_mini: false,
             oneko: false,
             catjam: false,
@@ -1372,6 +1386,7 @@ mod tests {
                 queue_width: 320,
                 player_bar_style: PanelStyle::Floating,
                 queue_style: PanelStyle::Floating,
+                title_bar: TitleBar::System,
                 start_in_mini: false,
                 oneko: true,
                 catjam: true,

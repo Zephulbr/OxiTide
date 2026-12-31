@@ -19,7 +19,7 @@ export interface SettingEntry extends EntryText {
   id: string;
   tab: SettingsTab;
   en: EntryText;
-  needs?: "rack" | "notRack" | "studio" | "exclusive";
+  needs?: "rack" | "notRack" | "studio" | "exclusive" | "titleBar";
 }
 
 export interface SearchContext {
@@ -27,6 +27,8 @@ export interface SearchContext {
   /// Studio mode (`instrument`): its Tone row is on the page.
   studio: boolean;
   exclusive: boolean;
+  /// The title bar is a choice here (Linux).
+  titleBar: boolean;
 }
 
 type Text = (tr: (key: MessageKey, params?: Record<string, string>) => string) => string;
@@ -82,6 +84,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   e("language", "appearance", "settings.section.languageAndText", "settings.language.label", "settings.keywords.language"),
   e("typeface", "appearance", "settings.section.languageAndText", "settings.typeface.label", "settings.keywords.typeface"),
   e("zoom", "appearance", "settings.section.languageAndText", "settings.zoom.label", "settings.keywords.zoom"),
+  e("title-bar", "appearance", "settings.section.windowLayout", "settings.titleBar.label", "settings.keywords.titleBar", "titleBar"),
   e("player-bar-style", "appearance", "settings.section.windowLayout", "settings.playerBarStyle.label", "settings.keywords.playerBarStyle", "notRack"),
   e("queue-style", "appearance", "settings.section.windowLayout", "settings.queueStyle.label", "settings.keywords.queueStyle", "notRack"),
   e("hover-panels", "appearance", "settings.section.windowLayout", "settings.hoverPanels.label", "settings.keywords.hoverPanels", "notRack"),
@@ -185,6 +188,7 @@ function visible(entry: SettingEntry, ctx: SearchContext): boolean {
   if (entry.needs === "notRack") return !ctx.rack;
   if (entry.needs === "studio") return ctx.studio;
   if (entry.needs === "exclusive") return ctx.exclusive;
+  if (entry.needs === "titleBar") return ctx.titleBar;
   return true;
 }
 

@@ -89,8 +89,8 @@
   .pill {
     position: fixed;
     top: calc((var(--titlebar-h) - 22px) / 2);
-    /* Left of the three 46px caption buttons; under a dialog's overlay (10). */
-    right: calc(3 * 46px + 8px);
+    /* Left of the caption buttons (lib/titlebar.ts); under a dialog's overlay (10). */
+    right: calc(var(--caption-right, 0px) + 8px);
     z-index: 9;
     display: inline-flex;
     align-items: center;

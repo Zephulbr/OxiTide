@@ -2,5 +2,6 @@
 //! GTK, GDK and Wayland types stay in this folder (LX-D3).
 
 pub mod app_id;
+pub mod chrome;
 pub mod session;
 pub mod shortcuts;

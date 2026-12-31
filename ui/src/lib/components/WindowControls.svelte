@@ -1,17 +1,17 @@
 <script lang="ts">
-  // Caption buttons for the undecorated window (Windows; see lib/titlebar.ts).
-  // Pinned to the top-right corner over every shell. The maximize button has a
-  // native overlay on top of it (crates/oxitide-app/src/titlebar.rs) so Windows
+  // Caption buttons for the UI's own title bar (see lib/titlebar.ts), at the top corners over
+  // every shell. The desktop says which buttons there are, in which order and at which end
+  // (`chrome`): on Windows always the right. There the maximize button has a native overlay on top of it (crates/oxitide-app/src/titlebar.rs) so Windows
   // 11 can open Snap Layouts on hover; that overlay owns the pointer there, so
   // its hover/press/click arrive as `titlebar://snap` events instead of DOM
   // events. `maximizable` is false in the mini player (no maximize, no overlay).
   import { listen } from "@tauri-apps/api/event";
   import { t } from "../i18n.svelte";
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { api } from "../api";
+  import { api, type CaptionButton, type WindowChrome } from "../api";
   import Icon from "./Icon.svelte";
 
-  let { maximizable = true }: { maximizable?: boolean } = $props();
+  let { chrome, maximizable = true }: { chrome: WindowChrome; maximizable?: boolean } = $props();
 
   const win = getCurrentWindow();
   let maximized = $state(false);
@@ -54,11 +54,11 @@
     };
   });
 
-  // Tell Rust where the maximize button is (right-anchored, so window resizes
+  // Tell Rust where the maximize button is (Windows) (right-anchored, so window resizes
   // keep it aligned); hide the overlay whenever the button is gone.
   $effect(() => {
     const button = maxButton;
-    if (!maximizable || !button) return;
+    if (!chrome.snap || !maximizable || !button) return;
     const report = () => {
       const r = button.getBoundingClientRect();
       void api
@@ -75,11 +75,16 @@
   });
 </script>
 
-<div class="window-controls" role="group" aria-label={t("window.controls")}>
-  <button class="cap" onclick={() => void win.minimize()} aria-label={t("window.minimize")} title={t("window.minimize")}>
-    <Icon name="minus" size={16} />
-  </button>
-  {#if maximizable}
+{#snippet button(kind: CaptionButton)}
+  {#if kind === "minimize"}
+    <button class="cap" onclick={() => void win.minimize()} aria-label={t("window.minimize")} title={t("window.minimize")}>
+      <Icon name="minus" size={16} />
+    </button>
+  {:else if kind === "close"}
+    <button class="cap close" onclick={() => void win.close()} aria-label={t("window.close")} title={t("window.close")}>
+      <Icon name="x" size={17} />
+    </button>
+  {:else if maximizable}
     <button
       class="cap"
       class:hover={snapHover}
@@ -92,18 +97,28 @@
       <Icon name={maximized ? "copy" : "square"} size={maximized ? 14 : 13} />
     </button>
   {/if}
-  <button class="cap close" onclick={() => void win.close()} aria-label={t("window.close")} title={t("window.close")}>
-    <Icon name="x" size={17} />
-  </button>
-</div>
+{/snippet}
+
+{#each ["left", "right"] as const as side (side)}
+  {#if chrome[side].length > 0}
+    <div class="window-controls {side}" role="group" aria-label={t("window.controls")}>
+      {#each chrome[side] as kind (kind)}{@render button(kind)}{/each}
+    </div>
+  {/if}
+{/each}
 
 <style>
   .window-controls {
     position: fixed;
     top: 0;
-    right: 0;
     z-index: 1000; /* over dialogs and toasts: the window stays closable */
     display: flex;
+  }
+  .left {
+    left: 0;
+  }
+  .right {
+    right: 0;
   }
   .cap {
     display: grid;
