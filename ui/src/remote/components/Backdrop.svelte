@@ -1,44 +1,23 @@
 <script lang="ts">
   import { art } from "../convert";
+  import { Turns } from "../turns.svelte";
 
   /// The Atmosphere room behind every page: the current cover, heavily
   /// blurred and slowly drifting, under the shared scrim. Two layers
   /// crossfade on track change; the next image is preloaded first.
-  let { cover }: { cover: string | null } = $props();
+  let {
+    cover,
+    /// Another one covers it: it stands still, and is not drawn.
+    hidden = false,
+  }: { cover: string | null; hidden?: boolean } = $props();
 
-  let layers = $state<[string, string]>(["", ""]);
-  let active = $state<0 | 1>(0);
-  let token = 0;
-
-  $effect(() => {
-    const url = art(cover, 320);
-    if (url === layers[active]) return;
-    const next = active === 0 ? 1 : 0;
-    const mine = ++token;
-    const apply = () => {
-      if (mine !== token) return;
-      layers[next] = url;
-      active = next;
-    };
-    if (!url) {
-      apply();
-      return;
-    }
-    const img = new Image();
-    img.onload = apply;
-    img.onerror = apply;
-    img.src = url;
-    return () => {
-      img.onload = null;
-      img.onerror = null;
-    };
-  });
+  const pictures = new Turns(() => art(cover, 320));
 </script>
 
-<div class="backdrop" aria-hidden="true">
+<div class="backdrop" class:hidden aria-hidden="true">
   {#each [0, 1] as i (i)}
-    {#if layers[i]}
-      <img class:active={active === i} src={layers[i]} alt="" draggable="false" />
+    {#if pictures.layers[i]}
+      <img class:active={pictures.active === i} src={pictures.layers[i]} alt="" draggable="false" />
     {/if}
   {/each}
   <div class="glow"></div>
@@ -52,6 +31,12 @@
     overflow: hidden;
     pointer-events: none;
     background: linear-gradient(160deg, var(--room-top), var(--bg));
+  }
+  .hidden {
+    visibility: hidden;
+  }
+  .hidden img {
+    animation-play-state: paused;
   }
   img {
     position: absolute;

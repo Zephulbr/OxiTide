@@ -12,6 +12,11 @@
   import { clock, nextRepeat, qualityBadges, REMOTE_FADE_MS } from "../nowPlaying";
   import { hrefFor } from "../routes";
 
+  let {
+    /// The player is open. Closed, it is drawn all the same, but has nothing to say.
+    shown = true,
+  }: { shown?: boolean } = $props();
+
   const { store, api, actions } = useRemote();
 
   const playback = $derived(store.state);
@@ -105,7 +110,7 @@
 
   // One-time hint for the swipe (it replaces the old volume bar).
   $effect(() => {
-    if (!current) return;
+    if (!current || !shown) return;
     try {
       if (localStorage.getItem("oxi.volumeHint")) return;
       localStorage.setItem("oxi.volumeHint", "1");
@@ -131,7 +136,7 @@
     <Icon name="disc-3" size={40} />
     <p>{t("np.nothing")}</p>
     <a class="pill primary" href="#/home">{t("np.browse")}</a>
-    <a class="pill" href="#/search">{t("tab.search")}</a>
+    <a class="pill" href="#/explore">{t("feed.explore")}</a>
   </div>
 {:else}
   <section class="np" aria-label={t("np.label")}>
@@ -332,15 +337,15 @@
     color: var(--text-muted);
     text-align: center;
   }
-  /* The screen above the tab bar: the artwork takes what the controls leave, so
-     none of them ends up behind the bar on a short phone. */
+  /* The player under its header: the artwork takes what the controls leave, so
+     none of them ends up off the screen on a short phone. */
   .np {
     display: flex;
     flex-direction: column;
     gap: 14px;
-    min-height: calc(100vh - var(--remote-tabbar) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-    min-height: calc(100dvh - var(--remote-tabbar) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-    padding: 16px var(--remote-gutter) 12px;
+    height: 100%;
+    overflow-y: auto;
+    padding: 8px var(--remote-gutter) calc(12px + env(safe-area-inset-bottom));
     max-width: 560px;
     margin: 0 auto;
   }

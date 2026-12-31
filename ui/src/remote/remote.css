@@ -1,17 +1,53 @@
-/* Phone remote base (Track 11). Atmosphere look with the default accent;
-   semantic tokens only (never --dyn-* or Rack tokens). */
+/* Phone remote base (Track 11; second version: RM2, spec
+   2026-12-31-oxitide-phone-remote-2-design.md). Atmosphere look with the
+   default accent; semantic tokens only (never --dyn-* or Rack tokens). */
 
 :root {
-  --remote-tabbar: 60px;
-  --remote-minibar: 64px;
   --remote-gutter: 16px;
   --remote-touch: 44px;
+  /* What the tabs and the small player take at the bottom (`dock.ts` has
+     their measures), and the room a page leaves under its last row. */
+  --remote-bottom: 166px;
+  --remote-page-end: calc(var(--remote-bottom) + 24px + env(safe-area-inset-bottom));
+
+  /* The phone's glass (RM2-D3): the page behind, blurred, with its range
+     narrowed, so that a white sleeve can't wash the text out and a dark page
+     still leaves the glass a little lighter than itself. */
+  --remote-frost: blur(18px) saturate(2) contrast(0.68) brightness(0.66);
+  --remote-glass: color-mix(in srgb, var(--accent) 7%, var(--glass-fill));
+  /* A little clearer: the tabs carry icons only. */
+  --remote-glass-thin: color-mix(in srgb, var(--accent) 6%, rgba(23, 18, 14, 0.36));
+  /* Without blur nothing may show through. */
+  --remote-glass-solid: color-mix(in srgb, var(--accent) 9%, var(--bg));
+  /* The light on it, from above. */
+  --remote-spark: rgba(255, 240, 225, 0.13);
+  --remote-sheen: rgba(255, 240, 225, 0.09);
+  /* How much of a cover's colours glows in the glass beside it. */
+  --remote-pour: 0.86;
+  --remote-key-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.22), transparent 54%, rgb(0 0 0 / 0.1));
+  --remote-key-lift:
+    inset 0 1px 0 rgba(255, 255, 255, 0.44), 0 1px 1px rgb(0 0 0 / 0.36), 0 2px 6px rgb(0 0 0 / 0.3);
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Readable, not finished: the light look is tuned on the phone (RM2-D33). */
+[data-theme="light"] {
+  --remote-frost: blur(18px) saturate(1.7) contrast(0.6) brightness(1.24);
+  --remote-glass-thin: color-mix(in srgb, var(--accent) 5%, rgba(250, 246, 240, 0.66));
+  --remote-spark: rgba(255, 255, 255, 0.8);
+  --remote-sheen: rgba(255, 255, 255, 0.5);
+  --remote-pour: 0.3;
+}
+
 * {
   box-sizing: border-box;
+}
+
+html {
+  /* Past the end, sideways or down, is a swipe of ours: never the browser's Back or its reload. Firefox takes this
+     from the root element only. */
+  overscroll-behavior: none;
 }
 
 html,
@@ -30,7 +66,15 @@ body {
     radial-gradient(120% 60% at 50% 0%, var(--room-top), transparent 70%),
     var(--bg);
   background-attachment: fixed;
-  overscroll-behavior-y: none;
+  /* A finger that rests or drags means something here; it never marks text. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+input {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 button {
@@ -114,6 +158,157 @@ h3 {
   fill: currentColor;
 }
 
+/* Glass that floats over the page: the tabs, the small player. `--spot` is
+   where the light falls on its upper edge. */
+.glass {
+  border: 1px solid transparent;
+  background:
+    radial-gradient(60px 30px at var(--spot, 50%) 0, var(--remote-spark), transparent) padding-box,
+    linear-gradient(180deg, var(--remote-sheen), transparent 46%) padding-box,
+    linear-gradient(var(--fill, var(--remote-glass)), var(--fill, var(--remote-glass))) padding-box,
+    var(--edge-lit) border-box;
+  -webkit-backdrop-filter: var(--remote-frost);
+  backdrop-filter: var(--remote-frost);
+  box-shadow: var(--shadow-glass);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    --fill: var(--remote-glass-solid) !important;
+  }
+}
+
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .glass {
+    --fill: var(--remote-glass-solid) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  .glass {
+    border-color: var(--text);
+  }
+}
+
+/* What you press is a raised key, lit from above; pressed, it goes down. */
+.key {
+  background: var(--surface-key);
+  box-shadow: var(--shadow-raised);
+  transition:
+    transform var(--dur-micro) var(--ease-enter),
+    box-shadow var(--dur-micro) var(--ease-enter);
+}
+
+.key:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.key.primary {
+  color: var(--on-accent);
+  background: var(--remote-key-sheen), var(--accent);
+  box-shadow: var(--remote-key-lift);
+}
+
+.key.round {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--remote-touch);
+  height: var(--remote-touch);
+  border-radius: 50%;
+}
+
+.key.round:focus-visible {
+  border-radius: 50%;
+}
+
+/* What you slide along or choose in is a well; the plate in it is what is
+   chosen. */
+.well {
+  background: var(--well-deep);
+  box-shadow:
+    inset 0 1px 3px var(--inset-deep),
+    inset 0 0 0 1px var(--line),
+    0 1px 0 var(--lip);
+}
+
+.plate {
+  background:
+    linear-gradient(color-mix(in srgb, var(--accent) 16%, transparent), color-mix(in srgb, var(--accent) 16%, transparent)),
+    var(--surface-raised);
+  box-shadow: var(--shadow-raised);
+}
+
+/* Two or three choices side by side. */
+.seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+}
+
+.seg button {
+  position: relative;
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text-muted);
+}
+
+/* The finger gets 44. */
+.seg button::after {
+  content: "";
+  position: absolute;
+  inset: -3px 0;
+}
+
+.seg button.plate {
+  color: var(--text);
+}
+
+/* A row of choices that scrolls by itself. */
+.chips {
+  display: flex;
+  gap: 8px;
+  margin: 0 calc(-1 * var(--remote-gutter)) 4px;
+  padding: 4px var(--remote-gutter) 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
+  scrollbar-width: none;
+}
+
+.chips::-webkit-scrollbar {
+  display: none;
+}
+
+.chips > * {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.chips > *::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+
+.chips > .primary {
+  color: var(--on-accent);
+}
+
 /* Pill actions (Play / Shuffle / Retry). */
 .pill {
   display: inline-flex;
@@ -139,7 +334,7 @@ h3 {
 }
 
 .page {
-  padding: 12px var(--remote-gutter) 24px;
+  padding: calc(12px + env(safe-area-inset-top)) var(--remote-gutter) var(--remote-page-end);
 }
 
 .page-head {

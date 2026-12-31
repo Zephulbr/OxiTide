@@ -1,66 +1,51 @@
 <script lang="ts">
-  import { withoutVideoLinks } from "../../lib/pageLinks";
   import Loader from "../components/Loader.svelte";
   import Sections from "../components/Sections.svelte";
+  import TileGrid from "../components/TileGrid.svelte";
   import { useRemote } from "../context";
+  import { mixTile } from "../convert";
   import { t } from "../i18n.svelte";
+  import type { HomeFeed } from "../routes";
 
-  let { source }: { source: "home" | "explore" | "foryou" } = $props();
+  /// Home, with its three lists (RM2-D23). Which one is chosen is part of the address, but no step of Back.
+  let { source }: { source: HomeFeed } = $props();
   const { api } = useRemote();
 
-  const TABS = [
+  const LISTS = [
     { id: "home", label: "tab.home" },
     { id: "foryou", label: "feed.forYou" },
-    { id: "explore", label: "feed.explore" },
     { id: "mixes", label: "library.mixes" },
   ] as const;
-
-  async function load() {
-    if (source === "home") return api.getHome();
-    if (source === "foryou") return api.getForYou();
-    return withoutVideoLinks(await api.getExplore());
-  }
 </script>
 
 <div class="page">
   <nav class="chips" aria-label={t("feed.browse")}>
-    {#each TABS as tab (tab.id)}
-      <a href={`#/${tab.id}`} class:active={tab.id === source} aria-current={tab.id === source ? "page" : undefined}>
-        {t(tab.label)}
+    {#each LISTS as list (list.id)}
+      <a
+        class="key"
+        href={`#/${list.id}`}
+        class:primary={list.id === source}
+        aria-current={list.id === source ? "page" : undefined}
+      >
+        {t(list.label)}
       </a>
     {/each}
   </nav>
-  <Loader {load} key={source}>
-    {#snippet children(sections)}
-      <Sections {sections} />
-    {/snippet}
-  </Loader>
+  {#if source === "mixes"}
+    <Loader load={api.getFavoriteMixes}>
+      {#snippet children(mixes)}
+        {#if mixes.length === 0}
+          <p class="muted">{t("mixes.empty")}</p>
+        {:else}
+          <TileGrid tiles={mixes.map(mixTile)} label={t("filter.mixes")} />
+        {/if}
+      {/snippet}
+    </Loader>
+  {:else}
+    <Loader load={() => (source === "home" ? api.getHome() : api.getForYou())} key={source}>
+      {#snippet children(sections)}
+        <Sections {sections} />
+      {/snippet}
+    </Loader>
+  {/if}
 </div>
-
-<style>
-  .chips {
-    display: flex;
-    gap: 8px;
-    overflow-x: auto;
-    margin: 0 calc(-1 * var(--remote-gutter)) 4px;
-    padding: 4px var(--remote-gutter);
-    scrollbar-width: none;
-  }
-  .chips a {
-    flex: none;
-    min-height: 36px;
-    display: inline-flex;
-    align-items: center;
-    padding: 0 14px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    color: var(--text-muted);
-    font-weight: 600;
-    font-size: 14px;
-  }
-  .chips a.active {
-    border-color: transparent;
-    background: var(--accent);
-    color: var(--on-accent);
-  }
-</style>

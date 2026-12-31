@@ -4,11 +4,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RemoteCastDevice, RemoteState } from "../lib/api";
 import { RemoteActions } from "./actions.svelte";
 import { remoteApi, type RemoteApi } from "./api";
-import MiniBar from "./components/MiniBar.svelte";
 import Sheet from "./components/Sheet.svelte";
-import { REMOTE_KEY } from "./context";
+import SmallPlayer from "./components/SmallPlayer.svelte";
+import { FRAME_KEY, REMOTE_KEY } from "./context";
+import { Nav } from "./nav.svelte";
 import NowPlaying from "./pages/NowPlaying.svelte";
 import { RemoteError, type Call } from "./rpc";
+import { Shell } from "./shell";
 import { RemoteStore } from "./store.svelte";
 
 const DEVICES: RemoteCastDevice[] = [
@@ -241,10 +243,12 @@ describe("the phone while the PC casts", () => {
     expect(actions.toast).toBe("Couldn't stop playback on the device.");
   });
 
-  it("shows the device on the mini bar in the artist's place", () => {
+  it("shows the device on the small player in the artist's place", () => {
     const { store, context } = setup();
     store.applyState(remoteState({ castDevice: "Den" }), true);
-    render(MiniBar, { context });
+    context.set(FRAME_KEY, { nav: new Nav(), shell: new Shell() });
+    const props = { track: store.state!.current!, onnear: () => {}, onsettle: () => {} };
+    render(SmallPlayer, { props, context });
     expect(screen.getByText("Playing on Den")).toBeTruthy();
     expect(screen.queryByText("A")).toBeNull();
   });

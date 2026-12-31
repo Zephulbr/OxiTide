@@ -4,7 +4,7 @@ import { fromHistory, fromPageItem, fromTrack, toPageInput, toQueueItem } from "
 import { clock, nextRepeat, qualityBadges, stepVolume, volumeFromDrag } from "./nowPlaying";
 import { QUEUE_PAGE, QueueCache } from "./queueCache";
 import { dropIndex, rowOnScreen, scrollTopFor, visibleRange } from "./queueDrag";
-import { hrefFor, parseHash, routeForItem, tabFor, type RemoteRoute } from "./routes";
+import { hrefFor, parseHash, routeForItem, TABS, tabFor, tabIn, type RemoteRoute } from "./routes";
 
 describe("queue cache", () => {
   it("drops pages when the revision or length changes", () => {
@@ -42,12 +42,12 @@ describe("queue drag and window", () => {
     expect(scrollTopFor(0, 64, 20)).toBe(0);
   });
 
-  it("tells whether a row is on screen above the dock", () => {
-    // List at 100px, 800px window, 124px dock: rows show between 0 and 676.
-    expect(rowOnScreen(5, 64, 100, 0, 800, 124)).toBe(true);
-    expect(rowOnScreen(9, 64, 100, 0, 800, 124)).toBe(false);
-    expect(rowOnScreen(5, 64, 100, 1000, 800, 124)).toBe(false);
-    expect(rowOnScreen(20, 64, 100, 1000, 800, 124)).toBe(true);
+  it("tells whether a row is on screen", () => {
+    // The list starts at 100px in a scroller of 676px.
+    expect(rowOnScreen(5, 64, 100, 0, 676)).toBe(true);
+    expect(rowOnScreen(9, 64, 100, 0, 676)).toBe(false);
+    expect(rowOnScreen(5, 64, 100, 1000, 676)).toBe(false);
+    expect(rowOnScreen(20, 64, 100, 1000, 676)).toBe(true);
   });
 });
 
@@ -90,15 +90,25 @@ describe("routes", () => {
     expect(routeForItem(item("MIX", "m1"))).toEqual({ name: "mix", id: "m1" });
     expect(routeForItem(item("ARTIST", "3"))).toEqual({ name: "artist", id: 3 });
     expect(routeForItem(item("TRACK", "5"))).toBeNull();
-    expect(tabFor({ name: "album", id: 1 })).toBe("library");
-    expect(tabFor({ name: "explore" })).toBe("home");
+  });
+
+  it("knows the tab a page opened by its address lies over", () => {
+    expect(tabFor({ name: "favorites", kind: "albums" })).toBe("#/library");
+    expect(tabFor({ name: "playlists", folder: "root" })).toBe("#/library");
+    expect(tabFor({ name: "local-artist", id: "x" })).toBe("#/library");
+    expect(tabFor({ name: "page", path: "pages/genre_jazz", title: "Jazz" })).toBe("#/explore");
+    expect(tabFor({ name: "history" })).toBe("#/library");
+    expect(TABS.map((tab) => tabIn(parseHash(`#/${tab}`)))).toEqual([...TABS]);
+    // Search is part of Explore, and Home has three lists.
+    expect(tabIn({ name: "search" })).toBe("explore");
+    expect(tabIn({ name: "mixes" })).toBe("home");
+    expect(tabIn({ name: "album", id: 1 })).toBeNull();
   });
 
   it("opens page links, whatever row they sit in", () => {
     const link: PageItem = { id: "", title: "Jazz", item_type: "PAGE_LINKS", api_path: "pages/genre_jazz" };
     expect(routeForItem(link)).toEqual({ name: "page", path: "pages/genre_jazz", title: "Jazz" });
     expect(routeForItem({ ...link, api_path: "users/1" })).toBeNull();
-    expect(tabFor({ name: "page", path: "pages/genre_jazz", title: "Jazz" })).toBe("home");
   });
 });
 

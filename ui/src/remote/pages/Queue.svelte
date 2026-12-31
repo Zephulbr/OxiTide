@@ -13,8 +13,10 @@
   const { store, api, actions } = useRemote();
 
   const ROW = 64;
-  let scrollY = $state(0);
-  let innerHeight = $state(800);
+  /// The queue scrolls inside the player.
+  let scroller = $state<HTMLElement | null>(null);
+  let scrolled = $state(0);
+  let view = $state(800);
   let list = $state<HTMLOListElement | null>(null);
   let listTop = $state(0);
   let drag = $state<{ from: number; startY: number; dy: number } | null>(null);
@@ -24,33 +26,15 @@
   const currentId = $derived(store.state?.current?.trackId ?? null);
   const playing = $derived(store.state?.playing ?? false);
 
-  /// The list's top in page coordinates. Summed offsets, not the bounding
-  /// box: the page flies in with a transform when it opens.
-  function pageTop(el: HTMLElement): number {
-    let top = 0;
-    for (let node: HTMLElement | null = el; node; node = node.offsetParent as HTMLElement | null) {
-      top += node.offsetTop;
-    }
-    return top;
-  }
-
+  // The scroller is what the list's offset counts from.
   $effect(() => {
     void total;
-    if (list) listTop = pageTop(list);
+    if (list) listTop = list.offsetTop;
   });
-
-  /// Height of the dock (mini bar + tab bar) over the bottom of the window.
-  function dockHeight(): number {
-    const style = getComputedStyle(document.documentElement);
-    return (
-      (parseFloat(style.getPropertyValue("--remote-tabbar")) || 0) +
-      (parseFloat(style.getPropertyValue("--remote-minibar")) || 0)
-    );
-  }
 
   function scrollToRow(index: number, smooth: boolean) {
     const top = scrollTopFor(index, ROW, listTop);
-    window.scrollTo({ top, behavior: smooth && motion(1) > 0 ? "smooth" : "auto" });
+    scroller?.scrollTo?.({ top, behavior: smooth && motion(1) > 0 ? "smooth" : "auto" });
   }
 
   // Open on the current track (like the desktop queue rail); afterwards
@@ -61,13 +45,14 @@
     const index = currentIndex;
     const id = currentId;
     const top = listTop;
-    if (!list || index === null || top === 0) return;
+    const node = scroller;
+    if (!list || !node || index === null || top === 0) return;
     untrack(() => {
       if (followed === null) scrollToRow(index, false);
       else if (
         (index !== followed.index || id !== followed.id) &&
         drag === null &&
-        rowOnScreen(followed.index, ROW, top, window.scrollY, window.innerHeight, dockHeight())
+        rowOnScreen(followed.index, ROW, top, node.scrollTop, node.clientHeight)
       ) {
         scrollToRow(index, true);
       }
@@ -75,7 +60,7 @@
     });
   });
 
-  const range = $derived(visibleRange(scrollY - listTop, innerHeight, ROW, total));
+  const range = $derived(visibleRange(scrolled - listTop, view || 800, ROW, total));
   const rows = $derived.by(() => {
     void store.queueVersion;
     const out: number[] = [];
@@ -123,9 +108,12 @@
   }
 </script>
 
-<svelte:window bind:scrollY bind:innerHeight />
-
-<div class="page">
+<div
+  class="page scroller"
+  bind:this={scroller}
+  bind:clientHeight={view}
+  onscroll={(event) => (scrolled = event.currentTarget.scrollTop)}
+>
   <header class="page-head">
     <h1>{t("tab.queue")}</h1>
     {#if currentIndex !== null}
@@ -191,6 +179,14 @@
 </div>
 
 <style>
+  .scroller {
+    position: relative;
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    padding: 8px var(--remote-gutter) calc(24px + env(safe-area-inset-bottom));
+  }
   .count {
     margin: -8px 0 8px;
   }

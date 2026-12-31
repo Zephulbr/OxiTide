@@ -57,6 +57,9 @@
     margin: 0 calc(-1 * var(--remote-gutter));
     padding: 0 var(--remote-gutter) 4px;
     scrollbar-width: none;
+    /* It scrolls by itself; a swipe between the tabs starts beside it. */
+    touch-action: pan-x pan-y;
+    overscroll-behavior-x: contain;
   }
   .scroller::-webkit-scrollbar {
     display: none;

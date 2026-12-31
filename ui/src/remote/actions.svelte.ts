@@ -41,6 +41,11 @@ export class RemoteActions {
   private favoritesLoaded = false;
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private playlists: Playlist[] | null = null;
+  /// Opens an address of this page, and goes back one page. The shell puts its own in their place.
+  go = (href: string) => {
+    location.hash = href.slice(1);
+  };
+  back = () => history.back();
 
   constructor(readonly api: RemoteApi) {}
 
@@ -223,12 +228,12 @@ export class RemoteActions {
     const albumRoute: RemoteRoute | null =
       row.albumRoute ?? (row.albumId !== null ? { name: "album", id: row.albumId } : null);
     if (albumRoute !== null) {
-      items.push({ label: t("menu.goToAlbum"), icon: "disc-3", run: () => go(hrefFor(albumRoute)) });
+      items.push({ label: t("menu.goToAlbum"), icon: "disc-3", run: () => this.go(hrefFor(albumRoute)) });
     }
     const artistRoute: RemoteRoute | null =
       row.artistRoute ?? (row.artistId !== null ? { name: "artist", id: row.artistId } : null);
     if (artistRoute !== null) {
-      items.push({ label: t("menu.goToArtist"), icon: "music", run: () => go(hrefFor(artistRoute)) });
+      items.push({ label: t("menu.goToArtist"), icon: "music", run: () => this.go(hrefFor(artistRoute)) });
     }
     this.sheet = { title: row.title, subtitle: row.artist, items };
   }
@@ -353,8 +358,4 @@ export class RemoteActions {
       this.notify(t("cast.stopFailed"));
     }
   }
-}
-
-function go(href: string) {
-  location.hash = href.slice(1);
 }

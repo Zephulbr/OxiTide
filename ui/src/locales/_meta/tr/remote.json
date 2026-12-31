@@ -54,11 +54,6 @@
     "source": "3a786953",
     "draft": "f463b542"
   },
-  "tab.search": {
-    "status": "machine",
-    "source": "49c266ba",
-    "draft": "17233932"
-  },
   "tab.library": {
     "status": "machine",
     "source": "dc20b3d5",
@@ -429,6 +424,21 @@
     "source": "f51d1e92",
     "draft": "043fe0b5"
   },
+  "mini.track": {
+    "status": "machine",
+    "source": "71d5c520",
+    "draft": "71d5c520"
+  },
+  "player.close": {
+    "status": "machine",
+    "source": "d6dcc364",
+    "draft": "34c063b1"
+  },
+  "player.show": {
+    "status": "machine",
+    "source": "cefc30c0",
+    "draft": "d8cfcf13"
+  },
   "queue.clearTitle": {
     "status": "machine",
     "source": "f250896f",
@@ -456,8 +466,8 @@
   },
   "queue.empty": {
     "status": "machine",
-    "source": "5db98180",
-    "draft": "c8dab47d"
+    "source": "28b23dae",
+    "draft": "ef9eff4e"
   },
   "queue.reorder": {
     "status": "machine",

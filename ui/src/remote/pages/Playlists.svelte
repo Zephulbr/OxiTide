@@ -14,7 +14,7 @@
   /// Playlists and folders, read-only (spec §2: no management from the phone).
   /// The filter covers this folder's entries (names), not nested folders.
   let { folder }: { folder: string } = $props();
-  const { api } = useRemote();
+  const { api, actions } = useRemote();
 
   let query = $state("");
   // Another folder starts unfiltered.
@@ -28,7 +28,7 @@
 <div class="page">
   <header class="page-head">
     {#if folder !== "root"}
-      <button class="icon-btn" aria-label={t("common.back")} onclick={() => history.back()}>
+      <button class="icon-btn" aria-label={t("common.back")} onclick={() => actions.back()}>
         <Icon name="chevron-left" size={22} />
       </button>
     {/if}

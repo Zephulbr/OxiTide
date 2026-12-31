@@ -142,6 +142,30 @@ describe("drags", () => {
     expect(hold).not.toHaveBeenCalled();
   });
 
+  it("keeps Chromium, and only that, from scrolling with a finger it took", () => {
+    const agent = vi.spyOn(navigator, "userAgent", "get");
+    agent.mockReturnValue("Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/148.0.0.0 Mobile Safari/537.36");
+    const touch = () => {
+      const event = new Event("touchmove", { bubbles: true, cancelable: true });
+      button.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    use(handlers());
+    send("pointerdown", 100, 100, 0);
+    expect(touch()).toBe(false);
+    send("pointermove", 130, 100, 16);
+    expect(touch()).toBe(true);
+    send("pointerup", 130, 100, 32);
+    expect(touch()).toBe(false);
+    stop?.();
+    agent.mockReturnValue("Mozilla/5.0 (Android 17; Mobile; rv:162.0) Gecko/162.0 Firefox/162.0");
+    use(handlers());
+    send("pointerdown", 100, 100, 100);
+    send("pointermove", 130, 100, 116);
+    expect(touch()).toBe(false);
+    agent.mockRestore();
+  });
+
   it("uses its newest handlers and stops when it is gone", () => {
     const before = handlers();
     const after = handlers();

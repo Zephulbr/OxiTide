@@ -36,7 +36,7 @@
 
 <div class="page">
   <header class="page-head">
-    <button class="icon-btn" aria-label={t("common.back")} onclick={() => history.back()}>
+    <button class="icon-btn" aria-label={t("common.back")} onclick={() => actions.back()}>
       <Icon name="chevron-left" size={22} />
     </button>
     <h1>{t("library.localArtists")}</h1>

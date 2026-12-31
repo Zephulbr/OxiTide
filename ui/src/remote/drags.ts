@@ -12,6 +12,12 @@ export interface Drags {
   hold?(start: Element): boolean;
 }
 
+/// Chromium makes a scroll of its own of a quick swipe even where `touch-action` forbids it, and drops every tap
+/// until that has run out, for up to a second and more. Refusing its touch events is the only way to keep it from
+/// that. Then it has to ask the page before each scroll starts, so the others are spared it.
+/// (No word boundary before the name: without a window it calls itself HeadlessChrome.)
+const flings = () => /Chrome\//.test(navigator.userAgent);
+
 /// Feeds one finger at a time to `handlers` (`use:drags={…}`). A second finger is ignored. The tap that ends a
 /// drag never reaches what is under it. What the browser may still do by itself is the element's `touch-action`.
 export function drags(node: HTMLElement, handlers: Drags): ActionReturn<Drags> {
@@ -84,6 +90,10 @@ export function drags(node: HTMLElement, handlers: Drags): ActionReturn<Drags> {
     if (now.hold && (resting || swallow)) event.preventDefault();
   };
   const native = (event: Event) => event.preventDefault();
+  const own = (event: Event) => {
+    if (taken && event.cancelable) event.preventDefault();
+  };
+  if (flings()) node.addEventListener("touchmove", own, { passive: false });
 
   node.addEventListener("pointerdown", down);
   node.addEventListener("pointermove", move);
@@ -106,6 +116,7 @@ export function drags(node: HTMLElement, handlers: Drags): ActionReturn<Drags> {
       node.removeEventListener("click", click, true);
       node.removeEventListener("contextmenu", menu);
       node.removeEventListener("dragstart", native);
+      node.removeEventListener("touchmove", own);
     },
   };
 }

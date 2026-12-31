@@ -4,24 +4,23 @@ export function dropIndex(from: number, deltaPx: number, rowHeight: number, tota
   return Math.max(0, Math.min(total - 1, from + moved));
 }
 
-/// The window scroll that brings row `index` near the top of the page, one
+/// The scroll that brings row `index` near the top of the list's scroller, one
 /// row of context above it (the desktop queue rail's `scrollToRow`).
 export function scrollTopFor(index: number, rowHeight: number, listTop: number): number {
   return Math.max(0, listTop + (index - 1) * rowHeight);
 }
 
-/// Whether row `index` is on screen: below the top of the window and above
-/// the dock (mini bar + tab bar) covering its bottom.
+/// Whether row `index` is on screen: between the top and the bottom of the
+/// list's scroller.
 export function rowOnScreen(
   index: number,
   rowHeight: number,
   listTop: number,
-  scrollY: number,
+  scrollTop: number,
   viewport: number,
-  dock: number,
 ): boolean {
-  const top = listTop + index * rowHeight - scrollY;
-  return top >= -rowHeight / 2 && top + rowHeight / 2 <= viewport - dock;
+  const top = listTop + index * rowHeight - scrollTop;
+  return top >= -rowHeight / 2 && top + rowHeight / 2 <= viewport;
 }
 
 /// The rendered window for a scroll position (with overscan rows).

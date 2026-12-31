@@ -11,6 +11,11 @@ export function localBrowsable(sources: readonly SourceInfo[] | null): boolean {
   return !!local && (local.state === "ready" || local.state === "unavailable");
 }
 
+/// What the tabs' pages were built from. A different answer means they are built again.
+export function sourcesKey(sources: readonly SourceInfo[]): string {
+  return sources.map((source) => `${source.key}:${source.state}`).join(" ");
+}
+
 /// TIDAL's pages are offered unless TIDAL is known to be off or signed out. With no
 /// answer from the PC the phone offers them, as it did before sources existed.
 export function tidalBrowsable(sources: readonly SourceInfo[] | null): boolean {

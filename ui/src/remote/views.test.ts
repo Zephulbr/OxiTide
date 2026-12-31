@@ -96,12 +96,30 @@ describe("state events for the same track", () => {
 });
 
 describe("Now Playing", () => {
-  it("leaves the queue to its tab", () => {
+  it("leaves the queue to the switch above it", () => {
     const { store, context } = setup({ getTrack: async (id) => track(id, "One") });
     store.applyState(remoteState(), true);
     render(NowPlaying, { context });
     expect(screen.getByRole("button", { name: "Lyrics" })).toBeTruthy();
     expect(document.querySelector('a[href="#/queue"]')).toBeNull();
+  });
+});
+
+describe("Home", () => {
+  it("has its three lists, and no Explore, which is a tab", async () => {
+    const mix = { id: "m1", title: "My Mix 1", sub_title: "A, B", images: null };
+    const { context } = setup({
+      getHome: async () => [{ title: "For the evening", kind: "ALBUM_LIST", items: [{ id: "5", title: "Loud", item_type: "ALBUM" }] }],
+      getFavoriteMixes: async () => [mix] as never,
+    });
+    const view = render(Feed, { props: { source: "home" }, context });
+    const lists = screen.getByRole("navigation");
+    expect([...lists.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["#/home", "#/foryou", "#/mixes"]);
+    expect(lists.querySelector("[aria-current]")?.textContent?.trim()).toBe("Home");
+    await screen.findByText("Loud");
+    await view.rerender({ source: "mixes" });
+    await screen.findByText("My Mix 1");
+    expect(screen.queryByText("Loud")).toBeNull();
   });
 });
 
@@ -128,7 +146,7 @@ describe("Explore", () => {
   // TIDAL sends genres and moods without artwork: they were blank, dead cards.
   it("shows genres as name tiles that open their page", async () => {
     const { context } = setup({ getExplore: async () => explore });
-    render(Feed, { props: { source: "explore" }, context });
+    render(Search, { context });
     const genres = await screen.findByRole("list", { name: "Genres" });
     expect([...genres.querySelectorAll("button")].map((b) => [b.textContent?.trim(), b.disabled])).toEqual([
       ["Hip-Hop", false],
@@ -138,9 +156,27 @@ describe("Explore", () => {
     expect(location.hash).toBe("#/page/genre_hip_hop/Hip-Hop");
   });
 
+  it("makes way for what you search, and is back at once when the box is empty", async () => {
+    const getExplore = vi.fn(async () => explore);
+    const list = { items: [], total: 0, limit: 20, offset: 0 };
+    const search = vi.fn(async () => ({ tracks: { ...list, items: [track(4, "Found")] }, albums: list, artists: list, playlists: list }));
+    const { context } = setup({ getExplore, search: search as never });
+    render(Search, { context });
+    const genres = await screen.findByRole("list", { name: "Genres" });
+    // The keyboard comes with a tap on the box, not with the tab.
+    expect(document.activeElement).toBe(document.body);
+    await fireEvent.input(screen.getByRole("searchbox"), { target: { value: "fou" } });
+    expect(genres.closest("[hidden]")).not.toBeNull();
+    await screen.findByText("Found");
+    await fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(genres.closest("[hidden]")).toBeNull();
+    expect(screen.queryByText("Found")).toBeNull();
+    expect(getExplore).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves out video pages and has no dead promotions", async () => {
     const { context } = setup({ getExplore: async () => explore });
-    render(Feed, { props: { source: "explore" }, context });
+    render(Search, { context });
     await screen.findByText("Genres");
     expect(screen.queryByText("Videos")).toBeNull();
     const hrefOf = (name: string) => screen.getByRole("link", { name }).getAttribute("href");

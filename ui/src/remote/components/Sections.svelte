@@ -21,7 +21,7 @@
 
   function openLink(item: PageItem): (() => void) | undefined {
     const route = routeForItem(item);
-    return route ? () => (location.hash = hrefFor(route).slice(1)) : undefined;
+    return route ? () => actions.go(hrefFor(route)) : undefined;
   }
 </script>
 

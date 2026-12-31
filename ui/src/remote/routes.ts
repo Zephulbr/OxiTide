@@ -142,20 +142,46 @@ export function routeForItem(item: PageItem): RemoteRoute | null {
   return null;
 }
 
-/// Which bottom tab a route belongs to.
-export function tabFor(route: RemoteRoute): "now" | "home" | "search" | "library" | "queue" {
+/// The three tabs (RM2-D4), in the order they lie beside each other.
+export const TABS = ["home", "explore", "library"] as const;
+export type Tab = (typeof TABS)[number];
+/// Home's lists.
+export const FEEDS = ["home", "foryou", "mixes"] as const;
+export type HomeFeed = (typeof FEEDS)[number];
+
+/// The tab whose own page a route is, or null for a page that opens over one. Browsing and search are one.
+export function tabIn(route: RemoteRoute): Tab | null {
   switch (route.name) {
-    case "now":
-    case "queue":
-    case "search":
-      return route.name;
     case "home":
-    case "explore":
     case "foryou":
     case "mixes":
-    case "page":
       return "home";
-    default:
+    case "explore":
+    case "search":
+      return "explore";
+    case "library":
       return "library";
+    default:
+      return null;
+  }
+}
+
+/// The address of the tab a page opened by its address lies over, since nothing says where it was opened from.
+export function tabFor(route: RemoteRoute): string {
+  switch (route.name) {
+    case "page":
+      return "#/explore";
+    case "history":
+    case "favorites":
+    case "playlists":
+    case "local-albums":
+    case "local-artists":
+    case "local-album":
+    case "local-artist":
+    case "local-mixes":
+    case "local-mix":
+      return "#/library";
+    default:
+      return `#/${tabIn(route) ?? "home"}`;
   }
 }

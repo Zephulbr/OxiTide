@@ -1,12 +1,16 @@
 <script lang="ts">
   import Icon from "../../lib/components/Icon.svelte";
   import type { SearchResults } from "../../lib/api";
+  import { withoutVideoLinks } from "../../lib/pageLinks";
+  import Loader from "../components/Loader.svelte";
+  import Sections from "../components/Sections.svelte";
   import Shelf from "../components/Shelf.svelte";
   import TrackRow from "../components/TrackRow.svelte";
   import { useRemote } from "../context";
   import { albumTile, artistTile, fromTrack, playlistTile } from "../convert";
   import { t } from "../i18n.svelte";
 
+  /// Browsing and search in one (RM2-D24): what you type takes the place of what there is to browse.
   const { api, actions, store } = useRemote();
 
   // Kept across visits so Back returns to the same results.
@@ -14,7 +18,6 @@
   let results = $state<SearchResults | null>(null);
   let error = $state("");
   let busy = $state(false);
-  let input = $state<HTMLInputElement | null>(null);
   let token = 0;
 
   $effect(() => {
@@ -45,10 +48,6 @@
     return () => clearTimeout(timer);
   });
 
-  $effect(() => {
-    if (!query) input?.focus();
-  });
-
   const tracks = $derived(results?.tracks.items.map(fromTrack) ?? []);
   const playingId = $derived(store.state?.current?.trackId ?? null);
 </script>
@@ -57,7 +56,6 @@
   <form class="box" role="search" onsubmit={(e) => e.preventDefault()}>
     <Icon name="search" size={18} />
     <input
-      bind:this={input}
       bind:value={query}
       type="search"
       placeholder={t("search.placeholder")}
@@ -102,6 +100,14 @@
       <p class="muted">{t("search.noResults", { query: query.trim() })}</p>
     {/if}
   {/if}
+  <!-- Kept while a search covers it, so clearing the box is instant. -->
+  <div hidden={query.trim() !== ""}>
+    <Loader load={async () => withoutVideoLinks(await api.getExplore())}>
+      {#snippet children(sections)}
+        <Sections {sections} />
+      {/snippet}
+    </Loader>
+  </div>
 </div>
 
 <style>

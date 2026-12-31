@@ -5,7 +5,7 @@ import type { RemoteApi } from "./api";
 import { art, fromSummary, fromTrack, localAlbumTile, localArtistTile, localCoverUrl } from "./convert";
 import { PagedItems } from "./paged.svelte";
 import { hrefFor, localRoute, parseHash, tabFor, type RemoteRoute } from "./routes";
-import { localBrowsable, tidalBrowsable } from "./sources";
+import { localBrowsable, sourcesKey, tidalBrowsable } from "./sources";
 
 /// A content hash in the form the scanner writes: `a` and 26 base32 characters.
 const HASH = "aabcdefghijklmnopqrstuvwxy2";
@@ -64,8 +64,18 @@ describe("the phone's Local routes", () => {
       { name: "local-albums" },
       { name: "local-artist", id: "x" },
     ] as RemoteRoute[]) {
-      expect(tabFor(route)).toBe("library");
+      expect(tabFor(route)).toBe("#/library");
     }
+  });
+});
+
+describe("the sources the tabs were built from", () => {
+  it("change with a source's state, not with what else is said of it", () => {
+    const tidal = { key: "tidal", state: "ready" } as SourceInfo;
+    const local = { key: "local", state: "ready" } as SourceInfo;
+    expect(sourcesKey([tidal, local])).toBe(sourcesKey([{ ...tidal }, { ...local }]));
+    expect(sourcesKey([tidal, local])).not.toBe(sourcesKey([tidal]));
+    expect(sourcesKey([tidal])).not.toBe(sourcesKey([{ ...tidal, state: "signed_out" } as SourceInfo]));
   });
 });
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/svelte";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { QueueItem, RemoteState } from "../lib/api";
 import { RemoteActions } from "./actions.svelte";
 import type { RemoteApi } from "./api";
@@ -46,6 +46,16 @@ function setup() {
   const context = new Map<unknown, unknown>([[REMOTE_KEY, { api, store, actions: new RemoteActions(api) }]]);
   return { store, context };
 }
+
+// jsdom has no layout, so nothing to watch.
+vi.stubGlobal(
+  "ResizeObserver",
+  class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+);
 
 afterEach(cleanup);
 

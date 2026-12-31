@@ -8,7 +8,7 @@
 
   /// Local's mixes (V2-D15): one tile per shelf the PC lists, the mixes by sound after the
   /// others, each opening the mix.
-  const { api } = useRemote();
+  const { api, actions } = useRemote();
 
   async function load() {
     const [shelves, sound] = await Promise.all([
@@ -25,7 +25,7 @@
 
 <div class="page">
   <header class="page-head">
-    <button class="icon-btn" aria-label={t("common.back")} onclick={() => history.back()}>
+    <button class="icon-btn" aria-label={t("common.back")} onclick={() => actions.back()}>
       <Icon name="chevron-left" size={22} />
     </button>
     <h1>{t("library.localMixes")}</h1>

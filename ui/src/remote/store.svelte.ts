@@ -22,6 +22,8 @@ export interface StoreDeps {
 
 const EVENTS = ["snapshot", "state", "position", "error", "session", "favorite", "revoked"] as const;
 const MAX_BACKOFF_MS = 15_000;
+/// How long the phone shows a skip that the PC has not confirmed (plan P-3).
+const TRUST_MS = 3000;
 
 /// The phone's playback state: SSE snapshot + deltas, a paged queue cache
 /// invalidated by `queueRev`, and reconnect with backoff (spec §6.4–§6.5).
@@ -47,6 +49,9 @@ export class RemoteStore {
   private anchor = { positionMs: 0, at: 0 };
   private loading = new Set<number>();
   private stopped = false;
+  /// What the PC said last. `state` is ahead of it while a skip is expected.
+  private told: RemoteState | null = null;
+  private expected: { index: number; rev: number; timer: unknown } | null = null;
 
   constructor(deps: StoreDeps) {
     this.deps = {
@@ -187,12 +192,79 @@ export class RemoteStore {
     if (next.loggedIn) this.session = "";
     else if (!this.session) this.session = t("session.signIn");
     if (next.playing) this.playbackError = "";
-    this.state = next;
-    this.anchor = { positionMs: next.positionMs, at: this.deps.now() };
+    this.told = next;
+    // States sent before the PC took the skip still name the track before it.
+    const waiting = !snapshot && this.expected !== null && next.currentIndex !== this.expected.index;
+    if (waiting && next.queueRev === this.expected?.rev) this.present(this.ahead(next));
+    else {
+      this.forget();
+      this.present(next);
+    }
+  }
+
+  private present(state: RemoteState) {
+    this.state = state;
+    this.anchor = { positionMs: state.positionMs, at: this.deps.now() };
+  }
+
+  /// The queue row a skip goes to: the next one (round to the first with *Repeat all*) or the one before it. Null
+  /// at either end.
+  beside(way: 1 | -1): number | null {
+    const state = this.state;
+    const index = state?.currentIndex ?? null;
+    if (!state || index === null) return null;
+    if (way < 0) return index > 0 ? index - 1 : null;
+    if (index + 1 < state.queueLen) return index + 1;
+    return state.repeat === "all" && state.queueLen > 1 ? 0 : null;
+  }
+
+  /// Shows row `index` as the one that plays, before the PC says so. Without a word from it in 3 s, or with
+  /// `null` (it refused), the phone shows what the PC says.
+  expect(index: number | null) {
+    this.forget();
+    if (!this.told || !this.state) return;
+    if (index === null) return this.present(this.told);
+    if (!this.queue.get(index)) return;
+    const timer = this.deps.setTimer(() => {
+      this.expected = null;
+      if (this.told) this.present(this.told);
+    }, TRUST_MS);
+    this.expected = { index, rev: this.state.queueRev, timer };
+    this.present(this.ahead(this.state));
+  }
+
+  private forget() {
+    if (this.expected) this.deps.clearTimer(this.expected.timer);
+    this.expected = null;
+  }
+
+  private ahead(state: RemoteState): RemoteState {
+    const index = this.expected?.index ?? 0;
+    const row = this.queue.get(index);
+    if (!row) return state;
+    const shown = this.state?.currentIndex === index && this.state.current?.trackId === row.track_id;
+    return {
+      ...state,
+      playing: true,
+      currentIndex: index,
+      current: {
+        trackId: row.track_id,
+        title: row.title,
+        artist: row.artist,
+        album: row.album,
+        cover: row.cover ?? null,
+        durationSecs: row.duration_secs,
+      },
+      positionMs: shown ? this.positionAt() : 0,
+      durationMs: row.duration_secs * 1000,
+      stream: null,
+    };
   }
 
   applyPosition(position: { positionMs: number; durationMs: number }) {
-    if (!this.state) return;
+    if (this.told) this.told = { ...this.told, ...position };
+    // Still the track before the expected one.
+    if (!this.state || this.expected) return;
     this.state.positionMs = position.positionMs;
     this.state.durationMs = position.durationMs;
     this.anchor = { positionMs: position.positionMs, at: this.deps.now() };

@@ -2,8 +2,9 @@
   import type { Snippet } from "svelte";
   import FavoriteHeart, { toggledFx, type HeartFx } from "../../lib/components/FavoriteHeart.svelte";
   import Icon from "../../lib/components/Icon.svelte";
-  import Art from "./Art.svelte";
+  import { useRemote } from "../context";
   import { t } from "../i18n.svelte";
+  import Art from "./Art.svelte";
 
   let {
     image,
@@ -26,12 +27,14 @@
     children?: Snippet;
   } = $props();
 
+  const { actions } = useRemote();
+
   /// The heart's last toggle (the desktop's FavoriteHeart pops or breaks it).
   let heartFx = $state<HeartFx | null>(null);
 </script>
 
 <header class="head">
-  <button class="icon-btn back" aria-label={t("common.back")} onclick={() => history.back()}>
+  <button class="icon-btn back" aria-label={t("common.back")} onclick={() => actions.back()}>
     <Icon name="chevron-left" size={22} />
   </button>
   <div class="art"><Art src={image} size="100%" {round} eager /></div>

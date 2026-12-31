@@ -11,12 +11,6 @@
   });
 </script>
 
-<svelte:window
-  onkeydown={(event) => {
-    if (event.key === "Escape") actions.sheet = null;
-  }}
-/>
-
 {#if actions.sheet}
   {@const sheet = actions.sheet}
   <div class="scrim" role="presentation" onclick={() => (actions.sheet = null)}></div>
