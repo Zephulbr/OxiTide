@@ -62,10 +62,6 @@ body {
 }
 
 body {
-  background:
-    radial-gradient(120% 60% at 50% 0%, var(--room-top), transparent 70%),
-    var(--bg);
-  background-attachment: fixed;
   /* A finger that rests or drags means something here; it never marks text. */
   user-select: none;
   -webkit-user-select: none;

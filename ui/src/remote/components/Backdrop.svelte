@@ -1,23 +1,73 @@
 <script lang="ts">
   import { art } from "../convert";
+  import { soften, softens } from "../room";
+  import { theme } from "../theme.svelte";
   import { Turns } from "../turns.svelte";
 
   /// The Atmosphere room behind every page: the current cover, heavily
   /// blurred and slowly drifting, under the shared scrim. Two layers
   /// crossfade on track change; the next image is preloaded first.
+  /// The blur is drawn once per cover (`room.ts`), not while it moves.
   let {
     cover,
     /// Another one covers it: it stands still, and is not drawn.
     hidden = false,
   }: { cover: string | null; hidden?: boolean } = $props();
 
-  const pictures = new Turns(() => art(cover, 320));
+  let canvases = $state<[HTMLCanvasElement | null, HTMLCanvasElement | null]>([null, null]);
+  const drawn: [HTMLImageElement | null, HTMLImageElement | null] = [null, null];
+
+  function draw(layer: 0 | 1) {
+    const [canvas, picture] = [canvases[layer], drawn[layer]];
+    if (!canvas || !picture) return;
+    const saturate = Number(getComputedStyle(canvas).getPropertyValue("--backdrop-saturate")) || 1;
+    soften(canvas, picture, saturate + 0.05);
+  }
+
+  const pictures = new Turns(
+    () => art(cover, 320),
+    (picture, layer) => {
+      drawn[layer] = picture;
+      if (softens) draw(layer);
+    },
+  );
+
+  /// While something scrolls it stands still: nobody sees it drift then, and the frames are needed elsewhere.
+  const REST_MS = 250;
+  function rests(node: HTMLElement) {
+    let resting: ReturnType<typeof setTimeout> | null = null;
+    const scrolled = () => {
+      if (resting) clearTimeout(resting);
+      else node.classList.add("still");
+      resting = setTimeout(() => {
+        resting = null;
+        node.classList.remove("still");
+      }, REST_MS);
+    };
+    // A box's own scrolling does not bubble.
+    document.addEventListener("scroll", scrolled, { capture: true, passive: true });
+    return {
+      destroy() {
+        if (resting) clearTimeout(resting);
+        document.removeEventListener("scroll", scrolled, { capture: true });
+      },
+    };
+  }
+
+  // A light room is more colourful.
+  $effect(() => {
+    void theme.current;
+    draw(0);
+    draw(1);
+  });
 </script>
 
-<div class="backdrop" class:hidden aria-hidden="true">
+<div class="backdrop" class:hidden aria-hidden="true" use:rests>
   {#each [0, 1] as i (i)}
-    {#if pictures.layers[i]}
-      <img class:active={pictures.active === i} src={pictures.layers[i]} alt="" draggable="false" />
+    {#if softens}
+      <canvas class="cover" class:active={pictures.active === i && pictures.layers[i] !== ""} bind:this={canvases[i]}></canvas>
+    {:else if pictures.layers[i]}
+      <img class="cover" class:active={pictures.active === i} src={pictures.layers[i]} alt="" draggable="false" />
     {/if}
   {/each}
   <div class="glow"></div>
@@ -35,22 +85,25 @@
   .hidden {
     visibility: hidden;
   }
-  .hidden img {
+  .hidden .cover,
+  .backdrop:global(.still) .cover {
     animation-play-state: paused;
   }
-  img {
+  .cover {
     position: absolute;
     inset: -10%;
     width: 120%;
     height: 120%;
     object-fit: cover;
-    filter: blur(56px) saturate(calc(var(--backdrop-saturate) + 0.05));
     opacity: 0;
     transform: scale(1.15);
     transition: opacity var(--dur-mood) linear;
     animation: drift 38s var(--ease-in-out) infinite alternate;
   }
-  img.active {
+  img {
+    filter: blur(56px) saturate(calc(var(--backdrop-saturate) + 0.05));
+  }
+  .active {
     opacity: 1;
   }
   /* A soft wash of the cover's accent at the top, then the shared scrim
@@ -71,7 +124,7 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    img {
+    .cover {
       animation: none;
     }
   }

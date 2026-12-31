@@ -126,6 +126,20 @@
     void api.seek(value).catch((e) => actions.fail(e));
   }
 
+  let box = $state<HTMLElement | null>(null);
+  let all = $state<HTMLElement | null>(null);
+  /// More than the screen holds (large text, a very small phone). Only then a finger scrolls it; else one that goes
+  /// down closes the player, wherever it started.
+  let scrolls = $state(false);
+  $effect(() => {
+    if (!box || !all || typeof ResizeObserver === "undefined") return;
+    const [outer, inner] = [box, all];
+    const sized = new ResizeObserver(() => (scrolls = inner.offsetHeight > outer.clientHeight + 1));
+    sized.observe(outer);
+    sized.observe(inner);
+    return () => sized.disconnect();
+  });
+
   function run(task: Promise<unknown>) {
     void task.catch((e) => actions.fail(e));
   }
@@ -139,7 +153,8 @@
     <a class="pill" href="#/explore">{t("feed.explore")}</a>
   </div>
 {:else}
-  <section class="np" aria-label={t("np.label")}>
+  <div class="np" class:scrolls bind:this={box}>
+  <section class="all" aria-label={t("np.label")} bind:this={all}>
     <div class="art">
       {#if showLyrics}
         <Lyrics track={current} positionMs={position} />
@@ -325,6 +340,7 @@
       </button>
     </div>
   </section>
+  </div>
 {/if}
 
 <style>
@@ -340,11 +356,18 @@
   /* The player under its header: the artwork takes what the controls leave, so
      none of them ends up off the screen on a short phone. */
   .np {
+    height: 100%;
+    overflow-y: auto;
+    touch-action: none;
+  }
+  .np.scrolls {
+    touch-action: pan-y;
+  }
+  .all {
     display: flex;
     flex-direction: column;
     gap: 14px;
-    height: 100%;
-    overflow-y: auto;
+    min-height: 100%;
     padding: 8px var(--remote-gutter) calc(12px + env(safe-area-inset-bottom));
     max-width: 560px;
     margin: 0 auto;

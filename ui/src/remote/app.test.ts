@@ -127,6 +127,19 @@ async function open(hash = "#/home") {
 const tab = (name: string) => within(screen.getByRole("navigation", { name: "Sections" })).getByRole("link", { name });
 const player = () => document.querySelector<HTMLElement>("section.player")!;
 
+/// A finger that goes down `dy` from the middle of what `selector` finds.
+async function pull(selector: string, dy: number) {
+  const from = document.querySelector(selector)!;
+  const send = (type: string, y: number) =>
+    from.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, clientX: 190, clientY: y }),
+    );
+  send("pointerdown", 100);
+  for (let i = 1; i <= 8; i += 1) send("pointermove", 100 + (dy * i) / 8);
+  send("pointerup", 100 + dy);
+  await settled();
+}
+
 describe("the phone's shell", () => {
   it("has three tabs, and none of them is what plays", async () => {
     await open();
@@ -171,6 +184,36 @@ describe("the phone's shell", () => {
     history.back();
     await waitFor(() => expect(player().inert).toBe(true));
     expect(location.hash).toBe("#/home");
+  });
+
+  it("closes the player with a finger down from anywhere but the volume", async () => {
+    Element.prototype.setPointerCapture ??= () => {};
+    await open();
+    for (const [selector, closes] of [
+      [".player header", true],
+      [".player .titles h1", true],
+      [".player .transport .play", true],
+      [".player .stage", false],
+      [".player .seek input", false],
+    ] as const) {
+      await fireEvent.click(screen.getByRole("button", { name: "Open Now Playing" }));
+      await waitFor(() => expect(player().inert).toBe(false));
+      await pull(selector, 500);
+      expect([selector, player().inert]).toEqual([selector, closes]);
+      if (!closes) history.back();
+      await waitFor(() => expect(player().inert).toBe(true));
+    }
+    expect(count("play_pause")).toBe(0);
+  });
+
+  it("closes from the cover too while the PC's volume is fixed", async () => {
+    state = pcState({ volumeFixed: true });
+    await open();
+    await fireEvent.click(screen.getByRole("button", { name: "Open Now Playing" }));
+    await waitFor(() => expect(player().inert).toBe(false));
+    await pull(".player .stage", 500);
+    await waitFor(() => expect(player().inert).toBe(true));
+    expect(count("set_volume")).toBe(0);
   });
 
   it("shows the queue inside the player, one step of Back over it", async () => {

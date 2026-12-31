@@ -2152,9 +2152,12 @@ player, and the pages, still have their first look. Reference: `ui/design/phone/
   applies the same `--dyn-*` tokens as the desktop through `lib/coverPalette.ts`.
   Components still read semantic tokens only; never `--rack-*`.
 - **Room:** `remote/components/Backdrop.svelte` puts the current cover behind every page,
-  blurred (56px), slowly drifting (38s alternate; off under reduced motion), with an accent
+  blurred (56px), slowly drifting (38s alternate; at rest while anything scrolls, off under
+  reduced motion), with an accent
   wash at the top and the shared scrim (`--scrim-top/--scrim-bottom`) as the legibility
-  floor. Covers crossfade over `--dur-mood` after preloading.
+  floor. Covers crossfade over `--dur-mood` after preloading. The blur is drawn once per cover on
+  a 96px canvas (`remote/room.ts`), never as a filter on what moves; Safari, which has no canvas
+  filter, keeps the CSS one.
 - **Theme:** follows the phone's `prefers-color-scheme` (`remote/theme.svelte.ts`; the page
   CSP forbids inline scripts), so `themes.css` applies unchanged and the palette is
   re-analysed for the active room.
@@ -2174,7 +2177,9 @@ player, and the pages, still have their first look. Reference: `ui/design/phone/
   player. The small player swipes sideways the same way. A swipe across a tab's own page changes the tab, and the page
   beside comes along. Each has a key that does the same.
 - **The player** grows out of the small one over the page and follows the finger (480ms open, 360ms closed), and goes
-  back the same way, by its chevron or by Back. Now Playing and the queue are two sides of it, chosen in a well at its
+  back the same way, by its chevron or by Back. A finger that goes down anywhere in Now Playing pulls it, but for the
+  cover (its volume, unless that is fixed) and the seek line; the queue and the lyrics scroll. Where large text needs more
+  than the screen, Now Playing scrolls too, and the player is pulled by its header. Now Playing and the queue are two sides of it, chosen in a well at its
   top. Messages move to the top while it is open.
 - **Layout:** mobile-first single column, 16px gutter (`--remote-gutter`), room for the bottom under the last row
   (`--remote-page-end`), safe-area insets respected; feeds render as horizontal shelves, track

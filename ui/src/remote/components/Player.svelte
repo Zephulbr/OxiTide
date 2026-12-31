@@ -67,8 +67,8 @@
   const pull: Drags = {
     claim(finger, start) {
       if (finger.axis !== "y" || finger.sign < 0) return false;
-      // The cover's volume, the seek line, and what scrolls by itself.
-      if (start.closest("[role='slider'], input, .lyrics, .scroller")) return false;
+      // From anywhere, but for the cover while it is the volume, the seek line, and what scrolls by itself.
+      if (start.closest("[role='slider']:not([aria-disabled='true']), input, .lyrics, .scroller")) return false;
       shell.player.stop();
       opened = shell.player.at;
       return true;
