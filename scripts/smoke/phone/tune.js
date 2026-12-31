@@ -4,13 +4,14 @@
 (() => {
   /// What can be moved: the name, its two ends, the least, the most, and where the page has it now.
   const SLIDERS = {
-    glass: ["Glass", "clear", "milky", -0.34, 0.34, 0],
-    room: ["The cover's colour behind the page", "strong", "pale", -0.16, 0.08, 0],
+    glass: ["Glass", "clear", "milky", -0.2, 0.5, 0],
+    room: ["The cover's colour behind the page", "strong", "pale", -0.16, 0.2, 0],
     glow: ["The cover's colour in the player", "none", "full", 0, 1.6, 1],
-    keys: ["Keys", "glass", "white", 0.2, 1, 0.78],
-    shadows: ["Shadows", "soft", "deep", 0.1, 1.2, 0.55],
+    keys: ["Keys", "glass", "white", 0, 1, 0.2],
+    shadows: ["Shadows", "soft", "deep", 0.1, 2, 1.2],
   };
-  const KEEP = "phone-tune";
+  /// Another name whenever the page's own numbers change: what a phone has kept was meant for the old ones.
+  const KEEP = "phone-tune-2";
   const at = Object.fromEntries(Object.entries(SLIDERS).map(([name, slider]) => [name, slider[5]]));
   try {
     Object.assign(at, JSON.parse(localStorage.getItem(KEEP) ?? "{}"));
@@ -34,11 +35,11 @@
   const paper = (alpha) => `rgb(252 249 244 / ${part(alpha + at.glass)})`;
   const css = () => `
     :root[data-theme="light"] {
-      --remote-glass: color-mix(in srgb, var(--accent) 6%, ${paper(0.54)});
-      --remote-glass-bar: color-mix(in srgb, var(--accent) 8%, ${paper(0.48)});
-      --remote-glass-thin: color-mix(in srgb, var(--accent) 5%, ${paper(0.42)});
-      --scrim-top: rgb(246 241 234 / ${part(0.84 + at.room)});
-      --scrim-bottom: rgb(246 241 234 / ${part(0.9 + at.room)});
+      --remote-glass: color-mix(in srgb, var(--accent) 6%, ${paper(0.2)});
+      --remote-glass-bar: color-mix(in srgb, var(--accent) 8%, ${paper(0.14)});
+      --remote-glass-thin: color-mix(in srgb, var(--accent) 5%, ${paper(0.08)});
+      --scrim-top: rgb(246 241 234 / ${part(0.7 + at.room)});
+      --scrim-bottom: rgb(246 241 234 / ${part(0.76 + at.room)});
       --surface-key: rgb(255 255 255 / ${part(at.keys)});
       --drop-depth: ${at.shadows};
     }

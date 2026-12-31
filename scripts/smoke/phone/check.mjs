@@ -468,7 +468,18 @@ async function run(part, browser, width, height, dir) {
     now = await until((s) => !s.sleeve);
     check("Remote settings have a shape of its own", now.sheet === "Remote settings" && !now.sleeve, [now.sheet, now.sleeve]);
     check("nothing is wider than the screen there", now.wide <= 0, now.wide);
+    /* ---- Light or dark (RM2-D35) ---- */
+    const looks = () => page.eval("[document.documentElement.dataset.theme, getComputedStyle(document.body).color].join()");
+    const before = await looks();
+    const opposite = before.startsWith("dark") ? "light" : "dark";
+    await page.tap(await spot(".themes button", opposite === "light" ? 1 : 2));
+    await sleep(300);
+    const chosen = await looks();
+    check("and a look of its own", chosen.startsWith(opposite) && chosen !== before, chosen);
     await shot("settings");
+    await page.tap(await spot(".themes button", 0));
+    await sleep(300);
+    check("until the phone's is chosen again", (await looks()) === before, await looks());
     await page.eval("history.back()");
     await until((s) => s.sheet === null);
 

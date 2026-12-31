@@ -6,7 +6,8 @@
 //
 // A text needs 4.5 to 1, a large one (24px, or 18.66px bold) 3 to 1, as WCAG has it; what is disabled needs nothing.
 // The songs of the queue that have been played are faded on purpose: 3 to 1. What scrolls under the glass at the
-// bottom and shows between its pieces is not measured.
+// bottom and shows between its pieces is not measured; the glass itself is, with a plain sleeve lying behind all of it:
+// a white one in the dark, a black one in the light.
 // Exit code 0 when all of them have it. --all prints the weakest text of every screen, not only what fails.
 // Chromium only: Firefox's pictures are drawn without the blur behind the glass.
 
@@ -135,7 +136,7 @@ async function look(room, cover, dir) {
   };
   const go = (hash) => page.eval(`(location.hash = ${JSON.stringify(hash)}, scrollTo(0, 0), 1)`);
   /// One screen: what is weakest on it, and whatever is too weak.
-  const screen = async (name) => {
+  const screen = async (name, least = 5) => {
     const file = path.join(dir, `${room}-${cover}.png`);
     const texts = await page.eval(TEXTS);
     await page.eval(HIDE);
@@ -143,13 +144,19 @@ async function look(room, cover, dir) {
     const ratios = await page.eval(BEHIND((await readFile(file)).toString("base64"), texts));
     await page.eval(`document.getElementById("no-texts").remove()`);
     const rows = texts.map((text, i) => ({ ...text, ratio: ratios[i], needs: text.played || text.size >= 24 || (text.size >= 18.66 && text.weight >= 700) ? 3 : 4.5 }));
-    if (rows.length < 5) throw new Error(`${room} ${cover} ${name}: only ${rows.length} texts were found`);
+    if (rows.length < least) throw new Error(`${room} ${cover} ${name}: only ${rows.length} texts were found`);
     rows.sort((a, b) => a.ratio / a.needs - b.ratio / b.needs);
     const say = (row) => `${room} ${cover} ${name}: ${row.ratio.toFixed(2)} of ${row.needs}  “${row.text}” (${row.where})`;
     if (args.includes("--all")) console.log(say(rows[0]));
     weak.push(...rows.filter((row) => row.ratio < row.needs).map(say));
     return rows.length;
   };
+  const sleeve = (there) =>
+    page.eval(
+      there
+        ? `(document.querySelector(".dock").before(Object.assign(document.createElement("div"), { id: "sleeve", style: "position: fixed; inset: 0; z-index: 14; background: ${room === "dark" ? "#fafaf8" : "#060606"}" })), 1)`
+        : `(document.getElementById("sleeve").remove(), 1)`,
+    );
   let seen = 0;
   try {
     await page.goto(`http://127.0.0.1:${port}/remote`);
@@ -165,6 +172,12 @@ async function look(room, cover, dir) {
       await go(hash);
       await sleep(900);
       seen += await screen(name);
+      if (name === "Explore" || name === "Library") {
+        await sleeve(true);
+        await sleep(100);
+        seen += await screen(`${name}, the glass over a sleeve`, 3);
+        await sleeve(false);
+      }
     }
     await page.eval("scrollTo(0, 300)");
     await sleep(700);
