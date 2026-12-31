@@ -69,8 +69,15 @@ then contacts GitHub whenever it looks for updates, whether OxiTide is running o
 ## Phone remote
 
 Off by default. When on, it listens only for devices on your local network (private and CGNAT ranges), requires QR
-pairing, and exposes a fixed allowlist of actions. Pairing codes are single-use and expire after five minutes. A paired
-phone can browse your local music and see its covers, but it can't get the files.
+pairing, and exposes a fixed allowlist of actions. Pairing codes are single-use and expire after five minutes.
+
+- A paired phone can browse your local music and see its covers, but it can't get the files. It can add songs to your
+  playlists and favorites, and save the queue as a playlist.
+- It sees the names of this computer's audio outputs and of the TIDAL Connect devices OxiTide already knows, and can
+  choose which one plays. It can't change how an output plays, or see the ones you hid.
+- The page on the phone keeps a few things in that phone's browser: your last eight searches, how your library is
+  sorted, and the theme and cover shape you chose there. The × beside a search removes it; clearing the
+  browser's data for the page removes all of it.
 
 ## Cache
 

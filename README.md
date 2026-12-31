@@ -147,6 +147,7 @@ A hardware-style skin with needle and spectrum meters.
 ### Phone remote control
 
 - An opt-in web page on your phone that controls playback, the queue, search and your library, local files included.
+- Choose where the music plays, set the sleep timer, and turn the volume with a finger round the cover.
 - Pair by scanning a QR code shown on the desktop. The code works once and expires after five minutes.
 - Works only from devices on your local network. Off by default.
 
